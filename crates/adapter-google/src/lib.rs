@@ -349,8 +349,7 @@ impl CalendarFeature for GoogleAdapter {
         // that may have landed — a lost one — is kept apart: a later
         // calendar's refusal must not hide that the event may be gone.
         let cals = self.calendars().await.map_err(listing_failed)?;
-        let mut real_error: Option<CoreError> = None;
-        let mut unsure: Option<CoreError> = None;
+        let mut failures = WalkFailures::default();
         for cal in cals {
             match api::delete_event(&self.state, &cal.id, event_id, send_cancellations).await {
                 Ok(()) => return Ok(()),
@@ -360,24 +359,12 @@ impl CalendarFeature for GoogleAdapter {
                 // 270, 275): the other calendars would be asked while it
                 // holds, and a later answer would hide why.
                 Err(e @ (GoogleError::Busy { .. } | GoogleError::UsageLimit { .. })) => {
-                    return Err(stopped_walk(e, unsure))
+                    return Err(failures.stopped_by(e))
                 }
-                Err(e) => {
-                    let e = to_write_error(e);
-                    if e.never_landed() {
-                        real_error = Some(e);
-                    } else {
-                        keep_unsure(&mut unsure, e);
-                    }
-                }
+                Err(e) => failures.keep(to_write_error(e)),
             }
         }
-        if let Some(e) = unsure.or(real_error) {
-            return Err(e);
-        }
-        Err(CoreError::NotFound(format!(
-            "event '{event_id}' not found in any calendar"
-        )))
+        Err(failures.or_not_found(format!("event '{event_id}' not found in any calendar")))
     }
 
     async fn get_free_busy(&self, emails: &[&str], range: DateRange) -> CoreResult<Vec<FreeBusy>> {
@@ -519,8 +506,7 @@ impl TasksFeature for GoogleAdapter {
         // (no sign-in, no rights). "Not found" would say the task is gone.
         // The task is looked for on the next list all the same. A 400 is a
         // list that knows no such id.
-        let mut refused: Option<CoreError> = None;
-        let mut unsure: Option<CoreError> = None;
+        let mut failures = WalkFailures::default();
         for list in lists {
             match tasks::delete_task(&self.state, &list.id, task_id).await {
                 Ok(()) => return Ok(()),
@@ -531,24 +517,12 @@ impl TasksFeature for GoogleAdapter {
                 // 270, 275): every other list would be asked while it holds,
                 // and "not found" would hide why.
                 Err(e @ (GoogleError::Busy { .. } | GoogleError::UsageLimit { .. })) => {
-                    return Err(stopped_walk(e, unsure))
+                    return Err(failures.stopped_by(e))
                 }
-                Err(e) => {
-                    let e = to_write_error(e);
-                    if e.never_landed() {
-                        refused = Some(e);
-                    } else {
-                        keep_unsure(&mut unsure, e);
-                    }
-                }
+                Err(e) => failures.keep(to_write_error(e)),
             }
         }
-        if let Some(e) = unsure.or(refused) {
-            return Err(e);
-        }
-        Err(CoreError::NotFound(format!(
-            "task '{task_id}' not found in any task list"
-        )))
+        Err(failures.or_not_found(format!("task '{task_id}' not found in any task list")))
     }
 
     async fn rename_task_list(&self, list_id: &str, new_name: &str) -> CoreResult<()> {
@@ -789,31 +763,44 @@ fn listing_failed(err: GoogleError) -> CoreError {
     to_write_error(api::account_read(err))
 }
 
-/// Keeps, of the answers a walk met that may have landed (decision 277), the
-/// one that stands for the walk: the first that was sent, and a request never
-/// sent only until a sent one comes. Once any request of a walk may have
-/// landed, the walk as a whole may have changed something, and a request never
-/// sent must not stand for it: stage 4 would send it again (G9).
-fn keep_unsure(kept: &mut Option<CoreError>, met: CoreError) {
-    let unreached = |err: &CoreError| err.class() == cal_core::ErrorClass::Unreached;
-    if kept
-        .as_ref()
-        .is_none_or(|kept| unreached(kept) && !unreached(&met))
-    {
-        *kept = Some(met);
-    }
+/// The failures a walk over the calendars or lists goes on past, and which of
+/// them stands for the whole walk.
+#[derive(Default)]
+struct WalkFailures {
+    /// The first that may have landed (decision 277). Once a request of the walk
+    /// may have, the walk may have changed something, whatever comes later.
+    unsure: Option<CoreError>,
+    /// The last that changed nothing. A request never sent stays in front of a
+    /// refusal: the item may be in the very list that was not reached, and the
+    /// queue sends the deletion again (DESIGN-write-operations.md §4.3).
+    nothing: Option<CoreError>,
 }
 
-/// What a walk over the calendars or lists says when an answer for the whole
-/// account stopped it — a busy provider (decision 270), a used-up limit (275):
-/// that answer, unless an earlier request of the walk was sent and lost its
-/// answer: it may have landed, and then stays what it was rather than read as
-/// "nothing changed". One that never left hides neither the answer nor the
-/// wait it names.
-fn stopped_walk(stop: GoogleError, unsure: Option<CoreError>) -> CoreError {
-    unsure
-        .filter(|earlier| earlier.class() != cal_core::ErrorClass::Unreached)
-        .unwrap_or_else(|| to_write_error(stop))
+impl WalkFailures {
+    fn keep(&mut self, met: CoreError) {
+        let unreached = |err: &CoreError| err.class() == cal_core::ErrorClass::Unreached;
+        if !met.never_landed() {
+            self.unsure.get_or_insert(met);
+        } else if unreached(&met) || !self.nothing.as_ref().is_some_and(unreached) {
+            self.nothing = Some(met);
+        }
+    }
+
+    /// What the walk says when an answer for the whole account stopped it — a
+    /// busy provider (decision 270), a used-up limit (275): that answer, unless
+    /// an earlier request was sent and lost its own. That one may have landed,
+    /// and is not to read as "nothing was changed".
+    fn stopped_by(self, stop: GoogleError) -> CoreError {
+        self.unsure.unwrap_or_else(|| to_write_error(stop))
+    }
+
+    /// What the walk says at its end; `not_found` where every list answered that
+    /// it does not know the item.
+    fn or_not_found(self, not_found: String) -> CoreError {
+        self.unsure
+            .or(self.nothing)
+            .unwrap_or(CoreError::NotFound(not_found))
+    }
 }
 
 /// A Google error as the core error it maps to, for the plugin's
@@ -1563,26 +1550,30 @@ mod delta_tests {
         );
     }
 
-    /// A walk keeps the first answer that may have landed, and a request
-    /// never sent only until a sent one comes, in either order: once a
-    /// request was sent and lost its answer, the walk may have changed
-    /// something (G9).
+    /// A walk says the first answer that may have landed, else a list it could
+    /// not reach, else the last refusal, in whatever order it met them: a lost
+    /// answer may have changed something, and a task in the list that was not
+    /// reached was not refused.
     #[test]
-    fn a_walk_keeps_a_sent_answer_over_one_never_sent() {
+    fn a_walk_says_what_may_have_landed_then_what_was_not_reached() {
         let lost = |m: &str| CoreError::Network(m.into());
         let never = |m: &str| CoreError::unreached(m);
-        for (met, kept) in [
+        let refused = |m: &str| CoreError::Forbidden(m.into());
+        for (met, said) in [
             (vec![lost("a"), never("b")], "a"),
             (vec![never("a"), lost("b")], "b"),
-            (vec![never("a"), never("b")], "a"),
             (vec![lost("a"), lost("b")], "a"),
-            (vec![never("a"), lost("b"), lost("c")], "b"),
+            (vec![never("a"), lost("b"), refused("c"), lost("d")], "b"),
+            (vec![never("a"), refused("b")], "a"),
+            (vec![refused("a"), never("b"), refused("c")], "b"),
+            (vec![refused("a"), refused("b")], "b"),
+            (vec![], "nowhere"),
         ] {
-            let mut unsure = None;
+            let mut failures = WalkFailures::default();
             for err in met {
-                keep_unsure(&mut unsure, err);
+                failures.keep(err);
             }
-            assert_eq!(unsure.unwrap().message(), kept);
+            assert_eq!(failures.or_not_found("nowhere".into()).message(), said);
         }
     }
 
@@ -1596,15 +1587,20 @@ mod delta_tests {
             retry_after: Some(std::time::Duration::from_secs(60)),
             reach: cal_core::BusyReach::Family,
         };
+        let after = |earlier: Option<CoreError>| {
+            let mut failures = WalkFailures::default();
+            earlier.into_iter().for_each(|err| failures.keep(err));
+            failures.stopped_by(busy())
+        };
         for earlier in [None, Some(CoreError::unreached("refused"))] {
-            let said = stopped_walk(busy(), earlier);
+            let said = after(earlier);
             assert!(said.is_provider_busy(), "{said:?}");
             assert_eq!(
                 said.provider_wait(),
                 Some(std::time::Duration::from_secs(60))
             );
         }
-        let said = stopped_walk(busy(), Some(CoreError::Network("reset".into())));
+        let said = after(Some(CoreError::Network("reset".into())));
         assert!(!said.is_provider_busy() && !said.never_landed(), "{said:?}");
     }
 
@@ -1954,11 +1950,12 @@ mod delta_tests {
             Some(cal_core::WriteLeftover::CreatedMayStand)
         );
         assert!(!core.never_landed());
-        // A request that never left is unreached: a network error to every
-        // shell until stage 4 (G9), nothing that may stand.
+        // A request that never left is unreached: a network error's code,
+        // nothing that may stand.
         let never_sent = to_core_error(GoogleError::Unreached("refused".into()));
         assert_eq!(never_sent.class(), cal_core::ErrorClass::Unreached);
         assert_eq!(never_sent.code(), "network");
+        assert!(never_sent.never_landed());
         assert_eq!(never_sent.facts().and_then(|facts| facts.leftover), None);
         // One that could not be built would fail again: a plain network
         // error (DESIGN-write-operations.md §4.3).

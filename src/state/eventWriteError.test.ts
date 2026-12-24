@@ -253,17 +253,21 @@ describe('eventWriteFailureReason', () => {
     expect(eventWriteFailureReason(new Error('boom'), t)).toBe('boom');
   });
 
-  it('says a request never sent as a lost connection, which may have landed (G9)', () => {
-    // Until stage 4 a never-sent request reads as any network error, on
-    // every carrier, though its object says `unreached`.
+  it('says of a request never sent that nothing was changed, on every carrier (G9)', () => {
+    // Its code is a lost answer's, which may have landed; its object says
+    // `unreached`.
     const facts = Facts.unreached('connection refused');
     for (const err of [coreError(facts), androidError(facts), iosError(facts)]) {
       expect(codeOf(err)).toBe('network');
       expect(writeErrorOf(err)?.class).toBe('unreached');
       expect(eventWriteFailureReason(err, t)).toBe(
-        'die Verbindung zum Anbieter ist gescheitert (connection refused)',
+        'Aperio hat den Anbieter nicht erreicht (connection refused)',
       );
-      expect(writeNeverLanded(err)).toBe(false);
+      const sentence =
+        'Aperio hat den Anbieter nicht erreicht (connection refused). Es wurde nichts geändert.';
+      expect(eventWriteErrorMessage(err, t)).toBe(sentence);
+      expect(writeErrorMessage(err, t)).toBe(sentence);
+      expect(writeNeverLanded(err)).toBe(true);
     }
   });
 
@@ -1323,6 +1327,7 @@ describe('the reasons a frame about anything embeds (decision 273)', () => {
     'code.auth',
     'code.notFound',
     'code.network',
+    'code.unreached',
     'code.protocol',
     'code.invalidInput',
     'code.internal',

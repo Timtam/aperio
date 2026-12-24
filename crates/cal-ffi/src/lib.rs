@@ -782,7 +782,7 @@ pub enum StoreError {
 /// A core error as the shell gets it: [`StoreError::Core`], under the code
 /// the desktop's `CommandError` gives it and with the same message, its
 /// object (G10): an OS refusal is `forbidden` with its refusal (decision
-/// 273), a request never sent `network` until stage 4 (G9). One rule on both
+/// 273), a request never sent `network` with its kind. One rule on both
 /// shells; `hostCoded` hands it to JavaScript as it is, and on iOS, where
 /// Expo drops the code, the object still says its kind.
 fn map_store_err(e: cal_core::Error) -> StoreError {
@@ -891,8 +891,8 @@ mod tests {
     /// Every core error reaches the shell whole, as the desktop's
     /// `CommandError` carries it: its code and its object (G10), whose log
     /// text says an OS refusal with its token in front, a request never sent
-    /// as `network` until stage 4 (G9), a not-found or invalid input with
-    /// what the core says of it, and one with no text with none.
+    /// as `network`, a not-found or invalid input with what the core says of
+    /// it, and one with no text with none.
     #[test]
     fn a_core_error_reaches_the_shell_whole() {
         use cal_core::Error;

@@ -30,7 +30,7 @@ use crate::cache::{
     drop_task, native_id, put_task, task_row, CacheObserver, CacheStore, CacheUpdatedPayload,
     SyncScope,
 };
-use crate::db::{DbHandle, DbResult};
+use crate::db::{DbError, DbHandle, DbResult};
 use crate::registry::AdapterRegistry;
 
 mod journal;
@@ -918,6 +918,7 @@ impl Operations {
                         self.did(&carried.account, &carried.item, Turns::lost);
                     }
                 }
+                self.drop_taken_back(&carried);
                 return None;
             }
         };
@@ -952,6 +953,27 @@ impl Operations {
         self.list_changed();
         self.wake.notify_one();
         waits
+    }
+
+    /// The save `carried` failed, so no deletion you took back meanwhile went out
+    /// with it. One that was never sent itself is over, without a look at the list.
+    fn drop_taken_back(&self, carried: &Carried) {
+        let (account, list, item) = (&carried.account, &carried.list, &carried.item);
+        let dropped = self.db.with_immediate_tx(|tx| {
+            let ops = journal::of_item(tx, account, list, item)?;
+            let unsent = |op: &&Operation| op.state == OperationState::Waiting && !op.unsure;
+            let mut dropped = false;
+            for op in ops.iter().filter(unsent) {
+                dropped |= taken_back(tx, op)?;
+            }
+            Ok::<_, DbError>(dropped)
+        });
+        match dropped {
+            Ok(true) => self.changed(account, list),
+            Ok(false) => {}
+            // It is dropped once the list was read.
+            Err(err) => tracing::warn!(account, %err, "a deletion taken back stays in the list"),
+        }
     }
 
     /// The turn of the deletion `sent` has come. `Some`, the task as it is shown,

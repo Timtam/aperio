@@ -2104,9 +2104,9 @@ struct SeriesShape {
 
 /// Whether a failed read of the copy a write needs is said as itself, not as
 /// `copy-unreadable`: a failed sign-in or a vanished item, which "try again"
-/// would not mend, and a busy server, which it would (decision 270). All three
-/// already count as nothing written. A 404 of the address itself does not (G9),
-/// so there the refusal says that nothing was.
+/// would not mend, and a busy server, which has a sentence of its own (decision
+/// 270). A 404 of the address itself is none of these: nothing at it speaks
+/// Exchange just now, and trying again may mend that, as it may a lost connection.
 fn keeps_its_own_error(err: &EwsError) -> bool {
     let address = matches!(err, EwsError::Http { status: 404, .. });
     (crate::names_sign_in_or_gone(err) && !address) || crate::busy_detail(err).is_some()

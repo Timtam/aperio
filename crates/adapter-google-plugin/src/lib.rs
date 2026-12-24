@@ -1133,8 +1133,8 @@ mod tests {
     /// the host carries, so the surfaces say the provider is busy, not "sign
     /// in again" (decision 270), and the wait it named goes along
     /// (DESIGN-write-operations.md §9.4.5a); any other failure is a refused
-    /// sign-in named by its phase, a token endpoint never reached too, as
-    /// the network error it reads as until stage 4 (G9).
+    /// sign-in named by its phase, a token endpoint never reached too, as a
+    /// network error.
     #[test]
     fn a_busy_sign_in_keeps_its_token_first() {
         for (retry_after, said) in [

@@ -410,15 +410,24 @@ export function exceptionsLossOf(err: unknown): ExceptionsLoss | null {
 
 /**
  * Whether a failed write certainly changed nothing at the provider
- * ({@link landedOf}): a refusal, or a refusing kind. Anything else may have
- * reached the provider before its answer was lost — a network failure above
- * all, but also a protocol error on an answer that could not be read, or an
- * error without a code. Those are never taken as "nothing happened": a caller
+ * ({@link landedOf}): a refusal, a refusing kind, or a request never sent.
+ * Anything else may have reached the provider before its answer was lost:
+ * most of all a connection that broke, but also a protocol error on an answer
+ * that could not be read, or an error without a code. Those are never taken as "nothing happened": a caller
  * that undoes on the strength of it would undo half of a write that went
  * through.
  */
 export function writeNeverLanded(err: unknown): boolean {
   return landedOf(err) === 'never';
+}
+
+/**
+ * Whether the request never reached the provider (`cal_core::Error::unreached`):
+ * nothing was changed, and the sentences say so. Its code is `network`, as a
+ * lost answer's is, which may stand.
+ */
+export function neverSent(err: unknown): boolean {
+  return writeErrorOf(err)?.class === 'unreached';
 }
 
 /**
@@ -717,6 +726,9 @@ export function eventWriteErrorMessage(err: unknown, t: Translate): string {
   if (code === 'conflict') {
     return t('dialogs.event.writeError.changedOnServer');
   }
+  if (neverSent(err)) {
+    return t('dialogs.event.writeError.unreached', { detail: errorMessageText(err) });
+  }
   // The provider cannot do this at all (an iCal subscription, a Webex
   // account without a personal room): said in words with its explanation,
   // as for "forbidden", without the bare code in front.
@@ -780,7 +792,11 @@ export function eventWriteFailureReason(err: unknown, t: Translate): string {
   }
   // Any other kind in words, with the provider's own text behind it: never
   // "auth: …" in the middle of a sentence (Toni, 2026-12-16).
-  const worded = code != null ? CODE_REASON_KEYS[code] : undefined;
+  const worded = neverSent(err)
+    ? 'dialogs.event.writeError.reason.code.unreached'
+    : code != null
+      ? CODE_REASON_KEYS[code]
+      : undefined;
   if (worded) {
     const detail = errorMessageText(err).trim();
     return detail === '' ? t(worded) : `${t(worded)} (${detail})`;

@@ -339,7 +339,8 @@ reaches through `series_steps::Provider`:
   meeting has the same id.
 - **What a write reads first turned no write down.** Its 403 is a sign-in
   failure, as for every read, and any other status a write would read as a
-  refusal is a protocol error (`api::read_before_write`). "Not found" for the
+  refusal is a protocol error (`api::read_before_write`). Where its answer was
+  lost, the write is unreached: it was never sent. "Not found" for the
   calendars, the task lists or the account's own address is not the event's,
   which a delete takes for done (`api::account_read`). A token endpoint that
   refuses the renewal (400, 401, 403) is a sign-in failure too, a throttled one

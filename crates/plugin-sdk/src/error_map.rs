@@ -34,9 +34,8 @@ pub fn cal_error_to_response(err: CalError) -> PluginCallResult {
 /// to. One that says more than its kind stays as it is, so the host and the
 /// shells read its facts: a busy token endpoint says the provider is busy,
 /// not "sign in again" (decision 270). Anything else is a refused sign-in
-/// that reads `prefix: error`, a token endpoint never reached too: until
-/// stage 4 it is a network error to every surface (G9), and a sign-in says
-/// one as `prefix: network error: …`.
+/// that reads `prefix: error`, a token endpoint never reached too: nothing
+/// waits for a sign-in, which says it as `prefix: network error: …`.
 pub fn auth_error(prefix: &str, err: CalError) -> CalError {
     if err.has_facts() && err.class() != ErrorClass::Unreached {
         err
@@ -279,7 +278,7 @@ mod tests {
             CalError::Authentication(m)
                 if m == "Google exchange: authentication failed: invalid_grant"
         ));
-        // A token endpoint never reached is a network error until stage 4.
+        // A token endpoint never reached is a refused sign-in too.
         let never_sent = CalError::unreached("connection refused");
         let said = auth_error("Google exchange", never_sent);
         assert!(matches!(

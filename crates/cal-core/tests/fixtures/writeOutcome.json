@@ -432,7 +432,7 @@
       "code": "invalid_input"
     }
   ],
-  "_doc_landed": "Whether a failed write changed anything at the provider (cal_core::Error::landed; the shells read it through `shellErrorRead`): `never` for a refusal or a refusing kind, `partly` for a save that stands in part, else `maybe`; a request never sent (class `unreached`) reads as `network` and `maybe` until stage 4 (G9). Other columns as in `rows`.",
+  "_doc_landed": "Whether a failed write changed anything at the provider (cal_core::Error::landed; the shells read it through `shellErrorRead`): `never` for a refusal, a refusing kind or a request never sent (class `unreached`), `partly` for a save that stands in part, else `maybe`. Other columns as in `rows`.",
   "landed": [
     {
       "log": "connection reset",
@@ -695,7 +695,7 @@
       },
       "wire": "{\"class\":\"unreached\",\"detail\":\"connection refused\"}",
       "code": "network",
-      "landed": "maybe"
+      "landed": "never"
     },
     {
       "log": "disk full",

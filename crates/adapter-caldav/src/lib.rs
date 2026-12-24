@@ -884,11 +884,7 @@ impl CaldavAdapter {
 
     /// The account's calendar-user addresses; see [`Self::discovery_with_scheduling`].
     async fn own_identity(&self) -> CoreResult<OwnIdentity> {
-        let discovery = self.discovery_with_scheduling().await?;
-        Ok(OwnIdentity::from_hrefs(
-            &discovery.calendar_user_hrefs,
-            &discovery.principal_url,
-        ))
+        Ok(identity_of(&self.discovery_with_scheduling().await?))
     }
 
     /// Discovery, with a scheduling probe that failed for a reason that may
@@ -927,6 +923,23 @@ impl CaldavAdapter {
             *self.calendars_cache.lock().expect("poison") = None;
         }
         Ok(fresh)
+    }
+
+    /// [`Self::discovery_with_scheduling`] for an answer to an invitation or
+    /// from a guest, which needs the account's addresses: while the server does
+    /// not answer for them, it is refused as [`Self::write_ctx`] refuses a
+    /// write that invites.
+    async fn discovery_to_answer(&self) -> CoreResult<discovery::Discovery> {
+        let discovery = self.discover().await.map_err(account_read)?;
+        if !discovery.scheduling_probe_failed {
+            return Ok(discovery);
+        }
+        match self.discovery_with_scheduling().await {
+            Err(err) if !err.is_provider_busy() => {
+                Err(to_write_error(scheduling::identity_unknown()))
+            }
+            answer => answer,
+        }
     }
 
     /// What a write needs to know about the account on this server. The
@@ -1041,6 +1054,11 @@ fn without_mailto(address: &str) -> &str {
         .unwrap_or(address)
 }
 
+/// The calendar-user addresses `discovery` found for the account.
+fn identity_of(discovery: &discovery::Discovery) -> OwnIdentity {
+    OwnIdentity::from_hrefs(&discovery.calendar_user_hrefs, &discovery.principal_url)
+}
+
 /// The address an answer to an invitation is given for.
 fn answering_address(discovery: &discovery::Discovery) -> CoreResult<&str> {
     let address = discovery.calendar_user_address.as_deref();
@@ -1064,12 +1082,9 @@ pub(crate) fn busy_detail(err: &CaldavError) -> Option<cal_core::BusyDetail> {
 
 /// Whether a write's failure leaves it unsure — it may have landed — as the
 /// shells read it (`cal_core::Error::never_landed`): a walk keeps such an
-/// answer past whatever a later calendar says (277). A request that never
-/// left its device leaves nothing unsure.
+/// answer past whatever a later calendar says (277).
 pub(crate) fn may_have_landed(err: &CaldavError) -> bool {
-    busy_detail(err).is_none()
-        && !matches!(err, CaldavError::Unreached(_))
-        && !to_write_error(err.clone()).never_landed()
+    busy_detail(err).is_none() && !to_write_error(err.clone()).never_landed()
 }
 
 /// Translate a CalDAV-specific error into the shared `cal_core::Error`
@@ -1310,7 +1325,7 @@ impl CalendarFeature for CaldavAdapter {
     ) -> CoreResult<bool> {
         let calendar = Url::parse(&meeting.calendar_id)
             .map_err(|err| CoreError::InvalidInput(err.to_string()))?;
-        let own = self.own_identity().await?;
+        let own = identity_of(&self.discovery_to_answer().await?);
         events::record_guest_answer(
             &self.http,
             &calendar,
@@ -1546,7 +1561,7 @@ impl CalendarFeature for CaldavAdapter {
         // and any base URL (scheme+host) — the event id's encoded href
         // supplies the resource path. RFC 6638 servers (iCloud) emit the
         // iTIP REPLY automatically when we PUT the PARTSTAT change.
-        let discovery = self.discovery_with_scheduling().await?;
+        let discovery = self.discovery_to_answer().await?;
         let self_email = answering_address(&discovery)?;
         events::respond_to_event(
             &self.http,
@@ -1571,9 +1586,9 @@ impl CalendarFeature for CaldavAdapter {
         status: AttendeeStatus,
         send_response: bool,
     ) -> CoreResult<()> {
-        let discovery = self.discovery_with_scheduling().await?;
+        let discovery = self.discovery_to_answer().await?;
         let self_email = answering_address(&discovery)?;
-        let own = OwnIdentity::from_hrefs(&discovery.calendar_user_hrefs, &discovery.principal_url);
+        let own = identity_of(&discovery);
         let answered = events::respond_to_occurrence(
             &self.http,
             &discovery.dav_root,
@@ -2424,8 +2439,9 @@ mod tests {
         // there is none.
         let accepted = AttendeeStatus::Accepted;
         let answer = adapter.respond_to_event("/calendars/alice/work/m.ics|m", accepted, true);
-        let err = answer.await.unwrap_err();
-        assert_eq!(err.class(), cal_core::ErrorClass::Unreached, "{err:?}");
+        refused(answer.await.unwrap_err());
+        let answer = adapter.record_guest_answer(&by_file, "bob@example.com", accepted, None);
+        refused(answer.await.unwrap_err());
         put.assert_async().await;
     }
 

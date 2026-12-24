@@ -1937,11 +1937,12 @@ mod create_error_tests {
             assert!(core.is_provider_busy(), "{core:?}");
             assert_eq!(core.message(), format!("provider-busy: {word}"));
         }
-        // Never sent: unreached, a network error to every shell until
-        // stage 4 (G9), nothing that may stand.
+        // Never sent: unreached, under a network error's code, nothing that
+        // may stand.
         let core = to_write_error(EwsError::Unreached("refused".into()));
         assert_eq!(core.class(), cal_core::ErrorClass::Unreached, "{core:?}");
         assert_eq!(core.code(), "network");
+        assert!(core.never_landed());
         assert_eq!(core.facts().and_then(|facts| facts.leftover), None);
         // Never built: it would fail again, a plain network error (§4.3).
         let core = to_write_error(EwsError::NotBuilt("relative URL without a base".into()));

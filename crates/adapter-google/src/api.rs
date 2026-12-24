@@ -392,9 +392,11 @@ fn not_renewed(err: GoogleError) -> GoogleError {
 /// Google did not turn the change down, which never got there: a 403 is a
 /// sign-in failure, as for every read, and is said as a 401, since a write's
 /// own 403 is the server's refusal (F7, DESIGN-write-operations.md §10). Any
-/// other status a write reads as one is an answer Aperio did not expect.
+/// other status a write reads as one is an answer Aperio did not expect. Where
+/// the read's own answer was lost, the change was never sent.
 pub(crate) fn read_before_write(err: GoogleError) -> GoogleError {
     match err {
+        GoogleError::Network(message) => GoogleError::Unreached(message),
         GoogleError::Http {
             status: 403,
             message,
@@ -1960,9 +1962,8 @@ mod tests {
 
     /// A raw request Google answered 401 whose sign-in could not be renewed
     /// for any reason but a refusal or a throttle was not carried out: it is
-    /// unreached, which the core keeps as `ErrorClass::Unreached` (stage 4
-    /// decides whether such a request is sent again, DESIGN-write-operations.md
-    /// §4.3).
+    /// unreached, so nothing was changed and the queue may send it again
+    /// (DESIGN-write-operations.md §4.3).
     #[tokio::test]
     async fn a_raw_request_whose_sign_in_fails_was_not_carried_out() {
         let mut server = mockito::Server::new_async().await;
@@ -1992,8 +1993,7 @@ mod tests {
     }
 
     /// Any write Google answered 401 whose token endpoint cannot be reached
-    /// was sent, but not carried out: unreached, as the raw request's is
-    /// (stage 4 checks it against §4.3, point 3).
+    /// was sent, but not carried out: unreached, as the raw request's is.
     #[tokio::test]
     async fn a_write_whose_sign_in_cannot_be_renewed_was_not_carried_out() {
         let mut server = mockito::Server::new_async().await;
@@ -2042,6 +2042,17 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(err, GoogleError::Unreached(_)), "{err:?}");
+    }
+
+    /// The answer to a read that a write waits for got lost: the write was
+    /// never sent, whatever became of the read.
+    #[test]
+    fn a_lost_read_before_a_write_changed_nothing() {
+        for read in [read_before_write, account_read] {
+            let err = read(GoogleError::Network("timed out".into()));
+            assert!(matches!(&err, GoogleError::Unreached(m) if m == "timed out"));
+            assert_eq!(crate::to_write_error(err).landed(), cal_core::Landed::Never);
+        }
     }
 
     fn fixture_state(server_url: &str) -> ApiState {

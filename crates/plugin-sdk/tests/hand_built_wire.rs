@@ -371,7 +371,7 @@ async fn a_hand_written_meeting_and_sync_error_take_the_kind_they_name() {
 /// host does not know takes the kind the status names: with facts, a sign-in
 /// or a discovery hands it on as that core error; without, it keeps its text
 /// under the status the plugin gave. Any fact counts, not only a busy one; a
-/// request never sent keeps its text (G9).
+/// request never sent keeps its text.
 #[tokio::test]
 async fn a_hand_written_hook_failure_names_the_kind_it_names() {
     let manager = manager();
