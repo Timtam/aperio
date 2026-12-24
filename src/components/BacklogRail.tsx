@@ -17,6 +17,7 @@ import {
   effortSizeModifier,
   effortSuffix,
   isTaskDeferred,
+  pendingSuffix,
   priorityMarker,
   priorityRank,
   prioritySuffix,
@@ -52,6 +53,7 @@ import { useTaskDeleteRequest } from '../state/useTaskDeleteRequest';
 import { useTasks } from '../state/useTasks';
 import { useCurrentDayKey } from '../hooks/useCurrentDayKey';
 import { backlogSectionNames } from '../intl/backlogSections';
+import { PendingGlyph } from './PendingGlyph';
 
 /** Parse a `YYYY-MM-DD` day key into a LOCAL Date (no UTC drift). */
 function parseDayKey(key: string): Date {
@@ -645,7 +647,8 @@ export function BacklogList({
           (parentTitle
             ? t('views.tasks.subtaskParent', { parent: parentTitle })
             : '') +
-          effortSuffix(t, task.effort)
+          effortSuffix(t, task.effort) +
+          pendingSuffix(t, task)
         }
         className={
           'backlog-rail__chip' +
@@ -673,6 +676,7 @@ export function BacklogList({
       >
         <span className="backlog-rail__chip-main">
           <span className="backlog-rail__chip-title">{task.title}</span>
+          <PendingGlyph task={task} />
           {priorityGlyph && (
             <span
               className="backlog-rail__chip-priority"

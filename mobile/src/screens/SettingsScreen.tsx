@@ -1,12 +1,16 @@
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { pendingButtonName } from '@aperio/shared';
+
 import type { RootStackScreenProps } from '../navigation/types';
+import { usePendingChanges } from '../state/pendingChanges';
 import { useThemedStyles, type ThemeColors } from '../theme';
 
 // Settings hub — the app-config home (the SettingsTab stack root). A clean list
 // of destinations only: General (language / week start / sounds), Tasks,
-// Calendars, Task lists, Accounts, Contacts, Sync, Reminders, Colour labels,
+// Calendars, Task lists, Accounts, Contacts, Pending changes (with how many wait),
+// Sync, Reminders, Colour labels,
 // Logs, Feedback. The actual controls live on the pushed sub-screens. Calendars / Task
 // lists cross-navigate to the same catalog screens the Calendar / Tasks tabs use
 // (tap an item → its editor, where per-calendar default reminders + sound and
@@ -19,6 +23,7 @@ export default function SettingsScreen({
 }: RootStackScreenProps<'Settings'>) {
   const { t } = useTranslation();
   const styles = useThemedStyles(makeStyles);
+  const pending = pendingButtonName(usePendingChanges().list, t);
   return (
     <ScrollView
       style={styles.screen}
@@ -75,6 +80,14 @@ export default function SettingsScreen({
           style={({ pressed }) => [styles.link, pressed && styles.pressed]}
         >
           <Text style={styles.linkText}>{t('dialogs.settings.tabs.contacts')}</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={pending}
+          onPress={() => navigation.navigate('PendingChanges')}
+          style={({ pressed }) => [styles.link, pressed && styles.pressed]}
+        >
+          <Text style={styles.linkText}>{pending}</Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"

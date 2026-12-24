@@ -24,6 +24,7 @@ import {
   DONE_GROUP_ID,
   effortSizeModifier,
   effortSuffix,
+  pendingSuffix,
   prioritySuffix,
   statusI18nKey,
   statusMarker,
@@ -64,6 +65,7 @@ import {
 } from '../state/taskToggle';
 import { useTasks } from '../state/useTasks';
 import { MagicTapView } from '../components/MagicTapView';
+import { PendingGlyph } from '../components/PendingGlyph';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { chrome } from '../theme/uiScale';
 import type { RootStackScreenProps } from '../navigation/types';
@@ -707,9 +709,8 @@ export default function TasksScreen({
     // A bound colour is meaningless to a screen reader as a colour, so announce
     // its label NAME instead — only the task's OWN explicit label is named (an
     // inherited section/list tint is a grouping cue, not a per-task signal).
-    return colourName
-      ? `${base}${t('mobile.colorLabelSuffix', { name: colourName })}`
-      : base;
+    const colour = colourName ? t('mobile.colorLabelSuffix', { name: colourName }) : '';
+    return base + colour + pendingSuffix(tr, task);
   };
 
   const renderHeader = (entry: Entry) => {
@@ -868,6 +869,7 @@ export default function TasksScreen({
             style={[styles.taskTitle, done && styles.taskTitleDone]}
             importantForAccessibility="no"
           >
+            <PendingGlyph task={task} />
             {task.title}
           </Text>
           <Text style={styles.taskMeta} importantForAccessibility="no">

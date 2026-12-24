@@ -35,7 +35,7 @@ pub const MINIMIZE_TO_TRAY_PREF: &str = "window.minimizeToTray";
 /// minimized"; only an explicit `"false"` opts out.
 pub const AUTOSTART_MINIMIZED_PREF: &str = "window.autostartMinimized";
 
-const MAIN_WINDOW: &str = "main";
+pub const MAIN_WINDOW: &str = "main";
 
 /// Whether a system tray is present, plus the live tray handle kept alive
 /// for the app's lifetime (dropping the [`TrayIcon`] removes it from the
@@ -102,7 +102,7 @@ fn try_build(app: &AppHandle) -> tauri::Result<(TrayIcon<Wry>, MenuItem<Wry>, Me
             // `app.exit` raises RunEvent::ExitRequested, so the app-exit
             // sync push (in `run()`'s run-loop) flushes pending changes here
             // too — no special handling needed.
-            "tray-quit" => app.exit(0),
+            "tray-quit" if crate::quit::may_quit(app) => app.exit(0),
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {

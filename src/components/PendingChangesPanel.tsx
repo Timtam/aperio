@@ -1,0 +1,395 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { listen } from '@tauri-apps/api/event';
+import { useTranslation } from 'react-i18next';
+import {
+  accountOfChange,
+  decidedMineSentence,
+  parseDayKey,
+  pendingAccountState,
+  pendingActions,
+  pendingCannotKeep,
+  pendingDiscardMessage,
+  pendingGroups,
+  pendingParts,
+  pendingStateText,
+  pendingSummary,
+  retriedSentence,
+  standsNowSentence,
+  writeErrorMessage,
+  type PendingActions,
+  type PendingWords,
+} from '@aperio/shared';
+
+import { useAnnouncer } from '../a11y/announcerContext';
+import { FocusableNote } from '../a11y/FocusableNote';
+import {
+  decidePendingChange,
+  discardPendingChange,
+  listAccounts,
+  pausePendingChanges,
+  pendingChanges,
+  retryPendingChange,
+} from '../api/client';
+import type { Account, PendingAccount, PendingChange, PendingChanges } from '../api/types';
+import { useDateFormat } from '../intl/dateFormat';
+import { useCalendarStore } from '../state/calendarStoreContext';
+import { useDialogState } from '../state/dialogStateContext';
+import { useTaskCascadeEnabled } from '../state/taskCascadeContext';
+import { ConfirmDialog } from './ConfirmDialog';
+import { SettingsSelectorDetail } from './SettingsSelectorDetail';
+import { readTaskNow } from './silentTaskBatch';
+
+/** Module scope so the memos inside the shared selector stay stable. */
+const changeId = (change: PendingChange): string => change.id;
+
+/** Where the list opens: the entry last looked at, since opening its task
+ *  unmounts the settings, or the one beside an entry you took out. */
+let opensAt: string | null = null;
+const rememberEntry = (id: string | null) => {
+  if (id != null) opensAt = id;
+};
+
+/** What is being done, and with which entry or account. */
+interface Acting {
+  id: string;
+  /** What the entry offered when its button was pressed. The button stays until
+   *  that is over, also where the change is on its way meanwhile and offers less:
+   *  it holds the focus. */
+  can?: PendingActions;
+  /** It is being sent. */
+  sending?: boolean;
+}
+
+/**
+ * Settings → Pending changes: what has not reached its provider yet, what needs
+ * your decision, and the last changes that arrived
+ * (`DESIGN-write-operations.md` §9.4.7).
+ *
+ * The rules are the core's, and the words are shared with the phone
+ * (`shared/pendingChanges.ts`); this page only lays them out. One listbox, in
+ * which each entry's name says what it does, where it stands and when it goes;
+ * its detail holds the sentences and the buttons. The list follows the changes
+ * by itself, so a button can vanish while the focus is on it: the focus then
+ * goes to the list, or to the first line once that is empty.
+ */
+export function PendingChangesPanel() {
+  const { t, i18n } = useTranslation();
+  const announce = useAnnouncer();
+  const fmt = useDateFormat();
+  const { colorLabels, sectionsByList } = useCalendarStore();
+  const { openTaskDialog } = useDialogState();
+  const { priorityScale } = useTaskCascadeEnabled();
+
+  const [list, setList] = useState<PendingChanges | null>(null);
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [acting, setActing] = useState<Acting | null>(null);
+  const [discarding, setDiscarding] = useState<PendingChange | null>(null);
+
+  const panelRef = useRef<HTMLDivElement>(null);
+  const introRef = useRef<HTMLParagraphElement>(null);
+  const loads = useRef(0);
+  /** The newest read. */
+  const latest = useRef<Promise<void>>(Promise.resolve());
+
+  /** The list as last read, for what an action says once it is over. */
+  const listNow = useRef<PendingChanges | null>(null);
+
+  const read = useCallback(async () => {
+    const mine = ++loads.current;
+    try {
+      const [changes, known] = await Promise.all([pendingChanges(), listAccounts(i18n.language)]);
+      if (mine !== loads.current) return;
+      listNow.current = changes;
+      setList(changes);
+      setAccounts(known);
+      setLoadError(null);
+    } catch (err) {
+      if (mine !== loads.current) return;
+      console.warn('listing the pending changes failed', err);
+      setLoadError(t('pendingChanges.loadError', { reason: writeErrorMessage(err, t) }));
+    }
+  }, [i18n.language, t]);
+  /** Read the list again. Where a later read overtakes this one, it is over once
+   *  that is. */
+  const load = useCallback(async () => {
+    latest.current = read();
+    let waited: Promise<void>;
+    do {
+      waited = latest.current;
+      await waited;
+    } while (waited !== latest.current);
+  }, [read]);
+
+  useEffect(() => {
+    void load();
+    let unlisten: (() => void) | undefined;
+    let gone = false;
+    listen('pending-changes', () => void load())
+      .then((stop) => {
+        if (gone) stop();
+        else unlisten = stop;
+      })
+      .catch((err) => console.warn('pending-changes listen failed', err));
+    return () => {
+      gone = true;
+      unlisten?.();
+      // A read still on its way belongs to nobody.
+      loads.current += 1;
+    };
+  }, [load]);
+
+  // The list follows the changes by itself, and the button in use goes with its
+  // entry, also while the question opened from it stands before it. The browser
+  // then leaves the focus on the page's body, where a screen reader drops out of
+  // the dialog.
+  const focusWithin = useRef(false);
+  useEffect(() => {
+    // Behind the question's own return of the focus.
+    queueMicrotask(() => {
+      if (!focusWithin.current) return;
+      const at = document.activeElement;
+      if (at != null && at !== document.body) return;
+      const listbox = panelRef.current?.querySelector<HTMLElement>('[role="listbox"]');
+      (listbox ?? introRef.current)?.focus({ preventScroll: true });
+    });
+  }, [list, discarding, acting]);
+
+  const words = useMemo<PendingWords>(() => {
+    const isToday = (at: Date) => at.toDateString() === new Date().toDateString();
+    return {
+      t,
+      language: i18n.language,
+      moment: (ms) => {
+        const at = new Date(ms);
+        return fmt.format(at, isToday(at) ? 'p' : 'PPp');
+      },
+      day: (key) => {
+        const day = parseDayKey(key);
+        return day ? fmt.format(day, 'PPP') : key;
+      },
+      scale: priorityScale,
+      names: {
+        section: (id) =>
+          Object.values(sectionsByList)
+            .flat()
+            .find((section) => section.id === id)?.name,
+        colour: (id) => colorLabels.find((label) => label.id === id)?.name,
+      },
+    };
+  }, [colorLabels, fmt, i18n.language, priorityScale, sectionsByList, t]);
+
+  const groups = useMemo(() => (list ? pendingGroups(list, accounts) : []), [accounts, list]);
+
+  /** Do something with an entry or an account, show what is there afterwards, and
+   *  say how it went: `work` answers with the sentence, made from that list. */
+  const act = useCallback(
+    async (
+      on: Acting,
+      work: () => Promise<((now: PendingChanges | null) => string) | null>,
+    ) => {
+      setActing(on);
+      try {
+        const say = await work();
+        await load();
+        if (say) announce(say(listNow.current));
+      } catch (err) {
+        console.warn('a pending change could not be handled', err);
+        await load();
+        announce(t('pendingChanges.failed', { reason: writeErrorMessage(err, t) }), 'assertive');
+      } finally {
+        setActing(null);
+      }
+    },
+    [announce, load, t],
+  );
+
+  /** `change` with the buttons it has now. */
+  const on = (change: PendingChange): Acting => ({
+    id: change.id,
+    can: pendingActions(change),
+  });
+  const retry = (change: PendingChange) => {
+    announce(t('pendingChanges.retrying'));
+    void act({ ...on(change), sending: true }, async () => {
+      const after = await retryPendingChange(change.id);
+      return () => retriedSentence(after, words);
+    });
+  };
+  /** The entry goes: the list stands on its neighbour then. */
+  const leaving = (change: PendingChange) => {
+    const ids = groups.flatMap((group) => group.items.map(changeId));
+    const at = ids.indexOf(change.id);
+    opensAt = ids[at + 1] ?? ids[at - 1] ?? null;
+  };
+  const discard = (change: PendingChange, said: string) =>
+    void act(on(change), async () => {
+      leaving(change);
+      const done = await discardPendingChange(change.id);
+      return (now) => (done ? t(said) : standsNowSentence(change.id, now, words));
+    });
+  const decide = (change: PendingChange, mine: boolean) =>
+    void act(on(change), async () => {
+      if (!mine) leaving(change);
+      const done = await decidePendingChange(change.id, mine);
+      return (now) => {
+        if (!done) return standsNowSentence(change.id, now, words);
+        return mine
+          ? decidedMineSentence(change.id, now, words)
+          : t('pendingChanges.decidedTheirs');
+      };
+    });
+  const openTask = (change: PendingChange) =>
+    void act(on(change), async () => {
+      const task =
+        change.task_id && (await readTaskNow({ id: change.task_id, list_id: change.list_id }));
+      if (!task) return () => t('pendingChanges.taskGone');
+      openTaskDialog(task);
+      return null;
+    });
+  const pause = (account: PendingAccount, name: string) =>
+    void act({ id: account.account_id }, async () => {
+      await pausePendingChanges(account.account_id, !account.paused);
+      const said = account.paused ? 'resumedNow' : 'pausedNow';
+      return () => t(`pendingChanges.account.${said}`, { account: name });
+    });
+
+  /** A button that stays where it is while something is being done: disabled for
+   *  real, it would drop the focus. */
+  const button = (label: string, onPress: () => void) => (
+    <button
+      type="button"
+      aria-disabled={acting !== null}
+      onClick={() => {
+        if (acting === null) onPress();
+      }}
+    >
+      {label}
+    </button>
+  );
+
+  const nameOf = (id: string) =>
+    accounts.find((account) => account.id === id)?.display_name ??
+    list?.changes.find((change) => change.account_id === id)?.account_name ??
+    id;
+
+  return (
+    <div
+      className="settings-panel"
+      ref={panelRef}
+      onFocus={() => {
+        focusWithin.current = true;
+      }}
+      onBlur={(e) => {
+        // Without a target the window lost the focus, or the element is gone.
+        const to = e.relatedTarget;
+        if (to instanceof Node && !e.currentTarget.contains(to)) focusWithin.current = false;
+      }}
+    >
+      <h3>{t('pendingChanges.title')}</h3>
+      <FocusableNote ref={introRef} className="form__hint">
+        {t('pendingChanges.intro')}
+      </FocusableNote>
+      {loadError && <FocusableNote className="form__error">{loadError}</FocusableNote>}
+      {list == null ? (
+        !loadError && (
+          <FocusableNote className="form__hint">{t('pendingChanges.loading')}</FocusableNote>
+        )
+      ) : list.changes.length === 0 ? (
+        <FocusableNote className="form__hint">{t('pendingChanges.empty')}</FocusableNote>
+      ) : (
+        <SettingsSelectorDetail<PendingChange>
+          groups={groups}
+          getItemId={changeId}
+          getItemName={(change) => change.title}
+          getItemSummary={(change) =>
+            pendingSummary(change, accountOfChange(list, change), words)
+          }
+          getItemBadge={(change) => pendingSummary(change, accountOfChange(list, change), words)}
+          preferredItemId={opensAt}
+          onSelectionChange={rememberEntry}
+          selectorLabel={t('pendingChanges.listLabel')}
+          optionLabel={({ account, name, summary }) =>
+            t('pendingChanges.optionLabel', { account, name, summary })
+          }
+          detailHeading={({ name }) => name}
+          detailHeadingLevel={4}
+          renderDetail={(change) => {
+            const now = acting?.id === change.id ? acting : null;
+            const can = now?.can ?? pendingActions(change);
+            const parts = pendingParts(change, words);
+            const cannotKeep = pendingCannotKeep(change, t);
+            return (
+              <>
+                <FocusableNote>
+                  {now?.sending
+                    ? t('pendingChanges.retrying')
+                    : pendingStateText(change, accountOfChange(list, change), words)}
+                </FocusableNote>
+                {parts.length > 0 && (
+                  <FocusableNote className="pending-panel__parts">{parts.join('\n')}</FocusableNote>
+                )}
+                {cannotKeep && <FocusableNote>{cannotKeep}</FocusableNote>}
+                <div className="settings-panel__actions">
+                  {can.retry && button(t('pendingChanges.retry'), () => retry(change))}
+                  {can.keepMine &&
+                    button(
+                      t(
+                        change.kind === 'delete_task'
+                          ? 'pendingChanges.deleteAnyway'
+                          : 'pendingChanges.keepMine',
+                      ),
+                      () => decide(change, true),
+                    )}
+                  {can.decide &&
+                    button(t('pendingChanges.keepTheirs'), () => decide(change, false))}
+                  {can.open && button(t('pendingChanges.open'), () => openTask(change))}
+                  {can.discard && button(t('pendingChanges.discard'), () => setDiscarding(change))}
+                  {can.remove &&
+                    button(t('pendingChanges.remove'), () =>
+                      discard(change, 'pendingChanges.removed'),
+                    )}
+                </div>
+              </>
+            );
+          }}
+        />
+      )}
+
+      {list != null && list.accounts.length > 0 && (
+        <section aria-label={t('pendingChanges.account.heading')}>
+          <h4>{t('pendingChanges.account.heading')}</h4>
+          {list.accounts.map((account) => {
+            const name = nameOf(account.account_id);
+            const state = pendingAccountState(account, words);
+            return (
+              <div key={account.account_id} className="settings-panel">
+                {state && <FocusableNote>{`${name}: ${state}`}</FocusableNote>}
+                {button(
+                  t(
+                    account.paused
+                      ? 'pendingChanges.account.resume'
+                      : 'pendingChanges.account.pause',
+                    { account: name },
+                  ),
+                  () => pause(account, name),
+                )}
+              </div>
+            );
+          })}
+        </section>
+      )}
+
+      <ConfirmDialog
+        isOpen={discarding !== null}
+        onClose={() => setDiscarding(null)}
+        onConfirm={() => {
+          if (discarding) discard(discarding, 'pendingChanges.discarded');
+        }}
+        title={t('pendingChanges.discardTitle')}
+        message={discarding ? pendingDiscardMessage(discarding, t) : ''}
+        confirmLabel={t('pendingChanges.discard')}
+      />
+    </div>
+  );
+}

@@ -28,6 +28,7 @@ import {
   effortSuffix,
   isImportantPriority,
   normalPriority,
+  pendingSuffix,
   prioritySuffix,
   readErrorMessage,
   statusI18nKey,
@@ -51,6 +52,7 @@ import {
 } from '../state/taskToggle';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { showSaid } from '../a11y/said';
+import { PendingGlyph } from './PendingGlyph';
 
 // In-editor subtask management — the RN port of the desktop TaskDialog's
 // subtasks fieldset (edit mode). Mutations apply IMMEDIATELY (not staged with
@@ -424,7 +426,9 @@ export function SubtaskSection({
                     title: sub.title,
                     state: t(statusI18nKey(sub.status)),
                     priority: prioritySuffix(t, sub.priority, priorityScale),
-                  }) + effortSuffix(t, sub.effort)
+                  }) +
+                  effortSuffix(t, sub.effort) +
+                  pendingSuffix(t, sub)
                 }
                 accessibilityHint={t('mobile.subtaskRowHint')}
                 accessibilityActions={actions}
@@ -436,6 +440,7 @@ export function SubtaskSection({
                   {statusMarker(sub.status)}
                 </Text>
                 <Text style={styles.rowTitle} importantForAccessibility="no">
+                  <PendingGlyph task={sub} />
                   {sub.title}
                 </Text>
               </Pressable>

@@ -10,9 +10,22 @@ import i18n from '../i18n';
 
 const de = i18n.getFixedT('de') as unknown as (key: string, vars?: Record<string, unknown>) => string;
 const en = i18n.getFixedT('en') as unknown as (key: string, vars?: Record<string, unknown>) => string;
-const timed = (t: typeof de, language: string) => ({ allDay: false, t, language });
+const timed = (t: typeof de, language: string) => ({
+  mode: 'event' as const,
+  allDay: false,
+  t,
+  language,
+});
 
 describe('reminderPhrase', () => {
+  it('counts a task\'s from when it is due', () => {
+    const say = (minutes_before: number) =>
+      reminderPhrase({ type: 'relative', minutes_before }, { ...timed(de, 'de'), mode: 'task' });
+    expect(say(15)).toBe('15 Minuten vor Fälligkeit');
+    expect(say(0)).toBe('Bei Fälligkeit');
+    expect(say(-15)).toBe('15 Minuten nach Fälligkeit');
+  });
+
   it('counts from the start in the largest whole unit', () => {
     const say = (minutes_before: number) =>
       reminderPhrase({ type: 'relative', minutes_before }, timed(de, 'de'));
@@ -37,7 +50,7 @@ describe('reminderPhrase', () => {
 
   it("reads an all-day appointment's row as a day and a time", () => {
     const say = (minutes_before: number) =>
-      reminderPhrase({ type: 'relative', minutes_before }, { allDay: true, t: de, language: 'de' });
+      reminderPhrase({ type: 'relative', minutes_before }, { ...timed(de, 'de'), allDay: true });
     expect(say(0)).toBe('Am Tag selbst, zur Tagesstart-Uhrzeit');
     expect(say(1440)).toBe('1 Tag vorher, zur Tagesstart-Uhrzeit');
     // The day before at 18:00: six hours before midnight.

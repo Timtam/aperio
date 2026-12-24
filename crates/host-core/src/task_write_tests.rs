@@ -556,7 +556,7 @@ async fn a_save_behind_a_lost_answer_waits_and_says_so() {
         drop(turn);
     });
     let saved = saved.unwrap();
-    assert_eq!(saved.pending, Some(PendingMark::NotSent));
+    assert_eq!(saved.pending, Some(PendingMark::Unconfirmed));
     assert_eq!(saved.title, "Bins out, both");
     assert_eq!(provider.updated.lock().unwrap().len(), 0);
     assert_eq!(f.heard(), ["written L1", "changed"]);

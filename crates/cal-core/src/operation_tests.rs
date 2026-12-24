@@ -30,7 +30,7 @@ fn a_task_says_what_its_change_waits_for() {
     use OperationState::*;
     let said = [
         (EditTask, Waiting, Some(PendingMark::NotSent)),
-        (EditTask, Sending, Some(PendingMark::NotSent)),
+        (EditTask, Sending, Some(PendingMark::Unconfirmed)),
         (DeleteTask, Waiting, Some(PendingMark::Deleting)),
         (DeleteTask, Sending, Some(PendingMark::Deleting)),
         (EditTask, Question, Some(PendingMark::Question)),
@@ -41,8 +41,12 @@ fn a_task_says_what_its_change_waits_for() {
         (EditTask, Landed, None),
     ];
     for (kind, state, mark) in said {
-        assert_eq!(pending_mark(kind, state), mark, "{kind:?} {state:?}");
+        assert_eq!(pending_mark(kind, state, false), mark, "{kind:?} {state:?}");
     }
+    // A request that may have arrived: "not sent" would not be true.
+    let unsure = |kind| pending_mark(kind, Waiting, true);
+    assert_eq!(unsure(EditTask), Some(PendingMark::Unconfirmed));
+    assert_eq!(unsure(DeleteTask), Some(PendingMark::Deleting));
 }
 
 #[test]

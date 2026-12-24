@@ -77,6 +77,11 @@ const invokeMock = vi.hoisted(() =>
         return Promise.resolve(CALDAV_SPEC);
       case 'get_user_pref':
         return Promise.resolve(null);
+      case 'pending_changes':
+        return Promise.resolve({
+          accounts: [],
+          changes: [aChange({ account_id: 'acc-1' })],
+        });
       default:
         return Promise.resolve(null);
     }
@@ -107,6 +112,7 @@ vi.mock('../state/useRefreshErrors', () => ({
 }));
 
 import { AccountsPanel } from './AccountsPanel';
+import { aChange } from '../testing/pendingChanges';
 
 afterEach(() => {
   document.body.innerHTML = '';
@@ -164,5 +170,22 @@ describe('AccountsPanel edit button', () => {
     // Drain the trailing async work (device-local pref seeding etc.) so
     // no state update lands outside act after the last assertion.
     await act(async () => {});
+  });
+});
+
+/** Removing an account gives up what has not arrived there (E9): the question
+ *  before it says so as it opens. */
+describe('AccountsPanel delete', () => {
+  it('names the changes that have not arrived', async () => {
+    await act(async () => {
+      render(<AccountsPanel />);
+    });
+    const list = await screen.findByRole('listbox');
+    await act(async () => {
+      list.focus();
+      fireEvent.keyDown(list, { key: 'Delete' });
+    });
+    const question = await screen.findByRole('dialog', { name: 'Konto entfernen' });
+    expect(question.textContent).toMatch(/Dort ist noch 1 Änderung nicht angekommen\./);
   });
 });

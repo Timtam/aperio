@@ -49,6 +49,8 @@ import {
   offerOptions,
   offerUsable,
   partlySavedCauseReason,
+  pendingEditorNote,
+  pendingSuffix,
   planAncestorRecompute,
   planStatusCascade,
   prefillTarget,
@@ -108,6 +110,7 @@ import { AssigneePicker } from './AssigneePicker';
 import { ColorLabelSelect } from './ColorLabelSelect';
 import { Modal } from './Modal';
 import { ConfirmDialog } from './ConfirmDialog';
+import { PendingGlyph } from './PendingGlyph';
 import { TitleSuggestBox } from './TitleSuggestBox';
 import {
   rankTaskSuggestions,
@@ -1883,6 +1886,7 @@ export function TaskDialog({
   const title = isEdit
     ? t('dialogs.task.editTitle')
     : t('dialogs.task.newTitle');
+  const pendingNote = task && pendingEditorNote(t, task);
 
   if (notice) {
     return <CloseOnlyNotice title={title} sentence={notice} onClose={onClose} />;
@@ -1898,6 +1902,7 @@ export function TaskDialog({
       dismissOnBackdrop={false}
     >
       <form onSubmit={onSubmit} className="form">
+        {pendingNote && <FocusableNote className="form__hint">{pendingNote}</FocusableNote>}
         <TitleSuggestBox
           label={t('dialogs.task.fields.title')}
           value={form.title}
@@ -2586,7 +2591,9 @@ export function TaskDialog({
                           title: sub.title,
                           state: stateLabel,
                           priority: prioritySuffix(t, sub.priority, priorityScale),
-                        }) + effortSuffix(t, sub.effort)
+                        }) +
+                        effortSuffix(t, sub.effort) +
+                        pendingSuffix(t, sub)
                       }
                       className={
                         'subtasks__row' +
@@ -2625,6 +2632,7 @@ export function TaskDialog({
                             {priorityMarker(sub.priority, priorityScale)}
                           </span>
                         )}
+                        <PendingGlyph task={sub} />
                       </span>
                     </li>
                   );

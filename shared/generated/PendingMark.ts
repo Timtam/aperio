@@ -3,4 +3,4 @@
 /**
  * What a task says about a change of it that has not arrived.
  */
-export type PendingMark = "not_sent" | "deleting" | "question" | "not_saved";
+export type PendingMark = "not_sent" | "unconfirmed" | "deleting" | "question" | "not_saved";

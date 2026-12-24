@@ -365,6 +365,8 @@
       "days_other": "{{count}} days",
       "beforeStart": "{{amount}} before the start",
       "afterStart": "{{amount}} after the start",
+      "beforeDue": "{{amount}} before it is due",
+      "afterDue": "{{amount}} after it is due",
       "beforeEnd": "{{amount}} before the end",
       "afterEnd": "{{amount}} after the end",
       "absolute": "On {{when}}",
@@ -470,6 +472,163 @@
     "bannerBusy": "Some accounts are not updating because a provider is busy. Details are on the Sync screen.",
     "busyHint": "The provider is busy right now and is turning updates away. You do not need to do anything: Aperio tries again the next time it updates, for instance when you open the app again; if the provider named a wait, only once it is over. The warning goes away once an update succeeds.",
     "busyEntry": "The provider is busy."
+  },
+  "pendingChanges": {
+    "title": "Pending changes",
+    "intro": "Changes that have not reached the provider yet, and the last ones that have. Aperio sends them by itself as soon as the provider answers.",
+    "loading": "Loading the pending changes …",
+    "loadError": "The pending changes could not be loaded: {{reason}}",
+    "empty": "Nothing is pending.",
+    "listLabel": "Changes",
+    "optionLabel": "{{account}} › {{name}}, {{summary}}",
+    "mark": {
+      "not_sent": "not sent yet",
+      "unconfirmed": "not confirmed yet",
+      "deleting": "being deleted",
+      "question": "waiting for your decision",
+      "not_saved": "saving failed"
+    },
+    "editor": {
+      "not_sent": "Your last change to this task has not reached the provider yet. You already see it here.",
+      "unconfirmed": "Your last change to this task is not confirmed yet: Aperio is sending it, the provider gave no clear answer, or only part of it is saved. You already see all of it here.",
+      "deleting": "You deleted this task. That has not reached the provider yet.",
+      "question": "A change to this task waits for your decision: in the settings, under “Pending changes”.",
+      "not_saved": "A change to this task was not saved, or only in part. You find the reason in the settings, under “Pending changes”."
+    },
+    "kind": {
+      "edit_task": "edit task",
+      "delete_task": "delete task"
+    },
+    "short": {
+      "waiting": "not sent yet",
+      "unsure": "may have arrived",
+      "partly": "saved only in part",
+      "paused": "paused",
+      "sending": "being sent",
+      "question": "waiting for your decision",
+      "refused": "not saved",
+      "given_up": "given up",
+      "landed": "arrived",
+      "next": "next try {{time}}"
+    },
+    "next": "Next try: {{time}}.",
+    "hold": {
+      "busy": "The provider is busy.",
+      "offline": "The provider cannot be reached.",
+      "sign_in": "The provider wants you to sign in again.",
+      "none": "Aperio is waiting."
+    },
+    "waiting": {
+      "busy": "Not sent yet, because the provider is busy.",
+      "offline": "Not sent yet, because the provider cannot be reached.",
+      "sign_in": "Not sent yet, because the provider wants you to sign in again.",
+      "unsure": "It is not clear whether the last request arrived. Aperio checks before it sends the change again.",
+      "partly": "Only part of it is saved so far. Aperio checks what is missing and sends the rest.",
+      "because": "Not sent yet, because {{reason}}.",
+      "none": "Not sent yet."
+    },
+    "state": {
+      "sending": "Being sent right now.",
+      "paused": "Not sent yet, because you paused this account.",
+      "behindAnother": "Waiting until an earlier change of the same task has arrived.",
+      "refused": "Not saved: the provider refused the change.",
+      "refusedBecause": "Not saved, because {{reason}}.",
+      "partlyBecause": "Saved only in part, because {{reason}}.",
+      "givenUp": "Given up, because the account was removed.",
+      "landed": "Reached the provider: {{time}}."
+    },
+    "question": {
+      "edit": "The task was also changed at the provider since you saved, and the two do not fit together. Which one should count?",
+      "delete": "This task was changed at the provider since you deleted it. Should it be deleted anyway?",
+      "accountChanged": "The settings of the account were changed since you saved. Does this change still belong there?",
+      "missing": "Aperio does not find this task at the provider: it was deleted there, or Aperio has not read it again yet. So your change cannot be sent at the moment.",
+      "unreadable": "Another version of Aperio saved this change. This one cannot read it, and so cannot send it."
+    },
+    "reason": {
+      "serverRefused": "the server refused it",
+      "forbidden": "the provider does not allow it",
+      "unsupported": "the provider does not support it"
+    },
+    "account": {
+      "heading": "Accounts",
+      "paused": "Paused: Aperio sends nothing until you resume the account.",
+      "pause": "Pause {{account}}",
+      "resume": "Resume {{account}}",
+      "pausedNow": "{{account}} is paused.",
+      "resumedNow": "{{account}} goes on."
+    },
+    "part": {
+      "title": "Title",
+      "description": "Description",
+      "status": "Status",
+      "priority": "Priority",
+      "effort": "Effort",
+      "planned": "Planned for",
+      "deadline": "Due by",
+      "deadline-reminder": "Early reminder",
+      "recurrence": "Repeat",
+      "resurface": "Comes back on",
+      "parent": "Parent task",
+      "section": "Section",
+      "color": "Color label",
+      "reminders": "Reminders",
+      "sound": "Sound",
+      "assignees": "Assigned to"
+    },
+    "value": {
+      "none": "nothing",
+      "dayTime": "{{day}}, {{time}}",
+      "dayTimes": "{{day}}, {{time}} to {{end}}",
+      "quoted": "“{{text}}”",
+      "yes": "yes",
+      "no": "no"
+    },
+    "changed": {
+      "here": "{{label}}: changed.",
+      "hereFrom": "{{label}}: was {{from}}, now {{to}}.",
+      "hereAndThere": "{{label}}: changed by you and at the provider.",
+      "both": "{{label}}: was {{from}}, yours {{to}}, at the provider {{now}}.",
+      "there": "{{label}}: changed at the provider.",
+      "thereFrom": "{{label}}: was {{from}}, at the provider {{now}}."
+    },
+    "retry": "Try now",
+    "retrying": "Sending …",
+    "discard": "Discard",
+    "remove": "Remove from the list",
+    "open": "Open task",
+    "keepMine": "Send my change",
+    "deleteAnyway": "Delete anyway",
+    "keepTheirs": "Keep the provider's version",
+    "cannotKeepMine": "Your change can no longer be sent here, because it would complete a repeating task. Keep the provider's version, then complete the task.",
+    "removeAccount_one": "1 change has not arrived there yet. Aperio will then not send it any more; you can still read it under “Pending changes”.",
+    "removeAccount_other": "{{count}} changes have not arrived there yet. Aperio will then not send them any more; you can still read them under “Pending changes”.",
+    "quitTitle": "Quit Aperio anyway?",
+    "quitMessage_one": "1 change has not been fully sent yet. Aperio only goes on with it once you start it again.",
+    "quitMessage_other": "{{count}} changes have not been fully sent yet. Aperio only goes on with them once you start it again.",
+    "quit": "Quit",
+    "discardTitle": "Discard change",
+    "discardMessage": "Your change to “{{title}}” will not be sent any more, and the task shows the provider's version again.",
+    "discardDeletionMessage": "“{{title}}” will not be deleted any more.",
+    "discardRefusedMessage": "Your change to “{{title}}” will be lost. The provider refused it.",
+    "discardPartlyMessage": "What the provider turned away of your change to “{{title}}” is lost. What is saved already stays.",
+    "discardUnsure": "The change may have arrived already, though.",
+    "discarded": "Change discarded.",
+    "removed": "Removed from the list.",
+    "decidedMine": "Your change is being sent.",
+    "decidedTheirs": "The provider's version stays.",
+    "taskGone": "Aperio does not find this task. It may have been deleted, or its account is not available at the moment.",
+    "gone": "This change is not pending any more.",
+    "failed": "That did not work: {{reason}}",
+    "button_one": "Pending changes, 1 change",
+    "button_other": "Pending changes, {{count}} changes",
+    "buttonQuestions_one": ", 1 waiting for your decision",
+    "buttonQuestions_other": ", {{count}} waiting for your decision",
+    "status": {
+      "waiting_one": "1 change is pending.",
+      "waiting_other": "{{count}} changes are pending.",
+      "question_one": "1 change is waiting for your decision.",
+      "question_other": "{{count}} changes are waiting for your decision."
+    }
   },
   "syncStatus": {
     "label": "Sync status",

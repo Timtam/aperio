@@ -99,6 +99,21 @@ describe('the backlog list', () => {
     expect(question.textContent).toMatch(/Steuer/);
   });
 
+  it('says and shows a change that has not arrived', async () => {
+    const { BacklogList } = await import('./BacklogRail');
+    const items = [{ ...A, pending: 'question' as const }];
+    render(
+      <BacklogList
+        labelledBy="rail"
+        labelById={new Map()}
+        todayKey="2026-10-31"
+        sections={[{ key: 'rest', heading: 'Weiteres (1)', items }]}
+      />,
+    );
+    const row = screen.getByRole('option', { name: /Steuer.*, wartet auf deine Entscheidung$/ });
+    expect(row.querySelector('.pending-glyph')?.textContent).toBe('?');
+  });
+
   it('names a section for the ear when it has a spoken name', async () => {
     const { BacklogList } = await import('./BacklogRail');
     render(

@@ -28,9 +28,16 @@ function amountOf(minutes: number, t: Translate): string {
   return t(`reminders.phrase.${unit}`, { count: amount });
 }
 
+/** `mode`: whose reminder it is, as in the editors. A task's counts from when it
+ *  is due. */
 export function reminderPhrase(
   kind: ReminderKind,
-  { allDay, t, language }: { allDay: boolean; t: Translate; language: string },
+  {
+    mode,
+    allDay,
+    t,
+    language,
+  }: { mode: 'event' | 'task'; allDay: boolean; t: Translate; language: string },
 ): string {
   // An all-day appointment's own row: the day, then the time of day.
   if (allDay && (kind.type === 'relative' || kind.type === 'email')) {
@@ -49,13 +56,13 @@ export function reminderPhrase(
   }
   switch (reminderKindOption(kind)) {
     case 'relative':
-      return t('reminders.phrase.beforeStart', {
+      return t(`reminders.phrase.${mode === 'task' ? 'beforeDue' : 'beforeStart'}`, {
         amount: amountOf((kind as { minutes_before: number }).minutes_before, t),
       });
     case 'at_start':
-      return t(atStartLabelKey('event', allDay));
+      return t(atStartLabelKey(mode, allDay));
     case 'after_start':
-      return t('reminders.phrase.afterStart', {
+      return t(`reminders.phrase.${mode === 'task' ? 'afterDue' : 'afterStart'}`, {
         amount: amountOf((kind as { minutes_before: number }).minutes_before, t),
       });
     case 'before_end':

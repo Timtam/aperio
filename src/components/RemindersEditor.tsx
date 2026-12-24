@@ -197,6 +197,7 @@ export function RemindersEditor({
             type="text"
             readOnly
             value={reminderPhrase(reminder.kind, {
+              mode,
               allDay: allDayRows,
               t,
               language: i18n.language,

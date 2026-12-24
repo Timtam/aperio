@@ -18,6 +18,7 @@ import {
   type Entry,
   movedSentence,
   movedThenFailedSentence,
+  pendingSuffix,
   priorityMarker,
   type PriorityScale,
   prioritySuffix,
@@ -50,6 +51,7 @@ import { duplicateTaskAndSay } from '../duplicateActions';
 import { suppressGroupHeaderKey } from './taskTreeKeys';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { ColorPickerModal } from '../ColorPickerModal';
+import { PendingGlyph } from '../PendingGlyph';
 import {
   deleteSection,
   setSectionColor as setSectionColorCmd,
@@ -1011,7 +1013,9 @@ function renderTreeItem(
       progress: subtaskProgressSuffix(t, task.id, tasks),
       due,
       assignee: assigneeSuffix(t, task.assignees),
-    }) + effortSuffix(t, task.effort);
+    }) +
+    effortSuffix(t, task.effort) +
+    pendingSuffix(t, task);
   return (
     <li
       key={task.id}
@@ -1102,6 +1106,7 @@ function renderTreeItem(
             {priorityGlyph}
           </span>
         )}
+        <PendingGlyph task={task} />
       </span>
       {task.assignees.length > 0 && (
         // Decorative: the assignee is announced via the row's aria-label

@@ -2,6 +2,7 @@
 //! it shows of each, and what you can do with it. What ended or needs you while
 //! no list was open is told once ([`Operations::news`]).
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -185,6 +186,32 @@ impl Operations {
         }
     }
 
+    /// How many changes go out by themselves as long as Aperio runs: neither
+    /// those that need you, or wait behind one that does, nor those of an account
+    /// that does: one you stopped, one to sign in to again, one whose plugin is
+    /// switched off.
+    pub fn under_way(&self) -> DbResult<usize> {
+        let read = |c: &Connection| Ok::<_, DbError>((journal::lanes(c)?, journal::every(c)?));
+        let (lanes, ops) = self.db.with_read_conn(read)?;
+        let mut goes: HashMap<&str, bool> = HashMap::new();
+        for op in &ops {
+            // Asked outside of the reader: it takes one itself.
+            goes.entry(&op.account).or_insert_with(|| {
+                let lane = lanes.get(&op.account);
+                let held = |lane: &Lane| lane.paused || lane.wants_sign_in();
+                !lane.is_some_and(held) && self.adapter(&op.account).is_some()
+            });
+        }
+        let before = |op: &Operation| ops.iter().find(|one| Some(&one.id) == op.after.as_ref());
+        let needs_you = |op: &Operation| op.state == OperationState::Question || op.wants_sign_in();
+        let under_way = |op: &&Operation| {
+            let open = matches!(op.state, OperationState::Waiting | OperationState::Sending);
+            let mut waits_for = std::iter::successors(Some(*op), |op| before(op));
+            open && goes[op.account.as_str()] && !waits_for.any(needs_you)
+        };
+        Ok(ops.iter().filter(under_way).count())
+    }
+
     /// Send a change now, whatever holds it (E10), and those of the same task
     /// that have to arrive before it. One that was turned away is tried anew. The
     /// change as it stands then, which counts as told; `None` where it is not
@@ -366,7 +393,7 @@ impl Operations {
                 fields: change.fields,
             }
         };
-        let hold = op.hold();
+        let (hold, wants_sign_in) = (op.hold(), op.wants_sign_in());
         let mut change = PendingChange {
             id: op.id,
             account_id: op.account,
@@ -388,7 +415,7 @@ impl Operations {
         };
         if change.goes_next() {
             change.next_at_ms = over_at(op.pause, now);
-            change.hold = hold.filter(|_| change.next_at_ms.is_some());
+            change.hold = hold.filter(|_| change.next_at_ms.is_some() || wants_sign_in);
         }
         Ok(change)
     }
@@ -441,7 +468,9 @@ fn account(account_id: &str, lane: &Lane, now: i64) -> PendingAccount {
     PendingAccount {
         account_id: account_id.to_owned(),
         paused: lane.paused,
-        hold: lane.hold().filter(|_| next_at_ms.is_some()),
+        hold: lane
+            .hold()
+            .filter(|_| next_at_ms.is_some() || lane.wants_sign_in()),
         next_at_ms,
     }
 }

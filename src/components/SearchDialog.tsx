@@ -7,7 +7,7 @@ import {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { readErrorMessage } from '@aperio/shared';
+import { pendingSuffix, readErrorMessage } from '@aperio/shared';
 
 import { useAutoFocus } from '../hooks/useAutoFocus';
 import {
@@ -20,6 +20,7 @@ import { useCalendarStore } from '../state/calendarStoreContext';
 import { useDateFormat } from '../intl/dateFormat';
 import { useDialogState } from '../state/dialogStateContext';
 import { Modal } from './Modal';
+import { PendingGlyph } from './PendingGlyph';
 
 /**
  * Search dialog (DESIGN.md section 13).
@@ -46,6 +47,8 @@ interface Hit {
   title: string;
   /** Already-localised secondary line (date for events, list for tasks). */
   secondary: string;
+  /** A task's change that has not arrived. */
+  pending?: Task['pending'];
 }
 
 /**
@@ -171,6 +174,7 @@ export function SearchDialog({ isOpen, onClose }: SearchDialogProps) {
         secondary: t('dialogs.search.taskSecondary', {
           list: listsById.get(task.list_id)?.name ?? '—',
         }),
+        pending: task.pending,
       });
     });
     return out;
@@ -561,12 +565,14 @@ export function SearchDialog({ isOpen, onClose }: SearchDialogProps) {
                 id={optionId(i)}
                 role="option"
                 aria-selected={focused}
-                aria-label={t(
-                  hit.kind === 'event'
-                    ? 'dialogs.search.eventAria'
-                    : 'dialogs.search.taskAria',
-                  { title: hit.title, secondary: hit.secondary },
-                )}
+                aria-label={
+                  t(
+                    hit.kind === 'event'
+                      ? 'dialogs.search.eventAria'
+                      : 'dialogs.search.taskAria',
+                    { title: hit.title, secondary: hit.secondary },
+                  ) + pendingSuffix(t, hit)
+                }
                 className={
                   'search-results__item' +
                   (focused ? ' search-results__item--focused' : '')
@@ -581,7 +587,10 @@ export function SearchDialog({ isOpen, onClose }: SearchDialogProps) {
                     ? t('dialogs.search.kindEvent')
                     : t('dialogs.search.kindTask')}
                 </span>
-                <span className="search-results__title">{hit.title}</span>
+                <span className="search-results__title">
+                  {hit.title}
+                  <PendingGlyph task={hit} />
+                </span>
                 <span className="search-results__secondary">
                   {hit.secondary}
                 </span>

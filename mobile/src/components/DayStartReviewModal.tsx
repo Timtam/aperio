@@ -24,6 +24,7 @@ import {
   filterOverdue,
   movedToToday,
   occurrenceMoveTarget,
+  pendingSuffix,
   priorityMarker,
   prioritySuffix,
   reminderCount,
@@ -37,6 +38,7 @@ import type { Task } from '@aperio/shared';
 import { deleteTask as apiDeleteTask, updateTask } from '../api/client';
 import { FOCUS_SAY_DELAY_MS, sayAfterFocusMoveEverywhere } from '../a11y/said';
 import { CloseOnlyNotice } from './CloseOnlyNotice';
+import { PendingGlyph } from './PendingGlyph';
 import { newTapToken } from '../navigation/importRouteId';
 import { navigateNested } from '../navigation/navigationRef';
 import { refreshRemindersSoon } from '../reminders/scheduler';
@@ -977,7 +979,7 @@ export default function DayStartReviewModal({
 
   const rowLabel = (task: Task, meta: string | null): string => {
     const base = `${task.title}${prioritySuffix(tr, task.priority, priorityScale)}`;
-    return meta ? `${base}, ${meta}` : base;
+    return (meta ? `${base}, ${meta}` : base) + pendingSuffix(tr, task);
   };
 
   const renderRow = (
@@ -998,6 +1000,7 @@ export default function DayStartReviewModal({
           accessibilityLabel={rowLabel(task, meta)}
           style={styles.rowTitle}
         >
+          <PendingGlyph task={task} />
           {task.title}
           {marker !== '' ? (
             <Text style={styles.rowPriority} importantForAccessibility="no">
@@ -1121,7 +1124,7 @@ export default function DayStartReviewModal({
                         <Pressable
                           key={task.id}
                           accessibilityRole="button"
-                          accessibilityLabel={`${task.title}, ${group.why(task)}`}
+                          accessibilityLabel={`${task.title}, ${group.why(task)}${pendingSuffix(tr, task)}`}
                           onPress={() => openTaskEditor(task)}
                           style={({ pressed }) => [
                             styles.reminderRow,
@@ -1129,6 +1132,7 @@ export default function DayStartReviewModal({
                           ]}
                         >
                           <Text style={styles.reminderTaskTitle} importantForAccessibility="no">
+                            <PendingGlyph task={task} />
                             {task.title}
                           </Text>
                         </Pressable>

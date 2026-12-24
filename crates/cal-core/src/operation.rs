@@ -124,6 +124,9 @@ impl OperationState {
 pub enum PendingMark {
     /// Not sent yet: the task shows what you saved.
     NotSent,
+    /// It went out, or part of it did, and no clear answer says that all of it
+    /// arrived.
+    Unconfirmed,
     /// It will be deleted (F1: it stays in sight until then).
     Deleting,
     /// It waits for your decision.
@@ -133,11 +136,16 @@ pub enum PendingMark {
 }
 
 /// The mark of a task with a change of this kind in this state; `None` for one
-/// that is over.
-pub const fn pending_mark(kind: OperationKind, state: OperationState) -> Option<PendingMark> {
+/// that is over. `unsure`: a request of it went out that may have arrived.
+pub const fn pending_mark(
+    kind: OperationKind,
+    state: OperationState,
+    unsure: bool,
+) -> Option<PendingMark> {
     match (state, kind) {
+        (OperationState::Waiting, OperationKind::EditTask) if !unsure => Some(PendingMark::NotSent),
         (OperationState::Waiting | OperationState::Sending, OperationKind::EditTask) => {
-            Some(PendingMark::NotSent)
+            Some(PendingMark::Unconfirmed)
         }
         (OperationState::Waiting | OperationState::Sending, OperationKind::DeleteTask) => {
             Some(PendingMark::Deleting)

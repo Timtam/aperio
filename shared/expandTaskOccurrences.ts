@@ -138,6 +138,8 @@ function projectionOf<T extends Task>(task: T, dateKey: string): T {
     scheduled_date: dateKey,
     // The time-of-day (if any) rides each occurrence.
     scheduled_time: task.scheduled_time,
+    // What waits to be sent is the current turn's.
+    pending: null,
   };
 }
 

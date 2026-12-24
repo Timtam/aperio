@@ -19,6 +19,7 @@ import {
   filterOverdue,
   movedToToday,
   occurrenceMoveTarget,
+  pendingSuffix,
   priorityI18nKey,
   priorityMarker,
   taskLane,
@@ -38,6 +39,7 @@ import { useTasks } from '../state/useTasks';
 import { snoozeDayStartReview } from './dayStartReview';
 import { Modal } from './Modal';
 import { CloseOnlyNotice } from './CloseOnlyNotice';
+import { PendingGlyph } from './PendingGlyph';
 
 /**
  * Day-start review dialog (DESIGN.md § 9.5).
@@ -513,7 +515,7 @@ export function DayStartReviewDialog({
       const pk = priorityI18nKey(task.priority, priorityScale);
       if (pk) parts.push(t(pk));
       if (dateText) parts.push(dateText);
-      return parts.join(', ');
+      return parts.join(', ') + pendingSuffix(t, task);
     },
     [t, priorityScale],
   );
@@ -1002,6 +1004,7 @@ export function DayStartReviewDialog({
                     <span className="missed-tasks__name" aria-hidden="true">
                       {task.title}
                     </span>
+                    <PendingGlyph task={task} />
                     {priorityMarker(task.priority, priorityScale) && (
                       <span className="missed-tasks__priority" aria-hidden="true">
                         {priorityMarker(task.priority, priorityScale)}
@@ -1088,9 +1091,10 @@ export function DayStartReviewDialog({
                         type="button"
                         className="day-start-review__reminder-task"
                         onClick={() => openTaskDialog(task)}
-                        aria-label={`${task.title}, ${group.why(task)}`}
+                        aria-label={`${task.title}, ${group.why(task)}${pendingSuffix(t, task)}`}
                       >
                         <span aria-hidden="true">{task.title}</span>
+                        <PendingGlyph task={task} />
                       </button>
                     </li>
                   ))}
@@ -1128,6 +1132,7 @@ export function DayStartReviewDialog({
                     <span className="missed-tasks__name" aria-hidden="true">
                       {task.title}
                     </span>
+                    <PendingGlyph task={task} />
                     {priorityMarker(task.priority, priorityScale) && (
                       <span className="missed-tasks__priority" aria-hidden="true">
                         {priorityMarker(task.priority, priorityScale)}

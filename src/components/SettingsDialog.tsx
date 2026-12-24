@@ -25,6 +25,7 @@ import { ContactsPanel } from './ContactsPanel';
 import { GeneralPanel } from './GeneralPanel';
 import { LogsPanel } from './LogsPanel';
 import { Modal } from './Modal';
+import { PendingChangesPanel } from './PendingChangesPanel';
 import { PluginsPanel } from './PluginsPanel';
 import { SyncPanel } from './SyncPanel';
 import { TasksPanel } from './TasksPanel';
@@ -60,6 +61,7 @@ export type SettingsTabId =
   | 'signatures'
   | 'tasks'
   | 'contacts'
+  | 'pending'
   | 'sync'
   | 'plugins'
   | 'logs'
@@ -74,6 +76,7 @@ const TAB_ORDER: SettingsTabId[] = [
   'signatures',
   'tasks',
   'contacts',
+  'pending',
   'sync',
   'plugins',
   'logs',
@@ -136,6 +139,7 @@ export function SettingsDialog({
     signatures: null,
     tasks: null,
     contacts: null,
+    pending: null,
     sync: null,
     plugins: null,
     logs: null,
@@ -234,6 +238,7 @@ export function SettingsDialog({
         signatures: t('dialogs.settings.tabs.signatures'),
         tasks: t('dialogs.settings.tabs.tasks'),
         contacts: t('dialogs.settings.tabs.contacts'),
+        pending: t('pendingChanges.title'),
         sync: t('dialogs.settings.tabs.sync'),
         plugins: t('dialogs.settings.tabs.plugins'),
         logs: t('dialogs.settings.tabs.logs'),
@@ -330,6 +335,7 @@ export function SettingsDialog({
             {activeTab === 'signatures' && <SignaturesPanel />}
             {activeTab === 'tasks' && <TasksPanel />}
             {activeTab === 'contacts' && <ContactsPanel />}
+            {activeTab === 'pending' && <PendingChangesPanel />}
             {activeTab === 'sync' && <SyncPanel />}
             {activeTab === 'plugins' && <PluginsPanel />}
             {activeTab === 'logs' && <LogsPanel />}

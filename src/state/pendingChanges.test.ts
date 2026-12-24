@@ -1,0 +1,520 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  accountRemovalMessage,
+  decidedMineSentence,
+  pendingAccountState,
+  pendingActions,
+  pendingButtonName,
+  pendingCannotKeep,
+  pendingDiscardMessage,
+  pendingEditorNote,
+  pendingGlyph,
+  pendingGroups,
+  pendingParts,
+  pendingQuestions,
+  pendingReason,
+  pendingStateText,
+  pendingStatus,
+  pendingSuffix,
+  pendingSummary,
+  retriedSentence,
+  settingsBadge,
+  standsNowSentence,
+  type PendingAccount,
+  type PendingChange,
+  type PendingChanges,
+  type PendingMark,
+  type PendingWords,
+  type Task,
+} from '@aperio/shared';
+import i18n from '../i18n';
+import { aChange, anEdit, aTask } from '../testing/pendingChanges';
+
+/** The words of the pending changes (`shared/pendingChanges.ts`), in German as
+ *  both devices say them. */
+
+const t = i18n.getFixedT('de') as PendingWords['t'];
+const words: PendingWords = {
+  t,
+  language: 'de',
+  moment: (ms) => `${ms} Uhr`,
+  day: (key) => `Tag ${key}`,
+  scale: 'three',
+  names: {
+    section: (id) => (id === 's1' ? 'Einkauf' : undefined),
+    colour: (id) => (id === 'c1' ? 'Rot' : undefined),
+  },
+};
+const google = (over: Partial<PendingAccount> = {}): PendingAccount => ({
+  account_id: 'google',
+  paused: false,
+  hold: null,
+  next_at_ms: null,
+  ...over,
+});
+
+describe('a task with a pending change', () => {
+  it('says so after its name, and shows a mark', () => {
+    const marks: [PendingMark, string, string][] = [
+      ['not_sent', ', noch nicht gesendet', '⇡'],
+      ['unconfirmed', ', noch nicht bestätigt', '⇡'],
+      ['deleting', ', wird gelöscht', '✕'],
+      ['question', ', wartet auf deine Entscheidung', '?'],
+      ['not_saved', ', Speichern fehlgeschlagen', '!'],
+    ];
+    for (const [pending, said, seen] of marks) {
+      expect(pendingSuffix(t, { pending })).toBe(said);
+      expect(pendingGlyph({ pending })).toBe(seen);
+    }
+    expect(pendingSuffix(t, {})).toBe('');
+    expect(pendingGlyph({ pending: null })).toBeNull();
+  });
+
+  it('says it in a sentence in its editor', () => {
+    expect(pendingEditorNote(t, { pending: 'not_sent' })).toBe(
+      'Deine letzte Änderung an dieser Aufgabe ist noch nicht beim Anbieter angekommen. ' +
+        'Hier siehst du sie schon.',
+    );
+    for (const pending of ['deleting', 'question', 'not_saved'] as const) {
+      expect(pendingEditorNote(t, { pending })).toMatch(/\.$/);
+    }
+    expect(pendingEditorNote(t, { pending: null })).toBeNull();
+  });
+});
+
+describe('an account that is removed', () => {
+  it('is asked about with what has not arrived there', () => {
+    const account = { id: 'google', display_name: 'Arbeit' };
+    const asked = (...changes: ReturnType<typeof aChange>[]) =>
+      accountRemovalMessage(account, { accounts: [], changes }, t);
+    const plain = accountRemovalMessage(account, null, t);
+    expect(plain).toMatch(/^Konto „Arbeit“ wirklich entfernen\?/);
+    const over = (['landed', 'refused', 'given_up'] as const).map((state) => aChange({ state }));
+    expect(asked(...over, aChange({ account_id: 'other' }))).toBe(plain);
+    expect(asked(aChange())).toBe(
+      `${plain} Dort ist noch 1 Änderung nicht angekommen. Aperio sendet sie dann nicht mehr; ` +
+        'unter „Ausstehende Änderungen“ kannst du sie weiter nachlesen.',
+    );
+    expect(asked(aChange({ state: 'question' }), aChange({ state: 'sending' }))).toContain(
+      'Dort sind noch 2 Änderungen nicht angekommen.',
+    );
+  });
+});
+
+describe('where a change stands', () => {
+  const partly = {
+    class: 'network',
+    leftover: 'partly-saved',
+    step: 'assignees',
+    cause: { class: 'forbidden', refusal: 'server-refused' },
+  } as const;
+
+  it('names what holds it, and when Aperio tries again', () => {
+    const said = (hold: PendingChange['hold']) =>
+      pendingStateText(aChange({ next_at_ms: 5, hold }), google(), words);
+    expect(said('busy')).toBe(
+      'Noch nicht gesendet, weil der Anbieter ausgelastet ist. Nächster Versuch: 5 Uhr.',
+    );
+    expect(said('offline')).toContain('nicht erreichbar');
+    expect(said('sign_in')).toContain('neue Anmeldung');
+    expect(said(null)).toBe('Noch nicht gesendet. Nächster Versuch: 5 Uhr.');
+    // Its account is not in the list any more.
+    expect(pendingStateText(aChange(), undefined, words)).toBe('Noch nicht gesendet.');
+  });
+
+  it('says what else it waits for before that', () => {
+    const behind = aChange({ behind_another: true, hold: 'busy' });
+    expect(pendingStateText(behind, google(), words)).toBe(
+      'Wartet, bis eine frühere Änderung derselben Aufgabe angekommen ist.',
+    );
+    expect(pendingStateText(aChange({ hold: 'busy' }), google({ paused: true }), words)).toBe(
+      'Noch nicht gesendet, weil du dieses Konto pausiert hast.',
+    );
+  });
+
+  it('names what the last try met where that holds nothing', () => {
+    const met = aChange({ reason: { class: 'network' }, next_at_ms: 5 });
+    expect(pendingStateText(met, google(), words)).toBe(
+      'Noch nicht gesendet, denn die Verbindung zum Anbieter ist gescheitert. ' +
+        'Nächster Versuch: 5 Uhr.',
+    );
+  });
+
+  it('never says of one that went out that it was not sent', () => {
+    const said = (over: Partial<PendingChange>, paused = false) =>
+      pendingStateText(aChange({ unsure: true, ...over }), google({ paused }), words);
+    const unclear =
+      'Ob die letzte Anfrage angekommen ist, ist unklar. ' +
+      'Bevor Aperio die Änderung noch einmal schickt, sieht es nach.';
+    expect(said({ reason: { class: 'network' } })).toBe(unclear);
+    expect(said({ hold: 'offline' })).toBe(`${unclear} Der Anbieter ist nicht erreichbar.`);
+    expect(said({ hold: 'offline' }, true)).toBe(
+      `${unclear} Pausiert: Aperio schickt nichts, bis du das Konto fortsetzt.`,
+    );
+    expect(said({ reason: partly })).toBe(
+      'Bisher ist nur ein Teil gespeichert. ' +
+        'Aperio sieht nach, was noch fehlt, und schickt den Rest.',
+    );
+    const summary = (over: Partial<PendingChange>, paused = false) =>
+      pendingSummary(aChange({ unsure: true, ...over }), google({ paused }), words);
+    expect(summary({})).toBe('Aufgabe ändern, unklar, ob angekommen');
+    expect(summary({}, true)).toBe('Aufgabe ändern, unklar, ob angekommen, pausiert');
+    expect(summary({ reason: partly })).toBe('Aufgabe ändern, nur zum Teil gespeichert');
+    expect(summary({ state: 'question' })).toBe('Aufgabe ändern, wartet auf deine Entscheidung');
+  });
+
+  it('names what is over, and why it was refused', () => {
+    const over = (state: 'sending' | 'landed' | 'given_up' | 'refused', reason = null as never) =>
+      pendingStateText(aChange({ state, reason, changed_at_ms: 7 }), google(), words);
+    expect(over('sending')).toBe('Wird gerade gesendet.');
+    expect(over('landed')).toBe('Beim Anbieter angekommen: 7 Uhr.');
+    expect(over('given_up')).toBe('Aufgegeben, weil das Konto entfernt wurde.');
+    expect(over('refused')).toBe('Nicht gespeichert: Der Anbieter hat die Änderung abgelehnt.');
+    expect(over('refused', { class: 'forbidden' } as never)).toBe(
+      'Nicht gespeichert, denn der Anbieter erlaubt es nicht.',
+    );
+    // Part of it stands: the reason is that of the rest.
+    const some = aChange({ state: 'refused', reason: partly });
+    expect(pendingStateText(some, google(), words)).toBe(
+      'Nur zum Teil gespeichert, denn der Server hat es abgelehnt.',
+    );
+    expect(pendingSummary(some, google(), words)).toBe('Aufgabe ändern, nur zum Teil gespeichert');
+    expect(pendingDiscardMessage(some, t)).toBe(
+      'Was der Anbieter von deiner Änderung an „Milch kaufen“ abgelehnt hat, geht verloren. ' +
+        'Was schon gespeichert ist, bleibt.',
+    );
+  });
+
+  it('asks what the question is about', () => {
+    const theirs = anEdit({ theirs: aTask({ title: 'Brot' }), their_fields: ['title'] });
+    const ask = (over: Partial<PendingChange>) =>
+      pendingStateText(aChange({ state: 'question', what: theirs, ...over }), google(), words);
+    expect(ask({})).toContain('Was soll gelten?');
+    expect(ask({ kind: 'delete_task' })).toContain('trotzdem gelöscht');
+    expect(ask({ account_changed: true })).toContain('Gehört diese Änderung noch dorthin?');
+    // Before all else: nobody can decide about what cannot be read.
+    expect(ask({ what: null, account_changed: true })).toContain('andere Version von Aperio');
+    // The task is not there: neither "changed there" nor "delete it anyway".
+    for (const kind of ['edit_task', 'delete_task'] as const) {
+      expect(ask({ kind, what: anEdit() })).toMatch(/^Aperio findet diese Aufgabe beim Anbieter/);
+    }
+  });
+
+  it('says why yours cannot be kept, by what stands in its way', () => {
+    const why = (over: Partial<PendingChange>) =>
+      pendingCannotKeep(aChange({ state: 'question', ...over }), t);
+    const repeats = anEdit({ theirs: aTask() });
+    expect(why({ what: repeats })).toContain('wiederkehrende Aufgabe');
+    // The question says it already.
+    expect(why({ what: anEdit() })).toBeNull();
+    expect(why({ what: anEdit(), account_changed: true })).toMatch(/^Aperio findet diese Aufgabe/);
+    expect(why({ what: { ...repeats, can_keep_mine: true } })).toBeNull();
+    expect(why({ what: null })).toBeNull();
+    expect(pendingCannotKeep(aChange(), t)).toBeNull();
+  });
+
+  it('never shows the hole of a provider text it did not keep', () => {
+    for (const reason of [
+      { class: 'invalid_input', refusal: 'server-refused' },
+      { class: 'forbidden' },
+      { class: 'unsupported' },
+      { class: 'network' },
+      { class: 'not_found' },
+      { class: 'conflict' },
+      { class: 'internal' },
+    ] as const) {
+      const said = pendingReason(reason, t);
+      expect(said, JSON.stringify(reason)).not.toMatch(/\{|undefined|null|:\s*$|^\s*$/);
+    }
+  });
+});
+
+describe('an entry of the list', () => {
+  it('says what it does, where it stands and when it goes', () => {
+    const change = aChange({ next_at_ms: 5 });
+    expect(pendingSummary(change, google(), words)).toBe(
+      'Aufgabe ändern, noch nicht gesendet, nächster Versuch 5 Uhr',
+    );
+    expect(pendingSummary(aChange(), google({ paused: true }), words)).toBe(
+      'Aufgabe ändern, pausiert',
+    );
+    // A pause holds only what waits.
+    expect(
+      pendingSummary(
+        aChange({ kind: 'delete_task', state: 'question' }),
+        google({ paused: true }),
+        words,
+      ),
+    ).toBe('Aufgabe löschen, wartet auf deine Entscheidung');
+  });
+
+  it('stands under its account, what needs you first and the newest before the older', () => {
+    const changes = [
+      aChange({ id: 'landed', state: 'landed' }),
+      aChange({ id: 'old' }),
+      aChange({ id: 'new' }),
+      aChange({ id: 'gone', account_id: 'x', account_name: 'Altes Konto', state: 'given_up' }),
+      aChange({ id: 'asks', state: 'question' }),
+      aChange({ id: 'other', account_id: 'nextcloud' }),
+    ];
+    const accounts = [
+      { id: 'nextcloud', display_name: 'Nextcloud' },
+      { id: 'google', display_name: 'Google' },
+      { id: 'quiet', display_name: 'Ohne' },
+    ];
+    const groups = pendingGroups({ accounts: [], changes }, accounts);
+    expect(groups.map(({ label, items }) => [label, items.map(({ id }) => id)])).toEqual([
+      ['Nextcloud', ['other']],
+      ['Google', ['asks', 'new', 'old', 'landed']],
+      ['Altes Konto', ['gone']],
+    ]);
+  });
+
+  it('offers what can be done with it', () => {
+    const can = (over: Partial<PendingChange>) => {
+      const actions = pendingActions(aChange(over));
+      const offered = Object.entries(actions).filter(([, may]) => may);
+      return offered.map(([key]) => key).sort();
+    };
+    expect(can({ state: 'waiting' })).toEqual(['discard', 'open', 'retry']);
+    expect(can({ state: 'sending' })).toEqual(['open']);
+    expect(can({ state: 'landed' })).toEqual(['open']);
+    expect(can({ state: 'landed', kind: 'delete_task' })).toEqual([]);
+    expect(can({ state: 'given_up' })).toEqual(['remove']);
+    expect(can({ state: 'refused' })).toEqual(['discard', 'open', 'retry']);
+    // What this version cannot read it cannot send either.
+    expect(can({ state: 'refused', what: null })).toEqual(['discard', 'open']);
+    expect(can({ state: 'question', what: null, task_id: null })).toEqual(['discard']);
+    expect(can({ state: 'question' })).toEqual(['decide', 'open']);
+    expect(can({ state: 'question', what: anEdit({ can_keep_mine: true }) })).toEqual([
+      'decide',
+      'keepMine',
+      'open',
+    ]);
+  });
+});
+
+describe('the way to the list', () => {
+  const states = ['waiting', 'sending', 'question', 'refused', 'given_up', 'landed'] as const;
+  const list = {
+    accounts: [],
+    changes: states.map((state) => aChange({ id: state, state })),
+  };
+  const none = { accounts: [], changes: [aChange({ state: 'landed' })] };
+
+  it('says how many changes wait, and how many of them for you', () => {
+    expect(pendingButtonName(list, t)).toBe(
+      'Ausstehende Änderungen, 3 Änderungen, 1 wartet auf deine Entscheidung',
+    );
+    const one = { accounts: [], changes: [aChange()] };
+    expect(pendingButtonName(one, t)).toBe('Ausstehende Änderungen, 1 Änderung');
+    expect(pendingButtonName(none, t)).toBe('Ausstehende Änderungen');
+    expect(pendingButtonName(null, t)).toBe('Ausstehende Änderungen');
+  });
+
+  it('says when the next of them goes, and what waits for you', () => {
+    const changes = [
+      aChange({ next_at_ms: 9 }),
+      aChange({ next_at_ms: 5 }),
+      aChange({ next_at_ms: null }),
+    ];
+    expect(pendingStatus({ accounts: [], changes }, words)).toBe(
+      '3 Änderungen stehen aus. Nächster Versuch: 5 Uhr.',
+    );
+    expect(pendingStatus(list, words)).toBe(
+      '2 Änderungen stehen aus. 1 Änderung wartet auf deine Entscheidung.',
+    );
+    expect(pendingStatus(none, words)).toBe('');
+    expect(pendingStatus(null, words)).toBe('');
+  });
+
+  it('marks the settings only where something needs you', () => {
+    expect(pendingQuestions(list)).toBe(1);
+    expect(pendingQuestions(null)).toBe(0);
+    expect(settingsBadge(undefined, 0)).toBeUndefined();
+    expect(settingsBadge(undefined, 1)).toBe('1');
+    expect(settingsBadge(2, 1)).toBe('3');
+    // The device sync does not work at all: that outweighs a number.
+    expect(settingsBadge('!', 1)).toBe('!');
+  });
+});
+
+describe('what a change changes', () => {
+  it('says from what to what, a day with its time as one', () => {
+    const what = anEdit({
+      before: aTask(),
+      after: aTask({
+        title: 'Brot kaufen',
+        scheduled_date: '2026-12-24',
+        scheduled_time: '09:00:00',
+        scheduled_end_time: '09:30:00',
+        section_id: 's1',
+      }),
+      fields: ['title', 'scheduled-date', 'scheduled-time', 'scheduled-end', 'section'],
+    });
+    expect(pendingParts(aChange({ what }), words)).toEqual([
+      'Titel: vorher „Milch kaufen“, neu „Brot kaufen“.',
+      'Geplant für: vorher nichts, neu Tag 2026-12-24, 09:00 bis 09:30.',
+      'Abschnitt: vorher nichts, neu Einkauf.',
+    ]);
+  });
+
+  it('sets your own text off, and says none where there is none', () => {
+    const what = anEdit({
+      after: aTask({ description: ' Bitte zurückrufen.\n' }),
+      fields: ['description'],
+    });
+    expect(pendingParts(aChange({ what }), words)).toEqual([
+      'Beschreibung: vorher nichts, neu „Bitte zurückrufen.“.',
+    ]);
+  });
+
+  it('has the words of the task editor for reminders and repeats', () => {
+    const repeat = {
+      interval: 1,
+      day_of_week: null,
+      day_of_month: null,
+      end: null,
+      anchor: 'from_date',
+      placement: 'schedule',
+      fixed_dates: null,
+    } as const;
+    const what = anEdit({
+      before: aTask({
+        recurrence: { ...repeat, frequency: 'weekly' },
+        reminders: [],
+        deadline_reminder_days: null,
+      }),
+      after: aTask({
+        recurrence: { ...repeat, frequency: 'weekly', interval: 2, day_of_week: ['monday'] },
+        reminders: [{ kind: { type: 'relative', minutes_before: 0 } }],
+        deadline_reminder_days: 2,
+      } as Partial<Task>),
+      fields: ['deadline-reminder', 'recurrence', 'reminders'],
+    });
+    expect(pendingParts(aChange({ what }), words)).toEqual([
+      'Frühe Erinnerung: vorher Standard (global), neu 2 Tage vorher.',
+      'Wiederholung: vorher wöchentlich, neu alle 2 Wochen am Montag.',
+      'Erinnerungen: vorher nichts, neu Bei Fälligkeit.',
+    ]);
+  });
+
+  it('names the two levels where the app has two', () => {
+    const what = anEdit({ theirs: aTask({ priority: 'low' }), their_fields: ['priority'] });
+    const say = (change: PendingChange) => pendingParts(change, { ...words, scale: 'two' });
+    expect(say(aChange())).toEqual(['Wichtig: vorher nein, neu ja.']);
+    // What the provider changed is nothing those two levels tell apart.
+    expect(say(aChange({ state: 'question', what }))).toEqual([
+      'Priorität: von dir und beim Anbieter geändert.',
+    ]);
+  });
+
+  it('says only that it changed where the values have no words here', () => {
+    const what = anEdit({
+      after: aTask({ section_id: 'unknown', parent_id: 'p' }),
+      fields: ['section', 'parent', 'recurrence'],
+    });
+    expect(pendingParts(aChange({ what }), words)).toEqual([
+      'Abschnitt: geändert.',
+      'Übergeordnete Aufgabe: geändert.',
+      'Wiederholung: geändert.',
+    ]);
+    const theirs = aTask({ parent_id: 'q' });
+    const both = { ...what, fields: ['parent' as const], theirs, their_fields: ['parent' as const] };
+    expect(pendingParts(aChange({ state: 'question', what: both }), words)).toEqual([
+      'Übergeordnete Aufgabe: von dir und beim Anbieter geändert.',
+    ]);
+  });
+
+  it('says what else is different there once the account is another', () => {
+    const what = anEdit({
+      theirs: aTask({ title: 'Steuererklärung', priority: 'low' }),
+      their_fields: ['title', 'priority'],
+    });
+    const change = aChange({ state: 'question', what });
+    expect(pendingParts({ ...change, account_changed: true }, words)).toEqual([
+      'Titel: vorher „Milch kaufen“, beim Anbieter „Steuererklärung“.',
+      'Priorität: vorher Mittel, von dir Hoch, beim Anbieter Niedrig.',
+    ]);
+    expect(pendingParts(change, words)).toHaveLength(1);
+  });
+
+  it('names the provider beside yours where you decide', () => {
+    const what = anEdit({ theirs: aTask({ priority: 'low' }), their_fields: ['priority'] });
+    expect(pendingParts(aChange({ state: 'question', what }), words)).toEqual([
+      'Priorität: vorher Mittel, von dir Hoch, beim Anbieter Niedrig.',
+    ]);
+  });
+
+  it('of a deletion says what somebody else changed there', () => {
+    const what = anEdit({
+      after: null,
+      fields: [],
+      theirs: aTask({ title: 'Brot kaufen' }),
+      their_fields: ['title'],
+    });
+    const change = aChange({ kind: 'delete_task', state: 'question', what });
+    expect(pendingParts(change, words)).toEqual([
+      'Titel: vorher „Milch kaufen“, beim Anbieter „Brot kaufen“.',
+    ]);
+    expect(pendingParts(aChange({ kind: 'delete_task' }), words)).toEqual([]);
+    expect(pendingParts(aChange({ what: null }), words)).toEqual([]);
+  });
+});
+
+describe('what the buttons say', () => {
+  it('names what giving a change up costs', () => {
+    const costs = (over: Partial<PendingChange>) => pendingDiscardMessage(aChange(over), t);
+    expect(costs({})).toBe(
+      'Deine Änderung an „Milch kaufen“ wird nicht mehr gesendet, und die Aufgabe zeigt wieder den Stand des Anbieters.',
+    );
+    expect(costs({ unsure: true })).toMatch(/schon angekommen\.$/);
+    expect(costs({ kind: 'delete_task' })).toBe('„Milch kaufen“ wird nicht mehr gelöscht.');
+    expect(costs({ state: 'refused' })).toBe(
+      'Deine Änderung an „Milch kaufen“ geht verloren. Der Anbieter hat sie abgelehnt.',
+    );
+  });
+
+  it('says where a change stands after you sent it, or that it is gone', () => {
+    expect(retriedSentence(aChange({ state: 'landed' }), words)).toContain('angekommen');
+    expect(retriedSentence(null, words)).toBe('Diese Änderung steht nicht mehr aus.');
+  });
+
+  it('says where a change stands that could not be handled', () => {
+    const said = (list: PendingChanges | null) => standsNowSentence('change-1', list, words);
+    const holding = (over: Partial<PendingChange>) => ({ accounts: [], changes: [aChange(over)] });
+    expect(said(holding({ state: 'sending' }))).toBe('Wird gerade gesendet.');
+    expect(said(holding({ id: 'other' }))).toBe('Diese Änderung steht nicht mehr aus.');
+    expect(said(null)).toBe('Diese Änderung steht nicht mehr aus.');
+    // An account you stopped is why.
+    expect(said({ ...holding({}), accounts: [google({ paused: true })] })).toContain('pausiert');
+  });
+
+  it('says that yours goes out only where it does', () => {
+    const said = (over: Partial<PendingChange>, paused = false) => {
+      const list = { accounts: [google({ paused })], changes: [aChange(over)] };
+      return decidedMineSentence('change-1', list, words);
+    };
+    const goes = 'Deine Änderung wird gesendet.';
+    expect(said({})).toBe(goes);
+    expect(said({ state: 'sending' })).toBe(goes);
+    expect(said({ state: 'landed' })).toBe(goes);
+    expect(said({ id: 'other' })).toBe(goes);
+    expect(said({}, true)).toBe('Noch nicht gesendet, weil du dieses Konto pausiert hast.');
+    expect(said({ hold: 'offline' })).toContain('nicht erreichbar');
+    expect(said({ behind_another: true })).toMatch(/^Wartet, bis/);
+    expect(said({ state: 'question' })).toContain('gelesen');
+    expect(said({ state: 'refused' })).toMatch(/^Nicht gespeichert/);
+  });
+
+  it('says what holds an account, and nothing where nothing does', () => {
+    expect(pendingAccountState(google(), words)).toBeNull();
+    expect(pendingAccountState(google({ paused: true, hold: 'busy' }), words)).toBe(
+      'Pausiert: Aperio schickt nichts, bis du das Konto fortsetzt.',
+    );
+    expect(pendingAccountState(google({ hold: 'busy', next_at_ms: 5 }), words)).toBe(
+      'Der Anbieter ist ausgelastet. Nächster Versuch: 5 Uhr.',
+    );
+  });
+});

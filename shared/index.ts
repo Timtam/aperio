@@ -82,6 +82,7 @@ export * from './delayedSay';
 export * from './accountSchema';
 export * from './deviceAccess';
 export * from './refreshErrors';
+export * from './pendingChanges';
 export * from './listWords';
 export * from './conferenceDetails';
 export * from './conferencing';

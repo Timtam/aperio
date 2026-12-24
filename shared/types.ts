@@ -53,6 +53,18 @@ export type { WriteError } from './generated/WriteError';
 export type { WriteLeftover } from './generated/WriteLeftover';
 export type { WriteRefusal } from './generated/WriteRefusal';
 
+// The pending changes (DESIGN-write-operations.md §9.4.7). The words for them
+// are in `shared/pendingChanges.ts`.
+export type { OperationKind } from './generated/OperationKind';
+export type { OperationState } from './generated/OperationState';
+export type { PendingAccount } from './generated/PendingAccount';
+export type { PendingChange } from './generated/PendingChange';
+export type { PendingChanges } from './generated/PendingChanges';
+export type { PendingEdit } from './generated/PendingEdit';
+export type { PendingMark } from './generated/PendingMark';
+export type { PendingNews } from './generated/PendingNews';
+export type { TaskField } from './generated/TaskField';
+
 // Reminders and sounds
 export type { Reminder } from './generated/Reminder';
 export type { ReminderKind } from './generated/ReminderKind';
