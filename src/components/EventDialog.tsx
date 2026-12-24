@@ -4753,8 +4753,9 @@ export function EventDialog({
       setDeclineOpen(true);
       return;
     }
-    // Removing a single occurrence of a recurring event.
-    if (isOccurrence && editScope === 'occurrence' && event.recurrence) {
+    // Removing a single occurrence of a recurring event. One with a row of its own
+    // names no rule, and is one all the same.
+    if (isOccurrence && editScope === 'occurrence') {
       // Organizer with attendees → offer "cancel this occurrence + notify" vs
       // silent local skip; otherwise a plain EXDATE (no attendee notification).
       if (asksBeforeCancelling) {
@@ -4766,7 +4767,7 @@ export function EventDialog({
       return;
     }
     // Removing this occurrence and all following ones (truncate the series).
-    if (isOccurrence && editScope === 'this_and_future' && event.recurrence) {
+    if (isOccurrence && editScope === 'this_and_future') {
       if (asksBeforeCancelling) {
         setCancelChoiceScope('this_and_future');
         setCancelChoiceOpen(true);
@@ -5838,7 +5839,7 @@ export function EventDialog({
           // what opened it, and unmounting both in one commit drops focus to
           // the page.
           setDeclineOpen(false);
-          void (isOccurrence && editScope === 'occurrence' && event.recurrence
+          void (isOccurrence && editScope === 'occurrence'
             ? performOccurrenceDelete(send)
             : performDelete(send));
         }}
