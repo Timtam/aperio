@@ -45,7 +45,7 @@ impl Fixture {
         self.saves_over(self.opened(id), change).await
     }
 
-    async fn skips(&self, slot: &str) -> Option<Event> {
+    pub(super) async fn skips(&self, slot: &str) -> Option<Event> {
         let host = self.host();
         let skipped = skip_occurrence(&host, "Standup", at(slot), CAL, false, true);
         skipped.await.unwrap()
@@ -59,7 +59,7 @@ impl Fixture {
     }
 
     /// Somebody else has made `theirs` of the occurrence `id` there.
-    fn puts(&self, id: &str, theirs: Event) {
+    pub(super) fn puts(&self, id: &str, theirs: Event) {
         let mut rows = self.diary.rows.lock().unwrap();
         rows.retain(|row| !names_the_same(&row.id, id, false));
         rows.push(theirs.as_read());

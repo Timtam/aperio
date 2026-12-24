@@ -172,7 +172,9 @@ In the event dialog you can also set:
 > series. **This and all following** offers no answer, as calendars take an
 > answer only for one appointment or the whole series. Where a calendar cannot
 > answer a single appointment, Aperio says so and does not answer the series
-> instead. If you are the organizer, you instead see each
+> instead. If the provider cannot be reached at the moment, your response waits
+> (see “Changes that have not arrived yet” below). If you are the organizer, you
+> instead see each
 > attendee's response status; the organizer is not among them.
 
 ## Editing, moving and deleting events
@@ -973,11 +975,16 @@ only **Send now** or **Delete now** sends it. The same goes for deleting an
 invitation where the organizer hears that you decline. A change you saved with
 **Notify attendees** switched off goes out without a question.
 
+**Your response to an invitation** waits too, as an entry of its own beside your
+other changes to the event. As it goes to the organizer, Aperio asks you here as
+well before it sends it. If you answer differently before that, only your last
+response counts. If the event was moved or cancelled meanwhile, Aperio says so
+with the question.
+
 These do not wait. Aperio says at once that they did not work:
 
 - a new event;
 - an event whose invitations you send yourself;
-- your reply to an invitation;
 - **This and all following** for a series;
 - another time or repeat for a series that has changed or deleted occurrences;
 - a move to another calendar;

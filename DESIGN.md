@@ -1794,15 +1794,17 @@ NeedsAction/Accepted/Declined/Tentative), beim Lesen aus jedem Anbieter
 befüllt. „Wer bin ich" liefert `CalendarFeature::current_user_email()`
 (CalDAV: `calendar-user-address`; Graph: `/me`; Google: primärer Kalender =
 E-Mail; EWS: Login). Antworten läuft über
-`CalendarFeature::respond_to_event(event_id, status, send_response)` + den
-Host-Befehl `respond_to_event`.
+`CalendarFeature::respond_to_event(event, status, send_response)` + den
+Host-Befehl `respond_to_event` (`host_core::event_save::answer_event`). Geht sie
+nicht sofort hinaus, wartet sie wie eine Änderung am Termin, als eigener Eintrag
+(DESIGN-write-operations.md, Stufe 6-5c).
 
 **Die Antwort folgt dem Umfang, mit dem der Termin geöffnet wurde**
 (2026-11-30, nachdem „Nur diesen Termin“ abgesagt die ganze Exchange-Serie
 abgesagt hatte): Geöffnet als „Nur diesen Termin“ (oder ein Vorkommen ohne
 Umfang) schickt die Oberfläche `{Serie}::rid::{Termin}` (`answerTargetId`), der
 Host (`host_core::rsvp::respond`) ruft dann
-`respond_to_occurrence(series_id, occurrence, status, send_response)`. Kann ein
+`respond_to_occurrence(series, occurrence, status, send_response)`. Kann ein
 Anbieter dem einen Termin nicht antworten, lehnt er ab, und die Oberfläche sagt
 das in Worten; nie geht die Antwort stattdessen an die Serie. Geöffnet als
 „Ganze Serie“ antwortet die Serie. „Diesen und alle folgenden“ zeigt statt der

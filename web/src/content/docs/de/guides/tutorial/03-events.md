@@ -189,7 +189,9 @@ Mit **Speichern** wird der Termin angelegt; eine Live-Region bestätigt
 > **Ganze Serie** der ganzen Serie. Bei **Diesen und alle folgenden** gibt es
 > keine Antwort, denn Kalender nehmen eine Antwort nur für einen Termin oder
 > die ganze Serie an. Kann ein Kalender einem einzelnen Termin nicht
-> antworten, sagt Aperio das und antwortet nicht der Serie. Bist du selbst der Organisator,
+> antworten, sagt Aperio das und antwortet nicht der Serie. Ist der Anbieter
+> gerade nicht erreichbar, wartet deine Antwort (siehe „Änderungen, die noch
+> nicht angekommen sind“ weiter unten). Bist du selbst der Organisator,
 > siehst du stattdessen den Antwortstatus aller Teilnehmer; der Organisator
 > ist nicht darunter.
 
@@ -1058,11 +1060,16 @@ Genauso ist es, wenn du eine Einladung löschst und der Organisator dadurch dein
 Absage bekommt. Eine Änderung, bei der du **Teilnehmer benachrichtigen**
 ausgeschaltet hast, geht ohne Rückfrage hinaus.
 
+**Deine Antwort auf eine Einladung** wartet auch, als eigener Eintrag neben
+deinen anderen Änderungen an dem Termin. Weil sie an den Organisator geht, fragt
+Aperio dich hier ebenfalls, bevor es sie sendet. Antwortest du vorher noch
+einmal anders, gilt nur deine letzte Antwort. Wurde der Termin inzwischen
+verschoben oder abgesagt, sagt Aperio das bei der Frage dazu.
+
 Das hier wartet nicht, sondern sagt gleich, dass es nicht ging:
 
 - ein neuer Termin;
 - ein Termin, zu dem du die Einladungen selbst verschickst;
-- deine Antwort auf eine Einladung;
 - **Diesen und alle folgenden** bei einer Serie;
 - eine andere Zeit oder Wiederholung für eine Serie, aus der einzelne Termine
   geändert oder gelöscht sind;

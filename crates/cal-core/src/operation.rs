@@ -45,6 +45,8 @@ pub enum OperationKind {
     DeleteContact,
     EditEvent,
     DeleteEvent,
+    /// Your answer to an invitation.
+    AnswerEvent,
 }
 
 /// What a change is made to.
@@ -61,7 +63,7 @@ impl Subject {
 
 impl OperationKind {
     /// Every kind.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::EditTask,
         Self::DeleteTask,
         Self::NextTurn,
@@ -70,6 +72,7 @@ impl OperationKind {
         Self::DeleteContact,
         Self::EditEvent,
         Self::DeleteEvent,
+        Self::AnswerEvent,
     ];
 
     /// The word the journal names it by.
@@ -83,6 +86,7 @@ impl OperationKind {
             Self::DeleteContact => "contact.delete",
             Self::EditEvent => "event.edit",
             Self::DeleteEvent => "event.delete",
+            Self::AnswerEvent => "event.answer",
         }
     }
 
@@ -91,7 +95,7 @@ impl OperationKind {
         match self {
             Self::EditTask | Self::DeleteTask | Self::NextTurn | Self::TurnRecord => Subject::Task,
             Self::EditContact | Self::DeleteContact => Subject::Contact,
-            Self::EditEvent | Self::DeleteEvent => Subject::Event,
+            Self::EditEvent | Self::DeleteEvent | Self::AnswerEvent => Subject::Event,
         }
     }
 
@@ -106,6 +110,12 @@ impl OperationKind {
     /// nothing of it, and its own changes go their way.
     pub const fn creates(self) -> bool {
         matches!(self, Self::NextTurn | Self::TurnRecord)
+    }
+
+    /// Whether it goes to its provider in a request of its own, never as one with a save
+    /// of what it is made to.
+    pub const fn stands_alone(self) -> bool {
+        matches!(self, Self::AnswerEvent)
     }
 
     /// The kind a stored word names; `None` for a word this build does not

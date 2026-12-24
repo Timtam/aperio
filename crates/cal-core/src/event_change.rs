@@ -5,15 +5,17 @@
 //! they count as the user sees them: when an event takes place is one thing, whether
 //! its start or its zone was touched.
 
+use chrono::{DateTime, Utc};
 use serde::Serialize;
 
+use crate::attendee::same_address;
 use crate::change::{changed, Change, Item};
 use crate::event_diff::{
     changed_fields, is_as_seen, no_other_repeat, still_the_one_to_delete, takes_place_alike,
     EventField,
 };
 use crate::operation::OperationKind;
-use crate::{Event, EventRecurrence};
+use crate::{AttendeeResponse, AttendeeStatus, Event, EventRecurrence};
 
 /// What of an event changes as one thing. It is written as its
 /// [`token`](Self::token).
@@ -31,10 +33,13 @@ pub enum EventPart {
     /// Who else is in it, and what the provider says of them.
     Attendees,
     Color,
+    /// What you answered to its invitation. No save of the event changes it: the
+    /// provider is told in another way ([`answer`]).
+    Answer,
 }
 
 impl EventPart {
-    /// Every part.
+    /// Every part a save of the event can change.
     pub const ALL: [Self; 8] = [
         Self::Title,
         Self::Time,
@@ -57,6 +62,7 @@ impl EventPart {
             Self::Reminders => "reminders",
             Self::Attendees => "attendees",
             Self::Color => "color",
+            Self::Answer => "answer",
         }
     }
 
@@ -86,6 +92,9 @@ impl EventPart {
 
     /// Whether two copies of an event say the same here.
     pub fn same(self, a: &Event, b: &Event) -> bool {
+        if self == Self::Answer {
+            return same_answers(a, b);
+        }
         !changed_fields(a, b)
             .into_iter()
             .any(|field| Self::of(field) == self)
@@ -114,6 +123,13 @@ impl EventPart {
                 to.invites_by_file = from.invites_by_file;
             }
             Self::Color => to.color_hex.clone_from(&from.color_hex),
+            Self::Answer => {
+                for answer in &mut to.attendee_responses {
+                    if let Some(given) = answer_of(from, &answer.email) {
+                        answer.status = given;
+                    }
+                }
+            }
         }
     }
 }
@@ -128,6 +144,11 @@ impl Item for Event {
 
     fn token(part: EventPart) -> &'static str {
         part.token()
+    }
+
+    fn field_of(token: &str) -> Option<EventPart> {
+        let mut parts = EventPart::ALL.into_iter().chain([EventPart::Answer]);
+        parts.find(|part| part.token() == token)
     }
 
     fn same(part: EventPart, a: &Self, b: &Self) -> bool {
@@ -166,6 +187,7 @@ impl Item for Event {
     fn kind(change: &EventChange) -> OperationKind {
         match change.target {
             None => OperationKind::DeleteEvent,
+            Some(_) if change.fields == [EventPart::Answer] => OperationKind::AnswerEvent,
             Some(_) => OperationKind::EditEvent,
         }
     }
@@ -198,10 +220,132 @@ impl Item for Event {
         }
     }
 
-    /// Somebody is invited by now, who may be mailed: you were not asked about that.
+    /// Somebody is invited by now, who may be mailed: you were not asked about that. Or
+    /// what you answered for takes place at another time, or not at all.
     fn is_doubtful(change: &EventChange, row: &Self, _merged: &Self) -> bool {
-        became_a_meeting(row, &change.base)
+        match change.kind() {
+            OperationKind::AnswerEvent => is_another_to_answer(row, &change.base),
+            _ => became_a_meeting(row, &change.base),
+        }
     }
+
+    /// Of the answers it holds yours alone, which is how it is known.
+    fn as_base(change: &EventChange, mut row: Self) -> Self {
+        if let Some(target) = target_of_an_answer(change) {
+            let is_yours = |one: &AttendeeResponse| answer_of(target, &one.email).is_some();
+            row.attendee_responses.retain(is_yours);
+        }
+        row
+    }
+
+    fn changed_since(change: &EventChange, now: &Self) -> Vec<EventPart> {
+        let mut parts = changed(now, &change.base);
+        let answers = target_of_an_answer(change).is_some();
+        if answers && !EventPart::Answer.same(now, &change.base) {
+            parts.push(EventPart::Answer);
+        }
+        parts
+    }
+}
+
+/// Your answer `status` to the invitation `shown`, which went to `me`. `None` where `me`
+/// is not among those who are invited.
+pub fn answer(shown: &Event, me: &str, status: AttendeeStatus) -> Option<EventChange> {
+    let mut answers = shown.attendee_responses.iter();
+    let yours = answers.find(|one| same_address(&one.email, me))?;
+    let target = Event {
+        attendee_responses: vec![AttendeeResponse {
+            status,
+            ..yours.clone()
+        }],
+        ..shown.clone()
+    };
+    let change = EventChange {
+        base: shown.clone(),
+        target: Some(target),
+        fields: vec![EventPart::Answer],
+    };
+    Some(change.made_from(shown.clone()))
+}
+
+/// Whether the invitation `now` is not what you answer any more, as you saw it: it takes
+/// place at another time, or was called off. An occurrence is seen with the repeat and the
+/// zones of its series, so of that only when it takes place counts.
+pub fn is_another_to_answer(now: &Event, seen: &Event) -> bool {
+    let is_occurrence = seen.id.contains(crate::OVERRIDE_ID_MARKER);
+    let alike = match is_occurrence {
+        true => at_the_same_time(now, seen),
+        false => takes_place_alike(now, seen),
+    };
+    (now.cancelled && !seen.cancelled) || !alike
+}
+
+/// Whether both take place at the same time; one of whole days on the same days, whichever
+/// instants these are written as.
+fn at_the_same_time(one: &Event, other: &Event) -> bool {
+    let half_a_day = chrono::Duration::hours(12);
+    let same = |a: DateTime<Utc>, b: DateTime<Utc>| match one.all_day {
+        true => (a - b).abs() < half_a_day,
+        false => a == b,
+    };
+    one.all_day == other.all_day && same(one.start, other.start) && same(one.end, other.end)
+}
+
+/// The answer `change` to an occurrence whose provider has `row`, where that holds what
+/// you answered to its `series`: an answer to the series is one to each of its
+/// occurrences, so nobody else gave it. `None` where there is nothing of that.
+pub fn after_its_series(change: &EventChange, row: &Event, series: &Event) -> Option<EventChange> {
+    let yours = target_of_an_answer(change)?.attendee_responses.first()?;
+    let now = answer_of(row, &yours.email)?;
+    if answer_of(series, &yours.email) != Some(now) {
+        return None;
+    }
+    let mut after = change.clone();
+    let mut answers = after.base.attendee_responses.iter_mut();
+    let before = answers.find(|one| same_address(&one.email, &yours.email))?;
+    before.status = now;
+    Some(after)
+}
+
+/// Whether `change` answers an invitation that `row` holds none to you of any more.
+pub fn answers_nothing(change: &EventChange, row: &Event) -> bool {
+    let yours = target_of_an_answer(change).and_then(|to| to.attendee_responses.first());
+    yours.is_some_and(|yours| answer_of(row, &yours.email).is_none())
+}
+
+/// What `change` answers to an invitation; `None` where it does something else.
+pub fn given_answer(change: &EventChange) -> Option<AttendeeStatus> {
+    let mut answers = target_of_an_answer(change)?.attendee_responses.iter();
+    answers.next().map(|yours| yours.status)
+}
+
+/// The answer that makes `answered` of the event `row`.
+pub fn answer_between(row: &Event, answered: &Event) -> Option<AttendeeStatus> {
+    let mut answers = answered.attendee_responses.iter();
+    let yours = answers.find(|one| answer_of(row, &one.email) != Some(one.status))?;
+    Some(yours.status)
+}
+
+fn target_of_an_answer(change: &EventChange) -> Option<&Event> {
+    let target = change.target.as_ref();
+    target.filter(|_| change.kind() == OperationKind::AnswerEvent)
+}
+
+/// What `email` answered to the event.
+fn answer_of(event: &Event, email: &str) -> Option<AttendeeStatus> {
+    let mut answers = event.attendee_responses.iter();
+    let found = answers.find(|one| same_address(&one.email, email));
+    found.map(|one| one.status)
+}
+
+/// Whether two copies of an event hold the same answers, of those that both can have: a
+/// change of yours holds no other.
+fn same_answers(a: &Event, b: &Event) -> bool {
+    let is_shorter = a.attendee_responses.len() <= b.attendee_responses.len();
+    let (few, many) = if is_shorter { (a, b) } else { (b, a) };
+    let same = |one: &AttendeeResponse| answer_of(many, &one.email) == Some(one.status);
+    few.attendee_responses.is_empty() == many.attendee_responses.is_empty()
+        && few.attendee_responses.iter().all(same)
 }
 
 /// Whether a save of an event can wait for its provider: a whole event, a whole series

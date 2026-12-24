@@ -2312,15 +2312,17 @@ export default function EventEditorModal({
         // The row goes back as the provider has it, so no form value — and no
         // re-stamped rule or re-trimmed text — can reach the wire, and the
         // adapter decides against the server's copy whether anything is sent.
+        let saved: CalendarEvent | null = null;
         if (locked) {
-          await updateEvent(
+          // It waits as your answer does, which may be waiting still.
+          saved = await updateEvent(
             {
               ...original,
               reminders: keepRemindersAsDefault ? [] : attachedRows(reminders),
               send_invitations: false,
             },
             original.calendar_id,
-            { before: original },
+            { before: original, mayWait: true },
           );
         }
         await savePrivate(original);
@@ -2332,9 +2334,8 @@ export default function EventEditorModal({
         if (colorNow !== (original.color_label ?? null)) {
           await setEventColor(original.id, original.calendar_id, colorNow);
         }
-        AccessibilityInfo.announceForAccessibility(
-          t('dialogs.event.updated', { title: original.title }),
-        );
+        const said = t('dialogs.event.updated', { title: original.title });
+        AccessibilityInfo.announceForAccessibility(await withWaiting(said, [saved], t));
         navigation.goBack();
       } catch (err) {
         const message = eventWriteErrorMessage(err, t);

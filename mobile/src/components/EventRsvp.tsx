@@ -1,5 +1,5 @@
 import { codeOf, eventWriteErrorMessage } from '@aperio/shared';
-import { answerTargetId, occurrenceIsoOf } from '@aperio/shared';
+import { answerTargetId, occurrenceIsoOf, seenToAnswer } from '@aperio/shared';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -10,6 +10,7 @@ import {
   respondToEvent,
 } from '../api/calendar';
 import { resolveCalendarUserEmail } from '../state/currentUserEmail';
+import { withWaiting } from '../state/waitingWords';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { showSaid } from '../a11y/said';
 
@@ -121,7 +122,8 @@ export function EventRsvp({
 
   // What the answer goes to: the one occurrence or the series, as opened.
   // Mirrors the desktop EventRsvp.
-  const target = answerTargetId(event, scope, occurrence ?? occurrenceIsoOf(event));
+  const slot = occurrence ?? occurrenceIsoOf(event);
+  const target = answerTargetId(event, scope, slot);
   if (target == null) {
     return (
       <View style={styles.field}>
@@ -138,12 +140,22 @@ export function EventRsvp({
     setPending(status);
     setError(null);
     try {
-      await respondToEvent(event.calendar_id, target, status, true);
+      const seen = seenToAnswer(event, scope, slot);
+      const { event: shown, outcome } = await respondToEvent(
+        event.calendar_id,
+        target,
+        status,
+        seen,
+      );
       setAnswered(status);
+      const said = outcome === 'sent' ? 'responded' : 'answered';
+      const sentence = t(`dialogs.event.rsvp.${said}`, {
+        status: t(`dialogs.event.rsvp.status.${status}`),
+      });
+      // Something else of the event may wait still: that is no word about the answer.
+      const waits = outcome === 'waits';
       AccessibilityInfo.announceForAccessibility(
-        t('dialogs.event.rsvp.responded', {
-          status: t(`dialogs.event.rsvp.status.${status}`),
-        }),
+        waits ? await withWaiting(sentence, [shown], t) : sentence,
       );
       onResponded();
     } catch (err) {

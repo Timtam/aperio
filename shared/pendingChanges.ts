@@ -73,6 +73,7 @@ const KINDS = {
   delete_contact: { of: 'contact', word: 'delete' },
   edit_event: { of: 'event', word: 'edit' },
   delete_event: { of: 'event', word: 'delete' },
+  answer_event: { of: 'event', word: 'answer' },
 } as const satisfies Record<OperationKind, { of: PendingSubject; word: string }>;
 
 /** What the item of `change` is called: of one occurrence of a series with its day,
@@ -91,6 +92,7 @@ type Kinded = Pick<PendingChange, 'kind'>;
 export const pendingSubject = ({ kind }: Kinded): PendingSubject => KINDS[kind].of;
 const wordOf = ({ kind }: Kinded) => KINDS[kind].word;
 const deletes = (change: Kinded): boolean => wordOf(change) === 'delete';
+const answers = (change: Kinded): boolean => wordOf(change) === 'answer';
 const createsTask = (change: Kinded): boolean =>
   wordOf(change) === 'next_turn' || wordOf(change) === 'turn_record';
 
@@ -279,9 +281,11 @@ export function pendingStateText(
 }
 
 /** What goes out with `change`, where somebody gets mail with it: to the guests that
- *  something was changed or is cancelled, or to the organizer that you decline. */
+ *  something was changed or is cancelled, or to the organizer that you decline, or
+ *  what else you answer. */
 const mailOf = (change: PendingChange): string | null => {
   if (change.mails == null) return null;
+  if (answers(change)) return 'answer';
   if (change.mails === 'organizer') return 'decline';
   return deletes(change) ? 'delete' : 'edit';
 };
@@ -338,7 +342,13 @@ function questionOf(change: PendingChange): string {
   if (change.account_changed || createsTask(change)) return 'accountChanged';
   if (change.what.theirs == null) return 'missing';
   if (deletes(change)) return 'delete';
+  if (answers(change)) return cancelledSince(change) ? 'answerCancelled' : 'answer';
   return guestsSince(change).length > 0 ? 'invited' : 'edit';
+}
+
+/** Whether the event you answered for was called off since. */
+function cancelledSince({ what }: PendingChange): boolean {
+  return what?.of === 'event' && what.theirs?.cancelled === true && !what.before.cancelled;
 }
 
 /** Who was invited to an event since you changed it, where nobody was then: sent
@@ -593,6 +603,7 @@ const EVENT_LABELS: Record<EventPart, string> = {
   reminders: 'pendingChanges.part.reminders',
   attendees: 'dialogs.event.fields.attendees',
   color: 'dialogs.event.fields.colorLabel',
+  answer: 'dialogs.event.rsvp.yourResponseLabel',
 };
 
 function eventText(part: EventPart, event: CalendarEvent, words: PendingWords): string | null {
@@ -614,6 +625,11 @@ function eventText(part: EventPart, event: CalendarEvent, words: PendingWords): 
       return event.attendees.length === 0
         ? t('pendingChanges.value.none')
         : joinNames(event.attendees, t);
+    case 'answer': {
+      // A change that answers holds your answer alone.
+      const yours = event.attendee_responses?.[0]?.status;
+      return yours == null ? null : t(`dialogs.event.rsvp.status.${yours}`);
+    }
     case 'color':
       return null;
   }
@@ -684,8 +700,8 @@ const timeText = (at: Date, language: string): string =>
 /**
  * What a change changes, a sentence for each part of the item: from what to
  * what, and for one you decide about also what the provider has now. Of a
- * deletion you decide about: what somebody else changed there. Where the
- * account changed, all that is different there comes first: it says whether that
+ * deletion or an answer you decide about: what somebody else changed there. Where
+ * the account changed, all that is different there comes first: it says whether that
  * is your item at all. Of a task to be created: its days.
  */
 export function pendingParts(change: PendingChange, words: PendingWords): string[] {
@@ -697,7 +713,7 @@ export function pendingParts(change: PendingChange, words: PendingWords): string
 }
 
 function partsOf<T, F, P>(
-  { account_changed }: PendingChange,
+  change: PendingChange,
   what: PendingEdit<T, F>,
   telling: Telling<T, F, P>,
   words: PendingWords,
@@ -705,7 +721,8 @@ function partsOf<T, F, P>(
   const yours = new Set(what.fields.map(telling.part));
   const theirs = new Set(what.their_fields.map(telling.part));
   const only = [...theirs].filter((part) => !yours.has(part));
-  const parts = what.after == null || account_changed ? [...only, ...yours] : [...yours];
+  const all = what.after == null || change.account_changed || answers(change);
+  const parts = all ? [...only, ...yours] : [...yours];
   return parts.map((part) =>
     partSentence(part, what, telling, { here: yours.has(part), there: theirs.has(part) }, words),
   );
@@ -832,7 +849,7 @@ export function pendingNewsSentence(
     const why = refused[0]?.class;
     // A change nobody can decide about, such as of a series whose occurrences
     // somebody changed meanwhile.
-    const outdated = why === 'conflict' && wordOf(first) === 'edit';
+    const outdated = why === 'conflict' && (wordOf(first) === 'edit' || answers(first));
     const kind = why === 'not_found' ? 'gone.' : outdated ? 'outdated.' : '';
     const word = partly ? 'partly' : `${kind}${wordOf(first)}`;
     return [t(`${key}.${word}`, { title: pendingTitle(first, words) })];

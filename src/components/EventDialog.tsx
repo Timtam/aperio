@@ -3055,13 +3055,18 @@ export function EventDialog({
               t('dialogs.event.seriesLoadFailed', { title: event.title }),
             );
           }
+          let saved: CalendarEvent | null = null;
           if (locked) {
             const payload: CalendarEvent = {
               ...loaded,
               reminders: keepRemindersAsDefault ? [] : attachedRows(form.reminders),
               send_invitations: false,
             };
-            await apiUpdateEvent(payload, event.calendar_id, { before: loaded });
+            // It waits as your answer does, which may be waiting still.
+            saved = await apiUpdateEvent(payload, event.calendar_id, {
+              before: loaded,
+              mayWait: true,
+            });
           }
           await savePrivate(loaded);
           // The colour only when it was changed, and under the row's own id:
@@ -3072,7 +3077,8 @@ export function EventDialog({
           if (form.colorLabel !== (event.color_label ?? null)) {
             await setEventColor(loaded.id, loaded.calendar_id, form.colorLabel);
           }
-          announce(t('dialogs.event.updated', { title: loaded.title }));
+          const said = t('dialogs.event.updated', { title: loaded.title });
+          announce(await withWaiting(said, [saved], t));
           onClose();
         } catch (err) {
           setError(eventWriteErrorMessage(err, t));

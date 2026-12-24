@@ -12,7 +12,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use cal_core::attendee::MailTo;
-use cal_core::change::changed;
 use cal_core::operation::{
     hold, kept_error, step_outcome, Change, Hold, OperationKind, OperationState, Remaining,
     StepOutcome, Subject,
@@ -23,6 +22,7 @@ use cal_core::{
 };
 use rusqlite::Connection;
 
+use super::items::drop_if_over;
 use super::journal::{AnyChange, AnyOperation, Container};
 use super::{
     clear_lane, days, family, hold_lane, is_busy_with, landed, put_or_drop, refuse, scope_of,
@@ -549,8 +549,9 @@ impl Operations {
                 let is_one_of_more = sending.item.is_one_of_more();
                 let answer = T::send(&self.cache, adapters, account, *sending).await;
                 // What was created is not in the store, and what stands beside the
-                // item may have another version now.
-                if answer.is_err() || kind.creates() || is_one_of_more {
+                // item may have another version now, or the item itself where its
+                // provider named none.
+                if answer.is_err() || kind.creates() || kind.stands_alone() || is_one_of_more {
                     went.read.remove(&container);
                 }
                 if let Err(err) = &answer {
@@ -559,7 +560,7 @@ impl Operations {
                 let arrived = answer.as_ref().ok().cloned();
                 let ends = self.keep_answer(&op.id, list, account, answer);
                 if let Some(row) = arrived.filter(|_| !kind.creates()) {
-                    T::is_over(self, list, &sent, row.as_ref());
+                    T::is_over(self, kind, (account, list), &sent, row.as_ref());
                 }
                 self.changed(T::SUBJECT, account, list);
                 return !ends;
@@ -647,7 +648,8 @@ impl Operations {
         };
         let row = |c: &Connection| T::row(c, &op.account, &op.list, &op.item);
         if matches!(self.db.with_read_conn(row), Ok(None)) {
-            T::is_over(self, &op.list, change.base.id(), None);
+            let place = (op.account.as_str(), op.list.as_str());
+            T::is_over(self, op.kind, place, change.base.id(), None);
         }
     }
 
@@ -800,6 +802,10 @@ impl Operations {
         let Some(change) = op.change.clone() else {
             return Ok(Ready::Left);
         };
+        let left = change.remaining(row.as_ref());
+        if !matches!(left, Remaining::Nothing) && drop_if_over(tx, &op)? {
+            return Ok(Ready::Settled);
+        }
         let against = row.as_ref().map(|row| T::speaks_against(tx, &op, row));
         if let Some(err) = against.transpose()?.flatten() {
             op.last_error = Some(kept_error(&err));
@@ -807,7 +813,7 @@ impl Operations {
             journal::put(tx, &op)?;
             return Ok(Ready::Settled);
         }
-        match change.remaining(row.as_ref()) {
+        match left {
             Remaining::Nothing => {
                 T::followed(self, tx, &op, now)?;
                 op.unsure = false;
@@ -829,7 +835,7 @@ impl Operations {
                 // version, and no more where it went out so over this very copy.
                 let known = change.base.version();
                 let sent = match op.outdated {
-                    true if known.is_none() && changed(&row, &change.base).is_empty() => None,
+                    true if known.is_none() && T::changed_since(&change, &row).is_empty() => None,
                     true if known.is_some() && known == row.version() => {
                         (*send).unversioned().zip(row.clone().unversioned())
                     }

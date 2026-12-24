@@ -539,6 +539,7 @@
       "delete_contact": "Kontakt löschen",
       "edit_event": "Termin ändern",
       "delete_event": "Termin löschen",
+      "answer_event": "Einladung beantworten",
       "next_turn": "nächste Fälligkeit anlegen",
       "turn_record": "Erledigt-Eintrag anlegen"
     },
@@ -597,6 +598,7 @@
       "landed": {
         "edit": "Die Änderung an „{{title}}“ ist beim Anbieter angekommen.",
         "delete": "„{{title}}“ ist jetzt auch beim Anbieter gelöscht.",
+        "answer": "Deine Antwort auf die Einladung „{{title}}“ ist beim Anbieter angekommen.",
         "next_turn": "Die nächste Fälligkeit von „{{title}}“ ist beim Anbieter angelegt.",
         "turn_record": "Der Erledigt-Eintrag von „{{title}}“ ist beim Anbieter angelegt.",
         "many": "{{count}} Änderungen sind beim Anbieter angekommen."
@@ -604,6 +606,7 @@
       "question": {
         "edit": "Deine Änderung an „{{title}}“ wartet auf deine Entscheidung.",
         "delete": "Die Löschung von „{{title}}“ wartet auf deine Entscheidung.",
+        "answer": "Deine Antwort auf die Einladung „{{title}}“ wartet auf deine Entscheidung.",
         "next_turn": "Die nächste Fälligkeit von „{{title}}“ wartet auf deine Entscheidung.",
         "turn_record": "Der Erledigt-Eintrag von „{{title}}“ wartet auf deine Entscheidung.",
         "many": "{{count}} Änderungen warten auf deine Entscheidung."
@@ -611,16 +614,19 @@
       "refused": {
         "edit": "Deine Änderung an „{{title}}“ ist nicht gespeichert, weil der Anbieter sie abgelehnt hat.",
         "delete": "„{{title}}“ ist nicht gelöscht, weil der Anbieter es abgelehnt hat.",
+        "answer": "Deine Antwort auf die Einladung „{{title}}“ ist nicht angekommen, weil der Anbieter sie abgelehnt hat.",
         "next_turn": "Die nächste Fälligkeit von „{{title}}“ ist nicht angelegt, weil der Anbieter es abgelehnt hat.",
         "turn_record": "Der Erledigt-Eintrag von „{{title}}“ ist nicht angelegt, weil der Anbieter es abgelehnt hat.",
         "gone": {
           "edit": "Deine Änderung an „{{title}}“ ist nicht gespeichert, weil es beim Anbieter nicht mehr zu finden ist.",
           "delete": "Die Löschung von „{{title}}“ ist nicht angekommen, weil es beim Anbieter nicht mehr zu finden ist.",
+          "answer": "Deine Antwort auf die Einladung „{{title}}“ ist nicht angekommen, weil der Termin oder deine Einladung dazu beim Anbieter nicht mehr zu finden ist.",
           "next_turn": "Die nächste Fälligkeit von „{{title}}“ ist nicht angelegt, weil Aperio die Liste beim Anbieter nicht mehr findet.",
           "turn_record": "Der Erledigt-Eintrag von „{{title}}“ ist nicht angelegt, weil Aperio die Liste beim Anbieter nicht mehr findet."
         },
         "outdated": {
-          "edit": "Deine Änderung an „{{title}}“ ist nicht gespeichert, weil es beim Anbieter inzwischen geändert wurde."
+          "edit": "Deine Änderung an „{{title}}“ ist nicht gespeichert, weil es beim Anbieter inzwischen geändert wurde.",
+          "answer": "Deine Antwort auf die Einladung „{{title}}“ ist nicht angekommen, weil der Termin beim Anbieter inzwischen geändert wurde."
         },
         "partly": "Deine Änderung an „{{title}}“ ist nur zum Teil gespeichert.",
         "many": "{{count}} Änderungen sind nicht gespeichert.",
@@ -629,6 +635,7 @@
       "given_up": {
         "edit": "Deine Änderung an „{{title}}“ wird nicht mehr gesendet, weil das Konto entfernt wurde.",
         "delete": "„{{title}}“ wird beim Anbieter nicht mehr gelöscht, weil das Konto entfernt wurde.",
+        "answer": "Deine Antwort auf die Einladung „{{title}}“ wird nicht mehr gesendet, weil das Konto entfernt wurde.",
         "next_turn": "Die nächste Fälligkeit von „{{title}}“ wird nicht mehr angelegt, weil das Konto entfernt wurde.",
         "turn_record": "Der Erledigt-Eintrag von „{{title}}“ wird nicht mehr angelegt, weil das Konto entfernt wurde.",
         "many": "{{count}} Änderungen werden nicht mehr gesendet, weil das Konto entfernt wurde."
@@ -649,6 +656,8 @@
       "edit": "Seit du gespeichert hast, wurde „{{title}}“ auch beim Anbieter geändert, und beides passt nicht zusammen. Was soll gelten?",
       "invited": "Seit du gespeichert hast, wurde zu „{{title}}“ jemand eingeladen: {{guests}}. Sendest du deine Änderung, kann der Anbieter die Teilnehmer benachrichtigen. Was soll gelten?",
       "delete": "Seit du „{{title}}“ gelöscht hast, wurde beim Anbieter etwas daran geändert. Soll es trotzdem gelöscht werden?",
+      "answer": "Seit du die Einladung „{{title}}“ beantwortet hast, wurde der Termin beim Anbieter geändert. Soll Aperio deine Antwort trotzdem senden?",
+      "answerCancelled": "Seit du die Einladung „{{title}}“ beantwortet hast, wurde der Termin abgesagt. Soll Aperio deine Antwort trotzdem senden?",
       "accountChanged": "Die Einstellungen des Kontos wurden geändert, seit du gespeichert hast. Gehört diese Änderung noch dorthin?",
       "missing": "Aperio findet „{{title}}“ beim Anbieter nicht: Dort ist es gelöscht, oder Aperio hat es noch nicht wieder gelesen. Deine Änderung kann deshalb gerade nicht gesendet werden.",
       "unreadable": "Diese Änderung hat eine andere Version von Aperio gespeichert. Diese hier kann sie nicht lesen und deshalb nicht senden."
@@ -658,21 +667,25 @@
         "edit": "Bevor Aperio die Änderung sendet, fragt es dich, denn die Teilnehmer bekommen dazu Post.",
         "delete": "Bevor Aperio den Termin beim Anbieter löscht, fragt es dich, denn die Teilnehmer bekommen dann eine Absage.",
         "decline": "Bevor Aperio den Termin beim Anbieter löscht, fragt es dich, denn der Organisator bekommt dann deine Absage.",
+        "answer": "Bevor Aperio deine Antwort sendet, fragt es dich, denn sie geht an den Organisator.",
         "many": "Wo Teilnehmer dazu Post bekommen, fragt Aperio dich vorher."
       },
       "question": {
         "edit": "Die Teilnehmer von „{{title}}“ bekommen Post, wenn deine Änderung hinausgeht. Soll Aperio sie jetzt senden?",
         "delete": "Die Teilnehmer von „{{title}}“ bekommen eine Absage, wenn du es löschst. Soll Aperio es jetzt löschen?",
-        "decline": "Der Organisator von „{{title}}“ bekommt deine Absage, wenn du es löschst. Soll Aperio es jetzt löschen?"
+        "decline": "Der Organisator von „{{title}}“ bekommt deine Absage, wenn du es löschst. Soll Aperio es jetzt löschen?",
+        "answer": "Deine Antwort auf die Einladung „{{title}}“ geht an den Organisator. Soll Aperio sie jetzt senden?"
       },
       "nobody": {
         "edit": "Deine Änderung an „{{title}}“ wartet auf dich, weil jemand Post bekommen hätte. Inzwischen bekommt niemand mehr welche. Soll Aperio sie jetzt senden?",
-        "delete": "Dass du „{{title}}“ gelöscht hast, wartet auf dich, weil jemand Post bekommen hätte. Inzwischen bekommt niemand mehr welche. Soll Aperio es jetzt löschen?"
+        "delete": "Dass du „{{title}}“ gelöscht hast, wartet auf dich, weil jemand Post bekommen hätte. Inzwischen bekommt niemand mehr welche. Soll Aperio es jetzt löschen?",
+        "answer": "Deine Antwort auf die Einladung „{{title}}“ wartet auf dich, weil der Organisator Post bekommen hätte. Inzwischen geht keine mehr hinaus. Soll Aperio sie jetzt senden?"
       },
       "also": {
         "edit": "Sendest du deine Änderung, bekommen die Teilnehmer Post.",
         "delete": "Löschst du es, bekommen die Teilnehmer eine Absage.",
-        "decline": "Löschst du es, bekommt der Organisator deine Absage."
+        "decline": "Löschst du es, bekommt der Organisator deine Absage.",
+        "answer": "Sendest du sie, bekommt sie der Organisator."
       }
     },
     "reason": {
@@ -741,16 +754,19 @@
       "mine": {
         "edit": "Meine Änderung senden",
         "delete": "Trotzdem löschen",
+        "answer": "Trotzdem senden",
         "next_turn": "Trotzdem anlegen",
         "turn_record": "Trotzdem anlegen"
       },
       "withMail": {
         "edit": "Jetzt senden",
-        "delete": "Jetzt löschen"
+        "delete": "Jetzt löschen",
+        "answer": "Jetzt senden"
       },
       "theirs": {
         "edit": "Stand des Anbieters behalten",
         "delete": "Stand des Anbieters behalten",
+        "answer": "Nicht senden",
         "next_turn": "Nicht anlegen",
         "turn_record": "Nicht anlegen"
       }
@@ -765,6 +781,7 @@
     "discardMessage": {
       "edit": "Deine Änderung an „{{title}}“ wird nicht mehr gesendet. Aperio zeigt dann wieder den Stand des Anbieters.",
       "delete": "„{{title}}“ wird nicht mehr gelöscht.",
+      "answer": "Deine Antwort auf die Einladung „{{title}}“ wird nicht mehr gesendet. Aperio zeigt dann wieder die Antwort, die der Anbieter hat.",
       "next_turn": "Die nächste Fälligkeit von „{{title}}“ wird nicht angelegt.",
       "turn_record": "Der Erledigt-Eintrag von „{{title}}“ wird nicht angelegt."
     },
@@ -2269,6 +2286,7 @@
         "yourResponseLabel": "Deine Antwort",
         "attendeeStatusLabel": "Antworten der Teilnehmer",
         "responded": "Antwort gesendet: {{status}}.",
+        "answered": "Deine Antwort: {{status}}.",
         "action": {
           "accepted": "Zusagen",
           "tentative": "Vorläufig",

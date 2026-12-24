@@ -20,6 +20,7 @@ import {
 } from '@aperio/shared';
 import i18n from '../../i18n';
 import type {
+  Answered,
   AttendeeResponse,
   AttendeeStatus,
   CalendarEvent,
@@ -381,18 +382,20 @@ export const invitationSeriesRows = async (event: CalendarEvent): Promise<Calend
     await CalFfi.invitationMailJson(JSON.stringify({ event, rows_only: true })),
   ) as CalendarEvent[];
 
-/** RSVP to an invitation: set the connected user's participation `status` on the
- *  meeting. `sendResponse` also emails the reply to the organizer on a
- *  scheduling-capable provider. Only valid on external, non-organizer meetings
- *  (local/unroutable reject). The Host invalidates the event cache, so a refetch
- *  reflects the new status. External-only, so no local sync push is triggered. */
+/** Answer an invitation, or one occurrence of a series of them, with `status`; its
+ *  organizer is told. Only valid on external meetings somebody else organizes. `seen`
+ *  is what you had before you (`seenToAnswer`): it is refused as a conflict where that
+ *  takes place at another time by now, or not at all. External-only, so no local
+ *  sync push is triggered. Mirrors the desktop's `respondToEvent`. */
 export const respondToEvent = async (
   calendarId: string,
   eventId: string,
   status: AttendeeStatus,
-  sendResponse: boolean,
-): Promise<void> => {
-  await CalFfi.respondToEvent(calendarId, eventId, status, sendResponse);
+  seen: CalendarEvent,
+): Promise<Answered> => {
+  return JSON.parse(
+    await CalFfi.respondToEventJson(calendarId, eventId, status, JSON.stringify(seen)),
+  ) as Answered;
 };
 
 /** One attendee's busy blocks within the queried window (the cal_core `FreeBusy`

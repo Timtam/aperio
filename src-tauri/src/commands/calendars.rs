@@ -8,11 +8,11 @@ use std::sync::Arc;
 use sync_core::{EventPayload, IdPayload, SyncEvent};
 use tauri::{AppHandle, State};
 
-use crate::cache::{own_address, CacheStore, Lookup, SeriesRows, SyncScope};
+use crate::cache::{own_address, CacheStore, Lookup, SeriesRows};
 
 use host_core::builtin_adapters::{local_reminder_capabilities, takes_changed_occurrences};
 use host_core::calendar_facts;
-use host_core::event_save::{self, EventSave};
+use host_core::event_save::{self, Answered, EventSave};
 use plugin_core::{PluginManager, RecurrenceCapabilities};
 
 use super::reads::read_host;
@@ -386,49 +386,21 @@ async fn own_address_for(
         .unwrap_or(None)
 }
 
-/// RSVP to an invitation: set the connected user's participation status
-/// on `event_id`. When `send_response` is true the provider also emails
-/// the reply to the organizer. Invalidates the calendar's event cache so
-/// the next read reflects the new status. Local/iCal calendars and
-/// unroutable accounts return a not-found error (the UI only offers RSVP
-/// on scheduling-capable, non-organizer meetings). An id of the form
-/// `{series}::rid::{slot}` answers that one occurrence alone, or is refused
-/// (`host_core::rsvp::respond`).
+/// Answer the invitation `event_id`, or one occurrence of a series of them, with `status`;
+/// its organizer is told. `seen` is what you had before you: that event, or the occurrence
+/// you opened (`host_core::event_save::answer_event`, the phone's
+/// `respond_to_event_json`).
 #[tauri::command]
 pub async fn respond_to_event(
-    registry: State<'_, Arc<AdapterRegistry>>,
-    cache: State<'_, Arc<CacheStore>>,
-    scheduler: State<'_, SchedulerHandle>,
+    app: AppHandle,
     calendar_id: String,
     event_id: String,
     status: AttendeeStatus,
-    send_response: bool,
-) -> CommandResult<()> {
-    let account = registry
-        .account_for_calendar(&calendar_id)
-        .unwrap_or_else(|| LOCAL_ID.to_string());
-    if account == LOCAL_ID {
-        return Err(CommandError {
-            code: "unsupported",
-            message: "RSVP is only available on external calendar accounts".into(),
-        });
-    }
-    let Some(ext) = registry.calendar_adapter(&account) else {
-        return Err(CommandError::from(
-            host_core::registry::calendar_not_routable(&calendar_id),
-        ));
-    };
-    // One occurrence where the id names one, never widened to the series.
-    let event = cal_core::ItemRef::new(&calendar_id, event_id);
-    let responded = host_core::rsvp::respond(&*ext, &event, status, send_response).await;
-    // A decline takes an Exchange meeting out of the calendar, and with it
-    // its reminder. Failed or not (decision 277: an answer that was lost may
-    // have landed), the next read and the next scan ask the provider.
-    let _ = cache.invalidate(&account, SyncScope::Events, &calendar_id);
-    scheduler.external_calendar_written(&calendar_id);
-    scheduler.invalidate();
-    responded?;
-    Ok(())
+    seen: Option<Event>,
+) -> CommandResult<Answered> {
+    let host = event_writes(&app);
+    let answer = event_save::answer_event(&host, &event_id, &calendar_id, status, seen.as_ref());
+    Ok(answer.await?)
 }
 
 /// One event by its id, or by one it had before a save

@@ -23,7 +23,7 @@ impl Fixture {
     }
 
     /// The calendar is one that can do what `change` says.
-    fn listed_as(&self, change: impl FnOnce(&mut Calendar)) {
+    pub(super) fn listed_as(&self, change: impl FnOnce(&mut Calendar)) {
         let mut calendar = crate::cache::tests::calendar(CAL);
         change(&mut calendar);
         self.store
@@ -48,7 +48,7 @@ impl Fixture {
         gone.unwrap()
     }
 
-    fn agrees(&self) {
+    pub(super) fn agrees(&self) {
         let id = self.listed().pop().unwrap().id;
         assert!(self.operations.decide(&id, true).unwrap());
     }

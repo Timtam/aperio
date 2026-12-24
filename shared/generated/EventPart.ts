@@ -4,4 +4,4 @@
  * What of an event changes as one thing. It is written as its
  * [`token`](Self::token).
  */
-export type EventPart = "title" | "time" | "repeat" | "location" | "description" | "reminders" | "attendees" | "color";
+export type EventPart = "title" | "time" | "repeat" | "location" | "description" | "reminders" | "attendees" | "color" | "answer";

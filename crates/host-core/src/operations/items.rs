@@ -9,7 +9,9 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use cal_core::operation::{can_wait, Change, Item, Next, OperationState, Remaining, SavedBy};
+use cal_core::operation::{
+    can_wait, Change, Item, Next, OperationKind, OperationState, Remaining, SavedBy, Subject,
+};
 use cal_core::{Error, ErrorClass, Landed, WriteRefusal};
 use rusqlite::Connection;
 
@@ -57,7 +59,7 @@ pub(super) struct Joins<T: Item> {
 }
 
 /// A save of an item, as [`Operations::begin_item`] is told of it.
-struct ItemSave<'a, T> {
+struct ItemSave<'a, T: Item> {
     next: Next<T>,
     before: Option<&'a T>,
     /// As [`Meant::tells`].
@@ -118,6 +120,32 @@ fn call_off<T: Waits>(tx: &Connection, account: &str, list: &str, item: &str) ->
     Ok(true)
 }
 
+/// Whether a change of the kind `later` leaves nothing to say of one of the kind `of` that
+/// did not arrive, though something else was saved between them: your answer counts no
+/// more once you give another one, and nothing of an item does once you delete it. A task
+/// may have a turn to come after that (the last change is looked at for it).
+fn is_over_with(of: OperationKind, later: OperationKind) -> bool {
+    match later {
+        OperationKind::AnswerEvent => of == later,
+        later => later.is_deletion() && of.subject() != Subject::Task,
+    }
+}
+
+/// Drop `op`, which did not arrive, where something you said later is all that counts by
+/// now. Whether it was.
+pub(super) fn drop_if_over<T: Waits>(tx: &Connection, op: &Operation<Change<T>>) -> DbResult<bool> {
+    let ops: Vec<Operation<Change<T>>> = journal::of_item(tx, &op.account, &op.list, &op.item)?;
+    let mut later = ops.iter().skip_while(|one| one.id != op.id).skip(1);
+    let is_over = later.any(|later| {
+        later.state.is_open() && !later.taken_back && is_over_with(op.kind, later.kind)
+    });
+    if is_over {
+        go_on_without(tx, op)?;
+        journal::remove(tx, &op.id)?;
+    }
+    Ok(is_over)
+}
+
 /// Keep the save `next` of an item of which the changes `open` have not arrived,
 /// the oldest first. It is one with the last of them where nothing of that was
 /// sent, and comes after it otherwise. The change it is part of from here on; `None`
@@ -133,9 +161,29 @@ pub(super) fn keep_behind<T: Waits>(
     let Some((last, earlier)) = open.split_last() else {
         return Ok(None);
     };
+    let kind = match &next {
+        Next::Edit(_) => None,
+        Next::Own(own) => Some(own.kind()),
+        Next::Delete => Some(Change::deletion(row.clone()).kind()),
+    };
+    // One that was sent may have arrived ([`drop_if_over`]).
+    let is_over = |op: &&&Operation<Change<T>>| {
+        let was_sent = op.state == OperationState::Sending || op.unsure;
+        !was_sent && kind.is_some_and(|kind| is_over_with(op.kind, kind))
+    };
+    if let Some(over) = earlier.iter().find(is_over) {
+        go_on_without(tx, over)?;
+        journal::remove(tx, &over.id)?;
+        let ops: Vec<Operation<Change<T>>> =
+            journal::of_item(tx, &over.account, &over.list, &over.item)?;
+        let open: Vec<_> = ops.iter().filter(|op| op.state.is_open()).collect();
+        return keep_behind(tx, row, &open, next, joins, now);
+    }
     let mut last = Operation::clone(last);
-    let keeps = matches!(next, Next::Edit(_));
-    if last.state == OperationState::Sending || joins.carried || last.unsure || joins.apart {
+    let keeps = !matches!(next, Next::Delete);
+    let joins_it = |change: &Change<T>| change.takes_in(&next);
+    let apart = joins.apart || !last.change.as_ref().is_none_or(joins_it);
+    if last.state == OperationState::Sending || joins.carried || last.unsure || apart {
         if last.is_deletion() && !keeps && !joins.carried {
             // One deletion is enough. The save on its way that may take this
             // one with it would not take what you say now.
@@ -151,6 +199,7 @@ pub(super) fn keep_behind<T: Waits>(
         let current = laid(row, open);
         let change = match next {
             Next::Edit(item) => Change::edit(current, *item),
+            Next::Own(own) => Some(own.made_from(current)).filter(Change::changes_something),
             Next::Delete => Some(Change::deletion(current)),
         };
         // Deleted once more while another save may take the deletion along, the
@@ -213,14 +262,16 @@ impl Operations {
         let now = now_ms();
         let held = gated || journal::lane(tx, account)?.keeps_saves(now);
         let change = match next {
-            Next::Edit(target) => match Change::edit(row.clone(), *target) {
-                Some(change) => change,
-                // Saved without a change. Sent it would only meet the provider
-                // that is held.
-                None if held => return Ok(Some(First::Waits((Box::new(row), None)))),
-                None => return Ok(None),
-            },
-            Next::Delete => Change::deletion(row.clone()),
+            Next::Edit(target) => Change::edit(row.clone(), *target),
+            Next::Own(own) => Some(*own).filter(Change::changes_something),
+            Next::Delete => Some(Change::deletion(row.clone())),
+        };
+        let change = match change {
+            Some(change) => change,
+            // Saved without a change. Sent it would only meet the provider that is
+            // held.
+            None if held => return Ok(Some(First::Waits((Box::new(row), None)))),
+            None => return Ok(None),
         };
         let item = T::key(tx, (account, list), row.id())?;
         let mut op = Operation::new(account, list, &item, change, now);
@@ -534,12 +585,15 @@ impl Operations {
                     }
                 }
             }
+            Next::Own(own) if T::can_wait(tx, place, &row, None)? => {
+                Next::Own(Box::new(own.made_from(current)))
+            }
             Next::Delete if T::can_wait(tx, place, &row, None)? => Next::Delete,
-            Next::Delete => return Ok(Ok(None)),
+            Next::Own(_) | Next::Delete => return Ok(Ok(None)),
         };
         if let Some(whole) = whole {
             // Kept, an occurrence keeps its series.
-            if matches!(next, Next::Edit(_)) {
+            if !matches!(next, Next::Delete) {
                 call_off::<T>(tx, account, list, whole)?;
             }
             // It goes after what waits of that.
@@ -549,6 +603,7 @@ impl Operations {
         if open.is_empty() {
             let edit = match &next {
                 Next::Edit(edit) => Some(Box::new((T::clone(edit), row.clone()))),
+                Next::Own(own) => Some(Box::new((own.over(&row), row.clone()))),
                 Next::Delete => None,
             };
             let how = Meant {

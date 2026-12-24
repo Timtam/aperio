@@ -188,6 +188,8 @@ describe('EventDialog → an invitation somebody else organizes', () => {
     );
     const update = invokeMock.mock.calls.filter((call) => call[0] === 'update_event').pop();
     const sent = (update?.[1] as { event: CalendarEvent }).event;
+    // Behind an answer that waits, it waits too.
+    expect(update?.[1]).toMatchObject({ mayWait: true });
     // The row as the provider has it: the form's values never reach the wire.
     expect(sent.id).toBe('ev-inv');
     expect(sent.title).toBe('Aperio R6 fremde');

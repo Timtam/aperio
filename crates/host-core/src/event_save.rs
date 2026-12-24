@@ -12,20 +12,23 @@
 //! you are asked before it goes out. One that cannot wait
 //! ([`cal_core::event_change::can_wait`]) was made over those that do, so they go out
 //! first: no guest hears of a time that is about to change.
+//!
+//! Your answer to an invitation goes the same way ([`answer_event`]).
 
 use std::sync::Arc;
 
 use adapter_local::LocalAdapter;
-use cal_core::event_change::past_the_others;
+use cal_core::event_change::{answer, is_another_to_answer, past_the_others};
 use cal_core::event_diff::{is_as_seen, laid_over_in_store};
 use cal_core::operation::{Next, PendingMark, Subject};
-use cal_core::{CalendarFeature, Error, Event, ItemRef, Landed};
+use cal_core::{AttendeeStatus, CalendarFeature, Error, Event, ItemRef, Landed};
 use chrono::{DateTime, Utc};
 use plugin_core::PluginManager;
+use serde::Serialize;
 use sync_core::{EventPayload, IdPayload, SyncEvent};
 
 use crate::builtin_adapters::takes_changed_occurrences;
-use crate::cache::{CacheStore, SyncScope};
+use crate::cache::{series_of, CacheStore, SyncScope};
 use crate::calendar_facts;
 use crate::db::DbHandle;
 use crate::event_links::EventLinks;
@@ -35,6 +38,7 @@ use crate::event_write::{self, EventWriteTicket};
 use crate::invitation_mail::provider_may_cancel;
 use crate::operations::{ItemBegun, ItemSent, Operations, Shown, Turn};
 use crate::registry::{calendar_not_routable, AdapterRegistry, LOCAL_ID};
+use crate::rsvp;
 use crate::write_notice::WriteNotice;
 
 /// What an event's write needs from its host.
@@ -818,6 +822,126 @@ pub async fn skip_occurrence(
     }
     host.notice.changed();
     Ok(None)
+}
+
+/// What became of your answer to an invitation.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct Answered {
+    /// The event as it is shown from here on; `None` where the store has none.
+    pub event: Option<Event>,
+    pub outcome: AnswerOutcome,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub enum AnswerOutcome {
+    /// It is at the provider now.
+    Sent,
+    /// It waits on this device, and the event says so.
+    Waits,
+    /// It is what the provider had already, and one that waited is off with it.
+    AsBefore,
+}
+
+/// Answer the invitation `id` with `status`, or one occurrence of a series of them
+/// ([`rsvp::respond`]). Its organizer is told, so an answer that does not go out at once
+/// waits for your word as well.
+///
+/// `seen` is what you had before you, as you saw it: the event you answer, or the one
+/// occurrence of the series you opened. A conflict where that takes place at another time
+/// by now, or not at all.
+pub async fn answer_event(
+    host: &EventWriteHost<'_>,
+    id: &str,
+    calendar_id: &str,
+    status: AttendeeStatus,
+    seen: Option<&Event>,
+) -> cal_core::Result<Answered> {
+    let account = host.account_of(calendar_id);
+    if account == LOCAL_ID {
+        let nobody = "a calendar of this device has no invitations to answer";
+        return Err(Error::Unsupported(nobody.into()));
+    }
+    let ext = host.external(&account, calendar_id)?;
+    let turn = host.turn(&account, id).await;
+    // What tells your answer from the others is the address you were invited by.
+    let you = host
+        .cache
+        .noted_address(&account)
+        .map_err(unread)?
+        .flatten();
+    let read = |id: &str| -> cal_core::Result<_> {
+        let shown = host.cache.held_and_shown(&account, calendar_id, id);
+        Ok(shown.map_err(unread)?.map(|(_, shown)| as_kept(shown)))
+    };
+    let is_another = match seen {
+        None => false,
+        Some(seen) => match (read(&seen.id)?, series_of(&seen.id)) {
+            (Some(now), _) => is_another_to_answer(&now, seen),
+            // The store may hold no more than some months of a calendar. Where it has the
+            // series, that has no such occurrence any more.
+            (None, Some(series)) => read(series)?.is_some(),
+            (None, None) => false,
+        },
+    };
+    if is_another {
+        let changed = "what you answer was changed since you opened it";
+        return Err(Error::Conflict(changed.into()));
+    }
+    let change = read(id)?
+        .zip(you)
+        .and_then(|(shown, you)| answer(&shown, &you, status));
+    let begun = match change {
+        Some(change) => {
+            let next = (Next::Own(Box::new(change)), false);
+            host.begin(&account, (calendar_id, id), next, None, true)?
+        }
+        None => ItemBegun::Goes {
+            sent: host
+                .operations
+                .item_outside::<Event>(&account, calendar_id, id),
+            edit: None,
+        },
+    };
+    let (sent, answered) = match begun {
+        ItemBegun::Waits(kept) => {
+            drop(turn);
+            let change = kept.1.clone();
+            let it = (calendar_id, id);
+            let mut event = host.waits_or_mails(&account, it, kept, false).await?;
+            let operations = host.operations;
+            let outcome = match change {
+                Some(change) if operations.has_arrived(&change) => AnswerOutcome::Sent,
+                Some(_) => AnswerOutcome::Waits,
+                // The same once more, while nobody knows whether the first arrived.
+                None if operations.has_open_answer(&account, calendar_id, id) => {
+                    let shown = host.cache.held_and_shown(&account, calendar_id, id);
+                    event = shown.map_err(unread)?.map(|(_, shown)| shown);
+                    AnswerOutcome::Waits
+                }
+                None => AnswerOutcome::AsBefore,
+            };
+            return Ok(Answered { event, outcome });
+        }
+        ItemBegun::Goes { sent, edit } => (sent, edit.map(|edit| edit.0)),
+    };
+    let invitation = ItemRef::new(calendar_id, id);
+    if let Err(err) = rsvp::respond(ext.as_ref(), &invitation, status).await {
+        let event = Some(host.failed((&account, calendar_id), &sent, err)?);
+        let outcome = AnswerOutcome::Waits;
+        return Ok(Answered { event, outcome });
+    }
+    if let Some(answered) = &answered {
+        host.operations.item_saved(&sent, Some(answered));
+    }
+    host.read_again(&account, calendar_id);
+    host.notice.changed();
+    Ok(Answered {
+        event: answered,
+        outcome: AnswerOutcome::Sent,
+    })
 }
 
 #[cfg(test)]

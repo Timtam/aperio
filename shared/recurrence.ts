@@ -1334,6 +1334,24 @@ export function answerTargetId<E extends RecurringEventLike>(
 }
 
 /**
+ * What the user has before them when they answer a meeting, as the host compares it with
+ * what stands there by now: the occurrence that was opened, by the id of its slot and at
+ * the time it was shown at, or the event itself. `scope` and `slot` as for
+ * {@link answerTargetId}.
+ */
+export function seenToAnswer<E extends RecurringEventLike>(
+  event: E,
+  scope: 'series' | 'occurrence' | 'this_and_future' | null | undefined,
+  slot: string | null = occurrenceIsoOf(event),
+): E {
+  const own = occurrenceIsoOf(event);
+  const at = scope === 'series' ? own : slot;
+  if (at == null) return event;
+  const seen: E = own == null ? occurrenceOfSeries(event, at) : event;
+  return { ...seen, id: overrideIdFor(seriesIdOf(event), at) };
+}
+
+/**
  * The series (master) id a RECURRENCE-ID override belongs to, or `null` for a
  * master / plain event.
  */

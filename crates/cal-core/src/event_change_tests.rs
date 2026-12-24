@@ -1,7 +1,7 @@
 use chrono::{DateTime, Duration, TimeZone, Utc};
 
 use super::*;
-use crate::change::Remaining;
+use crate::change::{Next, Remaining};
 use crate::{AttendeeResponse, AttendeeStatus, EventRecurrence, Reminder, ReminderKind};
 
 fn at(day: u32, hour: u32) -> DateTime<Utc> {
@@ -49,7 +49,7 @@ fn edit(base: &Event, change: impl FnOnce(&mut Event)) -> EventChange {
 /// Every part is told by its word again, and by one of its own.
 #[test]
 fn a_stored_part_is_read_again() {
-    for part in EventPart::ALL {
+    for part in EventPart::ALL.into_iter().chain([EventPart::Answer]) {
         assert_eq!(Event::field_of(part.token()), Some(part));
     }
 }
@@ -406,6 +406,168 @@ fn a_save_past_the_others_keeps_how_it_invites() {
         let sent = past_the_others(by_file(&renamed, yours), &row, &row);
         assert_eq!(sent.unwrap().invites_by_file, yours);
     }
+}
+
+/// An invitation to Eva and Bob, who have not answered.
+fn invitation() -> Event {
+    let bob = AttendeeResponse {
+        email: "bob@example.org".into(),
+        ..no_answer_yet()
+    };
+    Event {
+        attendees: vec!["eva@example.org".into(), "bob@example.org".into()],
+        attendee_responses: vec![no_answer_yet(), bob],
+        ..event()
+    }
+}
+
+/// Eva's answer `status` to `shown`.
+fn eva(shown: &Event, status: AttendeeStatus) -> EventChange {
+    answer(shown, "mailto:Eva@Example.org", status).unwrap()
+}
+
+/// Your answer is a change of its own kind that holds yours alone. It changes nothing
+/// else, and nothing of what the others answered.
+#[test]
+fn an_answer_is_yours_alone() {
+    let shown = invitation();
+    assert_eq!(
+        answer(&shown, "nobody@example.org", AttendeeStatus::Accepted),
+        None
+    );
+    let yes = eva(&shown, AttendeeStatus::Accepted);
+    assert_eq!(yes.kind(), OperationKind::AnswerEvent);
+    assert!(yes.kind().stands_alone());
+    assert_eq!(yes.base.attendee_responses, [no_answer_yet()]);
+    assert_eq!(given_answer(&yes), Some(AttendeeStatus::Accepted));
+
+    let mut row = Event {
+        title: "Zahnärztin".into(),
+        ..shown.clone()
+    };
+    row.attendee_responses[1].status = AttendeeStatus::Declined;
+    let Remaining::Send(sent) = yes.remaining(Some(&row)) else {
+        panic!("it is sent")
+    };
+    assert_eq!(sent.title, "Zahnärztin");
+    let status = |row: &Event, at: usize| row.attendee_responses[at].status;
+    assert_eq!(status(&sent, 0), AttendeeStatus::Accepted);
+    assert_eq!(status(&sent, 1), AttendeeStatus::Declined);
+    assert_eq!(answer_between(&row, &sent), Some(AttendeeStatus::Accepted));
+    assert_eq!(Event::changed_since(&yes, &row), [EventPart::Title]);
+    assert_eq!(yes.remaining(Some(&sent)), Remaining::Nothing);
+
+    // You answered on another device: that is a question.
+    row.attendee_responses[0].status = AttendeeStatus::Tentative;
+    let asks = Remaining::Ask(vec![EventPart::Answer]);
+    assert_eq!(yes.remaining(Some(&row)), asks);
+    let since = [EventPart::Title, EventPart::Answer];
+    assert_eq!(Event::changed_since(&yes, &row), since);
+
+    // Nobody asks you any more.
+    assert!(!answers_nothing(&yes, &row));
+    row.attendee_responses.remove(0);
+    assert!(answers_nothing(&yes, &row));
+
+    // An edit is none, and does not hear of the answers.
+    let renamed = edit(&shown, |event| event.title = "Hof".into());
+    assert!(!answers_nothing(&renamed, &row));
+    assert_eq!(given_answer(&renamed), None);
+    assert_eq!(Event::changed_since(&renamed, &sent), [EventPart::Title]);
+}
+
+/// What you answered for takes place at another time, or not at all.
+#[test]
+fn an_answer_is_a_question_once_the_event_is_another() {
+    let yes = eva(&invitation(), AttendeeStatus::Accepted);
+    let moved = Event {
+        start: at(28, 11),
+        end: at(28, 12),
+        ..invitation()
+    };
+    let called_off = Event {
+        cancelled: true,
+        ..invitation()
+    };
+    let elsewhere = Event {
+        location: Some("Hof".into()),
+        ..invitation()
+    };
+    for (row, asks) in [(&moved, true), (&called_off, true), (&elsewhere, false)] {
+        let remaining = yes.remaining(Some(row));
+        assert_eq!(
+            matches!(remaining, Remaining::Ask(_)),
+            asks,
+            "{remaining:?}"
+        );
+        assert!(yes.insisted(Some(row.clone())).is_some());
+    }
+    // It was called off when you answered.
+    let known = eva(&called_off, AttendeeStatus::Declined);
+    assert!(matches!(
+        known.remaining(Some(&called_off)),
+        Remaining::Send(_)
+    ));
+}
+
+/// Two answers are one, the last. An answer and an edit are never one, and a deletion
+/// takes either along.
+#[test]
+fn an_occurrence_is_another_only_at_another_time() {
+    let now = Event {
+        id: crate::override_id("ev", at(10, 9)),
+        ..event()
+    };
+    // As a surface has it: with what its series says beside.
+    let seen = Event {
+        tzid: Some("Europe/Berlin".into()),
+        ..weekly(now.clone(), Vec::new())
+    };
+    assert!(!is_another_to_answer(&now, &seen));
+    let hour = Duration::hours(1);
+    for (start, end) in [
+        (hour, hour),
+        (hour, Duration::zero()),
+        (Duration::zero(), hour),
+    ] {
+        let moved = Event {
+            start: now.start + start,
+            end: now.end + end,
+            ..now.clone()
+        };
+        assert!(is_another_to_answer(&moved, &seen));
+    }
+    let days = |from: DateTime<Utc>| Event {
+        all_day: true,
+        start: from,
+        end: from + Duration::days(1),
+        ..seen.clone()
+    };
+    assert!(is_another_to_answer(&now, &days(now.start)));
+    // The same day, as somebody else spells it, and the next one.
+    assert!(!is_another_to_answer(&days(at(10, 2)), &days(at(10, 0))));
+    assert!(is_another_to_answer(&days(at(11, 0)), &days(at(10, 0))));
+    // A series is another with another rule.
+    let series = weekly(event(), Vec::new());
+    assert!(is_another_to_answer(&event(), &series));
+}
+
+#[test]
+fn an_answer_joins_only_answers() {
+    let shown = invitation();
+    let yes = eva(&shown, AttendeeStatus::Accepted);
+    let renamed = edit(&shown, |event| event.title = "Hof".into());
+    let own = |change: &EventChange| Next::Own(Box::new(change.clone()));
+    let save = || Next::Edit(Box::new(shown.clone()));
+    assert!(yes.takes_in(&own(&yes)) && !yes.takes_in(&save()) && yes.takes_in(&Next::Delete));
+    assert!(renamed.takes_in(&save()) && !renamed.takes_in(&own(&yes)));
+
+    let no = eva(&yes.over(&shown), AttendeeStatus::Declined);
+    let joined = yes.joined(&shown, own(&no)).unwrap();
+    assert_eq!(given_answer(&joined), Some(AttendeeStatus::Declined));
+    assert_eq!(joined.base.attendee_responses, [no_answer_yet()]);
+    let back = eva(&yes.over(&shown), AttendeeStatus::NeedsAction);
+    assert_eq!(yes.joined(&shown, own(&back)), None);
 }
 
 fn no_answer_yet() -> AttendeeResponse {
