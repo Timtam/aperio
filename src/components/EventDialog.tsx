@@ -158,6 +158,7 @@ import {
   dateInput,
   defaultNewEventTimes,
   isBirthdayEventId,
+  isToBeCreated,
   selectableEventCalendars,
   timeInput,
   timesStand,
@@ -4319,10 +4320,11 @@ export function EventDialog({
               ? { occurrence_shift_minutes: zoneShift }
               : {};
           // A whole event in its place can wait for its provider, unless
-          // something is asked after the save that needs it to have arrived.
+          // something is asked after the save that needs it to have arrived. One
+          // that is not created yet can wait in another calendar just as well.
           const mayWait =
             wholeFromCut == null &&
-            !movesCalendar &&
+            (!movesCalendar || isToBeCreated(loadedSeries)) &&
             (await isUngrouped(loadedSeries, eventGroupsForEvents));
           const saved = await wait(
             form.calendarId !== event.calendar_id &&
@@ -4513,6 +4515,8 @@ export function EventDialog({
             // again finds it (I4); one the calendar holds already is a copy,
             // with a UID of its own.
             uid_to_keep: importIsHeld ? null : (imported?.uid ?? null),
+            // One from a file is not kept: only its provider knows whether it has that UID.
+            may_wait: !imported,
           };
           // The zones are the core's (`SavedZones`): an imported appointment
           // keeps the file's, or none, as a copy does (decisions 136a, 262,
@@ -4560,7 +4564,8 @@ export function EventDialog({
             });
             return;
           }
-          announce(t('dialogs.event.created', { title: trimmedTitle }));
+          const said = t('dialogs.event.created', { title: trimmedTitle });
+          announce(await withWaiting(said, [created], t));
           // The invitation file for its guests (E11).
           carriedToGroup = offerInvitation(null, created);
         }
@@ -5760,9 +5765,9 @@ export function EventDialog({
         />
 
         {/* §14.4 per-event sound override. Edit-only: the key is the
-            event's (series) id, which a not-yet-created event doesn't
-            have. New events inherit the calendar / global default. */}
-        {isEdit && event && (
+            event's (series) id, which an event has only once its provider
+            created it. New events inherit the calendar / global default. */}
+        {isEdit && event && !isToBeCreated(event) && (
           <SoundPrefField prefKey={`sound.item.${seriesIdOf(event)}`} />
         )}
 

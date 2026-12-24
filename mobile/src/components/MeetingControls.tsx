@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { eventWriteLeftover, meetingFailureSentence, removeMeetingQuestion } from '@aperio/shared';
+import { eventWriteLeftover, isToBeCreated, meetingFailureSentence, removeMeetingQuestion } from '@aperio/shared';
 import { AccessibilityInfo, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { listAccounts, type Account } from '../api/accounts';
@@ -201,6 +201,10 @@ export function MeetingControls({
 
   if (!event) {
     return <Text style={styles.hint}>{t('conferencing.saveEventFirst')}</Text>;
+  }
+  // The meeting would stand, and its guests hear of it, before the event does.
+  if (isToBeCreated(event)) {
+    return <Text style={styles.hint}>{t('conferencing.eventNotThereYet')}</Text>;
   }
 
   // Three states, and the middle one is the point: an event that ALREADY has a

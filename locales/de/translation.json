@@ -194,6 +194,7 @@
     "meetingAccount": "Konto für das Meeting",
     "meetingOwned": "Für diesen Termin wurde ein Meeting angelegt.",
     "saveEventFirst": "Speichere den Termin, dann kannst du ein Meeting dafür anlegen.",
+    "eventNotThereYet": "Dieser Termin ist noch nicht beim Anbieter angekommen. Sobald er dort steht, kannst du ihn öffnen und ein Meeting dafür erzeugen.",
     "meetingCreated": "Meeting angelegt und mit dem Termin verknüpft.",
     "meetingRemoved": "Meeting entfernt.",
     "meetingNotOwned": "Für diesen Termin existiert bereits ein Meeting, das Aperio nicht angelegt hat. Übernimm es, um es auch entfernen zu können.",

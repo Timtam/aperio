@@ -35,6 +35,12 @@ use crate::account_gate::now_ms;
 use crate::cache::{native_id, task_row};
 use crate::db::DbResult;
 
+/// Why nothing can go out about an item that is still to be created at its provider.
+pub(crate) fn still_to_come() -> Error {
+    let (class, why) = (ErrorClass::Conflict, WriteRefusal::EarlierChangeWaits);
+    Error::refused(class, why, "it is not created yet")
+}
+
 /// The creation among `ops`, the changes of one item.
 pub(super) fn creation<T: Waits>(ops: &[Operation<Change<T>>]) -> Option<&Operation<Change<T>>> {
     ops.iter().find(|op| op.kind.is_new())
@@ -630,10 +636,7 @@ impl Operations {
             return None;
         }
         Some(match self.is_to_come::<T>(account, list, id) {
-            true => {
-                let (class, why) = (ErrorClass::Conflict, WriteRefusal::EarlierChangeWaits);
-                Error::refused(class, why, "it is not created yet")
-            }
+            true => still_to_come(),
             false => Error::NotFound("what was new is not to come any more".into()),
         })
     }

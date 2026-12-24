@@ -525,6 +525,10 @@ pub struct Event {
     /// [`Task::pending`]. On a series it goes for every occurrence shown of it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending: Option<crate::operation::PendingMark>,
+    /// Transient read-only: the name Aperio gave the event, as [`Task::was`]. A changed
+    /// occurrence of a series goes by the series' name, with its own slot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub was: Option<String>,
 }
 
 /// An attendee's RSVP status — RFC 5545 `PARTSTAT`, normalised across
@@ -711,6 +715,7 @@ impl NewEvent {
             scheduling_silenced: false,
             invites_by_file: self.invites_by_file,
             pending: None,
+            was: None,
         }
     }
 
@@ -780,6 +785,7 @@ impl Event {
             zone_changed: false,
             end_zone_changed: false,
             pending: None,
+            was: None,
             ..self.clone()
         }
     }

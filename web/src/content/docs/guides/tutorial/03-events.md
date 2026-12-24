@@ -953,14 +953,14 @@ no named time zone runs that clock, the series still repeats in UTC.
 ## Changes that have not arrived yet
 
 If the provider takes nothing at the moment, because it is busy, there is no
-connection or it wants you to sign in again, your change to an existing event
-stays on this device, and Aperio sends it by itself as soon as it can. This
-goes for a single event, for a whole series and for one occurrence of it, and
-for deleting them too. The event shows your change at once. Until it arrives,
-every view and the search say what is pending, such as “not sent yet” or “being
-deleted”, and the editor says it in a sentence. If you save an event that is
-being deleted, it stays. If you change one occurrence of a series that is being
-deleted, the whole series stays.
+connection or it wants you to sign in again, your change to an event stays on
+this device, and Aperio sends it by itself as soon as it can. This goes for a
+new event, for a single event, for a whole series and for one occurrence of it,
+and for deleting them too. The event shows your change at once. Until it
+arrives, every view and the search say what is pending, such as “not sent yet”
+or “being deleted”, and the editor says it in a sentence. If you save an event
+that is being deleted, it stays. If you change one occurrence of a series that
+is being deleted, the whole series stays.
 
 Under **Settings → Pending changes** you see what it is waiting for, and you can
 try it now or discard it. It is the same list as for tasks, described in
@@ -975,6 +975,17 @@ only **Send now** or **Delete now** sends it. The same goes for deleting an
 invitation where the organizer hears that you decline. A change you saved with
 **Notify attendees** switched off goes out without a question.
 
+A **new event** that waits is in its calendar at once, with its private
+reminders, its colour and its group. You can change it, choose another calendar
+for it in the editor and delete it; if you delete it before it was sent, nothing
+goes out. A single occurrence of a new series can be changed or deleted only
+once the series has arrived, the whole series at any time. If the provider gave
+no clear answer when the event was created, Aperio looks there, so that it does
+not come into being twice. If the provider turns the event down, it is only in
+the list of pending changes. If the event has attendees, the invitation goes out
+only with **Send now**. It gets a notification sound of its own only once it has
+arrived.
+
 **Your response to an invitation** waits too, as an entry of its own beside your
 other changes to the event. As it goes to the organizer, Aperio asks you here as
 well before it sends it. If you answer differently before that, only your last
@@ -983,11 +994,11 @@ with the question.
 
 These do not wait. Aperio says at once that they did not work:
 
-- a new event;
+- an invitation or an event from a file;
 - an event whose invitations you send yourself;
 - **This and all following** for a series;
 - another time or repeat for a series that has changed or deleted occurrences;
-- a move to another calendar;
+- moving an event the provider already has to another calendar, and copying;
 - an edit in the editor if the event belongs to a group.
 
 If something is already pending for the same event or its series, Aperio sends

@@ -34,9 +34,10 @@ import { withWaiting } from '../state/waitingWords';
  * into the same calendar does: with its real deletions only and its zone as
  * the source has it (`prepareWrite`, decisions 259, 262). Written from the
  * occurrence, it started there and its COUNT ran on past the series' end.
- * Answers with what it wrote from, so the sentence names that. Its end is
- * settled on its own calendar first (`carriedEnd`, 140a): `steps.source`, or
- * the target, which is the same calendar.
+ * Answers with what it wrote from, so the sentence names that, and with the
+ * copy, which may wait. Its end is settled on its own calendar first
+ * (`carriedEnd`, 140a): `steps.source`, or the target, which is the same
+ * calendar.
  *
  * The copy takes the zones the core gives for `steps.target`
  * (`zonesWrittenInto`); where even its own calendar cannot store them (a
@@ -46,7 +47,7 @@ import { withWaiting } from '../state/waitingWords';
 export async function duplicateEvent(
   event: CalendarEvent,
   steps: AnewOptions<CalendarEvent> = {},
-): Promise<CalendarEvent> {
+): Promise<{ source: CalendarEvent; created: CalendarEvent }> {
   const { row: source, changed } =
     steps.prepared ??
     (await prepareWrite(event, {
@@ -57,7 +58,7 @@ export async function duplicateEvent(
   const zones = zonesWrittenInto(source, steps.target);
   // A series whose calendar writes a new series' deleted and changed
   // occurrences in steps is waited for (decisions 227, 265).
-  await (steps.wait ?? writeWithoutWaiting)(
+  const created = await (steps.wait ?? writeWithoutWaiting)(
     createsInSteps(steps.target, source.recurrence, changed),
     () =>
       apiCreateEvent(
@@ -78,10 +79,11 @@ export async function duplicateEvent(
           attendees: source.attendees,
           ...organizerOf(source),
           ...inviteWayOf(source),
+          may_wait: true,
         },
       ),
   );
-  return source;
+  return { source, created };
 }
 
 /**

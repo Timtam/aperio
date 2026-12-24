@@ -5,7 +5,10 @@ use cal_core::operation::is_own_name;
 use cal_core::override_id;
 
 use super::*;
+use crate::cache::RefreshCoordinator;
 use crate::event_save::{create_event, EventCreate};
+use crate::reads::ReadHost;
+use crate::write_fixture::NoViews;
 
 /// Nothing was asked for.
 const NOTHING: [&str; 0] = [];
@@ -72,6 +75,20 @@ impl Fixture {
         shown
     }
 
+    /// What a surface reads by.
+    fn read_host<'a>(&'a self, coord: &'a Arc<RefreshCoordinator>) -> ReadHost<'a> {
+        ReadHost {
+            local: &self.store.local,
+            registry: &self.store.registry,
+            cache: &self.store.cache,
+            coord,
+            db: &self.store.db,
+            event_log: &self.store.log,
+            runtime: tokio::runtime::Handle::current(),
+            observer: Arc::new(NoViews),
+        }
+    }
+
     /// The ids of what is shown in August beside "Call" and "Standup".
     fn new_ones(&self) -> Vec<String> {
         let ids = self.shown_in(august()).into_iter().map(|row| row.id);
@@ -96,6 +113,9 @@ async fn a_new_event_that_arrives_waits_nowhere() {
         (created.id.as_str(), created.pending),
         ("Lunch-there", None)
     );
+    assert!(created.was.as_deref().is_some_and(is_own_name));
+    f.reads("Lunch-there");
+    assert_eq!(f.shown("Lunch-there").unwrap().was, created.was);
     assert_eq!(f.diary.asked(), ["create Lunch in cal-a"]);
     assert_eq!(f.diary.keys.lock().unwrap().len(), 1);
     assert!(f.listed().is_empty());
@@ -109,6 +129,7 @@ async fn a_new_event_waits_and_arrives() {
     let shown = f.creates_later(new("Lunch")).await;
     assert_eq!(f.new_ones(), std::slice::from_ref(&shown.id));
     assert_eq!(f.shown(&shown.id), Some(shown.clone()));
+    assert_eq!(shown.was.as_ref(), Some(&shown.id));
     let on = |range| f.shown_in(range).iter().any(|row| row.id == shown.id);
     assert!(on(day(12)) && !on(day(13)));
     assert_eq!(f.how_many("Lunch"), 0);
@@ -118,7 +139,10 @@ async fn a_new_event_waits_and_arrives() {
     assert_eq!(asked.first().unwrap(), "create Lunch in cal-a");
     assert_eq!(f.states(), [OperationState::Landed]);
     assert_eq!(f.new_ones(), ["Lunch-there"]);
-    assert_eq!(f.shown("Lunch-there"), f.diary.row("Lunch-there"));
+    let row = f.shown("Lunch-there").unwrap();
+    assert_eq!(row.was, shown.was, "a surface knows it by that");
+    let row = Event { was: None, ..row };
+    assert_eq!(Some(row), f.diary.row("Lunch-there"));
     let key = f.diary.keys.lock().unwrap()[0].0.clone();
     assert!(shown.id.ends_with(&key), "it can be looked for by its name");
     assert_eq!(f.later().await, NOTHING);
@@ -317,6 +341,77 @@ async fn a_new_event_is_moved_before_it_goes_out() {
     assert_eq!(f.how_many("Lunch"), 1);
 }
 
+/// So is a new series: the whole of it is here, and nobody is asked for it. A view from
+/// before it stood reads what it became, under the name that view has.
+#[tokio::test]
+async fn a_new_series_is_moved_whole() {
+    let f = Fixture::new();
+    let coord = Arc::new(RefreshCoordinator::new());
+    let reads = f.read_host(&coord);
+    let shown = f.creates_later(new_series("Yoga")).await;
+    let whole = reads.whole_series(shown.clone(), true).await.unwrap();
+    assert_eq!((whole.series.pending, whole.rows.len()), (None, 0));
+    assert_eq!(whole.series.recurrence, shown.recurrence);
+    assert_eq!(f.diary.asked(), NOTHING);
+    f.offline();
+    let to_the_other = |row: &mut Event| row.calendar_id = "cal-b".into();
+    let mut there = named("Theatre");
+    to_the_other(&mut there);
+    let cache = &f.store.cache;
+    let kept = cache.replace_calendar_events(ACC, "cal-b", august(), &[there]);
+    assert!(kept.unwrap());
+    let moved = f.saves(&shown.id, to_the_other).await.unwrap();
+    assert_eq!(moved.pending, Some(PendingMark::NotSent));
+    assert_eq!(f.later().await[0], "create Yoga in cal-b");
+    assert_eq!(f.how_many("Yoga"), 1);
+    // It goes by the name of the creation it became.
+    let stands = reads.event(&moved.id, Some(CAL)).unwrap().unwrap();
+    assert_eq!((&*stands.id, &*stands.calendar_id), ("Yoga-there", "cal-b"));
+    let whole = reads.whole_series(moved, true).await.unwrap();
+    assert_eq!(whole.series.calendar_id, "cal-b");
+
+    let f = Fixture::new();
+    let reads = f.read_host(&coord);
+    let shown = f.creates_later(new_series("Yoga")).await;
+    f.later().await;
+    let slot = at("19T12:00");
+    let opened = Event {
+        id: override_id("Yoga-there", slot),
+        ..occurrence_at(&shown, slot).unwrap()
+    };
+    f.saves_over(opened, title("Pilates")).await.unwrap();
+    f.diary.asked();
+    let whole = reads.whole_series(shown.clone(), true).await.unwrap();
+    assert_eq!(f.diary.asked(), ["read Yoga-there"]);
+    assert_eq!(whole.series.id, shown.id);
+    let occurrences: Vec<_> = whole
+        .rows
+        .iter()
+        .map(|row| (&*row.id, &*row.title))
+        .collect();
+    assert_eq!(occurrences, [(&*override_id(&shown.id, slot), "Pilates")]);
+}
+
+/// A meeting is made at another provider, which tells the guests right away: none for an
+/// event that is not there yet.
+#[tokio::test]
+async fn a_new_event_gets_its_meeting_once_it_stands() {
+    let f = Fixture::new();
+    let coord = Arc::new(RefreshCoordinator::new());
+    let reads = f.read_host(&coord);
+    let shown = f.creates_later(new_meeting("Lunch")).await;
+    let refused = reads.event_for_meeting(&shown.id, CAL).unwrap_err();
+    assert_eq!(refused.refusal(), Some(WriteRefusal::EarlierChangeWaits));
+    assert_eq!(refused.landed(), Landed::Never);
+    let call = reads.event_for_meeting("Call", CAL).unwrap();
+    assert_eq!(call.unwrap().id, "Call");
+
+    let shown = f.creates_later(new("Dinner")).await;
+    f.later().await;
+    let stands = reads.event_for_meeting(&shown.id, CAL).unwrap();
+    assert_eq!(stands.unwrap().id, "Dinner-there");
+}
+
 /// Its occurrences are its provider's: nothing about a single one can be kept before the
 /// series stands, and it says so instead of losing it.
 #[tokio::test]
@@ -380,6 +475,9 @@ async fn what_a_view_from_before_asks_for_is_done_to_what_it_became() {
     f.saves_over(opened, title("Pilates")).await.unwrap();
     let one = override_id("Yoga-there", slot);
     assert_eq!(f.diary.row(&one).unwrap().title, "Pilates");
+    let was = |id: &str| f.shown(id).unwrap().was;
+    assert_eq!(was("Yoga-there"), Some(series.id.clone()));
+    assert_eq!(was(&one), Some(override_id(&series.id, slot)));
     let host = f.host();
     let slot = at("26T12:00");
     let skipped = skip_occurrence(&host, &series.id, slot, CAL, false, true).await;

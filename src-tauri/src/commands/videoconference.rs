@@ -94,7 +94,7 @@ pub async fn attach_meeting(
     // The event as it stands. Everything the provider is told about the meeting
     // comes from here, so a meeting always matches the event it belongs to.
     let event = super::reads::read_host(&app)
-        .event(&request.event_id, Some(&request.calendar_id))?
+        .event_for_meeting(&request.event_id, &request.calendar_id)?
         .ok_or(CommandError {
             code: "not_found",
             message: "the event no longer exists".into(),
@@ -386,6 +386,7 @@ pub async fn detach_meeting(
     };
 
     let vc = require_vc_adapter(&registry, &binding.account_id)?;
+    super::reads::read_host(&app).event_for_meeting(&request.event_id, &request.calendar_id)?;
 
     // Whether the provider announces the cancellation. Deliberately not asked
     // of the event's attendee list: an adopted meeting has invitees the event

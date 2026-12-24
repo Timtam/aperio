@@ -21,6 +21,8 @@ import type { FieldClock } from './clockFields';
  *  `CalendarEvent` satisfy it. */
 export interface RecurringEventLike {
   id: string;
+  /** The name it had until its provider gave it one (`shared/ownNames.ts`). */
+  was?: string | null;
   /** RFC-3339 (UTC) start/end of the master event. */
   start: string;
   end: string;
@@ -147,15 +149,28 @@ export function expandEvent<E extends RecurringEventLike>(
     .filter((d) => !cancelled(d))
     .map<ExpandedOccurrence<E>>((occStart) => {
       const occEnd = new Date(occStart.getTime() + duration);
-      return {
-        ...event,
-        id: `${event.id}@${occStart.toISOString()}`,
-        series_id: event.id,
-        occurrence_start: occStart.toISOString(),
-        start: occStart.toISOString(),
-        end: occEnd.toISOString(),
-      };
+      return occurrenceRow(event, occStart, occEnd);
     });
+}
+
+/** The row of the occurrence of `series` at `start`, named after both. A series that
+ *  got its provider's name lately still says the one it had (`was`), and so does the
+ *  occurrence: a view knows its row again. */
+function occurrenceRow<E extends RecurringEventLike>(
+  series: E,
+  start: Date,
+  end: Date,
+): ExpandedOccurrence<E> {
+  const slot = start.toISOString();
+  return {
+    ...series,
+    id: `${series.id}@${slot}`,
+    ...(series.was != null && { was: `${series.was}@${slot}` }),
+    series_id: series.id,
+    occurrence_start: slot,
+    start: slot,
+    end: end.toISOString(),
+  };
 }
 
 /** The recurrence zone, or `null` to expand in UTC: no zone, a UTC name
@@ -1710,14 +1725,7 @@ export function occurrenceOfSeries<E extends RecurringEventLike>(
   // an invalid instant would throw inside the load that opens it.
   const length = new Date(master.end).getTime() - new Date(master.start).getTime();
   const duration = Number.isFinite(length) ? Math.max(0, length) : 0;
-  return {
-    ...master,
-    id: `${master.id}@${slot.toISOString()}`,
-    series_id: master.id,
-    occurrence_start: slot.toISOString(),
-    start: slot.toISOString(),
-    end: new Date(slot.getTime() + duration).toISOString(),
-  };
+  return occurrenceRow(master, slot, new Date(slot.getTime() + duration));
 }
 
 /**

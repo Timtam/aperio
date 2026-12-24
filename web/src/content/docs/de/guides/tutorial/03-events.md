@@ -1036,14 +1036,14 @@ wiederholt sich die Serie weiter in UTC.
 
 Nimmt der Anbieter gerade nichts an, weil er ausgelastet ist, die Verbindung
 fehlt oder er eine neue Anmeldung verlangt, bleibt deine Änderung an einem
-bestehenden Termin auf diesem Gerät, und Aperio schickt sie von selbst weiter,
-sobald es geht. Das gilt für einen einzelnen Termin, für eine ganze Serie und
-für einen Termin daraus, auch beim Löschen. Der Termin zeigt deine Änderung
-sofort. Bis sie ankommt, steht in jeder Ansicht und in der Suche dabei, was
-aussteht, etwa „noch nicht gesendet“ oder „wird gelöscht“, und der Editor sagt
-es in einem Satz. Speicherst du einen Termin, der gerade gelöscht wird, bleibt
-er bestehen. Änderst du einen Termin aus einer Serie, die gerade gelöscht wird,
-bleibt die ganze Serie bestehen.
+Termin auf diesem Gerät, und Aperio schickt sie von selbst weiter, sobald es
+geht. Das gilt für einen neuen Termin, für einen einzelnen Termin, für eine
+ganze Serie und für einen Termin daraus, auch beim Löschen. Der Termin zeigt
+deine Änderung sofort. Bis sie ankommt, steht in jeder Ansicht und in der Suche
+dabei, was aussteht, etwa „noch nicht gesendet“ oder „wird gelöscht“, und der
+Editor sagt es in einem Satz. Speicherst du einen Termin, der gerade gelöscht
+wird, bleibt er bestehen. Änderst du einen Termin aus einer Serie, die gerade
+gelöscht wird, bleibt die ganze Serie bestehen.
 
 Unter **Einstellungen → Ausstehende Änderungen** siehst du, worauf es wartet,
 und kannst es sofort versuchen oder verwerfen. Es ist dieselbe Liste wie bei
@@ -1060,6 +1060,17 @@ Genauso ist es, wenn du eine Einladung löschst und der Organisator dadurch dein
 Absage bekommt. Eine Änderung, bei der du **Teilnehmer benachrichtigen**
 ausgeschaltet hast, geht ohne Rückfrage hinaus.
 
+Ein **neuer Termin**, der wartet, steht sofort in seinem Kalender, mit seinen
+privaten Erinnerungen, seiner Farbe und seiner Gruppe. Du kannst ihn ändern, im
+Editor einen anderen Kalender für ihn wählen und ihn löschen; löschst du ihn,
+bevor er gesendet wurde, geht nichts hinaus. Einen einzelnen Termin aus einer
+neuen Serie änderst oder löschst du erst, wenn die Serie angekommen ist, die
+ganze Serie jederzeit. Hat der Anbieter beim Anlegen nicht klar geantwortet,
+sieht Aperio dort nach, damit der Termin nicht doppelt entsteht. Lehnt er den
+Termin ab, steht er nur noch in der Liste der ausstehenden Änderungen. Hat der
+Termin Teilnehmer, geht die Einladung erst mit **Jetzt senden** hinaus. Einen
+eigenen Benachrichtigungston bekommt er erst, wenn er angekommen ist.
+
 **Deine Antwort auf eine Einladung** wartet auch, als eigener Eintrag neben
 deinen anderen Änderungen an dem Termin. Weil sie an den Organisator geht, fragt
 Aperio dich hier ebenfalls, bevor es sie sendet. Antwortest du vorher noch
@@ -1068,12 +1079,13 @@ verschoben oder abgesagt, sagt Aperio das bei der Frage dazu.
 
 Das hier wartet nicht, sondern sagt gleich, dass es nicht ging:
 
-- ein neuer Termin;
+- eine Einladung oder ein Termin aus einer Datei;
 - ein Termin, zu dem du die Einladungen selbst verschickst;
 - **Diesen und alle folgenden** bei einer Serie;
 - eine andere Zeit oder Wiederholung für eine Serie, aus der einzelne Termine
   geändert oder gelöscht sind;
-- ein Wechsel in einen anderen Kalender;
+- der Wechsel eines Termins, den der Anbieter schon hat, in einen anderen
+  Kalender, und das Kopieren;
 - das Bearbeiten im Editor, wenn der Termin zu einer Gruppe gehört.
 
 Steht an demselben Termin oder seiner Serie schon etwas aus, schickt Aperio das

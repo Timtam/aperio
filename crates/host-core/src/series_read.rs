@@ -37,6 +37,19 @@ pub struct WholeSeries {
     pub rows: Vec<Event>,
 }
 
+impl WholeSeries {
+    /// The same series under `id`, its occurrences too.
+    pub(crate) fn under(mut self, id: &str) -> Self {
+        for row in &mut self.rows {
+            if let Some((_, slot)) = row.id.split_once(OVERRIDE_ID_MARKER) {
+                row.id = format!("{id}{OVERRIDE_ID_MARKER}{slot}");
+            }
+        }
+        self.series.id = id.to_owned();
+        self
+    }
+}
+
 /// The series `event` as stored: its head and its changed and cancelled
 /// occurrences, under the ids they have now. Anything but a series, and a
 /// calendar no account serves (a local one, whose changed occurrence is an
@@ -144,27 +157,17 @@ pub(crate) async fn whole_series(
         Trust::CompleteCache
     };
     let (series, rows) = stored_series(registry, cache, event, trust).await?;
-    let rows = rows
-        .into_iter()
-        .map(|row| {
-            let slot = row.id.split_once(OVERRIDE_ID_MARKER).map(|(_, slot)| slot);
-            Event {
-                id: slot.map_or_else(
-                    || row.id.clone(),
-                    |slot| format!("{asked}{OVERRIDE_ID_MARKER}{slot}"),
-                ),
-                cancelled: row.cancelled && !series.cancelled,
-                ..row
-            }
-        })
-        .collect();
-    Ok(WholeSeries {
+    let rows = rows.into_iter().map(|row| Event {
+        cancelled: row.cancelled && !series.cancelled,
+        ..row
+    });
+    let whole = WholeSeries {
+        rows: rows.collect(),
         series: Event {
-            id: asked,
             color_label: color_label.filter(|_| series.color_hex == colour_read),
             sound,
             ..series
         },
-        rows,
-    })
+    };
+    Ok(whole.under(&asked))
 }

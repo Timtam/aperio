@@ -606,7 +606,12 @@ Jede Stufe ist eine PR-Reihe, und jeder PR hält Desktop und Handy gleich.
     - **Mit Gästen** gilt die Post-Regel (E12): Geht die Einladung nicht mit dem Speichern selbst hinaus, wartet sie auf deine Zustimmung.
     - **Was am Termin hängt**, nämlich Gruppe, „nicht derselbe Termin“, private Erinnerungen, Farbe auf diesem Gerät und Besprechung, steht bis dahin unter dem eigenen Namen. Andere Geräte hören davon nichts, auch nicht im Schnappschuss. Steht der Termin, zieht alles auf seine echte Kennung um (`operations/links.rs`) und wird erst dann mitgeteilt. Wird er nie angelegt, verschwindet es mit ihm, bis auf die Besprechung: Die steht bei ihrem eigenen Anbieter und lässt sich dort noch beenden.
     - **Nebenbei behoben:** „Nicht derselbe Termin“ zieht jetzt auch mit, wenn ein Termin ohne Gruppe in einen anderen Kalender umzieht.
-    - Bis 7-4c gibt keine Oberfläche das Warten frei.
+  - **7-4c (gebaut 2026-12-24): Neue Termine warten, auf Desktop und Handy.** Beide Editoren, beide Schnell-Hinzufügen und am Desktop das Duplizieren geben das Warten frei und sagen es beim Speichern.
+    - **Eine Zeile behält ihren Platz**, wenn der Anbieter den Termin benannt hat: `Event::was` nennt den Namen, unter dem er bis dahin lief, auch an jedem Vorkommen. Fokus, Auswahl, eine schon gemeldete Erinnerung und der Tipp auf eine Mitteilung finden ihn darüber wieder.
+    - **Geburtstage** gehen genauso mit: Der eines wartenden Kontakts heißt nach dessen eigenem Namen, und Aperio erinnert nicht ein zweites Mal, wenn der Kontakt seinen echten bekommt.
+    - **Ein anderer Kalender**, im Editor gewählt, bevor der Termin angelegt ist, wartet ebenso.
+    - **Der eigene Ton** eines Termins hängt an seiner Kennung und steht im Editor erst, wenn der Anbieter sie vergeben hat.
+    - **Kopieren, Import aus Dateien und der neue Teil beim Teilen einer Serie** warten nicht (Stufe 8), der Siri-Kurzbefehl folgt mit 7-5.
 - **Stufe 8, zusammengesetzte Abläufe in den Kern (O3/O9/O10, 4-6 PRs):** Verschieben und Kopieren mit ganzer Familie (auch: wartende Unteraufgaben ziehen mit einer verschobenen Hauptaufgabe um, und ein Umzug auf dieses Gerät ist ein Schritt), übrig gebliebenes Original, Gruppen-Übertrag, Teilen, Herauslösen.
 - **Stufe 9, Schrittläufe der Plugins (O7/O8/O11, je Adapter 1 PR):** Serienläufe machen weiter, `restore_deletions`, App mitten im Lauf beendet.
 - **Stufe 10:** Meetings (O12), Markierungen (O13).

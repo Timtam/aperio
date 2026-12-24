@@ -58,6 +58,7 @@ pub struct EventWriteHost<'a> {
 fn as_kept(event: Event) -> Event {
     Event {
         pending: None,
+        was: None,
         ..event
     }
 }
@@ -401,10 +402,11 @@ async fn create_new(
     // It is looked for by this where the answer got lost.
     new.key = unique_part(&id).map(str::to_owned);
     match ext.create_event(calendar, new).await {
-        Ok(created) => {
+        Ok(mut created) => {
             let _ = host.cache.invalidate_after_create(account, calendar);
             operations.new_saved(&sent, &created);
             host.kept(calendar);
+            created.was = sent.own_name();
             Ok(created)
         }
         Err(err) => host.failed((account, calendar), &sent, err),

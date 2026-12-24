@@ -281,6 +281,7 @@ pub fn enumerate_local_scan(
                     sink.push(
                         OccurrenceSource {
                             id: &id,
+                            was: None,
                             calendar_id: &calendar_id,
                             title: &title,
                             location: location.as_deref(),
@@ -1000,6 +1001,8 @@ pub struct OccurrenceSink {
 /// them.
 struct OccurrenceSource<'a> {
     id: &'a str,
+    /// [`Event::was`]; a local event has none.
+    was: Option<&'a str>,
     calendar_id: &'a str,
     title: &'a str,
     location: Option<&'a str>,
@@ -1042,6 +1045,7 @@ impl OccurrenceSink {
             self.push(
                 OccurrenceSource {
                     id: &ev.id,
+                    was: ev.was.as_deref(),
                     calendar_id: &ev.calendar_id,
                     title: &ev.title,
                     location: ev.location.as_deref(),
@@ -1092,6 +1096,7 @@ impl OccurrenceSink {
             }
             self.occurrences.push(LiveOccurrence {
                 item_id: event.id.to_string(),
+                lasting_id: event.was.unwrap_or(event.id).to_string(),
                 calendar_id: event.calendar_id.to_string(),
                 series_id: series_master_id(event.id).to_string(),
                 original_start: slot.or(recurrence.map(|_| start)),
@@ -1881,7 +1886,7 @@ fn event_triggers(
             .recurrence
             .as_ref()
             .map(|rec| without_overridden_slots(rec, overridden.get(ev.id.as_str())));
-        out.extend(occurrence_triggers(
+        let triggers = occurrence_triggers(
             &ev.id,
             ItemKind::Event,
             &ev.title,
@@ -1897,9 +1902,21 @@ fn event_triggers(
             ContainerKind::Calendar,
             &ev.calendar_id,
             ev.all_day.then_some(day_start),
-        ));
+        );
+        out.extend(called(triggers, &ev.was));
     }
     out
+}
+
+/// `triggers` of an item that went by the name `was` until its provider had it.
+fn called<'a>(
+    triggers: Vec<Trigger>,
+    was: &'a Option<String>,
+) -> impl Iterator<Item = Trigger> + 'a {
+    triggers.into_iter().map(|trigger| Trigger {
+        was: was.clone(),
+        ..trigger
+    })
 }
 
 /// Per series, the slots its single changes stand in for: every override row
@@ -2496,10 +2513,7 @@ fn task_triggers(
             &t.list_id,
             None, // tasks are never all-day
         );
-        out.extend(triggers.into_iter().map(|trigger| Trigger {
-            was: t.was.clone(),
-            ..trigger
-        }));
+        out.extend(called(triggers, &t.was));
     }
     out
 }
@@ -4615,6 +4629,7 @@ mod tests {
             zone_changed: false,
             end_zone_changed: false,
             pending: None,
+            was: None,
             zones_read_only: false,
             organized_elsewhere: false,
             id: "ev-1".into(),
@@ -4664,6 +4679,19 @@ mod tests {
         ev.start = start_local.with_timezone(&Utc);
         ev.end = ev.start + ChronoDuration::days(1);
         ev
+    }
+
+    #[test]
+    fn a_reminder_says_the_name_its_event_had() {
+        let mut ev = make_event(vec![rel(15)]);
+        ev.was = Some("aperio-new-1".into());
+        let (from, to) = (ev.start - ChronoDuration::days(1), ev.end);
+        let rings = ev_triggers(std::slice::from_ref(&ev), &[], from, to);
+        let named = |t: &Trigger| (t.item_id.clone(), t.was.clone());
+        assert_eq!(
+            rings.iter().map(named).collect::<Vec<_>>(),
+            [(ev.id, ev.was)]
+        );
     }
 
     #[test]
@@ -6235,6 +6263,23 @@ mod tests {
             ]
         );
         assert!(occurrences.iter().all(|o| o.series_id == master.id));
+        assert!(occurrences.iter().all(|o| o.lasting_id == o.item_id));
+    }
+
+    #[test]
+    fn an_event_keeps_its_lasting_id_once_its_provider_named_it() {
+        let started = make_event(Vec::new());
+        let named = |id: &str| Event {
+            id: id.into(),
+            was: Some("aperio-new-1".into()),
+            ..started.clone()
+        };
+        let mut sink = berlin_sink(started.start, started.end);
+        sink.push_events(&[named("aperio-new-1")]);
+        sink.push_events(&[named("there")]);
+        let occurrences = sink.into_occurrences();
+        assert_eq!(occurrences.len(), 2);
+        assert!(occurrences.iter().all(|o| o.lasting_id == "aperio-new-1"));
     }
 
     #[test]

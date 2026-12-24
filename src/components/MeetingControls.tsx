@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { eventWriteLeftover, meetingFailureSentence, removeMeetingQuestion } from '@aperio/shared';
+import { eventWriteLeftover, isToBeCreated, meetingFailureSentence, removeMeetingQuestion } from '@aperio/shared';
 
 import { FocusableNote } from '../a11y/FocusableNote';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -224,6 +224,14 @@ export function MeetingControls({
     return (
       <FocusableNote className="form__hint">
         {t('conferencing.saveEventFirst')}
+      </FocusableNote>
+    );
+  }
+  // The meeting would stand, and its guests hear of it, before the event does.
+  if (isToBeCreated(event)) {
+    return (
+      <FocusableNote className="form__hint">
+        {t('conferencing.eventNotThereYet')}
       </FocusableNote>
     );
   }

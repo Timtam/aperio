@@ -96,6 +96,7 @@ pub(crate) fn event(id: &str, start_h: u32, end_h: u32) -> Event {
         zone_changed: false,
         end_zone_changed: false,
         pending: None,
+        was: None,
         zones_read_only: false,
         organized_elsewhere: false,
         id: id.into(),

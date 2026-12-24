@@ -12,6 +12,7 @@ import type { CalendarEvent } from '../api/types';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useDialogState } from '../state/dialogStateContext';
 import { prepareWrite } from '../state/moveActions';
+import { withWaiting } from '../state/waitingWords';
 import { ConfirmDialog } from './ConfirmDialog';
 import { duplicatedSentence, duplicateEvent, duplicateFailedSentence } from './duplicateActions';
 
@@ -80,7 +81,7 @@ export function useDuplicateEvent(): {
           else announce(t('actions.duplicateDropped', { title: event.title }));
           return;
         }
-        const written = await duplicateEvent(event, {
+        const { source, created } = await duplicateEvent(event, {
           wait: stepWriteWait(failure),
           target: calendar,
           source: calendar,
@@ -88,7 +89,7 @@ export function useDuplicateEvent(): {
         });
         // Written outside the view's own dialogs: re-read explicitly.
         invalidateData();
-        announce(duplicatedSentence(written, t));
+        announce(await withWaiting(duplicatedSentence(source, t), [created], t));
       } catch (err) {
         // A failure may have written: what may stand shows on the next read.
         invalidateData();

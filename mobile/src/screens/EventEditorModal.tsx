@@ -129,6 +129,7 @@ import {
   findOffer,
   invitationLocked,
   isBirthdayEventId,
+  isToBeCreated,
   lastOccurrenceDayKey,
   madeNoReminderChoice,
   movedTailRule,
@@ -1083,10 +1084,11 @@ export default function EventEditorModal({
   // pref, NOT the inline Event.sound (which the reminder resolver ignores). Keyed
   // by the loaded row's id, the id its reminders fire under: the master's (so
   // it's per-series), or a provider override's own when one was opened in place.
-  // Edit-only: a new event has no
-  // id yet, so it inherits the container/global default until re-edited (matches
-  // the desktop, which hides this picker on create).
-  const itemSound = useSoundPref(original ? `sound.item.${original.id}` : null);
+  // Edit-only: an event has no id before its provider created it, so it inherits the
+  // container/global default until re-edited (matches the desktop, which hides this
+  // picker until then).
+  const soundItem = original != null && !isToBeCreated(original) ? original.id : null;
+  const itemSound = useSoundPref(soundItem ? `sound.item.${soundItem}` : null);
 
   // Per-calendar default reminders (Settings → Kalender). Two jobs, one read:
   // while EDITING they re-overlay the opened event's calendar default, since
@@ -3528,11 +3530,12 @@ export default function EventEditorModal({
             ? { occurrence_shift_minutes: zoneShift }
             : {};
         // A whole event in its place can wait for its provider, unless
-        // something is asked after the save that needs it to have arrived.
+        // something is asked after the save that needs it to have arrived. One
+        // that is not created yet can wait in another calendar just as well.
         // Mirrors the desktop.
         const mayWait =
           wholeFromCut === null &&
-          !movesCalendar &&
+          (!movesCalendar || isToBeCreated(original)) &&
           (await isUngrouped(original, eventGroupsForEvents));
         const updated = await stepWriteWait(
           calId !== original.calendar_id &&
@@ -3681,6 +3684,8 @@ export default function EventEditorModal({
           // again finds it (I4); one the calendar holds already is a copy,
           // with a UID of its own.
           uid_to_keep: importIsHeld ? null : (imported?.uid ?? null),
+          // One from a file is not kept: only its provider knows whether it has that UID.
+          may_wait: !imported,
         };
         // An imported series keeps the file's zone, or none, as a copy does
         // (decision 262), and a new one gets the form's. One whose calendar
@@ -3723,9 +3728,8 @@ export default function EventEditorModal({
           });
           return;
         }
-        AccessibilityInfo.announceForAccessibility(
-          t('dialogs.event.created', { title: created.title }),
-        );
+        const said = t('dialogs.event.created', { title: created.title });
+        AccessibilityInfo.announceForAccessibility(await withWaiting(said, [created], t));
         const offer = invitationOffer(created, null);
         if (offerInvitation(offer ? { event: created, offer } : null)) return;
       }
@@ -4888,7 +4892,7 @@ export default function EventEditorModal({
 
       {/* Per-event sound override (§14.4 item level) — edit-only (a new event has
           no id to key the pref on yet; it inherits until re-edited). */}
-      {editing && original != null && !viewOnDevice && !itemSound.loading && (
+      {editing && soundItem != null && !viewOnDevice && !itemSound.loading && (
         <SoundSelect
           label={t('reminders.sound.label')}
           value={itemSound.value}

@@ -180,6 +180,27 @@ describe('expandEvent', () => {
   });
 });
 
+describe('the occurrences of a series its provider has named', () => {
+  const range = { start: new Date('2026-05-01'), end: new Date('2026-06-01') };
+  const rule = { rrule: 'FREQ=WEEKLY;COUNT=2', exceptions: [] };
+
+  it('go by the names they had before', () => {
+    const waiting = expandEvent(mkEvent({ id: 'aperio-new-1', recurrence: rule }), range);
+    const stands = expandEvent(
+      mkEvent({ id: 'series-1', was: 'aperio-new-1', recurrence: rule }),
+      range,
+    );
+    expect(stands).toHaveLength(2);
+    expect(stands.map((row) => row.was)).toEqual(waiting.map((row) => row.id));
+    expect(stands[0].id.startsWith('series-1@')).toBe(true);
+  });
+
+  it('have no other name where the series never had one', () => {
+    const rows = expandEvent(mkEvent({ recurrence: rule }), range);
+    expect(rows.map((row) => row.was ?? null)).toEqual([null, null]);
+  });
+});
+
 describe('expandAll', () => {
   it('mixes single and recurring events, sorted chronologically', () => {
     const single = mkEvent({

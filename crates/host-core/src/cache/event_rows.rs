@@ -599,6 +599,7 @@ fn left_empty(row: &Event) -> Option<Event> {
         start: slot,
         end: slot,
         pending: None,
+        was: None,
         ..row.clone()
     })
 }

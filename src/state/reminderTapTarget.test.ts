@@ -128,6 +128,19 @@ describe('resolveReminderTap — events', () => {
     expect(Date.parse(request.end)).toBeGreaterThan(Date.parse('2026-11-21T23:00:00Z'));
   });
 
+  it('finds the birthday of a contact that got its name since the reminder', async () => {
+    const birthday = {
+      id: 'aperio-birthday:contact-7:2026',
+      was: 'aperio-birthday:aperio-new-1:2026',
+      calendar_id: 'aperio-birthdays:list-1',
+      title: 'Kim (30)',
+      all_day: true,
+    } as unknown as CalendarEvent;
+    const r = reads({ getEvents: vi.fn(() => Promise.resolve([birthday])) });
+    const tap = tapOf(birthday.was!, birthday.calendar_id, '2026-11-20T23:00:00+00:00');
+    expect(await resolveReminderTap(tap, r)).toEqual({ kind: 'event', event: birthday });
+  });
+
   it('says not found, never a create editor, when the row is gone or unreadable', async () => {
     expect(await resolveReminderTap(tapOf('gone'), reads())).toEqual({ kind: 'notFound' });
     const failing = reads({ getEventById: vi.fn(() => Promise.reject(new Error('offline'))) });

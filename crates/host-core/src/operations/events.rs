@@ -12,6 +12,7 @@
 //! Your answer to an invitation is no save of the event: it goes out in a request of its
 //! own ([`rsvp`]), beside the changes of the event, and always with your word.
 
+use std::collections::HashMap;
 use std::ops::ControlFlow;
 
 use cal_core::attendee::{mail_with, mail_with_answer, MailTo};
@@ -28,7 +29,7 @@ use super::runner::{deleted, Adapters, Ready, Sending};
 use super::{landed, new_items, taken_back, Operations, PendingEdit, PendingWhat, Waits};
 use crate::cache::{
     calendar_row, drop_event, event_key, event_row, events_at, has_occurrences_apart,
-    names_the_same, occurrences_apart, put_event, series_of, CacheStore, SyncScope,
+    names_the_same, native_id, occurrences_apart, put_event, series_of, CacheStore, SyncScope,
 };
 use crate::calendar_facts;
 use crate::db::DbResult;
@@ -357,6 +358,20 @@ impl Waits for Event {
 
     fn marked(self, pending: Option<PendingMark>) -> Self {
         Self { pending, ..self }
+    }
+
+    fn that_was(self, name: &str) -> Self {
+        Self {
+            was: Some(name.to_owned()),
+            ..self
+        }
+    }
+
+    /// Its own, and for a changed occurrence its series' with the slot beside it.
+    fn name_among(&self, names: &HashMap<String, String>) -> Option<String> {
+        let series = cal_core::series_master_id(&self.id);
+        let name = names.get(native_id(series))?;
+        Some(format!("{name}{}", &self.id[series.len()..]))
     }
 
     fn what(edit: PendingEdit<Self, EventPart>) -> PendingWhat {

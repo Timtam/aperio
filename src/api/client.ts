@@ -151,6 +151,9 @@ export interface CreateEventRequest extends NewEvent {
    *  then writes them into the new appointment as its own reminders. Leave
    *  it off when `reminders` IS the choice — including an emptied list. */
   use_calendar_defaults?: boolean;
+  /** Whether the event may wait where its provider cannot take it now: then it
+   *  comes back as it is shown until it stands there (`pending`). */
+  may_wait?: boolean;
 }
 
 /** Create an event with the zones `request` names, as they are: every caller

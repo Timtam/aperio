@@ -123,6 +123,7 @@ describe('an event with a pending change in its editor', () => {
     h.changes = [aChange({ kind: 'edit_event' })];
     const event = anEvent();
     const onClose = await open(event);
+    expect(screen.getByText('Benachrichtigungston')).toBeInTheDocument();
     const sent = await save(onClose);
     expect(sent).toMatchObject({ event: { title: 'Kieferorthopäde' }, before: event });
     expect(sent.mayWait).toBe(true);
@@ -161,6 +162,21 @@ describe('an event with a pending change in its editor', () => {
     expect(sent.event.calendar_id).toBe('cal-2');
     expect(sent).not.toHaveProperty('mayWait');
     expect(h.announced[0]).not.toContain('Auf diesem Gerät');
+  });
+
+  it('waits in another calendar as well while it is not created yet', async () => {
+    h.changes = [aChange({ kind: 'create_event', item_id: 'aperio-new-1' })];
+    const event = anEvent({ id: 'aperio-new-1', was: 'aperio-new-1', pending: 'not_sent' });
+    const onClose = await open(event);
+    // Its sound is kept by the event's id, which it does not have yet.
+    expect(screen.queryByText('Benachrichtigungston')).toBeNull();
+    fireEvent.change(screen.getByRole('combobox', { name: /^kalender$/i }), {
+      target: { value: 'cal-2' },
+    });
+    const sent = await save(onClose);
+    expect(sent.event.calendar_id).toBe('cal-2');
+    expect(sent.mayWait).toBe(true);
+    expect(h.announced[0]).toContain('Auf diesem Gerät gespeichert.');
   });
 
   it('saves one occurrence of a series on this device as well', async () => {

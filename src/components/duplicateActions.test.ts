@@ -138,13 +138,13 @@ describe('duplicateEvent', () => {
   it('duplicates the whole series from the row of a changed occurrence too, and says the series', async () => {
     serving(MASTER);
     // The row's own title differs from the series'.
-    const written = await duplicateEvent({ ...CHANGED, title: 'Standup (verlegt)' } as CalendarEvent);
+    const { source } = await duplicateEvent({ ...CHANGED, title: 'Standup (verlegt)' } as CalendarEvent);
     const { request } = callsTo('create_event')[0][1];
     expect(request.start).toBe('2026-06-01T09:00:00.000Z');
     expect(request.recurrence).not.toBeNull();
     expect(request.title).toBe('Standup');
     const t = (key: string, values?: Record<string, unknown>) => `${key} ${JSON.stringify(values)}`;
-    expect(duplicatedSentence(written, t)).toBe('actions.duplicatedSeries {"title":"Standup"}');
+    expect(duplicatedSentence(source, t)).toBe('actions.duplicatedSeries {"title":"Standup"}');
   });
 
   it('says a single appointment as itself', () => {

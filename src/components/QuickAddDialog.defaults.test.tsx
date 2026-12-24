@@ -72,12 +72,14 @@ describe('QuickAddDialog → creating an appointment', () => {
     const create = invokeMock.mock.calls.find((c) => c[0] === 'create_event');
     const payload = (
       create?.[1] as {
-        request: { reminders: unknown[]; use_calendar_defaults?: boolean };
+        request: { reminders: unknown[]; use_calendar_defaults?: boolean; may_wait?: boolean };
       }
     ).request;
     // No reminder field here at all, so an empty list is an omission rather
     // than a decision — and the flag is what tells the host which it is.
     expect(payload.reminders).toEqual([]);
     expect(payload.use_calendar_defaults).toBe(true);
+    // A provider that cannot take it now gets it later.
+    expect(payload.may_wait).toBe(true);
   });
 });
