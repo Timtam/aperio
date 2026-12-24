@@ -1,3 +1,4 @@
+import { goesBy, type Task } from '@aperio/shared';
 import type { NavigationState, PartialState } from '@react-navigation/native';
 
 /** A navigation state, whole or partial, as the container and its routes hold it. */
@@ -29,11 +30,11 @@ function taskOf(route: RouteLike): { taskId: string; listId: string } | null {
  */
 export function taskOpenIn(
   state: AnyNavigationState,
-  task: { id: string; list_id: string },
+  task: Pick<Task, 'id' | 'list_id' | 'was'>,
 ): boolean {
   return (state?.routes ?? []).some((route: RouteLike) => {
     const open = taskOf(route);
-    if (open != null && open.taskId === task.id && open.listId === task.list_id) return true;
+    if (open != null && goesBy(task, open.taskId) && open.listId === task.list_id) return true;
     return taskOpenIn(route.state, task);
   });
 }

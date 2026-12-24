@@ -21,6 +21,7 @@ import {
 } from '../api/client';
 import type { CalendarEvent, Task } from '../api/types';
 import { prepareWrite } from '../state/moveActions';
+import { withWaiting } from '../state/waitingWords';
 
 // ────────────────────────────────────────────────────────────────────────────
 // Duplicate helpers — used by Ctrl+D, no dialog needed.
@@ -120,10 +121,9 @@ export function duplicateFailedSentence(
   return writeFailureSentence('actions.duplicateFailed', err, t, 'reason', { title });
 }
 
-/** A flat copy in the same list, with its section and its people. */
-export async function duplicateTask(task: Task): Promise<void> {
-  await apiCreateTask(taskCopy(task, { parent_id: null }));
-}
+/** A flat copy in the same list, with its section and its people. It may wait. */
+export const duplicateTask = (task: Task): Promise<Task> =>
+  apiCreateTask(taskCopy(task, { parent_id: null }), { mayWait: true });
 
 /**
  * Ctrl+D and the context menu's Duplicate on a task: a flat copy in the same
@@ -144,9 +144,9 @@ export async function duplicateTaskAndSay(
   },
 ): Promise<void> {
   try {
-    await duplicateTask(task);
+    const created = await duplicateTask(task);
     invalidateData();
-    announce(t('actions.duplicated', { title: task.title }));
+    announce(await withWaiting(t('actions.duplicated', { title: task.title }), [created], t));
   } catch (err) {
     invalidateData();
     announce(duplicateFailedSentence(err, task.title, t));

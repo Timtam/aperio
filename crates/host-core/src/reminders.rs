@@ -74,6 +74,9 @@ pub struct Trigger {
     /// gives it to the one occurrence it belongs to
     /// (`cal_core::live_activity`).
     pub absolute: bool,
+    /// The name Aperio gave the item until its provider has it (`Task::was`): a
+    /// reminder that rang under it does not ring again once the item has another id.
+    pub was: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1207,6 +1210,7 @@ pub fn enumerate_app_start_triggers(db: &SharedConn) -> Vec<Trigger> {
                                 &calendar_id,
                             ),
                             absolute: false,
+                            was: None,
                         });
                     }
                 }
@@ -1286,6 +1290,7 @@ pub fn enumerate_app_start_triggers(db: &SharedConn) -> Vec<Trigger> {
                                 &list_id,
                             ),
                             absolute: false,
+                            was: None,
                         });
                     }
                 }
@@ -2059,6 +2064,7 @@ fn occurrence_triggers(
                 // item → container → global → System.
                 sound: sound_prefs.resolve(r.sound.as_ref(), item_id, container_kind, container_id),
                 absolute: matches!(r.kind, ReminderKind::Absolute { .. }),
+                was: None,
             });
         }
     }
@@ -2470,7 +2476,7 @@ fn task_triggers(
                 exceptions: Vec::new(),
             })
         });
-        out.extend(occurrence_triggers(
+        let triggers = occurrence_triggers(
             &t.id,
             ItemKind::Task,
             &t.title,
@@ -2489,7 +2495,11 @@ fn task_triggers(
             ContainerKind::TaskList,
             &t.list_id,
             None, // tasks are never all-day
-        ));
+        );
+        out.extend(triggers.into_iter().map(|trigger| Trigger {
+            was: t.was.clone(),
+            ..trigger
+        }));
     }
     out
 }
@@ -3732,6 +3742,7 @@ mod tests {
                 all_day: false,
                 sound: SoundConfig::default(),
                 absolute: false,
+                was: None,
             }
         }
 
@@ -5270,6 +5281,7 @@ mod tests {
         Task {
             left_out: Vec::new(),
             pending: None,
+            was: None,
             original_left_in: None,
             assignees: Vec::new(),
             id: "task-1".into(),
@@ -5738,6 +5750,7 @@ mod tests {
             all_day: false,
             sound: SoundConfig::default(),
             absolute: false,
+            was: None,
         }
     }
 

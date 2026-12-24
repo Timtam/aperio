@@ -81,6 +81,17 @@ describe('what an action says of a save that waits', () => {
     );
   });
 
+  it('counts a task once that one action saved twice', async () => {
+    // Moved to another list, and then given another status there.
+    const saved = [task(), task({ status: 'completed' })];
+    expect(await words().withWaiting(SAID, saved, t, { many: true })).toContain(
+      '1 Änderung ist bisher nur auf diesem Gerät gespeichert.',
+    );
+    // It stood by the second time: nothing of it waits any more.
+    const stands = [task(), task({ id: '7', was: 't1', pending: null })];
+    expect(await words().withWaiting(SAID, stands, t)).toBe(SAID);
+  });
+
   it('says nothing of a change that failed before', async () => {
     const saved = [task({ pending: 'not_saved' })];
     expect(await words({ changes: [change({ state: 'refused' })] }).withWaiting(SAID, saved, t)).toBe(

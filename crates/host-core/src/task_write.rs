@@ -249,6 +249,16 @@ pub struct TaskSave {
 ///   returned then says so (`pending`). A move never waits, but for one of a task no
 ///   provider has yet: that is created in the other list instead (`create_elsewhere`).
 pub async fn update_task(host: &TaskWriteHost<'_>, save: TaskSave) -> cal_core::Result<Task> {
+    // The surface goes on with the row it showed.
+    let was = save.task.was.clone();
+    let saved = save_task(host, save).await?;
+    Ok(Task {
+        was: saved.was.or(was),
+        ..saved
+    })
+}
+
+async fn save_task(host: &TaskWriteHost<'_>, save: TaskSave) -> cal_core::Result<Task> {
     let TaskSave {
         mut task,
         mut before,
@@ -257,7 +267,10 @@ pub async fn update_task(host: &TaskWriteHost<'_>, save: TaskSave) -> cal_core::
         by,
     } = save;
     // What the host said about the row, not a part of the task.
-    task.pending = None;
+    for task in [&mut task, &mut before] {
+        task.pending = None;
+        task.was = None;
+    }
     name_the_series(&mut task.series_id, task.recurrence.as_ref());
     let target = host.account_of(&task.list_id);
     let previous = previous_list_id.filter(|previous| *previous != task.list_id);

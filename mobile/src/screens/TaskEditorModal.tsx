@@ -23,6 +23,7 @@ import {
   writeStatusLanded,
   descendantsOf,
   type FamilyMove,
+  idNow,
   moveDescendants,
 } from '@aperio/shared';
 import { useTranslation } from 'react-i18next';
@@ -54,6 +55,7 @@ import {
   TASK_RECURRENCE_DEFAULT,
   fromBackend,
   isImportantPriority,
+  isToBeCreated,
   normalPriority,
   selectableTaskLists,
   assigneeField,
@@ -373,7 +375,9 @@ export default function TaskEditorModal({
   // pref, NOT the inline Task.sound (which the reminder resolver ignores).
   // Edit-only: a new task has no id to key the pref on yet, so it inherits the
   // list/global default until re-edited (matches the desktop).
-  const itemSound = useSoundPref(loaded ? `sound.item.${loaded.id}` : null);
+  const itemSound = useSoundPref(
+    loaded && !isToBeCreated(loaded) ? `sound.item.${loaded.id}` : null,
+  );
 
   const titleRef = useRef<TextInputInstance | null>(null);
   // The list picker, where a No to "Ohne Uhrzeit speichern?" lands.
@@ -544,15 +548,23 @@ export default function TaskEditorModal({
   );
 
   // Adopt a subtask-cascade-updated parent: `loaded` (the persisted truth) takes
-  // the new status + completion stamp so Save's `...loaded` spread round-trips
-  // them; the form's status follows only when the user hasn't diverged. Stable
-  // (functional updates + a ref) so SubtaskSection's reload can't loop on it.
+  // the new status + completion stamp, and the id its provider gave a new one
+  // meanwhile, so Save's `...loaded` spread round-trips them; the form's status
+  // follows only when the user hasn't diverged. Stable (functional updates + a
+  // ref) so SubtaskSection's reload can't loop on it.
   const syncParent = useCallback((parent: Task) => {
     setLoaded((prev) =>
       prev == null ||
-      (prev.status === parent.status && prev.completed_at === parent.completed_at)
+      (prev.id === parent.id &&
+        prev.status === parent.status &&
+        prev.completed_at === parent.completed_at)
         ? prev
-        : { ...prev, status: parent.status, completed_at: parent.completed_at },
+        : {
+            ...prev,
+            id: parent.id,
+            status: parent.status,
+            completed_at: parent.completed_at,
+          },
     );
     if (!statusTouched.current) {
       setForm((f) => (f.status === parent.status ? f : { ...f, status: parent.status }));
@@ -1046,11 +1058,15 @@ export default function TaskEditorModal({
     // created do: whatever fails after them, saving again would make them
     // twice (review rounds 15 and 17 of #128). Said as added or as saved.
     let made: 'added' | 'saved' | null = null;
+    // The task it created, once it stands.
+    const stands: Task[] = [];
     // What the family's status writes did not take, after a root whose save
     // stood in part with its status: said after the root's sentence.
     let familyFailed = '';
     // The parents that followed a subtask of this save: some may wait.
     let above: Task[] = [];
+    // The staged subtasks this save made: some may wait.
+    const drafts: Task[] = [];
     // The rows a list change moved, for a failure after them to say what
     // they need said (an original kept, a copy short of a part); and the
     // subtasks still to go, named when it stops before every one went.
@@ -1087,26 +1103,30 @@ export default function TaskEditorModal({
       unmade = left;
       while (left.length > 0) {
         try {
-          await createTask({
-            list_id: parent.list_id,
-            title: left[0],
-            description: null,
-            status: draftStatus,
-            priority: 'medium',
-            effort: 'medium',
-            scheduled_date: null,
-            scheduled_time: null,
-            deadline_date: null,
-            deadline_time: null,
-            deadline_reminder_days: null,
-            recurrence: null,
-            parent_id: parent.id,
-            section_id: parent.section_id,
-            color_label: null,
-            reminders: [],
-            assignees: [],
-            sound: null,
-          });
+          const draft = await createTask(
+            {
+              list_id: parent.list_id,
+              title: left[0],
+              description: null,
+              status: draftStatus,
+              priority: 'medium',
+              effort: 'medium',
+              scheduled_date: null,
+              scheduled_time: null,
+              deadline_date: null,
+              deadline_time: null,
+              deadline_reminder_days: null,
+              recurrence: null,
+              parent_id: parent.id,
+              section_id: parent.section_id,
+              color_label: null,
+              reminders: [],
+              assignees: [],
+              sound: null,
+            },
+            { mayWait: true },
+          );
+          drafts.push(draft);
         } catch (err) {
           // A draft that stands without a step of its own is made, and is
           // named by itself: the drafts after it were not sent. So is one
@@ -1118,9 +1138,12 @@ export default function TaskEditorModal({
             partly != null ? t('actions.quotedTitle', { title: partly }) : '';
           const reason = eventWriteFailureReason(err, t);
           const partlyWhy = partlySavedCauseReason(err, t);
+          // What stands may wait on this device: the task, and those made.
+          const inFull = (sentence: string) =>
+            withWaiting(first(sentence), [parent, ...drafts], t, { many: true });
           if (left.length === 0) {
             showNotice(
-              first(
+              await inFull(
                 mayStand
                   ? t('dialogs.task.subtasks.draftMayStand', {
                       title: parent.title,
@@ -1177,8 +1200,9 @@ export default function TaskEditorModal({
                   err,
                   t,
                 );
-          setError(first(message));
-          AccessibilityInfo.announceForAccessibility(first(message));
+          const full = await inFull(message);
+          setError(full);
+          AccessibilityInfo.announceForAccessibility(full);
           return false;
         }
         left.shift();
@@ -1191,32 +1215,36 @@ export default function TaskEditorModal({
     };
     try {
       if (taskId == null) {
-        const created = await createTask({
-          list_id: form.listId,
-          title,
-          description,
-          status: form.status,
-          priority: form.priority,
-          effort: form.effort,
-          scheduled_date: sched.date,
-          scheduled_time: sched.time,
-          scheduled_end_time: schedEnd,
-          deadline_date: dead.date,
-          deadline_time: dead.time,
-          // Per-task reminder override only rides along with a real deadline;
-          // a deadline-less task always falls back to the global countdown.
-          deadline_reminder_days: dead.date ? form.deadlineReminderDays : null,
-          recurrence: canRecur ? toBackend(form.recurrence) : null,
-          parent_id: parentId ?? null,
-          section_id: canSection ? form.sectionId || null : null,
-          color_label: isLocalList ? form.colorLabel || null : null,
-          reminders: form.reminders,
-          // Rides through to a sharing-capable external adapter; the local store
-          // ignores it (the picker is hidden for local lists, so it's empty there).
-          assignees: form.assignees,
-          sound: null,
-        });
+        const created = await createTask(
+          {
+            list_id: form.listId,
+            title,
+            description,
+            status: form.status,
+            priority: form.priority,
+            effort: form.effort,
+            scheduled_date: sched.date,
+            scheduled_time: sched.time,
+            scheduled_end_time: schedEnd,
+            deadline_date: dead.date,
+            deadline_time: dead.time,
+            // Per-task reminder override only rides along with a real deadline;
+            // a deadline-less task always falls back to the global countdown.
+            deadline_reminder_days: dead.date ? form.deadlineReminderDays : null,
+            recurrence: canRecur ? toBackend(form.recurrence) : null,
+            parent_id: parentId ?? null,
+            section_id: canSection ? form.sectionId || null : null,
+            color_label: isLocalList ? form.colorLabel || null : null,
+            reminders: form.reminders,
+            // Rides through to a sharing-capable external adapter; the local store
+            // ignores it (the picker is hidden for local lists, so it's empty there).
+            assignees: form.assignees,
+            sound: null,
+          },
+          { mayWait: true },
+        );
         made = 'added';
+        stands.push(created);
         // Write any staged draft subtasks under the freshly-created parent (they
         // default to open/medium and inherit the parent's section, matching the
         // edit-mode add), then recompute the new parent's derived status. The
@@ -1243,7 +1271,7 @@ export default function TaskEditorModal({
           );
         }
         AccessibilityInfo.announceForAccessibility(
-          await withWaiting(t('mobile.added', { title }), above, t, { many: true }),
+          await withWaiting(t('mobile.added', { title }), [created, ...drafts, ...above], t),
         );
       } else if (loaded != null) {
         // A status change, or a (non-subtask) list change, must cascade to the
@@ -1255,6 +1283,8 @@ export default function TaskEditorModal({
         const statusChanged = form.status !== loaded.status;
         const familyTasks =
           listChanged || statusChanged ? await getTasks(loaded.list_id) : [];
+        // Its provider may have named it since the editor opened.
+        const rootId = idNow(loaded.id, familyTasks);
         // Only a status the subtasks take is one a stop can leave behind
         // (review round 2): the writes this editor's cascade would make, as
         // the desktop counts its own.
@@ -1262,12 +1292,12 @@ export default function TaskEditorModal({
           listChanged &&
           statusChanged &&
           (await editorStatusFollows(
-            loaded.id,
+            rootId,
             form.status,
             form.listId,
             taskLists.find((l) => l.id === form.listId),
             familyTasks.map((row) =>
-              row.id === loaded.id ? { ...row, status: form.status } : row,
+              row.id === rootId ? { ...row, status: form.status } : row,
             ),
           ));
         // Editor self-assign (shared lists): a status change here applies the
@@ -1334,8 +1364,8 @@ export default function TaskEditorModal({
           {
             before: loaded,
             previousListId: loaded.list_id,
-            // Neither a move nor what other writes build on can wait (F10).
-            mayWait: form.listId === loaded.list_id && draftSubtasks.length === 0,
+            // A move cannot wait (F10).
+            mayWait: form.listId === loaded.list_id,
           },
         );
         let saved: Task;
@@ -1352,12 +1382,12 @@ export default function TaskEditorModal({
             let failures: unknown[];
             try {
               failures = await followEditorStatus(
-                loaded.id,
+                rootId,
                 form.status,
                 loaded.list_id,
                 taskLists.find((l) => l.id === loaded.list_id),
                 familyTasks.map((row) =>
-                  row.id === loaded.id ? { ...row, status: form.status } : row,
+                  row.id === rootId ? { ...row, status: form.status } : row,
                 ),
                 familySaved,
                 myPerson,
@@ -1387,8 +1417,8 @@ export default function TaskEditorModal({
             // Without their time too, as the user answered for the family.
             withoutTimes,
           };
-          const all = descendantsOf(loaded.id, familyTasks);
-          movedById = await moveDescendants(loaded.id, all, target, updateTask, going);
+          const all = descendantsOf(rootId, familyTasks);
+          movedById = await moveDescendants(rootId, all, target, updateTask, going);
         }
         let family: Task[] = [];
         if (statusChanged) {
@@ -1396,7 +1426,7 @@ export default function TaskEditorModal({
           // status + new list, moved descendants' new list) so its writes never
           // revert the list move.
           const cascadeSnapshot = familyTasks.map((row) =>
-            row.id === loaded.id
+            row.id === rootId
               ? { ...row, status: form.status, list_id: form.listId }
               : movedById.has(row.id)
                 ? { ...row, list_id: form.listId }
@@ -1404,7 +1434,7 @@ export default function TaskEditorModal({
           );
           family = await writeAfterLanded('cascade', () =>
             cascadeEditorStatus(
-              loaded.id,
+              rootId,
               form.status,
               form.listId,
               taskLists.find((l) => l.id === form.listId),
@@ -1431,7 +1461,11 @@ export default function TaskEditorModal({
           return;
         }
         AccessibilityInfo.announceForAccessibility(
-          await withWaiting(t('mobile.saved', { title }), [saved, ...family, ...above], t),
+          await withWaiting(
+            t('mobile.saved', { title }),
+            [...going.moved, ...family, ...drafts, ...above],
+            t,
+          ),
         );
       } else {
         return;
@@ -1479,9 +1513,8 @@ export default function TaskEditorModal({
       // form, which only closes, so the create is not offered again, with
       // what a list change before it needs said.
       if (made != null) {
-        showNotice(
-          `${t(made === 'added' ? 'mobile.added' : 'mobile.saved', { title })} ${failure}`,
-        );
+        const stood = t(made === 'added' ? 'mobile.added' : 'mobile.saved', { title });
+        showNotice(await withWaiting(`${stood} ${failure}`, [...stands, ...going.moved, ...drafts], t));
         return;
       }
       const message = failure;
@@ -1757,9 +1790,10 @@ export default function TaskEditorModal({
         onChange={(reminders) => update('reminders', reminders)}
       />
 
-      {/* Per-task sound override (§14.4 item level) — edit-only (a new task has
-          no id to key the pref on yet; it inherits until re-edited). */}
-      {taskId != null && loaded != null && !itemSound.loading && (
+      {/* Per-task sound override (§14.4 item level) — edit-only (a new task, or
+          one still to be created, has no id to key the pref on yet; it inherits
+          until re-edited). */}
+      {taskId != null && loaded != null && !isToBeCreated(loaded) && !itemSound.loading && (
         <SoundSelect
           label={t('reminders.sound.label')}
           value={itemSound.value}

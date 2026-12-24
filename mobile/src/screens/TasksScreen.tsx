@@ -17,6 +17,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import type { Entry, PriorityScale, Task } from '@aperio/shared';
 import {
+  idsNow,
+  lastingKey,
   assigneeSuffix,
   buildEntries,
   CANCELLED_GROUP_ID,
@@ -169,9 +171,12 @@ export default function TasksScreen({
   // Collapsed group/subtask ids. Done + Upcoming start collapsed (desktop
   // default); hydrated from storage, which can only EXPAND them (explicit
   // 'false') so a not-yet-loaded read never flickers them open.
-  const [collapsed, setCollapsed] = useState<Set<string>>(
+  const [folded, setCollapsed] = useState<Set<string>>(
     () => new Set([DONE_GROUP_ID, DEFERRED_GROUP_ID, CANCELLED_GROUP_ID]),
   );
+  // A new task folded before its provider named it stays folded.
+  const collapsed = useMemo(() => idsNow(folded, tasks), [folded, tasks]);
+  if (collapsed !== folded) setCollapsed(collapsed);
   useEffect(() => {
     let cancelledCleanup = false;
     void (async () => {
@@ -336,8 +341,8 @@ export default function TasksScreen({
       // By the rows showing for a check-off, whose row folds into Done.
       const held =
         failedFocusBy.current === 'data'
-          ? tasks.map((task) => task.id)
-          : entries.filter((e) => !e.hidden && !e.group).map((e) => e.task.id);
+          ? tasks.map(lastingKey)
+          : entries.filter((e) => !e.hidden && !e.group).map((e) => lastingKey(e.task));
       const step = focusAfterFailedAction(gone, held, fetchedVersion, Date.now());
       if (step.kind === 'wait') return;
       failedFocus.current = null;
@@ -471,8 +476,8 @@ export default function TasksScreen({
         // it. Set just before the refetch so the pending-focus effect picks it.
         pendingFocusId.current =
           done.status === 'completed'
-            ? (focusTargetAfterRemoving(entries, task.id) ?? DONE_GROUP_ID)
-            : task.id;
+            ? (focusTargetAfterRemoving(entries, lastingKey(task)) ?? DONE_GROUP_ID)
+            : lastingKey(task);
         invalidateData();
         announce(await checkOffAnnounce(t, done, task.title));
       } catch (err) {
@@ -483,8 +488,8 @@ export default function TasksScreen({
         // that worked puts it once a read moves the row into Done.
         failedFocusBy.current = 'shown';
         failedFocus.current = {
-          acted: [task.id],
-          fallback: focusTargetAfterRemoving(entries, task.id) ?? DONE_GROUP_ID,
+          acted: [lastingKey(task)],
+          fallback: focusTargetAfterRemoving(entries, lastingKey(task)) ?? DONE_GROUP_ID,
           version: versionShown.current + 1,
           until: Date.now() + FAILED_FOCUS_WATCH_MS,
         };
@@ -500,7 +505,7 @@ export default function TasksScreen({
       const performDelete = async () => {
         // Land focus on a surviving sibling (excluding the deleted task's own
         // subtree, which cascades away with it), or the empty-state message.
-        const siblingId = focusTargetAfterRemoving(entries, task.id);
+        const siblingId = focusTargetAfterRemoving(entries, lastingKey(task));
         failedFocus.current = null;
         if (siblingId) {
           pendingFocusId.current = siblingId;
@@ -517,7 +522,7 @@ export default function TasksScreen({
           if (shown != null) {
             // Its row stays until the deletion goes: so does focus.
             pendingEmptyFocus.current = false;
-            pendingFocusId.current = task.id;
+            pendingFocusId.current = lastingKey(task);
           }
           invalidateData();
           const said = await deletedOrWaiting(
@@ -536,7 +541,7 @@ export default function TasksScreen({
             pendingEmptyFocus.current = false;
             failedFocusBy.current = 'data';
             failedFocus.current = {
-              acted: [task.id],
+              acted: [lastingKey(task)],
               fallback: siblingId ?? EMPTY_FOCUS,
               version: versionShown.current + 1,
               until: Date.now() + FAILED_FOCUS_WATCH_MS,
@@ -574,9 +579,9 @@ export default function TasksScreen({
           // (moved to the next date) so re-focus it directly.
           failedFocus.current = null;
           if (outcome === 'skipped') {
-            pendingFocusId.current = task.id;
+            pendingFocusId.current = lastingKey(task);
           } else {
-            const siblingId = focusTargetAfterRemoving(entries, task.id);
+            const siblingId = focusTargetAfterRemoving(entries, lastingKey(task));
             if (siblingId) {
               pendingFocusId.current = siblingId;
             } else {
@@ -600,9 +605,10 @@ export default function TasksScreen({
       failedFocus.current = null;
       try {
         const created = await duplicateTask(task);
-        pendingFocusId.current = created.id;
+        pendingFocusId.current = lastingKey(created);
         invalidateData();
-        announce(t('actions.duplicated', { title: task.title }));
+        const said = t('actions.duplicated', { title: task.title });
+        announce(await withWaiting(said, [created], t));
       } catch (err) {
         // A copy that stands in part — without its assignees, say — shows,
         // as on the desktop (decision 277); focus stays on the original,
@@ -807,9 +813,9 @@ export default function TasksScreen({
     }
     return (
       <Pressable
-        key={task.id}
+        key={lastingKey(task)}
         ref={(node) => {
-          rowTags.current[task.id] = node ? (findNodeHandle(node) ?? null) : null;
+          rowTags.current[lastingKey(task)] = node ? (findNodeHandle(node) ?? null) : null;
         }}
         accessible
         accessibilityRole="button"
@@ -969,7 +975,7 @@ export default function TasksScreen({
         <FlatList
           accessibilityRole="list"
           data={visibleEntries}
-          keyExtractor={(entry) => entry.task.id}
+          keyExtractor={(entry) => lastingKey(entry.task)}
           renderItem={({ item }) =>
             item.group ? renderHeader(item) : renderTask(item)
           }
@@ -1014,31 +1020,28 @@ export default function TasksScreen({
 const EMPTY_FOCUS = '';
 
 /**
- * The id of the next (or previous) VISIBLE task row to land screen-reader focus
- * on after `taskId` leaves the visible list (deleted, or completed into a
- * collapsed group). Excludes `taskId` AND its whole subtree — a parent's
- * subtasks move/cascade away with it, so they're never valid focus targets.
- * Returns `null` when no other visible task remains.
+ * The next (or previous) VISIBLE task row to land screen-reader focus on after
+ * the row `key` leaves the visible list (deleted, or completed into a collapsed
+ * group), each by its `lastingKey`. Excludes the row AND its whole subtree — a
+ * parent's subtasks move/cascade away with it, so they're never valid focus
+ * targets. Returns `null` when no other visible task remains.
  */
-function focusTargetAfterRemoving(entries: Entry[], taskId: string): string | null {
-  const excluded = new Set<string>([taskId]);
-  const idx = entries.findIndex((e) => !e.group && e.task.id === taskId);
+function focusTargetAfterRemoving(entries: Entry[], key: string): string | null {
+  const excluded = new Set<string>([key]);
+  const idx = entries.findIndex((e) => !e.group && lastingKey(e.task) === key);
   if (idx >= 0) {
     const depth = entries[idx].depth;
     for (let i = idx + 1; i < entries.length; i += 1) {
       if (entries[i].depth <= depth) break;
-      if (!entries[i].group) excluded.add(entries[i].task.id);
+      if (!entries[i].group) excluded.add(lastingKey(entries[i].task));
     }
   }
   const visible = entries.filter((e) => !e.hidden && !e.group);
-  const pos = visible.findIndex((e) => e.task.id === taskId);
+  const pos = visible.findIndex((e) => lastingKey(e.task) === key);
   if (pos < 0) return null;
-  const after = visible.slice(pos + 1).find((e) => !excluded.has(e.task.id));
-  if (after) return after.task.id;
-  for (let i = pos - 1; i >= 0; i -= 1) {
-    if (!excluded.has(visible[i].task.id)) return visible[i].task.id;
-  }
-  return null;
+  const keys = visible.map((e) => lastingKey(e.task));
+  const survives = (one: string) => !excluded.has(one);
+  return keys.slice(pos + 1).find(survives) ?? keys.slice(0, pos).reverse().find(survives) ?? null;
 }
 
 const makeStyles = (c: ThemeColors) =>

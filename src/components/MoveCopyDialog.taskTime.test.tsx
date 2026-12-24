@@ -14,11 +14,15 @@ import { MoveCopyDialog } from './MoveCopyDialog';
  * Paket").
  */
 
+/** What a saved task says of what has not reached its provider yet. */
+const answer = vi.hoisted(() => ({ pending: null as string | null }));
 const invokeMock = vi.hoisted(() =>
   vi.fn((command: string, payload?: unknown) => {
     if (command === 'update_task') {
-      return Promise.resolve((payload as { task: Record<string, unknown> }).task);
+      const saved = (payload as { task: Record<string, unknown> }).task;
+      return Promise.resolve({ ...saved, pending: answer.pending });
     }
+    if (command === 'pending_changes') return Promise.resolve({ accounts: [], changes: [] });
     if (command === 'create_task') {
       const request = (payload as { request: Record<string, unknown> }).request;
       return Promise.resolve({ ...request, id: `copy-${String(request.title)}` });
@@ -100,7 +104,10 @@ vi.mock('../state/useTasks', () => ({ useTasks: () => FAMILY }));
 vi.mock('../state/dialogStateContext', () => ({
   useDialogState: () => ({ invalidateData: () => {} }),
 }));
-vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => () => {} }));
+const announced = vi.hoisted(() => [] as string[]);
+vi.mock('../a11y/announcerContext', () => ({
+  useAnnouncer: () => (said: string) => announced.push(said),
+}));
 
 const writes = () =>
   invokeMock.mock.calls.filter((c) => c[0] === 'update_task' || c[0] === 'create_task');
@@ -127,6 +134,8 @@ afterEach(() => {
   document.body.innerHTML = '';
   invokeMock.mockClear();
   FAMILY.tasks = [];
+  announced.length = 0;
+  answer.pending = null;
 });
 
 describe('MoveCopyDialog → a task with a time into a list that keeps whole days', () => {
@@ -202,6 +211,25 @@ describe('MoveCopyDialog → a task with a time into a list that keeps whole day
     expect(written()[0].list_id).toBe('L2');
     expect(written()[0].scheduled_date).toBe('2026-12-14');
     expect(written()[0].scheduled_time).toBeNull();
+  });
+
+  it('says that it is only on this device where no provider has the task yet', async () => {
+    answer.pending = 'not_sent';
+    const waiting = task({ id: 'aperio-new-1', was: 'aperio-new-1', scheduled_time: null });
+    render(
+      <div id="app-root">
+        <MoveCopyDialog
+          isOpen
+          onClose={() => {}}
+          target={{ kind: 'task', task: waiting, defaultMode: 'move' }}
+        />
+      </div>,
+    );
+    const picker = (await screen.findByRole('combobox', { name: /liste/i })) as HTMLSelectElement;
+    fireEvent.change(picker, { target: { value: 'L2' } });
+    fireEvent.click(screen.getByRole('button', { name: /^verschieben$/i }));
+    await waitFor(() => expect(announced).toHaveLength(1));
+    expect(announced[0]).toMatch(/^„Arzt anrufen" wurde verschoben\. Auf diesem Gerät gespeichert\./);
   });
 
   it('asks nothing for a task without a time', async () => {

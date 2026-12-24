@@ -81,6 +81,8 @@ import type {
   TaskList,
 } from '../../api/types';
 import {
+  goesBy,
+  lastingKey,
   assigneeSuffix,
   calendarWeekName,
   calendarWeekOf,
@@ -759,7 +761,7 @@ export function DayView() {
     }
     target.arrived = true;
     const idx = listItems.findIndex(
-      (it) => it.kind === 'task' && it.task.id === target.taskId,
+      (it) => it.kind === 'task' && goesBy(it.task, target.taskId),
     );
     if (idx >= 0) {
       target.found = true;
@@ -1047,7 +1049,7 @@ export function DayView() {
     // land mid-drag, and re-sending the stale snapshot with a fresh
     // updated_at would silently revert another device's edit.
     const current =
-      tasks.find((row) => row.id === payload.task.id) ?? payload.task;
+      tasks.find((row) => goesBy(row, payload.task.id)) ?? payload.task;
     void (async () => {
       try {
         // Google Tasks and Exchange keep whole days. Writing
@@ -1514,7 +1516,7 @@ export function DayView() {
                 : '';
               return (
                 <li
-                  key={`task-${task.id}`}
+                  key={`task-${lastingKey(task)}`}
                   id={itemId(i)}
                   role="option"
                   aria-selected={focused}
@@ -2039,7 +2041,7 @@ function DayUntimedTasks({
             ? allTasks.find((x) => x.id === recurringSeriesTaskId(task.id)) ?? task
             : task;
           return (
-            <li key={task.id} className="day-tasks__item">
+            <li key={lastingKey(task)} className="day-tasks__item">
               <button
                 type="button"
                 // Not a tab stop: the listbox option above is where the

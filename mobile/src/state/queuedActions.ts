@@ -1,4 +1,5 @@
 import {
+  goesBy,
   codeOf,
   errorWireText,
   eventWriteFailureReason,
@@ -239,7 +240,7 @@ export async function drainQueuedActions(): Promise<boolean> {
           const { tasks, lists, unread: listsUnread } = catalogue;
           // `itemId` is optional on the union — a `toggle` without one is a
           // malformed entry, not a task that happens to be missing.
-          const task = tasks.find((t) => t.id === action.itemId);
+          const task = tasks.find((t) => goesBy(t, action.itemId ?? ''));
           const list = action.containerId;
           if (task == null && list != null && listsUnread.has(list)) continue;
           // Gone, or already terminal: both are a state the tap cannot improve

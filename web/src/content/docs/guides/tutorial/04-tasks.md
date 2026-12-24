@@ -462,10 +462,10 @@ the field rather than filling it in for you.
 ## Changes that have not arrived yet
 
 When a provider takes nothing right now, because it is busy, there is no
-connection or it wants you to sign in again, nothing you change in an existing
-task is lost: Aperio saves it on this device and sends it by itself as soon as
-the provider answers again. It says so when you save. The task shows your
-change at once, and its row says how things stand with it:
+connection or it wants you to sign in again, nothing you change in a task or
+create anew is lost: Aperio saves it on this device and sends it by itself as
+soon as the provider answers again. It says so when you save. The task shows
+your change at once, and its row says how things stand with it:
 
 - **not sent yet** – the change is waiting. You can still edit the task.
 - **not confirmed yet** – Aperio sent the change but got no clear answer. It
@@ -479,12 +479,23 @@ change at once, and its row says how things stand with it:
 - **saving failed** – the provider refused the change, all of it or a part.
   The task shows again what the provider has.
 
-Editing, completing, rescheduling and deleting a task can wait like this, in
-the day start and with several tasks at once too. A new task and moving a task
-to another list cannot; Aperio then says that it did not work, and you try again
-later. Editing and deleting an event ([chapter 03](/guides/tutorial/03-events/))
-or a contact ([chapter 05](/guides/tutorial/05-contacts/)) waits as it does for a
-task; each chapter says what cannot wait there.
+Creating, duplicating, editing, completing, rescheduling and deleting a task can
+wait like this, in the day start and with several tasks at once too. Moving or
+copying a task to another list cannot; Aperio then says that it did not work,
+and you try again later. Editing and deleting an event
+([chapter 03](/guides/tutorial/03-events/)) or a contact
+([chapter 05](/guides/tutorial/05-contacts/)) waits as it does for a task; each
+chapter says what cannot wait there.
+
+A **new task** that waits is in its list at once, with its subtasks. You can
+edit it and complete it like any other, and unlike one the provider already has,
+you can move it to another list even now. If you delete it before it was sent,
+nothing goes out, not even a subtask that still waited below it. If the provider
+gave no clear answer when it was created, Aperio checks there, so that you do
+not get it twice. If all it finds is one with the same title and other content,
+it asks you. If the provider refuses it, it is only in the list of pending
+changes from then on. It gets a notification sound of its own once it has
+arrived.
 
 While the check-off of a **repeating task** waits, the task shows as completed.
 Its next due date appears once the check-off has arrived. If you reopen the task

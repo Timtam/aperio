@@ -6,6 +6,7 @@
 import { assigneesAfterMove } from './assigneePool';
 import { writeAfterLanded } from './eventWriteError';
 import { stoppedFamily, withMovedRows } from './movedOriginals';
+import { idNow } from './ownNames';
 import { isLeaving, type TaskSave } from './taskSave';
 import { WITHOUT_TIMES } from './taskTimeLoss';
 import type { Task } from './types';
@@ -14,9 +15,10 @@ import type { Task } from './types';
  *  one on its way out, nor what is below it: taken along it would stay. */
 export function descendantsOf(taskId: string, all: readonly Task[]): Task[] {
   const out: Task[] = [];
-  const stack: string[] = [taskId];
+  const root = idNow(taskId, all);
+  const stack: string[] = [root];
   // Every task once at most: a provider may deliver a circle of parents.
-  const seen = new Set<string>([taskId]);
+  const seen = new Set<string>([root]);
   for (let id = stack.pop(); id != null; id = stack.pop()) {
     for (const task of all) {
       if (task.parent_id === id && !seen.has(task.id) && !isLeaving(task)) {
@@ -77,7 +79,8 @@ export async function moveDescendants(
   going: FamilyMove,
 ): Promise<Map<string, Task>> {
   const rows = new Map<string, Task>();
-  const parents = new Map(going.moved.slice(0, 1).map((root) => [rootId, root.id]));
+  const root = going.moved[0].id;
+  const parents = new Map([[rootId, root]]);
   going.left = [...family];
   for (const task of family) {
     const parent = task.parent_id;
@@ -87,7 +90,7 @@ export async function moveDescendants(
       save(
         {
           ...inTarget(task, target),
-          parent_id: (parent != null && parents.get(parent)) || parent,
+          parent_id: (parent != null && parents.get(parent)) || root,
         },
         { before: task, previousListId: task.list_id },
       ),

@@ -22,7 +22,7 @@ import type {
   TaskSave,
   TaskUser,
 } from '@aperio/shared';
-import { taskCopy } from '@aperio/shared';
+import { goesBy, taskCopy } from '@aperio/shared';
 
 import { scheduleBackgroundPush } from './syncTriggers';
 
@@ -125,7 +125,7 @@ export const getTaskById = async (
     if (listId == null) return null;
     try {
       const tasks = JSON.parse(await CalFfi.tasksJson(listId)) as Task[];
-      return tasks.find((task) => task.id === id) ?? null;
+      return tasks.find((task) => goesBy(task, id)) ?? null;
     } catch {
       return null;
     }
@@ -137,8 +137,12 @@ export const getTaskById = async (
  *  are store-managed (sent null). `assignees` rides through to an external
  *  adapter that supports sharing (§9.7); the local store simply ignores them. A
  *  recurring task gets a stable series id, and completing one later spawns its
- *  next instance — visible on the next fetch. */
-export const createTask = async (request: CreateTaskRequest): Promise<Task> => {
+ *  next instance — visible on the next fetch. With `mayWait` one its provider
+ *  cannot take now is kept on this device, and comes back with `pending`. */
+export const createTask = async (
+  request: CreateTaskRequest,
+  { mayWait = false }: Pick<TaskSave, 'mayWait'> = {},
+): Promise<Task> => {
   const newTask = {
     title: request.title,
     description: request.description,
@@ -162,7 +166,7 @@ export const createTask = async (request: CreateTaskRequest): Promise<Task> => {
     assignees: request.assignees,
   };
   const created = JSON.parse(
-    await CalFfi.createTaskJson(request.list_id, JSON.stringify(newTask)),
+    await CalFfi.createTaskJson(request.list_id, JSON.stringify(newTask), mayWait),
   ) as Task;
   scheduleBackgroundPush();
   return created;
@@ -171,9 +175,9 @@ export const createTask = async (request: CreateTaskRequest): Promise<Task> => {
 /** Duplicate a task as a new top-level task in the same list (no subtree),
  *  keeping its section / colour / recurrence / reminders / dates. Mirrors the
  *  desktop duplicateTask (Ctrl+D); `parent_id` is reset so the copy stands
- *  alone. Returns the created copy. */
+ *  alone. Returns the created copy, which may wait. */
 export const duplicateTask = (task: Task): Promise<Task> =>
-  createTask(taskCopy(task, { parent_id: null }));
+  createTask(taskCopy(task, { parent_id: null }), { mayWait: true });
 
 /** Full-overwrite update. Send the task exactly as read so the store-managed
  *  `series_id` / `resurface_date` round-trip. Completing a recurring task

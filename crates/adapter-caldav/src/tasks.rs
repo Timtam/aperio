@@ -386,6 +386,7 @@ pub async fn create_task(
     Ok(Task {
         left_out: Vec::new(),
         pending: None,
+        was: None,
         original_left_in: None,
         assignees: Vec::new(),
         id: uid,
@@ -886,6 +887,7 @@ fn map_todo(todo: &Todo, list_id: &str, href: Option<&str>, raw: Option<&str>) -
     Some(Task {
         left_out: Vec::new(),
         pending: None,
+        was: None,
         original_left_in: None,
         assignees: Vec::new(),
         id: uid,

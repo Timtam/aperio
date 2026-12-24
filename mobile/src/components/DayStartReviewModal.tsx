@@ -17,6 +17,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
+  lastingKey,
   actionableDescendants,
   actionableDescendantsOf,
   buildReminderGroups,
@@ -393,9 +394,10 @@ export default function DayStartReviewModal({
   }
   const readSinceOpening = visible && !loading && fetchedVersion >= opened.at;
 
-  // The ordered visible row ids, for picking the next focus target.
+  // The ordered visible rows, for picking the next focus target, each by what
+  // tells it from the others before and after its provider named it.
   const orderedIds = useMemo(
-    () => [...remainingOverdue, ...remainingSlipped].map((task) => task.id),
+    () => [...remainingOverdue, ...remainingSlipped].map(lastingKey),
     [remainingOverdue, remainingSlipped],
   );
 
@@ -420,15 +422,15 @@ export default function DayStartReviewModal({
     if (tag != null) AccessibilityInfo.setAccessibilityFocus(tag);
   }, [orderedIds, fetchedVersion]);
 
-  /** Queue focus on the row that should take over once `removedIds` leave.
+  /** Queue focus on the row that should take over once `gone` leave.
    *  `pressed` are the rows whose showing means the pressed button still
    *  shows: the pressed row for a row button (its subtasks are written too,
    *  but its buttons go with it), the whole batch for a bulk one. */
   const queueFocusAfter = useCallback(
-    (removedIds: string[], pressed: string[] = removedIds) => {
-      const removed = new Set(removedIds);
+    (gone: Task[], pressed: Task[] = gone) => {
+      const removed = new Set(gone.map(lastingKey));
       const survivor = orderedIds.find((id) => !removed.has(id));
-      actedIds.current = pressed;
+      actedIds.current = pressed.map(lastingKey);
       focusIfGone.current = null;
       lastSaid.current = null;
       pendingFocusId.current = survivor ?? null;
@@ -612,7 +614,7 @@ export default function DayStartReviewModal({
   const markCompleted = useCallback(
     async (task: Task): Promise<void> => {
       setBusy(true);
-      queueFocusAfter([task.id]);
+      queueFocusAfter([task]);
       try {
         // Completing a parent cascades to its open descendants; surface the
         // count the same way a coupled status flip does elsewhere, so a
@@ -664,7 +666,7 @@ export default function DayStartReviewModal({
   const deadlineToToday = useCallback(
     async (task: Task): Promise<void> => {
       setBusy(true);
-      queueFocusAfter([task.id]);
+      queueFocusAfter([task]);
       try {
         const moved = movedToToday(task);
         const planMoved = moved.scheduled_date !== task.scheduled_date;
@@ -691,7 +693,7 @@ export default function DayStartReviewModal({
   const backToBacklog = useCallback(
     async (task: Task): Promise<void> => {
       setBusy(true);
-      queueFocusAfter([task.id]);
+      queueFocusAfter([task]);
       try {
         const saved = await updateTask(
           {
@@ -745,8 +747,7 @@ export default function DayStartReviewModal({
   const completeAllOverdue = useCallback(async () => {
     if (remainingOverdue.length === 0) return;
     setBusy(true);
-    const ids = remainingOverdue.map((task) => task.id);
-    queueFocusAfter(ids);
+    queueFocusAfter(remainingOverdue);
     try {
       const now = new Date().toISOString();
       // Bulk = a plain status flip (no cascade) — mirrors the desktop's
@@ -791,7 +792,7 @@ export default function DayStartReviewModal({
       const targets: Task[] = [root, ...followers];
       const ids = targets.map((task) => task.id);
       const saved: Task[] = [];
-      queueFocusAfter(ids, [root.id]);
+      queueFocusAfter(targets, [root]);
       try {
         // Sequential so a first-row failure surfaces without a half-applied family.
         let advanced = false;
@@ -903,8 +904,7 @@ export default function DayStartReviewModal({
       if (remainingSlipped.length === 0) return;
       setBusy(true);
       const targets = collectBulkCarryTargets();
-      const ids = targets.map((task) => task.id);
-      queueFocusAfter(ids);
+      queueFocusAfter(targets);
       try {
         const { landed, saved, failure } = await writeAll(
           'batch',
@@ -956,7 +956,7 @@ export default function DayStartReviewModal({
               onPress: () => {
                 void (async () => {
                   setBusy(true);
-                  queueFocusAfter([task.id]);
+                  queueFocusAfter([task]);
                   try {
                     const shown = await apiDeleteTask(task, { mayWait: true });
                     const sentence = await deletedOrWaiting(
@@ -986,7 +986,7 @@ export default function DayStartReviewModal({
           // skipped occurrence now lives on its next turn), so it counts as
           // resolved and focus moves on like after the plain delete.
           setBusy(false);
-          queueFocusAfter([task.id]);
+          queueFocusAfter([task]);
           setResolvedIds((s) => new Set(s).add(task.id));
           sayDone(message);
           invalidateData();
@@ -1061,10 +1061,10 @@ export default function DayStartReviewModal({
     const meta = dateMeta(task, kind);
     const marker = priorityMarker(task.priority, priorityScale);
     return (
-      <View key={task.id} style={styles.row}>
+      <View key={lastingKey(task)} style={styles.row}>
         <Text
           ref={(node) => {
-            rowTags.current[task.id] = node ? (findNodeHandle(node) ?? null) : null;
+            rowTags.current[lastingKey(task)] = node ? (findNodeHandle(node) ?? null) : null;
           }}
           accessible
           accessibilityRole="text"
@@ -1193,7 +1193,7 @@ export default function DayStartReviewModal({
                       <Text style={styles.reminderSummary}>{group.summary}</Text>
                       {group.tasks.map((task) => (
                         <Pressable
-                          key={task.id}
+                          key={lastingKey(task)}
                           accessibilityRole="button"
                           accessibilityLabel={`${task.title}, ${group.why(task)}${pendingSuffix(tr, task)}`}
                           onPress={() => openTaskEditor(task)}

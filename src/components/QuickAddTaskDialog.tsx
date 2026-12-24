@@ -26,6 +26,7 @@ import { useViewState } from '../state/viewStateContext';
 import { readLastUsedTaskList, writeLastUsedTaskList } from './lastUsedTaskList';
 import { CloseOnlyNotice } from './CloseOnlyNotice';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
+import { withWaiting } from '../state/waitingWords';
 import { Modal } from './Modal';
 import { QuickDateButton } from './QuickDateButton';
 import { TitleSuggestBox } from './TitleSuggestBox';
@@ -166,30 +167,34 @@ export function QuickAddTaskDialog({
 
       setSubmitting(true);
       try {
-        await apiCreateTask({
-          list_id: listId,
-          title: trimmed,
-          description: null,
-          status: 'open',
-          priority: 'medium',
-          effort: 'medium',
-          // Empty date → backlog; a chosen day schedules it.
-          scheduled_date: date || null,
-          scheduled_time: null,
-          deadline_date: null,
-          deadline_time: null,
-          // No per-task countdown override on quick-add → use the global.
-          deadline_reminder_days: null,
-          recurrence: null,
-          parent_id: null,
-          section_id: null,
-          color_label: null,
-          reminders: [],
-          assignees: [],
-          sound: null,
-        });
+        const created = await apiCreateTask(
+          {
+            list_id: listId,
+            title: trimmed,
+            description: null,
+            status: 'open',
+            priority: 'medium',
+            effort: 'medium',
+            // Empty date → backlog; a chosen day schedules it.
+            scheduled_date: date || null,
+            scheduled_time: null,
+            deadline_date: null,
+            deadline_time: null,
+            // No per-task countdown override on quick-add → use the global.
+            deadline_reminder_days: null,
+            recurrence: null,
+            parent_id: null,
+            section_id: null,
+            color_label: null,
+            reminders: [],
+            assignees: [],
+            sound: null,
+          },
+          { mayWait: true },
+        );
         writeLastUsedTaskList(listId);
-        announce(t('dialogs.task.created', { title: trimmed }));
+        const said = t('dialogs.task.created', { title: trimmed });
+        announce(await withWaiting(said, [created], t));
         onClose();
       } catch (err) {
         // Something stands that saving again would write twice: an item saved

@@ -99,4 +99,11 @@ left_out?: Array<LeftOut>,
  * ([`crate::operation`]). Set only on the rows a host shows; no provider
  * and no store ever holds it, and a save ignores what it is given.
  */
-pending?: PendingMark | null, };
+pending?: PendingMark | null, 
+/**
+ * Transient read-only: the name Aperio gave this task until its provider has it
+ * ([`crate::operation::own_name`]), and for some weeks after. What a surface shows or
+ * holds under that name is this one. The same as `id` while it is still to be
+ * created. Set where `pending` is.
+ */
+was?: string | null, };

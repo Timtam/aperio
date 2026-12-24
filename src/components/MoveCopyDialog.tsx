@@ -52,6 +52,7 @@ import type { MoveCopyTarget } from '../state/DialogState';
 import { useDialogState } from '../state/dialogStateContext';
 import { useTasks } from '../state/useTasks';
 import { useViewState } from '../state/viewStateContext';
+import { withWaiting } from '../state/waitingWords';
 import { CloseOnlyNotice } from './CloseOnlyNotice';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
 import { Modal } from './Modal';
@@ -408,6 +409,8 @@ export function MoveCopyDialog({
       setSubmitting(true);
       try {
         let moved: MovedRow[];
+        // The rows of a task no provider had yet wait in the list they went to.
+        let tasksMoved: Task[] = [];
         if (target.kind === 'event') {
           const row = await moveOrCopyEvent(target.event, targetContainerId, mode, scope, {
             wait,
@@ -418,7 +421,7 @@ export function MoveCopyDialog({
           });
           moved = row ? [row] : [];
         } else {
-          moved = await moveOrCopyTask(
+          tasksMoved = await moveOrCopyTask(
             target.task,
             family,
             {
@@ -428,6 +431,7 @@ export function MoveCopyDialog({
             },
             mode,
           );
+          moved = tasksMoved;
         }
         // A moved task whose copy stands without its people or section says
         // so too.
@@ -443,14 +447,13 @@ export function MoveCopyDialog({
           showNotice(kept);
           return;
         }
-        announce(
-          t(
-            mode === 'move'
-              ? 'dialogs.moveCopy.moved'
-              : 'dialogs.moveCopy.copied',
-            { title: itemTitle },
-          ),
+        const said = t(
+          mode === 'move'
+            ? 'dialogs.moveCopy.moved'
+            : 'dialogs.moveCopy.copied',
+          { title: itemTitle },
         );
+        announce(await withWaiting(said, tasksMoved, t));
         onClose();
       } catch (err) {
         // A failed move or copy may still have written at the target: it

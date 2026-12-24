@@ -380,6 +380,7 @@ pub(crate) mod tests {
             completed_at: None,
             etag: Some("1".into()),
             pending: None,
+            was: None,
             original_left_in: None,
             left_out: Vec::new(),
         }

@@ -768,8 +768,8 @@ class CalFfiModule : Module() {
       }
     }.runOnQueue(readScope)
 
-    AsyncFunction("createTaskJson") { listId: String, newTaskJson: String ->
-      hostCoded { host.createTaskJson(listId, newTaskJson) }
+    AsyncFunction("createTaskJson") { listId: String, newTaskJson: String, mayWait: Boolean ->
+      hostCoded { host.createTaskJson(listId, newTaskJson, mayWait) }
     }.runOnQueue(writeScope)
 
     AsyncFunction("updateTaskJson") { taskJson: String, beforeJson: String, previousListId: String?, mayWait: Boolean, byJson: String ->

@@ -62,6 +62,7 @@ mod tests {
         let task = cal_core::Task {
             left_out: Vec::new(),
             pending: None,
+            was: None,
             original_left_in: None,
             assignees: vec![ana.clone()],
             id: "t-1".into(),

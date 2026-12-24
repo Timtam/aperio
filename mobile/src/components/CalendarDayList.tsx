@@ -1,5 +1,6 @@
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
+  lastingKey,
   calendarWeekName,
   calendarWeekOf,
   readErrorMessage,
@@ -1996,7 +1997,7 @@ export function CalendarDayList({
     };
     return (
       <View
-        key={`t-${task.id}@${key}`}
+        key={`t-${lastingKey(task)}@${key}`}
         ref={taskRowRef(jumpRowKey(task.id, key))}
         accessible
         accessibilityRole="button"
