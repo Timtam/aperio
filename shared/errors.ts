@@ -121,7 +121,8 @@ export function writeErrorMessage(err: unknown, t: Translate): string {
   if (refusal?.refusal === 'deletions-not-kept') return eventWriteErrorMessage(err, t);
   // `refusalVars`: a zone a calendar cannot store is read out as its city (98a).
   const facts = writeErrorOf(err);
-  return refusal && facts ? t(refusal.key, refusalVars(facts)) : errorMessage(err);
+  if (refusal && facts) return t(refusal.key, refusalVars(facts));
+  return codeOf(err) === 'not_found' ? eventWriteErrorMessage(err, t) : errorMessage(err);
 }
 
 /**

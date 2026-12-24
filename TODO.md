@@ -1752,6 +1752,19 @@ Graph und Apples Gerätekalender haben keine Schnittstelle dafür.
   - Hilfe (Tutorial Termine, de und en): Sie schickt heute in die App des
     Anbieters (`web/src/content/docs/de/guides/tutorial/03-events.md` um
     Zeile 313).
+- [ ] **Aperio erkennt sein Meeting an einem Exchange-Termin nicht wieder.**
+      Der Link im Termin gibt ihm bei Exchange eine neue Kennung, gemerkt wird
+      das Meeting unter der alten (`attach_meeting` in `videoconference.rs`,
+      `attach_meeting_json` am Handy). Öffnest du den Termin neu, sagt der
+      Editor, das Meeting sei nicht von Aperio, und bietet „Übernehmen“ statt
+      „Meeting entfernen“ an. Unter der neuen Kennung merken, mit Kalender,
+      Titel und Beginn, und wie bei Gruppen nach dem Element suchen. Gehört zu
+      Stufe 10 des Warteschlangen-Bogens (O12), wie der nächste Punkt.
+- [ ] **Nach „diesen und alle folgenden“ teilen sich zwei Serien ein Meeting.**
+      Der Link steht in beiden, gemerkt ist das Meeting nur bei der alten.
+      Entfernst du es dort, behält die neue einen toten Link, und nichts sagt
+      es. Dasselbe beim Herauslösen eines Termins. Vor dem Löschen beim
+      Anbieter nachsehen, wer das Meeting noch nutzt.
 - [ ] **Entwickler-Doku zu CalDAV richtigstellen.**
       `web/src/content/docs/developers/adapters/caldav.md` (um Zeile 157)
       sagt, der Kopf einer Serie werde beim Überspringen eines Termins aus
@@ -1764,6 +1777,11 @@ Graph und Apples Gerätekalender haben keine Schnittstelle dafür.
       Gäste zurück (`write_in_two_steps`). Der Termin hat danach einen neuen
       ETag, der offene Editor den alten: Erneut speichern endet als „wurde
       anderswo geändert“. Nebenfund der Prüfrunde zu Stufe 4-1.
+- [ ] **„Meeting erzeugen“ und „Meeting entfernen“ verwerfen Getipptes.** Beide
+      Editoren setzen danach Ort und Beschreibung auf die gespeicherten Texte
+      mit dem Link (`onEventChanged`). Was du dort getippt und noch nicht
+      gespeichert hast, ist weg. Den Link stattdessen in das Getippte setzen
+      und dort herausnehmen. Nebenfund der Prüfrunde 6 zu Stufe 6-2b.
 - [ ] **Google-Kontakt und Outlook-Termin: ändern, wenn das Lesen davor
       scheitert.** Google schreibt den Kontakt dann ohne seine weiteren Daten
       (`contacts.rs`, `other_events`), Microsoft 365 die Beschreibung ohne

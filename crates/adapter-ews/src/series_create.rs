@@ -482,6 +482,7 @@ fn why_of(err: &EwsError) -> String {
         | EwsError::ExceptionsWouldBeLost { .. }
         | EwsError::ZoneNotStorable { .. } => "unreadable".to_string(),
         EwsError::Config(_) | EwsError::DiscoveryFailed(_) => "config".to_string(),
+        EwsError::Conflict(_) => "changed".to_string(),
         EwsError::NotKept { .. } => "not-kept".to_string(),
         EwsError::PartlySaved { step, .. } => format!("partly-saved-{step}"),
         EwsError::TakenBack { step, .. } => format!("taken-back-{step}"),

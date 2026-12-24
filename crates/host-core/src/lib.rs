@@ -34,6 +34,7 @@ pub mod event_links;
 pub mod event_log;
 pub mod event_reminders;
 pub mod event_save;
+mod event_versions;
 pub mod event_write;
 pub mod feedback;
 pub mod file_import;

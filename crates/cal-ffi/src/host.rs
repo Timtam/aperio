@@ -623,13 +623,16 @@ struct CreateEventRequest {
     use_calendar_defaults: bool,
 }
 
-/// Update-event request: the event as saved and, where the save moves a series
-/// into a calendar that takes them with it, its changed occurrences beside it
-/// (the desktop `update_event` takes them as an argument of their own).
+/// Update-event request: the event as saved and beside it the event as the editor
+/// opened it, where one did, and, where the save moves a series into a calendar
+/// that takes them with it, its changed occurrences (the desktop `update_event`
+/// takes both as arguments of their own).
 #[derive(serde::Deserialize)]
 struct UpdateEventRequest {
     #[serde(flatten)]
     event: Event,
+    #[serde(default)]
+    before: Option<Event>,
     #[serde(default)]
     changed_occurrences: Vec<Event>,
 }
@@ -2942,11 +2945,13 @@ impl Host {
     ) -> Result<String, StoreError> {
         let UpdateEventRequest {
             event,
+            before,
             changed_occurrences,
         } = from_json("event", &event_json)?;
         let save = EventSave {
             event,
             previous_calendar_id,
+            before,
             changed_occurrences,
         };
         let saved = self
@@ -7596,6 +7601,7 @@ impl Host {
         let save = EventSave {
             event,
             previous_calendar_id: None,
+            before: None,
             changed_occurrences: Vec::new(),
         };
         self.runtime

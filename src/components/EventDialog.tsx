@@ -131,6 +131,7 @@ import {
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useDialogState } from '../state/dialogStateContext';
 import { deleteThisAndFuture } from '../state/deleteSeriesFromOccurrence';
+import { seriesContent, type EventContent } from '../state/seriesContent';
 import { useCalendarDefaultReminders } from '../state/useCalendarDefaultReminders';
 import { useEventLocalReminders } from '../state/useEventLocalReminders';
 import { useCancellationChoice } from '../state/useCancellationChoice';
@@ -261,11 +262,14 @@ import {
   formInstants,
   isProviderOverride,
   isSeriesOccurrence,
+  type LinkedTexts,
   movedTailRule,
   notedRuleStart,
   occurrenceIsoOf,
   occurrenceOfSeries,
   occurrenceWrite,
+  openedCopy,
+  openedWithLink,
   ownRuleScope,
   planSeriesSplit,
   readSeriesRows,
@@ -1479,6 +1483,38 @@ export function EventDialog({
   const scopeInForm = isOccurrence && !fieldsLocked && initialScope == null;
   /** The series' load in flight: a pick or a save waits for it (2g). */
   const seriesLoadingRef = useRef<Promise<void> | null>(null);
+  /** The series of the opened occurrence, as it was when the editor opened. Every
+   *  save of it is made from that copy, so that what somebody else changed since
+   *  meets the save instead of passing for what the user saw. */
+  const openedSeriesRef = useRef<{
+    of: CalendarEvent;
+    read: Promise<CalendarEvent | null>;
+  } | null>(null);
+  const readOpenedSeries = useCallback((row: CalendarEvent) => {
+    const known = openedSeriesRef.current;
+    if (known?.of === row) return known.read;
+    const read = getEventById(seriesIdOf(row), row.calendar_id);
+    const opened = { of: row, read };
+    openedSeriesRef.current = opened;
+    // Where it could not be read, it is asked for again.
+    const again = () => {
+      if (openedSeriesRef.current === opened) openedSeriesRef.current = null;
+    };
+    read.then((series) => series ?? again(), again);
+    return read;
+  }, []);
+  useEffect(() => {
+    if (!isOpen || !event || !isOccurrence || fieldsLocked) return;
+    readOpenedSeries(event).catch(() => undefined);
+    return () => {
+      openedSeriesRef.current = null;
+    };
+  }, [isOpen, event, isOccurrence, fieldsLocked, readOpenedSeries]);
+  /** The opened event's texts since a meeting's link was put into it or taken out. */
+  const linkedRef = useRef<LinkedTexts | null>(null);
+  useEffect(() => {
+    linkedRef.current = null;
+  }, [isOpen, event]);
   /** Whether a save already waits for the series' load. */
   const saveAfterLoadRef = useRef(false);
   /** Counts the switches of the scope chosen in the form: a save or a list
@@ -1508,7 +1544,7 @@ export function EventDialog({
         announce(t('dialogs.event.seriesLoadFailedOpen'));
       }
     };
-    seriesLoadingRef.current = getEventById(seriesIdOf(event), event.calendar_id)
+    seriesLoadingRef.current = readOpenedSeries(event)
       .then((master) => {
         if (!alive) return;
         setWholeSeriesMaster(master?.recurrence?.rrule ? master : null);
@@ -1525,7 +1561,17 @@ export function EventDialog({
       alive = false;
       seriesLoadingRef.current = null;
     };
-  }, [isOpen, event, isOccurrence, editScope, opensFromOccurrence, scopeInForm, announce, t]);
+  }, [
+    isOpen,
+    event,
+    isOccurrence,
+    editScope,
+    opensFromOccurrence,
+    scopeInForm,
+    readOpenedSeries,
+    announce,
+    t,
+  ]);
 
   // The event's zones (DESIGN-event-time-zone.md, Stufe 2): the core answers
   // what each edge shows and the clock its fields stand on, and what a pick,
@@ -3009,7 +3055,7 @@ export function EventDialog({
               reminders: keepRemindersAsDefault ? [] : attachedRows(form.reminders),
               send_invitations: false,
             };
-            await apiUpdateEvent(payload, event.calendar_id);
+            await apiUpdateEvent(payload, event.calendar_id, { before: loaded });
           }
           await savePrivate(loaded);
           // The colour only when it was changed, and under the row's own id:
@@ -3370,10 +3416,9 @@ export function EventDialog({
             // an exception past a neighbouring occurrence, so the colour and
             // the carry follow the row that came back. The private reminders
             // stay on the series, where an override's belong.
-            const landed = await apiUpdateEvent(
-              overrideRow,
-              event.calendar_id,
-            );
+            const landed = await apiUpdateEvent(overrideRow, event.calendar_id, {
+              before: openedWithLink(openedCopy(event), linkedRef.current),
+            });
             // The occurrence stays in its series: the series keeps its key.
             await savePrivate(overrideRow, { oldKeyLivesOn: true });
             if (!storesColorNatively) {
@@ -3606,6 +3651,10 @@ export function EventDialog({
             }
           };
 
+          // The link of a meeting made here, or taken out, is in the opened event: for an
+          // occurrence without a row of its own that is its series.
+          const seriesLink = isProviderOverride(event) ? null : linkedRef.current;
+
           // No `event.recurrence` precondition: this branch reads the rule
           // off the MASTER it loads below, and an override — which is exactly
           // the row a user splits a series at — carries none of its own.
@@ -3636,7 +3685,7 @@ export function EventDialog({
             // cache. A null master (cold cache) is a hard error, never a silent
             // fall-through to a whole-series edit that would move every occurrence.
             const master =
-              moved?.whole?.series ?? (await getEventById(seriesId, event.calendar_id));
+              moved?.whole?.series ?? (await readOpenedSeries(event));
             if (!occIso || !master) {
               throw new Error(
                 t('dialogs.event.thisAndFutureLoadFailed', {
@@ -3755,6 +3804,8 @@ export function EventDialog({
               // The cut as the provider saved it: deleted occurrences it brought
               // back and that could not be deleted again ride on it (253).
               const head: { saved?: CalendarEvent } = {};
+              // What the old part stays, and what it is made from.
+              const opened = openedWithLink(master, seriesLink);
               const written = await wait(
                 createsInSteps(
                   calendars.find((c) => c.id === form.calendarId),
@@ -3789,7 +3840,7 @@ export function EventDialog({
                     truncate: async (headRule) => {
                       head.saved = await apiUpdateEvent(
                         {
-                          ...master,
+                          ...opened,
                           recurrence: { ...masterRecurrence, rrule: headRule },
                           // The head keeps the series' guests and its way:
                           // they hear that it ends early as that way tells
@@ -3814,6 +3865,7 @@ export function EventDialog({
                           truncate_tail_overrides: true,
                         },
                         master.calendar_id,
+                        { before: opened },
                       );
                     },
                     // The undo of the create, told as the create was.
@@ -3967,7 +4019,7 @@ export function EventDialog({
           const loadedSeries = wholeFromCut
             ? wholeFromCut.series
             : isOccurrence
-              ? (moved?.whole?.series ?? (await getEventById(seriesId, event.calendar_id)))
+              ? (moved?.whole?.series ?? (await readOpenedSeries(event)))
               : opened;
           if (!loadedSeries) {
             throw new Error(
@@ -4092,16 +4144,35 @@ export function EventDialog({
                   endsByDateOf(calendars.find((c) => c.id === event.calendar_id)),
                 )
               : seriesWrite.recurrence;
+          const typed: EventContent = {
+            title: trimmedTitle,
+            location: form.location.trim() || null,
+            description: form.description.trim() || null,
+            reminders: remindersForWire,
+            attendees: form.attendees,
+          };
+          // Its fields were filled from one occurrence of it, and the series was read
+          // when the editor opened: under the version the occurrence was shown with, so
+          // that a change somebody made since meets this one.
+          const over =
+            isOccurrence && !isProviderOverride(event)
+              ? {
+                  etag: event.etag,
+                  ...seriesContent(
+                    typed,
+                    openedWithLink(event, seriesLink),
+                    openedWithLink(series, seriesLink),
+                  ),
+                }
+              : null;
           const updated: CalendarEvent = {
             ...series,
+            ...(over ? { ...over.write, etag: over.etag } : typed),
             id: seriesId,
-            title: trimmedTitle,
             calendar_id: form.calendarId,
             start: times.start,
             end: times.end,
             all_day: form.allDay,
-            location: form.location.trim() || null,
-            description: form.description.trim() || null,
             // "This and all following" from the series' first occurrence on
             // takes its rule and the deleted occurrences along as a split
             // does (decisions 152, 188, 189, 197), and so does a moved whole
@@ -4197,8 +4268,6 @@ export function EventDialog({
                     end_tzid: seriesWrite.end_tzid,
                   }),
             ...colourSent(series, form.colorLabel),
-            reminders: remindersForWire,
-            attendees: form.attendees,
             send_invitations: sendInvitations,
             invites_by_file: invitesByFile,
           };
@@ -4254,7 +4323,16 @@ export function EventDialog({
                   ...shiftSent,
                 },
                 event.calendar_id,
-                moved?.changed,
+                {
+                  changed: moved?.changed,
+                  before: openedWithLink(
+                    {
+                      ...(wholeFromCut?.master ?? loadedSeries),
+                      ...(over && { ...over.opened, etag: over.etag }),
+                    },
+                    seriesLink,
+                  ),
+                },
               ),
           );
           lossAskable = false;
@@ -4513,6 +4591,7 @@ export function EventDialog({
       targetIsLocal,
       importHeld,
       seriesOfOccurrence,
+      readOpenedSeries,
       afterSeriesLoads,
       zoneFormOf,
       zoneOpened,
@@ -5291,8 +5370,9 @@ export function EventDialog({
             account does not organize. */}
         {!fieldsLocked && (
           <MeetingControls
-            event={event ?? null}
+            event={event ? openedCopy(event) : null}
             onEventChanged={(saved) => {
+              linkedRef.current = saved;
               update('location', saved.location ?? '');
               update('description', saved.description ?? '');
             }}

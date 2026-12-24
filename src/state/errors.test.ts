@@ -58,18 +58,18 @@ describe('errorMessage', () => {
   });
 
   it('never says nothing: an error without text reads as its code', () => {
-    // A provider's 404 with an empty body: a core error without a detail,
-    // whose object names its kind on every carrier, on iOS too.
-    for (const err of coreCarriers(Facts.plain('not_found'))) {
-      expect(errorMessage(err)).toBe('not_found');
-      expect(writeErrorMessage(err, t)).toBe('not_found');
+    // A core error without a detail, whose object names its kind on every
+    // carrier, on iOS too.
+    for (const err of coreCarriers(Facts.plain('protocol'))) {
+      expect(errorMessage(err)).toBe('protocol');
+      expect(writeErrorMessage(err, t)).toBe('protocol');
     }
     // A host's own error without words: its code where it came with one.
-    const [desktop, android, ios] = carriers('not_found', '');
-    expect(errorMessage(desktop)).toBe('not_found');
-    expect(writeErrorMessage(desktop, t)).toBe('not_found');
-    expect(errorMessage(android)).toBe('not_found');
-    expect(writeErrorMessage(android, t)).toBe('not_found');
+    const [desktop, android, ios] = carriers('protocol', '');
+    expect(errorMessage(desktop)).toBe('protocol');
+    expect(writeErrorMessage(desktop, t)).toBe('protocol');
+    expect(errorMessage(android)).toBe('protocol');
+    expect(writeErrorMessage(android, t)).toBe('protocol');
     // iOS may lose a host's own code: the error's name, still not nothing.
     expect(errorMessage(ios)).toBe('Error');
     expect(writeErrorMessage(ios, t)).toBe('Error');

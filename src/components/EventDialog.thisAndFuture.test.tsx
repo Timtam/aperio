@@ -354,6 +354,49 @@ describe('EventDialog → "this and all following" at the first occurrence', () 
     ]);
   });
 
+  it('tells the host what the form showed where somebody changed the series since', async () => {
+    deviceInBerlin();
+    onFile.series = { ...SERIES, title: 'Sync', location: 'Raum 5', etag: '2' };
+    await open({ ...FIRST, etag: '1' });
+    fireEvent.change(screen.getByRole('combobox', { name: /^titel$|^title$/i }), {
+      target: { value: 'Retro' },
+    });
+    save();
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+
+    // Both changed the title, so the provider turns the older version away, and the
+    // host sees which title the form showed. The place is theirs alone.
+    expect(calls('update_event')[0][1]).toMatchObject({
+      event: { id: 'ev-series', title: 'Retro', location: 'Raum 5', etag: '1' },
+      before: { id: 'ev-series', title: 'Teamrunde', location: 'Raum 5', etag: '1' },
+    });
+  });
+
+  it('is made from the series as it was when the form opened', async () => {
+    deviceInBerlin();
+    onFile.series = { ...SERIES, etag: '1' };
+    await open({ ...FIRST, etag: '1' });
+    // Somebody moves the series while the form is open, and a refresh brings it.
+    onFile.series = {
+      ...SERIES,
+      start: '2026-06-15T11:00:00.000Z',
+      end: '2026-06-15T12:00:00.000Z',
+      etag: '2',
+    };
+    fireEvent.change(screen.getByRole('combobox', { name: /^titel$|^title$/i }), {
+      target: { value: 'Retro' },
+    });
+    save();
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+
+    // The host sees that only the title was changed here.
+    const stood = { id: 'ev-series', start: SERIES.start, end: SERIES.end, etag: '1' };
+    expect(calls('update_event')[0][1]).toMatchObject({
+      event: { ...stood, title: 'Retro' },
+      before: { ...stood, title: 'Teamrunde' },
+    });
+  });
+
   it('offers the copies the change from the cut, not a move nobody made', async () => {
     deviceInBerlin();
     onFile.series = SERIES;
@@ -553,7 +596,7 @@ describe('EventDialog → "this and all following" at a later occurrence', () =>
     await open(JULY);
     save();
     await screen.findByText(
-      /auf dem Server geändert, seit du ihn geöffnet hast|changed on the server since you opened it/,
+      /anderswo geändert, seit du ihn geöffnet hast|changed elsewhere since you opened it/,
     );
 
     expect(calls('delete_event')).toHaveLength(1);

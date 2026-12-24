@@ -2054,6 +2054,27 @@ fn device_clock() -> RruleTz {
         .unwrap_or(RruleTz::Local(Local))
 }
 
+/// The occurrence `slot` of `series` as the series has it
+/// ([`cal_core::occurrence_of`]). `None` where it does not take place there: the
+/// slot is skipped, or off its rule. A series of days answers for the day the slot
+/// names, as its exceptions do.
+pub(crate) fn occurrence_at(series: &Event, slot: DateTime<Utc>) -> Option<Event> {
+    let repeat = series.recurrence.as_ref()?;
+    let half_a_day = ChronoDuration::hours(12);
+    let near = expand_occurrences(
+        series.start,
+        &repeat.rrule,
+        &repeat.exceptions,
+        series.tzid.as_deref(),
+        series.all_day,
+        device_clock(),
+        slot - half_a_day,
+        slot + half_a_day,
+    );
+    let stands = near.iter().any(|at| same_slot(*at, slot, series.all_day));
+    stands.then(|| cal_core::occurrence_of(series, slot))
+}
+
 /// Expand an RRULE into the occurrence list within `[start_bound,
 /// end_bound]`. EXDATEs from the master are honoured. Robustness
 /// notes:
@@ -2277,6 +2298,12 @@ fn last_at_or_before(device: &RruleTz, wall: NaiveDateTime) -> Option<DateTime<R
 /// would then cancel a day nobody deleted. The views read it the same way
 /// (`namesTheSameDay` in `shared/recurrence.ts`).
 const SAME_DAY_MS: i64 = 12 * 60 * 60 * 1000;
+
+/// Whether two slots of a series name the same occurrence: the same instant, and in a
+/// series of days (`by_day`) the same day.
+pub(crate) fn same_slot(one: DateTime<Utc>, other: DateTime<Utc>, by_day: bool) -> bool {
+    one == other || (by_day && names_the_same_day(one.timestamp_millis(), other.timestamp_millis()))
+}
 
 /// Whether `stored` and `occurrence` name the same day of a series of days.
 fn names_the_same_day(stored: i64, occurrence: i64) -> bool {
@@ -4190,6 +4217,55 @@ mod tests {
         assert!(local_triggers_for(&db, "ev-quiet").is_empty());
         store_defaults(&db, "cal", &[]);
         assert!(local_triggers_for(&db, "ev-quiet").is_empty());
+    }
+
+    /// A series answers for a slot its rule gives and no exception skips. A series
+    /// of days answers for the day a slot names, however another writer spelled it.
+    #[test]
+    fn a_series_answers_for_the_slots_it_takes_place_at() {
+        let series = |start: DateTime<Utc>, all_day: bool, exceptions: &[DateTime<Utc>]| Event {
+            start,
+            end: start + ChronoDuration::hours(1),
+            all_day,
+            recurrence: Some(EventRecurrence {
+                rrule: "FREQ=WEEKLY".into(),
+                exceptions: exceptions.to_vec(),
+            }),
+            ..crate::write_fixture::event("ev-1", "cal")
+        };
+        let monday = Utc.with_ymd_and_hms(2026, 8, 3, 8, 0, 0).unwrap();
+        let week = ChronoDuration::weeks(1);
+        let timed = series(monday, false, &[monday + week * 2]);
+        let there = occurrence_at(&timed, monday + week).unwrap();
+        assert_eq!(there, cal_core::occurrence_of(&timed, monday + week));
+        assert_eq!(there.id, "ev-1::rid::2026-08-10T08:00:00Z");
+        for off in [
+            week * 2,
+            week + ChronoDuration::minutes(1),
+            ChronoDuration::days(1),
+        ] {
+            assert!(occurrence_at(&timed, monday + off).is_none(), "{off}");
+        }
+
+        // Midnight here, whatever clock the test machine is on.
+        let days = Local.with_ymd_and_hms(2026, 8, 3, 0, 0, 0).unwrap();
+        let days = days.with_timezone(&Utc);
+        let by_day = series(days, true, &[days + week * 2]);
+        let two_hours = ChronoDuration::hours(2);
+        for (slot, there) in [
+            (days + week, true),
+            (days + week + two_hours, true),
+            (days + week - two_hours, true),
+            (days + week * 2 + two_hours, false),
+            (days + ChronoDuration::days(1), false),
+        ] {
+            assert_eq!(occurrence_at(&by_day, slot).is_some(), there, "{slot}");
+        }
+        let single = Event {
+            recurrence: None,
+            ..timed
+        };
+        assert!(occurrence_at(&single, monday).is_none());
     }
 
     /// A zoned weekly series keeps its WALL CLOCK across a DST boundary.

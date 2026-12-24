@@ -1002,8 +1002,9 @@ Entscheidungen zu 3d (Toni, 2026-12-06, per Rückfrage):
   Zone. Das beweist ein Entfernen auch gleich nach dem eigenen Speichern. Die
   Felder werden nie gespeichert und nie synchronisiert (`as_read` leert sie).
   Exchange schreibt das Entfernen der Zone eines Einzeltermins nur mit
-  diesem Signal, denn Exchange prüft den ChangeKey nicht
-  (`AlwaysOverwrite`), und eine Zeile von vor dem Neulesen trägt keine Zone.
+  diesem Signal, denn eine Zeile von vor dem Neulesen trägt keine Zone (und
+  Exchange prüfte den ChangeKey damals nicht; seit Stufe 6-2b in
+  `DESIGN-write-operations.md` tut es das).
 - **D2 — Die zwei Fenster vor dem ersten Neulesen werden hingenommen** und in
   T7 beschrieben (W1, W2), wie bei Google in 3c-2 (Empfehlung).
 - **D3 — Ein verschobener Einzeltermin schickt seine Zonen mit**, als
@@ -4976,10 +4977,10 @@ fertig geprüft.
   schriebe jeden in Outlook angelegten Termin in UTC um.
 - Exchange verschiebt einen Termin, wenn die neue Zone nach Beginn und Ende
   kommt (T4).
-- Exchange prüft beim Ändern den ChangeKey nicht (`AlwaysOverwrite`). Eine
-  Zeile von vor dem Neulesen trägt keine Zone eines Einzeltermins; ohne den
-  Beweis des Hosts (D1) schriebe ihr Speichern `UTC` über die Zone aus
-  Outlook.
+- Eine Zeile von vor dem Neulesen trägt keine Zone eines Einzeltermins; ohne
+  den Beweis des Hosts (D1) schriebe ihr Speichern `UTC` über die Zone aus
+  Outlook. Der ChangeKey, den Exchange beim Ändern prüft (seit Stufe 6-2b in
+  `DESIGN-write-operations.md`), hilft hier nicht: Der Termin ist derselbe.
 - Ein Ende mit derselben Id wie der Beginn, aber ohne eigene Definition, läse
   ohne D5 als keine Zone, und das nächste Schreiben schickte dort `UTC`. Ein
   Ende mit einer anderen Id, die niemand kennt, ohne Definition, liest weiter

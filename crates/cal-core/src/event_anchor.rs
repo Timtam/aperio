@@ -84,6 +84,30 @@ pub fn split_override_id(event_id: &str) -> crate::Result<Option<(&str, DateTime
     Ok(Some((&event_id[..idx], slot.with_timezone(&Utc))))
 }
 
+/// The id of the occurrence `slot` of the series `series_id`, as the readers mint
+/// it and `overrideIdFor` does in the frontend.
+pub fn override_id(series_id: &str, slot: DateTime<Utc>) -> String {
+    let slot = slot.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    format!("{series_id}{OVERRIDE_ID_MARKER}{slot}")
+}
+
+/// The occurrence `slot` of `series`, an event read as one, as the series has it:
+/// what stands there while nobody has changed that occurrence on its own. Whether
+/// the series takes place there at all is the caller's question.
+///
+/// It names no version. The series' is not the occurrence's own: Google and
+/// Exchange count the two apart.
+pub fn occurrence_of(series: &Event, slot: DateTime<Utc>) -> Event {
+    Event {
+        id: override_id(&series.id, slot),
+        start: slot,
+        end: slot + (series.end - series.start),
+        recurrence: None,
+        etag: None,
+        ..series.as_read()
+    }
+}
+
 /// One stored row, reduced to what deciding needs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Anchored {
@@ -361,6 +385,30 @@ pub fn all_day_slot_day(at: DateTime<Utc>) -> chrono::NaiveDate {
 mod tests {
     use super::*;
     use chrono::{Duration, TimeZone};
+
+    /// An occurrence as its series has it: its own id and time, no rule, and no
+    /// version, which would be the series'.
+    #[test]
+    fn an_occurrence_is_read_off_its_series() {
+        let start = Utc.with_ymd_and_hms(2026, 8, 3, 8, 0, 0).unwrap();
+        let slot = start + Duration::days(7);
+        let series = Event {
+            recurrence: Some(crate::EventRecurrence {
+                rrule: "FREQ=WEEKLY".into(),
+                exceptions: Vec::new(),
+            }),
+            etag: Some("7".into()),
+            ..event("ev-1", "cal", "Standup", start)
+        };
+        let occurrence = occurrence_of(&series, slot);
+        assert_eq!(occurrence.id, "ev-1::rid::2026-08-10T08:00:00Z");
+        let named = split_override_id(&occurrence.id).unwrap();
+        assert_eq!(named, Some(("ev-1", slot)));
+        let (from, to) = (occurrence.start, occurrence.end);
+        assert_eq!((from, to), (slot, slot + Duration::hours(1)));
+        assert!(occurrence.recurrence.is_none() && occurrence.etag.is_none());
+        assert_eq!(occurrence.title, "Standup");
+    }
 
     fn event(id: &str, calendar_id: &str, title: &str, start: DateTime<Utc>) -> Event {
         Event {

@@ -35,6 +35,8 @@ struct Provider {
     unread: bool,
     /// Every save gives the event a new id, as Exchange does.
     mints: bool,
+    /// The event as it stands there, where saves are held against its version.
+    stands: Option<Event>,
 }
 
 impl Provider {
@@ -76,7 +78,16 @@ impl CalendarFeature for Provider {
             ..event("made", calendar)
         })
     }
+    async fn get_series_rows(&self, _: &Event) -> cal_core::Result<Vec<Event>> {
+        let stands = self.stands.clone();
+        let rows = stands.map(|event| vec![event]);
+        rows.ok_or_else(|| Error::Unsupported("reads no single event".into()))
+    }
     async fn update_event(&self, event: Event) -> cal_core::Result<Event> {
+        let stands = self.stands.as_ref();
+        if stands.is_some_and(|stands| stands.etag != event.etag) {
+            return Err(Error::Conflict("changed".into()));
+        }
         let Event {
             id, calendar_id, ..
         } = &event;
@@ -171,6 +182,7 @@ async fn save(store: &Store, event: Event, previous: Option<&str>) -> cal_core::
     let save = EventSave {
         event,
         previous_calendar_id: previous.map(str::to_string),
+        before: None,
         changed_occurrences: Vec::new(),
     };
     update_event(&host(store), save).await
@@ -250,9 +262,118 @@ fn local_calendar(store: &Store, name: &str) -> String {
     made.unwrap().id
 }
 
+/// An event of `calendar` as the views read it.
 async fn local_event(store: &Store, calendar: &str) -> Event {
     let new = event_write::event_at_target(&event("", calendar), Vec::new(), true);
-    store.local.create_event(calendar, new).await.unwrap()
+    let made = store.local.create_event(calendar, new).await.unwrap();
+    store.local.get_event_by_id(&made.id).unwrap().unwrap()
+}
+
+/// An editor is open a while, and a refresh brings somebody else's change under it.
+/// The cache has only the newer copy then; what the user opened comes with the save.
+#[tokio::test]
+async fn a_save_is_compared_with_the_copy_the_editor_opened() {
+    let version = |etag: &str, room: &str| Event {
+        etag: Some(etag.into()),
+        location: Some(room.into()),
+        ..event("ev-1", "cal-a")
+    };
+    let (opened, now) = (version("1", "Room 1"), version("2", "Room 2"));
+    for before in [Some(opened.clone()), None] {
+        let (store, _) = served_by(Provider {
+            stands: Some(now.clone()),
+            ..Provider::default()
+        });
+        caches(&store, std::slice::from_ref(&now));
+        let known = before.is_some();
+        let save = EventSave {
+            event: Event {
+                title: "Sync".into(),
+                ..opened.clone()
+            },
+            previous_calendar_id: Some("cal-a".into()),
+            before,
+            changed_occurrences: Vec::new(),
+        };
+        let saved = update_event(&host(&store), save).await;
+        if known {
+            let saved = saved.unwrap();
+            assert_eq!(saved.title, "Sync");
+            assert_eq!(saved.location.as_deref(), Some("Room 2"));
+        } else {
+            assert!(matches!(saved, Err(Error::Conflict(_))), "{saved:?}");
+        }
+    }
+}
+
+/// Another device changed a local event while an editor stood open here, and a sync
+/// brought it: what each of the two changed stays, in place and on a move.
+#[tokio::test]
+async fn a_local_save_keeps_what_another_device_changed() {
+    let store = Store::new();
+    let (home, work) = (
+        local_calendar(&store, "Home"),
+        local_calendar(&store, "Work"),
+    );
+    let over = |opened: &Event, edit: Event, to: &str| EventSave {
+        event: Event {
+            calendar_id: to.into(),
+            ..edit
+        },
+        previous_calendar_id: Some(home.clone()),
+        before: Some(opened.clone()),
+        changed_occurrences: Vec::new(),
+    };
+    for to in [&home, &work] {
+        let opened = local_event(&store, &home).await;
+        let synced = Event {
+            location: Some("Room 2".into()),
+            ..opened.clone()
+        };
+        store.local.update_event(synced).await.unwrap();
+        let edit = Event {
+            title: "Sync".into(),
+            ..opened.clone()
+        };
+        let saved = update_event(&host(&store), over(&opened, edit, to)).await;
+        let saved = saved.unwrap();
+        assert_eq!((saved.title.as_str(), &saved.calendar_id), ("Sync", to));
+        assert_eq!(saved.location.as_deref(), Some("Room 2"));
+        let stored = store.local.get_event_by_id(&saved.id).unwrap().unwrap();
+        assert_eq!(
+            (stored.title, stored.location),
+            (saved.title, saved.location)
+        );
+
+        // The same thing changed twice is for the user to settle.
+        let edit = Event {
+            location: Some("Room 3".into()),
+            ..opened.clone()
+        };
+        let refused = update_event(&host(&store), over(&opened, edit, to)).await;
+        assert!(matches!(refused, Err(Error::Conflict(_))), "{refused:?}");
+    }
+}
+
+/// Over a local event nobody else changed the edit stands to the letter, with what is
+/// no difference to a provider.
+#[tokio::test]
+async fn a_local_save_over_an_unchanged_event_stands_as_it_is() {
+    let store = Store::new();
+    let home = local_calendar(&store, "Home");
+    let opened = local_event(&store, &home).await;
+    let edit = Event {
+        title: format!("{} ", opened.title),
+        ..opened.clone()
+    };
+    let save = EventSave {
+        event: edit.clone(),
+        previous_calendar_id: None,
+        before: Some(opened),
+        changed_occurrences: Vec::new(),
+    };
+    let saved = update_event(&host(&store), save).await.unwrap();
+    assert_eq!(saved.title, edit.title);
 }
 
 /// In place, a local event is told to the other devices. One of a provider is not:
@@ -579,6 +700,7 @@ async fn a_move_brings_the_changed_occurrences_where_they_are_taken() {
             ..event("ev-1", to)
         },
         previous_calendar_id: Some("cal-a".into()),
+        before: None,
         changed_occurrences: vec![Event {
             attendees: ["me@example.org", "guest@example.org"]
                 .map(str::to_string)

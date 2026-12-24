@@ -267,6 +267,9 @@ pub async fn update_event(
     app: AppHandle,
     event: Event,
     previous_calendar_id: Option<String>,
+    // The event as the editor opened it; absent where the surface has just read
+    // it.
+    before: Option<Event>,
     // The changed occurrences of a series this save moves into a calendar
     // that takes them with it; absent for every other save.
     changed_occurrences: Option<Vec<Event>>,
@@ -274,6 +277,7 @@ pub async fn update_event(
     let save = EventSave {
         event,
         previous_calendar_id,
+        before,
         changed_occurrences: changed_occurrences.unwrap_or_default(),
     };
     Ok(event_save::update_event(&event_writes(&app), save).await?)

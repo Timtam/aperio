@@ -3575,9 +3575,8 @@ fn inherited_override_event(
     // copy the same ETag, though they say different things — and the host
     // takes an equal ETag as proof that the editor opened this very content
     // (decision 106). Marked, and naming the master's key, so a flip between
-    // the two, or a change to the series, is never the same version. Nothing
-    // sends a row's ETag to Exchange: a write reads the item first and uses
-    // the key that read returns.
+    // the two, or a change to the series, is never the same version. No
+    // ChangeKey reads so, and no write is held against it (`api::seen_key`).
     row.etag = match (ov.change_key.as_deref(), master_ev.etag.as_deref()) {
         (Some(own), Some(series)) => Some(format!("inherited:{own}:{series}")),
         _ => None,

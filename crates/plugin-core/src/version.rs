@@ -107,6 +107,9 @@ use crate::error::{PluginError, PluginResult};
 ///   `contact`: the object `{"id": "…", "container_id": "…"}`
 ///   (`cal_core::ItemRef`), which `delete_contact` and `delete_contact_photo`
 ///   take in place of a bare id. A plugin looks for it there and nowhere else.
+///   `delete_event` may name the `version` the user saw as well: a plugin that
+///   holds another by now deletes nothing and answers `Conflict`, as for the
+///   `etag` of the event `update_event` gets.
 ///   No slot moved, but a 6 finds none of its arguments, so
 ///   [`ABI_VERSION_MIN`] rose with it.
 ///

@@ -246,7 +246,9 @@ import { listColorLabels } from '../api/colorLabels';
 import { setEventColor } from '../api/containerColor';
 import {
   isProviderOverride,
+  type LinkedTexts,
   occurrenceWrite,
+  openedWithLink,
   planCarry,
   groupHolding,
   onSavedEventIdChange,
@@ -562,6 +564,8 @@ export default function EventEditorModal({
   );
   const [colorLabels, setColorLabels] = useState<ColorLabel[]>([]);
   const [original, setOriginal] = useState<CalendarEvent | null>(null);
+  /** Its texts since a meeting's link was put into it or taken out. */
+  const linkedRef = useRef<LinkedTexts | null>(null);
 
   const [title, setTitle] = useState('');
   const [calId, setCalId] = useState(calendarId);
@@ -2312,6 +2316,7 @@ export default function EventEditorModal({
               send_invitations: false,
             },
             original.calendar_id,
+            { before: original },
           );
         }
         await savePrivate(original);
@@ -2689,7 +2694,9 @@ export default function EventEditorModal({
         // the row that came back. The private reminders stay on the series,
         // where an override's belong: keyed by the single, the save would
         // empty the series' own row. Mirrors the desktop EventDialog.
-        const updated = await updateEvent(overrideRow, original.calendar_id);
+        const updated = await updateEvent(overrideRow, original.calendar_id, {
+          before: openedWithLink(original, linkedRef.current),
+        });
         // The occurrence stays in its series: the series keeps its key.
         await savePrivate(overrideRow, { oldKeyLivesOn: true });
         if (!colorCapable) {
@@ -3049,6 +3056,9 @@ export default function EventEditorModal({
           // The cut as the provider saved it: deleted occurrences it brought
           // back and that could not be deleted again ride on it (253).
           const head: { saved?: CalendarEvent } = {};
+          // What the old part stays, and what it is made from: with the link of a
+          // meeting made here.
+          const opened = openedWithLink(original, linkedRef.current);
           const written = await stepWriteWait(
             createsInSteps(
               calendars.find((c) => c.id === calId),
@@ -3083,7 +3093,7 @@ export default function EventEditorModal({
                 truncate: async (headRule) => {
                   head.saved = await updateEvent(
                     {
-                      ...original,
+                      ...opened,
                       recurrence: { ...masterRecurrence, rrule: headRule },
                       // The head keeps the series' guests and its way: they
                       // hear that it ends early as that way tells them (review
@@ -3105,6 +3115,7 @@ export default function EventEditorModal({
                       truncate_tail_overrides: true,
                     },
                     original.calendar_id,
+                    { before: opened },
                   );
                 },
                 // The undo of the create, told as the create was.
@@ -3528,7 +3539,10 @@ export default function EventEditorModal({
                 ...shiftSent,
               },
               original.calendar_id,
-              moved?.changed,
+              {
+                changed: moved?.changed,
+                before: openedWithLink(original, linkedRef.current),
+              },
             ),
         );
         lossAskable = false;
@@ -4658,6 +4672,7 @@ export default function EventEditorModal({
         <MeetingControls
           event={original}
           onEventChanged={(saved) => {
+            linkedRef.current = saved;
             setLocation(saved.location ?? '');
             setDescription(saved.description ?? '');
           }}

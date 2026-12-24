@@ -26,7 +26,7 @@ use chrono::NaiveTime;
 use serde::Serialize;
 
 use crate::event_diff::same_reminders;
-use crate::signatures::js_trim;
+use crate::signatures::same_text;
 use crate::{
     RecurrenceEnd, RecurrenceFrequency, RecurrencePlacement, Task, TaskRecurrence, TaskStatus,
     Weekday,
@@ -275,13 +275,6 @@ fn planned_end(task: &Task) -> Option<NaiveTime> {
 /// The time a task is due: none without its day.
 fn due_time(task: &Task) -> Option<NaiveTime> {
     task.deadline_time.filter(|_| task.deadline_date.is_some())
-}
-
-/// The same text, as an editor saves it and whichever way a server breaks its
-/// lines.
-fn same_text(a: Option<&str>, b: Option<&str>) -> bool {
-    let plain = |text: Option<&str>| js_trim(text.unwrap_or("")).replace("\r\n", "\n");
-    plain(a) == plain(b)
 }
 
 /// A repeat without what says nothing: read back it may be missing.

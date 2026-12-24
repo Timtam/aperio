@@ -11,6 +11,7 @@ import CalFfi from '../../modules/cal-ffi';
 import {
   localizeBirthdayCalendarName,
   noteSavedEvent,
+  type EventSaveOptions,
   type Calendar,
   type NewEvent,
   type SeriesRows,
@@ -166,15 +167,21 @@ export const createEvent = async (
  * the freshly-created event at the target, with a new id).
  *
  * `changed` are the changed occurrences a series brings into a calendar that
- * takes them with it (`PreparedAnew.changed`, `SavedMove.changed`). Mirrors the
+ * takes them with it (`PreparedAnew.changed`, `SavedMove.changed`). `before` is
+ * the event as an editor opened it: where somebody else has changed it since,
+ * the core keeps both changes unless they are of the same thing. Mirrors the
  * desktop.
  */
 export const updateEvent = async (
   event: CalendarEvent,
   previousCalendarId: string | null = null,
-  changed: readonly CalendarEvent[] = [],
+  { changed = [], before }: EventSaveOptions<CalendarEvent> = {},
 ): Promise<CalendarEvent> => {
-  const request = changed.length > 0 ? { ...event, changed_occurrences: changed } : event;
+  const request = {
+    ...event,
+    ...(before ? { before } : {}),
+    ...(changed.length > 0 ? { changed_occurrences: changed } : {}),
+  };
   let json: string;
   try {
     json = await CalFfi.updateEventJson(JSON.stringify(request), previousCalendarId);

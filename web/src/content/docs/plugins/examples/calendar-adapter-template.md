@@ -54,9 +54,14 @@ impl CalendarFeature for MyAdapter {
         todo!()
     }
     async fn create_event(&self, cal: &str, ev: NewEvent) -> Result<Event> { todo!() }
-    async fn update_event(&self, ev: Event) -> Result<Event> { todo!() }
+    async fn update_event(&self, ev: Event) -> Result<Event> {
+        // Over the version `ev.etag` alone (`If-Match`), if there is one: where
+        // the provider holds another by now, answer `Error::Conflict`.
+        todo!()
+    }
     async fn delete_event(&self, event: &ItemRef, send_cancellations: bool) -> Result<()> {
         // `event.id` in the calendar `event.container_id`, and nowhere else.
+        // `event.version`, if there is one, as `ev.etag` above.
         todo!()
     }
     // get_events_delta(...) — implement if your provider has sync tokens;

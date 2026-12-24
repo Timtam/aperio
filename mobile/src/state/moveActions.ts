@@ -133,7 +133,7 @@ export async function moveOrCopyEvent(
       updateEvent(
         { ...source, ...zones, calendar_id: targetCalendarId },
         source.calendar_id,
-        changed,
+        { changed },
       ),
     );
   }

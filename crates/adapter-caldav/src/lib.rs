@@ -1394,8 +1394,9 @@ impl CalendarFeature for CaldavAdapter {
         // The precise choice is offered only where the adapter genuinely
         // controls it (EWS / Graph / Google).
         let calendar = collection_of(event)?;
+        let seen = event.version.as_deref();
         let deleted =
-            events::delete_event(&self.http, &calendar, &event.id, None, &self.credentials)
+            events::delete_event(&self.http, &calendar, &event.id, seen, &self.credentials)
                 .await
                 .map_err(to_write_error)?;
         match deleted {

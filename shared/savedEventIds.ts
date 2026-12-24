@@ -40,6 +40,14 @@ type Listener = (change: SavedEventIdChange) => void;
 
 const listeners = new Set<Listener>();
 
+/** What a save says beside the event. */
+export interface EventSaveOptions<E> {
+  /** The changed occurrences a series brings into a calendar that takes them. */
+  changed?: readonly E[];
+  /** The event as the surface opened it, where it held it for a while. */
+  before?: E;
+}
+
 /**
  * Report a save: when the provider handed the series back under another id
  * or in another calendar, every listener hears it. A save that kept both

@@ -726,6 +726,8 @@ export function eventWriteErrorMessage(err: unknown, t: Translate): string {
   if (code === 'conflict') {
     return t('dialogs.event.writeError.changedOnServer');
   }
+  // Without its text: that names an id, or a server's page.
+  if (code === 'not_found') return t('dialogs.event.writeError.gone');
   if (neverSent(err)) {
     return t('dialogs.event.writeError.unreached', { detail: errorMessageText(err) });
   }
