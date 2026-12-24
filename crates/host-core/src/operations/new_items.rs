@@ -404,12 +404,24 @@ fn went_again<T: Waits>(tx: &Connection, mut op: Operation<Change<T>>, now: i64)
     landed(tx, op, None, now)
 }
 
+/// The name of a new item: the same one however often the same `request` asks for it.
+fn name_for(request: Option<&str>) -> String {
+    let asked = request.and_then(|id| uuid::Uuid::parse_str(id).ok());
+    own_name(&asked.unwrap_or_else(uuid::Uuid::new_v4).to_string())
+}
+
 impl Operations {
     /// `new` as a task of `list` that no provider has yet, under a name of Aperio's own,
-    /// the way the account will give it back.
-    pub(crate) fn new_task(&self, account: &str, list: &str, new: NewTask) -> Task {
+    /// the way the account will give it back. The `request` it answers names it.
+    pub(crate) fn new_task(
+        &self,
+        account: &str,
+        list: &str,
+        new: NewTask,
+        request: Option<&str>,
+    ) -> Task {
         let task = Task {
-            id: own_name(&uuid::Uuid::new_v4().to_string()),
+            id: name_for(request),
             ..new.not_yet_created(list, Utc::now())
         };
         given_back(task, self.keeps_one_date(account))
@@ -418,16 +430,44 @@ impl Operations {
     /// `new` as a contact of the book `list`, as [`Self::new_task`].
     pub(crate) fn new_contact(&self, list: &str, new: NewContact) -> Contact {
         Contact {
-            id: own_name(&uuid::Uuid::new_v4().to_string()),
+            id: name_for(None),
             ..new.not_yet_created(list, Utc::now())
         }
     }
 
     /// `new` as an event of `calendar`, as [`Self::new_task`].
-    pub(crate) fn new_event(&self, calendar: &str, new: NewEvent) -> Event {
+    pub(crate) fn new_event(&self, calendar: &str, new: NewEvent, request: Option<&str>) -> Event {
         Event {
-            id: own_name(&uuid::Uuid::new_v4().to_string()),
+            id: name_for(request),
             ..new.not_yet_created(calendar, Utc::now())
+        }
+    }
+
+    /// Whether the new item `name` was asked for before, wherever that was: Aperio may
+    /// have ended before whoever asked could hear what became of it.
+    pub(crate) fn was_asked_for(&self, name: &str) -> bool {
+        let known = |c: &Connection| -> DbResult<bool> {
+            Ok(journal::is_kept(c, name)? || journal::place_of(c, name)?.is_some())
+        };
+        self.db.with_read_conn(known).unwrap_or_else(|err| {
+            tracing::warn!(%err, "whether this was asked for before is unknown");
+            false
+        })
+    }
+
+    /// Keep that `request` got `item` of `place` (account and container), created without
+    /// the journal, so that [`Self::was_asked_for`] knows it.
+    pub(crate) fn answered(&self, request: Option<&str>, place: (&str, &str), item: &str) {
+        if request.is_none() {
+            return;
+        }
+        let name = name_for(request);
+        let now = now_ms();
+        let kept = self
+            .db
+            .with_immediate_tx(|tx| journal::name_became(tx, &name, place, item, now));
+        if let Err(err) = kept {
+            tracing::warn!(%err, "what a request got is not kept; asked again, it gets another");
         }
     }
 
@@ -441,15 +481,15 @@ impl Operations {
     }
 
     /// Keep that `item` is to be created, and the picture `photo` with it. It is sent now,
-    /// unless its account is held or what it hangs on is not there yet. `tells`: its guests
-    /// are to be told. Where the journal cannot be used it goes out as ever.
+    /// unless its account is held or what it hangs on is not there yet. Where the journal
+    /// cannot be used it goes out as ever.
     pub(crate) fn begin_new<T: Waits>(
         &self,
         account: &str,
         list: &str,
         item: T,
         photo: Option<&ContactPhoto>,
-        tells: bool,
+        meant: Meant,
     ) -> ItemBegun<T> {
         let told = self.told_to_wait(account, T::SUBJECT, now_ms());
         let gated = told.is_some() || item.waits_for().is_some();
@@ -457,10 +497,6 @@ impl Operations {
         let begun = self.db.with_immediate_tx(|tx| {
             let item = item.hangs_now(tx, (account, list), None)?;
             let next = Next::Own(Box::new(Change::new_item(item.clone())));
-            let meant = Meant {
-                tells,
-                ..Meant::default()
-            };
             let first = self.keep_first(tx, (account, list), item, next, meant, gated)?;
             let op = match &first {
                 Some(First::Goes(flight)) => Some(&flight.id),

@@ -19,7 +19,7 @@ use std::sync::Arc;
 use adapter_local::LocalAdapter;
 use cal_core::event_change::{answer, is_another_to_answer, past_the_others};
 use cal_core::event_diff::{is_as_seen, laid_over_in_store};
-use cal_core::operation::{is_own_name, unique_part, Next, PendingMark, Subject};
+use cal_core::operation::{is_own_name, unique_part, Asked, Next, PendingMark, Subject};
 use cal_core::{AttendeeStatus, CalendarFeature, Error, Event, ItemRef, Landed, NewEvent};
 use chrono::{DateTime, Utc};
 use plugin_core::PluginManager;
@@ -35,7 +35,7 @@ use crate::event_log::EventLogWriter;
 use crate::event_versions;
 use crate::event_write::{self, EventWriteTicket};
 use crate::invitation_mail::provider_may_cancel;
-use crate::operations::{ItemBegun, ItemSent, Operations, Shown, Turn};
+use crate::operations::{ItemBegun, ItemSent, Meant, Operations, Shown, Turn};
 use crate::registry::{calendar_not_routable, AdapterRegistry, LOCAL_ID};
 use crate::reminders::apply_default_reminder_policy;
 use crate::rsvp;
@@ -328,6 +328,8 @@ pub struct EventCreate {
     /// Whether the surface can show an event that waits to be created.
     #[serde(default)]
     pub may_wait: bool,
+    #[serde(flatten)]
+    pub asked: Asked,
 }
 
 /// Create an event.
@@ -343,6 +345,7 @@ pub async fn create_event(
         event: mut new,
         use_calendar_defaults: unset,
         may_wait,
+        asked,
     } = create;
     let account = host.account_of(&calendar);
     let changed = &new.changed_occurrences;
@@ -360,24 +363,37 @@ pub async fn create_event(
         &mut new.color_hex,
     )?;
     apply_default_reminder_policy(&host.db.shared(), &calendar, &mut new, unset);
+    let may_wait = may_wait.then_some(asked);
     create_new(host, &account, &calendar, new, may_wait).await
 }
 
 /// Create `new` in `calendar`, past the guards. Where its provider cannot take it now it
 /// waits, under a name of Aperio's own: the event as it is shown from here on, which says
 /// so ([`Event::pending`]). One that takes several requests (a series with changed
-/// occurrences) does not: half of it may stand after the first.
+/// occurrences) does not: half of it may stand after the first. `may_wait` names who asks
+/// for it: where nobody is there to be told, one that is turned away stays in the list too,
+/// and a request that asked for it before gets no second one.
 async fn create_new(
     host: &EventWriteHost<'_>,
     account: &str,
     calendar: &str,
     mut new: NewEvent,
-    may_wait: bool,
+    may_wait: Option<Asked>,
 ) -> cal_core::Result<Event> {
     let operations = host.operations;
+    let request = may_wait.as_ref().and_then(|asked| asked.request.clone());
+    let request = request.as_deref();
+    if request.is_some() {
+        let row = operations.new_event(calendar, new.clone(), request);
+        if operations.was_asked_for(&row.id) {
+            return Ok(row);
+        }
+    }
     let has_provider = account != LOCAL_ID && !operations.is_device_account(account);
-    if !(may_wait && has_provider && new.is_made_in_one()) {
+    let may_wait = may_wait.filter(|_| has_provider && new.is_made_in_one());
+    let Some(Asked { by, .. }) = may_wait else {
         let created = create_in(host, account, calendar, new).await?;
+        operations.answered(request, (account, calendar), &created.id);
         if account == LOCAL_ID {
             host.log_created(&created);
         } else {
@@ -385,12 +401,12 @@ async fn create_new(
         }
         host.notice.changed();
         return Ok(created);
-    }
+    };
     let ext = host.external(account, calendar)?;
     let tells = new.send_invitations;
-    let row = operations.new_event(calendar, new.clone());
+    let row = operations.new_event(calendar, new.clone(), request);
     let id = row.id.clone();
-    let sent = match operations.begin_new(account, calendar, row, None, tells) {
+    let sent = match operations.begin_new(account, calendar, row, None, Meant { by, tells }) {
         ItemBegun::Waits(kept) => {
             let shown = kept.0.clone();
             let it = (calendar, id.as_str());
@@ -593,6 +609,7 @@ async fn create_elsewhere(
     event_write::guard_create(&mut new);
     calendar_facts::guard_invitations(&mut new, host.local, host.registry, host.cache, calendar)?;
     // Where it fails, it waits where it was.
+    let may_wait = may_wait.then(Asked::default);
     let created = create_new(host, target, calendar, new, may_wait).await?;
     // Before it goes from there, and what hangs on it with it.
     let to = (calendar, created.id.as_str());

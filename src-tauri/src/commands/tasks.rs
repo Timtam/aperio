@@ -467,15 +467,16 @@ pub async fn get_task_by_id(
 /// Create a task: the one write path both hosts share
 /// (`host_core::task_write::create_task`, the phone's `create_task_json`). With
 /// `may_wait` a task comes back that says so (`pending`) where the provider cannot
-/// take it now.
+/// take it now. `by` as for [`update_task`].
 #[tauri::command]
 pub async fn create_task(
     app: AppHandle,
     request: CreateTaskRequest,
     may_wait: bool,
+    by: SavedBy,
 ) -> CommandResult<Task> {
     let CreateTaskRequest { list_id, task } = request;
-    Ok(task_write::create_task(&task_writes(&app), &list_id, task, may_wait).await?)
+    Ok(task_write::create_task(&task_writes(&app), &list_id, task, may_wait, by.into()).await?)
 }
 
 /// Save an edited task, a move to another list included: the one write path

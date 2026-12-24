@@ -18,13 +18,11 @@ const storage = vi.hoisted(() => () => ({
   default: {
     getItem: async (key: string) => store.get(key) ?? null,
     setItem: async (key: string, value: string) => {
-      if (phone.full) throw new Error('no space left');
       store.set(key, value);
     },
   },
 }));
 const phone = vi.hoisted(() => ({
-  full: false,
   pending: [] as Record<string, unknown>[],
   cleared: [] as string[],
   alerts: [] as string[],
@@ -81,18 +79,12 @@ vi.mock('../../mobile/src/state/taskToggle', () => ({
 
 interface Queue {
   drainQueuedActions(): Promise<boolean>;
-  retryWaitingRequests(): void;
 }
 interface Notice {
   showRequestNotices(): Promise<void>;
 }
 const queue = async () => (await import(/* @vite-ignore */ QUEUE_MODULE)) as Queue;
 const drain = async () => (await queue()).drainQueuedActions();
-/** You open the app. */
-const opened = async () => {
-  (await queue()).retryWaitingRequests();
-  return drain();
-};
 /** Aperio was started anew: the notices know only what was stored. */
 const started = async () =>
   ((await import(/* @vite-ignore */ `${NOTICE_MODULE}?restarted`)) as Notice).showRequestNotices();
@@ -109,8 +101,7 @@ const tap = { id: 'w', version: 1, action: 'toggle', itemId: 'task-1', container
 const said = (what: string, how: string, title: string) =>
   `mobile.spoken.title | mobile.spoken.${what}.${how}(${title})`;
 
-beforeEach(async () => {
-  (await queue()).retryWaitingRequests();
+beforeEach(() => {
   phone.listCalendars.mockResolvedValue([
     { id: 'cal', name: 'cal', read_only: false, time_zones: 'all' },
   ]);
@@ -126,30 +117,29 @@ afterEach(() => {
   store.clear();
   phone.alerts = [];
   phone.canShow = null;
-  phone.full = false;
   vi.clearAllMocks();
 });
 
-describe('a spoken request that cannot be carried out', () => {
-  it('stays while nothing of it went out, and that is said once', async () => {
-    for (const failure of [Facts.unreached('no route'), Facts.busy(), Facts.plain('auth')]) {
-      phone.pending = [event];
-      phone.createEvent.mockRejectedValue(coreError(failure));
-      await drain();
-      expect([failure.class, ...phone.cleared]).toEqual([failure.class]);
-      expect(await told()).toEqual([said('event', 'later', 'Zahnarzt')]);
-      await opened();
-      expect(phone.createEvent).toHaveBeenCalledTimes(2);
-      expect(await told()).toEqual([]);
-
-      phone.createEvent.mockClear().mockResolvedValue({});
-      expect(await opened()).toBe(true);
-      expect(phone.cleared).toEqual(['e']);
-      phone.cleared = [];
-      phone.createEvent.mockClear();
-    }
+describe('a spoken request', () => {
+  it('waits like any other change where its provider cannot take it now', async () => {
+    phone.pending = [event, task];
+    phone.createEvent.mockResolvedValue({ pending: 'not_sent' });
+    phone.createTask.mockResolvedValue({ pending: 'not_saved' });
+    expect(await drain()).toBe(true);
+    expect(phone.createEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Zahnarzt', may_wait: true, by: 'widget', request: 'e' }),
+    );
+    expect(phone.createTask).toHaveBeenCalledWith(expect.objectContaining({ title: 'Milch' }), {
+      mayWait: true,
+      by: 'widget',
+      asked: 't',
+    });
+    expect(phone.cleared).toEqual(['e', 't']);
+    expect(await told()).toEqual([]);
   });
+});
 
+describe('a spoken request that cannot be carried out', () => {
   it('is over where it may stand or was turned away, and says which', async () => {
     const outcomes = [
       [Facts.plain('network', 'timed out'), 'unsure'],
@@ -197,50 +187,6 @@ describe('a spoken request that cannot be carried out', () => {
     expect(await told()).toEqual([]);
   });
 
-  it('is not called late any more once it was carried out', async () => {
-    let show = () => {};
-    phone.pending = [event];
-    phone.createEvent.mockRejectedValueOnce(coreError(Facts.unreached('no route')));
-    phone.canShow = new Promise((resolve) => (show = resolve));
-    await drain();
-    await opened();
-    expect(phone.cleared).toEqual(['e']);
-    show();
-    expect(await told()).toEqual([]);
-  });
-
-  // Every change in the app drains the queue, the failure of a request itself
-  // among them.
-  it('is left alone for a few minutes, unless you open the app', async () => {
-    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
-    phone.pending = [event, task];
-    phone.createEvent.mockRejectedValue(coreError(Facts.unreached('no route')));
-    await drain();
-    expect(phone.cleared).toEqual(['t']);
-    now.mockReturnValue(1_000_000 + 4 * 60_000);
-    phone.pending = [event, { ...task, id: 't2' }];
-    expect(await drain()).toBe(true);
-    expect(phone.cleared).toEqual(['t', 't2']);
-    expect(phone.createEvent).toHaveBeenCalledTimes(1);
-    now.mockReturnValue(1_000_000 + 5 * 60_000);
-    await drain();
-    expect(phone.createEvent).toHaveBeenCalledTimes(2);
-    // A clock set back does not hold it.
-    now.mockReturnValue(1000);
-    await drain();
-    expect(phone.createEvent).toHaveBeenCalledTimes(3);
-    await opened();
-    expect(phone.createEvent).toHaveBeenCalledTimes(4);
-    now.mockRestore();
-  });
-
-  it('stays also where that cannot be kept to be said', async () => {
-    phone.pending = [event];
-    phone.createEvent.mockRejectedValue(coreError(Facts.unreached('no route')));
-    phone.full = true;
-    await drain();
-    expect(phone.cleared).toEqual([]);
-  });
 });
 
 describe('a check-off on the widget', () => {

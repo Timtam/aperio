@@ -269,8 +269,14 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
   /** One task by id as JSON. Rejects (not found) when absent. */
   taskJson(id: string): Promise<string>;
   /** Create a task from a JSON `NewTask`; returns the created `Task` as JSON. With
-   *  `mayWait` one its provider cannot take now comes back as it waits (`pending`). */
-  createTaskJson(listId: string, newTaskJson: string, mayWait: boolean): Promise<string>;
+   *  `mayWait` one its provider cannot take now comes back as it waits (`pending`).
+   *  `askedJson` is who asks for it, and as what: a JSON `{ by, request }` (`Asked`). */
+  createTaskJson(
+    listId: string,
+    newTaskJson: string,
+    mayWait: boolean,
+    askedJson: string,
+  ): Promise<string>;
   /** Update a task from a JSON `Task`; returns the resulting `Task` as JSON.
    *  Completing a recurring task spawns its next instance (DESIGN §9.12).
    *  `beforeJson` is the `Task` as the screen showed it: what differs from it

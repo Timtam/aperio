@@ -21,7 +21,7 @@ use crate::cache::{
     refresh_contacts, spawn_item_refresh, CacheObserver, CacheStore, RefreshCoordinator, SyncScope,
 };
 use crate::contact_versions;
-use crate::operations::{ItemBegun, ItemSent, Operations, Turn};
+use crate::operations::{ItemBegun, ItemSent, Meant, Operations, Turn};
 use crate::registry::{contact_list_not_routable, AdapterRegistry, LOCAL_ID};
 use crate::write_notice::WriteNotice;
 
@@ -274,7 +274,8 @@ pub async fn create_contact(
     contact.photo = contact.photo.filter(|photo| !photo.data.is_empty());
     let operations = host.operations;
     let new = operations.new_contact(list_id, contact.clone());
-    let begun = operations.begin_new(&book.account, list_id, new, contact.photo.as_ref(), false);
+    let (photo, meant) = (contact.photo.as_ref(), Meant::default());
+    let begun = operations.begin_new(&book.account, list_id, new, photo, meant);
     let sent = match begun {
         ItemBegun::Waits((shown, _)) => {
             host.notice.contacts_changed();

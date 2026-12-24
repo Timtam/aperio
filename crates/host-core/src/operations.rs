@@ -56,7 +56,7 @@ mod new_items;
 mod runner;
 mod turns;
 
-pub(crate) use items::{ItemBegun, ItemSent, Shown};
+pub(crate) use items::{ItemBegun, ItemSent, Meant, Shown};
 pub(crate) use journal::{clear_lane, give_up_account};
 pub use leave::Left;
 pub use list::{
@@ -66,7 +66,7 @@ pub(crate) use new_items::still_to_come;
 pub use runner::Run;
 pub(crate) use turns::NextTurn;
 
-use items::{keep_behind, laid, First, Joins, Meant};
+use items::{keep_behind, laid, First, Joins};
 use journal::{pause_until, AnyOperation, Kept, KeptItem, Operation};
 use runner::{Adapters, Ready, Sending};
 

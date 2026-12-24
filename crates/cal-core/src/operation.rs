@@ -165,7 +165,7 @@ pub enum SavedBy {
     /// You, where a surface says what becomes of it.
     #[default]
     You,
-    /// You, where none does: on the home screen's widget.
+    /// You, where none does: on the home screen's widget, or asked of Siri.
     Widget,
     /// Aperio by itself, as with what the morning carries over.
     Aperio,
@@ -176,6 +176,23 @@ impl SavedBy {
     /// the list, which says so.
     pub const fn is_told(self) -> bool {
         matches!(self, Self::You)
+    }
+}
+
+/// Who asks for something new, and as what.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct Asked {
+    #[serde(default)]
+    pub by: SavedBy,
+    /// The id (a UUID) of a request that is kept until it was heard what became of it, as
+    /// one asked of Siri is. Asked for again under the same id, nothing more is created.
+    #[serde(default)]
+    pub request: Option<String>,
+}
+
+impl From<SavedBy> for Asked {
+    fn from(by: SavedBy) -> Self {
+        Self { by, request: None }
     }
 }
 

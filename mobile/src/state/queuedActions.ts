@@ -1,11 +1,8 @@
 import {
   goesBy,
-  codeOf,
   errorWireText,
   eventWriteFailureReason,
-  isProviderBusy,
   localDateKey,
-  neverSent,
   newEventZones,
   writeNeverLanded,
 } from '@aperio/shared';
@@ -18,7 +15,7 @@ import { createTask, getTasks, listTaskLists } from '../api/client';
 import { logLine } from '../api/logs';
 import { readLastUsedCalendar } from './lastUsedCalendar';
 import { readLastUsedTaskList } from './lastUsedTaskList';
-import { forgetRequest, tellOfRequest, tellRequestWaits } from './requestNotice';
+import { tellOfRequest } from './requestNotice';
 import { applyTaskToggle } from './taskToggle';
 
 // The app's end of the action queue — requests other processes leave for it.
@@ -41,7 +38,8 @@ import { applyTaskToggle } from './taskToggle';
 
 /** One queued request, as `WidgetActionStore` hands it over. */
 interface QueuedAction {
-  /** The queue file's name, for clearing exactly this one. */
+  /** The queue file's name, for clearing exactly this one. A UUID: what a spoken
+   *  request asks for is named by it, and created once however often it is asked. */
   id: string;
   version: number;
   /** `toggle` — advance a task one step, whatever the check-off mode says that
@@ -142,31 +140,6 @@ const unread = (err: unknown): never => {
   throw new HomeUnread(errorWireText(err));
 };
 
-/** Whether a request that failed with `err` changed nothing and may succeed
- *  later: the provider is busy, was not reached, or wants a new sign-in. */
-const mayComeLater = (err: unknown): boolean =>
-  writeNeverLanded(err) && (isProviderBusy(err) || neverSent(err) || codeOf(err) === 'auth');
-
-/** How long a request that waits is left alone. The queue is drained after every
- *  change in the app, also after the one a failed request reports itself, and each
- *  try can hold up what you save meanwhile. */
-const REST_MS = 5 * 60_000;
-
-/** When each request that waits was tried last. */
-const triedAt = new Map<string, number>();
-
-const rests = (id: string): boolean => {
-  const since = Date.now() - (triedAt.get(id) ?? -Infinity);
-  // A clock set back does not make it wait longer.
-  return since >= 0 && since < REST_MS;
-};
-
-/** The next drain tries everything that waits once more: you opened the app, or the
- *  system gave it a moment in the background. */
-export function retryWaitingRequests(): void {
-  triedAt.clear();
-}
-
 /** Say what became of a spoken request that failed. Whether it stays queued. */
 async function spokenFailed(action: QueuedAction, err: unknown): Promise<boolean> {
   void logLine('warn', `queued ${action.action} failed: ${errorWireText(err)}`);
@@ -177,11 +150,6 @@ async function spokenFailed(action: QueuedAction, err: unknown): Promise<boolean
       title: action.title?.trim(),
       reason: eventWriteFailureReason(err, i18n.t),
     });
-  if (mayComeLater(err)) {
-    // It stays also where that could not be kept to be said.
-    await tellRequestWaits(action.id, say('later')).catch(() => undefined);
-    return true;
-  }
   await tellOfRequest(
     action.id,
     say(err instanceof NoHome ? 'nowhere' : writeNeverLanded(err) ? 'failed' : 'unsure'),
@@ -200,9 +168,9 @@ async function spokenFailed(action: QueuedAction, err: unknown): Promise<boolean
  * there as failed. Only a task whose list could not be read is looked for once
  * more.
  *
- * What was asked of Siri stays queued while nothing of it went out and it may
- * succeed later, and is tried again every few minutes at most (`REST_MS`).
- * Anything else that fails is said (`requestNotice.ts`).
+ * What was asked of Siri goes the same way once the calendars and lists it can go
+ * to are read. What fails all the same, with none it could go to for instance, is
+ * said (`requestNotice.ts`).
  *
  * Returns true when something was applied, so the caller knows the snapshot is
  * now out of date.
@@ -221,7 +189,6 @@ export async function drainQueuedActions(): Promise<boolean> {
 
     let applied = false;
     for (const action of pending) {
-      if (rests(action.id)) continue;
       if (action.action === 'toggle' && catalogue == null) {
         try {
           catalogue = await readCatalogue();
@@ -268,14 +235,11 @@ export async function drainQueuedActions(): Promise<boolean> {
             appliedUnseen = true;
           }
         }
-        if (action.action !== 'toggle') await forgetRequest(action.id).catch(() => undefined);
       } catch (err) {
         if (action.action !== 'toggle' && (await spokenFailed(action, err).catch(() => false))) {
-          triedAt.set(action.id, Date.now());
           continue;
         }
       }
-      triedAt.delete(action.id);
       await CalFfi.clearWidgetAction(action.id).catch(() => undefined);
     }
     return applied;
@@ -342,6 +306,9 @@ async function createSpokenEvent(action: QueuedAction): Promise<boolean> {
     // the calendar's default-reminder mode decides whether the appointment
     // carries the defaults — the same rule as the quick-add.
     use_calendar_defaults: true,
+    may_wait: true,
+    by: 'widget',
+    request: action.id,
   });
   return true;
 }
@@ -369,32 +336,35 @@ async function createSpokenTask(action: QueuedAction): Promise<boolean> {
   const asked = action.scheduledAt ? new Date(action.scheduledAt) : null;
   const day = asked != null && !Number.isNaN(asked.getTime()) ? asked : null;
 
-  await createTask({
-    list_id: target.id,
-    title,
-    description: null,
-    status: 'open',
-    priority: 'medium',
-    effort: 'medium',
-    // The DAY only, never the time — and `localDateKey`, never the UTC date,
-    // or a task asked for late in the evening lands on tomorrow.
-    //
-    // Dropping the time is deliberate. An iOS date parameter always carries
-    // one, and a shortcut built by picking a day alone hands over midnight;
-    // storing that would turn "sometime on Tuesday" into a task due at 00:00.
-    // A day with no time is the shape quick-add produces too.
-    scheduled_date: day ? localDateKey(day) : null,
-    scheduled_time: null,
-    deadline_date: null,
-    deadline_time: null,
-    deadline_reminder_days: null,
-    recurrence: null,
-    parent_id: null,
-    section_id: null,
-    color_label: null,
-    reminders: [],
-    assignees: [],
-    sound: null,
-  });
+  await createTask(
+    {
+      list_id: target.id,
+      title,
+      description: null,
+      status: 'open',
+      priority: 'medium',
+      effort: 'medium',
+      // The DAY only, never the time — and `localDateKey`, never the UTC date,
+      // or a task asked for late in the evening lands on tomorrow.
+      //
+      // Dropping the time is deliberate. An iOS date parameter always carries
+      // one, and a shortcut built by picking a day alone hands over midnight;
+      // storing that would turn "sometime on Tuesday" into a task due at 00:00.
+      // A day with no time is the shape quick-add produces too.
+      scheduled_date: day ? localDateKey(day) : null,
+      scheduled_time: null,
+      deadline_date: null,
+      deadline_time: null,
+      deadline_reminder_days: null,
+      recurrence: null,
+      parent_id: null,
+      section_id: null,
+      color_label: null,
+      reminders: [],
+      assignees: [],
+      sound: null,
+    },
+    { mayWait: true, by: 'widget', asked: action.id },
+  );
   return true;
 }

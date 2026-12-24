@@ -918,6 +918,17 @@ Vorschläge sind nicht aufgenommen.
       Abhaken mit dem Öffnen davor). Das Öffnen müsste bleiben, solange das
       verworfene Abhaken noch nachgesehen wird.
 
+- [ ] **Im Widget abgehakt, und Aperio endet, bevor es die Datei leert: Der
+      Tipp gilt noch einmal** (Nebenbefund aus Stufe 7-5, gelesen 2026-12-24):
+      Eine erledigte Aufgabe wird übersprungen. Zählt der Haken aber durch die
+      Zustände (offen, in Arbeit, erledigt), geht er einen Schritt weiter, und
+      bei einer sich wiederholenden Aufgabe kann der nächste Durchgang gleich
+      mit abgehakt werden (`drainQueuedActions` in
+      mobile/src/state/queuedActions.ts). Ein Anlegen über Siri erkennt der
+      Kern seit 7-5 an der Kennung des Auftrags wieder (`Asked::request`); das
+      Abhaken bräuchte dasselbe: die Kennung des Tipps im Journal merken und
+      einen zweiten mit ihr übergehen.
+
 - [ ] **Serie, die woanders geändert wurde, seit die Ansicht sie las, über den
       Editor in einen anderen Kalender** (Prüfrunde 3 von #356, geprüft
       2026-12-23): Die Rückfrage liest die Serie frisch vom Anbieter, das

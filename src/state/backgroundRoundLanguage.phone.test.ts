@@ -79,9 +79,6 @@ vi.mock('../../mobile/src/state/pendingNotice', () => ({
   },
 }));
 vi.mock('../../mobile/src/state/queuedActions', () => ({
-  retryWaitingRequests: () => {
-    state.calls.push('try waiting requests again');
-  },
   drainQueuedActions: () => {
     state.calls.push('send what the widget did');
     if (state.drained != null) return Promise.resolve(state.drained);
@@ -158,7 +155,6 @@ describe('the background round', () => {
       'send pending changes',
       'refresh providers',
       'reschedule reminders',
-      'try waiting requests again',
       'send what the widget did',
       'say what is left of them',
       'write widget',
@@ -175,7 +171,6 @@ describe('the background round', () => {
       'send pending changes',
       'refresh providers',
       'reschedule reminders',
-      'try waiting requests again',
       'send what the widget did',
       'say what is left of them',
       'write widget',
@@ -196,7 +191,7 @@ describe('the background round', () => {
       await round();
       return state.calls.slice(state.calls.indexOf('refresh providers') + 1);
     };
-    const first = ['reschedule reminders', 'try waiting requests again', 'send what the widget did'];
+    const first = ['reschedule reminders', 'send what the widget did'];
     const last = ['say what is left of them', 'write widget'];
     state.drained = true;
     expect(await after()).toEqual([...first, 'reschedule reminders', ...last]);

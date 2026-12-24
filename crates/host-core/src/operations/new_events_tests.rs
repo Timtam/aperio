@@ -1,14 +1,14 @@
 //! New events that wait to be created: shown under a name of Aperio's own until their
 //! provider has them, and created once, however often that is tried.
 
-use cal_core::operation::is_own_name;
+use cal_core::operation::{is_own_name, Asked};
 use cal_core::override_id;
 
 use super::*;
 use crate::cache::RefreshCoordinator;
 use crate::event_save::{create_event, EventCreate};
 use crate::reads::ReadHost;
-use crate::write_fixture::NoViews;
+use crate::write_fixture::{spoken, NoViews};
 
 /// Nothing was asked for.
 const NOTHING: [&str; 0] = [];
@@ -43,11 +43,16 @@ fn new_meeting(title: &str) -> NewEvent {
 
 impl Fixture {
     pub(super) async fn creates(&self, event: NewEvent) -> cal_core::Result<Event> {
+        self.creates_by(Asked::default(), event).await
+    }
+
+    async fn creates_by(&self, asked: Asked, event: NewEvent) -> cal_core::Result<Event> {
         let create = EventCreate {
             calendar_id: CAL.into(),
             event,
             use_calendar_defaults: false,
             may_wait: true,
+            asked,
         };
         create_event(&self.host(), create).await
     }
@@ -525,6 +530,7 @@ async fn not_every_new_event_waits() {
         event: new("Lunch"),
         use_calendar_defaults: false,
         may_wait: false,
+        asked: Asked::default(),
     };
     assert!(create_event(&f.host(), create).await.is_err());
     assert!(f.listed().is_empty());
@@ -544,4 +550,44 @@ async fn a_new_event_turned_away_is_in_the_list_alone() {
     f.operations.retry(&id).await.unwrap();
     assert_eq!(f.states(), [OperationState::Landed]);
     assert_eq!(f.new_ones(), ["Lunch-there"]);
+}
+
+/// So does one asked of Siri that is turned away at once: nobody stands in an editor.
+#[tokio::test]
+async fn a_spoken_event_turned_away_at_once_is_in_the_list() {
+    let f = Fixture::new();
+    f.answers(Answer::Fails(Error::server_refused(400, "no")));
+    f.creates(new("Lunch")).await.unwrap_err();
+    assert!(f.listed().is_empty());
+    f.answers(Answer::Fails(Error::server_refused(400, "no")));
+    let turned_away = f.creates_by(spoken(), new("Lunch")).await.unwrap();
+    assert_eq!(turned_away.pending, Some(PendingMark::NotSaved));
+    f.creates_by(spoken(), new("Lunch")).await.unwrap();
+    assert_eq!(f.states(), [OperationState::Refused]);
+    assert_eq!(f.new_ones(), NOTHING);
+    let id = f.listed().remove(0).id;
+    f.operations.retry(&id).await.unwrap();
+    assert_eq!(f.states(), [OperationState::Landed]);
+    assert_eq!(f.new_ones(), ["Lunch-there"]);
+}
+
+/// Siri's request is asked for again where Aperio ended before it heard what became of
+/// it: that makes no second event, whether the first one waits or stands by now.
+#[tokio::test]
+async fn a_spoken_event_asked_for_again_is_created_once() {
+    for waits in [true, false] {
+        let f = Fixture::new();
+        if waits {
+            f.offline();
+        }
+        let first = f.creates_by(spoken(), new("Lunch")).await.unwrap();
+        assert_eq!(first.pending.is_some(), waits);
+        f.creates_by(spoken(), new("Lunch")).await.unwrap();
+        assert_eq!(f.listed().len(), usize::from(waits));
+        if waits {
+            f.later().await;
+        }
+        f.creates_by(spoken(), new("Lunch")).await.unwrap();
+        assert_eq!(f.how_many("Lunch"), 1);
+    }
 }

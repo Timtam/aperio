@@ -1,13 +1,13 @@
 //! New tasks while their provider cannot take them, through the write path both apps
 //! share.
 
-use cal_core::operation::{is_own_name, OperationKind};
+use cal_core::operation::{is_own_name, Asked, OperationKind};
 use cal_core::{NewTask, ASSIGNEES_STEP};
 
 use super::*;
 use crate::event_log::EventLogWriter;
 use crate::task_write::{create_task, delete_task, update_task, TaskSave, TaskWriteHost};
-use crate::write_fixture::{event_log, Heard};
+use crate::write_fixture::{event_log, spoken, Heard};
 
 /// The account's other list.
 const OTHER: &str = "list-2";
@@ -92,7 +92,11 @@ impl Surface {
     }
 
     async fn creates(&self, new: NewTask) -> cal_core::Result<Task> {
-        create_task(&self.host(), LIST, new, true).await
+        self.creates_by(Asked::default(), new).await
+    }
+
+    async fn creates_by(&self, asked: Asked, new: NewTask) -> cal_core::Result<Task> {
+        create_task(&self.host(), LIST, new, true, asked).await
     }
 
     /// Create `new` while its account is held.
@@ -190,6 +194,43 @@ async fn a_new_task_that_arrives_leaves_no_trace() {
     assert_eq!(s.journal(), []);
 }
 
+/// One asked of Siri is turned away with nobody in an editor: it stays in the list, where
+/// it can be tried anew.
+#[tokio::test]
+async fn a_spoken_task_that_is_turned_away_at_once_is_in_the_list() {
+    let s = Surface::new().await;
+    s.board.answers(Answer::Fails(read_only()));
+    let turned_away = s.creates_by(spoken(), new("Trip")).await.unwrap();
+    assert_eq!(turned_away.pending, Some(PendingMark::NotSaved));
+    assert_eq!(s.states(), [OperationState::Refused]);
+    assert_eq!(s.titles(), [""; 0]);
+    s.operations.retry(&s.id_of("Trip")).await.unwrap();
+    assert_eq!(s.states(), [OperationState::Landed]);
+    assert_eq!(s.titles(), ["Trip"]);
+}
+
+/// Asked for again, because Aperio ended before Siri's request was off its list, it makes
+/// no second task, whether the first one waits or stands by now.
+#[tokio::test]
+async fn a_spoken_task_asked_for_again_is_created_once() {
+    for waits in [true, false] {
+        let s = Surface::new().await;
+        if waits {
+            s.hold();
+        }
+        let first = s.creates_by(spoken(), new("Buy")).await.unwrap();
+        assert_eq!(first.pending.is_some(), waits);
+        s.creates_by(spoken(), new("Buy")).await.unwrap();
+        if waits {
+            assert_eq!(s.titles(), ["Buy"]);
+            s.goes_out().await;
+        }
+        s.creates_by(spoken(), new("Buy")).await.unwrap();
+        let created = |call: &String| call == "create Buy";
+        assert_eq!(s.board.asked().into_iter().filter(created).count(), 1);
+    }
+}
+
 /// While its account cannot take it, it stands in its list and says that it waits. Once
 /// it is there its row takes its place, by whatever id the reads give it.
 #[tokio::test]
@@ -264,8 +305,10 @@ async fn what_you_do_to_a_waiting_task_is_done_here() {
 async fn a_change_made_while_it_goes_out_comes_after_it() {
     for deletes in [false, true] {
         let s = Surface::new().await;
-        let task = s.operations.new_task(ACC, LIST, new("Buy"));
-        let begun = s.operations.begin_new(ACC, LIST, task.clone(), None, false);
+        let task = s.operations.new_task(ACC, LIST, new("Buy"), None);
+        let begun = s
+            .operations
+            .begin_new(ACC, LIST, task.clone(), None, Meant::default());
         let ItemBegun::Goes { sent, .. } = begun else {
             panic!("nothing holds it");
         };
@@ -494,8 +537,12 @@ async fn a_subtask_saved_as_its_parent_arrives_is_not_left_behind() {
             false => assert!(s.operations.discard(&s.id_of("Trip")).unwrap()),
         }
         s.let_go();
-        let child = s.operations.new_task(ACC, LIST, under("Pack", &parent));
-        let begun = s.operations.begin_new(ACC, LIST, child, None, false);
+        let child = s
+            .operations
+            .new_task(ACC, LIST, under("Pack", &parent), None);
+        let begun = s
+            .operations
+            .begin_new(ACC, LIST, child, None, Meant::default());
         assert!(matches!(begun, ItemBegun::Waits(_)));
         for row in [s.titled("Shoes"), s.shown("t2")] {
             let moved = Task {
@@ -576,7 +623,7 @@ async fn what_you_do_just_as_it_arrives_is_done_to_what_it_became() {
 async fn a_new_task_moved_to_its_parent_as_that_arrives_goes_out() {
     let s = Surface::new().await;
     s.hold();
-    let parent = create_task(&s.host(), OTHER, new("Trip"), true).await;
+    let parent = create_task(&s.host(), OTHER, new("Trip"), true, Asked::default()).await;
     let parent = parent.unwrap();
     s.goes_out().await;
     s.board.asked();

@@ -14,6 +14,7 @@ import {
   type EventSaveOptions,
   type Calendar,
   type NewEvent,
+  type SavedBy,
   type SeriesRows,
   type SeriesRowsRequest,
   type WholeSeries,
@@ -138,6 +139,10 @@ export const createEvent = async (
     calendar_id: string;
     use_calendar_defaults?: boolean;
     may_wait?: boolean;
+    /** Who asks for it; you, where nothing else is said. */
+    by?: SavedBy;
+    /** The id of a request that may come again: it creates no second event. */
+    request?: string;
   } & NewEvent,
 ): Promise<CalendarEvent> => {
   // The zones go as `request` names them: every caller names its own (the
