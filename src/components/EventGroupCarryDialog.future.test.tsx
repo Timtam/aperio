@@ -376,8 +376,11 @@ describe('EventGroupCarryDialog → a copy whose split fails half way', () => {
 
     const order = invokeMock.mock.calls
       .map((call) => call[0])
-      .filter((command) => command === 'create_event' || command === 'update_event');
-    expect(order).toEqual(['create_event', 'update_event']);
+      .filter((command) => /^(settle|create|update)_event$/.test(command));
+    expect(order).toEqual(['settle_event', 'create_event', 'update_event']);
+    expect(calls('settle_event')[0][1]).toMatchObject({ opened: SPLIT_COPY });
+    // Settled, it has another version: the cut says from which copy it was made.
+    expect(calls('update_event')[0][1]).toMatchObject({ before: SPLIT_COPY });
   });
 
   it('deletes the new part again when cutting the copy short was refused', async () => {

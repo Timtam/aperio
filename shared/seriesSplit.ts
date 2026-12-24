@@ -1207,6 +1207,16 @@ export type SeriesDeleteOutcome =
   /** Nothing came before the cutoff: the whole series was deleted. */
   | 'deleted';
 
+/** A "delete this and all following", once it is through. */
+export interface FollowingDeleted<E> {
+  outcome: SeriesDeleteOutcome;
+  /** The series as it is shown, where its deletion waits for the provider. */
+  shown: E | null;
+  /** The deleted occurrences the cut brought back and that could not be deleted
+   *  again (decision 253). */
+  back?: readonly string[];
+}
+
 /**
  * The sentence for a "delete this and all following", by what it did.
  *
@@ -1482,6 +1492,13 @@ export function pairedOccurrence<E extends SplittableEvent, R extends RecurringE
  * are the same everywhere and belong to `writeSeriesSplit`.
  */
 export interface SeriesSplitIo<Created> {
+  /**
+   * What waits of the master arrives (`settleEvent`), and nobody else has changed it:
+   * both halves are made from it as it was opened. Otherwise nothing is written;
+   * refused at the cut, the new series would be deleted again, and its guests would
+   * hear of both.
+   */
+  settle(): Promise<unknown>;
   /** Create the tail series with this recurrence, keeping the zone verbatim. */
   createTail(recurrence: TailRecurrence): Promise<Created>;
   /**
@@ -1627,6 +1644,7 @@ export async function writeSeriesSplit<Created>(
       'A series with nothing before the cutoff is not split: it is written whole.',
     );
   }
+  await io.settle();
   let tail: Created;
   try {
     tail = await io.createTail(plan.tail);

@@ -617,10 +617,12 @@ Abschnitt, den du dort anlegst, steht trotzdem darin. Wie lange der
 Anbieter warten lässt, sagt Aperio nicht, es steht im Protokoll; so lange
 fragt Aperio das Konto nicht von sich aus.
 
-Änderst oder löschst du eine bestehende Aufgabe, hebt Aperio das auf und
-schickt es selbst nach, sobald der Anbieter antwortet, siehe
-[Änderungen, die noch nicht angekommen sind](/de/guides/tutorial/04-tasks/#änderungen-die-noch-nicht-angekommen-sind).
-Dort steht auch, was nicht warten kann.
+Änderst oder löschst du etwas, das es schon gibt, hebt Aperio das meist auf
+und schickt es selbst nach, sobald der Anbieter antwortet. Was dabei warten
+kann und was nicht, steht für jedes einzeln:
+[Aufgaben](/de/guides/tutorial/04-tasks/#änderungen-die-noch-nicht-angekommen-sind),
+[Termine](/de/guides/tutorial/03-events/#änderungen-die-noch-nicht-angekommen-sind),
+[Kontakte](/de/guides/tutorial/05-contacts/#änderungen-die-noch-nicht-angekommen-sind).
 
 Was du sonst tun kannst: Warte einen Moment und versuche es noch einmal.
 

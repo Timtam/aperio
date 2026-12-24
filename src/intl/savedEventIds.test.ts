@@ -1,15 +1,17 @@
-import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   currentSeriesId,
   followSavedEventId,
   groupHolding,
+  isUngrouped,
   noteSavedEvent,
   onSavedEventIdChange,
   savedSeriesKeys,
   seriesIdAfterSave,
   type EventGroup,
   type SavedEventIdChange,
+  type SeriesKey,
 } from '@aperio/shared';
 
 /**
@@ -184,5 +186,17 @@ describe('savedSeriesKeys and groupHolding', () => {
     const stayed = group('g2', [['work', 'M:A|ck1'], ['private', 'ev-b']]);
     expect(groupHolding([stayed], keys)).toEqual({ group: stayed, anchor: keys[1] });
     expect(groupHolding([], keys)).toBeNull();
+  });
+
+  it('lets a save wait only of an event that no group holds', async () => {
+    const occurrence = { id: 'M:A|ck1@2026-08-17', series_id: 'M:A|ck1', calendar_id: 'work' };
+    const read = vi.fn((_keys: SeriesKey[]) => Promise.resolve<EventGroup[]>([]));
+    expect(await isUngrouped(occurrence, read)).toBe(true);
+    expect(read).toHaveBeenCalledWith([{ calendar_id: 'work', event_id: 'M:A|ck1' }]);
+    read.mockResolvedValue([group('g1', [['work', 'M:A|ck1'], ['private', 'ev-b']])]);
+    expect(await isUngrouped(occurrence, read)).toBe(false);
+    // Not where it cannot be told.
+    read.mockRejectedValue(new Error('locked'));
+    expect(await isUngrouped(occurrence, read)).toBe(false);
   });
 });

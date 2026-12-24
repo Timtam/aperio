@@ -31,6 +31,7 @@ import {
   createEvent,
   getEventById,
   getWholeSeries,
+  settleEvent,
   updateEvent,
   type CalendarEvent,
 } from '../api/calendar';
@@ -142,6 +143,9 @@ export async function moveOrCopyEvent(
   // becomes, on the zones it stood on (E6, T9); a series with the zones it
   // repeats on (T1).
   const zones = zonesWrittenInto(source, steps.target, asOccurrence);
+  if (mode === 'move') {
+    await settleEvent(seriesIdOf(event), event.calendar_id);
+  }
   const created = await wait(
     !asOccurrence && createsInSteps(steps.target, source.recurrence, changed),
     () =>

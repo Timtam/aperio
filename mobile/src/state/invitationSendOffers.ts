@@ -80,22 +80,26 @@ const changedOccurrences = (meeting: CalendarEvent) =>
 /** A delete the user asked for. A meeting invited by file is read first —
  *  the cancellation needs its UID and guests — and once it is deleted, its
  *  cancellation is offered, to the guests of its changed occurrences too.
- *  Mirrors the desktop. */
+ *  With `mayWait` the event comes back where its deletion waits for the
+ *  provider, for the caller to say (`deletedOrWaiting`); nothing is offered
+ *  then, as it still stands. Mirrors the desktop. */
 export async function deleteEventByUser(
   id: string,
   calendarId: string,
   sendCancellations: boolean,
-): Promise<void> {
+  options: { mayWait?: boolean } = {},
+): Promise<CalendarEvent | null> {
   const meeting = await byFileMeeting(id, calendarId);
   const gone = meeting ? await changedOccurrences(meeting) : null;
-  await deleteEvent(id, calendarId, sendCancellations);
-  if (meeting) {
+  const shown = await deleteEvent(id, calendarId, sendCancellations, options);
+  if (meeting && shown == null) {
     offerInvitationSend({
       event: meeting,
       offer: 'cancel',
       ...(gone ? goneFields(gone) : {}),
     });
   }
+  return shown;
 }
 
 /** One occurrence the user took out of a series. A series invited by file

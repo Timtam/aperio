@@ -137,6 +137,13 @@ flow and token refresh; the adapter sends a `Bearer` token.
   answers carry, whether Graph takes `Europe/Kyiv`, `America/Coyhaique` and
   links such as `US/Eastern`, and how a custom zone is spelled.
 
+- **A save reads the event first.** A description is plain text in Aperio and
+  usually HTML in Outlook, so an unchanged one is left out of the PATCH, or
+  every save would replace the formatted text. Where that read fails, nothing
+  is sent. The same read serves a change that waited, for a single event: Graph
+  hands out each occurrence as an event of its own, and `get_series_rows`
+  refuses a series, whose changed occurrences the adapter does not collect.
+
 - **Graph always notifies.** Attendees in the body of a create or an update
   are mailed, and deleting a meeting on the organizer's calendar sends its
   cancellation (Microsoft's documentation; not measured live). Its calendars

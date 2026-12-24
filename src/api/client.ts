@@ -187,13 +187,14 @@ export const createEvent = (request: CreateEventRequest) =>
 export const updateEvent = async (
   event: CalendarEvent,
   previousCalendarId?: string,
-  { changed = [], before }: EventSaveOptions<CalendarEvent> = {},
+  { changed = [], before, mayWait }: EventSaveOptions<CalendarEvent> = {},
 ): Promise<CalendarEvent> => {
   const saved = await invoke<CalendarEvent>('update_event', {
     event,
     previousCalendarId: previousCalendarId ?? null,
     ...(before ? { before } : {}),
     ...(changed.length > 0 ? { changedOccurrences: changed } : {}),
+    ...(mayWait ? { mayWait } : {}),
   });
   // A provider may hand the event back under a new id (Exchange folds its
   // ChangeKey into it), a move under a new calendar: whoever holds it by id
@@ -206,17 +207,25 @@ export const updateEvent = async (
  *  backend uses it to route the delete to the right adapter when the
  *  event lives on an external account. Omitting it falls back to
  *  "assume local", which is only correct for events the user just
- *  created locally. */
-export const deleteEventById = (
+ *  created locally.
+ *
+ *  With `mayWait` an event comes back where its provider cannot take the
+ *  deletion now: it is kept on this device, and the event stays shown until the
+ *  deletion has arrived. */
+export const deleteEventById = async (
   id: string,
   calendarId?: string,
   sendCancellations?: boolean,
-) =>
-  invoke<void>('delete_event', {
+  { mayWait }: { mayWait?: boolean } = {},
+): Promise<CalendarEvent | null> => {
+  const shown = await invoke<CalendarEvent | null>('delete_event', {
     id,
     calendarId: calendarId ?? null,
     sendCancellations: sendCancellations ?? null,
+    ...(mayWait ? { mayWait } : {}),
   });
+  return shown ?? null;
+};
 
 /** Fetch a single event by id. Pass the owning `calendarId` so an EXTERNAL
  *  event resolves via the SWR snapshot cache (the local store has no row for it);
@@ -360,6 +369,20 @@ export const respondToEvent = (
 
 export const getTaskById = (id: string) =>
   invoke<Task | null>('get_task_by_id', { id });
+
+/** What waits of the event or series `id` arrives now. Asked before the first of
+ *  several writes that are made from it as it is shown and build on one another:
+ *  its new part is created, then it is cut; one occurrence becomes an event of its
+ *  own, then leaves it. It fails, and none of them is to be made, where something
+ *  still waits or the event is another one by then. `opened` is the series as the
+ *  user opened it, where its parts are made from that: it stays, even where it was to
+ *  be deleted, and its provider is asked whether somebody changed it since. Without,
+ *  one occurrence only leaves it. */
+export const settleEvent = (
+  id: string,
+  calendarId: string,
+  opened: CalendarEvent | null = null,
+) => invoke<void>('settle_event', { id, calendarId, opened });
 
 /** Append `occurrence` to a recurring event's EXDATE list. Used when
  *  the user deletes or overrides a single occurrence — the master row

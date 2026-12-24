@@ -156,4 +156,5 @@ it('leaves the link in the old part of a series that is split', async () => {
   expect(calls('create_event')[0][1]).toMatchObject({ request: TEXTS });
   expect(event).toMatchObject({ id: SERIES.id, truncate_tail_overrides: true, ...TEXTS });
   expect(before).toEqual({ ...SERIES, ...TEXTS });
+  expect(calls('settle_event')[0][1]).toMatchObject({ opened: before });
 });

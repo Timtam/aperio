@@ -30,6 +30,8 @@ struct Provider {
     contacts: Vec<Contact>,
     sections: Vec<Section>,
     offline: bool,
+    /// It hands out no series as one, as Microsoft 365.
+    no_series: bool,
     asked: Mutex<Vec<String>>,
 }
 
@@ -75,6 +77,9 @@ impl CalendarFeature for Provider {
     async fn get_series_rows(&self, series: &Event) -> cal_core::Result<Vec<Event>> {
         self.note(format!("series {}", series.id));
         self.reached()?;
+        if self.no_series && series.recurrence.is_some() {
+            return Err(cal_core::Error::Unsupported("no series".into()));
+        }
         Ok(self.events.clone())
     }
     fn moves_events(&self) -> bool {
@@ -595,6 +600,86 @@ async fn a_series_to_write_anew_wears_the_colour_it_has_now() {
         assert_eq!(whole.color_label.as_ref(), expected, "{read:?} {stored:?}");
         assert_eq!(whole.color_hex.as_deref(), stored);
         assert_eq!(f.provider.asked(), ["series series"]);
+    }
+}
+
+/// An event you gave a repeat that still waits is a series: moved, it goes as one, with
+/// what its provider has of it. Also where that hands out no series as one: it holds a
+/// plain event.
+#[tokio::test]
+async fn an_event_whose_repeat_waits_is_read_as_a_series() {
+    let stored = Event {
+        location: Some("Turin".into()),
+        ..event("ev", 8, 9)
+    };
+    let provider = Provider {
+        events: vec![stored.clone()],
+        no_series: true,
+        ..Provider::default()
+    };
+    let f = Fixture::new("microsoft_graph", provider);
+    f.registry.note_calendar_route(CAL, ACC);
+    let cached = [event("ev", 8, 9)];
+    f.cache
+        .replace_calendar_events(ACC, CAL, day(30), &cached)
+        .unwrap();
+    let weekly = weekly("ev", &[]);
+    let failed = f.reads().whole_series(weekly.clone(), true).await;
+    assert!(matches!(failed, Err(cal_core::Error::NotFound(_))));
+
+    let change = cal_core::change::Change::edit(event("ev", 8, 9), weekly.clone()).unwrap();
+    crate::operations::tests::keep(&f.db, ACC, CAL, change);
+    let read = f.reads().whole_series(weekly.clone(), true).await.unwrap();
+    let recurrence = weekly.recurrence;
+    assert_eq!(
+        read.series,
+        Event {
+            recurrence,
+            ..stored
+        }
+    );
+}
+
+fn weekly(id: &str, exceptions: &[&str]) -> Event {
+    let exceptions = exceptions.iter().map(|at| at.parse().unwrap()).collect();
+    Event {
+        recurrence: Some(cal_core::EventRecurrence {
+            rrule: "FREQ=WEEKLY".into(),
+            exceptions,
+        }),
+        ..event(id, 8, 9)
+    }
+}
+
+/// A new time of the series waits while somebody else deletes one of its occurrences:
+/// written anew at that time, the deleted one would be back. Another title goes along.
+#[tokio::test]
+async fn a_series_moved_past_a_deleted_occurrence_is_not_written_anew() {
+    let base = weekly("ev", &[]);
+    let moved = Event {
+        recurrence: base.recurrence.clone(),
+        ..event("ev", 9, 10)
+    };
+    let renamed = Event {
+        title: "Sync".into(),
+        ..base.clone()
+    };
+    for (edit, goes) in [(moved, false), (renamed, true)] {
+        let mut slot = base.start;
+        slot += chrono::Duration::weeks(1);
+        let provider = Provider {
+            events: vec![weekly("ev", &[&slot.to_rfc3339()])],
+            ..Provider::default()
+        };
+        let f = Fixture::new("caldav", provider);
+        f.registry.note_calendar_route(CAL, ACC);
+        let change = cal_core::change::Change::edit(base.clone(), edit.clone()).unwrap();
+        crate::operations::tests::keep(&f.db, ACC, CAL, change);
+        let read = f.reads().whole_series(edit, true).await;
+        match goes {
+            true => assert_eq!(read.unwrap().series.title, "Sync"),
+            false => assert!(matches!(read, Err(cal_core::Error::Conflict(_)))),
+        }
     }
 }
 

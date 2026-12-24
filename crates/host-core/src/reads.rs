@@ -29,6 +29,8 @@ use std::future::Future;
 use std::sync::Arc;
 
 use adapter_local::{prepare_fts_query, LocalAdapter, SearchFilters, SearchResults};
+use cal_core::event_change::keeps_occurrences;
+use cal_core::event_diff::takes_place_alike;
 use cal_core::{
     Calendar, CalendarFeature, ColorLabelId, Contact, ContactList, ContactsFeature, DateRange,
     Event, Section, Task, TaskList, TasksFeature,
@@ -214,9 +216,9 @@ impl ReadHost<'_> {
     /// and its changed occurrences. A birthday calendar's are made from its
     /// address book; one whose book is gone has none.
     ///
-    /// The rows of an external calendar carry the colour label of the
-    /// provider's own colour, or else the one given to them on this device. The
-    /// tables that hang on their ids — colours, meetings, groups — are anchored
+    /// The rows of an external calendar are shown with the changes that wait, and
+    /// carry the colour label of the provider's own colour, or else the one given to
+    /// them on this device. The tables that hang on their ids — colours, meetings, groups — are anchored
     /// again here, where the rows and the window they were read for are at
     /// hand.
     pub async fn events(&self, calendar: &str, range: DateRange) -> cal_core::Result<Vec<Event>> {
@@ -238,7 +240,7 @@ impl ReadHost<'_> {
             return Err(crate::registry::calendar_not_routable(calendar));
         };
         let state = self.state(&account, SyncScope::Events, calendar);
-        let mut events = rows_or_logged_empty(
+        let events = rows_or_logged_empty(
             self.cache.read_events(&account, calendar, range),
             "events",
             calendar,
@@ -249,6 +251,10 @@ impl ReadHost<'_> {
         heal_event_color_anchors(&overrides, calendar, &events, window);
         heal_event_meeting_anchors(&MeetingsRepo::new(&shared), calendar, &events, window);
         heal_event_group_anchors(&EventGroupsRepo::new(&shared), calendar, &events, window);
+        // Only now: what is anchored is known by what its provider says of it.
+        let mut events = self
+            .cache
+            .shown_over_events(&account, calendar, range, events);
         self.colour(&overrides, &mut events);
         // A range the window never reached is asked for too, not only an old
         // snapshot: without that, days would stay empty when the view moves
@@ -298,7 +304,7 @@ impl ReadHost<'_> {
         // Years of four digits: the cache compares times as text.
         let bound = |at: &str| at.parse().expect("a bound of the whole cache parses");
         let whole = DateRange::new(bound("0001-01-01T00:00:00Z"), bound("9999-12-31T23:59:59Z"));
-        let rows = self.cache.read_events(&account, calendar, whole);
+        let rows = self.cache.shown_events(&account, calendar, whole);
         let mut events = rows_or_logged_empty(rows, "events", calendar);
         self.colour(&OverridesRepo::new(&self.db.shared()), &mut events);
         Ok(self.cache.pick_event(&account, calendar, id, events))
@@ -399,10 +405,28 @@ impl ReadHost<'_> {
     /// vouch for them ([`crate::series_read`]). `live` asks the provider even
     /// where the cache is complete: for a move, whose original goes.
     ///
+    /// It comes as it is shown, with what you changed of it and has not arrived.
     /// Its colour label is that of the colour it has now, which another device
     /// may have changed since the caller read it.
     pub async fn whole_series(&self, event: Event, live: bool) -> cal_core::Result<WholeSeries> {
         let mut read = whole_series(self.registry, self.cache, event, live).await?;
+        let account = owner(self.registry.account_for_calendar(&read.series.calendar_id));
+        if account != LOCAL_ID {
+            let shown = self.cache.shown_event(&account, read.series.clone());
+            let shown = shown.map_err(|err| cal_core::Error::internal(err.to_string()))?;
+            // A change that moves the series was made while none of its occurrences was
+            // changed or deleted.
+            let apart = !read.rows.is_empty();
+            if keeps_occurrences(&read.series, apart) && !takes_place_alike(&shown, &read.series) {
+                return Err(cal_core::Error::Conflict(
+                    "occurrences of the series were changed since you moved it".into(),
+                ));
+            }
+            read.series = Event {
+                pending: None,
+                ..shown
+            };
+        }
         let series = std::slice::from_mut(&mut read.series);
         self.colour(&OverridesRepo::new(&self.db.shared()), series);
         Ok(read)

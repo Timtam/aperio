@@ -571,7 +571,9 @@ describe('EventDialog → reminders Aperio keeps for this event', () => {
     fireEvent.click(screen.getByRole('button', { name: /speichern|save/i }));
     await waitFor(() => expect(privateWrites()).toHaveLength(1));
 
-    expect(invokeMock.mock.calls.some((call) => call[0] === 'add_event_exdate')).toBe(true);
+    const writes = invokeMock.mock.calls.map((call) => call[0]);
+    const order = ['settle_event', 'create_event', 'add_event_exdate'];
+    expect(writes.filter((command) => order.includes(command))).toEqual(order);
     expect(privateWrites()).toEqual([
       expect.objectContaining({ calendar_id: 'cal-work', event_id: 'created-1', reminders: STORED }),
     ]);

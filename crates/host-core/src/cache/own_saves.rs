@@ -15,9 +15,9 @@ use std::sync::{Arc, Mutex};
 use cal_core::event_diff::{changed_since, EventField};
 use cal_core::Event;
 
-use super::{native_id, CacheStore};
+use super::{event_key, CacheStore};
 
-/// Per account and calendar, its events by [`item`].
+/// Per account and calendar, its events by [`event_key`].
 pub(super) type OwnSaves = Arc<Mutex<HashMap<(String, String), HashMap<String, OwnSave>>>>;
 
 /// One event as this app last saved it.
@@ -46,19 +46,9 @@ pub(crate) struct OwnCopy {
     pub others: Vec<EventField>,
 }
 
-/// One event of one native resource, whatever version of it and whatever kind
-/// (Exchange: a single that became a series) its id was minted from, and however
-/// it spells the occurrence.
-fn item(id: &str) -> String {
-    match cal_core::split_override_id(id) {
-        Ok(Some((series, slot))) => cal_core::override_id(native_id(series), slot),
-        _ => native_id(id).to_string(),
-    }
-}
-
 /// Whether two ids name the same event, whatever version of it.
 pub(crate) fn same_event(a: &str, b: &str) -> bool {
-    item(a) == item(b)
+    event_key(a) == event_key(b)
 }
 
 impl CacheStore {
@@ -77,7 +67,7 @@ impl CacheStore {
         let of_calendar = saves
             .entry((account.to_string(), calendar.to_string()))
             .or_default();
-        let earlier = of_calendar.remove(&item(&saved.id));
+        let earlier = of_calendar.remove(&event_key(&saved.id));
         let since = |copy: &Event| over.map_or_else(Vec::new, |over| changed_since(over, copy));
         let mut replaced = earlier.map_or_else(Vec::new, |own| {
             let others = since(&own.saved);
@@ -102,7 +92,7 @@ impl CacheStore {
             saved: saved.as_read(),
             writes_seen,
         };
-        of_calendar.insert(item(&saved.id), own);
+        of_calendar.insert(event_key(&saved.id), own);
     }
 
     /// Where a copy of the event `id` with the version `etag` is one this app's
@@ -118,7 +108,7 @@ impl CacheStore {
         let saves = self.own_saves.lock().expect("own saves poisoned");
         let own = saves
             .get(&(account.to_string(), calendar.to_string()))?
-            .get(&item(id))?;
+            .get(&event_key(id))?;
         // Never the saved copy itself, where the provider names one version twice.
         if own.saved.etag.as_deref() == Some(etag) {
             return None;
@@ -146,7 +136,7 @@ impl CacheStore {
         let saves = self.own_saves.lock().expect("own saves poisoned");
         let own = saves
             .get(&(account.to_string(), calendar.to_string()))?
-            .get(&item(id))?;
+            .get(&event_key(id))?;
         let others = match shown {
             Some(row) if row.etag == own.saved.etag => Vec::new(),
             Some(row) => {

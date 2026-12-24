@@ -7,9 +7,9 @@
 //! These are the rules; they read no clock and keep nothing. The host stores
 //! the changes, one journal per device, and carries them out
 //! (`host_core::operations`). What waits so far is the edit and the deletion of
-//! a task or a contact, and what a completed turn of a repeating task leaves to
-//! create. What of a change is the same for both is [`crate::change`]'s; here
-//! stands what only a task knows, above all its turns.
+//! a task, a contact or an event ([`crate::event_change`]), and what a completed
+//! turn of a repeating task leaves to create. What of a change is the same for all
+//! is [`crate::change`]'s; here stands what only a task knows, above all its turns.
 
 use std::time::Duration;
 
@@ -43,6 +43,8 @@ pub enum OperationKind {
     TurnRecord,
     EditContact,
     DeleteContact,
+    EditEvent,
+    DeleteEvent,
 }
 
 /// What a change is made to.
@@ -50,21 +52,24 @@ pub enum OperationKind {
 pub enum Subject {
     Task,
     Contact,
+    Event,
 }
 
 impl Subject {
-    pub const ALL: [Self; 2] = [Self::Task, Self::Contact];
+    pub const ALL: [Self; 3] = [Self::Task, Self::Contact, Self::Event];
 }
 
 impl OperationKind {
     /// Every kind.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 8] = [
         Self::EditTask,
         Self::DeleteTask,
         Self::NextTurn,
         Self::TurnRecord,
         Self::EditContact,
         Self::DeleteContact,
+        Self::EditEvent,
+        Self::DeleteEvent,
     ];
 
     /// The word the journal names it by.
@@ -76,6 +81,8 @@ impl OperationKind {
             Self::TurnRecord => "task.record",
             Self::EditContact => "contact.edit",
             Self::DeleteContact => "contact.delete",
+            Self::EditEvent => "event.edit",
+            Self::DeleteEvent => "event.delete",
         }
     }
 
@@ -84,11 +91,15 @@ impl OperationKind {
         match self {
             Self::EditTask | Self::DeleteTask | Self::NextTurn | Self::TurnRecord => Subject::Task,
             Self::EditContact | Self::DeleteContact => Subject::Contact,
+            Self::EditEvent | Self::DeleteEvent => Subject::Event,
         }
     }
 
     pub const fn is_deletion(self) -> bool {
-        matches!(self, Self::DeleteTask | Self::DeleteContact)
+        matches!(
+            self,
+            Self::DeleteTask | Self::DeleteContact | Self::DeleteEvent
+        )
     }
 
     /// Whether it creates a task beside the one that was completed. That one shows
@@ -196,7 +207,7 @@ impl OperationState {
     }
 }
 
-/// What a task or a contact says about a change of it that has not arrived.
+/// What a task, a contact or an event says about a change of it that has not arrived.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]

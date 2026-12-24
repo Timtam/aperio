@@ -1580,7 +1580,7 @@ export function CalendarDayList({
       if (colour.labelName) {
         label += t('mobile.colorLabelSuffix', { name: colour.labelName });
       }
-      return label;
+      return label + pendingSuffix(t, ev);
     },
     [calendarsById, eventTimeLabel, groupRows, labelsById, t],
   );
@@ -1748,6 +1748,7 @@ export function CalendarDayList({
               importantForAccessibility="no"
               numberOfLines={grid ? 1 : undefined}
             >
+              <PendingGlyph item={ev} />
               {ev.title}
               {badge}
               {group != null && (
@@ -1832,6 +1833,7 @@ export function CalendarDayList({
             importantForAccessibility="no"
             numberOfLines={grid ? 1 : undefined}
           >
+            <PendingGlyph item={ev} />
             {ev.title}
             {badge}
             {group != null && (

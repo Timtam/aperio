@@ -55,6 +55,7 @@ fn fixture_event(id: &str, calendar_id: &str) -> Event {
         clear_end_zone: false,
         zone_changed: false,
         end_zone_changed: false,
+        pending: None,
         zones_read_only: false,
         organized_elsewhere: false,
         id: id.into(),

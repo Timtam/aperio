@@ -521,6 +521,14 @@
         "question": "Eine Änderung an diesem Kontakt wartet auf deine Entscheidung: in den Einstellungen unter „Ausstehende Änderungen“.",
         "deletion_question": "Du hast diesen Kontakt gelöscht. Die Löschung wartet auf deine Entscheidung: in den Einstellungen unter „Ausstehende Änderungen“. Speicherst du den Kontakt hier, bleibt er bestehen.",
         "not_saved": "Eine Änderung an diesem Kontakt wurde nicht oder nur zum Teil gespeichert. Den Grund findest du in den Einstellungen unter „Ausstehende Änderungen“."
+      },
+      "event": {
+        "not_sent": "Deine letzte Änderung an diesem Termin ist noch nicht beim Anbieter angekommen. Hier siehst du sie schon.",
+        "unconfirmed": "Deine letzte Änderung an diesem Termin ist noch nicht bestätigt: Aperio sendet sie gerade, der Anbieter hat nicht klar geantwortet, oder es ist erst ein Teil gespeichert. Hier siehst du sie schon ganz.",
+        "deleting": "Du hast diesen Termin gelöscht. Beim Anbieter ist das noch nicht angekommen. Speicherst du ihn hier, bleibt er bestehen.",
+        "question": "Eine Änderung an diesem Termin wartet auf deine Entscheidung: in den Einstellungen unter „Ausstehende Änderungen“.",
+        "deletion_question": "Du hast diesen Termin gelöscht. Die Löschung wartet auf deine Entscheidung: in den Einstellungen unter „Ausstehende Änderungen“. Speicherst du den Termin hier, bleibt er bestehen.",
+        "not_saved": "Eine Änderung an diesem Termin wurde nicht oder nur zum Teil gespeichert. Den Grund findest du in den Einstellungen unter „Ausstehende Änderungen“."
       }
     },
     "kind": {
@@ -528,6 +536,8 @@
       "delete_task": "Aufgabe löschen",
       "edit_contact": "Kontakt ändern",
       "delete_contact": "Kontakt löschen",
+      "edit_event": "Termin ändern",
+      "delete_event": "Termin löschen",
       "next_turn": "nächste Fälligkeit anlegen",
       "turn_record": "Erledigt-Eintrag anlegen"
     },
@@ -607,6 +617,9 @@
           "next_turn": "Die nächste Fälligkeit von „{{title}}“ ist nicht angelegt, weil Aperio die Liste beim Anbieter nicht mehr findet.",
           "turn_record": "Der Erledigt-Eintrag von „{{title}}“ ist nicht angelegt, weil Aperio die Liste beim Anbieter nicht mehr findet."
         },
+        "outdated": {
+          "edit": "Deine Änderung an „{{title}}“ ist nicht gespeichert, weil es beim Anbieter inzwischen geändert wurde."
+        },
         "partly": "Deine Änderung an „{{title}}“ ist nur zum Teil gespeichert.",
         "many": "{{count}} Änderungen sind nicht gespeichert.",
         "manyPartly": "{{count}} Änderungen sind nicht oder nur zum Teil gespeichert."
@@ -632,6 +645,7 @@
     },
     "question": {
       "edit": "Seit du gespeichert hast, wurde „{{title}}“ auch beim Anbieter geändert, und beides passt nicht zusammen. Was soll gelten?",
+      "invited": "Seit du gespeichert hast, wurde zu „{{title}}“ jemand eingeladen: {{guests}}. Sendest du deine Änderung, kann der Anbieter die Teilnehmer benachrichtigen. Was soll gelten?",
       "delete": "Seit du „{{title}}“ gelöscht hast, wurde beim Anbieter etwas daran geändert. Soll es trotzdem gelöscht werden?",
       "accountChanged": "Die Einstellungen des Kontos wurden geändert, seit du gespeichert hast. Gehört diese Änderung noch dorthin?",
       "missing": "Aperio findet „{{title}}“ beim Anbieter nicht: Dort ist es gelöscht, oder Aperio hat es noch nicht wieder gelesen. Deine Änderung kann deshalb gerade nicht gesendet werden.",
@@ -667,12 +681,15 @@
       "reminders": "Erinnerungen",
       "sound": "Klang",
       "assignees": "Zugewiesen an",
-      "name": "Name"
+      "name": "Name",
+      "time": "Zeit"
     },
     "value": {
       "none": "nichts",
       "dayTime": "{{day}}, {{time}}",
       "dayTimes": "{{day}}, {{time}} bis {{end}}",
+      "days": "{{from}} bis {{to}}",
+      "timeSpan": "{{day}}, {{time}} bis {{endDay}}, {{end}}",
       "quoted": "„{{text}}“",
       "labelled": "{{value}} ({{label}})",
       "yes": "ja",
@@ -693,7 +710,8 @@
     "remove": "Aus der Liste entfernen",
     "open": {
       "task": "Aufgabe öffnen",
-      "contact": "Kontakt öffnen"
+      "contact": "Kontakt öffnen",
+      "event": "Termin öffnen"
     },
     "keep": {
       "mine": {
@@ -2445,6 +2463,7 @@
         "sectionFull": "Der Abschnitt, in den der Anbieter die Aufgabe zuerst legt, ist voll; dort nimmt er keine weitere an. Es wurde nichts geändert.",
         "seriesNotStorable": "Dieser Kalender kann keine Serientermine speichern. Es wurde nichts geändert. Wähle einen anderen Kalender.",
         "ruleNotStorable": "Dieser Kalender kann diese Wiederholung nicht speichern. Es wurde nichts geändert. Wähle eine andere Wiederholung oder einen anderen Kalender.",
+        "earlierChangeWaits": "Eine frühere Änderung daran ist noch nicht beim Anbieter angekommen, und diese kann nicht dahinter warten. Es wurde nichts geändert. Worauf die frühere wartet, steht in den Einstellungen unter „Ausstehende Änderungen“.",
         "invitationsCancelledToo": "Falls Einladungen verschickt wurden, haben die Eingeladenen auch die Absage bekommen.",
         "createdMayStand": "Im Kalender wurde eine neue Serie angelegt, ließ sich aber nicht fertigstellen, und Aperio konnte nicht alles davon wieder entfernen. Sie oder einzelne Termine daraus stehen dort möglicherweise zusätzlich. Bitte prüfe den Kalender.",
         "invitationsMayHaveGone": "Möglicherweise haben die Eingeladenen eine Einladung bekommen.",
@@ -2488,6 +2507,7 @@
           "sectionFull": "der Abschnitt ist voll, der Anbieter lässt dort keine weitere Aufgabe zu",
           "seriesNotStorable": "dieser Kalender kann keine Serientermine speichern",
           "ruleNotStorable": "dieser Kalender kann diese Wiederholung nicht speichern",
+          "earlierChangeWaits": "eine frühere Änderung daran ist noch nicht angekommen",
           "createdMayStand": "eine neue Serie wurde angelegt, ließ sich aber weder fertigstellen noch ganz wieder entfernen",
           "providerBusy": "der Anbieter ist gerade ausgelastet",
           "deletionsNotKeptBusy": "der Anbieter war ausgelastet, deshalb ließ sich die neue Serie nicht rechtzeitig fertigstellen",

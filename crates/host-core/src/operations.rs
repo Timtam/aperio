@@ -21,8 +21,8 @@ use cal_core::account_gate::{self, Family, GateScope};
 use cal_core::contact_diff::ContactField;
 use cal_core::operation::{
     self, can_wait, hold, kept_error, pause_after, pending_mark, step_outcome, BroughtUp, Change,
-    Hold, MadeFrom, Next, OperationKind, OperationState, PendingMark, Remaining, SavedBy,
-    StepOutcome, Subject, TaskChange, Turns,
+    ContactChange, Hold, MadeFrom, Next, OperationKind, OperationState, PendingMark, Remaining,
+    SavedBy, StepOutcome, Subject, TaskChange, Turns,
 };
 use cal_core::task_diff::{completes_a_turn, on_one_date, TaskField};
 use cal_core::{recurrence_needs_extras, stands_already, Contact, Error, Landed, Task, TaskStatus};
@@ -33,13 +33,15 @@ use crate::account_gate::now_ms;
 use crate::accounts::AccountsRepo;
 use crate::builtin_adapters::task_capabilities_for_account;
 use crate::cache::{
-    contact_row, drop_contact, drop_task, family_of, native_id, put_contact, put_task,
+    contact_row, drop_contact, drop_task, event_key, family_of, native_id, put_contact, put_task,
     reread_contacts, reread_tasks, task_row, CacheObserver, CacheStore, CacheUpdatedPayload,
     SyncScope,
 };
 use crate::db::{DbError, DbHandle, DbResult};
+use crate::event_log::EventLogWriter;
 use crate::registry::AdapterRegistry;
 
+mod events;
 mod items;
 mod journal;
 mod leave;
@@ -58,7 +60,7 @@ pub(crate) use turns::NextTurn;
 
 use items::{keep_behind, laid, First, Joins};
 use journal::{pause_until, AnyOperation, Kept, KeptItem, Operation};
-use runner::{Adapters, Ready};
+use runner::{Adapters, Ready, Sending};
 
 /// What a change of `subject` is told to the surfaces as, and which of the account's
 /// gates holds it.
@@ -66,6 +68,17 @@ pub(crate) const fn scope_of(subject: Subject) -> SyncScope {
     match subject {
         Subject::Task => SyncScope::Tasks,
         Subject::Contact => SyncScope::Contacts,
+        Subject::Event => SyncScope::Events,
+    }
+}
+
+/// What names the item `id` of `subject` in the journal: what stays the same of its
+/// id, whatever version of it that was minted from. A key is its own key.
+fn key_of(subject: Subject, id: &str) -> String {
+    match subject {
+        Subject::Task | Subject::Contact => native_id(id).to_owned(),
+        // An occurrence with a row of its own is another item than its series.
+        Subject::Event => event_key(id),
     }
 }
 
@@ -91,6 +104,7 @@ macro_rules! whatever {
         match $op.apart() {
             $crate::operations::journal::Apart::Task($one) => $does,
             $crate::operations::journal::Apart::Contact($one) => $does,
+            $crate::operations::journal::Apart::Event($one) => $does,
         }
     };
 }
@@ -101,28 +115,45 @@ pub(crate) trait Waits: KeptItem {
     /// The provider's copy in the store.
     fn row(c: &Connection, account: &str, list: &str, id: &str) -> DbResult<Option<Self>>;
 
-    /// Put the provider's answer in its place.
-    fn put_row(&self, c: &Connection, account: &str, list: &str) -> DbResult<()>;
+    /// Put the provider's answer to a save of the item `id` in its place.
+    fn put_row(&self, c: &Connection, account: &str, list: &str, id: &str) -> DbResult<()>;
 
     /// It is gone at its provider.
     fn drop_row(c: &Connection, account: &str, list: &str, id: &str) -> DbResult<()>;
 
-    /// Read the container `list` from its provider and keep it
-    /// ([`crate::cache::reread_tasks`]).
+    /// Whether a save of the item `row`, its provider's copy in the container `place`
+    /// (account and list), can wait at all. `edit` is what is saved, with the fields
+    /// that changes; `None` where it is deleted.
+    fn can_wait(
+        _c: &Connection,
+        _place: (&str, &str),
+        _row: &Self,
+        _edit: Option<(&Self, &[Self::Field])>,
+    ) -> DbResult<bool> {
+        Ok(true)
+    }
+
+    /// Read what `op` is made to from its provider and keep it: the whole container
+    /// ([`crate::cache::reread_tasks`]), or only the item where the container is too
+    /// much to read for one ([`Operation::read_with`]).
     fn reread(
         cache: &CacheStore,
         adapters: &Adapters,
-        account: &str,
-        list: &str,
+        op: &Operation<Change<Self>>,
     ) -> impl Future<Output = cal_core::Result<DbResult<Option<bool>>>> + Send;
 
-    /// Send `row`: save it, create it, or delete it. The provider's answer, `None`
-    /// for one that is gone, or that was created.
+    /// Save, create or delete the item. The provider's answer, `None` for one that is
+    /// gone, or that was created.
     fn send(
+        cache: &CacheStore,
         adapters: &Adapters,
-        kind: OperationKind,
-        row: Self,
+        account: &str,
+        sending: Sending<Self>,
     ) -> impl Future<Output = cal_core::Result<Option<Self>>> + Send;
+
+    /// A change of the item `id` of the container `list` is over, and that is kept.
+    /// `row` is what the provider has of it now, `None` where it is gone.
+    fn is_over(_operations: &Operations, _list: &str, _id: &str, _row: Option<&Self>) {}
 
     /// The copy with what it says of its change.
     fn marked(self, mark: Option<PendingMark>) -> Self;
@@ -149,6 +180,16 @@ pub(crate) trait Waits: KeptItem {
             true => ControlFlow::Break(Ready::Settled),
             false => ControlFlow::Continue(op),
         })
+    }
+
+    /// Why `op` cannot go out as it was meant any more, now that its provider has
+    /// `row`.
+    fn speaks_against(
+        _c: &Connection,
+        _op: &Operation<Change<Self>>,
+        _row: &Self,
+    ) -> DbResult<Option<Error>> {
+        Ok(None)
     }
 
     /// The copy as it goes out where its provider turned away the very version it
@@ -224,7 +265,7 @@ impl Waits for Task {
         task_row(c, account, list, id)
     }
 
-    fn put_row(&self, c: &Connection, account: &str, list: &str) -> DbResult<()> {
+    fn put_row(&self, c: &Connection, account: &str, list: &str, _id: &str) -> DbResult<()> {
         put_task(c, account, list, self)
     }
 
@@ -235,18 +276,18 @@ impl Waits for Task {
     async fn reread(
         cache: &CacheStore,
         adapters: &Adapters,
-        account: &str,
-        list: &str,
+        op: &Operation,
     ) -> cal_core::Result<DbResult<Option<bool>>> {
-        reread_tasks(cache, adapters.tasks()?, account, list).await
+        reread_tasks(cache, adapters.tasks()?, &op.account, &op.list).await
     }
 
     async fn send(
+        _cache: &CacheStore,
         adapters: &Adapters,
-        kind: OperationKind,
-        row: Self,
+        _account: &str,
+        sending: Sending<Self>,
     ) -> cal_core::Result<Option<Self>> {
-        runner::send_task(adapters.tasks()?, kind, row).await
+        runner::send_task(adapters.tasks()?, sending).await
     }
 
     fn marked(self, pending: Option<PendingMark>) -> Self {
@@ -351,7 +392,7 @@ impl Waits for Contact {
         contact_row(c, account, list, id)
     }
 
-    fn put_row(&self, c: &Connection, account: &str, list: &str) -> DbResult<()> {
+    fn put_row(&self, c: &Connection, account: &str, list: &str, _id: &str) -> DbResult<()> {
         put_contact(c, account, list, self)
     }
 
@@ -362,21 +403,21 @@ impl Waits for Contact {
     async fn reread(
         cache: &CacheStore,
         adapters: &Adapters,
-        account: &str,
-        list: &str,
+        op: &Operation<ContactChange>,
     ) -> cal_core::Result<DbResult<Option<bool>>> {
         // An adapter may keep the book from the last read.
         let contacts = adapters.contacts()?;
         contacts.invalidate_contacts_cache().await?;
-        reread_contacts(cache, contacts, account, list).await
+        reread_contacts(cache, contacts, &op.account, &op.list).await
     }
 
     async fn send(
+        _cache: &CacheStore,
         adapters: &Adapters,
-        kind: OperationKind,
-        row: Self,
+        _account: &str,
+        sending: Sending<Self>,
     ) -> cal_core::Result<Option<Self>> {
-        runner::send_contact(adapters.contacts()?, kind, row).await
+        runner::send_contact(adapters.contacts()?, sending).await
     }
 
     fn marked(self, pending: Option<PendingMark>) -> Self {
@@ -398,6 +439,8 @@ pub struct Operations {
     registry: Arc<AdapterRegistry>,
     cache: Arc<CacheStore>,
     db: DbHandle,
+    /// Where the user's other devices hear what follows from a change that arrived.
+    event_log: Arc<EventLogWriter>,
     observer: Arc<dyn CacheObserver>,
     /// This running Aperio, among those that may share the database.
     holder: String,
@@ -778,12 +821,14 @@ impl Operations {
         registry: Arc<AdapterRegistry>,
         cache: Arc<CacheStore>,
         db: DbHandle,
+        event_log: Arc<EventLogWriter>,
         observer: Arc<dyn CacheObserver>,
     ) -> Self {
         Self {
             registry,
             cache,
             db,
+            event_log,
             observer,
             holder: uuid::Uuid::new_v4().to_string(),
             wake: Notify::new(),
@@ -851,7 +896,7 @@ impl Operations {
         let turn = {
             let mut turns = self.turns.lock().expect("task turns poison");
             turns.retain(|_, turn| Arc::strong_count(turn) > 1);
-            let key = (subject, account.to_owned(), native_id(id).to_owned());
+            let key = (subject, account.to_owned(), key_of(subject, id));
             turns.entry(key).or_default().clone()
         };
         turn.lock_owned().await
@@ -1633,7 +1678,7 @@ fn put_or_drop<T: Waits>(
     row: Option<&T>,
 ) -> DbResult<()> {
     match row {
-        Some(row) => row.put_row(tx, account, list),
+        Some(row) => row.put_row(tx, account, list, id),
         None => T::drop_row(tx, account, list, id),
     }
 }
@@ -1936,7 +1981,8 @@ pub(crate) fn asks_about(db: &DbHandle, account: &str, list: Option<&str>) -> Db
     db.with_read_conn(|c| journal::asks_about(c, account, list))
 }
 
-/// What the tasks of one list, or the contacts of one book, show of their changes.
+/// What the tasks of one list, the contacts of one book, or the events of one calendar
+/// show of their changes.
 pub(crate) struct WaitingChanges<T: Waits>(HashMap<String, Vec<Operation<Change<T>>>>);
 
 impl<T: Waits> WaitingChanges<T> {
@@ -1962,19 +2008,41 @@ impl<T: Waits> WaitingChanges<T> {
 
     /// [`Self::laid_over`] for one of them.
     pub(crate) fn laid_over_one(&self, row: T) -> T {
-        match self.0.get(native_id(row.id())) {
+        match self.0.get(&key_of(T::SUBJECT, row.id())) {
             Some(ops) => shown(row, ops),
             None => row,
         }
     }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// The items with a change, by their keys.
+    pub(crate) fn items(&self) -> HashSet<&str> {
+        self.0.keys().map(String::as_str).collect()
+    }
+
+    /// What the item with the key `item` says of its changes.
+    pub(crate) fn mark(&self, item: &str) -> Option<PendingMark> {
+        mark_of(self.0.get(item)?)
+    }
+
+    /// The provider's copy the oldest change of the item with the key `item` was made
+    /// from, where one may still arrive.
+    pub(crate) fn made_from(&self, item: &str) -> Option<T> {
+        let ops = self.0.get(item).filter(|ops| are_shown(ops))?;
+        let first = ops.iter().find(|op| op.state.is_open())?;
+        Some(first.change.as_ref()?.base.clone())
+    }
 }
 
-/// Every task that shows something of a change, as it is shown, with its
-/// account.
-pub(crate) fn changed_tasks(c: &Connection) -> DbResult<Vec<(String, Task)>> {
-    let mut items: Vec<Vec<Operation>> = Vec::new();
+/// Every item that shows something of a change, as it is shown, with its account and
+/// its container.
+pub(crate) fn changed_items<T: Waits>(c: &Connection) -> DbResult<Vec<(String, String, T)>> {
+    let mut items: Vec<Vec<Operation<Change<T>>>> = Vec::new();
     let mut at: HashMap<(String, String, String), usize> = HashMap::new();
-    for op in journal::of_every_list(c)? {
+    for op in journal::of_every_list::<Change<T>>(c)? {
         let key = (op.account.clone(), op.list.clone(), op.item.clone());
         let index = *at.entry(key).or_insert_with(|| {
             items.push(Vec::new());
@@ -1982,22 +2050,17 @@ pub(crate) fn changed_tasks(c: &Connection) -> DbResult<Vec<(String, Task)>> {
         });
         items[index].push(op);
     }
-    let mut tasks = Vec::new();
+    let mut changed = Vec::new();
     for ops in items {
-        let Some(Operation {
-            account,
-            list,
-            item,
-            ..
-        }) = ops.first()
-        else {
+        let Some(op) = ops.first() else {
             continue;
         };
-        if let Some(row) = task_row(c, account, list, item)? {
-            tasks.push((account.clone(), shown(row, &ops)));
+        let (account, list) = (op.account.clone(), op.list.clone());
+        if let Some(row) = T::row(c, &account, &list, &op.item)? {
+            changed.push((account, list, shown(row, &ops)));
         }
     }
-    Ok(tasks)
+    Ok(changed)
 }
 
 /// Whether an item with the changes `ops` shows those that may still arrive. A
@@ -2007,24 +2070,33 @@ fn are_shown<C>(ops: &[Operation<C>]) -> bool {
     ops.iter().any(|op| op.queued && op.state.is_open())
 }
 
-/// The item `row` as it is shown with its changes `ops`, the oldest first. The
-/// last one that is open says what will become of it; one that asks holds up all
-/// of them.
+/// What an item says of its changes `ops`, the oldest first. The last one that is
+/// open says what will become of it; one that asks holds up all of them.
+fn mark_of<C>(ops: &[Operation<C>]) -> Option<PendingMark> {
+    if !are_shown(ops) {
+        let refused = ops.iter().any(|op| op.state == OperationState::Refused);
+        return refused.then_some(PendingMark::NotSaved);
+    }
+    let open = || ops.iter().filter(|op| op.state.is_open());
+    let asks = open().find(|op| op.state == OperationState::Question);
+    let last = open().next_back()?;
+    let state = asks.map_or(last.state, |op| op.state);
+    pending_mark(last.kind, last.taken_back, state, last.unsure)
+}
+
+/// The item `row` as it is shown with its changes `ops`, the oldest first.
 fn shown<T: Waits>(row: T, ops: &[Operation<Change<T>>]) -> T {
-    let mark = if are_shown(ops) {
-        let open = || ops.iter().filter(|op| op.state.is_open());
-        let asks = open().find(|op| op.state == OperationState::Question);
-        open().next_back().and_then(|last| {
-            let state = asks.map_or(last.state, |op| op.state);
-            pending_mark(last.kind, last.taken_back, state, last.unsure)
-        })
-    } else if ops.iter().any(|op| op.state == OperationState::Refused) {
-        return row.marked(Some(PendingMark::NotSaved));
-    } else {
+    let Some(mark) = mark_of(ops) else {
         return row;
     };
-    let open = ops.iter().filter(|op| op.state.is_open());
-    open.fold(row, |row, op| T::laid(op, row)).marked(mark)
+    let row = match are_shown(ops) {
+        true => {
+            let open = ops.iter().filter(|op| op.state.is_open());
+            open.fold(row, |row, op| T::laid(op, row))
+        }
+        false => row,
+    };
+    row.marked(Some(mark))
 }
 
 impl Operation {

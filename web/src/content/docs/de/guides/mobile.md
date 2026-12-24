@@ -179,8 +179,8 @@ Aperio die Zeile an.
 
 ## Ausstehende Änderungen, wenn Aperio nicht offen ist
 
-Kommt eine Änderung an einer Aufgabe oder einem Kontakt gerade nicht beim
-Anbieter an, wartet sie auf dem Handy (siehe
+Kommt eine Änderung an einer Aufgabe, einem Termin oder einem Kontakt gerade
+nicht beim Anbieter an, wartet sie auf dem Handy (siehe
 [Aufgaben](/de/guides/tutorial/04-tasks/)). Verlässt du Aperio, geht es so
 weiter:
 

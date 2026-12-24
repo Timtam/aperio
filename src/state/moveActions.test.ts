@@ -233,7 +233,10 @@ describe('moveOrCopyEvent recurrence scope (§7.5)', () => {
 
   it('move + occurrence → create standalone, THEN EXDATE the source series', async () => {
     await moveOrCopyEvent(occurrence(), 'c2', 'move', 'occurrence');
-    const calls = invokeMock.mock.calls;
+    // What waits of the series arrives before the first of the two writes, but no
+    // deletion of it is taken back for one occurrence that leaves it.
+    const [settled, ...calls] = invokeMock.mock.calls;
+    expect(settled).toEqual(['settle_event', { id: 'e1', calendarId: 'c1', opened: null }]);
     expect(calls).toHaveLength(2);
     expect(calls[0][0]).toBe('create_event');
     expect(calls[0][1].request.recurrence).toBeNull();
@@ -445,6 +448,26 @@ describe('moveEventToDay (planner drag-and-drop)', () => {
     expect(newEnd.getTime() - newStart.getTime()).toBe(90 * 60 * 1000);
   });
 
+  it('lets a dragged event wait for its provider, and says how its save came back', async () => {
+    const plain = {
+      id: 'p1',
+      calendar_id: 'c1',
+      title: 'One-off',
+      start: '2026-06-15T09:00:00.000Z',
+      end: '2026-06-15T10:30:00.000Z',
+      recurrence: null,
+    } as unknown as CalendarEvent;
+    invokeMock.mockImplementation((_cmd: string, args: { event: object }) =>
+      Promise.resolve({ ...args.event, pending: 'not_sent' }),
+    );
+    const saved: CalendarEvent[] = [];
+    await moveEventToDay(plain, localKey(plain.start, 2), 'series', null, {
+      onSaved: (event) => saved.push(event),
+    });
+    expect(invokeMock.mock.calls[0][1]).toMatchObject({ before: plain, mayWait: true });
+    expect(saved.map((event) => event.pending)).toEqual(['not_sent']);
+  });
+
   it('same-day drop is a no-op', async () => {
     const plain = {
       id: 'p1',
@@ -463,7 +486,9 @@ describe('moveEventToDay (planner drag-and-drop)', () => {
     const target = localKey(occ.start, 3);
     const moved = await moveEventToDay(occ, target, 'occurrence');
     expect(moved).toBe(true);
-    const calls = invokeMock.mock.calls;
+    // What waits of the series arrives before the first of the two writes.
+    const [settled, ...calls] = invokeMock.mock.calls;
+    expect(settled).toEqual(['settle_event', { id: 'e1', calendarId: 'c1', opened: null }]);
     expect(calls).toHaveLength(2);
     expect(calls[0][0]).toBe('create_event');
     expect(calls[0][1].request.calendar_id).toBe('c1'); // same calendar
@@ -512,7 +537,8 @@ describe('moveEventToDay (planner drag-and-drop)', () => {
       organized_elsewhere: true,
     } as unknown as CalendarEvent;
     await moveEventToDay(occ, localKey(occ.start, 3), 'occurrence');
-    const request = invokeMock.mock.calls[0][1].request;
+    const created = invokeMock.mock.calls.find(([cmd]) => cmd === 'create_event');
+    const request = created?.[1].request;
     expect(request.organizer).toBe('boss@example.com');
     expect(request.organized_elsewhere).toBe(true);
     // A copy never asks the provider to invite anyone (checked 2026-11-30:
@@ -748,12 +774,19 @@ describe('moving a whole series (dragged with the whole-series scope)', () => {
     const saved: CalendarEvent[] = [];
     expect(
       await moveEventToDay(occ, localKey(occ.start, 1), 'series', null, {
-        onSeriesSaved: (event) => saved.push(event),
+        onSaved: (event) => saved.push(event),
       }),
     ).toBe(true);
     expect(saved.map((event) => event.deletions_not_restored)).toEqual([
       ['2026-07-14T07:00:00.000Z'],
     ]);
+  });
+
+  it('lets a dragged series wait, measured against the series as it is stored', async () => {
+    const occ = occurrenceOf(master, '2026-07-06T07:00:00.000Z');
+    await moveEventToDay(occ, localKey(occ.start, 1), 'series');
+    const sent = invokeMock.mock.calls.find(([cmd]) => cmd === 'update_event');
+    expect(sent?.[1]).toMatchObject({ before: master, mayWait: true });
   });
 
   it("sends the question's yes with the series' write only (250)", async () => {

@@ -2,6 +2,7 @@
 import type { AttendeeResponse } from "./AttendeeResponse";
 import type { ColorLabelId } from "./ColorLabelId";
 import type { EventRecurrence } from "./EventRecurrence";
+import type { PendingMark } from "./PendingMark";
 import type { Reminder } from "./Reminder";
 import type { SoundConfig } from "./SoundConfig";
 import type { WriteError } from "./WriteError";
@@ -319,4 +320,9 @@ scheduling_silenced?: boolean,
  * everywhere else, and on calendars that do not offer it
  * ([`Calendar::invites_by_file`]).
  */
-invites_by_file?: boolean, };
+invites_by_file?: boolean, 
+/**
+ * Transient read-only: a change of this event has not reached its provider, as
+ * [`Task::pending`]. On a series it goes for every occurrence shown of it.
+ */
+pending?: PendingMark | null, };

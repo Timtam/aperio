@@ -305,6 +305,24 @@ impl CalendarFeature for MicrosoftGraphAdapter {
             .map_err(to_write_error)
     }
 
+    /// Only an event that does not repeat, as every row of a calendar's read is
+    /// here: Graph hands out each occurrence as an event of its own. Beside the
+    /// head of a series it may hold changed occurrences this does not read.
+    async fn get_series_rows(&self, event: &Event) -> CoreResult<Vec<Event>> {
+        let of_a_series =
+            || CoreError::Unsupported("the changed occurrences of a series are not read".into());
+        if event.recurrence.is_some() {
+            return Err(of_a_series());
+        }
+        let now = api::event_now(&self.state, &event.calendar_id, &event.id)
+            .await
+            .map_err(to_core_error)?;
+        match now {
+            Some(row) if row.recurrence.is_some() => Err(of_a_series()),
+            row => Ok(row.into_iter().collect()),
+        }
+    }
+
     async fn delete_event(&self, event: &ItemRef, send_cancellations: bool) -> CoreResult<()> {
         let event_id = event.id.as_str();
         // Graph's event-id is mailbox-wide unique — no calendar
@@ -771,6 +789,15 @@ mod delta_tests {
     use chrono::TimeZone;
     use mockito::{Matcher, Server};
 
+    /// The event `ev-1` as Graph gives it.
+    const SINGLE: &str = r#"{
+        "id": "ev-1",
+        "subject": "Moved",
+        "isAllDay": false,
+        "start": {"dateTime": "2026-05-25T10:00:00", "timeZone": "UTC"},
+        "end":   {"dateTime": "2026-05-25T10:30:00", "timeZone": "UTC"}
+    }"#;
+
     /// A series head, cut short: what splitting a series writes.
     fn truncated_master() -> Event {
         Event {
@@ -783,6 +810,7 @@ mod delta_tests {
             clear_end_zone: false,
             zone_changed: false,
             end_zone_changed: false,
+            pending: None,
             zones_read_only: false,
             organized_elsewhere: false,
             id: "ev-1".into(),
@@ -827,10 +855,10 @@ mod delta_tests {
     #[tokio::test]
     async fn an_update_graph_turned_down_is_a_refusal() {
         let mut server = Server::new_async().await;
-        // The read before the write may fail; it is only for the body.
         let _get = server
             .mock("GET", "/me/events/ev-1")
-            .with_status(404)
+            .with_status(200)
+            .with_body(SINGLE)
             .create_async()
             .await;
         let _patch = server
@@ -858,7 +886,8 @@ mod delta_tests {
         let mut server = Server::new_async().await;
         let _get = server
             .mock("GET", "/me/events/ev-1")
-            .with_status(404)
+            .with_status(200)
+            .with_body(SINGLE)
             .create_async()
             .await;
         let _patch = server
@@ -931,6 +960,48 @@ mod delta_tests {
             .unwrap_err();
         assert!(err.is_provider_busy(), "{err:?}");
         patch.assert_async().await;
+    }
+
+    /// An event that does not repeat is read alone, as its calendar's read gives
+    /// it. A series is not: its changed occurrences would be missing.
+    #[tokio::test]
+    async fn one_event_is_read_again_and_a_series_is_not() {
+        let repeating = SINGLE.replace(
+            "\"isAllDay\": false,",
+            r#""isAllDay": false, "type": "seriesMaster",
+            "recurrence": {
+                "pattern": {"type": "weekly", "interval": 1, "daysOfWeek": ["monday"]},
+                "range": {"type": "noEnd", "startDate": "2026-05-25"}
+            },"#,
+        );
+        let asked = Event {
+            recurrence: None,
+            ..truncated_master()
+        };
+        for (body, read) in [(SINGLE, true), (repeating.as_str(), false)] {
+            let mut server = Server::new_async().await;
+            let _get = server
+                .mock("GET", "/me/events/ev-1")
+                .with_status(200)
+                .with_body(body)
+                .create_async()
+                .await;
+            let rows = adapter_for(&server).get_series_rows(&asked).await;
+            match rows {
+                Ok(rows) if read => {
+                    let [row] = rows.as_slice() else {
+                        panic!("one row: {rows:?}");
+                    };
+                    assert_eq!((row.title.as_str(), row.id.as_str()), ("Moved", "ev-1"));
+                    assert_eq!(row.calendar_id, asked.calendar_id);
+                }
+                Err(CoreError::Unsupported(_)) if !read => {}
+                other => panic!("{other:?}"),
+            }
+            let (adapter, series) = (adapter_for(&server), truncated_master());
+            let series = adapter.get_series_rows(&series).await;
+            assert!(matches!(series, Err(CoreError::Unsupported(_))));
+        }
     }
 
     /// A 503 with `Retry-After` is busy where the request writes nothing,
@@ -1066,7 +1137,8 @@ mod delta_tests {
         let mut server = Server::new_async().await;
         let _get = server
             .mock("GET", "/me/events/ev-1")
-            .with_status(404)
+            .with_status(200)
+            .with_body(SINGLE)
             .create_async()
             .await;
         let _write = server

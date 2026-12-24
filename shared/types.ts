@@ -71,6 +71,7 @@ export type { TaskField } from './generated/TaskField';
 export type { Contact } from './generated/Contact';
 export type { ContactAddress } from './generated/ContactAddress';
 export type { ContactField } from './generated/ContactField';
+export type { EventPart } from './generated/EventPart';
 export type { GroupMember } from './generated/GroupMember';
 export type { WireContactValue } from './generated/WireContactValue';
 

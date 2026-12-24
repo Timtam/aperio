@@ -1,17 +1,17 @@
 import type { ReactElement } from 'react';
 import { StyleSheet, Text } from 'react-native';
-import { pendingGlyph, type Contact, type Task } from '@aperio/shared';
+import { pendingGlyph, type CalendarEvent, type Contact, type Task } from '@aperio/shared';
 
 /**
- * The visible mark of a task or contact whose change has not arrived, inside the
- * `Text` of its title and before it, where a long title does not cut it off;
- * nothing for any other. A screen reader hears it in the row's name
+ * The visible mark of a task, contact or event whose change has not arrived,
+ * inside the `Text` of its title and before it, where a long title does not cut
+ * it off; nothing for any other. A screen reader hears it in the row's name
  * (`pendingSuffix`).
  */
 export function PendingGlyph({
   item,
 }: {
-  item: Pick<Task | Contact, 'pending'>;
+  item: Pick<Task | Contact | CalendarEvent, 'pending'>;
 }): ReactElement | null {
   const glyph = pendingGlyph(item);
   if (glyph == null) return null;

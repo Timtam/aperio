@@ -1081,7 +1081,8 @@ async fn the_list_follows_what_a_run_reads() {
             f.board.elsewhere("t1", |t| t.title = "Once more".into());
         }
         let adapters = f.operations.adapters(ACC);
-        let read = f.operations.look::<Task>(&adapters, ACC, LIST).await;
+        let op = f.journal().remove(0);
+        let read = f.operations.look(&adapters, &op).await;
         assert!(read.unwrap());
         assert_eq!(f.told.list_changed(), told);
     }

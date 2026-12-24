@@ -114,10 +114,10 @@ async function dropOn20May(landed: string, back?: string[], fail?: Error) {
       _calendar: unknown,
       options: {
         onLanded?: (start: string) => void;
-        onSeriesSaved?: (saved: { deletions_not_restored?: string[] }) => void;
+        onSaved?: (saved: { deletions_not_restored?: string[] }) => void;
       },
     ) => {
-      if (back) options.onSeriesSaved?.({ deletions_not_restored: back });
+      if (back) options.onSaved?.({ deletions_not_restored: back });
       options.onLanded?.(landed);
       if (fail) throw fail;
       return true;

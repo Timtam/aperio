@@ -22,6 +22,7 @@ pub mod day_parts;
 pub mod day_start;
 pub mod error;
 pub mod event_anchor;
+pub mod event_change;
 pub mod event_diff;
 pub mod event_group;
 pub mod event_group_fold;

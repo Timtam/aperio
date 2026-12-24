@@ -449,12 +449,19 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
     previousCalendarId: string | null,
   ): Promise<string>;
   /** Delete an event. `calendarId` is routing-only (null → local);
-   *  `sendCancellations` (external only) defaults to false. */
-  deleteEvent(
+   *  `sendCancellations` (external only) defaults to false. With `mayWait` a
+   *  deletion its provider cannot take now is kept: then the event as it is
+   *  shown until it arrived, as JSON, and `null` where it is gone. */
+  deleteEventJson(
     id: string,
     calendarId: string | null,
     sendCancellations: boolean | null,
-  ): Promise<void>;
+    mayWait: boolean,
+  ): Promise<string | null>;
+  /** What waits of an event or series arrives now, before the first of several
+   *  writes that build on one another. `openedJson` is the series as the editor
+   *  opened it, where its parts are made from that. */
+  settleEvent(id: string, calendarId: string, openedJson: string | null): Promise<void>;
   /** Exclude ONE occurrence of a recurring event (append its RFC-3339 instant to
    *  the master's EXDATE) — the "this occurrence only" delete/edit primitive.
    *  `calendarId` routes (a calendar no account claims is local).

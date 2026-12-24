@@ -306,6 +306,8 @@ export default function PendingChangesScreen({
     const { item_id: id, list_id: listId } = change;
     if (pendingSubject(change) === 'contact') {
       navigation.navigate('ContactEditor', { contactId: id, listId });
+    } else if (pendingSubject(change) === 'event') {
+      navigation.navigate('EventEditor', { eventId: id, calendarId: listId });
     } else {
       navigation.navigate('TaskEditor', { taskId: id, listId });
     }

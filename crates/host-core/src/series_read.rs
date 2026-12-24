@@ -49,6 +49,9 @@ pub struct WholeSeries {
 /// is read whole from the provider ([`cal_core::CalendarFeature::get_series_rows`]).
 /// Its head is then the one stored, not the copy the cache or the caller held.
 ///
+/// An event whose repeat still waits for its provider is a series as well: its head
+/// comes as it stands there, without one.
+///
 /// A read that fails, and a provider that cannot read a series, is an error,
 /// never the cache's rows.
 pub(crate) async fn stored_series(
@@ -66,16 +69,18 @@ pub(crate) async fn stored_series(
     };
     let cached = cache
         .read_event(&account, &event.calendar_id, &event.id)
-        .map_err(|err| cal_core::Error::internal(err.to_string()))?
-        .filter(|cached| cached.recurrence.is_some());
-    // The series under the id the cache knows it by now.
+        .map_err(|err| cal_core::Error::internal(err.to_string()))?;
+    // Under the id the cache knows it by now, and as the series its provider has: one
+    // that hands out no series as one reads an event without a repeat.
     let probe = match &cached {
         Some(row) => Event {
             id: row.id.clone(),
+            recurrence: row.recurrence.clone(),
             ..event.clone()
         },
         None => event.clone(),
     };
+    let cached = cached.filter(|row| row.recurrence.is_some());
     let rows = series_rows(registry, cache, &probe.calendar_id, &probe.id)?;
     if trust == Trust::CompleteCache && rows.reach == SeriesReach::Complete {
         return Ok((cached.unwrap_or(event), rows.rows));
@@ -87,12 +92,13 @@ pub(crate) async fn stored_series(
     let (heads, occurrences): (Vec<Event>, Vec<Event>) = read
         .into_iter()
         .partition(|row| !row.id.contains(OVERRIDE_ID_MARKER));
-    let head = heads
-        .into_iter()
-        .find(|row| row.recurrence.is_some())
-        .ok_or_else(|| {
-            cal_core::Error::NotFound(format!("the series '{}' is not at the provider", probe.id))
-        })?;
+    let repeats = |row: &Event| {
+        let shown = || cache.shown_event(&account, row.clone());
+        row.recurrence.is_some() || shown().is_ok_and(|event| event.recurrence.is_some())
+    };
+    let head = heads.into_iter().find(repeats).ok_or_else(|| {
+        cal_core::Error::NotFound(format!("the series '{}' is not at the provider", probe.id))
+    })?;
     Ok((head, occurrences))
 }
 

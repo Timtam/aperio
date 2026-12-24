@@ -58,6 +58,7 @@ import {
   queryFreeBusy,
   setEventColor,
   setEventLocalReminders,
+  settleEvent,
   updateEvent as apiUpdateEvent,
 } from '../api/client';
 import type { CalendarEvent, FreeBusy, FreeBusySlot, ImportedEvent } from '../api/types';
@@ -73,7 +74,6 @@ import {
   prefillTarget,
   deletionsNotRestoredSentence,
   lastLookMissedSentence,
-  withDeletionsNotRestored,
   eventWriteErrorMessage,
   eventWriteFailureReason,
   exceptionsLossOf,
@@ -83,6 +83,8 @@ import {
   pickerMisreadsRule,
   planCarry,
   groupHolding,
+  isUngrouped,
+  pendingEditorNote,
   onSavedEventIdChange,
   savedSeriesKeys,
   type SavedEventIdChange,
@@ -138,6 +140,11 @@ import { useCancellationChoice } from '../state/useCancellationChoice';
 import { useCalendarOwnAddress } from '../state/useCalendarOwnAddress';
 import { useHeldOnImport } from '../state/useHeldOnImport';
 import { useViewState } from '../state/viewStateContext';
+import {
+  deletedOrWaiting,
+  followingDeletedOrWaiting,
+  withWaiting,
+} from '../state/waitingWords';
 import { AttendeePicker } from './AttendeePicker';
 import { ConfirmDialog } from './ConfirmDialog';
 import { DeleteEventConfirm } from './DeleteEventConfirm';
@@ -286,7 +293,6 @@ import {
   seriesZoneOf,
   tailSeriesFor,
   TailShiftRefusedError,
-  thisAndFutureDeletedKey,
   wireInstant,
   writeSeriesSplit,
 } from '@aperio/shared';
@@ -3470,6 +3476,7 @@ export function EventDialog({
             // calendar's account offline, say — then leaves the series whole,
             // where skipping first would have lost the occurrence.
             const occIso = occurrenceWriteKind.occurrence;
+            await settleEvent(seriesId, event.calendar_id);
             {
               const created = await apiCreateEvent({
                 calendar_id: form.calendarId,
@@ -3813,6 +3820,7 @@ export function EventDialog({
                 ),
                 () => writeSeriesSplit(
                   {
+                    settle: () => settleEvent(master.id, master.calendar_id, opened),
                     createTail: () =>
                       apiCreateEvent(
                         {
@@ -4303,6 +4311,12 @@ export function EventDialog({
             !!updated.recurrence?.rrule
               ? { occurrence_shift_minutes: zoneShift }
               : {};
+          // A whole event in its place can wait for its provider, unless
+          // something is asked after the save that needs it to have arrived.
+          const mayWait =
+            wholeFromCut == null &&
+            !movesCalendar &&
+            (await isUngrouped(loadedSeries, eventGroupsForEvents));
           const saved = await wait(
             form.calendarId !== event.calendar_id &&
               movesInSteps(
@@ -4332,6 +4346,7 @@ export function EventDialog({
                     },
                     seriesLink,
                   ),
+                  mayWait,
                 },
               ),
           );
@@ -4443,14 +4458,13 @@ export function EventDialog({
             });
             return;
           }
-          announce(
-            t(
-              wholeFromCut
-                ? 'dialogs.event.thisAndFutureUpdatedWhole'
-                : 'dialogs.event.updated',
-              { title: trimmedTitle },
-            ),
+          const said = t(
+            wholeFromCut
+              ? 'dialogs.event.thisAndFutureUpdatedWhole'
+              : 'dialogs.event.updated',
+            { title: trimmedTitle },
           );
+          announce(await withWaiting(said, [saved], t));
           carriedToGroup = await carry();
         } else {
           // Whether the calendar holds it already decides whether it keeps
@@ -4680,12 +4694,13 @@ export function EventDialog({
       setSubmitting(true);
       try {
         const seriesId = seriesIdOf(event);
-        await deleteEventByUser(seriesId, event.calendar_id, sendCancellations);
-        announce(
-          sendCancellations
-            ? t('dialogs.event.meetingCancelled', { title: event.title })
-            : t('dialogs.event.deleted', { title: event.title }),
-        );
+        const kept = await deleteEventByUser(seriesId, event.calendar_id, sendCancellations, {
+          mayWait: true,
+        });
+        const said = sendCancellations
+          ? t('dialogs.event.meetingCancelled', { title: event.title })
+          : t('dialogs.event.deleted', { title: event.title });
+        announce(await deletedOrWaiting(said, kept, t));
         onClose();
       } catch (err) {
         // In words, including a provider's refusal, a fact of the core
@@ -4744,28 +4759,9 @@ export function EventDialog({
       setError(null);
       setSubmitting(true);
       try {
-        // At the first occurrence there is nothing to keep, and the whole
-        // series goes; the sentence says which (decision 118).
-        // Its cut can bring deleted occurrences back too (253): any that could
-        // not be deleted again are said with it.
-        const cut: { back?: readonly string[] } = {};
-        const outcome = await deleteThisAndFuture(
-          event,
-          occIso,
-          sendCancellations,
-          (saved) => {
-            cut.back = saved.deletions_not_restored;
-          },
-        );
+        const done = await deleteThisAndFuture(event, occIso, sendCancellations);
         announce(
-          withDeletionsNotRestored(
-            t(thisAndFutureDeletedKey(outcome, sendCancellations), {
-              title: event.title,
-            }),
-            cut.back,
-            i18n.language,
-            t,
-          ),
+          await followingDeletedOrWaiting(done, event.title, sendCancellations, t, i18n.language),
         );
         onClose();
       } catch (err) {
@@ -4888,6 +4884,7 @@ export function EventDialog({
     : initialScope != null
       ? t(SCOPE_TITLE_KEY[editScope])
       : t('dialogs.event.editTitle');
+  const pendingNote = event && pendingEditorNote(t, event, 'event');
 
   // Birthday events (DESIGN.md §10.3) are synthesised from
   // contacts. The full edit form would let the user type into
@@ -5050,6 +5047,9 @@ export function EventDialog({
       dismissOnBackdrop={false}
     >
       <form onSubmit={onSubmit} className="form">
+        {/* A change of it that has not arrived, before the first field and the
+            first stop in the dialog, so it is heard on open. */}
+        {pendingNote && <FocusableNote className="form__hint">{pendingNote}</FocusableNote>}
         {/* Why the fields below cannot be changed, before the first of them,
             and the first stop in the dialog. */}
         {locked && (

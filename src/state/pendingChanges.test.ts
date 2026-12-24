@@ -24,6 +24,8 @@ import {
   retriedSentence,
   settingsBadge,
   standsNowSentence,
+  type CalendarEvent,
+  type EventPart,
   type PendingAccount,
   type PendingChange,
   type PendingChanges,
@@ -33,7 +35,15 @@ import {
   type Task,
 } from '@aperio/shared';
 import i18n from '../i18n';
-import { aChange, aContact, aContactEdit, anEdit, aTask } from '../testing/pendingChanges';
+import {
+  aChange,
+  aContact,
+  aContactEdit,
+  anEdit,
+  anEvent,
+  anEventEdit,
+  aTask,
+} from '../testing/pendingChanges';
 
 /** The words of the pending changes (`shared/pendingChanges.ts`), in German as
  *  both devices say them. */
@@ -45,6 +55,8 @@ const KINDS = [
   'turn_record',
   'edit_contact',
   'delete_contact',
+  'edit_event',
+  'delete_event',
 ] as const;
 const NEWS = ['landed', 'question', 'refused', 'given_up'] as const;
 const t = i18n.getFixedT('de') as PendingWords['t'];
@@ -67,7 +79,7 @@ const google = (over: Partial<PendingAccount> = {}): PendingAccount => ({
   ...over,
 });
 
-describe('a task or contact with a pending change', () => {
+describe('a task, contact or event with a pending change', () => {
   it('says so after its name, and shows a mark', () => {
     const marks: [PendingMark, string, string][] = [
       ['not_sent', ', noch nicht gesendet', '⇡'],
@@ -94,6 +106,7 @@ describe('a task or contact with a pending change', () => {
     for (const pending of [...marks, 'not_saved'] as const) {
       expect(pendingEditorNote(t, { pending }, 'task')).toMatch(/Aufgabe.*\.$/);
       expect(pendingEditorNote(t, { pending }, 'contact')).toMatch(/Kontakt.*\.$/);
+      expect(pendingEditorNote(t, { pending }, 'event')).toMatch(/Termin.*\.$/);
     }
     expect(pendingEditorNote(t, { pending: null }, 'task')).toBeNull();
   });
@@ -409,6 +422,8 @@ describe('an entry of the list', () => {
     expect(can({ state: 'landed', kind: 'delete_task' })).toEqual([]);
     expect(can({ state: 'landed', kind: 'edit_contact' })).toEqual(['open']);
     expect(can({ state: 'landed', kind: 'delete_contact' })).toEqual([]);
+    expect(can({ state: 'landed', kind: 'edit_event' })).toEqual(['open']);
+    expect(can({ state: 'landed', kind: 'delete_event' })).toEqual([]);
     // The task it knows is the completed one, not what is created.
     expect(can({ state: 'landed', kind: 'next_turn' })).toEqual([]);
     expect(can({ state: 'refused', kind: 'turn_record' })).toEqual(['discard', 'retry']);
@@ -655,6 +670,72 @@ describe('what a change changes', () => {
     expect(pendingStateText(deletion, google(), words)).toContain('trotzdem gelöscht');
   });
 
+  it('says of an event what its editor calls it', () => {
+    const what = anEventEdit({
+      after: anEvent({
+        title: 'Kieferorthopäde',
+        location: ' Praxis ',
+        description: 'Karte mitnehmen',
+        reminders: [{ kind: { type: 'relative', minutes_before: 15 } }],
+        color_label: 'c1',
+      } as Partial<CalendarEvent>),
+      fields: ['title', 'location', 'description', 'reminders', 'color'],
+    });
+    expect(pendingParts(aChange({ kind: 'edit_event', what }), words)).toEqual([
+      'Titel: vorher „Zahnarzt“, neu „Kieferorthopäde“.',
+      'Ort: vorher nichts, neu „Praxis“.',
+      'Beschreibung: vorher nichts, neu „Karte mitnehmen“.',
+      'Erinnerungen: vorher nichts, neu 15 Minuten vor Beginn.',
+      'Farb-Label: geändert.',
+    ]);
+  });
+
+  it('says when an event takes place, and how often', () => {
+    const moved = (over: Partial<CalendarEvent>, fields: EventPart[] = ['time']) => {
+      const what = anEventEdit({ after: anEvent(over), fields });
+      return pendingParts(aChange({ kind: 'edit_event', what }), words);
+    };
+    const was = 'Zeit: vorher Tag 2026-12-24, 09:30 bis 10:30, neu';
+    const day = (date: number) => new Date(2026, 11, date).toISOString();
+    expect(moved({ end: new Date(2026, 11, 24, 11, 0).toISOString() })).toEqual([
+      `${was} Tag 2026-12-24, 09:30 bis 11:00.`,
+    ]);
+    expect(moved({ end: new Date(2026, 11, 25, 1, 0).toISOString() })).toEqual([
+      `${was} Tag 2026-12-24, 09:30 bis Tag 2026-12-25, 01:00.`,
+    ]);
+    expect(moved({ end: day(25) })).toEqual([
+      `${was} Tag 2026-12-24, 09:30 bis Tag 2026-12-25, 00:00.`,
+    ]);
+    expect(moved({ all_day: true, start: day(24), end: day(25) })).toEqual([
+      `${was} Tag 2026-12-24.`,
+    ]);
+    expect(moved({ all_day: true, start: day(24), end: day(27) })).toEqual([
+      `${was} Tag 2026-12-24 bis Tag 2026-12-26.`,
+    ]);
+    const weekly = { rrule: 'FREQ=WEEKLY;BYDAY=TH', exceptions: [] };
+    const [said] = moved({ recurrence: weekly, tzid: 'Europe/Berlin' }, ['repeat']);
+    expect(said).toMatch(/^Wiederholung: vorher nichts, neu .*Donnerstag.*\.$/);
+  });
+
+  it('of an event somebody was invited to meanwhile asks with their names', () => {
+    const guests = ['ada@example.com', 'Bob <bob@example.com>'];
+    const theirs = anEvent({ attendees: guests });
+    const what = anEventEdit({ theirs, their_fields: ['attendees'], can_keep_mine: true });
+    const asks = aChange({ kind: 'edit_event', state: 'question', what });
+    expect(pendingStateText(asks, google(), words)).toBe(
+      'Seit du gespeichert hast, wurde zu „Zahnarzt“ jemand eingeladen: ada@example.com und ' +
+        'Bob <bob@example.com>. Sendest du deine Änderung, kann der Anbieter die Teilnehmer ' +
+        'benachrichtigen. Was soll gelten?',
+    );
+    // Guests of before are no news, and a deletion asks as any other does.
+    const before = anEvent({ attendees: [guests[0]] });
+    const known = aChange({ ...asks, what: { ...what, before } });
+    expect(pendingStateText(known, google(), words)).toMatch(/passt nicht zusammen/);
+    const gone = anEventEdit({ after: null, fields: [], theirs, their_fields: ['attendees'] });
+    const deletion = aChange({ kind: 'delete_event', state: 'question', what: gone });
+    expect(pendingStateText(deletion, google(), words)).toContain('trotzdem gelöscht');
+  });
+
   it('of a task to be created says its days', () => {
     const creates = (over: Partial<Task>) => {
       const what = anEdit({ after: aTask(over), fields: [] });
@@ -699,6 +780,8 @@ describe('what the buttons say', () => {
     expect(choices('next_turn')).toEqual({ mine: 'Trotzdem anlegen', theirs: 'Nicht anlegen' });
     expect(choices('edit_contact')).toEqual(choices('edit_task'));
     expect(choices('delete_contact')).toEqual(choices('delete_task'));
+    expect(choices('edit_event')).toEqual(choices('edit_task'));
+    expect(choices('delete_event')).toEqual(choices('delete_task'));
   });
 
   it('says where a change stands after you sent it, or that it is gone', () => {

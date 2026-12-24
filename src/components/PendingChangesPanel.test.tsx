@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import type { PendingAccount, PendingChange, PendingChanges, Task } from '@aperio/shared';
-import { aChange, aContact, anEdit, aTask } from '../testing/pendingChanges';
+import { aChange, aContact, anEdit, anEvent, aTask } from '../testing/pendingChanges';
 
 /** The page of the pending changes: what its list says, what its buttons do,
  *  and where the focus goes when the list changes under it. */
@@ -19,6 +19,7 @@ const host = vi.hoisted(() => ({
   reads: [] as Promise<unknown>[],
   tasks: [] as unknown[],
   contacts: [] as unknown[],
+  event: null as unknown,
   calls: [] as unknown[][],
   changed: (() => {}) as () => void,
 }));
@@ -48,6 +49,8 @@ vi.mock('../api/client', () => {
     getTaskById: () => Promise.resolve(null),
     getTasks: () => Promise.resolve(host.tasks),
     getContacts: () => Promise.resolve(host.contacts),
+    getEventById: (id: string, calendar: string) =>
+      Promise.resolve(`${calendar}/${id}` === 'cal-1/event-1' ? host.event : null),
   };
 });
 vi.mock('@tauri-apps/api/event', () => ({
@@ -67,8 +70,9 @@ vi.mock('../state/taskCascadeContext', () => ({
 }));
 const openTaskDialog = vi.fn();
 const openContactDialog = vi.fn();
+const openEventDialog = vi.fn();
 vi.mock('../state/dialogStateContext', () => ({
-  useDialogState: () => ({ openContactDialog, openTaskDialog }),
+  useDialogState: () => ({ openContactDialog, openEventDialog, openTaskDialog }),
 }));
 
 import { PendingChangesPanel } from './PendingChangesPanel';
@@ -94,9 +98,11 @@ beforeEach(() => {
   host.answer = true;
   host.tasks = [];
   host.contacts = [];
+  host.event = null;
   host.calls = [];
   announce.mockClear();
   openContactDialog.mockClear();
+  openEventDialog.mockClear();
   openTaskDialog.mockClear();
 });
 afterEach(() => {
@@ -342,6 +348,20 @@ describe('PendingChangesPanel', () => {
     host.contacts = [aContact({ id: 'other' }), aContact({ notes: 'Turin' })];
     await press('Kontakt öffnen');
     expect(openContactDialog).toHaveBeenCalledWith(host.contacts[1]);
+    expect(openTaskDialog).not.toHaveBeenCalled();
+  });
+
+  it('opens the event as it stands now', async () => {
+    host.list = listOf(aChange({ kind: 'edit_event' }));
+    render(<PendingChangesPanel />);
+    await listbox();
+    await press('Termin öffnen');
+    expect(announce).toHaveBeenLastCalledWith(
+      expect.stringMatching(/^Aperio findet „Zahnarzt“ nicht\./),
+    );
+    host.event = anEvent({ location: 'Praxis' });
+    await press('Termin öffnen');
+    expect(openEventDialog).toHaveBeenCalledWith(host.event);
     expect(openTaskDialog).not.toHaveBeenCalled();
   });
 

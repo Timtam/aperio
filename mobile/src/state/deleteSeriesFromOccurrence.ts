@@ -1,10 +1,10 @@
 import {
+  type FollowingDeleted,
   goneFields,
   planSeriesSplit,
   readGoneOccurrences,
   readSeriesRows,
   seriesIdOf,
-  type SeriesDeleteOutcome,
 } from '@aperio/shared';
 
 import {
@@ -51,8 +51,7 @@ export async function deleteThisAndFuture(
   ev: CalendarEvent,
   occurrenceIso: string,
   sendCancellations: boolean,
-  onSeriesSaved?: (saved: CalendarEvent) => void,
-): Promise<SeriesDeleteOutcome> {
+): Promise<FollowingDeleted<CalendarEvent>> {
   const seriesId = seriesIdOf(ev);
   const master = await getEventById(seriesId, ev.calendar_id);
   if (master == null) {
@@ -61,10 +60,15 @@ export async function deleteThisAndFuture(
         'no changes were made.',
     );
   }
-  if (!master.recurrence?.rrule) {
-    await deleteEventByUser(seriesId, ev.calendar_id, sendCancellations);
-    return 'deleted';
-  }
+  const deleteWhole = async (): Promise<FollowingDeleted<CalendarEvent>> => ({
+    outcome: 'deleted',
+    shown: await deleteEventByUser(seriesId, ev.calendar_id, sendCancellations, {
+      mayWait: true,
+    }),
+  });
+  // Where the whole series is to be deleted already, a cut would keep its start. One
+  // whose deletion you are asked about is not decided here: the host refuses the cut.
+  if (!master.recurrence?.rrule || master.pending === 'deleting') return deleteWhole();
   // With the rows the provider keeps for single occurrences (decision 125).
   // Mirrors the desktop.
   const { rows } = await readSeriesRows(master, getSeriesRows);
@@ -75,10 +79,7 @@ export async function deleteThisAndFuture(
         'no changes were made.',
     );
   }
-  if (plan.kind === 'whole') {
-    await deleteEventByUser(seriesId, ev.calendar_id, sendCancellations);
-    return 'deleted';
-  }
+  if (plan.kind === 'whole') return deleteWhole();
   // A series invited by file: the changed occurrences the cut takes, read
   // before it as a send reads them. Mirrors the desktop.
   const byFile = master.invites_by_file === true && master.attendees.length > 0;
@@ -100,9 +101,6 @@ export async function deleteThisAndFuture(
     // (CalDAV/iCloud + Google) so it doesn't survive as a ghost occurrence.
     truncate_tail_overrides: true,
   });
-  // The cut as the provider saved it: deleted occurrences it brought back and
-  // could not delete again ride on it (decision 253), for the caller to say.
-  onSeriesSaved?.(saved);
   // A series invited by file: the guests hear of the shorter series by an
   // update, whose file ends it where it now ends (stage 7). Mirrors the
   // desktop.
@@ -111,5 +109,5 @@ export async function deleteThisAndFuture(
     // in the same send. Mirrors the desktop.
     offerInvitationSend({ event: saved, offer: 'update', ...goneFields(gone) });
   }
-  return 'truncated';
+  return { outcome: 'truncated', shown: null, back: saved.deletions_not_restored };
 }

@@ -240,6 +240,7 @@ import {
   getSeriesRows,
   getWholeSeries,
   listCalendars,
+  settleEvent,
   updateEvent,
 } from '../api/calendar';
 import { listColorLabels } from '../api/colorLabels';
@@ -251,6 +252,8 @@ import {
   openedWithLink,
   planCarry,
   groupHolding,
+  isUngrouped,
+  pendingEditorNote,
   onSavedEventIdChange,
   savedSeriesKeys,
   type SavedEventIdChange,
@@ -302,6 +305,7 @@ import { stepWriteWait, waitForRead } from '../state/stepWriteWait';
 import { writeLastUsedCalendar } from '../state/lastUsedCalendar';
 import { useCalendarDefaultReminders } from '../state/useCalendarDefaultReminders';
 import { useSoundPref } from '../state/useSoundPref';
+import { withWaiting } from '../state/waitingWords';
 import { useTheme, useThemedStyles, type ThemeColors } from '../theme';
 import { showSaid } from '../a11y/said';
 import {
@@ -2755,6 +2759,7 @@ export default function EventEditorModal({
         // The copy comes FIRST, as in the move: a create that fails — another
         // calendar's account offline, say — then leaves the series whole,
         // where skipping first would have lost the occurrence.
+        await settleEvent(occurrenceWriteKind.seriesId, original.calendar_id);
         const created = await createEvent({
           calendar_id: calId,
           title: trimmedTitle,
@@ -3066,6 +3071,7 @@ export default function EventEditorModal({
             ),
             () => writeSeriesSplit(
               {
+                settle: () => settleEvent(original.id, original.calendar_id, opened),
                 createTail: () =>
                   createEvent(
                     {
@@ -3519,6 +3525,13 @@ export default function EventEditorModal({
           !!sent.recurrence?.rrule
             ? { occurrence_shift_minutes: zoneShift }
             : {};
+        // A whole event in its place can wait for its provider, unless
+        // something is asked after the save that needs it to have arrived.
+        // Mirrors the desktop.
+        const mayWait =
+          wholeFromCut === null &&
+          !movesCalendar &&
+          (await isUngrouped(original, eventGroupsForEvents));
         const updated = await stepWriteWait(
           calId !== original.calendar_id &&
             movesInSteps(
@@ -3542,6 +3555,7 @@ export default function EventEditorModal({
               {
                 changed: moved?.changed,
                 before: openedWithLink(original, linkedRef.current),
+                mayWait,
               },
             ),
         );
@@ -3626,14 +3640,13 @@ export default function EventEditorModal({
           });
           return;
         }
-        AccessibilityInfo.announceForAccessibility(
-          t(
-            wholeFromCut
-              ? 'dialogs.event.thisAndFutureUpdatedWhole'
-              : 'dialogs.event.updated',
-            { title: updated.title },
-          ),
+        const said = t(
+          wholeFromCut
+            ? 'dialogs.event.thisAndFutureUpdatedWhole'
+            : 'dialogs.event.updated',
+          { title: updated.title },
         );
+        AccessibilityInfo.announceForAccessibility(await withWaiting(said, [updated], t));
         if ((await carry()) || offerInvitation(followUp)) {
           return;
         }
@@ -4390,6 +4403,13 @@ export default function EventEditorModal({
       {importAsNote != null && (
         <Text style={styles.hint} accessibilityRole="text">
           {importAsNote}
+        </Text>
+      )}
+
+      {/* A change of it that has not arrived, before the first field. */}
+      {original?.pending != null && (
+        <Text style={styles.hint} accessibilityRole="text">
+          {pendingEditorNote(t, original, 'event')}
         </Text>
       )}
 

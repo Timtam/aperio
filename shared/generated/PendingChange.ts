@@ -14,8 +14,8 @@ export type PendingChange = { id: string, account_id: string,
  */
 account_name: string | null, list_id: string, 
 /**
- * The task or contact as the views know it; `None` where the provider has none
- * any more.
+ * The task, contact or event as the views know it; `None` where the provider has
+ * none any more.
  */
 item_id: string | null, kind: OperationKind, state: OperationState, title: string, 
 /**

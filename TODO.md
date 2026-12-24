@@ -362,6 +362,16 @@ Siehe DESIGN §4.2.
         Antwortdatei sagt einen Fehler des Anbieters in Worten, verlorene
         Vorkommen, eine Zone und eine zu große Datei sind Felder, ein
         gespeicherter Abruffehler behält keine Wartezeit).
+      - [x] Stufen 3 bis 5: Geänderte und gelöschte Aufgaben warten, mit
+        Liste, Zeilen, Ansagen, Senden im Hintergrund am Handy und den
+        Schritten nach dem Abhaken (#358 bis #369, gemergt 2026-12-24).
+      - [~] Stufe 6: Termine und Kontakte ändern und löschen. Gebaut:
+        ein Schreibweg für beide Geräte (6-1), Vorbedingungen (6-2),
+        Kontakte warten (6-3), Termine ohne Gäste warten (6-4). Offen (6-5):
+        einzelne Vorkommen, alles mit Mail nach Zustimmung, Antworten auf
+        Einladungen.
+      - [ ] Stufen 7 bis 10: Anlagen, zusammengesetzte Abläufe im Kern,
+        Schrittläufe der Plugins, Meetings und Markierungen.
       - [ ] Ein „ausgelastet“, das ein Plugin in sich schluckt, erreicht
         das Tor nicht (1b-1b-3), und das Konto wird bis zu seiner nächsten
         Antwort weiter gefragt: Graphs Löschen nach einem gelungenen
@@ -1781,13 +1791,6 @@ Graph und Apples Gerätekalender haben keine Schnittstelle dafür.
       mit dem Link (`onEventChanged`). Was du dort getippt und noch nicht
       gespeichert hast, ist weg. Den Link stattdessen in das Getippte setzen
       und dort herausnehmen. Nebenfund der Prüfrunde 6 zu Stufe 6-2b.
-- [ ] **Outlook-Termin: ändern, wenn das Lesen davor scheitert.** Microsoft
-      365 schreibt die Beschreibung dann ohne ihre Formatierung (`api.rs`,
-      `update_event`) und bricht nur bei einem ausgelasteten Anbieter ab (aus
-      der Planung von PR 7, 2026-10-23).
-      Entscheiden, wenn Termine in die Warteschlange kommen (Stufe 6-4): Dort
-      kostet ein zweiter Versuch niemanden Arbeit. Der Google-Kontakt und das
-      Kontaktfoto von CalDAV schreiben in diesem Fall nichts.
 
 ### B16 · Aufräumrunde: alte Zöpfe abschneiden `[~]`
 

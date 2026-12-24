@@ -175,12 +175,13 @@ export const createEvent = async (
 export const updateEvent = async (
   event: CalendarEvent,
   previousCalendarId: string | null = null,
-  { changed = [], before }: EventSaveOptions<CalendarEvent> = {},
+  { changed = [], before, mayWait }: EventSaveOptions<CalendarEvent> = {},
 ): Promise<CalendarEvent> => {
   const request = {
     ...event,
     ...(before ? { before } : {}),
     ...(changed.length > 0 ? { changed_occurrences: changed } : {}),
+    ...(mayWait ? { may_wait: true } : {}),
   };
   let json: string;
   try {
@@ -203,15 +204,34 @@ export const updateEvent = async (
   return updated;
 };
 
+/** Delete an event. With `mayWait` an event comes back where its provider cannot
+ *  take the deletion now: it is kept on this device, and the event stays shown
+ *  until the deletion has arrived. Mirrors the desktop's `deleteEventById`. */
 export const deleteEvent = async (
   id: string,
   calendarId: string | null = null,
   sendCancellations: boolean | null = null,
-): Promise<void> => {
-  await CalFfi.deleteEvent(id, calendarId, sendCancellations);
+  { mayWait = false }: { mayWait?: boolean } = {},
+): Promise<CalendarEvent | null> => {
+  const shown = await CalFfi.deleteEventJson(id, calendarId, sendCancellations, mayWait);
   scheduleBackgroundPush();
   notifyCalendarChanged();
+  return shown == null ? null : (JSON.parse(shown) as CalendarEvent);
 };
+
+/** What waits of the event or series `id` arrives now. Asked before the first of
+ *  several writes that are made from it as it is shown and build on one another:
+ *  its new part is created, then it is cut; one occurrence becomes an event of its
+ *  own, then leaves it. It fails, and none of them is to be made, where something
+ *  still waits or the event is another one by then. `opened` is the series as the
+ *  user opened it, where its parts are made from that: it stays, even where it was to
+ *  be deleted, and its provider is asked whether somebody changed it since. Without,
+ *  one occurrence only leaves it. */
+export const settleEvent = (
+  id: string,
+  calendarId: string,
+  opened: CalendarEvent | null = null,
+): Promise<void> => CalFfi.settleEvent(id, calendarId, opened && JSON.stringify(opened));
 
 /** Exclude ONE occurrence of a recurring event — append `occurrence` (its
  *  RFC-3339 instant) to the series master's EXDATE so the expansion engine skips

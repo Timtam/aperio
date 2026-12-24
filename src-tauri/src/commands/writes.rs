@@ -41,6 +41,7 @@ pub(super) fn event_writes(app: &AppHandle) -> EventWriteHost<'_> {
         db: app.state::<DbHandle>().inner(),
         plugins: app.state::<Arc<PluginManager>>().inner(),
         event_log: app.state::<Arc<EventLogWriter>>().inner(),
+        operations: app.state::<Arc<Operations>>().inner(),
         notice: &**app.state::<SchedulerHandle>().inner(),
     }
 }

@@ -6,10 +6,11 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::time::Duration;
 
 use cal_core::account_gate::{Family, GateEntry, GateScope};
+use cal_core::event_change::EventChange;
 use cal_core::operation::{
     hold, Change, ContactChange, Hold, Item, OperationKind, OperationState, Subject, TaskChange,
 };
-use cal_core::{Contact, Error, Task, WriteError};
+use cal_core::{Contact, Error, Event, Task, WriteError};
 use plugin_core::PluginManager;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::de::DeserializeOwned;
@@ -21,6 +22,10 @@ use crate::db::{DbError, DbResult};
 /// The form of the three JSON columns this build writes, and the only one it
 /// reads.
 const VERSION: u32 = 1;
+
+/// What is read of a provider at once ([`Operation::read_with`]): a list, or an address
+/// book, or one event of a calendar.
+pub(super) type Container = (Subject, String, Option<String>);
 
 /// How many changes that arrived stay in the list.
 pub(super) const ARRIVED_KEPT: i64 = 50;
@@ -64,6 +69,10 @@ impl KeptItem for Contact {
     const SUBJECT: Subject = Subject::Contact;
 }
 
+impl KeptItem for Event {
+    const SUBJECT: Subject = Subject::Event;
+}
+
 impl<T: KeptItem> Kept for Change<T> {
     const SUBJECT: Option<Subject> = Some(T::SUBJECT);
 
@@ -105,6 +114,7 @@ impl<T: KeptItem> Kept for Change<T> {
 pub enum AnyChange {
     Task(TaskChange),
     Contact(ContactChange),
+    Event(Box<EventChange>),
 }
 
 impl AnyChange {
@@ -121,6 +131,7 @@ impl Kept for AnyChange {
         match self {
             Self::Task(change) => change.kind(),
             Self::Contact(change) => change.kind(),
+            Self::Event(change) => change.kind(),
         }
     }
 
@@ -128,6 +139,7 @@ impl Kept for AnyChange {
         match self {
             Self::Task(change) => Kept::title(change),
             Self::Contact(change) => Kept::title(change),
+            Self::Event(change) => Kept::title(change.as_ref()),
         }
     }
 
@@ -135,6 +147,7 @@ impl Kept for AnyChange {
         match self {
             Self::Task(change) => change.written(),
             Self::Contact(change) => change.written(),
+            Self::Event(change) => change.written(),
         }
     }
 
@@ -142,6 +155,7 @@ impl Kept for AnyChange {
         match kind.subject() {
             Subject::Task => Kept::read(kind, row).map(Self::Task),
             Subject::Contact => Kept::read(kind, row).map(Self::Contact),
+            Subject::Event => Kept::read(kind, row).map(|change| Self::Event(Box::new(change))),
         }
     }
 }
@@ -153,6 +167,7 @@ pub type AnyOperation = Operation<AnyChange>;
 pub(super) enum Apart {
     Task(Box<Operation>),
     Contact(Box<Operation<ContactChange>>),
+    Event(Box<Operation<EventChange>>),
 }
 
 /// A change that waits, is on its way, or is over and still in the list.
@@ -161,8 +176,8 @@ pub struct Operation<C = TaskChange> {
     pub id: String,
     pub account: String,
     pub list: String,
-    /// The provider's own id of the task or the contact, which stays the same from one
-    /// version to the next ([`crate::cache::native_id`]).
+    /// What stays the same of the item's id from one version to the next
+    /// ([`super::key_of`]).
     pub item: String,
     pub kind: OperationKind,
     pub state: OperationState,
@@ -274,6 +289,17 @@ impl<C> Operation<C> {
         }
     }
 
+    /// What is read of its provider before it goes out, for all that reads the same:
+    /// its list or its address book. Of an event only itself: a calendar may hold years.
+    pub(super) fn read_with(&self) -> Container {
+        let subject = self.kind.subject();
+        let only = match subject {
+            Subject::Task | Subject::Contact => None,
+            Subject::Event => Some(self.item.clone()),
+        };
+        (subject, self.list.clone(), only)
+    }
+
     /// What the last failure of its own would have it wait for.
     pub(super) fn hold(&self) -> Option<Hold> {
         hold(&Error::from(self.last_error.clone()?))
@@ -297,11 +323,15 @@ impl AnyOperation {
         match self.kind.subject() {
             Subject::Task => Apart::Task(Box::new(self.map(|change| match change {
                 AnyChange::Task(change) => Some(change),
-                AnyChange::Contact(_) => None,
+                _ => None,
             }))),
             Subject::Contact => Apart::Contact(Box::new(self.map(|change| match change {
                 AnyChange::Contact(change) => Some(change),
-                AnyChange::Task(_) => None,
+                _ => None,
+            }))),
+            Subject::Event => Apart::Event(Box::new(self.map(|change| match change {
+                AnyChange::Event(change) => Some(*change),
+                _ => None,
             }))),
         }
     }
@@ -310,7 +340,7 @@ impl AnyOperation {
     pub(super) fn of_a_task(self) -> Option<Operation> {
         match self.apart() {
             Apart::Task(op) => Some(*op),
-            Apart::Contact(_) => None,
+            Apart::Contact(_) | Apart::Event(_) => None,
         }
     }
 }
@@ -490,8 +520,8 @@ fn kind_of(word: &str) -> OperationKind {
     OperationKind::from_word(word).unwrap_or(OperationKind::EditTask)
 }
 
-/// What the tasks of a list, or the contacts of an address book, show of their
-/// changes.
+/// What the tasks of a list, the contacts of an address book, or the events of a
+/// calendar show of their changes.
 pub(super) fn of_list<C: Kept>(
     c: &Connection,
     account: &str,

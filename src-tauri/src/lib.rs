@@ -305,6 +305,7 @@ pub fn run() {
         "event-log writer device id",
     );
     let event_log_writer = Arc::clone(&sync_graph.writer);
+    let log_for_operations = Arc::clone(&event_log_writer);
     let kick_notify = Arc::clone(&sync_graph.kick);
     let onboarding = Arc::clone(&sync_graph.onboarding);
     let sync_orchestrator = Arc::clone(&sync_graph.orchestrator);
@@ -482,6 +483,7 @@ pub fn run() {
             commands::create_event,
             commands::update_event,
             commands::delete_event,
+            commands::settle_event,
             commands::add_event_exdate,
             commands::get_event_by_id,
             commands::query_free_busy,
@@ -763,6 +765,7 @@ pub fn run() {
                 Arc::clone(&registry_for_operations),
                 Arc::clone(&cache_for_operations),
                 db_for_operations.clone(),
+                Arc::clone(&log_for_operations),
                 Arc::new(TauriCacheObserver {
                     app: app.handle().clone(),
                 }),

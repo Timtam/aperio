@@ -521,6 +521,14 @@
         "question": "A change to this contact waits for your decision: in the settings, under “Pending changes”.",
         "deletion_question": "You deleted this contact. The deletion waits for your decision: in the settings, under “Pending changes”. If you save the contact here, it stays.",
         "not_saved": "A change to this contact was not saved, or only in part. You find the reason in the settings, under “Pending changes”."
+      },
+      "event": {
+        "not_sent": "Your last change to this event has not reached the provider yet. You already see it here.",
+        "unconfirmed": "Your last change to this event is not confirmed yet: Aperio is sending it, the provider gave no clear answer, or only part of it is saved. You already see all of it here.",
+        "deleting": "You deleted this event. That has not reached the provider yet. If you save it here, it stays.",
+        "question": "A change to this event waits for your decision: in the settings, under “Pending changes”.",
+        "deletion_question": "You deleted this event. The deletion waits for your decision: in the settings, under “Pending changes”. If you save the event here, it stays.",
+        "not_saved": "A change to this event was not saved, or only in part. You find the reason in the settings, under “Pending changes”."
       }
     },
     "kind": {
@@ -528,6 +536,8 @@
       "delete_task": "delete task",
       "edit_contact": "edit contact",
       "delete_contact": "delete contact",
+      "edit_event": "edit event",
+      "delete_event": "delete event",
       "next_turn": "create next due date",
       "turn_record": "create completed entry"
     },
@@ -607,6 +617,9 @@
           "next_turn": "The next due date of “{{title}}” has not been created because Aperio no longer finds the list at the provider.",
           "turn_record": "The completed entry of “{{title}}” has not been created because Aperio no longer finds the list at the provider."
         },
+        "outdated": {
+          "edit": "Your change to “{{title}}” is not saved because it was changed at the provider in the meantime."
+        },
         "partly": "Your change to “{{title}}” is only saved in part.",
         "many": "{{count}} changes are not saved.",
         "manyPartly": "{{count}} changes are not saved, or only in part."
@@ -632,6 +645,7 @@
     },
     "question": {
       "edit": "“{{title}}” was also changed at the provider since you saved, and the two do not fit together. Which one should count?",
+      "invited": "Since you saved, somebody was invited to “{{title}}”: {{guests}}. If you send your change, the provider may notify the attendees. Which one should count?",
       "delete": "“{{title}}” was changed at the provider since you deleted it. Should it be deleted anyway?",
       "accountChanged": "The settings of the account were changed since you saved. Does this change still belong there?",
       "missing": "Aperio does not find “{{title}}” at the provider: it was deleted there, or Aperio has not read it again yet. So your change cannot be sent at the moment.",
@@ -667,12 +681,15 @@
       "reminders": "Reminders",
       "sound": "Sound",
       "assignees": "Assigned to",
-      "name": "Name"
+      "name": "Name",
+      "time": "Time"
     },
     "value": {
       "none": "nothing",
       "dayTime": "{{day}}, {{time}}",
       "dayTimes": "{{day}}, {{time}} to {{end}}",
+      "days": "{{from}} to {{to}}",
+      "timeSpan": "{{day}}, {{time}} to {{endDay}}, {{end}}",
       "quoted": "“{{text}}”",
       "labelled": "{{value}} ({{label}})",
       "yes": "yes",
@@ -693,7 +710,8 @@
     "remove": "Remove from the list",
     "open": {
       "task": "Open task",
-      "contact": "Open contact"
+      "contact": "Open contact",
+      "event": "Open event"
     },
     "keep": {
       "mine": {
@@ -2445,6 +2463,7 @@
         "sectionFull": "The section the provider files the task into first is full, and it takes no more tasks there. Nothing was changed.",
         "seriesNotStorable": "This calendar cannot store repeating appointments. Nothing was changed. Choose another calendar.",
         "ruleNotStorable": "This calendar cannot store this repeat. Nothing was changed. Choose another repeat or another calendar.",
+        "earlierChangeWaits": "An earlier change to it has not reached the provider yet, and this one cannot wait behind it. Nothing was changed. What the earlier one is waiting for is in the settings under “Pending changes”.",
         "invitationsCancelledToo": "If invitations were sent, the invitees also received its cancellation.",
         "createdMayStand": "A new series was created in the calendar but could not be completed, and Aperio could not remove all of it again. It or single events from it may now stand there as well. Please check the calendar.",
         "invitationsMayHaveGone": "The invitees may have received an invitation.",
@@ -2488,6 +2507,7 @@
           "sectionFull": "the section is full, and the provider takes no more tasks there",
           "seriesNotStorable": "this calendar cannot store repeating appointments",
           "ruleNotStorable": "this calendar cannot store this repeat",
+          "earlierChangeWaits": "an earlier change to it has not arrived yet",
           "createdMayStand": "a new series was created but could neither be completed nor fully removed again",
           "providerBusy": "the provider is busy right now",
           "deletionsNotKeptBusy": "the provider was busy, so the new series could not be finished in time",

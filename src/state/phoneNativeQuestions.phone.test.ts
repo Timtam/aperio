@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import i18n from '../i18n';
+import { aChange, anEvent } from '../testing/pendingChanges';
 
 /**
  * Decisions on the phone as native alerts (Toni, 2026-11-30): the scope
@@ -12,17 +13,24 @@ import i18n from '../i18n';
  * replaced (`react-native` is a stub under test, see vitest.config.ts).
  */
 
-const { alert, platform, sends } = vi.hoisted(() => ({
+const { alert, platform, sends, facts } = vi.hoisted(() => ({
+  facts: { changes: [] as unknown[] },
   alert: vi.fn(),
   platform: { OS: 'ios' as 'ios' | 'android' },
   sends: {
-    deleteEventByUser: vi.fn((..._args: unknown[]) => Promise.resolve()),
+    deleteEventByUser: vi.fn((..._args: unknown[]): Promise<unknown> => Promise.resolve(null)),
     skipOccurrenceByUser: vi.fn((..._args: unknown[]) => Promise.resolve()),
     deleteThisAndFuture: vi.fn((..._args: unknown[]) => Promise.resolve({ kind: 'cut' })),
   },
 }));
 vi.mock('react-native', () => ({ Alert: { alert }, Platform: platform }));
 vi.mock('../../mobile/src/api/calendar', () => ({}));
+vi.mock('../../mobile/src/api/accounts', () => ({
+  listAccounts: () => Promise.resolve([{ id: 'google', display_name: 'Google' }]),
+}));
+vi.mock('../../mobile/src/api/pendingChanges', () => ({
+  pendingChanges: () => Promise.resolve({ accounts: [], changes: facts.changes }),
+}));
 vi.mock('../../mobile/src/state/invitationSendOffers', () => ({
   deleteEventByUser: sends.deleteEventByUser,
   skipOccurrenceByUser: sends.skipOccurrenceByUser,
@@ -89,6 +97,7 @@ beforeEach(() => {
   alert.mockReset();
   platform.OS = 'ios';
   Object.values(sends).forEach((fn) => fn.mockClear());
+  facts.changes = [];
 });
 
 describe('the scope question', () => {
@@ -131,6 +140,29 @@ describe('the scope question', () => {
     off();
     expect(alert).not.toHaveBeenCalled();
     expect(host).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('deleting an event', () => {
+  it('says of a deletion that waits when it goes', async () => {
+    const event = anEvent();
+    facts.changes = [aChange({ kind: 'delete_event' })];
+    sends.deleteEventByUser.mockResolvedValueOnce({ ...event, pending: 'deleting' });
+    const { confirmDeleteEvent } = (await import(/* @vite-ignore */ DELETE)) as DeleteModule;
+    const said = vi.fn();
+    const remove = () => {
+      confirmDeleteEvent(event, de, said, vi.fn(), { calendar: PLAIN, language: 'de' });
+      press(alert.mock.calls.length - 1, 'Löschen');
+    };
+    remove();
+    await vi.waitFor(() => expect(said).toHaveBeenCalledTimes(1));
+    expect(sends.deleteEventByUser.mock.calls[0][3]).toEqual({ mayWait: true });
+    remove();
+    await vi.waitFor(() => expect(said).toHaveBeenCalledTimes(2));
+    expect(said.mock.calls).toEqual([
+      ['„Zahnarzt“ wird gelöscht, sobald Google antwortet.'],
+      [de('dialogs.event.deleted', { title: 'Zahnarzt' })],
+    ]);
   });
 });
 

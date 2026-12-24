@@ -28,6 +28,7 @@ import {
   decidePendingChange,
   discardPendingChange,
   getContacts,
+  getEventById,
   listAccounts,
   pausePendingChanges,
   pendingChanges,
@@ -80,7 +81,7 @@ export function PendingChangesPanel() {
   const announce = useAnnouncer();
   const fmt = useDateFormat();
   const { colorLabels, sectionsByList } = useCalendarStore();
-  const { openContactDialog, openTaskDialog } = useDialogState();
+  const { openContactDialog, openEventDialog, openTaskDialog } = useDialogState();
   const { priorityScale } = useTaskCascadeEnabled();
 
   const [list, setList] = useState<PendingChanges | null>(null);
@@ -250,6 +251,11 @@ export function PendingChangesPanel() {
       const contact = (await getContacts(list_id)).find((row) => row.id === id);
       if (contact) openContactDialog(contact);
       return contact != null;
+    }
+    if (pendingSubject(change) === 'event') {
+      const event = await getEventById(id, list_id);
+      if (event) openEventDialog(event);
+      return event != null;
     }
     const task = await readTaskNow({ id, list_id });
     if (task) openTaskDialog(task);

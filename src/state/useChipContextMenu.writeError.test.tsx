@@ -14,19 +14,28 @@ import i18n from '../i18n';
  * failure, and the grid kept showing what may be gone.
  */
 
-const { invokeMock, invalidateData, announced, menuPick, writeFails, series } = vi.hoisted(() => {
+const { invokeMock, invalidateData, announced, menuPick, writeFails, waits, series } = vi.hoisted(() => {
   const announced: string[] = [];
   /** The entry the native menu answers with. */
   const menuPick: { current: string | null } = { current: null };
   /** What every write fails with. */
   const writeFails: { current: unknown } = { current: null };
+  /** The provider cannot take a write now, and one that may wait does. */
+  const waits = { current: false };
   /** The series a colour change reads before it writes. */
   const series: { current: unknown } = { current: null };
   const invokeMock = vi.fn((command: string, args?: unknown) => {
     if (command === 'show_context_menu') return Promise.resolve(menuPick.current);
     if (command === 'event_groups_for_events') return Promise.resolve([]);
+    if (command === 'pending_changes') return Promise.resolve({ accounts: [], changes: [] });
+    if (command === 'list_accounts') return Promise.resolve([]);
     if (['delete_event', 'set_event_color', 'update_event', 'delete_task'].includes(command)) {
       if (writeFails.current) return Promise.reject(writeFails.current);
+      if (waits.current && (args as { mayWait?: boolean }).mayWait) {
+        const { event } = args as { event?: Record<string, unknown> };
+        const pending = event ? 'not_sent' : 'deleting';
+        return Promise.resolve({ ...(event ?? (EVENT as object)), pending });
+      }
       // A written event comes back with the resource's new ETag, as a
       // CalDAV server answers.
       if (command === 'update_event') {
@@ -38,7 +47,7 @@ const { invokeMock, invalidateData, announced, menuPick, writeFails, series } = 
     if (command === 'get_event_by_id') return Promise.resolve(series.current);
     return Promise.resolve(null);
   });
-  return { invokeMock, invalidateData: vi.fn(), announced, menuPick, writeFails, series };
+  return { invokeMock, invalidateData: vi.fn(), announced, menuPick, writeFails, waits, series };
 });
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 vi.mock('../a11y/announcerContext', () => ({
@@ -118,6 +127,7 @@ afterEach(() => {
   announced.length = 0;
   menuPick.current = null;
   writeFails.current = null;
+  waits.current = false;
   series.current = null;
 });
 
@@ -197,6 +207,33 @@ describe('the colour menu on one occurrence', () => {
     ]);
   });
 
+  it('lets the colour of a series wait, but not with a changed occurrence behind it', async () => {
+    const rule = { rrule: 'FREQ=WEEKLY', exceptions: [] };
+    const master = { ...EVENT, id: 'series-1', calendar_id: 'home', recurrence: rule };
+    const moved = { ...master, id: 'series-1::rid::2026-06-15T08:00:00Z', recurrence: null };
+    series.current = master;
+    menuPick.current = 'color:blue';
+    waits.current = true;
+    const { result } = renderHook(() => useChipContextMenu());
+    const pick = async (event: unknown) => {
+      invokeMock.mockClear();
+      await act(async () => {
+        await result.current.openForEvent(event as CalendarEvent);
+      });
+      const writes = invokeMock.mock.calls.filter(([command]) => command === 'update_event');
+      return writes.map((call) => (call as unknown[])[1] as { before?: unknown; mayWait?: boolean });
+    };
+    const [write] = await pick(master);
+    expect(write).toMatchObject({ before: master, mayWait: true });
+    expect(announced).toEqual([
+      expect.stringMatching(/^Farbe für „Planung" gesetzt\. Auf diesem Gerät gespeichert\. /),
+    ]);
+    // Its own colour is written right behind, against what the first one left.
+    const both = await pick(moved);
+    expect(both.map(({ mayWait }) => mayWait)).toEqual([undefined, undefined]);
+    expect(both[0]).toMatchObject({ before: master });
+  });
+
   it('takes away a colour no label here matches', async () => {
     // The host keeps such a colour when a save only carries it along; "none"
     // was chosen, so it goes out as none.
@@ -243,6 +280,19 @@ describe('the colour menu on one occurrence', () => {
     });
     expect(invokeMock.mock.calls.some((call) => call[0] === 'update_event')).toBe(false);
     expect(announced.length).toBe(1);
+  });
+});
+
+describe('the context menu and a deletion that waits', () => {
+  it('says that the event goes later', async () => {
+    menuPick.current = 'delete';
+    waits.current = true;
+    const { result } = renderHook(() => useChipContextMenu());
+    await act(async () => {
+      await result.current.openForEvent(EVENT);
+    });
+    expect(announced).toEqual([expect.stringMatching(/^„Planung“ wird gelöscht, sobald /)]);
+    expect(invalidateData).toHaveBeenCalledTimes(1);
   });
 });
 

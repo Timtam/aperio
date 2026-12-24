@@ -444,6 +444,10 @@ pub async fn enumerate_external_scan(
             else {
                 continue;
             };
+            if !device_local {
+                pass.heal(db, &cal.id, &events);
+            }
+            let events = events_that_ring(cache, &account_id, &cal.id, range, events);
             if let Some(sink) = sink.as_deref_mut() {
                 sink.push_events(&events);
             }
@@ -658,7 +662,11 @@ pub async fn external_calendar_triggers(
         )
         .await;
     match events {
-        Some(events) => ContainerTriggers::Read(pass.calendar_triggers(db, calendar_id, &events)),
+        Some(events) => {
+            pass.heal(db, calendar_id, &events);
+            let events = events_that_ring(cache, &account_id, calendar_id, range, events);
+            ContainerTriggers::Read(pass.calendar_triggers(db, calendar_id, &events))
+        }
         None => ContainerTriggers::Unread,
     }
 }
@@ -710,6 +718,20 @@ fn tasks_that_ring(cache: &CacheStore, account: &str, list: &str, tasks: Vec<Tas
     let mut tasks = cache.shown_over(account, list, tasks);
     tasks.retain(|task| !is_leaving(task.pending));
     tasks
+}
+
+/// [`tasks_that_ring`] for the `events` of a calendar that touch `range`: one you moved
+/// rings where you put it.
+fn events_that_ring(
+    cache: &CacheStore,
+    account: &str,
+    calendar: &str,
+    range: DateRange,
+    events: Vec<Event>,
+) -> Vec<Event> {
+    let mut events = cache.shown_over_events(account, calendar, range, events);
+    events.retain(|event| !is_leaving(event.pending));
+    events
 }
 
 #[derive(Clone, Copy)]
@@ -778,32 +800,30 @@ impl ExternalPass {
         }
     }
 
-    /// The triggers of one calendar's events, read in this pass.
-    fn calendar_triggers(
-        &mut self,
-        db: &SharedConn,
-        calendar_id: &str,
-        events: &[Event],
-    ) -> Vec<Trigger> {
-        let defaults = calendar_default_reminders(db, calendar_id);
-        // The events of this calendar are in hand and the window is the one a
-        // reminder could fire in — the moment to find rows whose event the
-        // provider reminted. Whatever moved follows in the map too, so a
-        // repaired reminder fires in this pass.
-        for (old_id, new_id) in heal_local_reminders_for_calendar(
-            db,
-            calendar_id,
-            events,
-            (self.range.start, self.range.end),
-        ) {
+    /// The reminders Aperio keeps for events whose provider reminted their id follow
+    /// them, in this pass too. `events` is what the provider has of the calendar in the
+    /// window a reminder could fire in: one that only looks gone, because its deletion
+    /// waits, still has its own.
+    fn heal(&mut self, db: &SharedConn, calendar_id: &str, events: &[Event]) {
+        let window = (self.range.start, self.range.end);
+        for (old_id, new_id) in heal_local_reminders_for_calendar(db, calendar_id, events, window) {
             if let Some(reminders) = self.event_local.remove(&(calendar_id.to_string(), old_id)) {
                 self.event_local
                     .insert((calendar_id.to_string(), new_id), reminders);
             }
         }
+    }
+
+    /// The triggers of one calendar's events, read in this pass.
+    fn calendar_triggers(
+        &self,
+        db: &SharedConn,
+        calendar_id: &str,
+        events: &[Event],
+    ) -> Vec<Trigger> {
         event_triggers(
             events,
-            &defaults,
+            &calendar_default_reminders(db, calendar_id),
             &self.event_local,
             &self.sound_prefs,
             self.from,
@@ -4577,6 +4597,7 @@ mod tests {
             clear_end_zone: false,
             zone_changed: false,
             end_zone_changed: false,
+            pending: None,
             zones_read_only: false,
             organized_elsewhere: false,
             id: "ev-1".into(),
@@ -6949,6 +6970,48 @@ mod tests {
                     panic!("read");
                 };
                 assert_eq!(moments(&alone), rung, "{fail}");
+            }
+        }
+
+        /// An event you deleted, but not at its provider yet, rings no more and keeps
+        /// the reminder Aperio keeps for it: another one with its name and start does
+        /// not get it.
+        #[tokio::test]
+        async fn an_event_to_be_deleted_keeps_its_own_reminder() {
+            use crate::event_reminders::EventRemindersRepo;
+            for full in [false, true] {
+                let db = DbHandle::open_in_memory().expect("in-memory db");
+                let shared = db.shared();
+                let cache = CacheStore::new(db.clone());
+                add_account(&shared);
+                let deleted = soon();
+                let twin = Event {
+                    id: "ev-2".into(),
+                    ..deleted.clone()
+                };
+                let change = cal_core::change::Change::deletion(deleted.clone());
+                crate::operations::tests::keep(&db, "acc-1", "cal-1", change);
+                let repo = EventRemindersRepo::new(&shared);
+                let (start, now) = (deleted.start.to_rfc3339(), "2026-06-01T10:00:00Z");
+                let own = [rel(60)];
+                repo.set("cal-1", "ev-1", &own, &deleted.title, &start, now)
+                    .unwrap();
+                let account = Account::new(vec![deleted, twin.clone()], Vec::new(), None);
+                let registry = registry_with(Arc::new(account));
+
+                let rings = match full {
+                    true => enumerate_external_triggers(&registry, &cache, &shared).await,
+                    false => {
+                        let one = external_calendar_triggers(&registry, &cache, &shared, "cal-1");
+                        let ContainerTriggers::Read(rings) = one.await else {
+                            panic!("read");
+                        };
+                        rings
+                    }
+                };
+                let at = twin.start - ChronoDuration::minutes(15);
+                assert_eq!(moments(&rings), [("ev-2".to_owned(), at)], "{full}");
+                assert!(repo.get("cal-1", "ev-1").unwrap().is_some(), "{full}");
             }
         }
 

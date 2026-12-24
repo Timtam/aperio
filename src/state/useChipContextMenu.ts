@@ -335,12 +335,14 @@ export function useChipContextMenu(
               ? false
               : event.invites_by_file !== true && event.attendees.length > 0;
         try {
-          await deleteEventByUser(id, event.calendar_id, send);
-          announce(
+          const kept = await deleteEventByUser(id, event.calendar_id, send, {
+            mayWait: true,
+          });
+          const said =
             selected === 'cancel-notify'
               ? t('dialogs.event.meetingCancelled', { title: event.title })
-              : t('dialogs.event.deleted', { title: event.title }),
-          );
+              : t('dialogs.event.deleted', { title: event.title });
+          announce(await deletedOrWaiting(said, kept, t));
           invalidateData();
         } catch (err) {
           // A delete that failed may have landed in part — a calendar walk
@@ -362,6 +364,7 @@ export function useChipContextMenu(
         // The colour read goes too: where no label is named, the host keeps
         // it, and "none" would take nothing away.
         const color = { color_label: next, color_hex: null };
+        let saved: CalendarEvent | null = null;
         try {
           if (storesColorNatively) {
             // The series as stored, with only its colour changed: the row of
@@ -376,7 +379,12 @@ export function useChipContextMenu(
                 t('dialogs.event.seriesLoadFailed', { title: event.title }),
               );
             }
-            await apiUpdateEvent({ ...series, ...color }, event.calendar_id);
+            // It waits for a busy provider, unless the chip's own row follows:
+            // that one is written against what this write left.
+            saved = await apiUpdateEvent({ ...series, ...color }, event.calendar_id, {
+              before: series,
+              mayWait: !isProviderOverride(event),
+            });
             // A single change of the series keeps a colour of its own, so the
             // chip that was used would not show it: that row too, by its own
             // id and with only its colour changed. A CalDAV server keeps both
@@ -400,7 +408,9 @@ export function useChipContextMenu(
               await setEventColor(event.id, event.calendar_id, next);
             }
           }
-          announce(t('chipMenu.colorSet', { title: event.title }));
+          announce(
+            await withWaiting(t('chipMenu.colorSet', { title: event.title }), [saved], t),
+          );
           invalidateData();
         } catch (err) {
           invalidateData();

@@ -43,7 +43,11 @@ import { useChipContextMenu } from '../../state/useChipContextMenu';
 import { useTaskDeleteRequest } from '../../state/useTaskDeleteRequest';
 import { useTaskStatusToggle } from '../../state/useTaskStatusToggle';
 import { useTasks } from '../../state/useTasks';
-import { withWaiting } from '../../state/waitingWords';
+import {
+  deletedOrWaiting,
+  followingDeletedOrWaiting,
+  withWaiting,
+} from '../../state/waitingWords';
 import { useViewState } from '../../state/viewStateContext';
 import { visibleRange } from '../../state/viewMath';
 import {
@@ -114,9 +118,7 @@ import {
   statusMarker,
   subtaskParentSuffix,
   subtaskProgressSuffix,
-  thisAndFutureDeletedKey,
   type TimedSpan,
-  withDeletionsNotRestored,
   writeErrorMessage,
   SeriesNotLoadedError,
 } from '@aperio/shared';
@@ -176,7 +178,7 @@ function slotStyle(
  *  listbox option this duplicates. */
 interface OutsideBandEntry {
   key: string;
-  title: string;
+  item: CalendarEvent | Task;
   /** Localised start time, e.g. "06:00" — so the band reads "06:00 Title". */
   time: string;
   colorHex?: string;
@@ -218,7 +220,8 @@ function OutsideBand({
           onClick={e.onOpen}
         >
           {e.time && <span className="day-grid__outside-time">{e.time}</span>}
-          <span className="day-grid__outside-title">{e.title}</span>
+          <span className="day-grid__outside-title">{e.item.title}</span>
+          <PendingGlyph item={e.item} />
         </button>
       ))}
     </div>
@@ -540,7 +543,7 @@ export function DayView() {
           : fmt.format(new Date(ev.start), 'p');
         entry = {
           key: `ev-${eventInstanceKey(ev)}`,
-          title: ev.title,
+          item: ev,
           time: startStr,
           colorHex: resolveEventColor(ev, calendarById, labelById).hex ?? undefined,
           onOpen: () => openEventDialog(ev),
@@ -550,7 +553,7 @@ export function DayView() {
         const t0 = item.entry.time;
         entry = {
           key: `task-${task.id}`,
-          title: task.title,
+          item: task,
           time: t0 ? fmt.format(new Date(`${dayKey}T${t0}`), 'p') : '',
           colorHex:
             resolveTaskColor(task, taskListById, labelById, sectionColorById)
@@ -892,7 +895,7 @@ export function DayView() {
     acceptsLoss = false,
   ) => {
     try {
-      let back: string[] | undefined;
+      let saved: CalendarEvent | undefined;
       const moved = await moveEventToSlot(
         ev,
         targetDayKey,
@@ -900,8 +903,8 @@ export function DayView() {
         scope,
         calendarById.get(ev.calendar_id),
         {
-          onSeriesSaved: (saved) => {
-            back = saved.deletions_not_restored;
+          onSaved: (event) => {
+            saved = event;
           },
           acceptsLoss,
           calendar: calendarById.get(ev.calendar_id),
@@ -910,14 +913,15 @@ export function DayView() {
       if (!moved) return; // dropped back on its own time — nothing happened
       // Deleted occurrences of the series that came back and could not be
       // deleted again (decision 253) are said in place of the plain move.
-      announce(
+      const back = saved?.deletions_not_restored;
+      const said =
         deletionsNotRestoredSentence(back, ev.title, i18n.language, t) ??
-          t('views.eventMovedToTime', {
-            title: ev.title,
-            date: fmt.format(new Date(`${targetDayKey}T00:00:00`), 'PPP'),
-            time: clockAt(minute),
-          }),
-      );
+        t('views.eventMovedToTime', {
+          title: ev.title,
+          date: fmt.format(new Date(`${targetDayKey}T00:00:00`), 'PPP'),
+          time: clockAt(minute),
+        });
+      announce(await withWaiting(said, [saved], t));
       invalidateData();
     } catch (err) {
       if (err instanceof CalendarReadOnlyError) {
@@ -1110,34 +1114,22 @@ export function DayView() {
             ),
           );
         } else if (scope === 'this_and_future' && occIso) {
-          // At the first occurrence there is nothing to keep, and the whole
-          // series goes; the sentence says which (decision 118).
-          // Its cut can bring deleted occurrences back too (253): any that
-          // could not be deleted again are said with it.
-          const cut: { back?: readonly string[] } = {};
-          const outcome = await deleteThisAndFuture(ev, occIso, sendCancellations, (saved) => {
-            cut.back = saved.deletions_not_restored;
-          });
+          const done = await deleteThisAndFuture(ev, occIso, sendCancellations);
           announce(
-            withDeletionsNotRestored(
-              t(thisAndFutureDeletedKey(outcome, sendCancellations), {
-                title: ev.title,
-              }),
-              cut.back,
-              i18n.language,
-              t,
-            ),
+            await followingDeletedOrWaiting(done, ev.title, sendCancellations, t, i18n.language),
           );
         } else {
-          await deleteEventByUser(seriesIdOf(ev), ev.calendar_id, sendCancellations);
-          announce(
-            t(
-              sendCancellations
-                ? 'dialogs.event.meetingCancelled'
-                : 'dialogs.event.deleted',
-              { title: ev.title },
-            ),
+          const kept = await deleteEventByUser(
+            seriesIdOf(ev),
+            ev.calendar_id,
+            sendCancellations,
+            { mayWait: true },
           );
+          const said = t(
+            sendCancellations ? 'dialogs.event.meetingCancelled' : 'dialogs.event.deleted',
+            { title: ev.title },
+          );
+          announce(await deletedOrWaiting(said, kept, t));
         }
         // The DeleteEventScope / Confirm dialogs are local view state,
         // not part of DialogState, so closing them won't trigger a
@@ -1391,6 +1383,7 @@ export function DayView() {
                 onClick={() => openEventDialog(ev)}
               >
                 <span className="day-grid__allday-title">{ev.title}</span>
+                <PendingGlyph item={ev} />
               </button>
             );
           })}
@@ -1707,7 +1700,8 @@ export function DayView() {
                   })
                 : ariaBase) +
               groupSuffix +
-              (ev.cancelled ? t('views.eventCancelledSuffix') : '');
+              (ev.cancelled ? t('views.eventCancelledSuffix') : '') +
+              pendingSuffix(t, ev);
             // In LIST mode a timed event gets a STRICT duration-scaled height via
             // eventBlockFactor (so the height reads duration; a long title clips
             // rather than inflating a short event); an all-day event renders as a
@@ -1821,6 +1815,7 @@ export function DayView() {
                       {badge}
                     </span>
                   )}
+                  <PendingGlyph item={ev} />
                 </span>
               </li>
             );

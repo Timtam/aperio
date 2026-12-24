@@ -273,28 +273,35 @@ pub async fn update_event(
     // The changed occurrences of a series this save moves into a calendar
     // that takes them with it; absent for every other save.
     changed_occurrences: Option<Vec<Event>>,
+    // Whether the surface can show a save that waits for its provider.
+    may_wait: Option<bool>,
 ) -> CommandResult<Event> {
     let save = EventSave {
         event,
         previous_calendar_id,
         before,
         changed_occurrences: changed_occurrences.unwrap_or_default(),
+        may_wait: may_wait.unwrap_or(false),
     };
     Ok(event_save::update_event(&event_writes(&app), save).await?)
 }
 
 /// Delete an event (`host_core::event_save::delete_event`, the phone's
 /// `delete_event`). `send_cancellations` is the organizer's choice to tell the
-/// guests, off where the caller omits it.
+/// guests, off where the caller omits it. The event as it is shown where the
+/// deletion waits for its provider, which only one that `may_wait` does; `None`
+/// once it is gone.
 #[tauri::command]
 pub async fn delete_event(
     app: AppHandle,
     id: String,
     calendar_id: Option<String>,
     send_cancellations: Option<bool>,
-) -> CommandResult<()> {
+    may_wait: Option<bool>,
+) -> CommandResult<Option<Event>> {
     let (host, tell) = (event_writes(&app), send_cancellations.unwrap_or(false));
-    Ok(event_save::delete_event(&host, &id, calendar_id.as_deref(), tell).await?)
+    let (calendar, may_wait) = (calendar_id.as_deref(), may_wait.unwrap_or(false));
+    Ok(event_save::delete_event(&host, &id, calendar, tell, may_wait).await?)
 }
 
 /// Frontend payload for a free/busy query: which calendar's account to ask
@@ -433,6 +440,20 @@ pub async fn get_event_by_id(
     calendar_id: Option<String>,
 ) -> CommandResult<Option<Event>> {
     Ok(read_host(&app).event(&id, calendar_id.as_deref())?)
+}
+
+/// What waits of an event or series arrives now, before the first of several writes that
+/// build on one another (`host_core::event_save::settle_event`, the phone's
+/// `settle_event`).
+#[tauri::command]
+pub async fn settle_event(
+    app: AppHandle,
+    id: String,
+    calendar_id: String,
+    opened: Option<Event>,
+) -> CommandResult<()> {
+    let host = event_writes(&app);
+    Ok(event_save::settle_event(&host, &id, &calendar_id, opened).await?)
 }
 
 /// "Delete only this occurrence" (`host_core::event_save::skip_occurrence`, the

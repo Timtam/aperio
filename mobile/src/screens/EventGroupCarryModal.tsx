@@ -62,6 +62,7 @@ import {
   getEventById,
   getSeriesRows,
   listCalendars,
+  settleEvent,
   updateEvent,
   type Calendar,
   type CalendarEvent,
@@ -474,6 +475,7 @@ export default function EventGroupCarryModal({
             };
             if (carried.kind === 'carve-out') {
               // The standalone first, then the skip (decision 277).
+              await settleEvent(carried.seriesId, target.calendar_id);
               carvedAt = carried.slot;
               standaloneSent = true;
               const standalone = await createEvent({
@@ -719,6 +721,7 @@ export default function EventGroupCarryModal({
                 ),
                 () => writeSeriesSplit(
                   {
+                    settle: () => settleEvent(current.id, target.calendar_id, current),
                     createTail: async () => {
                       tailSent = true;
                       const made = await createEvent(
@@ -762,6 +765,7 @@ export default function EventGroupCarryModal({
                           truncate_tail_overrides: true,
                         },
                         target.calendar_id,
+                        { before: current },
                       );
                       noteBack(cut, target.calendar_id);
                     },
