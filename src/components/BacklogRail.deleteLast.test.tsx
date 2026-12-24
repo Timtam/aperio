@@ -52,6 +52,7 @@ vi.mock('../state/calendarStoreContext', () => ({
     colorLabels: [],
     sectionsByList: { L1: [] },
     loadSections: () => Promise.resolve(),
+    needSections: () => {},
     taskLists: [LIST],
     selectedTaskListIds: new Set(['L1']),
     sectionColorById: new Map(),

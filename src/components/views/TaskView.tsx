@@ -92,7 +92,7 @@ export function TaskView() {
   const announce = useAnnouncer();
   const { tasks, taskListById, loading } = useTasks();
   const { visualEffortSizing, priorityScale } = useTaskCascadeEnabled();
-  const { colorLabels, sectionsByList, loadSections, sectionColorById } =
+  const { colorLabels, sectionsByList, loadSections, needSections, sectionColorById } =
     useCalendarStore();
   const labelById = useMemo(() => labelsLookup(colorLabels), [colorLabels]);
 
@@ -104,11 +104,7 @@ export function TaskView() {
     () => Array.from(new Set(tasks.map((task) => task.list_id))),
     [tasks],
   );
-  useEffect(() => {
-    for (const listId of listIdsWithTasks) {
-      if (!(listId in sectionsByList)) void loadSections(listId);
-    }
-  }, [listIdsWithTasks, sectionsByList, loadSections]);
+  useEffect(() => needSections(listIdsWithTasks), [listIdsWithTasks, needSections]);
   const {
     openTaskDialog,
     openMoveCopy,

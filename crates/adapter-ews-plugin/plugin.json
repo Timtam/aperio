@@ -13,6 +13,7 @@
   "author": "Aperio Contributors",
   "description": "Bundled Exchange Web Services adapter for on-premise Exchange and Exchange-alike servers (Kerio Connect, Zimbra-with-EWS).",
   "adapter_kind": "ews",
+  "min_call_gap_ms": 100,
   "kind_names": {
     "ews": {
       "name": "Exchange on-premise (EWS)",

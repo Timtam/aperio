@@ -5192,6 +5192,13 @@ ankommende Zeilen werden weder zusammengeführt noch abgewiesen. Die Kontenauswa
 Handy führt bei vorhandenem Gerätekonto zu dessen Reparatur bzw. zur Zeile
 (Entscheidung 182).
 
+**`min_call_gap_ms`.** So viele Millisekunden liegen mindestens zwischen dem
+Beginn zweier Aufrufe für ein Konto, höchstens 5000; ohne das Feld keine. Der
+Kern kennt keine Grenzen einzelner Anbieter, also nennt sie der Adapter. Wer
+zuerst an die Reihe kommt und wie der Abstand nach „ausgelastet“ wächst, steht in
+`DESIGN-write-operations.md` bei Stufe 4-4 (`cal_core::pace`,
+`host_core::account_traffic`).
+
 **Felder.** `key` ist zugleich der Schlüssel, unter dem der Wert in der
 Init-Config des Plugins auftaucht — ein Nicht-Geheimnis wird unter demselben
 Namen in `config_json` abgelegt, die Rückreise braucht also keine Zuordnungs-

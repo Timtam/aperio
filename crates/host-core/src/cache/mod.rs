@@ -233,6 +233,7 @@ pub fn drop_unserved_caches(
 pub(crate) use observer::tell_refreshed;
 pub use observer::{CacheObserver, CacheRefreshStatus, FailingAccount, PassOutcome};
 pub(crate) use own_identity::own_person_asked;
+use own_identity::LastLookup;
 pub use own_identity::{own_address, own_person, Lookup};
 pub use refresh::{CacheRefresher, Forcing, PREF_CACHE_LAST_REFRESHED_AT};
 pub use series::{series_rows, SeriesReach, SeriesRows};
@@ -330,6 +331,8 @@ pub struct CacheStore {
             std::collections::HashMap<(String, &'static str, String), std::time::Instant>,
         >,
     >,
+    /// Per account, the last lookup of who you are there ([`own_person`]).
+    person_lookups: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, LastLookup>>>,
     /// The account gate (stage 1b-1b-4): while a wait the provider named
     /// holds a family of an account, Aperio's own reads of it do not ask
     /// ([`Self::held`]), and decision 271's busy pause gives way to it
@@ -683,6 +686,7 @@ impl CacheStore {
             counted_rounds: std::sync::Arc::new(std::sync::Mutex::new(
                 std::collections::HashMap::new(),
             )),
+            person_lookups: std::sync::Arc::default(),
         }
     }
 
@@ -2225,6 +2229,14 @@ impl CacheStore {
             tracing::warn!(target: "aperio::cache", %err, "the pending changes could not be read");
             false
         })
+    }
+
+    /// The turns and the lane of `account` ([`crate::account_traffic`]).
+    pub(crate) fn traffic(
+        &self,
+        account: &str,
+    ) -> std::sync::Arc<crate::account_traffic::AccountTraffic> {
+        self.db.traffic(account)
     }
 
     /// [`Self::held`] for a family.

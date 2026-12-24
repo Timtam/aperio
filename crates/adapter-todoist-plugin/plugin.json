@@ -9,6 +9,7 @@
   "author": "Aperio Contributors",
   "description": "Bundled tasks adapter for Todoist (REST API v2).",
   "adapter_kind": "todoist",
+  "min_call_gap_ms": 200,
   "kind_names": {
     "todoist": {
       "name": "Todoist",

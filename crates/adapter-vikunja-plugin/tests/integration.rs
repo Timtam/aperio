@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use plugin_sdk::cal_core::TasksFeature;
 use plugin_sdk::plugin_core::{
     abi::AperioPlugin,
     manager::PluginManager,
@@ -28,6 +29,7 @@ fn manifest() -> PluginManifest {
         account: None,
         adapter_kind: None,
         single_instance: false,
+        min_call_gap_ms: 0,
         adopts_adapter_kinds: Vec::new(),
         kind_names: Default::default(),
         file_imports: Vec::new(),
@@ -60,8 +62,11 @@ fn open_one(
 fn vikunja_plugin_wraps_through_ffi_tasks_adapter() {
     let manager = register();
     let inst = open_one(&manager, "https://a.example.invalid", "tok-a");
-    let _adapter: Arc<FfiTasksAdapter> =
-        Arc::new(FfiTasksAdapter::new(inst).expect("tasks slot present"));
+    let adapter = FfiTasksAdapter::new(inst).expect("tasks slot present");
+    // What it leaves empty is not asked (stage 4-4).
+    assert!(!adapter.offers_changes());
+    assert!(adapter.offers_sections());
+    assert!(adapter.offers_current_user());
 }
 
 #[test]

@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex};
 use cal_core::account_gate::{self, Family, GateEntry, GateScope};
 use rusqlite::{params, Connection, OptionalExtension};
 
+use crate::account_traffic::AccountTraffic;
 use crate::db::{DbHandle, DbResult};
 
 /// The order of the gate's notes, successes and busy answers without a
@@ -187,7 +188,7 @@ impl AccountGates {
     /// taken up again after a clock set back runs from each read anew. A
     /// write-back that fails is logged, and the answer stands.
     pub fn held(&self, account: &str, family: Family) -> DbResult<Option<(GateScope, GateEntry)>> {
-        self.held_when(account, family, now_ms)
+        self.held_when(account, &GateScope::holding(family), now_ms)
     }
 
     /// [`Self::held`] at `now_ms`, for tests.
@@ -198,7 +199,25 @@ impl AccountGates {
         family: Family,
         now_ms: i64,
     ) -> DbResult<Option<(GateScope, GateEntry)>> {
-        self.held_when(account, family, || now_ms)
+        self.held_when(account, &GateScope::holding(family), || now_ms)
+    }
+
+    /// [`Self::held`] for a call of the family `call`; one of no family, a
+    /// meeting provider's, is held by a wait of the whole account.
+    pub(crate) fn held_call(
+        &self,
+        account: &str,
+        call: Option<Family>,
+    ) -> DbResult<Option<(GateScope, GateEntry)>> {
+        match call {
+            Some(family) => self.held(account, family),
+            None => self.held_when(account, &[GateScope::Account], now_ms),
+        }
+    }
+
+    /// The turns and the lane of `account` ([`crate::account_traffic`]).
+    pub(crate) fn traffic(&self, account: &str) -> Arc<AccountTraffic> {
+        self.db.traffic(account)
     }
 
     /// The clock is read after the entries: a note stored while they were
@@ -206,13 +225,12 @@ impl AccountGates {
     fn held_when(
         &self,
         account: &str,
-        family: Family,
+        scopes: &[GateScope],
         clock: impl FnOnce() -> i64,
     ) -> DbResult<Option<(GateScope, GateEntry)>> {
-        let scopes = GateScope::holding(family);
         let stored = self.db.with_read_conn(|c| {
             let mut stored = Vec::new();
-            for scope in scopes {
+            for &scope in scopes {
                 if let Some(kept) = entry(c, account, scope)? {
                     stored.push((scope, kept));
                 }

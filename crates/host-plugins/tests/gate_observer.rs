@@ -38,8 +38,7 @@ fn trait_fns(path: &str, trait_name: &str) -> BTreeSet<String> {
 /// The calls whose success lifts nothing (`Answer::Maybe` in the
 /// observer): they may answer from memory, a default or a slot the plugin
 /// left empty, or are left out as rare. Every other call that asks lifts
-/// the gate when it succeeds (`Answer::Provider`); a sync method names
-/// neither.
+/// the gate when it succeeds; a sync method names no answer.
 const LIFTS_NOTHING: [&str; 17] = [
     "current_user",
     "current_user_email",
@@ -58,6 +57,18 @@ const LIFTS_NOTHING: [&str; 17] = [
     "resolve_meeting",
     "search_contacts",
     "search_users",
+];
+
+/// The calls that always ask and change nothing (`Answer::Provider`). What is
+/// in neither table changes something at the provider (`Answer::Write`): it lifts
+/// the gate as these do, and goes before them where you wait for it (stage 4-4).
+const READS: [&str; 6] = [
+    "get_contacts_delta",
+    "get_events",
+    "get_events_delta",
+    "get_tasks",
+    "get_tasks_delta",
+    "list_meetings",
 ];
 
 /// What one forward does: the methods it calls on `self.inner`, the
@@ -173,6 +184,7 @@ fn every_adapter_method_is_forwarded_through_the_gate() {
         ("crates/vc-core/src/lib.rs", "VcAdapter", "ObservedVc", None),
     ];
     let mut lifting_nothing = BTreeSet::new();
+    let mut reads = BTreeSet::new();
     for (path, trait_name, observer, family) in traits {
         let declared = trait_fns(path, trait_name);
         let forwarded = observer_fns(trait_name, observer);
@@ -201,8 +213,11 @@ fn every_adapter_method_is_forwarded_through_the_gate() {
             } else if LIFTS_NOTHING.contains(&name.as_str()) {
                 lifting_nothing.insert(name.clone());
                 Some("Maybe")
-            } else {
+            } else if READS.contains(&name.as_str()) {
+                reads.insert(name.clone());
                 Some("Provider")
+            } else {
+                Some("Write")
             };
             let answers: BTreeSet<String> = answer.into_iter().map(str::to_owned).collect();
             assert_eq!(
@@ -215,6 +230,11 @@ fn every_adapter_method_is_forwarded_through_the_gate() {
     assert_eq!(
         lifting_nothing, table,
         "every call the table names lifts nothing in its observer"
+    );
+    let table: BTreeSet<String> = READS.iter().map(|name| name.to_string()).collect();
+    assert_eq!(
+        reads, table,
+        "every read the table names is one in its observer"
     );
     // The sync one the gate must never miss.
     assert!(trait_fns("crates/vc-core/src/lib.rs", "VcAdapter").contains("can_list_meetings"));

@@ -19,6 +19,7 @@ use rusqlite::Connection;
 
 use super::{clear_lane, hold_lane, landed, refuse, taken_back, Operation, Operations};
 use crate::account_gate::now_ms;
+use crate::account_traffic::for_the_queue;
 use crate::cache::{
     drop_task, put_task, reread_tasks, task_row, tell_refreshed, Forcing, SyncScope,
 };
@@ -276,7 +277,7 @@ impl Operations {
             let (operations, run) = (Arc::clone(self), run.clone());
             let (sent, sending) = (account.clone(), Arc::clone(&sending));
             lanes.add(account, async move {
-                operations.run_account(&sent, &run).await;
+                for_the_queue(run.is_asked_for(), operations.run_account(&sent, &run)).await;
                 drop(sending);
             });
         }
@@ -339,9 +340,18 @@ impl Operations {
     }
 
     async fn run_account(&self, account: &str, run: &Run) {
-        // One run after the other, or two would send the changes side by side.
-        let _lane = self.turn(account, "").await;
         let mut went = Went::default();
+        // Whoever waits for the lane stops the reads of the account, so not for
+        // changes that stay where they are anyway. One you ask for may be on its
+        // way in another run, and goes once more where that fails.
+        match self.next_step(account, run, &went) {
+            Ok(Step::Held) => return,
+            Ok(Step::Nothing) if !run.is_asked_for() => return,
+            _ => {}
+        }
+        // One run after the other, or two would send the changes side by side, and
+        // no refresh of the account meanwhile.
+        let _lane = self.db.traffic(account).to_send().await;
         let mut before: Option<Arc<dyn TasksFeature>> = None;
         loop {
             // Asked for each time: a run may take long, and the account may be

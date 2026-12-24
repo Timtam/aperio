@@ -186,8 +186,7 @@ export function MonthView() {
   );
   const toggleTaskStatus = useTaskStatusToggle();
   const { shouldShow: shouldShowCompletedForList } = useTaskListShowCompleted();
-  const { calendars, colorLabels, sectionColorById, sectionsByList, loadSections } =
-    useCalendarStore();
+  const { calendars, colorLabels, sectionColorById, needSections } = useCalendarStore();
   const labelById = useMemo(() => labelsLookup(colorLabels), [colorLabels]);
 
   // What each day in the window was marked with. ONE range read for the whole
@@ -207,11 +206,7 @@ export function MonthView() {
     () => Array.from(new Set(tasks.map((task) => task.list_id))),
     [tasks],
   );
-  useEffect(() => {
-    for (const listId of listIdsWithTasks) {
-      if (!(listId in sectionsByList)) void loadSections(listId);
-    }
-  }, [listIdsWithTasks, sectionsByList, loadSections]);
+  useEffect(() => needSections(listIdsWithTasks), [listIdsWithTasks, needSections]);
 
   // The range as well as the events: with both in hand the hook can also
   // repair members whose provider id changed, and group a videoconference

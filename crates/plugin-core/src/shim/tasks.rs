@@ -266,6 +266,10 @@ impl TasksFeature for FfiTasksAdapter {
         call_for_unit(self.vtable.rename_task_list, self.handle_addr, &args).await
     }
 
+    fn offers_sections(&self) -> bool {
+        self.vtable.list_sections.is_some()
+    }
+
     async fn list_sections(&self, list_id: &str) -> Result<Vec<Section>> {
         // Honour the trait's "no sections" default when the plugin
         // doesn't fill the slot, rather than surfacing Unsupported.
@@ -321,6 +325,10 @@ impl TasksFeature for FfiTasksAdapter {
         call_for_unit(self.vtable.delete_section, self.handle_addr, &args).await
     }
 
+    fn offers_changes(&self) -> bool {
+        self.vtable.get_tasks_delta.is_some()
+    }
+
     async fn get_tasks_delta(
         &self,
         list_id: &str,
@@ -350,6 +358,10 @@ impl TasksFeature for FfiTasksAdapter {
             &list_id,
         )
         .await
+    }
+
+    fn offers_current_user(&self) -> bool {
+        self.vtable.current_user.is_some()
     }
 
     async fn current_user(&self) -> Result<Option<TaskUser>> {

@@ -9,6 +9,7 @@
   "author": "Aperio Contributors",
   "description": "Bundled adapter for Google Calendar, Google Tasks, Google People (Contacts) and Google Drive as a sync target.",
   "adapter_kind": "google",
+  "min_call_gap_ms": 100,
   "adopts_adapter_kinds": ["googledrive"],
   "kind_names": {
     "google": {

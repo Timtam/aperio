@@ -28,8 +28,10 @@
 //! manual-only refresh (mobile) can build the refresher without ever
 //! starting the background loop.
 
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::collections::BTreeMap;
+use std::future::Future;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration as StdDuration;
 
 use chrono::{DateTime, Duration, Timelike, Utc};
@@ -44,6 +46,7 @@ use super::{
     swr, tell_refreshed, Attempt, CacheObserver, CacheRefreshStatus, CacheStore, FailingAccount,
     PassOutcome, RefreshCoordinator, SyncScope,
 };
+use crate::account_traffic::for_a_refresh;
 use crate::contact_sync::{ContactSyncCore, ContactSyncObserver};
 use crate::db::SharedConn;
 use crate::operations::Operations;
@@ -64,10 +67,10 @@ pub(crate) const WINDOW_FUTURE_DAYS: i64 = 366; // ~12 months ahead
 /// restore burst keeps the user's first interactions on a clear runway.
 const APP_START_DELAY: StdDuration = StdDuration::from_secs(8);
 
-/// Max container refreshes in flight during a warm pass — overlaps a slow account
-/// with the rest without hammering any single provider (≈ a browser's per-host
-/// connection budget).
-const REFRESH_CONCURRENCY: usize = 6;
+/// How many reads of one account a pass has on their way at once. They begin at the
+/// account's pace ([`crate::account_traffic`]), so a longer gap leaves one at a time;
+/// a container that hangs holds up neither the others nor the pass for long.
+const ACCOUNT_READS: usize = 3;
 
 /// `user_prefs` key: when the last pass finished.
 pub const PREF_CACHE_LAST_REFRESHED_AT: &str = "cache.lastRefreshedAt";
@@ -151,7 +154,7 @@ pub struct CacheRefresher {
     operations: Arc<Mutex<Option<Arc<Operations>>>>,
     /// The contact accounts the current pass read, and whether all of each
     /// one's lists came through.
-    contact_accounts: Arc<Mutex<std::collections::BTreeMap<String, bool>>>,
+    contact_accounts: Arc<Mutex<BTreeMap<String, bool>>>,
     /// Last successful pass, kept in memory + mirrored to prefs.
     last_refreshed: Arc<Mutex<Option<DateTime<Utc>>>>,
 }
@@ -378,6 +381,47 @@ enum RefreshTarget {
     },
 }
 
+/// The adapters of one account a pass reads.
+#[derive(Default)]
+struct Order {
+    calendars: Option<Arc<dyn CalendarFeature>>,
+    tasks: Option<Arc<dyn TasksFeature>>,
+    contacts: Option<Arc<dyn ContactsFeature>>,
+}
+
+/// How far a pass is.
+struct Progress {
+    /// When the pass before it ended.
+    last: Option<String>,
+    counts: Mutex<Counts>,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct Counts {
+    /// The accounts whose containers are still being listed: until then nobody
+    /// knows how many there are.
+    listing: usize,
+    total: u32,
+    fetched: u32,
+}
+
+impl Progress {
+    fn counts(&self) -> MutexGuard<'_, Counts> {
+        self.counts.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// An account listed `containers` to read.
+    fn listed(&self, containers: usize) {
+        let mut counts = self.counts();
+        counts.listing -= 1;
+        counts.total += containers as u32;
+    }
+
+    fn fetched(&self) {
+        self.counts().fetched += 1;
+    }
+}
+
 impl CacheRefresher {
     /// Construct the refresher WITHOUT starting any background worker.
     /// The returned `Arc` is shared with the host so a manual-refresh
@@ -420,7 +464,7 @@ impl CacheRefresher {
             running_scope: Arc::new(Mutex::new(PassScope::FULL)),
             contact_sync: Arc::new(Mutex::new(None)),
             operations: Arc::new(Mutex::new(None)),
-            contact_accounts: Arc::new(Mutex::new(std::collections::BTreeMap::new())),
+            contact_accounts: Arc::new(Mutex::new(BTreeMap::new())),
             // Unset until a user `trigger` latches it.
             next_trigger: Arc::new(Mutex::new(Forcing::None)),
             last_refreshed: Arc::new(Mutex::new(initial_last)),
@@ -845,45 +889,34 @@ impl CacheRefresher {
             now + Duration::days(WINDOW_FUTURE_DAYS),
         );
 
-        // Phase 1 — enumerate every container (cheap list calls) + replace the
-        // container lists, collecting the per-container items targets. The total
-        // is known up front so the indicator can report "fetched X of N".
-        let mut targets = Vec::new();
+        // The accounts go beside one another: none waits for a slow one. The
+        // total is known once each has listed its containers, and the indicator
+        // reports "fetched X of N" from then on.
         if !scope.only_contacts {
             if let Some(operations) = self.operations() {
                 operations.go_along(&request.forcing);
             }
-            self.enumerate_calendars(&mut targets).await;
-            self.enumerate_task_lists(&mut targets).await;
         }
-        self.enumerate_contact_lists(&mut targets, scope.read_only_directories)
-            .await;
-        let total = targets.len() as u32;
-        self.emit_status(true, last.clone(), Some(total), Some(0), None);
-
-        // Phase 2 — refresh each target's items with bounded concurrency, so a
-        // slow account overlaps the others instead of serialising the whole pass.
-        // Progress (fetched X of N) is reported as each target lands; the shared
-        // RefreshCoordinator still dedups against any per-read SWR refresh.
-        let fetched = Arc::new(AtomicU32::new(0));
-        let sem = Arc::new(Semaphore::new(REFRESH_CONCURRENCY));
-        let mut set = JoinSet::new();
-        for target in targets {
+        let accounts = self.accounts_to_read(scope);
+        let progress = Arc::new(Progress {
+            last,
+            counts: Mutex::new(Counts {
+                listing: accounts.len(),
+                ..Counts::default()
+            }),
+        });
+        self.emit_progress(&progress);
+        let mut orders = JoinSet::new();
+        for (account, order) in accounts {
             let me = Arc::clone(self);
-            let sem = Arc::clone(&sem);
-            let fetched = Arc::clone(&fetched);
-            let last = last.clone();
-            set.spawn(async move {
-                // Bound in-flight refreshes; the permit is held for the fetch.
-                let Ok(_permit) = sem.acquire_owned().await else {
-                    return;
-                };
-                me.refresh_one(target, window).await;
-                let done = fetched.fetch_add(1, Ordering::Relaxed) + 1;
-                me.emit_status(true, last, Some(total), Some(done), None);
+            let progress = Arc::clone(&progress);
+            orders.spawn(async move {
+                me.refresh_account(&account, order, scope, window, &progress)
+                    .await;
             });
         }
-        while set.join_next().await.is_some() {}
+        while orders.join_next().await.is_some() {}
+        let total = progress.counts().total;
 
         // Stamp completion (in memory + prefs so the indicator survives a
         // restart with a meaningful "last updated"). Not after a
@@ -896,12 +929,89 @@ impl CacheRefresher {
                 .expect("cache refresher poisoned") = Some(completed);
             let repo = UserPrefsRepo::new(&self.db);
             let _ = repo.set(PREF_CACHE_LAST_REFRESHED_AT, &completed.to_rfc3339());
-            // A read that arrived ended its account's pause.
+        }
+        (total, contact_sync)
+    }
+
+    /// What a pass reads, by account.
+    fn accounts_to_read(&self, scope: PassScope) -> BTreeMap<String, Order> {
+        let mut accounts: BTreeMap<String, Order> = BTreeMap::new();
+        if !scope.only_contacts {
+            for (account, adapter) in self.registry.snapshot_calendar_adapters() {
+                accounts.entry(account).or_default().calendars = Some(adapter);
+            }
+            for (account, adapter) in self.registry.snapshot_task_adapters() {
+                accounts.entry(account).or_default().tasks = Some(adapter);
+            }
+        }
+        for (account, adapter) in self.registry.snapshot_contact_adapters() {
+            accounts.entry(account).or_default().contacts = Some(adapter);
+        }
+        accounts
+    }
+
+    /// The order "refresh this account" (E2): its containers are listed (cheap
+    /// calls, which name what is to be read) and then read, a few at once. The
+    /// shared [`RefreshCoordinator`] still dedups against any per-read SWR refresh.
+    async fn refresh_account(
+        self: &Arc<Self>,
+        account: &str,
+        order: Order,
+        scope: PassScope,
+        window: DateRange,
+        progress: &Arc<Progress>,
+    ) {
+        let mut targets = Vec::new();
+        if let Some(adapter) = order.calendars {
+            let listing = self.enumerate_calendars(account, adapter, &mut targets);
+            self.paced(account, Family::Calendars, listing).await;
+        }
+        if let Some(adapter) = order.tasks {
+            let listing = self.enumerate_task_lists(account, adapter, &mut targets);
+            self.paced(account, Family::Tasks, listing).await;
+        }
+        if let Some(adapter) = order.contacts {
+            let directories = scope.read_only_directories;
+            let listing = self.enumerate_contact_lists(account, adapter, directories, &mut targets);
+            self.paced(account, Family::Contacts, listing).await;
+        }
+        progress.listed(targets.len());
+        self.emit_progress(progress);
+
+        let reads = Arc::new(Semaphore::new(ACCOUNT_READS));
+        let mut set = JoinSet::new();
+        for target in targets {
+            let me = Arc::clone(self);
+            let (reads, progress) = (Arc::clone(&reads), Arc::clone(progress));
+            set.spawn(async move {
+                // Bound in-flight refreshes; the permit is held for the fetch.
+                let Ok(_permit) = reads.acquire_owned().await else {
+                    return;
+                };
+                let (account, family) = target.account_family();
+                let account = account.to_owned();
+                let read = me.refresh_one(target, window);
+                me.paced(&account, family, read).await;
+                progress.fetched();
+                me.emit_progress(&progress);
+            });
+        }
+        while set.join_next().await.is_some() {}
+        // A read that arrived ended the account's pause.
+        if !scope.only_contacts {
             if let Some(operations) = self.operations() {
                 operations.look_again();
             }
         }
-        (total, contact_sync)
+    }
+
+    /// `read` at the account's pace, and not beside its changes on their way
+    /// ([`crate::account_traffic`]). It claims its container only once these are
+    /// through: until then a view may read it, and what is sent now is not taken
+    /// for a change that came after the read.
+    async fn paced<T>(&self, account: &str, family: Family, read: impl Future<Output = T>) -> T {
+        drop(self.cache.traffic(account).to_read().await);
+        for_a_refresh(self.by_hand(account, family), read).await
     }
 
     /// Whether a listing asked for at `generation` still says how it is. Where this
@@ -911,103 +1021,105 @@ impl CacheRefresher {
         self.cache.refresh_generation(account, scope, "") == generation
     }
 
-    async fn enumerate_calendars(&self, out: &mut Vec<RefreshTarget>) {
-        for (account, adapter) in self.registry.snapshot_calendar_adapters() {
-            if self.turned_away(&account, Family::Calendars)
-                || self.held_round(&account, Family::Calendars)
-            {
-                continue;
-            }
-            self.pass_asked.store(true, Ordering::Relaxed);
-            // Taken before the fetch: a write landing while it runs must not
-            // be paused by its busy answer (decision 271).
-            let generation = self
-                .cache
-                .refresh_generation(&account, SyncScope::Calendars, "");
-            let listed = adapter.list_calendars().await;
-            if !is_same(self.registry.calendar_adapter(&account), &adapter) {
-                continue;
-            }
-            match listed {
-                Ok(cals) => {
-                    self.pass_succeeded.store(true, Ordering::Relaxed);
-                    for c in &cals {
-                        self.registry.note_calendar_route(&c.id, &account);
-                    }
-                    // Only notify when the listing actually changed — a
-                    // no-op warm pass must not trigger frontend reloads.
-                    if self.is_newest(&account, SyncScope::Calendars, generation)
-                        && self
-                            .cache
-                            .replace_calendars(&account, &cals)
-                            .unwrap_or(true)
-                    {
-                        self.emit_updated(SyncScope::Calendars, &account, "");
-                    }
-                    for cal in cals {
-                        out.push(RefreshTarget::Events {
-                            account: account.clone(),
-                            adapter: adapter.clone(),
-                            cal_id: cal.id,
-                        });
-                    }
+    async fn enumerate_calendars(
+        &self,
+        account: &str,
+        adapter: Arc<dyn CalendarFeature>,
+        out: &mut Vec<RefreshTarget>,
+    ) {
+        if self.turned_away(account, Family::Calendars)
+            || self.held_round(account, Family::Calendars)
+        {
+            return;
+        }
+        self.pass_asked.store(true, Ordering::Relaxed);
+        // Taken before the fetch: a write landing while it runs must not
+        // be paused by its busy answer (decision 271).
+        let generation = self
+            .cache
+            .refresh_generation(account, SyncScope::Calendars, "");
+        let listed = adapter.list_calendars().await;
+        if !is_same(self.registry.calendar_adapter(account), &adapter) {
+            return;
+        }
+        match listed {
+            Ok(cals) => {
+                self.pass_succeeded.store(true, Ordering::Relaxed);
+                for c in &cals {
+                    self.registry.note_calendar_route(&c.id, account);
                 }
-                Err(err) => {
-                    self.failed(&account, SyncScope::Calendars, "", &err, generation);
+                // Only notify when the listing actually changed — a
+                // no-op warm pass must not trigger frontend reloads.
+                if self.is_newest(account, SyncScope::Calendars, generation)
+                    && self.cache.replace_calendars(account, &cals).unwrap_or(true)
+                {
+                    self.emit_updated(SyncScope::Calendars, account, "");
                 }
+                for cal in cals {
+                    out.push(RefreshTarget::Events {
+                        account: account.to_owned(),
+                        adapter: adapter.clone(),
+                        cal_id: cal.id,
+                    });
+                }
+            }
+            Err(err) => {
+                self.failed(account, SyncScope::Calendars, "", &err, generation);
             }
         }
     }
 
-    async fn enumerate_task_lists(&self, out: &mut Vec<RefreshTarget>) {
-        for (account, adapter) in self.registry.snapshot_task_adapters() {
-            if self.turned_away(&account, Family::Tasks) || self.held_round(&account, Family::Tasks)
-            {
-                continue;
-            }
-            self.pass_asked.store(true, Ordering::Relaxed);
-            // Taken before the fetch: a write landing while it runs must not
-            // be paused by its busy answer (decision 271).
-            let generation = self
-                .cache
-                .refresh_generation(&account, SyncScope::TaskLists, "");
-            let listed = adapter.list_task_lists().await;
-            if !is_same(self.registry.task_adapter(&account), &adapter) {
-                continue;
-            }
-            match listed {
-                Ok(lists) => {
-                    self.pass_succeeded.store(true, Ordering::Relaxed);
-                    for l in &lists {
-                        self.registry.note_task_list_route(&l.id, &account);
-                    }
-                    if self.is_newest(&account, SyncScope::TaskLists, generation)
-                        && self
-                            .cache
-                            .replace_task_lists(&account, &lists)
-                            .unwrap_or(true)
-                    {
-                        self.emit_updated(SyncScope::TaskLists, &account, "");
-                    }
-                    for list in lists {
-                        // Warm the list's tasks AND its sections — both ride the
-                        // same TasksFeature adapter, so a section warm costs one
-                        // extra `list_sections` per external list.
-                        out.push(RefreshTarget::Tasks {
-                            account: account.clone(),
-                            adapter: adapter.clone(),
-                            list_id: list.id.clone(),
-                        });
-                        out.push(RefreshTarget::Sections {
-                            account: account.clone(),
-                            adapter: adapter.clone(),
-                            list_id: list.id,
-                        });
-                    }
+    async fn enumerate_task_lists(
+        &self,
+        account: &str,
+        adapter: Arc<dyn TasksFeature>,
+        out: &mut Vec<RefreshTarget>,
+    ) {
+        if self.turned_away(account, Family::Tasks) || self.held_round(account, Family::Tasks) {
+            return;
+        }
+        self.pass_asked.store(true, Ordering::Relaxed);
+        // Taken before the fetch: a write landing while it runs must not
+        // be paused by its busy answer (decision 271).
+        let generation = self
+            .cache
+            .refresh_generation(account, SyncScope::TaskLists, "");
+        let listed = adapter.list_task_lists().await;
+        if !is_same(self.registry.task_adapter(account), &adapter) {
+            return;
+        }
+        match listed {
+            Ok(lists) => {
+                self.pass_succeeded.store(true, Ordering::Relaxed);
+                for l in &lists {
+                    self.registry.note_task_list_route(&l.id, account);
                 }
-                Err(err) => {
-                    self.failed(&account, SyncScope::TaskLists, "", &err, generation);
+                if self.is_newest(account, SyncScope::TaskLists, generation)
+                    && self
+                        .cache
+                        .replace_task_lists(account, &lists)
+                        .unwrap_or(true)
+                {
+                    self.emit_updated(SyncScope::TaskLists, account, "");
                 }
+                for list in lists {
+                    // Warm the list's tasks AND its sections — both ride the
+                    // same TasksFeature adapter, so a section warm costs one
+                    // extra `list_sections` per external list.
+                    out.push(RefreshTarget::Tasks {
+                        account: account.to_owned(),
+                        adapter: adapter.clone(),
+                        list_id: list.id.clone(),
+                    });
+                    out.push(RefreshTarget::Sections {
+                        account: account.to_owned(),
+                        adapter: adapter.clone(),
+                        list_id: list.id,
+                    });
+                }
+            }
+            Err(err) => {
+                self.failed(account, SyncScope::TaskLists, "", &err, generation);
             }
         }
     }
@@ -1024,58 +1136,57 @@ impl CacheRefresher {
 
     async fn enumerate_contact_lists(
         &self,
-        out: &mut Vec<RefreshTarget>,
+        account: &str,
+        adapter: Arc<dyn ContactsFeature>,
         read_only_directories: bool,
+        out: &mut Vec<RefreshTarget>,
     ) {
-        for (account, adapter) in self.registry.snapshot_contact_adapters() {
-            // Unasked, its contacts are neither synced nor failed.
-            if self.turned_away(&account, Family::Contacts)
-                || self.held_round(&account, Family::Contacts)
-            {
-                continue;
-            }
-            self.pass_asked.store(true, Ordering::Relaxed);
-            // Taken before the fetch: a write landing while it runs must not
-            // be paused by its busy answer (decision 271).
-            let generation = self
-                .cache
-                .refresh_generation(&account, SyncScope::ContactLists, "");
-            let listed = adapter.list_contact_lists().await;
-            if !is_same(self.registry.contact_adapter(&account), &adapter) {
-                continue;
-            }
-            match listed {
-                Ok(lists) => {
-                    self.pass_succeeded.store(true, Ordering::Relaxed);
-                    for l in &lists {
-                        self.registry.note_contact_list_route(&l.id, &account);
-                    }
-                    if self.is_newest(&account, SyncScope::ContactLists, generation)
-                        && self
-                            .cache
-                            .replace_contact_lists(&account, &lists)
-                            .unwrap_or(true)
-                    {
-                        self.emit_updated(SyncScope::ContactLists, &account, "");
-                    }
-                    self.contact_account(&account, true);
-                    for list in lists {
-                        // A read-only directory is listed, but its contents
-                        // are read only when this pass asks for them.
-                        if list.read_only && !read_only_directories {
-                            continue;
-                        }
-                        out.push(RefreshTarget::Contacts {
-                            account: account.clone(),
-                            adapter: adapter.clone(),
-                            list_id: list.id,
-                        });
-                    }
+        // Unasked, its contacts are neither synced nor failed.
+        if self.turned_away(account, Family::Contacts) || self.held_round(account, Family::Contacts)
+        {
+            return;
+        }
+        self.pass_asked.store(true, Ordering::Relaxed);
+        // Taken before the fetch: a write landing while it runs must not
+        // be paused by its busy answer (decision 271).
+        let generation = self
+            .cache
+            .refresh_generation(account, SyncScope::ContactLists, "");
+        let listed = adapter.list_contact_lists().await;
+        if !is_same(self.registry.contact_adapter(account), &adapter) {
+            return;
+        }
+        match listed {
+            Ok(lists) => {
+                self.pass_succeeded.store(true, Ordering::Relaxed);
+                for l in &lists {
+                    self.registry.note_contact_list_route(&l.id, account);
                 }
-                Err(err) => {
-                    self.contact_account(&account, false);
-                    self.failed(&account, SyncScope::ContactLists, "", &err, generation);
+                if self.is_newest(account, SyncScope::ContactLists, generation)
+                    && self
+                        .cache
+                        .replace_contact_lists(account, &lists)
+                        .unwrap_or(true)
+                {
+                    self.emit_updated(SyncScope::ContactLists, account, "");
                 }
+                self.contact_account(account, true);
+                for list in lists {
+                    // A read-only directory is listed, but its contents
+                    // are read only when this pass asks for them.
+                    if list.read_only && !read_only_directories {
+                        continue;
+                    }
+                    out.push(RefreshTarget::Contacts {
+                        account: account.to_owned(),
+                        adapter: adapter.clone(),
+                        list_id: list.id,
+                    });
+                }
+            }
+            Err(err) => {
+                self.contact_account(account, false);
+                self.failed(account, SyncScope::ContactLists, "", &err, generation);
             }
         }
     }
@@ -1375,6 +1486,14 @@ impl CacheRefresher {
         tell_refreshed(&*self.observer, &self.cache, scope, account, container);
     }
 
+    fn emit_progress(&self, progress: &Progress) {
+        // Held while it is said, so what is said later is never less.
+        let counts = progress.counts();
+        let total = (counts.listing == 0).then_some(counts.total);
+        let fetched = total.map(|_| counts.fetched);
+        self.emit_status(true, progress.last.clone(), total, fetched, None);
+    }
+
     fn emit_status(
         &self,
         refreshing: bool,
@@ -1444,6 +1563,7 @@ mod tests {
     use crate::db::DbHandle;
     use async_trait::async_trait;
     use cal_core::{Calendar, Event, FreeBusy, NewEvent};
+    use std::sync::atomic::AtomicU32;
 
     /// A calendar account whose FIRST listing waits until the test lets it
     /// go, so a second request can arrive while a pass is running.
@@ -1565,6 +1685,152 @@ mod tests {
         pass.await.unwrap();
         let left = refresher.cache.read_calendars("acc-1").unwrap();
         assert_eq!(left.len(), 1);
+    }
+
+    /// A calendar account whose reads take a moment each.
+    #[derive(Default)]
+    struct Several {
+        calendars: usize,
+        asked: AtomicU32,
+        now: AtomicU32,
+        most: AtomicU32,
+    }
+
+    #[async_trait]
+    impl CalendarFeature for Several {
+        async fn list_calendars(&self) -> cal_core::Result<Vec<Calendar>> {
+            let ids = (0..self.calendars).map(|n| format!("cal-{n}"));
+            Ok(ids.map(|id| crate::cache::tests::calendar(&id)).collect())
+        }
+        async fn get_events(&self, _: &str, _: DateRange) -> cal_core::Result<Vec<Event>> {
+            self.asked.fetch_add(1, Ordering::SeqCst);
+            let now = self.now.fetch_add(1, Ordering::SeqCst) + 1;
+            self.most.fetch_max(now, Ordering::SeqCst);
+            tokio::time::sleep(StdDuration::from_millis(20)).await;
+            self.now.fetch_sub(1, Ordering::SeqCst);
+            Ok(Vec::new())
+        }
+        async fn create_event(&self, _: &str, _: NewEvent) -> cal_core::Result<Event> {
+            unreachable!()
+        }
+        async fn update_event(&self, _: Event) -> cal_core::Result<Event> {
+            unreachable!()
+        }
+        async fn delete_event(&self, _: &str, _: bool) -> cal_core::Result<()> {
+            unreachable!()
+        }
+        async fn get_free_busy(&self, _: &[&str], _: DateRange) -> cal_core::Result<Vec<FreeBusy>> {
+            unreachable!()
+        }
+    }
+
+    /// An account whose provider takes its time holds up no other. Each has a few
+    /// reads on their way at once, and how many there are is said once every
+    /// account has listed what it has.
+    #[tokio::test]
+    async fn a_slow_account_holds_up_no_other() {
+        let (refresher, gated, statuses) = refresher();
+        let several = Arc::new(Several {
+            calendars: 7,
+            ..Several::default()
+        });
+        refresher.registry.register_host_adapter(
+            "acc-2",
+            Some(Arc::clone(&several) as Arc<dyn CalendarFeature>),
+            None,
+        );
+        let pass = {
+            let refresher = Arc::clone(&refresher);
+            tokio::spawn(async move { refresher.warm_all(false).await })
+        };
+        gated.entered.notified().await;
+        while several.asked.load(Ordering::SeqCst) < 7 || several.now.load(Ordering::SeqCst) > 0 {
+            tokio::time::sleep(StdDuration::from_millis(5)).await;
+        }
+        assert_eq!(several.most.load(Ordering::SeqCst), ACCOUNT_READS as u32);
+        let said = |statuses: &Statuses| -> Vec<(Option<u32>, Option<u32>)> {
+            let all = statuses.0.lock().unwrap();
+            all.iter()
+                .map(|s| (s.total_targets, s.fetched_targets))
+                .collect()
+        };
+        assert!(said(&statuses).iter().all(|said| *said == (None, None)));
+        gated.release.notify_one();
+        pass.await.unwrap();
+        assert_eq!(said(&statuses).last(), Some(&(Some(7), Some(7))));
+    }
+
+    /// Says its first word slowly.
+    #[derive(Default)]
+    struct Slow {
+        began: AtomicBool,
+        said: Mutex<Vec<Option<u32>>>,
+    }
+
+    impl CacheObserver for Slow {
+        fn cache_updated(&self, _: &CacheUpdatedPayload) {}
+        fn refresh_status(&self, status: &CacheRefreshStatus) {
+            if !self.began.swap(true, Ordering::SeqCst) {
+                std::thread::sleep(StdDuration::from_millis(100));
+            }
+            self.said.lock().unwrap().push(status.fetched_targets);
+        }
+        fn pending_changed(&self) {}
+    }
+
+    /// How far a pass is never goes back: what counts next is said next.
+    #[tokio::test]
+    async fn the_progress_is_said_in_order() {
+        let (mut refresher, ..) = refresher();
+        let slow = Arc::new(Slow::default());
+        Arc::get_mut(&mut refresher).expect("the only one").observer = slow.clone();
+        let progress = Progress {
+            last: None,
+            counts: Mutex::new(Counts {
+                listing: 1,
+                ..Counts::default()
+            }),
+        };
+        std::thread::scope(|threads| {
+            threads.spawn(|| refresher.emit_progress(&progress));
+            while !slow.began.load(Ordering::SeqCst) {
+                std::thread::yield_now();
+            }
+            progress.listed(2);
+            progress.fetched();
+            refresher.emit_progress(&progress);
+        });
+        assert_eq!(*slow.said.lock().unwrap(), [None, Some(1)]);
+    }
+
+    /// While the changes of the account are being sent, a pass that waits for them
+    /// does not keep a view from reading a container.
+    #[tokio::test]
+    async fn a_pass_claims_no_container_while_the_changes_are_sent() {
+        let (refresher, gated, _) = refresher();
+        let lane = refresher.cache.traffic("acc-1").to_send().await;
+        let read = {
+            let refresher = Arc::clone(&refresher);
+            let target = RefreshTarget::Events {
+                account: "acc-1".into(),
+                adapter: gated,
+                cal_id: "cal".into(),
+            };
+            tokio::spawn(async move {
+                let read = refresher.refresh_one(target, crate::cache::unbounded_window());
+                refresher.paced("acc-1", Family::Calendars, read).await;
+            })
+        };
+        tokio::time::sleep(StdDuration::from_millis(50)).await;
+        let key = "events:acc-1:cal";
+        assert!(refresher.coord.try_claim(key, 0), "a view reads it");
+        refresher.coord.release(key);
+        drop(lane);
+        read.await.unwrap();
+        let loaded = refresher
+            .cache
+            .ever_loaded("acc-1", SyncScope::Events, "cal");
+        assert!(loaded.unwrap());
     }
 
     /// In the running loop, the re-timed wait runs no pass of its own: only

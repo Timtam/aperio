@@ -352,7 +352,7 @@ export function WeekView() {
     openForTask: openTaskMenu,
     openForTaskProjection: openTaskProjectionMenu,
   } = useChipContextMenu({ requestDelete: requestDeleteFromMenu });
-  const { calendars, colorLabels, sectionColorById, sectionsByList, loadSections, taskLists } =
+  const { calendars, colorLabels, sectionColorById, needSections, taskLists } =
     useCalendarStore();
 
   // Load sections for the lists with tasks here so a colored section
@@ -362,11 +362,7 @@ export function WeekView() {
     () => Array.from(new Set(tasks.map((task) => task.list_id))),
     [tasks],
   );
-  useEffect(() => {
-    for (const listId of listIdsWithTasks) {
-      if (!(listId in sectionsByList)) void loadSections(listId);
-    }
-  }, [listIdsWithTasks, sectionsByList, loadSections]);
+  useEffect(() => needSections(listIdsWithTasks), [listIdsWithTasks, needSections]);
   const labelById = useMemo(() => labelsLookup(colorLabels), [colorLabels]);
 
   const weekStart = useMemo(

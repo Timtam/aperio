@@ -49,6 +49,7 @@ reads it to discover the plugin before loading any code.
 | `signed` | boolean | ✅ | Whether the plugin is signed (bundled plugins are `false`). |
 | `adapter_kind` | string | — | The value accounts of this adapter carry in the `adapter_kind` column, e.g. `"caldav"`, `"webex"`. Set it if your plugin has accounts; the host builds its kind→plugin map from these. See below. |
 | `single_instance` | boolean | — | At most one account of your `adapter_kind` in a database. The host refuses a second one wherever accounts are created. See below. |
+| `min_call_gap_ms` | number | — | The least time between the beginnings of two calls for one account, in milliseconds, at most 5000. Absent means none. See below. |
 | `adopts_adapter_kinds` | string[] | — | Kinds written by an adapter this plugin has absorbed, so the rows keep resolving here. Resolution only — never offered as its own entry. See below. |
 | `kind_names` | object | — | What to call each kind you claim or adopt, keyed by the kind. Without it your accounts are labelled with your plugin's `name` — which is wrong the moment you serve more than one kind. See below. |
 | `account` | object | — | What the plugin needs in order to have an account: the fields to ask for, which are secrets, and whether it signs in via OAuth. See below. |
@@ -243,6 +244,33 @@ second account of them showed every calendar twice.
   offer the kind, and a second attempt is refused with `conflict`.
 - **Older hosts** ignore the key. If your plugin relies on it, raise
   `min_app_version`. It is ABI-transparent.
+
+## `min_call_gap_ms` — how fast you may be asked
+
+Providers limit how many requests an account may send. The host spaces its calls
+so that an account stays below that limit, and it knows no provider's numbers:
+you declare them.
+
+```json
+"min_call_gap_ms": 100
+```
+
+- **A call is one method of your vtable.** If a method sends several requests,
+  leave more room.
+- **Every call of an account keeps the gap**, reads and writes, across all the
+  families you serve. What the user does goes first, then what they opened, then
+  changes that waited, then the background refresh.
+- **When you answer busy, the host leaves more room by itself**: a second at
+  first, twice as much after each further busy answer, up to five seconds, and
+  less again with every call you answer. Only changes that waited and the
+  background refresh keep that longer gap. Report busy as such, with the wait the
+  provider named if there is one, instead of sleeping inside the call.
+- **Leave the slot of a call you do not offer empty** (`NULL`) rather than
+  answering "unsupported". The changes since the last time, the sections of a list
+  and the current user, which Aperio asks for by itself again and again, then take
+  no turn at all.
+- **Leave it out** if you ask no server, or one without a limit.
+- **Older hosts** ignore the key. It is ABI-transparent.
 
 ## `adopts_adapter_kinds` — taking over another adapter's rows
 

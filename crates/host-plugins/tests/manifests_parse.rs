@@ -25,6 +25,7 @@
 
 use plugin_core::manager::PluginManager;
 use plugin_core::manifest::PluginManifest;
+use plugin_core::Capability;
 use std::fs;
 use std::path::PathBuf;
 
@@ -105,6 +106,32 @@ fn every_manifest_this_build_declares_has_an_id_of_its_own() {
         before,
         "two adapters share a plugin id; the loader keys on it",
     );
+}
+
+/// Every adapter that asks a provider for an account's data says how far apart its
+/// calls have to be (stage 4-4). The core knows no provider's limits, so one that
+/// says nothing is asked as fast as Aperio can.
+#[test]
+fn every_provider_declares_the_gap_between_its_calls() {
+    // The built-in store and the phone's own calendars ask nobody, and a feed is
+    // one file, fetched once in a while.
+    let without = ["local", "device_calendar", "ical"];
+    let mut asked = 0;
+    for (id, manifest) in declared_manifests() {
+        let asks = manifest.capabilities.iter().any(|c| *c != Capability::Sync);
+        if !asks {
+            continue;
+        }
+        asked += 1;
+        let kind = manifest.adapter_kind.as_deref().unwrap_or_default();
+        assert_eq!(
+            manifest.min_call_gap_ms == 0,
+            without.contains(&kind),
+            "{id} declares {} ms",
+            manifest.min_call_gap_ms
+        );
+    }
+    assert!(asked >= without.len());
 }
 
 /// Nothing in this repository ships a manifest that no build declares, and no

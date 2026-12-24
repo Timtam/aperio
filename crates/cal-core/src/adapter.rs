@@ -99,6 +99,13 @@ pub trait CalendarFeature: Send + Sync {
         ))
     }
 
+    /// Whether [`Self::get_events_delta`] reaches the provider. An adapter without it
+    /// says `false`, so the host reads the whole container and keeps no gap before
+    /// a call that asks nobody; `true` merely costs that gap.
+    fn offers_changes(&self) -> bool {
+        true
+    }
+
     /// Incremental events fetch (CACHE-4). `since_token` is the opaque
     /// cursor returned by a prior call (`None` on the first/bootstrap
     /// call, which should return the full window as a `full_resync`).
@@ -339,6 +346,12 @@ pub trait TasksFeature: Send + Sync {
     async fn update_task(&self, task: Task) -> Result<Task>;
     async fn delete_task(&self, task_id: &str) -> Result<()>;
 
+    /// Whether [`Self::list_sections`] reaches the provider, as
+    /// [`Self::offers_changes`] says it of the changes.
+    fn offers_sections(&self) -> bool {
+        true
+    }
+
     /// Enumerate the sections (Vikunja buckets / Todoist sections) of a
     /// single list. Backends without the concept inherit the default
     /// empty list; adapters that model sections (Vikunja, Todoist)
@@ -414,6 +427,13 @@ pub trait TasksFeature: Send + Sync {
         ))
     }
 
+    /// Whether [`Self::get_tasks_delta`] reaches the provider. An adapter without it
+    /// says `false`, so the host reads the whole container and keeps no gap before
+    /// a call that asks nobody; `true` merely costs that gap.
+    fn offers_changes(&self) -> bool {
+        true
+    }
+
     /// Incremental tasks fetch (CACHE-4). Same shape as
     /// [`CalendarFeature::get_events_delta`]; default `Unsupported`.
     async fn get_tasks_delta(
@@ -433,6 +453,12 @@ pub trait TasksFeature: Send + Sync {
     /// assignment inherit "no one to assign to".
     async fn list_task_list_members(&self, _list_id: &str) -> Result<Vec<TaskUser>> {
         Ok(vec![])
+    }
+
+    /// Whether [`Self::current_user`] reaches the provider, as
+    /// [`Self::offers_changes`] says it of the changes.
+    fn offers_current_user(&self) -> bool {
+        true
     }
 
     /// The identity of the connected account itself ("me"), used to tell
@@ -527,6 +553,13 @@ pub trait ContactsFeature: Send + Sync {
         Err(Error::Unsupported(
             "rename_contact_list is not supported on this adapter".into(),
         ))
+    }
+
+    /// Whether [`Self::get_contacts_delta`] reaches the provider. An adapter without it
+    /// says `false`, so the host reads the whole container and keeps no gap before
+    /// a call that asks nobody; `true` merely costs that gap.
+    fn offers_changes(&self) -> bool {
+        true
     }
 
     /// Incremental contacts fetch (CACHE-4). Same shape as

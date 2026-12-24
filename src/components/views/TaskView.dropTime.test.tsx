@@ -78,6 +78,7 @@ const STORE = {
   colorLabels: [],
   sectionsByList: { L1: [], L2: [{ id: 'S2', list_id: 'L2', name: 'Später', color_label: null, order: 0 }] },
   loadSections: () => Promise.resolve(),
+  needSections: () => {},
   sectionColorById: new Map(),
 };
 vi.mock('../../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));

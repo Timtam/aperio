@@ -218,6 +218,7 @@ export function TaskDialog({
     sectionsWritten,
     sectionsReadFailure,
     loadSections,
+    needSections,
   } = useCalendarStore();
   const { showHiddenTaskListTargets, timeStepMinutes } = useViewState();
   const { tasks } = useTasks();
@@ -748,10 +749,8 @@ export function TaskDialog({
 
   // Pull the target list's sections when the picker is relevant.
   useEffect(() => {
-    if (isOpen && sectionsEnabled && !(form.listId in sectionsByList)) {
-      void loadSections(form.listId);
-    }
-  }, [isOpen, sectionsEnabled, form.listId, sectionsByList, loadSections]);
+    if (isOpen && sectionsEnabled) needSections([form.listId]);
+  }, [isOpen, sectionsEnabled, form.listId, needSections]);
 
   // Load the assignee pool + "me" identity for the targeted list. Empty
   // for local lists / providers without sharing — whose lists hold no

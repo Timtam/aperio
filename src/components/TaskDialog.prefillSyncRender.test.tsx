@@ -67,6 +67,7 @@ store.set({
   sectionsWritten: {},
   sectionsReadFailure: {},
   loadSections: () => Promise.resolve(),
+  needSections: () => {},
 });
 const VIEW_STATE = { showHiddenTaskListTargets: false, timeStepMinutes: 15 };
 const CASCADE = { enabled: false, autoDate: false, autoSelfAssign: false, priorityScale: 'three' };

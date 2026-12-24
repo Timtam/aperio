@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use plugin_sdk::cal_core::{CalendarFeature, TasksFeature};
 use plugin_sdk::plugin_core::{
     abi::AperioPlugin,
     manager::PluginManager,
@@ -32,6 +33,7 @@ fn manifest() -> PluginManifest {
         account: None,
         adapter_kind: None,
         single_instance: false,
+        min_call_gap_ms: 0,
         adopts_adapter_kinds: Vec::new(),
         kind_names: Default::default(),
         file_imports: Vec::new(),
@@ -67,10 +69,13 @@ fn open_one(manager: &PluginManager, access: &str) -> Arc<plugin_sdk::plugin_cor
 fn google_plugin_exposes_all_three_surfaces() {
     let manager = register();
     let inst = open_one(&manager, "ya29.first");
-    let _cal: Arc<FfiCalendarAdapter> =
-        Arc::new(FfiCalendarAdapter::new(inst.clone()).expect("calendar slot present"));
-    let _tasks: Arc<FfiTasksAdapter> =
-        Arc::new(FfiTasksAdapter::new(inst.clone()).expect("tasks slot present"));
+    let calendars = FfiCalendarAdapter::new(inst.clone()).expect("calendar slot present");
+    let tasks = FfiTasksAdapter::new(inst.clone()).expect("tasks slot present");
+    // What it leaves empty is not asked (stage 4-4).
+    assert!(calendars.offers_changes());
+    assert!(!tasks.offers_changes());
+    assert!(!tasks.offers_sections());
+    assert!(!tasks.offers_current_user());
     let _contacts: Arc<FfiContactsAdapter> =
         Arc::new(FfiContactsAdapter::new(inst).expect("contacts slot present"));
 }

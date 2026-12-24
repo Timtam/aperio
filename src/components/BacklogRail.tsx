@@ -172,8 +172,7 @@ export function BacklogRail() {
   const todayKey = useCurrentDayKey();
   const { tasks: allTasks } = useTasks();
   const { invalidateData } = useDialogState();
-  const { colorLabels, sectionsByList, loadSections, taskLists, selectedTaskListIds } =
-    useCalendarStore();
+  const { colorLabels, needSections, taskLists, selectedTaskListIds } = useCalendarStore();
   // The backlog's OWN list filter, on top of the sidebar's. Hiding a list in
   // the sidebar removes it from the calendar days too, which is not what
   // somebody with a long household list wants — they want its dated tasks on
@@ -340,11 +339,7 @@ export function BacklogRail() {
       ),
     [deadlineTasks, priorityBacklog],
   );
-  useEffect(() => {
-    for (const listId of listIds) {
-      if (!(listId in sectionsByList)) void loadSections(listId);
-    }
-  }, [listIds, sectionsByList, loadSections]);
+  useEffect(() => needSections(listIds), [listIds, needSections]);
 
   const dropToBacklog = async (e: React.DragEvent) => {
     e.preventDefault();

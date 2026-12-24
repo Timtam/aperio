@@ -26,6 +26,7 @@ fn manifest() -> PluginManifest {
         account: None,
         adapter_kind: None,
         single_instance: false,
+        min_call_gap_ms: 0,
         adopts_adapter_kinds: Vec::new(),
         kind_names: Default::default(),
         file_imports: Vec::new(),

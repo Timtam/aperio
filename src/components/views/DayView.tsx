@@ -327,7 +327,7 @@ export function DayView() {
     openForTask: openTaskMenu,
     openForTaskProjection: openTaskProjectionMenu,
   } = useChipContextMenu({ requestDelete: requestDeleteFromMenu });
-  const { colorLabels, sectionColorById, sectionsByList, loadSections, taskLists, calendars } =
+  const { colorLabels, sectionColorById, needSections, taskLists, calendars } =
     useCalendarStore();
   const labelById = useMemo(() => labelsLookup(colorLabels), [colorLabels]);
 
@@ -338,11 +338,7 @@ export function DayView() {
     () => Array.from(new Set(tasks.map((task) => task.list_id))),
     [tasks],
   );
-  useEffect(() => {
-    for (const listId of listIdsWithTasks) {
-      if (!(listId in sectionsByList)) void loadSections(listId);
-    }
-  }, [listIdsWithTasks, sectionsByList, loadSections]);
+  useEffect(() => needSections(listIdsWithTasks), [listIdsWithTasks, needSections]);
 
   // Pick up multi-day all-day events on every day of their span — see
   // intl/multiDay for the rationale.
