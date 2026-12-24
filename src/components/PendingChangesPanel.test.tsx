@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import type { PendingAccount, PendingChange, PendingChanges, Task } from '@aperio/shared';
-import { aChange, anEdit, aTask } from '../testing/pendingChanges';
+import { aChange, aContact, anEdit, aTask } from '../testing/pendingChanges';
 
 /** The page of the pending changes: what its list says, what its buttons do,
  *  and where the focus goes when the list changes under it. */
@@ -18,6 +18,7 @@ const host = vi.hoisted(() => ({
   /** What the next reads of the list wait for; the others are there at once. */
   reads: [] as Promise<unknown>[],
   tasks: [] as unknown[],
+  contacts: [] as unknown[],
   calls: [] as unknown[][],
   changed: (() => {}) as () => void,
 }));
@@ -46,6 +47,7 @@ vi.mock('../api/client', () => {
     pausePendingChanges: press('pause'),
     getTaskById: () => Promise.resolve(null),
     getTasks: () => Promise.resolve(host.tasks),
+    getContacts: () => Promise.resolve(host.contacts),
   };
 });
 vi.mock('@tauri-apps/api/event', () => ({
@@ -64,7 +66,10 @@ vi.mock('../state/taskCascadeContext', () => ({
   useTaskCascadeEnabled: () => ({ priorityScale: 'three' }),
 }));
 const openTaskDialog = vi.fn();
-vi.mock('../state/dialogStateContext', () => ({ useDialogState: () => ({ openTaskDialog }) }));
+const openContactDialog = vi.fn();
+vi.mock('../state/dialogStateContext', () => ({
+  useDialogState: () => ({ openContactDialog, openTaskDialog }),
+}));
 
 import { PendingChangesPanel } from './PendingChangesPanel';
 
@@ -88,8 +93,10 @@ beforeEach(() => {
   host.reads = [];
   host.answer = true;
   host.tasks = [];
+  host.contacts = [];
   host.calls = [];
   announce.mockClear();
+  openContactDialog.mockClear();
   openTaskDialog.mockClear();
 });
 afterEach(() => {
@@ -304,9 +311,10 @@ describe('PendingChangesPanel', () => {
       aChange({ state: 'question', what: anEdit(), account_changed: true }),
     );
     render(<PendingChangesPanel />);
-    await listbox();
+    expect(
+      await screen.findByText(/^Aperio findet „Milch kaufen“ beim Anbieter nicht/),
+    ).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Meine Änderung senden' })).toBeNull();
-    expect(screen.getByText(/^Aperio findet diese Aufgabe/)).toBeTruthy();
   });
 
   it('opens the task as it stands now', async () => {
@@ -315,12 +323,26 @@ describe('PendingChangesPanel', () => {
     await listbox();
     await press('Aufgabe öffnen');
     expect(announce).toHaveBeenLastCalledWith(
-      expect.stringMatching(/^Aperio findet diese Aufgabe nicht\./),
+      expect.stringMatching(/^Aperio findet „Milch kaufen“ nicht\./),
     );
     const now: Task = aTask({ title: 'Milch und Brot kaufen' });
     host.tasks = [now];
     await press('Aufgabe öffnen');
     expect(openTaskDialog).toHaveBeenCalledWith(now);
+  });
+
+  it('opens the contact as it stands now', async () => {
+    host.list = listOf(aChange({ kind: 'edit_contact' }));
+    render(<PendingChangesPanel />);
+    await listbox();
+    await press('Kontakt öffnen');
+    expect(announce).toHaveBeenLastCalledWith(
+      expect.stringMatching(/^Aperio findet „Ada Lovelace“ nicht\./),
+    );
+    host.contacts = [aContact({ id: 'other' }), aContact({ notes: 'Turin' })];
+    await press('Kontakt öffnen');
+    expect(openContactDialog).toHaveBeenCalledWith(host.contacts[1]);
+    expect(openTaskDialog).not.toHaveBeenCalled();
   });
 
   it('keeps the focus in the page when the entry in use goes by itself', async () => {

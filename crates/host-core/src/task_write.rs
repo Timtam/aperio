@@ -88,7 +88,7 @@ impl TaskWriteHost<'_> {
         account: &str,
         list: &str,
         id: &str,
-        next: Next,
+        next: Next<Task>,
         before: Option<&Task>,
         (may_wait, by): (bool, SavedBy),
     ) -> Begun {

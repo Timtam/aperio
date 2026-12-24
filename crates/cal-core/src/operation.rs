@@ -7,7 +7,9 @@
 //! These are the rules; they read no clock and keep nothing. The host stores
 //! the changes, one journal per device, and carries them out
 //! (`host_core::operations`). What waits so far is the edit and the deletion of
-//! a task, and what a completed turn of a repeating one leaves to create.
+//! a task or a contact, and what a completed turn of a repeating task leaves to
+//! create. What of a change is the same for both is [`crate::change`]'s; here
+//! stands what only a task knows, above all its turns.
 
 use std::time::Duration;
 
@@ -15,12 +17,14 @@ use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
 use crate::account_gate::LONGEST_WAIT;
+pub use crate::change::{changed, Change, Item, Next, Remaining};
+use crate::contact_diff::{contact_against_deletion, with_contact_fields, ContactField};
 use crate::spawn::{is_counted_down, next_trigger};
 use crate::task_diff::{
     brought_times, changed_task_fields, completes_a_turn, unfit_times, with_task_fields, TaskField,
 };
 use crate::{
-    recurrence_needs_extras, Error, ErrorClass, Landed, Task, TaskRecurrence, TaskStatus,
+    recurrence_needs_extras, Contact, Error, ErrorClass, Landed, Task, TaskRecurrence, TaskStatus,
     WriteError,
 };
 
@@ -37,15 +41,30 @@ pub enum OperationKind {
     /// The turn you completed, kept as done where the provider moves the task on
     /// to its next one.
     TurnRecord,
+    EditContact,
+    DeleteContact,
+}
+
+/// What a change is made to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Subject {
+    Task,
+    Contact,
+}
+
+impl Subject {
+    pub const ALL: [Self; 2] = [Self::Task, Self::Contact];
 }
 
 impl OperationKind {
     /// Every kind.
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 6] = [
         Self::EditTask,
         Self::DeleteTask,
         Self::NextTurn,
         Self::TurnRecord,
+        Self::EditContact,
+        Self::DeleteContact,
     ];
 
     /// The word the journal names it by.
@@ -55,7 +74,21 @@ impl OperationKind {
             Self::DeleteTask => "task.delete",
             Self::NextTurn => "task.turn",
             Self::TurnRecord => "task.record",
+            Self::EditContact => "contact.edit",
+            Self::DeleteContact => "contact.delete",
         }
+    }
+
+    /// What it is made to.
+    pub const fn subject(self) -> Subject {
+        match self {
+            Self::EditTask | Self::DeleteTask | Self::NextTurn | Self::TurnRecord => Subject::Task,
+            Self::EditContact | Self::DeleteContact => Subject::Contact,
+        }
+    }
+
+    pub const fn is_deletion(self) -> bool {
+        matches!(self, Self::DeleteTask | Self::DeleteContact)
     }
 
     /// Whether it creates a task beside the one that was completed. That one shows
@@ -163,12 +196,12 @@ impl OperationState {
     }
 }
 
-/// What a task says about a change of it that has not arrived.
+/// What a task or a contact says about a change of it that has not arrived.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub enum PendingMark {
-    /// Not sent yet: the task shows what you saved.
+    /// Not sent yet: it shows what you saved.
     NotSent,
     /// It went out, or part of it did, and no clear answer says that all of it
     /// arrived.
@@ -179,7 +212,7 @@ pub enum PendingMark {
     Question,
     /// It will be deleted, once you have decided so.
     DeletionQuestion,
-    /// Your change was turned away: the task shows what the provider holds.
+    /// Your change was turned away: it shows what the provider holds.
     NotSaved,
 }
 
@@ -193,27 +226,27 @@ pub fn is_leaving(mark: Option<PendingMark>) -> bool {
     )
 }
 
-/// The mark of a task with a change of this kind in this state; `None` for one
-/// that is over, and for one that creates another task. `unsure`: a request of it
-/// went out that may have arrived.
+/// The mark of an item with a change of this kind in this state; `None` for one
+/// that is over, and for one that creates another item. `taken_back`: a deletion you
+/// do not want any more, so the item stays. `unsure`: a request of it went out that
+/// may have arrived.
 pub const fn pending_mark(
     kind: OperationKind,
+    taken_back: bool,
     state: OperationState,
     unsure: bool,
 ) -> Option<PendingMark> {
-    match (state, kind) {
-        (_, OperationKind::NextTurn | OperationKind::TurnRecord) => None,
-        (OperationState::Waiting, OperationKind::EditTask) if !unsure => Some(PendingMark::NotSent),
-        (OperationState::Waiting | OperationState::Sending, OperationKind::EditTask) => {
+    if kind.creates() {
+        return None;
+    }
+    match (state, kind.is_deletion() && !taken_back) {
+        (OperationState::Waiting, false) if !unsure => Some(PendingMark::NotSent),
+        (OperationState::Waiting | OperationState::Sending, false) => {
             Some(PendingMark::Unconfirmed)
         }
-        (OperationState::Waiting | OperationState::Sending, OperationKind::DeleteTask) => {
-            Some(PendingMark::Deleting)
-        }
-        (OperationState::Question, OperationKind::EditTask) => Some(PendingMark::Question),
-        (OperationState::Question, OperationKind::DeleteTask) => {
-            Some(PendingMark::DeletionQuestion)
-        }
+        (OperationState::Waiting | OperationState::Sending, true) => Some(PendingMark::Deleting),
+        (OperationState::Question, false) => Some(PendingMark::Question),
+        (OperationState::Question, true) => Some(PendingMark::DeletionQuestion),
         (OperationState::Refused, _) => Some(PendingMark::NotSaved),
         (OperationState::GivenUp | OperationState::Landed, _) => None,
     }
@@ -240,10 +273,10 @@ pub enum StepOutcome {
     /// Nothing was changed, and nothing else would reach the account either:
     /// all its changes wait.
     Held(Hold),
-    /// It may have arrived, or did in part. The task is read before anything
+    /// It may have arrived, or did in part. The item is read before anything
     /// is sent again; the account's other changes go on.
     Unsure,
-    /// The provider has another version of the task than the one the change was
+    /// The provider has another version of the item than the one the change was
     /// made from: it is read, and the change laid over it.
     Outdated,
     /// Turned away for good.
@@ -257,7 +290,7 @@ pub fn step_outcome(kind: OperationKind, answer: Result<(), &Error>) -> StepOutc
     let Err(err) = answer else {
         return StepOutcome::Landed;
     };
-    if kind == OperationKind::DeleteTask && err.class() == ErrorClass::NotFound {
+    if kind.is_deletion() && err.class() == ErrorClass::NotFound {
         return StepOutcome::Landed;
     }
     let object = err.to_write_error();
@@ -349,55 +382,149 @@ const OF_THE_TURN: [TaskField; 5] = [
 /// What means something in one list only.
 const OF_THE_LIST: [TaskField; 3] = [TaskField::Section, TaskField::Parent, TaskField::Assignees];
 
-/// A change of a task, as it waits: what the provider held when it was made, and
-/// what it should hold. Or a task to create beside it ([`Self::creation`]).
-#[derive(Debug, Clone, PartialEq)]
-pub struct TaskChange {
-    /// The provider's copy the change was made from. Its values in the changed
-    /// fields tell somebody else's change from one that has not arrived yet.
-    pub base: Task,
-    /// The task as you saved it, or the one to create; `None` for a deletion.
-    pub target: Option<Task>,
-    /// What you changed. Empty for a deletion, and for a task to create: an edit
-    /// changes something.
-    pub fields: Vec<TaskField>,
-}
+/// A change of a task, as it waits. Or a task to create beside it
+/// ([`Self::creation`]).
+pub type TaskChange = Change<Task>;
 
-/// What is left to do for a change, given the provider's copy as it is now.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Remaining {
-    /// Nothing: the provider holds what the change wants.
-    Nothing,
-    /// Send this row, or delete it: the provider's copy, with its id and its
-    /// version tag, and the change laid over it.
-    Send(Box<Task>),
-    /// You decide: somebody else changed these fields too, or, for a deletion,
-    /// any field.
-    Ask(Vec<TaskField>),
-    /// The task to change is gone.
-    Gone,
-}
+/// A change of a contact, as it waits.
+pub type ContactChange = Change<Contact>;
 
-impl TaskChange {
-    /// `target` saved over `base`; `None` where that changes nothing.
-    pub fn edit(base: Task, target: Task) -> Option<Self> {
-        let fields = changed_task_fields(&target, &base);
-        (!fields.is_empty()).then_some(Self {
-            base,
-            target: Some(target),
-            fields,
-        })
+impl Item for Task {
+    type Field = TaskField;
+
+    const FIELDS: &'static [TaskField] = &TaskField::ALL;
+
+    fn token(field: TaskField) -> &'static str {
+        field.token()
     }
 
-    /// The deletion of the task `base`.
-    pub fn deletion(base: Task) -> Self {
-        Self {
-            base,
-            target: None,
-            fields: Vec::new(),
+    fn same(field: TaskField, a: &Self, b: &Self) -> bool {
+        field.same(a, b)
+    }
+
+    fn with(row: &Self, from: &Self, fields: &[TaskField]) -> Self {
+        with_task_fields(row, from, fields)
+    }
+
+    fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn version(&self) -> Option<&str> {
+        self.etag.as_deref()
+    }
+
+    fn title(&self) -> &str {
+        &self.title
+    }
+
+    fn kind(change: &TaskChange) -> OperationKind {
+        match &change.target {
+            None => OperationKind::DeleteTask,
+            Some(_) if !change.fields.is_empty() => OperationKind::EditTask,
+            Some(created) if created.status == TaskStatus::Completed => OperationKind::TurnRecord,
+            Some(_) => OperationKind::NextTurn,
         }
     }
 
+    fn against_deletion(now: &Self, seen: &Self) -> Vec<TaskField> {
+        let mut theirs = changed_task_fields(now, seen);
+        // A provider may take a task out of its section once it is done: nobody
+        // else did that.
+        if now.status == TaskStatus::Completed && now.section_id.is_none() {
+            theirs.retain(|field| *field != TaskField::Section);
+        }
+        theirs
+    }
+
+    /// A time whose day went. Times that do not fit on one side alone are nobody's
+    /// clash: a task taken off its day keeps its time, and the provider drops that.
+    /// The deadline and the day it is planned for do not touch each other.
+    fn torn(a: &Self, b: &Self, merged: &Self) -> Vec<TaskField> {
+        let before = [unfit_times(a), unfit_times(b)].concat();
+        let mut torn = unfit_times(merged);
+        torn.retain(|field| !before.contains(field));
+        torn
+    }
+
+    /// The task is on another day: it would be completed for a turn you never saw.
+    fn is_doubtful(change: &TaskChange, row: &Self, merged: &Self) -> bool {
+        completes_a_turn(merged, row) && change.turn(row, false) != Turn::Same
+    }
+
+    /// After a turn was completed, a deletion starts from the next one: that came
+    /// with the change that arrived, not from somebody else. So does the change that
+    /// opens the task again, which takes it back to the turn it was on, with as many
+    /// left as there were.
+    fn once_landed(mut change: TaskChange, landed: &TaskChange, row: &Self) -> TaskChange {
+        let moved_on = row.status != TaskStatus::Completed;
+        let back = moved_on && change.reopens();
+        let turned = landed.completes_a_turn() && (back || change.target.is_none());
+        if let Some(target) = change.target.as_ref().filter(|_| turned) {
+            let day = |field: &TaskField| {
+                matches!(field, TaskField::ScheduledDate | TaskField::DeadlineDate)
+                    && !field.same(target, row)
+            };
+            let rules = row.recurrence.as_ref().zip(target.recurrence.as_ref());
+            let counted = rules.is_some_and(|(now, then)| is_counted_down(now, then));
+            let wants = |field: &TaskField| {
+                let turns = *field == TaskField::Recurrence && counted;
+                change.fields.contains(field) || day(field) || turns
+            };
+            change.fields = TaskField::ALL.into_iter().filter(wants).collect();
+        }
+        change.starts_from(row, |field| {
+            landed.fields.contains(&field) || (turned && OF_THE_TURN.contains(&field))
+        })
+    }
+}
+
+impl Item for Contact {
+    type Field = ContactField;
+
+    const FIELDS: &'static [ContactField] = &ContactField::ALL;
+
+    fn token(field: ContactField) -> &'static str {
+        field.token()
+    }
+
+    fn same(field: ContactField, a: &Self, b: &Self) -> bool {
+        field.same(a, b)
+    }
+
+    fn alike(field: ContactField, a: &Self, b: &Self) -> bool {
+        field.alike(a, b)
+    }
+
+    fn with(row: &Self, from: &Self, fields: &[ContactField]) -> Self {
+        with_contact_fields(row, from, fields)
+    }
+
+    fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn version(&self) -> Option<&str> {
+        self.etag.as_deref()
+    }
+
+    fn title(&self) -> &str {
+        &self.display_name
+    }
+
+    fn kind(change: &ContactChange) -> OperationKind {
+        match change.target {
+            None => OperationKind::DeleteContact,
+            Some(_) => OperationKind::EditContact,
+        }
+    }
+
+    fn against_deletion(now: &Self, seen: &Self) -> Vec<ContactField> {
+        contact_against_deletion(now, seen)
+    }
+}
+
+impl Change<Task> {
     /// `created` to be created, now that the turn `completed` of a repeating task
     /// is over ([`crate::follows_completion`]).
     pub fn creation(completed: Task, created: Task) -> Self {
@@ -405,15 +532,6 @@ impl TaskChange {
             base: completed,
             target: Some(created),
             fields: Vec::new(),
-        }
-    }
-
-    pub fn kind(&self) -> OperationKind {
-        match &self.target {
-            None => OperationKind::DeleteTask,
-            Some(_) if !self.fields.is_empty() => OperationKind::EditTask,
-            Some(created) if created.status == TaskStatus::Completed => OperationKind::TurnRecord,
-            Some(_) => OperationKind::NextTurn,
         }
     }
 
@@ -495,200 +613,6 @@ impl TaskChange {
         self.kind() == OperationKind::EditTask
             && done(&self.base)
             && !self.target.as_ref().is_some_and(done)
-    }
-
-    /// The task as it is shown while the change waits: what you saved, laid over
-    /// the provider's copy. A deletion changes nothing about it.
-    pub fn over(&self, row: &Task) -> Task {
-        match &self.target {
-            Some(target) => with_task_fields(row, target, &self.fields),
-            None => row.clone(),
-        }
-    }
-
-    /// This change with `next`, a later one of the same task, where nothing of
-    /// this one was sent: one change from what the provider held to what you want
-    /// now. `None` where nothing is left of the two. `row` is the provider's copy
-    /// as it is known now; what the two changes touch is still compared with the
-    /// copy the first was made from. An edit comes laid over this change
-    /// ([`MadeFrom::over`]).
-    pub fn joined(&self, row: &Task, next: Next) -> Option<Self> {
-        let base = with_task_fields(row, &self.base, &self.fields);
-        match next {
-            Next::Edit(target) => Self::edit(base, *target),
-            Next::Delete => Some(Self::deletion(base)),
-        }
-    }
-
-    /// This change made from `row` instead, the provider's copy it is about to be
-    /// sent over: what is changed later is compared with that one.
-    #[must_use]
-    pub fn made_from(self, row: Task) -> Self {
-        Self { base: row, ..self }
-    }
-
-    /// This change once `landed`, another one of the same task, arrived and left
-    /// `row` at the provider: in what that one changed it starts from `row`.
-    /// Everything else is still compared with what the provider held before, so
-    /// that somebody else's change in between is seen.
-    ///
-    /// After a turn was completed, a deletion starts from the next one: that came
-    /// with the change that arrived, not from somebody else. So does the change that
-    /// opens the task again, which takes it back to the turn it was on, with as many
-    /// left as there were.
-    #[must_use]
-    pub fn once_landed(mut self, landed: &TaskChange, row: &Task) -> Self {
-        let moved_on = row.status != TaskStatus::Completed;
-        let back = moved_on && self.reopens();
-        let turned = landed.completes_a_turn() && (back || self.target.is_none());
-        if let Some(target) = self.target.as_ref().filter(|_| turned) {
-            let day = |field: &TaskField| {
-                matches!(field, TaskField::ScheduledDate | TaskField::DeadlineDate)
-                    && !field.same(target, row)
-            };
-            let rules = row.recurrence.as_ref().zip(target.recurrence.as_ref());
-            let counted = rules.is_some_and(|(now, then)| is_counted_down(now, then));
-            let wants = |field: &TaskField| {
-                let turns = *field == TaskField::Recurrence && counted;
-                self.fields.contains(field) || day(field) || turns
-            };
-            self.fields = TaskField::ALL.into_iter().filter(wants).collect();
-        }
-        let came = |field: &TaskField| {
-            landed.fields.contains(field) || (turned && OF_THE_TURN.contains(field))
-        };
-        let before: Vec<TaskField> = TaskField::ALL
-            .into_iter()
-            .filter(|field| !came(field))
-            .collect();
-        let base = with_task_fields(row, &self.base, &before);
-        Self { base, ..self }
-    }
-
-    /// Whether this change, a later one of the same task, says something about
-    /// all that `earlier` wanted. After a deletion nothing is left to want.
-    pub fn covers(&self, earlier: &TaskChange) -> bool {
-        self.target.is_none()
-            || (earlier.target.is_some()
-                && earlier
-                    .fields
-                    .iter()
-                    .all(|field| self.fields.contains(field)))
-    }
-
-    /// Whether this change and `other`, another one of the same task, want the same.
-    pub fn wants_the_same(&self, other: &TaskChange) -> bool {
-        let targets = self.target.as_ref().zip(other.target.as_ref());
-        let same = |field: &TaskField| targets.is_none_or(|(one, two)| field.same(one, two));
-        self.kind() == other.kind() && self.fields == other.fields && self.fields.iter().all(same)
-    }
-
-    /// What is left of this change once a later one decided about `fields`;
-    /// `None` where that is nothing.
-    #[must_use]
-    pub fn less(mut self, fields: &[TaskField]) -> Option<Self> {
-        if self.target.is_none() {
-            return Some(self);
-        }
-        self.fields.retain(|field| !fields.contains(field));
-        (!self.fields.is_empty()).then_some(self)
-    }
-
-    /// What of this change `task` wants as well.
-    #[must_use]
-    pub fn wanted_by(mut self, task: &Task) -> Self {
-        let target = self.target.as_ref();
-        let wanted = |field: &TaskField| target.is_some_and(|target| field.same(target, task));
-        let fields = self.fields.iter().copied().filter(wanted).collect();
-        self.fields = fields;
-        self
-    }
-
-    /// This change once the one before it was given up without arriving: what
-    /// that wanted and this one was made over is compared with what the provider
-    /// held before either. One turned away and tried anew stands before changes
-    /// that were never made over it.
-    #[must_use]
-    pub fn without(self, given_up: &TaskChange) -> Self {
-        let wanted = given_up.target.as_ref();
-        let over = |field: &TaskField| wanted.is_some_and(|task| field.same(&self.base, task));
-        let fields: Vec<_> = given_up.fields.iter().copied().filter(over).collect();
-        let base = with_task_fields(&self.base, &given_up.base, &fields);
-        Self { base, ..self }
-    }
-
-    /// What is left to do, given the provider's copy as it is now (`None`: it has
-    /// none). What only the provider's copy changed stays as it is there. Fields
-    /// the provider cannot keep read as not arrived, so the change is sent once
-    /// more and its answer ends it.
-    pub fn remaining(&self, row: Option<&Task>) -> Remaining {
-        let Some(target) = &self.target else {
-            let Some(row) = row else {
-                return Remaining::Nothing;
-            };
-            let mut theirs = changed_task_fields(row, &self.base);
-            // A provider may take a task out of its section once it is done:
-            // nobody else did that.
-            if row.status == TaskStatus::Completed && row.section_id.is_none() {
-                theirs.retain(|field| *field != TaskField::Section);
-            }
-            return if theirs.is_empty() {
-                Remaining::Send(Box::new(row.clone()))
-            } else {
-                Remaining::Ask(theirs)
-            };
-        };
-        let Some(row) = row else {
-            return Remaining::Gone;
-        };
-        let arrived = |field: &TaskField| field.same(row, target);
-        if self.fields.iter().all(arrived) {
-            return Remaining::Nothing;
-        }
-        let theirs: Vec<TaskField> = self
-            .fields
-            .iter()
-            .copied()
-            .filter(|field| !arrived(field) && !field.same(row, &self.base))
-            .collect();
-        if !theirs.is_empty() {
-            return Remaining::Ask(theirs);
-        }
-        let merged = self.over(row);
-        // Each side changed half of what only fits together: a time whose day
-        // went. Times that do not fit on one side alone are nobody's clash: a task
-        // taken off its day keeps its time, and the provider drops that. Or the
-        // task is on another day: it would be completed for a turn you never saw.
-        let another = completes_a_turn(&merged, row) && self.turn(row, false) != Turn::Same;
-        if another || !torn(target, row, &merged).is_empty() {
-            return Remaining::Ask(self.fields.clone());
-        }
-        Remaining::Send(Box::new(merged))
-    }
-
-    /// This change sent after all over `row`, the provider's copy you were asked
-    /// about (`None`: it has none any more, and then there is nothing to change or
-    /// delete): yours counts, whatever somebody else said in the same fields.
-    /// Where the day is yours and its time theirs, or the other way round, and
-    /// the two do not fit, both are yours; the deadline and the day it is planned
-    /// for do not touch each other. A check-off completes the turn the task is on by
-    /// then.
-    #[must_use]
-    pub fn insisted(&self, row: Option<Task>) -> Option<Self> {
-        if self.kind().creates() {
-            return Some(self.clone());
-        }
-        let mut change = self.clone().made_from(row?);
-        let Some(target) = &change.target else {
-            return Some(change);
-        };
-        let merged = change.over(&change.base);
-        let torn = torn(target, &change.base, &merged);
-        if !torn.is_empty() {
-            let yours = |field: &TaskField| change.fields.contains(field) || torn.contains(field);
-            change.fields = TaskField::ALL.into_iter().filter(yours).collect();
-        }
-        Some(change)
     }
 }
 
@@ -878,7 +802,7 @@ impl MadeFrom {
             .iter()
             .any(|field| theirs(field) && self.differs(*field, task, current));
         let merged = with_task_fields(current, task, &own);
-        (!clash && torn(task, current, &merged).is_empty()).then_some(merged)
+        (!clash && Task::torn(task, current, &merged).is_empty()).then_some(merged)
     }
 
     /// The save `task` as it goes out now: what it changes itself, and all else
@@ -923,7 +847,7 @@ impl MadeFrom {
                 Turn::Unknown => return BroughtUp::TurnUnknown,
             }
         }
-        if !torn(task, current, &up).is_empty() {
+        if !Task::torn(task, current, &up).is_empty() {
             return BroughtUp::AsMade;
         }
         if moves || !self.clashes(task, current) {
@@ -946,23 +870,6 @@ impl MadeFrom {
     fn differs(&self, field: TaskField, task: &Task, current: &Task) -> bool {
         !field.same(current, &self.shown) && !field.same(current, task)
     }
-}
-
-/// The day and times that fit together in `a` and in `b`, but not in what was
-/// `merged` of the two: those it is planned for, those it is due, or both.
-fn torn(a: &Task, b: &Task, merged: &Task) -> Vec<TaskField> {
-    let before = [unfit_times(a), unfit_times(b)].concat();
-    let mut torn = unfit_times(merged);
-    torn.retain(|field| !before.contains(field));
-    torn
-}
-
-/// A change of a task, before anything is decided about it.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Next {
-    /// The task as you saved it now.
-    Edit(Box<Task>),
-    Delete,
 }
 
 #[cfg(test)]

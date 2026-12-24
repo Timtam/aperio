@@ -11,6 +11,7 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import { useAnnouncer } from '../a11y/announcerContext';
+import { FocusableNote } from '../a11y/FocusableNote';
 import {
   createContact as apiCreateContact,
   deleteContact as apiDeleteContact,
@@ -23,10 +24,12 @@ import {
   CONTACT_LABELS,
   type ContactValue,
   deriveDisplayName,
+  eventWriteFailureReason,
   eventWriteLeftover,
   fromContactValues,
   type KnownContactLabel,
   knownLabel,
+  pendingEditorNote,
   toContactValues,
   writeAfterLanded,
   writeErrorMessage,
@@ -37,6 +40,7 @@ import { getContactListDisplayName } from '../intl/contactList';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useDialogState } from '../state/dialogStateContext';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
+import { deletedOrWaiting, withWaiting } from '../state/waitingWords';
 import { CloseOnlyNotice } from './CloseOnlyNotice';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Modal } from './Modal';
@@ -570,6 +574,8 @@ export function ContactDialog({
             },
             contact,
           );
+          const updated = t('dialogs.contact.updated', { name: payload.display_name });
+          const said = await withWaiting(updated, [saved], t);
           // Photo: only round-trip the change when it actually
           // moved. The non-photo `update_contact` path explicitly
           // does NOT touch photo storage, so untouched photos
@@ -577,29 +583,30 @@ export function ContactDialog({
           // The contact itself was saved: a photo the provider turned away
           // never reads as "nothing was changed" (decision 277).
           if (photoDirty && !form.isGroup) {
-            if (photo) {
-              await writeAfterLanded('photo', () =>
-                apiSetContactPhoto(saved.id, photo, form.listId),
-              );
-              announce(
-                t('dialogs.contact.photoUpdated', {
-                  name: payload.display_name,
-                }),
-              );
+            const change = () =>
+              photo
+                ? apiSetContactPhoto(saved.id, photo, form.listId)
+                : apiDeleteContactPhoto(saved.id, form.listId);
+            if (saved.pending == null) {
+              await writeAfterLanded('photo', change);
             } else {
-              await writeAfterLanded('photo', () =>
-                apiDeleteContactPhoto(saved.id, form.listId),
-              );
-              announce(
-                t('dialogs.contact.photoRemoved', {
-                  name: payload.display_name,
-                }),
-              );
+              // The contact waits, which a photo cannot: nothing is at the
+              // provider yet, so nothing is "saved in part" either.
+              try {
+                await change();
+              } catch (err) {
+                invalidateData();
+                const reason = eventWriteFailureReason(err, t);
+                showNotice(`${said} ${t('dialogs.contact.photoNotChanged', { reason })}`);
+                return;
+              }
             }
+            const done = photo
+              ? 'dialogs.contact.photoUpdated'
+              : 'dialogs.contact.photoRemoved';
+            announce(t(done, { name: payload.display_name }));
           }
-          announce(
-            t('dialogs.contact.updated', { name: payload.display_name }),
-          );
+          announce(said);
         } else {
           // Create path: the inline `photo` field on NewContact
           // lets the adapter write the avatar in the same logical
@@ -661,10 +668,9 @@ export function ContactDialog({
     setSubmitting(true);
     setError(null);
     try {
-      await apiDeleteContact(contact.id, contact.list_id);
-      announce(
-        t('dialogs.contact.deleted', { name: contact.display_name }),
-      );
+      const shown = await apiDeleteContact(contact.id, contact.list_id);
+      const said = t('dialogs.contact.deleted', { name: contact.display_name });
+      announce(await deletedOrWaiting(said, shown, t));
       invalidateData();
       onClose();
     } catch (err) {
@@ -684,6 +690,7 @@ export function ContactDialog({
         ? 'dialogs.contact.editTitle'
         : 'dialogs.contact.createTitle',
   );
+  const pendingNote = contact && pendingEditorNote(t, contact, 'contact');
 
   if (notice) {
     return (
@@ -711,6 +718,7 @@ export function ContactDialog({
               {error}
             </p>
           )}
+          {pendingNote && <FocusableNote className="form__hint">{pendingNote}</FocusableNote>}
 
           {/* A person only: a group keeps no photo, as on the phone (review
               round 17 of #128). */}

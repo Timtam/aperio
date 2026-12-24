@@ -109,6 +109,7 @@ struct Fixture {
     provider: Arc<Provider>,
     coord: Arc<RefreshCoordinator>,
     views: Arc<Views>,
+    operations: Operations,
     read: tokio::sync::mpsc::UnboundedReceiver<String>,
 }
 
@@ -117,11 +118,19 @@ impl Fixture {
         let (store, provider) = (Store::new(), Arc::new(provider));
         store.contact_account(ACC, "caldav", provider.clone(), &["book-a"]);
         let (views, read) = tokio::sync::mpsc::unbounded_channel();
+        let views = Arc::new(Views(views));
+        let operations = Operations::new(
+            store.registry.clone(),
+            store.cache.clone(),
+            store.db.clone(),
+            views.clone(),
+        );
         Self {
             store,
             provider,
             coord: Arc::default(),
-            views: Arc::new(Views(views)),
+            views,
+            operations,
             read,
         }
     }
@@ -132,6 +141,7 @@ impl Fixture {
             registry: &self.store.registry,
             cache: &self.store.cache,
             coord: &self.coord,
+            operations: &self.operations,
             runtime: tokio::runtime::Handle::current(),
             observer: self.views.clone(),
             notice: &self.store.heard,
@@ -146,7 +156,7 @@ impl Fixture {
             "update" => update_contact(&host, contact(id, book), None)
                 .await
                 .map(drop),
-            "delete" => delete_contact(&host, id, Some(book)).await,
+            "delete" => delete_contact(&host, id, Some(book)).await.map(drop),
             "photo" => set_contact_photo(&host, id, Some(book), photo()).await,
             _ => delete_contact_photo(&host, id, Some(book)).await,
         }
@@ -184,7 +194,7 @@ async fn a_written_book_is_read_again() {
             assert!(f.generation() > before, "{write}");
             assert_eq!(f.read.recv().await.as_deref(), Some("book-a"), "{write}");
             assert_eq!(f.asked(), [sent, "read book-a"]);
-            let stored = !lost && write == "update";
+            let stored = !lost && write != "create";
             let heard = f.store.heard.take();
             assert_eq!(!heard.is_empty(), stored, "{write}: {heard:?}");
         }

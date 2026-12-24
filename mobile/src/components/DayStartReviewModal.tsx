@@ -1071,7 +1071,7 @@ export default function DayStartReviewModal({
           accessibilityLabel={rowLabel(task, meta)}
           style={styles.rowTitle}
         >
-          <PendingGlyph task={task} />
+          <PendingGlyph item={task} />
           {task.title}
           {marker !== '' ? (
             <Text style={styles.rowPriority} importantForAccessibility="no">
@@ -1203,7 +1203,7 @@ export default function DayStartReviewModal({
                           ]}
                         >
                           <Text style={styles.reminderTaskTitle} importantForAccessibility="no">
-                            <PendingGlyph task={task} />
+                            <PendingGlyph item={task} />
                             {task.title}
                           </Text>
                         </Pressable>

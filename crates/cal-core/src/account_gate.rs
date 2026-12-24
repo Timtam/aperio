@@ -199,6 +199,11 @@ pub fn answer_unasked(scope: GateScope, entry: &GateEntry, now_ms: i64) -> Error
     Error::provider_busy_waiting(detail, reach_of(scope), entry.left(now_ms))
 }
 
+/// What the busy answer `err` to a call of the family `call` holds.
+pub fn held_by(err: &Error, call: Family) -> GateScope {
+    scope_of(busy_reach(err), Some(call))
+}
+
 /// The reach of a busy refusal: its fact's, or the whole account's where
 /// it carries none this build can read.
 fn busy_reach(err: &Error) -> BusyReach {

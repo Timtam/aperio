@@ -3,17 +3,16 @@
 //! `DESIGN-write-operations.md`). What is left then is said to you, or sent by a
 //! later wake-up.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::time::Duration;
 
-use cal_core::operation::{Hold, OperationState};
+use cal_core::operation::{Hold, OperationState, Subject};
 use tokio::time::Instant;
 
-use super::journal::{self, Lane, Operation};
+use super::journal::{self, AnyOperation, Lane};
 use super::runner::is_put_off;
 use super::Operations;
 use crate::account_gate::now_ms;
-use crate::cache::SyncScope;
 use crate::db::DbResult;
 
 /// How often [`Operations::send_within`] looks whether everything arrived.
@@ -96,10 +95,14 @@ impl Operations {
             Ok((journal::lanes(&tx)?, ops, hidden, self.untold(&tx)?))
         });
         let (lanes, ops, (by_hand, dropped), untold) = read?;
-        let accounts: BTreeSet<&str> = ops.iter().map(|op| op.account.as_str()).collect();
         // Asked outside of the reader: it takes one itself.
-        let goes_in = |account| (account, self.goes_in(account, lanes.get(account), now));
-        let goes_in: HashMap<&str, _> = accounts.into_iter().map(goes_in).collect();
+        let mut goes_in: HashMap<(&str, Subject), Goes> = HashMap::new();
+        for op in &ops {
+            let (account, subject) = (op.account.as_str(), op.kind.subject());
+            goes_in
+                .entry((account, subject))
+                .or_insert_with(|| self.goes_in(account, subject, lanes.get(account), now));
+        }
 
         let mut left = Left::default();
         for op in untold {
@@ -109,15 +112,16 @@ impl Operations {
                 OperationState::Landed | OperationState::Waiting | OperationState::Sending => {}
             }
         }
-        let before = |op: &Operation| {
+        let before = |op: &AnyOperation| {
             let mut all = ops.iter().chain(&by_hand).chain(&dropped);
             all.find(|one| Some(&one.id) == op.after.as_ref())
         };
-        let answered_in = |op: &Operation| match op.is_sent_by(&self.holder) {
+        let answered_in = |op: &AnyOperation| match op.is_sent_by(&self.holder) {
             true => Duration::ZERO,
             false => journal::lost_in(op, now),
         };
-        let needs_you = |op: &Operation| op.state == OperationState::Question || op.wants_sign_in();
+        let needs_you =
+            |op: &AnyOperation| op.state == OperationState::Question || op.wants_sign_in();
         for op in &ops {
             if !matches!(op.state, OperationState::Waiting | OperationState::Sending)
                 || is_put_off(&ops, op)
@@ -128,7 +132,7 @@ impl Operations {
             while let Some(earlier) = before(first).filter(|_| !needs_you(first)) {
                 first = earlier;
             }
-            let account = match goes_in[op.account.as_str()] {
+            let account = match goes_in[&(op.account.as_str(), op.kind.subject())] {
                 _ if first.state == OperationState::Question => continue,
                 Goes::NotByItself => continue,
                 Goes::In(account) if !first.wants_sign_in() => account,
@@ -152,17 +156,17 @@ impl Operations {
         Ok(left)
     }
 
-    /// When something of `account` goes, for all that holds the account.
-    fn goes_in(&self, account: &str, lane: Option<&Lane>, now: i64) -> Goes {
-        if lane.is_some_and(|lane| lane.paused) || self.adapter(account).is_none() {
+    /// When a change of `account` made to `subject` goes, for all that holds the
+    /// account.
+    fn goes_in(&self, account: &str, subject: Subject, lane: Option<&Lane>, now: i64) -> Goes {
+        if lane.is_some_and(|lane| lane.paused) || !self.adapters(account).serve(subject) {
             return Goes::NotByItself;
         }
         if lane.is_some_and(Lane::wants_sign_in) {
             return Goes::SignedIn;
         }
         let own = lane.and_then(|lane| lane.pause?.at(now).left(now));
-        let named = self.cache.held(account, SyncScope::Tasks);
-        let named = named.and_then(|(_, entry)| entry.left(now));
+        let named = self.told_to_wait(account, subject, now);
         Goes::In(own.max(named).unwrap_or_default())
     }
 

@@ -27,9 +27,11 @@ import {
 } from '../api/contacts';
 import {
   type ContactValue,
+  type GroupMember,
   deriveDisplayName,
   eventWriteLeftover,
   fromContactValues,
+  pendingEditorNote,
   readErrorMessage,
   toContactValues,
   writeErrorMessage,
@@ -45,6 +47,7 @@ import { formatLocalDate } from '../intl/dateTimeField';
 import { useListFocusManager } from '../a11y/useListFocusManager';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
+import { withWaiting } from '../state/waitingWords';
 import { useTheme, useThemedStyles, type ThemeColors } from '../theme';
 import { showSaid } from '../a11y/said';
 
@@ -67,12 +70,6 @@ import { showSaid } from '../a11y/said';
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
 const ALLOWED_PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/gif'];
 
-/** One member of a distribution list (the cal_core GroupMember shape). */
-interface GroupMember {
-  name: string | null;
-  email: string;
-}
-
 /** Parse the members textarea into structured records — one per line, either
  *  "Name <email>" (CN kept) or a bare email; lines without an "@" are skipped
  *  (a member needs an email). Ported verbatim from the desktop ContactDialog. */
@@ -93,13 +90,9 @@ function parseMembers(raw: string): GroupMember[] {
 }
 
 /** Members → the editable textarea text ("Name <email>" / bare email per line). */
-function formatMembers(members: unknown[] | null): string {
-  if (members == null) return '';
-  return members
-    .map((m) => {
-      const r = m as Partial<GroupMember>;
-      return r.name ? `${r.name} <${r.email ?? ''}>` : (r.email ?? '');
-    })
+function formatMembers(members: GroupMember[] | null): string {
+  return (members ?? [])
+    .map(({ name, email }) => (name ? `${name} <${email}>` : email))
     .join('\n');
 }
 
@@ -347,6 +340,7 @@ export default function ContactEditorModal({
     const personAnniversary = isGroup ? null : anniversary.trim() || null;
     const personJobTitle = isGroup ? null : jobTitle.trim() || null;
     const personDepartment = isGroup ? null : department.trim() || null;
+    let said = t('mobile.saved', { title: name });
     try {
       if (editing) {
         if (original == null) {
@@ -355,7 +349,7 @@ export default function ContactEditorModal({
           showSaid(setError, t('dialogs.contact.loadFailed'));
           return;
         }
-        await updateContact(
+        const saved = await updateContact(
           {
             ...original,
             list_id: selectedListId,
@@ -378,6 +372,7 @@ export default function ContactEditorModal({
           },
           original,
         );
+        said = await withWaiting(said, [saved], t);
       } else {
         const created = await createContact(selectedListId, {
           display_name: name,
@@ -408,7 +403,7 @@ export default function ContactEditorModal({
           return;
         }
       }
-      announce(t('mobile.saved', { title: name }));
+      announce(said);
       navigation.goBack();
     } catch (err) {
       const message = writeErrorMessage(err, t);
@@ -604,6 +599,9 @@ export default function ContactEditorModal({
         <Text style={styles.readOnlyBanner} accessibilityRole="text">
           {t('dialogs.contact.readOnlyHint')}
         </Text>
+      )}
+      {original?.pending != null && (
+        <Text style={styles.hint}>{pendingEditorNote(t, original, 'contact')}</Text>
       )}
 
       <Field

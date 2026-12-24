@@ -1530,7 +1530,7 @@ export default function TaskEditorModal({
   if (notice != null) {
     return <CloseOnlyNotice title={headerTitle} sentence={notice} onClose={closeNotice} />;
   }
-  const pendingNote = loaded && pendingEditorNote(t, loaded);
+  const pendingNote = loaded && pendingEditorNote(t, loaded, 'task');
 
   return (
     <FormScrollView

@@ -823,8 +823,17 @@ pub async fn refresh_contacts(
     account: &str,
     list: &str,
 ) -> cal_core::Result<bool> {
-    // Snapshot the generation before the fetch (see refresh_tasks): drop a stale
-    // write if a local mutation invalidates this list mid-fetch.
+    let kept = reread_contacts(cache, ext, account, list).await?;
+    Ok(kept.map_or(true, |changed| changed.unwrap_or(false)))
+}
+
+/// [`reread_tasks`] for the contacts of a book.
+pub(crate) async fn reread_contacts(
+    cache: &CacheStore,
+    ext: &dyn ContactsFeature,
+    account: &str,
+    list: &str,
+) -> cal_core::Result<DbResult<Option<bool>>> {
     let gen = cache.refresh_generation(account, SyncScope::Contacts, list);
     let token = cache
         .get_sync_state(account, SyncScope::Contacts, list)
@@ -833,40 +842,28 @@ pub async fn refresh_contacts(
         .and_then(|s| s.sync_token);
     let delta = ext.get_contacts_delta(list, token.as_deref());
     match changes_since(ext.offers_changes(), delta).await {
-        Ok(Some(cs)) => {
-            if cache.refresh_generation(account, SyncScope::Contacts, list) != gen {
-                return Ok(false);
+        Ok(Some(cs)) if cs.full_resync || token.is_none() => {
+            let kept = cache.replace_list_contacts_if_current(account, list, &cs.changes, gen);
+            // Only with its rows, as for tasks.
+            if matches!(kept, Ok(Some(_))) {
+                let token = cs.new_token.as_deref();
+                let _ = cache.set_token(account, SyncScope::Contacts, list, token);
             }
-            if cs.full_resync || token.is_none() {
-                let kept = cache.replace_list_contacts(account, list, &cs.changes);
-                // Only with its rows, as for tasks.
-                if kept.is_ok() {
-                    let token = cs.new_token.as_deref();
-                    let _ = cache.set_token(account, SyncScope::Contacts, list, token);
-                }
-                Ok(kept.unwrap_or(true))
-            } else {
-                Ok(cache
-                    .apply_contacts_delta(
-                        account,
-                        list,
-                        &Delta {
-                            changes: cs.changes,
-                            deletions: cs.deletions,
-                            new_token: cs.new_token,
-                        },
-                    )
-                    .unwrap_or(true))
-            }
+            Ok(kept)
         }
+        Ok(Some(cs)) => Ok(cache.apply_contacts_delta_if_current(
+            account,
+            list,
+            &Delta {
+                changes: cs.changes,
+                deletions: cs.deletions,
+                new_token: cs.new_token,
+            },
+            gen,
+        )),
         Ok(None) => {
             let contacts = ext.get_contacts(list).await?;
-            if cache.refresh_generation(account, SyncScope::Contacts, list) != gen {
-                return Ok(false);
-            }
-            Ok(cache
-                .replace_list_contacts(account, list, &contacts)
-                .unwrap_or(true))
+            Ok(cache.replace_list_contacts_if_current(account, list, &contacts, gen))
         }
         Err(err) => Err(err),
     }

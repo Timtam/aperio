@@ -117,7 +117,7 @@ async fn the_list_shows_what_waits() {
     assert_eq!(change.account_id, ACC);
     assert_eq!(change.account_name, None);
     assert_eq!(change.list_id, LIST);
-    assert_eq!(change.task_id.as_deref(), Some("t1"));
+    assert_eq!(change.item_id.as_deref(), Some("t1"));
     assert_eq!(change.kind, OperationKind::EditTask);
     assert_eq!(change.state, OperationState::Waiting);
     assert_eq!(change.title, "Mine");
@@ -125,7 +125,7 @@ async fn the_list_shows_what_waits() {
     assert!(!change.unsure && !change.account_changed && !change.behind_another);
     let late = change.next_at_ms.unwrap() - ends;
     assert!(late.abs() < 5_000, "it goes with its account");
-    let what = change.what.unwrap();
+    let what = change.what.unwrap().task();
     assert_eq!(what.before.title, "Task t1");
     assert_eq!(what.after.unwrap().title, "Mine");
     assert_eq!(what.fields, [TaskField::Title]);
@@ -143,7 +143,7 @@ async fn the_list_shows_what_waits() {
     let change = f.listed();
     assert_eq!(change.kind, OperationKind::DeleteTask);
     assert_eq!(change.title, "Task t1");
-    assert_eq!(change.what.unwrap().after, None);
+    assert_eq!(change.what.unwrap().task().after, None);
 }
 
 /// Aperio's own pauses count as the provider's do: the account's, and that of a
@@ -174,7 +174,7 @@ async fn the_list_shows_aperios_own_pauses() {
     assert!(change.unsure && change.next_at_ms.is_some());
     assert_eq!(change.hold, None, "it may have arrived");
     let gates = AccountGates::new(f.db.clone());
-    gates.list_was_read(ACC, LIST, now_ms()).unwrap();
+    gates.list_was_read::<Task>(ACC, LIST, now_ms()).unwrap();
     assert_eq!(
         f.listed().next_at_ms,
         change.next_at_ms,
@@ -204,8 +204,8 @@ async fn a_change_says_what_holds_it() {
     // Another list says nothing about this one, nor does a read from before.
     let began = f.journal()[0].pause.unwrap().anchored_at_ms;
     let gates = AccountGates::new(f.db.clone());
-    gates.list_was_read(ACC, "other", began).unwrap();
-    gates.list_was_read(ACC, LIST, began - 1).unwrap();
+    gates.list_was_read::<Task>(ACC, "other", began).unwrap();
+    gates.list_was_read::<Task>(ACC, LIST, began - 1).unwrap();
     assert_eq!(f.listed().hold, Some(Hold::SignIn));
     f.watched();
     let ext = f.operations.registry.task_adapter(ACC).unwrap();
@@ -575,7 +575,7 @@ async fn a_change_that_was_turned_away_keeps_what_no_later_one_said() {
         }
         let left = f.listed();
         assert_eq!(left.title, "Second", "{outside}");
-        assert_eq!(left.what.unwrap().fields, [TaskField::Description]);
+        assert_eq!(left.what.unwrap().task().fields, [TaskField::Description]);
         let sent = f.operations.retry(&first).await.unwrap().unwrap();
         assert_eq!(sent.state, OperationState::Landed, "nobody is asked");
         let row = f.board.row("t1");
@@ -684,7 +684,7 @@ async fn a_change_that_is_over_waits_for_none() {
 async fn you_decide_where_both_changed_the_same() {
     let f = Fixture::new().await;
     let id = f.clash().await;
-    let what = f.listed().what.unwrap();
+    let what = f.listed().what.unwrap().task();
     assert_eq!(what.theirs.unwrap().title, "Theirs");
     assert_eq!(what.their_fields, [TaskField::Title]);
     assert!(what.can_keep_mine);
@@ -727,7 +727,7 @@ async fn a_moved_turn_is_completed_by_deciding() {
         f.run().await;
         let change = f.listed();
         assert_eq!(change.state, OperationState::Question);
-        let what = change.what.unwrap();
+        let what = change.what.unwrap().task();
         assert!(what.can_keep_mine);
         assert_eq!(what.their_fields, [TaskField::ScheduledDate]);
         f.board.asked();
@@ -761,7 +761,7 @@ async fn the_list_says_that_the_account_changed() {
     f.run().await;
     let change = f.listed();
     assert!(change.account_changed);
-    let keep = |change: PendingChange| change.what.unwrap().can_keep_mine;
+    let keep = |change: PendingChange| change.what.unwrap().task().can_keep_mine;
     assert!(!keep(change.clone()), "the new server was not read yet");
     assert!(!f.operations.decide(&change.id, true).unwrap());
     f.refresh().await;
@@ -1060,13 +1060,13 @@ async fn the_list_follows_the_copy_it_asks_about() {
     other("Once more");
     f.refresher().warm_all(Forcing::None).await;
     assert!(f.told.list_changed());
-    let theirs = f.listed().what.unwrap().theirs.unwrap();
+    let theirs = f.listed().what.unwrap().task().theirs.unwrap();
     assert_eq!(theirs.title, "Once more");
     // The list the task is in goes.
     f.board.lists.lock().unwrap().clear();
     f.refresher().warm_all(Forcing::None).await;
     assert!(f.told.list_changed());
-    assert_eq!(f.listed().what.unwrap().theirs, None);
+    assert_eq!(f.listed().what.unwrap().task().theirs, None);
 }
 
 /// Another change of the list the question is in is sent: its read may bring
@@ -1080,8 +1080,8 @@ async fn the_list_follows_what_a_run_reads() {
         if told {
             f.board.elsewhere("t1", |t| t.title = "Once more".into());
         }
-        let ext = f.operations.registry.task_adapter(ACC).unwrap();
-        let read = f.operations.look(&ext, ACC, LIST).await;
+        let adapters = f.operations.adapters(ACC);
+        let read = f.operations.look::<Task>(&adapters, ACC, LIST).await;
         assert!(read.unwrap());
         assert_eq!(f.told.list_changed(), told);
     }
@@ -1137,7 +1137,7 @@ async fn a_sign_in_is_wanted_until_it_works() {
     f.later();
     f.save("t1", "Mine once more").await.unwrap();
     assert_eq!(holds(), (None, sign_in));
-    crate::operations::list_was_read(&f.db, ACC, LIST, now_ms()).unwrap();
+    crate::operations::list_was_read::<Task>(&f.db, ACC, LIST, now_ms()).unwrap();
     assert_eq!(holds(), (None, None));
 }
 

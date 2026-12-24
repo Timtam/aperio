@@ -12,7 +12,13 @@
 // @aperio/shared; they hoist to @aperio/shared in a later consolidation.
 
 import CalFfi from '../../modules/cal-ffi';
-import type { ContainerColor, WireContactValue } from '@aperio/shared';
+import type {
+  Contact,
+  ContactAddress,
+  ContainerColor,
+  GroupMember,
+  WireContactValue,
+} from '@aperio/shared';
 
 import { refreshRemindersSoon } from '../reminders/scheduler';
 
@@ -37,57 +43,7 @@ export interface ContactList {
   account_id: string;
 }
 
-/** One postal address on a contact (the cal_core `ContactAddress` shape). Every
- *  field is optional; an all-empty address is dropped on save. `label` is
- *  free-form — the conventional slots are `"home"`/`"work"`/`"other"`. (The
- *  Rust side skip-serializes `None`, so a field can be absent on read; treat
- *  missing as empty.) */
-export interface ContactAddress {
-  label: string | null;
-  street: string | null;
-  city: string | null;
-  region: string | null;
-  postal_code: string | null;
-  country: string | null;
-}
-
-/** A persisted contact (the cal_core `Contact` wire shape). `members` / `photo`
- *  still cross opaquely (the group + photo editors are deferred). */
-export interface Contact {
-  id: string;
-  list_id: string;
-  display_name: string;
-  given_name: string | null;
-  family_name: string | null;
-  /** Honorific name prefix ("Prof. Dr.") and suffix ("jun.") — vCard `N`
-   *  components 4/5, Google honorificPrefix/Suffix, Graph title/generation.
-   *  EWS surfaces neither (read-only CompleteName), so they stay null there. */
-  name_prefix: string | null;
-  name_suffix: string | null;
-  organization: string | null;
-  /** See `WireContactValue`: an object with a label, or a bare string for
-   *  anything stored before labels existed. Normalise with `toContactValues`
-   *  from `@aperio/shared` before rendering. */
-  emails: WireContactValue[];
-  phone_numbers: WireContactValue[];
-  /** Websites, same labelled shape. */
-  urls: WireContactValue[];
-  /** ISO `YYYY-MM-DD`, or null. */
-  birthday: string | null;
-  /** Wedding / partnership anniversary, ISO `YYYY-MM-DD` or null. Microsoft
-   *  Graph has no field for it, so it stays null on Outlook accounts. */
-  anniversary: string | null;
-  job_title: string | null;
-  department: string | null;
-  notes: string | null;
-  /** `null` ⇒ a person; an array (even empty) ⇒ a group / distribution list. */
-  members: unknown[] | null;
-  has_photo: boolean;
-  addresses: ContactAddress[];
-  created_at: string;
-  updated_at: string;
-  etag: string | null;
-}
+export type { Contact, ContactAddress } from '@aperio/shared';
 
 /** A new (unsaved) contact — the cal_core `NewContact` wire shape. */
 export interface NewContact {
@@ -110,7 +66,7 @@ export interface NewContact {
   department: string | null;
   notes: string | null;
   addresses: ContactAddress[];
-  members: unknown[] | null;
+  members: GroupMember[] | null;
   /** Optional avatar to attach on create (`{content_type, data:<base64>}`). */
   photo: ContactPhoto | null;
 }
@@ -148,7 +104,9 @@ export const createContact = async (
 
 /** Save an edited contact; its `list_id` selects the route. `before` is the
  *  contact as the editor opened it: where somebody else changed it since, the
- *  edit goes over what stands there now, unless both changed the same thing. */
+ *  edit goes over what stands there now, unless both changed the same thing. The
+ *  contact as it is shown from here on: where its provider cannot take the edit
+ *  now, it waits, and `pending` says so. */
 export const updateContact = async (
   contact: Contact,
   before: Contact,
@@ -160,11 +118,15 @@ export const updateContact = async (
   ) as Contact;
 
 /** Delete a contact. Pass the owning `listId` so the delete routes to the right
- *  account (external contacts need it; local ones ignore it). */
-export const deleteContact = (
+ *  account (external contacts need it; local ones ignore it). The contact as it is
+ *  shown until then where the deletion waits; `null` where it is gone. */
+export const deleteContact = async (
   id: string,
   listId: string | null = null,
-): Promise<void> => replanningBirthdays(CalFfi.deleteContact(id, listId));
+): Promise<Contact | null> => {
+  const shown = await replanningBirthdays(CalFfi.deleteContactJson(id, listId));
+  return shown == null ? null : (JSON.parse(shown) as Contact);
+};
 
 // ── Contact photos ───────────────────────────────────────────────────────────
 

@@ -2,7 +2,7 @@
 import type { Hold } from "./Hold";
 import type { OperationKind } from "./OperationKind";
 import type { OperationState } from "./OperationState";
-import type { PendingEdit } from "./PendingEdit";
+import type { PendingWhat } from "./PendingWhat";
 import type { WriteError } from "./WriteError";
 
 /**
@@ -14,15 +14,15 @@ export type PendingChange = { id: string, account_id: string,
  */
 account_name: string | null, list_id: string, 
 /**
- * The task as the views know it; `None` where the provider has none any
- * more.
+ * The task or contact as the views know it; `None` where the provider has none
+ * any more.
  */
-task_id: string | null, kind: OperationKind, state: OperationState, title: string, 
+item_id: string | null, kind: OperationKind, state: OperationState, title: string, 
 /**
  * What it changes; `None` where another version of Aperio wrote it in a
  * form this one does not know. Such a change can only be discarded.
  */
-what: PendingEdit | null, 
+what: PendingWhat | null, 
 /**
  * What the provider said last.
  */
@@ -32,17 +32,17 @@ reason: WriteError | null,
  */
 unsure: boolean, 
 /**
- * A deletion whose task you saved again after its request went out: it is not
+ * A deletion of something you saved again after its request went out: it is not
  * sent once more.
  */
 taken_back: boolean, 
 /**
  * It is a question because the account has other settings than when it was
- * made: the task there may be another one.
+ * made: what it changes may be something else there.
  */
 account_changed: boolean, 
 /**
- * It waits for another change of the same task.
+ * It waits for another change of the same item.
  */
 behind_another: boolean, 
 /**

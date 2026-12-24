@@ -1906,9 +1906,9 @@ class CalFfiModule : Module() {
       }
     }.runOnQueue(writeScope)
 
-    AsyncFunction("deleteContact") { id: String, listId: String? ->
+    AsyncFunction("deleteContactJson") { id: String, listId: String? ->
       hostCoded {
-        host.deleteContact(id, listId)
+        host.deleteContactJson(id, listId)
       }
     }.runOnQueue(writeScope)
 

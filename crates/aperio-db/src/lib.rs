@@ -16,7 +16,7 @@ use thiserror::Error;
 
 /// The schema version the current code expects. [`run`] applies every
 /// migration up to and including this one.
-pub const CURRENT_SCHEMA_VERSION: u32 = 58;
+pub const CURRENT_SCHEMA_VERSION: u32 = 59;
 
 #[derive(Debug, Error)]
 pub enum MigrationError {
@@ -263,6 +263,10 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         target: 58,
         sql: include_str!("sql/0058_change_made_by_itself.sql"),
+    },
+    Migration {
+        target: 59,
+        sql: include_str!("sql/0059_lane_of_a_family.sql"),
     },
 ];
 
@@ -602,6 +606,49 @@ mod tests {
             )
             .is_err(),
             "one holder for the whole journal"
+        );
+    }
+
+    /// Migration 0059 tells apart what holds an account and what holds one kind of
+    /// its changes. What held an account before goes on holding all of it.
+    #[test]
+    fn migration_0059_keeps_what_holds_an_account() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        let tx = conn.transaction().unwrap();
+        for migration in MIGRATIONS.iter().filter(|m| m.target < 59) {
+            tx.execute_batch(migration.sql).unwrap();
+        }
+        tx.commit().unwrap();
+        conn.execute_batch(
+            "INSERT INTO write_lanes
+               (account_id, paused, failures, not_before_ms, anchored_at_ms, last_error)
+               VALUES ('yours', 1, 0, NULL, NULL, NULL),
+                      ('busy', 0, 3, 1766000120000, 1766000000000, '{}');",
+        )
+        .unwrap();
+        conn.execute_batch(include_str!("sql/0059_lane_of_a_family.sql"))
+            .unwrap();
+        conn.execute_batch(
+            "INSERT INTO write_lanes (account_id, scope, failures) VALUES ('busy', 'tasks', 1);",
+        )
+        .unwrap();
+        let mut rows = conn
+            .prepare(
+                "SELECT account_id || ' ' || scope || ' ' || paused || ' ' || failures || ' '
+                        || COALESCE(not_before_ms, '-') || ' ' || COALESCE(anchored_at_ms, '-')
+                        || ' ' || COALESCE(last_error, '-')
+                   FROM write_lanes ORDER BY account_id, scope",
+            )
+            .unwrap();
+        let rows = rows.query_map([], |row| row.get(0)).unwrap();
+        let rows: Vec<String> = rows.map(Result::unwrap).collect();
+        assert_eq!(
+            rows,
+            [
+                "busy account 0 3 1766000120000 1766000000000 {}",
+                "busy tasks 0 1 - - -",
+                "yours account 1 0 - - -",
+            ]
         );
     }
 

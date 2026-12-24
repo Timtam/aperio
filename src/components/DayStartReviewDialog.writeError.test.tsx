@@ -230,7 +230,7 @@ describe('DayStartReviewDialog → a write that failed', () => {
   });
 
   it('says how many of a batch are only on this device yet', async () => {
-    const waiting = (id: string) => ({ task_id: id, list_id: 'L1', account_id: 'a', state: 'waiting' });
+    const waiting = (id: string) => ({ item_id: id, list_id: 'L1', account_id: 'a', state: 'waiting' });
     invokeMock.mockImplementation((cmd: string, args: { task: Task }) => {
       if (cmd === 'pending_changes') {
         return Promise.resolve({

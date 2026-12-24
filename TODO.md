@@ -1240,16 +1240,6 @@ Vorschläge sind nicht aufgenommen.
       eine genannte Wartezeit abwarten. Gebaut in 1b-1b-5c (2026-12-20):
       `refreshDeviceAccountCaches` erzwingt nur die Gerätekonten, ohne
       Gerätekonto läuft eine automatische Runde.
-- [ ] **Ein Lesen vor dem Ersetzen, das nicht an Auslastung scheitert, kann
-      Daten verlieren.** Manche Speicherungen lesen zuerst, was sie nicht
-      selbst kennen, und schreiben dann das Ganze. Ist der Anbieter dabei
-      ausgelastet, bricht das Speichern seit PR 7 ab. Jeder andere
-      Lesefehler wird weiter übergangen, und das Schreiben löscht, was nicht
-      gelesen wurde: bei Google die weiteren Daten eines Kontakts
-      (`update_person`, `other_events`), bei CardDAV das Foto eines
-      Kontakts, bei Graph die HTML-Beschreibung eines Termins
-      (`update_event`). Abhilfe: bei jedem Lesefehler abbrechen oder nur
-      ändern, was bekannt ist. Aus der Planung von PR 7 (2026-10-23).
 - [ ] **Zusagen fehlt, wenn die eigene Adresse ausgelastet ist.** Die
       Zu-/Absage im Termin (`EventRsvp`, beide Geräte) fragt zuerst die
       eigene Adresse des Kontos ab (`resolveCalendarUserEmail`). Scheitert
@@ -1791,14 +1781,13 @@ Graph und Apples Gerätekalender haben keine Schnittstelle dafür.
       mit dem Link (`onEventChanged`). Was du dort getippt und noch nicht
       gespeichert hast, ist weg. Den Link stattdessen in das Getippte setzen
       und dort herausnehmen. Nebenfund der Prüfrunde 6 zu Stufe 6-2b.
-- [ ] **Google-Kontakt und Outlook-Termin: ändern, wenn das Lesen davor
-      scheitert.** Google schreibt den Kontakt dann ohne seine weiteren Daten
-      (`contacts.rs`, `other_events`), Microsoft 365 die Beschreibung ohne
-      ihre Formatierung (`api.rs`, `update_event`). Beide brechen nur bei
-      einem ausgelasteten Anbieter ab. Beim Kontaktfoto von CalDAV schreibt
-      Aperio seit Stufe 4-1 nichts, wenn das Lesen scheitert. Entscheiden,
-      wenn Termine und Kontakte in die Warteschlange kommen: Dort kostet ein
-      zweiter Versuch niemanden Arbeit.
+- [ ] **Outlook-Termin: ändern, wenn das Lesen davor scheitert.** Microsoft
+      365 schreibt die Beschreibung dann ohne ihre Formatierung (`api.rs`,
+      `update_event`) und bricht nur bei einem ausgelasteten Anbieter ab (aus
+      der Planung von PR 7, 2026-10-23).
+      Entscheiden, wenn Termine in die Warteschlange kommen (Stufe 6-4): Dort
+      kostet ein zweiter Versuch niemanden Arbeit. Der Google-Kontakt und das
+      Kontaktfoto von CalDAV schreiben in diesem Fall nichts.
 
 ### B16 · Aufräumrunde: alte Zöpfe abschneiden `[~]`
 

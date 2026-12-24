@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { waitingWords, type Task, type WaitingFacts } from '@aperio/shared';
 import i18n from '../i18n';
-import { aChange, aTask } from '../testing/pendingChanges';
+import { aChange, aContact, aTask } from '../testing/pendingChanges';
 
 /** What an action says once a save of it waits (`shared/taskSave.ts`), in
  *  German as both devices say it. */
@@ -17,7 +17,7 @@ const ACCOUNTS = [
 const task = (over: Partial<Task> = {}): Task =>
   aTask({ id: 't1', list_id: 'l1', pending: 'not_sent', ...over });
 const change = (over: Parameters<typeof aChange>[0] = {}) =>
-  aChange({ task_id: 't1', list_id: 'l1', account_id: 'google', state: 'waiting', ...over });
+  aChange({ item_id: 't1', list_id: 'l1', account_id: 'google', state: 'waiting', ...over });
 const words = (over: Partial<WaitingFacts['list']> = {}) =>
   waitingWords(async () => ({
     list: { accounts: [], changes: [change()], ...over },
@@ -65,13 +65,13 @@ describe('what an action says of a save that waits', () => {
 
   it('counts what waits of an action on several tasks', async () => {
     const saved = [task(), task({ id: 't2' }), task({ id: 't3', pending: null })];
-    const changes = [change(), change({ task_id: 't2' })];
+    const changes = [change(), change({ item_id: 't2' })];
     expect(await words({ changes }).withWaiting('3 Aufgaben verschoben.', saved, t)).toBe(
       '3 Aufgaben verschoben. 2 Änderungen sind bisher nur auf diesem Gerät gespeichert. ' +
         'Aperio schickt sie weiter, sobald Google antwortet.',
     );
     // Two accounts: neither is named alone.
-    const two = [change(), change({ task_id: 't2', account_id: 'work' })];
+    const two = [change(), change({ item_id: 't2', account_id: 'work' })];
     expect(await words({ changes: two }).withWaiting(SAID, saved, t)).toContain(
       'sobald die Anbieter antworten.',
     );
@@ -106,7 +106,7 @@ describe('what an action says of a save that waits', () => {
   it('names no reason for all where they wait for different things', async () => {
     const saved = [task(), task({ id: 't2' })];
     const mixed = 'sobald es geht. Worauf sie warten, steht in den Einstellungen';
-    const changes = [change(), change({ task_id: 't2', account_id: 'work' })];
+    const changes = [change(), change({ item_id: 't2', account_id: 'work' })];
     const paused = { ...lane({ paused: true }), changes };
     expect(await words(paused).withWaiting(SAID, saved, t)).toContain(mixed);
     // One of them for you, the other for the provider.
@@ -127,6 +127,17 @@ describe('what an action says of a save that waits', () => {
     expect(await words({ changes }).withWaiting(SAID, [task()], t)).toContain(
       'sobald du dich bei Google neu angemeldet hast.',
     );
+  });
+
+  it('says it of a contact as it does of a task', async () => {
+    const changes = [change({ kind: 'delete_contact', item_id: 'contact-1', list_id: 'book-1' })];
+    const { withWaiting, deletedOrWaiting } = words({ changes });
+    expect(await withWaiting('Gespeichert.', [aContact({ pending: 'not_sent' })], t)).toContain(
+      'sobald Google antwortet.',
+    );
+    const gone = (pending?: 'deleting') => deletedOrWaiting('Weg.', aContact({ pending }), t);
+    expect(await gone('deleting')).toBe('„Ada Lovelace“ wird gelöscht, sobald Google antwortet.');
+    expect(await gone()).toContain('Du hast „Ada Lovelace“ inzwischen wieder gespeichert.');
   });
 
   it('says of a deletion that asks that it waits for you', async () => {

@@ -1,5 +1,6 @@
-//! Laying an edit of a contact over the copy its provider holds now, as
-//! [`crate::event_diff`] does for an event.
+//! What of a contact a change touches, and an edit of one laid over the copy its
+//! provider holds now, as [`crate::event_diff`] and [`crate::task_diff`] do for an
+//! event and a task.
 //!
 //! An editor sends the whole contact. Where somebody else changed it since it
 //! was opened, writing that whole would take their change back, though the user
@@ -7,11 +8,18 @@
 
 use std::collections::BTreeSet;
 
+use serde::Serialize;
+
+use crate::change::{Change, Remaining};
+use crate::signatures::same_text;
 use crate::Contact;
 
-/// What of a contact changes as one thing. Its picture is a write of its own.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ContactField {
+/// What of a contact changes as one thing. Its picture is a write of its own. It is
+/// written as its [`token`](Self::token).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "kebab-case")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub enum ContactField {
     /// The parts of the name and the name shown: a provider makes the one from
     /// the others.
     Name,
@@ -29,11 +37,8 @@ enum ContactField {
     Members,
 }
 
-/// A text as its owner reads it: none where it says nothing.
-fn said(text: &Option<String>) -> Option<&str> {
-    text.as_deref()
-        .map(str::trim)
-        .filter(|text| !text.is_empty())
+fn same(a: &Option<String>, b: &Option<String>) -> bool {
+    same_text(a.as_deref(), b.as_deref())
 }
 
 /// Whether two lists hold the same, whatever the order and however often: some
@@ -50,7 +55,8 @@ fn addresses(contact: &Contact) -> Option<BTreeSet<String>> {
 }
 
 impl ContactField {
-    const ALL: [Self; 12] = [
+    /// Every field.
+    pub const ALL: [Self; 12] = [
         Self::Name,
         Self::Organization,
         Self::JobTitle,
@@ -65,25 +71,43 @@ impl ContactField {
         Self::Members,
     ];
 
-    /// Whether two copies of a contact say the same here.
-    fn same(self, a: &Contact, b: &Contact) -> bool {
+    /// The word a stored change names it by.
+    pub const fn token(self) -> &'static str {
+        match self {
+            Self::Name => "name",
+            Self::Organization => "organization",
+            Self::JobTitle => "job-title",
+            Self::Department => "department",
+            Self::Emails => "emails",
+            Self::PhoneNumbers => "phone-numbers",
+            Self::Urls => "urls",
+            Self::Birthday => "birthday",
+            Self::Anniversary => "anniversary",
+            Self::Notes => "notes",
+            Self::Addresses => "addresses",
+            Self::Members => "members",
+        }
+    }
+
+    /// Whether two copies of a contact say the same here, whatever the order.
+    pub fn same(self, a: &Contact, b: &Contact) -> bool {
         match self {
             Self::Name => {
                 a.display_name.trim() == b.display_name.trim()
-                    && said(&a.given_name) == said(&b.given_name)
-                    && said(&a.family_name) == said(&b.family_name)
-                    && said(&a.name_prefix) == said(&b.name_prefix)
-                    && said(&a.name_suffix) == said(&b.name_suffix)
+                    && same(&a.given_name, &b.given_name)
+                    && same(&a.family_name, &b.family_name)
+                    && same(&a.name_prefix, &b.name_prefix)
+                    && same(&a.name_suffix, &b.name_suffix)
             }
-            Self::Organization => said(&a.organization) == said(&b.organization),
-            Self::JobTitle => said(&a.job_title) == said(&b.job_title),
-            Self::Department => said(&a.department) == said(&b.department),
+            Self::Organization => same(&a.organization, &b.organization),
+            Self::JobTitle => same(&a.job_title, &b.job_title),
+            Self::Department => same(&a.department, &b.department),
             Self::Emails => alike(&a.emails, &b.emails),
             Self::PhoneNumbers => alike(&a.phone_numbers, &b.phone_numbers),
             Self::Urls => alike(&a.urls, &b.urls),
             Self::Birthday => a.birthday == b.birthday,
             Self::Anniversary => a.anniversary == b.anniversary,
-            Self::Notes => said(&a.notes) == said(&b.notes),
+            Self::Notes => same(&a.notes, &b.notes),
             Self::Addresses => alike(&a.addresses, &b.addresses),
             Self::Members => addresses(a) == addresses(b),
         }
@@ -113,13 +137,41 @@ impl ContactField {
         }
     }
 
-    /// Whether `edit` says anything else here than `opened`, the order of a list
-    /// included: the first address is the one Aperio writes to.
-    fn is_edited(self, edit: &Contact, opened: &Contact) -> bool {
-        let mut edited = opened.clone();
-        self.take(edit, &mut edited);
-        edited != *opened
+    /// Whether they say it in the same order, too: the first address is the one
+    /// Aperio writes to.
+    pub(crate) fn alike(self, a: &Contact, b: &Contact) -> bool {
+        let mut taken = b.clone();
+        self.take(a, &mut taken);
+        taken == *b
     }
+}
+
+/// `row` with what `from` says in `fields`; everything else, the id and the version
+/// tag included, stays the row's.
+pub(crate) fn with_contact_fields(
+    row: &Contact,
+    from: &Contact,
+    fields: &[ContactField],
+) -> Contact {
+    let mut out = row.clone();
+    for field in fields {
+        field.take(from, &mut out);
+    }
+    out
+}
+
+/// What of the contact as it is `now` speaks against deleting it, for a user who saw
+/// `seen`: another name, or a group where a person was. A new number makes nobody
+/// else of them.
+pub(crate) fn contact_against_deletion(now: &Contact, seen: &Contact) -> Vec<ContactField> {
+    let mut against = Vec::new();
+    if !ContactField::Name.same(now, seen) {
+        against.push(ContactField::Name);
+    }
+    if now.members.is_some() != seen.members.is_some() {
+        against.push(ContactField::Members);
+    }
+    against
 }
 
 /// `edit`, made from the copy `opened`, laid over the contact as its provider
@@ -129,24 +181,20 @@ impl ContactField {
 /// `None` where one of the two would be lost and only the user can say which:
 /// somebody else changed the same thing to something different.
 pub fn laid_over(edit: &Contact, opened: &Contact, now: &Contact) -> Option<Contact> {
-    let mut over = now.clone();
-    for field in ContactField::ALL {
-        if !field.is_edited(edit, opened) {
-            continue;
-        }
-        if !field.same(now, opened) && !field.same(now, edit) {
-            return None;
-        }
-        field.take(edit, &mut over);
+    let Some(change) = Change::edit(opened.clone(), edit.clone()) else {
+        return Some(now.clone());
+    };
+    match change.remaining(Some(now)) {
+        Remaining::Send(over) => Some(*over),
+        Remaining::Nothing => Some(now.clone()),
+        Remaining::Ask(_) | Remaining::Gone => None,
     }
-    Some(over)
 }
 
 /// Whether the contact the user deletes is still the one they saw, `seen`, as its
-/// provider holds it `now`: the same name, and a person or a group as before. A
-/// new number makes nobody else of them.
+/// provider holds it `now`.
 pub fn still_the_one_to_delete(now: &Contact, seen: &Contact) -> bool {
-    ContactField::Name.same(now, seen) && now.members.is_some() == seen.members.is_some()
+    contact_against_deletion(now, seen).is_empty()
 }
 
 #[cfg(test)]
@@ -194,6 +242,7 @@ mod tests {
             created_at: at,
             updated_at: at,
             etag: Some("1".into()),
+            pending: None,
         }
     }
 
@@ -287,10 +336,13 @@ mod tests {
     /// What a provider hands back in another shape is nobody's change.
     #[test]
     fn another_shape_of_the_same_is_no_change() {
-        let opened = with(&[|c| c.members = Some(vec![member("a@example.com")])]);
+        let opened = with(&[
+            |c| c.members = Some(vec![member("a@example.com")]),
+            |c| c.notes = Some("Engine\nNumbers".into()),
+        ]);
         let now = Contact {
             phone_numbers: vec![value("2", "work"), value("1", "home"), value("1", "home")],
-            notes: Some(" Engine\n".into()),
+            notes: Some(" Engine\r\nNumbers\n".into()),
             job_title: Some(String::new()),
             members: Some(vec![member("A@example.com"), member("a@example.com")]),
             ..opened.clone()

@@ -124,6 +124,22 @@ otherwise the first).
 > neither read nor store them there — they will be empty again after the next
 > sync. Every other account type keeps both.
 
+## Changes that have not arrived yet
+
+If the provider takes nothing at the moment, because it is busy, there is no
+connection or it wants you to sign in again, your change to an existing contact
+stays on this device, and Aperio sends it by itself as soon as it can. The same
+goes for deleting. Until then the contact's row says what is pending, such as
+“not sent yet” or “being deleted”, and its editor says it in a sentence.
+
+Under **Settings → Pending changes** you see what it is waiting for, and you can
+try it now or discard it. It is the same list as for tasks, described in
+[chapter 04](/guides/tutorial/04-tasks/). If somebody else changed the same
+thing meanwhile, Aperio asks there which one should count.
+
+A new contact and a photo cannot wait. Aperio then says at once that it did not
+work.
+
 ## Birthdays in the calendar
 
 Every address book that has birthdays in it also appears as a **read-only

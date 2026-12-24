@@ -138,16 +138,17 @@ describe('a task whose change has not arrived', () => {
   });
 
   /** The phone's rows are built the same way and cannot be rendered here. */
-  it('says so on every surface that names a task', () => {
+  it('says so on every surface that names a task or lists the contacts', () => {
     const root = join(__dirname, '../..');
     const files = ['src', 'mobile/src'].flatMap((dir) =>
       readdirSync(join(root, dir), { recursive: true, encoding: 'utf8' })
         .filter((file) => file.endsWith('.tsx') && !file.includes('.test.'))
         .map((file) => join(root, dir, file)),
     );
-    const names = /prioritySuffix\(|effortSuffix\(|dialogs\.search\.taskAria/;
+    const names =
+      /prioritySuffix\(|effortSuffix\(|dialogs\.search\.taskAria|views\.contacts\.searchEmpty/;
     const naming = files.filter((file) => names.test(readFileSync(file, 'utf8')));
-    expect(naming.length).toBeGreaterThanOrEqual(11);
+    expect(naming.length).toBeGreaterThanOrEqual(13);
     const silent = naming.filter((file) => {
       const source = readFileSync(file, 'utf8');
       return !source.includes('pendingSuffix(') || !source.includes('<PendingGlyph ');

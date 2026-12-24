@@ -589,7 +589,7 @@ export function SearchDialog({ isOpen, onClose }: SearchDialogProps) {
                 </span>
                 <span className="search-results__title">
                   {hit.title}
-                  <PendingGlyph task={hit} />
+                  <PendingGlyph item={hit} />
                 </span>
                 <span className="search-results__secondary">
                   {hit.secondary}

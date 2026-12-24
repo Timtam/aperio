@@ -482,7 +482,8 @@ change at once, and its row says how things stand with it:
 Editing, completing, rescheduling and deleting a task can wait like this, in
 the day start and with several tasks at once too. A new task and moving a task
 to another list cannot; Aperio then says that it did not work, and you try again
-later. The same goes for events and contacts.
+later. The same goes for events. Editing and deleting a contact waits as it does
+for a task ([chapter 05](/guides/tutorial/05-contacts/)).
 
 While the check-off of a **repeating task** waits, the task shows as completed.
 Its next due date appears once the check-off has arrived. If you reopen the task
@@ -504,11 +505,11 @@ what it changes, why it is waiting and when Aperio tries next. There you can:
 
 - **Try now**, without waiting for the pause to end. This also works for a
   change that was refused.
-- **Discard** what you do not want after all. The task then shows the
-  provider's version again.
+- **Discard** what you do not want after all. Aperio then shows the provider's
+  version again.
 - **Decide** where both sides changed the same thing: **Send my change** or
   **Keep the provider's version**. The entry names both.
-- **Open task**.
+- **Open task** or **Open contact**.
 - **Pause** an account and **resume** it later. While it is paused, Aperio
   sends no waiting change there by itself; it is still shown and refreshed.
 

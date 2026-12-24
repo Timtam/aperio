@@ -1,16 +1,19 @@
-//! The rows of the waiting changes (migrations 0056 to 0058). Every function works
+//! The rows of the waiting changes (migrations 0056 to 0059). Every function works
 //! on the connection it is given, so that reading a change, deciding and writing
 //! it back stay one transaction of the caller's.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::time::Duration;
 
-use cal_core::account_gate::GateEntry;
-use cal_core::operation::{hold, Hold, OperationKind, OperationState, TaskChange};
-use cal_core::task_diff::TaskField;
-use cal_core::{Error, Task, WriteError};
+use cal_core::account_gate::{Family, GateEntry, GateScope};
+use cal_core::operation::{
+    hold, Change, ContactChange, Hold, Item, OperationKind, OperationState, Subject, TaskChange,
+};
+use cal_core::{Contact, Error, Task, WriteError};
 use plugin_core::PluginManager;
 use rusqlite::{params, Connection, OptionalExtension, Row};
+use serde::de::DeserializeOwned;
+use serde::Serialize;
 
 use crate::account_setup::{declared_schema, settings_digest};
 use crate::db::{DbError, DbResult};
@@ -22,22 +25,152 @@ const VERSION: u32 = 1;
 /// How many changes that arrived stay in the list.
 pub(super) const ARRIVED_KEPT: i64 = 50;
 
+/// What the journal keeps of a change.
+pub trait Kept: Sized {
+    /// What its kinds are made to; `None` where that differs from row to row.
+    const SUBJECT: Option<Subject>;
+
+    fn kind(&self) -> OperationKind;
+
+    /// What the item is called with the change.
+    fn title(&self) -> String;
+
+    /// What stands in the row.
+    fn written(&self) -> DbResult<Written>;
+
+    /// The change of a row of `kind`; `None` where this build cannot read all of it: a
+    /// field left out would be sent as if you had not changed it.
+    fn read(kind: OperationKind, row: &Written) -> Option<Self>;
+}
+
+/// A change as its row has it: three columns of JSON.
+#[derive(Debug, Clone)]
+pub struct Written {
+    base: String,
+    target: Option<String>,
+    fields: String,
+}
+
+/// Something a change can wait for, as this journal keeps it.
+pub trait KeptItem: Item + Serialize + DeserializeOwned {
+    const SUBJECT: Subject;
+}
+
+impl KeptItem for Task {
+    const SUBJECT: Subject = Subject::Task;
+}
+
+impl KeptItem for Contact {
+    const SUBJECT: Subject = Subject::Contact;
+}
+
+impl<T: KeptItem> Kept for Change<T> {
+    const SUBJECT: Option<Subject> = Some(T::SUBJECT);
+
+    fn kind(&self) -> OperationKind {
+        Change::kind(self)
+    }
+
+    fn title(&self) -> String {
+        self.over(&self.base).title().to_owned()
+    }
+
+    fn written(&self) -> DbResult<Written> {
+        let fields: Vec<&str> = self.fields.iter().map(|field| T::token(*field)).collect();
+        Ok(Written {
+            base: json(&self.base)?,
+            target: self.target.as_ref().map(json).transpose()?,
+            fields: json(&fields)?,
+        })
+    }
+
+    fn read(kind: OperationKind, row: &Written) -> Option<Self> {
+        let target = match &row.target {
+            Some(target) => Some(serde_json::from_str(target).ok()?),
+            None => None,
+        };
+        let fields: Vec<String> = serde_json::from_str(&row.fields).ok()?;
+        let fields = fields.iter().map(|token| T::field_of(token));
+        let change = Self {
+            base: serde_json::from_str(&row.base).ok()?,
+            target,
+            fields: fields.collect::<Option<_>>()?,
+        };
+        (change.kind() == kind).then_some(change)
+    }
+}
+
+/// A change of whatever it is.
+#[derive(Debug, Clone, PartialEq)]
+pub enum AnyChange {
+    Task(TaskChange),
+    Contact(ContactChange),
+}
+
+impl AnyChange {
+    /// Whether it opens a completed task again.
+    pub(super) fn reopens(&self) -> bool {
+        matches!(self, Self::Task(change) if change.reopens())
+    }
+}
+
+impl Kept for AnyChange {
+    const SUBJECT: Option<Subject> = None;
+
+    fn kind(&self) -> OperationKind {
+        match self {
+            Self::Task(change) => change.kind(),
+            Self::Contact(change) => change.kind(),
+        }
+    }
+
+    fn title(&self) -> String {
+        match self {
+            Self::Task(change) => Kept::title(change),
+            Self::Contact(change) => Kept::title(change),
+        }
+    }
+
+    fn written(&self) -> DbResult<Written> {
+        match self {
+            Self::Task(change) => change.written(),
+            Self::Contact(change) => change.written(),
+        }
+    }
+
+    fn read(kind: OperationKind, row: &Written) -> Option<Self> {
+        match kind.subject() {
+            Subject::Task => Kept::read(kind, row).map(Self::Task),
+            Subject::Contact => Kept::read(kind, row).map(Self::Contact),
+        }
+    }
+}
+
+/// [`Operation`] of whatever it is.
+pub type AnyOperation = Operation<AnyChange>;
+
+/// An operation told apart by what it is made to.
+pub(super) enum Apart {
+    Task(Box<Operation>),
+    Contact(Box<Operation<ContactChange>>),
+}
+
 /// A change that waits, is on its way, or is over and still in the list.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Operation {
+pub struct Operation<C = TaskChange> {
     pub id: String,
     pub account: String,
     pub list: String,
-    /// The provider's own id of the task, which stays the same from one version
-    /// to the next ([`crate::cache::native_id`]).
+    /// The provider's own id of the task or the contact, which stays the same from one
+    /// version to the next ([`crate::cache::native_id`]).
     pub item: String,
     pub kind: OperationKind,
     pub state: OperationState,
-    /// The task's title, to name a change this build cannot read.
+    /// What the item is called, to name a change this build cannot read.
     pub title: String,
     /// What it changes; `None` for one another build wrote in a form this one
     /// does not know. It is never sent, and waits for your decision.
-    pub change: Option<TaskChange>,
+    pub change: Option<C>,
     /// Whether it was put aside. `false` while the save itself still waits for
     /// its first answer: nothing shows it then.
     pub queued: bool,
@@ -45,13 +178,13 @@ pub struct Operation {
     pub unsure: bool,
     /// The provider said it has another version, and nobody has looked since.
     pub outdated: bool,
-    /// You saved the task again after the request of this deletion went out: you
-    /// keep the task. Or you discarded this check-off after its request went out.
+    /// You saved the item again after the request of this deletion went out: you
+    /// keep it. Or you discarded this check-off after its request went out.
     /// It is not sent once more, only looked for.
     pub taken_back: bool,
     /// Aperio made it by itself, and nothing you wanted is in it.
     pub by_itself: bool,
-    /// The change of the same task that has to arrive first.
+    /// The change of the same item that has to arrive first.
     pub after: Option<String>,
     /// Failures in a row that were this change's own.
     pub failures: u32,
@@ -71,9 +204,9 @@ pub struct Operation {
     pub changed_at_ms: i64,
 }
 
-impl Operation {
-    /// A change of the task `item` that has not been sent.
-    pub(super) fn new(account: &str, list: &str, item: &str, change: TaskChange, now: i64) -> Self {
+impl<C: Kept> Operation<C> {
+    /// A change of the item `item` that has not been sent.
+    pub(super) fn new(account: &str, list: &str, item: &str, change: C, now: i64) -> Self {
         let mut op = Self {
             id: uuid::Uuid::new_v4().to_string(),
             account: account.to_owned(),
@@ -104,10 +237,41 @@ impl Operation {
     }
 
     /// Give it another change, from the start.
-    pub(super) fn set_change(&mut self, change: TaskChange) {
+    pub(super) fn set_change(&mut self, change: C) {
         self.kind = change.kind();
-        self.title = change.over(&change.base).title;
+        self.title = change.title();
         self.change = Some(change);
+    }
+}
+
+impl<C> Operation<C> {
+    /// This operation with what `turn` makes of its change.
+    fn map<D>(self, turn: impl FnOnce(C) -> Option<D>) -> Operation<D> {
+        Operation {
+            id: self.id,
+            account: self.account,
+            list: self.list,
+            item: self.item,
+            kind: self.kind,
+            state: self.state,
+            title: self.title,
+            change: self.change.and_then(turn),
+            queued: self.queued,
+            unsure: self.unsure,
+            outdated: self.outdated,
+            taken_back: self.taken_back,
+            by_itself: self.by_itself,
+            after: self.after,
+            failures: self.failures,
+            pause: self.pause,
+            sent_by: self.sent_by,
+            last_error: self.last_error,
+            made_for: self.made_for,
+            announced: self.announced,
+            account_name: self.account_name,
+            created_at_ms: self.created_at_ms,
+            changed_at_ms: self.changed_at_ms,
+        }
     }
 
     /// What the last failure of its own would have it wait for.
@@ -127,12 +291,37 @@ impl Operation {
     }
 }
 
-/// What holds all changes of an account.
+impl AnyOperation {
+    /// Told apart by what it is made to.
+    pub(super) fn apart(self) -> Apart {
+        match self.kind.subject() {
+            Subject::Task => Apart::Task(Box::new(self.map(|change| match change {
+                AnyChange::Task(change) => Some(change),
+                AnyChange::Contact(_) => None,
+            }))),
+            Subject::Contact => Apart::Contact(Box::new(self.map(|change| match change {
+                AnyChange::Contact(change) => Some(change),
+                AnyChange::Task(_) => None,
+            }))),
+        }
+    }
+
+    /// The operation where it is made to a task.
+    pub(super) fn of_a_task(self) -> Option<Operation> {
+        match self.apart() {
+            Apart::Task(op) => Some(*op),
+            Apart::Contact(_) => None,
+        }
+    }
+}
+
+/// What holds the changes of an account: all of them, or those made to one family,
+/// which its provider alone was busy with ([`lane_of`]).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Lane {
     /// You stopped it.
     pub paused: bool,
-    /// Failures in a row that would have met any change of the account.
+    /// Failures in a row that would have met any of them.
     pub failures: u32,
     /// Aperio's own pause after the last of them. A wait the provider named is
     /// the account gate's.
@@ -141,7 +330,7 @@ pub struct Lane {
 }
 
 impl Lane {
-    /// Why the last failure met every change of the account.
+    /// Why the last failure would have met any of them.
     pub fn hold(&self) -> Option<Hold> {
         hold(&Error::from(self.last_error.clone()?))
     }
@@ -185,19 +374,20 @@ const COLUMNS: &str = "id, account_id, list_id, item_id, kind, state, title, ver
     anchored_at_ms, sent_by, last_error, made_for, account_name, announced, created_at_ms,
     changed_at_ms, taken_back, by_itself";
 
-/// The changes that match `filter`, the oldest first.
-fn select(
+/// The changes that match `filter`, the oldest first. One made to something else
+/// than `C` is for is left out by the filter ([`of`]).
+fn select<C: Kept>(
     c: &Connection,
     filter: &str,
     values: &[&dyn rusqlite::ToSql],
-) -> DbResult<Vec<Operation>> {
+) -> DbResult<Vec<Operation<C>>> {
     let sql = format!("SELECT {COLUMNS} FROM write_operations WHERE {filter} ORDER BY seq");
     let mut stmt = c.prepare_cached(&sql)?;
     let rows = stmt.query_map(values, read)?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// The states whose changes a task shows: the ones that may still arrive, and
+/// The states whose changes an item shows: the ones that may still arrive, and
 /// one that was turned away.
 fn shown_states() -> String {
     words(|state| state.is_open() || state == OperationState::Refused)
@@ -210,10 +400,16 @@ fn words(wanted: impl Fn(OperationState) -> bool) -> String {
     quoted(states.map(OperationState::word))
 }
 
-/// Leaves out what is to be created: the task beside which it is shows nothing of
-/// that, and no change of it has to do with that.
-fn of_the_task() -> String {
-    format!("kind NOT IN {}", kinds(OperationKind::creates))
+/// The changes made to what `C` is for. What is to be created is left out: the task
+/// beside which it is shows nothing of that, and no change of it has to do with that.
+/// One of a kind this build does not know is among them: it may be made to any.
+fn of<C: Kept>() -> String {
+    let other = |kind: OperationKind| match C::SUBJECT {
+        Some(subject) => kind.subject() != subject,
+        None => false,
+    };
+    let others = kinds(|kind| kind.creates() || other(kind));
+    format!("kind NOT IN {others}")
 }
 
 /// The kinds `wanted` names.
@@ -230,19 +426,19 @@ fn quoted(words: impl Iterator<Item = &'static str>) -> String {
 
 /// Every change the list shows. A save still waiting for its first answer is
 /// none.
-pub(super) fn every(c: &Connection) -> DbResult<Vec<Operation>> {
+pub(super) fn every(c: &Connection) -> DbResult<Vec<AnyOperation>> {
     select(c, "queued = 1", params![])
 }
 
 /// The saves by hand on their way, which the list does not show.
-pub(super) fn by_hand(c: &Connection) -> DbResult<Vec<Operation>> {
+pub(super) fn by_hand(c: &Connection) -> DbResult<Vec<AnyOperation>> {
     let sent = OperationState::Sending.word();
     select(c, "queued = 0 AND state = ?1", params![sent])
 }
 
 /// The changes you took back and that are looked up once more, which the list does not
 /// show either.
-pub(super) fn dropped(c: &Connection) -> DbResult<Vec<Operation>> {
+pub(super) fn dropped(c: &Connection) -> DbResult<Vec<AnyOperation>> {
     let waits = OperationState::Waiting.word();
     let what = "queued = 0 AND taken_back = 1 AND state = ?1";
     select(c, what, params![waits])
@@ -250,8 +446,8 @@ pub(super) fn dropped(c: &Connection) -> DbResult<Vec<Operation>> {
 
 /// The changes that need you, or are over, and of which you were not told. One
 /// this build cannot read needs you, whatever its row says.
-pub(super) fn untold(c: &Connection) -> DbResult<Vec<Operation>> {
-    let mut ops = select(c, "queued = 1 AND announced = 0", params![])?;
+pub(super) fn untold(c: &Connection) -> DbResult<Vec<AnyOperation>> {
+    let mut ops: Vec<AnyOperation> = select(c, "queued = 1 AND announced = 0", params![])?;
     ops.retain(|op| op.state.is_news());
     Ok(ops)
 }
@@ -266,29 +462,50 @@ pub(super) fn told(c: &Connection, id: &str) -> DbResult<()> {
     Ok(())
 }
 
-/// The accounts with a change in the list that may still arrive.
-pub(super) fn open_accounts(c: &Connection) -> DbResult<BTreeSet<String>> {
+/// The accounts with a change in the list that may still arrive, and what these are
+/// made to.
+pub(super) fn open_accounts(c: &Connection) -> DbResult<BTreeMap<String, BTreeSet<Subject>>> {
     // What this build cannot read is open ([`read`]).
     let sql = format!(
-        "SELECT DISTINCT account_id FROM write_operations WHERE queued = 1 AND state NOT IN {}",
+        "SELECT DISTINCT account_id, kind FROM write_operations
+          WHERE queued = 1 AND state NOT IN {}",
         words(|state| !state.is_open())
     );
     let mut stmt = c.prepare_cached(&sql)?;
-    let rows = stmt.query_map([], |r| r.get(0))?;
-    Ok(rows.collect::<Result<_, _>>()?)
+    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    let mut accounts: BTreeMap<String, BTreeSet<Subject>> = BTreeMap::new();
+    for row in rows {
+        let (account, kind): (String, String) = row?;
+        accounts
+            .entry(account)
+            .or_default()
+            .insert(kind_of(&kind).subject());
+    }
+    Ok(accounts)
 }
 
-/// What the tasks of a list show of their changes.
-pub(super) fn of_list(c: &Connection, account: &str, list: &str) -> DbResult<Vec<Operation>> {
+/// The kind a stored word names. One this build does not know counts as a task's:
+/// nothing but its name is shown.
+fn kind_of(word: &str) -> OperationKind {
+    OperationKind::from_word(word).unwrap_or(OperationKind::EditTask)
+}
+
+/// What the tasks of a list, or the contacts of an address book, show of their
+/// changes.
+pub(super) fn of_list<C: Kept>(
+    c: &Connection,
+    account: &str,
+    list: &str,
+) -> DbResult<Vec<Operation<C>>> {
     let filter = format!(
         "account_id = ?1 AND list_id = ?2 AND state IN {} AND {}",
         shown_states(),
-        of_the_task()
+        of::<C>()
     );
     select(c, &filter, params![account, list])
 }
 
-/// Whether you are asked about a task of the list, or of any (`None`).
+/// Whether you are asked about something of the list, or of any (`None`).
 pub(super) fn asks_about(c: &Connection, account: &str, list: Option<&str>) -> DbResult<bool> {
     let sql = "SELECT EXISTS(SELECT 1 FROM write_operations
                               WHERE account_id = ?1 AND list_id = COALESCE(?2, list_id)
@@ -298,22 +515,22 @@ pub(super) fn asks_about(c: &Connection, account: &str, list: Option<&str>) -> D
 }
 
 /// [`of_list`] for every list.
-pub(super) fn of_every_list(c: &Connection) -> DbResult<Vec<Operation>> {
-    let filter = format!("state IN {} AND {}", shown_states(), of_the_task());
+pub(super) fn of_every_list<C: Kept>(c: &Connection) -> DbResult<Vec<Operation<C>>> {
+    let filter = format!("state IN {} AND {}", shown_states(), of::<C>());
     select(c, &filter, params![])
 }
 
-/// What one task shows of its changes.
-pub(super) fn of_item(
+/// What one task or contact shows of its changes.
+pub(super) fn of_item<C: Kept>(
     c: &Connection,
     account: &str,
     list: &str,
     item: &str,
-) -> DbResult<Vec<Operation>> {
+) -> DbResult<Vec<Operation<C>>> {
     let filter = format!(
         "account_id = ?1 AND list_id = ?2 AND item_id = ?3 AND state IN {} AND {}",
         shown_states(),
-        of_the_task()
+        of::<C>()
     );
     select(c, &filter, params![account, list, item])
 }
@@ -335,7 +552,7 @@ pub(super) fn to_create(
 }
 
 /// The changes of an account that may still arrive.
-pub(super) fn open_of(c: &Connection, account: &str) -> DbResult<Vec<Operation>> {
+pub(super) fn open_of(c: &Connection, account: &str) -> DbResult<Vec<AnyOperation>> {
     let open = words(OperationState::is_open);
     let filter = format!("account_id = ?1 AND state IN {open}");
     select(c, &filter, params![account])
@@ -376,19 +593,19 @@ pub(super) fn is_any_sent(c: &Connection) -> DbResult<bool> {
     Ok(c.query_row(sql, [OperationState::Sending.word()], |r| r.get(0))?)
 }
 
-/// The change with this id.
-pub(super) fn get(c: &Connection, id: &str) -> DbResult<Option<Operation>> {
+/// The change with this id. The caller knows what it is made to, or asks for any.
+pub(super) fn get<C: Kept>(c: &Connection, id: &str) -> DbResult<Option<Operation<C>>> {
     Ok(select(c, "id = ?1", params![id])?.into_iter().next())
 }
 
 /// The change that waits for `id` to arrive. One that is over waits for none.
-pub(super) fn follower(c: &Connection, id: &str) -> DbResult<Option<Operation>> {
+pub(super) fn follower<C: Kept>(c: &Connection, id: &str) -> DbResult<Option<Operation<C>>> {
     Ok(select(c, "after_id = ?1", params![id])?.into_iter().next())
 }
 
 /// Store a change, a new one or in the place of its earlier version. One this
 /// build cannot read keeps what it says.
-pub(super) fn put(c: &Connection, op: &Operation) -> DbResult<()> {
+pub(super) fn put<C: Kept>(c: &Connection, op: &Operation<C>) -> DbResult<()> {
     let pause = op.pause.as_ref();
     let done = c.execute(
         "UPDATE write_operations SET
@@ -419,11 +636,7 @@ pub(super) fn put(c: &Connection, op: &Operation) -> DbResult<()> {
     let Some(change) = &op.change else {
         return Ok(());
     };
-    let fields: Vec<&str> = change.fields.iter().map(|field| field.token()).collect();
-    let (base, target) = (
-        json(&change.base)?,
-        change.target.as_ref().map(json).transpose()?,
-    );
+    let written = change.written()?;
     if done > 0 {
         c.execute(
             "UPDATE write_operations SET
@@ -435,9 +648,9 @@ pub(super) fn put(c: &Connection, op: &Operation) -> DbResult<()> {
                 op.kind.word(),
                 op.title,
                 VERSION,
-                base,
-                target,
-                json(&fields)?
+                written.base,
+                written.target,
+                written.fields,
             ],
         )?;
         return Ok(());
@@ -459,9 +672,9 @@ pub(super) fn put(c: &Connection, op: &Operation) -> DbResult<()> {
             op.state.word(),
             op.title,
             VERSION,
-            base,
-            target,
-            json(&fields)?,
+            written.base,
+            written.target,
+            written.fields,
             op.queued,
             op.unsure,
             op.outdated,
@@ -509,34 +722,57 @@ fn read_lane(r: &Row<'_>) -> rusqlite::Result<Lane> {
     })
 }
 
+/// What holds all changes of the account.
 pub(super) fn lane(c: &Connection, account: &str) -> DbResult<Lane> {
-    let sql = format!("SELECT {LANE} FROM write_lanes WHERE account_id = ?1");
-    let lane = c.query_row(&sql, [account], read_lane).optional()?;
-    Ok(lane.unwrap_or_default())
+    lane_of(c, account, GateScope::Account)
 }
 
-/// What holds the accounts, by account; one nothing holds may be missing.
+/// What holds the changes of `scope`.
+pub(super) fn lane_of(c: &Connection, account: &str, scope: GateScope) -> DbResult<Lane> {
+    let sql = format!("SELECT {LANE} FROM write_lanes WHERE account_id = ?1 AND scope = ?2");
+    let lane = c.query_row(&sql, [account, scope.word()], read_lane);
+    Ok(lane.optional()?.unwrap_or_default())
+}
+
+/// What holds all changes of the accounts, by account; one nothing holds may be
+/// missing.
 pub(super) fn lanes(c: &Connection) -> DbResult<BTreeMap<String, Lane>> {
-    let mut stmt = c.prepare_cached(&format!("SELECT {LANE}, account_id FROM write_lanes"))?;
-    let rows = stmt.query_map([], |r| Ok((r.get(5)?, read_lane(r)?)))?;
+    let sql = format!("SELECT {LANE}, account_id FROM write_lanes WHERE scope = ?1");
+    let mut stmt = c.prepare_cached(&sql)?;
+    let rows = stmt.query_map([GateScope::Account.word()], |r| {
+        Ok((r.get(5)?, read_lane(r)?))
+    })?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
 pub(super) fn put_lane(c: &Connection, account: &str, lane: &Lane) -> DbResult<()> {
+    put_lane_of(c, account, GateScope::Account, lane)
+}
+
+pub(super) fn put_lane_of(
+    c: &Connection,
+    account: &str,
+    scope: GateScope,
+    lane: &Lane,
+) -> DbResult<()> {
     if *lane == Lane::default() {
-        c.execute("DELETE FROM write_lanes WHERE account_id = ?1", [account])?;
+        c.execute(
+            "DELETE FROM write_lanes WHERE account_id = ?1 AND scope = ?2",
+            [account, scope.word()],
+        )?;
         return Ok(());
     }
     c.execute(
         "INSERT INTO write_lanes
-            (account_id, paused, failures, not_before_ms, anchored_at_ms, last_error)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-         ON CONFLICT(account_id) DO UPDATE SET
+            (account_id, scope, paused, failures, not_before_ms, anchored_at_ms, last_error)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+         ON CONFLICT(account_id, scope) DO UPDATE SET
             paused = excluded.paused, failures = excluded.failures,
             not_before_ms = excluded.not_before_ms, anchored_at_ms = excluded.anchored_at_ms,
             last_error = excluded.last_error",
         params![
             account,
+            scope.word(),
             lane.paused,
             lane.failures,
             lane.pause.as_ref().map(|p| p.not_before_ms),
@@ -547,17 +783,26 @@ pub(super) fn put_lane(c: &Connection, account: &str, lane: &Lane) -> DbResult<(
     Ok(())
 }
 
-/// Something reached the account, or it became another: nothing holds its changes
-/// but you.
-pub(crate) fn clear_lane(c: &Connection, account: &str) -> rusqlite::Result<()> {
+/// Something of the family `reached` came through at the account, or it became
+/// another (`None`): nothing holds these changes but you.
+pub(crate) fn clear_lane(
+    c: &Connection,
+    account: &str,
+    reached: Option<Family>,
+) -> rusqlite::Result<()> {
     c.execute(
-        "DELETE FROM write_lanes WHERE account_id = ?1 AND NOT paused",
-        [account],
+        "DELETE FROM write_lanes
+          WHERE account_id = ?1 AND NOT paused AND (?3 IS NULL OR scope IN (?2, ?3))",
+        params![
+            account,
+            GateScope::Account.word(),
+            reached.map(Family::word)
+        ],
     )?;
     c.execute(
         "UPDATE write_lanes
             SET failures = 0, not_before_ms = NULL, anchored_at_ms = NULL, last_error = NULL
-          WHERE account_id = ?1",
+          WHERE account_id = ?1 AND paused",
         [account],
     )?;
     Ok(())
@@ -596,23 +841,22 @@ fn lease_ms() -> i64 {
 
 /// How long until the request of `op`, sent by another running Aperio, counts as
 /// one nobody waits for any more: none takes longer than the right to send lasts.
-pub(super) fn lost_in(op: &Operation, now: i64) -> Duration {
+pub(super) fn lost_in<C>(op: &Operation<C>, now: i64) -> Duration {
     LEASE.saturating_sub(Duration::from_millis(now.abs_diff(op.changed_at_ms)))
 }
 
 /// The requests nobody waits for any more: those of `holder` that are not in
 /// `flying`, and another's that went out too long ago ([`lost_in`]). Whether they
-/// arrived nobody knows, so they are looked up. The tasks lists, with their
-/// accounts, that show it.
+/// arrived nobody knows, so they are looked up. These changes.
 pub(super) fn free_lost(
     c: &Connection,
     holder: &str,
     flying: &HashSet<String>,
     now: i64,
-) -> DbResult<BTreeSet<(String, String)>> {
-    let mut lists = BTreeSet::new();
+) -> DbResult<Vec<AnyOperation>> {
+    let mut freed = Vec::new();
     let sent = OperationState::Sending.word();
-    for mut op in select(c, "state = ?1", params![sent])? {
+    for mut op in select::<AnyChange>(c, "state = ?1", params![sent])? {
         let lost = if op.is_sent_by(holder) {
             !flying.contains(&op.id)
         } else {
@@ -623,28 +867,28 @@ pub(super) fn free_lost(
             op.unsure = true;
             op.queued = true;
             put(c, &op)?;
-            lists.insert((op.account, op.list));
+            freed.push(op);
         }
     }
-    Ok(lists)
+    Ok(freed)
 }
 
 /// The clock may have been set back: a pause that began later than now starts
 /// again from now, once ([`GateEntry::at`]).
 pub(super) fn settle_clock(c: &Connection, now: i64) -> DbResult<()> {
-    for (table, key) in [("write_lanes", "account_id"), ("write_operations", "id")] {
+    for table in ["write_lanes", "write_operations"] {
         let mut stmt = c.prepare_cached(&format!(
-            "SELECT {key}, not_before_ms, anchored_at_ms FROM {table} WHERE anchored_at_ms > ?1"
+            "SELECT rowid, not_before_ms, anchored_at_ms FROM {table} WHERE anchored_at_ms > ?1"
         ))?;
         let later = stmt.query_map([now], |r| Ok((r.get(0)?, pause_of(r, 1, 2)?)))?;
-        let later: Vec<(String, Option<GateEntry>)> = later.collect::<Result<_, _>>()?;
+        let later: Vec<(i64, Option<GateEntry>)> = later.collect::<Result<_, _>>()?;
         for (id, pause) in later {
             let Some(pause) = pause.map(|pause| pause.at(now)) else {
                 continue;
             };
             c.execute(
                 &format!(
-                    "UPDATE {table} SET not_before_ms = ?2, anchored_at_ms = ?3 WHERE {key} = ?1"
+                    "UPDATE {table} SET not_before_ms = ?2, anchored_at_ms = ?3 WHERE rowid = ?1"
                 ),
                 params![id, pause.not_before_ms, pause.anchored_at_ms],
             )?;
@@ -692,19 +936,26 @@ pub(crate) fn give_up_account(c: &Connection, account: &str) -> rusqlite::Result
     Ok(())
 }
 
-fn json<T: serde::Serialize>(value: &T) -> DbResult<String> {
+fn json<T: Serialize>(value: &T) -> DbResult<String> {
     serde_json::to_string(value)
         .map_err(|err| DbError::Invariant(format!("a waiting change is not serialisable: {err}")))
 }
 
-fn read(r: &Row<'_>) -> rusqlite::Result<Operation> {
+fn read<C: Kept>(r: &Row<'_>) -> rusqlite::Result<Operation<C>> {
     let (kind, state): (String, String) = (r.get(4)?, r.get(5)?);
     let (kind, state) = (
         OperationKind::from_word(&kind),
         OperationState::from_word(&state),
     );
     let change = match (kind, r.get::<_, u32>(7)?) {
-        (Some(kind), VERSION) => change_of(r)?.filter(|change| change.kind() == kind),
+        (Some(kind), VERSION) => {
+            let written = Written {
+                base: r.get(8)?,
+                target: r.get(9)?,
+                fields: r.get(10)?,
+            };
+            C::read(kind, &written)
+        }
         _ => None,
     };
     // Unread, nothing of it can be sent: it is yours to decide.
@@ -737,31 +988,6 @@ fn read(r: &Row<'_>) -> rusqlite::Result<Operation> {
         taken_back: r.get(25)?,
         by_itself: r.get(26)?,
     })
-}
-
-/// The change of a row, or `None` where this build cannot read all of it: a
-/// field left out would be sent as if you had not changed it.
-fn change_of(r: &Row<'_>) -> rusqlite::Result<Option<TaskChange>> {
-    let (base, target, fields): (String, Option<String>, String) =
-        (r.get(8)?, r.get(9)?, r.get(10)?);
-    let parsed = || -> Option<TaskChange> {
-        let base: Task = serde_json::from_str(&base).ok()?;
-        let target = match &target {
-            Some(target) => Some(serde_json::from_str(target).ok()?),
-            None => None,
-        };
-        let fields: Vec<String> = serde_json::from_str(&fields).ok()?;
-        let fields = fields
-            .iter()
-            .map(|token| TaskField::from_token(token))
-            .collect::<Option<_>>()?;
-        Some(TaskChange {
-            base,
-            target,
-            fields,
-        })
-    };
-    Ok(parsed())
 }
 
 fn pause_of(r: &Row<'_>, ends: usize, anchor: usize) -> rusqlite::Result<Option<GateEntry>> {

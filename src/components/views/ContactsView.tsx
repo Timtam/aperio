@@ -14,9 +14,10 @@ import {
   showContextMenu,
   type ContextMenuItemRequest,
 } from '../../api/client';
-import { primaryChannelValue, writeErrorMessage } from '@aperio/shared';
+import { pendingSuffix, primaryChannelValue, writeErrorMessage } from '@aperio/shared';
 import { useAnnouncer } from '../../a11y/announcerContext';
 import { ConfirmDialog } from '../ConfirmDialog';
+import { PendingGlyph } from '../PendingGlyph';
 import { useAutoFocus } from '../../hooks/useAutoFocus';
 import { useDeferredLoading } from '../../hooks/useDeferredLoading';
 import type { Contact, ContactList } from '../../api/types';
@@ -25,6 +26,7 @@ import { useCalendarStore } from '../../state/calendarStoreContext';
 import { useContacts } from '../../state/useContacts';
 import { useContactSync } from '../../state/useContactSync';
 import { useDialogState } from '../../state/dialogStateContext';
+import { deletedOrWaiting } from '../../state/waitingWords';
 
 /**
  * Contacts view (DESIGN.md §10).
@@ -198,8 +200,9 @@ export function ContactsView() {
     if (!target) return;
     setPendingDelete(null);
     try {
-      await apiDeleteContact(target.id, target.list_id);
-      announce(t('dialogs.contact.deleted', { name: target.display_name }));
+      const shown = await apiDeleteContact(target.id, target.list_id);
+      const said = t('dialogs.contact.deleted', { name: target.display_name });
+      announce(await deletedOrWaiting(said, shown, t));
       invalidateData();
       setSearchNonce((n) => n + 1);
     } catch (err) {
@@ -505,6 +508,7 @@ export function ContactsView() {
                 }}
               >
                 <span className="contacts-list__name">
+                  <PendingGlyph item={entry.contact} />
                   {entry.contact.display_name}
                   {entry.contact.members !== null && (
                     // Distribution-list marker. We render a small
@@ -697,7 +701,7 @@ function buildAriaLabel(
   list: ContactList | undefined,
   t: (key: string, values?: Record<string, unknown>) => string,
 ): string {
-  // Stack: name → org → primary email → list. Each component is
+  // Stack: name → org → primary email → list → a change that waits. Each is
   // skipped when empty so the screen reader doesn't read empty
   // commas.
   const parts: string[] = [c.display_name];
@@ -708,5 +712,5 @@ function buildAriaLabel(
     parts.push(
       t('views.contacts.fromList', { list: getContactListDisplayName(list, t) }),
     );
-  return parts.join(', ');
+  return parts.join(', ') + pendingSuffix(t, c);
 }

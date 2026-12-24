@@ -869,26 +869,11 @@ fn changed_since_it_was_read(err: GoogleError) -> GoogleError {
 }
 
 /// The contact's dated entries OTHER than the anniversary, as raw JSON ready
-/// to go back out. A failed read yields an empty list and a log line rather
-/// than an error: losing a secondary date is bad, refusing to save the edit
-/// the user actually made is worse. A busy provider is the exception
-/// (decision 270): it would turn the update away as well, so it says so and
-/// nothing is changed, rather than the dates being dropped.
+/// to go back out. Where they cannot be read nothing is written: the write would
+/// drop them, and an edit that did not go out waits.
 async fn other_events(state: &ApiState, contact_id: &str) -> GoogleResult<Vec<serde_json::Value>> {
     let url = format!("{}/{contact_id}?personFields=events", state.people_base);
-    let person: Person = match get_absolute(state, &url).await {
-        Ok(person) => person,
-        Err(err @ GoogleError::Busy { .. }) => return Err(err),
-        Err(err) => {
-            tracing::warn!(
-                %contact_id,
-                ?err,
-                "could not re-read google events before update; other dated \
-                 entries on this contact may be dropped",
-            );
-            return Ok(Vec::new());
-        }
-    };
+    let person: Person = get_absolute(state, &url).await.map_err(read_before_write)?;
     Ok(person
         .events
         .unwrap_or_default()
@@ -1188,6 +1173,7 @@ fn person_to_contact(person: Person, list_id: &str) -> Contact {
         created_at: now,
         updated_at: now,
         etag: person.etag,
+        pending: None,
     }
 }
 
@@ -1286,6 +1272,7 @@ fn group_to_contact(group: ContactGroup, members: Vec<GroupMember>, list_id: &st
         created_at: now,
         updated_at: now,
         etag: group.etag,
+        pending: None,
     }
 }
 
@@ -2144,6 +2131,7 @@ mod tests {
                 created_at: now,
                 updated_at: now,
                 etag: Some("etag-1".into()),
+                pending: None,
             },
             &[],
         );
@@ -2767,11 +2755,10 @@ mod tests {
         }
     }
 
-    /// A busy provider meeting the re-read of a contact's dates changes
-    /// nothing, rather than dropping the dates; any other failure there still
-    /// saves the edit.
+    /// Where the re-read of a contact's dates fails nothing is written, rather
+    /// than the contact without them. Nothing went out, so the edit can wait.
     #[tokio::test]
-    async fn an_update_meeting_a_busy_provider_drops_no_dates() {
+    async fn an_update_that_cannot_read_the_dates_writes_nothing() {
         let person: Person = serde_json::from_value(serde_json::json!({
             "resourceName": "people/c1",
             "etag": "e1",
@@ -2779,7 +2766,14 @@ mod tests {
         }))
         .unwrap();
         let contact = person_to_contact(person, GOOGLE_CONTACT_LIST_ID);
-        for (status, written) in [(429, false), (500, true)] {
+        use cal_core::Landed;
+        // A failing server is an answer nobody foresaw, for a read as for a write.
+        let answers = [
+            (429, Landed::Never),
+            (500, Landed::Maybe),
+            (403, Landed::Never),
+        ];
+        for (status, landed) in answers {
             let mut server = Server::new_async().await;
             let _events = server
                 .mock(
@@ -2796,14 +2790,13 @@ mod tests {
                 )
                 .with_status(200)
                 .with_body(r#"{"resourceName":"people/c1","names":[{"displayName":"Max"}]}"#)
-                .expect(usize::from(written))
+                .expect(0)
                 .create_async()
                 .await;
-            let result = update_person(&fixture_state(&server.url()), contact.clone()).await;
-            match (written, result) {
-                (true, Ok(_)) | (false, Err(GoogleError::Busy { .. })) => {}
-                (_, other) => panic!("{status}: {other:?}"),
-            }
+            let err = update_person(&fixture_state(&server.url()), contact.clone())
+                .await
+                .unwrap_err();
+            assert_eq!(crate::to_core_error(err).landed(), landed, "{status}");
             patched.assert_async().await;
         }
     }

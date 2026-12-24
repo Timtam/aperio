@@ -13,6 +13,7 @@ import {
   pendingGroups,
   pendingParts,
   pendingStateText,
+  pendingSubject,
   pendingSummary,
   retriedSentence,
   standsNowSentence,
@@ -26,6 +27,7 @@ import { FocusableNote } from '../a11y/FocusableNote';
 import {
   decidePendingChange,
   discardPendingChange,
+  getContacts,
   listAccounts,
   pausePendingChanges,
   pendingChanges,
@@ -43,7 +45,7 @@ import { readTaskNow } from './silentTaskBatch';
 /** Module scope so the memos inside the shared selector stay stable. */
 const changeId = (change: PendingChange): string => change.id;
 
-/** Where the list opens: the entry last looked at, since opening its task
+/** Where the list opens: the entry last looked at, since opening its item
  *  unmounts the settings, or the one beside an entry you took out. */
 let opensAt: string | null = null;
 const rememberEntry = (id: string | null) => {
@@ -78,7 +80,7 @@ export function PendingChangesPanel() {
   const announce = useAnnouncer();
   const fmt = useDateFormat();
   const { colorLabels, sectionsByList } = useCalendarStore();
-  const { openTaskDialog } = useDialogState();
+  const { openContactDialog, openTaskDialog } = useDialogState();
   const { priorityScale } = useTaskCascadeEnabled();
 
   const [list, setList] = useState<PendingChanges | null>(null);
@@ -240,13 +242,23 @@ export function PendingChangesPanel() {
           : t('pendingChanges.decidedTheirs');
       };
     });
-  const openTask = (change: PendingChange) =>
+  /** Open the item of `change` as it is now; `false` where there is none. */
+  const openItem = async (change: PendingChange): Promise<boolean> => {
+    const { item_id: id, list_id } = change;
+    if (id == null) return false;
+    if (pendingSubject(change) === 'contact') {
+      const contact = (await getContacts(list_id)).find((row) => row.id === id);
+      if (contact) openContactDialog(contact);
+      return contact != null;
+    }
+    const task = await readTaskNow({ id, list_id });
+    if (task) openTaskDialog(task);
+    return task != null;
+  };
+  const open = (change: PendingChange) =>
     void act(on(change), async () => {
-      const task =
-        change.task_id && (await readTaskNow({ id: change.task_id, list_id: change.list_id }));
-      if (!task) return () => t('pendingChanges.taskGone');
-      openTaskDialog(task);
-      return null;
+      if (await openItem(change)) return null;
+      return () => t('pendingChanges.itemGone', { title: change.title });
     });
   const pause = (account: PendingAccount, name: string) =>
     void act({ id: account.account_id }, async () => {
@@ -336,7 +348,8 @@ export function PendingChangesPanel() {
                   {can.retry && button(t('pendingChanges.retry'), () => retry(change))}
                   {can.keepMine && button(choices.mine, () => decide(change, true))}
                   {can.decide && button(choices.theirs, () => decide(change, false))}
-                  {can.open && button(t('pendingChanges.open'), () => openTask(change))}
+                  {can.open &&
+                    button(t(`pendingChanges.open.${pendingSubject(change)}`), () => open(change))}
                   {can.discard && button(t('pendingChanges.discard'), () => setDiscarding(change))}
                   {can.remove &&
                     button(t('pendingChanges.remove'), () =>

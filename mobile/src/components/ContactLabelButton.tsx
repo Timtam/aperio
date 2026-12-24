@@ -2,7 +2,12 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, Text, TextInput } from 'react-native';
 
-import { CONTACT_LABELS, knownLabel, type KnownContactLabel } from '@aperio/shared';
+import {
+  channelLabelText,
+  CONTACT_LABELS,
+  knownLabel,
+  type KnownContactLabel,
+} from '@aperio/shared';
 
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { AppDialog } from './AppDialog';
@@ -24,18 +29,6 @@ import { RadioGroup } from './RadioGroup';
 
 const CUSTOM = '__custom__';
 const NONE = '__none__';
-
-/** The word shown for a stored label — the translated one when Aperio knows
- *  it, the user's own otherwise, and a placeholder when there is none. */
-function contactLabelText(
-  label: string | null,
-  t: (key: string) => string,
-): string {
-  const known = knownLabel(label);
-  if (known) return t(`dialogs.contact.channelLabel.${known}`);
-  const custom = label?.trim();
-  return custom ? custom : t('dialogs.contact.channelLabelNone');
-}
 
 export function ContactLabelButton({
   label,
@@ -61,7 +54,7 @@ export function ContactLabelButton({
   const [choice, setChoice] = useState<string>(NONE);
   const [customText, setCustomText] = useState('');
 
-  const display = contactLabelText(label, t);
+  const display = channelLabelText(label, t) ?? t('dialogs.contact.channelLabelNone');
 
   const options = [
     { value: NONE, label: t('dialogs.contact.channelLabelNone') },

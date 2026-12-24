@@ -1302,6 +1302,7 @@ pub struct ContactList {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct Contact {
     pub id: String,
     /// Container reference — the address book this contact lives in.
@@ -1401,6 +1402,10 @@ pub struct Contact {
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     pub etag: Option<String>,
+    /// Transient read-only: a change of this contact has not reached its provider,
+    /// as [`Task::pending`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending: Option<crate::operation::PendingMark>,
 }
 
 /// One labelled value on a contact — an email address, a phone number, a
@@ -1428,6 +1433,16 @@ pub struct Contact {
 /// there is no such slot the value still travels — the label is the part that
 /// is lost, never the address or the number.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
+#[cfg_attr(
+    feature = "ts-export",
+    derive(ts_rs::TS),
+    // What it reads, too: a contact stored before labels existed has bare strings.
+    ts(
+        export,
+        rename = "WireContactValue",
+        type = "string | { value: string; label?: string | null }"
+    )
+)]
 pub struct ContactValue {
     pub value: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1542,6 +1557,7 @@ impl<'de> Deserialize<'de> for ContactValue {
 /// fall through as the third "other" slot where the wire format
 /// requires a choice.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct ContactAddress {
     /// Category tag — `"home"` / `"work"` / `"other"`. Free-form
     /// because vCard 4 allows arbitrary TYPE parameter values; the
@@ -1583,6 +1599,7 @@ pub struct ContactAddress {
 /// (typing an email into the picker should still produce a valid
 /// member).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct GroupMember {
     /// Display name as the user / provider typed it. Optional —
     /// raw email addresses without a name are common in dumb

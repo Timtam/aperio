@@ -1,35 +1,34 @@
 //! Sending what waits. The accounts go beside one another, the changes of an
 //! account one after the other, the oldest first (E3). Before a change is sent
 //! its list is read, once per run and account: what the provider holds now
-//! decides what is left of the change ([`TaskChange::remaining`]), and whether
-//! one whose answer never came arrived after all. What is to be created is looked
-//! for in it ([`stands_already`]).
-//!
-//! [`TaskChange::remaining`]: cal_core::operation::TaskChange::remaining
+//! decides what is left of the change ([`Change::remaining`]), and whether one
+//! whose answer never came arrived after all. What is to be created is looked for
+//! in it ([`stands_already`]).
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
+use std::ops::ControlFlow;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use cal_core::operation::{
-    hold, kept_error, step_outcome, Hold, OperationKind, OperationState, Remaining, StepOutcome,
-    TaskChange,
+    hold, kept_error, step_outcome, Change, Hold, OperationKind, OperationState, Remaining,
+    StepOutcome, Subject,
 };
 use cal_core::{
-    stands_already, Error, ErrorClass, Landed, NewTask, Task, TaskStatus, TasksFeature,
+    stands_already, Contact, ContactsFeature, Error, ErrorClass, ItemRef, Landed, NewTask, Task,
+    TaskStatus, TasksFeature,
 };
 use rusqlite::Connection;
 
+use super::journal::{AnyChange, AnyOperation};
 use super::{
-    clear_lane, created_after_all, hold_lane, landed, refuse, taken_back, turn_ended, Operation,
-    Operations,
+    clear_lane, family, hold_lane, is_busy_with, landed, put_or_drop, refuse, scope_of, taken_back,
+    turn_ended, whatever, Operation, Operations, Waits,
 };
 use crate::account_gate::now_ms;
 use crate::account_traffic::for_the_queue;
-use crate::cache::{
-    drop_task, put_task, reread_tasks, task_row, task_rows, tell_refreshed, Forcing, SyncScope,
-};
+use crate::cache::{task_rows, tell_refreshed, Forcing};
 use crate::db::DbResult;
 use crate::operations::journal;
 
@@ -86,8 +85,52 @@ enum Step {
     /// The account is stopped, or has to wait.
     Held,
     /// The change comes, once its list was read.
-    Look(Box<Operation>),
+    Look(Box<AnyOperation>),
 }
+
+/// What serves an account now.
+#[derive(Clone, Default)]
+pub(crate) struct Adapters {
+    tasks: Option<Arc<dyn TasksFeature>>,
+    contacts: Option<Arc<dyn ContactsFeature>>,
+}
+
+impl Adapters {
+    pub(super) fn serve(&self, subject: Subject) -> bool {
+        match subject {
+            Subject::Task => self.tasks.is_some(),
+            Subject::Contact => self.contacts.is_some(),
+        }
+    }
+
+    pub(super) fn tasks(&self) -> cal_core::Result<&dyn TasksFeature> {
+        self.tasks.as_deref().ok_or_else(unserved)
+    }
+
+    pub(super) fn contacts(&self) -> cal_core::Result<&dyn ContactsFeature> {
+        self.contacts.as_deref().ok_or_else(unserved)
+    }
+
+    /// Whether they are the very ones `other` has.
+    fn are(&self, other: &Self) -> bool {
+        fn same<A: ?Sized>(one: Option<&Arc<A>>, other: Option<&Arc<A>>) -> bool {
+            match (one, other) {
+                (Some(one), Some(other)) => Arc::ptr_eq(one, other),
+                (None, None) => true,
+                _ => false,
+            }
+        }
+        same(self.tasks.as_ref(), other.tasks.as_ref())
+            && same(self.contacts.as_ref(), other.contacts.as_ref())
+    }
+}
+
+fn unserved() -> Error {
+    Error::Internal("no adapter serves the account".into())
+}
+
+/// What the lists or address books hold, and which.
+type Container = (Subject, String);
 
 /// What was known as a list was read.
 struct Read {
@@ -101,19 +144,31 @@ struct Read {
 #[derive(Default)]
 struct Went {
     /// The lists it read.
-    read: HashMap<String, Read>,
-    /// Whether it read any list.
-    answered: bool,
+    read: HashMap<Container, Read>,
+    /// What it read any list of.
+    answered: HashSet<Subject>,
+    /// What the provider is busy with. It sends no more of that, also where you
+    /// asked for it.
+    busy: HashSet<Subject>,
     /// The lists it could not read. It does not ask for them again.
-    unread: HashSet<String>,
+    unread: HashSet<Container>,
     /// How often it sent each change.
     tries: HashMap<String, u8>,
 }
 
+impl Went {
+    /// A call for a `T` failed with `err`.
+    fn met<T: Waits>(&mut self, err: &Error) {
+        if is_busy_with(err, T::SUBJECT) {
+            self.busy.insert(T::SUBJECT);
+        }
+    }
+}
+
 /// What became of a change before it was sent.
-enum Ready {
+pub(crate) enum Ready<T> {
     /// Save this row, create it, or delete it.
-    Send(OperationKind, Box<Task>),
+    Send(OperationKind, Box<T>),
     /// It was decided without a request.
     Settled,
     /// Somebody else has it, or the right to send is gone.
@@ -264,7 +319,7 @@ impl Operations {
         let accounts = self.db.with_read_conn(|c| match run {
             Run::Due | Run::Everything => journal::waiting_accounts(c),
             Run::Account(account) => Ok(vec![account.clone()]),
-            Run::Operation(id) => Ok(journal::get(c, id)?
+            Run::Operation(id) => Ok(journal::get::<AnyChange>(c, id)?
                 .map(|op| op.account)
                 .into_iter()
                 .collect()),
@@ -312,9 +367,11 @@ impl Operations {
             journal::free_lost(tx, &self.holder, &flying, now)
         });
         match freed {
-            Ok(lists) => {
-                for (account, list) in lists {
-                    self.changed(&account, &list);
+            Ok(freed) => {
+                let of = |op: AnyOperation| (op.kind.subject(), op.account, op.list);
+                let lists: HashSet<_> = freed.into_iter().map(of).collect();
+                for (subject, account, list) in lists {
+                    self.changed(subject, &account, &list);
                 }
             }
             Err(err) => tracing::warn!(%err, "lost requests could not be looked for"),
@@ -333,17 +390,23 @@ impl Operations {
         })
     }
 
-    /// The adapter of an account, where it was opened with the settings the account
-    /// has now. A change made since for another server would go to the one before.
-    pub(super) fn adapter(&self, account: &str) -> Option<Arc<dyn TasksFeature>> {
-        // Before the adapter, which comes first where another is registered.
+    /// What serves an account, where it was opened with the settings the account has
+    /// now. A change made since for another server would go to the one before.
+    pub(super) fn adapters(&self, account: &str) -> Adapters {
+        // Before the adapters, which come first where others are registered.
         let registered = self.registry.registered_as(account);
-        let ext = self.registry.task_adapter(account)?;
+        let adapters = Adapters {
+            tasks: self.registry.task_adapter(account),
+            contacts: self.registry.contact_adapter(account),
+        };
         let Some(registered) = registered else {
-            return Some(ext);
+            return adapters;
         };
         let now = self.db.with_read_conn(|c| self.account_state(c, account));
-        now.is_ok_and(|now| now == Some(registered)).then_some(ext)
+        match now.is_ok_and(|now| now == Some(registered)) {
+            true => adapters,
+            false => Adapters::default(),
+        }
     }
 
     async fn run_account(&self, account: &str, run: &Run) {
@@ -351,7 +414,7 @@ impl Operations {
         // Whoever waits for the lane stops the reads of the account, so not for
         // changes that stay where they are anyway. One you ask for may be on its
         // way in another run, and goes once more where that fails.
-        match self.next_step(account, run, &went) {
+        match self.next_step(account, run, &went, &self.adapters(account)) {
             Ok(Step::Held) => return,
             Ok(Step::Nothing) if !run.is_asked_for() => return,
             _ => {}
@@ -359,21 +422,18 @@ impl Operations {
         // One run after the other, or two would send the changes side by side, and
         // no refresh of the account meanwhile.
         let _lane = self.db.traffic(account).to_send().await;
-        let mut before: Option<Arc<dyn TasksFeature>> = None;
+        let mut before: Option<Adapters> = None;
         loop {
             // Asked for each time: a run may take long, and the account may be
-            // changed or switched off meanwhile.
-            let Some(ext) = self.adapter(account) else {
-                // Its plugin is missing or switched off, or it has not been set up
-                // yet since the start: a later run finds it.
-                tracing::debug!(account, "changes wait for an account no adapter serves now");
-                return;
-            };
-            if before.is_some_and(|before| !Arc::ptr_eq(&before, &ext)) {
+            // changed or switched off meanwhile. Where its plugin is missing or
+            // switched off, or it has not been set up yet since the start, a later
+            // run finds it.
+            let adapters = self.adapters(account);
+            if before.is_some_and(|before| !before.are(&adapters)) {
                 went.read.clear();
             }
-            before = Some(Arc::clone(&ext));
-            let step = match self.next_step(account, run, &went) {
+            before = Some(adapters.clone());
+            let step = match self.next_step(account, run, &went, &adapters) {
                 Ok(step) => step,
                 Err(err) => {
                     tracing::warn!(account, %err, "the changes that wait could not be read");
@@ -386,96 +446,129 @@ impl Operations {
                 Step::Held => return,
                 Step::Nothing => {
                     // It answered, and turned nothing away as busy.
-                    if went.answered {
-                        let cleared = self.db.with_conn(|c| clear_lane(c, account));
-                        if let Err(err) = cleared {
-                            tracing::warn!(account, %err, "an account is held although it answers");
-                        }
+                    let reached = |subject: &Subject| Some(family(*subject));
+                    let cleared = self.db.with_conn(|c| {
+                        let mut answered = went.answered.iter().map(reached);
+                        answered.try_for_each(|family| clear_lane(c, account, family))
+                    });
+                    if let Err(err) = cleared {
+                        tracing::warn!(account, %err, "an account is held although it answers");
+                    }
+                    if !went.answered.is_empty() {
                         self.tell_holds();
                     }
                     return;
                 }
             };
-            let _turn = self.turn(account, &op.item).await;
-            if self.waits_as_told(account, run) {
+            let goes_on = whatever!(op, op => {
+                self.take_step(&adapters, *op, run, &mut went).await
+            });
+            if !goes_on {
                 return;
             }
-            // One that failed after the list was read is looked up anew, and so is
-            // every one where a save by hand may have landed since.
-            let unsettled = self.unsettled(account, &op.list);
-            let known = went.read.get(&op.list).is_some_and(|read| {
-                let touched = read.touched.get(&op.id) == Some(&op.changed_at_ms);
-                read.unsettled == unsettled && (!(op.unsure || op.outdated) || touched)
-            });
-            if !known {
-                match self.ask_for_another(&op) {
-                    Ok(true) => {
-                        self.changed(account, &op.list);
-                        continue;
-                    }
-                    Ok(false) => {}
-                    Err(err) => {
-                        tracing::warn!(account, %err, "a change that waits could not be checked");
-                        return;
-                    }
-                }
-                let touched = self.touched(account);
-                match self.look(&ext, account, &op.list).await {
-                    Ok(true) => {}
-                    Ok(false) => continue,
-                    Err(err) => {
-                        went.unread.insert(op.list.clone());
-                        let ends = self.look_failed(account, &op.list, &err);
-                        self.changed(account, &op.list);
-                        if ends {
-                            return;
-                        }
-                        continue;
-                    }
-                }
-                went.answered = true;
-                let read = Read { touched, unsettled };
-                went.read.insert(op.list.clone(), read);
-            }
-            let _flight = self.flight(&op.id);
-            match self.begin_step(&op, run) {
-                Ok(Ready::Send(kind, row)) => {
-                    *went.tries.entry(op.id.clone()).or_default() += 1;
-                    self.list_changed();
-                    let answer = send(&*ext, kind, *row).await;
-                    // What was created is not in the store.
-                    if answer.is_err() || kind.creates() {
-                        went.read.remove(&op.list);
-                    }
-                    if self.finish_step(&op.id, &op.list, account, answer) {
-                        return;
-                    }
-                }
-                Ok(Ready::Settled) => self.changed(account, &op.list),
-                // Not sent, and not to be asked for again in this run.
-                Ok(Ready::Left) => {
-                    went.tries.insert(op.id.clone(), TRIES);
-                }
-                Err(err) => {
-                    tracing::warn!(account, %err, "a change that waits could not be decided");
-                    return;
-                }
-            }
         }
     }
 
-    /// Whether `run` leaves the account alone for as long as its provider said.
-    fn waits_as_told(&self, account: &str, run: &Run) -> bool {
-        !run.is_asked_for() && self.cache.held(account, SyncScope::Tasks).is_some()
+    /// Send the change `op`, once its list was read, or find out what became of it.
+    /// Whether the run goes on for the account.
+    async fn take_step<T: Waits>(
+        &self,
+        adapters: &Adapters,
+        op: Operation<Change<T>>,
+        run: &Run,
+        went: &mut Went,
+    ) -> bool {
+        let (account, list) = (op.account.as_str(), op.list.as_str());
+        let _turn = self.turn_of(T::SUBJECT, account, &op.item).await;
+        if self.waits_as_told(account, T::SUBJECT, run) {
+            return true;
+        }
+        // One that failed after the list was read is looked up anew, and so is
+        // every one where a save by hand may have landed since.
+        let unsettled = self.unsettled(account, list);
+        let container = (T::SUBJECT, op.list.clone());
+        let known = went.read.get(&container).is_some_and(|read| {
+            let touched = read.touched.get(&op.id) == Some(&op.changed_at_ms);
+            read.unsettled == unsettled && (!(op.unsure || op.outdated) || touched)
+        });
+        if !known {
+            match self.ask_for_another(&op) {
+                Ok(true) => {
+                    self.changed(T::SUBJECT, account, list);
+                    return true;
+                }
+                Ok(false) => {}
+                Err(err) => {
+                    tracing::warn!(account, %err, "a change that waits could not be checked");
+                    return false;
+                }
+            }
+            let touched = self.touched(account);
+            match self.look::<T>(adapters, account, list).await {
+                Ok(true) => {}
+                Ok(false) => return true,
+                Err(err) => {
+                    went.unread.insert(container);
+                    went.met::<T>(&err);
+                    let ends = self.look_failed::<T>(account, list, &err);
+                    self.changed(T::SUBJECT, account, list);
+                    return !ends;
+                }
+            }
+            went.answered.insert(T::SUBJECT);
+            let read = Read { touched, unsettled };
+            went.read.insert(container.clone(), read);
+        }
+        let _flight = self.flight(&op.id);
+        match self.begin_step(&op, run) {
+            Ok(Ready::Send(kind, row)) => {
+                *went.tries.entry(op.id.clone()).or_default() += 1;
+                self.list_changed();
+                let answer = T::send(adapters, kind, *row).await;
+                // What was created is not in the store.
+                if answer.is_err() || kind.creates() {
+                    went.read.remove(&container);
+                }
+                if let Err(err) = &answer {
+                    went.met::<T>(err);
+                }
+                return !self.finish_step(&op.id, list, account, answer);
+            }
+            Ok(Ready::Settled) => self.changed(T::SUBJECT, account, list),
+            // Not sent, and not to be asked for again in this run.
+            Ok(Ready::Left) => {
+                went.tries.insert(op.id.clone(), TRIES);
+            }
+            Err(err) => {
+                tracing::warn!(account, %err, "a change that waits could not be decided");
+                return false;
+            }
+        }
+        true
     }
 
-    /// The oldest change of the account this run may send now.
-    fn next_step(&self, account: &str, run: &Run, went: &Went) -> DbResult<Step> {
+    /// Whether `run` leaves what is made to `subject` alone for now
+    /// ([`Self::told_to_wait`]).
+    fn waits_as_told(&self, account: &str, subject: Subject, run: &Run) -> bool {
+        !run.is_asked_for() && self.told_to_wait(account, subject, now_ms()).is_some()
+    }
+
+    /// The oldest change of the account this run may send now, with `adapters`.
+    fn next_step(
+        &self,
+        account: &str,
+        run: &Run,
+        went: &Went,
+        adapters: &Adapters,
+    ) -> DbResult<Step> {
         let now = now_ms();
         let asked = run.is_asked_for();
-        if self.waits_as_told(account, run) {
-            return Ok(Step::Held);
-        }
+        let told: Vec<Subject> = Subject::ALL
+            .into_iter()
+            .filter(|subject| {
+                went.busy.contains(subject) || self.waits_as_told(account, *subject, run)
+            })
+            .collect();
         self.db.with_read_conn(|c| {
             if run.is_held_by(&journal::lane(c, account)?, now) {
                 return Ok(Step::Held);
@@ -487,15 +580,22 @@ impl Operations {
             let ops = journal::open_of(c, account)?;
             let first = one.map(|id| first_before(&ops, id).to_owned());
             let due = ops.iter().find(|op| {
+                let subject = op.kind.subject();
                 op.state == OperationState::Waiting
                     && op.after.is_none()
                     && !is_put_off(&ops, op)
                     && (asked || !op.holds(now))
-                    && !went.unread.contains(&op.list)
+                    && !told.contains(&subject)
+                    && adapters.serve(subject)
+                    && !went.unread.contains(&(subject, op.list.clone()))
                     && went.tries.get(&op.id).is_none_or(|tries| *tries < TRIES)
                     && first.as_ref().is_none_or(|first| *first == op.id)
             });
-            Ok(due.map_or(Step::Nothing, |op| Step::Look(Box::new(op.clone()))))
+            Ok(match due {
+                Some(op) => Step::Look(Box::new(op.clone())),
+                None if told.is_empty() => Step::Nothing,
+                None => Step::Held,
+            })
         })
     }
 
@@ -506,24 +606,23 @@ impl Operations {
         ops.map(|op| (op.id, op.changed_at_ms)).collect()
     }
 
-    /// Read a list from the provider and keep it. `false` where the account got
-    /// another adapter meanwhile: what this one reads is not kept.
-    pub(super) async fn look(
+    /// Read a list or an address book from the provider and keep it. `false` where
+    /// the account got another adapter meanwhile: what this one reads is not kept.
+    pub(super) async fn look<T: Waits>(
         &self,
-        ext: &Arc<dyn TasksFeature>,
+        adapters: &Adapters,
         account: &str,
         list: &str,
     ) -> cal_core::Result<bool> {
         for _ in 0..READS {
-            let read = reread_tasks(&self.cache, &**ext, account, list).await;
-            let now = self.adapter(account);
-            if !now.is_some_and(|now| Arc::ptr_eq(&now, ext)) {
+            let read = T::reread(&self.cache, adapters, account, list).await;
+            if !self.adapters(account).are(adapters) {
                 return Ok(false);
             }
             match read? {
                 Ok(Some(changed)) => {
                     if changed {
-                        let (observer, scope) = (&*self.observer, SyncScope::Tasks);
+                        let (observer, scope) = (&*self.observer, scope_of(T::SUBJECT));
                         tell_refreshed(observer, &self.cache, scope, account, list);
                     }
                     return Ok(true);
@@ -540,23 +639,27 @@ impl Operations {
 
     /// A list could not be read, so nothing is known of what waits in it. Whether
     /// the run ends for the account.
-    fn look_failed(&self, account: &str, list: &str, err: &Error) -> bool {
+    fn look_failed<T: Waits>(&self, account: &str, list: &str, err: &Error) -> bool {
         let now = now_ms();
         // Any other list would meet the same. A list that wants a sign-in may
         // only be one you have no right to any more, and the others go on.
         let all = matches!(hold(err), Some(Hold::Busy | Hold::Offline));
+        let ends = all && !is_busy_with(err, T::SUBJECT);
         let gone = err.class() == ErrorClass::NotFound;
         let kept = self.db.with_immediate_tx(|tx| {
             if all {
-                return hold_lane(tx, account, err, now);
+                return hold_lane(tx, account, T::SUBJECT, err, now);
             }
             for op in journal::open_of(tx, account)? {
+                if op.kind.subject() != T::SUBJECT || op.list != list {
+                    continue;
+                }
                 // The one before it may have changed it since.
-                let waits = |op: &Operation| op.state == OperationState::Waiting;
+                let waits = |op: &Operation<Change<T>>| op.state == OperationState::Waiting;
                 let Some(mut op) = journal::get(tx, &op.id)?.filter(waits) else {
                     continue;
                 };
-                if op.list != list || (op.after.is_some() && !gone) {
+                if op.after.is_some() && !gone {
                     continue;
                 }
                 if gone && taken_back(tx, &op)? {
@@ -575,15 +678,15 @@ impl Operations {
         if let Err(err) = &kept {
             tracing::warn!(account, %err, "why changes wait could not be kept");
         }
-        all || kept.is_err()
+        ends || kept.is_err()
     }
 
     /// Ask about the change `seen` where its account became another: the list it
     /// was made in may not be there, or be somebody else's.
-    fn ask_for_another(&self, seen: &Operation) -> DbResult<bool> {
+    fn ask_for_another<T: Waits>(&self, seen: &Operation<Change<T>>) -> DbResult<bool> {
         let now = now_ms();
         self.db.with_immediate_tx(|tx| {
-            let op = journal::get(tx, &seen.id)?;
+            let op = journal::get::<Change<T>>(tx, &seen.id)?;
             let Some(mut op) = op.filter(|op| op.state == OperationState::Waiting) else {
                 return Ok(false);
             };
@@ -598,11 +701,11 @@ impl Operations {
 
     /// Decide what is left of the change `seen`, now that its list was read, and
     /// keep that it is about to be sent.
-    fn begin_step(&self, seen: &Operation, run: &Run) -> DbResult<Ready> {
+    fn begin_step<T: Waits>(&self, seen: &Operation<Change<T>>, run: &Run) -> DbResult<Ready<T>> {
         let now = now_ms();
         // The list may have taken long to read. Its provider may have asked to be
         // left alone meanwhile, or you may have stopped the account.
-        if self.waits_as_told(&seen.account, run) {
+        if self.waits_as_told(&seen.account, T::SUBJECT, run) {
             return Ok(Ready::Left);
         }
         self.db.with_immediate_tx(|tx| {
@@ -624,12 +727,17 @@ impl Operations {
     }
 
     /// [`Self::begin_step`] for `op`, which nothing speaks against.
-    fn what_is_left(&self, tx: &Connection, mut op: Operation, now: i64) -> DbResult<Ready> {
-        let row = task_row(tx, &op.account, &op.list, &op.item)?;
-        let Some(mut change) = op.change.clone() else {
+    fn what_is_left<T: Waits>(
+        &self,
+        tx: &Connection,
+        mut op: Operation<Change<T>>,
+        now: i64,
+    ) -> DbResult<Ready<T>> {
+        if op.change.is_none() {
             return Ok(Ready::Left);
-        };
-        // Under other settings the same ids may name somebody else's task. They
+        }
+        let row = T::row(tx, &op.account, &op.list, &op.item)?;
+        // Under other settings the same ids may name somebody else's item. They
         // may have come while the list was read.
         if op.made_for != self.account_state(tx, &op.account)? {
             if !taken_back(tx, &op)? {
@@ -638,44 +746,16 @@ impl Operations {
             }
             return Ok(Ready::Settled);
         }
-        if let Some(created) = change.target.as_ref().filter(|_| op.kind.creates()) {
-            let rows = task_rows(tx, &op.account, &op.list)?;
-            // The turn goes on where the task itself stands open, or does again.
-            let open = |row: &Task| matches!(row.status, TaskStatus::Open | TaskStatus::InProgress);
-            let goes_on = op.kind == OperationKind::NextTurn && row.as_ref().is_some_and(open);
-            if goes_on || stands_already(created, &rows) {
-                op.unsure = false;
-                landed(tx, op, None, now)?;
-                return Ok(Ready::Settled);
-            }
-            let send = Box::new(created.clone());
-            op.send_by(&self.holder);
-            op.changed_at_ms = now;
-            journal::put(tx, &op)?;
-            return Ok(Ready::Send(op.kind, send));
-        }
-        let after = row.as_ref().and_then(|row| op.after_its_turn(row));
-        // The task stands there still. Of a check-off you discarded only the turn
-        // counts, and that is not over.
-        if after.is_none() && (row.is_some() || op.is_dropped_unsure()) && taken_back(tx, &op)? {
-            return Ok(Ready::Settled);
-        }
-        if let Some((row, left)) = after {
-            // Sent as it is, it would complete the next turn too. Made over a task
-            // that is done, it would complete none any more.
-            self.what_follows(tx, &op, true, now)?;
-            let Some(left) = left.filter(|_| !op.taken_back) else {
-                op.unsure = false;
-                op.outdated = false;
-                landed(tx, op, Some(row), now)?;
-                return Ok(Ready::Settled);
-            };
-            turn_ended(tx, &mut op, row, left.clone())?;
-            change = left;
-        }
+        let mut op = match T::prepared(self, tx, op, row.as_ref(), now)? {
+            ControlFlow::Continue(op) => op,
+            ControlFlow::Break(ready) => return Ok(ready),
+        };
+        let Some(change) = op.change.clone() else {
+            return Ok(Ready::Left);
+        };
         match change.remaining(row.as_ref()) {
             Remaining::Nothing => {
-                self.what_follows(tx, &op, true, now)?;
+                T::followed(self, tx, &op, now)?;
                 op.unsure = false;
                 op.outdated = false;
                 landed(tx, op, row.as_ref(), now)?;
@@ -690,48 +770,106 @@ impl Operations {
                 let Some(row) = row else {
                     return Ok(Ready::Left);
                 };
-                // The provider refused this very version as if it were another:
-                // that will not change by sending it again.
-                if op.outdated && row.etag == change.base.etag {
+                // The provider refused this very version as if it were another: that
+                // will not change by sending it again. It goes once more without a
+                // version, and no more where it did already.
+                let (known, there) = (change.base.version().is_some(), row.version());
+                let sent = match op.outdated {
+                    true if !known => None,
+                    true if there == change.base.version() => {
+                        (*send).unversioned().zip(row.unversioned())
+                    }
+                    _ => Some((*send, row)),
+                };
+                let Some((send, row)) = sent else {
                     refuse(tx, &mut op, now)?;
-                } else {
-                    op.set_change(change.made_from(row));
-                    op.send_by(&self.holder);
-                    op.changed_at_ms = now;
                     journal::put(tx, &op)?;
-                    return Ok(Ready::Send(op.kind, send));
-                }
+                    return Ok(Ready::Settled);
+                };
+                op.set_change(change.made_from(row));
+                op.send_by(&self.holder);
+                op.changed_at_ms = now;
+                journal::put(tx, &op)?;
+                return Ok(Ready::Send(op.kind, Box::new(send)));
             }
         }
         journal::put(tx, &op)?;
         Ok(Ready::Settled)
     }
 
+    /// [`Waits::prepared`] for a task: what is to be created is looked for first, and
+    /// so is whether the turn a change completes is over.
+    pub(super) fn prepared_task(
+        &self,
+        tx: &Connection,
+        mut op: Operation,
+        row: Option<&Task>,
+        now: i64,
+    ) -> DbResult<ControlFlow<Ready<Task>, Operation>> {
+        let created = op.change.as_ref().and_then(|change| change.target.clone());
+        if let Some(created) = created.filter(|_| op.kind.creates()) {
+            let rows = task_rows(tx, &op.account, &op.list)?;
+            // The turn goes on where the task itself stands open, or does again.
+            let open = |row: &Task| matches!(row.status, TaskStatus::Open | TaskStatus::InProgress);
+            let goes_on = op.kind == OperationKind::NextTurn && row.is_some_and(open);
+            if goes_on || stands_already(&created, &rows) {
+                op.unsure = false;
+                landed(tx, op, None, now)?;
+                return Ok(ControlFlow::Break(Ready::Settled));
+            }
+            op.send_by(&self.holder);
+            op.changed_at_ms = now;
+            journal::put(tx, &op)?;
+            let send = Ready::Send(op.kind, Box::new(created));
+            return Ok(ControlFlow::Break(send));
+        }
+        let after = row.and_then(|row| op.after_its_turn(row));
+        // The task stands there still. Of a check-off you discarded only the turn
+        // counts, and that is not over.
+        if after.is_none() && (row.is_some() || op.is_dropped_unsure()) && taken_back(tx, &op)? {
+            return Ok(ControlFlow::Break(Ready::Settled));
+        }
+        if let Some((row, left)) = after {
+            // Sent as it is, it would complete the next turn too. Made over a task
+            // that is done, it would complete none any more.
+            self.what_follows(tx, &op, true, now)?;
+            let Some(left) = left.filter(|_| !op.taken_back) else {
+                op.unsure = false;
+                op.outdated = false;
+                landed(tx, op, Some(row), now)?;
+                return Ok(ControlFlow::Break(Ready::Settled));
+            };
+            turn_ended(tx, &mut op, row, left)?;
+        }
+        Ok(ControlFlow::Continue(op))
+    }
+
     /// Keep what the provider answered. Whether the run ends for the account.
-    fn finish_step(
+    fn finish_step<T: Waits>(
         &self,
         id: &str,
         list: &str,
         account: &str,
-        answer: Result<Option<Task>, Error>,
+        answer: Result<Option<T>, Error>,
     ) -> bool {
         let ends = self.keep_answer(id, list, account, answer);
-        self.changed(account, list);
+        self.changed(T::SUBJECT, account, list);
         ends
     }
 
     /// [`Self::finish_step`] without telling anyone.
-    pub(super) fn keep_answer(
+    pub(super) fn keep_answer<T: Waits>(
         &self,
         id: &str,
         list: &str,
         account: &str,
-        answer: Result<Option<Task>, Error>,
+        answer: Result<Option<T>, Error>,
     ) -> bool {
         let now = now_ms();
+        let scope = scope_of(T::SUBJECT);
         let kept = match &answer {
-            Ok(row) => self.cache.changing_tasks(account, list, |tx| {
-                let Some(op) = journal::get(tx, id)? else {
+            Ok(row) => self.cache.changing(scope, account, list, |tx| {
+                let Some(op) = journal::get::<Change<T>>(tx, id)? else {
                     return Ok(None);
                 };
                 // Another running Aperio took over and looks for itself.
@@ -740,26 +878,17 @@ impl Operations {
                 }
                 // Another server by now, where the same ids name something else.
                 if op.made_for == self.account_state(tx, account)? {
-                    if let Some((change, row)) = op.change.as_ref().zip(row.as_ref()) {
-                        self.did(account, &op.item, |done| done.arrived(change, row));
+                    if T::answered(self, tx, &op, row.as_ref(), now)? {
+                        put_or_drop(tx, account, list, &op.item, row.as_ref())?;
                     }
-                    // What is created stands beside its task, which stays as it is. The
-                    // list is read again.
-                    if !op.kind.creates() {
-                        created_after_all(tx, account, list, &op.item, now)?;
-                        match row {
-                            Some(row) => put_task(tx, account, list, row)?,
-                            None => drop_task(tx, account, list, &op.item)?,
-                        }
-                    }
-                    clear_lane(tx, account)?;
-                    self.what_follows(tx, &op, true, now)?;
+                    clear_lane(tx, account, Some(family(T::SUBJECT)))?;
+                    T::followed(self, tx, &op, now)?;
                 }
                 landed(tx, op, row.as_ref(), now)?;
                 Ok(None)
             }),
             Err(err) => self.db.with_immediate_tx(|tx| {
-                let Some(op) = journal::get(tx, id)? else {
+                let Some(op) = journal::get::<Change<T>>(tx, id)? else {
                     return Ok(None);
                 };
                 if !op.is_sent_by(&self.holder) {
@@ -770,11 +899,17 @@ impl Operations {
         };
         // What arrived of it is not in the store, and nobody may read the list
         // again in this run.
-        if answer.is_err_and(|err| err.landed() != Landed::Never) {
-            let _ = self.cache.invalidate(account, SyncScope::Tasks, list);
+        let failed = answer.err();
+        if failed
+            .as_ref()
+            .is_some_and(|err| err.landed() != Landed::Never)
+        {
+            let _ = self.cache.invalidate(account, scope, list);
         }
+        let alone = failed.is_some_and(|err| is_busy_with(&err, T::SUBJECT));
         match kept {
-            Ok(outcome) => matches!(outcome, Some(StepOutcome::Held(_))),
+            Ok(Some(StepOutcome::Held(_))) => !alone,
+            Ok(_) => false,
             Err(err) => {
                 tracing::warn!(account, %err, "what became of a change could not be kept");
                 true
@@ -793,33 +928,29 @@ impl Operations {
     fn soonest(&self, now: i64) -> DbResult<Duration> {
         let mut soonest: Option<Duration> = None;
         let accounts = self.db.with_read_conn(journal::open_accounts)?;
-        for account in accounts {
-            let gate = self
-                .cache
-                .held(&account, SyncScope::Tasks)
-                .and_then(|(_, entry)| entry.left(now));
+        for account in accounts.into_keys() {
+            let told = |subject| (subject, self.told_to_wait(&account, subject, now));
+            let told: HashMap<Subject, _> = Subject::ALL.into_iter().map(told).collect();
             let due = self.db.with_read_conn(|c| -> DbResult<_> {
                 let lane = journal::lane(c, &account)?;
                 if lane.paused {
                     return Ok(None);
                 }
-                let ops = journal::open_of(c, &account)?;
-                let own = ops
-                    .iter()
-                    .filter(|op| op.state == OperationState::Waiting && op.after.is_none())
-                    .map(|op| op.pause.and_then(|pause| pause.at(now).left(now)))
-                    .min();
-                // Nothing goes, but the list says what holds the account.
-                let Some(own) = own else {
-                    return Ok(Some(LONGEST_SLEEP));
+                let held = lane.pause.and_then(|pause| pause.at(now).left(now));
+                let due_in = |op: &AnyOperation| {
+                    let own = op.pause.and_then(|pause| pause.at(now).left(now));
+                    let left = own.max(told[&op.kind.subject()]).max(held);
+                    // What is due already is on its way, or could not go a moment ago.
+                    left.filter(|left| !left.is_zero()).unwrap_or(LONGEST_SLEEP)
                 };
-                let lane = lane.pause.and_then(|pause| pause.at(now).left(now));
-                Ok(Some(own.max(lane).unwrap_or_default()))
+                let ops = journal::open_of(c, &account)?;
+                let waits =
+                    |op: &&AnyOperation| op.state == OperationState::Waiting && op.after.is_none();
+                // Where nothing goes, the list says what holds the account.
+                let due = ops.iter().filter(waits).map(due_in).min();
+                Ok(Some(due.unwrap_or(LONGEST_SLEEP)))
             });
             if let Some(due) = due? {
-                let due = due.max(gate.unwrap_or_default());
-                // What is due already is on its way, or could not go a moment ago.
-                let due = if due.is_zero() { LONGEST_SLEEP } else { due };
                 soonest = Some(soonest.map_or(due, |soonest| soonest.min(due)));
             }
         }
@@ -835,7 +966,7 @@ impl Operations {
     }
 }
 
-impl Operation {
+impl<C> Operation<C> {
     /// Whether it stands back by itself.
     fn holds(&self, now: i64) -> bool {
         self.pause.is_some_and(|pause| pause.at(now).holds(now))
@@ -844,24 +975,24 @@ impl Operation {
 
 /// The change among `ops` that opens the turn again whose end `op` creates
 /// something for. Once that arrived it is not to come; where it does not, it is.
-fn put_off_by<'a>(ops: &'a [Operation], op: &Operation) -> Option<&'a Operation> {
-    let reopens = |other: &&Operation| {
+fn put_off_by<'a>(ops: &'a [AnyOperation], op: &AnyOperation) -> Option<&'a AnyOperation> {
+    let reopens = |other: &&AnyOperation| {
         (&other.account, &other.list, &other.item) == (&op.account, &op.list, &op.item)
             && other.state.is_open()
-            && other.change.as_ref().is_some_and(TaskChange::reopens)
+            && other.change.as_ref().is_some_and(AnyChange::reopens)
     };
     ops.iter().filter(|_| op.kind.creates()).find(reopens)
 }
 
 /// Whether `op` waits for a change among `ops` to tell whether it is to come at all
 /// ([`put_off_by`]).
-pub(super) fn is_put_off(ops: &[Operation], op: &Operation) -> bool {
+pub(super) fn is_put_off(ops: &[AnyOperation], op: &AnyOperation) -> bool {
     put_off_by(ops, op).is_some()
 }
 
 /// The change that has to arrive before `id` and all others in between: itself
 /// where it waits for none.
-fn first_before<'a>(ops: &'a [Operation], id: &'a str) -> &'a str {
+fn first_before<'a>(ops: &'a [AnyOperation], id: &'a str) -> &'a str {
     let mut first = id;
     // Each step goes to another change, so there are no more than those.
     for _ in ops {
@@ -880,20 +1011,38 @@ fn first_before<'a>(ops: &'a [Operation], id: &'a str) -> &'a str {
 /// Send `row`: save it, create it, or delete it. The provider's answer, `None` for
 /// a task that is gone, or that was created: the id it has there may not be the one
 /// a read gives it.
-async fn send(
+pub(super) async fn send_task(
     ext: &dyn TasksFeature,
     kind: OperationKind,
     row: Task,
-) -> Result<Option<Task>, Error> {
-    match kind {
-        OperationKind::EditTask => ext.update_task(row).await.map(Some),
-        OperationKind::NextTurn | OperationKind::TurnRecord => {
-            let new = NewTask::copy_of(&row);
-            ext.create_task(&row.list_id, new).await.map(|_| None)
-        }
-        OperationKind::DeleteTask => match ext.delete_task(&row.id).await {
-            Err(err) if step_outcome(kind, Err(&err)) != StepOutcome::Landed => Err(err),
-            _ => Ok(None),
-        },
+) -> cal_core::Result<Option<Task>> {
+    if kind.creates() {
+        let new = NewTask::copy_of(&row);
+        return ext.create_task(&row.list_id, new).await.map(|_| None);
+    }
+    if kind.is_deletion() {
+        return deleted(kind, ext.delete_task(&row.id).await);
+    }
+    ext.update_task(row).await.map(Some)
+}
+
+/// [`send_task`] for a contact, over the very version `row` was read in.
+pub(super) async fn send_contact(
+    ext: &dyn ContactsFeature,
+    kind: OperationKind,
+    row: Contact,
+) -> cal_core::Result<Option<Contact>> {
+    if kind.is_deletion() {
+        let contact = ItemRef::new(&row.list_id, &row.id).seen_as(row.etag);
+        return deleted(kind, ext.delete_contact(&contact).await);
+    }
+    ext.update_contact(row).await.map(Some)
+}
+
+/// What the answer to a deletion leaves. One of something that is gone is done.
+fn deleted<T>(kind: OperationKind, answer: cal_core::Result<()>) -> cal_core::Result<Option<T>> {
+    match answer {
+        Err(err) if step_outcome(kind, Err(&err)) != StepOutcome::Landed => Err(err),
+        _ => Ok(None),
     }
 }

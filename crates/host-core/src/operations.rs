@@ -12,15 +12,20 @@
 //!   other and one change after the other within it.
 
 use std::collections::{HashMap, HashSet};
+use std::future::Future;
+use std::ops::ControlFlow;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
+use cal_core::account_gate::{self, Family, GateScope};
+use cal_core::contact_diff::ContactField;
 use cal_core::operation::{
-    self, can_wait, hold, kept_error, pause_after, pending_mark, step_outcome, BroughtUp, Hold,
-    MadeFrom, Next, OperationKind, OperationState, PendingMark, Remaining, SavedBy, StepOutcome,
-    TaskChange, Turns,
+    self, can_wait, hold, kept_error, pause_after, pending_mark, step_outcome, BroughtUp, Change,
+    Hold, MadeFrom, Next, OperationKind, OperationState, PendingMark, Remaining, SavedBy,
+    StepOutcome, Subject, TaskChange, Turns,
 };
 use cal_core::task_diff::{completes_a_turn, on_one_date, TaskField};
-use cal_core::{recurrence_needs_extras, stands_already, Error, Landed, Task, TaskStatus};
+use cal_core::{recurrence_needs_extras, stands_already, Contact, Error, Landed, Task, TaskStatus};
 use rusqlite::Connection;
 use tokio::sync::{Notify, OwnedMutexGuard};
 
@@ -28,25 +33,365 @@ use crate::account_gate::now_ms;
 use crate::accounts::AccountsRepo;
 use crate::builtin_adapters::task_capabilities_for_account;
 use crate::cache::{
-    drop_task, native_id, put_task, task_row, CacheObserver, CacheStore, CacheUpdatedPayload,
+    contact_row, drop_contact, drop_task, family_of, native_id, put_contact, put_task,
+    reread_contacts, reread_tasks, task_row, CacheObserver, CacheStore, CacheUpdatedPayload,
     SyncScope,
 };
 use crate::db::{DbError, DbHandle, DbResult};
 use crate::registry::AdapterRegistry;
 
+mod items;
 mod journal;
 mod leave;
 mod list;
 mod runner;
 mod turns;
 
+pub(crate) use items::{ItemBegun, ItemSent};
 pub(crate) use journal::{clear_lane, give_up_account};
 pub use leave::Left;
-pub use list::{PendingAccount, PendingChange, PendingChanges, PendingEdit, PendingNews};
+pub use list::{
+    PendingAccount, PendingChange, PendingChanges, PendingEdit, PendingNews, PendingWhat,
+};
 pub use runner::Run;
 pub(crate) use turns::NextTurn;
 
-use journal::{pause_until, Operation};
+use items::{keep_behind, laid, First, Joins};
+use journal::{pause_until, AnyOperation, Kept, KeptItem, Operation};
+use runner::{Adapters, Ready};
+
+/// What a change of `subject` is told to the surfaces as, and which of the account's
+/// gates holds it.
+pub(crate) const fn scope_of(subject: Subject) -> SyncScope {
+    match subject {
+        Subject::Task => SyncScope::Tasks,
+        Subject::Contact => SyncScope::Contacts,
+    }
+}
+
+/// The family `subject` belongs to: one busy answer may hold all of it.
+fn family(subject: Subject) -> Family {
+    family_of(scope_of(subject))
+}
+
+/// What the failure `err` of a call for `subject` holds, where it holds anything.
+fn held_by(err: &Error, subject: Subject) -> GateScope {
+    account_gate::held_by(err, family(subject))
+}
+
+/// Whether the provider is busy with what is made to `subject` alone: the other
+/// changes of the account may still arrive.
+fn is_busy_with(err: &Error, subject: Subject) -> bool {
+    hold(err) == Some(Hold::Busy) && held_by(err, subject) != GateScope::Account
+}
+
+/// Do `$does` with the operation `$op`, whatever it is made to.
+macro_rules! whatever {
+    ($op:expr, $one:ident => $does:expr) => {
+        match $op.apart() {
+            $crate::operations::journal::Apart::Task($one) => $does,
+            $crate::operations::journal::Apart::Contact($one) => $does,
+        }
+    };
+}
+use whatever;
+
+/// Something whose changes wait here, and what of the queue differs with it.
+pub(crate) trait Waits: KeptItem {
+    /// The provider's copy in the store.
+    fn row(c: &Connection, account: &str, list: &str, id: &str) -> DbResult<Option<Self>>;
+
+    /// Put the provider's answer in its place.
+    fn put_row(&self, c: &Connection, account: &str, list: &str) -> DbResult<()>;
+
+    /// It is gone at its provider.
+    fn drop_row(c: &Connection, account: &str, list: &str, id: &str) -> DbResult<()>;
+
+    /// Read the container `list` from its provider and keep it
+    /// ([`crate::cache::reread_tasks`]).
+    fn reread(
+        cache: &CacheStore,
+        adapters: &Adapters,
+        account: &str,
+        list: &str,
+    ) -> impl Future<Output = cal_core::Result<DbResult<Option<bool>>>> + Send;
+
+    /// Send `row`: save it, create it, or delete it. The provider's answer, `None`
+    /// for one that is gone, or that was created.
+    fn send(
+        adapters: &Adapters,
+        kind: OperationKind,
+        row: Self,
+    ) -> impl Future<Output = cal_core::Result<Option<Self>>> + Send;
+
+    /// The copy with what it says of its change.
+    fn marked(self, mark: Option<PendingMark>) -> Self;
+
+    /// `row` with the change `op` laid over it.
+    fn laid(op: &Operation<Change<Self>>, row: Self) -> Self {
+        match &op.change {
+            Some(change) => change.over(&row),
+            None => row,
+        }
+    }
+
+    /// The change `op`, now that its container was read and the store has `row`: as it
+    /// is to be sent, or what became of it.
+    fn prepared(
+        _operations: &Operations,
+        tx: &Connection,
+        op: Operation<Change<Self>>,
+        row: Option<&Self>,
+        _now: i64,
+    ) -> DbResult<ControlFlow<Ready<Self>, Operation<Change<Self>>>> {
+        // It stands there still, so the deletion you took back did not arrive.
+        Ok(match row.is_some() && taken_back(tx, &op)? {
+            true => ControlFlow::Break(Ready::Settled),
+            false => ControlFlow::Continue(op),
+        })
+    }
+
+    /// The copy as it goes out where its provider turned away the very version it
+    /// names itself; `None` where that is a refusal.
+    fn unversioned(self) -> Option<Self> {
+        None
+    }
+
+    /// Whether `op`, which was turned away with `err` in part, is looked up before
+    /// it ends.
+    fn is_looked_up(
+        _c: &Connection,
+        _op: &Operation<Change<Self>>,
+        _err: &Error,
+    ) -> DbResult<bool> {
+        Ok(false)
+    }
+
+    /// `op` is turned away with `err`: what arrived of it all the same.
+    fn refused(
+        _operations: &Operations,
+        _tx: &Connection,
+        _op: &mut Operation<Change<Self>>,
+        _err: &Error,
+        _now: i64,
+    ) -> DbResult<()> {
+        Ok(())
+    }
+
+    /// The provider answered `op` with `row`. Whether that takes the place of the
+    /// store's copy.
+    fn answered(
+        _operations: &Operations,
+        _tx: &Connection,
+        _op: &Operation<Change<Self>>,
+        _row: Option<&Self>,
+        _now: i64,
+    ) -> DbResult<bool> {
+        Ok(true)
+    }
+
+    /// `op` arrived: keep what follows from that. Asked before the change after it
+    /// starts from there.
+    fn followed(
+        _operations: &Operations,
+        _tx: &Connection,
+        _op: &Operation<Change<Self>>,
+        _now: i64,
+    ) -> DbResult<()> {
+        Ok(())
+    }
+
+    /// You drop `op`. Whether it stays, out of the list, until it was looked up.
+    fn stays_when_dropped(
+        _tx: &Connection,
+        _op: &Operation<Change<Self>>,
+        _now: i64,
+    ) -> DbResult<bool> {
+        Ok(false)
+    }
+
+    /// What the list of the pending changes says of a change.
+    fn what(edit: PendingEdit<Self, Self::Field>) -> PendingWhat;
+
+    /// `op` arrived, and the change after it knows.
+    fn passed(_tx: &Connection, _op: &Operation<Change<Self>>) -> DbResult<()> {
+        Ok(())
+    }
+}
+
+impl Waits for Task {
+    fn row(c: &Connection, account: &str, list: &str, id: &str) -> DbResult<Option<Self>> {
+        task_row(c, account, list, id)
+    }
+
+    fn put_row(&self, c: &Connection, account: &str, list: &str) -> DbResult<()> {
+        put_task(c, account, list, self)
+    }
+
+    fn drop_row(c: &Connection, account: &str, list: &str, id: &str) -> DbResult<()> {
+        drop_task(c, account, list, id)
+    }
+
+    async fn reread(
+        cache: &CacheStore,
+        adapters: &Adapters,
+        account: &str,
+        list: &str,
+    ) -> cal_core::Result<DbResult<Option<bool>>> {
+        reread_tasks(cache, adapters.tasks()?, account, list).await
+    }
+
+    async fn send(
+        adapters: &Adapters,
+        kind: OperationKind,
+        row: Self,
+    ) -> cal_core::Result<Option<Self>> {
+        runner::send_task(adapters.tasks()?, kind, row).await
+    }
+
+    fn marked(self, pending: Option<PendingMark>) -> Self {
+        Self { pending, ..self }
+    }
+
+    /// The next turn is not completed.
+    fn laid(op: &Operation, row: Self) -> Self {
+        op.over(row)
+    }
+
+    fn prepared(
+        operations: &Operations,
+        tx: &Connection,
+        op: Operation,
+        row: Option<&Self>,
+        now: i64,
+    ) -> DbResult<ControlFlow<Ready<Self>, Operation>> {
+        operations.prepared_task(tx, op, row, now)
+    }
+
+    /// One that completes a turn. Its status arrived, so the change after it starts
+    /// from where the provider has the task by now.
+    fn is_looked_up(c: &Connection, op: &Operation, err: &Error) -> DbResult<bool> {
+        let turn = op.change.as_ref().is_some_and(TaskChange::completes_a_turn);
+        let turn = turn && err.status_landed();
+        Ok(turn && journal::follower::<TaskChange>(c, &op.id)?.is_some())
+    }
+
+    /// The turn it completes is over where its status arrived.
+    fn refused(
+        operations: &Operations,
+        tx: &Connection,
+        op: &mut Operation,
+        err: &Error,
+        now: i64,
+    ) -> DbResult<()> {
+        let turn = op.change.clone().filter(TaskChange::completes_a_turn);
+        let Some(change) = turn.filter(|_| err.status_landed()) else {
+            return Ok(());
+        };
+        operations.what_follows(tx, op, true, now)?;
+        let left = change.clone().past_its_turn(&change.base);
+        let mut arrived = change;
+        if let Some(left) = &left {
+            arrived.fields.retain(|field| !left.fields.contains(field));
+        }
+        older_end(tx, op, &arrived, None)?;
+        if let Some(left) = left {
+            op.set_change(left);
+        }
+        Ok(())
+    }
+
+    /// What was created stands beside its task, which stays as it is. The list is
+    /// read again.
+    fn answered(
+        operations: &Operations,
+        tx: &Connection,
+        op: &Operation,
+        row: Option<&Self>,
+        now: i64,
+    ) -> DbResult<bool> {
+        if let Some((change, row)) = op.change.as_ref().zip(row) {
+            operations.did(&op.account, &op.item, |done| done.arrived(change, row));
+        }
+        if op.kind.creates() {
+            return Ok(false);
+        }
+        created_after_all(tx, &op.account, &op.list, &op.item, now)?;
+        Ok(true)
+    }
+
+    fn followed(
+        operations: &Operations,
+        tx: &Connection,
+        op: &Operation,
+        now: i64,
+    ) -> DbResult<()> {
+        operations.what_follows(tx, op, true, now)?;
+        Ok(())
+    }
+
+    fn stays_when_dropped(tx: &Connection, op: &Operation, now: i64) -> DbResult<bool> {
+        turns::stays_for_its_turn(tx, op, now)
+    }
+
+    fn what(edit: PendingEdit<Self, TaskField>) -> PendingWhat {
+        PendingWhat::Task(Box::new(edit))
+    }
+
+    fn passed(tx: &Connection, op: &Operation) -> DbResult<()> {
+        if op.change.as_ref().is_some_and(TaskChange::reopens) {
+            turn_goes_on(tx, &op.account, &op.list, &op.item)?;
+        }
+        Ok(())
+    }
+}
+
+impl Waits for Contact {
+    fn row(c: &Connection, account: &str, list: &str, id: &str) -> DbResult<Option<Self>> {
+        contact_row(c, account, list, id)
+    }
+
+    fn put_row(&self, c: &Connection, account: &str, list: &str) -> DbResult<()> {
+        put_contact(c, account, list, self)
+    }
+
+    fn drop_row(c: &Connection, account: &str, list: &str, id: &str) -> DbResult<()> {
+        drop_contact(c, account, list, id)
+    }
+
+    async fn reread(
+        cache: &CacheStore,
+        adapters: &Adapters,
+        account: &str,
+        list: &str,
+    ) -> cal_core::Result<DbResult<Option<bool>>> {
+        // An adapter may keep the book from the last read.
+        let contacts = adapters.contacts()?;
+        contacts.invalidate_contacts_cache().await?;
+        reread_contacts(cache, contacts, account, list).await
+    }
+
+    async fn send(
+        adapters: &Adapters,
+        kind: OperationKind,
+        row: Self,
+    ) -> cal_core::Result<Option<Self>> {
+        runner::send_contact(adapters.contacts()?, kind, row).await
+    }
+
+    fn marked(self, pending: Option<PendingMark>) -> Self {
+        Self { pending, ..self }
+    }
+
+    fn what(edit: PendingEdit<Self, ContactField>) -> PendingWhat {
+        PendingWhat::Contact(Box::new(edit))
+    }
+
+    /// As a save by hand goes out ([`crate::contact_versions`]).
+    fn unversioned(self) -> Option<Self> {
+        Some(Self { etag: None, ..self })
+    }
+}
 
 /// The changes that wait on this device, and what sends them.
 pub struct Operations {
@@ -58,8 +403,8 @@ pub struct Operations {
     holder: String,
     /// Something new waits, or what held it is over.
     wake: Notify,
-    /// Who may send a change of a task just now, by account and task.
-    turns: Mutex<HashMap<(String, String), Arc<tokio::sync::Mutex<()>>>>,
+    /// Who may send a change of an item just now, by account and item.
+    turns: Mutex<HashMap<(Subject, String, String), Arc<tokio::sync::Mutex<()>>>>,
     /// How many runs go on: the last one to end lets the lease go.
     runs: Mutex<usize>,
     /// The changes whose request is on its way from here.
@@ -213,7 +558,7 @@ impl Carried {
     fn of(
         c: &Connection,
         (account, list, id): (&str, &str, &str),
-        next: &Next,
+        next: &Next<Task>,
         before: Option<&Task>,
         made_for: Option<String>,
         then: Turns,
@@ -420,12 +765,12 @@ impl Carried {
 }
 
 /// The ids of the changes that may still arrive.
-fn open_ids(ops: &[Operation]) -> Vec<String> {
+fn open_ids<C>(ops: &[Operation<C>]) -> Vec<String> {
     let open = ops.iter().filter(|op| op.state.is_open());
     open.map(|op| op.id.clone()).collect()
 }
 
-/// The right to send a change of one task. Nobody else sends one meanwhile.
+/// The right to send a change of one item. Nobody else sends one meanwhile.
 pub(crate) type Turn = OwnedMutexGuard<()>;
 
 impl Operations {
@@ -498,10 +843,15 @@ impl Operations {
     /// Wait until no other change of the task `id` is on its way, and send
     /// nothing else of it while the turn is held.
     pub(crate) async fn turn(&self, account: &str, id: &str) -> Turn {
+        self.turn_of(Subject::Task, account, id).await
+    }
+
+    /// [`Self::turn`] for an item of `subject`.
+    pub(crate) async fn turn_of(&self, subject: Subject, account: &str, id: &str) -> Turn {
         let turn = {
             let mut turns = self.turns.lock().expect("task turns poison");
             turns.retain(|_, turn| Arc::strong_count(turn) > 1);
-            let key = (account.to_owned(), native_id(id).to_owned());
+            let key = (subject, account.to_owned(), native_id(id).to_owned());
             turns.entry(key).or_default().clone()
         };
         turn.lock_owned().await
@@ -515,7 +865,7 @@ impl Operations {
         account: &str,
         list: &str,
         id: &str,
-        next: Next,
+        next: Next<Task>,
         before: Option<&Task>,
         by: SavedBy,
     ) -> Begun {
@@ -542,7 +892,7 @@ impl Operations {
         account: &str,
         list: &str,
         id: &str,
-        next: Next,
+        next: Next<Task>,
         before: Option<&Task>,
         by: SavedBy,
     ) -> OnItsWay {
@@ -553,7 +903,12 @@ impl Operations {
     }
 
     /// [`Self::carried`] as the store stands now.
-    fn carried_now(&self, at: (&str, &str, &str), next: &Next, before: Option<&Task>) -> Carried {
+    fn carried_now(
+        &self,
+        at: (&str, &str, &str),
+        next: &Next<Task>,
+        before: Option<&Task>,
+    ) -> Carried {
         let carried = self
             .db
             .with_read_conn(|c| self.carried(c, at, next, before));
@@ -575,7 +930,7 @@ impl Operations {
         &self,
         c: &Connection,
         at: (&str, &str, &str),
-        next: &Next,
+        next: &Next<Task>,
         before: Option<&Task>,
     ) -> DbResult<Carried> {
         let made_for = self.account_state(c, at.0)?;
@@ -593,7 +948,7 @@ impl Operations {
     }
 
     /// `next` the way the account will give it back once it arrived.
-    fn as_given_back(&self, account: &str, next: Next) -> Next {
+    fn as_given_back(&self, account: &str, next: Next<Task>) -> Next<Task> {
         match next {
             Next::Edit(task) => {
                 let one_date = self.keeps_one_date(account);
@@ -624,11 +979,11 @@ impl Operations {
     fn try_begin(
         &self,
         at: (&str, &str, &str),
-        next: &Next,
+        next: &Next<Task>,
         before: Option<&Task>,
         by: SavedBy,
     ) -> DbResult<Begun> {
-        let gated = self.cache.held(at.0, SyncScope::Tasks).is_some();
+        let gated = self.told_to_wait(at.0, Subject::Task, now_ms()).is_some();
         self.db.with_immediate_tx(|tx| {
             if let Some(begun) = self.keep(tx, at, next, before, by, gated)? {
                 return Ok(begun);
@@ -644,7 +999,7 @@ impl Operations {
         &self,
         tx: &Connection,
         (account, list, id): (&str, &str, &str),
-        next: &Next,
+        next: &Next<Task>,
         before: Option<&Task>,
         by: SavedBy,
         gated: bool,
@@ -657,14 +1012,11 @@ impl Operations {
         };
         let ops = journal::of_item(tx, account, list, item)?;
         let made_for = self.account_state(tx, account)?;
-        // One this build cannot read cannot be joined, nor one of another account.
-        let foreign = |op: &Operation| op.state.is_open() && op.made_for != made_for;
-        if ops.iter().any(|op| op.change.is_none() || foreign(op)) {
+        if ops.iter().any(|op| op.cannot_be_joined(&made_for)) {
             return Ok(None);
         }
-        let mut open: Vec<&Operation> = ops.iter().filter(|op| op.state.is_open()).collect();
-        let laid = |ops: &[&Operation]| ops.iter().fold(row.clone(), |row, op| op.over(row));
-        let current = laid(&open);
+        let open: Vec<&Operation> = ops.iter().filter(|op| op.state.is_open()).collect();
+        let current = laid(&row, &open);
         let mut made = None;
         let then = self.done_to(account, item);
         let next = match next {
@@ -688,19 +1040,18 @@ impl Operations {
             }
             Next::Delete => Next::Delete,
         };
-        let Some(mut last) = open.pop().cloned() else {
+        let Some((last, earlier)) = open.split_last() else {
             let first = self.keep_first(tx, (account, list), row, next, by, gated)?;
-            return Ok(first.map(|begun| match begun {
-                Begun::Goes(OnItsWay::Kept(mut flight)) => {
+            return Ok(first.map(|first| match first {
+                First::Waits(task) => Begun::Waits(task),
+                First::Goes(mut flight) => {
                     flight.made = made;
                     flight.then = then;
                     Begun::Goes(OnItsWay::Kept(flight))
                 }
-                begun => begun,
             }));
         };
         let keeps = matches!(next, Next::Edit(_));
-        let carried = self.is_carried(&last.id);
         // A turn that is over at the provider takes nothing more along. Nor does the
         // check-off of one end with its task: once it arrived there is a next one. Opened
         // again behind one that may have arrived, it goes out first: only that says that no
@@ -715,105 +1066,25 @@ impl Operations {
         let others = last.by_itself != (by == SavedBy::Aperio) && !last.is_deletion();
         let refused = |op: &Operation| op.state == OperationState::Refused && !op.by_itself;
         let apart = keeps && others && ops.iter().any(refused);
-        if last.state == OperationState::Sending || carried || last.unsure || turned || apart {
-            if last.is_deletion() && !keeps && !carried {
-                // One deletion is enough. The save on its way that may take this
-                // one with it would not take what you say now.
-                last.taken_back = false;
-                last.queued = true;
-                journal::put(tx, &last)?;
-                let ops = journal::of_item(tx, account, list, item)?;
-                return Ok(Some(Begun::Waits(Box::new(shown(row, &ops)))));
-            }
-            // The new change comes after it: nobody knows whether it arrives, or it is
-            // to stay a change of its own.
-            let change = match next {
-                Next::Edit(task) => TaskChange::edit(current, *task),
-                Next::Delete => Some(TaskChange::deletion(current)),
-            };
-            // Deleted once more while another save may take the deletion along, the
-            // new one counts alone: nobody is asked about the one before.
-            if keeps || last.is_deletion() {
-                open.push(&last);
-                take_back(tx, &open, now)?;
-            }
-            if let Some(change) = change {
-                let mut op = Operation::new(account, list, item, change, now);
-                op.made_for = made_for;
-                op.by_itself = by == SavedBy::Aperio;
-                op.after = Some(last.id.clone());
-                journal::put(tx, &op)?;
-            }
-        } else {
-            let below = laid(&open);
-            // What a check-off you discarded wanted and you want once more counts from the
-            // task without that. All else stays as you said it over the check-off, which may
-            // have arrived.
-            let dropped = open.iter().find(|op| op.is_dropped_unsure());
-            let dropped = dropped.and_then(|op| op.change.clone());
-            let again = match &next {
-                Next::Edit(task) => dropped.map(|dropped| dropped.wanted_by(task)),
-                Next::Delete => None,
-            };
-            let change = last.change.clone().map(|change| match &again {
-                Some(again) => change.without(again),
-                None => change,
-            });
-            let change = change.and_then(|change| change.joined(&below, next));
-            if keeps {
-                take_back(tx, &open, now)?;
-            }
-            match change {
-                None => journal::remove(tx, &last.id)?,
-                Some(change) => {
-                    last.set_change(change);
-                    last.by_itself &= by == SavedBy::Aperio;
-                    last.start_over(now);
-                    journal::put(tx, &last)?;
-                }
-            }
-        }
+        // What a check-off you discarded wanted and you want once more counts from the task
+        // without that. All else stays as you said it over the check-off, which may have
+        // arrived.
+        let dropped = earlier.iter().find(|op| op.is_dropped_unsure());
+        let dropped = dropped.and_then(|op| op.change.clone());
+        let again = match &next {
+            Next::Edit(task) => dropped.map(|dropped| dropped.wanted_by(task)),
+            Next::Delete => None,
+        };
+        let joins = Joins {
+            made_for,
+            by_itself: by == SavedBy::Aperio,
+            carried: self.is_carried(&last.id),
+            apart: turned || apart,
+            again,
+        };
+        keep_behind(tx, &row, &open, next, joins, now)?;
         let ops = journal::of_item(tx, account, list, item)?;
         Ok(Some(Begun::Waits(Box::new(shown(row, &ops)))))
-    }
-
-    /// [`Self::keep`] for a task without a change that waits.
-    fn keep_first(
-        &self,
-        tx: &Connection,
-        (account, list): (&str, &str),
-        row: Task,
-        next: Next,
-        by: SavedBy,
-        gated: bool,
-    ) -> DbResult<Option<Begun>> {
-        let now = now_ms();
-        let held = gated || journal::lane(tx, account)?.keeps_saves(now);
-        let change = match next {
-            Next::Edit(target) => match TaskChange::edit(row.clone(), *target) {
-                Some(change) => change,
-                // Saved without a change. Sent it would only meet the provider
-                // that is held.
-                None if held => return Ok(Some(Begun::Waits(Box::new(row)))),
-                None => return Ok(None),
-            },
-            Next::Delete => TaskChange::deletion(row.clone()),
-        };
-        let item = native_id(&row.id);
-        let mut op = Operation::new(account, list, item, change, now);
-        op.made_for = self.account_state(tx, account)?;
-        op.by_itself = by == SavedBy::Aperio;
-        if held {
-            journal::put(tx, &op)?;
-            let ops = journal::of_item(tx, account, list, item)?;
-            return Ok(Some(Begun::Waits(Box::new(shown(row, &ops)))));
-        }
-        let mut flight = self.flight(&op.id);
-        flight.by = by;
-        op.queued = false;
-        op.send_by(&self.holder);
-        journal::put(tx, &op)?;
-        Ok(Some(Begun::Goes(OnItsWay::Kept(Box::new(flight)))))
     }
 
     /// The edit or move `task`, whose turn has come, as it goes out: over what
@@ -845,11 +1116,13 @@ impl Operations {
         let Some(made) = &flight.made else {
             return Ok(Up::AsMade);
         };
-        let kept = self.db.with_read_conn(|c| journal::get(c, &flight.id))?;
+        let kept = self
+            .db
+            .with_read_conn(|c| journal::get::<TaskChange>(c, &flight.id))?;
         let one_date = kept.is_some_and(|op| self.keeps_one_date(&op.account));
         let task = given_back(task.clone(), one_date);
         let up = self.db.with_immediate_tx(|tx| {
-            let kept = journal::get(tx, &flight.id)?;
+            let kept = journal::get::<TaskChange>(tx, &flight.id)?;
             let Some(mut op) = kept.filter(|op| op.is_sent_by(&self.holder)) else {
                 return Ok(Up::AsMade);
             };
@@ -928,7 +1201,7 @@ impl Operations {
             OnItsWay::Kept(_) => None,
         };
         let completed = completed.filter(|_| !self.is_device_account(account));
-        let held = self.cache.held(account, SyncScope::Tasks).is_some();
+        let held = self.told_to_wait(account, Subject::Task, now).is_some();
         let done = self.cache.changing_tasks(account, list, |tx| {
             let mut created = false;
             // Whoever took it for lost meanwhile need not look any more.
@@ -959,11 +1232,8 @@ impl Operations {
                     self.did(account, id, Turns::moved_away);
                 }
                 created = created_after_all(tx, account, list, id, now)?;
-                match row {
-                    Some(row) => put_task(tx, account, list, row)?,
-                    None => drop_task(tx, account, list, id)?,
-                }
-                clear_lane(tx, account)?;
+                put_or_drop(tx, account, list, id, row)?;
+                clear_lane(tx, account, Some(Family::Tasks))?;
             }
             let is_listed = |tx: &Connection| -> DbResult<bool> {
                 let item = native_id(id);
@@ -1046,7 +1316,7 @@ impl Operations {
             }
             // Another running Aperio may have taken it for lost: it still waits.
             if op.is_sent_by(&self.holder) {
-                let stays = !flight.by.is_told() || is_looked_up(tx, &op, err)?;
+                let stays = !flight.by.is_told() || Task::is_looked_up(tx, &op, err)?;
                 if !can_wait(op.kind, err) && !stays {
                     go_on_without(tx, &op)?;
                     journal::remove(tx, &op.id)?;
@@ -1069,7 +1339,7 @@ impl Operations {
         });
         match refused {
             // Its task says so from here on.
-            Some((account, list)) => self.changed(&account, &list),
+            Some((account, list)) => self.changed(Subject::Task, &account, &list),
             None => self.list_changed(),
         }
         self.wake.notify_one();
@@ -1114,7 +1384,7 @@ impl Operations {
             journal::put(tx, &op)
         });
         match kept {
-            Ok(()) => self.changed(account, list),
+            Ok(()) => self.changed(Subject::Task, account, list),
             Err(err) => tracing::warn!(account, %err, "a refused save is not in the list"),
         }
     }
@@ -1133,7 +1403,7 @@ impl Operations {
             Ok::<_, DbError>(dropped)
         });
         match dropped {
-            Ok(true) => self.changed(account, list),
+            Ok(true) => self.changed(Subject::Task, account, list),
             Ok(false) => {}
             // It is dropped once the list was read.
             Err(err) => tracing::warn!(account, %err, "a deletion taken back stays in the list"),
@@ -1148,7 +1418,7 @@ impl Operations {
             return None;
         };
         let kept = self.db.with_immediate_tx(|tx| {
-            let op = journal::get(tx, &flight.id)?;
+            let op = journal::get::<TaskChange>(tx, &flight.id)?;
             let Some(op) = op.filter(|op| op.is_sent_by(&self.holder)) else {
                 return Ok(None);
             };
@@ -1184,15 +1454,15 @@ impl Operations {
     }
 
     /// What the failure `err` makes of the change `op` that was sent.
-    fn settle(
+    fn settle<T: Waits>(
         &self,
         tx: &Connection,
-        mut op: Operation,
+        mut op: Operation<Change<T>>,
         err: &Error,
         now: i64,
     ) -> DbResult<StepOutcome> {
         let outcome = match step_outcome(op.kind, Err(err)) {
-            StepOutcome::Refused if is_looked_up(tx, &op, err)? => StepOutcome::Unsure,
+            StepOutcome::Refused if T::is_looked_up(tx, &op, err)? => StepOutcome::Unsure,
             outcome => outcome,
         };
         op.last_error = Some(kept_error(err));
@@ -1208,7 +1478,7 @@ impl Operations {
         }
         match outcome {
             StepOutcome::Held(_) => {
-                hold_lane(tx, &op.account, err, now)?;
+                hold_lane(tx, &op.account, T::SUBJECT, err, now)?;
                 op.rest(OperationState::Waiting, now);
             }
             StepOutcome::Unsure => {
@@ -1217,27 +1487,15 @@ impl Operations {
                 op.stand_back(now);
             }
             StepOutcome::Outdated => {
-                clear_lane(tx, &op.account)?;
+                clear_lane(tx, &op.account, Some(family(T::SUBJECT)))?;
                 op.rest(OperationState::Waiting, now);
                 op.outdated = true;
             }
             // A failure is never `Landed` but for a deletion of what is gone, which
             // the caller takes for done.
             StepOutcome::Refused | StepOutcome::Landed => {
-                clear_lane(tx, &op.account)?;
-                let turn = op.change.clone().filter(TaskChange::completes_a_turn);
-                if let Some(change) = turn.filter(|_| err.status_landed()) {
-                    self.what_follows(tx, &op, true, now)?;
-                    let left = change.clone().past_its_turn(&change.base);
-                    let mut arrived = change;
-                    if let Some(left) = &left {
-                        arrived.fields.retain(|field| !left.fields.contains(field));
-                    }
-                    older_end(tx, &op, &arrived, None)?;
-                    if let Some(left) = left {
-                        op.set_change(left);
-                    }
-                }
+                clear_lane(tx, &op.account, Some(family(T::SUBJECT)))?;
+                T::refused(self, tx, &mut op, err, now)?;
                 refuse(tx, &mut op, now)?;
             }
         }
@@ -1256,10 +1514,10 @@ impl Operations {
         *unsettled.entry(key).or_default() += 1;
     }
 
-    /// A change of a task of `list` stands somewhere else now.
-    fn changed(&self, account: &str, list: &str) {
+    /// A change of an item of `list` stands somewhere else now.
+    fn changed(&self, subject: Subject, account: &str, list: &str) {
         self.list_changed();
-        self.tell(account, list);
+        self.tell(subject, account, list);
     }
 
     /// The list of the pending changes shows something else now.
@@ -1279,6 +1537,24 @@ impl Operations {
         if holds.is_some() && holds != told {
             self.list_changed();
         }
+    }
+
+    /// How long the calls for `subject` leave the account alone: as its provider
+    /// asked, or by themselves where it was busy with them alone and named no time.
+    /// Not to be asked while the store is read: it takes a reader itself.
+    fn told_to_wait(&self, account: &str, subject: Subject, now: i64) -> Option<Duration> {
+        let family = family(subject);
+        let named = self.cache.held_family(account, family);
+        let named = named.and_then(|(_, entry)| entry.left(now));
+        let scope = GateScope::Family(family);
+        let own = self
+            .db
+            .with_read_conn(|c| journal::lane_of(c, account, scope));
+        let own = own.unwrap_or_else(|err| {
+            tracing::warn!(account, %err, "how long the changes stand back is unknown");
+            journal::Lane::default()
+        });
+        named.max(own.pause.and_then(|pause| pause.at(now).left(now)))
     }
 
     /// An account is gone, and its changes with it: they were given up where its row
@@ -1320,10 +1596,10 @@ impl Operations {
         more
     }
 
-    /// The tasks of `list` show something else now.
-    fn tell(&self, account: &str, list: &str) {
+    /// The items of `list` show something else now.
+    fn tell(&self, subject: Subject, account: &str, list: &str) {
         self.observer.cache_updated(&CacheUpdatedPayload {
-            scope: SyncScope::Tasks.as_str().to_owned(),
+            scope: scope_of(subject).as_str().to_owned(),
             account_id: account.to_owned(),
             container_id: list.to_owned(),
         });
@@ -1348,11 +1624,30 @@ fn made_from(before: &Task, row: &Task, ops: &[Operation]) -> MadeFrom {
     MadeFrom::new(before.clone(), row, waiting)
 }
 
-/// The change `op` arrived and left `row` at the provider (`None`: the task is
+/// The provider has `row` now (`None`: the item `id` is gone).
+fn put_or_drop<T: Waits>(
+    tx: &Connection,
+    account: &str,
+    list: &str,
+    id: &str,
+    row: Option<&T>,
+) -> DbResult<()> {
+    match row {
+        Some(row) => row.put_row(tx, account, list),
+        None => T::drop_row(tx, account, list, id),
+    }
+}
+
+/// The change `op` arrived and left `row` at the provider (`None`: the item is
 /// gone, or was only just created). One you saw waiting stays in the list, with
 /// the provider's answer. What a completed turn left to create is no news: you
 /// were told of the check-off.
-fn landed(tx: &Connection, mut op: Operation, row: Option<&Task>, now: i64) -> DbResult<()> {
+fn landed<T: Waits>(
+    tx: &Connection,
+    mut op: Operation<Change<T>>,
+    row: Option<&T>,
+    now: i64,
+) -> DbResult<()> {
     if !op.kind.creates() {
         others_go_on(tx, &op, row)?;
     }
@@ -1369,8 +1664,12 @@ fn landed(tx: &Connection, mut op: Operation, row: Option<&Task>, now: i64) -> D
 /// The change `op` arrived and left `row` at the provider: the one after it starts
 /// from there, and the older ones that were turned away end where it says something
 /// about them ([`older_end`]).
-fn others_go_on(tx: &Connection, op: &Operation, row: Option<&Task>) -> DbResult<()> {
-    if let Some(mut next) = journal::follower(tx, &op.id)? {
+fn others_go_on<T: Waits>(
+    tx: &Connection,
+    op: &Operation<Change<T>>,
+    row: Option<&T>,
+) -> DbResult<()> {
+    if let Some(mut next) = journal::follower::<Change<T>>(tx, &op.id)? {
         next.after.clone_from(&op.after);
         if let (Some(change), Some(row)) = (&op.change, row) {
             next.starts_after(change, row);
@@ -1380,23 +1679,20 @@ fn others_go_on(tx: &Connection, op: &Operation, row: Option<&Task>) -> DbResult
     if let Some(change) = &op.change {
         older_end(tx, op, change, row)?;
     }
-    if op.change.as_ref().is_some_and(TaskChange::reopens) {
-        turn_goes_on(tx, &op.account, &op.list, &op.item)?;
-    }
-    Ok(())
+    T::passed(tx, op)
 }
 
 /// Of the change `op`, `new` arrived and left `row` at the provider: what that says
-/// something about is over in the older ones of its task that were turned away.
-/// Something you wanted stays, where Aperio made `op` by itself, until its task is
+/// something about is over in the older ones of its item that were turned away.
+/// Something you wanted stays, where Aperio made `op` by itself, until its item is
 /// gone.
-fn older_end(
+fn older_end<T: Waits>(
     tx: &Connection,
-    op: &Operation,
-    new: &TaskChange,
-    row: Option<&Task>,
+    op: &Operation<Change<T>>,
+    new: &Change<T>,
+    row: Option<&T>,
 ) -> DbResult<()> {
-    let ops = journal::of_item(tx, &op.account, &op.list, &op.item)?;
+    let ops = journal::of_item::<Change<T>>(tx, &op.account, &op.list, &op.item)?;
     let older = ops.into_iter().take_while(|old| old.id != op.id);
     for mut old in older.filter(|old| old.state == OperationState::Refused) {
         let left = match old.change.clone() {
@@ -1434,14 +1730,6 @@ fn turn_ended(tx: &Connection, op: &mut Operation, row: &Task, left: TaskChange)
     Ok(())
 }
 
-/// Whether `op`, which completes a turn and was turned away with `err` in part, is
-/// looked up before it ends. Its status arrived, so the change after it starts from
-/// where the provider has the task by now.
-fn is_looked_up(c: &Connection, op: &Operation, err: &Error) -> DbResult<bool> {
-    let turn = op.change.as_ref().is_some_and(TaskChange::completes_a_turn);
-    Ok(turn && err.status_landed() && journal::follower(c, &op.id)?.is_some())
-}
-
 /// A change of the task `id` arrived, and its row is still as it was before. Where it
 /// is one whose creation got no answer, that arrived too: looked for later it would
 /// be completed, or gone, and come back. Nor is the next turn of a task to come that
@@ -1455,7 +1743,8 @@ fn created_after_all(
 ) -> DbResult<bool> {
     let mut arrived = false;
     if let Some(row) = task_row(tx, account, list, id)? {
-        for mut op in journal::open_of(tx, account)? {
+        let ops = journal::open_of(tx, account)?.into_iter();
+        for mut op in ops.filter_map(AnyOperation::of_a_task) {
             let created = op.change.as_ref().and_then(|change| change.target.as_ref());
             let created = created.filter(|_| op.kind.creates() && op.unsure && op.list == list);
             if created.is_some_and(|created| stands_already(created, [&row])) {
@@ -1490,13 +1779,13 @@ fn turn_goes_on(tx: &Connection, account: &str, list: &str, item: &str) -> DbRes
 /// `op` was turned away for good. The change after it goes on without it, and one
 /// turned away before that it stands for ends: made every morning, the same change
 /// would fill the list. What Aperio makes by itself is said once, not every time.
-fn refuse(tx: &Connection, op: &mut Operation, now: i64) -> DbResult<()> {
+fn refuse<T: Waits>(tx: &Connection, op: &mut Operation<Change<T>>, now: i64) -> DbResult<()> {
     go_on_without(tx, op)?;
     op.turned_away(now);
-    let ops = journal::of_item(tx, &op.account, &op.list, &op.item)?;
+    let ops = journal::of_item::<Change<T>>(tx, &op.account, &op.list, &op.item)?;
     let older = ops.iter().take_while(|old| old.id != op.id);
     let refused = older.filter(|old| old.state == OperationState::Refused);
-    let over: Vec<&Operation> = refused.filter(|old| op.stands_for(old)).collect();
+    let over: Vec<_> = refused.filter(|old| op.stands_for(old)).collect();
     for old in over {
         journal::remove(tx, &old.id)?;
         op.announced |= op.by_itself && old.announced;
@@ -1506,8 +1795,8 @@ fn refuse(tx: &Connection, op: &mut Operation, now: i64) -> DbResult<()> {
 
 /// `given_up` will not arrive any more: the change after it need not wait for
 /// it, but for what `given_up` itself waited for.
-fn go_on_without(tx: &Connection, given_up: &Operation) -> DbResult<()> {
-    let Some(mut next) = journal::follower(tx, &given_up.id)? else {
+fn go_on_without<T: Waits>(tx: &Connection, given_up: &Operation<Change<T>>) -> DbResult<()> {
+    let Some(mut next) = journal::follower::<Change<T>>(tx, &given_up.id)? else {
         return Ok(());
     };
     next.after.clone_from(&given_up.after);
@@ -1517,13 +1806,13 @@ fn go_on_without(tx: &Connection, given_up: &Operation) -> DbResult<()> {
     journal::put(tx, &next)
 }
 
-/// You keep the task after all: the deletions among its changes `open` are taken
+/// You keep the item after all: the deletions among its changes `open` are taken
 /// back. Whether one of them arrived is seen once the list was read again; none is
 /// sent once more to find out, nor asks you any longer.
-fn take_back(tx: &Connection, open: &[&Operation], now: i64) -> DbResult<()> {
+fn take_back<C: Kept + Clone>(tx: &Connection, open: &[&Operation<C>], now: i64) -> DbResult<()> {
     let deletions = open.iter().filter(|op| op.is_deletion());
     for op in deletions.filter(|op| !op.taken_back) {
-        let mut op = Operation::clone(op);
+        let mut op = Operation::<C>::clone(op);
         op.taken_back = true;
         if op.state == OperationState::Question {
             op.rest(OperationState::Waiting, now);
@@ -1535,7 +1824,7 @@ fn take_back(tx: &Connection, open: &[&Operation], now: i64) -> DbResult<()> {
 
 /// Whether `op` is a change you took back. It is dropped then: it did not arrive, or
 /// is not to be looked for any more, and what you saved since goes on without it.
-fn taken_back(tx: &Connection, op: &Operation) -> DbResult<bool> {
+fn taken_back<T: Waits>(tx: &Connection, op: &Operation<Change<T>>) -> DbResult<bool> {
     if op.taken_back {
         go_on_without(tx, op)?;
         journal::remove(tx, &op.id)?;
@@ -1543,12 +1832,31 @@ fn taken_back(tx: &Connection, op: &Operation) -> DbResult<bool> {
     Ok(op.taken_back)
 }
 
-/// `err` met every change of the account: all of them wait, for the time the
-/// provider named (the account gate holds that) or for Aperio's own pause, which
-/// grows with every failure that did not fall into the last one. A pause for
-/// another reason is over: the provider that answers now is reached again.
-fn hold_lane(tx: &Connection, account: &str, err: &Error, now: i64) -> DbResult<()> {
-    let mut lane = journal::lane(tx, account)?;
+/// `err` met a change made to `subject`, and would meet every other of the account,
+/// or every other of that family where the provider is busy with it alone: these
+/// wait, for the time the provider named (the account gate holds that) or for
+/// Aperio's own pause, which grows with every failure that did not fall into the
+/// last one. A pause for another reason is over: the provider that answers now is
+/// reached again.
+fn hold_lane(
+    tx: &Connection,
+    account: &str,
+    subject: Subject,
+    err: &Error,
+    now: i64,
+) -> DbResult<()> {
+    let scope = held_by(err, subject);
+    if scope != GateScope::Account {
+        let all = journal::lane(tx, account)?;
+        if all.hold().is_some_and(|reason| reason != Hold::Busy) {
+            let over = journal::Lane {
+                paused: all.paused,
+                ..journal::Lane::default()
+            };
+            journal::put_lane(tx, account, &over)?;
+        }
+    }
+    let mut lane = journal::lane_of(tx, account, scope)?;
     let (before, reason) = (lane.hold(), hold(err));
     if before != reason && before == Some(Hold::Offline) {
         lane.failures = 0;
@@ -1561,12 +1869,12 @@ fn hold_lane(tx: &Connection, account: &str, err: &Error, now: i64) -> DbResult<
             .then(|| pause_until(now, pause_after(lane.failures)));
     }
     lane.last_error = Some(kept_error(err));
-    journal::put_lane(tx, account, &lane)
+    journal::put_lane_of(tx, account, scope, &lane)
 }
 
-/// A call for the tasks of `account` that started at `started_ms` succeeded: a
-/// pause for want of a connection or a sign-in is over, where the call came
-/// after it. How often it failed so far still counts, until a change arrives.
+/// A call for the tasks or the contacts of `account` that started at `started_ms`
+/// succeeded: a pause for want of a connection or a sign-in is over, where the call
+/// came after it. How often it failed so far still counts, until a change arrives.
 pub(crate) fn reached(db: &DbHandle, account: &str, started_ms: i64) -> DbResult<()> {
     let over = |lane: &journal::Lane| {
         matches!(lane.hold(), Some(Hold::Offline | Hold::SignIn))
@@ -1588,16 +1896,16 @@ pub(crate) fn reached(db: &DbHandle, account: &str, started_ms: i64) -> DbResult
     })
 }
 
-/// The tasks of `list` were read by a call that started at `started_ms`: its
+/// The items `T` of `list` were read by a call that started at `started_ms`: its
 /// changes that stand back because it wanted a sign-in need not any longer.
 /// Another list's do: that may be one you have no right to any more.
-pub(crate) fn list_was_read(
+pub(crate) fn list_was_read<T: Waits>(
     db: &DbHandle,
     account: &str,
     list: &str,
     started_ms: i64,
 ) -> DbResult<()> {
-    let over = |op: &Operation| {
+    let over = |op: &Operation<Change<T>>| {
         op.state == OperationState::Waiting
             && op.hold() == Some(Hold::SignIn)
             && op
@@ -1606,14 +1914,14 @@ pub(crate) fn list_was_read(
     };
     // As in [`reached`], nearly every call finds nothing.
     if !db
-        .with_read_conn(|c| journal::of_list(c, account, list))?
+        .with_read_conn(|c| journal::of_list::<Change<T>>(c, account, list))?
         .iter()
         .any(over)
     {
         return Ok(());
     }
     db.with_immediate_tx(|tx| {
-        for mut op in journal::of_list(tx, account, list)? {
+        for mut op in journal::of_list::<Change<T>>(tx, account, list)? {
             if over(&op) {
                 op.pause = None;
                 journal::put(tx, &op)?;
@@ -1623,35 +1931,41 @@ pub(crate) fn list_was_read(
     })
 }
 
-/// Whether you are asked about a task of `list`, or of any (`None`).
+/// Whether you are asked about an item of `list`, or of any (`None`).
 pub(crate) fn asks_about(db: &DbHandle, account: &str, list: Option<&str>) -> DbResult<bool> {
     db.with_read_conn(|c| journal::asks_about(c, account, list))
 }
 
-/// What the tasks of one list show of their changes.
-pub(crate) struct WaitingChanges(HashMap<String, Vec<Operation>>);
+/// What the tasks of one list, or the contacts of one book, show of their changes.
+pub(crate) struct WaitingChanges<T: Waits>(HashMap<String, Vec<Operation<Change<T>>>>);
 
-impl WaitingChanges {
+impl<T: Waits> WaitingChanges<T> {
     pub(crate) fn of(c: &Connection, account: &str, list: &str) -> DbResult<Self> {
-        let mut waiting: HashMap<String, Vec<Operation>> = HashMap::new();
+        let mut waiting: HashMap<String, Vec<_>> = HashMap::new();
         for op in journal::of_list(c, account, list)? {
             waiting.entry(op.item.clone()).or_default().push(op);
         }
         Ok(Self(waiting))
     }
 
-    /// `rows`, the provider's tasks of the list, as they are shown: with their
-    /// changes laid over, and what each says about its own. A task that is gone
-    /// from the provider shows nothing.
-    pub(crate) fn laid_over(&self, rows: Vec<Task>) -> Vec<Task> {
+    /// `rows`, the provider's items of the list, as they are shown: with their
+    /// changes laid over, and what each says about its own. One that is gone from
+    /// the provider shows nothing.
+    pub(crate) fn laid_over(&self, rows: Vec<T>) -> Vec<T> {
         if self.0.is_empty() {
             return rows;
         }
-        let lay = |row: Task| match self.0.get(native_id(&row.id)) {
+        rows.into_iter()
+            .map(|row| self.laid_over_one(row))
+            .collect()
+    }
+
+    /// [`Self::laid_over`] for one of them.
+    pub(crate) fn laid_over_one(&self, row: T) -> T {
+        match self.0.get(native_id(row.id())) {
             Some(ops) => shown(row, ops),
             None => row,
-        };
-        rows.into_iter().map(lay).collect()
+        }
     }
 }
 
@@ -1686,54 +2000,34 @@ pub(crate) fn changed_tasks(c: &Connection) -> DbResult<Vec<(String, Task)>> {
     Ok(tasks)
 }
 
-/// Whether a task with the changes `ops` shows those that may still arrive. A
+/// Whether an item with the changes `ops` shows those that may still arrive. A
 /// save still waiting for its first answer shows nothing, unless a later change
 /// builds on it.
-fn are_shown(ops: &[Operation]) -> bool {
+fn are_shown<C>(ops: &[Operation<C>]) -> bool {
     ops.iter().any(|op| op.queued && op.state.is_open())
 }
 
-/// The task `row` as it is shown with its changes `ops`, the oldest first. The
+/// The item `row` as it is shown with its changes `ops`, the oldest first. The
 /// last one that is open says what will become of it; one that asks holds up all
 /// of them.
-fn shown(row: Task, ops: &[Operation]) -> Task {
+fn shown<T: Waits>(row: T, ops: &[Operation<Change<T>>]) -> T {
     let mark = if are_shown(ops) {
         let open = || ops.iter().filter(|op| op.state.is_open());
         let asks = open().find(|op| op.state == OperationState::Question);
         open().next_back().and_then(|last| {
             let state = asks.map_or(last.state, |op| op.state);
-            let kind = match last.taken_back {
-                true => OperationKind::EditTask,
-                false => last.kind,
-            };
-            pending_mark(kind, state, last.unsure)
+            pending_mark(last.kind, last.taken_back, state, last.unsure)
         })
     } else if ops.iter().any(|op| op.state == OperationState::Refused) {
-        return Task {
-            pending: Some(PendingMark::NotSaved),
-            ..row
-        };
+        return row.marked(Some(PendingMark::NotSaved));
     } else {
         return row;
     };
     let open = ops.iter().filter(|op| op.state.is_open());
-    Task {
-        pending: mark,
-        ..open.fold(row, |row, op| op.over(row))
-    }
+    open.fold(row, |row, op| T::laid(op, row)).marked(mark)
 }
 
 impl Operation {
-    fn is_deletion(&self) -> bool {
-        self.kind == OperationKind::DeleteTask
-    }
-
-    /// Whether it is a check-off you discarded while nobody knew whether it arrived
-    /// ([`turns::stays_for_its_turn`]). Nothing shows it any more.
-    fn is_dropped_unsure(&self) -> bool {
-        self.taken_back && !self.is_deletion()
-    }
-
     /// `row` with this change laid over it. The next turn is not completed.
     fn over(&self, row: Task) -> Task {
         if self.is_dropped_unsure() {
@@ -1770,7 +2064,9 @@ impl Operation {
         };
         Some((row, left))
     }
+}
 
+impl<T: KeptItem> Operation<Change<T>> {
     /// Whether it says all there is to say of `old`, which was turned away before it.
     /// Something you wanted stays until you want the same again, whatever Aperio
     /// does by itself.
@@ -1783,12 +2079,28 @@ impl Operation {
         })
     }
 
-    /// `landed`, another change of the task, arrived before it and left `row` at
+    /// `landed`, another change of the item, arrived before it and left `row` at
     /// the provider.
-    fn starts_after(&mut self, landed: &TaskChange, row: &Task) {
+    fn starts_after(&mut self, landed: &Change<T>, row: &T) {
         if let Some(change) = self.change.clone() {
-            self.set_change(change.once_landed(landed, row));
+            let refused = change.base.version().map(str::to_owned);
+            let change = change.once_landed(landed, row);
+            // Another version than the one that was turned away.
+            self.outdated &= change.base.version() == refused.as_deref();
+            self.set_change(change);
         }
+    }
+}
+
+impl<C> Operation<C> {
+    fn is_deletion(&self) -> bool {
+        self.kind.is_deletion()
+    }
+
+    /// Whether it is a check-off you discarded while nobody knew whether it arrived
+    /// ([`turns::stays_for_its_turn`]). Nothing shows it any more.
+    fn is_dropped_unsure(&self) -> bool {
+        self.taken_back && !self.is_deletion()
     }
 
     /// Its request goes out now, from the running Aperio `holder`.

@@ -8,15 +8,15 @@
 //! waits like any other change where that fails ([`Operations::create`]). The task
 //! that was completed shows nothing of it.
 
-use cal_core::operation::{can_wait, OperationKind, OperationState, TaskChange};
+use cal_core::operation::{can_wait, OperationKind, OperationState, Subject, TaskChange};
 use cal_core::{follows_completion, stands_already, Error, NewTask, Task, TasksFeature};
 use chrono::{Local, Utc};
 use rusqlite::Connection;
 
 use super::journal::{self, Operation};
-use super::{is_looked_up, leaves_a_next_turn, Flight, OnItsWay, Operations};
+use super::{leaves_a_next_turn, Flight, OnItsWay, Operations, Waits};
 use crate::accounts::AccountsRepo;
-use crate::cache::{native_id, task_rows, SyncScope};
+use crate::cache::{native_id, task_rows};
 use crate::db::DbResult;
 
 /// A task to create at once.
@@ -88,7 +88,7 @@ impl Operations {
         let Some(completed) = change.completed_turn() else {
             return Ok(None);
         };
-        let next = journal::follower(tx, &op.id)?.and_then(|next| next.change);
+        let next = journal::follower::<TaskChange>(tx, &op.id)?.and_then(|next| next.change);
         let reopened = next.is_some_and(|next| next.reopens());
         if reopened && !leaves_a_next_turn(change) {
             return Ok(None);
@@ -197,12 +197,12 @@ impl Operations {
             ),
             OnItsWay::Kept(flight) => {
                 let kept = self.db.with_read_conn(|c| -> DbResult<Option<Operation>> {
-                    let kept = journal::get(c, &flight.id)?;
+                    let kept = journal::get::<TaskChange>(c, &flight.id)?;
                     let Some(op) = kept.filter(|op| op.is_sent_by(&self.holder)) else {
                         return Ok(None);
                     };
                     // One that is looked up says it then.
-                    Ok((!is_looked_up(c, &op, err)?).then_some(op))
+                    Ok((!Task::is_looked_up(c, &op, err)?).then_some(op))
                 });
                 let op: Operation = kept.ok()??;
                 (op.account, op.made_for, op.change?.completed_turn()?)
@@ -211,8 +211,8 @@ impl Operations {
         if self.is_device_account(&account) {
             return None;
         }
-        let held = self.cache.held(&account, SyncScope::Tasks).is_some();
         let now = crate::account_gate::now_ms();
+        let held = self.told_to_wait(&account, Subject::Task, now).is_some();
         let next = self.db.with_immediate_tx(|tx| {
             if self.account_state(tx, &account)? != made_for {
                 return Ok(None);
@@ -248,9 +248,9 @@ impl Operations {
             return;
         };
         let failed = answer.is_err();
-        self.keep_answer(&flight.id, &list, &account, answer.map(|_| None));
+        self.keep_answer(&flight.id, &list, &account, answer.map(|_| None::<Task>));
         if failed {
-            self.changed(&account, &list);
+            self.changed(Subject::Task, &account, &list);
             self.wake.notify_one();
         }
     }

@@ -1133,6 +1133,7 @@ impl Host {
             registry: &self.registry,
             cache: &self.cache,
             coord: &self.coord,
+            operations: &self.operations,
             runtime: self.runtime.handle().clone(),
             observer: self.observer(),
             notice: &NoNotice,
@@ -6650,14 +6651,21 @@ impl Host {
 
     /// Delete a contact, routed by the optional `list_id` (omit → local). Callers
     /// that listed the contact pass its `list_id` so an external delete reaches
-    /// the right provider (the desktop `delete_contact` shape).
-    pub fn delete_contact(&self, id: String, list_id: Option<String>) -> Result<(), StoreError> {
-        let deleted = self.runtime.block_on(contact_save::delete_contact(
+    /// the right provider (the desktop `delete_contact` shape). The contact as JSON
+    /// where its provider cannot take that now: it is shown so until the deletion
+    /// arrives. `None` once it is gone.
+    pub fn delete_contact_json(
+        &self,
+        id: String,
+        list_id: Option<String>,
+    ) -> Result<Option<String>, StoreError> {
+        let shown = self.runtime.block_on(contact_save::delete_contact(
             &self.contact_writes(),
             &id,
             list_id.as_deref(),
         ));
-        deleted.map_err(map_store_err)
+        let shown = shown.map_err(map_store_err)?;
+        shown.as_ref().map(to_json).transpose()
     }
 
     /// A contact's avatar as JSON `Option<ContactPhoto>` — `{content_type,
@@ -10388,7 +10396,7 @@ mod tests {
         };
         let before = generation();
         assert!(host
-            .delete_contact("c-1".into(), Some("AB1".into()))
+            .delete_contact_json("c-1".into(), Some("AB1".into()))
             .is_err());
         assert!(
             generation() > before,
@@ -13877,7 +13885,7 @@ mod tests {
         assert_eq!(updated["display_name"], "Augusta Ada King");
 
         // Delete (routed by the owning list).
-        host.delete_contact(contact_id.clone(), Some(list_id.clone()))
+        host.delete_contact_json(contact_id.clone(), Some(list_id.clone()))
             .unwrap();
         let after: serde_json::Value =
             serde_json::from_str(&host.contacts_json(list_id).unwrap()).unwrap();

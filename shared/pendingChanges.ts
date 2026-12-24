@@ -1,26 +1,33 @@
 /**
- * The pending changes in words: what a task's row says of its change, and what
- * the list of the pending changes says of each
+ * The pending changes in words: what the row of a task or contact says of its
+ * change, and what the list of the pending changes says of each
  * (`DESIGN-write-operations.md` §9.4.7). The rules, what may be done with a
  * change and when it goes, are the host's; both surfaces read its answer with
  * the sentences here.
  */
 
+import { channelLabelText, toContactValues } from './contactChannels';
 import { eventWriteFailureReason } from './eventWriteError';
 import { weekdayName } from './intlNames';
 import { joinNames } from './listWords';
 import { reminderPhrase } from './reminderPhrase';
 import { isImportantPriority, statusI18nKey, type PriorityScale } from './taskStatus';
 import type {
+  Contact,
+  ContactAddress,
+  ContactField,
+  OperationKind,
   PendingAccount,
   PendingChange,
   PendingChanges,
   PendingEdit,
   PendingMark,
   PendingNews,
+  PendingWhat,
   Task,
   TaskField,
   TaskRecurrence,
+  WireContactValue,
   WriteError,
 } from './types';
 
@@ -43,23 +50,57 @@ export interface PendingWords {
   };
 }
 
-/** What a task's change that has not arrived is in words ("noch nicht
- *  gesendet"), or `null` for a task without one. */
-export function pendingWords(t: Translate, task: Pick<Task, 'pending'>): string | null {
-  return task.pending ? t(`pendingChanges.mark.${task.pending}`) : null;
+/** What a change is of. */
+export type PendingSubject = PendingWhat['of'];
+
+/** What each kind of change is of, and which words it shares with its like of
+ *  another subject. */
+const KINDS = {
+  edit_task: { of: 'task', word: 'edit' },
+  delete_task: { of: 'task', word: 'delete' },
+  // These two create a task beside the one that was completed, whose title they
+  // have.
+  next_turn: { of: 'task', word: 'next_turn' },
+  turn_record: { of: 'task', word: 'turn_record' },
+  edit_contact: { of: 'contact', word: 'edit' },
+  delete_contact: { of: 'contact', word: 'delete' },
+} as const satisfies Record<OperationKind, { of: PendingSubject; word: string }>;
+
+type Kinded = Pick<PendingChange, 'kind'>;
+
+/** What `change` is of, also where Aperio cannot read it. */
+export const pendingSubject = ({ kind }: Kinded): PendingSubject => KINDS[kind].of;
+const wordOf = ({ kind }: Kinded) => KINDS[kind].word;
+const deletes = (change: Kinded): boolean => wordOf(change) === 'delete';
+const createsTask = (change: Kinded): boolean =>
+  wordOf(change) === 'next_turn' || wordOf(change) === 'turn_record';
+
+/** A task or contact as a surface shows it. */
+interface Marked {
+  pending?: PendingMark | null;
 }
 
-/** {@link pendingWords} for the end of a task's name, comma-prefixed like its
- *  other suffixes; '' for a task without a change. */
-export function pendingSuffix(t: Translate, task: Pick<Task, 'pending'>): string {
-  const words = pendingWords(t, task);
+/** What a change of `item` that has not arrived is in words ("noch nicht
+ *  gesendet"), or `null` where it has none. */
+export function pendingWords(t: Translate, item: Marked): string | null {
+  return item.pending ? t(`pendingChanges.mark.${item.pending}`) : null;
+}
+
+/** {@link pendingWords} for the end of an item's name, comma-prefixed like its
+ *  other suffixes; '' for one without a change. */
+export function pendingSuffix(t: Translate, item: Marked): string {
+  const words = pendingWords(t, item);
   return words == null ? '' : `, ${words}`;
 }
 
-/** What the editor of a task says of its change that has not arrived, in a
- *  sentence; `null` for a task without one. */
-export function pendingEditorNote(t: Translate, task: Pick<Task, 'pending'>): string | null {
-  return task.pending ? t(`pendingChanges.editor.${task.pending}`) : null;
+/** What the editor of `item` says of its change that has not arrived, in a
+ *  sentence; `null` for one without. */
+export function pendingEditorNote(
+  t: Translate,
+  item: Marked,
+  subject: PendingSubject,
+): string | null {
+  return item.pending ? t(`pendingChanges.editor.${subject}.${item.pending}`) : null;
 }
 
 const GLYPHS: Record<PendingMark, string> = {
@@ -71,10 +112,10 @@ const GLYPHS: Record<PendingMark, string> = {
   not_saved: '!',
 };
 
-/** The visible mark beside a task's title, or `null` for a task without a
- *  change. It says nothing to a screen reader: {@link pendingSuffix} does. */
-export function pendingGlyph(task: Pick<Task, 'pending'>): string | null {
-  return task.pending ? GLYPHS[task.pending] : null;
+/** The visible mark beside an item's title, or `null` for one without a change.
+ *  It says nothing to a screen reader: {@link pendingSuffix} does. */
+export function pendingGlyph(item: Marked): string | null {
+  return item.pending ? GLYPHS[item.pending] : null;
 }
 
 const FAILED: readonly PendingChange['state'][] = ['refused', 'given_up'];
@@ -208,7 +249,7 @@ export function pendingStateText(
       return t(`pendingChanges.state.${key}`, { reason: pendingReason(change.reason, t) });
     }
     case 'question':
-      return t(`pendingChanges.question.${questionOf(change)}`);
+      return t(`pendingChanges.question.${questionOf(change)}`, { title: change.title });
     case 'waiting':
       return withNext(waitingText(change, account?.paused === true, t), change.next_at_ms, words);
   }
@@ -220,7 +261,8 @@ function waitingText(change: PendingChange, paused: boolean, t: Translate): stri
   if (change.taken_back || change.unsure) {
     // Something went out: "not sent yet" would not be true.
     const known = arrivedInPart(change.reason) ? 'partly' : 'unsure';
-    const said = [t(`pendingChanges.waiting.${change.taken_back ? 'takenBack' : known}`)];
+    const key = change.taken_back ? 'takenBack' : known;
+    const said = [t(`pendingChanges.waiting.${key}`, { title: change.title })];
     if (paused) said.push(t('pendingChanges.account.paused'));
     else if (change.hold) said.push(t(`pendingChanges.hold.${change.hold}`));
     return said.join(' ');
@@ -231,19 +273,13 @@ function waitingText(change: PendingChange, paused: boolean, t: Translate): stri
   return t('pendingChanges.waiting.because', { reason: pendingReason(change.reason, t) });
 }
 
-/** Whether it creates a task beside the one that was completed, whose title it
- *  has. */
-function createsTask({ kind }: Pick<PendingChange, 'kind'>): boolean {
-  return kind === 'next_turn' || kind === 'turn_record';
-}
-
 /** What the change asks you. */
 function questionOf(change: PendingChange): string {
   if (change.what == null) return 'unreadable';
   // Nobody else has a hand in what is to be created.
   if (change.account_changed || createsTask(change)) return 'accountChanged';
   if (change.what.theirs == null) return 'missing';
-  return change.kind === 'delete_task' ? 'delete' : 'edit';
+  return deletes(change) ? 'delete' : 'edit';
 }
 
 /** Why yours cannot be kept, for a change that asks; `null` where it can, or
@@ -251,10 +287,12 @@ function questionOf(change: PendingChange): string {
 export function pendingCannotKeep(change: PendingChange, t: Translate): string | null {
   const { what } = change;
   if (change.state !== 'question' || what == null || what.can_keep_mine) return null;
-  return change.account_changed ? t('pendingChanges.question.missing') : null;
+  return change.account_changed
+    ? t('pendingChanges.question.missing', { title: change.title })
+    : null;
 }
 
-/** What an entry of the list is called after the task's title: what it does
+/** What an entry of the list is called after its title: what it does
  *  there, where it stands, and when it goes. */
 export function pendingSummary(
   change: PendingChange,
@@ -280,9 +318,18 @@ function standing({ state, unsure, reason }: PendingChange): string {
   return wentOut ? 'unsure' : state;
 }
 
-/** What the list shows as one: a day and its time are one, a time alone says
- *  nothing. */
-type Part =
+/** How the list tells what changed of one kind of item. */
+interface Telling<T, F, P> {
+  /** What it shows as one with others of its like. */
+  part(field: F): P;
+  /** What `part` is called, beside its values or `alone`. */
+  label(part: P, words: PendingWords, alone: boolean): string;
+  /** It in words; `null` where the surface has none for it. */
+  text(part: P, item: T, words: PendingWords): string | null;
+}
+
+/** A day and its time are one: a time alone says nothing. */
+type TaskPart =
   | Exclude<
       TaskField,
       'scheduled-time' | 'scheduled-end' | 'deadline-time' | 'scheduled-date' | 'deadline-date'
@@ -290,7 +337,7 @@ type Part =
   | 'planned'
   | 'deadline';
 
-function partOf(field: TaskField): Part {
+function taskPart(field: TaskField): TaskPart {
   switch (field) {
     case 'scheduled-date':
     case 'scheduled-time':
@@ -304,12 +351,16 @@ function partOf(field: TaskField): Part {
   }
 }
 
-/** The task's `part` in words; `null` where the surface has none for it. */
-function partText(part: Part, task: Task, words: PendingWords): string | null {
+/** The user's own words, in quotes: a comma or a full stop of theirs is none of
+ *  the sentence's. */
+function quoted(text: string | null, t: Translate): string {
+  const said = text?.trim();
+  return said ? t('pendingChanges.value.quoted', { text: said }) : t('pendingChanges.value.none');
+}
+
+function taskText(part: TaskPart, task: Task, words: PendingWords): string | null {
   const { t, language, names } = words;
   const none = t('pendingChanges.value.none');
-  // In quotes: a comma or a full stop of the user's is none of the sentence's.
-  const quoted = (text: string) => t('pendingChanges.value.quoted', { text: text.trim() });
   const named = (id: string | null, name?: (id: string) => string | undefined) =>
     id == null ? none : (name?.(id) ?? null);
   const dayAndTime = (day: string | null, time: string | null, end: string | null) => {
@@ -322,9 +373,9 @@ function partText(part: Part, task: Task, words: PendingWords): string | null {
   };
   switch (part) {
     case 'title':
-      return quoted(task.title);
+      return quoted(task.title, t);
     case 'description':
-      return task.description?.trim() ? quoted(task.description) : none;
+      return quoted(task.description, t);
     case 'status':
       return t(statusI18nKey(task.status));
     case 'priority':
@@ -372,6 +423,95 @@ function partText(part: Part, task: Task, words: PendingWords): string | null {
   }
 }
 
+const TASKS: Telling<Task, TaskField, TaskPart> = {
+  part: taskPart,
+  // With two levels of priority the values are whether it is important.
+  label: (part, { t, scale }, alone) =>
+    part === 'priority' && scale === 'two' && !alone
+      ? t('dialogs.task.fields.important')
+      : t(`pendingChanges.part.${part}`),
+  text: taskText,
+};
+
+/** The words of the editor for what a contact holds. */
+const CONTACT_LABELS: Record<ContactField, string> = {
+  name: 'pendingChanges.part.name',
+  organization: 'dialogs.contact.organizationLabel',
+  'job-title': 'dialogs.contact.jobTitleLabel',
+  department: 'dialogs.contact.departmentLabel',
+  emails: 'dialogs.contact.emailsLabel',
+  'phone-numbers': 'dialogs.contact.phoneNumbersLabel',
+  urls: 'dialogs.contact.urlsLabel',
+  birthday: 'dialogs.contact.birthdayLabel',
+  anniversary: 'dialogs.contact.anniversaryLabel',
+  notes: 'dialogs.contact.notesLabel',
+  addresses: 'dialogs.contact.addressesLabel',
+  members: 'dialogs.contact.membersLabel',
+};
+
+/** More names than this are only counted. */
+const MEMBERS_NAMED = 10;
+
+function contactText(part: ContactField, contact: Contact, words: PendingWords): string | null {
+  const { t } = words;
+  const all = (texts: string[]) =>
+    texts.length === 0 ? t('pendingChanges.value.none') : joinNames(texts, t);
+  const channels = (values: WireContactValue[]) =>
+    all(
+      toContactValues(values).map(({ value, label }) => {
+        const said = channelLabelText(label, t);
+        return said ? t('pendingChanges.value.labelled', { value, label: said }) : value;
+      }),
+    );
+  const day = (key: string | null) => (key ? words.day(key) : t('pendingChanges.value.none'));
+  switch (part) {
+    case 'name':
+      return quoted(contact.display_name, t);
+    case 'organization':
+      return quoted(contact.organization, t);
+    case 'job-title':
+      return quoted(contact.job_title, t);
+    case 'department':
+      return quoted(contact.department, t);
+    case 'notes':
+      return quoted(contact.notes, t);
+    case 'emails':
+      return channels(contact.emails);
+    case 'phone-numbers':
+      return channels(contact.phone_numbers);
+    case 'urls':
+      return channels(contact.urls);
+    case 'birthday':
+      return day(contact.birthday);
+    case 'anniversary':
+      return day(contact.anniversary);
+    case 'addresses':
+      return all(contact.addresses.map((address) => quoted(addressLine(address), t)));
+    case 'members': {
+      const members = contact.members ?? [];
+      return members.length > MEMBERS_NAMED
+        ? t('dialogs.contact.memberCount', { count: members.length })
+        : all(members.map(({ name, email }) => name?.trim() || email));
+    }
+  }
+}
+
+/** An address in one line. */
+function addressLine({ street, postal_code, city, region, country }: ContactAddress): string {
+  const place = [postal_code, city].filter(Boolean).join(' ');
+  const lines = [...(street ?? '').split('\n'), place, region ?? '', country ?? ''];
+  return lines
+    .map((line) => line.trim())
+    .filter((line) => line !== '')
+    .join(', ');
+}
+
+const CONTACTS: Telling<Contact, ContactField, ContactField> = {
+  part: (field) => field,
+  label: (part, { t }) => t(CONTACT_LABELS[part]),
+  text: contactText,
+};
+
 const REPEAT_UNITS = { daily: 'day', weekly: 'week', monthly: 'month', yearly: 'year' } as const;
 
 /** How often a task repeats, and on which weekdays; `null` for a repeat with no
@@ -400,25 +540,36 @@ function clockOf(time: string, language: string): string {
 }
 
 /**
- * What a change changes, a sentence for each part of the task: from what to
+ * What a change changes, a sentence for each part of the item: from what to
  * what, and for one you decide about also what the provider has now. Of a
  * deletion you decide about: what somebody else changed there. Where the
  * account changed, all that is different there comes first: it says whether that
- * is your task at all. Of a task to be created: its days.
+ * is your item at all. Of a task to be created: its days.
  */
 export function pendingParts(change: PendingChange, words: PendingWords): string[] {
   const { what } = change;
   if (what == null) return [];
-  if (createsTask(change)) return daysOf(what, words);
-  const yours = new Set(what.fields.map(partOf));
-  const theirs = new Set(what.their_fields.map(partOf));
+  if (what.of === 'contact') return partsOf(change, what, CONTACTS, words);
+  return createsTask(change) ? daysOf(what, words) : partsOf(change, what, TASKS, words);
+}
+
+function partsOf<T, F, P>(
+  { account_changed }: PendingChange,
+  what: PendingEdit<T, F>,
+  telling: Telling<T, F, P>,
+  words: PendingWords,
+): string[] {
+  const yours = new Set(what.fields.map(telling.part));
+  const theirs = new Set(what.their_fields.map(telling.part));
   const only = [...theirs].filter((part) => !yours.has(part));
-  const parts = what.after == null || change.account_changed ? [...only, ...yours] : [...yours];
-  return parts.map((part) => partSentence(part, what, theirs.has(part), words));
+  const parts = what.after == null || account_changed ? [...only, ...yours] : [...yours];
+  return parts.map((part) =>
+    partSentence(part, what, telling, { here: yours.has(part), there: theirs.has(part) }, words),
+  );
 }
 
 /** The days a task to be created has. */
-function daysOf({ after }: PendingEdit, words: PendingWords): string[] {
+function daysOf({ after }: PendingEdit<Task, TaskField>, words: PendingWords): string[] {
   if (after == null) return [];
   const days = [
     ['planned', after.scheduled_date],
@@ -426,32 +577,31 @@ function daysOf({ after }: PendingEdit, words: PendingWords): string[] {
     ['resurface', after.resurface_date],
   ] as const;
   return days.flatMap(([part, day]) => {
-    const value = day == null ? null : partText(part, after, words);
-    const label = words.t(`pendingChanges.part.${part}`);
+    const value = day == null ? null : taskText(part, after, words);
+    const label = TASKS.label(part, words, false);
     return value == null ? [] : [words.t('pendingChanges.changed.created', { label, value })];
   });
 }
 
-/** `there`: somebody else changed the part too. */
-function partSentence(
-  part: Part,
-  { before, after, fields, theirs }: PendingEdit,
-  there: boolean,
+/** `here`: you changed the part; `there`: somebody else did. */
+function partSentence<T, F, P>(
+  part: P,
+  { before, after, theirs }: PendingEdit<T, F>,
+  telling: Telling<T, F, P>,
+  { here, there }: { here: boolean; there: boolean },
   words: PendingWords,
 ): string {
   const { t } = words;
-  const name = t(`pendingChanges.part.${part}`);
-  // With two levels of priority the values are whether it is important.
-  const important = part === 'priority' && words.scale === 'two';
-  const label = important ? t('dialogs.task.fields.important') : name;
-  const from = partText(part, before, words);
-  const now = there && theirs ? partText(part, theirs, words) : from;
-  if (after == null || !fields.some((field) => partOf(field) === part)) {
+  const name = telling.label(part, words, true);
+  const label = telling.label(part, words, false);
+  const from = telling.text(part, before, words);
+  const now = there && theirs ? telling.text(part, theirs, words) : from;
+  if (after == null || !here) {
     return from == null || now == null || now === from
       ? t('pendingChanges.changed.there', { label: name })
       : t('pendingChanges.changed.thereFrom', { label, from, now });
   }
-  const to = partText(part, after, words);
+  const to = telling.text(part, after, words);
   // Two values may read the same here and still not be.
   if (from == null || to == null || now == null || from === to || (there && now === from)) {
     return t(`pendingChanges.changed.${there ? 'hereAndThere' : 'here'}`, { label: name });
@@ -536,7 +686,7 @@ export function pendingNewsSentence(
       return [t(`${key}.${partly ? 'manyPartly' : 'many'}`, { count: more.length + 1 })];
     }
     const gone = refused[0]?.class === 'not_found';
-    const word = partly ? 'partly' : gone ? `gone.${first.kind}` : first.kind;
+    const word = partly ? 'partly' : `${gone ? 'gone.' : ''}${wordOf(first)}`;
     return [t(`${key}.${word}`, { title: first.title })];
   });
   if (said.length === 0) return null;
@@ -553,7 +703,7 @@ export interface PendingActions {
   discard: boolean;
   /** Take it out of the list: it is over anyway. */
   remove: boolean;
-  /** Open its task. */
+  /** Open its task or contact. */
   open: boolean;
   /** It asks: yours or theirs. */
   decide: boolean;
@@ -571,11 +721,11 @@ export function pendingActions(change: PendingChange): PendingActions {
       (change.state === 'question' && !decide),
     remove: change.state === 'given_up',
     open:
-      change.task_id != null &&
+      change.item_id != null &&
       // The task it knows is the one that was completed.
       !createsTask(change) &&
       change.state !== 'given_up' &&
-      !(change.state === 'landed' && change.kind === 'delete_task'),
+      !(change.state === 'landed' && deletes(change)),
     decide,
     keepMine: decide && change.what?.can_keep_mine === true,
   };
@@ -600,7 +750,7 @@ export function accountRemovalMessage(
 
 /** The two answers to a change that asks: yours or theirs. */
 export function pendingChoices(change: PendingChange, t: Translate): { mine: string; theirs: string } {
-  const choice = (whose: string) => t(`pendingChanges.keep.${whose}.${change.kind}`);
+  const choice = (whose: string) => t(`pendingChanges.keep.${whose}.${wordOf(change)}`);
   return { mine: choice('mine'), theirs: choice('theirs') };
 }
 
@@ -611,7 +761,7 @@ export function pendingDiscardMessage(change: PendingChange, t: Translate): stri
     const part = arrivedInPart(change.reason) ? 'discardPartlyMessage' : 'discardRefusedMessage';
     return t(`pendingChanges.${part}`, { title });
   }
-  const costs = t(`pendingChanges.discardMessage.${change.kind}`, { title });
+  const costs = t(`pendingChanges.discardMessage.${wordOf(change)}`, { title });
   return change.unsure ? `${costs} ${t('pendingChanges.discardUnsure')}` : costs;
 }
 

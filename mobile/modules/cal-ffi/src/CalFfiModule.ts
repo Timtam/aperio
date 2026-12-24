@@ -862,11 +862,13 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
   contactsJson(listId: string): Promise<string>;
   /** Create a contact from a JSON `NewContact`; returns the created `Contact`. */
   createContactJson(listId: string, contactJson: string): Promise<string>;
-  /** Update a contact from a JSON `Contact` (its `list_id` routes); returns it. */
+  /** Update a contact from a JSON `Contact` (its `list_id` routes); returns it as it
+   *  is shown from here on: where its provider cannot take it now, it waits. */
   updateContactJson(contactJson: string): Promise<string>;
   /** Delete a contact. `listId` (the owning list) routes the delete — omit/null
-   *  for a local contact. */
-  deleteContact(id: string, listId: string | null): Promise<void>;
+   *  for a local contact. Where its provider cannot take that now, the contact as
+   *  it is shown until then comes back as JSON; `null` where it is gone. */
+  deleteContactJson(id: string, listId: string | null): Promise<string | null>;
   /** A contact's avatar as JSON `Option<ContactPhoto>` (`{content_type,
    *  data:<base64>}` or `null`), routed by `listId` (null → local). */
   getContactPhotoJson(id: string, listId: string | null): Promise<string>;

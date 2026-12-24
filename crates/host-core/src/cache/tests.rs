@@ -199,6 +199,7 @@ pub(crate) fn contact(id: &str) -> Contact {
         created_at: Utc.with_ymd_and_hms(2026, 5, 1, 0, 0, 0).unwrap(),
         updated_at: Utc.with_ymd_and_hms(2026, 5, 1, 0, 0, 0).unwrap(),
         etag: None,
+        pending: None,
     }
 }
 
@@ -862,7 +863,7 @@ fn contacts_roundtrip_and_delta() {
     assert_eq!(store.read_contacts(ACC, LIST).unwrap().len(), 2);
 
     store
-        .apply_contacts_delta(
+        .apply_contacts_delta_if_current(
             ACC,
             LIST,
             &Delta {
@@ -870,6 +871,7 @@ fn contacts_roundtrip_and_delta() {
                 deletions: vec!["c2".into()],
                 new_token: None,
             },
+            store.refresh_generation(ACC, SyncScope::Contacts, LIST),
         )
         .unwrap();
     let ids: Vec<String> = store
@@ -5386,7 +5388,7 @@ fn the_noted_identity_outlives_a_restart_not_an_edit() {
 /// never over what a write is compared with, written from or stored again
 /// (DESIGN-write-operations.md §9.5): a new reader says here which of them it
 /// is.
-const READS_ROWS: [(&str, &str); 17] = [
+const READS_ROWS: [(&str, &str); 18] = [
     ("reads.rs", "shows them"),
     ("birthdays.rs", "shows them"),
     (
@@ -5422,6 +5424,7 @@ const READS_ROWS: [(&str, &str); 17] = [
         "operations.rs",
         "lays what waits over a row, and compares it with what the provider had",
     ),
+    ("operations/items.rs", "lays what waits over a row"),
     (
         "operations/list.rs",
         "shows the provider's copy beside a change you decide about",
@@ -5450,6 +5453,9 @@ fn only_these_read_rows() {
         "read_sections",
         "read_contacts",
         "read_contact",
+        "shown_contacts",
+        "contact_row",
+        "T::row",
         "read_series_rows",
         "search_events_fts",
         "search_tasks_fts",

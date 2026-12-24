@@ -1450,16 +1450,19 @@ export const createContact = (request: CreateContactRequest) =>
 
 /** Save an edited contact. `before` is the contact as the editor opened it:
  *  where somebody else changed it since, the edit goes over what stands there
- *  now, unless both changed the same thing. */
+ *  now, unless both changed the same thing. The contact as it is shown from here
+ *  on: where its provider cannot take the edit now, it waits, and `pending` says
+ *  so. */
 export const updateContact = (contact: Contact, before: Contact) =>
   invoke<Contact>('update_contact', { contact, before });
 
 /** Delete a contact. `listId` is an optional routing hint — the
  *  backend uses it to find the owning account without walking
  *  every contact list. Frontend callers always know the list
- *  (they just rendered the row), so always pass it. */
+ *  (they just rendered the row), so always pass it. The contact as it is shown
+ *  until then where the deletion waits; `null` where it is gone. */
 export const deleteContact = (id: string, listId?: string) =>
-  invoke<void>('delete_contact', {
+  invoke<Contact | null>('delete_contact', {
     id,
     listId: listId ?? null,
   });

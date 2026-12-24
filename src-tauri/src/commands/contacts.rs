@@ -93,13 +93,14 @@ pub async fn update_contact(
 /// Delete a contact by id (`host_core::contact_save::delete_contact`, the
 /// phone's `delete_contact`). The adapters' own call names no book, and the
 /// frontend always knows it (it just rendered the row), so `list_id` says whose
-/// contact it is; without one it is the local store's.
+/// contact it is; without one it is the local store's. The contact as it is shown
+/// where the deletion waits for its provider; `None` once it is gone.
 #[tauri::command]
 pub async fn delete_contact(
     app: AppHandle,
     id: String,
     list_id: Option<String>,
-) -> CommandResult<()> {
+) -> CommandResult<Option<Contact>> {
     Ok(contact_save::delete_contact(&contact_writes(&app), &id, list_id.as_deref()).await?)
 }
 

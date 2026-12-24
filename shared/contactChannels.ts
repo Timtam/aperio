@@ -11,13 +11,11 @@
  *  channel, because that is what every contact stored before labels existed
  *  looks like, and the Rust side deserialises both shapes.
  *
- *  Typed structurally so the desktop and mobile `Contact` shapes (which live
- *  in their own api layers) both satisfy it — same arrangement as
- *  `formatAttendee`. */
+ *  That is why {@link WireContactValue} is either of the two. */
 
-/** A channel as it arrives from the backend: either the modern object or a
- *  bare string from a contact written before labels existed. */
-export type WireContactValue = string | { value: string; label?: string | null };
+import type { WireContactValue } from './types';
+
+type Translate = (key: string) => string;
 
 /** A channel in the shape the editors work with. */
 export interface ContactValue {
@@ -99,4 +97,11 @@ export function knownLabel(label: string | null | undefined): KnownContactLabel 
     return key as KnownContactLabel;
   }
   return LABEL_ALIASES[key] ?? null;
+}
+
+/** The word shown for a stored label: the translated one where Aperio knows it,
+ *  the user's own otherwise, `null` where there is none. */
+export function channelLabelText(label: string | null | undefined, t: Translate): string | null {
+  const known = knownLabel(label);
+  return known ? t(`dialogs.contact.channelLabel.${known}`) : label?.trim() || null;
 }
