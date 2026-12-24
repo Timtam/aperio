@@ -263,6 +263,34 @@ pub const fn pending_mark(
     }
 }
 
+/// Whether mail may go out with a change that waited: what did not go out with the save
+/// itself needs your word (E12).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MailConsent {
+    /// You are asked.
+    Asked,
+    /// You agreed. That holds until the change arrives, or you change it.
+    Given,
+}
+
+impl MailConsent {
+    /// The word the journal names it by.
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Asked => "asked",
+            Self::Given => "given",
+        }
+    }
+
+    /// The consent a stored word names; `None`, not asked yet, for a word this build
+    /// does not know.
+    pub fn from_word(word: &str) -> Option<Self> {
+        [Self::Asked, Self::Given]
+            .into_iter()
+            .find(|consent| consent.word() == word)
+    }
+}
+
 /// Why nothing can reach an account just now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

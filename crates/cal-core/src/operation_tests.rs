@@ -1272,3 +1272,13 @@ fn a_deletion_starts_from_the_turn_the_change_before_it_brought() {
     let moves = moves.once_landed(&done, &row);
     assert_eq!(moves.remaining(Some(&row)), asks);
 }
+
+/// The journal's words for the consent to mail; one another build wrote is none, so
+/// you are asked again.
+#[test]
+fn a_consent_is_known_by_its_word() {
+    for consent in [MailConsent::Asked, MailConsent::Given] {
+        assert_eq!(MailConsent::from_word(consent.word()), Some(consent));
+    }
+    assert_eq!(MailConsent::from_word("someday"), None);
+}

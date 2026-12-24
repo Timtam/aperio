@@ -90,7 +90,7 @@ impl ContactWriteHost<'_> {
         before: Option<&Contact>,
     ) -> cal_core::Result<ItemBegun<Contact>> {
         let operations = self.operations;
-        operations.begin_item(&book.account, book.list_id, id, next, before)
+        operations.begin_item(&book.account, book.list_id, id, next, before, false)
     }
 
     /// The write `sent` failed with `err`. `Some`, the contact as it is shown,
@@ -183,7 +183,7 @@ pub async fn update_contact(
     let next = Next::Edit(Box::new(contact.clone()));
     let begun = host.begin(&book, &id, next, before.as_ref())?;
     let (sent, contact, before) = match begun {
-        ItemBegun::Waits(shown) => {
+        ItemBegun::Waits((shown, _)) => {
             host.notice.contacts_changed();
             return Ok(*shown);
         }
@@ -228,7 +228,7 @@ pub async fn delete_contact(
     let (ext, cache) = (book.ext.as_ref(), host.cache.as_ref());
     let _turn = host.turn(&book, id).await;
     let sent = match host.begin(&book, id, Next::Delete, None)? {
-        ItemBegun::Waits(shown) => {
+        ItemBegun::Waits((shown, _)) => {
             host.notice.contacts_changed();
             return Ok(Some(*shown));
         }

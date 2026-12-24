@@ -18,11 +18,12 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use cal_core::account_gate::{self, Family, GateScope};
+use cal_core::attendee::MailTo;
 use cal_core::contact_diff::ContactField;
 use cal_core::operation::{
     self, can_wait, hold, kept_error, pause_after, pending_mark, step_outcome, BroughtUp, Change,
-    ContactChange, Hold, MadeFrom, Next, OperationKind, OperationState, PendingMark, Remaining,
-    SavedBy, StepOutcome, Subject, TaskChange, Turns,
+    ContactChange, Hold, MadeFrom, MailConsent, Next, OperationKind, OperationState, PendingMark,
+    Remaining, SavedBy, StepOutcome, Subject, TaskChange, Turns,
 };
 use cal_core::task_diff::{completes_a_turn, on_one_date, TaskField};
 use cal_core::{recurrence_needs_extras, stands_already, Contact, Error, Landed, Task, TaskStatus};
@@ -50,7 +51,7 @@ mod list;
 mod runner;
 mod turns;
 
-pub(crate) use items::{ItemBegun, ItemSent};
+pub(crate) use items::{ItemBegun, ItemSent, Shown};
 pub(crate) use journal::{clear_lane, give_up_account};
 pub use leave::Left;
 pub use list::{
@@ -59,7 +60,7 @@ pub use list::{
 pub use runner::Run;
 pub(crate) use turns::NextTurn;
 
-use items::{keep_behind, laid, First, Joins};
+use items::{keep_behind, laid, First, Joins, Meant};
 use journal::{pause_until, AnyOperation, Kept, KeptItem, Operation};
 use runner::{Adapters, Ready, Sending};
 
@@ -201,6 +202,18 @@ pub(crate) trait Waits: KeptItem {
             true => ControlFlow::Break(Ready::Settled),
             false => ControlFlow::Continue(op),
         })
+    }
+
+    /// Who gets mail from the provider when `op` saves `row` as `edit`, or deletes it
+    /// (`None`). `tells`: its guests are to be told.
+    fn mailed(
+        _c: &Connection,
+        _op: &Operation<Change<Self>>,
+        _row: &Self,
+        _edit: Option<&Self>,
+        _tells: bool,
+    ) -> DbResult<Option<MailTo>> {
+        Ok(None)
     }
 
     /// Why `op` cannot go out as it was meant any more, now that its provider has
@@ -493,6 +506,9 @@ pub struct Operations {
     carried: Noted,
     /// The changes you asked to be sent now: their answer says what became of them.
     asked: Noted,
+    /// The changes a save sends with its mail just now, as you agreed to that when you
+    /// saved. It is nowhere written down: what is left after a restart asks you.
+    agreed: Noted,
     /// What holds the accounts, as it was when the surfaces were told last. `None`
     /// once one of them was shown something else.
     told: Mutex<Option<Vec<PendingAccount>>>,
@@ -874,6 +890,7 @@ impl Operations {
             flying: Noted::default(),
             carried: Noted::default(),
             asked: Noted::default(),
+            agreed: Noted::default(),
             told: Mutex::new(Some(Vec::new())),
             given_up: Mutex::default(),
             unsettled: Mutex::default(),
@@ -1125,9 +1142,10 @@ impl Operations {
             Next::Delete => Next::Delete,
         };
         let Some((last, earlier)) = open.split_last() else {
-            let first = self.keep_first(tx, (account, list), row, next, by, gated)?;
+            let how = Meant { by, tells: false };
+            let first = self.keep_first(tx, (account, list), row, next, how, gated)?;
             return Ok(first.map(|first| match first {
-                First::Waits(task) => Begun::Waits(task),
+                First::Waits((task, _)) => Begun::Waits(task),
                 First::Goes(mut flight) => {
                     flight.made = made;
                     flight.then = then;
@@ -1162,6 +1180,7 @@ impl Operations {
         let joins = Joins {
             made_for,
             by_itself: by == SavedBy::Aperio,
+            tells: false,
             carried: self.is_carried(&last.id),
             apart: turned || apart,
             again,
@@ -2288,6 +2307,19 @@ impl<C> Operation<C> {
         self.unsure = false;
         self.outdated = false;
         self.pause = None;
+        // You agreed to the mail of something else than what you are asked about now.
+        self.mail = None;
+    }
+
+    /// Mail would go out with it, which you were not asked about.
+    fn ask_for_mail(&mut self, now: i64) {
+        self.ask(now);
+        self.mail = Some(MailConsent::Asked);
+    }
+
+    /// Whether that is what it asks you.
+    fn asks_for_mail(&self) -> bool {
+        self.state == OperationState::Question && self.mail == Some(MailConsent::Asked)
     }
 
     /// One more failure of its own: it stands back for a while.
@@ -2308,6 +2340,43 @@ impl<C> Operation<C> {
         self.failures = 0;
         self.pause = None;
         self.last_error = None;
+    }
+}
+
+impl<T: Waits> Operation<Change<T>> {
+    /// Who gets mail with it, as its provider has `row` now. `tells`: the guests are to be
+    /// told.
+    fn mailed(&self, c: &Connection, row: &T, tells: bool) -> DbResult<Option<MailTo>> {
+        let Some(change) = &self.change else {
+            return Ok(None);
+        };
+        let edit = (!self.is_deletion()).then(|| change.over(row));
+        T::mailed(c, self, row, edit.as_ref(), tells)
+    }
+}
+
+impl Operations {
+    /// Whether the mail of `op` may go out: you agreed to it in the list, or with the
+    /// save that sends it just now.
+    fn has_word<C>(&self, op: &Operation<C>) -> bool {
+        let agreed = self.agreed.lock().expect("agreed changes poison");
+        op.mail == Some(MailConsent::Given) || agreed.contains_key(&op.id)
+    }
+
+    /// Who gets mail with `op`, now that its provider has `row`, and may only with your
+    /// word, which it does not have yet.
+    fn mails<T: Waits>(
+        &self,
+        c: &Connection,
+        op: &Operation<Change<T>>,
+        row: Option<&T>,
+    ) -> DbResult<Option<MailTo>> {
+        let (waiting, question) = (OperationState::Waiting, OperationState::Question);
+        let goes = [waiting, question].contains(&op.state) && !op.taken_back;
+        match row.filter(|_| goes && !self.has_word(op)) {
+            Some(row) => op.mailed(c, row, op.tells),
+            None => Ok(None),
+        }
     }
 }
 

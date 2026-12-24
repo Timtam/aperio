@@ -16,7 +16,7 @@ use thiserror::Error;
 
 /// The schema version the current code expects. [`run`] applies every
 /// migration up to and including this one.
-pub const CURRENT_SCHEMA_VERSION: u32 = 60;
+pub const CURRENT_SCHEMA_VERSION: u32 = 61;
 
 #[derive(Debug, Error)]
 pub enum MigrationError {
@@ -271,6 +271,10 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         target: 60,
         sql: include_str!("sql/0060_zone_of_the_days.sql"),
+    },
+    Migration {
+        target: 61,
+        sql: include_str!("sql/0061_mail_waits_for_consent.sql"),
     },
 ];
 
@@ -654,6 +658,35 @@ mod tests {
                 "yours account 1 0 - - -",
             ]
         );
+    }
+
+    /// A change that waited before 0061 told nobody, and nobody was asked about mail.
+    #[test]
+    fn migration_0061_keeps_what_waits() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        let tx = conn.transaction().unwrap();
+        for migration in MIGRATIONS.iter().filter(|m| m.target < 61) {
+            tx.execute_batch(migration.sql).unwrap();
+        }
+        tx.commit().unwrap();
+        conn.execute_batch(
+            "INSERT INTO write_operations
+               (id, account_id, kind, list_id, item_id, state, title, version, base_json,
+                fields_json, queued, created_at_ms, changed_at_ms)
+               VALUES ('op', 'a', 'edit_event', 'c', 'e', 'waiting', 'Standup', 1, '{}', '[]',
+                       1, 1, 2);",
+        )
+        .unwrap();
+        conn.execute_batch(include_str!("sql/0061_mail_waits_for_consent.sql"))
+            .unwrap();
+        let kept: (String, i64, Option<String>) = conn
+            .query_row(
+                "SELECT title, tells, mail FROM write_operations",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(kept, ("Standup".to_owned(), 0, None));
     }
 
     /// Migration 0006 collapses the old `deadline_type` enum into the

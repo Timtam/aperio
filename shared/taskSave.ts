@@ -11,6 +11,7 @@ import type {
 } from './types';
 
 import { withDeletionsNotRestored } from './exceptionsLoss';
+import { pendingMailNote } from './pendingChanges';
 import { isProviderOverride } from './recurrence';
 import { type FollowingDeleted, thisAndFutureDeletedKey } from './seriesSplit';
 
@@ -132,6 +133,17 @@ function waitingKey(
   return unconfirmed.some((item) => openOf(item, facts).some(partly)) ? 'partly' : 'unsure';
 }
 
+/** That Aperio asks before `items` go out, as somebody gets mail with one of them; empty
+ *  where it does not, asks already, or they are on their way. */
+function mailNote(items: readonly Item[], facts: WaitingFacts | null, t: Translate): string {
+  const open = items.flatMap((item) => openOf(item, facts));
+  const mails = open.filter((change) => change.mails && change.state === 'waiting');
+  const last = mails.at(-1);
+  if (last == null) return '';
+  const said = items.length > 1 ? t('pendingChanges.mail.before.many') : pendingMailNote(last, t);
+  return ` ${said}`;
+}
+
 async function factsOf(read: () => Promise<WaitingFacts>): Promise<WaitingFacts | null> {
   try {
     return await read();
@@ -163,7 +175,8 @@ export function waitingWords(read: () => Promise<WaitingFacts>) {
       const { account, until: when } = until(t, kept, facts);
       const key = waitingKey(kept, facts, many, account);
       const values = { count: kept.length, account, until: when };
-      return `${sentence} ${t(`pendingChanges.saved.${key}`, values)}`;
+      const waiting = t(`pendingChanges.saved.${key}`, values);
+      return `${sentence} ${waiting}${mailNote(kept, facts, t)}`;
     },
 
     /**
@@ -175,10 +188,12 @@ export function waitingWords(read: () => Promise<WaitingFacts>) {
       if (shown == null) return sentence;
       const title = titleOf(shown);
       if (!isLeaving(shown)) return t('pendingChanges.saved.keptAfterAll', { title });
-      const { until: when } = until(t, [shown], await factsOf(read));
+      const facts = await factsOf(read);
+      const { until: when } = until(t, [shown], facts);
       const one = 'all_day' in shown && isProviderOverride(shown);
       const key = one ? 'occurrenceDeletion' : 'deletion';
-      return t(`pendingChanges.saved.${key}`, { title, until: when });
+      const waiting = t(`pendingChanges.saved.${key}`, { title, until: when });
+      return waiting + mailNote([shown], facts, t);
     },
 
     /**

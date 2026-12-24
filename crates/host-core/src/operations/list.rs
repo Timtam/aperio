@@ -7,9 +7,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use cal_core::account_gate::GateEntry;
+use cal_core::attendee::MailTo;
 use cal_core::contact_diff::ContactField;
 use cal_core::event_change::EventPart;
-use cal_core::operation::{changed, Change, Hold, OperationKind, OperationState, Subject};
+use cal_core::operation::{
+    changed, Change, Hold, MailConsent, OperationKind, OperationState, Subject,
+};
 use cal_core::task_diff::TaskField;
 use cal_core::{Contact, Event, Task, WriteError};
 use chrono::{DateTime, Utc};
@@ -79,6 +82,11 @@ pub struct PendingChange {
     /// It is a question because the account has other settings than when it was
     /// made: what it changes may be something else there.
     pub account_changed: bool,
+    /// Who gets mail from the provider once it goes out, as long as you did not agree
+    /// to that: you are asked before.
+    pub mails: Option<MailTo>,
+    /// It asks you only whether that mail may go out.
+    pub asks_for_mail: bool,
     /// It waits for another change of the same item.
     pub behind_another: bool,
     /// Why it does not go now: what holds its account, or what its own last try met
@@ -319,9 +327,9 @@ impl Operations {
         self.drop_change(id, OperationState::can_discard)
     }
 
-    /// Decide about a change somebody else's stands against: yours is sent over
-    /// what the provider has now, or discarded. `false` where it is no question
-    /// any more, or yours cannot be kept.
+    /// Decide about a change somebody else's stands against, or that mails its guests:
+    /// yours is sent over what the provider has now, or discarded. `false` where it is
+    /// no question any more, or yours cannot be kept.
     pub fn decide(&self, id: &str, keep_mine: bool) -> DbResult<bool> {
         if !keep_mine {
             return self.drop_change(id, |state| state == OperationState::Question);
@@ -344,7 +352,9 @@ impl Operations {
     }
 
     /// Yours counts: the change `op`, which you were asked about, is sent over what
-    /// the provider has now. Whether that is still to be done.
+    /// the provider has now, and with the mail the list named. Whether that is still to
+    /// be done. Asked for the mail alone, you said nothing of what somebody else may
+    /// have changed since.
     fn insist<T: Waits>(
         &self,
         tx: &Connection,
@@ -352,12 +362,20 @@ impl Operations {
         now: i64,
     ) -> DbResult<bool> {
         let row = T::row(tx, &op.account, &op.list, &op.item)?;
-        let mine = op.change.as_ref();
-        let Some(mine) = mine.and_then(|change| change.insisted(row)) else {
-            return Ok(false);
-        };
-        op.set_change(mine);
-        op.made_for = self.account_state(tx, &op.account)?;
+        let made_for = self.account_state(tx, &op.account)?;
+        let only_mail = op.asks_for_mail() && op.made_for == made_for;
+        // Agreed that nobody gets mail any more, it asks again where somebody would.
+        if self.mails(tx, &op, row.as_ref())?.is_some() {
+            op.mail = Some(MailConsent::Given);
+        }
+        if !only_mail {
+            let mine = op.change.as_ref();
+            let Some(mine) = mine.and_then(|change| change.insisted(row)) else {
+                return Ok(false);
+            };
+            op.set_change(mine);
+        }
+        op.made_for = made_for;
         // From here on it is what you want.
         op.by_itself = false;
         op.start_over(now);
@@ -441,6 +459,8 @@ impl Operations {
         let account_changed = op.state == OperationState::Question
             && op.change.is_some()
             && op.made_for != self.account_state(c, &op.account)?;
+        let mails = self.mails(c, &op, row.as_ref())?;
+        let asks_for_mail = op.asks_for_mail() && !account_changed;
         let item_id = row.as_ref().map(|row| row.id().to_owned());
         let theirs = row.filter(|_| op.state == OperationState::Question && !op.kind.creates());
         let what = |change: Change<T>| {
@@ -471,6 +491,8 @@ impl Operations {
             unsure: op.unsure,
             taken_back: op.taken_back,
             account_changed,
+            mails,
+            asks_for_mail,
             behind_another: behind,
             hold: None,
             next_at_ms: None,

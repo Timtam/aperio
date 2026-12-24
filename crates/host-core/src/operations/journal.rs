@@ -1,4 +1,4 @@
-//! The rows of the waiting changes (migrations 0056 to 0059). Every function works
+//! The rows of the waiting changes (migrations 0056 to 0061). Every function works
 //! on the connection it is given, so that reading a change, deciding and writing
 //! it back stay one transaction of the caller's.
 
@@ -8,7 +8,8 @@ use std::time::Duration;
 use cal_core::account_gate::{Family, GateEntry, GateScope};
 use cal_core::event_change::EventChange;
 use cal_core::operation::{
-    hold, Change, ContactChange, Hold, Item, OperationKind, OperationState, Subject, TaskChange,
+    hold, Change, ContactChange, Hold, Item, MailConsent, OperationKind, OperationState, Subject,
+    TaskChange,
 };
 use cal_core::{split_override_id, Contact, Error, Event, Task, WriteError};
 use chrono::{DateTime, Utc};
@@ -226,6 +227,10 @@ pub struct Operation<C = TaskChange> {
     pub taken_back: bool,
     /// Aperio made it by itself, and nothing you wanted is in it.
     pub by_itself: bool,
+    /// You want its guests to be told of it.
+    pub tells: bool,
+    /// Whether mail may go out with it, once you were asked.
+    pub mail: Option<MailConsent>,
     /// The change of the same item that has to arrive first.
     pub after: Option<String>,
     /// Failures in a row that were this change's own.
@@ -263,6 +268,8 @@ impl<C: Kept> Operation<C> {
             outdated: false,
             taken_back: false,
             by_itself: false,
+            tells: false,
+            mail: None,
             after: None,
             failures: 0,
             pause: None,
@@ -303,6 +310,8 @@ impl<C> Operation<C> {
             outdated: self.outdated,
             taken_back: self.taken_back,
             by_itself: self.by_itself,
+            tells: self.tells,
+            mail: self.mail,
             after: self.after,
             failures: self.failures,
             pause: self.pause,
@@ -433,7 +442,7 @@ fn entry(not_before_ms: i64, anchored_at_ms: i64) -> GateEntry {
 const COLUMNS: &str = "id, account_id, list_id, item_id, kind, state, title, version, base_json,
     target_json, fields_json, queued, unsure, outdated, after_id, failures, not_before_ms,
     anchored_at_ms, sent_by, last_error, made_for, account_name, announced, created_at_ms,
-    changed_at_ms, taken_back, by_itself";
+    changed_at_ms, taken_back, by_itself, tells, mail";
 
 /// The changes that match `filter`, the oldest first. One made to something else
 /// than `C` is for is left out by the filter ([`of`]).
@@ -695,7 +704,7 @@ pub(super) fn put<C: Kept>(c: &Connection, op: &Operation<C>) -> DbResult<()> {
             state = ?2, queued = ?3, unsure = ?4, outdated = ?5, after_id = ?6, failures = ?7,
             not_before_ms = ?8, anchored_at_ms = ?9, sent_by = ?10, last_error = ?11,
             made_for = ?12, changed_at_ms = ?13, announced = ?14, taken_back = ?15,
-            by_itself = ?16, item_id = ?17
+            by_itself = ?16, item_id = ?17, tells = ?18, mail = ?19
           WHERE id = ?1",
         params![
             op.id,
@@ -715,6 +724,8 @@ pub(super) fn put<C: Kept>(c: &Connection, op: &Operation<C>) -> DbResult<()> {
             op.taken_back,
             op.by_itself,
             op.item,
+            op.tells,
+            op.mail.map(MailConsent::word),
         ],
     )?;
     let Some(change) = &op.change else {
@@ -744,9 +755,9 @@ pub(super) fn put<C: Kept>(c: &Connection, op: &Operation<C>) -> DbResult<()> {
             (id, account_id, list_id, item_id, kind, state, title, version, base_json,
              target_json, fields_json, queued, unsure, outdated, after_id, failures,
              not_before_ms, anchored_at_ms, sent_by, last_error, made_for, created_at_ms,
-             changed_at_ms, announced, taken_back, by_itself)
+             changed_at_ms, announced, taken_back, by_itself, tells, mail)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
-                 ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)",
+                 ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28)",
         params![
             op.id,
             op.account,
@@ -774,6 +785,8 @@ pub(super) fn put<C: Kept>(c: &Connection, op: &Operation<C>) -> DbResult<()> {
             op.announced,
             op.taken_back,
             op.by_itself,
+            op.tells,
+            op.mail.map(MailConsent::word),
         ],
     )?;
     Ok(())
@@ -1047,6 +1060,7 @@ fn read<C: Kept>(r: &Row<'_>) -> rusqlite::Result<Operation<C>> {
         Some(state) if change.is_some() || !state.is_open() => state,
         _ => OperationState::Question,
     };
+    let consent: Option<String> = r.get(28)?;
     Ok(Operation {
         id: r.get(0)?,
         account: r.get(1)?,
@@ -1071,6 +1085,8 @@ fn read<C: Kept>(r: &Row<'_>) -> rusqlite::Result<Operation<C>> {
         changed_at_ms: r.get(24)?,
         taken_back: r.get(25)?,
         by_itself: r.get(26)?,
+        tells: r.get(27)?,
+        mail: consent.as_deref().and_then(MailConsent::from_word),
     })
 }
 

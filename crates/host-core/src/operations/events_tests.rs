@@ -2,6 +2,7 @@
 //! server that keeps versions.
 
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use adapter_local::SearchFilters;
@@ -44,6 +45,8 @@ struct Diary {
     reads_no_event: bool,
     /// It keeps one reminder, as Exchange, and answers as if it kept all.
     keeps_one_reminder: bool,
+    /// It takes forever to read an event.
+    stalls: AtomicBool,
 }
 
 impl Diary {
@@ -128,6 +131,9 @@ impl CalendarFeature for Diary {
     }
     async fn get_series_rows(&self, master: &Event) -> cal_core::Result<Vec<Event>> {
         self.ask(format!("read {}", master.id));
+        if self.stalls.load(Ordering::Relaxed) {
+            std::future::pending::<()>().await;
+        }
         if self.reads_no_event {
             return Err(Error::Unsupported("no single event".into()));
         }
@@ -145,7 +151,8 @@ impl CalendarFeature for Diary {
     async fn update_event(&self, event: Event) -> cal_core::Result<Event> {
         let guests = event.attendees.len();
         let with = if guests > 0 { ", with a guest" } else { "" };
-        self.ask(format!("save {}{with}", event.title));
+        let told = if event.send_invitations { ", told" } else { "" };
+        self.ask(format!("save {}{with}{told}", event.title));
         assert_eq!(event.pending, None, "never sent");
         let (id, version) = (event.id.clone(), event.etag.clone());
         let fails = matches!(self.writes.lock().unwrap().front(), Some(Answer::Fails(_)));
@@ -167,8 +174,11 @@ impl CalendarFeature for Diary {
         })
     }
     async fn delete_event(&self, event: &ItemRef, tell: bool) -> cal_core::Result<()> {
-        assert!(!tell, "nobody else is in it");
-        self.ask(format!("delete {} in {}", event.id, event.container_id));
+        let told = if tell { ", told" } else { "" };
+        self.ask(format!(
+            "delete {} in {}{told}",
+            event.id, event.container_id
+        ));
         self.write(&event.id, event.version.as_ref(), |rows, at| {
             let id = rows.remove(at).id;
             match cal_core::split_override_id(&id).unwrap() {
@@ -447,6 +457,12 @@ fn guest(row: &mut Event) {
     row.attendees = vec!["guest@example.org".into()];
 }
 
+/// It has a guest, who gets the invitation as a file: such a save never waits.
+fn guest_by_file(row: &mut Event) {
+    guest(row);
+    row.invites_by_file = true;
+}
+
 /// Without a connection the edit is kept and shown, and goes out later over what the
 /// provider has by then. Only the event is read for that, never its calendar.
 #[tokio::test]
@@ -642,8 +658,8 @@ async fn a_waiting_move_stops_at_a_deleted_occurrence() {
     }
 }
 
-/// A meeting does not wait: its guests may be mailed. It was edited over what waits, so
-/// that goes out first, and they hear of the event as it is then.
+/// A meeting invited by file does not wait. It was edited over what waits, so that goes
+/// out first, and its guests hear of the event as it is then.
 #[tokio::test]
 async fn a_meeting_goes_out_after_what_waits() {
     let f = Fixture::new();
@@ -651,7 +667,7 @@ async fn a_meeting_goes_out_after_what_waits() {
     f.saves("Call", from("12T10:00")).await.unwrap();
     f.diary.elsewhere("Call", place("Turin"));
     f.diary.asked();
-    let saved = f.saves("Call", guest).await.unwrap();
+    let saved = f.saves("Call", guest_by_file).await.unwrap();
     assert_eq!(saved.pending, None);
     let asked = ["read Call", "save Call", "save Call, with a guest"];
     assert_eq!(f.diary.asked(), asked);
@@ -679,12 +695,12 @@ async fn nothing_overtakes_what_waits() {
     let host = f.host();
     let occurrence = moved_occurrence().id;
     let slot = at("17T08:00");
-    for write in ["guest", "occurrence", "deletes one", "skip"] {
+    for write in ["by file", "occurrence", "deletes one", "skip"] {
         f.offline();
         f.diary.asked();
         let failed = match write {
-            "guest" => f.saves("Call", guest).await.map(drop),
-            "occurrence" => f.saves(&occurrence, guest).await.map(drop),
+            "by file" => f.saves("Call", guest_by_file).await.map(drop),
+            "occurrence" => f.saves(&occurrence, guest_by_file).await.map(drop),
             "deletes one" => {
                 let gone = delete_event(&host, &occurrence, Some(CAL), false, false);
                 gone.await.map(drop)
@@ -718,7 +734,7 @@ async fn a_meeting_saved_after_its_deletion_stays() {
         f.answers(Answer::Fails(failure));
         let shown = f.deletes("Call").await.unwrap().unwrap();
         f.diary.asked();
-        f.saves_over(shown, guest).await.unwrap();
+        f.saves_over(shown, guest_by_file).await.unwrap();
         // What may have arrived is looked up first.
         let asked = f.diary.asked();
         assert_eq!(asked.last().unwrap(), "save Call, with a guest");
@@ -760,7 +776,7 @@ async fn a_meeting_waits_for_your_decision() {
     f.diary.elsewhere("Call", title("Theirs"));
     f.later().await;
     assert_eq!(f.states(), [OperationState::Question]);
-    let failed = f.saves("Call", guest).await.unwrap_err();
+    let failed = f.saves("Call", guest_by_file).await.unwrap_err();
     assert_eq!(failed.refusal(), Some(WriteRefusal::EarlierChangeWaits));
     assert_eq!(failed.landed(), Landed::Never);
     assert_eq!(f.diary.asked(), [] as [String; 0]);
@@ -814,7 +830,7 @@ async fn nobody_is_invited_to_a_time_you_did_not_see() {
     let shown = f.shown("Call").unwrap();
     f.answers(Answer::Fails(Error::server_refused(403, "read only")));
     f.diary.asked();
-    let failed = f.saves_over(shown, guest).await;
+    let failed = f.saves_over(shown, guest_by_file).await;
     assert!(matches!(failed, Err(Error::Conflict(_))), "{failed:?}");
     assert_eq!(f.diary.asked(), ["read Call", "save Call"]);
     assert_eq!(f.states(), [OperationState::Refused]);
@@ -1074,7 +1090,7 @@ async fn a_meeting_is_saved_over_what_really_stands_there() {
         f.diary.elsewhere("Call", place("Turin"));
         f.diary.asked();
         let saved = f.saves_over(shown, |row| {
-            guest(row);
+            guest_by_file(row);
             if clashes {
                 row.location = Some("Rome".into());
             }
@@ -1184,6 +1200,9 @@ async fn a_save_without_an_answer_is_looked_up() {
         assert_eq!(f.shown("Call").unwrap().title, "Mine");
     }
 }
+
+#[path = "mail_tests.rs"]
+mod mail;
 
 #[path = "occurrences_tests.rs"]
 mod occurrences;

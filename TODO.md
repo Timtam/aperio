@@ -368,8 +368,8 @@ Siehe DESIGN §4.2.
       - [~] Stufe 6: Termine und Kontakte ändern und löschen. Gebaut:
         ein Schreibweg für beide Geräte (6-1), Vorbedingungen (6-2),
         Kontakte warten (6-3), Termine ohne Gäste warten (6-4), einzelne
-        Vorkommen warten (6-5a). Offen: alles mit Mail nach Zustimmung (6-5b),
-        Antworten auf Einladungen (6-5c).
+        Vorkommen warten (6-5a), Besprechungen warten und fragen vor der Post
+        (6-5b). Offen: Antworten auf Einladungen (6-5c).
       - [ ] Stufen 7 bis 10: Anlagen, zusammengesetzte Abläufe im Kern,
         Schrittläufe der Plugins, Meetings und Markierungen.
       - [ ] Ein „ausgelastet“, das ein Plugin in sich schluckt, erreicht

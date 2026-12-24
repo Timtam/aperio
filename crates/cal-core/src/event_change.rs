@@ -205,13 +205,13 @@ impl Item for Event {
 }
 
 /// Whether a save of an event can wait for its provider: a whole event, a whole series
-/// or a single occurrence of one, that has nobody else in it. `row` is the provider's
-/// copy, for an occurrence it has no row of the one its series gives, `edit` what is
-/// saved with the parts that changes (`None`: it is deleted), and `apart` says whether
-/// the series has occurrences of their own, or is to have once they arrived.
+/// or a single occurrence of one. `row` is the provider's copy, for an occurrence it has
+/// no row of the one its series gives, `edit` what is saved with the parts that changes
+/// (`None`: it is deleted), and `apart` says whether the series has occurrences of their
+/// own, or is to have once they arrived. Where mail would go out with it you are asked
+/// first ([`crate::operation::MailConsent`]).
 ///
-/// - A meeting does not: its guests may be mailed, by Aperio's wish or by the server
-///   on its own, and you are to agree to a mail that goes out later.
+/// - A meeting invited by file does not: Aperio offers the file once it is saved.
 /// - Nor does what counts for one write only: the cut of a series, or a loss of changed
 ///   occurrences you agreed to.
 /// - Nor does another time or repeat of a series with changed or deleted occurrences,
@@ -222,18 +222,18 @@ pub fn can_wait(row: &Event, edit: Option<(&Event, &[EventPart])>, apart: bool) 
     let Ok(occurrence) = crate::split_override_id(&row.id) else {
         return false;
     };
-    if has_others(row) {
+    if row.invites_by_file {
         return false;
     }
     let Some((edit, parts)) = edit else {
         return true;
     };
-    let once = edit.send_invitations
-        || edit.truncate_tail_overrides
+    let once = edit.truncate_tail_overrides
         || edit.accepts_exception_loss
         || (edit.occurrence_shift_minutes.is_some() && keeps_occurrences(row, apart));
     let repeats = occurrence.is_some() && edit.recurrence.is_some();
-    !once && !repeats && !has_others(edit) && !moves_kept_occurrences(row, parts, apart)
+    let by_file = edit.invites_by_file;
+    !once && !repeats && !by_file && !moves_kept_occurrences(row, parts, apart)
 }
 
 /// Whether a change of these `parts` moves the series `row` away from under its

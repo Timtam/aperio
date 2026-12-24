@@ -1051,10 +1051,18 @@ anderes inzwischen dasselbe geändert, fragt Aperio dort, was gelten soll. Es
 fragt auch, wenn der Termin inzwischen Teilnehmer hat: Sie könnten durch deine
 Änderung Post bekommen.
 
+**Bekommen Teilnehmer Post**, geht eine wartende Änderung nicht von selbst
+hinaus. Sobald der Anbieter wieder erreichbar ist, fragt Aperio dich in dieser
+Liste, und erst mit **Jetzt senden** oder **Jetzt löschen** geht sie hinaus.
+Genauso ist es, wenn du eine Einladung löschst und der Organisator dadurch deine
+Absage bekommt. Eine Änderung, bei der du **Teilnehmer benachrichtigen**
+ausgeschaltet hast, geht ohne Rückfrage hinaus.
+
 Das hier wartet nicht, sondern sagt gleich, dass es nicht ging:
 
 - ein neuer Termin;
-- ein Termin mit Teilnehmern;
+- ein Termin, zu dem du die Einladungen selbst verschickst;
+- deine Antwort auf eine Einladung;
 - **Diesen und alle folgenden** bei einer Serie;
 - eine andere Zeit oder Wiederholung für eine Serie, aus der einzelne Termine
   geändert oder gelöscht sind;

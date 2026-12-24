@@ -8,7 +8,8 @@
 //! that failed may have landed in part (decision 277).
 //!
 //! Where the surface can show it, a change or a deletion of a whole event that its
-//! provider cannot take now waits ([`Operations`]). One that cannot wait
+//! provider cannot take now waits ([`Operations`]), and where its guests would get mail
+//! you are asked before it goes out. One that cannot wait
 //! ([`cal_core::event_change::can_wait`]) was made over those that do, so they go out
 //! first: no guest hears of a time that is about to change.
 
@@ -32,7 +33,7 @@ use crate::event_log::EventLogWriter;
 use crate::event_versions;
 use crate::event_write::{self, EventWriteTicket};
 use crate::invitation_mail::provider_may_cancel;
-use crate::operations::{ItemBegun, ItemSent, Operations, Turn};
+use crate::operations::{ItemBegun, ItemSent, Operations, Shown, Turn};
 use crate::registry::{calendar_not_routable, AdapterRegistry, LOCAL_ID};
 use crate::write_notice::WriteNotice;
 
@@ -130,19 +131,19 @@ impl<'a> EventWriteHost<'a> {
     }
 
     /// Whether the save `next` of the event `id` waits, is sent now and may wait where
-    /// that fails, or is sent as ever. The phone's own calendar is at hand at any time,
-    /// so nothing waits for it.
+    /// that fails, or is sent as ever. `tells`: its guests are to be told. The phone's own
+    /// calendar is at hand at any time, so nothing waits for it.
     fn begin(
         &self,
         account: &str,
         (calendar, id): (&str, &str),
-        next: Next<Event>,
+        (next, tells): (Next<Event>, bool),
         before: Option<&Event>,
         may_wait: bool,
     ) -> cal_core::Result<ItemBegun<Event>> {
         let operations = self.operations;
         if may_wait && !operations.is_device_account(account) {
-            return operations.begin_item(account, calendar, id, next, before);
+            return operations.begin_item(account, calendar, id, next, before, tells);
         }
         Ok(ItemBegun::Goes {
             sent: operations.item_outside::<Event>(account, calendar, id),
@@ -219,6 +220,34 @@ impl<'a> EventWriteHost<'a> {
     fn kept(&self, calendar: &str) {
         self.notice.external_calendar_written(calendar);
         self.notice.changed();
+    }
+
+    /// A save of the event `id` was kept behind what waits of it, or as the account is
+    /// held, and waits as the change of `kept`: the event as it is shown from here on,
+    /// `None` where it is gone. One that mails its guests goes out with that at once,
+    /// where it can (`tells`: they are to be told; [`Operations::send_with_mail`]).
+    async fn waits_or_mails(
+        &self,
+        account: &str,
+        (calendar, id): (&str, &str),
+        (shown, change): Shown<Event>,
+        tells: bool,
+    ) -> cal_core::Result<Option<Event>> {
+        self.kept(calendar);
+        let (operations, it) = (self.operations, (account, calendar, id));
+        let sent = match &change {
+            Some(change) => {
+                operations
+                    .send_with_mail::<Event>(it, change, tells)
+                    .await?
+            }
+            None => false,
+        };
+        if !sent {
+            return Ok(Some(*shown));
+        }
+        let now = self.cache.held_and_shown(account, calendar, id);
+        Ok(now.map_err(unread)?.map(|(_, shown)| shown))
     }
 
     /// The write `sent` failed with `err`: the event as it is shown, where it waits
@@ -417,13 +446,16 @@ async fn save_at_provider(
     // would offer a copy that cannot be found.
     let (calendar, id) = (event.calendar_id.clone(), event.id.clone());
     let mut turn = host.turn(account, &id).await;
-    let next = Next::Edit(Box::new(event.clone()));
+    let next = (Next::Edit(Box::new(event.clone())), event.send_invitations);
     let seen = before.clone().map(|before| as_named(before, &id));
     let begun = host.begin(account, (&calendar, &id), next, seen.as_ref(), may_wait)?;
     let sent = match begun {
-        ItemBegun::Waits(shown) => {
-            host.kept(&calendar);
-            return Ok(*shown);
+        ItemBegun::Waits(kept) => {
+            drop(turn);
+            let (it, tells) = ((calendar.as_str(), id.as_str()), event.send_invitations);
+            let shown = kept.0.clone();
+            let now = host.waits_or_mails(account, it, kept, tells).await?;
+            return Ok(now.unwrap_or(*shown));
         }
         ItemBegun::Goes { sent, edit } => {
             if let Some((made, row)) = edit.map(|edit| *edit) {
@@ -669,11 +701,13 @@ pub async fn delete_event(
         Some(calendar) => {
             let ext = host.external(&account, calendar)?;
             let mut turn = host.turn(&account, id).await;
-            let begun = host.begin(&account, (calendar, id), Next::Delete, None, may_wait)?;
+            let next = (Next::Delete, send_cancellations);
+            let begun = host.begin(&account, (calendar, id), next, None, may_wait)?;
             let sent = match begun {
-                ItemBegun::Waits(shown) => {
-                    host.kept(calendar);
-                    return Ok(Some(*shown));
+                ItemBegun::Waits(kept) => {
+                    drop(turn);
+                    let (it, tells) = ((calendar, id), send_cancellations);
+                    return host.waits_or_mails(&account, it, kept, tells).await;
                 }
                 ItemBegun::Goes { sent, .. } => sent,
             };

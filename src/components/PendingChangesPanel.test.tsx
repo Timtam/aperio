@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import type { PendingAccount, PendingChange, PendingChanges, Task } from '@aperio/shared';
-import { aChange, aContact, anEdit, anEvent, aTask } from '../testing/pendingChanges';
+import { aChange, aContact, anEdit, anEvent, anEventEdit, aTask } from '../testing/pendingChanges';
 
 /** The page of the pending changes: what its list says, what its buttons do,
  *  and where the focus goes when the list changes under it. */
@@ -321,6 +321,19 @@ describe('PendingChangesPanel', () => {
       await screen.findByText(/^Aperio findet „Milch kaufen“ beim Anbieter nicht/),
     ).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Meine Änderung senden' })).toBeNull();
+  });
+
+  it('asks whether the guests may get mail, to send it or to give it up', async () => {
+    const what = anEventEdit({ can_keep_mine: true });
+    const asks = { state: 'question', mails: 'guests', asks_for_mail: true } as const;
+    host.list = listOf(aChange({ kind: 'edit_event', what, ...asks }));
+    render(<PendingChangesPanel />);
+    await listbox();
+    expect(screen.getByText(/^Die Teilnehmer von „Zahnarzt“ bekommen Post/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Stand des Anbieters behalten' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Verwerfen' })).toBeTruthy();
+    await press('Jetzt senden');
+    expect(host.calls).toEqual([['decide', 'change-1', true]]);
   });
 
   it('opens the task as it stands now', async () => {

@@ -406,18 +406,17 @@ async fn an_occurrence_of_what_became_a_meeting_is_a_question() {
     assert_eq!(f.later().await, ["read Standup"]);
     assert_eq!(f.states(), [OperationState::Question]);
 
-    // From then on none of them waits.
-    let f = Fixture::with(Diary::default(), &[]);
+    assert!(!f.listed()[0].asks_for_mail, "somebody else changed it");
+
+    // One that was a meeting when you changed it asks for the mail alone.
+    let f = Fixture::new();
     f.diary.elsewhere("Standup", guest);
-    let row = f.diary.row("Standup").unwrap();
-    f.store
-        .db
-        .with_tx(|tx| put_event(tx, ACC, CAL, &row))
-        .unwrap();
+    f.reads("Standup");
     f.offline();
-    let failed = f.saves_one(TENTH, title("Mine")).await.unwrap_err();
-    assert_eq!(failed.landed(), Landed::Never);
-    assert!(f.listed().is_empty());
+    f.saves_one(TENTH, title("Mine")).await.unwrap();
+    assert_eq!(f.later().await, ["read Standup"]);
+    assert_eq!(f.states(), [OperationState::Question]);
+    assert!(f.listed()[0].asks_for_mail);
 }
 
 /// A series moved or copied elsewhere takes along what waits of its occurrences: a

@@ -233,8 +233,8 @@ pub fn drop_unserved_caches(
 }
 
 pub(crate) use event_rows::{
-    drop_event, event_key, event_row, has_occurrences_apart, names_the_same, put_event,
-    respell_events, series_of,
+    drop_event, event_key, event_row, has_occurrences_apart, names_the_same, occurrences_apart,
+    put_event, respell_events, series_of,
 };
 pub(crate) use observer::tell_refreshed;
 pub use observer::{CacheObserver, CacheRefreshStatus, FailingAccount, PassOutcome};
@@ -3305,6 +3305,14 @@ fn mark_refreshed(
         params![account, scope.as_str(), container, now],
     )?;
     Ok(())
+}
+
+/// The calendar `id` as its account last listed it.
+pub(crate) fn calendar_row(c: &Connection, account: &str, id: &str) -> DbResult<Option<Calendar>> {
+    let mut stmt =
+        c.prepare_cached("SELECT payload FROM cache_calendars WHERE account_id = ?1 AND id = ?2")?;
+    let rows = stmt.query_map(params![account, id], |r| r.get::<_, String>(0))?;
+    Ok(rows_to_structs(rows, "cache_calendars")?.pop())
 }
 
 fn rows_to_structs<T, F>(rows: rusqlite::MappedRows<'_, F>, table: &str) -> DbResult<Vec<T>>

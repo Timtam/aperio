@@ -365,6 +365,49 @@ describe('where a change stands', () => {
     }
   });
 
+  it('says beforehand that it asks because somebody gets mail', () => {
+    const waits = (over: Partial<PendingChange>) =>
+      pendingStateText(aChange({ kind: 'edit_event', ...over }), google(), words);
+    const plain = waits({});
+    expect(waits({ mails: 'guests' })).toBe(
+      `${plain} Bevor Aperio die Änderung sendet, fragt es dich, ` +
+        'denn die Teilnehmer bekommen dazu Post.',
+    );
+    expect(waits({ kind: 'delete_event', mails: 'guests' })).toContain('bekommen dann eine Absage.');
+    expect(waits({ kind: 'delete_event', mails: 'organizer' })).toContain('bekommt dann deine Absage.');
+    // One that is on its way is not asked about any more.
+    expect(waits({ state: 'sending', mails: 'guests' })).toBe(waits({ state: 'sending' }));
+  });
+
+  it('asks whether the mail may go out, and who gets it', () => {
+    const asks = (over: Partial<PendingChange>) => {
+      const change = { kind: 'edit_event', state: 'question', mails: 'guests', ...over } as const;
+      return pendingStateText(aChange(change), google(), words);
+    };
+    const mail = { asks_for_mail: true };
+    expect(asks(mail)).toBe(
+      'Die Teilnehmer von „Zahnarzt“ bekommen Post, wenn deine Änderung hinausgeht. ' +
+        'Soll Aperio sie jetzt senden?',
+    );
+    expect(asks({ ...mail, kind: 'delete_event' })).toMatch(/^Die Teilnehmer von .* eine Absage/);
+    expect(asks({ ...mail, kind: 'delete_event', mails: 'organizer' })).toMatch(/^Der Organisator/);
+    // Whoever would have got it is not in it any more.
+    const nobody = { ...mail, mails: null, what: anEventEdit({ theirs: anEvent() }) };
+    expect(asks(nobody)).toMatch(/^Deine Änderung .* niemand mehr .* jetzt senden\?$/);
+    expect(asks({ ...nobody, kind: 'delete_event' })).toMatch(/ jetzt löschen\?$/);
+    // Somebody else changed it as well: that is the question, the mail goes with your answer.
+    const theirs = anEvent({ title: 'Zahnärztin' });
+    const kept = anEventEdit({ theirs, their_fields: ['title'], can_keep_mine: true });
+    const both = asks({ what: kept });
+    expect(both).toMatch(/Was soll gelten\? Sendest du deine Änderung, bekommen die Teilnehmer Post\.$/);
+    const cannot = anEventEdit({ theirs, their_fields: ['title'] });
+    expect(asks({ what: cannot })).toMatch(/Was soll gelten\?$/);
+    // Who was invited since is told of the mail with their names, once.
+    const invited = anEvent({ attendees: ['ada@example.com'] });
+    const what = anEventEdit({ theirs: invited, their_fields: ['attendees'], can_keep_mine: true });
+    expect(asks({ what })).toMatch(/benachrichtigen\. Was soll gelten\?$/);
+  });
+
   it('says why yours cannot be kept, unless the question does', () => {
     const why = (over: Partial<PendingChange>) =>
       pendingCannotKeep(aChange({ state: 'question', ...over }), words);
@@ -458,6 +501,14 @@ describe('an entry of the list', () => {
     expect(can({ state: 'question' })).toEqual(['decide', 'open']);
     expect(can({ state: 'question', what: anEdit({ can_keep_mine: true }) })).toEqual([
       'decide',
+      'keepMine',
+      'open',
+    ]);
+    // Asked for the mail alone: send it or give it up.
+    const mail = { mails: 'guests', asks_for_mail: true } as const;
+    const what = anEventEdit({ can_keep_mine: true });
+    expect(can({ kind: 'edit_event', state: 'question', what, ...mail })).toEqual([
+      'discard',
       'keepMine',
       'open',
     ]);
@@ -805,6 +856,18 @@ describe('what the buttons say', () => {
     expect(choices('delete_contact')).toEqual(choices('delete_task'));
     expect(choices('edit_event')).toEqual(choices('edit_task'));
     expect(choices('delete_event')).toEqual(choices('delete_task'));
+  });
+
+  it('names what goes out with the mail it asks for', () => {
+    for (const [language, send, remove] of [
+      ['de', 'Jetzt senden', 'Jetzt löschen'],
+      ['en', 'Send now', 'Delete now'],
+    ] as const) {
+      const say = i18n.getFixedT(language) as PendingWords['t'];
+      const mine = (kind: PendingChange['kind']) =>
+        pendingChoices(aChange({ kind, mails: 'guests', asks_for_mail: true }), say).mine;
+      expect([mine('edit_event'), mine('delete_event')]).toEqual([send, remove]);
+    }
   });
 
   it('says where a change stands after you sent it, or that it is gone', () => {
