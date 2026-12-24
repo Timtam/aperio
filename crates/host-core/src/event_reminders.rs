@@ -7,9 +7,9 @@
 //! calendar. The scheduler folds them in beside the event's own reminders
 //! (see [`crate::reminders::effective_reminders`]).
 //!
-//! Writes travel — the command layer emits `SyncEvent::EventLocalRemindersSet`
-//! after calling [`EventRemindersRepo::set`], the way the event-group commands
-//! do. Repairs do NOT: see [`EventRemindersRepo::heal`].
+//! Writes travel: [`crate::event_links::EventLinks`] tells the other devices
+//! (`SyncEvent::EventLocalRemindersSet`) what it writes here, as it does for a
+//! group. Repairs do NOT: see [`EventRemindersRepo::heal`].
 
 use cal_core::{EventLocalReminders, Reminder};
 use rusqlite::{params, OptionalExtension};
@@ -288,9 +288,8 @@ impl<'a> EventRemindersRepo<'a> {
         };
         // A key retired on purpose (empty and unsigned, see `retire`) holds
         // nothing of the event's any more: its reminders live on under the id
-        // the event has now. Moving it would put an empty list at the target
-        // and keep the caller from looking under that id (TODO A9,
-        // 2026-11-28).
+        // the event has now. Moving it would put an empty list at the target,
+        // over the one that comes from there (TODO A9, 2026-11-28).
         if row.reminders.is_empty() && row.title.is_empty() && row.starts_at.is_empty() {
             return Ok(None);
         }
@@ -480,8 +479,8 @@ mod tests {
     }
 
     /// A key retired on purpose holds nothing of the event's any more: a move
-    /// from it moves nothing, so the caller looks under the id the event has
-    /// now (TODO A9, 2026-11-28).
+    /// from it moves nothing, and never empties what comes from the id the event
+    /// has now (TODO A9, 2026-11-28).
     #[test]
     fn relocating_a_retired_key_moves_nothing() {
         let db = db();

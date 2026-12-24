@@ -385,10 +385,11 @@ Siehe DESIGN §4.2.
         Namen der Zugewiesenen. Mit Stufe 4 sollen sie ihre Zeit melden
         (DESIGN-write-operations.md §9.4.5a, 1b-1b).
       - [ ] Je Schreibart eine Funktion in `host-core` (Voraussetzung des
-        Planers, §9.4.1): Aufgaben anlegen, Termine, Kontakte. Heute hat
-        jede davon einen Desktop-Befehl und eine eigene Kopie in `cal-ffi`
-        (etwa `create_task`). Jede Art kommt mit der Stufe, die sie zuerst
-        braucht. Aufgaben ändern (2-1) und löschen (4-2) sind erledigt.
+        Planers, §9.4.1): Aufgaben und Termine anlegen. Beide haben heute
+        einen Desktop-Befehl und eine eigene Kopie in `cal-ffi` (etwa
+        `create_task`) und kommen mit Stufe 7. Aufgaben ändern (2-1) und
+        löschen (4-2), Termine ändern und löschen und alles, was an einem
+        Kontakt geschrieben wird (6-1), sind erledigt.
     - [ ] **Warten auch beim Ändern an Ort und Stelle** (aus 265): Ändert ein
       Speichern Beginn, Zone oder Muster einer ganzen Exchange-Serie, löscht
       `restore_deletions` (253) danach jede Löschung einzeln, ohne Uhr und ohne

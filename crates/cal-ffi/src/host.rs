@@ -54,8 +54,10 @@ use host_core::contact_sync::{ContactSyncCore, ContactSyncObserver, ContactsSync
 use host_core::db::SharedConn;
 // The container row shapes are declared once, in host-core, so the desktop and
 // this bridge cannot answer with different fields.
-use host_core::event_groups::{EventGroupsError, EventGroupsRepo, NewMember, Removal, Ungrouped};
+use host_core::contact_save;
+use host_core::event_groups::{EventGroupsError, EventGroupsRepo, NewMember, Removal};
 use host_core::event_log::OnboardingService;
+use host_core::event_save::{self, EventSave};
 use host_core::meetings::{
     attendee_addresses, meeting_guests, should_provider_announce_removal, should_provider_notify,
     MeetingsRepo,
@@ -68,6 +70,7 @@ use host_core::sync::build_orchestrator;
 use host_core::sync_log::{SyncLogCounters, SyncLogRepo, SyncTrigger};
 use host_core::user_prefs::UserPrefsRepo;
 use host_core::wire::{CalendarRow, ContactListRow};
+use host_core::write_notice::NoNotice;
 use host_core::DbHandle;
 use plugin_core::manifest::RecurrenceCapabilities;
 use plugin_core::shim::FfiSyncAdapter;
@@ -1035,15 +1038,6 @@ impl Host {
     /// [`Host::list_calendars_json`] / [`Host::create_calendar_json`] prime —
     /// callers list calendars before event ops (the desktop invariant).
     fn route(&self, calendar_id: &str) -> Result<Option<Arc<dyn CalendarFeature>>, StoreError> {
-        self.calendar_route(calendar_id).map_err(map_store_err)
-    }
-
-    /// [`Self::route`] with the core's error, for a save that hands its
-    /// error on as the core holds it (`save_event`).
-    fn calendar_route(
-        &self,
-        calendar_id: &str,
-    ) -> cal_core::Result<Option<Arc<dyn CalendarFeature>>> {
         let account = self
             .registry
             .account_for_calendar(calendar_id)
@@ -1055,22 +1049,8 @@ impl Host {
                 .calendar_adapter(&account)
                 .map(Some)
                 .ok_or_else(|| host_core::registry::calendar_not_routable(calendar_id))
+                .map_err(map_store_err)
         }
-    }
-
-    /// Whether `calendar_id` belongs to the local account (an unknown id is
-    /// treated as local, matching `route`). Drives the append-to-event-log
-    /// decision: only LOCAL mutations are logged for sync; external accounts
-    /// self-sync via their provider.
-    /// Whether `a` and `b` belong to different accounts (the local one
-    /// counting as one).
-    fn other_account(&self, a: &str, b: &str) -> bool {
-        let account = |calendar: &str| {
-            self.registry
-                .account_for_calendar(calendar)
-                .unwrap_or_else(|| LOCAL_ID.to_string())
-        };
-        account(a) != account(b)
     }
 
     /// Whether a new series in this calendar brings its changed occurrences.
@@ -1083,6 +1063,10 @@ impl Host {
         )
     }
 
+    /// Whether `calendar_id` belongs to the local account (an unknown id is
+    /// treated as local, matching `route`). Drives the append-to-event-log
+    /// decision: only LOCAL mutations are logged for sync; external accounts
+    /// self-sync via their provider.
     fn is_local_calendar(&self, calendar_id: &str) -> bool {
         self.registry
             .account_for_calendar(calendar_id)
@@ -1111,8 +1095,39 @@ impl Host {
             cache: &self.cache,
             event_log: &self.writer,
             operations: &self.operations,
-            notice: &host_core::task_write::NoNotice,
+            notice: &NoNotice,
         }
+    }
+
+    /// What the shared event writes need ([`Self::task_writes`] on the notice).
+    fn event_writes(&self) -> event_save::EventWriteHost<'_> {
+        event_save::EventWriteHost {
+            local: &self.adapter,
+            registry: &self.registry,
+            cache: &self.cache,
+            db: &self.db,
+            plugins: &self.plugin_manager,
+            event_log: &self.writer,
+            notice: &NoNotice,
+        }
+    }
+
+    /// What the shared contact writes need.
+    fn contact_writes(&self) -> contact_save::ContactWriteHost<'_> {
+        contact_save::ContactWriteHost {
+            local: &self.adapter,
+            registry: &self.registry,
+            cache: &self.cache,
+            coord: &self.coord,
+            runtime: self.runtime.handle().clone(),
+            observer: self.observer(),
+            notice: &NoNotice,
+        }
+    }
+
+    /// An event's group and private reminders (`host_core::event_links`).
+    fn event_links(&self) -> host_core::event_links::EventLinks<'_> {
+        host_core::event_links::EventLinks::new(&self.db, &self.writer)
     }
 
     /// The cache observer as the `dyn CacheObserver` the SWR spawns + the
@@ -1216,19 +1231,6 @@ impl Host {
         let _ = self
             .cache
             .write_through_section_removal(&account, list_id, id);
-    }
-
-    /// Invalidate the contacts snapshot for `list_id` after a contact mutation,
-    /// so the next read sees it as cold and re-fetches. A no-op for the local
-    /// account (no cache row). Mirrors `invalidate_events_cache`.
-    fn invalidate_contacts_cache(&self, list_id: &str) {
-        let account = self
-            .registry
-            .account_for_contact_list(list_id)
-            .unwrap_or_else(|| LOCAL_ID.to_string());
-        let _ = self
-            .cache
-            .invalidate(&account, SyncScope::Contacts, list_id);
     }
 
     /// Invalidate an account's CALENDAR-listing snapshot after an external
@@ -2734,17 +2736,8 @@ impl Host {
     /// local-only `delete_calendar`.
     pub fn delete_calendar(&self, id: String) -> Result<(), StoreError> {
         self.adapter.delete_calendar(&id).map_err(map_store_err)?;
-        // The calendar's events went with it, so no group can go on counting
-        // them.
-        self.forget_calendar_groupings(&id);
-        // Nor can a private reminder name one of them. Local and unannounced:
-        // the calendar's deletion is what travels, and every device that
-        // applies it clears its own rows from the same evidence.
-        if let Err(err) = host_core::event_reminders::EventRemindersRepo::new(&self.db.shared())
-            .forget_calendar(&id)
-        {
-            tracing::warn!(calendar_id = %id, ?err, "couldn't drop the calendar's private reminders");
-        }
+        // The calendar's events went with it.
+        self.event_links().forget_calendar(&id);
         self.writer
             .append(SyncEvent::CalendarDeleted(IdPayload { id }));
         Ok(())
@@ -2938,19 +2931,10 @@ impl Host {
         to_json(&created)
     }
 
-    /// Update an event; `previous_calendar_id` (the calendar the editor loaded
-    /// the event FROM) lets the bridge detect a cross-calendar MOVE — the
-    /// editor's calendar picker doubles as a move gesture. Returns the resulting
-    /// `Event` as JSON. Mirrors the desktop `update_event`.
-    ///
-    /// A move to an EXTERNAL target can't be a plain in-place PUT: it would PUT
-    /// to a resource that doesn't exist on the target while carrying the source's
-    /// ETag in If-Match, which a provider like iCloud rejects with 412 (the
-    /// precondition can never be met) — the move would silently fail. So a move
-    /// reduces to create-on-target + best-effort-delete-from-source, creating
-    /// FIRST so a half-failed move leaves a recoverable duplicate rather than an
-    /// empty hole. A local↔local move stays a single SQL `UPDATE` on the
-    /// `calendar_id` column.
+    /// Save an edited event; `previous_calendar_id` (the calendar the editor
+    /// loaded it FROM) says that the save is a move where it differs from the
+    /// event's. Returns the resulting `Event` as JSON. The desktop's
+    /// `update_event`; both go through `host_core::event_save::update_event`.
     pub fn update_event_json(
         &self,
         event_json: String,
@@ -2958,97 +2942,44 @@ impl Host {
     ) -> Result<String, StoreError> {
         let UpdateEventRequest {
             event,
-            changed_occurrences: changed,
+            changed_occurrences,
         } = from_json("event", &event_json)?;
-        host_core::event_write::guard_changed_occurrences(
-            event.recurrence.as_ref(),
-            &changed,
-            || self.takes_changed_occurrences(&event.calendar_id),
-        )
-        .map_err(map_store_err)?;
+        let save = EventSave {
+            event,
+            previous_calendar_id,
+            changed_occurrences,
+        };
         let saved = self
-            .save_event(event, previous_calendar_id, changed)
-            .map_err(map_store_err)?;
-        to_json(&saved)
+            .runtime
+            .block_on(event_save::update_event(&self.event_writes(), save));
+        to_json(&saved.map_err(map_store_err)?)
     }
 
-    /// Delete an event. `calendar_id` is routing-only (dropped before the
-    /// adapter call); omitted → assume local (desktop back-compat).
-    /// `send_cancellations` (external only) defaults to false; local has no
-    /// attendees so it never sends. Mirrors the desktop `delete_event`.
+    /// Delete an event; `calendar_id` omitted → local (desktop back-compat).
+    /// `send_cancellations` is the organizer's choice to tell the guests, off
+    /// where it is omitted. The desktop's `delete_event`; both go through
+    /// `host_core::event_save::delete_event`.
     pub fn delete_event(
         &self,
         id: String,
         calendar_id: Option<String>,
         send_cancellations: Option<bool>,
     ) -> Result<(), StoreError> {
-        let send = send_cancellations.unwrap_or(false);
-        // A meeting invited by file is never cancelled by its provider:
-        // Aperio offers its own cancellation (stage 7; review round 6).
-        let send = match calendar_id.as_deref() {
-            Some(cid) => match self.registry.account_for_calendar(cid) {
-                Some(account) => host_core::invitation_mail::provider_may_cancel(
-                    &self.cache,
-                    &account,
-                    cid,
-                    &id,
-                    send,
-                ),
-                None => send,
-            },
-            None => send,
-        };
-        // Omitted calendar_id → assume local (desktop back-compat).
-        let is_local = calendar_id
-            .as_deref()
-            .is_none_or(|cid| self.is_local_calendar(cid));
-        self.runtime
-            .block_on(async {
-                let route = match calendar_id.as_deref() {
-                    Some(cid) => self.route(cid)?,
-                    None => None,
-                };
-                match route {
-                    None => self
-                        .adapter
-                        .delete_event(&id, false)
-                        .await
-                        .map_err(map_store_err),
-                    Some(ext) => ext.delete_event(&id, send).await.map_err(map_store_err),
-                }
-            })
-            .inspect_err(|_| {
-                // A delete that failed may have landed in part — a calendar
-                // walk that lost an answer, a meeting cancelled before its
-                // DELETE failed (decision 277): the next read asks the
-                // provider what it holds. Mirrors the desktop.
-                if let Some(cid) = calendar_id.as_deref() {
-                    self.invalidate_events_cache(cid);
-                }
-            })?;
-        if is_local {
-            self.writer
-                .append(SyncEvent::EventDeleted(IdPayload { id: id.clone() }));
-        }
-        if let Some(cid) = calendar_id.as_deref() {
-            self.forget_event_grouping(cid, &id);
-            // A private reminder cannot go on naming an appointment that is
-            // gone — and an orphan is not inert: the scan's repair would
-            // re-point it at the one event sharing its title and start. On
-            // every device, so the retirement travels.
-            self.forget_event_local_reminders(cid, &id);
-            self.invalidate_events_cache(cid);
-        }
-        Ok(())
+        let deleted = self.runtime.block_on(event_save::delete_event(
+            &self.event_writes(),
+            &id,
+            calendar_id.as_deref(),
+            send_cancellations.unwrap_or(false),
+        ));
+        deleted.map_err(map_store_err)
     }
 
     /// Append one occurrence's date to a recurring event's EXDATE list so the
     /// expansion engine skips it — the "delete / edit THIS occurrence only" flow
     /// (the master row's start/title/… are untouched). `occurrence` is the
     /// occurrence's RFC-3339 instant; `calendar_id` routes (a calendar no
-    /// account claims is local). A LOCAL event re-reads + logs EventUpdated so
-    /// the exclusion syncs; an external event self-syncs via the provider.
-    /// Mirrors the desktop `add_event_exdate` (minus its scheduler bits).
+    /// account claims is local). The desktop's `add_event_exdate`; both go
+    /// through `host_core::event_save::skip_occurrence`.
     pub fn add_event_exdate_json(
         &self,
         id: String,
@@ -3062,48 +2993,14 @@ impl Host {
                 detail: format!("not an RFC-3339 instant: {e}"),
             })?
             .with_timezone(&chrono::Utc);
-        match self.route(&calendar_id)? {
-            None => {
-                // LocalAdapter's sync inherent add_event_exdate rewrites the
-                // master row's recurrence.exceptions; re-read + log so it syncs.
-                self.adapter
-                    .add_event_exdate(&id, occ)
-                    .map_err(map_store_err)?;
-                if let Ok(Some(refreshed)) = self.adapter.get_event_by_id(&id) {
-                    if let Ok(fields) = serde_json::to_value(&refreshed) {
-                        self.writer.append(SyncEvent::EventUpdated(EventPayload {
-                            id: id.clone(),
-                            fields,
-                        }));
-                    }
-                }
-            }
-            Some(ext) => {
-                // `send_cancellations` = the organizer chose "cancel this
-                // occurrence + notify attendees" (vs a silent local skip).
-                // Never for a series invited by file (review round 6).
-                let send_cancellations = match self.registry.account_for_calendar(&calendar_id) {
-                    Some(account) => host_core::invitation_mail::provider_may_cancel(
-                        &self.cache,
-                        &account,
-                        &calendar_id,
-                        &id,
-                        send_cancellations,
-                    ),
-                    None => send_cancellations,
-                };
-                self.runtime
-                    .block_on(async { ext.add_event_exdate(&id, occ, send_cancellations).await })
-                    .map_err(map_store_err)
-                    .inspect_err(|_| {
-                        // A skip whose answer was lost may have landed
-                        // (decision 277): the next read asks the provider.
-                        self.invalidate_events_cache(&calendar_id);
-                    })?;
-            }
-        }
-        self.invalidate_events_cache(&calendar_id);
-        Ok(())
+        let skipped = self.runtime.block_on(event_save::skip_occurrence(
+            &self.event_writes(),
+            &id,
+            occ,
+            &calendar_id,
+            send_cancellations,
+        ));
+        skipped.map_err(map_store_err)
     }
 
     // ── Tasks / lists / sections (JSON bridge, sync-logged) ───────────────────
@@ -5196,7 +5093,7 @@ impl Host {
     /// the number of accounts the invalidate succeeded against — partial success
     /// is the right outcome when one account's server is unreachable. Per-adapter
     /// errors are swallowed (cal-ffi has no logger), mirroring the desktop body
-    /// minus the warn. Distinct from the per-list SWR `invalidate_contacts_cache`.
+    /// minus the warn.
     pub fn clear_contacts_cache(&self) -> Result<u32, StoreError> {
         let succeeded = self.runtime.block_on(async {
             let mut n = 0u32;
@@ -6266,69 +6163,38 @@ impl Host {
                 starts_at: m.starts_at,
             })
             .collect();
-        let shared = self.db.shared();
-        let grouped = EventGroupsRepo::new(&shared)
-            .group(&members)
-            .map_err(map_group_err)?;
-        self.emit_event_group(&grouped.group);
-        // The refusals this took back have to travel too: a clearing that
-        // stays on this device is a mark the others still hold — and they
-        // would use it to break the very group just made.
-        self.emit_declines(&grouped.cleared);
-        to_json(&grouped.group)
+        to_json(&self.event_links().group(&members).map_err(map_group_err)?)
     }
 
     /// Take one event out of its group. Returns the group as it stands
     /// afterwards, or `None` when the removal dissolved it (fewer than two
     /// members left) or the event was not grouped at all.
     ///
-    /// `bookkeeping` says this is NOT the user taking something out — see
-    /// `Removal`. The series carry sets it, because a copy it takes out is on
-    /// its way straight back into the new group.
+    /// `bookkeeping` says this is NOT the user taking something out
+    /// (`EventLinks::ungroup`).
     pub fn ungroup_event_json(
         &self,
         calendar_id: String,
         event_id: String,
         bookkeeping: bool,
     ) -> Result<Option<String>, StoreError> {
-        let shared = self.db.shared();
         let removal = if bookkeeping {
             Removal::Bookkeeping
         } else {
             Removal::ByUser
         };
-        let outcome = EventGroupsRepo::new(&shared)
+        self.event_links()
             .ungroup(&calendar_id, &event_id, removal)
-            .map_err(map_group_err)?;
-        match outcome {
-            Some(Ungrouped::Remains { group, declines }) => {
-                self.emit_event_group(&group);
-                self.emit_declines(&declines);
-                Ok(Some(to_json(&group)?))
-            }
-            Some(Ungrouped::Dissolved { group_id, declines }) => {
-                self.writer
-                    .append(SyncEvent::EventGroupDissolved(IdPayload { id: group_id }));
-                self.emit_declines(&declines);
-                Ok(None)
-            }
-            // Not grouped: nothing happened, so nothing is told.
-            None => Ok(None),
-        }
+            .map_err(map_group_err)?
+            .map(|group| to_json(&group))
+            .transpose()
     }
 
     /// Dissolve a whole group. The events themselves are untouched.
     pub fn dissolve_event_group(&self, group_id: String) -> Result<(), StoreError> {
-        let shared = self.db.shared();
-        if let Some(declines) = EventGroupsRepo::new(&shared)
+        self.event_links()
             .dissolve(&group_id)
-            .map_err(map_group_err)?
-        {
-            self.writer
-                .append(SyncEvent::EventGroupDissolved(IdPayload { id: group_id }));
-            self.emit_declines(&declines);
-        }
-        Ok(())
+            .map_err(map_group_err)
     }
 
     /// Record that two events are NOT the same appointment, so Aperio stops
@@ -6346,15 +6212,12 @@ impl Host {
         }
         let first: Ref = from_json("event ref", &first_json)?;
         let second: Ref = from_json("event ref", &second_json)?;
-        let shared = self.db.shared();
-        let decline = EventGroupsRepo::new(&shared)
+        self.event_links()
             .decline_suggestion(
                 (&first.calendar_id, &first.event_id),
                 (&second.calendar_id, &second.event_id),
             )
-            .map_err(map_group_err)?;
-        self.emit_declines(std::slice::from_ref(&decline));
-        Ok(())
+            .map_err(map_group_err)
     }
 
     /// Every pair the user has said is not one appointment, as JSON.
@@ -6382,10 +6245,9 @@ impl Host {
     /// Write one event's private reminders and tell the other devices.
     ///
     /// `reminders_json` is a `Reminder[]`; `title` and `starts_at` are the
-    /// event's CURRENT signature, written down so the row can find its event
-    /// again after the provider remints the id. An empty list is stored, not
-    /// deleted — it is the record of a decision. Returns the stored row as
-    /// JSON. Mirrors the desktop `set_event_local_reminders`.
+    /// event's CURRENT signature. Returns the stored row as JSON. The desktop's
+    /// `set_event_local_reminders`; both go through
+    /// `EventLinks::set_reminders`.
     pub fn set_event_local_reminders_json(
         &self,
         calendar_id: String,
@@ -6395,30 +6257,12 @@ impl Host {
         starts_at: String,
     ) -> Result<String, StoreError> {
         let reminders: Vec<cal_core::Reminder> = from_json("reminders", &reminders_json)?;
-        let shared = self.db.shared();
-        let now = chrono::Utc::now().to_rfc3339();
-        let row = host_core::event_reminders::EventRemindersRepo::new(&shared)
-            .set(
-                &calendar_id,
-                &event_id,
-                &reminders,
-                &title,
-                &starts_at,
-                &now,
-            )
+        let row = self
+            .event_links()
+            .set_reminders(&calendar_id, &event_id, &reminders, &title, &starts_at)
             .map_err(|err| StoreError::Storage {
                 detail: err.to_string(),
             })?;
-        if let Ok(fields) = serde_json::to_value(&row) {
-            self.writer
-                .append(sync_core::SyncEvent::EventLocalRemindersSet(
-                    sync_core::EventPayload {
-                        // The event IS the identity; there is no id to mint.
-                        id: format!("{} {}", row.calendar_id, row.event_id),
-                        fields,
-                    },
-                ));
-        }
         to_json(&row)
     }
 
@@ -6767,17 +6611,11 @@ impl Host {
         contact_json: String,
     ) -> Result<String, StoreError> {
         let new: cal_core::NewContact = from_json("contact", &contact_json)?;
-        let route = self.route_contact_list(&list_id)?;
-        let created = self.runtime.block_on(async {
-            match route {
-                None => self.adapter.create_contact(&list_id, new).await,
-                Some(ext) => ext.create_contact(&list_id, new).await,
-            }
-        });
-        // After a failure too: a contact or group may stand without one of its
-        // steps (decision 273), and the next read shows what the provider
-        // holds.
-        self.invalidate_contacts_cache(&list_id);
+        let created = self.runtime.block_on(contact_save::create_contact(
+            &self.contact_writes(),
+            &list_id,
+            new,
+        ));
         to_json(&created.map_err(map_store_err)?)
     }
 
@@ -6785,19 +6623,10 @@ impl Host {
     /// `Contact` as JSON. Routed by the contact's `list_id`.
     pub fn update_contact_json(&self, contact_json: String) -> Result<String, StoreError> {
         let contact: cal_core::Contact = from_json("contact", &contact_json)?;
-        let route = self.route_contact_list(&contact.list_id)?;
-        let list_id = contact.list_id.clone();
-        let updated = self.runtime.block_on(async {
-            match route {
-                None => self.adapter.update_contact(contact).await,
-                Some(ext) => ext.update_contact(contact).await,
-            }
-        });
-        // The update API carries no previous list (a contact can't move between
-        // books in one call here, unlike a task/event move), so only the
-        // contact's own list needs invalidating — after a failure too, as a
-        // save may have landed in part (decision 273).
-        self.invalidate_contacts_cache(&list_id);
+        let updated = self.runtime.block_on(contact_save::update_contact(
+            &self.contact_writes(),
+            contact,
+        ));
         to_json(&updated.map_err(map_store_err)?)
     }
 
@@ -6805,26 +6634,12 @@ impl Host {
     /// that listed the contact pass its `list_id` so an external delete reaches
     /// the right provider (the desktop `delete_contact` shape).
     pub fn delete_contact(&self, id: String, list_id: Option<String>) -> Result<(), StoreError> {
-        let route = match list_id.as_deref() {
-            Some(lid) => self.route_contact_list(lid)?,
-            None => None,
-        };
-        let deleted = self
-            .runtime
-            .block_on(async {
-                match route {
-                    None => self.adapter.delete_contact(&id).await,
-                    Some(ext) => ext.delete_contact(&id).await,
-                }
-            })
-            .map_err(map_store_err);
-        // Failed or not: a delete whose answer was lost may have landed
-        // (decision 277), so the next read asks the provider. Mirrors the
-        // desktop.
-        if let Some(lid) = list_id.as_deref() {
-            self.invalidate_contacts_cache(lid);
-        }
-        deleted
+        let deleted = self.runtime.block_on(contact_save::delete_contact(
+            &self.contact_writes(),
+            &id,
+            list_id.as_deref(),
+        ));
+        deleted.map_err(map_store_err)
     }
 
     /// A contact's avatar as JSON `Option<ContactPhoto>` — `{content_type,
@@ -6863,26 +6678,13 @@ impl Host {
         photo_json: String,
     ) -> Result<(), StoreError> {
         let photo: cal_core::ContactPhoto = from_json("photo", &photo_json)?;
-        let route = match list_id.as_deref() {
-            Some(lid) => self.route_contact_list(lid)?,
-            None => None,
-        };
-        let set = self
-            .runtime
-            .block_on(async {
-                match route {
-                    None => self.adapter.set_contact_photo(&id, photo).await,
-                    Some(ext) => ext.set_contact_photo(&id, photo).await,
-                }
-            })
-            .map_err(map_store_err);
-        // A photo change alters the cached contact — invalidate so the next read
-        // re-fetches it; one that failed may stand in part, the old picture
-        // gone (decision 277).
-        if let Some(lid) = list_id.as_deref() {
-            self.invalidate_contacts_cache(lid);
-        }
-        set
+        let set = self.runtime.block_on(contact_save::set_contact_photo(
+            &self.contact_writes(),
+            &id,
+            list_id.as_deref(),
+            photo,
+        ));
+        set.map_err(map_store_err)
     }
 
     /// Remove a contact's avatar (other fields untouched), routed by the
@@ -6892,25 +6694,12 @@ impl Host {
         id: String,
         list_id: Option<String>,
     ) -> Result<(), StoreError> {
-        let route = match list_id.as_deref() {
-            Some(lid) => self.route_contact_list(lid)?,
-            None => None,
-        };
-        let deleted = self
-            .runtime
-            .block_on(async {
-                match route {
-                    None => self.adapter.delete_contact_photo(&id).await,
-                    Some(ext) => ext.delete_contact_photo(&id).await,
-                }
-            })
-            .map_err(map_store_err);
-        // A photo change alters the cached contact — invalidate so the next read
-        // re-fetches it; one that failed may stand in part (decision 277).
-        if let Some(lid) = list_id.as_deref() {
-            self.invalidate_contacts_cache(lid);
-        }
-        deleted
+        let deleted = self.runtime.block_on(contact_save::delete_contact_photo(
+            &self.contact_writes(),
+            &id,
+            list_id.as_deref(),
+        ));
+        deleted.map_err(map_store_err)
     }
 
     /// Create a top-level LOCAL address book; returns it as a `ContactListRow`.
@@ -7098,7 +6887,7 @@ impl Host {
         updated.send_invitations = can_invite && !guests.is_empty();
 
         // Through the same write path every other edit takes.
-        let saved = match self.save_event(updated, None, Vec::new()) {
+        let saved = match self.save_with_link(updated) {
             Ok(saved) => saved,
             Err(err) => {
                 // Nowhere for the meeting to live — take it back down rather
@@ -7212,9 +7001,7 @@ impl Host {
         // announces, it has to announce that the link is gone too. Otherwise
         // the attendees keep a join URL that now leads nowhere.
         updated.send_invitations = can_invite && !attendee_addresses(&updated.attendees).is_empty();
-        let saved = self
-            .save_event(updated, None, Vec::new())
-            .map_err(after_meeting_landed)?;
+        let saved = self.save_with_link(updated).map_err(after_meeting_landed)?;
         to_json(&saved)
     }
 
@@ -7800,580 +7587,18 @@ impl Host {
 /// no business crossing the FFI boundary — the client in particular holds a
 /// secret.
 impl Host {
-    /// Follow an event that moved to another calendar, and tell the other
-    /// devices. Best-effort, like the delete twin.
-    /// Carry an event's PRIVATE reminders (migration 0043) across a move.
-    ///
-    /// Keyed by (calendar, event), so a move has to take them along — and the
-    /// repair in the reminder scan cannot do it, because it never looks
-    /// outside one calendar. Unlike that repair this is not derivable from
-    /// evidence every device has, so it travels: the moved row, and the
-    /// emptied old one so a peer still holding it stops firing.
-    fn relocate_event_local_reminders(
-        &self,
-        old_calendar_id: &str,
-        old_event_id: &str,
-        new_calendar_id: &str,
-        new_event_id: &str,
-    ) -> bool {
-        let shared = self.db.shared();
-        let now = chrono::Utc::now().to_rfc3339();
-        match host_core::event_reminders::EventRemindersRepo::new(&shared).relocate(
-            old_calendar_id,
-            old_event_id,
-            new_calendar_id,
-            new_event_id,
-            &now,
-        ) {
-            Ok(Some((moved, emptied))) => {
-                for row in [moved, emptied] {
-                    if let Ok(fields) = serde_json::to_value(&row) {
-                        self.writer
-                            .append(sync_core::SyncEvent::EventLocalRemindersSet(
-                                sync_core::EventPayload {
-                                    id: format!("{} {}", row.calendar_id, row.event_id),
-                                    fields,
-                                },
-                            ));
-                    }
-                }
-                true
-            }
-            Ok(None) => false,
-            Err(err) => {
-                tracing::warn!(?err, "couldn't carry the private reminders across the move",);
-                false
-            }
-        }
-    }
-
-    /// Retire a deleted event's PRIVATE reminders, and tell the other
-    /// devices. Mirrors the desktop `forget_event_local_reminders`.
-    ///
-    /// Emptied and unsigned (`EventRemindersRepo::forget_event`): dropped only
-    /// here, the row lived on every other device, where the scan's repair
-    /// could re-point it at another appointment with the same title and start.
-    /// Best-effort, like `forget_event_grouping`: the event IS deleted by the
-    /// time this runs.
-    fn forget_event_local_reminders(&self, calendar_id: &str, event_id: &str) {
-        let shared = self.db.shared();
-        let now = chrono::Utc::now().to_rfc3339();
-        match host_core::event_reminders::EventRemindersRepo::new(&shared).forget_event(
-            calendar_id,
-            event_id,
-            &now,
-        ) {
-            Ok(Some(row)) => {
-                if let Ok(fields) = serde_json::to_value(&row) {
-                    self.writer
-                        .append(sync_core::SyncEvent::EventLocalRemindersSet(
-                            sync_core::EventPayload {
-                                id: format!("{} {}", row.calendar_id, row.event_id),
-                                fields,
-                            },
-                        ));
-                }
-            }
-            Ok(None) => {}
-            Err(err) => {
-                tracing::warn!(
-                    event_id,
-                    ?err,
-                    "couldn't retire the deleted event's private reminders"
-                )
-            }
-        }
-    }
-
-    fn relocate_event_grouping(
-        &self,
-        old_calendar_id: &str,
-        old_event_id: &str,
-        new_calendar_id: &str,
-        new_event_id: &str,
-    ) -> bool {
-        let shared = self.db.shared();
-        match EventGroupsRepo::new(&shared).relocate(
-            old_calendar_id,
-            old_event_id,
-            new_calendar_id,
-            new_event_id,
-        ) {
-            Ok(Some(moved)) => {
-                self.emit_event_group(&moved.group);
-                // The marks moved with the member; they have to travel too.
-                self.emit_declines(&moved.carried);
-                true
-            }
-            Ok(None) => false,
-            Err(err) => {
-                tracing::warn!(?err, "could not follow the moved event's grouping");
-                false
-            }
-        }
-    }
-
-    /// Follow an event whose save in place gave it a new id (Exchange folds
-    /// its ChangeKey into the id). Local and silent, like the healing it
-    /// anticipates: see `EventGroupsRepo::follow_saved_event`. Mirrors the
-    /// desktop.
-    fn follow_saved_event_grouping(
-        &self,
-        calendar_id: &str,
-        sent_event_id: &str,
-        held_event_id: Option<&str>,
-        saved: &cal_core::Event,
-    ) {
-        let shared = self.db.shared();
-        if let Err(err) = EventGroupsRepo::new(&shared).follow_saved_event(
-            calendar_id,
-            sent_event_id,
-            held_event_id,
-            saved,
-        ) {
-            tracing::warn!(?err, "could not follow the saved event's grouping");
-        }
-    }
-
-    /// Take a deleted calendar's events out of their groups, and tell the
-    /// other devices.
-    fn forget_calendar_groupings(&self, calendar_id: &str) {
-        let shared = self.db.shared();
-        match EventGroupsRepo::new(&shared).forget_calendar(calendar_id) {
-            Ok(groups) => {
-                for group in &groups {
-                    self.emit_event_group(group);
-                }
-            }
-            Err(err) => tracing::warn!(?err, "could not clear the calendar's groupings"),
-        }
-    }
-
-    /// Take a deleted event out of whatever group it was in, and tell the
-    /// other devices.
-    ///
-    /// A deleted event cannot go on meaning the same appointment as anything,
-    /// and a membership row pointing at nothing is worse than none: the group
-    /// still counts it and still names it. Passing the id through as-is is
-    /// deliberate — memberships store the SERIES master id, so deleting a
-    /// single occurrence finds no row and correctly changes nothing.
-    ///
-    /// Best-effort by design: the event IS deleted by the time this runs, and
-    /// failing the whole call over the bookkeeping beside it would report a
-    /// delete that actually happened as a failure.
-    fn forget_event_grouping(&self, calendar_id: &str, event_id: &str) {
-        let shared = self.db.shared();
-        // Bookkeeping: a deleted event has not said that it is a different
-        // appointment from anything — see `Removal`.
-        match EventGroupsRepo::new(&shared).ungroup(calendar_id, event_id, Removal::Bookkeeping) {
-            Ok(Some(Ungrouped::Remains { group, .. })) => self.emit_event_group(&group),
-            Ok(Some(Ungrouped::Dissolved { group_id, .. })) => {
-                self.writer
-                    .append(SyncEvent::EventGroupDissolved(IdPayload { id: group_id }));
-            }
-            Ok(None) => {}
-            Err(err) => {
-                tracing::warn!(?err, "could not clear the deleted event's grouping")
-            }
-        }
-    }
-
-    /// Tell the other devices which pairs are not one appointment.
-    ///
-    /// Taking a group apart writes these as well as removing the membership,
-    /// and both halves have to travel: a device that hears only "the group is
-    /// gone" would form it again from the same evidence.
-    fn emit_declines(&self, declines: &[cal_core::SuggestionDecline]) {
-        for decline in declines {
-            if let Ok(fields) = serde_json::to_value(decline) {
-                self.writer
-                    .append(SyncEvent::EventGroupSuggestionDeclined(EventPayload {
-                        // The pair IS the identity; there is no id to mint.
-                        id: format!(
-                            "{} {} {} {}",
-                            decline.calendar_a,
-                            decline.event_a,
-                            decline.calendar_b,
-                            decline.event_b
-                        ),
-                        fields,
-                    }));
-            }
-        }
-    }
-
-    /// A group change travels as the WHOLE membership — see `SyncEvent`'s own
-    /// note on why a diff would let two devices interleave into a set neither
-    /// of them meant.
-    fn emit_event_group(&self, group: &cal_core::EventGroup) {
-        if let Ok(fields) = serde_json::to_value(group) {
-            self.writer
-                .append(SyncEvent::EventGroupUpdated(EventPayload {
-                    id: group.id.clone(),
-                    fields,
-                }));
-        }
-    }
-
-    /// `update_event_json` with the core's error: a meeting command reads it
-    /// after a step of its own landed (decision 277), so it reaches that
-    /// command as it is, never read back from a store error. A calendar the
-    /// phone cannot route is not found, in the words the desktop says it in
-    /// (`calendar_route`). Mirrors the desktop `save_event`.
-    fn save_event(
-        &self,
-        mut event: Event,
-        previous_calendar_id: Option<String>,
-        changed: Vec<Event>,
-    ) -> cal_core::Result<Event> {
-        // Before anything reaches a store: the organizer is never an invitee,
-        // only an event the account organizes may notify, and a list the edit
-        // did not change stays as the provider has it (decisions 67a, 70a,
-        // 71a). Compared with the event as read, in the calendar it was read
-        // from. Mirrors the desktop `save_event`.
-        // The ticket is held until this call returns, however it returns
-        // (decision 106). Mirrors the desktop `save_event`.
-        let write = {
-            let read_calendar = previous_calendar_id
-                .clone()
-                .unwrap_or_else(|| event.calendar_id.clone());
-            let read_account = self
-                .registry
-                .account_for_calendar(&read_calendar)
-                .unwrap_or_else(|| LOCAL_ID.to_string());
-            host_core::event_write::guard_update(
-                &self.cache,
-                &read_account,
-                &read_calendar,
-                &mut event,
-            )
+    /// Save the event a meeting's link was written into, or taken out of, where
+    /// it lies. With the core's error, which the callers read once more: the
+    /// meeting's own step has landed by then (decision 277). Mirrors the
+    /// desktop's `save_with_link`.
+    fn save_with_link(&self, event: Event) -> cal_core::Result<Event> {
+        let save = EventSave {
+            event,
+            previous_calendar_id: None,
+            changed_occurrences: Vec::new(),
         };
-        let stores_colour = calendar_facts::send_colour(
-            &self.adapter,
-            &self.registry,
-            &self.cache,
-            &event.calendar_id,
-            event.color_label.as_ref(),
-            &mut event.color_hex,
-        )?;
-
-        let target_local = self.is_local_calendar(&event.calendar_id);
-        let is_move = previous_calendar_id
-            .as_deref()
-            .map(|prev| prev != event.calendar_id)
-            .unwrap_or(false);
-
-        if is_move {
-            let previous = previous_calendar_id.expect("checked above");
-            let source_local = self.is_local_calendar(&previous);
-
-            // Local↔Local: the LocalAdapter handles the calendar_id change as a
-            // single SQL UPDATE — no resource-URL gymnastics, so there's nothing
-            // to gain from the two-call dance.
-            if source_local && target_local {
-                let moved_to = event.calendar_id.clone();
-                let updated = self
-                    .runtime
-                    .block_on(async { self.adapter.update_event(event).await })?;
-                // A move is not an unlinking: the copy still means the same
-                // appointment, it just lives elsewhere now. Membership is keyed
-                // by (calendar, event), so it has to be carried across.
-                self.relocate_event_grouping(&previous, &updated.id, &moved_to, &updated.id);
-                // The private reminders are keyed the same way, and follow for
-                // the same reason.
-                self.relocate_event_local_reminders(&previous, &updated.id, &moved_to, &updated.id);
-                if let Ok(fields) = serde_json::to_value(&updated) {
-                    self.writer.append(SyncEvent::EventUpdated(EventPayload {
-                        id: updated.id.clone(),
-                        fields,
-                    }));
-                }
-                self.invalidate_events_cache(&updated.calendar_id);
-                return Ok(updated);
-            }
-
-            // Within one account a meeting invited by file — as the save asks
-            // or as it is stored — moves as the provider moves it, keeping the
-            // UID its guests know it by (DESIGN-invitation-file.md, measured
-            // 2026-11-29). A provider that cannot move goes the way below.
-            // Mirrors the desktop.
-            if !source_local && !self.other_account(&previous, &event.calendar_id) {
-                if let Some(ext) = self.calendar_route(&previous)? {
-                    let landed = self
-                        .runtime
-                        .block_on(host_core::event_write::move_by_provider(
-                            ext.as_ref(),
-                            &event,
-                            &previous,
-                            write.stored_by_file(),
-                        ));
-                    let landed = match landed {
-                        Ok(landed) => landed,
-                        Err(err) => {
-                            // A move may have landed in part.
-                            self.invalidate_events_cache(&previous);
-                            self.invalidate_events_cache(&event.calendar_id);
-                            return Err(err);
-                        }
-                    };
-                    if let Some(landed) = landed {
-                        // What is keyed by the old id follows at once, to
-                        // where the event now lies, whether or not it could be
-                        // read back there (review round 3, findings 3 and 8;
-                        // round 4, finding 1).
-                        self.relocate_event_grouping(
-                            &previous,
-                            &event.id,
-                            &landed.calendar_id,
-                            &landed.id,
-                        );
-                        self.relocate_event_local_reminders(
-                            &previous,
-                            &event.id,
-                            &landed.calendar_id,
-                            &landed.id,
-                        );
-                        // And from the id the cache holds now (review round
-                        // 5, finding 1). Mirrors the desktop.
-                        if let Some(held) = write.held_id().filter(|held| *held != event.id) {
-                            self.relocate_event_grouping(
-                                &previous,
-                                held,
-                                &landed.calendar_id,
-                                &landed.id,
-                            );
-                            self.relocate_event_local_reminders(
-                                &previous,
-                                held,
-                                &landed.calendar_id,
-                                &landed.id,
-                            );
-                        }
-                        let saved = match landed.event {
-                            Some(read) => self.runtime.block_on(
-                                host_core::event_write::write_edit_after_move(
-                                    ext.as_ref(),
-                                    &event,
-                                    read,
-                                ),
-                            ),
-                            None => {
-                                tracing::warn!(
-                                    error = landed.read_error.as_ref().map(tracing::field::display),
-                                    "the moved event could not be read back"
-                                );
-                                // The read's own error: busy as busy, any other in
-                                // words (review rounds 2 and 3 of #309).
-                                Err(cal_core::Error::read_back_failed(
-                                    landed.read_error.as_ref(),
-                                ))
-                            }
-                        };
-                        self.invalidate_events_cache(&previous);
-                        self.invalidate_events_cache(&event.calendar_id);
-                        let saved = saved?;
-                        if saved.id != landed.id {
-                            // The edit re-minted the id (Exchange's
-                            // ChangeKey): membership and private reminders
-                            // follow it (review round 4, finding 3).
-                            self.follow_saved_event_grouping(
-                                &saved.calendar_id,
-                                &landed.id,
-                                None,
-                                &saved,
-                            );
-                            self.relocate_event_local_reminders(
-                                &landed.calendar_id,
-                                &landed.id,
-                                &saved.calendar_id,
-                                &saved.id,
-                            );
-                        }
-                        if stores_colour {
-                            calendar_facts::forget_colour(&self.db.shared(), &saved.id);
-                        }
-                        return Ok(saved);
-                    }
-                }
-            }
-
-            // Cross-adapter move (at least one external side). Create on the
-            // target FIRST; the source delete is best-effort (logged, not bubbled)
-            // so a failed cleanup leaves a resolvable duplicate, not data loss.
-            let mut new_payload = host_core::event_write::event_at_target(
-                &event,
-                changed,
-                self.other_account(&previous, &event.calendar_id),
-            );
-            host_core::event_write::guard_create(&mut new_payload);
-            calendar_facts::guard_invitations(
-                &mut new_payload,
-                &self.adapter,
-                &self.registry,
-                &self.cache,
-                &event.calendar_id,
-            )?;
-            // A copy in another calendar of somebody else's meeting invites
-            // nobody (81b).
-            cal_core::attendee::invitees_of_moved_copy(&mut new_payload);
-            let target_calendar_id = event.calendar_id.clone();
-            let source_event_id = event.id.clone();
-            let (created, kept) = self.runtime.block_on(async {
-                let created = match self.calendar_route(&target_calendar_id)? {
-                    None => {
-                        self.adapter
-                            .create_event(&target_calendar_id, new_payload)
-                            .await
-                    }
-                    Some(ext) => ext.create_event(&target_calendar_id, new_payload).await,
-                };
-                // The create may still have written at the target (decisions
-                // 203, 210); the source is untouched. Mirrors the desktop.
-                let created = match created {
-                    Ok(created) => created,
-                    Err(err) => {
-                        self.invalidate_events_cache(&target_calendar_id);
-                        return Err(err);
-                    }
-                };
-                // Delete from the source. A move is NOT a cancellation — the
-                // event still exists at the target — so never email attendees.
-                // Best-effort: the create already succeeded, so the cleanup must
-                // NEVER abort the move. A non-routable source (the account was
-                // logged out / removed between the editor opening and the save)
-                // is treated as "no cleanup needed — the create on the target
-                // stands", mirroring the desktop; so resolve the route WITHOUT
-                // `?` (an erroring `?` here would return Err after a successful
-                // create → a spurious failure + a duplicate on retry + skipped
-                // sync-log appends). cal-ffi has no logger, so a delete error is
-                // swallowed too; the user resolves any duplicate manually.
-                let deleted = match self.calendar_route(&previous) {
-                    Ok(None) => self.adapter.delete_event(&source_event_id, false).await,
-                    Ok(Some(ext)) => ext.delete_event(&source_event_id, false).await,
-                    // Source account gone — nothing to clean up; the move stands.
-                    Err(_) => Ok(()),
-                };
-                // A busy provider kept the original: the move stands, and the
-                // surfaces say to delete it (decision 277). Said on the row
-                // returned below, never in the sync event.
-                Ok::<_, cal_core::Error>((created, host_core::moves::original_kept(&deleted)))
-            })?;
-
-            // Carry the grouping over to the copy at the target: a
-            // cross-adapter move re-creates the event, so it lives under a new
-            // id now. The source delete here goes straight to the adapter, so
-            // it does not run the membership cleanup `delete_event` does —
-            // this is what keeps the group whole across a move.
-            //
-            // Asked under the id the cache held too, when that is another one:
-            // an editor opened before a refresh re-minted the id still sends
-            // the old one. Mirrors the desktop.
-            let held = write.held_id().filter(|held| *held != source_event_id);
-            if !self.relocate_event_grouping(
-                &previous,
-                &source_event_id,
-                &target_calendar_id,
-                &created.id,
-            ) {
-                if let Some(held) = held {
-                    self.relocate_event_grouping(&previous, held, &target_calendar_id, &created.id);
-                }
-            }
-            // The private reminders are keyed the same way, and follow for the
-            // same reason.
-            if !self.relocate_event_local_reminders(
-                &previous,
-                &source_event_id,
-                &target_calendar_id,
-                &created.id,
-            ) {
-                if let Some(held) = held {
-                    self.relocate_event_local_reminders(
-                        &previous,
-                        held,
-                        &target_calendar_id,
-                        &created.id,
-                    );
-                }
-            }
-
-            // Each LOCAL side emits its own event-log entry; external sides stay
-            // silent (the provider's own sync mesh propagates the change).
-            if target_local {
-                if let Ok(fields) = serde_json::to_value(&created) {
-                    self.writer.append(SyncEvent::EventCreated(EventPayload {
-                        id: created.id.clone(),
-                        fields,
-                    }));
-                }
-            }
-            if source_local {
-                self.writer.append(SyncEvent::EventDeleted(IdPayload {
-                    id: source_event_id,
-                }));
-            }
-            // A move touches both ends — invalidate the source + the target so
-            // neither serves a stale snapshot (mirrors the desktop's both-ends
-            // invalidate).
-            self.invalidate_events_cache(&previous);
-            self.invalidate_events_cache(&target_calendar_id);
-            let mut created = created;
-            if kept {
-                created.original_left_in = Some(previous.clone());
-            }
-            return Ok(created);
-        }
-
-        // Plain in-place update — no calendar change.
-        let calendar_id = event.calendar_id.clone();
-        // The id as sent: a provider may hand the event back under a new one
-        // (Exchange folds its ChangeKey into the id), and the grouping
-        // follows. Mirrors the desktop.
-        let sent_id = event.id.clone();
-        let updated = self.runtime.block_on(async {
-            match self.calendar_route(&event.calendar_id)? {
-                None => self.adapter.update_event(event).await,
-                Some(ext) => ext.update_event(event).await,
-            }
-        });
-        let updated = match updated {
-            Ok(updated) => updated,
-            Err(err) => {
-                // A failed update may have landed in part — an occurrence
-                // detached into a single whose old exception stayed (decision
-                // 277): the next read shows what the provider holds.
-                self.invalidate_events_cache(&calendar_id);
-                return Err(err);
-            }
-        };
-        if stores_colour {
-            calendar_facts::forget_colour(&self.db.shared(), &updated.id);
-        }
-        self.follow_saved_event_grouping(&updated.calendar_id, &sent_id, write.held_id(), &updated);
-        if self.is_local_calendar(&updated.calendar_id) {
-            if let Ok(fields) = serde_json::to_value(&updated) {
-                self.writer.append(SyncEvent::EventUpdated(EventPayload {
-                    id: updated.id.clone(),
-                    fields,
-                }));
-            }
-        } else if let Some(account) = self.registry.account_for_calendar(&updated.calendar_id) {
-            // The snapshot holds the series under the id the save was sent
-            // with; served as it is, the next read would show the event under
-            // an id that no longer exists and heal the member back onto it.
-            // Mirrors the desktop.
-            if let Err(err) = self.cache.write_through_renamed_series(
-                &account,
-                &updated.calendar_id,
-                &sent_id,
-                write.held_id(),
-                &updated,
-            ) {
-                tracing::warn!(?err, "could not write the saved event through to the cache");
-            }
-        }
-        self.invalidate_events_cache(&updated.calendar_id);
-        Ok(updated)
+        self.runtime
+            .block_on(event_save::update_event(&self.event_writes(), save))
     }
 
     /// The string catalogue of the plugin backing `account_id`, if it ships one.

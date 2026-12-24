@@ -830,11 +830,19 @@ const OVERVIEW_FUTURE_DAYS: i64 = 90;
 /// `tauri::State`.
 pub type SchedulerHandle = Arc<ReminderScheduler>;
 
-/// After a task write (`host_core::task_write`), the scheduler reads a written
-/// external list's reminders again and scans at once.
-impl host_core::task_write::TaskWriteNotice for ReminderScheduler {
+/// After a write of the shared paths (`host_core::write_notice`), the scheduler
+/// reads a written external container's reminders again and scans at once.
+impl host_core::write_notice::WriteNotice for ReminderScheduler {
     fn external_list_written(&self, list_id: &str) {
         self.external_task_list_written(list_id);
+    }
+
+    fn external_calendar_written(&self, calendar_id: &str) {
+        self.external_calendar_written(calendar_id);
+    }
+
+    fn contacts_changed(&self) {
+        self.contacts_changed();
     }
 
     fn changed(&self) {

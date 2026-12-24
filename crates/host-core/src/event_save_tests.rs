@@ -1,0 +1,748 @@
+//! The one write path of an existing event, against the real local store, cache
+//! and sync log, with a recording provider and a recording notice.
+
+use std::sync::{Mutex, OnceLock};
+
+use async_trait::async_trait;
+use cal_core::{
+    BusyDetail, BusyReach, Calendar, DateRange, EventRecurrence, FreeBusy, MovedEvent, NewEvent,
+};
+
+use super::*;
+use crate::cache::tests::calendar;
+use crate::event_groups::{EventGroupsRepo, NewMember};
+use crate::event_reminders::EventRemindersRepo;
+use crate::overrides::OverridesRepo;
+use crate::write_fixture::{event, Store};
+
+const ACC: &str = "acc-x";
+
+/// A provider that says what it was asked, and answers as the test says.
+#[derive(Default)]
+struct Provider {
+    asked: Mutex<Vec<String>>,
+    /// What it was given to create.
+    made: Mutex<Vec<NewEvent>>,
+    /// Where this store's tied event lay when a deletion was asked for.
+    watches: OnceLock<DbHandle>,
+    tied_then: Mutex<(Vec<String>, Vec<String>)>,
+    /// These fail, busy: "create", "update", "delete", "skip", "move".
+    busy: &'static [&'static str],
+    /// And these break off, so that nobody knows whether they landed.
+    lost: &'static [&'static str],
+    /// Whether it moves an event itself, and whether it can read it back there.
+    moves: bool,
+    unread: bool,
+    /// Every save gives the event a new id, as Exchange does.
+    mints: bool,
+}
+
+impl Provider {
+    fn answer(&self, what: &str, asked: String) -> cal_core::Result<()> {
+        self.asked.lock().unwrap().push(format!("{what} {asked}"));
+        if self.busy.contains(&what) {
+            let (detail, reach) = (BusyDetail::TooManyRequests, BusyReach::Account);
+            return Err(Error::provider_busy(detail, reach));
+        }
+        match self.lost.contains(&what) {
+            true => Err(Error::Network("connection reset".into())),
+            false => Ok(()),
+        }
+    }
+
+    fn asked(&self) -> Vec<String> {
+        std::mem::take(&mut *self.asked.lock().unwrap())
+    }
+}
+
+#[async_trait]
+impl CalendarFeature for Provider {
+    async fn list_calendars(&self) -> cal_core::Result<Vec<Calendar>> {
+        Ok(Vec::new())
+    }
+    async fn get_events(&self, _: &str, _: DateRange) -> cal_core::Result<Vec<Event>> {
+        Ok(Vec::new())
+    }
+    async fn create_event(&self, calendar: &str, new: NewEvent) -> cal_core::Result<Event> {
+        let rows = new.changed_occurrences.len();
+        self.answer(
+            "create",
+            format!("{} in {calendar}, {rows} rows", new.title),
+        )?;
+        let title = new.title.clone();
+        self.made.lock().unwrap().push(new);
+        Ok(Event {
+            title,
+            ..event("made", calendar)
+        })
+    }
+    async fn update_event(&self, event: Event) -> cal_core::Result<Event> {
+        let Event {
+            id, calendar_id, ..
+        } = &event;
+        self.answer("update", format!("{id} in {calendar_id}"))?;
+        let id = match self.mints {
+            true => format!("{id}+"),
+            false => id.clone(),
+        };
+        Ok(Event { id, ..event })
+    }
+    async fn delete_event(&self, id: &str, tell: bool) -> cal_core::Result<()> {
+        if let Some(db) = self.watches.get() {
+            *self.tied_then.lock().unwrap() = tied_in(db);
+        }
+        let tell = if tell { ", telling" } else { "" };
+        self.answer("delete", format!("{id}{tell}"))
+    }
+    async fn add_event_exdate(
+        &self,
+        id: &str,
+        at: DateTime<Utc>,
+        tell: bool,
+    ) -> cal_core::Result<()> {
+        let tell = if tell { ", telling" } else { "" };
+        self.answer("skip", format!("{id} on {}{tell}", at.date_naive()))
+    }
+    fn moves_events(&self) -> bool {
+        self.moves
+    }
+    async fn move_event(&self, id: &str, from: &str, to: &str) -> cal_core::Result<MovedEvent> {
+        if !self.moves {
+            return Err(Error::Unsupported("moves nothing".into()));
+        }
+        self.answer("move", format!("{id} from {from} to {to}"))?;
+        let gone = || Error::Network("connection reset".into()).to_write_error();
+        Ok(MovedEvent {
+            id: "moved".into(),
+            calendar_id: to.into(),
+            event: (!self.unread).then(|| Event {
+                invites_by_file: true,
+                ..event("moved", to)
+            }),
+            read_error: self.unread.then(gone),
+        })
+    }
+    async fn get_free_busy(&self, _: &[&str], _: DateRange) -> cal_core::Result<Vec<FreeBusy>> {
+        Ok(Vec::new())
+    }
+}
+
+/// A manager that knows CalDAV, whose manifest says what its calendars take.
+fn plugins() -> PluginManager {
+    let plugins = PluginManager::new("0.1.0");
+    let manifest = plugin_core::PluginManifest::from_bytes(adapter_caldav_plugin::MANIFEST);
+    // Leaked for the life of the process, as every descriptor is.
+    let descriptor = unsafe { adapter_caldav_plugin::build_descriptor() };
+    let destroy = adapter_caldav_plugin::DESTROY_FN;
+    let registered = plugins.register_static(manifest.unwrap(), descriptor, destroy);
+    registered.unwrap();
+    plugins
+}
+
+fn host(store: &Store) -> EventWriteHost<'_> {
+    static PLUGINS: std::sync::LazyLock<PluginManager> = std::sync::LazyLock::new(plugins);
+    EventWriteHost {
+        local: &store.local,
+        registry: &store.registry,
+        cache: &store.cache,
+        db: &store.db,
+        plugins: &PLUGINS,
+        event_log: &store.log,
+        notice: &store.heard,
+    }
+}
+
+/// The store with `provider` serving "cal-a" and "cal-b".
+fn served_by(provider: Provider) -> (Store, Arc<Provider>) {
+    let (store, provider) = (Store::new(), Arc::new(provider));
+    store.calendar_account(ACC, "caldav", provider.clone(), &["cal-a", "cal-b"]);
+    (store, provider)
+}
+
+/// Save `event`, read from `previous` where it moves.
+async fn save(store: &Store, event: Event, previous: Option<&str>) -> cal_core::Result<Event> {
+    let save = EventSave {
+        event,
+        previous_calendar_id: previous.map(str::to_string),
+        changed_occurrences: Vec::new(),
+    };
+    update_event(&host(store), save).await
+}
+
+/// What the cache holds of "cal-a": `rows`.
+fn caches(store: &Store, rows: &[Event]) {
+    let day = |day: &str| day.parse().unwrap();
+    let august = DateRange::new(day("2026-08-01T00:00:00Z"), day("2026-08-31T00:00:00Z"));
+    let kept = store
+        .cache
+        .replace_calendar_events(ACC, "cal-a", august, rows);
+    assert!(kept.unwrap());
+}
+
+/// Tie a group (with "copy" in "cal-z") and a private reminder to an event.
+fn tie(store: &Store, calendar: &str, id: &str) {
+    let member = |calendar: &str, event: &str| NewMember {
+        calendar_id: calendar.into(),
+        event_id: event.into(),
+        title: "Standup".into(),
+        starts_at: "2026-08-03T08:00:00Z".into(),
+    };
+    let shared = store.db.shared();
+    EventGroupsRepo::new(&shared)
+        .group(&[member(calendar, id), member("cal-z", "copy")])
+        .unwrap();
+    let ten = cal_core::Reminder {
+        kind: cal_core::ReminderKind::Relative { minutes_before: 10 },
+        sound: None,
+    };
+    EventRemindersRepo::new(&shared)
+        .set(
+            calendar,
+            id,
+            &[ten],
+            "Standup",
+            "2026-08-03T08:00:00Z",
+            "2026-08-01T00:00:00Z",
+        )
+        .unwrap();
+}
+
+/// The events [`tie`] tied something to, as they are now: those in a group, and
+/// those with a private reminder.
+fn tied(store: &Store) -> (Vec<String>, Vec<String>) {
+    tied_in(&store.db)
+}
+
+fn tied_in(db: &DbHandle) -> (Vec<String>, Vec<String>) {
+    let shared = db.shared();
+    let copy = [("cal-z".to_string(), "copy".to_string())];
+    let groups = EventGroupsRepo::new(&shared).groups_for_events(&copy);
+    let members = groups.unwrap().into_iter().flat_map(|group| group.members);
+    let others = members.filter(|member| member.event_id != "copy");
+    let rows = EventRemindersRepo::new(&shared).list().unwrap();
+    let ringing = rows.into_iter().filter(|row| !row.reminders.is_empty());
+    let name = |calendar: String, id: String| format!("{calendar} {id}");
+    (
+        others.map(|m| name(m.calendar_id, m.event_id)).collect(),
+        ringing.map(|r| name(r.calendar_id, r.event_id)).collect(),
+    )
+}
+
+fn both(at: &str) -> (Vec<String>, Vec<String>) {
+    (vec![at.to_string()], vec![at.to_string()])
+}
+
+fn generation(store: &Store, calendar: &str) -> u64 {
+    store
+        .cache
+        .refresh_generation(ACC, SyncScope::Events, calendar)
+}
+
+fn local_calendar(store: &Store, name: &str) -> String {
+    let made = store.local.create_calendar(name, None, None, None);
+    made.unwrap().id
+}
+
+async fn local_event(store: &Store, calendar: &str) -> Event {
+    let new = event_write::event_at_target(&event("", calendar), Vec::new(), true);
+    store.local.create_event(calendar, new).await.unwrap()
+}
+
+/// In place, a local event is told to the other devices. One of a provider is not:
+/// that brings it to them itself. Its calendar is read again. An editor names the
+/// calendar it read the event from, which makes no move of it.
+#[tokio::test]
+async fn a_save_in_place_reaches_the_other_devices_one_way() {
+    let (store, provider) = served_by(Provider::default());
+    let home = local_calendar(&store, "Home");
+    let mine = local_event(&store, &home).await;
+    let id = mine.id.clone();
+    let title = "Mine".to_string();
+    let saved = save(&store, Event { title, ..mine }, Some(&home)).await;
+    assert_eq!(saved.unwrap().title, "Mine");
+    assert_eq!(store.told().await, [format!("event.updated {id}")]);
+    assert_eq!(store.heard.take(), ["changed"]);
+
+    for read_from in [None, Some("cal-a")] {
+        let before = generation(&store, "cal-a");
+        let saved = save(&store, event("ev-1", "cal-a"), read_from).await;
+        assert_eq!(saved.unwrap().id, "ev-1");
+        assert_eq!(provider.asked(), ["update ev-1 in cal-a"]);
+        assert_eq!(store.told().await.len(), 1);
+        assert_eq!(store.heard.take(), ["written cal-a", "changed"]);
+        assert!(generation(&store, "cal-a") > before);
+    }
+}
+
+/// Exchange gives an event a new id with every save. The group follows at once,
+/// from the id sent and from the one the cache held, and so does the cached event:
+/// read under the old id again, it would take the group back.
+#[tokio::test]
+async fn what_hangs_on_an_event_follows_a_save_that_renames_it() {
+    let renaming = || {
+        served_by(Provider {
+            mints: true,
+            ..Provider::default()
+        })
+    };
+    for held in ["S:ev|1", "S:ev|2"] {
+        let (store, _) = renaming();
+        caches(&store, &[event(held, "cal-a")]);
+        tie(&store, "cal-a", held);
+        let saved = save(&store, event("S:ev|1", "cal-a"), None).await;
+        assert_eq!(saved.unwrap().id, "S:ev|1+");
+        // The reminder scan heals the private ones.
+        assert_eq!(tied(&store).0, ["cal-a S:ev|1+"], "the cache held {held}");
+        let native = ["ev".to_string()];
+        let cached = store.cache.read_events_by_native(ACC, "cal-a", &native);
+        let ids: Vec<String> = cached.unwrap().into_iter().map(|row| row.id).collect();
+        assert_eq!(ids, ["S:ev|1+"], "the cache held {held}");
+        assert_eq!(store.told().await, [] as [String; 0], "a repair is silent");
+    }
+    // Of an event no cache holds, only the id sent is known.
+    let (store, _) = renaming();
+    tie(&store, "cal-a", "S:ev|1");
+    save(&store, event("S:ev|1", "cal-a"), None).await.unwrap();
+    assert_eq!(tied(&store).0, ["cal-a S:ev|1+"]);
+}
+
+/// A write that failed may have landed in part, so its calendar is read again. One
+/// to a calendar nothing serves any more never went out.
+#[tokio::test]
+async fn a_failed_write_reads_the_calendar_again() {
+    let failing = &["update", "delete", "skip"];
+    let (store, provider) = served_by(Provider {
+        lost: failing,
+        ..Provider::default()
+    });
+    tie(&store, "cal-a", "ev-1");
+    let at = "2026-08-10T08:00:00Z".parse().unwrap();
+    for write in failing {
+        let before = generation(&store, "cal-a");
+        let host = host(&store);
+        let failed = match *write {
+            "update" => save(&store, event("ev-1", "cal-a"), None).await.map(drop),
+            "delete" => delete_event(&host, "ev-1", Some("cal-a"), false).await,
+            _ => skip_occurrence(&host, "ev-1", at, "cal-a", false).await,
+        };
+        assert!(matches!(failed, Err(Error::Network(_))), "{write}");
+        assert!(provider.asked()[0].starts_with(write));
+        assert!(generation(&store, "cal-a") > before, "{write}");
+        assert_eq!(store.heard.take(), ["written cal-a", "changed"], "{write}");
+    }
+    assert_eq!(tied(&store), both("cal-a ev-1"));
+
+    store.registry.note_calendar_route("cal-gone", "acc-gone");
+    let host = host(&store);
+    for refused in [
+        save(&store, event("ev-1", "cal-gone"), None)
+            .await
+            .map(drop),
+        delete_event(&host, "ev-1", Some("cal-gone"), false).await,
+        skip_occurrence(&host, "ev-1", at, "cal-gone", false).await,
+    ] {
+        assert!(matches!(refused, Err(Error::NotFound(_))), "{refused:?}");
+    }
+    assert_eq!(store.heard.take(), [] as [String; 0]);
+}
+
+/// Between two local calendars a move is one change, and the group and the private
+/// reminders go along and are told: no other device can see them go.
+#[tokio::test]
+async fn a_local_move_is_one_change() {
+    let store = Store::new();
+    let (home, work) = (
+        local_calendar(&store, "Home"),
+        local_calendar(&store, "Work"),
+    );
+    let mut moved = local_event(&store, &home).await;
+    let id = moved.id.clone();
+    tie(&store, &home, &id);
+    moved.calendar_id.clone_from(&work);
+    let saved = save(&store, moved, Some(&home)).await.unwrap();
+    assert_eq!((&saved.id, &saved.calendar_id), (&id, &work));
+    assert_eq!(tied(&store), both(&format!("{work} {id}")));
+    let told = store.told().await;
+    assert!(told[0].starts_with("event_group.updated "), "{told:?}");
+    let rest = [
+        format!("event_local_reminders.set {work} {id}"),
+        format!("event_local_reminders.set {home} {id}"),
+        format!("event.updated {id}"),
+    ];
+    assert_eq!(told[1..], rest);
+    assert_eq!(store.heard.take(), ["changed"]);
+}
+
+/// Any other move creates the event at the target, takes what hangs on it along and
+/// then deletes the original, telling no guest. Each local side is told, and each
+/// external one read again.
+#[tokio::test]
+async fn a_move_across_creates_first_and_then_deletes() {
+    // Between two calendars of one provider. The editor held an older id.
+    let (store, provider) = served_by(Provider::default());
+    let _ = provider.watches.set(store.db.clone());
+    caches(&store, &[event("S:ev|2", "cal-a")]);
+    for held in ["S:ev|1", "S:ev|2"] {
+        tie(&store, "cal-a", held);
+        let saved = save(&store, event("S:ev|1", "cal-b"), Some("cal-a")).await;
+        let saved = saved.unwrap();
+        assert_eq!((saved.id.as_str(), saved.original_left_in), ("made", None));
+        let asked = ["create Standup in cal-b, 0 rows", "delete S:ev|1"];
+        assert_eq!(provider.asked(), asked);
+        assert_eq!(tied(&store), both("cal-b made"), "from {held}");
+        // Nothing takes the event for a deleted one in between.
+        assert_eq!(*provider.tied_then.lock().unwrap(), both("cal-b made"));
+        let heard = ["written cal-b", "written cal-a", "changed"];
+        assert_eq!(store.heard.take(), heard);
+        delete_event(&host(&store), "made", Some("cal-b"), false)
+            .await
+            .unwrap();
+        provider.asked();
+        store.heard.take();
+    }
+
+    // Out of the local store, and into it.
+    let (store, provider) = served_by(Provider::default());
+    let home = local_calendar(&store, "Home");
+    let mut mine = local_event(&store, &home).await;
+    let id = mine.id.clone();
+    mine.calendar_id = "cal-a".into();
+    save(&store, mine, Some(&home)).await.unwrap();
+    assert_eq!(provider.asked(), ["create Standup in cal-a, 0 rows"]);
+    assert_eq!(store.told().await, [format!("event.deleted {id}")]);
+    assert_eq!(store.heard.take(), ["written cal-a", "changed"]);
+    assert!(store.local.get_event_by_id(&id).unwrap().is_none());
+
+    let saved = save(&store, event("ev-1", &home), Some("cal-a")).await;
+    let id = saved.unwrap().id;
+    assert_eq!(provider.asked(), ["delete ev-1"]);
+    assert_eq!(store.told().await[1..], [format!("event.created {id}")]);
+    assert_eq!(store.heard.take(), ["written cal-a", "changed"]);
+}
+
+/// A create that failed leaves the original and what hangs on it alone; it may have
+/// written at the target all the same. An original the provider kept because it was
+/// busy is named, and no other failure is.
+#[tokio::test]
+async fn a_move_across_that_fails_halfway_leaves_two_rather_than_none() {
+    let (store, provider) = served_by(Provider {
+        lost: &["create"],
+        ..Provider::default()
+    });
+    tie(&store, "cal-a", "ev-1");
+    let before = generation(&store, "cal-b");
+    let failed = save(&store, event("ev-1", "cal-b"), Some("cal-a")).await;
+    assert!(matches!(failed, Err(Error::Network(_))));
+    assert!(generation(&store, "cal-b") > before);
+    assert_eq!(provider.asked(), ["create Standup in cal-b, 0 rows"]);
+    assert_eq!(tied(&store), both("cal-a ev-1"));
+    assert_eq!(store.heard.take(), ["written cal-b", "changed"]);
+
+    let busy = Provider {
+        busy: &["delete"],
+        ..Provider::default()
+    };
+    let lost = Provider {
+        lost: &["delete"],
+        ..Provider::default()
+    };
+    for (provider, left_in) in [(busy, Some("cal-a")), (lost, None)] {
+        let (store, _) = served_by(provider);
+        let saved = save(&store, event("ev-1", "cal-b"), Some("cal-a")).await;
+        assert_eq!(saved.unwrap().original_left_in.as_deref(), left_in);
+        let heard = ["written cal-b", "written cal-a", "changed"];
+        assert_eq!(store.heard.take(), heard);
+    }
+}
+
+/// What a move creates at the target. The organizer is no guest of their own meeting.
+/// Somebody else's meeting comes as an appointment of the account's own, without the
+/// guests. One invited by file keeps the UID its guests know in another account, and
+/// has a new one in this, where the original still stands.
+#[tokio::test]
+async fn a_move_across_creates_what_may_stand_there() {
+    let (store, here) = served_by(Provider::default());
+    let there = Arc::new(Provider::default());
+    store.calendar_account("acc-g", "caldav", there.clone(), &["cal-g"]);
+    for (account, id) in [(ACC, "cal-b"), ("acc-g", "cal-g")] {
+        let takes_files = Calendar {
+            invites_by_file: true,
+            ..calendar(id)
+        };
+        store
+            .cache
+            .replace_calendars(account, &[takes_files])
+            .unwrap();
+    }
+    let people = |all: &[&str]| all.iter().map(|one| one.to_string()).collect::<Vec<_>>();
+    let meeting = |to: &str| Event {
+        organizer: Some("me@example.org".into()),
+        attendees: people(&["me@example.org", "guest@example.org"]),
+        send_invitations: true,
+        ical_uid: Some("uid-1".into()),
+        ..event("ev-1", to)
+    };
+    let made = |provider: &Provider| {
+        let made = provider.made.lock().unwrap().pop().unwrap();
+        assert!(!made.send_invitations && !made.keeps_invitation);
+        (made.attendees, made.uid_to_keep, made.invites_by_file)
+    };
+
+    for (to, provider) in [("cal-b", &here), ("cal-g", &there)] {
+        save(&store, meeting(to), Some("cal-a")).await.unwrap();
+        let guests = people(&["guest@example.org"]);
+        assert_eq!(made(provider), (guests.clone(), None, false), "{to}");
+
+        let elsewhere = Event {
+            organized_elsewhere: true,
+            ..meeting(to)
+        };
+        save(&store, elsewhere, Some("cal-a")).await.unwrap();
+        assert_eq!(made(provider), (Vec::new(), None, false), "{to}");
+
+        let by_file = Event {
+            invites_by_file: true,
+            ..meeting(to)
+        };
+        save(&store, by_file, Some("cal-a")).await.unwrap();
+        let kept = (to == "cal-g").then(|| "uid-1".to_string());
+        assert_eq!(made(provider), (guests, kept, true), "{to}");
+    }
+    // Into a calendar that offers no such meeting.
+    let by_file = Event {
+        invites_by_file: true,
+        ..meeting("cal-a")
+    };
+    save(&store, by_file, Some("cal-b")).await.unwrap();
+    assert!(!made(&here).2);
+}
+
+/// A calendar that stores an event's colour itself has it from the save, and the one
+/// given on this device goes. In any other calendar that one is all there is.
+#[tokio::test]
+async fn a_colour_of_this_device_goes_only_where_the_calendar_stores_it() {
+    let (store, _) = served_by(Provider {
+        moves: true,
+        ..Provider::default()
+    });
+    let red = store.local.create_color_label("Red", "#ff0000").unwrap().id;
+    let listed = [("cal-a", true), ("cal-b", false)].map(|(id, stores)| Calendar {
+        supports_event_color: stores,
+        ..calendar(id)
+    });
+    store.cache.replace_calendars(ACC, &listed).unwrap();
+    let shared = store.db.shared();
+    let colours = OverridesRepo::new(&shared);
+    for (to, from) in [
+        ("cal-a", None),
+        ("cal-b", None),
+        ("cal-a", Some("cal-b")),
+        ("cal-b", Some("cal-a")),
+    ] {
+        // The provider's own move gives the event this id.
+        colours
+            .set_event_color_label("moved", red.as_str())
+            .unwrap();
+        let edited = Event {
+            invites_by_file: from.is_some(),
+            ..event("moved", to)
+        };
+        let saved = save(&store, edited, from).await.unwrap();
+        assert_eq!(saved.id, "moved");
+        let left = colours.list_event_color_overrides().unwrap().len();
+        assert_eq!(left, usize::from(to == "cal-b"), "{from:?} to {to}");
+    }
+}
+
+/// Changed occurrences go along into a calendar that takes them, and into no
+/// other: nothing is sent then. Their guests go as the series' do.
+#[tokio::test]
+async fn a_move_brings_the_changed_occurrences_where_they_are_taken() {
+    let (store, dav) = served_by(Provider::default());
+    let other = Arc::new(Provider::default());
+    store.calendar_account("acc-g", "microsoft_graph", other.clone(), &["cal-g"]);
+    let moved = |to: &str, elsewhere: bool| EventSave {
+        event: Event {
+            recurrence: Some(EventRecurrence {
+                rrule: "FREQ=WEEKLY".into(),
+                exceptions: Vec::new(),
+            }),
+            organizer: Some("me@example.org".into()),
+            organized_elsewhere: elsewhere,
+            ..event("ev-1", to)
+        },
+        previous_calendar_id: Some("cal-a".into()),
+        changed_occurrences: vec![Event {
+            attendees: ["me@example.org", "guest@example.org"]
+                .map(str::to_string)
+                .into(),
+            ..event("ev-1::rid::2026-08-10T08:00:00Z", "cal-a")
+        }],
+    };
+    let refused = update_event(&host(&store), moved("cal-g", false)).await;
+    assert!(
+        matches!(refused, Err(Error::InvalidInput(_))),
+        "{refused:?}"
+    );
+    assert_eq!(other.asked(), [] as [String; 0]);
+    assert_eq!(store.heard.take(), [] as [String; 0]);
+    for (elsewhere, guests) in [(false, vec!["guest@example.org"]), (true, vec![])] {
+        let save = moved("cal-b", elsewhere);
+        update_event(&host(&store), save).await.unwrap();
+        assert_eq!(dav.asked()[0], "create Standup in cal-b, 1 rows");
+        let made = dav.made.lock().unwrap().pop().unwrap();
+        assert_eq!(made.changed_occurrences[0].attendees, guests);
+    }
+}
+
+/// A meeting invited by file moves as its provider moves it. What hangs on it goes
+/// along as soon as it lies there, whatever becomes of the rest of the save.
+#[tokio::test]
+async fn a_meeting_invited_by_file_is_moved_by_its_provider() {
+    let moves = || Provider {
+        moves: true,
+        ..Provider::default()
+    };
+    let by_file = |to: &str| Event {
+        invites_by_file: true,
+        ..event("ev-1", to)
+    };
+    let heard = ["written cal-a", "written cal-b", "changed"];
+
+    let (store, provider) = served_by(moves());
+    tie(&store, "cal-a", "ev-1");
+    let saved = save(&store, by_file("cal-b"), Some("cal-a")).await.unwrap();
+    assert_eq!(saved.id, "moved");
+    assert_eq!(provider.asked(), ["move ev-1 from cal-a to cal-b"]);
+    assert_eq!(tied(&store), both("cal-b moved"));
+    assert_eq!(store.heard.take(), heard);
+
+    // It is stored as one, under a newer id than the editor holds, and the save no
+    // longer asks for files.
+    let (store, provider) = served_by(moves());
+    let stored = Event {
+        id: "S:ev|2".into(),
+        ..by_file("cal-a")
+    };
+    caches(&store, &[stored]);
+    tie(&store, "cal-a", "S:ev|2");
+    let saved = save(&store, event("S:ev|1", "cal-b"), Some("cal-a")).await;
+    assert_eq!(saved.unwrap().id, "moved");
+    let asked = provider.asked();
+    assert_eq!(asked[0], "move S:ev|1 from cal-a to cal-b", "{asked:?}");
+    assert_eq!(tied(&store), both("cal-b moved"));
+
+    // With a change, which mints yet another id.
+    let mints = Provider {
+        mints: true,
+        ..moves()
+    };
+    let (store, provider) = served_by(mints);
+    tie(&store, "cal-a", "ev-1");
+    let title = "Mine".to_string();
+    let renamed = Event {
+        title,
+        ..by_file("cal-b")
+    };
+    let saved = save(&store, renamed, Some("cal-a")).await.unwrap();
+    assert_eq!(saved.id, "moved+");
+    assert_eq!(provider.asked()[1], "update moved in cal-b");
+    assert_eq!(tied(&store), both("cal-b moved+"));
+
+    // It lies there, and could not be read back.
+    let unread = Provider {
+        unread: true,
+        ..moves()
+    };
+    let (store, _) = served_by(unread);
+    tie(&store, "cal-a", "ev-1");
+    let failed = save(&store, by_file("cal-b"), Some("cal-a")).await;
+    assert!(failed.is_err());
+    assert_eq!(tied(&store), both("cal-b moved"));
+    assert_eq!(store.heard.take(), heard);
+
+    // The move itself broke off: nobody knows where it lies.
+    let lost = Provider {
+        lost: &["move"],
+        ..moves()
+    };
+    let (store, _) = served_by(lost);
+    tie(&store, "cal-a", "ev-1");
+    let failed = save(&store, by_file("cal-b"), Some("cal-a")).await;
+    assert!(matches!(failed, Err(Error::Network(_))));
+    assert_eq!(tied(&store), both("cal-a ev-1"));
+    assert_eq!(store.heard.take(), heard);
+
+    // A provider that moves nothing: created there and deleted here.
+    let (store, provider) = served_by(Provider::default());
+    save(&store, by_file("cal-b"), Some("cal-a")).await.unwrap();
+    assert_eq!(provider.asked().len(), 2);
+}
+
+/// What is deleted takes its group and its private reminders along. The provider
+/// tells the guests only where you ask, and never those of a meeting invited by
+/// file. A skipped occurrence leaves the series, and all that hangs on it, alone.
+#[tokio::test]
+async fn a_deletion_ends_what_hangs_on_the_event() {
+    let (store, provider) = served_by(Provider::default());
+    let by_file = Event {
+        invites_by_file: true,
+        ..event("ev-2", "cal-a")
+    };
+    caches(&store, &[event("ev-1", "cal-a"), by_file]);
+    tie(&store, "cal-a", "ev-1");
+    let host = host(&store);
+    let at = "2026-08-10T08:00:00Z".parse().unwrap();
+    for id in ["ev-1", "ev-2"] {
+        skip_occurrence(&host, id, at, "cal-a", true).await.unwrap();
+        assert_eq!(store.heard.take(), ["written cal-a", "changed"]);
+    }
+    assert_eq!(tied(&store), both("cal-a ev-1"));
+    for id in ["ev-1", "ev-2"] {
+        let deleted = delete_event(&host, id, Some("cal-a"), true).await;
+        deleted.unwrap();
+        assert_eq!(store.heard.take(), ["written cal-a", "changed"]);
+    }
+    let asked = [
+        "skip ev-1 on 2026-08-10, telling",
+        "skip ev-2 on 2026-08-10",
+        "delete ev-1, telling",
+        "delete ev-2",
+    ];
+    assert_eq!(provider.asked(), asked);
+    assert_eq!(tied(&store), (vec![], vec![]));
+    let told = store.told().await;
+    assert!(told[0].starts_with("event_group.dissolved "), "{told:?}");
+    assert_eq!(told[1..], ["event_local_reminders.set cal-a ev-1"]);
+}
+
+/// A local event is told to the other devices, deleted or with one occurrence less,
+/// also where the caller does not name its calendar.
+#[tokio::test]
+async fn a_local_deletion_and_a_skip_are_told() {
+    let store = Store::new();
+    let home = local_calendar(&store, "Home");
+    let mut series = local_event(&store, &home).await;
+    series.recurrence = Some(EventRecurrence {
+        rrule: "FREQ=WEEKLY".into(),
+        exceptions: Vec::new(),
+    });
+    let id = store.local.update_event(series).await.unwrap().id;
+    let host = host(&store);
+    let at: DateTime<Utc> = "2026-08-10T08:00:00Z".parse().unwrap();
+    skip_occurrence(&host, &id, at, &home, false).await.unwrap();
+    let there = store.local.get_event_by_id(&id).unwrap().unwrap();
+    assert_eq!(there.recurrence.unwrap().exceptions, [at]);
+    delete_event(&host, &id, None, false).await.unwrap();
+    assert!(store.local.get_event_by_id(&id).unwrap().is_none());
+    let told = [format!("event.updated {id}"), format!("event.deleted {id}")];
+    assert_eq!(store.told().await, told);
+    assert_eq!(store.heard.take(), ["changed", "changed"]);
+    let text = store.log_text().await;
+    assert!(text.contains("2026-08-10"), "the skipped day is told");
+
+    // Nothing was written, so nobody hears of it.
+    let gone = delete_event(&host, &id, None, false).await;
+    assert!(matches!(gone, Err(Error::NotFound(_))), "{gone:?}");
+    assert_eq!(store.heard.take(), [] as [String; 0]);
+}

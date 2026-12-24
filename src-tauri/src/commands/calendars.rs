@@ -12,9 +12,11 @@ use crate::cache::{own_address, CacheStore, Lookup, SeriesRows, SyncScope};
 
 use host_core::builtin_adapters::{local_reminder_capabilities, takes_changed_occurrences};
 use host_core::calendar_facts;
+use host_core::event_save::{self, EventSave};
 use plugin_core::{PluginManager, RecurrenceCapabilities};
 
 use super::reads::read_host;
+use super::writes::{event_links, event_writes};
 use super::{CommandError, CommandResult};
 use crate::db::DbHandle;
 use crate::event_log::EventLogWriter;
@@ -76,9 +78,9 @@ pub async fn create_calendar(
 
 #[tauri::command]
 pub async fn delete_calendar(
+    app: AppHandle,
     adapter: State<'_, LocalAdapter>,
     event_log: State<'_, Arc<EventLogWriter>>,
-    db: State<'_, DbHandle>,
     scheduler: State<'_, SchedulerHandle>,
     id: String,
 ) -> CommandResult<()> {
@@ -87,16 +89,8 @@ pub async fn delete_calendar(
     // calendar's would still ring. Wake it to plan again.
     scheduler.invalidate();
     event_log.append(SyncEvent::CalendarDeleted(IdPayload { id: id.clone() }));
-    // The calendar's events went with it, so no group can go on counting them.
-    super::forget_calendar_groupings(&db, &event_log, &id);
-    // Nor can a private reminder name one of them. Local and unannounced: the
-    // calendar's deletion is what travels, and every device that applies it
-    // clears its own rows from the same evidence.
-    if let Err(err) =
-        host_core::event_reminders::EventRemindersRepo::new(&db.shared()).forget_calendar(&id)
-    {
-        tracing::warn!(calendar_id = %id, ?err, "couldn't drop the calendar's private reminders");
-    }
+    // The calendar's events went with it.
+    event_links(&app).forget_calendar(&id);
     Ok(())
 }
 
@@ -265,594 +259,38 @@ pub async fn create_event(
     Ok(event)
 }
 
+/// Save an edited event, a move to another calendar included: the one write
+/// path both hosts share (`host_core::event_save::update_event`, the phone's
+/// `update_event_json`).
 #[tauri::command]
 pub async fn update_event(
-    adapter: State<'_, LocalAdapter>,
-    registry: State<'_, Arc<AdapterRegistry>>,
-    cache: State<'_, Arc<CacheStore>>,
-    scheduler: State<'_, SchedulerHandle>,
-    event_log: State<'_, Arc<EventLogWriter>>,
-    db: State<'_, DbHandle>,
-    plugin_manager: State<'_, Arc<PluginManager>>,
+    app: AppHandle,
     event: Event,
     previous_calendar_id: Option<String>,
     // The changed occurrences of a series this save moves into a calendar
     // that takes them with it; absent for every other save.
     changed_occurrences: Option<Vec<Event>>,
 ) -> CommandResult<Event> {
-    let changed = changed_occurrences.unwrap_or_default();
-    host_core::event_write::guard_changed_occurrences(event.recurrence.as_ref(), &changed, || {
-        let target = registry.account_for_calendar(&event.calendar_id);
-        let target = target.unwrap_or_else(|| LOCAL_ID.to_string());
-        takes_changed_occurrences(&plugin_manager, &db.shared(), &target)
-    })?;
-    Ok(save_event(
-        adapter,
-        registry,
-        cache,
-        scheduler,
-        event_log,
-        db,
+    let save = EventSave {
         event,
         previous_calendar_id,
-        changed,
-    )
-    .await?)
-}
-
-/// [`update_event`] with the core's error: a meeting command reads it after a
-/// step of its own landed (decision 277), so it reaches that command as it is
-/// and never read back from a code. Every error here is the core's, a
-/// calendar that cannot be routed included; the shell gets it through
-/// `CommandError::from`.
-///
-/// `changed` are the changed occurrences of a series that this save moves into
-/// another calendar, for its create there; where the provider moves the series
-/// itself they go along with it.
-pub(crate) async fn save_event(
-    adapter: State<'_, LocalAdapter>,
-    registry: State<'_, Arc<AdapterRegistry>>,
-    cache: State<'_, Arc<CacheStore>>,
-    scheduler: State<'_, SchedulerHandle>,
-    event_log: State<'_, Arc<EventLogWriter>>,
-    db: State<'_, DbHandle>,
-    event: Event,
-    previous_calendar_id: Option<String>,
-    changed: Vec<Event>,
-) -> cal_core::Result<Event> {
-    let target_account = registry
-        .account_for_calendar(&event.calendar_id)
-        .unwrap_or_else(|| LOCAL_ID.to_string());
-    // Before anything reaches a store: the organizer is never an invitee, only
-    // an event the account organizes may notify, and a list the edit did not
-    // change stays as the provider has it (decisions 67a, 70a, 71a). Compared
-    // with the event as read, in the calendar it was read from.
-    let mut event = event;
-    let read_calendar = previous_calendar_id
-        .clone()
-        .unwrap_or_else(|| event.calendar_id.clone());
-    let read_account = registry
-        .account_for_calendar(&read_calendar)
-        .unwrap_or_else(|| LOCAL_ID.to_string());
-    // Held until this command returns, however it returns: while it is, and
-    // after, no cached row of the calendar counts as an opened copy until a
-    // refresh has read it again (decision 106).
-    let write =
-        host_core::event_write::guard_update(&cache, &read_account, &read_calendar, &mut event);
-    let stores_colour = calendar_facts::send_colour(
-        &adapter,
-        &registry,
-        &cache,
-        &event.calendar_id,
-        event.color_label.as_ref(),
-        &mut event.color_hex,
-    )?;
-
-    // Cross-calendar move detection. When the frontend captured the
-    // event's *original* calendar_id on dialog open and passes it
-    // through here, we can tell that the save also moves the event
-    // — the EventDialog's calendar picker doubles as a move
-    // gesture, in addition to the dedicated MoveCopyDialog.
-    //
-    // Without this detection, a save against a different calendar
-    // would PUT to a resource that doesn't exist on the target,
-    // carrying the old calendar's ETag in If-Match. iCloud rejects
-    // that with 412 because the precondition can never be met for
-    // a non-existent target resource — the user sees "Conflict"
-    // and the move silently fails.
-    let is_move = previous_calendar_id
-        .as_deref()
-        .map(|prev| prev != event.calendar_id)
-        .unwrap_or(false);
-
-    if is_move {
-        let previous = previous_calendar_id.expect("checked above");
-        let source_account = registry
-            .account_for_calendar(&previous)
-            .unwrap_or_else(|| LOCAL_ID.to_string());
-
-        // Local ↔ Local moves go through `update_event` directly:
-        // the LocalAdapter handles the calendar_id change as a
-        // single SQL UPDATE without resource-URL gymnastics, so
-        // there's nothing to gain from a two-call dance here.
-        if source_account == LOCAL_ID && target_account == LOCAL_ID {
-            let moved_to = event.calendar_id.clone();
-            let updated = adapter.update_event(event).await?;
-            // A move is not an unlinking: the copy still means the same
-            // appointment, it just lives elsewhere now. Membership is keyed by
-            // (calendar, event), so it has to be carried across.
-            super::relocate_event_grouping(
-                &db,
-                &event_log,
-                &previous,
-                &updated.id,
-                &moved_to,
-                &updated.id,
-            );
-            // The private reminders are keyed the same way, and follow for the
-            // same reason.
-            super::relocate_event_local_reminders(
-                &db,
-                &event_log,
-                &previous,
-                &updated.id,
-                &moved_to,
-                &updated.id,
-            );
-            // Local↔Local move surfaces as a single UPDATE on the
-            // calendar_id column — emit one EventUpdated event
-            // carrying the full row.
-            if let Ok(fields) = serde_json::to_value(&updated) {
-                event_log.append(SyncEvent::EventUpdated(EventPayload {
-                    id: updated.id.clone(),
-                    fields,
-                }));
-            }
-            scheduler.invalidate();
-            return Ok(updated);
-        }
-
-        // Within one account a meeting invited by file — as the save asks
-        // or as it is stored — moves as the provider moves it, keeping the
-        // UID its guests know it by (DESIGN-invitation-file.md, measured
-        // 2026-11-29). A provider that cannot move goes the way below.
-        if source_account == target_account && source_account != LOCAL_ID {
-            if let Some(ext) = registry.calendar_adapter(&source_account) {
-                let written = |calendar: &str| {
-                    let _ = cache.invalidate(&source_account, SyncScope::Events, calendar);
-                    scheduler.external_calendar_written(calendar);
-                };
-                let landed = match host_core::event_write::move_by_provider(
-                    ext.as_ref(),
-                    &event,
-                    &previous,
-                    write.stored_by_file(),
-                )
-                .await
-                {
-                    Ok(landed) => landed,
-                    Err(err) => {
-                        // A move may have landed in part.
-                        written(&previous);
-                        written(&event.calendar_id);
-                        scheduler.invalidate();
-                        return Err(err);
-                    }
-                };
-                if let Some(landed) = landed {
-                    // What is keyed by the old id follows at once, to where
-                    // the event now lies, whether or not it could be read
-                    // back there: the move stands whatever comes next
-                    // (review round 3, findings 3 and 8; round 4, finding 1).
-                    super::relocate_event_grouping(
-                        &db,
-                        &event_log,
-                        &previous,
-                        &event.id,
-                        &landed.calendar_id,
-                        &landed.id,
-                    );
-                    super::relocate_event_local_reminders(
-                        &db,
-                        &event_log,
-                        &previous,
-                        &event.id,
-                        &landed.calendar_id,
-                        &landed.id,
-                    );
-                    // And from the id the cache holds now, where a refresh
-                    // re-minted it while the editor was open (review round 5,
-                    // finding 1).
-                    if let Some(held) = write.held_id().filter(|held| *held != event.id) {
-                        super::relocate_event_grouping(
-                            &db,
-                            &event_log,
-                            &previous,
-                            held,
-                            &landed.calendar_id,
-                            &landed.id,
-                        );
-                        super::relocate_event_local_reminders(
-                            &db,
-                            &event_log,
-                            &previous,
-                            held,
-                            &landed.calendar_id,
-                            &landed.id,
-                        );
-                    }
-                    let saved = match landed.event {
-                        Some(read) => {
-                            host_core::event_write::write_edit_after_move(
-                                ext.as_ref(),
-                                &event,
-                                read,
-                            )
-                            .await
-                        }
-                        None => {
-                            tracing::warn!(
-                                error = landed.read_error.as_ref().map(tracing::field::display),
-                                "the moved event could not be read back"
-                            );
-                            // The read's own error: busy as busy, any other in
-                            // words (review rounds 2 and 3 of #309).
-                            Err(cal_core::Error::read_back_failed(
-                                landed.read_error.as_ref(),
-                            ))
-                        }
-                    };
-                    written(&previous);
-                    written(&event.calendar_id);
-                    scheduler.invalidate();
-                    let saved = saved?;
-                    if saved.id != landed.id {
-                        // The edit re-minted the id (Exchange's ChangeKey):
-                        // the membership and the private reminders follow it
-                        // there, the membership with the saved title and
-                        // start (review round 4, finding 3).
-                        super::follow_saved_event_grouping(
-                            &db,
-                            &saved.calendar_id,
-                            &landed.id,
-                            None,
-                            &saved,
-                        );
-                        super::relocate_event_local_reminders(
-                            &db,
-                            &event_log,
-                            &landed.calendar_id,
-                            &landed.id,
-                            &saved.calendar_id,
-                            &saved.id,
-                        );
-                    }
-                    if stores_colour {
-                        calendar_facts::forget_colour(&db.shared(), &saved.id);
-                    }
-                    return Ok(saved);
-                }
-            }
-        }
-
-        // Cross-calendar move involving at least one external
-        // adapter (two iCloud calendars, iCloud → Google,
-        // Local → CalDAV, etc.) all reduce to the same shape:
-        // create on the target, then delete from the source. We
-        // create FIRST so a half-failed move can never lose data
-        // — if the create succeeds and the delete fails, the user
-        // sees a duplicate they can resolve manually rather than
-        // an empty calendar where their event used to live.
-        let mut new_payload = host_core::event_write::event_at_target(
-            &event,
-            changed,
-            source_account != target_account,
-        );
-        host_core::event_write::guard_create(&mut new_payload);
-        calendar_facts::guard_invitations(
-            &mut new_payload,
-            &adapter,
-            &registry,
-            &cache,
-            &event.calendar_id,
-        )?;
-        // A copy in another calendar of somebody else's meeting invites
-        // nobody (81b).
-        cal_core::attendee::invitees_of_moved_copy(&mut new_payload);
-
-        let mut created = if target_account == LOCAL_ID {
-            adapter
-                .create_event(&event.calendar_id, new_payload)
-                .await?
-        } else {
-            let Some(ext) = registry.calendar_adapter(&target_account) else {
-                return Err(host_core::registry::calendar_not_routable(
-                    &event.calendar_id,
-                ));
-            };
-            let created = ext.create_event(&event.calendar_id, new_payload).await;
-            if created.is_err() {
-                // The create may still have written at the target (decisions
-                // 203, 210); the source is untouched.
-                let _ = cache.invalidate_after_create(&target_account, &event.calendar_id);
-                scheduler.external_calendar_written(&event.calendar_id);
-                scheduler.invalidate();
-            }
-            created?
-        };
-
-        // Carry the grouping over to the copy at the target. A cross-adapter
-        // move re-creates the event, so the new id is the created one, not the
-        // old. Done before the source delete so the order is the same whether
-        // or not that delete ever routes through the command that clears a
-        // deleted event's membership.
-        //
-        // Asked under the id the cache held too, when that is another one: an
-        // editor opened before a refresh re-minted the id (Exchange's
-        // ChangeKey) still sends the old one, while the member and the
-        // reminders were healed onto the newer (TODO A9, 2026-11-28).
-        let held = write.held_id().filter(|held| *held != event.id);
-        if !super::relocate_event_grouping(
-            &db,
-            &event_log,
-            &previous,
-            &event.id,
-            &event.calendar_id,
-            &created.id,
-        ) {
-            if let Some(held) = held {
-                super::relocate_event_grouping(
-                    &db,
-                    &event_log,
-                    &previous,
-                    held,
-                    &event.calendar_id,
-                    &created.id,
-                );
-            }
-        }
-        // The private reminders are keyed the same way, and follow for the
-        // same reason.
-        if !super::relocate_event_local_reminders(
-            &db,
-            &event_log,
-            &previous,
-            &event.id,
-            &event.calendar_id,
-            &created.id,
-        ) {
-            if let Some(held) = held {
-                super::relocate_event_local_reminders(
-                    &db,
-                    &event_log,
-                    &previous,
-                    held,
-                    &event.calendar_id,
-                    &created.id,
-                );
-            }
-        }
-
-        // Delete from source. We log on failure rather than
-        // bubbling — the create already succeeded, the event
-        // exists at the target. Bubbling here would make the
-        // command return Err even though the move is partially
-        // through, and the user might retry, doubling the
-        // duplicate. A warning + best-effort cleanup is the
-        // less-bad failure mode.
-        let delete_result = if source_account == LOCAL_ID {
-            adapter
-                // A cross-calendar move is not a cancellation — the event
-                // still exists at the target, so never email attendees here.
-                .delete_event(&event.id, false)
-                .await
-        } else if let Some(ext) = registry.calendar_adapter(&source_account) {
-            ext.delete_event(&event.id, false).await
-        } else {
-            // Source isn't routable (account was removed between
-            // the dialog opening and save). Treat as a "no
-            // cleanup needed" — the create on the target stands.
-            Ok(())
-        };
-        if let Err(err) = &delete_result {
-            tracing::warn!(
-                event_id = %event.id,
-                source = %previous,
-                target = %event.calendar_id,
-                %err,
-                "delete from source calendar failed after move; duplicate may exist",
-            );
-        }
-        // A busy provider kept the original: the move stands, and the
-        // surfaces say to delete it (decision 277). Said on the row returned
-        // below, never in the sync event.
-        let kept = host_core::moves::original_kept(&delete_result);
-
-        // Sync-event emission for cross-adapter moves. A move is
-        // create-on-target + delete-from-source under the hood,
-        // and the event log records the same shape: each side
-        // emits its own event IF the side is local. External-
-        // adapter sides stay silent (the provider's own sync
-        // mesh propagates the change).
-        if target_account == LOCAL_ID {
-            if let Ok(fields) = serde_json::to_value(&created) {
-                event_log.append(SyncEvent::EventCreated(EventPayload {
-                    id: created.id.clone(),
-                    fields,
-                }));
-            }
-        }
-        if source_account == LOCAL_ID {
-            event_log.append(SyncEvent::EventDeleted(IdPayload {
-                id: event.id.clone(),
-            }));
-        }
-
-        // Write-through: re-fetch both ends of an external move.
-        if target_account != LOCAL_ID {
-            let _ = cache.invalidate(&target_account, SyncScope::Events, &event.calendar_id);
-            scheduler.external_calendar_written(&event.calendar_id);
-        }
-        if source_account != LOCAL_ID {
-            let _ = cache.invalidate(&source_account, SyncScope::Events, &previous);
-            scheduler.external_calendar_written(&previous);
-        }
-
-        scheduler.invalidate();
-        if kept {
-            created.original_left_in = Some(previous.clone());
-        }
-        return Ok(created);
-    }
-
-    // Plain in-place update — no calendar change, the existing
-    // single-PUT/SQL-UPDATE path handles it.
-    let is_local = target_account == LOCAL_ID;
-    // The id as sent: a provider may hand the event back under a new one
-    // (Exchange folds its ChangeKey into the id), and the grouping follows.
-    let sent_id = event.id.clone();
-    let updated = if is_local {
-        adapter.update_event(event).await?
-    } else {
-        let Some(ext) = registry.calendar_adapter(&target_account) else {
-            return Err(host_core::registry::calendar_not_routable(
-                &event.calendar_id,
-            ));
-        };
-        let calendar_id = event.calendar_id.clone();
-        let updated = match ext.update_event(event).await {
-            Ok(updated) => updated,
-            Err(err) => {
-                // A failed update may have landed in part — an occurrence
-                // detached into a single whose old exception stayed (decision
-                // 277): the next read shows what the provider holds.
-                let _ = cache.invalidate(&target_account, SyncScope::Events, &calendar_id);
-                scheduler.external_calendar_written(&calendar_id);
-                scheduler.invalidate();
-                return Err(err);
-            }
-        };
-        if stores_colour {
-            calendar_facts::forget_colour(&db.shared(), &updated.id);
-        }
-        updated
+        changed_occurrences: changed_occurrences.unwrap_or_default(),
     };
-    // A save that minted a new id would leave the membership on the old one
-    // until a view healed it, and a group dialog left open would offer a copy
-    // that cannot be found.
-    super::follow_saved_event_grouping(
-        &db,
-        &updated.calendar_id,
-        &sent_id,
-        write.held_id(),
-        &updated,
-    );
-    if is_local {
-        if let Ok(fields) = serde_json::to_value(&updated) {
-            event_log.append(SyncEvent::EventUpdated(EventPayload {
-                id: updated.id.clone(),
-                fields,
-            }));
-        }
-    } else {
-        // The snapshot holds the series under the id the save was sent with;
-        // served as it is, the next read would show the event under an id
-        // that no longer exists and heal the member back onto it.
-        if let Err(err) = cache.write_through_renamed_series(
-            &target_account,
-            &updated.calendar_id,
-            &sent_id,
-            write.held_id(),
-            &updated,
-        ) {
-            tracing::warn!(?err, "could not write the saved event through to the cache");
-        }
-        let _ = cache.invalidate(&target_account, SyncScope::Events, &updated.calendar_id);
-        scheduler.external_calendar_written(&updated.calendar_id);
-    }
-    scheduler.invalidate();
-    Ok(updated)
+    Ok(event_save::update_event(&event_writes(&app), save).await?)
 }
 
+/// Delete an event (`host_core::event_save::delete_event`, the phone's
+/// `delete_event`). `send_cancellations` is the organizer's choice to tell the
+/// guests, off where the caller omits it.
 #[tauri::command]
 pub async fn delete_event(
-    adapter: State<'_, LocalAdapter>,
-    registry: State<'_, Arc<AdapterRegistry>>,
-    cache: State<'_, Arc<CacheStore>>,
-    scheduler: State<'_, SchedulerHandle>,
-    event_log: State<'_, Arc<EventLogWriter>>,
-    db: State<'_, DbHandle>,
+    app: AppHandle,
     id: String,
     calendar_id: Option<String>,
     send_cancellations: Option<bool>,
 ) -> CommandResult<()> {
-    // The frontend now passes the parent calendar_id so the registry
-    // can route the delete to the right adapter. Older callers
-    // (pre-6b.4) that only sent `id` are still served by the local
-    // adapter — its own data model can locate the row by uid alone.
-    let account = calendar_id
-        .as_deref()
-        .and_then(|cid| registry.account_for_calendar(cid))
-        .unwrap_or_else(|| LOCAL_ID.to_string());
-    // Organizer-side cancellation: only meaningful for external,
-    // scheduling-capable calendars (the frontend gates it on
-    // `supports_scheduling`); defaults off when the caller omits it.
-    let send_cancellations = send_cancellations.unwrap_or(false);
-    let is_local = account == LOCAL_ID;
-    // A meeting invited by file is never cancelled by its provider: Aperio
-    // offers its own cancellation (stage 7; review round 6).
-    let send_cancellations = match calendar_id.as_deref() {
-        Some(cid) if !is_local => host_core::invitation_mail::provider_may_cancel(
-            &cache,
-            &account,
-            cid,
-            &id,
-            send_cancellations,
-        ),
-        _ => send_cancellations,
-    };
-    if is_local {
-        adapter.delete_event(&id, false).await?;
-    } else {
-        let Some(ext) = registry.calendar_adapter(&account) else {
-            return Err(CommandError::from(
-                host_core::registry::calendar_not_routable(
-                    calendar_id.as_deref().unwrap_or_default(),
-                ),
-            ));
-        };
-        let deleted = ext.delete_event(&id, send_cancellations).await;
-        if let Some(cid) = &calendar_id {
-            // Failed or not: a delete that failed may have landed in part — a
-            // calendar walk that lost an answer, a meeting cancelled before its
-            // DELETE failed (decision 277) — so the next read asks the provider
-            // what it holds.
-            let _ = cache.invalidate(&account, SyncScope::Events, cid);
-            scheduler.external_calendar_written(cid);
-        }
-        if let Err(err) = deleted {
-            scheduler.invalidate();
-            return Err(err.into());
-        }
-    }
-    if is_local {
-        event_log.append(SyncEvent::EventDeleted(IdPayload { id: id.clone() }));
-    }
-    // The event is gone, so it cannot go on meaning the same appointment as
-    // anything. A membership row pointing at nothing is worse than none: the
-    // group still counts it and still names it. Passing the id through as-is
-    // is deliberate — memberships store the SERIES master id, so deleting a
-    // single occurrence finds no row and correctly changes nothing.
-    if let Some(cid) = &calendar_id {
-        super::forget_event_grouping(&db, &event_log, cid, &id);
-        // A private reminder cannot go on naming an appointment that is gone —
-        // and an orphan is not inert here: the scan's repair would re-point it
-        // at the one event of the calendar sharing its title and start. On
-        // every device, so the retirement travels.
-        super::forget_event_local_reminders(&db, &event_log, cid, &id);
-    }
-    scheduler.invalidate();
-    Ok(())
+    let (host, tell) = (event_writes(&app), send_cancellations.unwrap_or(false));
+    Ok(event_save::delete_event(&host, &id, calendar_id.as_deref(), tell).await?)
 }
 
 /// Frontend payload for a free/busy query: which calendar's account to ask
@@ -992,68 +430,19 @@ pub async fn get_event_by_id(
     Ok(read_host(&app).event(&id, calendar_id.as_deref())?)
 }
 
+/// "Delete only this occurrence" (`host_core::event_save::skip_occurrence`, the
+/// phone's `add_event_exdate_json`). Only the organizer's cancel-this-occurrence
+/// choice passes `send_cancellations`.
 #[tauri::command]
 pub async fn add_event_exdate(
-    adapter: State<'_, LocalAdapter>,
-    registry: State<'_, Arc<AdapterRegistry>>,
-    cache: State<'_, Arc<CacheStore>>,
-    scheduler: State<'_, SchedulerHandle>,
-    event_log: State<'_, Arc<EventLogWriter>>,
+    app: AppHandle,
     id: String,
     occurrence: DateTime<Utc>,
     calendar_id: String,
     send_cancellations: Option<bool>,
 ) -> CommandResult<()> {
-    // A calendar no account claims is a local one.
-    let account = registry
-        .account_for_calendar(&calendar_id)
-        .unwrap_or_else(|| LOCAL_ID.to_string());
-    let is_local = account == LOCAL_ID;
-    // Only the organizer's cancel-this-occurrence choice passes `true`; the
-    // plain "delete only this occurrence" omits it → silent local skip.
-    let notify = send_cancellations.unwrap_or(false);
-    // A series invited by file: its provider tells no guest (review round 6).
-    let notify = if is_local {
-        notify
-    } else {
-        host_core::invitation_mail::provider_may_cancel(&cache, &account, &calendar_id, &id, notify)
-    };
-    if is_local {
-        // Local events have no attendees to notify; the flag is a no-op.
-        adapter.add_event_exdate(&id, occurrence)?;
-    } else {
-        let Some(ext) = registry.calendar_adapter(&account) else {
-            return Err(CommandError::from(
-                host_core::registry::calendar_not_routable(&calendar_id),
-            ));
-        };
-        let skipped = ext.add_event_exdate(&id, occurrence, notify).await;
-        // A skip whose answer was lost may have landed (decision 277):
-        // failed or not, the next read asks the provider.
-        let _ = cache.invalidate(&account, SyncScope::Events, &calendar_id);
-        scheduler.external_calendar_written(&calendar_id);
-        if let Err(err) = skipped {
-            scheduler.invalidate();
-            return Err(err.into());
-        }
-    }
-    // For local events the exdate mutation rewrote the master
-    // event's recurrence.exceptions list. Re-read the row so the
-    // event log carries the new state. Cheap — single SQL row
-    // fetch — and the alternative (id-only payload) would force
-    // the applier to do the same read against its local DB.
-    if is_local {
-        if let Ok(Some(refreshed)) = adapter.get_event_by_id(&id) {
-            if let Ok(fields) = serde_json::to_value(&refreshed) {
-                event_log.append(SyncEvent::EventUpdated(EventPayload {
-                    id: id.clone(),
-                    fields,
-                }));
-            }
-        }
-    }
-    scheduler.invalidate();
-    Ok(())
+    let (host, tell) = (event_writes(&app), send_cancellations.unwrap_or(false));
+    Ok(event_save::skip_occurrence(&host, &id, occurrence, &calendar_id, tell).await?)
 }
 
 // ────────────────────────────────────────────────────────────────────────────

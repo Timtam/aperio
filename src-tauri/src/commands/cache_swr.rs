@@ -11,7 +11,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 use crate::cache::{CacheObserver, CacheRefreshStatus, CacheUpdatedPayload};
 
-pub use crate::cache::{refresh_contacts, sections_unless_held, spawn_item_refresh};
+pub use crate::cache::sections_unless_held;
 
 /// Desktop [`CacheObserver`]: forwards cache-refresh notifications to the
 /// Tauri `cache-updated` / `cache-refresh-status` events the frontend

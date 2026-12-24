@@ -412,7 +412,7 @@ vertretbar, das zweite bleibt es nicht.
 Ablehnungs-Marken aus Migration 0037, die ein Paar dauerhaft und
 geräteübergreifend von Vorschlägen ausnehmen. Wer ein Mitglied aus einer Gruppe
 nimmt oder eine Gruppe auflöst, schreibt jetzt genau diese Marke — für jedes
-betroffene Paar, und sie **wandert über den Log mit** (`emit_declines`). Ohne
+betroffene Paar, und sie **wandert über den Log mit** (`EventLinks::tell_declines`). Ohne
 das Mitwandern hätte das andere Gerät nur „die Gruppe ist weg" gehört und sie
 aus derselben Beitritts-URL sofort neu gebildet: die Gruppe käme jeden Tag
 zurück, und die Funktion wäre eine Zumutung statt einer Hilfe.

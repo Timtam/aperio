@@ -4,21 +4,19 @@
 //! appointment. It touches no provider: grouping two events changes neither of
 //! them, and ungrouping leaves both exactly as they were. So there is no
 //! account routing and no LOCAL_ID guard here — like colour labels, every
-//! mutation is by definition a local one and always emits a sync event.
+//! mutation is by definition a local one and always emits a sync event
+//! (`host_core::event_links`).
 //!
 //! Ids are the SERIES MASTER's, matching meetings and colour overrides: a
 //! recurring appointment is grouped as a series, not one row per occurrence.
 
-use std::sync::Arc;
-
-use host_core::event_groups::{EventGroupsRepo, NewMember, Removal, Ungrouped};
+use host_core::event_groups::{EventGroupsRepo, NewMember, Removal};
 use serde::Deserialize;
-use sync_core::{EventPayload, IdPayload, SyncEvent};
-use tauri::State;
+use tauri::{AppHandle, State};
 
+use super::writes::event_links;
 use super::{CommandError, CommandResult};
 use crate::db::DbHandle;
-use crate::event_log::EventLogWriter;
 
 /// One event, as the frontend names it.
 #[derive(Debug, Deserialize)]
@@ -56,17 +54,16 @@ fn map_group_err(err: host_core::event_groups::EventGroupsError) -> CommandError
     }
 }
 
-/// Declare that these events mean the same appointment.
+/// Declare that these events mean the same appointment
+/// (`EventLinks::group`).
 ///
 /// Joins an existing group when exactly one of the named events is already in
 /// one — the natural "and this one too".
 #[tauri::command]
 pub async fn group_events(
-    db: State<'_, DbHandle>,
-    event_log: State<'_, Arc<EventLogWriter>>,
+    app: AppHandle,
     members: Vec<NewMemberRequest>,
 ) -> CommandResult<cal_core::EventGroup> {
-    let shared = db.shared();
     let members: Vec<NewMember> = members
         .into_iter()
         .map(|m| NewMember {
@@ -76,75 +73,32 @@ pub async fn group_events(
             starts_at: m.starts_at,
         })
         .collect();
-    let grouped = EventGroupsRepo::new(&shared)
-        .group(&members)
-        .map_err(map_group_err)?;
-    emit_group(&event_log, &grouped.group);
-    // The refusals this took back have to travel too: a clearing that stays on
-    // this device is a mark the others still hold — and they would use it to
-    // break the very group just made.
-    emit_declines(&event_log, &grouped.cleared);
-    Ok(grouped.group)
+    event_links(&app).group(&members).map_err(map_group_err)
 }
 
 /// Take one event out of its group, dissolving the group if that leaves fewer
-/// than two members.
-///
-/// `bookkeeping` says this is NOT the user taking something out. The series
-/// carry sets it: when "this and all following" splits a group, a copy that
-/// cannot be split is taken out and put straight back into the new group, and
-/// recording that as "these are not the same appointment" would be a refusal
-/// nobody made — one that syncs, never expires, and silences the pair for good.
-/// See `Removal`.
+/// than two members. `bookkeeping` says this is NOT the user taking something
+/// out (`EventLinks::ungroup`).
 #[tauri::command]
 pub async fn ungroup_event(
-    db: State<'_, DbHandle>,
-    event_log: State<'_, Arc<EventLogWriter>>,
+    app: AppHandle,
     calendar_id: String,
     event_id: String,
     bookkeeping: Option<bool>,
 ) -> CommandResult<Option<cal_core::EventGroup>> {
-    let shared = db.shared();
-    let removal = if bookkeeping.unwrap_or(false) {
-        Removal::Bookkeeping
-    } else {
-        Removal::ByUser
+    let removal = match bookkeeping {
+        Some(true) => Removal::Bookkeeping,
+        _ => Removal::ByUser,
     };
-    let outcome = EventGroupsRepo::new(&shared)
+    event_links(&app)
         .ungroup(&calendar_id, &event_id, removal)
-        .map_err(map_group_err)?;
-    Ok(match outcome {
-        Some(Ungrouped::Remains { group, declines }) => {
-            emit_group(&event_log, &group);
-            emit_declines(&event_log, &declines);
-            Some(group)
-        }
-        Some(Ungrouped::Dissolved { group_id, declines }) => {
-            event_log.append(SyncEvent::EventGroupDissolved(IdPayload { id: group_id }));
-            emit_declines(&event_log, &declines);
-            None
-        }
-        // The event was not grouped. Nothing happened, so nothing is told.
-        None => None,
-    })
+        .map_err(map_group_err)
 }
 
 /// Dissolve a whole group. The events themselves are untouched.
 #[tauri::command]
-pub async fn dissolve_event_group(
-    db: State<'_, DbHandle>,
-    event_log: State<'_, Arc<EventLogWriter>>,
-    group_id: String,
-) -> CommandResult<()> {
-    let shared = db.shared();
-    if let Some(declines) = EventGroupsRepo::new(&shared)
-        .dissolve(&group_id)
-        .map_err(map_group_err)?
-    {
-        event_log.append(SyncEvent::EventGroupDissolved(IdPayload { id: group_id }));
-        emit_declines(&event_log, &declines);
-    }
-    Ok(())
+pub async fn dissolve_event_group(app: AppHandle, group_id: String) -> CommandResult<()> {
+    event_links(&app).dissolve(&group_id).map_err(map_group_err)
 }
 
 /// Every group any of these events belongs to — whole, including members
@@ -168,20 +122,16 @@ pub async fn event_groups_for_events(
 /// offering to group them.
 #[tauri::command]
 pub async fn decline_group_suggestion(
-    db: State<'_, DbHandle>,
-    event_log: State<'_, Arc<EventLogWriter>>,
+    app: AppHandle,
     first: EventRef,
     second: EventRef,
 ) -> CommandResult<()> {
-    let shared = db.shared();
-    let decline = EventGroupsRepo::new(&shared)
+    event_links(&app)
         .decline_suggestion(
             (&first.calendar_id, &first.event_id),
             (&second.calendar_id, &second.event_id),
         )
-        .map_err(map_group_err)?;
-    emit_declines(&event_log, std::slice::from_ref(&decline));
-    Ok(())
+        .map_err(map_group_err)
 }
 
 /// Every pair the user has said is not one appointment.
@@ -193,140 +143,4 @@ pub async fn group_suggestion_declines(
     EventGroupsRepo::new(&shared)
         .declined_suggestions()
         .map_err(map_group_err)
-}
-
-/// Take a deleted event out of whatever group it was in, and tell the other
-/// devices.
-///
-/// A deleted event cannot go on meaning the same appointment as anything, and
-/// a membership row pointing at nothing is worse than none: the group still
-/// counts it and still names it. Passing the id through as-is is deliberate —
-/// memberships store the SERIES master id, so deleting a single occurrence
-/// finds no row and correctly changes nothing.
-///
-/// Best-effort by design: the event IS deleted by the time this runs, and
-/// failing the whole command over the bookkeeping beside it would report a
-/// delete that actually happened as a failure.
-pub(crate) fn forget_event_grouping(
-    db: &DbHandle,
-    event_log: &EventLogWriter,
-    calendar_id: &str,
-    event_id: &str,
-) {
-    let shared = db.shared();
-    // Bookkeeping: a deleted event has not said that it is a different
-    // appointment from anything — see `Removal`.
-    match EventGroupsRepo::new(&shared).ungroup(calendar_id, event_id, Removal::Bookkeeping) {
-        Ok(Some(Ungrouped::Remains { group, .. })) => emit_group(event_log, &group),
-        Ok(Some(Ungrouped::Dissolved { group_id, .. })) => {
-            event_log.append(SyncEvent::EventGroupDissolved(IdPayload { id: group_id }));
-        }
-        Ok(None) => {}
-        Err(err) => tracing::warn!(?err, "could not clear the deleted event's grouping"),
-    }
-}
-
-/// Follow a moved event, and tell the other devices. `true` when a
-/// membership moved.
-///
-/// Best-effort like `forget_event_grouping`: the move has already happened.
-pub(crate) fn relocate_event_grouping(
-    db: &DbHandle,
-    event_log: &EventLogWriter,
-    old_calendar_id: &str,
-    old_event_id: &str,
-    new_calendar_id: &str,
-    new_event_id: &str,
-) -> bool {
-    let shared = db.shared();
-    match EventGroupsRepo::new(&shared).relocate(
-        old_calendar_id,
-        old_event_id,
-        new_calendar_id,
-        new_event_id,
-    ) {
-        Ok(Some(moved)) => {
-            emit_group(event_log, &moved.group);
-            // The marks moved with the member; they have to travel too.
-            emit_declines(event_log, &moved.carried);
-            true
-        }
-        Ok(None) => false,
-        Err(err) => {
-            tracing::warn!(?err, "could not follow the moved event's grouping");
-            false
-        }
-    }
-}
-
-/// Follow an event whose save in place gave it a new id (Exchange folds its
-/// ChangeKey into the id). Local and silent, like the healing it anticipates:
-/// see `EventGroupsRepo::follow_saved_event`.
-///
-/// Best-effort like `relocate_event_grouping`: the save has already happened.
-pub(crate) fn follow_saved_event_grouping(
-    db: &DbHandle,
-    calendar_id: &str,
-    sent_event_id: &str,
-    held_event_id: Option<&str>,
-    saved: &cal_core::Event,
-) {
-    let shared = db.shared();
-    if let Err(err) = EventGroupsRepo::new(&shared).follow_saved_event(
-        calendar_id,
-        sent_event_id,
-        held_event_id,
-        saved,
-    ) {
-        tracing::warn!(?err, "could not follow the saved event's grouping");
-    }
-}
-
-/// Take a deleted calendar's events out of their groups, and tell the other
-/// devices.
-pub(crate) fn forget_calendar_groupings(
-    db: &DbHandle,
-    event_log: &EventLogWriter,
-    calendar_id: &str,
-) {
-    let shared = db.shared();
-    match EventGroupsRepo::new(&shared).forget_calendar(calendar_id) {
-        Ok(groups) => {
-            for group in &groups {
-                emit_group(event_log, group);
-            }
-        }
-        Err(err) => tracing::warn!(?err, "could not clear the calendar's groupings"),
-    }
-}
-
-/// Tell the other devices which pairs are not one appointment.
-///
-/// Taking a group apart writes these as well as removing the membership, and
-/// both halves have to travel: a device that hears only "the group is gone"
-/// would form it again from the same evidence.
-fn emit_declines(event_log: &EventLogWriter, declines: &[cal_core::SuggestionDecline]) {
-    for decline in declines {
-        if let Ok(fields) = serde_json::to_value(decline) {
-            event_log.append(SyncEvent::EventGroupSuggestionDeclined(EventPayload {
-                // The pair IS the identity; there is no id of its own to mint.
-                id: format!(
-                    "{} {} {} {}",
-                    decline.calendar_a, decline.event_a, decline.calendar_b, decline.event_b
-                ),
-                fields,
-            }));
-        }
-    }
-}
-
-/// A group change travels as the whole membership — see `SyncEvent`'s own note
-/// on why a diff would let two devices interleave into a set neither meant.
-fn emit_group(event_log: &EventLogWriter, group: &cal_core::EventGroup) {
-    if let Ok(fields) = serde_json::to_value(group) {
-        event_log.append(SyncEvent::EventGroupUpdated(EventPayload {
-            id: group.id.clone(),
-            fields,
-        }));
-    }
 }

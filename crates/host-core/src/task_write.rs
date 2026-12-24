@@ -4,7 +4,7 @@
 //! [`delete_task`], so neither can forget a step the other takes. The hosts
 //! keep only what is theirs: how a command or a JSON call hands the task in
 //! and the error out, and what their reminder scheduling does after a write
-//! ([`TaskWriteNotice`]).
+//! ([`WriteNotice`]).
 //!
 //! A save on an external list may wait where the provider cannot take it now
 //! ([`crate::operations`]), if the surface it comes from can show that
@@ -21,29 +21,7 @@ use crate::cache::{CacheStore, SyncScope};
 use crate::event_log::EventLogWriter;
 use crate::operations::{Begun, Operations, Stopped};
 use crate::registry::{AdapterRegistry, LOCAL_ID};
-
-/// What a host does after a task write besides the store, the sync log and
-/// the cache. The desktop's reminder scheduler reads a written external list
-/// again and scans at once; the phone's JavaScript schedules its own pass
-/// after every write, so its notice does nothing.
-pub trait TaskWriteNotice: Send + Sync {
-    /// An external task list was written, or may have been: its reminders
-    /// are read again at the next scan, not when their cache runs out.
-    fn external_list_written(&self, list_id: &str);
-    /// The write reached the local store or the provider and is over,
-    /// succeeded or not: the next reminder scan runs now. A write the local
-    /// store refused, or one to a list no adapter serves, returns without it,
-    /// as the desktop always did.
-    fn changed(&self);
-}
-
-/// The notice of a host whose own scheduling follows every write by itself.
-pub struct NoNotice;
-
-impl TaskWriteNotice for NoNotice {
-    fn external_list_written(&self, _list_id: &str) {}
-    fn changed(&self) {}
-}
+use crate::write_notice::WriteNotice;
 
 /// What a task write needs from its host.
 pub struct TaskWriteHost<'a> {
@@ -52,7 +30,7 @@ pub struct TaskWriteHost<'a> {
     pub cache: &'a CacheStore,
     pub event_log: &'a EventLogWriter,
     pub operations: &'a Operations,
-    pub notice: &'a dyn TaskWriteNotice,
+    pub notice: &'a dyn WriteNotice,
 }
 
 impl TaskWriteHost<'_> {

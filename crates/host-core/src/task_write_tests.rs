@@ -8,12 +8,10 @@ use cal_core::{
     BusyDetail, NewTask, RecurrenceAnchor, RecurrenceFrequency, RecurrencePlacement, Section, Task,
     TaskList, TaskRecurrence, TaskStatus, TasksFeature,
 };
-use sync_core::DeviceId;
-use tempfile::TempDir;
 
 use super::*;
 use crate::cache::{CacheObserver, CacheRefreshStatus, CacheUpdatedPayload};
-use crate::db::DbHandle;
+use crate::write_fixture::Store;
 
 const ACC: &str = "acc-x";
 
@@ -92,28 +90,16 @@ impl TasksFeature for Provider {
     }
 }
 
-/// What the host's scheduling heard, in order.
-#[derive(Default)]
-struct Heard(Mutex<Vec<String>>);
-
-impl TaskWriteNotice for Heard {
-    fn external_list_written(&self, list_id: &str) {
-        self.0.lock().unwrap().push(format!("written {list_id}"));
-    }
-    fn changed(&self) {
-        self.0.lock().unwrap().push("changed".into());
-    }
+struct Fixture {
+    store: Store,
+    operations: Operations,
 }
 
-struct Fixture {
-    tmp: TempDir,
-    db: DbHandle,
-    local: LocalAdapter,
-    registry: Arc<AdapterRegistry>,
-    cache: Arc<CacheStore>,
-    log: Arc<EventLogWriter>,
-    operations: Operations,
-    heard: Heard,
+impl std::ops::Deref for Fixture {
+    type Target = Store;
+    fn deref(&self) -> &Store {
+        &self.store
+    }
 }
 
 /// Nobody shows a list here.
@@ -126,36 +112,16 @@ impl CacheObserver for NoViews {
 }
 
 impl Fixture {
-    /// Must run inside a Tokio runtime: the sync log starts its writer task.
+    /// Must run inside a Tokio runtime ([`Store::new`]).
     fn new() -> Self {
-        let tmp = TempDir::new().unwrap();
-        let db = DbHandle::open(tmp.path().join("test.sqlite")).unwrap();
-        let local = LocalAdapter::new(db.shared());
-        let registry = Arc::new(AdapterRegistry::new(
-            Arc::new(plugin_core::PluginManager::new("0.1.0")),
-            Arc::new(sync_engine::test_support::FakeSecrets::default()),
-        ));
-        let cache = Arc::new(CacheStore::new(db.clone()));
+        let store = Store::new();
         let operations = Operations::new(
-            Arc::clone(&registry),
-            Arc::clone(&cache),
-            db.clone(),
+            Arc::clone(&store.registry),
+            Arc::clone(&store.cache),
+            store.db.clone(),
             Arc::new(NoViews),
         );
-        let log = EventLogWriter::spawn(
-            tmp.path().to_path_buf(),
-            DeviceId::from_string("device-a".into()),
-        );
-        Self {
-            tmp,
-            db,
-            local,
-            registry,
-            cache,
-            log,
-            operations,
-            heard: Heard::default(),
-        }
+        Self { store, operations }
     }
 
     fn host(&self) -> TaskWriteHost<'_> {
@@ -169,23 +135,6 @@ impl Fixture {
         }
     }
 
-    /// An external account of `kind` with `provider` serving `lists`.
-    fn account(&self, account: &str, kind: &str, provider: Arc<Provider>, lists: &[&str]) {
-        self.db.with_conn(|c| {
-            c.execute(
-                "INSERT INTO accounts (id, adapter_kind, display_name, config_json, created_at, updated_at)
-                 VALUES (?1, ?2, 'Work', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
-                rusqlite::params![account, kind],
-            )
-            .unwrap();
-        });
-        self.registry
-            .register_host_adapter(account, None, Some(provider as Arc<dyn TasksFeature>));
-        for list in lists {
-            self.registry.note_task_list_route(list, account);
-        }
-    }
-
     fn local_list(&self, name: &str) -> String {
         self.local
             .create_task_list(name, None, None, None, None)
@@ -194,7 +143,7 @@ impl Fixture {
     }
 
     fn heard(&self) -> Vec<String> {
-        self.heard.0.lock().unwrap().clone()
+        self.heard.take()
     }
 
     /// How many changes wait, or say how they ended.
@@ -202,17 +151,6 @@ impl Fixture {
         self.db
             .with_conn(|c| c.query_row("SELECT COUNT(*) FROM write_operations", [], |r| r.get(0)))
             .unwrap()
-    }
-
-    /// Everything the sync log holds once it wrote all it was given.
-    async fn logged(&self) -> String {
-        assert!(self.log.flush().await, "the event-log writer stopped");
-        let pending = self.tmp.path().join("sync").join("log").join("pending");
-        let Ok(dir) = std::fs::read_dir(&pending) else {
-            return String::new();
-        };
-        dir.map(|file| std::fs::read_to_string(file.unwrap().path()).unwrap())
-            .collect()
     }
 }
 
@@ -322,7 +260,7 @@ async fn a_local_move_that_completes_a_recurring_task_logs_its_next_turn() {
         .unwrap();
 
     assert_eq!(saved.list_id, to);
-    let text = f.logged().await;
+    let text = f.log_text().await;
     assert_eq!(text.matches("task.updated").count(), 1, "{text}");
     assert_eq!(
         text.matches("task.created").count(),
@@ -339,7 +277,7 @@ async fn a_local_move_that_completes_a_recurring_task_logs_its_next_turn() {
 async fn a_local_original_is_logged_deleted_only_where_its_delete_went_through() {
     for stands in [true, false] {
         let f = Fixture::new();
-        f.account(ACC, "caldav", Provider::fine(), &["L2"]);
+        f.task_account(ACC, "caldav", Provider::fine(), &["L2"]);
         let from = f.local_list("Home");
         let original = if stands {
             f.local.create_task_sync(&from, new_task(None)).unwrap()
@@ -355,7 +293,7 @@ async fn a_local_original_is_logged_deleted_only_where_its_delete_went_through()
 
         assert_eq!(saved.id, "t-new");
         assert_eq!(saved.original_left_in, None);
-        let text = f.logged().await;
+        let text = f.log_text().await;
         assert_eq!(
             text.matches("task.deleted").count(),
             usize::from(stands),
@@ -388,7 +326,7 @@ async fn the_cache_drops_a_moved_original_only_where_its_delete_went_through() {
     for (delete, cached_after, left_in) in cases {
         let f = Fixture::new();
         let provider = Provider::answering(|| Ok(()), delete);
-        f.account(ACC, "caldav", provider.clone(), &["L1", "L2"]);
+        f.task_account(ACC, "caldav", provider.clone(), &["L1", "L2"]);
         f.cache
             .replace_list_tasks(ACC, "L1", &[task("t-old", "L1")])
             .unwrap();
@@ -413,7 +351,7 @@ async fn the_cache_drops_a_moved_original_only_where_its_delete_went_through() {
             "the source list is read again, left in {left_in:?}"
         );
         assert_eq!(f.heard(), ["written L2", "written L1", "changed"]);
-        assert_eq!(f.logged().await, "", "an external move logs nothing");
+        assert_eq!(f.log_text().await, "", "an external move logs nothing");
     }
 }
 
@@ -424,7 +362,7 @@ async fn the_cache_drops_a_moved_original_only_where_its_delete_went_through() {
 async fn an_external_edit_reaches_the_provider_the_cache_and_the_notice() {
     let f = Fixture::new();
     let provider = Provider::fine();
-    f.account(ACC, "caldav", provider.clone(), &["L1"]);
+    f.task_account(ACC, "caldav", provider.clone(), &["L1"]);
     // The list the editor read the task from is cached.
     f.cache
         .replace_list_tasks(ACC, "L1", &[task("t-1", "L1")])
@@ -445,13 +383,13 @@ async fn an_external_edit_reaches_the_provider_the_cache_and_the_notice() {
 
     let f = Fixture::new();
     let provider = Provider::answering(|| Err(cal_core::Error::Network("reset".into())), || Ok(()));
-    f.account(ACC, "caldav", provider, &["L1"]);
+    f.task_account(ACC, "caldav", provider, &["L1"]);
     let err = update_task(&f.host(), task("t-1", "L1"), None, false)
         .await
         .unwrap_err();
     assert!(matches!(err, cal_core::Error::Network(_)), "{err:?}");
     assert_eq!(f.heard(), ["written L1", "changed"]);
-    assert_eq!(f.logged().await, "", "an external edit logs nothing");
+    assert_eq!(f.log_text().await, "", "an external edit logs nothing");
 }
 
 /// Completing a native recurring task leaves a record of the turn at the
@@ -465,7 +403,7 @@ async fn the_phone_reminder_store_gets_no_recurrence_step() {
     ] {
         let f = Fixture::new();
         let provider = Provider::fine();
-        f.account(ACC, kind, provider.clone(), &["L1"]);
+        f.task_account(ACC, kind, provider.clone(), &["L1"]);
         let mut open = task("t-1", "L1");
         open.recurrence = Some(weekly());
         let rows = std::slice::from_ref(&open);
@@ -506,7 +444,7 @@ async fn a_list_no_adapter_serves_is_not_found() {
         f.local.get_task_by_id(&original.id).unwrap().is_some(),
         "nothing moved"
     );
-    assert_eq!(f.logged().await, "");
+    assert_eq!(f.log_text().await, "");
 }
 
 fn busy() -> cal_core::Result<()> {
@@ -528,7 +466,7 @@ async fn a_save_and_a_deletion_wait_where_that_shows() {
     for (kind, may_wait) in [("caldav", true), ("caldav", false), (device, true)] {
         for (delete, mark) in [(false, PendingMark::NotSent), (true, PendingMark::Deleting)] {
             let f = Fixture::new();
-            f.account(ACC, kind, Provider::answering(busy, busy), &["L1"]);
+            f.task_account(ACC, kind, Provider::answering(busy, busy), &["L1"]);
             f.cache
                 .replace_list_tasks(ACC, "L1", &[task("t-1", "L1")])
                 .unwrap();
@@ -549,7 +487,7 @@ async fn a_save_and_a_deletion_wait_where_that_shows() {
                     .await
                     .unwrap();
                 assert_eq!(f.kept(), 1);
-                assert_eq!(f.heard()[2..], once);
+                assert_eq!(f.heard(), once);
             } else {
                 assert!(answer.unwrap_err().is_provider_busy(), "{kind}");
                 assert_eq!(f.kept(), 0);
@@ -576,7 +514,7 @@ fn listed(f: &Fixture) -> Vec<cal_core::operation::OperationState> {
 async fn a_refusal_nobody_was_there_for_stays_in_the_list() {
     use cal_core::operation::OperationState;
     let f = Fixture::new();
-    f.account(ACC, "caldav", Provider::answering(read_only, busy), &["L1"]);
+    f.task_account(ACC, "caldav", Provider::answering(read_only, busy), &["L1"]);
     let rows = [task("t-1", "L1")];
     f.cache.replace_list_tasks(ACC, "L1", &rows).unwrap();
     let host = f.host();
@@ -624,7 +562,7 @@ async fn an_outdated_save_nobody_was_there_for_waits() {
         Err(Error::Conflict("412".into()))
     }
     let f = Fixture::new();
-    f.account(ACC, "caldav", Provider::answering(outdated, busy), &["L1"]);
+    f.task_account(ACC, "caldav", Provider::answering(outdated, busy), &["L1"]);
     let rows = [task("t-1", "L1")];
     f.cache.replace_list_tasks(ACC, "L1", &rows).unwrap();
     let mut edit = task("t-1", "L1");
@@ -646,7 +584,7 @@ async fn a_turn_completed_in_part_with_nobody_there_goes_on_once() {
     }
     let f = Fixture::new();
     let provider = Provider::answering(status_stands, busy);
-    f.account(ACC, "caldav", Arc::clone(&provider), &["L1"]);
+    f.task_account(ACC, "caldav", provider.clone(), &["L1"]);
     let mut open = task("t-1", "L1");
     open.recurrence = Some(on_demand());
     open.series_id = Some("s-1".into());
@@ -678,7 +616,7 @@ async fn a_save_behind_a_lost_answer_waits_and_says_so() {
     use cal_core::operation::PendingMark;
     let f = Fixture::new();
     let provider = Provider::fine();
-    f.account(ACC, "caldav", provider.clone(), &["L1"]);
+    f.task_account(ACC, "caldav", provider.clone(), &["L1"]);
     let rows = [task("t-1", "L1")];
     f.cache.replace_list_tasks(ACC, "L1", &rows).unwrap();
     let mut edit = task("t-1", "L1");
@@ -704,7 +642,7 @@ async fn a_deletion_taken_back_before_its_turn_is_not_sent() {
     for (changed, mark) in [(true, Some(PendingMark::NotSent)), (false, None)] {
         let f = Fixture::new();
         let provider = Provider::fine();
-        f.account(ACC, "caldav", provider.clone(), &["L1"]);
+        f.task_account(ACC, "caldav", provider.clone(), &["L1"]);
         let rows = [task("t-1", "L1")];
         f.cache.replace_list_tasks(ACC, "L1", &rows).unwrap();
         let mut edit = task("t-1", "L1");
@@ -733,7 +671,7 @@ async fn a_deletion_taken_back_before_its_turn_is_not_sent() {
 async fn the_mark_of_a_waiting_change_is_not_saved() {
     let f = Fixture::new();
     let provider = Provider::fine();
-    f.account(ACC, "caldav", provider.clone(), &["L1"]);
+    f.task_account(ACC, "caldav", provider.clone(), &["L1"]);
     let mut edit = task("t-1", "L1");
     edit.pending = Some(cal_core::operation::PendingMark::NotSent);
 
@@ -750,7 +688,7 @@ async fn a_deletion_reaches_the_cache_the_sync_log_and_the_notice() {
     let rows = |f: &Fixture| f.cache.read_tasks(ACC, "L1").unwrap().len();
     for (answer, left) in [(Provider::fine(), 0), (Provider::answering(busy, busy), 1)] {
         let f = Fixture::new();
-        f.account(ACC, "caldav", answer, &["L1"]);
+        f.task_account(ACC, "caldav", answer, &["L1"]);
         f.cache
             .replace_list_tasks(ACC, "L1", &[task("t-1", "L1")])
             .unwrap();
@@ -760,7 +698,7 @@ async fn a_deletion_reaches_the_cache_the_sync_log_and_the_notice() {
         assert_eq!(rows(&f), left);
         assert!(f.cache.refresh_generation(ACC, SyncScope::Tasks, "L1") > read_before);
         assert_eq!(f.heard(), ["written L1", "changed"]);
-        assert_eq!(f.logged().await, "");
+        assert_eq!(f.log_text().await, "");
     }
 
     let f = Fixture::new();
@@ -771,7 +709,7 @@ async fn a_deletion_reaches_the_cache_the_sync_log_and_the_notice() {
         assert_eq!(deleted.is_ok(), once);
     }
     assert_eq!(f.heard(), ["changed"]);
-    assert_eq!(f.logged().await.matches("task.deleted").count(), 1);
+    assert_eq!(f.log_text().await.matches("task.deleted").count(), 1);
 }
 
 /// The copy of a moved task is made from what was shown, so what waited for
@@ -780,7 +718,7 @@ async fn a_deletion_reaches_the_cache_the_sync_log_and_the_notice() {
 async fn a_move_takes_the_waiting_change_along() {
     let f = Fixture::new();
     let provider = Provider::answering(busy, || Ok(()));
-    f.account(ACC, "caldav", provider.clone(), &["L1", "L2"]);
+    f.task_account(ACC, "caldav", provider.clone(), &["L1", "L2"]);
     f.cache
         .replace_list_tasks(ACC, "L1", &[task("t-1", "L1")])
         .unwrap();
@@ -805,7 +743,7 @@ async fn a_move_takes_the_waiting_change_along() {
 async fn a_move_waits_for_the_change_on_its_way() {
     let f = Fixture::new();
     let provider = Provider::fine();
-    f.account(ACC, "caldav", provider.clone(), &["L1", "L2"]);
+    f.task_account(ACC, "caldav", provider.clone(), &["L1", "L2"]);
     let turn = f.operations.turn(ACC, "t-1").await;
     let host = f.host();
     let moving = update_task(&host, task("t-1", "L2"), Some("L1".into()), false);
@@ -825,7 +763,7 @@ async fn a_move_waits_for_the_change_on_its_way() {
 async fn a_turn_is_completed_once() {
     let f = Fixture::new();
     let provider = Provider::fine();
-    f.account(ACC, "vikunja", provider.clone(), &["L1"]);
+    f.task_account(ACC, "vikunja", provider.clone(), &["L1"]);
     let mut open = task("t-1", "L1");
     open.recurrence = Some(weekly());
     let rows = std::slice::from_ref(&open);
@@ -869,7 +807,7 @@ async fn a_turn_is_completed_once() {
 #[tokio::test]
 async fn a_press_from_an_old_view_does_not_reach_the_next_turn() {
     let f = Fixture::new();
-    f.account(ACC, "vikunja", Provider::fine(), &["L1"]);
+    f.task_account(ACC, "vikunja", Provider::fine(), &["L1"]);
     let mut open = task("t-1", "L1");
     open.recurrence = Some(weekly());
     let mut next = open.clone();
@@ -905,7 +843,7 @@ async fn a_refresh_beside_a_check_off_keeps_the_next_turn() {
     for done_before in [false, true] {
         let f = Fixture::new();
         let provider = Provider::fine();
-        f.account(ACC, "vikunja", provider.clone(), &["L1"]);
+        f.task_account(ACC, "vikunja", provider.clone(), &["L1"]);
         let mut open = task("t-1", "L1");
         open.recurrence = Some(on_demand());
         let done = completed(open.clone());
@@ -931,7 +869,7 @@ async fn a_task_that_is_gone_is_deleted() {
     for moves in [false, true] {
         let f = Fixture::new();
         let provider = Provider::answering(busy, gone);
-        f.account(ACC, "caldav", provider.clone(), &["L1", "L2"]);
+        f.task_account(ACC, "caldav", provider.clone(), &["L1", "L2"]);
         f.cache
             .replace_list_tasks(ACC, "L1", &[task("t-1", "L1")])
             .unwrap();
@@ -961,7 +899,7 @@ async fn a_task_that_is_gone_is_deleted() {
 async fn a_task_is_moved_once() {
     let f = Fixture::new();
     let provider = Provider::fine();
-    f.account(ACC, "caldav", provider.clone(), &["L1", "L2"]);
+    f.task_account(ACC, "caldav", provider.clone(), &["L1", "L2"]);
     f.cache
         .replace_list_tasks(ACC, "L1", &[task("t-1", "L1")])
         .unwrap();
@@ -981,7 +919,7 @@ async fn a_task_is_moved_once() {
 async fn a_local_task_is_moved_once() {
     let f = Fixture::new();
     let provider = Provider::fine();
-    f.account(ACC, "caldav", provider.clone(), &["L2"]);
+    f.task_account(ACC, "caldav", provider.clone(), &["L2"]);
     let from = f.local_list("Home");
     let mut moved = f.local.create_task_sync(&from, new_task(None)).unwrap();
     moved.list_id = "L2".into();
@@ -1002,7 +940,7 @@ async fn a_local_task_is_moved_once() {
 async fn a_moved_local_task_leaves_its_subtasks() {
     let f = Fixture::new();
     let provider = Provider::fine();
-    f.account(ACC, "caldav", provider.clone(), &["L2"]);
+    f.task_account(ACC, "caldav", provider.clone(), &["L2"]);
     let from = f.local_list("Home");
     let made = |title: &str, parent: Option<&Task>| {
         let mut new = new_task(None);
@@ -1040,7 +978,7 @@ async fn a_moved_local_task_leaves_its_subtasks() {
     assert_eq!(provider.created.lock().unwrap().len(), 3);
 
     // The other devices hear of a subtask that stays before its parent goes.
-    let logged = f.logged().await;
+    let logged = f.log_text().await;
     let at = |what: &str, id: &str| {
         let line = |line: &&str| line.contains(what) && line.contains(id);
         logged.lines().position(|l| line(&l)).unwrap()
@@ -1058,7 +996,7 @@ async fn a_local_task_is_not_moved_again_where_a_copy_may_stand() {
         let f = Fixture::new();
         let provider = Provider::fine();
         *provider.create_fails.lock().unwrap() = Some(fails);
-        f.account(ACC, "caldav", provider.clone(), &["L2"]);
+        f.task_account(ACC, "caldav", provider.clone(), &["L2"]);
         let from = f.local_list("Home");
         let mut moved = f.local.create_task_sync(&from, new_task(None)).unwrap();
         moved.list_id = "L2".into();
@@ -1092,7 +1030,7 @@ async fn a_task_is_not_moved_again_where_a_copy_may_stand() {
         let provider = Provider::answering(|| Ok(()), delete);
         let copied = fails.is_none();
         *provider.create_fails.lock().unwrap() = fails;
-        f.account(ACC, "caldav", provider.clone(), &["L1", "L2"]);
+        f.task_account(ACC, "caldav", provider.clone(), &["L1", "L2"]);
         let rows = [task("t-1", "L1")];
         f.cache.replace_list_tasks(ACC, "L1", &rows).unwrap();
         let host = f.host();
@@ -1114,7 +1052,7 @@ async fn a_task_is_not_moved_again_where_a_copy_may_stand() {
 async fn a_local_task_that_is_being_moved_takes_no_change() {
     let f = Fixture::new();
     let provider = Provider::fine();
-    f.account(ACC, "caldav", provider.clone(), &["L2"]);
+    f.task_account(ACC, "caldav", provider.clone(), &["L2"]);
     let from = f.local_list("Home");
     let edit = f.local.create_task_sync(&from, new_task(None)).unwrap();
     let mut moved = edit.clone();
@@ -1130,7 +1068,7 @@ async fn a_local_task_that_is_being_moved_takes_no_change() {
     assert!(moving.is_ok());
     assert!(matches!(edited, Err(Error::NotFound(_))), "{edited:?}");
     assert!(matches!(deleted, Err(Error::NotFound(_))), "{deleted:?}");
-    assert_eq!(f.logged().await.matches("task.deleted").count(), 1);
+    assert_eq!(f.log_text().await.matches("task.deleted").count(), 1);
 }
 
 /// Deleted while it goes to another list or after, from a view that still shows it
@@ -1140,7 +1078,7 @@ async fn a_deletion_during_a_move_says_the_task_is_elsewhere() {
     for may_wait in [false, true] {
         let f = Fixture::new();
         let provider = Provider::answering(|| Ok(()), || Err(Error::NotFound("404".into())));
-        f.account(ACC, "caldav", provider.clone(), &["L1", "L2"]);
+        f.task_account(ACC, "caldav", provider.clone(), &["L1", "L2"]);
         f.cache
             .replace_list_tasks(ACC, "L1", &[task("t-1", "L1")])
             .unwrap();
