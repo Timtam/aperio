@@ -67,14 +67,16 @@ Apple's well-known endpoints.
   carry none (`http::write_failure`). A busy answer reaches only the kind of
   data of the call that met it (`BusyReach::Family`): calendars and contacts
   may sit on servers of their own. Calendars and task lists share one, so a
-  busy answer for one of them is met again by the other's first call. A walk over every calendar or address
-  book (delete, EXDATE) stops at the first busy answer and keeps its wait;
+  busy answer for one of them is met again by the other's first call. An event or
+  contact is looked for in the calendar or address book the call names
+  (`cal_core::ItemRef`) and nowhere else. A task's delete names no list and
+  walks them all: it stops at the first busy answer and keeps its wait;
   one server answers them all, so no later answer is waited for. A delete
   walk that met a replayed 404 before it is
-  unsure, never done, and so is one where another calendar refused the
-  delete: the event may be gone already, and no wait goes with it. A failure on an earlier calendar that may have landed
+  unsure, never done, and so is one where another list refused the
+  delete: the task may be gone already, and no wait goes with it. A failure on an earlier list that may have landed
   (a lost answer, a server error) stays what it was, whatever a later
-  calendar answers (`WalkFailures`); a calendar that was never reached says
+  list answers (`WalkFailures`); a list that was never reached says
   more than another's refusal, as it is still to be asked. A contact's PUT replaces the whole vCard, so a read of
   its photo that fails for any reason sends nothing rather than wiping the
   avatar.

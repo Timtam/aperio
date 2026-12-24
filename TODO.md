@@ -841,7 +841,7 @@ gewollt (dieselben 700 ms) und kommt nach der Ansage.
   `ffi_update_task` der fünf Aufgaben-Plugins: CalDAV, EWS, Google, Todoist,
   Vikunja). Ohne neue Argumentform oder eigenen Eintrag in der
   Vtable käme die vorige Zeile dort nie an; dazu gehört die Frage nach der
-  ABI-Version (`ABI_VERSION` und `ABI_VERSION_MIN` heute beide 6).
+  ABI-Version (`ABI_VERSION` und `ABI_VERSION_MIN` heute beide 7).
 
 🚩 **Offen:** Ein späterer Durchlauf, nach dem zweiten Abhaken, stand 17 s
 still („error decoding response body“, 09:34:25 UTC). In dieser Zeit schwieg
@@ -1837,24 +1837,6 @@ zeigt. Die LICENSE-Datei im cal-ffi-Modul bleibt.
       des Vorgangs-Bogens (vorher nannte jede Zeile ihr eigenes Konto).
       Vorschlag: den Kalender einmal zeigen, mit fester Wahl des Kontos (eines
       mit Schreibrecht zuerst). Gefunden in der Prüfrunde von 3-1.
-
-### B19 · Google: eine Besprechung, die in zwei deiner Kalender steht `[ ]`
-
-- [ ] **Löschen kann die Zeile im falschen Kalender treffen.** Google gibt
-      einer Besprechung in den Kalendern aller Eingeladenen dieselbe Kennung.
-      Hast du neben deinem Kalender auch Schreibrecht in dem einer
-      eingeladenen Person, steht sie zweimal da. Beim Löschen eines Termins
-      oder eines einzelnen Vorkommens und beim Zusagen kennt der Adapter nur
-      die Kennung und nimmt den ersten Kalender der Liste, der sie hat
-      (`delete_event`, `add_event_exdate`, `respond_to_event`,
-      `respond_to_occurrence` in `crates/adapter-google/src`). Beide Geräte
-      wissen, aus welchem Kalender die Zeile stammt. Vorschlag: den Kalender
-      durch die Schnittstelle mitgeben (auch über die Plugin-Grenze) und die
-      Suche über alle Kalender entfernen; passt in Stufe 6 des
-      Vorgangs-Bogens, die Termine ändern und löschen einreiht. Seit Stufe
-      4-1 hält die Suche bei Vorkommen und Zusagen wenigstens an, wenn ein
-      Kalender nicht antwortet; das Löschen eines ganzen Termins geht weiter
-      zum nächsten. Gefunden in der Prüfrunde von 4-1.
 
 ### B20 · Zwei Aperios auf einer Datenbank: eine Aktualisierung schreibt Altes zurück `[ ]`
 

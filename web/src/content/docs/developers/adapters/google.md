@@ -332,11 +332,11 @@ reaches through `series_steps::Provider`:
   for a scope the sign-in was not granted stays a sign-in failure
   (`api::lacks_scope`), because there it does help. A task's delete asks every
   list; a list's refusal is what it says when no other list holds the task,
-  never "not found". An answer to an invitation and a cancelled occurrence look
-  for the event on every calendar the same way (`not_on_this_calendar`): they
-  go on past one that does not have it or is closed to the account, and stop at
-  any other error. That calendar may be the one meant, and a guest's copy of a
-  meeting has the same id.
+  never "not found".
+- **An event is looked for in its calendar only.** A delete, a cancelled
+  occurrence and an answer to an invitation ask the calendar the call names
+  (`cal_core::ItemRef`). A guest's copy of a meeting has the same id, so a
+  search over all calendars could delete or answer somebody else's.
 - **What a write reads first turned no write down.** Its 403 is a sign-in
   failure, as for every read, and any other status a write would read as a
   refusal is a protocol error (`api::read_before_write`). Where its answer was
@@ -351,12 +351,11 @@ reaches through `series_steps::Provider`:
   `dailyLimitExceeded` or `calendarUsageLimitsExceeded` means a limit is used
   up for a while (275): a write says the server refused it, with that
   reason, and a read is an ordinary failure. Neither asks to sign in again.
-- **A walk stops for the whole account.** A delete, a cancelled occurrence
-  and an answer to an invitation walk the calendars (a task delete, the
-  task lists), as the trait gives no container. A busy answer or a used-up
+- **A walk stops for the whole account.** A task's delete walks the task
+  lists, as the trait gives it none. A busy answer or a used-up
   limit holds for the whole account, so the walk stops there instead of
   asking the others, whose "not found" would hide why. Where an earlier
-  calendar's delete lost its answer, the event may be gone: the outcome
+  list's delete lost its answer, the task may be gone: the outcome
   stays that unsure one, never "nothing changed".
 - **A save of several requests reads before it writes.**
   - A task edit sends a PATCH for its fields, and a `/move` only when the

@@ -12,7 +12,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use cal_core::adapter::{ChangeSet, ContactsFeature};
+use cal_core::adapter::{ChangeSet, ContactsFeature, ItemRef};
 use cal_core::error::{Error, Result};
 use cal_core::types::{Contact, ContactList, ContactPhoto, NewContact};
 use serde::Serialize;
@@ -172,7 +172,7 @@ struct RenameContactListArgs<'a> {
 
 #[derive(Serialize)]
 struct SetContactPhotoArgs<'a> {
-    contact_id: &'a str,
+    contact: &'a ItemRef,
     photo: ContactPhoto,
 }
 
@@ -204,9 +204,9 @@ impl ContactsFeature for FfiContactsAdapter {
         call_then_decode(self.vtable.update_contact, self.handle_addr, &contact).await
     }
 
-    async fn delete_contact(&self, contact_id: &str) -> Result<()> {
+    async fn delete_contact(&self, contact: &ItemRef) -> Result<()> {
         let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
-        call_for_unit(self.vtable.delete_contact, self.handle_addr, &contact_id).await
+        call_for_unit(self.vtable.delete_contact, self.handle_addr, contact).await
     }
 
     async fn rename_contact_list(&self, list_id: &str, new_name: &str) -> Result<()> {
@@ -220,20 +220,15 @@ impl ContactsFeature for FfiContactsAdapter {
         call_then_decode(self.vtable.get_contact_photo, self.handle_addr, &contact_id).await
     }
 
-    async fn set_contact_photo(&self, contact_id: &str, photo: ContactPhoto) -> Result<()> {
+    async fn set_contact_photo(&self, contact: &ItemRef, photo: ContactPhoto) -> Result<()> {
         let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
-        let args = SetContactPhotoArgs { contact_id, photo };
+        let args = SetContactPhotoArgs { contact, photo };
         call_for_unit(self.vtable.set_contact_photo, self.handle_addr, &args).await
     }
 
-    async fn delete_contact_photo(&self, contact_id: &str) -> Result<()> {
+    async fn delete_contact_photo(&self, contact: &ItemRef) -> Result<()> {
         let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
-        call_for_unit(
-            self.vtable.delete_contact_photo,
-            self.handle_addr,
-            &contact_id,
-        )
-        .await
+        call_for_unit(self.vtable.delete_contact_photo, self.handle_addr, contact).await
     }
 
     async fn invalidate_contacts_cache(&self) -> Result<()> {

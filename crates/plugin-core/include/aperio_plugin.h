@@ -126,8 +126,13 @@ extern "C" {
  *       `code: text` string. No slot moved, but a v5 plugin's
  *       `read_error` would fail the answer of a move that landed,
  *       so v5 plugins no longer load.
+ * - v7: a call that changes or deletes one event or contact without
+ *       sending the whole of it names its calendar or address book
+ *       too: { "id", "container_id" } where the bare id was (see
+ *       the vtables). No slot moved, but a v6 plugin finds none of
+ *       its arguments, so v6 plugins no longer load.
  */
-#define APERIO_PLUGIN_ABI_VERSION 6u
+#define APERIO_PLUGIN_ABI_VERSION 7u
 
 /*
  * Lifecycle return codes.

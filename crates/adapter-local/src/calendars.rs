@@ -9,7 +9,7 @@
 use async_trait::async_trait;
 use cal_core::{
     Calendar, CalendarFeature, ColorLabelId, ContainerColor, DateRange, Event, EventRecurrence,
-    FreeBusy, InvitationImport, NewEvent, Reminder, SoundConfig,
+    FreeBusy, InvitationImport, ItemRef, NewEvent, Reminder, SoundConfig,
 };
 use chrono::{DateTime, Utc};
 use rusqlite::{params, OptionalExtension};
@@ -478,16 +478,17 @@ impl CalendarFeature for LocalAdapter {
 
     async fn delete_event(
         &self,
-        event_id: &str,
+        event: &ItemRef,
         _send_cancellations: bool,
     ) -> cal_core::Result<()> {
         let conn = self.db().lock().expect("db mutex poisoned");
         let changed = conn
-            .execute("DELETE FROM events WHERE id = ?", params![event_id])
+            .execute("DELETE FROM events WHERE id = ?", params![event.id])
             .map_err(map_sql_err)?;
         if changed == 0 {
             return Err(cal_core::Error::NotFound(format!(
-                "event '{event_id}' not found"
+                "event '{}' not found",
+                event.id
             )));
         }
         Ok(())
@@ -506,14 +507,14 @@ impl CalendarFeature for LocalAdapter {
 
     async fn add_event_exdate(
         &self,
-        event_id: &str,
+        series: &ItemRef,
         occurrence: DateTime<Utc>,
         _send_cancellations: bool,
     ) -> cal_core::Result<()> {
         // Local events have no server-side scheduling, so `send_cancellations`
         // is a no-op — this just drops the occurrence from the JSON-stored
         // exception list. Re-use the inherent read-modify-write method.
-        LocalAdapter::add_event_exdate(self, event_id, occurrence)
+        LocalAdapter::add_event_exdate(self, &series.id, occurrence)
     }
 
     async fn rename_calendar(&self, calendar_id: &str, new_name: &str) -> cal_core::Result<()> {
@@ -1402,7 +1403,10 @@ mod tests {
     #[tokio::test]
     async fn delete_event_returns_not_found_when_missing() {
         let a = make_adapter();
-        let err = a.delete_event("does-not-exist", false).await.unwrap_err();
+        let err = a
+            .delete_event(&ItemRef::new("cal", "does-not-exist"), false)
+            .await
+            .unwrap_err();
         assert!(matches!(err, cal_core::Error::NotFound(_)));
     }
 

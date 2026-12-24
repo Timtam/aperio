@@ -26,7 +26,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use cal_core::{
     AttendeeStatus, Calendar, CalendarFeature, ChangeSet, Contact, ContactList, ContactPhoto,
-    ContactsFeature, DateRange, Error as CoreError, Event, FreeBusy, NewContact, NewEvent,
+    ContactsFeature, DateRange, Error as CoreError, Event, FreeBusy, ItemRef, NewContact, NewEvent,
     Result as CoreResult,
 };
 use tokio::sync::Mutex;
@@ -305,7 +305,8 @@ impl CalendarFeature for MicrosoftGraphAdapter {
             .map_err(to_write_error)
     }
 
-    async fn delete_event(&self, event_id: &str, send_cancellations: bool) -> CoreResult<()> {
+    async fn delete_event(&self, event: &ItemRef, send_cancellations: bool) -> CoreResult<()> {
+        let event_id = event.id.as_str();
         // Graph's event-id is mailbox-wide unique — no calendar
         // walk required, unlike Google.
         let mut cancelled = false;
@@ -373,11 +374,11 @@ impl CalendarFeature for MicrosoftGraphAdapter {
 
     async fn respond_to_event(
         &self,
-        event_id: &str,
+        event: &ItemRef,
         status: AttendeeStatus,
         send_response: bool,
     ) -> CoreResult<()> {
-        api::respond_to_event(&self.state, event_id, status, send_response)
+        api::respond_to_event(&self.state, &event.id, status, send_response)
             .await
             .map_err(to_write_error)
     }
@@ -392,7 +393,7 @@ impl CalendarFeature for MicrosoftGraphAdapter {
 
     async fn add_event_exdate(
         &self,
-        _event_id: &str,
+        _series: &ItemRef,
         _occurrence: chrono::DateTime<chrono::Utc>,
         _send_cancellations: bool,
     ) -> CoreResult<()> {
@@ -517,8 +518,8 @@ impl ContactsFeature for MicrosoftGraphAdapter {
         Ok(result)
     }
 
-    async fn delete_contact(&self, contact_id: &str) -> CoreResult<()> {
-        contacts::delete_contact(&self.state, contact_id)
+    async fn delete_contact(&self, contact: &ItemRef) -> CoreResult<()> {
+        contacts::delete_contact(&self.state, &contact.id)
             .await
             .map_err(to_write_error)?;
         self.contacts_cache.lock().await.clear();
@@ -551,16 +552,16 @@ impl ContactsFeature for MicrosoftGraphAdapter {
             .map_err(to_core_error)
     }
 
-    async fn set_contact_photo(&self, contact_id: &str, photo: ContactPhoto) -> CoreResult<()> {
-        contacts::set_contact_photo(&self.state, contact_id, photo)
+    async fn set_contact_photo(&self, contact: &ItemRef, photo: ContactPhoto) -> CoreResult<()> {
+        contacts::set_contact_photo(&self.state, &contact.id, photo)
             .await
             .map_err(to_write_error)?;
         self.contacts_cache.lock().await.clear();
         Ok(())
     }
 
-    async fn delete_contact_photo(&self, contact_id: &str) -> CoreResult<()> {
-        contacts::delete_contact_photo(&self.state, contact_id)
+    async fn delete_contact_photo(&self, contact: &ItemRef) -> CoreResult<()> {
+        contacts::delete_contact_photo(&self.state, &contact.id)
             .await
             .map_err(to_write_error)?;
         self.contacts_cache.lock().await.clear();
@@ -974,7 +975,7 @@ mod delta_tests {
             .create_async()
             .await;
         adapter_for(&server)
-            .delete_event("ev-x", true)
+            .delete_event(&ItemRef::new("cal", "ev-x"), true)
             .await
             .unwrap();
         del.assert_async().await;
@@ -997,7 +998,7 @@ mod delta_tests {
             .create_async()
             .await;
         let err = adapter_for(&server)
-            .delete_event("ev-x", true)
+            .delete_event(&ItemRef::new("cal", "ev-x"), true)
             .await
             .unwrap_err();
         assert!(!err.never_landed(), "{err:?}");
@@ -1049,7 +1050,7 @@ mod delta_tests {
                 .create_async()
                 .await;
             let err = adapter_for(&server)
-                .delete_event("EV", false)
+                .delete_event(&ItemRef::new("cal", "EV"), false)
                 .await
                 .unwrap_err();
             assert_eq!(err.class(), cal_core::ErrorClass::Unreached, "{err:?}");
@@ -1105,7 +1106,7 @@ mod delta_tests {
             .create_async()
             .await;
         adapter_for(&server)
-            .delete_event("ev-1", true)
+            .delete_event(&ItemRef::new("cal", "ev-1"), true)
             .await
             .expect("cancelled, and gone");
     }
@@ -1122,7 +1123,7 @@ mod delta_tests {
             .create_async()
             .await;
         let err = adapter_for(&server)
-            .delete_event("ev-1", false)
+            .delete_event(&ItemRef::new("cal", "ev-1"), false)
             .await
             .unwrap_err();
         assert!(matches!(err, CoreError::NotFound(_)), "{err:?}");
@@ -1139,7 +1140,7 @@ mod delta_tests {
             .create_async()
             .await;
         let err = adapter_for(&server)
-            .delete_event("ev-1", true)
+            .delete_event(&ItemRef::new("cal", "ev-1"), true)
             .await
             .unwrap_err();
         assert_eq!(err.partly_saved_step(), Some("delete"), "{err:?}");
@@ -1313,8 +1314,14 @@ mod delta_tests {
         }
         let adapter = adapter_for(&server);
         for refused in [
-            adapter.delete_event("ev-x", false).await.unwrap_err(),
-            adapter.delete_contact("c-1").await.unwrap_err(),
+            adapter
+                .delete_event(&ItemRef::new("cal", "ev-x"), false)
+                .await
+                .unwrap_err(),
+            adapter
+                .delete_contact(&ItemRef::new("book", "c-1"))
+                .await
+                .unwrap_err(),
         ] {
             assert_eq!(
                 (refused.code(), refused.message()),
@@ -1349,7 +1356,7 @@ mod delta_tests {
             .create_async()
             .await;
         adapter_for(&server)
-            .delete_event("ev-x", true)
+            .delete_event(&ItemRef::new("cal", "ev-x"), true)
             .await
             .unwrap();
         cancel.assert_async().await;
@@ -1372,7 +1379,7 @@ mod delta_tests {
         // (mockito default) and the test still fails on the unwrap_err shape —
         // but the intent is that DELETE is never issued.
         let err = adapter_for(&server)
-            .delete_event("ev-x", true)
+            .delete_event(&ItemRef::new("cal", "ev-x"), true)
             .await
             .unwrap_err();
         // 429 → a busy provider (decision 270), NOT swallowed.

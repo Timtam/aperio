@@ -5591,12 +5591,13 @@ impl Host {
         let ext = self.route(&calendar_id)?.ok_or(StoreError::Unsupported {
             detail: "RSVP is only available on external calendar accounts".to_string(),
         })?;
+        let event = cal_core::ItemRef::new(&calendar_id, event_id);
         self.runtime
             // One occurrence where the id names one (`{series}::rid::{slot}`),
             // never widened to the series. Mirrors the desktop.
             .block_on(host_core::rsvp::respond(
                 &*ext,
-                &event_id,
+                &event,
                 status,
                 send_response,
             ))
@@ -9361,7 +9362,11 @@ mod tests {
         async fn update_event(&self, _event: Event) -> cal_core::Result<Event> {
             Err((self.0)())
         }
-        async fn delete_event(&self, _event_id: &str, _send: bool) -> cal_core::Result<()> {
+        async fn delete_event(
+            &self,
+            _event_id: &cal_core::ItemRef,
+            _send: bool,
+        ) -> cal_core::Result<()> {
             Ok(())
         }
         async fn get_free_busy(
@@ -9986,12 +9991,16 @@ mod tests {
         async fn update_event(&self, _event: Event) -> cal_core::Result<Event> {
             unreachable!("nothing is updated")
         }
-        async fn delete_event(&self, _event_id: &str, _send: bool) -> cal_core::Result<()> {
+        async fn delete_event(
+            &self,
+            _event_id: &cal_core::ItemRef,
+            _send: bool,
+        ) -> cal_core::Result<()> {
             Err(cal_core::Error::Network("connection reset".into()))
         }
         async fn add_event_exdate(
             &self,
-            _event_id: &str,
+            _event_id: &cal_core::ItemRef,
             _occurrence: chrono::DateTime<chrono::Utc>,
             _send_cancellations: bool,
         ) -> cal_core::Result<()> {
@@ -10083,7 +10092,11 @@ mod tests {
             self.updated.lock().unwrap().push(event.clone());
             Ok(event)
         }
-        async fn delete_event(&self, _event_id: &str, _send: bool) -> cal_core::Result<()> {
+        async fn delete_event(
+            &self,
+            _event_id: &cal_core::ItemRef,
+            _send: bool,
+        ) -> cal_core::Result<()> {
             Ok(())
         }
         async fn get_free_busy(
@@ -10327,17 +10340,17 @@ mod tests {
         ) -> cal_core::Result<cal_core::Contact> {
             unreachable!("nothing is updated")
         }
-        async fn delete_contact(&self, _: &str) -> cal_core::Result<()> {
+        async fn delete_contact(&self, _: &cal_core::ItemRef) -> cal_core::Result<()> {
             Err(cal_core::Error::Network("connection reset".into()))
         }
         async fn set_contact_photo(
             &self,
-            _: &str,
+            _: &cal_core::ItemRef,
             _: cal_core::ContactPhoto,
         ) -> cal_core::Result<()> {
             Err(partly_saved("photo"))
         }
-        async fn delete_contact_photo(&self, _: &str) -> cal_core::Result<()> {
+        async fn delete_contact_photo(&self, _: &cal_core::ItemRef) -> cal_core::Result<()> {
             Err(partly_saved("photo"))
         }
     }

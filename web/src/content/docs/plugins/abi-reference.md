@@ -293,7 +293,9 @@ The rules:
   position, so a revision that moves one stops loading the plugins built before
   it. ABI 5 removed slots, which is why ABI 4 plugins no longer load; ABI 6
   made `move_event`'s `read_error` an error object, where a 5 sends a string,
-  which is why ABI 5 plugins no longer load. New
+  which is why ABI 5 plugins no longer load; ABI 7 names the calendar or
+  address book beside the id in the calls that change or delete one event or
+  contact, which is why ABI 6 plugins no longer load. New
   methods are **appended** to the end, so existing offsets stay stable.
 - **Appending a slot to an existing vtable needs no ABI bump** (as of ABI 4).
   The host copies `struct_size` bytes of your vtable into a zeroed one of its

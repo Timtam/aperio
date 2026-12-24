@@ -50,14 +50,20 @@ impl ContactsFeature for Provider {
         self.wrote(format!("update {}", contact.id))?;
         Ok(contact)
     }
-    async fn delete_contact(&self, id: &str) -> cal_core::Result<()> {
-        self.wrote(format!("delete {id}"))
+    async fn delete_contact(&self, contact: &ItemRef) -> cal_core::Result<()> {
+        self.wrote(format!("delete {} in {}", contact.id, contact.container_id))
     }
-    async fn set_contact_photo(&self, id: &str, _: ContactPhoto) -> cal_core::Result<()> {
-        self.wrote(format!("photo of {id}"))
+    async fn set_contact_photo(&self, contact: &ItemRef, _: ContactPhoto) -> cal_core::Result<()> {
+        self.wrote(format!(
+            "photo of {} in {}",
+            contact.id, contact.container_id
+        ))
     }
-    async fn delete_contact_photo(&self, id: &str) -> cal_core::Result<()> {
-        self.wrote(format!("no photo of {id}"))
+    async fn delete_contact_photo(&self, contact: &ItemRef) -> cal_core::Result<()> {
+        self.wrote(format!(
+            "no photo of {} in {}",
+            contact.id, contact.container_id
+        ))
     }
 }
 
@@ -162,7 +168,7 @@ async fn a_written_book_is_read_again() {
         let writes = [
             ("create", "create Ada in book-a"),
             ("update", "update c-1"),
-            ("delete", "delete c-1"),
+            ("delete", "delete c-1 in book-a"),
         ];
         for (write, sent) in writes {
             let mut f = Fixture::new(Provider {
@@ -185,7 +191,10 @@ async fn a_written_book_is_read_again() {
 #[tokio::test]
 async fn a_picture_makes_its_book_old_and_reads_nothing() {
     for lost in [false, true] {
-        for (write, sent) in [("photo", "photo of c-1"), ("none", "no photo of c-1")] {
+        for (write, sent) in [
+            ("photo", "photo of c-1 in book-a"),
+            ("none", "no photo of c-1 in book-a"),
+        ] {
             let mut f = Fixture::new(Provider {
                 lost,
                 ..Provider::default()

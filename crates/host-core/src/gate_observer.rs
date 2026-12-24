@@ -42,8 +42,8 @@ use async_trait::async_trait;
 use cal_core::account_gate::{answer_unasked, Family};
 use cal_core::{
     AttendeeStatus, Calendar, CalendarFeature, ChangeSet, Contact, ContactList, ContactPhoto,
-    ContactsFeature, DateRange, Event, FreeBusy, MemberRight, MovedEvent, NewContact, NewEvent,
-    NewTask, Result, Section, Task, TaskList, TaskListShare, TaskUser, TasksFeature,
+    ContactsFeature, DateRange, Event, FreeBusy, ItemRef, MemberRight, MovedEvent, NewContact,
+    NewEvent, NewTask, Result, Section, Task, TaskList, TaskListShare, TaskUser, TasksFeature,
 };
 use chrono::{DateTime, Utc};
 use vc_core::{Meeting, MeetingId, MeetingRemoval, NewMeeting, VcAdapter, VcError, VcResult};
@@ -252,8 +252,8 @@ impl CalendarFeature for ObservedCalendar {
         self.watch.ask(CALENDARS, Answer::Write, call).await
     }
 
-    async fn delete_event(&self, event_id: &str, send_cancellations: bool) -> Result<()> {
-        let call = self.inner.delete_event(event_id, send_cancellations);
+    async fn delete_event(&self, event: &ItemRef, send_cancellations: bool) -> Result<()> {
+        let call = self.inner.delete_event(event, send_cancellations);
         self.watch.ask(CALENDARS, Answer::Write, call).await
     }
 
@@ -264,13 +264,13 @@ impl CalendarFeature for ObservedCalendar {
 
     async fn add_event_exdate(
         &self,
-        event_id: &str,
+        series: &ItemRef,
         occurrence: DateTime<Utc>,
         send_cancellations: bool,
     ) -> Result<()> {
         let call = self
             .inner
-            .add_event_exdate(event_id, occurrence, send_cancellations);
+            .add_event_exdate(series, occurrence, send_cancellations);
         self.watch.ask(CALENDARS, Answer::Write, call).await
     }
 
@@ -300,24 +300,24 @@ impl CalendarFeature for ObservedCalendar {
 
     async fn respond_to_event(
         &self,
-        event_id: &str,
+        event: &ItemRef,
         status: AttendeeStatus,
         send_response: bool,
     ) -> Result<()> {
-        let call = self.inner.respond_to_event(event_id, status, send_response);
+        let call = self.inner.respond_to_event(event, status, send_response);
         self.watch.ask(CALENDARS, Answer::Write, call).await
     }
 
     async fn respond_to_occurrence(
         &self,
-        series_id: &str,
+        series: &ItemRef,
         occurrence: DateTime<Utc>,
         status: AttendeeStatus,
         send_response: bool,
     ) -> Result<()> {
         let call = self
             .inner
-            .respond_to_occurrence(series_id, occurrence, status, send_response);
+            .respond_to_occurrence(series, occurrence, status, send_response);
         self.watch.ask(CALENDARS, Answer::Write, call).await
     }
 
@@ -560,8 +560,8 @@ impl ContactsFeature for ObservedContacts {
         self.watch.ask(CONTACTS, Answer::Write, call).await
     }
 
-    async fn delete_contact(&self, contact_id: &str) -> Result<()> {
-        let call = self.inner.delete_contact(contact_id);
+    async fn delete_contact(&self, contact: &ItemRef) -> Result<()> {
+        let call = self.inner.delete_contact(contact);
         self.watch.ask(CONTACTS, Answer::Write, call).await
     }
 
@@ -588,13 +588,13 @@ impl ContactsFeature for ObservedContacts {
         self.watch.ask(CONTACTS, Answer::Maybe, call).await
     }
 
-    async fn set_contact_photo(&self, contact_id: &str, photo: ContactPhoto) -> Result<()> {
-        let call = self.inner.set_contact_photo(contact_id, photo);
+    async fn set_contact_photo(&self, contact: &ItemRef, photo: ContactPhoto) -> Result<()> {
+        let call = self.inner.set_contact_photo(contact, photo);
         self.watch.ask(CONTACTS, Answer::Write, call).await
     }
 
-    async fn delete_contact_photo(&self, contact_id: &str) -> Result<()> {
-        let call = self.inner.delete_contact_photo(contact_id);
+    async fn delete_contact_photo(&self, contact: &ItemRef) -> Result<()> {
+        let call = self.inner.delete_contact_photo(contact);
         self.watch.ask(CONTACTS, Answer::Write, call).await
     }
 
@@ -735,7 +735,7 @@ mod tests {
         async fn update_event(&self, _: Event) -> Result<Event> {
             self.unused()
         }
-        async fn delete_event(&self, _: &str, _: bool) -> Result<()> {
+        async fn delete_event(&self, _: &ItemRef, _: bool) -> Result<()> {
             self.answer("delete_event")
         }
         async fn get_free_busy(&self, _: &[&str], _: DateRange) -> Result<Vec<FreeBusy>> {
@@ -809,7 +809,7 @@ mod tests {
         async fn update_contact(&self, _: Contact) -> Result<Contact> {
             self.unused()
         }
-        async fn delete_contact(&self, _: &str) -> Result<()> {
+        async fn delete_contact(&self, _: &ItemRef) -> Result<()> {
             self.answer("delete_contact")
         }
         async fn get_contact_photo(&self, _: &str) -> Result<Option<ContactPhoto>> {
@@ -924,7 +924,11 @@ mod tests {
         let not_kept = Error::created_may_stand("busy", false, Some(TEN_MINUTES))
             .with_wait_busy(Some(mailbox));
         a.provider.fail(not_kept.to_write_error());
-        assert!(a.calendar.delete_event("e", false).await.is_err());
+        assert!(a
+            .calendar
+            .delete_event(&ItemRef::new("cal", "e"), false)
+            .await
+            .is_err());
         for family in Family::ALL {
             assert!(a.holds(family), "{family:?}");
         }
@@ -932,7 +936,11 @@ mod tests {
         let b = account();
         let not_kept = Error::deletions_not_kept("busy", false, Some(TEN_MINUTES));
         b.provider.fail(not_kept.to_write_error());
-        assert!(b.calendar.delete_event("e", false).await.is_err());
+        assert!(b
+            .calendar
+            .delete_event(&ItemRef::new("cal", "e"), false)
+            .await
+            .is_err());
         assert!(b.holds(Family::Calendars));
         assert!(!b.holds(Family::Tasks));
     }
@@ -1241,7 +1249,7 @@ mod tests {
             assert!(a.holds(family), "{family:?}");
         }
         a.calendar
-            .delete_event("e", false)
+            .delete_event(&ItemRef::new("cal", "e"), false)
             .await
             .expect("delete event");
         assert!(!a.holds(Family::Calendars));
@@ -1250,7 +1258,7 @@ mod tests {
         assert!(!a.holds(Family::Tasks));
         assert!(a.holds(Family::Contacts));
         a.contacts
-            .delete_contact("c")
+            .delete_contact(&ItemRef::new("book", "c"))
             .await
             .expect("delete contact");
         assert!(!a.holds(Family::Contacts));

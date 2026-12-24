@@ -8,13 +8,45 @@ that number is in the range the host supports. This page says what the current
 revision changed and what moving to it costs you; every earlier revision is in
 the history the last section points to.
 
-**Current: ABI 6, and only ABI 6 loads.** The authoritative numbers are
+**Current: ABI 7, and only ABI 7 loads.** The authoritative numbers are
 `ABI_VERSION` and `ABI_VERSION_MIN` in `crates/plugin-core/src/version.rs`; if
 your host refuses your plugin with an ABI mismatch, those are what it compared
 against. Anything ABOVE the host's own is refused — a host cannot tell a revision
 it has never seen from one that changed what an existing field means. Use
 `min_app_version` when your plugin needs a newer Aperio, so the user is told to
 update Aperio instead of shown an ABI error.
+
+## v6 → v7
+
+A call that changes or deletes one event or contact, without sending the whole
+of it, names where that lies. No slot moved; what changed is the arguments of
+seven calls. Where a bare id was, there is now an object, `cal_core::ItemRef`:
+
+```json
+{ "id": "ev-1", "container_id": "work" }
+```
+
+`container_id` is the calendar or address book the user saw it in.
+
+| Call | Before | Now |
+|---|---|---|
+| `delete_event`, `respond_to_event` | `event_id` | `event` |
+| `add_event_exdate` | `event_id` | `series` |
+| `respond_to_occurrence` | `series_id` | `series` |
+| `set_contact_photo` | `contact_id` | `contact` |
+| `delete_contact`, `delete_contact_photo` | the id itself | the object itself |
+
+So:
+
+1. `"abi_version": 7` in your `plugin.json`.
+2. In Rust, take `&ItemRef` in those methods and in the argument structs of
+   their `ffi_*` wrappers.
+3. Look for the item in that container and nowhere else. If you searched every
+   calendar for the id, take the search out: at Google a guest's copy of a
+   meeting has the same id, and a search could delete the wrong one. Where the
+   item is not in its container, answer `not_found`.
+
+A 6 finds none of its arguments in such a call, so it no longer loads.
 
 ## v5 → v6
 
@@ -33,7 +65,7 @@ lists the classes and their statuses.
 
 So:
 
-1. `"abi_version": 6` in your `plugin.json`.
+1. `"abi_version": 6` in your `plugin.json` (now 7, see above).
 2. In Rust, rebuild against the current SDK: every error it writes for you is
    already the object. If you build an error response yourself,
    `plugin_sdk::error_response(status, text)` still works and writes the
@@ -96,7 +128,7 @@ Deletions and a rebuild. Revision 5 removed vtable slots the host never called:
 
 So:
 
-1. `"abi_version": 5` in your `plugin.json` (now 6, see above).
+1. `"abi_version": 5` in your `plugin.json` (now 7, see above).
 2. Delete those slots from the vtables you fill in.
 3. In Rust, delete your `impl Adapter for …` block — `CalendarFeature`,
    `TasksFeature` and `ContactsFeature` no longer build on an `Adapter` trait,
@@ -152,9 +184,9 @@ than writing a plugin, this is the checklist.
 
 - Changing an existing slot's argument or return shape, once the current
   revision has shipped — the shape of a failure included, as v6 did. Where
-  the host could no longer read the older shape, `ABI_VERSION_MIN` rises with
-  it, as it did for v6: a 5's `read_error` string would fail the answer of a
-  move that landed.
+  one side could no longer read the other's older shape, `ABI_VERSION_MIN`
+  rises with it, as it did for v6 (a 5's `read_error` string would fail the
+  answer of a move that landed) and for v7 (a 6 finds none of its arguments).
 - Any change to a struct's C layout other than appending — reordering, resizing
   or removing a field. `ABI_VERSION_MIN` rises with it, because the older
   layout can no longer be read slot for slot.

@@ -2665,7 +2665,7 @@ impl cal_core::CalendarFeature for PartialBootstrapAdapter {
     }
     async fn delete_event(
         &self,
-        _event_id: &str,
+        _event_id: &cal_core::ItemRef,
         _send_cancellations: bool,
     ) -> cal_core::Result<()> {
         unreachable!()
@@ -2679,7 +2679,7 @@ impl cal_core::CalendarFeature for PartialBootstrapAdapter {
     }
     async fn add_event_exdate(
         &self,
-        _event_id: &str,
+        _event_id: &cal_core::ItemRef,
         _date: chrono::DateTime<chrono::Utc>,
         _send_cancellations: bool,
     ) -> cal_core::Result<()> {
@@ -3920,7 +3920,7 @@ impl cal_core::ContactsFeature for RegisteredContacts {
     async fn update_contact(&self, _contact: Contact) -> cal_core::Result<Contact> {
         unreachable!("only registered")
     }
-    async fn delete_contact(&self, _contact_id: &str) -> cal_core::Result<()> {
+    async fn delete_contact(&self, _contact_id: &cal_core::ItemRef) -> cal_core::Result<()> {
         unreachable!("only registered")
     }
 }
@@ -4977,7 +4977,7 @@ impl cal_core::CalendarFeature for Me {
     async fn update_event(&self, _e: Event) -> cal_core::Result<Event> {
         unreachable!()
     }
-    async fn delete_event(&self, _id: &str, _send: bool) -> cal_core::Result<()> {
+    async fn delete_event(&self, _id: &cal_core::ItemRef, _send: bool) -> cal_core::Result<()> {
         unreachable!()
     }
     async fn get_free_busy(
@@ -5280,7 +5280,7 @@ async fn an_answer_from_before_an_edit_is_not_kept() {
         async fn update_event(&self, _e: Event) -> cal_core::Result<Event> {
             unreachable!()
         }
-        async fn delete_event(&self, _id: &str, _send: bool) -> cal_core::Result<()> {
+        async fn delete_event(&self, _id: &cal_core::ItemRef, _send: bool) -> cal_core::Result<()> {
             unreachable!()
         }
         async fn get_free_busy(

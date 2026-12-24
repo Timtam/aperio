@@ -4891,8 +4891,8 @@ Das `plugin-core`-Crate stellt bereit:
 > Was hier steht, ist die Zusammenfassung dazu und wird bei jeder ABI-Änderung
 > mitgezogen.
 
-**Aktuelle ABI-Version: 6.** Geladen wird jedes Plugin, dessen Version im
-Bereich `ABI_VERSION_MIN..=ABI_VERSION` liegt, derzeit **nur 6**; alles Ältere
+**Aktuelle ABI-Version: 7.** Geladen wird jedes Plugin, dessen Version im
+Bereich `ABI_VERSION_MIN..=ABI_VERSION` liegt, derzeit **nur 7**; alles Ältere
 wird abgewiesen. Geprüft wird zweimal: gegen `abi_version` im Manifest und gegen
 `abi_version` im Deskriptor, und beide müssen auch untereinander
 übereinstimmen.
@@ -4917,7 +4917,11 @@ Fehlerpuffer von `open_instance` (DESIGN-write-operations.md §9.5, Stufe
 Text `code: text`. Die Fehlschläge eines v5-Plugins läse ein Host noch, als
 Text der Art, die ihr Status nennt; sein `read_error` als Text aber ließe die
 ganze Antwort eines Verschiebens scheitern, das gelandet ist. Darum hob v6
-`ABI_VERSION_MIN` mit an.
+`ABI_VERSION_MIN` mit an. v7 nennt bei jedem Aufruf, der einen Termin oder
+Kontakt ändert oder löscht, ohne ihn ganz mitzuschicken, auch seinen Kalender
+oder sein Adressbuch (`cal_core::ItemRef`, `{"id": …, "container_id": …}`
+statt der blanken Kennung). Ein v6-Plugin fände darin keines seiner Argumente,
+darum gilt auch hier nur noch die neue Version.
 
 Bis v4 musste der Host exakt vergleichen, weil er die Länge einer fremden
 Vtable nicht kannte: eine kürzere Struktur ist von einer längeren nicht zu
@@ -4942,7 +4946,7 @@ Hebel: die Ablehnung sagt dann „Aperio aktualisieren“ statt „falsche ABI�
 // aperio_plugin.h (vereinfacht — Feldreihenfolge ist verbindlich)
 
 typedef struct AperioPlugin {
-    uint32_t abi_version;     // == APERIO_PLUGIN_ABI_VERSION (6)
+    uint32_t abi_version;     // == APERIO_PLUGIN_ABI_VERSION (7)
     const char* id;           // z.B. "com.example.myplugin"
     const char* name;         // Anzeigename
     const char* version;      // SemVer
@@ -5108,7 +5112,7 @@ myplugin/
   "version": "1.0.0",
   "plugin_type": "adapter",
   "capabilities": ["calendar"],
-  "abi_version": 6,
+  "abi_version": 7,
   "min_app_version": "1.0.0",
   "author": "Max Mustermann",
   "description": "Verbindet sich mit XY-Kalender",
@@ -5116,7 +5120,7 @@ myplugin/
 }
 ```
 
-`abi_version` im Manifest muss in dem vom Plugin-Manager unterstützten Bereich liegen (derzeit nur 6), sonst wird das Plugin abgelehnt (siehe Abschnitt 20.3). `min_app_version` ist der Hebel für Vorwärtskompatibilität: ein Plugin, das eine erst später eingeführte Fähigkeit oder einen neuen Plugin-Typ voraussetzt, trägt hier die einführende Release-Version ein, damit ältere Aperio-Versionen mit „Aperio aktualisieren“ scheitern statt mit einer irreführenden Manifest-Fehlermeldung. `capabilities` deklariert die unterstützten Features (`calendar`, `tasks`, `contacts` – siehe Abschnitt 10.2 für Details).
+`abi_version` im Manifest muss in dem vom Plugin-Manager unterstützten Bereich liegen (derzeit nur 7), sonst wird das Plugin abgelehnt (siehe Abschnitt 20.3). `min_app_version` ist der Hebel für Vorwärtskompatibilität: ein Plugin, das eine erst später eingeführte Fähigkeit oder einen neuen Plugin-Typ voraussetzt, trägt hier die einführende Release-Version ein, damit ältere Aperio-Versionen mit „Aperio aktualisieren“ scheitern statt mit einer irreführenden Manifest-Fehlermeldung. `capabilities` deklariert die unterstützten Features (`calendar`, `tasks`, `contacts` – siehe Abschnitt 10.2 für Details).
 
 #### 20.4.1 Konto-Schema (`account`)
 

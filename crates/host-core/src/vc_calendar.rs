@@ -36,7 +36,9 @@
 //! meeting it creates.
 
 use async_trait::async_trait;
-use cal_core::{Calendar, CalendarFeature, DateRange, Error, Event, FreeBusy, NewEvent, Result};
+use cal_core::{
+    Calendar, CalendarFeature, DateRange, Error, Event, FreeBusy, ItemRef, NewEvent, Result,
+};
 use std::sync::Arc;
 use vc_core::{Meeting, VcAdapter};
 
@@ -196,7 +198,7 @@ impl CalendarFeature for VcCalendar {
         Err(read_only())
     }
 
-    async fn delete_event(&self, _event_id: &str, _send_cancellations: bool) -> Result<()> {
+    async fn delete_event(&self, _event: &ItemRef, _send_cancellations: bool) -> Result<()> {
         Err(read_only())
     }
 
@@ -382,7 +384,7 @@ mod tests {
     async fn the_calendar_is_read_only_and_says_what_to_do_instead() {
         let cal = calendar_for(vec![]);
         let err = cal
-            .delete_event("vc::m1", false)
+            .delete_event(&ItemRef::new("vc", "vc::m1"), false)
             .await
             .expect_err("must refuse");
         let message = err.to_string();

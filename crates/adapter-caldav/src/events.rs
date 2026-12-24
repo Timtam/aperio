@@ -1393,8 +1393,7 @@ async fn put_resource(
 }
 
 /// GET a resource: its body and ETag. A 404 comes back as
-/// `CaldavError::Http { status: 404 }`, which the home-set walkers in `lib.rs`
-/// read as "not in this calendar".
+/// `CaldavError::Http { status: 404 }`: not in this calendar.
 pub(crate) async fn get_resource(
     client: &Client,
     resource: &Url,
@@ -1690,37 +1689,30 @@ fn splice_overrides_before_end(vcal: &str, overrides: &[&str]) -> String {
 }
 
 /// Outcome of a DELETE attempt. Distinguishes "we just removed
-/// the row" from "the row wasn't here in the first place" so the
-/// home-set walkers in `lib.rs` know whether they've actually
-/// done the work or should keep looking in the next calendar
-/// (`DeleteWalk` holds their rule).
-///
-/// The direct-API delete (single-calendar caller already knows
-/// the URL) treats both as success — idempotent semantics for
-/// "make sure this is gone" are the right contract there. The
-/// walkers cannot, because 404 from the *wrong* calendar must
-/// not short-circuit the search for the *right* one.
+/// the row" from "the row wasn't here in the first place": a
+/// task's delete walks every list and keeps looking past a 404
+/// in the wrong one (`DeleteWalk` holds the rule), and an event
+/// that was not there is said to be not found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeleteOutcome {
     /// Server returned 2xx — we actually removed the resource.
     Deleted,
     /// Server returned 404 — the resource didn't exist at the
-    /// URL we computed. Idempotent success for direct callers,
-    /// "keep walking" for the home-set search.
+    /// URL we computed.
     NotFound,
     /// Server returned 404 to a REPLAYED delete whose first attempt may
     /// have reached it: the first one may have removed the resource, or it
-    /// was never at this URL. A direct caller reads it as gone. A walker
-    /// keeps looking — a bare id names a different URL in every calendar —
-    /// and counts it as done only if no calendar holds the event after all.
+    /// was never at this URL. For an event, whose calendar is known, that is
+    /// gone. A walk over the task lists keeps looking — a bare id names a
+    /// different URL in every list — and counts it as done only if none holds
+    /// the task after all.
     GoneOnReplay,
 }
 
-/// What a walk over calendars, task lists or address books keeps of the
-/// failures it walked past: the first that may have landed (a lost answer, a
-/// server error), which no later answer hides (277), then one that never
-/// reached its calendar, which is still to be asked, and the last of the
-/// others, for when nothing else works.
+/// What a walk over the task lists keeps of the failures it walked past: the
+/// first that may have landed (a lost answer, a server error), which no later
+/// answer hides (277), then one that never reached its list, which is still to
+/// be asked, and the last of the others, for when nothing else works.
 #[derive(Debug, Default)]
 pub(crate) struct WalkFailures {
     unsure: Option<CaldavError>,
@@ -1729,7 +1721,7 @@ pub(crate) struct WalkFailures {
 }
 
 impl WalkFailures {
-    /// Remember one calendar's failure.
+    /// Remember one list's failure.
     pub(crate) fn keep(&mut self, err: CaldavError) {
         if crate::may_have_landed(&err) {
             self.unsure.get_or_insert(err);
@@ -1740,21 +1732,13 @@ impl WalkFailures {
         }
     }
 
-    /// What a walk a busy server stopped says: an earlier failure that may
-    /// have landed stays what it was, never "nothing changed"; otherwise the
-    /// busy answer (decision 270).
-    pub(crate) fn stopped(self, busy: CaldavError) -> CaldavError {
-        self.unsure.unwrap_or(busy)
-    }
-
     /// What a walk that asked everywhere says, if anything failed.
     pub(crate) fn finish(self) -> Option<CaldavError> {
         self.unsure.or(self.unreached).or(self.last)
     }
 }
 
-/// Where a walk over every calendar (or task list) stands, DELETE by
-/// DELETE: the rule both home-set walkers in `lib.rs` follow.
+/// Where a walk over every task list stands, DELETE by DELETE.
 #[derive(Debug, Default)]
 pub(crate) struct DeleteWalk {
     deleted: bool,
@@ -1764,9 +1748,9 @@ pub(crate) struct DeleteWalk {
 }
 
 impl DeleteWalk {
-    /// Take one calendar's outcome. `true` when the walk is over: the event
-    /// was removed there, or a busy server turned the delete away (decision
-    /// 270) — asking the next calendar now would meet the same throttle.
+    /// Take one list's outcome. `true` when the walk is over: the task was
+    /// removed there, or a busy server turned the delete away (decision 270) —
+    /// asking the next list now would meet the same throttle.
     pub(crate) fn step(&mut self, outcome: CaldavResult<DeleteOutcome>) -> bool {
         match outcome {
             Ok(DeleteOutcome::Deleted) => {
@@ -1782,7 +1766,7 @@ impl DeleteWalk {
             // Non-404 errors might be transient (auth hiccup, server
             // hiccup). Remember the last one in case nothing else works,
             // but keep walking — the resource might still live in another
-            // calendar we haven't tried yet. One that may have deleted it is
+            // list we haven't tried yet. One that may have deleted it is
             // kept apart, so a later refusal cannot say nothing changed.
             Err(err) => self.failures.keep(err),
         }
@@ -1791,12 +1775,12 @@ impl DeleteWalk {
 
     /// Where the walk ended. Removed somewhere, it is done. An earlier
     /// failure that may have removed it stays what it was, whatever came
-    /// after. Stopped by a busy server, calendars were left unasked (critique
+    /// after. Stopped by a busy server, lists were left unasked (critique
     /// P9): with a replayed 404 before it the event may be gone already or
     /// still in one of them — unsure, never done —, without one it is the
-    /// busy answer. Otherwise a replayed 404 counts as gone when no calendar
+    /// busy answer. Otherwise a replayed 404 counts as gone when no list
     /// failed: the first DELETE may have removed it, and none of the others
-    /// holds it. Where another calendar refused, it is unsure the same way —
+    /// holds it. Where another list refused, it is unsure the same way —
     /// gone already, or kept where the refusal came from —, never "nothing
     /// changed". `missing` names it otherwise.
     pub(crate) fn finish(self, missing: String) -> Result<(), CaldavError> {
@@ -1815,7 +1799,7 @@ impl DeleteWalk {
         match self.failures.finish() {
             Some(err) if crate::may_have_landed(&err) => Err(err),
             Some(failed) if self.gone_on_replay => Err(CaldavError::Network(format!(
-                "{missing}: a replayed delete may have removed it; another calendar failed: \
+                "{missing}: a replayed delete may have removed it; another list failed: \
                  {failed}"
             ))),
             Some(err) => Err(err),
@@ -1835,9 +1819,7 @@ impl DeleteWalk {
 ///
 /// 404 is treated as a non-error outcome (`DeleteOutcome::NotFound`, or
 /// `GoneOnReplay` when the first attempt may have removed it) —
-/// idempotent semantics for "make sure this row is gone". The home-set
-/// walker uses the typed outcome to keep searching past 404s for the
-/// calendar that actually owns the resource.
+/// the caller says what that means.
 pub async fn delete_event(
     client: &Client,
     calendar_url: &Url,
@@ -1859,10 +1841,8 @@ pub async fn delete_event(
     let first_may_have_landed = answer.replayed;
     if answer.response.status() == StatusCode::NOT_FOUND {
         // On a replay, the first DELETE may have removed it before the
-        // connection broke. Read as "not here", every calendar answered 404
-        // and the event was reported found nowhere: undoing a split's new
-        // part said it could not. But it may just as well never have been
-        // here, so the walker keeps looking (`DeleteWalk`).
+        // connection broke. Read as "not here", undoing a split's new part
+        // said it could not.
         return Ok(if first_may_have_landed {
             DeleteOutcome::GoneOnReplay
         } else {
@@ -3774,7 +3754,7 @@ END:VCALENDAR</c:calendar-data>
         };
         assert_eq!(
             text,
-            "nowhere: a replayed delete may have removed it; another calendar failed: \
+            "nowhere: a replayed delete may have removed it; another list failed: \
              refused: server-refused: need-privileges"
         );
     }
@@ -5533,11 +5513,9 @@ END:VEVENT\r\nEND:VCALENDAR\r\n";
             .create_async()
             .await;
         let cal_url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
-        // The server already lost the row. The direct-API contract
-        // still treats this as a non-error (idempotent), but the
-        // outcome distinguishes "actually deleted" from "wasn't
-        // there" so the home-set walker doesn't short-circuit on
-        // the first 404 from a calendar that doesn't own the event.
+        // The server already lost the row. That is no error here, but the
+        // outcome distinguishes "actually deleted" from "wasn't there": the
+        // caller says which of the two it can take for done.
         let outcome = delete_event(
             &client(),
             &cal_url,
@@ -7073,10 +7051,8 @@ Buenos_Aires:20260615T090000\r\nSUMMARY:x\r\nEND:VEVENT\r\n";
         assert!(walk.finish("gone".into()).is_ok());
     }
 
-    /// The walks over calendars and address books that stop at a busy
-    /// server (cancelling one occurrence, deleting a contact) keep an
-    /// earlier failure that may have landed, and say busy only without one;
-    /// asked everywhere, that failure wins over a later refusal (277).
+    /// A walk keeps an earlier failure that may have landed: it wins over a
+    /// later refusal and over a busy server that ends the walk (277).
     #[test]
     fn walk_failures_keep_what_may_have_landed() {
         let refused = || CaldavError::Http {
@@ -7087,20 +7063,16 @@ Buenos_Aires:20260615T090000\r\nSUMMARY:x\r\nEND:VEVENT\r\n";
             detail: cal_core::BusyDetail::TooManyRequests,
             retry_after: Some(std::time::Duration::from_secs(60)),
         };
-        let mut failures = WalkFailures::default();
-        failures.keep(CaldavError::Network("timed out".into()));
-        failures.keep(refused());
-        assert!(matches!(failures.stopped(busy()), CaldavError::Network(_)));
-
-        let mut failures = WalkFailures::default();
-        failures.keep(refused());
-        assert_eq!(
-            failures.stopped(busy()).busy(),
-            Some((
-                cal_core::BusyDetail::TooManyRequests,
-                Some(std::time::Duration::from_secs(60))
-            ))
-        );
+        let ended_busy = |met: CaldavError| {
+            let mut walk = DeleteWalk::default();
+            assert!(!walk.step(Err(met)));
+            assert!(!walk.step(Err(refused())));
+            assert!(walk.step(Err(busy())));
+            walk.finish("gone".into()).expect_err("not deleted")
+        };
+        let lost = ended_busy(CaldavError::Network("timed out".into()));
+        assert!(matches!(lost, CaldavError::Network(_)), "{lost:?}");
+        assert!(ended_busy(refused()).busy().is_some());
 
         let mut failures = WalkFailures::default();
         failures.keep(CaldavError::Network("timed out".into()));
@@ -7108,7 +7080,7 @@ Buenos_Aires:20260615T090000\r\nSUMMARY:x\r\nEND:VEVENT\r\n";
         assert!(matches!(failures.finish(), Some(CaldavError::Network(_))));
         assert!(WalkFailures::default().finish().is_none());
 
-        // A calendar that was never reached is still to be asked: that says
+        // A list that was never reached is still to be asked: that says
         // more than another's refusal, and less than a lost answer or a busy
         // server.
         let unreached = || CaldavError::Unreached("refused".into());
@@ -7120,9 +7092,7 @@ Buenos_Aires:20260615T090000\r\nSUMMARY:x\r\nEND:VEVENT\r\n";
         failures.keep(unreached());
         failures.keep(CaldavError::Network("timed out".into()));
         assert!(matches!(failures.finish(), Some(CaldavError::Network(_))));
-        let mut failures = WalkFailures::default();
-        failures.keep(unreached());
-        assert!(failures.stopped(busy()).busy().is_some());
+        assert!(ended_busy(unreached()).busy().is_some());
     }
 
     /// The second write of a switch that finds the server gone: the first one

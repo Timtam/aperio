@@ -27,8 +27,8 @@ use std::time::Duration;
 use async_trait::async_trait;
 use cal_core::{
     AttendeeStatus, Calendar, CalendarFeature, ChangeSet, Contact, ContactList, ContactPhoto,
-    ContactsFeature, DateRange, Error as CoreError, Event, FreeBusy, NewContact, NewEvent, NewTask,
-    Result as CoreResult, Task, TaskList, TasksFeature,
+    ContactsFeature, DateRange, Error as CoreError, Event, FreeBusy, ItemRef, NewContact, NewEvent,
+    NewTask, Result as CoreResult, Task, TaskList, TasksFeature,
 };
 use tokio::sync::Mutex;
 
@@ -330,41 +330,20 @@ impl CalendarFeature for GoogleAdapter {
             .map_err(to_write_error)
     }
 
-    async fn delete_event(&self, event_id: &str, send_cancellations: bool) -> CoreResult<()> {
+    async fn delete_event(&self, event: &ItemRef, send_cancellations: bool) -> CoreResult<()> {
         // An override id names one occurrence, and deleting it cancels that slot
-        // (see the trait). It is no Google id, so the DELETE below could only
-        // fail on every calendar.
-        if let Some((master_id, slot)) = cal_core::split_override_id(event_id)? {
+        // (see the trait). It is no Google id, so the DELETE below could only fail.
+        if let Some((master_id, slot)) = cal_core::split_override_id(&event.id)? {
             return self
-                .add_event_exdate(master_id, slot, send_cancellations)
+                .add_event_exdate(&event.sibling(master_id), slot, send_cancellations)
                 .await;
         }
-        // Aperio's command layer hands us the calendar_id alongside the event_id
-        // when it can, but the legacy `delete_event(event_id)` trait method doesn't
-        // carry it. We walk every calendar and try the delete against each. A 404 =
-        // "not on this calendar" (keep walking); a 410 = "already gone" anywhere =
-        // success (idempotent). Any OTHER error (403/412/5xx) on a calendar is a
-        // real failure — remember it and surface it after the walk instead of
-        // masking it as the misleading "not found in any calendar". An answer
-        // that may have landed — a lost one — is kept apart: a later
-        // calendar's refusal must not hide that the event may be gone.
-        let cals = self.calendars().await.map_err(listing_failed)?;
-        let mut failures = WalkFailures::default();
-        for cal in cals {
-            match api::delete_event(&self.state, &cal.id, event_id, send_cancellations).await {
-                Ok(()) => return Ok(()),
-                Err(GoogleError::Http { status: 404, .. }) => continue,
-                Err(GoogleError::Http { status: 410, .. }) => return Ok(()),
-                // An answer for the whole account stops the walk (decisions
-                // 270, 275): the other calendars would be asked while it
-                // holds, and a later answer would hide why.
-                Err(e @ (GoogleError::Busy { .. } | GoogleError::UsageLimit { .. })) => {
-                    return Err(failures.stopped_by(e))
-                }
-                Err(e) => failures.keep(to_write_error(e)),
-            }
+        let ItemRef { id, container_id } = event;
+        match api::delete_event(&self.state, container_id, id, send_cancellations).await {
+            // Deleted before: what was asked for.
+            Err(GoogleError::Http { status: 410, .. }) => Ok(()),
+            deleted => deleted.map_err(to_write_error),
         }
-        Err(failures.or_not_found(format!("event '{event_id}' not found in any calendar")))
     }
 
     async fn get_free_busy(&self, emails: &[&str], range: DateRange) -> CoreResult<Vec<FreeBusy>> {
@@ -384,11 +363,11 @@ impl CalendarFeature for GoogleAdapter {
 
     async fn respond_to_event(
         &self,
-        event_id: &str,
+        event: &ItemRef,
         status: AttendeeStatus,
         send_response: bool,
     ) -> CoreResult<()> {
-        api::respond_to_event(&self.state, event_id, status, send_response)
+        api::respond_to_event(&self.state, event, status, send_response)
             .await
             .map_err(to_write_error)
     }
@@ -398,12 +377,12 @@ impl CalendarFeature for GoogleAdapter {
     /// never the series.
     async fn respond_to_occurrence(
         &self,
-        series_id: &str,
+        series: &ItemRef,
         occurrence: chrono::DateTime<chrono::Utc>,
         status: AttendeeStatus,
         send_response: bool,
     ) -> CoreResult<()> {
-        api::respond_to_occurrence(&self.state, series_id, occurrence, status, send_response)
+        api::respond_to_occurrence(&self.state, series, occurrence, status, send_response)
             .await
             .map_err(to_write_error)
     }
@@ -433,39 +412,13 @@ impl CalendarFeature for GoogleAdapter {
 
     async fn add_event_exdate(
         &self,
-        event_id: &str,
+        series: &ItemRef,
         occurrence: chrono::DateTime<chrono::Utc>,
         send_cancellations: bool,
     ) -> CoreResult<()> {
-        // Same calendar-id-walking pattern as delete_event — the trait method
-        // doesn't carry the calendar id. api::add_event_exdate tells us whether
-        // THIS calendar handed the master out: `Unread` → keep walking where the
-        // calendar answered that it is not here; a real error → surface it
-        // instead of masking every failure as the misleading "not found in any
-        // calendar".
-        let cals = self.calendars().await.map_err(listing_failed)?;
-        let mut refused = None;
-        for cal in cals {
-            match api::add_event_exdate(
-                &self.state,
-                &cal.id,
-                event_id,
-                occurrence,
-                send_cancellations,
-            )
+        api::add_event_exdate(&self.state, series, occurrence, send_cancellations)
             .await
-            {
-                Ok(api::ExdateOutcome::Cancelled) => return Ok(()),
-                Ok(api::ExdateOutcome::Unread(e)) => {
-                    api::not_on_this_calendar(e, &mut refused).map_err(to_write_error)?
-                }
-                Err(e) => return Err(to_write_error(e)),
-            }
-        }
-        Err(match refused {
-            Some(err) => to_write_error(err),
-            None => CoreError::NotFound(format!("event '{event_id}' not found in any calendar")),
-        })
+            .map_err(to_write_error)
     }
 }
 
@@ -663,8 +616,8 @@ impl ContactsFeature for GoogleAdapter {
         result.map_err(to_write_error)
     }
 
-    async fn delete_contact(&self, contact_id: &str) -> CoreResult<()> {
-        let result = contacts::delete_contact(&self.state, contact_id).await;
+    async fn delete_contact(&self, contact: &ItemRef) -> CoreResult<()> {
+        let result = contacts::delete_contact(&self.state, &contact.id).await;
         // Also after one that failed: its answer may be lost after it landed,
         // and the hosts read again (decision 277).
         self.contacts_cache.lock().await.clear();
@@ -687,15 +640,15 @@ impl ContactsFeature for GoogleAdapter {
             .map_err(to_core_error)
     }
 
-    async fn set_contact_photo(&self, contact_id: &str, photo: ContactPhoto) -> CoreResult<()> {
-        let result = contacts::set_contact_photo(&self.state, contact_id, photo).await;
+    async fn set_contact_photo(&self, contact: &ItemRef, photo: ContactPhoto) -> CoreResult<()> {
+        let result = contacts::set_contact_photo(&self.state, &contact.id, photo).await;
         // Also after one that failed, as for a delete (decision 277).
         self.contacts_cache.lock().await.clear();
         result.map_err(to_write_error)
     }
 
-    async fn delete_contact_photo(&self, contact_id: &str) -> CoreResult<()> {
-        let result = contacts::delete_contact_photo(&self.state, contact_id).await;
+    async fn delete_contact_photo(&self, contact: &ItemRef) -> CoreResult<()> {
+        let result = contacts::delete_contact_photo(&self.state, &contact.id).await;
         // Also after one that failed, as for a delete (decision 277).
         self.contacts_cache.lock().await.clear();
         result.map_err(to_write_error)
@@ -1147,108 +1100,56 @@ mod delta_tests {
         assert!(matches!(err, CoreError::Authentication(_)), "{err:?}");
     }
 
-    /// A busy provider stops a walk over the calendars at once (decision
-    /// 270): the delete and the answer to an invitation ask nothing more, and
-    /// say the provider is busy rather than what a later calendar answered.
+    /// The calendar the user saw the event in is the one that is asked, and no
+    /// other: a guest's copy of a meeting has the same id, and the walk over all
+    /// calendars could delete or answer somebody else's. What is not
+    /// there is "not found", wherever else it may lie.
     #[tokio::test]
-    async fn a_walk_over_the_calendars_stops_at_a_busy_provider() {
+    async fn only_the_calendar_named_is_asked() {
         let mut server = Server::new_async().await;
-        let _list = server
-            .mock("GET", "/users/me/calendarList")
-            .with_status(200)
-            .with_body(
-                r##"{"items":[{"id":"work","summary":"Work","accessRole":"owner"},
-                              {"id":"home","summary":"Home","accessRole":"owner"}]}"##,
-            )
-            .create_async()
-            .await;
-        let _primary = server
+        let _me = server
             .mock("GET", "/calendars/primary")
-            .with_status(200)
             .with_body(r#"{"id":"me@example.com"}"#)
             .create_async()
             .await;
-        let _first = server
-            .mock(
-                "DELETE",
-                Matcher::Regex(r"^/calendars/work/events/ev1".into()),
-            )
-            .with_status(429)
+        let there = server
+            .mock("GET", Matcher::Regex("^/calendars/home/events/EV$".into()))
+            .with_status(404)
+            .expect(3)
             .create_async()
             .await;
-        let second = server
-            .mock("DELETE", Matcher::Regex(r"^/calendars/home/".into()))
+        let deleted = server
+            .mock(
+                "DELETE",
+                Matcher::Regex("^/calendars/home/events/EV".into()),
+            )
+            .with_status(404)
+            .expect(1)
+            .create_async()
+            .await;
+        let listing = server
+            .mock("GET", Matcher::Regex("^/users/me/".into()))
             .expect(0)
             .create_async()
             .await;
         let adapter = adapter_for(&server);
-        let err = adapter.delete_event("ev1", false).await.unwrap_err();
-        assert!(err.is_provider_busy(), "{err:?}");
-        second.assert_async().await;
-
-        let _read = server
-            .mock("GET", "/calendars/work/events/ev2")
-            .with_status(403)
-            .with_body(r#"{"error":{"code":403,"errors":[{"reason":"rateLimitExceeded"}]}}"#)
-            .create_async()
-            .await;
-        let further = server
-            .mock("GET", Matcher::Regex(r"^/calendars/home/events/".into()))
-            .expect(0)
-            .create_async()
-            .await;
-        let answer = server
-            .mock("PATCH", Matcher::Any)
-            .expect(0)
-            .create_async()
-            .await;
-        let err = adapter
-            .respond_to_event("ev2", AttendeeStatus::Accepted, false)
-            .await
-            .unwrap_err();
-        assert!(err.is_provider_busy(), "{err:?}");
-        further.assert_async().await;
-        answer.assert_async().await;
-    }
-
-    /// A used-up limit holds for the whole account too: the answer to an
-    /// invitation asks no other calendar, whose "not found" would hide why
-    /// (decision 275).
-    #[tokio::test]
-    async fn the_answer_to_an_invitation_stops_at_a_used_up_limit() {
-        let mut server = Server::new_async().await;
-        let _list = server
-            .mock("GET", "/users/me/calendarList")
-            .with_status(200)
-            .with_body(
-                r##"{"items":[{"id":"work","summary":"Work","accessRole":"owner"},
-                              {"id":"home","summary":"Home","accessRole":"owner"}]}"##,
-            )
-            .create_async()
-            .await;
-        let _primary = server
-            .mock("GET", "/calendars/primary")
-            .with_status(200)
-            .with_body(r#"{"id":"me@example.com"}"#)
-            .create_async()
-            .await;
-        let _read = server
-            .mock("GET", "/calendars/work/events/ev3")
-            .with_status(403)
-            .with_body(r#"{"error":{"code":403,"errors":[{"reason":"dailyLimitExceeded"}]}}"#)
-            .create_async()
-            .await;
-        let further = server
-            .mock("GET", Matcher::Regex(r"^/calendars/home/events/".into()))
-            .expect(0)
-            .create_async()
-            .await;
-        let err = adapter_for(&server)
-            .respond_to_event("ev3", AttendeeStatus::Accepted, false)
-            .await
-            .unwrap_err();
-        assert!(!matches!(err, CoreError::NotFound(_)), "{err:?}");
-        further.assert_async().await;
+        let event = ItemRef::new("home", "EV");
+        let slot = "2026-12-14T09:00:00Z".parse().unwrap();
+        let accepted = AttendeeStatus::Accepted;
+        for err in [
+            adapter.delete_event(&event, false).await,
+            adapter.add_event_exdate(&event, slot, false).await,
+            adapter.respond_to_event(&event, accepted, false).await,
+            adapter
+                .respond_to_occurrence(&event, slot, accepted, false)
+                .await,
+        ] {
+            let err = err.unwrap_err();
+            assert!(matches!(err, CoreError::NotFound(_)), "{err:?}");
+        }
+        there.assert_async().await;
+        deleted.assert_async().await;
+        listing.assert_async().await;
     }
 
     /// A single write turned down for a used-up limit was refused by the
@@ -1395,159 +1296,43 @@ mod delta_tests {
         );
     }
 
-    /// A delete whose answer was lost on one calendar stays unsure, whatever
-    /// a later calendar answers: a refusal there (a read-only calendar's
-    /// 403) and a busy provider after it must not say "nothing changed"
-    /// while the event may be gone.
+    /// What Google answers to a delete, as the app says it: gone before is done,
+    /// a lost answer may have deleted it, and a used-up limit or a busy Google
+    /// did nothing.
     #[tokio::test]
-    async fn a_lost_delete_stays_unsure_past_a_later_refusal() {
-        for with_busy in [false, true] {
-            let calendars = if with_busy {
-                r#"{"items":[{"id":"work","summary":"Work"},{"id":"holidays","summary":"Holidays"},{"id":"home","summary":"Home"}]}"#
-            } else {
-                r#"{"items":[{"id":"work","summary":"Work"},{"id":"holidays","summary":"Holidays"}]}"#
-            };
+    async fn a_delete_says_what_google_answered() {
+        let limit = r#"{"error":{"code":403,"errors":[{"reason":"dailyLimitExceeded"}]}}"#;
+        for (status, body, class) in [
+            (204, "", None),
+            (410, "", None),
+            (404, "", Some(cal_core::ErrorClass::NotFound)),
+            (500, "", Some(cal_core::ErrorClass::Protocol)),
+            (429, "", Some(cal_core::ErrorClass::Forbidden)),
+            (403, limit, Some(cal_core::ErrorClass::Forbidden)),
+        ] {
             let mut server = Server::new_async().await;
-            let _list = server
-                .mock("GET", Matcher::Regex(r"^/users/me/calendarList".into()))
-                .with_status(200)
-                .with_body(calendars)
+            let _delete = server
+                .mock("DELETE", Matcher::Any)
+                .with_status(status)
+                .with_body(body)
                 .create_async()
                 .await;
-            let _work = server
-                .mock(
-                    "DELETE",
-                    Matcher::Regex(r"^/calendars/work/events/ev1".into()),
-                )
-                .with_status(500)
-                .create_async()
+            let answer = adapter_for(&server)
+                .delete_event(&ItemRef::new("work", "ev1"), false)
                 .await;
-            let _holidays = server
-                .mock(
-                    "DELETE",
-                    Matcher::Regex(r"^/calendars/holidays/events/ev1".into()),
-                )
-                .with_status(403)
-                .with_body(r#"{"error":{"code":403,"errors":[{"reason":"forbidden"}]}}"#)
-                .create_async()
-                .await;
-            let _home = server
-                .mock(
-                    "DELETE",
-                    Matcher::Regex(r"^/calendars/home/events/ev1".into()),
-                )
-                .with_status(429)
-                .with_body(r#"{"error":{"code":429}}"#)
-                .create_async()
-                .await;
-            let err = adapter_for(&server)
-                .delete_event("ev1", false)
-                .await
-                .unwrap_err();
-            assert!(!err.never_landed(), "with_busy={with_busy}: {err:?}");
+            let err = answer.err();
+            assert_eq!(
+                err.as_ref().map(CoreError::class),
+                class,
+                "{status}: {err:?}"
+            );
+            let Some(err) = err else { continue };
+            assert_eq!(err.never_landed(), status != 500, "{status}: {err:?}");
+            assert_eq!(err.is_provider_busy(), status == 429, "{err:?}");
+            if status == 403 {
+                assert_eq!(err.message(), "server-refused: dailyLimitExceeded");
+            }
         }
-    }
-
-    /// A walk over the calendars stopped by a busy provider says so — unless
-    /// an earlier calendar's delete lost its answer, which may have deleted
-    /// the event: that stays unsure, never "nothing changed". A used-up
-    /// limit stops it the same way, and a listing that fails before any
-    /// delete is mapped as a write.
-    #[tokio::test]
-    async fn a_walk_stopped_for_the_account_keeps_an_earlier_unsure_answer() {
-        let calendars =
-            r#"{"items":[{"id":"work","summary":"Work"},{"id":"home","summary":"Home"}]}"#;
-        let busy = r#"{"error":{"code":429}}"#;
-        // work: lost answer (500); home: busy.
-        let mut server = Server::new_async().await;
-        let _list = server
-            .mock("GET", Matcher::Regex(r"^/users/me/calendarList".into()))
-            .with_status(200)
-            .with_body(calendars)
-            .create_async()
-            .await;
-        let _work = server
-            .mock(
-                "DELETE",
-                Matcher::Regex(r"^/calendars/work/events/ev1".into()),
-            )
-            .with_status(500)
-            .create_async()
-            .await;
-        let _home = server
-            .mock(
-                "DELETE",
-                Matcher::Regex(r"^/calendars/home/events/ev1".into()),
-            )
-            .with_status(429)
-            .with_body(busy)
-            .create_async()
-            .await;
-        let err = adapter_for(&server)
-            .delete_event("ev1", false)
-            .await
-            .unwrap_err();
-        assert!(!err.never_landed(), "{err:?}");
-        assert!(!err.is_provider_busy(), "{err:?}");
-        // work: a used-up limit, which holds for the whole account: home is
-        // not asked.
-        let mut server = Server::new_async().await;
-        let _list = server
-            .mock("GET", Matcher::Regex(r"^/users/me/calendarList".into()))
-            .with_status(200)
-            .with_body(calendars)
-            .create_async()
-            .await;
-        let _work = server
-            .mock(
-                "DELETE",
-                Matcher::Regex(r"^/calendars/work/events/ev1".into()),
-            )
-            .with_status(403)
-            .with_body(r#"{"error":{"code":403,"errors":[{"reason":"dailyLimitExceeded"}]}}"#)
-            .create_async()
-            .await;
-        let home = server
-            .mock(
-                "DELETE",
-                Matcher::Regex(r"^/calendars/home/events/ev1".into()),
-            )
-            .expect(0)
-            .create_async()
-            .await;
-        let refused = adapter_for(&server)
-            .delete_event("ev1", false)
-            .await
-            .unwrap_err();
-        assert_eq!(
-            (refused.code(), refused.message()),
-            ("forbidden", "server-refused: dailyLimitExceeded")
-        );
-        assert_eq!(
-            refused.refusal(),
-            Some(cal_core::WriteRefusal::ServerRefused)
-        );
-        home.assert_async().await;
-        // The listing itself turned down: nothing was written.
-        let mut server = Server::new_async().await;
-        let _list = server
-            .mock("GET", Matcher::Regex(r"^/users/me/calendarList".into()))
-            .with_status(403)
-            .with_body(r#"{"error":{"code":403,"errors":[{"reason":"quotaExceeded"}]}}"#)
-            .create_async()
-            .await;
-        let refused = adapter_for(&server)
-            .delete_event("ev1", false)
-            .await
-            .unwrap_err();
-        assert_eq!(
-            (refused.code(), refused.message()),
-            ("forbidden", "server-refused: quotaExceeded")
-        );
-        assert_eq!(
-            refused.refusal(),
-            Some(cal_core::WriteRefusal::ServerRefused)
-        );
     }
 
     /// A walk says the first answer that may have landed, else a list it could
@@ -1862,6 +1647,7 @@ mod delta_tests {
             .create_async()
             .await;
         let adapter = adapter_for(&server);
+        let c1 = ItemRef::new("contacts", "people/c1");
         let cached = || async {
             adapter.contacts_cache.lock().await.insert(
                 contacts::GOOGLE_CONTACT_LIST_ID.into(),
@@ -1869,17 +1655,17 @@ mod delta_tests {
             );
         };
         cached().await;
-        assert!(adapter.delete_contact("people/c1").await.is_err());
+        assert!(adapter.delete_contact(&c1).await.is_err());
         assert!(adapter.contacts_cache.lock().await.is_empty(), "delete");
         cached().await;
         let photo = ContactPhoto {
             content_type: "image/jpeg".into(),
             data: vec![0xff, 0xd8, 0xff],
         };
-        assert!(adapter.set_contact_photo("people/c1", photo).await.is_err());
+        assert!(adapter.set_contact_photo(&c1, photo).await.is_err());
         assert!(adapter.contacts_cache.lock().await.is_empty(), "photo set");
         cached().await;
-        assert!(adapter.delete_contact_photo("people/c1").await.is_err());
+        assert!(adapter.delete_contact_photo(&c1).await.is_err());
         assert!(
             adapter.contacts_cache.lock().await.is_empty(),
             "photo removal"
@@ -2030,12 +1816,12 @@ mod delta_tests {
         }
     }
 
-    /// The calendars or lists a write walks over are read first. One Google
-    /// refuses there turned no change down: a sign-in failure, as for every
-    /// read. One it does not know says nothing about the item: "not found"
-    /// would tell a delete that its work is done.
+    /// The lists a task's delete walks over are read first. One Google refuses
+    /// there turned no change down: a sign-in failure, as for every read. One it
+    /// does not know says nothing about the task: "not found" would tell the
+    /// delete that its work is done.
     #[tokio::test]
-    async fn a_failed_listing_before_a_write_is_no_answer_about_the_item() {
+    async fn a_failed_listing_before_a_delete_is_no_answer_about_the_task() {
         for (status, class) in [
             (400, cal_core::ErrorClass::Protocol),
             (403, cal_core::ErrorClass::Auth),
@@ -2044,102 +1830,41 @@ mod delta_tests {
             (412, cal_core::ErrorClass::Protocol),
         ] {
             let mut server = Server::new_async().await;
-            let _me = server
-                .mock("GET", "/calendars/primary")
-                .with_body(r#"{"id":"me@gmail.com"}"#)
-                .create_async()
-                .await;
             let listing = server
-                .mock("GET", Matcher::Regex("^/users/@?me/".into()))
+                .mock("GET", Matcher::Regex("^/users/@me/".into()))
                 .with_status(status)
-                .expect(5)
+                .expect(1)
                 .create_async()
                 .await;
-            let adapter = adapter_for(&server);
-            let slot = "2026-12-14T09:00:00Z".parse().unwrap();
-            let accepted = AttendeeStatus::Accepted;
-            for err in [
-                adapter.delete_event("EV", false).await,
-                adapter.add_event_exdate("SER", slot, false).await,
-                adapter.delete_task("T").await,
-                adapter.respond_to_event("EV", accepted, false).await,
-                adapter
-                    .respond_to_occurrence("SER", slot, accepted, false)
-                    .await,
-            ] {
-                let err = err.unwrap_err();
-                assert_eq!(err.class(), class, "{status}: {err:?}");
-            }
+            let err = adapter_for(&server).delete_task("T").await.unwrap_err();
+            assert_eq!(err.class(), class, "{status}: {err:?}");
             listing.assert_async().await;
         }
     }
 
-    /// A calendar closed to the account does not keep an occurrence from being
-    /// cancelled on another. One that gives no answer does: it may be the one
-    /// meant, and the copy on the other somebody else's. Where no calendar has
-    /// the series, the one that is closed is named, not a "not found".
+    /// A series its calendar does not hand out is not touched: what the calendar
+    /// says about it is the answer. One closed to the account is a sign-in
+    /// failure, as for every read.
     #[tokio::test]
-    async fn an_occurrence_is_cancelled_only_past_calendars_that_answered() {
-        for (first, class) in [
+    async fn a_series_that_cannot_be_read_keeps_its_occurrence() {
+        for (status, class) in [
             (403, cal_core::ErrorClass::Auth),
             (404, cal_core::ErrorClass::NotFound),
             (400, cal_core::ErrorClass::Protocol),
             (500, cal_core::ErrorClass::Protocol),
         ] {
-            let goes_on = matches!(first, 403 | 404);
-            for there in [true, false] {
-                let mut server = Server::new_async().await;
-                server
-                    .mock("GET", Matcher::Regex("^/users/me/".into()))
-                    .with_body(
-                        r#"{"items":[{"id":"a","summary":"A","accessRole":"reader"},
-                            {"id":"b","summary":"B","accessRole":"owner"}]}"#,
-                    )
-                    .create_async()
-                    .await;
-                server
-                    .mock("GET", "/calendars/a/events/SER")
-                    .with_status(first)
-                    .create_async()
-                    .await;
-                server
-                    .mock("GET", "/calendars/b/events/SER")
-                    .with_status(if there { 200 } else { 404 })
-                    .with_body(
-                        r#"{"id":"SER","start":{"dateTime":"2026-12-07T09:00:00Z"},
-                            "end":{"dateTime":"2026-12-07T10:00:00Z"},
-                            "recurrence":["RRULE:FREQ=WEEKLY"]}"#,
-                    )
-                    .create_async()
-                    .await;
-                server
-                    .mock("GET", Matcher::Regex("/events/SER/instances".into()))
-                    .with_body(
-                        r#"{"items":[{"id":"SER_1","status":"confirmed",
-                            "originalStartTime":{"dateTime":"2026-12-14T09:00:00Z"},
-                            "start":{"dateTime":"2026-12-14T09:00:00Z"},
-                            "end":{"dateTime":"2026-12-14T10:00:00Z"}}]}"#,
-                    )
-                    .create_async()
-                    .await;
-                let cancelled = server
-                    .mock("PATCH", Matcher::Regex("/calendars/b/events/SER_1".into()))
-                    .with_body("{}")
-                    .expect(usize::from(there && goes_on))
-                    .create_async()
-                    .await;
-                let adapter = adapter_for(&server);
-                let slot = "2026-12-14T09:00:00Z".parse().unwrap();
-                let answer = adapter.add_event_exdate("SER", slot, false).await;
-                match answer {
-                    Ok(()) => assert!(there && goes_on, "{first}"),
-                    Err(err) => {
-                        assert_eq!(err.class(), class, "{err:?}");
-                        assert!(!(there && goes_on), "{err:?}");
-                    }
-                }
-                cancelled.assert_async().await;
-            }
+            let mut server = Server::new_async().await;
+            server
+                .mock("GET", "/calendars/a/events/SER")
+                .with_status(status)
+                .create_async()
+                .await;
+            let slot = "2026-12-14T09:00:00Z".parse().unwrap();
+            let err = adapter_for(&server)
+                .add_event_exdate(&ItemRef::new("a", "SER"), slot, false)
+                .await
+                .unwrap_err();
+            assert_eq!(err.class(), class, "{err:?}");
         }
     }
 
@@ -2152,11 +1877,6 @@ mod delta_tests {
             let _me = server
                 .mock("GET", "/calendars/primary")
                 .with_body(r#"{"id":"me@gmail.com"}"#)
-                .create_async()
-                .await;
-            let _listing = server
-                .mock("GET", Matcher::Regex("^/users/me/".into()))
-                .with_body(r#"{"items":[{"id":"primary","summary":"P","accessRole":"owner"}]}"#)
                 .create_async()
                 .await;
             let _head = server
@@ -2176,13 +1896,14 @@ mod delta_tests {
                 .create_async()
                 .await;
             let adapter = adapter_for(&server);
+            let series = ItemRef::new("primary", "SER");
             let slot = "2026-12-14T09:00:00Z".parse().unwrap();
             let mut occurrence = truncated_master();
             occurrence.id = "SER::rid::2026-12-14T09:00:00Z".into();
             for err in [
-                adapter.add_event_exdate("SER", slot, false).await,
+                adapter.add_event_exdate(&series, slot, false).await,
                 adapter
-                    .respond_to_occurrence("SER", slot, AttendeeStatus::Accepted, false)
+                    .respond_to_occurrence(&series, slot, AttendeeStatus::Accepted, false)
                     .await,
                 adapter.update_event(occurrence).await.map(drop),
             ] {
@@ -2202,11 +1923,6 @@ mod delta_tests {
     async fn a_failed_token_refresh_during_a_delete_is_no_answer_about_the_event() {
         for status in [404, 410, 500] {
             let mut server = Server::new_async().await;
-            let _listing = server
-                .mock("GET", Matcher::Regex("^/users/me/".into()))
-                .with_body(r#"{"items":[{"id":"primary","summary":"P","accessRole":"owner"}]}"#)
-                .create_async()
-                .await;
             let _delete = server
                 .mock("DELETE", Matcher::Regex("^/calendars/primary/".into()))
                 .with_status(401)
@@ -2218,7 +1934,7 @@ mod delta_tests {
                 .create_async()
                 .await;
             let err = adapter_for(&server)
-                .delete_event("EV", false)
+                .delete_event(&ItemRef::new("primary", "EV"), false)
                 .await
                 .unwrap_err();
             assert_eq!(err.class(), cal_core::ErrorClass::Unreached, "{err:?}");
@@ -2456,17 +2172,11 @@ mod delta_tests {
     }
 
     /// Moving a changed occurrence to another calendar deletes it from the
-    /// source by its override id, which is no Google id: the DELETE failed on
-    /// every calendar and the moved occurrence stayed behind as a duplicate.
+    /// source by its override id, which is no Google id: the DELETE failed, and
+    /// the moved occurrence stayed behind as a duplicate.
     #[tokio::test]
     async fn deleting_an_override_cancels_the_instance_in_its_slot() {
         let mut server = Server::new_async().await;
-        server
-            .mock("GET", "/users/me/calendarList")
-            .with_status(200)
-            .with_body(r##"{"items":[{"id":"primary","summary":"Me","accessRole":"owner"}]}"##)
-            .create_async()
-            .await;
         server
             .mock("GET", "/calendars/primary/events/master-1")
             .with_status(200)
@@ -2509,7 +2219,10 @@ mod delta_tests {
             .await;
 
         adapter_for(&server)
-            .delete_event("master-1::rid::2026-06-01T18:00:00Z", false)
+            .delete_event(
+                &ItemRef::new("primary", "master-1::rid::2026-06-01T18:00:00Z"),
+                false,
+            )
             .await
             .unwrap();
         cancel.assert_async().await;

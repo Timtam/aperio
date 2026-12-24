@@ -10,7 +10,7 @@
 use std::sync::Arc;
 
 use adapter_local::LocalAdapter;
-use cal_core::{CalendarFeature, Error, Event};
+use cal_core::{CalendarFeature, Error, Event, ItemRef};
 use chrono::{DateTime, Utc};
 use plugin_core::PluginManager;
 use sync_core::{EventPayload, IdPayload, SyncEvent};
@@ -349,11 +349,12 @@ async fn copy_and_delete(
     let to = (calendar, created.id.as_str());
     host.links().moved(previous, &event.id, write.held_id(), to);
     // A move is no cancellation: nobody is mailed.
+    let original = ItemRef::new(previous, &event.id);
     let deleted = if source == LOCAL_ID {
-        host.local.delete_event(&event.id, false).await
+        host.local.delete_event(&original, false).await
     } else {
         match host.registry.calendar_adapter(source) {
-            Some(ext) => ext.delete_event(&event.id, false).await,
+            Some(ext) => ext.delete_event(&original, false).await,
             // Its account went while the editor was open: there is nothing left
             // to clean up.
             None => Ok(()),
@@ -403,16 +404,17 @@ pub async fn delete_event(
     let account = calendar_id.map_or_else(|| LOCAL_ID.to_string(), |c| host.account_of(c));
     match calendar_id.filter(|_| account != LOCAL_ID) {
         None => {
+            let event = ItemRef::new(calendar_id.unwrap_or(LOCAL_ID), id);
             // A local event has nobody to tell.
-            host.local.delete_event(id, false).await?;
+            host.local.delete_event(&event, false).await?;
             host.log_deleted(id);
         }
         Some(calendar) => {
             let ext = host.external(&account, calendar)?;
             let tell = provider_may_cancel(host.cache, &account, calendar, id, send_cancellations);
-            let deleted = ext.delete_event(id, tell).await;
-            // Failed or not: a calendar walk that lost an answer, or a meeting
-            // cancelled before its DELETE failed (decision 277).
+            let deleted = ext.delete_event(&ItemRef::new(calendar, id), tell).await;
+            // Failed or not: its answer may have been lost, or a meeting cancelled
+            // before its DELETE failed (decision 277).
             host.read_again(&account, calendar);
             if let Err(err) = deleted {
                 host.notice.changed();
@@ -450,7 +452,8 @@ pub async fn skip_occurrence(
     }
     let ext = host.external(&account, calendar_id)?;
     let tell = provider_may_cancel(host.cache, &account, calendar_id, id, send_cancellations);
-    let skipped = ext.add_event_exdate(id, occurrence, tell).await;
+    let series = ItemRef::new(calendar_id, id);
+    let skipped = ext.add_event_exdate(&series, occurrence, tell).await;
     // Failed or not: a skip whose answer was lost may have landed (decision
     // 277).
     host.read_again(&account, calendar_id);

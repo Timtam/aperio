@@ -18,6 +18,34 @@ use crate::types::{
     MemberRight, NewContact, NewEvent, NewTask, Section, Task, TaskList, TaskListShare, TaskUser,
 };
 
+/// An event or a contact that stands at its provider, for a call that changes or
+/// deletes it without sending the whole of it.
+///
+/// `container_id` is the calendar or address book the user saw it in. A provider
+/// may hold the same id more than once: a guest's copy of a meeting has the id of
+/// the organizer's at Google. An adapter therefore looks for the item there and
+/// nowhere else; where it is not, the call fails with [`Error::NotFound`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ItemRef {
+    pub id: String,
+    pub container_id: String,
+}
+
+impl ItemRef {
+    pub fn new(container_id: impl Into<String>, id: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            container_id: container_id.into(),
+        }
+    }
+
+    /// Another item of the same container: the series of an occurrence, say.
+    #[must_use]
+    pub fn sibling(&self, id: impl Into<String>) -> Self {
+        Self::new(self.container_id.clone(), id)
+    }
+}
+
 /// Implemented by adapters whose manifest declares `calendar`.
 #[async_trait]
 pub trait CalendarFeature: Send + Sync {
@@ -53,7 +81,7 @@ pub trait CalendarFeature: Send + Sync {
     /// [`Self::add_event_exdate`]. Moving an event to another calendar ends in
     /// this call on the source, so a changed occurrence moved on its own leaves
     /// its series in place.
-    async fn delete_event(&self, event_id: &str, send_cancellations: bool) -> Result<()>;
+    async fn delete_event(&self, event: &ItemRef, send_cancellations: bool) -> Result<()>;
     async fn get_free_busy(&self, emails: &[&str], range: DateRange) -> Result<Vec<FreeBusy>>;
 
     /// Append `occurrence` to the recurring event's EXDATE list so
@@ -78,7 +106,7 @@ pub trait CalendarFeature: Send + Sync {
     /// data (local SQLite, CalDAV, …) override it.
     async fn add_event_exdate(
         &self,
-        _event_id: &str,
+        _series: &ItemRef,
         _occurrence: chrono::DateTime<chrono::Utc>,
         _send_cancellations: bool,
     ) -> Result<()> {
@@ -138,7 +166,7 @@ pub trait CalendarFeature: Send + Sync {
     }
 
     /// RSVP to an invitation: set the connected user's participation
-    /// status on `event_id` to `status`. When `send_response` is `true`
+    /// status on `event` to `status`. When `send_response` is `true`
     /// AND the provider schedules server-side, it also emails the reply
     /// to the organizer (EWS `AcceptItem`/`DeclineItem`, Graph
     /// `/accept|/decline`, Google `sendUpdates`, CalDAV iTIP `REPLY`).
@@ -148,7 +176,7 @@ pub trait CalendarFeature: Send + Sync {
     /// [`current_user_email`](Self::current_user_email).
     async fn respond_to_event(
         &self,
-        _event_id: &str,
+        _event: &ItemRef,
         _status: AttendeeStatus,
         _send_response: bool,
     ) -> Result<()> {
@@ -157,7 +185,7 @@ pub trait CalendarFeature: Send + Sync {
         ))
     }
 
-    /// RSVP to ONE occurrence of a series: the occurrence of `series_id`
+    /// RSVP to ONE occurrence of a series: the occurrence of `series`
     /// standing in `occurrence` (its slot, the RECURRENCE-ID) gets `status`,
     /// and nothing else of the series does. A decline of one occurrence the
     /// user opened as such declined the whole series (Toni, 2026-11-30).
@@ -167,7 +195,7 @@ pub trait CalendarFeature: Send + Sync {
     /// surface says it in words.
     async fn respond_to_occurrence(
         &self,
-        _series_id: &str,
+        _series: &ItemRef,
         _occurrence: DateTime<Utc>,
         _status: AttendeeStatus,
         _send_response: bool,
@@ -547,7 +575,7 @@ pub trait ContactsFeature: Send + Sync {
     async fn search_contacts(&self, query: &str) -> Result<Vec<Contact>>;
     async fn create_contact(&self, list_id: &str, contact: NewContact) -> Result<Contact>;
     async fn update_contact(&self, contact: Contact) -> Result<Contact>;
-    async fn delete_contact(&self, contact_id: &str) -> Result<()>;
+    async fn delete_contact(&self, contact: &ItemRef) -> Result<()>;
 
     async fn rename_contact_list(&self, _list_id: &str, _new_name: &str) -> Result<()> {
         Err(Error::Unsupported(
@@ -602,7 +630,7 @@ pub trait ContactsFeature: Send + Sync {
     /// attachment write. Default `Unsupported` so adapters that
     /// haven't grown the feature surface a clear error rather
     /// than silently swallowing the write.
-    async fn set_contact_photo(&self, _contact_id: &str, _photo: ContactPhoto) -> Result<()> {
+    async fn set_contact_photo(&self, _contact: &ItemRef, _photo: ContactPhoto) -> Result<()> {
         Err(Error::Unsupported(
             "set_contact_photo is not supported on this adapter".into(),
         ))
@@ -610,7 +638,7 @@ pub trait ContactsFeature: Send + Sync {
 
     /// Remove the photo without touching any other field. Same
     /// default-`Unsupported` shape as `set_contact_photo`.
-    async fn delete_contact_photo(&self, _contact_id: &str) -> Result<()> {
+    async fn delete_contact_photo(&self, _contact: &ItemRef) -> Result<()> {
         Err(Error::Unsupported(
             "delete_contact_photo is not supported on this adapter".into(),
         ))

@@ -30,7 +30,9 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use base64::Engine;
-use cal_core::{Calendar, CalendarFeature, DateRange, Error, Event, FreeBusy, NewEvent, Result};
+use cal_core::{
+    Calendar, CalendarFeature, DateRange, Error, Event, FreeBusy, ItemRef, NewEvent, Result,
+};
 use ical_mapping::mapping;
 use reqwest::header::{
     HeaderValue, ACCEPT, AUTHORIZATION, ETAG, IF_MODIFIED_SINCE, IF_NONE_MATCH, LAST_MODIFIED,
@@ -459,7 +461,7 @@ impl CalendarFeature for IcalAdapter {
         ))
     }
 
-    async fn delete_event(&self, _event_id: &str, _send_cancellations: bool) -> Result<()> {
+    async fn delete_event(&self, _event: &ItemRef, _send_cancellations: bool) -> Result<()> {
         Err(Error::Unsupported(
             "iCal feed accounts are read-only".into(),
         ))
@@ -475,7 +477,7 @@ impl CalendarFeature for IcalAdapter {
 
     async fn add_event_exdate(
         &self,
-        _event_id: &str,
+        _series: &ItemRef,
         _occurrence: chrono::DateTime<chrono::Utc>,
         _send_cancellations: bool,
     ) -> Result<()> {
@@ -858,7 +860,10 @@ mod tests {
     #[tokio::test]
     async fn write_operations_return_unsupported() {
         let adapter = IcalAdapter::new(cfg("https://example.com/cal.ics")).unwrap();
-        let err = adapter.delete_event("anything", false).await.unwrap_err();
+        let err = adapter
+            .delete_event(&ItemRef::new("feed", "anything"), false)
+            .await
+            .unwrap_err();
         assert!(matches!(err, Error::Unsupported(_)));
     }
 

@@ -87,21 +87,28 @@ impl CalendarFeature for Provider {
         };
         Ok(Event { id, ..event })
     }
-    async fn delete_event(&self, id: &str, tell: bool) -> cal_core::Result<()> {
+    async fn delete_event(&self, event: &ItemRef, tell: bool) -> cal_core::Result<()> {
         if let Some(db) = self.watches.get() {
             *self.tied_then.lock().unwrap() = tied_in(db);
         }
         let tell = if tell { ", telling" } else { "" };
-        self.answer("delete", format!("{id}{tell}"))
+        self.answer(
+            "delete",
+            format!("{} in {}{tell}", event.id, event.container_id),
+        )
     }
     async fn add_event_exdate(
         &self,
-        id: &str,
+        series: &ItemRef,
         at: DateTime<Utc>,
         tell: bool,
     ) -> cal_core::Result<()> {
         let tell = if tell { ", telling" } else { "" };
-        self.answer("skip", format!("{id} on {}{tell}", at.date_naive()))
+        let (id, calendar) = (&series.id, &series.container_id);
+        self.answer(
+            "skip",
+            format!("{id} in {calendar} on {}{tell}", at.date_naive()),
+        )
     }
     fn moves_events(&self) -> bool {
         self.moves
@@ -387,7 +394,7 @@ async fn a_move_across_creates_first_and_then_deletes() {
         let saved = save(&store, event("S:ev|1", "cal-b"), Some("cal-a")).await;
         let saved = saved.unwrap();
         assert_eq!((saved.id.as_str(), saved.original_left_in), ("made", None));
-        let asked = ["create Standup in cal-b, 0 rows", "delete S:ev|1"];
+        let asked = ["create Standup in cal-b, 0 rows", "delete S:ev|1 in cal-a"];
         assert_eq!(provider.asked(), asked);
         assert_eq!(tied(&store), both("cal-b made"), "from {held}");
         // Nothing takes the event for a deleted one in between.
@@ -415,7 +422,7 @@ async fn a_move_across_creates_first_and_then_deletes() {
 
     let saved = save(&store, event("ev-1", &home), Some("cal-a")).await;
     let id = saved.unwrap().id;
-    assert_eq!(provider.asked(), ["delete ev-1"]);
+    assert_eq!(provider.asked(), ["delete ev-1 in cal-a"]);
     assert_eq!(store.told().await[1..], [format!("event.created {id}")]);
     assert_eq!(store.heard.take(), ["written cal-a", "changed"]);
 }
@@ -704,10 +711,10 @@ async fn a_deletion_ends_what_hangs_on_the_event() {
         assert_eq!(store.heard.take(), ["written cal-a", "changed"]);
     }
     let asked = [
-        "skip ev-1 on 2026-08-10, telling",
-        "skip ev-2 on 2026-08-10",
-        "delete ev-1, telling",
-        "delete ev-2",
+        "skip ev-1 in cal-a on 2026-08-10, telling",
+        "skip ev-2 in cal-a on 2026-08-10",
+        "delete ev-1 in cal-a, telling",
+        "delete ev-2 in cal-a",
     ];
     assert_eq!(provider.asked(), asked);
     assert_eq!(tied(&store), (vec![], vec![]));

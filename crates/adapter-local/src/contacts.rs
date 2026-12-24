@@ -19,7 +19,7 @@
 use async_trait::async_trait;
 use cal_core::{
     ColorLabelId, Contact, ContactList, ContactPhoto, ContactsFeature, ContainerColor,
-    Error as CoreError, NewContact, Result as CoreResult,
+    Error as CoreError, ItemRef, NewContact, Result as CoreResult,
 };
 use chrono::Utc;
 use rusqlite::{params, Row};
@@ -376,16 +376,17 @@ impl ContactsFeature for LocalAdapter {
         })
     }
 
-    async fn delete_contact(&self, contact_id: &str) -> CoreResult<()> {
+    async fn delete_contact(&self, contact: &ItemRef) -> CoreResult<()> {
         let changed = self
             .db()
             .lock()
             .expect("db mutex poisoned")
-            .execute("DELETE FROM contacts WHERE id = ?", params![contact_id])
+            .execute("DELETE FROM contacts WHERE id = ?", params![contact.id])
             .map_err(map_sql_err)?;
         if changed == 0 {
             return Err(CoreError::NotFound(format!(
-                "contact '{contact_id}' not found"
+                "contact '{}' not found",
+                contact.id
             )));
         }
         Ok(())
@@ -435,7 +436,7 @@ impl ContactsFeature for LocalAdapter {
         }
     }
 
-    async fn set_contact_photo(&self, contact_id: &str, photo: ContactPhoto) -> CoreResult<()> {
+    async fn set_contact_photo(&self, contact: &ItemRef, photo: ContactPhoto) -> CoreResult<()> {
         if photo.content_type.trim().is_empty() {
             return Err(CoreError::InvalidInput(
                 "photo content_type must not be empty".into(),
@@ -456,18 +457,19 @@ impl ContactsFeature for LocalAdapter {
                     SET photo_data = ?, photo_content_type = ?,
                         updated_at = ?
                   WHERE id = ?",
-                params![photo.data, photo.content_type, now_s, contact_id],
+                params![photo.data, photo.content_type, now_s, contact.id],
             )
             .map_err(map_sql_err)?;
         if changed == 0 {
             return Err(CoreError::NotFound(format!(
-                "contact '{contact_id}' not found"
+                "contact '{}' not found",
+                contact.id
             )));
         }
         Ok(())
     }
 
-    async fn delete_contact_photo(&self, contact_id: &str) -> CoreResult<()> {
+    async fn delete_contact_photo(&self, contact: &ItemRef) -> CoreResult<()> {
         let now_s = fmt_utc(&Utc::now());
         let changed = self
             .db()
@@ -478,12 +480,13 @@ impl ContactsFeature for LocalAdapter {
                     SET photo_data = NULL, photo_content_type = NULL,
                         updated_at = ?
                   WHERE id = ?",
-                params![now_s, contact_id],
+                params![now_s, contact.id],
             )
             .map_err(map_sql_err)?;
         if changed == 0 {
             return Err(CoreError::NotFound(format!(
-                "contact '{contact_id}' not found"
+                "contact '{}' not found",
+                contact.id
             )));
         }
         Ok(())
@@ -668,6 +671,11 @@ mod tests {
     use super::*;
     use crate::test_support::open_test_db;
     use chrono::NaiveDate;
+
+    /// The contact `id`, in whichever book.
+    fn at(id: &str) -> ItemRef {
+        ItemRef::new("book", id)
+    }
 
     fn fixture_adapter() -> LocalAdapter {
         let adapter = LocalAdapter::new(open_test_db());
@@ -982,7 +990,7 @@ mod tests {
             .create_contact(LOCAL_DEFAULT_CONTACT_LIST_ID, sample_new_contact())
             .await
             .unwrap();
-        adapter.delete_contact(&created.id).await.unwrap();
+        adapter.delete_contact(&at(&created.id)).await.unwrap();
         let all = adapter
             .get_contacts(LOCAL_DEFAULT_CONTACT_LIST_ID)
             .await
@@ -993,7 +1001,7 @@ mod tests {
     #[tokio::test]
     async fn delete_missing_yields_not_found() {
         let adapter = fixture_adapter();
-        let err = adapter.delete_contact("not-real").await.unwrap_err();
+        let err = adapter.delete_contact(&at("not-real")).await.unwrap_err();
         assert!(matches!(err, CoreError::NotFound(_)));
     }
 
@@ -1268,7 +1276,7 @@ mod tests {
             .unwrap();
         // Set #1.
         adapter
-            .set_contact_photo(&created.id, sample_photo())
+            .set_contact_photo(&at(&created.id), sample_photo())
             .await
             .unwrap();
         // Set #2 — different content type + bytes — must overwrite.
@@ -1279,7 +1287,7 @@ mod tests {
             data: vec![0xff, 0xd8],
         };
         adapter
-            .set_contact_photo(&created.id, other.clone())
+            .set_contact_photo(&at(&created.id), other.clone())
             .await
             .unwrap();
         let fetched = adapter
@@ -1303,7 +1311,7 @@ mod tests {
             data: Vec::new(),
         };
         let err = adapter
-            .set_contact_photo(&created.id, empty)
+            .set_contact_photo(&at(&created.id), empty)
             .await
             .unwrap_err();
         assert!(matches!(err, CoreError::InvalidInput(_)));
@@ -1318,7 +1326,10 @@ mod tests {
             .create_contact(LOCAL_DEFAULT_CONTACT_LIST_ID, payload)
             .await
             .unwrap();
-        adapter.delete_contact_photo(&created.id).await.unwrap();
+        adapter
+            .delete_contact_photo(&at(&created.id))
+            .await
+            .unwrap();
         // get_contact_photo returns None and the listing's flag
         // flips back to false.
         assert!(adapter
@@ -1336,7 +1347,7 @@ mod tests {
     #[tokio::test]
     async fn delete_photo_on_unknown_id_yields_not_found() {
         let adapter = fixture_adapter();
-        let err = adapter.delete_contact_photo("nope").await.unwrap_err();
+        let err = adapter.delete_contact_photo(&at("nope")).await.unwrap_err();
         assert!(matches!(err, CoreError::NotFound(_)));
     }
 }
