@@ -26,6 +26,7 @@ import {
   occurrenceIsoOf,
   occurrenceWrite,
   occurrenceZonesToSave,
+  openedCopy,
   organizerOf,
   prepareAnew,
   type PreparedAnew,
@@ -300,7 +301,7 @@ export async function moveEventToCalendar(
       apiUpdateEvent(
         { ...row, ...zones, calendar_id: targetCalendarId },
         row.calendar_id,
-        changed,
+        { changed },
       ),
   );
 }
@@ -537,7 +538,7 @@ export async function moveEventToSlot(
     // The occurrence stays IN its series. Carving it out created a copy next
     // to it, and on Exchange an exception moved far from its slot then stayed
     // behind as a duplicate.
-    const landed = await apiUpdateEvent({
+    const moved: CalendarEvent = {
       ...event,
       // Its own id where the provider already holds the exception, the minted
       // one where this drag is what creates it.
@@ -553,6 +554,9 @@ export async function moveEventToSlot(
         allDay: event.all_day,
         openedAllDay: event.all_day,
       }),
+    };
+    const landed = await apiUpdateEvent(moved, event.calendar_id, {
+      before: openedCopy(event),
     });
     // It stands from here on, whatever a later step does (277).
     options.onLanded?.(newStart);

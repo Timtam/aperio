@@ -225,6 +225,15 @@ Mit **Speichern** wird der Termin angelegt; eine Live-Region bestätigt
 - **Löschen:** Termin markieren und **Löschen** wählen (Standard: `Entf`).
   Vor dem Löschen wird nachgefragt.
 
+Hat jemand anderes den Termin inzwischen geändert, oder du selbst auf einem
+anderen Gerät, bleibt beides erhalten: dein neuer Titel und der neue Ort von
+dort. Nur wo beide dasselbe geändert haben, speichert Aperio nichts und sagt es
+dir. Zeit, Zeitzone und Wiederholung zählen dabei als eine Angabe. Und einen
+Termin, der inzwischen ein anderer geworden ist, löscht Aperio nicht. Bei
+Microsoft 365 gilt das noch nicht; dort bleibt, was zuletzt gespeichert wurde.
+Verschiebst du den Termin in einen anderen Kalender, kommt er dort so an, wie du
+ihn siehst.
+
 ## Wiederkehrende Termine
 
 Im Termin-Dialog unter **Wiederholung** wählst du ein Muster:

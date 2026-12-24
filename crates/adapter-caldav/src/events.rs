@@ -744,7 +744,7 @@ async fn update_master(
         ),
     })?;
     let new_body = with_apples_silent_alarm(new_body, ctx);
-    let if_match = event.etag.as_deref().or(server_etag.as_deref());
+    let if_match = seen_or_read(&event.etag, &server_etag);
     if plan.clear_first {
         // Owned, as the edit itself goes along.
         let if_match = if_match.map(str::to_string);
@@ -811,7 +811,10 @@ async fn write_in_two_steps(
             .ok()
             .and_then(|(_, etag)| etag),
     };
-    let second_match = cleared_etag.as_deref().or(if_match);
+    let second_match = match cleared_etag.as_deref() {
+        Some(etag) => strong(etag),
+        None => if_match,
+    };
     match put_resource(client, resource, new_body, second_match, credentials).await {
         Ok(new_etag) => Ok(Event {
             etag: new_etag
@@ -978,7 +981,7 @@ async fn write_attendee_copy(
     // changed would drop that change. `reply_only_verdict` lets a reminders-
     // only edit through whatever the version, because reminders are the
     // attendee's own — which is exactly why the ETag has to guard them here.
-    let if_match = edit.etag.as_deref().or(server_etag.as_deref());
+    let if_match = seen_or_read(&edit.etag, &server_etag);
     let new_body = replace_ranges(body, vec![(block, new_block)]);
     let new_etag = put_resource(client, resource, new_body, if_match, credentials).await?;
     Ok(Event {
@@ -1216,7 +1219,7 @@ async fn update_override(
         ),
         ctx,
     );
-    let if_match = event.etag.as_deref().or(server_etag.as_deref());
+    let if_match = seen_or_read(&event.etag, &server_etag);
     let new_etag = put_resource(client, &resource, new_body, if_match, credentials).await?;
 
     Ok(Event {
@@ -1311,7 +1314,7 @@ async fn mint_override(
         ),
         ctx,
     );
-    let if_match = event.etag.as_deref().or(server_etag.as_deref());
+    let if_match = seen_or_read(&event.etag, &server_etag);
     let new_etag = put_resource(client, resource, new_body, if_match, credentials).await?;
     Ok(Event {
         // The id the next read will mint for this block, so the row the
@@ -1359,6 +1362,18 @@ fn with_apples_silent_alarm(body: String, ctx: &WriteCtx) -> String {
     } else {
         body
     }
+}
+
+/// A version read here, as a guard against a change until the write lands. A weak
+/// one (`W/"…"`) is none: no `If-Match` meets it (RFC 9110, 13.1.1), and the server
+/// would turn away every write.
+fn strong(etag: &str) -> Option<&str> {
+    (!etag.starts_with("W/")).then_some(etag)
+}
+
+/// The version a write names: the one its caller saw, else the one `read` here.
+fn seen_or_read<'a>(seen: &'a Option<String>, read: &'a Option<String>) -> Option<&'a str> {
+    seen.as_deref().or_else(|| read.as_deref().and_then(strong))
 }
 
 /// PUT `body` over `resource`, guarded by `if_match` when given. Returns the
@@ -1940,8 +1955,8 @@ pub async fn read_moved(
 
 /// Every stored event of the series `master_id` in `calendar_url` as the
 /// server holds it now: its one resource read whole, the head and its changed
-/// and cancelled occurrences, under `calendar_id` and the ids a REPORT gives
-/// them (`CalendarFeature::get_series_rows`).
+/// and cancelled occurrences, under `calendar_id` and the ids a REPORT gave
+/// them (`CalendarFeature::get_series_rows`), in the form of `master_id`.
 pub async fn series_events(
     client: &Client,
     calendar_url: &Url,
@@ -1950,9 +1965,11 @@ pub async fn series_events(
     credentials: &Credentials,
     own: &OwnIdentity,
 ) -> CaldavResult<Vec<Event>> {
-    let resource = resource_url_for_event(calendar_url, cal_core::series_master_id(master_id))?;
+    let series_id = cal_core::series_master_id(master_id);
+    let resource = resource_url_for_event(calendar_url, series_id)?;
     let (body, etag) = get_resource(client, &resource, credentials).await?;
-    let mut events = parse_calendar_data_as(&body, calendar_id, Some(resource.path()), own)?;
+    let href = decode_event_id(series_id).0.unwrap_or(resource.path());
+    let mut events = parse_calendar_data_as(&body, calendar_id, Some(href), own)?;
     for event in &mut events {
         event.etag = etag.clone();
     }
@@ -2101,7 +2118,7 @@ async fn delete_resource(
     credentials: &Credentials,
 ) -> CaldavResult<()> {
     let mut headers = auth_header(credentials)?;
-    if let Some(tag) = etag {
+    if let Some(tag) = etag.and_then(strong) {
         if let Ok(v) = HeaderValue::from_str(tag) {
             headers.insert(IF_MATCH, v);
         }
@@ -2178,8 +2195,8 @@ async fn put_answer(
         CONTENT_TYPE,
         HeaderValue::from_static("text/calendar; charset=utf-8"),
     );
-    if let Some(tag) = etag {
-        if let Ok(v) = HeaderValue::from_str(&tag) {
+    if let Some(tag) = etag.as_deref().and_then(strong) {
+        if let Ok(v) = HeaderValue::from_str(tag) {
             put_headers.insert(IF_MATCH, v);
         }
     }
@@ -3807,6 +3824,37 @@ END:VCALENDAR</c:calendar-data>
         get.assert_async().await;
         m.assert_async().await;
         assert_eq!(updated.etag.as_deref(), Some("\"new-etag\""));
+    }
+
+    /// A weak ETag is no `If-Match` a server meets: read here as a guard, it is
+    /// left out, or no save would ever go through.
+    #[tokio::test]
+    async fn a_weak_version_read_here_is_not_named() {
+        let mut server = Server::new_async().await;
+        let resource = mockito::Matcher::Regex(r"^/calendars/alice/work/.+\.ics$".into());
+        server
+            .mock("GET", resource.clone())
+            .with_status(200)
+            .with_header("etag", "W/\"server-etag\"")
+            .with_body(standup_body("Old standup"))
+            .create_async()
+            .await;
+        let put = server
+            .mock("PUT", resource)
+            .match_header("if-match", mockito::Matcher::Missing)
+            .with_status(204)
+            .expect(1)
+            .create_async()
+            .await;
+        let cal_url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+        let unseen = Event {
+            etag: None,
+            ..sample_existing_event(&cal_url)
+        };
+        let creds = creds(&server.url());
+        let saved = update_event(&client(), unseen, &creds, &WriteCtx::default()).await;
+        saved.unwrap();
+        put.assert_async().await;
     }
 
     #[tokio::test]
@@ -5550,6 +5598,37 @@ END:VEVENT\r\nEND:VCALENDAR\r\n";
         .await
         .unwrap();
         assert_eq!(outcome, DeleteOutcome::Deleted);
+    }
+
+    /// A deletion goes over the version the user saw alone: the server turns it down
+    /// where the resource has another by now, and nothing is removed.
+    #[tokio::test]
+    async fn a_deletion_names_the_version_the_user_saw() {
+        let mut server = Server::new_async().await;
+        let delete = server
+            .mock(
+                "DELETE",
+                mockito::Matcher::Regex(r"^/calendars/alice/work/.+\.ics$".into()),
+            )
+            .match_header("if-match", "\"seen\"")
+            .with_status(412)
+            .create_async()
+            .await;
+        let cal_url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+        let err = delete_event(
+            &client(),
+            &cal_url,
+            "abc-123@aperio",
+            Some("\"seen\""),
+            &creds(&server.url()),
+        )
+        .await
+        .unwrap_err();
+        delete.assert_async().await;
+        assert!(
+            matches!(err, CaldavError::Http { status: 412, .. }),
+            "{err:?}"
+        );
     }
 
     /// A 403 on a delete or on an answer's PUT is the server refusing that
@@ -7674,32 +7753,41 @@ END:VCALENDAR
             .with_status(200)
             .with_header("etag", "\"now\"")
             .with_body(SERIES)
-            .expect(1)
+            .expect(2)
             .create_async()
             .await;
         let calendar = format!("{}/calendars/alice/work/", server.url());
         let url = Url::parse(&calendar).unwrap();
         let own = ical_mapping::fixtures::icloud_identity();
-        let events = series_events(
-            &client(),
-            &url,
-            "/calendars/alice/work/series.ics|series-1",
-            &calendar,
-            &creds(&server.url()),
-            &own,
-        )
-        .await
-        .unwrap();
-        read.assert_async().await;
-        assert_eq!(events.len(), 2, "{events:?}");
-        assert!(events.iter().all(|e| e.calendar_id == calendar));
-        assert!(events.iter().all(|e| e.etag.as_deref() == Some("\"now\"")));
-        assert!(events.iter().any(|e| e.recurrence.is_some()));
-        assert!(
-            events
+        // The ids come back in the form they are asked in, whichever a server's
+        // REPORT gave: a caller finds its event again by it.
+        let href = "/calendars/alice/work/series.ics";
+        for asked in [href.to_string(), format!("{}{href}", server.url())] {
+            let asked = format!("{asked}|series-1");
+            let events = series_events(
+                &client(),
+                &url,
+                &asked,
+                &calendar,
+                &creds(&server.url()),
+                &own,
+            )
+            .await
+            .unwrap();
+            assert_eq!(events.len(), 2, "{events:?}");
+            assert!(events.iter().all(|e| e.calendar_id == calendar));
+            assert!(events.iter().all(|e| e.etag.as_deref() == Some("\"now\"")));
+            assert!(events
                 .iter()
-                .any(|e| e.id.contains("::rid::") && e.title == "Planning, later"),
-            "{events:?}"
-        );
+                .any(|e| e.recurrence.is_some() && e.id == asked));
+            assert!(
+                events
+                    .iter()
+                    .any(|e| e.id == format!("{asked}::rid::2026-12-28T09:00:00Z")
+                        && e.title == "Planning, later"),
+                "{events:?}"
+            );
+        }
+        read.assert_async().await;
     }
 }

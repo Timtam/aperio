@@ -25,10 +25,19 @@ use crate::types::{
 /// may hold the same id more than once: a guest's copy of a meeting has the id of
 /// the organizer's at Google. An adapter therefore looks for the item there and
 /// nowhere else; where it is not, the call fails with [`Error::NotFound`].
+///
+/// `version` is the one the user saw, the `etag` of its row. A delete goes only to
+/// that version: where the provider holds another by now, the adapter deletes
+/// nothing and says [`Error::Conflict`]. Without one, and for one occurrence of a
+/// series, it deletes whatever stands there. Skipping an occurrence, answering an
+/// invitation and a contact's photo write only what they are for, over whatever
+/// else changed, and take no notice of it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ItemRef {
     pub id: String,
     pub container_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
 }
 
 impl ItemRef {
@@ -36,10 +45,18 @@ impl ItemRef {
         Self {
             id: id.into(),
             container_id: container_id.into(),
+            version: None,
         }
     }
 
-    /// Another item of the same container: the series of an occurrence, say.
+    /// The same item, as the user saw it.
+    #[must_use]
+    pub fn seen_as(self, version: Option<String>) -> Self {
+        Self { version, ..self }
+    }
+
+    /// Another item of the same container: the series of an occurrence, say. Its
+    /// version is another one.
     #[must_use]
     pub fn sibling(&self, id: impl Into<String>) -> Self {
         Self::new(self.container_id.clone(), id)
@@ -53,6 +70,11 @@ pub trait CalendarFeature: Send + Sync {
     async fn get_events(&self, calendar_id: &str, range: DateRange) -> Result<Vec<Event>>;
     async fn create_event(&self, calendar_id: &str, event: NewEvent) -> Result<Event>;
     /// Write `event` back to its provider.
+    ///
+    /// Its `etag` is the version the edit was made from. Where the provider holds
+    /// another by now, an adapter whose provider can tell writes nothing and says
+    /// [`Error::Conflict`]: the host then reads the event again and lays the edit
+    /// over what it finds. Without one the event is written as it is.
     ///
     /// # An override id names one occurrence
     ///

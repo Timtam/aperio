@@ -1,4 +1,5 @@
 import {
+  isExpandedOccurrence,
   isProviderOverride,
   occurrenceIsoOf,
   overrideIdFor,
@@ -38,6 +39,34 @@ export type OccurrenceWrite =
 /** The one capability this rule reads (`host_core::wire::CalendarRow`). */
 export interface ExceptionCalendar {
   stores_occurrence_exceptions?: boolean;
+}
+
+/**
+ * The copy an edit of `row` was made from, for the host to compare with what the
+ * provider holds (`EventSaveOptions.before`): the row itself. An occurrence a
+ * surface expanded goes under the id of its series, as which it was shown; its own
+ * id means nothing outside the surface.
+ */
+export function openedCopy<E extends RecurringEventLike>(row: E): E {
+  return isExpandedOccurrence(row) ? { ...row, id: row.series_id } : row;
+}
+
+/** The texts of an event a meeting's link was put into, or taken out of. */
+export interface LinkedTexts {
+  location: string | null;
+  description: string | null;
+}
+
+/**
+ * `opened`, the copy an open editor's save is made from, where a meeting's link was
+ * written into that very event since, by a save of its own: `linked` are its texts from
+ * then on, which the editor's fields show too. Measured from the texts before it, the
+ * link would pass for another device's change, and one the user takes out for a field
+ * left alone.
+ */
+export function openedWithLink<E extends LinkedTexts>(opened: E, linked: LinkedTexts | null): E {
+  if (!linked) return opened;
+  return { ...opened, location: linked.location, description: linked.description };
 }
 
 /**

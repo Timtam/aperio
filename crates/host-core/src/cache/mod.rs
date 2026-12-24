@@ -42,6 +42,7 @@ use cal_core::account_gate::{Family, GateEntry, GateScope};
 
 mod observer;
 mod own_identity;
+mod own_saves;
 mod refresh;
 mod search;
 mod series;
@@ -235,6 +236,7 @@ pub use observer::{CacheObserver, CacheRefreshStatus, FailingAccount, PassOutcom
 pub(crate) use own_identity::own_person_asked;
 use own_identity::LastLookup;
 pub use own_identity::{own_address, own_person, Lookup};
+pub(crate) use own_saves::{same_event, OwnCopy};
 pub use refresh::{CacheRefresher, Forcing, PREF_CACHE_LAST_REFRESHED_AT};
 pub use series::{series_rows, SeriesReach, SeriesRows};
 pub(crate) use swr::reread_tasks;
@@ -289,6 +291,10 @@ pub struct CacheStore {
     /// with: after a restart nothing is proven until the first refresh.
     event_proofs:
         std::sync::Arc<std::sync::Mutex<std::collections::HashMap<(String, String), EventProof>>>,
+    /// What this app's own event saves left, until their calendar has been read
+    /// again ([`Self::note_own_save`]). In-memory as the proofs: after a restart
+    /// the first read shows it.
+    own_saves: own_saves::OwnSaves,
     /// How many adapters each account has had that are gone by now
     /// ([`Self::adapter_replaced`]); counted into every refresh generation of
     /// the account.
@@ -686,6 +692,7 @@ impl CacheStore {
             counted_rounds: std::sync::Arc::new(std::sync::Mutex::new(
                 std::collections::HashMap::new(),
             )),
+            own_saves: Default::default(),
             person_lookups: std::sync::Arc::default(),
         }
     }
@@ -795,6 +802,7 @@ impl CacheStore {
             .entry((account.to_string(), calendar.to_string()))
             .or_default()
             .refreshed_from = Some(mark);
+        self.own_saves_read(account, calendar, mark.1);
     }
 
     /// An event write in `calendar` begins: whatever a refresh has read so far

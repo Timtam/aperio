@@ -688,7 +688,7 @@ describe('EventDialog → the whole series opened from an occurrence stands on t
   });
 });
 
-describe('EventDialog → the scope chosen in the form loads its series at each switch (2g-2d, 135a)', () => {
+describe('EventDialog → the scope chosen in the form stands on the series as it was at opening (2g-2d, 135a)', () => {
   /** An occurrence as the views expand it, carrying the series' rule. */
   const occurrence = (tzid: string | null) =>
     ({
@@ -704,13 +704,13 @@ describe('EventDialog → the scope chosen in the form loads its series at each 
     }) as unknown as CalendarEvent;
   const failure = 'Die Serie konnte nicht geladen werden. Versuche es noch einmal, oder bearbeite nur diesen Termin.';
   const zoneButtons = () => screen.queryAllByRole('button', { name: /^zeitzone (beginn|ende): /i });
-  /** Chooses `name` under "Anwenden auf"; for the series or its tail once
-   *  its load was asked for again. */
-  async function scope(name: RegExp, loads = true) {
+  /** Chooses `name` under "Anwenden auf"; with `again`, once the series that could
+   *  not be read was asked for again. */
+  async function scope(name: RegExp, again = false) {
     const before = calls('get_event_by_id').length;
     fireEvent.click(screen.getByRole('radio', { name }));
     await act(async () => {});
-    if (loads) await waitFor(() => expect(calls('get_event_by_id').length).toBeGreaterThan(before));
+    if (again) await waitFor(() => expect(calls('get_event_by_id').length).toBeGreaterThan(before));
     await act(async () => {});
   }
 
@@ -719,12 +719,14 @@ describe('EventDialog → the scope chosen in the form loads its series at each 
     onFile.series = NEW_YORK;
     await open(occurrence('America/New_York'));
     // "Nur diesen Termin": the occurrence's own clock, its zone to read with
-    // the reason (H13); the series is not loaded.
+    // the reason (H13).
     expect(input(/^startzeit \(new york\)$/i).value).toBe('09:00');
     expect(input(/^zeitzone beginn$/i).value).toMatch(
       /Dieser Kalender speichert für einen einzelnen Termin keine eigene Zeitzone; ändern lässt sie sich unter „Ganze Serie“ oder „Diesen und alle folgenden“\.$/,
     );
-    expect(calls('get_event_by_id')).toHaveLength(0);
+    // Every scope stands on the series as it was when the editor opened.
+    const reads = calls('get_event_by_id').length;
+    expect(reads).toBeGreaterThan(0);
     await scope(/^diesen und alle folgenden$/i);
     // The tail picks its zones as a series of its own (K8).
     expect(zoneButtons()).toHaveLength(2);
@@ -732,25 +734,26 @@ describe('EventDialog → the scope chosen in the form loads its series at each 
     await scope(/^ganze serie$/i);
     expect(zoneButtons()).toHaveLength(2);
     expect(input(/^startzeit \(new york\)$/i).value).toBe('09:00');
-    await scope(/^nur diesen termin$/i, false);
+    await scope(/^nur diesen termin$/i);
     expect(zoneButtons()).toHaveLength(0);
     expect(announced).toEqual([]);
+    expect(calls('get_event_by_id')).toHaveLength(reads);
   });
 
   it('says a series that cannot be loaded at each switch to it, refuses the save, and lets go for one occurrence', async () => {
     deviceInBerlin();
     onFile.fails = true;
     await open(occurrence('America/New_York'));
-    await scope(/^ganze serie$/i);
+    await scope(/^ganze serie$/i, true);
     expect(await screen.findByDisplayValue(failure)).toBeTruthy();
     expect(announced.filter((said) => said === failure)).toHaveLength(1);
     save();
     expect((await screen.findByRole('alert')).textContent).toBe(failure);
     expect(calls('update_event')).toHaveLength(0);
     // Chosen again: loaded again, and said again where it fails again.
-    await scope(/^diesen und alle folgenden$/i);
+    await scope(/^diesen und alle folgenden$/i, true);
     await waitFor(() => expect(announced.filter((said) => said === failure)).toHaveLength(2));
-    await scope(/^nur diesen termin$/i, false);
+    await scope(/^nur diesen termin$/i);
     expect(screen.queryByDisplayValue(failure)).toBeNull();
   });
 

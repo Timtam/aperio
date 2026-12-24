@@ -206,11 +206,11 @@ describe('the changed occurrences of a series, on the desktop and the phone alik
     expect(sent).toMatchObject([
       { id: 'e1::rid::2026-06-05T09:00:00Z', start: '2026-06-05T11:00:00.000Z' },
     ]);
-    expect(phone.updateEvent.mock.calls[0][2]).toEqual(sent);
+    expect(phone.updateEvent.mock.calls[0][2]).toEqual({ changed: sent });
     await desktopMoveOrCopy(master, 'c2', 'move', 'series');
     await phoneMoveOrCopy(master, 'c2', 'move', 'series');
     expect(updates()[1][1]).not.toHaveProperty('changedOccurrences');
-    expect(phone.updateEvent.mock.calls[1][2]).toEqual([]);
+    expect(phone.updateEvent.mock.calls[1][2]).toEqual({ changed: [] });
   });
 
   it('go into the create of a copy', async () => {

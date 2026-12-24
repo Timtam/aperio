@@ -974,7 +974,8 @@ impl CalendarFeature for EwsAdapter {
     }
 
     async fn delete_event(&self, event: &ItemRef, send_cancellations: bool) -> CoreResult<()> {
-        api::delete_event(&self.client, &event.id, send_cancellations)
+        let seen = event.version.as_deref();
+        api::delete_event(&self.client, &event.id, seen, send_cancellations)
             .await
             .map_err(to_write_error)
     }
@@ -1507,10 +1508,11 @@ pub(crate) fn turned_down_whole(err: &EwsError) -> bool {
 /// or the server is busy (`ErrorServerBusy`, which [`busy_detail`] reads
 /// first: a busy provider, decision 270). See [`to_write_error`]. In a
 /// `CreateItem`, `ErrorInvalidChangeKey` names the folder's key. An
-/// `UpdateItem` is sent with `AlwaysOverwrite`, so no ChangeKey is checked
-/// before the save, and a conflict code (`ErrorIrresolvableConflict`,
-/// `ErrorStaleObject`) comes from somewhere else: it is not on this list and
-/// stays unsure.
+/// `UpdateItem` of a contact or a task is sent with `AlwaysOverwrite`, so no
+/// ChangeKey is checked before the save, and a conflict code
+/// (`ErrorIrresolvableConflict`, `ErrorStaleObject`) comes from somewhere else:
+/// it is not on this list and stays unsure. An appointment's says that it
+/// changed ([`EwsError::Conflict`]).
 const REFUSED_WRITE_CODES: &[&str] = &[
     "ErrorServerBusy",
     // No rights: to a write the server's refusal, as signing in again changes
@@ -1573,6 +1575,7 @@ pub(crate) fn names_sign_in_or_gone(err: &EwsError) -> bool {
         | EwsError::Unreached(_)
         | EwsError::NotBuilt(_)
         | EwsError::Protocol(_)
+        | EwsError::Conflict(_)
         | EwsError::Refused { .. }
         | EwsError::ExceptionsWouldBeLost { .. }
         | EwsError::ZoneNotStorable { .. }
@@ -1703,6 +1706,7 @@ fn to_core_error(err: EwsError) -> CoreError {
             wait,
         ),
         Protocol(m) => CoreError::Protocol(m),
+        Conflict(m) => CoreError::Conflict(m),
         // Turned down before anything was sent; the update and create
         // mappers name the ones a caller reads as refused by the account.
         Refused { refusal, detail } => {

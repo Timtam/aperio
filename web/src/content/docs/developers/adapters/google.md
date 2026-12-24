@@ -337,6 +337,12 @@ reaches through `series_steps::Provider`:
   occurrence and an answer to an invitation ask the calendar the call names
   (`cal_core::ItemRef`). A guest's copy of a meeting has the same id, so a
   search over all calendars could delete or answer somebody else's.
+- **A change and a deletion name the version the user saw** (`If-Match` with
+  the event's `etag`): a PATCH carries title, notes, place and reminders whether
+  the user changed them or not. Google answers 412 where the event has another
+  version by now, which is `Conflict`, and Aperio reads it again and lays the
+  change over it. Answering an invitation and skipping an occurrence name none:
+  they write only what they are for.
 - **What a write reads first turned no write down.** Its 403 is a sign-in
   failure, as for every read, and any other status a write would read as a
   refusal is a protocol error (`api::read_before_write`). Where its answer was

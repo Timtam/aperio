@@ -338,8 +338,7 @@ impl CalendarFeature for GoogleAdapter {
                 .add_event_exdate(&event.sibling(master_id), slot, send_cancellations)
                 .await;
         }
-        let ItemRef { id, container_id } = event;
-        match api::delete_event(&self.state, container_id, id, send_cancellations).await {
+        match api::delete_event(&self.state, event, send_cancellations).await {
             // Deleted before: what was asked for.
             Err(GoogleError::Http { status: 410, .. }) => Ok(()),
             deleted => deleted.map_err(to_write_error),
@@ -448,15 +447,12 @@ impl TasksFeature for GoogleAdapter {
 
     async fn delete_task(&self, task_id: &str) -> CoreResult<()> {
         // The trait signature drops the list_id, so we walk every
-        // known list and let the first 2xx win. Mirrors the
-        // `delete_event` fallback above — same trade-off (one extra
-        // round-trip per non-matching list) and same justification:
-        // the Aperio command layer already knows the list, but the
-        // trait surface does not carry it.
+        // known list and let the first 2xx win: one extra round-trip per
+        // non-matching list.
         let lists = self.task_lists().await.map_err(listing_failed)?;
-        // What a list answers besides "not here" is kept as `delete_event`
-        // keeps it: a lost answer, as the task may be gone, and a refusal
-        // (no sign-in, no rights). "Not found" would say the task is gone.
+        // What a list answers besides "not here" is kept: a lost answer, as
+        // the task may be gone, and a refusal (no sign-in, no rights).
+        // "Not found" would say the task is gone.
         // The task is looked for on the next list all the same. A 400 is a
         // list that knows no such id.
         let mut failures = WalkFailures::default();

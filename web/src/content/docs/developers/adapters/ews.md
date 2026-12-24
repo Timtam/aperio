@@ -51,6 +51,14 @@ The endpoint is discovered or user-supplied.
 - **ChangeKey churn.** An edited item keeps its item id but rotates the
   `ChangeKey` embedded in the composite id, so the cache purges the whole
   native group before re-inserting (avoids stale duplicates).
+- **A change and a deletion go over the version the user saw.** The ChangeKey
+  is that version. `update_event` reads the item first and compares: another
+  key is `Conflict`, with nothing sent. The `UpdateItem` names the key it read
+  and asks for `NeverOverwrite`, so a change made in between is refused too
+  (`ErrorIrresolvableConflict`, `ErrorStaleObject`). `DeleteItem` has no such
+  setting; the key is read right before. A changed occurrence whose own item
+  could not be read names no version (`inherited:`). Tasks and contacts are
+  written with `AlwaysOverwrite`.
 - **An exception carries its own content.** A changed occurrence is an item of
   its own on the server, with its own subject, body, location and reminder. The
   read used to build its row from the SERIES and fetch the exception's item
@@ -466,12 +474,12 @@ the iCalendar reader):
   same holds for every timed event and each edge, but a single's zone is
   taken away only on the host's proof that the user removed it
   (`Event::clear_zone`, `clear_end_zone`, set by `guard_update` like
-  `clear_recurrence`: the same known ETag as the copy the edit came from):
-  Exchange does not check the ChangeKey (`AlwaysOverwrite`), and a row read
-  before READ_RULE 9 carries no single's zone. Without the proof the edge
-  keeps the server's zone; without the server's copy a zone is taken away
-  only on the proof, and an edge emptied without it is unknown, so no zone
-  goes out. A series that stays one needs no proof (99a).
+  `clear_recurrence`: the same known ETag as the copy the edit came from): a
+  row read before READ_RULE 9 carries no single's zone, and its ChangeKey is
+  still the item's. Without the proof the edge keeps the server's zone;
+  without the server's copy a zone is taken away only on the proof, and an
+  edge emptied without it is unknown, so no zone goes out. A series that stays
+  one needs no proof (99a).
 - **Writing.** An all-day event writes no zone (`cal_core::written_zone`).
   A zone makes Exchange move an all-day series to that zone's midnights and
   stretch it over more days (live test). Any other event writes each edge's

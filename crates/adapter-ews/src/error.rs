@@ -60,6 +60,11 @@ pub enum EwsError {
     #[error("malformed response: {0}")]
     Protocol(String),
 
+    /// The item is not the one the user saw: somebody changed it since, and
+    /// nothing was written ([`cal_core::Error::Conflict`]).
+    #[error("changed since it was read: {0}")]
+    Conflict(String),
+
     /// Aperio turned the write down before sending anything, for a reason
     /// the core names: an all-day day or a cut on a zone it cannot read, a
     /// copy it could not read. It reaches the core as these facts, never as

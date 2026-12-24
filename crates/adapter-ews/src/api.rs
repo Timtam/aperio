@@ -956,6 +956,13 @@ pub async fn update_event(
         Some(copy) => (Some(copy.event), copy.zones, copy.series),
         None => (None, crate::mapping::StoredZones::default(), None),
     };
+    // Not the version the user saw: nothing is written, and the host lays the edit
+    // over what stands there now. A raw occurrence id is left out: it resolves to
+    // its series, whose version its row never named.
+    if decoded.recurrence_id.is_some() || !decoded.kind.is_occurrence_like() {
+        let held = before.as_ref().and_then(|b| b.etag.as_deref());
+        still_as_seen(seen_key(event.etag.as_deref()), held)?;
+    }
     // Without the copy the zones the item is stored in are unknown, and an
     // all-day day is never written blind (decision 237). Nothing is sent, and
     // the error says so: `copy-unreadable`, with the read's own failure (or an
@@ -1085,11 +1092,8 @@ pub async fn update_event(
         && !event.invites_by_file;
     // The version the update is applied to is the one the read answered with,
     // not the one the id was minted with (decision 58a). The set is a delta
-    // against THAT copy, so that copy is what it belongs on, and a server that
-    // checks the ChangeKey (this envelope asks for `AlwaysOverwrite`, so ours
-    // does not) is given the version the delta was computed from rather than
-    // whatever the host cached last. It is not a lock, and it does not keep
-    // another device's change: see `event_to_update_field_xml_on`.
+    // against THAT copy, so that copy is what it belongs on: a change somebody
+    // made since the read is refused (`update_calendar_item`).
     let change_key = before
         .as_ref()
         .and_then(|b| b.etag.clone())
@@ -1117,6 +1121,9 @@ pub async fn update_event(
                 None => event.clone(),
             };
             return detach_exception(client, &detached, &target, server_zones).await;
+        }
+        Err(EwsError::Soap { code, message, .. }) if is_changed_code(&code) => {
+            return Err(EwsError::Conflict(message));
         }
         other => other?,
     };
@@ -1536,14 +1543,6 @@ async fn detach_exception(
     Ok(created)
 }
 
-/// Delete a calendar item. For non-recurring events this drops the
-/// single row. For occurrences / exceptions of a recurring series,
-/// resolves the master and deletes the whole series — matching the
-/// "delete recurring event = delete series" UX.
-///
-/// Per-occurrence skip (the EXDATE-equivalent) goes through
-/// `add_event_exdate` instead, which always targets the raw
-/// occurrence id.
 /// The series head `master_id` names as Exchange holds it now, read by its
 /// item id alone (a ChangeKey the caller holds may be stale), with each
 /// changed occurrence's own item read the way a sync reads it
@@ -1624,13 +1623,22 @@ pub async fn move_event(
     })
 }
 
+/// Delete an appointment or a whole series. `seen` is the version the user saw:
+/// where Exchange holds another by now, nothing is deleted. `DeleteItem` has no
+/// setting that asks for it, so the version is read right before.
 pub async fn delete_event(
     client: &EwsClient,
     event_id: &str,
+    seen: Option<&str>,
     send_cancellations: bool,
 ) -> EwsResult<()> {
     let decoded = decode_event_id(event_id);
-    let target = resolve_write_target(client, &decoded).await?;
+    let mut target = resolve_write_target(client, &decoded).await?;
+    if let (Some(seen), false) = (seen_key(seen), decoded.kind.is_occurrence_like()) {
+        let held = current_change_key(client, &target.item_id).await?;
+        still_as_seen(Some(seen), held.as_deref())?;
+        target.change_key = held;
+    }
     let envelope = delete_calendar_item(
         &target.item_id,
         target.change_key.as_deref(),
@@ -1638,6 +1646,29 @@ pub async fn delete_event(
     );
     client.post_soap(envelope).await?;
     Ok(())
+}
+
+/// The ChangeKey a row's version is. A changed occurrence whose own item could not
+/// be read names none (`inherited:`, `override_without_its_copy`): its row says
+/// what the series says.
+fn seen_key(version: Option<&str>) -> Option<&str> {
+    version.filter(|version| !version.starts_with("inherited:"))
+}
+
+/// [`EwsError::Conflict`] where Exchange holds another version than the one the
+/// user saw. Nothing to say where either is not known.
+fn still_as_seen(seen: Option<&str>, held: Option<&str>) -> EwsResult<()> {
+    match (seen, held) {
+        (Some(seen), Some(held)) if seen != held => Err(EwsError::Conflict(
+            "the appointment has been changed since it was read".into(),
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// The codes of an `UpdateItem` whose ChangeKey is no longer the item's.
+fn is_changed_code(code: &str) -> bool {
+    matches!(code, "ErrorIrresolvableConflict" | "ErrorStaleObject")
 }
 
 /// Skip a single occurrence of a recurring series. EWS doesn't model
@@ -3207,7 +3238,7 @@ mod tests {
             .with_body(body)
             .create_async()
             .await;
-        delete_event(&client_for(&server), "ITEM-ID|CK", false)
+        delete_event(&client_for(&server), "ITEM-ID|CK", None, false)
             .await
             .unwrap();
     }
@@ -3813,7 +3844,7 @@ mod tests {
             last_look_error: None,
             created_at: "2026-09-18T00:00:00Z".parse().unwrap(),
             updated_at: "2026-09-18T00:00:00Z".parse().unwrap(),
-            etag: Some("MCK-V1".into()),
+            etag: Some("ECK-V1".into()),
             organizer: None,
             attendee_responses: Vec::new(),
             cancelled: false,
@@ -4009,7 +4040,7 @@ mod tests {
             last_look_error: None,
             created_at: "2026-09-18T00:00:00Z".parse().unwrap(),
             updated_at: "2026-09-18T00:00:00Z".parse().unwrap(),
-            etag: Some("MCK-V1".into()),
+            etag: Some("ECK-V1".into()),
             organizer: None,
             attendee_responses: Vec::new(),
             cancelled: false,
@@ -4338,7 +4369,7 @@ mod tests {
             last_look_error: None,
             created_at: "2026-09-18T00:00:00Z".parse().unwrap(),
             updated_at: "2026-09-18T00:00:00Z".parse().unwrap(),
-            etag: Some("MCK-V1".into()),
+            etag: Some("ECK-V1".into()),
             organizer: None,
             attendee_responses: Vec::new(),
             cancelled: false,
@@ -4519,8 +4550,8 @@ mod tests {
             .unwrap_err();
 
         assert!(
-            err.to_string().contains("ErrorIrresolvableConflict"),
-            "{err}"
+            matches!(err, EwsError::Conflict(_)),
+            "it was changed between the read and the write: {err:?}"
         );
         assert_eq!(
             requests.lock().unwrap().len(),
@@ -4655,13 +4686,96 @@ mod tests {
             last_look_error: None,
             created_at: "2026-05-19T00:00:00Z".parse().unwrap(),
             updated_at: "2026-05-19T00:00:00Z".parse().unwrap(),
-            etag: Some("CK-V1".into()),
+            // It names no version: it goes over the one the server has.
+            etag: None,
             organizer: None,
             attendee_responses: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
             invites_by_file: false,
             ical_uid: None,
+        }
+    }
+
+    /// A change goes over the version it was made from alone: where Exchange holds
+    /// another by now, nothing is written. What a changed occurrence without its own
+    /// copy says of itself is no version.
+    #[tokio::test]
+    async fn a_change_over_another_version_is_turned_down_unsent() {
+        for (seen, goes) in [("CK-V9", true), ("CK-V1", false), ("inherited:CK-V1", true)] {
+            let mut server = Server::new_async().await;
+            let read = server_copy("CK-V9", "");
+            let requests = read_then_write(&mut server, read, update_answer("CK-V10")).await;
+            let edit = Event {
+                title: "Standup, short".into(),
+                etag: Some(seen.into()),
+                ..saved_single()
+            };
+            let saved = update_event(&client_for(&server), &edit, None).await;
+            let requests = requests.lock().unwrap();
+            if goes {
+                assert_eq!(saved.unwrap().etag.as_deref(), Some("CK-V10"));
+                assert_eq!(requests.len(), 2, "{seen}: {requests:?}");
+                assert!(requests[1].contains(r#"ConflictResolution="NeverOverwrite""#));
+                assert!(requests[1].contains(r#"ChangeKey="CK-V9""#));
+            } else {
+                let err = saved.unwrap_err();
+                assert!(matches!(err, EwsError::Conflict(_)), "{seen}: {err:?}");
+                assert_eq!(requests.len(), 1, "{seen}: {requests:?}");
+            }
+        }
+    }
+
+    /// Nor is it where somebody changed it between the read and the write.
+    #[tokio::test]
+    async fn a_change_made_between_the_read_and_the_write_is_a_conflict() {
+        for code in ["ErrorIrresolvableConflict", "ErrorStaleObject"] {
+            let mut server = Server::new_async().await;
+            let refusal = read_fault(code).replace("GetItem", "UpdateItem");
+            read_then_write(&mut server, server_copy("CK-V9", ""), refusal).await;
+            let edit = Event {
+                title: "Standup, short".into(),
+                ..saved_single()
+            };
+            let err = update_event(&client_for(&server), &edit, None)
+                .await
+                .unwrap_err();
+            let core = crate::to_core_error_for_tests(err);
+            assert!(
+                matches!(core, cal_core::Error::Conflict(_)),
+                "{code}: {core:?}"
+            );
+            assert!(core.never_landed(), "{code}: {core:?}");
+        }
+    }
+
+    /// The same for a deletion. Exchange has no setting for it, so the version is read
+    /// right before; without one to compare, nothing is asked.
+    #[tokio::test]
+    async fn a_deletion_of_another_version_is_turned_down_unsent() {
+        let rows = [
+            (Some("CK-V9"), Some(2)),
+            (Some("CK-V1"), None),
+            (Some("inherited:CK-V1"), Some(1)),
+            (None, Some(1)),
+        ];
+        for (seen, sent) in rows {
+            let mut server = Server::new_async().await;
+            let answer = update_answer("CK-V9").replace("UpdateItem", "DeleteItem");
+            let requests = read_then_write(&mut server, server_copy("CK-V9", ""), answer).await;
+            let done = delete_event(&client_for(&server), "S:ITEM-ID|CK-V1", seen, false).await;
+            let requests = requests.lock().unwrap();
+            let deletes = requests.iter().filter(|r| r.contains("<m:DeleteItem"));
+            let Some(sent) = sent else {
+                let err = done.unwrap_err();
+                assert!(matches!(err, EwsError::Conflict(_)), "{seen:?}: {err:?}");
+                assert_eq!(deletes.count(), 0, "{seen:?}: {requests:?}");
+                continue;
+            };
+            done.unwrap();
+            assert_eq!(deletes.count(), 1, "{seen:?}: {requests:?}");
+            assert_eq!(requests.len(), sent, "{seen:?}: {requests:?}");
+            assert_eq!(requests[sent - 1].contains("CK-V9"), sent == 2, "{seen:?}");
         }
     }
 
@@ -5832,7 +5946,7 @@ mod tests {
             .with_body(delete_body)
             .create_async()
             .await;
-        delete_event(&client_for(&server), "O:OCC-ID|OCK", false)
+        delete_event(&client_for(&server), "O:OCC-ID|OCK", Some("OCK"), false)
             .await
             .unwrap();
     }

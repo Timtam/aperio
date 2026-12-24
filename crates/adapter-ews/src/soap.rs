@@ -759,9 +759,11 @@ pub fn create_calendar_item(
 /// `set_fields_xml` is the pre-rendered list of `<t:SetItemField>`
 /// blocks the mapper builds for each field the caller wants changed.
 ///
-/// `ConflictResolution="AlwaysOverwrite"` is the right setting for
-/// Aperio's "what you see is what you get" semantics — the user's
-/// edit wins even if someone else touched the event in parallel.
+/// With a `change_key` it is written only over that version
+/// (`NeverOverwrite`); a change somebody made in between is answered with
+/// `ErrorIrresolvableConflict`, and nothing is saved. Without one it is written
+/// as it is: Exchange wants the key for anything but `AlwaysOverwrite`.
+///
 /// `send_invitations` drives `SendMeetingInvitationsOrCancellations`:
 /// `SendToNone` (silent) by default, `SendToAllAndSaveCopy` when the user
 /// chose to notify attendees of the change.
@@ -781,8 +783,13 @@ pub fn update_calendar_item(
         None => format!(r#"<t:ItemId Id="{}"/>"#, escape_xml(item_id)),
     };
     let send = send_disposition(send_invitations);
+    let resolution = if change_key.is_some() {
+        "NeverOverwrite"
+    } else {
+        "AlwaysOverwrite"
+    };
     let body = format!(
-        r#"    <m:UpdateItem ConflictResolution="AlwaysOverwrite"
+        r#"    <m:UpdateItem ConflictResolution="{resolution}"
                    MessageDisposition="SaveOnly"
                    SendMeetingInvitationsOrCancellations="{send}">
       <m:ItemChanges>
@@ -1281,11 +1288,14 @@ mod tests {
             false,
         );
         assert!(body.contains("UpdateItem"));
-        assert!(body.contains(r#"ConflictResolution="AlwaysOverwrite""#));
+        assert!(body.contains(r#"ConflictResolution="NeverOverwrite""#));
         assert!(body.contains(r#"Id="ITEM-ID""#));
         assert!(body.contains(r#"ChangeKey="IK""#));
         assert!(body.contains("SetItemField"));
         assert!(body.contains("DeleteItemField"));
+        // Without a version there is none to hold it against.
+        let body = update_calendar_item("ITEM-ID", None, "", "", false);
+        assert!(body.contains(r#"ConflictResolution="AlwaysOverwrite""#));
     }
 
     #[test]

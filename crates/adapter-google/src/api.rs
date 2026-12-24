@@ -112,10 +112,12 @@ impl ApiState {
         decode_json(response).await
     }
 
-    /// PATCH a JSON body. Same model as POST.
+    /// PATCH a JSON body. Same model as POST. With `seen`, only over that version
+    /// (`If-Match`): Google answers 412 where the resource has another by now.
     pub async fn patch_json<B: Serialize, T: DeserializeOwned>(
         &self,
         path: &str,
+        seen: Option<&str>,
         body: &B,
     ) -> GoogleResult<T> {
         debug!(method = "PATCH", path, "google request");
@@ -123,23 +125,28 @@ impl ApiState {
         let json = serde_json::to_string(body)?;
         let response = self
             .send_with_refresh(|access| {
-                self.http
+                let request = self
+                    .http
                     .patch(url.clone())
                     .bearer_auth(access)
                     .header("content-type", "application/json")
-                    .body(json.clone())
+                    .body(json.clone());
+                only_over(request, seen)
             })
             .await?;
         decode_json(response).await
     }
 
     /// DELETE with no body, no response payload. Returns Ok(()) on
-    /// any 2xx (including the typical 204 No Content).
-    pub async fn delete_request(&self, path: &str) -> GoogleResult<()> {
+    /// any 2xx (including the typical 204 No Content). `seen` as for
+    /// [`Self::patch_json`].
+    pub async fn delete_request(&self, path: &str, seen: Option<&str>) -> GoogleResult<()> {
         debug!(method = "DELETE", path, "google request");
         let url = self.build_url(path)?;
         let response = self
-            .send_with_refresh(|access| self.http.delete(url.clone()).bearer_auth(access))
+            .send_with_refresh(|access| {
+                only_over(self.http.delete(url.clone()).bearer_auth(access), seen)
+            })
             .await?;
         let status = response.status();
         debug!(
@@ -1002,6 +1009,10 @@ async fn import_invitation(
 /// PATCH goes to that instance's own id; the answer maps back to the same
 /// override id. An empty or cancelled slot is refused: the write would have
 /// nowhere to go but the whole series.
+///
+/// It goes only over the version the edit was made from ([`Event::etag`]): the
+/// body carries title, notes, place and reminders whether the user changed them
+/// or not.
 pub async fn update_event(state: &ApiState, ev: &Event) -> GoogleResult<Event> {
     let cal_enc = urlencoding(&ev.calendar_id);
     let target = match cal_core::split_override_id(&ev.id)
@@ -1039,7 +1050,7 @@ pub async fn update_event(state: &ApiState, ev: &Event) -> GoogleResult<Event> {
     );
     let path = format!("/calendars/{cal_enc}/events/{ev_enc}?sendUpdates={su}");
     let body = event_to_body(ev);
-    let entry: EventEntry = state.patch_json(&path, &body).await?;
+    let entry: EventEntry = state.patch_json(&path, ev.etag.as_deref(), &body).await?;
     // Read before mapping: a rule Aperio cannot read maps to no rule at all.
     let still_repeats = entry.recurrence.as_ref().is_some_and(|l| !l.is_empty());
     let updated = map_event(entry, &ev.calendar_id)?
@@ -1238,7 +1249,7 @@ async fn delete_instances_silently(
     for id in ids {
         let inst_enc = urlencoding(&id);
         let del_path = format!("/calendars/{cal_enc}/events/{inst_enc}?sendUpdates=none");
-        match state.delete_request(&del_path).await {
+        match state.delete_request(&del_path, None).await {
             // Already gone → idempotent success.
             Ok(())
             | Err(GoogleError::Http {
@@ -1275,18 +1286,25 @@ fn tail_override_instance_ids(
 }
 
 /// `DELETE /calendars/{id}/events/{eventId}` — delete an entire
-/// event row (or a single non-recurring instance).
+/// event row (or a single non-recurring instance), as the user saw it.
 pub async fn delete_event(
     state: &ApiState,
-    calendar_id: &str,
-    event_id: &str,
+    event: &ItemRef,
     send_cancellations: bool,
 ) -> GoogleResult<()> {
-    let cal_enc = urlencoding(calendar_id);
-    let ev_enc = urlencoding(event_id);
+    let cal_enc = urlencoding(&event.container_id);
+    let ev_enc = urlencoding(&event.id);
     let su = send_updates_param(send_cancellations);
     let path = format!("/calendars/{cal_enc}/events/{ev_enc}?sendUpdates={su}");
-    state.delete_request(&path).await
+    state.delete_request(&path, event.version.as_deref()).await
+}
+
+/// `request` for the version `seen` alone, where one is named.
+fn only_over(request: reqwest::RequestBuilder, seen: Option<&str>) -> reqwest::RequestBuilder {
+    match seen {
+        Some(version) => request.header(reqwest::header::IF_MATCH, version),
+        None => request,
+    }
 }
 
 /// Google's `sendUpdates` query value: `all` emails attendees, `none`
@@ -1381,7 +1399,7 @@ async fn answer(
     let attendees = self_answered(entry, me, resp_status);
     let path = format!("{path}?sendUpdates={}", send_updates_param(send_response));
     let _: EventEntry = state
-        .patch_json(&path, &EventAttendeesPatch { attendees })
+        .patch_json(&path, None, &EventAttendeesPatch { attendees })
         .await?;
     Ok(())
 }
@@ -1563,6 +1581,7 @@ pub async fn add_event_exdate(
     match state
         .patch_json::<_, serde_json::Value>(
             &patch_path,
+            None,
             &serde_json::json!({ "status": "cancelled" }),
         )
         .await
@@ -1641,7 +1660,7 @@ pub async fn rename_calendar(
     let body = serde_json::json!({ "summary": new_name });
     // We don't care about the response body; serde_json::Value is
     // a fine generic catch-all for "decode whatever Google sent".
-    let _: serde_json::Value = state.patch_json(&path, &body).await?;
+    let _: serde_json::Value = state.patch_json(&path, None, &body).await?;
     Ok(())
 }
 
@@ -2785,9 +2804,58 @@ mod tests {
             .create_async()
             .await;
         let state = fixture_state(&server.url());
-        delete_event(&state, "primary", "abc123", false)
+        delete_event(&state, &ItemRef::new("primary", "abc123"), false)
             .await
             .unwrap();
+    }
+
+    /// A change and a deletion go over the version they were made from alone. Google
+    /// answers 412 where the event has another by now, and nothing is asked again.
+    /// Where no version is known, none is named.
+    #[tokio::test]
+    async fn a_change_and_a_deletion_name_the_version_they_were_made_from() {
+        const ANSWER: &str = r##"{"id":"flight-1","status":"confirmed","summary":"Flight",
+             "etag":"\"8\"",
+             "start":{"dateTime":"2026-06-05T08:00:00Z"},
+             "end":{"dateTime":"2026-06-05T16:00:00Z"}}"##;
+        let seen = Some("\"7\"".to_string());
+        for (version, status) in [(seen.clone(), 412), (seen, 200), (None, 200)] {
+            let mut server = mockito::Server::new_async().await;
+            let named = || match &version {
+                Some(version) => mockito::Matcher::Exact(version.clone()),
+                None => mockito::Matcher::Missing,
+            };
+            let path = "/calendars/primary/events/flight-1?sendUpdates=none";
+            let mut asked = Vec::new();
+            for method in ["PATCH", "DELETE"] {
+                let mock = server.mock(method, path).match_header("if-match", named());
+                let mock = mock.with_status(status).with_body(ANSWER).expect(1);
+                asked.push(mock.create_async().await);
+            }
+            let state = fixture_state(&server.url());
+            let edit = Event {
+                id: "flight-1".into(),
+                etag: version.clone(),
+                ..moved_override()
+            };
+            let changed = update_event(&state, &edit).await;
+            let event = ItemRef::new("primary", "flight-1").seen_as(version.clone());
+            let deleted = delete_event(&state, &event, false).await;
+            for mock in asked {
+                mock.assert_async().await;
+            }
+            if status == 200 {
+                assert_eq!(changed.unwrap().etag.as_deref(), Some("\"8\""));
+                deleted.unwrap();
+                continue;
+            }
+            for err in [changed.unwrap_err(), deleted.unwrap_err()] {
+                assert!(
+                    matches!(err, GoogleError::Http { status: 412, .. }),
+                    "{err:?}"
+                );
+            }
+        }
     }
 
     #[tokio::test]

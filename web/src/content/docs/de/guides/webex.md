@@ -91,6 +91,10 @@ Antwort kennst. In beiden Fällen
   vollständigen Einwahlblock an die Beschreibung,
 - und merkt sich, dass dieses Meeting zu diesem Termin gehört.
 
+Öffnest du einen Termin einer Serie, gehört das Meeting zur ganzen Serie: Der
+Link steht danach in allen ihren Terminen, außer in denen, die du schon einzeln
+geändert hast. Für einen solchen Termin legst du ein eigenes Meeting an.
+
 Der Block enthält alles, was Webex herausgibt, je Angabe eine beschriftete
 Zeile:
 

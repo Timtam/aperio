@@ -642,6 +642,10 @@ describe('EventDialog → "Nur dieser Termin" on the occurrence\'s own row (E11,
     expect(sent.event.recurrence ?? null).toBeNull();
     expect(sent.event.tzid).toBe('Europe/London');
     expect(sent.event.end_tzid).toBe('Europe/London');
+    // Made from the row as it was opened, which its provider knows as the series'.
+    expect(calls('update_event')[0][1]).toMatchObject({
+      before: { id: 'ev-ny', start: '2026-11-25T14:00:00.000Z', tzid: 'America/New_York' },
+    });
   });
 
   it('carves it out with the zone picked where the calendar holds no changed occurrence (E6)', async () => {

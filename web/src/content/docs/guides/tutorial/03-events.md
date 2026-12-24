@@ -204,6 +204,14 @@ In the event dialog you can also set:
 - **Delete:** Select the event and choose **Delete** (default: `Delete`).
   You are asked to confirm before deletion.
 
+If somebody else has changed the event meanwhile, or you have on another
+device, both changes stay: your new title and the new location from there. Only
+where both changed the same thing does Aperio save nothing, and it tells you
+so. Time, time zone and repeat count as one thing here. Nor does Aperio delete
+an event that has become a different one meanwhile. Microsoft 365 does not work
+this way yet; there, whatever was saved last stays. If you move the event to
+another calendar, it arrives there as you see it.
+
 ## Recurring events
 
 Under **Repeat** in the event dialog you choose a pattern:

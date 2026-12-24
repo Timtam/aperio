@@ -99,11 +99,15 @@ typedef PluginCallResult (*AperioVtableMethodFn)(
  *   "status", "occurrence"? });
  *   respond_to_occurrence → null (args { "series": ItemRef, "occurrence",
  *   "status", "send_response" }).
- * An ItemRef is { "id", "container_id" }: an event and the calendar the user
- * saw it in. Look for it there and nowhere else; the same id may stand in
- * another calendar and be somebody else's. delete_event takes { "event":
- * ItemRef, "send_cancellations" }, add_event_exdate { "series": ItemRef,
- * "occurrence", "send_cancellations" }.
+ * An ItemRef is { "id", "container_id", "version"? }: an event and the
+ * calendar the user saw it in. Look for it there and nowhere else; the same
+ * id may stand in another calendar and be somebody else's. delete_event takes
+ * { "event": ItemRef, "send_cancellations" }, add_event_exdate { "series":
+ * ItemRef, "occurrence", "send_cancellations" }.
+ * "version" is the etag of the event as the user saw it, and so is the etag
+ * of the event update_event gets. Where you hold another by now, write and
+ * delete nothing and answer 8 (conflict): the host reads the event again
+ * (get_series_rows) and decides. Without one, go ahead.
  */
 typedef struct AperioCalendarVtable {
     uint32_t vtable_version;

@@ -80,6 +80,12 @@ pub(crate) fn js_trim(s: &str) -> &str {
     s.trim_matches(is_js_whitespace)
 }
 
+/// The same text, as an editor saves it and whichever way a server breaks its lines.
+pub(crate) fn same_text(a: Option<&str>, b: Option<&str>) -> bool {
+    let plain = |text: Option<&str>| js_trim(text.unwrap_or("")).replace("\r\n", "\n");
+    plain(a) == plain(b)
+}
+
 fn js_trim_end(s: &str) -> &str {
     s.trim_end_matches(is_js_whitespace)
 }

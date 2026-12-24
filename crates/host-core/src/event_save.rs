@@ -10,6 +10,7 @@
 use std::sync::Arc;
 
 use adapter_local::LocalAdapter;
+use cal_core::event_diff::laid_over_in_store;
 use cal_core::{CalendarFeature, Error, Event, ItemRef};
 use chrono::{DateTime, Utc};
 use plugin_core::PluginManager;
@@ -21,6 +22,7 @@ use crate::calendar_facts;
 use crate::db::DbHandle;
 use crate::event_links::EventLinks;
 use crate::event_log::EventLogWriter;
+use crate::event_versions;
 use crate::event_write::{self, EventWriteTicket};
 use crate::invitation_mail::provider_may_cancel;
 use crate::registry::{calendar_not_routable, AdapterRegistry, LOCAL_ID};
@@ -95,6 +97,10 @@ pub struct EventSave {
     /// calendar, the save is a move to that calendar (the editor's calendar
     /// picker doubles as "move to another calendar").
     pub previous_calendar_id: Option<String>,
+    /// The event as the user opened it, from a surface that held it a while: a
+    /// change of somebody else's may have been read since, and then the cache no
+    /// longer has the copy the edit was made from ([`crate::event_versions`]).
+    pub before: Option<Event>,
     /// The changed occurrences of a series this save moves into a calendar that
     /// takes them with it, for its create there; where the provider moves the
     /// series itself they go along with it. Empty for every other save.
@@ -104,6 +110,7 @@ pub struct EventSave {
 /// A save under way, past the guards every one of them asks.
 struct Guarded {
     event: Event,
+    before: Option<Event>,
     /// Held until the save returns, however it returns: while it is, and after,
     /// no cached row of the calendar the event was read from counts as an opened
     /// copy until a refresh has read it again (decision 106).
@@ -119,8 +126,11 @@ struct Guarded {
 /// stays as the provider has it (decisions 67a, 70a, 71a) — compared with the
 /// event as read, in the calendar it was read from.
 ///
-/// - In place, the save goes to the store or the provider as it is
-///   ([`update_in_place`]).
+/// A local event another device changed meanwhile is saved over that
+/// ([`over_the_stored`]).
+///
+/// - In place, the save goes to the store, or to the provider, laid over what
+///   somebody else changed there meanwhile ([`update_in_place`]).
 /// - A move between two local calendars is one `UPDATE` ([`move_locally`]).
 /// - Within one account a meeting invited by file moves as the provider moves
 ///   it ([`move_at_provider`]).
@@ -132,6 +142,7 @@ pub async fn update_event(host: &EventWriteHost<'_>, save: EventSave) -> cal_cor
     let EventSave {
         mut event,
         previous_calendar_id,
+        before,
         changed_occurrences: changed,
     } = save;
     let target = host.account_of(&event.calendar_id);
@@ -143,6 +154,9 @@ pub async fn update_event(host: &EventWriteHost<'_>, save: EventSave) -> cal_cor
         .clone()
         .unwrap_or_else(|| event.calendar_id.clone());
     let source = host.account_of(&read_from);
+    if source == LOCAL_ID {
+        event = over_the_stored(host, event, before.as_ref())?;
+    }
     let write = event_write::guard_update(host.cache, &source, &read_from, &mut event);
     let stores_colour = calendar_facts::send_colour(
         host.local,
@@ -154,6 +168,7 @@ pub async fn update_event(host: &EventWriteHost<'_>, save: EventSave) -> cal_cor
     )?;
     let save = Guarded {
         event,
+        before,
         write,
         stores_colour,
     };
@@ -171,6 +186,24 @@ pub async fn update_event(host: &EventWriteHost<'_>, save: EventSave) -> cal_cor
     copy_and_delete(host, save, changed, (&previous, &source), &target).await
 }
 
+/// `edit` of a local event, made from the copy `opened`, over the event as the store
+/// has it now: a sync may have brought another device's change since.
+fn over_the_stored(
+    host: &EventWriteHost<'_>,
+    edit: Event,
+    opened: Option<&Event>,
+) -> cal_core::Result<Event> {
+    let Some(opened) = opened else {
+        return Ok(edit);
+    };
+    let stored = host.local.get_event_by_id(&edit.id)?;
+    let Some(now) = stored.filter(|now| now.updated_at != opened.updated_at) else {
+        return Ok(edit);
+    };
+    laid_over_in_store(&edit, opened, &now)
+        .ok_or_else(|| Error::Conflict("another device changed the event meanwhile".into()))
+}
+
 /// A save that leaves the event in its calendar.
 async fn update_in_place(
     host: &EventWriteHost<'_>,
@@ -179,6 +212,7 @@ async fn update_in_place(
 ) -> cal_core::Result<Event> {
     let Guarded {
         event,
+        before,
         write,
         stores_colour,
     } = save;
@@ -198,7 +232,9 @@ async fn update_in_place(
     }
     let ext = host.external(account, &event.calendar_id)?;
     let calendar = event.calendar_id.clone();
-    let updated = match ext.update_event(event).await {
+    let copies = before.into_iter().chain(write.held().cloned());
+    let saved = event_versions::save(ext.as_ref(), host.cache, account, event, copies).await;
+    let updated = match saved {
         Ok(updated) => updated,
         Err(err) => {
             // An occurrence detached into a single whose old exception stayed,
@@ -348,7 +384,9 @@ async fn copy_and_delete(
     // nothing takes the event for a deleted one in between.
     let to = (calendar, created.id.as_str());
     host.links().moved(previous, &event.id, write.held_id(), to);
-    // A move is no cancellation: nobody is mailed.
+    // A move is no cancellation: nobody is mailed. Nor does it name a version: the
+    // event stands at the target by now, and an original kept for a change made
+    // meanwhile would stand beside it.
     let original = ItemRef::new(previous, &event.id);
     let deleted = if source == LOCAL_ID {
         host.local.delete_event(&original, false).await
@@ -412,7 +450,9 @@ pub async fn delete_event(
         Some(calendar) => {
             let ext = host.external(&account, calendar)?;
             let tell = provider_may_cancel(host.cache, &account, calendar, id, send_cancellations);
-            let deleted = ext.delete_event(&ItemRef::new(calendar, id), tell).await;
+            let deleted =
+                event_versions::delete(ext.as_ref(), host.cache, &account, calendar, id, tell)
+                    .await;
             // Failed or not: its answer may have been lost, or a meeting cancelled
             // before its DELETE failed (decision 277).
             host.read_again(&account, calendar);
@@ -431,7 +471,8 @@ pub async fn delete_event(
 
 /// Take one occurrence out of a series ("only this one"): its slot joins the
 /// series' exceptions, the series itself stays as it is. `send_cancellations`
-/// as for [`delete_event`].
+/// as for [`delete_event`]. It names no version: nothing of what somebody else
+/// changed goes with it.
 pub async fn skip_occurrence(
     host: &EventWriteHost<'_>,
     id: &str,

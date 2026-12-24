@@ -88,6 +88,10 @@ answer. Either way, Aperio:
   the full join block to the description,
 - and records that this meeting belongs to this event.
 
+If you open one event of a series, the meeting belongs to the whole series: the
+link is in all of its events afterwards, except those you have already changed
+on their own. For such an event you create a meeting of its own.
+
 The block carries everything Webex will tell us, one labelled line each:
 
 ```

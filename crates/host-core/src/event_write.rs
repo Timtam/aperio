@@ -24,8 +24,7 @@ pub struct EventWriteTicket {
     cache: CacheStore,
     account: String,
     calendar: String,
-    held_id: Option<String>,
-    stored_by_file: bool,
+    held: Option<Event>,
 }
 
 impl EventWriteTicket {
@@ -36,13 +35,19 @@ impl EventWriteTicket {
     /// by its item (`CacheStore::read_event`). Whoever follows the saved
     /// event to a new id follows this one too.
     pub fn held_id(&self) -> Option<&str> {
-        self.held_id.as_deref()
+        self.held.as_ref().map(|row| row.id.as_str())
+    }
+
+    /// That row: the copy the edit was made from, where both name the same
+    /// version.
+    pub(crate) fn held(&self) -> Option<&Event> {
+        self.held.as_ref()
     }
 
     /// Whether that row is a meeting invited by file, which
     /// [`move_by_provider`] asks.
     pub fn stored_by_file(&self) -> bool {
-        self.stored_by_file
+        self.held.as_ref().is_some_and(|row| row.invites_by_file)
     }
 }
 
@@ -98,21 +103,7 @@ pub fn guard_update(
             None
         }
     };
-    cal_core::attendee::guard_update(event, read.as_ref());
-    // Always assigned, never merged: an event that comes back from a save and
-    // is sent again must not carry an old list in.
-    event.keep_fields = cal_core::event_diff::kept_fields(event, read.as_ref(), proven);
-    // Assigned the same way: the repeat is removed only from the version the
-    // edit was made from (decision 280).
-    event.clear_recurrence = cal_core::event_diff::clears_recurrence(event, read.as_ref());
-    (event.clear_zone, event.clear_end_zone) =
-        cal_core::event_diff::clears_zones(event, read.as_ref());
-    // And so are the edges whose zone the edit names anew: a writer that
-    // spells zones in its platform's names respells only those (2f).
-    (event.zone_changed, event.end_zone_changed) =
-        cal_core::event_diff::changed_zones(event, read.as_ref());
-    // The hint of a create that returned the row belongs to that create.
-    event.last_look_error = None;
+    tell_what_changed(event, read.as_ref(), proven);
     // Begun only now, so this write's own ticket never disproves the copy it
     // was just compared with.
     cache.begin_event_write(account, read_calendar);
@@ -120,9 +111,28 @@ pub fn guard_update(
         cache: cache.clone(),
         account: account.to_string(),
         calendar: read_calendar.to_string(),
-        stored_by_file: read.as_ref().is_some_and(|read| read.invites_by_file),
-        held_id: read.map(|read| read.id),
+        held: read,
     }
+}
+
+/// Tell the adapter what `event` changes of `read`, the copy it was made from
+/// where the version says so: the invitees, the fields to leave alone (`proven`:
+/// the copy has been read from the provider since this app last wrote there), and
+/// what the edit takes away. See [`guard_update`].
+pub(crate) fn tell_what_changed(event: &mut Event, read: Option<&Event>, proven: bool) {
+    cal_core::attendee::guard_update(event, read);
+    // Always assigned, never merged: an event that comes back from a save and
+    // is sent again must not carry an old list in.
+    event.keep_fields = cal_core::event_diff::kept_fields(event, read, proven);
+    // Assigned the same way: the repeat is removed only from the version the
+    // edit was made from (decision 280).
+    event.clear_recurrence = cal_core::event_diff::clears_recurrence(event, read);
+    (event.clear_zone, event.clear_end_zone) = cal_core::event_diff::clears_zones(event, read);
+    // And so are the edges whose zone the edit names anew: a writer that
+    // spells zones in its platform's names respells only those (2f).
+    (event.zone_changed, event.end_zone_changed) = cal_core::event_diff::changed_zones(event, read);
+    // The hint of a create that returned the row belongs to that create.
+    event.last_look_error = None;
 }
 
 /// Before a create: see `cal_core::attendee::guard_create`.

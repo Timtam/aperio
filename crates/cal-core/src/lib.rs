@@ -147,8 +147,8 @@ pub use error::{
     PARTLY_SAVED_PARTS, SECTION_STEP, STATUS_STEP,
 };
 pub use event_anchor::{
-    all_day_slot_day, plan_repairs, plan_repairs_with, series_master_id, split_override_id,
-    Anchored, Repair, OVERRIDE_ID_MARKER,
+    all_day_slot_day, occurrence_of, override_id, plan_repairs, plan_repairs_with,
+    series_master_id, split_override_id, Anchored, Repair, OVERRIDE_ID_MARKER,
 };
 pub use event_group::{normalized_title, EventGroup, EventGroupMember};
 pub use event_group_fold::{

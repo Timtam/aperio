@@ -498,6 +498,8 @@ describe('moveEventToDay (planner drag-and-drop)', () => {
     expect(args.event.id).toBe('e1::rid::2026-06-15T09:00:00Z');
     expect(args.event.recurrence).toBeNull();
     expect(localKey(args.event.start)).toBe(target);
+    // The copy it was made from goes under the id its provider knows.
+    expect(args.before).toMatchObject({ id: 'e1', start: occ.start });
   });
 
   it("a detached occurrence names its series' organizer, so the host keeps it out", async () => {
@@ -543,6 +545,7 @@ describe('moveEventToDay (planner drag-and-drop)', () => {
     expect(calls.map(([cmd]) => cmd)).toEqual(['update_event']);
     const [, args] = calls[0];
     expect(args.event.id).toBe(override.id);
+    expect(args.before).toEqual(override);
     expect(args.event.recurrence).toBeNull();
     expect(localKey(args.event.start)).toBe(target);
     expect(new Date(args.event.end).getTime() - new Date(args.event.start).getTime()).toBe(

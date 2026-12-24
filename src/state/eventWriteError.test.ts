@@ -151,7 +151,7 @@ describe('eventWriteErrorMessage', () => {
 
   it('tells a conflict apart from a refusal', () => {
     expect(eventWriteErrorMessage(command('conflict', 'etag mismatch'), t)).toMatch(
-      /^Dieser Termin wurde auf dem Server geändert/,
+      /^Dieser Termin wurde anderswo geändert/,
     );
   });
 
@@ -232,6 +232,15 @@ describe('eventWriteFailureReason', () => {
     );
   });
 
+  it('says that something is gone, without the id the error names', () => {
+    const gone = Facts.plain('not_found', "the event '/cal/x.ics|uid' is not at its provider");
+    const said =
+      'Es gibt nicht mehr, was geändert werden sollte. Vielleicht wurde es anderswo gelöscht. ' +
+      'Es wurde nichts geändert.';
+    expect(eventWriteErrorMessage(coreError(gone), t)).toBe(said);
+    expect(writeErrorMessage(iosError(gone), t)).toBe(said);
+  });
+
   it('says any other kind in words, with the provider\'s text behind it', () => {
     // Never "network: …" in the middle of a sentence (Toni, 2026-12-16).
     expect(eventWriteFailureReason(command('network', 'connection reset'), t)).toBe(
@@ -245,8 +254,9 @@ describe('eventWriteFailureReason', () => {
     // iOS too, where its object names its kind.
     const notFound = Facts.plain('not_found');
     expect(eventWriteFailureReason(coreError(notFound), t)).toBe('der Anbieter fand es nicht');
-    expect(eventWriteErrorMessage(coreError(notFound), t)).toBe('not_found');
-    expect(eventWriteErrorMessage(iosError(notFound), t)).toBe('not_found');
+    const refused = Facts.plain('protocol');
+    expect(eventWriteErrorMessage(coreError(refused), t)).toBe('protocol');
+    expect(eventWriteErrorMessage(iosError(refused), t)).toBe('protocol');
     // An error with neither words nor a code: its name.
     expect(eventWriteErrorMessage(new Error(''), t)).toBe('Error');
     // An error without a code keeps its text.

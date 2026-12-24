@@ -454,6 +454,7 @@ async fn save_with_link(app: &AppHandle, event: Event) -> cal_core::Result<Event
     let save = EventSave {
         event,
         previous_calendar_id: None,
+        before: None,
         changed_occurrences: Vec::new(),
     };
     event_save::update_event(&event_writes(app), save).await

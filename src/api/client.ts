@@ -8,6 +8,7 @@ import { invoke } from '@tauri-apps/api/core';
 import {
   localizeBirthdayCalendarName,
   noteSavedEvent,
+  type EventSaveOptions,
   type GuestAnswer,
   type InvitationReply,
   type MailOccurrence,
@@ -180,15 +181,18 @@ export const createEvent = (request: CreateEventRequest) =>
  *  AgendaView drag handlers, recurrence-occurrence edits, etc.
  *
  *  `changed` are the changed occurrences a series brings into a calendar that
- *  takes them with it (`PreparedAnew.changed`, `SavedMove.changed`). */
+ *  takes them with it (`PreparedAnew.changed`, `SavedMove.changed`). `before` is
+ *  the event as an editor opened it: where somebody else has changed it since,
+ *  the core keeps both changes unless they are of the same thing. */
 export const updateEvent = async (
   event: CalendarEvent,
   previousCalendarId?: string,
-  changed: readonly CalendarEvent[] = [],
+  { changed = [], before }: EventSaveOptions<CalendarEvent> = {},
 ): Promise<CalendarEvent> => {
   const saved = await invoke<CalendarEvent>('update_event', {
     event,
     previousCalendarId: previousCalendarId ?? null,
+    ...(before ? { before } : {}),
     ...(changed.length > 0 ? { changedOccurrences: changed } : {}),
   });
   // A provider may hand the event back under a new id (Exchange folds its

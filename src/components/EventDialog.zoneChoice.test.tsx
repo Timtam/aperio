@@ -1866,14 +1866,10 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
     const WHOLE = /^ganze serie$/i;
     const TAIL = /^diesen und alle folgenden$/i;
     const ONLY = /^nur diesen termin$/i;
-    /** Chooses `name` under "Anwenden auf"; for the series or its tail once
-     *  the series has loaded again. */
+    /** Chooses `name` under "Anwenden auf". */
     async function scope(name: RegExp) {
-      const loads = name !== ONLY;
-      const before = calls('get_event_by_id').length;
       fireEvent.click(screen.getByRole('radio', { name }));
       await settle();
-      if (loads) await waitFor(() => expect(calls('get_event_by_id').length).toBeGreaterThan(before));
       await settle();
     }
     /** Every Monday from 7 December on Tokyo's clock, picked for the whole
@@ -2625,11 +2621,11 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
 
     it('cancels a save waiting for the series where the scope switches', async () => {
       deviceInBerlin();
-      await openFromReminder(MONDAYS, occurrence(MONDAYS, '2026-12-07T15:30:00.000Z'));
       let release = () => {};
       onFile.eventGate = new Promise<void>((resolve) => {
         release = resolve;
       });
+      await openFromReminder(MONDAYS, occurrence(MONDAYS, '2026-12-07T15:30:00.000Z'));
       fireEvent.click(screen.getByRole('radio', { name: WHOLE }));
       await settle();
       save();
@@ -2649,11 +2645,11 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
 
     it('cancels a list of zones waiting for the series where the scope switches', async () => {
       deviceInBerlin();
-      await openFromReminder(MONDAYS, occurrence(MONDAYS, '2026-12-07T15:30:00.000Z'));
       let release = () => {};
       onFile.eventGate = new Promise<void>((resolve) => {
         release = resolve;
       });
+      await openFromReminder(MONDAYS, occurrence(MONDAYS, '2026-12-07T15:30:00.000Z'));
       fireEvent.click(screen.getByRole('radio', { name: WHOLE }));
       await settle();
       zoneButton().focus();
@@ -3075,9 +3071,8 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       const first = await question();
       fireEvent.click(within(first.dialog).getByRole('button', { name: AS_NOW }));
       await settle();
-      const loads = calls('get_event_by_id').length;
       fireEvent.click(screen.getByRole('radio', { name: /^diesen und alle folgenden$/i }));
-      await waitFor(() => expect(calls('get_event_by_id').length).toBeGreaterThan(loads));
+      await settle();
       await settle();
       // The answer is gone, the pick stays: the series' own days again.
       expect([weekday('Mo'), weekday('Di'), weekday('Do'), weekday('Fr')]).toEqual([true, false, true, false]);

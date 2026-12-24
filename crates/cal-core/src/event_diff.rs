@@ -11,7 +11,8 @@
 //! and what no provider stores:
 //!
 //! - title, description and location compare as the editors save them:
-//!   trimmed the JavaScript way, with an empty text the same as none;
+//!   trimmed the JavaScript way, with an empty text the same as none and
+//!   however a server breaks the lines;
 //! - reminders compare as a set of their kinds: the sound of a reminder and
 //!   an app-start reminder live on this device only;
 //! - invitees compare by address ([`crate::attendee::same_invitees`]);
@@ -21,7 +22,7 @@
 //!   nothing.
 
 use crate::attendee::same_invitees;
-use crate::signatures::js_trim;
+use crate::signatures::same_text;
 use crate::{Event, EventRecurrence, Reminder, ReminderKind};
 
 /// A field an edit can change and a provider stores.
@@ -297,22 +298,212 @@ pub fn take_kept_content(edit: &Event, provider: &Event) -> Event {
         out.location = provider.location.clone();
     }
     if kept(EventField::Reminders) {
-        out.reminders = provider
-            .reminders
-            .iter()
-            .filter(|r| !matches!(r.kind, ReminderKind::AppStart))
-            .chain(
-                edit.reminders
-                    .iter()
-                    .filter(|r| matches!(r.kind, ReminderKind::AppStart)),
-            )
-            .cloned()
-            .collect();
+        out.reminders = provider_reminders(provider, edit);
     }
     if edit.keep_attendees {
         out.attendees = provider.attendees.clone();
     }
     out
+}
+
+/// When an event takes place and how it repeats. One thing: a start somebody
+/// else moved does not fit the end or the repeat the user typed.
+const SLOT: [EventField; 6] = [
+    EventField::Start,
+    EventField::End,
+    EventField::AllDay,
+    EventField::Recurrence,
+    EventField::Zone,
+    EventField::EndZone,
+];
+
+/// Whether `field`, or what makes up one thing with it, is among `changed`.
+fn touched(changed: &[EventField], field: EventField) -> bool {
+    changed.contains(&field)
+        || (SLOT.contains(&field) && changed.iter().any(|other| SLOT.contains(other)))
+}
+
+/// Whether two copies of an event take place, and repeat, at the same times. What is
+/// skipped of the repeat is left out.
+pub fn takes_place_alike(one: &Event, other: &Event) -> bool {
+    let rule = |event: &Event| event.recurrence.as_ref().map(|repeat| repeat.rrule.clone());
+    let changed = changed_fields(one, other);
+    let slot = |field: &&EventField| SLOT.contains(*field);
+    rule(one) == rule(other)
+        && (changed.iter().filter(slot)).all(|field| *field == EventField::Recurrence)
+}
+
+/// What changed of an event at its provider since `seen` was read, whoever
+/// changed it. An occurrence that is among the exceptions of `seen` and not of
+/// `now` is no change: a host may have read it from a row of its own.
+pub fn changed_since(now: &Event, seen: &Event) -> Vec<EventField> {
+    let mut changed = changed_fields(now, seen);
+    let same_repeat = match (&now.recurrence, &seen.recurrence) {
+        (Some(now), Some(seen)) => {
+            now.rrule == seen.rrule
+                && now
+                    .exceptions
+                    .iter()
+                    .all(|slot| seen.exceptions.contains(slot))
+        }
+        (now, seen) => now.is_none() && seen.is_none(),
+    };
+    if same_repeat {
+        changed.retain(|field| *field != EventField::Recurrence);
+    }
+    changed
+}
+
+/// Who changed the event the provider holds now, since the copy an edit was made
+/// from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChangedBy<'a> {
+    /// An earlier save of this app: the later one says how it is meant. But for the
+    /// fields `others`, which somebody else changed as well, where the copy the edit was
+    /// made from does not say so already.
+    ThisApp { others: &'a [EventField] },
+    /// Anybody, another device of the user's included.
+    Anybody,
+}
+
+/// `edit`, made from the copy `opened`, laid over the event as the provider holds
+/// it `now`: what the edit left alone is taken as it stands there, and the
+/// provider's own facts and its version with it.
+///
+/// `None` where one of the two would be lost and only the user can say which:
+/// somebody else changed the same thing to something different. When an event
+/// takes place and how it repeats counts as one thing. A colour never stands in
+/// the way, the user's own wins. A cut
+/// ([`Event::truncate_tail_overrides`]) goes only over an event nobody else
+/// changed: its new part was made from the copy opened, and what somebody changed
+/// meanwhile would be missing there.
+///
+/// The signals the host computes for a write ([`Event::keep_fields`] and the like)
+/// are left empty: they are computed anew against `now`. A consent the user gave
+/// ([`Event::accepts_exception_loss`]) stays: asked again, they would meet the same
+/// changed event once more.
+pub fn laid_over(edit: &Event, opened: &Event, now: &Event, by: ChangedBy) -> Option<Event> {
+    let mine = changed_fields(edit, opened);
+    let mut theirs = changed_since(now, opened);
+    theirs.retain(|field| match by {
+        _ if *field == EventField::ColorHex => false,
+        ChangedBy::ThisApp { others } => others.contains(field),
+        ChangedBy::Anybody => true,
+    });
+    let differ = changed_fields(edit, now);
+    let lost = |field| touched(&theirs, field) && touched(&mine, field) && touched(&differ, field);
+    let cuts_theirs = edit.truncate_tail_overrides && !theirs.is_empty();
+    if EventField::ALL.into_iter().any(lost) || cuts_theirs {
+        return None;
+    }
+    let kept = |field| !touched(&mine, field);
+    let of = |field| if kept(field) { now } else { edit };
+    let slot = of(EventField::Start);
+    let switched = edit.invites_by_file != opened.invites_by_file;
+    Some(Event {
+        title: of(EventField::Title).title.clone(),
+        description: of(EventField::Description).description.clone(),
+        location: of(EventField::Location).location.clone(),
+        start: slot.start,
+        end: slot.end,
+        all_day: slot.all_day,
+        recurrence: slot.recurrence.clone(),
+        tzid: slot.tzid.clone(),
+        end_tzid: slot.end_tzid.clone(),
+        reminders: if kept(EventField::Reminders) {
+            provider_reminders(now, edit)
+        } else {
+            edit.reminders.clone()
+        },
+        attendees: of(EventField::Attendees).attendees.clone(),
+        color_hex: of(EventField::ColorHex).color_hex.clone(),
+        // What only this device keeps, and what the save asks for.
+        color_label: edit.color_label.clone(),
+        sound: edit.sound.clone(),
+        send_invitations: edit.send_invitations,
+        truncate_tail_overrides: edit.truncate_tail_overrides,
+        accepts_exception_loss: edit.accepts_exception_loss,
+        occurrence_shift_minutes: edit.occurrence_shift_minutes,
+        invites_by_file: if switched {
+            edit.invites_by_file
+        } else {
+            now.invites_by_file
+        },
+        ..now.as_read()
+    })
+}
+
+/// [`laid_over`] for a store that keeps all of an event itself, with its calendar, the
+/// label of its colour and its sounds: the user's other devices change those there too.
+/// A sound stands in the way of nothing, as a colour does not: the one given here wins.
+pub fn laid_over_in_store(edit: &Event, opened: &Event, now: &Event) -> Option<Event> {
+    let over = laid_over(edit, opened, now, ChangedBy::Anybody)?;
+    let kinds = |event: &Event| -> Vec<ReminderKind> {
+        let kinds = event.reminders.iter().map(|reminder| reminder.kind.clone());
+        kinds.collect()
+    };
+    let reminders = if edit.reminders == opened.reminders {
+        now.reminders.clone()
+    } else if kinds(now) == kinds(opened) {
+        edit.reminders.clone()
+    } else {
+        // No provider holds the one that rings as the app starts, so that is left to say
+        // who changed it.
+        let (here, mut others): (Vec<_>, Vec<_>) = over.reminders.into_iter().partition(at_start);
+        let of = |event: &Event| -> Vec<Reminder> {
+            let rows = event.reminders.iter().filter(|row| at_start(row));
+            rows.cloned().collect()
+        };
+        let left_alone = of(edit) == of(opened);
+        others.extend(if left_alone { of(now) } else { here });
+        others
+    };
+    let of = |mine: bool| if mine { edit } else { now };
+    let moved = edit.calendar_id != opened.calendar_id;
+    let relabelled = edit.color_label != opened.color_label;
+    let resounded = edit.sound != opened.sound;
+    Some(Event {
+        calendar_id: of(moved).calendar_id.clone(),
+        reminders,
+        color_label: of(relabelled).color_label.clone(),
+        sound: of(resounded).sound.clone(),
+        ..over
+    })
+}
+
+/// Whether the event the user deletes is still the one they saw, `seen`, as the
+/// provider holds it `now`. Reminders, a colour and a skipped occurrence make no
+/// other event of it, and one called off meanwhile may go all the more.
+pub fn still_the_one_to_delete(now: &Event, seen: &Event) -> bool {
+    let changed = changed_since(now, seen);
+    let mut changed = changed.into_iter();
+    now.cancelled || (!changed.any(|field| makes_another(field, now, seen)) && !seen.cancelled)
+}
+
+/// Whether `field`, which `now` has another value of than `seen`, makes the event
+/// another one than the one the user is deleting.
+pub fn makes_another(field: EventField, now: &Event, seen: &Event) -> bool {
+    let rule = |event: &Event| event.recurrence.as_ref().map(|repeat| repeat.rrule.clone());
+    match field {
+        EventField::Reminders | EventField::ColorHex => false,
+        EventField::Recurrence => rule(now) != rule(seen),
+        _ => true,
+    }
+}
+
+/// The reminders the provider keeps for `provider`, with those only this device
+/// keeps for `edit` (app start), which the provider never had.
+fn provider_reminders(provider: &Event, edit: &Event) -> Vec<Reminder> {
+    let theirs = provider.reminders.iter().filter(|row| !at_start(row));
+    theirs
+        .chain(edit.reminders.iter().filter(|row| at_start(row)))
+        .cloned()
+        .collect()
+}
+
+/// Whether `reminder` rings as the app starts. No provider holds such a one.
+fn at_start(reminder: &Reminder) -> bool {
+    matches!(reminder.kind, ReminderKind::AppStart)
 }
 
 /// [`Event::keep_fields`] on the wire: each field by its [`EventField::token`],
@@ -347,10 +538,6 @@ pub(crate) mod keep_fields_wire {
             .filter_map(|token| EventField::from_token(token))
             .collect())
     }
-}
-
-fn same_text(a: Option<&str>, b: Option<&str>) -> bool {
-    js_trim(a.unwrap_or("")) == js_trim(b.unwrap_or(""))
 }
 
 fn same_recurrence(a: Option<&EventRecurrence>, b: Option<&EventRecurrence>) -> bool {
@@ -480,6 +667,14 @@ mod tests {
             .exceptions
             .push(before.start + chrono::Duration::weeks(1));
         assert_eq!(changed_fields(&edit, &before), []);
+
+        // A server breaks the lines its own way.
+        let with = |text: &str| Event {
+            description: Some(text.into()),
+            ..before.clone()
+        };
+        let (sent, read) = (with("Agenda\n\nLink"), with("Agenda\r\n\r\nLink"));
+        assert_eq!(changed_fields(&sent, &read), []);
     }
 
     #[test]
@@ -1046,5 +1241,346 @@ mod tests {
         };
         assert_eq!(changed_zones(&respelled, Some(&read)), (true, true));
         assert_eq!(changed_zones(&read, Some(&read)), (false, false));
+    }
+
+    fn read_as(etag: &str) -> Event {
+        Event {
+            etag: Some(etag.into()),
+            ..event()
+        }
+    }
+
+    /// Each side's change stands, field by field, with the provider's own facts
+    /// and version, what only this device keeps, and what the save asks for. The
+    /// signals of an earlier write are not among them.
+    #[test]
+    fn an_edit_is_laid_over_what_somebody_else_changed() {
+        let opened = read_as("1");
+        let app_start = Reminder {
+            kind: ReminderKind::AppStart,
+            sound: None,
+        };
+        let now = Event {
+            id: "ev|2".into(),
+            location: Some("Room 9".into()),
+            reminders: vec![opened.reminders[0].clone()],
+            attendees: vec!["Bob <bob@x>".into(), "Eve <eve@x>".into()],
+            color_hex: Some("#00ff00".into()),
+            attendee_responses: vec![crate::AttendeeResponse {
+                email: "bob@x".into(),
+                name: None,
+                status: crate::AttendeeStatus::Accepted,
+            }],
+            ..read_as("2")
+        };
+        let mut edit = Event {
+            title: "Sync 2".into(),
+            end: opened.end + chrono::Duration::minutes(15),
+            color_label: Some(crate::ColorLabelId("red".into())),
+            send_invitations: true,
+            accepts_exception_loss: true,
+            occurrence_shift_minutes: Some(60),
+            keep_fields: vec![EventField::Location],
+            ..opened.clone()
+        };
+        edit.reminders.push(app_start.clone());
+
+        let over = laid_over(&edit, &opened, &now, ChangedBy::Anybody).unwrap();
+
+        let mut reminders = now.reminders.clone();
+        reminders.push(app_start);
+        let expected = Event {
+            title: "Sync 2".into(),
+            end: edit.end,
+            color_label: edit.color_label.clone(),
+            reminders,
+            send_invitations: true,
+            accepts_exception_loss: true,
+            occurrence_shift_minutes: Some(60),
+            ..now
+        };
+        assert_eq!(over, expected);
+    }
+
+    /// A store that keeps all of an event has its calendar, its colour's label and its
+    /// sounds from both sides too: each as the one who changed it left it.
+    #[test]
+    fn a_store_keeps_what_no_provider_holds_from_both_sides() {
+        let opened = read_as("1");
+        let chime = || {
+            Some(crate::SoundConfig {
+                source: crate::SoundSource::Silent,
+                ..crate::SoundConfig::default()
+            })
+        };
+        let changed = |event: &mut Event| {
+            event.calendar_id = "work".into();
+            event.color_label = Some(crate::ColorLabelId("red".into()));
+            event.sound = chime();
+            event.reminders[0].sound = chime();
+        };
+        let renamed = |event: &mut Event| event.title = "Sync 2".into();
+        let with = |changes: &[&dyn Fn(&mut Event)]| {
+            let mut event = opened.clone();
+            changes.iter().for_each(|change| change(&mut event));
+            event
+        };
+        let both = with(&[&changed, &renamed]);
+        for (edit, now) in [
+            (with(&[&renamed]), with(&[&changed])),
+            (with(&[&changed]), with(&[&renamed])),
+        ] {
+            assert_eq!(laid_over_in_store(&edit, &opened, &now), Some(both.clone()));
+        }
+
+        // Another sound on both sides: the one given here.
+        let quiet = |event: &mut Event| {
+            event.sound = None;
+            event.reminders[0].sound = Some(crate::SoundConfig::default());
+        };
+        let over = laid_over_in_store(&with(&[&changed]), &opened, &with(&[&quiet])).unwrap();
+        assert_eq!((over.sound, &over.reminders), (chime(), &both.reminders));
+
+        // A reminder added there and a sound given here: the reminder is the more.
+        let added = |event: &mut Event| {
+            let more = Reminder {
+                kind: ReminderKind::Relative { minutes_before: 5 },
+                sound: None,
+            };
+            event.reminders.push(more);
+        };
+        let now = with(&[&added]);
+        let over = laid_over_in_store(&with(&[&changed]), &opened, &now).unwrap();
+        assert_eq!(over.reminders, now.reminders);
+
+        // The one as the app starts, which nobody else keeps, given on one side and taken
+        // on the other.
+        let at_start = |event: &mut Event| {
+            event.reminders.push(Reminder {
+                kind: ReminderKind::AppStart,
+                sound: None,
+            });
+        };
+        let shown = with(&[&at_start]);
+        for (opened, edit, now, kept) in [
+            (&opened, with(&[&added]), with(&[&at_start]), true),
+            (&opened, with(&[&at_start]), with(&[&added]), true),
+            (&shown, with(&[&added]), with(&[&at_start]), false),
+            (&shown, with(&[&at_start, &added]), opened.clone(), false),
+        ] {
+            let over = laid_over_in_store(&edit, opened, &now).unwrap();
+            let has = |row: fn(&ReminderKind) -> bool| {
+                over.reminders.iter().filter(|one| row(&one.kind)).count()
+            };
+            assert_eq!(
+                has(|kind| *kind == ReminderKind::AppStart),
+                usize::from(kept)
+            );
+            let five =
+                |kind: &ReminderKind| matches!(kind, ReminderKind::Relative { minutes_before: 5 });
+            assert_eq!(has(five), 1, "{:?}", over.reminders);
+        }
+        assert_eq!(
+            laid_over_in_store(
+                &with(&[&renamed]),
+                &opened,
+                &with(&[&|event| {
+                    event.title = "Retro".into();
+                }])
+            ),
+            None
+        );
+    }
+
+    /// The same thing changed on both sides is lost on neither: only where both
+    /// say the same does the edit go on. When an event takes place and how it
+    /// repeats is one thing, whichever part of it each side changed.
+    #[test]
+    fn the_same_thing_changed_on_both_sides_is_not_laid_over() {
+        let opened = read_as("1");
+        let later = |event: &Event| Event {
+            start: event.start + chrono::Duration::hours(1),
+            ..event.clone()
+        };
+        let with = |change: fn(&mut Event)| {
+            let mut event = opened.clone();
+            change(&mut event);
+            event
+        };
+        let monthly: fn(&mut Event) =
+            |event| event.recurrence.as_mut().unwrap().rrule = "FREQ=MONTHLY".into();
+        let longer: fn(&mut Event) = |event| event.end += chrono::Duration::hours(1);
+        let skipped: fn(&mut Event) = |event| {
+            let next = event.start + chrono::Duration::weeks(2);
+            event.recurrence.as_mut().unwrap().exceptions.push(next);
+        };
+        let away: fn(&mut Event) = |event| event.tzid = Some("Asia/Tokyo".into());
+        let over = |edit: &Event, now: &Event, by: ChangedBy<'_>| laid_over(edit, &opened, now, by);
+        for (theirs, field) in [
+            (monthly, EventField::Recurrence),
+            (longer, EventField::End),
+            (skipped, EventField::Recurrence),
+            (away, EventField::Zone),
+        ] {
+            let now = with(theirs);
+            assert_eq!(over(&later(&opened), &now, ChangedBy::Anybody), None);
+            // This app's own earlier save: the later one says how it is meant.
+            let own = |others| over(&later(&opened), &now, ChangedBy::ThisApp { others });
+            let alone = own(&[]).unwrap();
+            assert_eq!((alone.start, alone.end), (later(&opened).start, opened.end));
+            // Somebody else's change is in it, of what this one is about or not.
+            assert!(own(&[EventField::Title]).is_some());
+            let others = [field];
+            assert_eq!(own(&others), None);
+            // The copy the edit was made from says so already.
+            let by = ChangedBy::ThisApp { others: &others };
+            let seen = laid_over(&later(&now), &now, &now, by);
+            assert_eq!(seen.map(|event| event.start), Some(later(&opened).start));
+            // Both said the same.
+            assert_eq!(over(&now, &now, ChangedBy::Anybody), Some(now.as_read()));
+        }
+        let renamed = with(|event| event.title = "A".into());
+        let otherwise = with(|event| event.title = "B".into());
+        assert_eq!(over(&renamed, &otherwise, ChangedBy::Anybody), None);
+        // A colour is no reason to stop.
+        let red = with(|event| event.color_hex = Some("#ff0000".into()));
+        let blue = with(|event| event.color_hex = Some("#0000ff".into()));
+        let over = over(&red, &blue, ChangedBy::Anybody).unwrap();
+        assert_eq!(over.color_hex, red.color_hex);
+    }
+
+    /// An occurrence the host knows to be skipped from a row of its own, which the
+    /// series' own list does not name, is nobody's change.
+    #[test]
+    fn a_skipped_occurrence_missing_from_the_list_is_no_change() {
+        let now = event();
+        let mut opened = event();
+        let next = opened.start + chrono::Duration::weeks(3);
+        opened.recurrence.as_mut().unwrap().exceptions.push(next);
+        let edit = Event {
+            start: opened.start + chrono::Duration::hours(1),
+            ..opened.clone()
+        };
+        let over = laid_over(&edit, &opened, &now, ChangedBy::Anybody).unwrap();
+        assert_eq!(over.recurrence, edit.recurrence);
+    }
+
+    /// The new part of a cut is made from the copy opened: what somebody changed
+    /// since would be missing there. A colour would not.
+    #[test]
+    fn a_cut_goes_only_over_an_event_nobody_changed() {
+        let opened = read_as("1");
+        let cut = Event {
+            truncate_tail_overrides: true,
+            recurrence: Some(EventRecurrence {
+                rrule: "FREQ=WEEKLY;UNTIL=20270101T000000Z".into(),
+                exceptions: Vec::new(),
+            }),
+            ..opened.clone()
+        };
+        let same = Event {
+            color_hex: Some("#00ff00".into()),
+            ..read_as("2")
+        };
+        let over = laid_over(&cut, &opened, &same, ChangedBy::Anybody).unwrap();
+        assert!(over.truncate_tail_overrides);
+        assert_eq!(over.recurrence, cut.recurrence);
+        let moved = Event {
+            location: Some("Room 9".into()),
+            ..same
+        };
+        assert_eq!(laid_over(&cut, &opened, &moved, ChangedBy::Anybody), None);
+    }
+
+    /// The way the invitations go out is the save's where it switched it, and the
+    /// provider's otherwise.
+    #[test]
+    fn a_switch_of_the_invitations_is_kept() {
+        let opened = event();
+        let by_file = Event {
+            invites_by_file: true,
+            ..event()
+        };
+        let over = |edit: &Event, opened: &Event, now: &Event| {
+            let over = laid_over(edit, opened, now, ChangedBy::Anybody);
+            over.unwrap().invites_by_file
+        };
+        assert!(over(&by_file, &opened, &opened));
+        assert!(!over(&opened, &by_file, &by_file));
+        assert!(over(&opened, &opened, &by_file));
+    }
+
+    /// A skipped occurrence leaves the others where they are; a new time, length, zone
+    /// or rule does not.
+    #[test]
+    fn a_skipped_occurrence_moves_no_other() {
+        let one = read_as("1");
+        let alike = |change: fn(&mut Event)| {
+            let mut other = read_as("2");
+            change(&mut other);
+            takes_place_alike(&one, &other)
+        };
+        assert!(alike(|event| event.title = "Other".into()));
+        assert!(alike(|event| {
+            let next = event.start + chrono::Duration::weeks(1);
+            event.recurrence.as_mut().unwrap().exceptions.push(next);
+        }));
+        assert!(!alike(|event| event.recurrence = None));
+        assert!(!alike(|event| {
+            event.recurrence.as_mut().unwrap().rrule = "FREQ=DAILY".into();
+        }));
+        assert!(!alike(|event| event.end += chrono::Duration::hours(1)));
+        assert!(!alike(|event| event.tzid = Some("Asia/Tokyo".into())));
+    }
+
+    /// What makes an event another one than the one the user is deleting.
+    #[test]
+    fn a_deletion_goes_on_over_what_says_nothing_about_it() {
+        let seen = read_as("1");
+        let changed = |change: fn(&mut Event)| {
+            let mut now = read_as("2");
+            change(&mut now);
+            now
+        };
+        for (at, now) in [
+            changed(|_| ()),
+            changed(|event| event.reminders.clear()),
+            changed(|event| event.color_hex = Some("#ff0000".into())),
+            changed(|event| event.recurrence.as_mut().unwrap().exceptions.clear()),
+            changed(|event| {
+                let next = event.start + chrono::Duration::weeks(5);
+                event.recurrence.as_mut().unwrap().exceptions.push(next);
+            }),
+            // Called off, or a tombstone: all the more.
+            changed(|event| {
+                event.cancelled = true;
+                event.title.clear();
+            }),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert!(still_the_one_to_delete(&now, &seen), "{at}");
+        }
+        for (at, now) in [
+            changed(|event| event.title = "Interview".into()),
+            changed(|event| event.end += chrono::Duration::hours(1)),
+            changed(|event| event.recurrence = None),
+            changed(|event| event.recurrence.as_mut().unwrap().rrule = "FREQ=DAILY".into()),
+            changed(|event| event.attendees.push("Eve <eve@x>".into())),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert!(!still_the_one_to_delete(&now, &seen), "{at}");
+        }
+        let called_off = Event {
+            cancelled: true,
+            ..seen.clone()
+        };
+        assert!(
+            !still_the_one_to_delete(&seen, &called_off),
+            "back on again"
+        );
     }
 }
