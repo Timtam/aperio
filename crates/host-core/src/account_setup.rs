@@ -19,9 +19,11 @@
 //!     client back in, under the keys the plugin named.
 
 use plugin_core::account_schema::{
-    AccountFieldDefault, AccountFieldKind, AccountOauth, AccountSchema, AccountSecretSlot,
+    AccountField, AccountFieldDefault, AccountFieldKind, AccountOauth, AccountSchema,
+    AccountSecretSlot,
 };
 use serde_json::{Map, Value};
+use sha2::{Digest, Sha256};
 use sync_engine::{SecretError, SecretSlot};
 
 /// Key in `config_json` recording that an account signs in with the build's own
@@ -38,6 +40,62 @@ pub const CLIENT_FINGERPRINT_KEY: &str = "client_fingerprint";
 /// Keys the host writes into `config_json` for itself. Stripped from the init
 /// config so a plugin is never handed bookkeeping it did not declare.
 const HOST_KEYS: [&str; 2] = [CLIENT_SOURCE_KEY, CLIENT_FINGERPRINT_KEY];
+
+/// A digest of the settings an account's row holds, to tell whether they are
+/// still the same: another server or user under the same row is another account.
+///
+/// How the account signs in does not count, as signing in again renews that: the
+/// host's own bookkeeping, the OAuth client, and a secret an older build left in
+/// the row. Nor does what only its use as a sync target asks for, nor an optional
+/// setting that says its default: a row that has nothing of it means the same,
+/// and one from before the adapter asked for it is no other account.
+pub(crate) fn settings_digest(schema: Option<&AccountSchema>, config_json: &str) -> String {
+    let settings = match serde_json::from_str(config_json) {
+        Ok(Value::Object(mut config)) => {
+            config.retain(|key, _| !HOST_KEYS.contains(&key.as_str()));
+            for field in schema.iter().flat_map(|schema| &schema.fields) {
+                let oauth = schema.and_then(|schema| schema.oauth.as_ref());
+                let client = oauth.is_some_and(|oauth| {
+                    oauth.client_id_field == field.key
+                        || oauth.client_secret_field.as_ref() == Some(&field.key)
+                });
+                let no_name = client || field.is_secret() || field.device_local || field.sync_only;
+                let says_nothing = |value: &Value| {
+                    let blank =
+                        value.is_null() || value.as_str().is_some_and(|v| v.trim().is_empty());
+                    blank || Some(value) == value_left_out(field).as_ref()
+                };
+                if no_name || config.get(&field.key).is_some_and(says_nothing) {
+                    config.remove(&field.key);
+                }
+            }
+            // By key: the order in the row says nothing.
+            let sorted: std::collections::BTreeMap<_, _> = config.into_iter().collect();
+            serde_json::to_string(&sorted).unwrap_or_default()
+        }
+        _ => config_json.to_owned(),
+    };
+    let digest = Sha256::digest(settings.as_bytes());
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// What a row says about `field` that has nothing of it: its default, as
+/// [`plan_new_account`] writes it.
+fn value_left_out(field: &AccountField) -> Option<Value> {
+    let text = match &field.default {
+        Some(AccountFieldDefault::Text(text)) => text.trim(),
+        _ => "",
+    };
+    match field.kind {
+        AccountFieldKind::Bool => {
+            let on = field.default == Some(AccountFieldDefault::Bool(true));
+            Some(Value::Bool(on))
+        }
+        _ if text.is_empty() => None,
+        AccountFieldKind::Number => text.parse::<i64>().ok().map(Value::from),
+        _ => Some(Value::from(text)),
+    }
+}
 
 /// Why an account could not be set up or opened.
 ///
@@ -376,6 +434,17 @@ pub fn schema_for_kind(manager: &plugin_core::PluginManager, kind: &str) -> Opti
     manager
         .plugin_for_adapter_kind(kind)
         .and_then(|p| p.manifest.account.clone())
+}
+
+/// [`schema_for_kind`], of a plugin that is switched off too: what an account's
+/// settings mean does not change with that.
+pub(crate) fn declared_schema(
+    manager: &plugin_core::PluginManager,
+    kind: &str,
+) -> Option<AccountSchema> {
+    manager
+        .any_plugin_for_adapter_kind(kind)
+        .and_then(|plugin| plugin.manifest.account.clone())
 }
 
 /// The keychain slots an account of this kind must have populated to count as
@@ -1027,6 +1096,64 @@ mod legacy_config_secret_tests {
 
 #[cfg(test)]
 mod tests {
+    /// The same server and user are the same account, however it signs in and
+    /// whether an optional setting was ever written down. Another one is not.
+    #[test]
+    fn settings_say_which_account_it_is() {
+        let manifest = |bytes| plugin_core::PluginManifest::from_bytes(bytes).unwrap();
+        let google = manifest(adapter_google_plugin::MANIFEST).account.unwrap();
+        let google = |config: &str| settings_digest(Some(&google), config);
+        let plain = google("{}");
+        for same in [
+            r#"{"client_id":"C","client_secret":"S"}"#,
+            r#"{"client_source":"builtin","client_fingerprint":"F"}"#,
+            r#"{"folder_name":"Work"}"#,
+        ] {
+            assert_eq!(google(same), plain, "{same}");
+        }
+        assert_ne!(google(r#"{"unknown":"Work"}"#), plain);
+
+        let server = [
+            field("server_url", AccountFieldKind::Url, None, true),
+            AccountField {
+                default: Some(AccountFieldDefault::Text(" 443 ".into())),
+                ..field("port", AccountFieldKind::Number, None, false)
+            },
+            AccountField {
+                default: Some(AccountFieldDefault::Bool(true)),
+                ..field("safe", AccountFieldKind::Bool, None, false)
+            },
+            AccountField {
+                device_local: true,
+                ..field("folder", AccountFieldKind::Directory, None, false)
+            },
+        ];
+        let server = AccountSchema {
+            fields: server.to_vec(),
+            ..AccountSchema::default()
+        };
+        let digest = |config: &str| settings_digest(Some(&server), config);
+        let one = digest(r#"{"server_url":"one"}"#);
+        let full = r#"{"safe":true,"port":443,"server_url":"one","folder":"/tmp"}"#;
+        assert_eq!(digest(full), one);
+        assert_eq!(digest(r#"{"server_url":"one","port":" "}"#), one);
+        // What the adapter did not ask for yet when the row was written.
+        assert_eq!(settings_digest(None, r#"{"server_url":"one"}"#), one);
+        for other in [
+            r#"{"server_url":"two"}"#,
+            r#"{"server_url":"one","port":80}"#,
+            r#"{"server_url":"one","safe":false}"#,
+            r#"{"server_url":"one","unknown":"x"}"#,
+        ] {
+            assert_ne!(digest(other), one, "{other}");
+        }
+        // Without a plugin nothing says what a setting means.
+        assert_ne!(
+            settings_digest(None, r#"{"folder_name":"Aperio"}"#),
+            settings_digest(None, "{}")
+        );
+    }
+
     /// Webex's shape: the only secret it declares IS the OAuth client secret,
     /// which belongs to the build. Nothing here a probe could authenticate
     /// with, so the form must not offer to try — that attempt failed naming
@@ -1292,6 +1419,7 @@ mod tests {
             min: None,
             max: None,
             device_local: false,
+            sync_only: false,
         }
     }
 

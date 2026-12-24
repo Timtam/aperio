@@ -15,9 +15,11 @@
 
 use adapter_local::{EventTypeFilter, SearchFilters, SearchKind};
 use cal_core::{Event, Task};
+use rusqlite::{params, Connection};
 
-use super::CacheStore;
+use super::{native_id, to_json, CacheStore};
 use crate::db::DbResult;
+use crate::operations::changed_tasks;
 
 /// Same cap as the local search — beyond this the user should refine.
 const LIMIT: usize = 200;
@@ -101,10 +103,11 @@ impl CacheStore {
         })
     }
 
-    /// FTS search over cached EXTERNAL tasks. Filter semantics mirror
-    /// the local task search: the date window matches the scheduled or
-    /// deadline date, and tasks without any date are excluded while a
-    /// window is active.
+    /// FTS search over cached EXTERNAL tasks, as they are shown: one with a
+    /// change that waits is found by what you saved, not by what the provider
+    /// still holds. Filter semantics mirror the local task search: the date
+    /// window matches the scheduled or deadline date, and tasks without any
+    /// date are excluded while a window is active.
     pub(crate) fn search_tasks_fts(
         &self,
         fts_query: &str,
@@ -148,37 +151,97 @@ impl CacheStore {
             }
         }
 
-        let where_extra = clauses.concat();
+        let search = TaskSearch {
+            filters: clauses.concat(),
+            binds,
+        };
+        self.db.with_conn(|c| {
+            let hits = search.hits(c)?;
+            let changed = changed_tasks(c)?;
+            let same = |(account, task): &(String, Task), (by, hit): &(String, Task)| {
+                account == by && task.list_id == hit.list_id && task.id == hit.id
+            };
+            let mut found: Vec<Task> = hits
+                .into_iter()
+                .filter(|hit| !changed.iter().any(|task| same(task, hit)))
+                .map(|(_, task)| task)
+                .collect();
+            if !changed.is_empty() {
+                let shown = search.hits(&beside(c, &changed)?)?;
+                found.extend(shown.into_iter().map(|(_, task)| task));
+            }
+            Ok(found)
+        })
+    }
+}
+
+/// One search of `cache_tasks`: its filters, and the words and values they
+/// bind.
+struct TaskSearch {
+    filters: String,
+    binds: Vec<Box<dyn rusqlite::ToSql>>,
+}
+
+impl TaskSearch {
+    /// The tasks it finds in the store `c`, each with its account.
+    fn hits(&self, c: &Connection) -> DbResult<Vec<(String, Task)>> {
         let sql = format!(
-            "SELECT e.payload
+            "SELECT e.account_id, e.payload
                FROM cache_tasks_fts f
                JOIN cache_tasks e
                  ON e.account_id = f.account_id
                 AND e.list_id = f.list_id
                 AND e.id = f.id
-              WHERE cache_tasks_fts MATCH ?{where_extra}
+              WHERE cache_tasks_fts MATCH ?{}
               ORDER BY rank
-              LIMIT {LIMIT}"
+              LIMIT {LIMIT}",
+            self.filters
         );
-        self.db.with_conn(|c| {
-            let mut stmt = c.prepare(&sql)?;
-            let refs: Vec<&dyn rusqlite::ToSql> = binds.iter().map(|b| b.as_ref()).collect();
-            let rows = stmt.query_map(rusqlite::params_from_iter(refs), |row| {
-                row.get::<_, String>(0)
-            })?;
-            let mut out = Vec::new();
-            for row in rows {
-                let payload = row?;
-                match serde_json::from_str::<Task>(&payload) {
-                    Ok(task) => out.push(task),
-                    Err(err) => {
-                        tracing::warn!(?err, "cache search: skipping undecodable task payload")
-                    }
+        let mut stmt = c.prepare(&sql)?;
+        let binds = rusqlite::params_from_iter(self.binds.iter().map(|bind| bind.as_ref()));
+        let rows = stmt.query_map(binds, |r| Ok((r.get(0)?, r.get::<_, String>(1)?)))?;
+        let mut hits = Vec::new();
+        for row in rows {
+            let (account, payload) = row?;
+            match serde_json::from_str::<Task>(&payload) {
+                Ok(task) => hits.push((account, task)),
+                Err(err) => {
+                    tracing::warn!(?err, "cache search: skipping undecodable task payload")
                 }
             }
-            Ok(out)
-        })
+        }
+        Ok(hits)
     }
+}
+
+/// A store beside `c` with only these tasks in it, indexed as `c` indexes its
+/// own, so that the same search reads their words the same way.
+fn beside(c: &Connection, tasks: &[(String, Task)]) -> DbResult<Connection> {
+    let beside = Connection::open_in_memory()?;
+    // Only the tasks are there, not their accounts.
+    beside.pragma_update(None, "foreign_keys", false)?;
+    for name in ["cache_tasks", "cache_tasks_fts", "cache_tasks_fts_ai"] {
+        let sql: String = c.query_row(
+            "SELECT sql FROM sqlite_master WHERE name = ?1",
+            [name],
+            |r| r.get(0),
+        )?;
+        beside.execute_batch(&sql)?;
+    }
+    for (account, task) in tasks {
+        beside.execute(
+            "INSERT INTO cache_tasks (account_id, list_id, id, native_id, payload, cached_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, '')",
+            params![
+                account,
+                task.list_id,
+                task.id,
+                native_id(&task.id),
+                to_json(task, "cache_tasks")?
+            ],
+        )?;
+    }
+    Ok(beside)
 }
 
 /// ` AND column IN (?, ?, …)` for an arbitrary value count — same shape

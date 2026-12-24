@@ -45,6 +45,7 @@ export const DEFAULT_TASK_CAPABILITIES: TaskCapabilities = {
   move_between_projects: true,
   reschedule_single_occurrence: true,
   task_time_of_day: true,
+  one_task_date: false,
   task_span: false,
   create_lists: false,
   delete_lists: false,

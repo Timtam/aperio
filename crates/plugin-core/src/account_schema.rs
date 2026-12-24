@@ -281,6 +281,17 @@ pub struct AccountField {
     /// machine's paths overwrite another's.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub device_local: bool,
+
+    /// Whether this value matters only where the account is the place the app's
+    /// data is stored, such as the name of a folder for it.
+    ///
+    /// Another setting may name another server or user. When one changes, the
+    /// host drops what it has cached of the account and asks about the changes
+    /// that still wait to be sent; one marked here changes neither. Nor does a
+    /// secret, the OAuth client, a [`Self::device_local`] value, or an optional one
+    /// left empty or at its default.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sync_only: bool,
 }
 
 impl AccountField {
@@ -836,6 +847,7 @@ mod tests {
             min: None,
             max: None,
             device_local: false,
+            sync_only: false,
         }
     }
 

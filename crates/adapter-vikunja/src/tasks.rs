@@ -825,6 +825,10 @@ pub async fn update_task(client: &VikunjaClient, task: &Task) -> VikunjaResult<T
     // value rather than optimistically claiming the requested section.
     if let Some(bucket) = effective_section {
         mapped.section_id = Some(bucket.to_string());
+    } else if mapped.status != TaskStatus::Completed && task.status == TaskStatus::Completed {
+        // A repeating task is open again, on its next turn. Without its section
+        // the next save would move it out of there.
+        mapped.section_id.clone_from(&task.section_id);
     }
     // Reconcile the parent RELATION (subtasks are relations, not a body
     // field). The update response can't drive this — like the per-view
@@ -1722,6 +1726,7 @@ fn map_task(entry: TaskEntry, list_id: &str) -> Task {
 
     Task {
         left_out: Vec::new(),
+        pending: None,
         original_left_in: None,
         assignees: entry
             .assignees
@@ -3041,6 +3046,7 @@ mod tests {
     fn task_fixture(id: &str, list_id: &str, section_id: Option<&str>) -> Task {
         Task {
             left_out: Vec::new(),
+            pending: None,
             original_left_in: None,
             assignees: Vec::new(),
             id: id.into(),
@@ -3172,8 +3178,12 @@ mod tests {
         let mut done = task_fixture("7", "3", Some("12"));
         done.status = TaskStatus::Completed;
         done.completed_at = Some(Utc::now());
-        update_task(&client, &done).await.unwrap();
+        let answer = update_task(&client, &done).await.unwrap();
         views.assert_async().await;
+        // The task repeats, so Vikunja opened it again. The next save names the
+        // section the answer has, and would move it out of its own.
+        assert_eq!(answer.status, TaskStatus::Open);
+        assert_eq!(answer.section_id.as_deref(), Some("12"));
     }
 
     #[tokio::test]
@@ -4658,22 +4668,25 @@ mod tests {
         );
     }
 
-    /// Neither is a gateway's word for a Vikunja that is restarting. An older
-    /// server without the endpoint, or a token that may not read the views,
-    /// did answer: its tasks are read, without sections.
+    /// Neither is a gateway's word for a Vikunja that is restarting, a page of its
+    /// own with a 404 among them. An older server without the endpoint, or a
+    /// token that may not read the views, did answer: its tasks are read, without
+    /// sections.
     #[tokio::test]
     async fn only_an_answer_leaves_the_tasks_without_their_sections() {
-        for (status, read) in [
-            (401, true),
-            (404, true),
-            (500, true),
-            (502, false),
-            (504, false),
+        for (status, body, read) in [
+            (401, "", true),
+            (404, r#"{"message":"Not Found"}"#, true),
+            (404, "404 page not found", false),
+            (500, "", true),
+            (502, "", false),
+            (504, "", false),
         ] {
             let mut server = Server::new_async().await;
             server
                 .mock("GET", "/api/v1/projects/3/views")
                 .with_status(status)
+                .with_body(body)
                 .create_async()
                 .await;
             server

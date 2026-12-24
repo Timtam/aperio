@@ -40,6 +40,7 @@ pub mod invitation_reply;
 pub mod logging;
 pub mod meetings;
 pub mod moves;
+pub mod operations;
 pub mod overrides;
 pub mod paths;
 pub mod plugin_channel;

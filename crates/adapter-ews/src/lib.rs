@@ -105,18 +105,6 @@ pub struct EwsAdapter {
     /// resumes from a delta-sync against the persisted cookie
     /// instead of doing a full re-sync of every folder.
     events_sync: Mutex<HashMap<String, SyncedFolderState>>,
-    /// Per-folder `SyncFolderItems` cookie for the Tasks delta read,
-    /// keyed by the Aperio list id. Unlike `events_sync` this holds only
-    /// the cookie (not the item set): the Tasks/Contacts delta is
-    /// CTag-style — a cheap IdOnly probe advances the cookie and gates a
-    /// full `FindItem` re-read on whether anything changed, so the full
-    /// item set never has to live here. In-memory only; a process restart
-    /// re-seeds from the host's stored token (see `probe_list_changes`).
-    tasks_sync: Mutex<HashMap<String, String>>,
-    /// Same as `tasks_sync` for the Contacts delta read (IPF.Contact
-    /// folders). The synthetic GAL list has no folder to sync and is
-    /// handled separately (returns `Unsupported`).
-    contacts_sync: Mutex<HashMap<String, String>>,
     /// Host-supplied directory for persistent state. `None`
     /// disables persistence entirely (test path, smoke-test
     /// ephemeral instances).
@@ -145,8 +133,6 @@ impl EwsAdapter {
             listing_ttl: chrono::Duration::minutes(5),
             gal_ttl: chrono::Duration::minutes(30),
             events_sync: Mutex::new(HashMap::new()),
-            tasks_sync: Mutex::new(HashMap::new()),
-            contacts_sync: Mutex::new(HashMap::new()),
             state_dir: None,
         }
     }
@@ -716,30 +702,23 @@ impl EwsAdapter {
     }
 
     /// Shared probe logic for the Tasks/Contacts delta read. Runs the
-    /// cheap IdOnly `SyncFolderItems` probe against `list_id`, stores the
-    /// fresh cookie in `sync_map`, and reports whether the caller must do
-    /// a full `FindItem` re-read.
+    /// cheap IdOnly `SyncFolderItems` probe against `list_id` and reports
+    /// whether the caller must do a full `FindItem` re-read, with the fresh
+    /// cookie.
     ///
-    /// The probe is seeded from our in-memory cookie when we have one,
-    /// else from the host's `since_token` — so a process restart (empty
-    /// map) resumes from the host's stored cookie and skips the full read
-    /// when nothing changed. A full read is forced when the folder changed,
-    /// the cookie aged out, or `since_token` is `None` (the host then
-    /// replaces wholesale and `changes` must be the complete set).
+    /// The probe starts from the host's `since_token` and from nothing else:
+    /// that one stands for the rows the host has. A cookie remembered here
+    /// would be ahead of them whenever the read after the probe failed or the
+    /// host dropped its rows, and the next probe would find nothing new. A full
+    /// read is forced when the folder changed, the cookie aged out, or
+    /// `since_token` is `None` (the host then replaces wholesale and `changes`
+    /// must be the complete set).
     async fn probe_list_changes(
         &self,
-        sync_map: &Mutex<HashMap<String, String>>,
         list_id: &str,
         since_token: Option<&str>,
     ) -> EwsResult<(bool, String)> {
-        let seed = {
-            let guard = sync_map.lock().await;
-            guard
-                .get(list_id)
-                .cloned()
-                .or_else(|| since_token.map(String::from))
-        };
-        let outcome = match api::probe_folder_sync(&self.client, list_id, seed.as_deref()).await {
+        let outcome = match api::probe_folder_sync(&self.client, list_id, since_token).await {
             Ok(o) => o,
             Err(err) if is_sync_state_invalid(&err) => {
                 tracing::warn!(
@@ -755,10 +734,6 @@ impl EwsAdapter {
             }
             Err(err) => return Err(err),
         };
-        sync_map
-            .lock()
-            .await
-            .insert(list_id.to_string(), outcome.sync_state.clone());
         let need_full = outcome.changed || since_token.is_none();
         Ok((need_full, outcome.sync_state))
     }
@@ -1169,7 +1144,7 @@ impl TasksFeature for EwsAdapter {
         since_token: Option<&str>,
     ) -> CoreResult<ChangeSet<Task>> {
         let (need_full, cookie) = self
-            .probe_list_changes(&self.tasks_sync, list_id, since_token)
+            .probe_list_changes(list_id, since_token)
             .await
             .map_err(to_core_error)?;
         if need_full {
@@ -1281,7 +1256,7 @@ impl ContactsFeature for EwsAdapter {
             ));
         }
         let (need_full, cookie) = self
-            .probe_list_changes(&self.contacts_sync, list_id, since_token)
+            .probe_list_changes(list_id, since_token)
             .await
             .map_err(to_core_error)?;
         if need_full {
@@ -1582,8 +1557,9 @@ const SIGN_IN_SOAP_CODES: &[&str] = &[
 const GONE_SOAP_CODES: &[&str] = &["ErrorItemNotFound", "ErrorFolderNotFound"];
 
 /// Whether an error says the sign-in failed or the item is gone: what
-/// [`to_core_error`] names `Authentication` or `NotFound`. A retry mends
-/// neither, so the error is reported as itself.
+/// [`to_core_error`] names `Authentication` or `NotFound`, and a 404 of the
+/// address itself. Asking again at once mends none, so the error is reported as
+/// itself; none of them did anything.
 pub(crate) fn names_sign_in_or_gone(err: &EwsError) -> bool {
     match err {
         EwsError::Http { status, .. } => matches!(status, 401 | 403 | 404),
@@ -1702,7 +1678,9 @@ fn to_core_error(err: EwsError) -> CoreError {
         } => CoreError::created_may_stand(&why, invited, wait).with_wait_busy(answer),
         Http { status, message } => match status {
             401 | 403 => CoreError::Authentication(message),
-            404 => CoreError::NotFound(message),
+            // Nothing at the address speaks Exchange just now, so nothing was done: it
+            // names a missing item in the body (`GONE_SOAP_CODES`).
+            404 => CoreError::unreached(format!("EWS HTTP 404: {message}")),
             409 | 412 => CoreError::Conflict(message),
             _ => CoreError::Protocol(format!("EWS HTTP {status}: {message}")),
         },
@@ -3153,6 +3131,42 @@ mod tasks_contacts_delta_tests {
         assert!(!warm.full_resync);
         assert!(warm.changes.is_empty());
         assert_eq!(warm.new_token.as_deref(), Some("TC2"));
+    }
+
+    /// The probe found a change and the read after it failed: the host still
+    /// has the old rows and the old cookie, so the next call finds the change
+    /// again. One that started from the newer cookie would call them current.
+    #[tokio::test]
+    async fn a_read_that_failed_after_the_probe_is_made_up_for() {
+        use mockito::Matcher::Regex;
+        let mut server = Server::new_async().await;
+        let changed = r#"<t:Update><t:Task><t:ItemId Id="T1" ChangeKey="K1"/></t:Task></t:Update>"#;
+        let from_the_hosts = server
+            .mock("POST", "/")
+            .match_body(Regex("<m:SyncState>TC0</m:SyncState>".into()))
+            .with_body(probe_page("TC1", changed))
+            .expect(2)
+            .create_async()
+            .await;
+        let reads = [(500, ""), (200, ONE_TASK_FIND)];
+        for (status, body) in reads {
+            server
+                .mock("POST", "/")
+                .match_body(Regex("<m:FindItem ".into()))
+                .with_status(status)
+                .with_body(body)
+                .expect(1)
+                .create_async()
+                .await;
+        }
+        let adapter = EwsAdapter::new(server.url(), creds());
+        let read = || adapter.get_tasks_delta("TF|TCK", Some("TC0"));
+        read().await.unwrap_err();
+        let made_up = read().await.unwrap();
+        assert!(made_up.full_resync);
+        assert_eq!(made_up.changes.len(), 1);
+        assert_eq!(made_up.new_token.as_deref(), Some("TC1"));
+        from_the_hosts.assert_async().await;
     }
 
     #[tokio::test]
@@ -5486,12 +5500,14 @@ mod sign_in_or_gone_tests {
         for err in errors {
             let label = format!("{err:?}");
             let named = names_sign_in_or_gone(&err);
+            // The address itself is no item that is gone.
+            let address = matches!(err, EwsError::Http { status: 404, .. });
             let core = to_core_error(err);
-            assert_eq!(
-                named,
-                matches!(core, CoreError::Authentication(_) | CoreError::NotFound(_)),
-                "{label} -> {core:?}"
-            );
+            let says = match address {
+                true => core.class() == cal_core::ErrorClass::Unreached,
+                false => matches!(core, CoreError::Authentication(_) | CoreError::NotFound(_)),
+            };
+            assert_eq!(named, says, "{label} -> {core:?}");
         }
     }
 }

@@ -841,6 +841,7 @@ mod tests {
         let now = Utc.with_ymd_and_hms(2026, 6, 1, 12, 0, 0).unwrap();
         Task {
             left_out: Vec::new(),
+            pending: None,
             original_left_in: None,
             assignees: Vec::new(),
             id: id.into(),

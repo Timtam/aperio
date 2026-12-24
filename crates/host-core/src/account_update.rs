@@ -101,7 +101,7 @@ pub fn update_account_values(
         }
     }
     let updated = repo
-        .set_config(&account.id, &config_json)
+        .set_config(&account.id, &config_json, Some(&schema))
         .map_err(|e| AccountSetupError::Config(e.to_string()))?;
 
     let prefs = UserPrefsRepo::new(conn);
@@ -278,6 +278,7 @@ mod tests {
             min: None,
             max: None,
             device_local: false,
+            sync_only: false,
         }
     }
 

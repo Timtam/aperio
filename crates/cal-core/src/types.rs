@@ -958,6 +958,11 @@ pub struct Task {
     /// 2026-12-16). Empty everywhere else. NOT persisted.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub left_out: Vec<LeftOut>,
+    /// Transient read-only: a change of this task has not reached its provider
+    /// ([`crate::operation`]). Set only on the rows a host shows; no provider
+    /// and no store ever holds it, and a save ignores what it is given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending: Option<crate::operation::PendingMark>,
 }
 
 /// A part of a task a provider writes in a request of its own after the task

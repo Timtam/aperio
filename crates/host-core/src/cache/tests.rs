@@ -1,8 +1,8 @@
 //! Unit tests for the external-adapter snapshot cache (CACHE-0).
 
 use super::{
-    insert_event, listing_delta, now_ts, Attempt, CacheStore, Delta, ListingDelta, RefreshCause,
-    RefreshCoordinator, SyncScope,
+    drop_task, insert_event, listing_delta, now_ts, put_task, Attempt, CacheStore, Delta,
+    ListingDelta, RefreshCause, RefreshCoordinator, SyncScope,
 };
 use crate::db::DbHandle;
 use cal_core::event_diff::EventField;
@@ -134,6 +134,7 @@ pub(crate) fn event(id: &str, start_h: u32, end_h: u32) -> Event {
 pub(crate) fn task(id: &str) -> Task {
     Task {
         left_out: Vec::new(),
+        pending: None,
         original_left_in: None,
         assignees: Vec::new(),
         id: id.into(),
@@ -688,17 +689,19 @@ fn tasks_roundtrip_and_delta() {
         .unwrap();
     assert_eq!(store.read_tasks(ACC, LIST).unwrap().len(), 2);
 
-    store
-        .apply_tasks_delta(
-            ACC,
-            LIST,
-            &Delta {
-                changes: vec![task("t3")],
-                deletions: vec!["t1".into()],
-                new_token: Some("tt".into()),
-            },
-        )
-        .unwrap();
+    let delta = Delta {
+        changes: vec![task("t3")],
+        deletions: vec!["t1".into()],
+        new_token: Some("tt".into()),
+    };
+    // One from before a change of this app's is dropped whole.
+    store.invalidate(ACC, SyncScope::Tasks, LIST).unwrap();
+    let now = store.refresh_generation(ACC, SyncScope::Tasks, LIST);
+    let kept = store.apply_tasks_delta_if_current(ACC, LIST, &delta, now - 1);
+    assert_eq!(kept.unwrap(), None);
+    assert_eq!(store.read_tasks(ACC, LIST).unwrap().len(), 2);
+    let kept = store.apply_tasks_delta_if_current(ACC, LIST, &delta, now);
+    assert_eq!(kept.unwrap(), Some(true));
     let ids: Vec<String> = store
         .read_tasks(ACC, LIST)
         .unwrap()
@@ -717,8 +720,15 @@ fn tasks_roundtrip_and_delta() {
     );
 }
 
+/// A provider answered the save of a task with this row.
+fn answered(store: &CacheStore, row: &Task) {
+    store
+        .changing_tasks(ACC, LIST, |tx| put_task(tx, ACC, LIST, row))
+        .unwrap();
+}
+
 #[test]
-fn write_through_task_updates_retained_rows_and_marks_stale() {
+fn a_saved_task_updates_retained_rows_and_marks_stale() {
     let store = setup();
     store
         .replace_list_tasks(ACC, LIST, &[task("t1"), task("t2")])
@@ -729,7 +739,7 @@ fn write_through_task_updates_retained_rows_and_marks_stale() {
     // the pre-write state — and the list is marked stale for reconciling.
     let mut done = task("t1");
     done.status = TaskStatus::Completed;
-    store.write_through_task(ACC, LIST, &done).unwrap();
+    answered(&store, &done);
     let rows = store.read_tasks(ACC, LIST).unwrap();
     let t1 = rows.iter().find(|t| t.id == "t1").unwrap();
     assert_eq!(t1.status, TaskStatus::Completed);
@@ -740,7 +750,9 @@ fn write_through_task_updates_retained_rows_and_marks_stale() {
     assert!(state.last_refreshed_at.is_none(), "must be marked stale");
 
     // Removal write-through drops the row so it can't resurrect.
-    store.write_through_task_removal(ACC, LIST, "t2").unwrap();
+    store
+        .changing_tasks(ACC, LIST, |tx| drop_task(tx, ACC, LIST, "t2"))
+        .unwrap();
     let ids: Vec<String> = store
         .read_tasks(ACC, LIST)
         .unwrap()
@@ -751,7 +763,7 @@ fn write_through_task_updates_retained_rows_and_marks_stale() {
 }
 
 #[test]
-fn write_through_task_dedups_a_rotated_composite_id() {
+fn a_saved_task_replaces_the_row_with_its_former_id() {
     // EWS rotates the ChangeKey suffix of a task's id on every edit, so an
     // update returns `item|ckB` for the row the snapshot holds as `item|ckA`.
     // A plain upsert (keyed on the full id) would leave BOTH — the task would
@@ -765,7 +777,7 @@ fn write_through_task_dedups_a_rotated_composite_id() {
 
     let mut after = task("item|ckB");
     after.status = TaskStatus::Completed;
-    store.write_through_task(ACC, LIST, &after).unwrap();
+    answered(&store, &after);
 
     let rows = store.read_tasks(ACC, LIST).unwrap();
     assert_eq!(rows.len(), 1, "the rotated id must not duplicate the row");
@@ -774,12 +786,12 @@ fn write_through_task_dedups_a_rotated_composite_id() {
 }
 
 #[test]
-fn write_through_task_skips_upsert_on_a_never_warmed_list() {
+fn a_saved_task_is_not_planted_in_a_never_warmed_list() {
     // No snapshot, no rows: the cold fallback live-reads, and planting a
     // lone row here would masquerade as the whole list. The write-through
     // must leave the cache row-less.
     let store = setup();
-    store.write_through_task(ACC, LIST, &task("t1")).unwrap();
+    answered(&store, &task("t1"));
     assert!(store.read_tasks(ACC, LIST).unwrap().is_empty());
 }
 
@@ -965,16 +977,6 @@ fn deleting_account_cascades_cache_rows() {
 }
 
 #[test]
-fn single_task_rows_upsert_and_remove() {
-    let store = setup();
-    store.replace_list_tasks(ACC, LIST, &[task("t1")]).unwrap();
-    store.upsert_task(ACC, LIST, &task("t2")).unwrap();
-    assert_eq!(store.read_tasks(ACC, LIST).unwrap().len(), 2);
-    store.remove_task(ACC, LIST, "t1").unwrap();
-    assert_eq!(store.read_tasks(ACC, LIST).unwrap()[0].id, "t2");
-}
-
-#[test]
 fn invalidate_forces_next_read_cold() {
     let store = setup();
     store
@@ -1074,6 +1076,65 @@ async fn refresh_drops_a_write_whose_fetch_predates_an_invalidate() {
         ["t1"],
         "a refresh whose fetch predates an invalidate must not overwrite the cache",
     );
+}
+
+/// A fake tasks adapter whose delta is always the whole list, with a token.
+struct WholeList;
+
+#[async_trait]
+impl TasksFeature for WholeList {
+    async fn list_task_lists(&self) -> cal_core::Result<Vec<TaskList>> {
+        Ok(vec![])
+    }
+    async fn get_tasks(&self, _: &str) -> cal_core::Result<Vec<Task>> {
+        unreachable!("it has a delta")
+    }
+    async fn get_tasks_delta(
+        &self,
+        _: &str,
+        _: Option<&str>,
+    ) -> cal_core::Result<cal_core::ChangeSet<Task>> {
+        Ok(cal_core::ChangeSet {
+            changes: vec![task("t2")],
+            deletions: Vec::new(),
+            new_token: Some("new".into()),
+            full_resync: true,
+            complete: false,
+            unfetched: Vec::new(),
+        })
+    }
+    async fn create_task(&self, _: &str, _: NewTask) -> cal_core::Result<Task> {
+        unreachable!("not exercised by the refresh path")
+    }
+    async fn update_task(&self, _: Task) -> cal_core::Result<Task> {
+        unreachable!("not exercised by the refresh path")
+    }
+    async fn delete_task(&self, _: &str) -> cal_core::Result<()> {
+        unreachable!("not exercised by the refresh path")
+    }
+}
+
+/// Rows that could not be stored leave the token where it was: ahead of them it
+/// would let the next delta skip what is missing.
+#[tokio::test]
+async fn a_token_is_kept_only_with_its_rows() {
+    for stored in [false, true] {
+        let store = setup();
+        store.replace_list_tasks(ACC, LIST, &[task("t1")]).unwrap();
+        store
+            .set_token(ACC, SyncScope::Tasks, LIST, Some("old"))
+            .unwrap();
+        if !stored {
+            let full = "CREATE TRIGGER full BEFORE INSERT ON cache_tasks
+                        BEGIN SELECT RAISE(ABORT, 'full'); END";
+            store.db.with_conn(|c| c.execute(full, [])).unwrap();
+        }
+        let kept = super::reread_tasks(&store, &WholeList, ACC, LIST).await;
+        assert_eq!(kept.unwrap().is_ok(), stored);
+        let state = store.get_sync_state(ACC, SyncScope::Tasks, LIST).unwrap();
+        let token = if stored { "new" } else { "old" };
+        assert_eq!(state.unwrap().sync_token.as_deref(), Some(token));
+    }
 }
 
 /// A fake tasks adapter that returns a fixed SECTION set from `list_sections`
@@ -1523,6 +1584,49 @@ fn search_finds_cached_external_task_with_status_filter() {
         .search_tasks_fts("diver*", &filters)
         .unwrap()
         .is_empty());
+}
+
+/// A task with a change that waits is found by what it shows, filters included.
+#[test]
+fn a_search_finds_a_task_by_the_change_that_waits() {
+    use cal_core::operation::{PendingMark, TaskChange};
+    let store = setup();
+    let titled = |id: &str, title: &str| Task {
+        title: title.into(),
+        ..task(id)
+    };
+    let rows = [
+        titled("t1", "Bins out"),
+        titled("t2", "Bins in"),
+        titled("t3|v1", "Bins washed"),
+    ];
+    store.replace_list_tasks(ACC, LIST, &rows).unwrap();
+    let mut renamed = rows[0].clone();
+    renamed.title = "Compost, ÜBER the fence".into();
+    let mut done = rows[1].clone();
+    done.status = TaskStatus::Completed;
+    let [first, second, third] = rows;
+    let wait = |change| crate::operations::tests::keep(&store.db, ACC, LIST, change);
+    wait(TaskChange::edit(first, renamed).unwrap());
+    wait(TaskChange::edit(second, done).unwrap());
+    wait(TaskChange::deletion(third));
+    let find = |query: &str, statuses: &[&str]| {
+        let filters = SearchFilters {
+            task_statuses: statuses.iter().map(|s| s.to_string()).collect(),
+            ..Default::default()
+        };
+        let mut hits = store.search_tasks_fts(query, &filters).unwrap();
+        hits.sort_by(|a, b| a.id.cmp(&b.id));
+        hits.into_iter()
+            .map(|hit| (hit.id, hit.pending))
+            .collect::<Vec<_>>()
+    };
+    let not_sent = |id: &str| (id.to_string(), Some(PendingMark::NotSent));
+    let deleting = ("t3|v1".to_string(), Some(PendingMark::Deleting));
+    assert_eq!(find("uber*", &[]), [not_sent("t1")]);
+    assert_eq!(find("bins*", &[]), [not_sent("t2"), deleting.clone()]);
+    assert_eq!(find("bins*", &["completed"]), [not_sent("t2")]);
+    assert_eq!(find("bins*", &["open"]), [deleting]);
 }
 
 // ── Cache-generation auto re-bootstrap (reconcile_cache_generation) ──
@@ -2445,17 +2549,13 @@ fn replace_identical_listings_report_unchanged() {
 fn empty_tasks_delta_reports_unchanged() {
     let store = setup();
     store.replace_list_tasks(ACC, LIST, &[task("t1")]).unwrap();
-    assert!(!store
-        .apply_tasks_delta(
-            ACC,
-            LIST,
-            &Delta {
-                changes: Vec::new(),
-                deletions: Vec::new(),
-                new_token: Some("cursor-9".into()),
-            },
-        )
-        .unwrap());
+    let nothing = Delta {
+        changes: Vec::new(),
+        deletions: Vec::new(),
+        new_token: Some("cursor-9".into()),
+    };
+    let changed = store.apply_tasks_delta_if_current(ACC, LIST, &nothing, 0);
+    assert_eq!(changed.unwrap(), Some(false));
 }
 
 // ── Full-resync preservation of unfetched resources ──────────────────
@@ -2695,6 +2795,65 @@ fn dropping_a_task_list_prunes_tasks_and_sections() {
 
     assert!(store.read_tasks(ACC, LIST).unwrap().is_empty());
     assert!(store.read_sections(ACC, LIST).unwrap().is_empty());
+}
+
+/// The rows of a list go with it, also where the listing before did not name it:
+/// a read that was under way when the list went writes them back.
+#[test]
+fn a_listing_leaves_nothing_of_what_it_does_not_name() {
+    let store = setup();
+    store.replace_task_lists(ACC, &[task_list("kept")]).unwrap();
+    for list in [LIST, "kept"] {
+        store.replace_list_tasks(ACC, list, &[task(list)]).unwrap();
+    }
+    store.replace_task_lists(ACC, &[task_list("kept")]).unwrap();
+    assert!(store.read_tasks(ACC, LIST).unwrap().is_empty());
+    let state = |list: &str| store.get_sync_state(ACC, SyncScope::Tasks, list).unwrap();
+    assert!(state(LIST).is_none());
+    assert_eq!(store.read_tasks(ACC, "kept").unwrap().len(), 1);
+    assert!(state("kept").is_some());
+}
+
+/// What an adapter read is not kept once another one is there, whatever the read
+/// was of.
+#[test]
+fn a_read_of_the_adapter_before_is_not_written() {
+    let store = setup();
+    let generation = |scope, container: &str| store.refresh_generation(ACC, scope, container);
+    let tasks = generation(SyncScope::Tasks, LIST);
+    let events = generation(SyncScope::Events, CAL);
+    let of_another = store.refresh_generation("acc-2", SyncScope::Tasks, LIST);
+    store.adapter_replaced(ACC, false);
+    let kept = store.replace_list_tasks_if_current(ACC, LIST, &[task("t1")], tasks);
+    assert_eq!(kept.unwrap(), None);
+    assert_ne!(generation(SyncScope::Events, CAL), events);
+    assert_eq!(
+        store.refresh_generation("acc-2", SyncScope::Tasks, LIST),
+        of_another
+    );
+    let now = generation(SyncScope::Tasks, LIST);
+    let kept = store.replace_list_tasks_if_current(ACC, LIST, &[task("t1")], now);
+    assert_eq!(kept.unwrap(), Some(true));
+
+    // Nor does it fail for the one there is now.
+    let failed = |generation| {
+        let err = cal_core::Error::Authentication("401".into());
+        let attempt = Attempt::Read { generation };
+        store
+            .mark_failure(ACC, SyncScope::Tasks, LIST, &err, attempt)
+            .unwrap();
+        let state = store.get_sync_state(ACC, SyncScope::Tasks, LIST).unwrap();
+        state.unwrap().last_error.is_some()
+    };
+    store.invalidate(ACC, SyncScope::Tasks, LIST).unwrap();
+    assert!(!failed(tasks));
+    assert!(failed(now), "this app only changed the list meanwhile");
+
+    // The same server's rows stay, another one's do not.
+    store.adapter_replaced(ACC, false);
+    assert_eq!(store.read_tasks(ACC, LIST).unwrap().len(), 1);
+    store.adapter_replaced(ACC, true);
+    assert!(store.read_tasks(ACC, LIST).unwrap().is_empty());
 }
 
 // ── Forced rewrite after a sync-state reset ──────────────────────────
@@ -5002,11 +5161,12 @@ fn the_noted_identity_outlives_a_restart_not_an_edit() {
     assert_eq!(rows, 0, "gone with its account");
 }
 
-/// Every file that reads rows out of the cache, and what for. A change that
-/// waits will be laid over what is SHOWN (DESIGN-write-operations.md §9.5), and
-/// never over what a write is compared with, written from or stored again: a
-/// new reader says here which of them it is.
-const READS_ROWS: [(&str, &str); 13] = [
+/// Every file that reads rows out of the cache, and what for. A task's change
+/// that waits is laid over what is SHOWN (`shown_tasks`, `shown_over`), and
+/// never over what a write is compared with, written from or stored again
+/// (DESIGN-write-operations.md §9.5): a new reader says here which of them it
+/// is.
+const READS_ROWS: [(&str, &str); 15] = [
     ("reads.rs", "shows them"),
     ("birthdays.rs", "shows them"),
     (
@@ -5030,6 +5190,14 @@ const READS_ROWS: [(&str, &str); 13] = [
     ),
     ("invitation_mail.rs", "asks whether the provider may cancel"),
     ("invitation_reply.rs", "finds the meeting a reply is for"),
+    (
+        "operations.rs",
+        "lays what waits over a row, and compares it with what the provider had",
+    ),
+    (
+        "operations/runner.rs",
+        "compares what waits with what the provider has",
+    ),
     ("series_read.rs", "writes the series anew, or sends it"),
     ("tasks.rs", "compares a write with what the provider had"),
 ];
@@ -5046,6 +5214,8 @@ fn only_these_read_rows() {
         "read_event",
         "pick_event",
         "read_tasks",
+        "shown_tasks",
+        "task_row",
         "read_sections",
         "read_contacts",
         "read_series_rows",
@@ -5063,12 +5233,15 @@ fn only_these_read_rows() {
             if path.is_dir() {
                 folders.push(path);
             } else if name.ends_with(".rs") && !name.ends_with("tests.rs") {
-                let code = std::fs::read_to_string(&path).unwrap();
+                // A checkout on Windows may end its lines with CRLF.
+                let code = std::fs::read_to_string(&path).unwrap().replace('\r', "");
                 let code = code.split("#[cfg(test)]\nmod tests {").next().unwrap();
+                let in_a_name = |c: char| c.is_alphanumeric() || c == '_';
                 let reads = |call: &&str| {
-                    code.contains(&format!(".{call}("))
+                    let named = format!("{call}(");
+                    code.match_indices(&named)
+                        .any(|(at, _)| !code[..at].ends_with(in_a_name))
                         || code.contains(&format!("CacheStore::{call}"))
-                        || code.contains(&format!("fn {call}("))
                 };
                 if calls.iter().any(reads) {
                     found.insert(name);

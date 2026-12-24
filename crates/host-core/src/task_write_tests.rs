@@ -12,6 +12,7 @@ use sync_core::DeviceId;
 use tempfile::TempDir;
 
 use super::*;
+use crate::cache::{CacheObserver, CacheRefreshStatus, CacheUpdatedPayload};
 
 const ACC: &str = "acc-x";
 
@@ -21,8 +22,12 @@ struct Provider {
     created: Mutex<Vec<NewTask>>,
     updated: Mutex<Vec<Task>>,
     deleted: Mutex<Vec<String>>,
+    /// The next copy does not get through.
+    create_fails: Mutex<Option<Error>>,
     update: fn() -> cal_core::Result<()>,
     delete: fn() -> cal_core::Result<()>,
+    /// This happens while an update is under way.
+    meanwhile: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl Provider {
@@ -32,10 +37,12 @@ impl Provider {
     ) -> Arc<Self> {
         Arc::new(Self {
             created: Mutex::default(),
+            create_fails: Mutex::default(),
             updated: Mutex::default(),
             deleted: Mutex::default(),
             update,
             delete,
+            meanwhile: Mutex::default(),
         })
     }
 
@@ -54,12 +61,25 @@ impl TasksFeature for Provider {
     }
     async fn create_task(&self, list_id: &str, new: NewTask) -> cal_core::Result<Task> {
         self.created.lock().unwrap().push(new.clone());
+        if let Some(err) = self.create_fails.lock().unwrap().take() {
+            return Err(err);
+        }
         let mut task = task("t-new", list_id);
         task.title = new.title;
         Ok(task)
     }
-    async fn update_task(&self, task: Task) -> cal_core::Result<Task> {
+    /// A repeating task goes on to its next turn as it is completed.
+    async fn update_task(&self, mut task: Task) -> cal_core::Result<Task> {
         self.updated.lock().unwrap().push(task.clone());
+        let happens = self.meanwhile.lock().unwrap().take();
+        if let Some(happens) = happens {
+            happens();
+        }
+        if task.recurrence == Some(weekly()) && task.status == TaskStatus::Completed {
+            task.status = TaskStatus::Open;
+            task.completed_at = None;
+            task.scheduled_date = task.scheduled_date.map(|day| day + chrono::Days::new(7));
+        }
         (self.update)().map(|()| task)
     }
     async fn delete_task(&self, task_id: &str) -> cal_core::Result<()> {
@@ -88,10 +108,19 @@ struct Fixture {
     tmp: TempDir,
     db: DbHandle,
     local: LocalAdapter,
-    registry: AdapterRegistry,
-    cache: CacheStore,
+    registry: Arc<AdapterRegistry>,
+    cache: Arc<CacheStore>,
     log: Arc<EventLogWriter>,
+    operations: Operations,
     heard: Heard,
+}
+
+/// Nobody shows a list here.
+struct NoViews;
+
+impl CacheObserver for NoViews {
+    fn cache_updated(&self, _: &CacheUpdatedPayload) {}
+    fn refresh_status(&self, _: &CacheRefreshStatus) {}
 }
 
 impl Fixture {
@@ -100,11 +129,17 @@ impl Fixture {
         let tmp = TempDir::new().unwrap();
         let db = DbHandle::open(tmp.path().join("test.sqlite")).unwrap();
         let local = LocalAdapter::new(db.shared());
-        let registry = AdapterRegistry::new(
+        let registry = Arc::new(AdapterRegistry::new(
             Arc::new(plugin_core::PluginManager::new("0.1.0")),
             Arc::new(sync_engine::test_support::FakeSecrets::default()),
+        ));
+        let cache = Arc::new(CacheStore::new(db.clone()));
+        let operations = Operations::new(
+            Arc::clone(&registry),
+            Arc::clone(&cache),
+            db.clone(),
+            Arc::new(NoViews),
         );
-        let cache = CacheStore::new(db.clone());
         let log = EventLogWriter::spawn(
             tmp.path().to_path_buf(),
             DeviceId::from_string("device-a".into()),
@@ -116,6 +151,7 @@ impl Fixture {
             registry,
             cache,
             log,
+            operations,
             heard: Heard::default(),
         }
     }
@@ -127,6 +163,7 @@ impl Fixture {
             cache: &self.cache,
             event_log: &self.log,
             db: &self.db,
+            operations: &self.operations,
             notice: &self.heard,
         }
     }
@@ -157,6 +194,13 @@ impl Fixture {
 
     fn heard(&self) -> Vec<String> {
         self.heard.0.lock().unwrap().clone()
+    }
+
+    /// How many changes wait, or say how they ended.
+    fn kept(&self) -> usize {
+        self.db
+            .with_conn(|c| c.query_row("SELECT COUNT(*) FROM write_operations", [], |r| r.get(0)))
+            .unwrap()
     }
 
     /// Everything the sync log holds once it wrote all it was given.
@@ -218,6 +262,22 @@ fn on_demand() -> TaskRecurrence {
     }
 }
 
+/// Save `task` from a surface that does not say what it showed.
+async fn update_task(
+    host: &TaskWriteHost<'_>,
+    task: Task,
+    previous_list_id: Option<String>,
+    may_wait: bool,
+) -> cal_core::Result<Task> {
+    let save = TaskSave {
+        task,
+        before: None,
+        previous_list_id,
+        may_wait,
+    };
+    super::update_task(host, save).await
+}
+
 fn completed(mut task: Task) -> Task {
     task.status = TaskStatus::Completed;
     task.completed_at = Some(chrono::Utc::now());
@@ -238,7 +298,9 @@ async fn a_local_move_that_completes_a_recurring_task_logs_its_next_turn() {
     let mut done = completed(original);
     done.list_id = to.clone();
 
-    let saved = update_task(&f.host(), done, Some(from)).await.unwrap();
+    let saved = update_task(&f.host(), done, Some(from), false)
+        .await
+        .unwrap();
 
     assert_eq!(saved.list_id, to);
     let text = f.logged().await;
@@ -268,7 +330,9 @@ async fn a_local_original_is_logged_deleted_only_where_its_delete_went_through()
         let mut moved = original;
         moved.list_id = "L2".into();
 
-        let saved = update_task(&f.host(), moved, Some(from)).await.unwrap();
+        let saved = update_task(&f.host(), moved, Some(from), false)
+            .await
+            .unwrap();
 
         assert_eq!(saved.id, "t-new");
         assert_eq!(saved.original_left_in, None);
@@ -313,7 +377,7 @@ async fn the_cache_drops_a_moved_original_only_where_its_delete_went_through() {
         moved.list_id = "L2".into();
         let read_before = f.cache.refresh_generation(ACC, SyncScope::Tasks, "L1");
 
-        let saved = update_task(&f.host(), moved, Some("L1".into()))
+        let saved = update_task(&f.host(), moved, Some("L1".into()), false)
             .await
             .unwrap();
 
@@ -350,7 +414,7 @@ async fn an_external_edit_reaches_the_provider_the_cache_and_the_notice() {
     edit.title = "Bins out, both".into();
     edit.recurrence = Some(on_demand());
 
-    let saved = update_task(&f.host(), edit, None).await.unwrap();
+    let saved = update_task(&f.host(), edit, None, false).await.unwrap();
 
     let sent = provider.updated.lock().unwrap()[0].clone();
     assert!(sent.series_id.is_some(), "the spawner dedups on it");
@@ -363,7 +427,7 @@ async fn an_external_edit_reaches_the_provider_the_cache_and_the_notice() {
     let f = Fixture::new();
     let provider = Provider::answering(|| Err(cal_core::Error::Network("reset".into())), || Ok(()));
     f.account(ACC, "caldav", provider, &["L1"]);
-    let err = update_task(&f.host(), task("t-1", "L1"), None)
+    let err = update_task(&f.host(), task("t-1", "L1"), None, false)
         .await
         .unwrap_err();
     assert!(matches!(err, cal_core::Error::Network(_)), "{err:?}");
@@ -386,7 +450,7 @@ async fn the_phone_reminder_store_gets_no_recurrence_step() {
         let mut done = completed(task("t-1", "L1"));
         done.recurrence = Some(weekly());
 
-        update_task(&f.host(), done, None).await.unwrap();
+        update_task(&f.host(), done, None, false).await.unwrap();
 
         assert_eq!(provider.created.lock().unwrap().len(), records, "{kind}");
     }
@@ -405,7 +469,9 @@ async fn a_list_no_adapter_serves_is_not_found() {
     moved.list_id = "L9".into();
 
     for (edit, previous) in [(task("t-1", "L9"), None), (moved, Some(from))] {
-        let err = update_task(&f.host(), edit, previous).await.unwrap_err();
+        let err = update_task(&f.host(), edit, previous, false)
+            .await
+            .unwrap_err();
         match err {
             cal_core::Error::NotFound(message) => {
                 assert_eq!(message, "task list 'L9' is not routable")
@@ -418,4 +484,513 @@ async fn a_list_no_adapter_serves_is_not_found() {
         "nothing moved"
     );
     assert_eq!(f.logged().await, "");
+}
+
+fn busy() -> cal_core::Result<()> {
+    Err(cal_core::Error::provider_busy(
+        BusyDetail::TooManyRequests,
+        cal_core::BusyReach::Account,
+    ))
+}
+
+/// Where the surface can show it, a save and a deletion the provider cannot
+/// take now wait: neither fails, and the scheduling looks again. The phone's
+/// own reminder store is at hand at any time: nothing waits for it. Without
+/// such a surface both fail as ever.
+#[tokio::test]
+async fn a_save_and_a_deletion_wait_where_that_shows() {
+    use cal_core::operation::PendingMark;
+    let device = crate::builtin_adapters::device_calendar_kind();
+    let once = ["written L1", "changed"];
+    for (kind, may_wait) in [("caldav", true), ("caldav", false), (device, true)] {
+        for (delete, mark) in [(false, PendingMark::NotSent), (true, PendingMark::Deleting)] {
+            let f = Fixture::new();
+            f.account(ACC, kind, Provider::answering(busy, busy), &["L1"]);
+            f.cache
+                .replace_list_tasks(ACC, "L1", &[task("t-1", "L1")])
+                .unwrap();
+            let host = f.host();
+            let answer = if delete {
+                super::delete_task(&host, "t-1".into(), Some("L1".into()), may_wait).await
+            } else {
+                let mut edit = task("t-1", "L1");
+                edit.title = "Bins out, both".into();
+                update_task(&host, edit, None, may_wait).await.map(Some)
+            };
+            if may_wait && kind == "caldav" {
+                assert_eq!(answer.unwrap().unwrap().pending, Some(mark));
+                assert_eq!(f.kept(), 1);
+                // The next one meets a provider that said it is busy.
+                assert_eq!(f.heard(), once);
+                super::delete_task(&host, "t-1".into(), Some("L1".into()), true)
+                    .await
+                    .unwrap();
+                assert_eq!(f.kept(), 1);
+                assert_eq!(f.heard()[2..], once);
+            } else {
+                assert!(answer.unwrap_err().is_provider_busy(), "{kind}");
+                assert_eq!(f.kept(), 0);
+                assert_eq!(f.heard(), once);
+            }
+        }
+    }
+}
+
+/// A save that waited behind one whose answer was lost waits on, until the list
+/// says what became of that. The scheduling hears of it.
+#[tokio::test]
+async fn a_save_behind_a_lost_answer_waits_and_says_so() {
+    use cal_core::operation::PendingMark;
+    let f = Fixture::new();
+    let provider = Provider::fine();
+    f.account(ACC, "caldav", provider.clone(), &["L1"]);
+    let rows = [task("t-1", "L1")];
+    f.cache.replace_list_tasks(ACC, "L1", &rows).unwrap();
+    let mut edit = task("t-1", "L1");
+    edit.title = "Bins out, both".into();
+    let host = f.host();
+    let turn = f.operations.turn(ACC, "t-1").await;
+    let (saved, ()) = tokio::join!(update_task(&host, edit, None, true), async {
+        f.operations.did(ACC, "t-1", Turns::lost);
+        drop(turn);
+    });
+    let saved = saved.unwrap();
+    assert_eq!(saved.pending, Some(PendingMark::NotSent));
+    assert_eq!(saved.title, "Bins out, both");
+    assert_eq!(provider.updated.lock().unwrap().len(), 0);
+    assert_eq!(f.heard(), ["written L1", "changed"]);
+}
+
+/// What a row said about its waiting change is no part of the task: it is
+/// neither sent nor kept.
+#[tokio::test]
+async fn the_mark_of_a_waiting_change_is_not_saved() {
+    let f = Fixture::new();
+    let provider = Provider::fine();
+    f.account(ACC, "caldav", provider.clone(), &["L1"]);
+    let mut edit = task("t-1", "L1");
+    edit.pending = Some(cal_core::operation::PendingMark::NotSent);
+
+    let saved = update_task(&f.host(), edit, None, false).await.unwrap();
+
+    assert_eq!(saved.pending, None);
+    assert_eq!(provider.updated.lock().unwrap()[0].pending, None);
+}
+
+/// A deletion that arrived takes the row out of the cache; one that failed has
+/// the list read again; a local one goes to the other devices.
+#[tokio::test]
+async fn a_deletion_reaches_the_cache_the_sync_log_and_the_notice() {
+    let rows = |f: &Fixture| f.cache.read_tasks(ACC, "L1").unwrap().len();
+    for (answer, left) in [(Provider::fine(), 0), (Provider::answering(busy, busy), 1)] {
+        let f = Fixture::new();
+        f.account(ACC, "caldav", answer, &["L1"]);
+        f.cache
+            .replace_list_tasks(ACC, "L1", &[task("t-1", "L1")])
+            .unwrap();
+        let read_before = f.cache.refresh_generation(ACC, SyncScope::Tasks, "L1");
+        let deleted = super::delete_task(&f.host(), "t-1".into(), Some("L1".into()), false).await;
+        assert_eq!(deleted.is_ok(), left == 0);
+        assert_eq!(rows(&f), left);
+        assert!(f.cache.refresh_generation(ACC, SyncScope::Tasks, "L1") > read_before);
+        assert_eq!(f.heard(), ["written L1", "changed"]);
+        assert_eq!(f.logged().await, "");
+    }
+
+    let f = Fixture::new();
+    let list = f.local_list("Home");
+    let local = f.local.create_task_sync(&list, new_task(None)).unwrap();
+    for list in [Some(list), None] {
+        let id = local.id.clone();
+        let deleted = super::delete_task(&f.host(), id, list.clone(), true).await;
+        assert_eq!(deleted.is_ok(), list.is_some(), "deleted once");
+    }
+    assert_eq!(f.heard(), ["changed"]);
+    assert_eq!(f.logged().await.matches("task.deleted").count(), 1);
+}
+
+/// The copy of a moved task is made from what was shown, so what waited for
+/// the original ends with it.
+#[tokio::test]
+async fn a_move_takes_the_waiting_change_along() {
+    let f = Fixture::new();
+    let provider = Provider::answering(busy, || Ok(()));
+    f.account(ACC, "caldav", provider.clone(), &["L1", "L2"]);
+    f.cache
+        .replace_list_tasks(ACC, "L1", &[task("t-1", "L1")])
+        .unwrap();
+    let mut edit = task("t-1", "L1");
+    edit.title = "Bins out, both".into();
+    let mut moved = update_task(&f.host(), edit, None, true).await.unwrap();
+    assert_eq!(f.kept(), 1);
+    moved.list_id = "L2".into();
+
+    update_task(&f.host(), moved, Some("L1".into()), true)
+        .await
+        .unwrap();
+
+    assert_eq!(provider.created.lock().unwrap()[0].title, "Bins out, both");
+    assert_eq!(*provider.deleted.lock().unwrap(), ["t-1"]);
+    assert_eq!(f.kept(), 0);
+}
+
+/// The copy is made once no other change of the original is on its way: what
+/// that one leaves goes along.
+#[tokio::test]
+async fn a_move_waits_for_the_change_on_its_way() {
+    let f = Fixture::new();
+    let provider = Provider::fine();
+    f.account(ACC, "caldav", provider.clone(), &["L1", "L2"]);
+    let turn = f.operations.turn(ACC, "t-1").await;
+    let host = f.host();
+    let moving = update_task(&host, task("t-1", "L2"), Some("L1".into()), false);
+    tokio::pin!(moving);
+    let soon = std::time::Duration::from_millis(50);
+    assert!(tokio::time::timeout(soon, &mut moving).await.is_err());
+    assert_eq!(provider.created.lock().unwrap().len(), 0);
+    drop(turn);
+    moving.await.unwrap();
+    assert_eq!(provider.created.lock().unwrap().len(), 1);
+}
+
+/// Two presses on the box of a repeating task, at a provider without version
+/// tags that goes on to the next turn by itself: one request, one record of the
+/// turn. The second press shows the turn that is next.
+#[tokio::test]
+async fn a_turn_is_completed_once() {
+    let f = Fixture::new();
+    let provider = Provider::fine();
+    f.account(ACC, "vikunja", provider.clone(), &["L1"]);
+    let mut open = task("t-1", "L1");
+    open.recurrence = Some(weekly());
+    let rows = std::slice::from_ref(&open);
+    f.cache.replace_list_tasks(ACC, "L1", rows).unwrap();
+    let host = f.host();
+    let press = || update_task(&host, completed(open.clone()), None, false);
+    let turn = f.operations.turn(ACC, "t-1").await;
+    let (first, second, ()) = tokio::join!(press(), press(), async { drop(turn) });
+    let next = chrono::NaiveDate::from_ymd_opt(2026, 12, 21);
+    assert_eq!(first.unwrap().scheduled_date, next);
+    let shown = second.unwrap();
+    assert_eq!((shown.scheduled_date, shown.status), (next, open.status));
+    let sent = || {
+        let updated = provider.updated.lock().unwrap().len();
+        (updated, provider.created.lock().unwrap().len())
+    };
+    assert_eq!(sent(), (1, 1));
+
+    // From a list that was not read since, too, whether it says so or not.
+    let shown = press().await.unwrap();
+    assert_eq!((shown.scheduled_date, shown.status), (next, open.status));
+    assert_eq!(sent(), (1, 1));
+    let save = TaskSave {
+        task: completed(open.clone()),
+        before: Some(open.clone()),
+        previous_list_id: None,
+        may_wait: false,
+    };
+    super::update_task(&host, save).await.unwrap();
+    assert_eq!(sent(), (1, 1));
+    // The turn that is next is completed as ever.
+    let mut done = completed(open);
+    done.scheduled_date = next;
+    update_task(&host, done, None, false).await.unwrap();
+    assert_eq!(sent(), (2, 2));
+}
+
+/// A refresh brings the next turn while the first press is still under way, and
+/// the second comes from a view that was not drawn again: nothing is sent for it.
+#[tokio::test]
+async fn a_press_from_an_old_view_does_not_reach_the_next_turn() {
+    let f = Fixture::new();
+    f.account(ACC, "vikunja", Provider::fine(), &["L1"]);
+    let mut open = task("t-1", "L1");
+    open.recurrence = Some(weekly());
+    let mut next = open.clone();
+    next.scheduled_date = chrono::NaiveDate::from_ymd_opt(2026, 12, 21);
+    let store = |row: &Task| {
+        let rows = std::slice::from_ref(row);
+        f.cache.replace_list_tasks(ACC, "L1", rows).unwrap();
+    };
+    let press = || {
+        let done = Next::Edit(Box::new(completed(open.clone())));
+        f.operations.outside(ACC, "L1", "t-1", done, None)
+    };
+    store(&open);
+    let first = press();
+    store(&next);
+    let mut second = press();
+    f.operations.saved(ACC, "L1", "t-1", Some(&next), first);
+    let up = f
+        .operations
+        .brought_up(completed(open.clone()), &mut second);
+    assert!(
+        matches!(up, Err(Stopped::Fails(Error::Conflict(_)))),
+        "{up:?}"
+    );
+}
+
+/// A repeat Aperio keeps itself: a refresh that reads the task as done while the
+/// save is under way does not swallow the next turn. One that was done before
+/// gets none.
+#[tokio::test]
+async fn a_refresh_beside_a_check_off_keeps_the_next_turn() {
+    for done_before in [false, true] {
+        let f = Fixture::new();
+        let provider = Provider::fine();
+        f.account(ACC, "vikunja", provider.clone(), &["L1"]);
+        let mut open = task("t-1", "L1");
+        open.recurrence = Some(on_demand());
+        let done = completed(open.clone());
+        let row = if done_before { &done } else { &open };
+        f.cache
+            .replace_list_tasks(ACC, "L1", std::slice::from_ref(row))
+            .unwrap();
+        let (cache, read) = (Arc::clone(&f.cache), done.clone());
+        *provider.meanwhile.lock().unwrap() = Some(Box::new(move || {
+            cache.replace_list_tasks(ACC, "L1", &[read]).unwrap();
+        }));
+        update_task(&f.host(), done, None, false).await.unwrap();
+        let next = provider.created.lock().unwrap().len();
+        assert_eq!(next, usize::from(!done_before));
+    }
+}
+
+/// Somebody else deleted the task already: that is what a deletion wants, and a
+/// move is done. What waited for the task ends with it.
+#[tokio::test]
+async fn a_task_that_is_gone_is_deleted() {
+    let gone = || Err(Error::NotFound("404".into()));
+    for moves in [false, true] {
+        let f = Fixture::new();
+        let provider = Provider::answering(busy, gone);
+        f.account(ACC, "caldav", provider.clone(), &["L1", "L2"]);
+        f.cache
+            .replace_list_tasks(ACC, "L1", &[task("t-1", "L1")])
+            .unwrap();
+        let mut edit = task("t-1", "L1");
+        edit.title = "Bins out, both".into();
+        let mut shown = update_task(&f.host(), edit, None, true).await.unwrap();
+        assert_eq!(f.kept(), 1);
+        if moves {
+            shown.list_id = "L2".into();
+            let copy = update_task(&f.host(), shown, Some("L1".into()), false)
+                .await
+                .unwrap();
+            assert_eq!(copy.original_left_in, None);
+        } else {
+            super::delete_task(&f.host(), "t-1".into(), Some("L1".into()), false)
+                .await
+                .unwrap();
+        }
+        assert_eq!(f.kept(), 0);
+        assert!(f.cache.read_tasks(ACC, "L1").unwrap().is_empty());
+    }
+}
+
+/// Dragged to the list once more while the first drag was under way: there is
+/// one copy.
+#[tokio::test]
+async fn a_task_is_moved_once() {
+    let f = Fixture::new();
+    let provider = Provider::fine();
+    f.account(ACC, "caldav", provider.clone(), &["L1", "L2"]);
+    f.cache
+        .replace_list_tasks(ACC, "L1", &[task("t-1", "L1")])
+        .unwrap();
+    let host = f.host();
+    let turn = f.operations.turn(ACC, "t-1").await;
+    let moving = || update_task(&host, task("t-1", "L2"), Some("L1".into()), false);
+    let (first, second, ()) = tokio::join!(moving(), moving(), async { drop(turn) });
+    assert!(first.is_ok());
+    assert!(matches!(second, Err(Error::NotFound(_))));
+    // Nor by a drag that began before and ends now.
+    assert!(matches!(moving().await, Err(Error::NotFound(_))));
+    assert_eq!(provider.created.lock().unwrap().len(), 1);
+}
+
+/// The same with a task of a local list.
+#[tokio::test]
+async fn a_local_task_is_moved_once() {
+    let f = Fixture::new();
+    let provider = Provider::fine();
+    f.account(ACC, "caldav", provider.clone(), &["L2"]);
+    let from = f.local_list("Home");
+    let mut moved = f.local.create_task_sync(&from, new_task(None)).unwrap();
+    moved.list_id = "L2".into();
+    let host = f.host();
+    let turn = f.operations.turn(LOCAL_ID, &moved.id).await;
+    let moving = || update_task(&host, moved.clone(), Some(from.clone()), false);
+    let (first, second, ()) = tokio::join!(moving(), moving(), async { drop(turn) });
+    assert!(first.is_ok());
+    assert!(matches!(second, Err(Error::NotFound(_))));
+    // Nor by a drag that began before and ends now.
+    assert!(matches!(moving().await, Err(Error::NotFound(_))));
+    assert_eq!(provider.created.lock().unwrap().len(), 1);
+}
+
+/// A subtask that is not moved along, or whose copy does not get through, stays in
+/// the list, on the other devices too. It went with its parent's row before.
+#[tokio::test]
+async fn a_moved_local_task_leaves_its_subtasks() {
+    let f = Fixture::new();
+    let provider = Provider::fine();
+    f.account(ACC, "caldav", provider.clone(), &["L2"]);
+    let from = f.local_list("Home");
+    let made = |title: &str, parent: Option<&Task>| {
+        let mut new = new_task(None);
+        new.title = title.into();
+        new.parent_id = parent.map(|parent| parent.id.clone());
+        f.local.create_task_sync(&from, new).unwrap()
+    };
+    let parent = made("Parent", None);
+    let child = made("Child", Some(&parent));
+    let grandchild = made("Grandchild", Some(&child));
+    let host = f.host();
+    let moving = |task: &Task| {
+        let mut moved = task.clone();
+        moved.list_id = "L2".into();
+        update_task(&host, moved, Some(from.clone()), false)
+    };
+    let stands = |task: &Task| f.local.get_task_by_id(&task.id).unwrap();
+
+    moving(&parent).await.unwrap();
+    assert!(stands(&parent).is_none());
+    assert_eq!(stands(&child).unwrap().parent_id, None);
+    assert_eq!(
+        stands(&grandchild).unwrap().parent_id,
+        Some(child.id.clone())
+    );
+
+    *provider.create_fails.lock().unwrap() = busy().err();
+    assert!(moving(&child).await.is_err());
+    assert!(stands(&child).is_some());
+
+    moving(&child).await.unwrap();
+    // A second drag that began before makes no second copy.
+    assert!(matches!(moving(&child).await, Err(Error::NotFound(_))));
+    assert_eq!(stands(&grandchild).unwrap().parent_id, None);
+    assert_eq!(provider.created.lock().unwrap().len(), 3);
+
+    // The other devices hear of a subtask that stays before its parent goes.
+    let logged = f.logged().await;
+    let at = |what: &str, id: &str| {
+        let line = |line: &&str| line.contains(what) && line.contains(id);
+        logged.lines().position(|l| line(&l)).unwrap()
+    };
+    assert!(at("task.updated", &child.id) < at("task.deleted", &parent.id));
+    assert!(at("task.updated", &grandchild.id) < at("task.deleted", &child.id));
+}
+
+/// Where the first copy may have got through, the second drag makes none; one
+/// that was turned away says nothing.
+#[tokio::test]
+async fn a_local_task_is_not_moved_again_where_a_copy_may_stand() {
+    let lost = Error::Network("timed out".into());
+    for (fails, copies) in [(lost, 1), (busy().unwrap_err(), 2)] {
+        let f = Fixture::new();
+        let provider = Provider::fine();
+        *provider.create_fails.lock().unwrap() = Some(fails);
+        f.account(ACC, "caldav", provider.clone(), &["L2"]);
+        let from = f.local_list("Home");
+        let mut moved = f.local.create_task_sync(&from, new_task(None)).unwrap();
+        moved.list_id = "L2".into();
+        let host = f.host();
+        let turn = f.operations.turn(LOCAL_ID, &moved.id).await;
+        let moving = || update_task(&host, moved.clone(), Some(from.clone()), false);
+        let (first, second, ()) = tokio::join!(moving(), moving(), async { drop(turn) });
+        assert!(first.is_err());
+        match copies {
+            1 => assert!(matches!(second, Err(Error::Conflict(_))), "{second:?}"),
+            _ => assert!(second.is_ok(), "{second:?}"),
+        }
+        assert_eq!(provider.created.lock().unwrap().len(), copies);
+        let stands = f.local.get_task_by_id(&moved.id).unwrap().is_some();
+        assert_eq!(stands, copies == 1);
+    }
+}
+
+/// The same with a task of an account, and where its original could not be
+/// deleted: it stands in both lists then.
+#[tokio::test]
+async fn a_task_is_not_moved_again_where_a_copy_may_stand() {
+    let lost = Error::Network("timed out".into());
+    let fine: fn() -> cal_core::Result<()> = || Ok(());
+    for (fails, delete, copies) in [
+        (Some(lost), fine, 1),
+        (busy().err(), fine, 2),
+        (None, busy as fn() -> cal_core::Result<()>, 1),
+    ] {
+        let f = Fixture::new();
+        let provider = Provider::answering(|| Ok(()), delete);
+        let copied = fails.is_none();
+        *provider.create_fails.lock().unwrap() = fails;
+        f.account(ACC, "caldav", provider.clone(), &["L1", "L2"]);
+        let rows = [task("t-1", "L1")];
+        f.cache.replace_list_tasks(ACC, "L1", &rows).unwrap();
+        let host = f.host();
+        let turn = f.operations.turn(ACC, "t-1").await;
+        let moving = || update_task(&host, task("t-1", "L2"), Some("L1".into()), false);
+        let (first, second, ()) = tokio::join!(moving(), moving(), async { drop(turn) });
+        assert_eq!(first.is_ok(), copied);
+        match copies {
+            1 => assert!(matches!(second, Err(Error::Conflict(_))), "{second:?}"),
+            _ => assert!(second.is_ok(), "{second:?}"),
+        }
+        assert_eq!(provider.created.lock().unwrap().len(), copies);
+    }
+}
+
+/// What you do to a local task while it goes to a provider is not lost without a
+/// word: the task is gone from here by then.
+#[tokio::test]
+async fn a_local_task_that_is_being_moved_takes_no_change() {
+    let f = Fixture::new();
+    let provider = Provider::fine();
+    f.account(ACC, "caldav", provider.clone(), &["L2"]);
+    let from = f.local_list("Home");
+    let edit = f.local.create_task_sync(&from, new_task(None)).unwrap();
+    let mut moved = edit.clone();
+    moved.list_id = "L2".into();
+    let host = f.host();
+    let turn = f.operations.turn(LOCAL_ID, &moved.id).await;
+    let (moving, edited, deleted, ()) = tokio::join!(
+        update_task(&host, moved.clone(), Some(from.clone()), false),
+        update_task(&host, completed(edit), None, true),
+        super::delete_task(&host, moved.id.clone(), Some(from.clone()), true),
+        async { drop(turn) },
+    );
+    assert!(moving.is_ok());
+    assert!(matches!(edited, Err(Error::NotFound(_))), "{edited:?}");
+    assert!(matches!(deleted, Err(Error::NotFound(_))), "{deleted:?}");
+    assert_eq!(f.logged().await.matches("task.deleted").count(), 1);
+}
+
+/// Deleted while it goes to another list or after, from a view that still shows it
+/// here, a task stands there: that is said.
+#[tokio::test]
+async fn a_deletion_during_a_move_says_the_task_is_elsewhere() {
+    for may_wait in [false, true] {
+        let f = Fixture::new();
+        let provider = Provider::answering(|| Ok(()), || Err(Error::NotFound("404".into())));
+        f.account(ACC, "caldav", provider.clone(), &["L1", "L2"]);
+        f.cache
+            .replace_list_tasks(ACC, "L1", &[task("t-1", "L1")])
+            .unwrap();
+        let mut moved = task("t-1", "L1");
+        moved.list_id = "L2".into();
+        let host = f.host();
+        let turn = f.operations.turn(ACC, "t-1").await;
+        let (moving, deleted, ()) = tokio::join!(
+            update_task(&host, moved, Some("L1".into()), false),
+            super::delete_task(&host, "t-1".into(), Some("L1".into()), may_wait),
+            async { drop(turn) },
+        );
+        assert!(moving.is_ok());
+        assert!(matches!(deleted, Err(Error::NotFound(_))), "{deleted:?}");
+        assert_eq!(*provider.deleted.lock().unwrap(), ["t-1"], "the move's own");
+        let late = super::delete_task(&host, "t-1".into(), Some("L1".into()), may_wait).await;
+        assert!(matches!(late, Err(Error::NotFound(_))), "{late:?}");
+        assert_eq!(f.kept(), 0);
+    }
 }

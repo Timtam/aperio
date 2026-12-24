@@ -22,8 +22,11 @@ use rusqlite::{params, OptionalExtension};
 use sync_engine::whitelist::{is_synced_key, SYNC_WHITELIST};
 use sync_engine::{NewConflict, RowClock, RowWrite, SnapshotAccount, StoreError, SyncStore};
 
+use crate::account_setup::declared_schema;
+use crate::accounts::forget_another;
 use crate::conflicts::ConflictsRepo;
 use crate::db::SharedConn;
+use crate::operations::give_up_account;
 use crate::remote_plugins::RemotePluginsRepo;
 use crate::user_prefs::UserPrefsRepo;
 
@@ -208,28 +211,34 @@ impl SyncStore for DesktopSyncStore {
         if account.id == "local" || !self.travels(&account.adapter_kind) {
             return Ok(());
         }
+        let plugins = self.plugins.as_deref();
+        let schema = plugins.and_then(|plugins| declared_schema(plugins, &account.adapter_kind));
         let conn = self.db.lock().expect("db mutex poisoned");
-        conn.execute(
-            "INSERT INTO accounts
-                (id, adapter_kind, display_name, config_json,
-                 created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?)
-             ON CONFLICT(id) DO UPDATE SET
-                adapter_kind = excluded.adapter_kind,
-                display_name = excluded.display_name,
-                config_json  = excluded.config_json,
-                updated_at   = excluded.updated_at",
-            params![
-                account.id,
-                account.adapter_kind,
-                account.display_name,
-                account.config_json,
-                account.created_at,
-                account.updated_at,
-            ],
-        )
-        .map_err(|err| StoreError::Backend(format!("upsert account: {err}")))?;
-        Ok(())
+        let stored = || -> rusqlite::Result<()> {
+            let tx = conn.unchecked_transaction()?;
+            forget_another(&tx, &account.id, &account.config_json, schema.as_ref())?;
+            tx.execute(
+                "INSERT INTO accounts
+                    (id, adapter_kind, display_name, config_json,
+                     created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?)
+                 ON CONFLICT(id) DO UPDATE SET
+                    adapter_kind = excluded.adapter_kind,
+                    display_name = excluded.display_name,
+                    config_json  = excluded.config_json,
+                    updated_at   = excluded.updated_at",
+                params![
+                    account.id,
+                    account.adapter_kind,
+                    account.display_name,
+                    account.config_json,
+                    account.created_at,
+                    account.updated_at,
+                ],
+            )?;
+            tx.commit()
+        };
+        stored().map_err(|err| StoreError::Backend(format!("upsert account: {err}")))
     }
 
     fn e2e_enabled(&self) -> bool {
@@ -449,9 +458,13 @@ impl SyncStore for DesktopSyncStore {
             return Ok(());
         }
         let conn = self.db.lock().expect("db mutex poisoned");
-        conn.execute("DELETE FROM accounts WHERE id = ?", params![id])
-            .map_err(|err| StoreError::Backend(format!("delete_account: {err}")))?;
-        Ok(())
+        let gone = || -> rusqlite::Result<()> {
+            let tx = conn.unchecked_transaction()?;
+            give_up_account(&tx, id)?;
+            tx.execute("DELETE FROM accounts WHERE id = ?", params![id])?;
+            tx.commit()
+        };
+        gone().map_err(|err| StoreError::Backend(format!("delete_account: {err}")))
     }
 
     fn upsert_remote_plugin(

@@ -285,6 +285,7 @@ pub(crate) fn to_core_error(err: VikunjaError) -> CoreError {
             409 => CoreError::Conflict(message),
             _ => CoreError::Protocol(format!("Vikunja HTTP {status}: {message}")),
         },
+        NoRoute(m) => CoreError::unreached(format!("Vikunja HTTP 404: {m}")),
         Protocol(m) => CoreError::Protocol(m),
         Config(m) => CoreError::InvalidInput(m),
         Refused { refusal, detail } => {

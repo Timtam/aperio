@@ -76,8 +76,8 @@ use cal_core::{
 use crate::api::EwsClient;
 use crate::error::{EwsError, EwsResult};
 use crate::mapping::{
-    parse_first_item_id, rrule_to_ews_recurrence, split_calendar_id, EwsRecurrence,
-    RecurrenceWalker,
+    parse_ews_recurrence, parse_first_item_id, rrule_to_ews_recurrence, split_calendar_id,
+    EwsRecurrence, RecurrenceWalker,
 };
 use crate::soap::{delete_task_item, escape_xml};
 
@@ -158,8 +158,65 @@ pub async fn update_task(client: &EwsClient, task: &Task) -> EwsResult<Task> {
         etag: item_ref.change_key,
         updated_at: Utc::now(),
         // resurface_date / series_id inherit from `task` via the spread.
-        ..task.clone()
+        ..as_read_back(task)
     })
+}
+
+/// `task`, just written, as the next read gives it ([`to_task`]): whole days, the
+/// repeat as Exchange spells it, and without what an Exchange task does not
+/// carry. The host keeps the answer as the server's copy,
+/// and would take what goes missing at the next read for somebody else's change.
+fn as_read_back(task: &Task) -> Task {
+    let reminder = match task_reminder(&task.reminders) {
+        TaskReminder::At(at) => Some(cal_core::ReminderKind::Absolute { at }),
+        TaskReminder::AtDue => Some(cal_core::ReminderKind::Relative { minutes_before: 0 }),
+        TaskReminder::Off => None,
+    };
+    let reminder = reminder.map(|kind| cal_core::Reminder { kind, sound: None });
+    Task {
+        scheduled_time: None,
+        scheduled_end_time: None,
+        deadline_time: None,
+        recurrence: task
+            .recurrence
+            .as_ref()
+            .map(|rec| recurrence_read_back(rec, recurrence_start(task)).unwrap_or(rec.clone())),
+        parent_id: None,
+        section_id: None,
+        color_label: None,
+        reminders: reminder.into_iter().collect(),
+        sound: None,
+        assignees: Vec::new(),
+        ..task.clone()
+    }
+}
+
+/// `rec`, written from `start` on, as the next read gives it: with the day it
+/// falls on, and every year where it was every other one. `None` where it is not
+/// written as a pattern of Exchange's.
+fn recurrence_read_back(
+    rec: &cal_core::TaskRecurrence,
+    start: DateTime<Utc>,
+) -> Option<cal_core::TaskRecurrence> {
+    if recurrence_needs_extras(rec) {
+        return None;
+    }
+    let written = parse_ews_recurrence(&ews_recurrence_xml(rec, start)?).ok()?;
+    rrule_to_task_recurrence(&written.to_rrule())
+}
+
+/// The day `task`'s repeat counts from.
+fn recurrence_start(task: &Task) -> DateTime<Utc> {
+    first_day(
+        combine_date_time(task.scheduled_date, task.scheduled_time),
+        combine_date_time(task.deadline_date, task.deadline_time),
+    )
+}
+
+/// The start a repeat is written with: Exchange needs one inside its range. A
+/// task without a start counts from its deadline, one without either from now.
+fn first_day(scheduled: Option<DateTime<Utc>>, deadline: Option<DateTime<Utc>>) -> DateTime<Utc> {
+    scheduled.or(deadline).unwrap_or_else(Utc::now)
 }
 
 /// Delete a task. A task's `DeleteItem` REQUIRES the `AffectedTaskOccurrences`
@@ -853,6 +910,7 @@ pub fn to_task(item: ParsedTask, list_id: &str) -> EwsResult<Task> {
 
     Ok(Task {
         left_out: Vec::new(),
+        pending: None,
         original_left_in: None,
         assignees: Vec::new(),
         id,
@@ -965,9 +1023,10 @@ pub fn new_task_to_task_item_xml(task: &NewTask) -> String {
         .as_ref()
         .filter(|r| !recurrence_needs_extras(r))
     {
-        let start = combine_date_time(task.scheduled_date, task.scheduled_time)
-            .or_else(|| combine_date_time(task.deadline_date, task.deadline_time))
-            .unwrap_or_else(Utc::now);
+        let start = first_day(
+            combine_date_time(task.scheduled_date, task.scheduled_time),
+            combine_date_time(task.deadline_date, task.deadline_time),
+        );
         if let Some(rec_xml) = ews_recurrence_xml(rec, start) {
             out.push_str("          ");
             out.push_str(&rec_xml);
@@ -1098,10 +1157,7 @@ pub fn task_to_update_field_xml(task: &Task) -> (String, String) {
         .filter(|r| !recurrence_needs_extras(r))
     {
         Some(rec) => {
-            let start = combine_date_time(task.scheduled_date, task.scheduled_time)
-                .or_else(|| combine_date_time(task.deadline_date, task.deadline_time))
-                .unwrap_or_else(Utc::now);
-            if let Some(rec_xml) = ews_recurrence_xml(rec, start) {
+            if let Some(rec_xml) = ews_recurrence_xml(rec, recurrence_start(task)) {
                 set.push_str(&format!(
                     "            <t:SetItemField>\n              <t:FieldURI FieldURI=\"task:Recurrence\"/>\n              <t:Task>\n                {rec_xml}\n              </t:Task>\n            </t:SetItemField>\n",
                 ));
@@ -1319,6 +1375,7 @@ fn build_task_from_new(
     let now = Utc::now();
     Task {
         left_out: Vec::new(),
+        pending: None,
         original_left_in: None,
         assignees: Vec::new(),
         id: encode_task_id(item_id, change_key.as_deref()),
@@ -1859,6 +1916,7 @@ mod tests {
     fn update_task_xml_deletes_cleared_fields() {
         let task = Task {
             left_out: Vec::new(),
+            pending: None,
             original_left_in: None,
             assignees: Vec::new(),
             id: "TID|TCK".into(),
@@ -2086,6 +2144,7 @@ mod tests {
             .await;
         let starting = Task {
             left_out: Vec::new(),
+            pending: None,
             original_left_in: None,
             assignees: Vec::new(),
             id: "TID|TCK-V1".into(),
@@ -2102,10 +2161,15 @@ mod tests {
             deadline_date: None,
             deadline_time: None,
             recurrence: None,
-            parent_id: None,
-            section_id: None,
+            parent_id: Some("PARENT".into()),
+            section_id: Some("5".into()),
             color_label: None,
-            reminders: Vec::new(),
+            reminders: [10, 0]
+                .map(|minutes_before| cal_core::Reminder {
+                    kind: cal_core::ReminderKind::Relative { minutes_before },
+                    sound: None,
+                })
+                .to_vec(),
             sound: None,
             created_at: Utc::now(),
             updated_at: Utc::now(),
@@ -2117,6 +2181,65 @@ mod tests {
         let updated = update_task(&client_for(&server), &starting).await.unwrap();
         assert_eq!(updated.id, "TID|TCK-V2");
         assert_eq!(updated.etag.as_deref(), Some("TCK-V2"));
+        // The answer is the task as the next read gives it: with the one reminder
+        // an Exchange task has, and without what it has no place for.
+        assert_eq!(updated.reminders, starting.reminders[1..]);
+        assert_eq!((updated.parent_id, updated.section_id), (None, None));
+    }
+
+    /// The host compares the answer to a save with the next read: Exchange keeps
+    /// whole days, and spells out the day a repeat falls on.
+    #[test]
+    fn a_save_answers_with_the_days_and_the_repeat_exchange_keeps() {
+        use cal_core::{RecurrenceEnd, RecurrenceFrequency, RecurrencePlacement, TaskRecurrence};
+        let new = sample_new_task();
+        let saved = |rec: &TaskRecurrence| {
+            let task = Task {
+                scheduled_date: NaiveDate::from_ymd_opt(2026, 5, 21),
+                scheduled_time: NaiveTime::from_hms_opt(14, 30, 0),
+                deadline_date: NaiveDate::from_ymd_opt(2026, 5, 22),
+                deadline_time: NaiveTime::from_hms_opt(9, 0, 0),
+                recurrence: Some(rec.clone()),
+                ..build_task_from_new(&new, "LIST", "TID", None)
+            };
+            let answer = as_read_back(&task);
+            assert_eq!(answer.scheduled_date, task.scheduled_date);
+            assert_eq!(answer.deadline_date, task.deadline_date);
+            assert_eq!((answer.scheduled_time, answer.deadline_time), (None, None));
+            answer.recurrence.unwrap()
+        };
+        let plain = TaskRecurrence {
+            frequency: RecurrenceFrequency::Weekly,
+            interval: 2,
+            day_of_week: None,
+            day_of_month: None,
+            end: Some(RecurrenceEnd::After { occurrences: 4 }),
+            anchor: Default::default(),
+            placement: Default::default(),
+            fixed_dates: None,
+        };
+        let thursdays = TaskRecurrence {
+            day_of_week: Some(vec![cal_core::Weekday::Thursday]),
+            ..plain.clone()
+        };
+        assert_eq!(saved(&plain), thursdays);
+        assert_eq!(saved(&thursdays), thursdays);
+        let yearly = TaskRecurrence {
+            frequency: RecurrenceFrequency::Yearly,
+            ..plain.clone()
+        };
+        let every_year = TaskRecurrence {
+            interval: 1,
+            day_of_month: Some(21),
+            ..yearly.clone()
+        };
+        assert_eq!(saved(&yearly), every_year);
+        // This one Exchange does not repeat itself: it rides along as it is.
+        let backlog = TaskRecurrence {
+            placement: RecurrencePlacement::Backlog,
+            ..plain
+        };
+        assert_eq!(saved(&backlog), backlog);
     }
 
     #[tokio::test]

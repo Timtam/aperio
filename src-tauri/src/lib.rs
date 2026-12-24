@@ -34,11 +34,13 @@ pub use host_core::{
 };
 
 use adapter_local::LocalAdapter;
+use commands::cache_swr::TauriCacheObserver;
 use contact_sync::ContactSync;
 // The sync-engine assembly (writer / applier / snapshot / compactor /
 // orchestrator) is now built by host_core::sync::build_orchestrator; lib.rs
 // only names the desktop-side SyncScheduler.
 use event_log::SyncScheduler;
+use host_core::operations::Operations;
 use registry::AdapterRegistry;
 use reminders::ReminderScheduler;
 use std::sync::Arc;
@@ -258,9 +260,12 @@ pub fn run() {
     // them via Tauri's State. Both handles point at the same
     // registry instance.
     let registry_for_scheduler = Arc::clone(&registry);
+    let registry_for_operations = Arc::clone(&registry);
     // The scheduler also reads the external-contacts snapshot cache to
     // synthesise birthday-calendar reminders — same Arc-sharing pattern.
     let cache_for_scheduler = Arc::clone(&cache_store);
+    let cache_for_operations = Arc::clone(&cache_store);
+    let db_for_operations = db.clone();
     // Phase 10j: the contacts' status ("last synced") for the contact
     // sync, which the cache refresher's passes run.
     let db_for_contact_sync = db.shared();
@@ -738,6 +743,16 @@ pub fn run() {
                 app.handle().clone(),
             );
             app.manage(scheduler);
+
+            // The changes that wait for their provider on this device.
+            app.manage(Arc::new(Operations::new(
+                Arc::clone(&registry_for_operations),
+                Arc::clone(&cache_for_operations),
+                db_for_operations.clone(),
+                Arc::new(TauriCacheObserver {
+                    app: app.handle().clone(),
+                }),
+            )));
 
             // CACHE-3: external-cache warm/periodic refresher. Runs a
             // wide-window warm pass shortly after boot and on a

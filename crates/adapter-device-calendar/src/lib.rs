@@ -659,6 +659,7 @@ fn map_reminder(d: DeviceReminder) -> Result<Task> {
     };
     Ok(Task {
         left_out: Vec::new(),
+        pending: None,
         original_left_in: None,
         id: d.id,
         list_id: d.list_id,

@@ -58,9 +58,9 @@ reads it to discover the plugin before loading any code.
 
 Optional per-capability objects refine what the UI offers. Most flags default
 permissively when absent, so you only set what differs. A few are opted into
-instead (`task_span`, `reminders.after_start`, `reminders.before_end`): they
-default to `false`, because
-claiming them wrongly costs more than missing them.
+instead (`task_span`, `one_task_date`, `reminders.after_start`,
+`reminders.before_end`): they default to `false`, because claiming them
+wrongly costs more than missing them.
 
 ### `tasks`
 
@@ -73,6 +73,7 @@ claiming them wrongly costs more than missing them.
 | `move_between_projects` | A task can move to a different list. |
 | `task_span` | The source can store the END of a task's planned block, so a task can occupy a span in the calendar. Default `false` — opted into, because only the local store, CalDAV (`DURATION`), Vikunja (`end_date`) and Todoist (`duration`) have anywhere to put one. |
 | `task_time_of_day` | The source stores a TIME on a task's dates, not just the day. Default `true`. Set `false` where the backend keeps whole days and drops anything finer without complaining (Google Tasks, Exchange) — the editor then leaves the time control out instead of losing the value on the round trip. |
+| `one_task_date` | The source has ONE date per task, so a deadline comes back as the planned day (Google Tasks). Default `false`. A change that waits to be sent is then kept the way the source will give it back. |
 | `create_lists` / `delete_lists` | The adapter can create/delete task lists at the source. |
 | `manageable` | The adapter supports managing list membership/sharing (shows the "manage members" UI). |
 | `member_add_by` | How members are added when `manageable`: `"search"` (directory search, e.g. Vikunja) or `"email"` (raw-email invite, e.g. Todoist). |
@@ -317,6 +318,7 @@ out of the account row, and hands your plugin back the init config it asked for.
 | `options` | The choices, for `kind: "choice"`. Each is `{ "value", "label" }` with an optional `label_key`. Rejected on any other kind. |
 | `min` / `max` | Accepted range, for `kind: "number"`. Rejected on any other kind. |
 | `device_local` | Whether this value stays on the machine that entered it. See below. |
+| `sync_only` | Whether this value matters only where the account is the place Aperio's own data is stored, such as a folder name. When another setting changes, Aperio takes the account for another one: it drops what it has cached and asks about the changes that still wait. Secrets, the OAuth client, `device_local` values and an optional value left empty or at its default never count, so a value that decides which data the account shows must not be `device_local`. |
 
 ### Kinds
 

@@ -281,6 +281,7 @@ impl LocalAdapter {
 
         Ok(Task {
             left_out: Vec::new(),
+            pending: None,
             original_left_in: None,
             assignees: Vec::new(),
             id,
@@ -449,6 +450,38 @@ impl LocalAdapter {
             )));
         }
         Ok(())
+    }
+
+    /// Delete a task whose copy stands in another account by now. A plain
+    /// deletion takes the subtasks along; here they are moved one by one, and
+    /// what of them has not been moved, or cannot be, stays in the list as tasks
+    /// of its own. Returns those as they are then: the caller MUST emit a
+    /// `task.updated` sync event for each before the one of the deletion, or
+    /// that takes them along on every other device.
+    pub fn delete_moved_task_sync(&self, task_id: &str) -> cal_core::Result<Vec<Task>> {
+        let left: Vec<String> = {
+            let mut conn = self.db().lock().expect("db mutex poisoned");
+            let tx = conn.transaction().map_err(map_sql_err)?;
+            let left = tx
+                .prepare("UPDATE tasks SET parent_id = NULL, updated_at = ? WHERE parent_id = ? RETURNING id")
+                .and_then(|mut stmt| {
+                    stmt.query_map(params![fmt_utc(&Utc::now()), task_id], |row| row.get(0))?
+                        .collect()
+                })
+                .map_err(map_sql_err)?;
+            let gone = tx
+                .execute("DELETE FROM tasks WHERE id = ?", params![task_id])
+                .map_err(map_sql_err)?;
+            if gone == 0 {
+                return Err(cal_core::Error::NotFound(format!(
+                    "task '{task_id}' not found"
+                )));
+            }
+            tx.commit().map_err(map_sql_err)?;
+            left
+        };
+        let read = |id: &String| self.get_task_by_id(id).transpose();
+        left.iter().filter_map(read).collect()
     }
 
     /// Synchronous task-list listing — the implementation behind the async
@@ -978,6 +1011,7 @@ pub(crate) fn row_to_task(row: &rusqlite::Row<'_>) -> cal_core::Result<Task> {
 
     Ok(Task {
         left_out: Vec::new(),
+        pending: None,
         original_left_in: None,
         assignees: Vec::new(),
         id,

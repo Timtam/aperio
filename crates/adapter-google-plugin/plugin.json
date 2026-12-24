@@ -27,6 +27,7 @@
   },
   "tasks": {
     "task_time_of_day": false,
+    "one_task_date": true,
     "subtasks": true,
     "max_subtask_depth": 1,
     "task_recurrence": false,
@@ -60,7 +61,8 @@
         "label_key": "account.folder_name.label",
         "hint_key": "account.folder_name.hint",
         "required": false,
-        "default": "Aperio"
+        "default": "Aperio",
+        "sync_only": true
       }
     ],
     "oauth": {

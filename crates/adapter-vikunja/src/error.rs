@@ -62,6 +62,11 @@ pub enum VikunjaError {
     #[error("the bucket is full: {0}")]
     BucketFull(String),
 
+    /// A 404 that is not Vikunja's own, which is an object: the proxy in front of
+    /// a server that restarts. The request never got to Vikunja.
+    #[error("nothing answers at this address (HTTP 404): {0}")]
+    NoRoute(String),
+
     /// A save of several requests failed after an earlier one had landed
     /// (decision 277): the change stands in part. `step` names the request
     /// that failed, a word for the log; `cause` is why. Mapped through
@@ -89,6 +94,7 @@ impl VikunjaError {
             VikunjaError::Busy { .. }
                 | VikunjaError::Network(_)
                 | VikunjaError::Unreached(_)
+                | VikunjaError::NoRoute(_)
                 | VikunjaError::Http {
                     status: 502..=504,
                     ..

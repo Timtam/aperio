@@ -352,6 +352,17 @@ pub struct TaskCapabilities {
     /// word rather than credited with a field it would silently drop.
     #[serde(default)]
     pub task_span: bool,
+    /// The source keeps ONE date per task: a deadline is stored as the planned
+    /// day and comes back as that. Google Tasks has a single `due` for both.
+    ///
+    /// A change that waits is kept the way the source will give it back
+    /// (`cal_core::task_diff::on_one_date`). Kept as a deadline, it would be
+    /// laid over the planned day the source shows, which then wins, and your
+    /// date would be lost without a word.
+    ///
+    /// Defaults `false`: every other source has a place for each of the two.
+    #[serde(default)]
+    pub one_task_date: bool,
     /// The adapter can create new task lists (projects) at the source.
     /// Defaults `false` — an adapter opts in once it implements
     /// `TasksFeature::create_task_list`; the UI gates its "new list in
@@ -407,6 +418,7 @@ impl Default for TaskCapabilities {
             reschedule_single_occurrence: true,
             task_time_of_day: true,
             task_span: false,
+            one_task_date: false,
             create_lists: false,
             delete_lists: false,
             manageable: false,

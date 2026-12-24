@@ -415,6 +415,7 @@ mod tests {
     fn template(recurrence: TaskRecurrence, completed: NaiveDate) -> Task {
         Task {
             left_out: Vec::new(),
+            pending: None,
             original_left_in: None,
             assignees: Vec::new(),
             id: "t".into(),

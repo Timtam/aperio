@@ -456,6 +456,25 @@ async fn an_events_colour_is_the_providers_before_the_one_given_here() {
     assert_eq!(alone.color_label.as_ref(), Some(&travel));
 }
 
+/// A task whose change waits is shown as you saved it, and says so.
+#[tokio::test]
+async fn a_list_shows_the_change_that_waits() {
+    use cal_core::operation::{PendingMark, TaskChange};
+    let f = Fixture::new("caldav", Provider::default());
+    f.registry.note_task_list_route(LIST, ACC);
+    let rows = [task("t1"), task("t2")];
+    f.cache.replace_list_tasks(ACC, LIST, &rows).unwrap();
+    let mut done = rows[0].clone();
+    done.status = cal_core::TaskStatus::Completed;
+    let change = TaskChange::edit(rows[0].clone(), done.clone()).unwrap();
+    crate::operations::tests::keep(&f.db, ACC, LIST, change);
+
+    let shown = f.reads().tasks(LIST).await.unwrap();
+
+    done.pending = Some(PendingMark::NotSent);
+    assert_eq!(shown, [done, rows[1].clone()]);
+}
+
 /// A hit opens in the editor, and what the editor shows is saved: one without
 /// its colour would lose it at the provider.
 #[tokio::test]

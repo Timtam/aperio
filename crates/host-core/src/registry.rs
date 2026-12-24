@@ -40,7 +40,7 @@
 //! bundled/` build step lands in a later phase.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 use cal_core::{CalendarFeature, ContactsFeature, TasksFeature};
 use plugin_core::shim::{FfiCalendarAdapter, FfiContactsAdapter, FfiTasksAdapter, FfiVcAdapter};
@@ -51,7 +51,9 @@ use tracing::warn;
 use vc_core::VcAdapter;
 
 use crate::account_gate::AccountGates;
+use crate::account_setup::settings_digest;
 use crate::accounts::{Account, AccountsRepo, AdapterKind, LOCAL_ACCOUNT_ID};
+use crate::cache::CacheStore;
 use crate::gate_observer::{ObservedCalendar, ObservedContacts, ObservedTasks, ObservedVc};
 
 /// Account-id used for the implicit local adapter. Mirrors the value
@@ -141,7 +143,14 @@ pub struct AdapterRegistry {
     /// row update only, and without this the live adapter kept running the
     /// old server URL until the next app start. A mismatch triggers a rebuild
     /// for exactly that account.
-    registered_config: Mutex<HashMap<String, String>>,
+    registered_config: Mutex<HashMap<String, Registered>>,
+    /// The accounts whose adapter went because it did not open with their new
+    /// settings, until [`Self::unregister_removed`] tells the host.
+    lost_adapter: Mutex<HashSet<String>>,
+    /// Hears of every adapter that goes or is replaced, so that what it is still
+    /// reading is not kept ([`CacheStore::adapter_replaced`]). Set by the
+    /// refresher, which is given both.
+    cache: OnceLock<Arc<CacheStore>>,
     /// Loaded plugins keyed by their canonical id. Every
     /// `register_*` fn pulls the matching plugin out of here +
     /// opens a fresh per-account instance against it. Empty on
@@ -198,6 +207,14 @@ pub struct AdapterRegistry {
     /// [`Self::register_host_adapter`]) asks no provider and goes in as it
     /// is.
     gates: Option<AccountGates>,
+}
+
+/// What an adapter was registered with.
+struct Registered {
+    /// The account's `config_json`.
+    config: String,
+    /// Which server and user that names ([`settings_digest`]).
+    digest: String,
 }
 
 impl AdapterRegistry {
@@ -333,6 +350,8 @@ impl AdapterRegistry {
             routes: Mutex::new(Routes::default()),
             unregisterable: Mutex::new(HashSet::new()),
             registered_config: Mutex::new(HashMap::new()),
+            lost_adapter: Mutex::default(),
+            cache: OnceLock::new(),
             plugin_manager,
             data_dir,
             secret_store,
@@ -442,7 +461,8 @@ impl AdapterRegistry {
     /// account whose row is gone — deleted on another device, the deletion
     /// applied by a sync round. Without this its calendars, lists and address
     /// books stay readable, and its reminders keep ringing, until the next app
-    /// start. Returns the number of accounts unregistered; nothing when the
+    /// start. Returns the number of accounts without an adapter since the last
+    /// time, those whose new settings did not open among them; nothing when the
     /// rows cannot be read (a failed read is not a deletion).
     pub fn unregister_removed(&self, repo: &AccountsRepo<'_>) -> usize {
         // The adapters first, the rows after: every registration commits its
@@ -485,7 +505,8 @@ impl AdapterRegistry {
                 return 0;
             }
         };
-        let mut removed = 0usize;
+        let lost = std::mem::take(&mut *self.lost_adapter.lock().expect("registry poisoned"));
+        let mut removed = lost.len();
         for id in registered.difference(&accounts) {
             self.unregister(id);
             removed += 1;
@@ -544,7 +565,7 @@ impl AdapterRegistry {
                     .lock()
                     .expect("registry poisoned")
                     .get(&account.id)
-                    .is_none_or(|cfg| cfg == &account.config_json);
+                    .is_none_or(|with| with.config == account.config_json);
                 if unchanged {
                     continue;
                 }
@@ -771,6 +792,36 @@ impl AdapterRegistry {
             .write()
             .expect("registry vc poison")
             .remove(account_id);
+        self.adapter_replaced(account_id, false);
+    }
+
+    /// Tell `cache` of every adapter that goes or is replaced from here on.
+    pub(crate) fn set_cache(&self, cache: Arc<CacheStore>) {
+        let _ = self.cache.set(cache);
+    }
+
+    fn adapter_replaced(&self, account_id: &str, another: bool) {
+        if let Some(cache) = self.cache.get() {
+            cache.adapter_replaced(account_id, another);
+        }
+    }
+
+    /// What the account was when its adapter was registered
+    /// ([`settings_digest`]); `None` for a host's own adapter.
+    pub(crate) fn registered_as(&self, account_id: &str) -> Option<String> {
+        let registered = self.registered_config.lock().expect("registry poisoned");
+        registered.get(account_id).map(|with| with.digest.clone())
+    }
+
+    /// Let the adapter of `account_id` count as registered with `config`.
+    #[cfg(test)]
+    pub(crate) fn note_registered(&self, account_id: &str, config: &str) {
+        let with = Registered {
+            config: config.to_owned(),
+            digest: settings_digest(None, config),
+        };
+        let mut registered = self.registered_config.lock().expect("registry poisoned");
+        registered.insert(account_id.to_owned(), with);
     }
 
     /// Run `place`, which fills the adapter maps for `account_id`, and take
@@ -941,6 +992,11 @@ impl AdapterRegistry {
     // ─────────────────────────────────────────────────────────────
     // Plugin-routing helpers
     // ─────────────────────────────────────────────────────────────
+
+    /// The plugins the accounts are served by.
+    pub(crate) fn plugins(&self) -> &PluginManager {
+        &self.plugin_manager
+    }
 
     /// Resolve a plugin by id or surface a clear `PluginMissing`
     /// error. The §20.8 "Plugin fehlt" UX hook is what surfaces
@@ -1162,14 +1218,36 @@ impl AdapterRegistry {
         // adapter Aperio has never seen opens exactly like one it ships.
         if let Some(plugin) = &plugin {
             if let Some(schema) = plugin.manifest.account.clone() {
-                self.register_from_schema(account, &plugin.manifest.id.clone(), &schema)?;
+                let digest = settings_digest(Some(&schema), &account.config_json);
+                let before = self.registered_as(&account.id);
+                let another = before.is_some_and(|before| before != digest);
+                let opened =
+                    self.register_from_schema(account, &plugin.manifest.id.clone(), &schema);
+                if let Err(err) = opened {
+                    // The adapter from before serves the server the account had. Left
+                    // in, it would show that one's tasks under the new settings, and
+                    // send yours there.
+                    if another && self.has_adapter(&account.id) {
+                        let mut lost = self.lost_adapter.lock().expect("registry poisoned");
+                        lost.insert(account.id.clone());
+                        drop(lost);
+                        self.drop_adapters(&account.id);
+                        self.adapter_replaced(&account.id, true);
+                    }
+                    return Err(err);
+                }
                 // Remember what this adapter was built FROM, so the post-sync
                 // sweep can tell a live-but-stale adapter (a synced config
                 // edit) from a live-and-current one.
+                let with = Registered {
+                    config: account.config_json.clone(),
+                    digest,
+                };
                 self.registered_config
                     .lock()
                     .expect("registry poisoned")
-                    .insert(account.id.clone(), account.config_json.clone());
+                    .insert(account.id.clone(), with);
+                self.adapter_replaced(&account.id, another);
                 return Ok(());
             }
         }
@@ -2048,6 +2126,72 @@ mod tests {
             .is_none());
     }
 
+    /// Whatever an adapter still reads as it goes is not kept, and nothing of the
+    /// server before stays where the new one is for another.
+    #[test]
+    fn the_cache_hears_of_an_adapter_that_goes() {
+        let db = DbHandle::open_in_memory().expect("in-memory db");
+        let shared = db.shared();
+        let repo = AccountsRepo::new(&shared);
+        let registry = ical_registry();
+        let cache = Arc::new(CacheStore::new(db.clone()));
+        registry.set_cache(Arc::clone(&cache));
+        let kind = AdapterKind::new("ical");
+        let mut account = repo
+            .create(kind, "Feed", &ical_config("https://one.example/f.ics"))
+            .unwrap();
+        let lists = || cache.read_task_lists(&account.id).unwrap().len();
+        let generation =
+            || cache.refresh_generation(&account.id, crate::cache::SyncScope::Events, "c");
+        registry.register(&account).unwrap();
+        let list = cal_core::TaskList {
+            id: "l".into(),
+            ..crate::cache::tests::task_list("l")
+        };
+        cache.replace_task_lists(&account.id, &[list]).unwrap();
+        let before = generation();
+        registry.register(&account).unwrap();
+        let again = generation();
+        assert!(again > before);
+        assert_eq!(lists(), 1, "the same server");
+        let mut another = account.clone();
+        another.config_json = ical_config("https://two.example/f.ics");
+        registry.register(&another).unwrap();
+        assert!(generation() > again);
+        assert_eq!(lists(), 0);
+        let before = generation();
+        registry.unregister(&account.id);
+        assert!(generation() > before);
+        account.config_json = another.config_json;
+    }
+
+    /// The account names another server that cannot be opened: the adapter for the
+    /// one before goes all the same. Where nothing else changed it stays, as the
+    /// account may only be out of reach of its keychain just now.
+    #[test]
+    fn an_adapter_goes_with_the_server_it_was_for() {
+        let db = DbHandle::open_in_memory().expect("in-memory db");
+        let shared = db.shared();
+        let repo = AccountsRepo::new(&shared);
+        let registry = ical_registry();
+        let cache = Arc::new(CacheStore::new(db.clone()));
+        registry.set_cache(Arc::clone(&cache));
+        let kind = AdapterKind::new("ical");
+        let mut account = repo
+            .create(kind, "Feed", &ical_config("https://one.example/f.ics"))
+            .unwrap();
+        registry.register(&account).unwrap();
+        let known = [crate::cache::tests::calendar("known")];
+        cache.replace_calendars(&account.id, &known).unwrap();
+        account.config_json = ical_config("no address");
+        assert!(registry.register(&account).is_err());
+        assert!(cal_adapter(&registry, &account.id).is_none());
+        assert!(cache.read_calendars(&account.id).unwrap().is_empty());
+        account.config_json = ical_config("https://two.example/f.ics");
+        registry.register(&account).unwrap();
+        assert!(cal_adapter(&registry, &account.id).is_some());
+    }
+
     #[test]
     fn register_missing_registers_only_adapter_less_accounts() {
         let db = DbHandle::open_in_memory().expect("in-memory db");
@@ -2155,6 +2299,16 @@ mod tests {
             "the other stays"
         );
         // Idempotent: nothing more to drop.
+        assert_eq!(registry.unregister_removed(&repo), 0);
+
+        // New settings that do not open take the adapter along: told once.
+        let unusable = Account {
+            config_json: "{}".into(),
+            ..kept
+        };
+        registry.register(&unusable).expect_err("it names no feed");
+        assert!(cal_adapter(&registry, &unusable.id).is_none());
+        assert_eq!(registry.unregister_removed(&repo), 1);
         assert_eq!(registry.unregister_removed(&repo), 0);
     }
 }
