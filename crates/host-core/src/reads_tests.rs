@@ -66,7 +66,7 @@ impl CalendarFeature for Provider {
     async fn update_event(&self, _: Event) -> cal_core::Result<Event> {
         unreachable!("reads write nothing")
     }
-    async fn delete_event(&self, _: &str, _: bool) -> cal_core::Result<()> {
+    async fn delete_event(&self, _: &cal_core::ItemRef, _: bool) -> cal_core::Result<()> {
         unreachable!("reads write nothing")
     }
     async fn get_free_busy(&self, _: &[&str], _: DateRange) -> cal_core::Result<Vec<FreeBusy>> {
@@ -128,7 +128,7 @@ impl ContactsFeature for Provider {
     async fn update_contact(&self, _: Contact) -> cal_core::Result<Contact> {
         unreachable!("reads write nothing")
     }
-    async fn delete_contact(&self, _: &str) -> cal_core::Result<()> {
+    async fn delete_contact(&self, _: &cal_core::ItemRef) -> cal_core::Result<()> {
         unreachable!("reads write nothing")
     }
 }

@@ -56,7 +56,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use cal_core::{
     AttendeeStatus, Calendar, CalendarFeature, ChangeSet, Contact, ContactList, ContactsFeature,
-    DateRange, Error as CoreError, Event, FreeBusy, NewContact, NewEvent, NewTask,
+    DateRange, Error as CoreError, Event, FreeBusy, ItemRef, NewContact, NewEvent, NewTask,
     Result as CoreResult, Task, TaskList, TasksFeature,
 };
 use tokio::sync::Mutex;
@@ -973,8 +973,8 @@ impl CalendarFeature for EwsAdapter {
             .map_err(to_write_error)
     }
 
-    async fn delete_event(&self, event_id: &str, send_cancellations: bool) -> CoreResult<()> {
-        api::delete_event(&self.client, event_id, send_cancellations)
+    async fn delete_event(&self, event: &ItemRef, send_cancellations: bool) -> CoreResult<()> {
+        api::delete_event(&self.client, &event.id, send_cancellations)
             .await
             .map_err(to_write_error)
     }
@@ -1037,11 +1037,11 @@ impl CalendarFeature for EwsAdapter {
 
     async fn respond_to_event(
         &self,
-        event_id: &str,
+        event: &ItemRef,
         status: AttendeeStatus,
         send_response: bool,
     ) -> CoreResult<()> {
-        api::respond_to_event(&self.client, event_id, status, send_response)
+        api::respond_to_event(&self.client, &event.id, status, send_response)
             .await
             .map_err(to_write_error)
     }
@@ -1052,15 +1052,16 @@ impl CalendarFeature for EwsAdapter {
     /// answer the whole series.
     async fn respond_to_occurrence(
         &self,
-        series_id: &str,
+        series: &ItemRef,
         occurrence: chrono::DateTime<chrono::Utc>,
         status: AttendeeStatus,
         send_response: bool,
     ) -> CoreResult<()> {
-        let decoded = crate::mapping::decode_event_id(series_id);
+        let decoded = crate::mapping::decode_event_id(&series.id);
         if decoded.kind != crate::mapping::EventIdKind::RecurringMaster {
             return Err(cal_core::Error::InvalidInput(format!(
-                "'{series_id}' is no series; an occurrence is answered by its series and slot"
+                "'{}' is no series; an occurrence is answered by its series and slot",
+                series.id
             )));
         }
         api::respond_to_occurrence(
@@ -1090,11 +1091,11 @@ impl CalendarFeature for EwsAdapter {
     /// today, but possible via other callers) still deletes the row it addresses.
     async fn add_event_exdate(
         &self,
-        event_id: &str,
+        series: &ItemRef,
         occurrence: chrono::DateTime<chrono::Utc>,
         send_cancellations: bool,
     ) -> CoreResult<()> {
-        let decoded = crate::mapping::decode_event_id(event_id);
+        let decoded = crate::mapping::decode_event_id(&series.id);
         if decoded.kind == crate::mapping::EventIdKind::RecurringMaster {
             return api::delete_series_occurrence(
                 &self.client,
@@ -1106,7 +1107,7 @@ impl CalendarFeature for EwsAdapter {
             .await
             .map_err(to_write_error);
         }
-        api::add_event_exdate(&self.client, event_id, send_cancellations)
+        api::add_event_exdate(&self.client, &series.id, send_cancellations)
             .await
             .map_err(to_write_error)
     }
@@ -1348,8 +1349,8 @@ impl ContactsFeature for EwsAdapter {
             .map_err(to_write_error)
     }
 
-    async fn delete_contact(&self, contact_id: &str) -> CoreResult<()> {
-        contacts::delete_contact(&self.client, contact_id)
+    async fn delete_contact(&self, contact: &ItemRef) -> CoreResult<()> {
+        contacts::delete_contact(&self.client, &contact.id)
             .await
             .map_err(to_write_error)
     }
@@ -1375,16 +1376,16 @@ impl ContactsFeature for EwsAdapter {
 
     async fn set_contact_photo(
         &self,
-        contact_id: &str,
+        contact: &ItemRef,
         photo: cal_core::ContactPhoto,
     ) -> CoreResult<()> {
-        contacts::set_contact_photo(&self.client, contact_id, photo)
+        contacts::set_contact_photo(&self.client, &contact.id, photo)
             .await
             .map_err(to_write_error)
     }
 
-    async fn delete_contact_photo(&self, contact_id: &str) -> CoreResult<()> {
-        contacts::delete_contact_photo(&self.client, contact_id)
+    async fn delete_contact_photo(&self, contact: &ItemRef) -> CoreResult<()> {
+        contacts::delete_contact_photo(&self.client, &contact.id)
             .await
             .map_err(to_write_error)
     }

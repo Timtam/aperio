@@ -450,7 +450,11 @@ mod tests {
         async fn update_event(&self, _event: Event) -> cal_core::Result<Event> {
             unreachable!("a series read never asks the provider")
         }
-        async fn delete_event(&self, _id: &str, _notify: bool) -> cal_core::Result<()> {
+        async fn delete_event(
+            &self,
+            _id: &cal_core::ItemRef,
+            _notify: bool,
+        ) -> cal_core::Result<()> {
             unreachable!("a series read never asks the provider")
         }
         async fn get_free_busy(
@@ -574,7 +578,11 @@ mod tests {
         async fn update_event(&self, _event: Event) -> cal_core::Result<Event> {
             unreachable!()
         }
-        async fn delete_event(&self, _id: &str, _notify: bool) -> cal_core::Result<()> {
+        async fn delete_event(
+            &self,
+            _id: &cal_core::ItemRef,
+            _notify: bool,
+        ) -> cal_core::Result<()> {
             unreachable!()
         }
         async fn get_free_busy(

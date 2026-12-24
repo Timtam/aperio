@@ -1,8 +1,8 @@
 //! The user's own answer to a meeting (RSVP), as both surfaces send it.
 
-use cal_core::{AttendeeStatus, CalendarFeature};
+use cal_core::{AttendeeStatus, CalendarFeature, ItemRef};
 
-/// Answer `event_id` with `status`. An id of the form `{series}::rid::{slot}`
+/// Answer `event` with `status`. An id of the form `{series}::rid::{slot}`
 /// ([`cal_core::split_override_id`]) names ONE occurrence of a series — the
 /// surfaces send it when the editor was opened on "only this occurrence" —
 /// and goes to [`CalendarFeature::respond_to_occurrence`]: an adapter that
@@ -12,21 +12,17 @@ use cal_core::{AttendeeStatus, CalendarFeature};
 /// other id is answered as it stands.
 pub async fn respond(
     adapter: &dyn CalendarFeature,
-    event_id: &str,
+    event: &ItemRef,
     status: AttendeeStatus,
     send_response: bool,
 ) -> cal_core::Result<()> {
-    match cal_core::split_override_id(event_id)? {
+    match cal_core::split_override_id(&event.id)? {
         Some((series_id, slot)) => {
             adapter
-                .respond_to_occurrence(series_id, slot, status, send_response)
+                .respond_to_occurrence(&event.sibling(series_id), slot, status, send_response)
                 .await
         }
-        None => {
-            adapter
-                .respond_to_event(event_id, status, send_response)
-                .await
-        }
+        None => adapter.respond_to_event(event, status, send_response).await,
     }
 }
 
@@ -61,7 +57,7 @@ mod tests {
         async fn update_event(&self, _: Event) -> cal_core::Result<Event> {
             unreachable!()
         }
-        async fn delete_event(&self, _: &str, _: bool) -> cal_core::Result<()> {
+        async fn delete_event(&self, _: &cal_core::ItemRef, _: bool) -> cal_core::Result<()> {
             unreachable!()
         }
         async fn get_free_busy(&self, _: &[&str], _: DateRange) -> cal_core::Result<Vec<FreeBusy>> {
@@ -69,16 +65,16 @@ mod tests {
         }
         async fn respond_to_event(
             &self,
-            event_id: &str,
+            event: &ItemRef,
             _: AttendeeStatus,
             _: bool,
         ) -> cal_core::Result<()> {
-            self.whole.lock().unwrap().push(event_id.to_string());
+            self.whole.lock().unwrap().push(event.id.clone());
             Ok(())
         }
         async fn respond_to_occurrence(
             &self,
-            series_id: &str,
+            series: &ItemRef,
             occurrence: DateTime<Utc>,
             _: AttendeeStatus,
             _: bool,
@@ -89,7 +85,7 @@ mod tests {
             self.single
                 .lock()
                 .unwrap()
-                .push((series_id.to_string(), occurrence));
+                .push((series.id.clone(), occurrence));
             Ok(())
         }
     }
@@ -102,14 +98,11 @@ mod tests {
             occurrences: true,
             ..Answers::default()
         };
-        respond(
-            &adapter,
-            "M:series::rid::2026-12-07T09:00:00Z",
-            AttendeeStatus::Declined,
-            true,
-        )
-        .await
-        .unwrap();
+        let series = ItemRef::new("cal", "M:series");
+        let occurrence = series.sibling("M:series::rid::2026-12-07T09:00:00Z");
+        respond(&adapter, &occurrence, AttendeeStatus::Declined, true)
+            .await
+            .unwrap();
         assert_eq!(
             *adapter.single.lock().unwrap(),
             [(
@@ -119,20 +112,15 @@ mod tests {
         );
         assert!(adapter.whole.lock().unwrap().is_empty());
 
-        respond(&adapter, "M:series", AttendeeStatus::Accepted, true)
+        respond(&adapter, &series, AttendeeStatus::Accepted, true)
             .await
             .unwrap();
         assert_eq!(*adapter.whole.lock().unwrap(), ["M:series"]);
 
         let cannot = Answers::default();
-        let err = respond(
-            &cannot,
-            "M:series::rid::2026-12-07T09:00:00Z",
-            AttendeeStatus::Declined,
-            true,
-        )
-        .await
-        .unwrap_err();
+        let err = respond(&cannot, &occurrence, AttendeeStatus::Declined, true)
+            .await
+            .unwrap_err();
         assert!(matches!(err, cal_core::Error::Unsupported(_)), "{err:?}");
         assert!(cannot.whole.lock().unwrap().is_empty(), "never the series");
     }

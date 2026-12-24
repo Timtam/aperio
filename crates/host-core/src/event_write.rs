@@ -423,7 +423,11 @@ mod tests {
             }
             Ok(event)
         }
-        async fn delete_event(&self, _id: &str, _notify: bool) -> cal_core::Result<()> {
+        async fn delete_event(
+            &self,
+            _id: &cal_core::ItemRef,
+            _notify: bool,
+        ) -> cal_core::Result<()> {
             unreachable!("a move by the provider deletes nothing")
         }
         async fn get_free_busy(

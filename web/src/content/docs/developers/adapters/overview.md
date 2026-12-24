@@ -267,7 +267,7 @@ when caching:
 > `ResponseType`, Google/Graph `responseStatus`), `current_user_email()`
 > for the "am I a non-organizer attendee?" gate (CalDAV
 > calendar-user-address, Graph `/me`, Google primary-calendar id, EWS
-> login), and `respond_to_event(event_id, status, send_response)`: EWS
+> login), and `respond_to_event(event, status, send_response)`: EWS
 > `AcceptItem`/`DeclineItem`/`TentativelyAcceptItem`, Graph
 > `/accept|/decline|/tentativelyAccept`, Google self-`responseStatus`
 > patch + `sendUpdates`, CalDAV `PARTSTAT` PUT (RFC 6638 servers auto-emit
@@ -326,7 +326,7 @@ when caching:
 > answer itself, in a synced preference per meeting, guest and occurrence.
 
 > **The user's own answer to one occurrence of a series** goes through
-> `respond_to_occurrence(series_id, occurrence, status, send_response)`, by
+> `respond_to_occurrence(series, occurrence, status, send_response)`, by
 > the occurrence's slot: only that occurrence takes the answer. The host
 > calls it for an id of the form `{series}::rid::{slot}`, which the surfaces
 > send when the editor was opened on "only this occurrence". The default is
@@ -494,7 +494,7 @@ starts with a token or names a wait; text built from pieces it cannot see.
   connect: the write was sent, but not carried out. A sign-in phase that never
   reaches its token endpoint is a refused sign-in like any other, `<phase>:
   network error: …`.
-- **A walk or a fallback** stops at a busy answer: asking the next calendar,
+- **A walk or a fallback** stops at a busy answer: asking the next task list,
   or falling back to a full read, meets the same throttle, and a read that
   gives up on part of the data must not be cached as the whole.
 - **A sign-in phase in a plugin** reports its failure through

@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use adapter_local::LocalAdapter;
-use cal_core::{Contact, ContactPhoto, ContactsFeature, NewContact};
+use cal_core::{Contact, ContactPhoto, ContactsFeature, ItemRef, NewContact};
 
 use crate::cache::{
     refresh_contacts, spawn_item_refresh, CacheObserver, CacheStore, RefreshCoordinator, SyncScope,
@@ -32,6 +32,18 @@ struct Book<'a> {
     list_id: &'a str,
     account: String,
     ext: Arc<dyn ContactsFeature>,
+}
+
+impl Book<'_> {
+    /// The contact `id` of this book.
+    fn contact(&self, id: &str) -> ItemRef {
+        ItemRef::new(self.list_id, id)
+    }
+}
+
+/// The contact `id` of the local store.
+fn local_contact(list_id: Option<&str>, id: &str) -> ItemRef {
+    ItemRef::new(list_id.unwrap_or(LOCAL_ID), id)
 }
 
 impl ContactWriteHost<'_> {
@@ -132,11 +144,12 @@ pub async fn delete_contact(
     list_id: Option<&str>,
 ) -> cal_core::Result<()> {
     let Some(book) = host.external(list_id)? else {
-        host.local.delete_contact(id).await?;
+        let contact = local_contact(list_id, id);
+        host.local.delete_contact(&contact).await?;
         host.notice.contacts_changed();
         return Ok(());
     };
-    let deleted = book.ext.delete_contact(id).await;
+    let deleted = book.ext.delete_contact(&book.contact(id)).await;
     host.read_again(book);
     deleted
 }
@@ -150,9 +163,10 @@ pub async fn set_contact_photo(
     photo: ContactPhoto,
 ) -> cal_core::Result<()> {
     let Some(book) = host.external(list_id)? else {
-        return host.local.set_contact_photo(id, photo).await;
+        let contact = local_contact(list_id, id);
+        return host.local.set_contact_photo(&contact, photo).await;
     };
-    let set = book.ext.set_contact_photo(id, photo).await;
+    let set = book.ext.set_contact_photo(&book.contact(id), photo).await;
     host.outdated(&book);
     set
 }
@@ -165,9 +179,10 @@ pub async fn delete_contact_photo(
     list_id: Option<&str>,
 ) -> cal_core::Result<()> {
     let Some(book) = host.external(list_id)? else {
-        return host.local.delete_contact_photo(id).await;
+        let contact = local_contact(list_id, id);
+        return host.local.delete_contact_photo(&contact).await;
     };
-    let deleted = book.ext.delete_contact_photo(id).await;
+    let deleted = book.ext.delete_contact_photo(&book.contact(id)).await;
     host.outdated(&book);
     deleted
 }

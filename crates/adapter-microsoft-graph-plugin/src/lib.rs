@@ -32,7 +32,7 @@ use std::os::raw::{c_char, c_void};
 use adapter_microsoft_graph::{MicrosoftGraphAdapter, TokenSet, DEFAULT_AUTHORITY};
 use chrono::{DateTime, Utc};
 use plugin_sdk::cal_core::types::{AttendeeStatus, ContactPhoto, DateRange, NewContact, NewEvent};
-use plugin_sdk::cal_core::{CalendarFeature, ContactsFeature};
+use plugin_sdk::cal_core::{CalendarFeature, ContactsFeature, ItemRef};
 use plugin_sdk::plugin_core::abi::OpenInstanceResult;
 use plugin_sdk::plugin_core::ffi::PluginCallResult;
 use plugin_sdk::plugin_core::vtables::{AdapterVtable, CalendarVtable, ContactsVtable};
@@ -178,7 +178,7 @@ unsafe extern "C" fn ffi_update_event(h: *mut c_void, a: *const u8, l: usize) ->
 
 #[derive(Debug, Deserialize)]
 struct DeleteEventArgs {
-    event_id: String,
+    event: ItemRef,
     #[serde(default)]
     send_cancellations: bool,
 }
@@ -189,8 +189,7 @@ unsafe extern "C" fn ffi_delete_event(h: *mut c_void, a: *const u8, l: usize) ->
         Err(r) => return r,
     };
     dispatch_unit(h, move |p| async move {
-        p.delete_event(&args.event_id, args.send_cancellations)
-            .await
+        p.delete_event(&args.event, args.send_cancellations).await
     })
 }
 
@@ -213,7 +212,7 @@ unsafe extern "C" fn ffi_get_free_busy(h: *mut c_void, a: *const u8, l: usize) -
 
 #[derive(Debug, Deserialize)]
 struct AddExdateArgs {
-    event_id: String,
+    series: ItemRef,
     occurrence: DateTime<Utc>,
     #[serde(default)]
     send_cancellations: bool,
@@ -229,7 +228,7 @@ unsafe extern "C" fn ffi_add_event_exdate(
         Err(r) => return r,
     };
     dispatch_unit(h, move |p| async move {
-        p.add_event_exdate(&args.event_id, args.occurrence, args.send_cancellations)
+        p.add_event_exdate(&args.series, args.occurrence, args.send_cancellations)
             .await
     })
 }
@@ -342,14 +341,11 @@ unsafe extern "C" fn ffi_delete_contact(
     a: *const u8,
     l: usize,
 ) -> PluginCallResult {
-    let contact_id: String = match decode_args(a, l) {
+    let contact: ItemRef = match decode_args(a, l) {
         Ok(v) => v,
         Err(r) => return r,
     };
-    dispatch_unit(
-        h,
-        move |p| async move { p.delete_contact(&contact_id).await },
-    )
+    dispatch_unit(h, move |p| async move { p.delete_contact(&contact).await })
 }
 
 #[derive(Debug, Deserialize)]
@@ -389,7 +385,7 @@ unsafe extern "C" fn ffi_get_contact_photo(
 
 #[derive(Debug, Deserialize)]
 struct SetContactPhotoArgs {
-    contact_id: String,
+    contact: ItemRef,
     photo: ContactPhoto,
 }
 
@@ -403,7 +399,7 @@ unsafe extern "C" fn ffi_set_contact_photo(
         Err(r) => return r,
     };
     dispatch_unit(h, move |p| async move {
-        p.set_contact_photo(&args.contact_id, args.photo).await
+        p.set_contact_photo(&args.contact, args.photo).await
     })
 }
 
@@ -412,13 +408,14 @@ unsafe extern "C" fn ffi_delete_contact_photo(
     a: *const u8,
     l: usize,
 ) -> PluginCallResult {
-    let contact_id: String = match decode_args(a, l) {
+    let contact: ItemRef = match decode_args(a, l) {
         Ok(v) => v,
         Err(r) => return r,
     };
-    dispatch_unit(h, move |p| async move {
-        p.delete_contact_photo(&contact_id).await
-    })
+    dispatch_unit(
+        h,
+        move |p| async move { p.delete_contact_photo(&contact).await },
+    )
 }
 
 unsafe extern "C" fn ffi_invalidate_contacts_cache(
@@ -439,7 +436,7 @@ unsafe extern "C" fn ffi_current_user_email(
 
 #[derive(Debug, Deserialize)]
 struct RespondToEventArgs {
-    event_id: String,
+    event: ItemRef,
     status: AttendeeStatus,
     send_response: bool,
 }
@@ -454,7 +451,7 @@ unsafe extern "C" fn ffi_respond_to_event(
         Err(r) => return r,
     };
     dispatch_unit(h, move |p| async move {
-        p.respond_to_event(&args.event_id, args.status, args.send_response)
+        p.respond_to_event(&args.event, args.status, args.send_response)
             .await
     })
 }

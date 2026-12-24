@@ -99,6 +99,16 @@ use crate::error::{PluginError, PluginResult};
 ///   step run's outcome that names a wait gained `wait_busy`, the busy
 ///   answer behind it (stage 1b-1b-3b): a plugin built before it still
 ///   loads, and its wait holds only the kind of data of the call.
+/// - **v7** — a call that changes or deletes one event or contact without
+///   sending the whole of it names its calendar or address book too. Where
+///   `delete_event`, `add_event_exdate`, `respond_to_event` and
+///   `respond_to_occurrence` took an `event_id` or `series_id`, and
+///   `set_contact_photo` a `contact_id`, they take `event`, `series` or
+///   `contact`: the object `{"id": "…", "container_id": "…"}`
+///   (`cal_core::ItemRef`), which `delete_contact` and `delete_contact_photo`
+///   take in place of a bare id. A plugin looks for it there and nowhere else.
+///   No slot moved, but a 6 finds none of its arguments, so
+///   [`ABI_VERSION_MIN`] rose with it.
 ///
 ///   Named exports (`aperio_plugin_set_host_channel`,
 ///   `aperio_plugin_strings`) never move this number: the host looks them
@@ -107,7 +117,7 @@ use crate::error::{PluginError, PluginResult};
 /// `web/src/content/docs/plugins/abi-versions.md` is the plugin-facing page
 /// for the current revision. THIS list is the authoritative copy; if the two
 /// disagree, the page is the bug.
-pub const ABI_VERSION: u32 = 6;
+pub const ABI_VERSION: u32 = 7;
 
 /// The oldest revision this host will load.
 ///
@@ -115,8 +125,8 @@ pub const ABI_VERSION: u32 = 6;
 /// which the host knows each layout well enough to read it safely. A later
 /// revision that only APPENDS keeps it where it is; one that removes,
 /// reorders or resizes a slot, or changes what a payload means, raises it to
-/// itself, as revisions 5 and 6 did.
-pub const ABI_VERSION_MIN: u32 = 6;
+/// itself, as revisions 5, 6 and 7 did.
+pub const ABI_VERSION_MIN: u32 = 7;
 
 /// Three-component semantic version. Only the (major, minor, patch)
 /// tuple is preserved — pre-release / build metadata gets dropped

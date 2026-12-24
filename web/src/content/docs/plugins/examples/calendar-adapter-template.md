@@ -55,7 +55,10 @@ impl CalendarFeature for MyAdapter {
     }
     async fn create_event(&self, cal: &str, ev: NewEvent) -> Result<Event> { todo!() }
     async fn update_event(&self, ev: Event) -> Result<Event> { todo!() }
-    async fn delete_event(&self, event_id: &str) -> Result<()> { todo!() }
+    async fn delete_event(&self, event: &ItemRef, send_cancellations: bool) -> Result<()> {
+        // `event.id` in the calendar `event.container_id`, and nowhere else.
+        todo!()
+    }
     // get_events_delta(...) — implement if your provider has sync tokens;
     // otherwise the host falls back to a full range fetch.
 }
@@ -82,7 +85,7 @@ impl ContactsFeature for MyAdapter {
     async fn get_contacts(&self, list_id: &str) -> Result<Vec<Contact>> { todo!() }
     async fn create_contact(&self, list_id: &str, c: NewContact) -> Result<Contact> { todo!() }
     async fn update_contact(&self, c: Contact) -> Result<Contact> { todo!() }
-    async fn delete_contact(&self, contact_id: &str) -> Result<()> { todo!() }
+    async fn delete_contact(&self, contact: &ItemRef) -> Result<()> { todo!() }
 }
 ```
 

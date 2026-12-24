@@ -33,8 +33,8 @@ use async_trait::async_trait;
 use cal_core::os_access::{settled_by_grant, OsAccess};
 use cal_core::{
     rrule_to_task_recurrence, Calendar, CalendarFeature, CalendarZones, ContainerColor, DateRange,
-    Error, ErrorClass, Event, EventRecurrence, FreeBusy, NewEvent, NewTask, Result, Task, TaskList,
-    TaskPriority, TaskStatus, TasksFeature, WriteRefusal,
+    Error, ErrorClass, Event, EventRecurrence, FreeBusy, ItemRef, NewEvent, NewTask, Result, Task,
+    TaskList, TaskPriority, TaskStatus, TasksFeature, WriteRefusal,
 };
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -1005,10 +1005,10 @@ impl CalendarFeature for DeviceAdapter {
         Ok(updated)
     }
 
-    async fn delete_event(&self, event_id: &str, _send_cancellations: bool) -> Result<()> {
+    async fn delete_event(&self, event: &ItemRef, _send_cancellations: bool) -> Result<()> {
         self.require(Store::Calendars)?;
         // No server-side scheduling on a device calendar — the flag is ignored.
-        self.provider.delete_event(event_id)
+        self.provider.delete_event(&event.id)
     }
 
     async fn get_free_busy(&self, _emails: &[&str], _range: DateRange) -> Result<Vec<FreeBusy>> {
@@ -1151,7 +1151,10 @@ mod tests {
                 ready(adapter.update_event(serde_json::from_str(EVENT).unwrap())),
                 state,
             );
-            refused(ready(adapter.delete_event("ev", false)), state);
+            refused(
+                ready(adapter.delete_event(&ItemRef::new("cal", "ev"), false)),
+                state,
+            );
             refused(ready(adapter.list_task_lists()), state);
             refused(ready(adapter.get_tasks("list")), state);
             refused(

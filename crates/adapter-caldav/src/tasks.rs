@@ -586,11 +586,9 @@ pub async fn delete_task(
     // server-provided href encoded into the id rather than from
     // `{list}/{uid}.ics`.
     //
-    // 404 → `DeleteOutcome::NotFound` rather than success. The
-    // direct-API contract still treats it as a non-error
-    // (idempotent), but the home-set walker in `lib.rs::delete_task`
-    // reads the typed outcome so it doesn't short-circuit on the
-    // first task list that returns 404.
+    // 404 → `DeleteOutcome::NotFound` rather than success: the walk over the
+    // task lists in `lib.rs::delete_task` keeps looking past the first list
+    // that does not have it.
     let resource = resource_url_for_task(list_url, task_id)?;
     let mut headers = auth_header(credentials)?;
     if let Some(etag) = etag {

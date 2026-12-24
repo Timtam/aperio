@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use cal_core::{
     rrule_until_instant, AttendeeStatus, Calendar, DateRange, Event, FreeBusy, FreeBusySlot,
-    NewEvent,
+    ItemRef, NewEvent,
 };
 use chrono::{DateTime, Duration, Utc};
 use serde::de::DeserializeOwned;
@@ -1347,44 +1347,43 @@ pub async fn current_user_email(state: &ApiState) -> GoogleResult<Option<String>
 
 /// RSVP to an event. Google has no dedicated RSVP endpoint: we PATCH the
 /// event's `attendees`, flipping the connected user's `responseStatus`,
-/// with `sendUpdates` controlling whether the organizer is emailed. The
-/// trait signature doesn't carry the calendar id, so we walk the
-/// listing — same approach as [`delete_event`]'s caller — GET each
-/// candidate event by id and patch the one that resolves.
+/// with `sendUpdates` controlling whether the organizer is emailed.
 pub async fn respond_to_event(
     state: &ApiState,
-    event_id: &str,
+    event: &ItemRef,
     status: AttendeeStatus,
     send_response: bool,
 ) -> GoogleResult<()> {
     let resp_status = response_status(status)?;
     let me = own_address(state).await?;
-    let ev_enc = urlencoding(event_id);
-    let su = send_updates_param(send_response);
-    let mut refused: Option<GoogleError> = None;
-    for cal in list_calendars(state).await.map_err(account_read)? {
-        let cal_enc = urlencoding(&cal.id);
-        let event: EventEntry = match state
-            .get_json(&format!("/calendars/{cal_enc}/events/{ev_enc}"))
-            .await
-        {
-            Ok(e) => e,
-            Err(e) => {
-                not_on_this_calendar(e, &mut refused)?;
-                continue;
-            }
-        };
-        let attendees = self_answered(event, &me, resp_status);
-        let path = format!("/calendars/{cal_enc}/events/{ev_enc}?sendUpdates={su}");
-        let _: EventEntry = state
-            .patch_json(&path, &EventAttendeesPatch { attendees })
-            .await?;
-        return Ok(());
-    }
-    Err(refused.unwrap_or_else(|| GoogleError::Http {
-        status: 404,
-        message: format!("event '{event_id}' not found in any calendar"),
-    }))
+    let path = event_path(event);
+    let entry: EventEntry = state.get_json(&path).await.map_err(read_before_write)?;
+    answer(state, &path, entry, &me, resp_status, send_response).await
+}
+
+/// Where `event` lies: its calendar, and it on that.
+fn event_path(event: &ItemRef) -> String {
+    let cal_enc = urlencoding(&event.container_id);
+    let ev_enc = urlencoding(&event.id);
+    format!("/calendars/{cal_enc}/events/{ev_enc}")
+}
+
+/// Enter the answer `resp_status` of the account's own address `me` in the
+/// attendees of `entry`, which lies at `path`.
+async fn answer(
+    state: &ApiState,
+    path: &str,
+    entry: EventEntry,
+    me: &str,
+    resp_status: &str,
+    send_response: bool,
+) -> GoogleResult<()> {
+    let attendees = self_answered(entry, me, resp_status);
+    let path = format!("{path}?sendUpdates={}", send_updates_param(send_response));
+    let _: EventEntry = state
+        .patch_json(&path, &EventAttendeesPatch { attendees })
+        .await?;
+    Ok(())
 }
 
 /// The account's own address, for an answer to an invitation.
@@ -1395,26 +1394,6 @@ async fn own_address(state: &ApiState) -> GoogleResult<String> {
         .ok_or_else(|| {
             GoogleError::Protocol("cannot RSVP without knowing the account's own email".into())
         })
-}
-
-/// `err`, met by a walk that looks for an event on each calendar. The walk goes
-/// on only past a calendar that cannot be the one meant: a 404 says "not on
-/// this one", and one closed to the account (403) can hold nothing the account
-/// changes; it is kept in `refused`, as a later "not found" must not say the
-/// event is gone. Any other error ends the walk. A guest's copy of a meeting
-/// has the same id, so going on could write into somebody else's calendar.
-pub(crate) fn not_on_this_calendar(
-    err: GoogleError,
-    refused: &mut Option<GoogleError>,
-) -> GoogleResult<()> {
-    match err {
-        GoogleError::Http { status: 404, .. } => Ok(()),
-        GoogleError::Http { status: 403, .. } => {
-            *refused = Some(read_before_write(err));
-            Ok(())
-        }
-        err => Err(read_before_write(err)),
-    }
 }
 
 /// Google's `responseStatus` for an answer. `NeedsAction` is no answer.
@@ -1453,56 +1432,36 @@ fn self_answered(event: EventEntry, me: &str, resp_status: &str) -> Vec<Attendee
 /// RSVP to ONE occurrence of a recurring series: the instance in `slot`, as
 /// Google hands it back ([`instance_in_slot`]), gets the answer on its own
 /// attendees — never the series, whose answer would hold for every
-/// occurrence (Toni, 2026-11-30). The calendars are walked as for
-/// [`respond_to_event`]; the one holding the master is the series'.
+/// occurrence (Toni, 2026-11-30).
 pub async fn respond_to_occurrence(
     state: &ApiState,
-    series_id: &str,
+    series: &ItemRef,
     slot: DateTime<Utc>,
     status: AttendeeStatus,
     send_response: bool,
 ) -> GoogleResult<()> {
     let resp_status = response_status(status)?;
     let me = own_address(state).await?;
-    let ev_enc = urlencoding(series_id);
-    let su = send_updates_param(send_response);
-    let mut refused: Option<GoogleError> = None;
-    for cal in list_calendars(state).await.map_err(account_read)? {
-        let cal_enc = urlencoding(&cal.id);
-        let master: EventEntry = match state
-            .get_json(&format!("/calendars/{cal_enc}/events/{ev_enc}"))
-            .await
-        {
-            Ok(e) => e,
-            Err(e) => {
-                not_on_this_calendar(e, &mut refused)?;
-                continue;
-            }
-        };
-        let Some(instance) = instance_in_slot(state, &cal_enc, &master, slot).await? else {
-            return Err(GoogleError::Protocol(format!(
-                "Google has no occurrence of {series_id} at {}; nothing was answered",
-                slot.to_rfc3339(),
-            )));
-        };
-        if instance.status.as_deref() == Some("cancelled") {
-            return Err(GoogleError::Protocol(format!(
-                "the occurrence of {series_id} at {} is cancelled; nothing was answered",
-                slot.to_rfc3339(),
-            )));
-        }
-        let inst_enc = urlencoding(&instance.id);
-        let attendees = self_answered(instance, &me, resp_status);
-        let path = format!("/calendars/{cal_enc}/events/{inst_enc}?sendUpdates={su}");
-        let _: EventEntry = state
-            .patch_json(&path, &EventAttendeesPatch { attendees })
-            .await?;
-        return Ok(());
+    let master: EventEntry = state
+        .get_json(&event_path(series))
+        .await
+        .map_err(read_before_write)?;
+    let cal_enc = urlencoding(&series.container_id);
+    let series_id = &series.id;
+    let Some(instance) = instance_in_slot(state, &cal_enc, &master, slot).await? else {
+        return Err(GoogleError::Protocol(format!(
+            "Google has no occurrence of {series_id} at {}; nothing was answered",
+            slot.to_rfc3339(),
+        )));
+    };
+    if instance.status.as_deref() == Some("cancelled") {
+        return Err(GoogleError::Protocol(format!(
+            "the occurrence of {series_id} at {} is cancelled; nothing was answered",
+            slot.to_rfc3339(),
+        )));
     }
-    Err(refused.unwrap_or_else(|| GoogleError::Http {
-        status: 404,
-        message: format!("series '{series_id}' not found in any calendar"),
-    }))
+    let path = event_path(&series.sibling(&instance.id));
+    answer(state, &path, instance, &me, resp_status, send_response).await
 }
 
 #[derive(Serialize)]
@@ -1549,18 +1508,6 @@ struct BusyPeriod {
     end: DateTime<Utc>,
 }
 
-/// The result of asking one calendar to cancel a single occurrence.
-#[derive(Debug)]
-pub enum ExdateOutcome {
-    /// The occurrence is cancelled on the server — deleted just now, or it was
-    /// already cancelled (a re-delete), which we treat as an idempotent success.
-    Cancelled,
-    /// This calendar did not hand out the series, with its answer: a 404 where
-    /// it lies on another one. [`not_on_this_calendar`] says whether the
-    /// caller's walk goes on.
-    Unread(GoogleError),
-}
-
 /// Delete a single occurrence of a recurring event (Aperio's "delete only this
 /// occurrence" flow).
 ///
@@ -1575,36 +1522,32 @@ pub enum ExdateOutcome {
 /// occurrence. Never rewrites the master.
 pub async fn add_event_exdate(
     state: &ApiState,
-    calendar_id: &str,
-    event_id: &str,
+    series: &ItemRef,
     occurrence: DateTime<Utc>,
     send_cancellations: bool,
-) -> GoogleResult<ExdateOutcome> {
-    let cal_enc = urlencoding(calendar_id);
-    let ev_enc = urlencoding(event_id);
+) -> GoogleResult<()> {
+    let cal_enc = urlencoding(&series.container_id);
     // Cancel one occurrence the way Google documents: look the instance up and
     // cancel the id GOOGLE returns — do NOT build `{master}_{time}` ourselves. A
     // self-constructed instance id is rejected with HTTP 400 ("invalid resource
     // id") even when the UTC instant is correct; only an id the API handed back is
     // a valid address.
-    let master = match state
-        .get_json::<EventEntry>(&format!("/calendars/{cal_enc}/events/{ev_enc}"))
+    let master: EventEntry = state
+        .get_json(&event_path(series))
         .await
-    {
-        Ok(master) => master,
-        Err(e) => return Ok(ExdateOutcome::Unread(e)),
-    };
+        .map_err(read_before_write)?;
     let Some(instance) = instance_in_slot(state, &cal_enc, &master, occurrence).await? else {
         // With `showDeleted=true` a slot cancelled before is found, and answered
         // below. No instance at all means the slot is not one Google's copy of
         // the rule makes, and the occurrence the user sees is still there.
         return Err(GoogleError::Protocol(format!(
-            "Google has no occurrence of {event_id} at {}; nothing was cancelled",
+            "Google has no occurrence of {} at {}; nothing was cancelled",
+            series.id,
             occurrence.to_rfc3339(),
         )));
     };
     if instance.status.as_deref() == Some("cancelled") {
-        return Ok(ExdateOutcome::Cancelled);
+        return Ok(());
     }
     // Cancel via PATCH status:"cancelled" on the id GOOGLE returned — its documented
     // "retrieve the instance then update it" path. The id is guaranteed valid, so no
@@ -1624,11 +1567,11 @@ pub async fn add_event_exdate(
         )
         .await
     {
-        Ok(_) => Ok(ExdateOutcome::Cancelled),
+        Ok(_) => Ok(()),
         // Already gone → idempotent success.
         Err(GoogleError::Http {
             status: 404 | 410, ..
-        }) => Ok(ExdateOutcome::Cancelled),
+        }) => Ok(()),
         Err(e) => Err(e),
     }
 }
@@ -2108,13 +2051,6 @@ mod tests {
             .with_body(r#"{"id": "me@gmail.com"}"#)
             .create_async()
             .await;
-        // list_calendars → one calendar ("primary").
-        server
-            .mock("GET", "/users/me/calendarList")
-            .with_status(200)
-            .with_body(r#"{"items":[{"id":"primary","summary":"Me","accessRole":"owner"}]}"#)
-            .create_async()
-            .await;
         // GET the event to read its attendees.
         server
             .mock("GET", "/calendars/primary/events/EV-1")
@@ -2145,9 +2081,14 @@ mod tests {
             .await;
 
         let state = fixture_state(&server.url());
-        respond_to_event(&state, "EV-1", AttendeeStatus::Declined, true)
-            .await
-            .unwrap();
+        respond_to_event(
+            &state,
+            &ItemRef::new("primary", "EV-1"),
+            AttendeeStatus::Declined,
+            true,
+        )
+        .await
+        .unwrap();
         patch.assert_async().await;
     }
 
@@ -2160,12 +2101,6 @@ mod tests {
             .mock("GET", "/calendars/primary")
             .with_status(200)
             .with_body(r#"{"id": "me@gmail.com"}"#)
-            .create_async()
-            .await;
-        server
-            .mock("GET", "/users/me/calendarList")
-            .with_status(200)
-            .with_body(r#"{"items":[{"id":"primary","summary":"Me","accessRole":"owner"}]}"#)
             .create_async()
             .await;
         server
@@ -2220,26 +2155,24 @@ mod tests {
 
         let state = fixture_state(&server.url());
         let slot = "2026-12-14T09:00:00Z".parse().unwrap();
-        respond_to_occurrence(&state, "SER", slot, AttendeeStatus::Declined, true)
-            .await
-            .unwrap();
+        respond_to_occurrence(
+            &state,
+            &ItemRef::new("primary", "SER"),
+            slot,
+            AttendeeStatus::Declined,
+            true,
+        )
+        .await
+        .unwrap();
         instance.assert_async().await;
         series.assert_async().await;
     }
 
-    /// The event may be on a calendar that failed: a later calendar's "not
-    /// found" does not say it is gone, and a copy of the meeting there is
-    /// somebody else's. Where every calendar answered, it is gone.
+    /// An event its calendar does not hand out is not answered. A read's 403 is
+    /// a sign-in failure, never the answer turned down.
     #[tokio::test]
-    async fn an_answer_names_the_calendar_that_failed_and_goes_no_further() {
-        for (first, second, said) in [
-            (500, 200, 500),
-            // A read's 403 is a sign-in failure, never the answer turned down.
-            (404, 403, 401),
-            (403, 404, 401),
-            (403, 500, 500),
-            (404, 404, 404),
-        ] {
+    async fn an_answer_to_an_event_that_cannot_be_read_is_not_sent() {
+        for (status, said) in [(500, 500), (403, 401), (404, 404)] {
             let mut server = mockito::Server::new_async().await;
             server
                 .mock("GET", "/calendars/primary")
@@ -2248,49 +2181,29 @@ mod tests {
                 .create_async()
                 .await;
             server
-                .mock("GET", "/users/me/calendarList")
-                .with_status(200)
-                .with_body(
-                    r#"{"items":[{"id":"a","summary":"A","accessRole":"owner"},
-                        {"id":"b","summary":"B","accessRole":"owner"}]}"#,
-                )
+                .mock("GET", "/calendars/a/events/EV")
+                .with_status(status)
                 .create_async()
                 .await;
-            for (cal, status) in [("a", first), ("b", second)] {
-                server
-                    .mock("GET", format!("/calendars/{cal}/events/EV").as_str())
-                    .with_status(status)
-                    .with_body(
-                        r#"{"id":"EV","start":{"dateTime":"2026-12-07T09:00:00Z"},
-                            "end":{"dateTime":"2026-12-07T10:00:00Z"},
-                            "recurrence":["RRULE:FREQ=WEEKLY"],
-                            "attendees":[{"email":"me@gmail.com","self":true}]}"#,
-                    )
-                    .create_async()
-                    .await;
-            }
-            // Neither the event on the second calendar nor an occurrence of it.
-            let beyond = mockito::Matcher::Regex("^/calendars/b/events/EV.".into());
             let patched = server
                 .mock("PATCH", mockito::Matcher::Any)
                 .expect(0)
-                .create_async();
-            let patched = patched.await;
-            let read = server.mock("GET", beyond).expect(0).create_async().await;
+                .create_async()
+                .await;
             let state = fixture_state(&server.url());
+            let event = ItemRef::new("a", "EV");
             let slot = "2026-12-14T09:00:00Z".parse().unwrap();
             for err in [
-                respond_to_event(&state, "EV", AttendeeStatus::Accepted, true).await,
-                respond_to_occurrence(&state, "EV", slot, AttendeeStatus::Accepted, true).await,
+                respond_to_event(&state, &event, AttendeeStatus::Accepted, true).await,
+                respond_to_occurrence(&state, &event, slot, AttendeeStatus::Accepted, true).await,
             ] {
                 let err = err.unwrap_err();
                 assert!(
                     matches!(err, GoogleError::Http { status, .. } if status == said),
-                    "{first} {second}: {err:?}"
+                    "{status}: {err:?}"
                 );
             }
             patched.assert_async().await;
-            read.assert_async().await;
         }
     }
 
@@ -3105,10 +3018,9 @@ mod tests {
 
         let state = fixture_state(&server.url());
         let occ = chrono::Utc.with_ymd_and_hms(2026, 6, 1, 18, 0, 0).unwrap();
-        let outcome = add_event_exdate(&state, "primary", "master-1", occ, false)
+        add_event_exdate(&state, &ItemRef::new("primary", "master-1"), occ, false)
             .await
             .unwrap();
-        assert!(matches!(outcome, ExdateOutcome::Cancelled));
         get_master.assert_async().await;
         get_instances.assert_async().await;
         patch.assert_async().await;
@@ -3158,10 +3070,9 @@ mod tests {
             .with_ymd_and_hms(2026, 6, 1, 0, 0, 0)
             .unwrap()
             .with_timezone(&chrono::Utc);
-        let outcome = add_event_exdate(&state, "primary", "bday-1", occ, false)
+        add_event_exdate(&state, &ItemRef::new("primary", "bday-1"), occ, false)
             .await
             .unwrap();
-        assert!(matches!(outcome, ExdateOutcome::Cancelled));
         patch.assert_async().await;
     }
 
@@ -3212,10 +3123,9 @@ mod tests {
                 .unwrap()
                 .with_timezone(&chrono::Utc)
                 + chrono::Duration::hours(drift);
-            let outcome = add_event_exdate(&state, "primary", "bday-1", slot, false)
+            add_event_exdate(&state, &ItemRef::new("primary", "bday-1"), slot, false)
                 .await
                 .unwrap();
-            assert!(matches!(outcome, ExdateOutcome::Cancelled), "drift {drift}");
             lookup.assert_async().await;
             patch.assert_async().await;
         }
@@ -3268,10 +3178,9 @@ mod tests {
 
         let state = fixture_state(&server.url());
         let occ = chrono::Utc.with_ymd_and_hms(2026, 6, 1, 18, 0, 0).unwrap();
-        let outcome = add_event_exdate(&state, "primary", "master-1", occ, true)
+        add_event_exdate(&state, &ItemRef::new("primary", "master-1"), occ, true)
             .await
             .unwrap();
-        assert!(matches!(outcome, ExdateOutcome::Cancelled));
         patch.assert_async().await;
     }
 
@@ -3310,10 +3219,9 @@ mod tests {
 
         let state = fixture_state(&server.url());
         let occ = chrono::Utc.with_ymd_and_hms(2026, 6, 1, 18, 0, 0).unwrap();
-        let outcome = add_event_exdate(&state, "primary", "master-2", occ, false)
+        add_event_exdate(&state, &ItemRef::new("primary", "master-2"), occ, false)
             .await
             .unwrap();
-        assert!(matches!(outcome, ExdateOutcome::Cancelled));
     }
 
     /// A weekly master whose 1 June 18:00Z instance was moved three days on.
@@ -3369,10 +3277,9 @@ mod tests {
 
         let state = fixture_state(&server.url());
         let slot = chrono::Utc.with_ymd_and_hms(2026, 6, 1, 18, 0, 0).unwrap();
-        let outcome = add_event_exdate(&state, "primary", "master-1", slot, false)
+        add_event_exdate(&state, &ItemRef::new("primary", "master-1"), slot, false)
             .await
             .unwrap();
-        assert!(matches!(outcome, ExdateOutcome::Cancelled));
         patch.assert_async().await;
     }
 
@@ -3415,7 +3322,7 @@ mod tests {
 
         let state = fixture_state(&server.url());
         let slot = chrono::Utc.with_ymd_and_hms(2026, 6, 1, 18, 0, 0).unwrap();
-        let err = add_event_exdate(&state, "primary", "master-1", slot, false)
+        let err = add_event_exdate(&state, &ItemRef::new("primary", "master-1"), slot, false)
             .await
             .unwrap_err();
         assert!(err.to_string().contains("nothing was cancelled"), "{err}");
@@ -3847,27 +3754,6 @@ mod tests {
         let err = update_event(&state, &moved_override()).await.unwrap_err();
         assert!(err.to_string().contains("refusing"), "{err}");
         patch.assert_async().await;
-    }
-
-    #[tokio::test]
-    async fn add_event_exdate_reports_master_not_here_on_404() {
-        let mut server = mockito::Server::new_async().await;
-        // The master isn't on THIS calendar → the walk should keep looking.
-        server
-            .mock("GET", "/calendars/other/events/master-3")
-            .with_status(404)
-            .with_body(r#"{"error":{"code":404,"message":"Not Found"}}"#)
-            .create_async()
-            .await;
-        let state = fixture_state(&server.url());
-        let occ = chrono::Utc.with_ymd_and_hms(2026, 6, 1, 18, 0, 0).unwrap();
-        let outcome = add_event_exdate(&state, "other", "master-3", occ, false)
-            .await
-            .unwrap();
-        assert!(matches!(
-            outcome,
-            ExdateOutcome::Unread(GoogleError::Http { status: 404, .. })
-        ));
     }
 
     #[tokio::test]

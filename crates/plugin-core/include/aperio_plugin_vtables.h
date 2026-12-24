@@ -97,8 +97,13 @@ typedef PluginCallResult (*AperioVtableMethodFn)(
  *   "to_calendar_id" });
  *   record_guest_answer → bool (args { "meeting": Event, "address",
  *   "status", "occurrence"? });
- *   respond_to_occurrence → null (args { "series_id", "occurrence",
+ *   respond_to_occurrence → null (args { "series": ItemRef, "occurrence",
  *   "status", "send_response" }).
+ * An ItemRef is { "id", "container_id" }: an event and the calendar the user
+ * saw it in. Look for it there and nowhere else; the same id may stand in
+ * another calendar and be somebody else's. delete_event takes { "event":
+ * ItemRef, "send_cancellations" }, add_event_exdate { "series": ItemRef,
+ * "occurrence", "send_cancellations" }.
  */
 typedef struct AperioCalendarVtable {
     uint32_t vtable_version;
@@ -126,7 +131,7 @@ typedef struct AperioCalendarVtable {
     /* current_user_email() -> Option<String> (RSVP identity gate).
        NULL ⇒ host treats it as Ok(None) ("identity unknown"). */
     AperioVtableMethodFn current_user_email;
-    /* respond_to_event(event_id, status, send_response) (RSVP).
+    /* respond_to_event(event: ItemRef, status, send_response) (RSVP).
        NULL ⇒ default-Unsupported. */
     AperioVtableMethodFn respond_to_event;
     /* get_series_rows(master) -> Vec<Event>: every stored event of the
@@ -146,7 +151,7 @@ typedef struct AperioCalendarVtable {
        silently; false when it holds no row to keep it at. NULL ⇒
        default-Unsupported; the host keeps the answer itself. */
     AperioVtableMethodFn record_guest_answer;
-    /* respond_to_occurrence(series_id, occurrence, status, send_response):
+    /* respond_to_occurrence(series: ItemRef, occurrence, status, send_response):
        RSVP to one occurrence of a series, by its slot. NULL ⇒
        default-Unsupported: the answer is refused, never sent to the whole
        series. */
@@ -217,6 +222,9 @@ typedef struct AperioTasksVtable {
  *   get_contact_photo → Option<ContactPhoto>; set/delete_contact_photo →
  *   null; invalidate_contacts_cache → null (NULL slot ⇒ no-op);
  *   get_contacts_delta → ChangeSet<Contact>.
+ * delete_contact and delete_contact_photo take an ItemRef { "id",
+ * "container_id" }, the contact and its address book, set_contact_photo
+ * { "contact": ItemRef, "photo": ContactPhoto }.
  */
 typedef struct AperioContactsVtable {
     uint32_t vtable_version;

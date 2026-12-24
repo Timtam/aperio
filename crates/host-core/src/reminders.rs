@@ -6233,7 +6233,7 @@ mod tests {
             async fn update_event(&self, _: Event) -> cal_core::Result<Event> {
                 unreachable!()
             }
-            async fn delete_event(&self, _: &str, _: bool) -> cal_core::Result<()> {
+            async fn delete_event(&self, _: &cal_core::ItemRef, _: bool) -> cal_core::Result<()> {
                 unreachable!()
             }
             async fn get_free_busy(

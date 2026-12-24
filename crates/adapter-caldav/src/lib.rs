@@ -36,8 +36,8 @@ use std::time::Duration;
 use async_trait::async_trait;
 use cal_core::{
     AttendeeStatus, Calendar, CalendarFeature, ChangeSet, Contact, ContactList, ContactsFeature,
-    DateRange, Error as CoreError, Event, FreeBusy, MovedEvent, NewContact, NewEvent, NewTask,
-    Result as CoreResult, Task, TaskList, TasksFeature,
+    DateRange, Error as CoreError, Event, FreeBusy, ItemRef, MovedEvent, NewContact, NewEvent,
+    NewTask, Result as CoreResult, Task, TaskList, TasksFeature,
 };
 use reqwest::Client;
 use url::Url;
@@ -1354,7 +1354,7 @@ impl CalendarFeature for CaldavAdapter {
 
     async fn add_event_exdate(
         &self,
-        event_id: &str,
+        series: &ItemRef,
         occurrence: chrono::DateTime<chrono::Utc>,
         _send_cancellations: bool,
     ) -> CoreResult<()> {
@@ -1364,75 +1364,25 @@ impl CalendarFeature for CaldavAdapter {
         // makes the server itself email a per-occurrence CANCEL to attendees;
         // non-scheduling servers just store the EXDATE. Either way the write is
         // the same, so we ignore the flag here.
-        //
-        // Same walk-the-home-set workaround as delete_event below —
-        // the trait signature loses the parent calendar id, so we
-        // try every calendar in the home set until one accepts the
-        // EXDATE update. The aperio command layer routes via the
-        // registry's calendar→account map, so production hits this
-        // path with the right adapter already; the walk is the
-        // fallback if a caller forgot to thread the calendar_id
-        // through.
-        let discovery = self.discover_calendars().await.map_err(account_read)?;
-        let cals = match discovery.calendar_home_url.as_ref() {
-            Some(home) => calendars::list_calendars(
-                &self.http,
-                home,
-                &self.credentials,
-                discovery.supports_scheduling,
-            )
-            .await
-            .map_err(account_read)?,
-            // No calendar home (CardDAV-only server) → nothing to walk;
-            // the loop below falls through to the not-found error.
-            None => Vec::new(),
-        };
-        let mut failures = events::WalkFailures::default();
-        for cal in cals {
-            let cal_url = match Url::parse(&cal.id) {
-                Ok(u) => u,
-                Err(_) => continue,
-            };
-            match events::add_event_exdate(
-                &self.http,
-                &cal_url,
-                event_id,
-                occurrence,
-                &self.credentials,
-            )
-            .await
-            {
-                Ok(()) => return Ok(()),
-                // A busy server ends the walk (decision 270): asking the next
-                // calendar now meets the same throttle, and nothing was done.
-                // A cancel that may have landed on an earlier calendar stays
-                // unsure (277).
-                Err(err) if busy_detail(&err).is_some() => {
-                    return Err(to_write_error(failures.stopped(err)))
-                }
-                Err(err) => {
-                    // 404 just means "this event lives in a different
-                    // calendar" — keep walking. Anything else we
-                    // remember in case nothing else works.
-                    if matches!(err, CaldavError::Http { status: 404, .. }) {
-                        continue;
-                    }
-                    failures.keep(err);
-                }
-            }
-        }
-        Err(failures.finish().map(to_write_error).unwrap_or_else(|| {
-            CoreError::NotFound(format!("event '{event_id}' not found in any calendar"))
-        }))
+        let calendar = collection_of(series)?;
+        events::add_event_exdate(
+            &self.http,
+            &calendar,
+            &series.id,
+            occurrence,
+            &self.credentials,
+        )
+        .await
+        .map_err(to_write_error)
     }
 
-    async fn delete_event(&self, event_id: &str, send_cancellations: bool) -> CoreResult<()> {
+    async fn delete_event(&self, event: &ItemRef, send_cancellations: bool) -> CoreResult<()> {
         // An override id names one occurrence, and deleting it skips that slot
         // (see the trait). It lives in the resource of its whole series, so the
         // DELETE below would take the series with it.
-        if let Some((series_id, slot)) = cal_core::split_override_id(event_id)? {
+        if let Some((series_id, slot)) = cal_core::split_override_id(&event.id)? {
             return self
-                .add_event_exdate(series_id, slot, send_cancellations)
+                .add_event_exdate(&event.sibling(series_id), slot, send_cancellations)
                 .await;
         }
         // `send_cancellations` is not honoured here: CalDAV scheduling is
@@ -1443,53 +1393,19 @@ impl CalendarFeature for CaldavAdapter {
         // the honest behaviour either way (notify-on-delete, server's call).
         // The precise choice is offered only where the adapter genuinely
         // controls it (EWS / Graph / Google).
-        //
-        // The trait signature only gives us the event id. CalDAV
-        // needs the calendar collection URL too — we recover it
-        // by re-reading the discovery cache; callers that know
-        // the calendar URL up front can hit `events::delete_event`
-        // directly.
-        //
-        // Without the calendar id we fall back to a best-effort:
-        // walk every calendar in the home set and try the DELETE
-        // against each. The walker keys off the typed
-        // `DeleteOutcome` rather than a plain Ok/Err — a 404 from
-        // the wrong calendar must NOT short-circuit the search.
-        // We've been bitten by exactly that before the typed
-        // outcome existed: the walker stopped on the first 404 and
-        // left the resource untouched in whichever calendar
-        // actually owned it.
-        let discovery = self.discover_calendars().await.map_err(account_read)?;
-        let cals = match discovery.calendar_home_url.as_ref() {
-            Some(home) => calendars::list_calendars(
-                &self.http,
-                home,
-                &self.credentials,
-                discovery.supports_scheduling,
-            )
-            .await
-            .map_err(account_read)?,
-            // No calendar home (CardDAV-only server) → nothing to walk;
-            // the loop below falls through to the not-found error.
-            None => Vec::new(),
-        };
-        let mut walk = events::DeleteWalk::default();
-        for cal in cals {
-            let cal_url = match Url::parse(&cal.id) {
-                Ok(u) => u,
-                Err(_) => continue,
-            };
-            // Without an ETag we don't bother with If-Match — the
-            // user explicitly chose to delete this row, so a
-            // concurrent modification is informational at best.
-            let outcome =
-                events::delete_event(&self.http, &cal_url, event_id, None, &self.credentials).await;
-            if walk.step(outcome) {
-                break;
-            }
+        let calendar = collection_of(event)?;
+        let deleted =
+            events::delete_event(&self.http, &calendar, &event.id, None, &self.credentials)
+                .await
+                .map_err(to_write_error)?;
+        match deleted {
+            // The first try may have removed it before its answer was lost.
+            events::DeleteOutcome::Deleted | events::DeleteOutcome::GoneOnReplay => Ok(()),
+            events::DeleteOutcome::NotFound => Err(CoreError::NotFound(format!(
+                "event '{}' not found in its calendar",
+                event.id
+            ))),
         }
-        walk.finish(format!("event '{event_id}' not found in any calendar"))
-            .map_err(to_write_error)
     }
 
     async fn get_free_busy(&self, emails: &[&str], range: DateRange) -> CoreResult<Vec<FreeBusy>> {
@@ -1553,7 +1469,7 @@ impl CalendarFeature for CaldavAdapter {
 
     async fn respond_to_event(
         &self,
-        event_id: &str,
+        event: &ItemRef,
         status: AttendeeStatus,
         send_response: bool,
     ) -> CoreResult<()> {
@@ -1566,7 +1482,7 @@ impl CalendarFeature for CaldavAdapter {
         events::respond_to_event(
             &self.http,
             &discovery.dav_root,
-            event_id,
+            &event.id,
             self_email,
             status,
             send_response,
@@ -1581,7 +1497,7 @@ impl CalendarFeature for CaldavAdapter {
     /// server keeps no block for is refused, never answered as the series.
     async fn respond_to_occurrence(
         &self,
-        series_id: &str,
+        series: &ItemRef,
         occurrence: chrono::DateTime<chrono::Utc>,
         status: AttendeeStatus,
         send_response: bool,
@@ -1592,7 +1508,7 @@ impl CalendarFeature for CaldavAdapter {
         let answered = events::respond_to_occurrence(
             &self.http,
             &discovery.dav_root,
-            series_id,
+            &series.id,
             occurrence,
             self_email,
             status,
@@ -1693,11 +1609,9 @@ impl TasksFeature for CaldavAdapter {
     }
 
     async fn delete_task(&self, task_id: &str) -> CoreResult<()> {
-        // Same shape — and same 404-must-not-short-circuit pitfall
-        // — as `delete_event`. The walker keys off
-        // `DeleteOutcome::Deleted` so a 404 from the wrong task
-        // list keeps the search going instead of fooling us into
-        // thinking the row was already gone.
+        // A task's id does not say which list it is in, so every list is
+        // asked. A 404 from the wrong one keeps the search going instead of
+        // fooling us into thinking the row was already gone (`DeleteWalk`).
         let discovery = self.discover_calendars().await.map_err(account_read)?;
         let lists = match discovery.calendar_home_url.as_ref() {
             Some(home) => tasks::list_task_lists(&self.http, home, &self.credentials)
@@ -1864,47 +1778,11 @@ impl ContactsFeature for CaldavAdapter {
             .map_err(to_write_error)
     }
 
-    async fn delete_contact(&self, contact_id: &str) -> CoreResult<()> {
-        // Same trait-signature limitation as delete_event /
-        // delete_task: only the id, not the parent collection.
-        // Walk every known book and try each — the first 2xx wins,
-        // 404s keep us moving.
-        let discovery = self.discover_contacts().await.map_err(account_read)?;
-        let Some(home) = discovery.addressbook_home_url.as_ref() else {
-            return Err(CoreError::NotFound(format!(
-                "no addressbook-home-set; contact '{contact_id}' is not routable",
-            )));
-        };
-        let lists = contacts::list_contact_lists(&self.http, home, &self.credentials)
+    async fn delete_contact(&self, contact: &ItemRef) -> CoreResult<()> {
+        let book = collection_of(contact)?;
+        contacts::delete_contact(&self.http, &book, &contact.id, None, &self.credentials)
             .await
-            .map_err(account_read)?;
-        let mut failures = events::WalkFailures::default();
-        for list in lists {
-            let Ok(url) = Url::parse(&list.id) else {
-                continue;
-            };
-            match contacts::delete_contact(&self.http, &url, contact_id, None, &self.credentials)
-                .await
-            {
-                Ok(()) => return Ok(()),
-                // A busy server ends the walk (decision 270); a delete that
-                // may have landed in an earlier book stays unsure (277).
-                Err(err) if busy_detail(&err).is_some() => {
-                    return Err(to_write_error(failures.stopped(err)))
-                }
-                Err(err) => {
-                    if matches!(err, CaldavError::Http { status: 404, .. }) {
-                        continue;
-                    }
-                    failures.keep(err);
-                }
-            }
-        }
-        Err(failures.finish().map(to_write_error).unwrap_or_else(|| {
-            CoreError::NotFound(format!(
-                "contact '{contact_id}' not found in any address book"
-            ))
-        }))
+            .map_err(to_write_error)
     }
 
     async fn rename_contact_list(&self, list_id: &str, new_name: &str) -> CoreResult<()> {
@@ -1938,18 +1816,18 @@ impl ContactsFeature for CaldavAdapter {
 
     async fn set_contact_photo(
         &self,
-        contact_id: &str,
+        contact: &ItemRef,
         photo: cal_core::ContactPhoto,
     ) -> CoreResult<()> {
-        let base = self.contact_resource_base().await?;
-        contacts::set_contact_photo(&self.http, &base, contact_id, photo, &self.credentials)
+        let book = collection_of(contact)?;
+        contacts::set_contact_photo(&self.http, &book, &contact.id, photo, &self.credentials)
             .await
             .map_err(to_write_error)
     }
 
-    async fn delete_contact_photo(&self, contact_id: &str) -> CoreResult<()> {
-        let base = self.contact_resource_base().await?;
-        contacts::delete_contact_photo(&self.http, &base, contact_id, &self.credentials)
+    async fn delete_contact_photo(&self, contact: &ItemRef) -> CoreResult<()> {
+        let book = collection_of(contact)?;
+        contacts::delete_contact_photo(&self.http, &book, &contact.id, &self.credentials)
             .await
             .map_err(to_write_error)
     }
@@ -1961,6 +1839,13 @@ impl ContactsFeature for CaldavAdapter {
         *self.contact_lists_cache.lock().expect("poison") = None;
         Ok(())
     }
+}
+
+/// The collection an event or contact lies in: its calendar's or address book's
+/// id is its URL.
+fn collection_of(item: &ItemRef) -> CoreResult<Url> {
+    Url::parse(&item.container_id)
+        .map_err(|e| CoreError::InvalidInput(format!("container id is not a URL: {e}")))
 }
 
 /// Case-insensitive substring match across the same fields the
@@ -2301,10 +2186,7 @@ mod tests {
             .await;
 
         let adapter = build_adapter(&server);
-        let slot = "2026-12-14T09:00:00Z".parse().unwrap();
         for err in [
-            adapter.delete_event("ev@aperio", false).await,
-            adapter.add_event_exdate("ev@aperio", slot, false).await,
             adapter.delete_task("t@aperio").await,
             adapter.list_calendars().await.map(drop),
             adapter.list_task_lists().await.map(drop),
@@ -2333,11 +2215,11 @@ mod tests {
         answering.assert_async().await;
     }
 
-    /// What a delete reads to find its way says nothing about the event: a
+    /// What a delete reads to find its way says nothing about the task: a
     /// discovery the server does not know is no "not found" of its own, which
     /// a delete takes for done.
     #[tokio::test]
-    async fn a_discovery_not_found_is_not_the_events() {
+    async fn a_discovery_not_found_is_not_the_tasks() {
         let mut server = Server::new_async().await;
         server
             .mock("GET", mockito::Matcher::Any)
@@ -2350,14 +2232,58 @@ mod tests {
             .create_async()
             .await;
         let adapter = build_adapter(&server);
+        let err = adapter.delete_task("t@aperio").await.unwrap_err();
+        assert_eq!(err.class(), cal_core::ErrorClass::Protocol, "{err:?}");
+    }
+
+    /// An event or contact is looked for in the calendar or book it was seen in,
+    /// and nowhere else: the server is not even asked which others there are. A
+    /// bare id is a name in that collection; the same one in another is somebody
+    /// else's.
+    #[tokio::test]
+    async fn only_the_collection_named_is_asked() {
+        let mut server = Server::new_async().await;
+        let other = server
+            .mock("PROPFIND", mockito::Matcher::Any)
+            .expect(0)
+            .create_async()
+            .await;
+        let event = server
+            .mock("DELETE", "/calendars/alice/work/ev%40aperio.ics")
+            .with_status(404)
+            .expect(1)
+            .create_async()
+            .await;
+        let read = server
+            .mock("GET", "/calendars/alice/work/ev%40aperio.ics")
+            .with_status(404)
+            .expect(1)
+            .create_async()
+            .await;
+        let contact = server
+            .mock("DELETE", "/contacts/alice/book/c%40aperio.vcf")
+            .with_status(204)
+            .expect(1)
+            .create_async()
+            .await;
+        let adapter = build_adapter(&server);
+        let work = format!("{}/calendars/alice/work/", server.url());
+        let event_ref = ItemRef::new(work, "ev@aperio");
+        let slot = "2026-12-14T09:00:00Z".parse().unwrap();
         for err in [
-            adapter.delete_event("ev@aperio", false).await,
-            adapter.delete_task("t@aperio").await,
-            adapter.delete_contact("c@aperio").await,
+            adapter.delete_event(&event_ref, false).await,
+            adapter.add_event_exdate(&event_ref, slot, false).await,
         ] {
             let err = err.unwrap_err();
-            assert_eq!(err.class(), cal_core::ErrorClass::Protocol, "{err:?}");
+            assert!(matches!(err, CoreError::NotFound(_)), "{err:?}");
         }
+        let book = format!("{}/contacts/alice/book/", server.url());
+        let contact_ref = ItemRef::new(book, "c@aperio");
+        adapter.delete_contact(&contact_ref).await.unwrap();
+        event.assert_async().await;
+        read.assert_async().await;
+        contact.assert_async().await;
+        other.assert_async().await;
     }
 
     /// A new meeting whose guests the server is to invite needs the account's
@@ -2438,7 +2364,8 @@ mod tests {
         // An answer waits for the address as well; the server did not say that
         // there is none.
         let accepted = AttendeeStatus::Accepted;
-        let answer = adapter.respond_to_event("/calendars/alice/work/m.ics|m", accepted, true);
+        let meeting = ItemRef::new(&calendar, "/calendars/alice/work/m.ics|m");
+        let answer = adapter.respond_to_event(&meeting, accepted, true);
         refused(answer.await.unwrap_err());
         let answer = adapter.record_guest_answer(&by_file, "bob@example.com", accepted, None);
         refused(answer.await.unwrap_err());
@@ -2919,13 +2846,6 @@ mod tests {
     #[tokio::test]
     async fn deleting_an_override_skips_its_slot_and_keeps_the_series() {
         let mut server = Server::new_async().await;
-        mock_discovery_chain(&mut server).await;
-        server
-            .mock("PROPFIND", "/calendars/alice/")
-            .with_status(207)
-            .with_body(HOME_LISTING_RESPONSE)
-            .create_async()
-            .await;
         server
             .mock("GET", "/calendars/alice/work/series.ics")
             .with_status(200)
@@ -2956,13 +2876,11 @@ END:VCALENDAR\r\n",
             .await;
 
         let adapter = build_adapter(&server);
-        adapter
-            .delete_event(
-                "/calendars/alice/work/series.ics|series-1::rid::2026-06-15T07:00:00Z",
-                false,
-            )
-            .await
-            .unwrap();
+        let occurrence = ItemRef::new(
+            format!("{}/calendars/alice/work/", server.url()),
+            "/calendars/alice/work/series.ics|series-1::rid::2026-06-15T07:00:00Z",
+        );
+        adapter.delete_event(&occurrence, false).await.unwrap();
         put.assert_async().await;
         delete.assert_async().await;
     }

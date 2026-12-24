@@ -605,7 +605,7 @@ mod tests {
     fn deleted_event_is_dropped_from_index() {
         let (a, cal, _list) = adapter_with_data();
         let ev = block(a.create_event(&cal, make_event("Standup"))).unwrap();
-        block(a.delete_event(&ev.id, false)).unwrap();
+        block(a.delete_event(&cal_core::ItemRef::new(&ev.calendar_id, &ev.id), false)).unwrap();
         let hits = a.search_default("standup").unwrap();
         assert!(hits.events.is_empty());
     }

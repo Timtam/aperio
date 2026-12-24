@@ -11,7 +11,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use cal_core::adapter::{CalendarFeature, ChangeSet};
+use cal_core::adapter::{CalendarFeature, ChangeSet, ItemRef};
 use cal_core::error::{Error, Result};
 use cal_core::types::{AttendeeStatus, Calendar, DateRange, Event, FreeBusy, NewEvent};
 use serde::Serialize;
@@ -230,7 +230,7 @@ struct CreateEventArgs<'a> {
 
 #[derive(Serialize)]
 struct DeleteEventArgs<'a> {
-    event_id: &'a str,
+    event: &'a ItemRef,
     send_cancellations: bool,
 }
 
@@ -242,7 +242,7 @@ struct GetFreeBusyArgs<'a> {
 
 #[derive(Serialize)]
 struct AddExdateArgs<'a> {
-    event_id: &'a str,
+    series: &'a ItemRef,
     occurrence: chrono::DateTime<chrono::Utc>,
     send_cancellations: bool,
 }
@@ -255,14 +255,14 @@ struct RenameCalendarArgs<'a> {
 
 #[derive(Serialize)]
 struct RespondToEventArgs<'a> {
-    event_id: &'a str,
+    event: &'a ItemRef,
     status: AttendeeStatus,
     send_response: bool,
 }
 
 #[derive(Serialize)]
 struct RespondToOccurrenceArgs<'a> {
-    series_id: &'a str,
+    series: &'a ItemRef,
     occurrence: chrono::DateTime<chrono::Utc>,
     status: AttendeeStatus,
     send_response: bool,
@@ -313,10 +313,10 @@ impl CalendarFeature for FfiCalendarAdapter {
         call_then_decode(self.vtable.update_event, self.handle_addr, &event).await
     }
 
-    async fn delete_event(&self, event_id: &str, send_cancellations: bool) -> Result<()> {
+    async fn delete_event(&self, event: &ItemRef, send_cancellations: bool) -> Result<()> {
         let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
         let args = DeleteEventArgs {
-            event_id,
+            event,
             send_cancellations,
         };
         call_for_unit(self.vtable.delete_event, self.handle_addr, &args).await
@@ -333,13 +333,13 @@ impl CalendarFeature for FfiCalendarAdapter {
 
     async fn add_event_exdate(
         &self,
-        event_id: &str,
+        series: &ItemRef,
         occurrence: chrono::DateTime<chrono::Utc>,
         send_cancellations: bool,
     ) -> Result<()> {
         let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
         let args = AddExdateArgs {
-            event_id,
+            series,
             occurrence,
             send_cancellations,
         };
@@ -396,13 +396,13 @@ impl CalendarFeature for FfiCalendarAdapter {
 
     async fn respond_to_event(
         &self,
-        event_id: &str,
+        event: &ItemRef,
         status: AttendeeStatus,
         send_response: bool,
     ) -> Result<()> {
         let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
         let args = RespondToEventArgs {
-            event_id,
+            event,
             status,
             send_response,
         };
@@ -459,7 +459,7 @@ impl CalendarFeature for FfiCalendarAdapter {
 
     async fn respond_to_occurrence(
         &self,
-        series_id: &str,
+        series: &ItemRef,
         occurrence: chrono::DateTime<chrono::Utc>,
         status: AttendeeStatus,
         send_response: bool,
@@ -468,7 +468,7 @@ impl CalendarFeature for FfiCalendarAdapter {
         // the whole series.
         let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
         let args = RespondToOccurrenceArgs {
-            series_id,
+            series,
             occurrence,
             status,
             send_response,
@@ -682,7 +682,8 @@ mod tests {
         // SAFETY: the shim hands over its own JSON buffer for the call.
         let args = unsafe { std::slice::from_raw_parts(args_ptr, args_len) };
         let value: serde_json::Value = serde_json::from_slice(args).expect("args are JSON");
-        let ours = value["series_id"] == "series-1"
+        let ours = value["series"]["id"] == "series-1"
+            && value["series"]["container_id"] == "primary"
             && value["occurrence"] == "2026-06-08T07:00:00Z"
             && value["status"] == "declined"
             && value["send_response"] == true;
@@ -822,7 +823,10 @@ mod tests {
     #[tokio::test]
     async fn missing_method_yields_unsupported() {
         let adapter = make_fake_adapter(Some(fake_list_calendars));
-        let err = adapter.delete_event("ignored", false).await.unwrap_err();
+        let err = adapter
+            .delete_event(&ItemRef::new("cal", "ignored"), false)
+            .await
+            .unwrap_err();
         assert!(matches!(err, Error::Unsupported(_)));
     }
 
@@ -934,23 +938,24 @@ mod tests {
     #[tokio::test]
     async fn an_answer_to_one_occurrence_round_trips_through_ffi() {
         let slot = "2026-06-08T07:00:00Z".parse().unwrap();
+        let series = ItemRef::new("primary", "series-1");
         let adapter = make_adapter_from(CalendarVtable {
             list_calendars: Some(fake_list_calendars),
             respond_to_occurrence: Some(fake_respond_to_occurrence),
             ..CalendarVtable::empty()
         });
         adapter
-            .respond_to_occurrence("series-1", slot, AttendeeStatus::Declined, true)
+            .respond_to_occurrence(&series, slot, AttendeeStatus::Declined, true)
             .await
             .expect("ok");
         let other = "2026-06-15T07:00:00Z".parse().unwrap();
         assert!(adapter
-            .respond_to_occurrence("series-1", other, AttendeeStatus::Declined, true)
+            .respond_to_occurrence(&series, other, AttendeeStatus::Declined, true)
             .await
             .is_err());
         let without = make_fake_adapter(Some(fake_list_calendars));
         let err = without
-            .respond_to_occurrence("series-1", slot, AttendeeStatus::Declined, true)
+            .respond_to_occurrence(&series, slot, AttendeeStatus::Declined, true)
             .await
             .unwrap_err();
         assert!(matches!(err, Error::Unsupported(_)), "{err:?}");

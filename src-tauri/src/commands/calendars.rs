@@ -408,7 +408,8 @@ pub async fn respond_to_event(
         ));
     };
     // One occurrence where the id names one, never widened to the series.
-    let responded = host_core::rsvp::respond(&*ext, &event_id, status, send_response).await;
+    let event = cal_core::ItemRef::new(&calendar_id, event_id);
+    let responded = host_core::rsvp::respond(&*ext, &event, status, send_response).await;
     // A decline takes an Exchange meeting out of the calendar, and with it
     // its reminder. Failed or not (decision 277: an answer that was lost may
     // have landed), the next read and the next scan ask the provider.
