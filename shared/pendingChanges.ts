@@ -80,13 +80,19 @@ const KINDS = {
 } as const satisfies Record<OperationKind, { of: PendingSubject; word: string }>;
 
 /** What the item of `change` is called: of one occurrence of a series with its day,
- *  since its siblings have the same name. */
+ *  since its siblings have the same name, as the original of a moved event has. */
 export function pendingTitle(
-  { title, occurrence }: Pick<PendingChange, 'title' | 'occurrence'>,
+  { title, occurrence, of_a_move }: Pick<PendingChange, 'title' | 'occurrence' | 'of_a_move'>,
   { t, day }: Pick<PendingWords, 't' | 'day'>,
 ): string {
+  if (of_a_move) return t('pendingChanges.original', { title });
   if (occurrence == null) return title;
   return t('pendingChanges.occurrence', { title, day: day(localDateKey(new Date(occurrence))) });
+}
+
+/** What `change` does. */
+export function pendingKind({ kind, of_a_move }: PendingChange, t: Translate): string {
+  return t(`pendingChanges.kind.${of_a_move ? 'original' : kind}`);
 }
 
 type Kinded = Pick<PendingChange, 'kind'>;
@@ -353,6 +359,7 @@ function questionOf(change: PendingChange): string {
   if (change.account_changed || isOfATurn(change)) return 'accountChanged';
   if (isNew(change)) return change.reason?.class === 'unsupported' ? 'createUnclear' : 'create';
   if (change.what.theirs == null) return 'missing';
+  if (change.of_a_move) return 'original';
   if (deletes(change)) return 'delete';
   if (answers(change)) return cancelledSince(change) ? 'answerCancelled' : 'answer';
   return guestsSince(change).length > 0 ? 'invited' : 'edit';
@@ -387,7 +394,7 @@ export function pendingSummary(
   account: PendingAccount | undefined,
   { t, moment }: PendingWords,
 ): string {
-  const parts = [t(`pendingChanges.kind.${change.kind}`)];
+  const parts = [pendingKind(change, t)];
   const paused = change.state === 'waiting' && account?.paused === true;
   const stands = standing(change);
   if (!paused || stands !== 'waiting') parts.push(t(`pendingChanges.short.${stands}`));

@@ -1730,8 +1730,11 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     Unteraufgaben, bearbeitet der Editor die angelegte Aufgabe weiter, und
     Speichern schreibt ihre Felder und legt die übrigen Entwürfe an (Toni,
     2026-10-24). Ein Verschieben, dessen
-    Original der Anbieter wegen Auslastung nicht löschen konnte, steht und
-    nennt die Liste oder den Kalender des Originals (`original_left_in`).
+    Original stehen blieb, steht und nennt die Liste oder den Kalender des
+    Originals (`original_left_in`). Bei einem Termin löscht Aperio es selbst,
+    sobald das möglich ist, und sagt das (Stufe 8-1 der ausstehenden
+    Änderungen); bei einer Aufgabe nennt es das Original nur, wenn der
+    Anbieter ausgelastet war.
     Scheitert das Löschen des Originals einer Aufgabe aus einem anderen
     Grund, steht das Verschieben ebenso, ohne Satz; die Liste des Originals
     wird neu gelesen, statt seine Zeile zu entfernen, denn es kann noch

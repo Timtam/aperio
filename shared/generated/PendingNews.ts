@@ -10,7 +10,11 @@ export type PendingNews = { id: string, account_id: string,
 /**
  * The account's name once it is gone.
  */
-account_name: string | null, kind: OperationKind, state: OperationState, title: string, 
+account_name: string | null, kind: OperationKind, 
+/**
+ * As [`PendingChange::of_a_move`].
+ */
+of_a_move: boolean, state: OperationState, title: string, 
 /**
  * As [`PendingChange::occurrence`].
  */

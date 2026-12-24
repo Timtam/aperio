@@ -64,8 +64,7 @@ pub(super) struct Joins<T: Item> {
 struct ItemSave<'a, T: Item> {
     next: Next<T>,
     before: Option<&'a T>,
-    /// As [`Meant::tells`].
-    tells: bool,
+    how: Meant,
     /// The provider asked to be left alone, or what it was made over waits.
     gated: bool,
 }
@@ -303,9 +302,8 @@ impl Operations {
     }
 
     /// Decide what the save `next` of the item `id` does, and keep it. `before` is
-    /// the item as the surface showed it, for an edit, and `tells` whether its guests are
-    /// to be told. Where the journal cannot be used, or has a change of the item only you
-    /// can decide about, the save goes out as ever.
+    /// the item as the surface showed it, for an edit. Where the journal cannot be used,
+    /// or has a change of the item only you can decide about, the save goes out as ever.
     ///
     /// A conflict where what you change has another value by now, in a change that
     /// waits or at the provider under one.
@@ -316,13 +314,13 @@ impl Operations {
         id: &str,
         next: Next<T>,
         before: Option<&T>,
-        tells: bool,
+        how: Meant,
     ) -> Result<ItemBegun<T>, Error> {
         let gated = self.told_to_wait(account, T::SUBJECT, now_ms()).is_some();
         let save = ItemSave {
             next,
             before,
-            tells,
+            how,
             gated,
         };
         let begun = self
@@ -546,7 +544,7 @@ impl Operations {
         let save = ItemSave {
             next: Next::Edit(Box::new(item.clone())),
             before: Some(before),
-            tells: false,
+            how: Meant::default(),
             gated: true,
         };
         let kept = self.keep_item(tx, (account, list, item.id()), save)?;
@@ -563,7 +561,7 @@ impl Operations {
         let ItemSave {
             next,
             before,
-            tells,
+            how,
             mut gated,
         } = save;
         // Without the provider's copy there is nothing to compare with later.
@@ -638,10 +636,6 @@ impl Operations {
                 Next::Own(own) => Some(Box::new((own.over(&row), row.clone()))),
                 Next::Delete => None,
             };
-            let how = Meant {
-                by: SavedBy::You,
-                tells,
-            };
             let first = self.keep_first(tx, place, row.clone(), next, how, gated)?;
             if first.is_none() {
                 // Saved without a change it would only send what waits of its parts first,
@@ -665,8 +659,8 @@ impl Operations {
         }
         let joins = Joins {
             made_for,
-            by_itself: false,
-            tells,
+            by_itself: how.by == SavedBy::Aperio,
+            tells: how.tells,
             carried: false,
             apart: false,
             again: None,
@@ -753,6 +747,12 @@ impl Operations {
                     return Ok(None);
                 }
                 self.settle(tx, op, err, now)?;
+                // The move says itself that its original was turned away.
+                let now: Option<Operation<Change<T>>> = journal::get(tx, &flight.id)?;
+                let refused = |op: &Operation<_>| op.state == OperationState::Refused;
+                if now.is_some_and(|op| op.is_of_a_move() && refused(&op)) {
+                    journal::told(tx, &flight.id)?;
+                }
             }
             let Some(row) = T::row(tx, account, list, &sent.item)? else {
                 return Ok(None);

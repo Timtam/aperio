@@ -18,7 +18,11 @@ account_name: string | null, list_id: string,
  * The task, contact or event as the views know it; `None` where the provider has
  * none any more.
  */
-item_id: string | null, kind: OperationKind, state: OperationState, title: string, 
+item_id: string | null, kind: OperationKind, 
+/**
+ * A deletion Aperio makes itself: the event was moved, and this is its original.
+ */
+of_a_move: boolean, state: OperationState, title: string, 
 /**
  * Of one occurrence of a series: when it took place as you changed it, which
  * tells it from its siblings of the same name.

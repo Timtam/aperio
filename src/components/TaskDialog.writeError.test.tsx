@@ -497,7 +497,7 @@ describe('TaskDialog: a created task moved before its drafts are made', () => {
         Promise.resolve({
           ...(args as { task: Task }).task,
           id: 't-9',
-          original_left_in: 'L1',
+          original_left_in: { container: 'L1', deletion: 'busy' },
         }),
     ];
     await openNew();

@@ -9386,7 +9386,7 @@ mod tests {
             .expect("the move stands");
         let moved: serde_json::Value = serde_json::from_str(&moved).unwrap();
         assert_eq!(moved["id"], "t-new");
-        assert_eq!(moved["original_left_in"], "L1");
+        assert_eq!(moved["original_left_in"]["container"], "L1");
         assert!(
             host.cache
                 .refresh_generation("acc-x", SyncScope::Tasks, "L1")

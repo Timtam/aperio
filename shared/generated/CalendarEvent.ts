@@ -2,6 +2,7 @@
 import type { AttendeeResponse } from "./AttendeeResponse";
 import type { ColorLabelId } from "./ColorLabelId";
 import type { EventRecurrence } from "./EventRecurrence";
+import type { OriginalLeft } from "./OriginalLeft";
 import type { PendingMark } from "./PendingMark";
 import type { Reminder } from "./Reminder";
 import type { SoundConfig } from "./SoundConfig";
@@ -133,14 +134,11 @@ occurrence_shift_minutes?: number | null,
  */
 deletions_not_restored?: Array<string>, 
 /**
- * Transient read-only result of a move to another calendar or list: the
- * container the original stayed in, because the provider was busy and
- * turned its delete away after the copy at the target landed (decision
- * 277; Toni, 2026-10-23). The move stands; the surfaces say to delete the
- * original and not to move again. Set only on the row a move returns;
- * `None` everywhere else. NOT persisted.
+ * Transient read-only result of a move to another calendar: its original is
+ * still in the one it came from. The move stands. Set only on the row a move
+ * returns; `None` everywhere else. NOT persisted.
  */
-original_left_in?: string | null, 
+original_left_in?: OriginalLeft | null, 
 /**
  * Transient read-only result of a create: the new series stands, its
  * deleted occurrences were proven and its invitees invited, but the last

@@ -65,6 +65,8 @@ pub struct PendingChange {
     /// none any more.
     pub item_id: Option<String>,
     pub kind: OperationKind,
+    /// A deletion Aperio makes itself: the event was moved, and this is its original.
+    pub of_a_move: bool,
     pub state: OperationState,
     pub title: String,
     /// Of one occurrence of a series: when it took place as you changed it, which
@@ -146,6 +148,8 @@ pub struct PendingNews {
     /// The account's name once it is gone.
     pub account_name: Option<String>,
     pub kind: OperationKind,
+    /// As [`PendingChange::of_a_move`].
+    pub of_a_move: bool,
     pub state: OperationState,
     pub title: String,
     /// As [`PendingChange::occurrence`].
@@ -390,7 +394,8 @@ impl Operations {
     }
 
     /// What is over, or needs you, since this was last asked: each change is told
-    /// once. One you asked to be sent now is told there ([`Self::retry`]).
+    /// once. One you asked to be sent now is told there ([`Self::retry`]), and an
+    /// original its calendar would not delete by the move that left it there.
     pub fn news(&self) -> DbResult<Vec<PendingNews>> {
         if self.db.with_read_conn(|c| self.untold(c))?.is_empty() {
             return Ok(Vec::new());
@@ -400,6 +405,7 @@ impl Operations {
             for op in self.untold(tx)? {
                 journal::told(tx, &op.id)?;
                 news.push(PendingNews {
+                    of_a_move: op.is_of_a_move(),
                     id: op.id,
                     account_id: op.account,
                     account_name: op.account_name,
@@ -489,6 +495,7 @@ impl Operations {
         };
         let (hold, wants_sign_in) = (op.hold(), op.wants_sign_in());
         let mut change = PendingChange {
+            of_a_move: op.is_of_a_move(),
             id: op.id,
             account_id: op.account,
             account_name: op.account_name,
@@ -516,6 +523,13 @@ impl Operations {
             change.hold = hold.filter(|_| change.next_at_ms.is_some() || wants_sign_in);
         }
         Ok(change)
+    }
+}
+
+impl<C> Operation<C> {
+    /// As [`PendingChange::of_a_move`]. No other event is deleted that you did not delete.
+    pub(super) fn is_of_a_move(&self) -> bool {
+        self.by_itself && self.kind == OperationKind::DeleteEvent
     }
 }
 

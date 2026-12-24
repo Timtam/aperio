@@ -3623,9 +3623,9 @@ export default function EventEditorModal({
           i18n.language,
           t,
         );
-        // A move to another calendar whose original the provider was too busy
-        // to delete (277): the move stands, and so does the original, which
-        // is said the same way. Mirrors the desktop.
+        // A move to another calendar whose original is still there (277): the
+        // move stands, and what becomes of the original is said the same way.
+        // Mirrors the desktop.
         const kept = originalKeptSentence(
           [updated],
           (id) => calendars.find((c) => c.id === id)?.name,

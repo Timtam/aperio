@@ -108,8 +108,8 @@ export async function moveDescendants(
  * list. Each save names the list it leaves: the same store updates the row, any
  * other writes it anew there and deletes the original.
  *
- * The rows as the host returned them, the task first: one whose original could
- * not be deleted carries `original_left_in` (decision 277), for the surface to
+ * The rows as the host returned them, the task first: one whose original a busy
+ * provider kept carries `original_left_in` (decision 277), for the surface to
  * say. A move that stops at a subtask rejects with the rows that came back and
  * the subtasks that did not go (`withMovedRows`).
  */

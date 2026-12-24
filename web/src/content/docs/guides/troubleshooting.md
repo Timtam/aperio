@@ -641,11 +641,20 @@ task again.
 When you move a task or an appointment into another list or calendar — any
 move except one between two of Aperio's own local ones, also within one
 account — Aperio creates a copy there and then deletes the original. When the
-provider is busy for the delete, the moved item stands at the target, and the
-original stays where it was. Aperio names the list or calendar it is still in.
-
-What you can do: delete the original there yourself. Do not move it again,
+delete cannot go through right now, the moved item stands at the target, and
+the original stays where it was for the time being. Do not move it again,
 because that would create a second copy at the target.
+
+**For an appointment**, Aperio deletes the original itself as soon as the
+provider answers again. Until then it carries a mark, and **Settings → Pending
+changes** lists “delete the original of a moved event”. If somebody changed the
+original in the meantime, or deleting it could notify guests, Aperio asks you
+there first. If the provider refuses the delete, the list says why, and you can
+try again there. If Aperio says that the original could not be deleted, delete
+it yourself.
+
+**For a task**, Aperio names the list the original is still in when the
+provider was busy. Delete it there yourself.
 
 When a task's move stops at its subtasks because the provider is busy, Aperio
 names the subtasks that did not come along. If the original stayed too, it

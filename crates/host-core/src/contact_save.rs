@@ -205,7 +205,8 @@ impl ContactWriteHost<'_> {
         before: Option<&Contact>,
     ) -> cal_core::Result<ItemBegun<Contact>> {
         let operations = self.operations;
-        operations.begin_item(&book.account, book.list_id, id, next, before, false)
+        let how = Meant::default();
+        operations.begin_item(&book.account, book.list_id, id, next, before, how)
     }
 
     /// The write `sent` failed with `err`. `Some`, the contact as it is shown,

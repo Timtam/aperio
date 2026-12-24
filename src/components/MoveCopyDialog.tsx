@@ -99,7 +99,7 @@ export function MoveCopyDialog({
   const { waitDialog, wait, readWait } = useStepWriteWait();
   // What a move or a copy left that doing it again would write twice: a new
   // series that may stand (210), an item without one of its follow-up steps
-  // (273), an original the provider was too busy to delete (277).
+  // (273), an original that is still there (277).
   const { notice, showNotice } = useCloseOnlyNotice();
   const {
     calendars,

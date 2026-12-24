@@ -4,6 +4,7 @@
 use std::sync::{Mutex, OnceLock};
 
 use async_trait::async_trait;
+use cal_core::operation::OperationState;
 use cal_core::{
     BusyDetail, BusyReach, Calendar, DateRange, EventRecurrence, FreeBusy, MovedEvent, NewEvent,
 };
@@ -12,6 +13,8 @@ use super::*;
 use crate::cache::tests::calendar;
 use crate::event_groups::{EventGroupsRepo, NewMember};
 use crate::event_reminders::EventRemindersRepo;
+use crate::meetings::MeetingsRepo;
+use crate::operations::Run;
 use crate::overrides::OverridesRepo;
 use crate::write_fixture::{event, spoken, Store};
 
@@ -30,6 +33,8 @@ struct Provider {
     busy: &'static [&'static str],
     /// And these break off, so that nobody knows whether they landed.
     lost: &'static [&'static str],
+    /// And these it turns down.
+    refused: &'static [&'static str],
     /// Whether it moves an event itself, and whether it can read it back there.
     moves: bool,
     unread: bool,
@@ -45,6 +50,9 @@ impl Provider {
         if self.busy.contains(&what) {
             let (detail, reach) = (BusyDetail::TooManyRequests, BusyReach::Account);
             return Err(Error::provider_busy(detail, reach));
+        }
+        if self.refused.contains(&what) {
+            return Err(Error::server_refused(403, "read only"));
         }
         match self.lost.contains(&what) {
             true => Err(Error::Network("connection reset".into())),
@@ -646,8 +654,8 @@ async fn a_move_across_creates_first_and_then_deletes() {
     // Between two calendars of one provider. The editor held an older id.
     let (store, provider) = served_by(Provider::default());
     let _ = provider.watches.set(store.db.clone());
-    caches(&store, &[event("S:ev|2", "cal-a")]);
     for held in ["S:ev|1", "S:ev|2"] {
+        caches(&store, &[event("S:ev|2", "cal-a")]);
         tie(&store, "cal-a", held);
         let saved = save(&store, event("S:ev|1", "cal-b"), Some("cal-a")).await;
         let saved = saved.unwrap();
@@ -686,8 +694,8 @@ async fn a_move_across_creates_first_and_then_deletes() {
 }
 
 /// A create that failed leaves the original and what hangs on it alone; it may have
-/// written at the target all the same. An original the provider kept because it was
-/// busy is named, and no other failure is.
+/// written at the target all the same. An original that stays is named, with why it did:
+/// nothing waits of one that is not cached, as nothing would tell later which it is.
 #[tokio::test]
 async fn a_move_across_that_fails_halfway_leaves_two_rather_than_none() {
     let (store, provider) = served_by(Provider {
@@ -711,13 +719,150 @@ async fn a_move_across_that_fails_halfway_leaves_two_rather_than_none() {
         lost: &["delete"],
         ..Provider::default()
     };
-    for (provider, left_in) in [(busy, Some("cal-a")), (lost, None)] {
+    let kept = [
+        (busy, OriginalDeletion::Busy),
+        (lost, OriginalDeletion::Failed),
+    ];
+    for (provider, deletion) in kept {
         let (store, _) = served_by(provider);
         let saved = save(&store, event("ev-1", "cal-b"), Some("cal-a")).await;
-        assert_eq!(saved.unwrap().original_left_in.as_deref(), left_in);
+        assert_eq!(saved.unwrap().original_left_in, left("cal-a", deletion));
+        assert!(store.operations.list().unwrap().changes.is_empty());
         let heard = ["written cal-b", "written cal-a", "changed"];
         assert_eq!(store.heard.take(), heard);
     }
+}
+
+fn left(container: &str, deletion: OriginalDeletion) -> Option<OriginalLeft> {
+    Some(OriginalLeft {
+        container: container.into(),
+        deletion,
+    })
+}
+
+/// The event stands at the target, and its original could not be deleted: Aperio does that
+/// itself, as soon as the provider takes it. What it turned down stays in the list. The
+/// move says which it is, and a held account is not even asked.
+#[tokio::test]
+async fn an_original_that_stays_is_deleted_later() {
+    let busy = Provider {
+        busy: &["delete"],
+        ..Provider::default()
+    };
+    let lost = Provider {
+        lost: &["delete"],
+        ..Provider::default()
+    };
+    let refused = Provider {
+        refused: &["delete"],
+        ..Provider::default()
+    };
+    let (waits, no) = (OriginalDeletion::Waits, OriginalDeletion::Refused);
+    let (waiting, refusal) = (OperationState::Waiting, OperationState::Refused);
+    for (provider, held, deletion, state) in [
+        (busy, false, waits, waiting),
+        (lost, false, waits, waiting),
+        (refused, false, no, refusal),
+        (Provider::default(), true, waits, waiting),
+    ] {
+        let (store, provider) = served_by(provider);
+        caches(&store, &[event("ev-1", "cal-a")]);
+        store.operations.pause(ACC, held).unwrap();
+        store.heard.take();
+        let saved = save(&store, event("ev-1", "cal-b"), Some("cal-a")).await;
+        assert_eq!(saved.unwrap().original_left_in, left("cal-a", deletion));
+        let asked = ["create Standup in cal-b, 0 rows", "delete ev-1 in cal-a"];
+        assert_eq!(provider.asked(), asked[..if held { 1 } else { 2 }]);
+        let listed = store.operations.list().unwrap().changes;
+        let listed: Vec<_> = listed.iter().map(|c| (c.of_a_move, c.state)).collect();
+        assert_eq!(listed, [(true, state)]);
+        // The move itself says what became of it.
+        assert_eq!(store.operations.news().unwrap().len(), 0);
+        let heard = ["written cal-b", "written cal-a", "changed"];
+        assert_eq!(store.heard.take(), heard);
+    }
+}
+
+/// An original that waited goes later: what belongs to the event stays with it where it
+/// stands now. You are told once what became of it.
+#[tokio::test]
+async fn an_original_deleted_later_takes_nothing_along() {
+    let refusing = |refused| Provider {
+        stands: Some(event("ev-1", "cal-a")),
+        refused,
+        ..Provider::default()
+    };
+    for (provider, state) in [
+        (refusing(&[]), OperationState::Landed),
+        (refusing(&["delete"]), OperationState::Refused),
+    ] {
+        let (store, provider) = served_by(provider);
+        caches(&store, &[event("ev-1", "cal-a")]);
+        tie(&store, "cal-a", "ev-1");
+        let red = store.local.create_color_label("Red", "#ff0000").unwrap().id;
+        let shared = store.db.shared();
+        let (colours, meetings) = (OverridesRepo::new(&shared), MeetingsRepo::new(&shared));
+        colours.set_event_color_label("ev-1", red.as_str()).unwrap();
+        meetings
+            .bind("ev-1", "webex", "m-1", "https://meet")
+            .unwrap();
+        store.operations.pause(ACC, true).unwrap();
+        let moved = Event {
+            color_label: Some(red),
+            ..event("ev-1", "cal-b")
+        };
+        let saved = save(&store, moved, Some("cal-a")).await.unwrap();
+        let waits = left("cal-a", OriginalDeletion::Waits);
+        assert_eq!(saved.original_left_in, waits);
+        provider.asked();
+
+        store.operations.pause(ACC, false).unwrap();
+        store.operations.run(Run::Due).await;
+        let listed = store.operations.list().unwrap();
+        assert_eq!(provider.asked(), ["delete ev-1 in cal-a"], "{listed:?}");
+        let told = store.operations.news().unwrap();
+        let told: Vec<_> = told
+            .iter()
+            .map(|news| (news.of_a_move, news.state))
+            .collect();
+        assert_eq!(told, [(true, state)]);
+        assert_eq!(store.operations.news().unwrap().len(), 0);
+        assert_eq!(tied(&store), both("cal-b made"));
+        let coloured = colours.list_event_color_overrides().unwrap();
+        let coloured: Vec<_> = coloured.iter().map(|row| row.event_id.as_str()).collect();
+        assert_eq!(coloured, ["made"]);
+        let bound = meetings.list().unwrap();
+        let bound: Vec<_> = bound.iter().map(|row| row.event_id.as_str()).collect();
+        assert_eq!(bound, ["made"]);
+    }
+}
+
+/// An event moves from this device to a provider, and its original here cannot be deleted:
+/// the other devices are not told that it is gone, as it is not.
+#[tokio::test]
+async fn an_original_of_this_device_that_stays_is_not_told_as_deleted() {
+    let (store, _) = served_by(Provider::default());
+    let home = local_calendar(&store, "Home");
+    let mut moved = local_event(&store, &home).await;
+    let refuses = "CREATE TRIGGER stays BEFORE DELETE ON events
+                   BEGIN SELECT RAISE(ABORT, 'no'); END";
+    store
+        .db
+        .shared()
+        .lock()
+        .unwrap()
+        .execute_batch(refuses)
+        .unwrap();
+    moved.calendar_id = "cal-b".into();
+    store.heard.take();
+    let saved = save(&store, moved, Some(&home)).await.unwrap();
+    assert_eq!(
+        saved.original_left_in,
+        left(&home, OriginalDeletion::Failed)
+    );
+    assert_eq!(store.heard.take(), ["written cal-b", "changed"]);
+    let told = store.log_text().await;
+    assert!(!told.contains("event.deleted"), "{told}");
 }
 
 /// What a move creates at the target. The organizer is no guest of their own meeting.
@@ -816,6 +961,78 @@ async fn a_colour_of_this_device_goes_only_where_the_calendar_stores_it() {
         assert_eq!(saved.id, "moved");
         let left = colours.list_event_color_overrides().unwrap().len();
         assert_eq!(left, usize::from(to == "cal-b"), "{from:?} to {to}");
+    }
+}
+
+/// What only this device knows of an event goes along whichever way it moves: its colour
+/// where the new calendar stores none, and the meeting made for it. In the calendar it
+/// left, the meeting is not taken for that of an event with the same title and start.
+#[tokio::test]
+async fn a_move_keeps_the_colour_and_the_meeting_of_this_device() {
+    let moving = Provider {
+        moves: true,
+        mints: true,
+        ..Provider::default()
+    };
+    let (store, _) = served_by(moving);
+    let red = store.local.create_color_label("Red", "#ff0000").unwrap().id;
+    let stores_colours = |cal_b: bool| {
+        let listed = [("cal-a", false), ("cal-b", cal_b)].map(|(id, stores)| Calendar {
+            supports_event_color: stores,
+            ..calendar(id)
+        });
+        store.cache.replace_calendars(ACC, &listed).unwrap();
+    };
+    let (home, work) = (
+        local_calendar(&store, "Home"),
+        local_calendar(&store, "Work"),
+    );
+    let shared = store.db.shared();
+    let colours = OverridesRepo::new(&shared);
+    let meetings = MeetingsRepo::new(&shared);
+    let kept = || {
+        let rows = colours.list_event_color_overrides().unwrap();
+        let rows = rows.into_iter().map(|row| row.event_id);
+        rows.collect::<Vec<_>>()
+    };
+    let at_home = local_event(&store, &home).await.id;
+    for (id, from, to, by_file, coloured) in [
+        ("ev-1", "cal-a", "cal-b", false, true),
+        ("ev-1", "cal-a", "cal-b", true, true),
+        ("ev-1", "cal-a", "cal-b", false, false),
+        ("ev-1", "cal-a", "cal-b", true, false),
+        ("ev-1", "cal-a", home.as_str(), false, false),
+        (at_home.as_str(), home.as_str(), work.as_str(), false, false),
+        (at_home.as_str(), work.as_str(), "cal-b", false, true),
+    ] {
+        stores_colours(!coloured);
+        meetings.bind(id, "webex", "m-1", "https://meet").unwrap();
+        let (title, start) = ("Standup", "2026-08-03T08:00:00Z");
+        meetings.refresh_signature(id, from, title, start).unwrap();
+        if from == "cal-a" {
+            colours.set_event_color_label(id, red.as_str()).unwrap();
+        }
+        let moved = Event {
+            title: "Mine".into(),
+            invites_by_file: by_file,
+            color_label: Some(red.clone()),
+            ..event(id, to)
+        };
+        let saved = save(&store, moved, Some(from)).await.unwrap();
+        let way = format!("{from} to {to}, by file: {by_file}");
+        assert_eq!(
+            kept(),
+            vec![saved.id.clone(); usize::from(coloured)],
+            "{way}"
+        );
+        let look_alike = [event("other", from)];
+        let day = (look_alike[0].start, look_alike[0].end);
+        crate::meetings::heal_event_meeting_anchors(&meetings, from, &look_alike, day);
+        let bound = meetings.list().unwrap();
+        let bound: Vec<_> = bound.iter().map(|row| row.event_id.as_str()).collect();
+        assert_eq!(bound, [saved.id.as_str()], "{way}");
+        colours.clear_event_color_label(&saved.id).unwrap();
+        meetings.unbind(&saved.id).unwrap();
     }
 }
 

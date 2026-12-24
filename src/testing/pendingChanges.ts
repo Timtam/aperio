@@ -181,6 +181,7 @@ export function aChange(over: Partial<PendingChange> = {}): PendingChange {
     list_id: 'list-1',
     item_id: 'task-1',
     kind: 'edit_task',
+    of_a_move: false,
     state: 'waiting',
     title: 'Milch kaufen',
     occurrence: null,

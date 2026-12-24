@@ -20,6 +20,7 @@ import {
   pendingChoices,
   pendingDiscardMessage,
   pendingGroups,
+  pendingKind,
   pendingParts,
   pendingStateText,
   pendingSubject,
@@ -383,7 +384,7 @@ export default function PendingChangesScreen({
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
         >
-          {t(`pendingChanges.kind.${change.kind}`)}
+          {pendingKind(change, t)}
         </Text>
         <Text style={styles.text}>
           {now?.sending

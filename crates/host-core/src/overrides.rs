@@ -579,6 +579,20 @@ impl OverridesRepo<'_> {
         tx.commit()?;
         Ok(moved)
     }
+
+    /// The event lies under `to` now (calendar and id), and so does its colour, as its
+    /// meeting does ([`crate::meetings::MeetingsRepo::moved`]).
+    pub fn event_color_moved(
+        &self,
+        from: (&str, &str),
+        to: (&str, &str),
+    ) -> Result<(), OverridesError> {
+        let goes = from.1 == to.1 || self.heal_event_color(from.1, to.1)?;
+        match goes && from.0 != to.0 {
+            true => self.refresh_event_color_signature(to.1, to.0, "", ""),
+            false => Ok(()),
+        }
+    }
 }
 
 /// Keep the colour bindings of one calendar's events anchored, while the

@@ -1,15 +1,20 @@
 //! A move to another calendar or list, as both hosts make it: the copy is
 //! created at the target, then the original deleted at the source.
 
-/// Whether a move's source delete, after the copy at the target landed, left
-/// the original standing for a reason the user must hear: the provider was
-/// busy and turned the delete away (decision 277; Toni, 2026-10-23). The move
-/// stands either way, and is never an error, which would invite moving again
-/// and a second copy; the returned row names the container the original
-/// stayed in (`original_left_in`), and the surfaces say to delete it. Any other
-/// failure stays silent, as before: the caller logs it.
-pub fn original_kept(delete: &cal_core::Result<()>) -> bool {
-    matches!(delete, Err(err) if err.is_provider_busy())
+use cal_core::{OriginalDeletion, OriginalLeft};
+
+/// The original of a move that `container` still holds, as deleting it failed with `err`
+/// and nothing tries again. The move stands either way, and is never an error, which would
+/// invite moving again and a second copy; the surfaces say what to do about the original
+/// (decision 277; Toni, 2026-10-23).
+pub fn original_left(container: &str, err: &cal_core::Error) -> OriginalLeft {
+    OriginalLeft {
+        container: container.to_string(),
+        deletion: match err.is_provider_busy() {
+            true => OriginalDeletion::Busy,
+            false => OriginalDeletion::Failed,
+        },
+    }
 }
 
 /// The copy a task's move creates at the target list, when at least one side
@@ -34,16 +39,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_a_busy_provider_keeps_the_original_said() {
+    fn an_original_that_stays_says_whether_its_provider_was_busy() {
         let busy = cal_core::Error::provider_busy(
             cal_core::BusyDetail::TooManyRequests,
             cal_core::BusyReach::Account,
         );
-        assert!(original_kept(&Err(busy)));
-        assert!(!original_kept(&Ok(())));
-        assert!(!original_kept(&Err(cal_core::Error::Network(
-            "down".into()
-        ))));
+        let down = cal_core::Error::Network("down".into());
+        for (err, deletion) in [
+            (busy, OriginalDeletion::Busy),
+            (down, OriginalDeletion::Failed),
+        ] {
+            let left = original_left("L1", &err);
+            assert_eq!((left.container.as_str(), left.deletion), ("L1", deletion));
+        }
     }
 
     /// Toni, 2026-12-16: a task moved from the local list to a Vikunja list,
