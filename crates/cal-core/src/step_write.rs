@@ -48,6 +48,12 @@ const PER_CHANGED_OCCURRENCE: Duration = Duration::from_secs(1);
 /// the take-back, end within a minute.
 const MOST_COUNTED: u32 = 30;
 
+/// The same for a series an earlier try left unfinished
+/// ([`NewEvent::resumes`]), and there for every one of them: each try writes all
+/// of them again, so a time only some fit into would never end. Nobody waits
+/// at a dialog for it.
+const PER_CHANGED_ON_A_RESUME: Duration = Duration::from_secs(3);
+
 impl NewEvent {
     /// Whether an adapter whose provider takes a series without its deleted
     /// and changed occurrences writes this one in steps: it repeats and has
@@ -61,12 +67,16 @@ impl NewEvent {
 
     /// What those steps may take: [`SERIES_WITH_DELETIONS`], and a second more
     /// to settle for each changed occurrence, which takes more than one
-    /// request. Without it a series with many could never be moved at all.
+    /// request. Without it a series with many could never be moved at all. A
+    /// series an earlier try left unfinished gets more, whatever their number.
     pub fn settle_budget(&self) -> SettleBudget {
         let changed = u32::try_from(self.changed_occurrences.len()).unwrap_or(u32::MAX);
+        let for_changed = match self.resumes {
+            Some(_) => PER_CHANGED_ON_A_RESUME.saturating_mul(changed),
+            None => PER_CHANGED_OCCURRENCE * changed.min(MOST_COUNTED),
+        };
         SettleBudget {
-            settle: SERIES_WITH_DELETIONS.settle
-                + PER_CHANGED_OCCURRENCE * changed.min(MOST_COUNTED),
+            settle: SERIES_WITH_DELETIONS.settle.saturating_add(for_changed),
             ..SERIES_WITH_DELETIONS
         }
     }
@@ -131,6 +141,11 @@ pub const INVITATION: &str = "invitation";
 /// [`crate::WriteLeftover::CreatedMayStand`] it is for the log only.
 /// [`OUT_OF_TIME`] stays for a slow provider and very many deletions.
 pub const PROVIDER_BUSY: &str = "busy";
+
+/// The step a new series that stands unfinished stopped at
+/// ([`crate::Error::left_unfinished`]): writing its deleted and changed
+/// occurrences, or inviting to it, which comes last.
+pub const OCCURRENCES_STEP: &str = "occurrences";
 
 /// Whether waiting for a busy provider used up a decisive share of a
 /// step-wise write's time to settle: half of it or more (decision 276). A run
@@ -303,6 +318,16 @@ mod tests {
             [15, 16, 45, 45]
         );
         assert_eq!(series(weekly, 0, 31).settle_budget().undo.as_secs(), 15);
+
+        // Finished later, it has time for all of them.
+        let resumed = |changed| {
+            let event = NewEvent {
+                resumes: Some("made".into()),
+                ..series(weekly, 3, changed)
+            };
+            event.settle_budget().settle.as_secs()
+        };
+        assert_eq!([resumed(0), resumed(1), resumed(100)], [15, 18, 315]);
     }
 
     #[test]

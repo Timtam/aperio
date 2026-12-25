@@ -190,6 +190,34 @@ does not hold there: a `read_error` that is not an error object (a string, an
 object without `class`) fails the whole answer, and the host reports a move
 that landed as failed.
 
+### A creation that stops halfway
+
+Some providers take a new event only in several requests: the series first,
+then each deleted occurrence. If your `create_event` works like that, what to do
+when it cannot finish depends on whether the host will come back:
+
+- **Without `key` in the event,** nobody comes back. Delete what you made and
+  answer `deletions-not-kept`, or `created-may-stand` where the deletion
+  failed.
+- **With `key`,** and something that may pass (the provider is busy, a server
+  error, a lost answer, no time left, a refused sign-in): leave the event as it
+  is and answer `created-may-stand`, with `wait_ms` where the provider named a
+  wait. That does not go where the create itself told the invitees: they would
+  see the deleted occurrences until the next try, so delete it as above. Delete
+  it too where the provider turns a step down for good. After
+  `deletions-not-kept` the key is used up: the next try comes with a new one.
+- **With `key`, and the create brought no clear answer,** but you find the event
+  there: an earlier try may have made it. Go on as with `resumes`.
+- **With `resumes`,** an earlier try made the event under that id. Create
+  nothing. Read it, make what is missing, and invite whoever is not invited yet.
+  Something already done is not an error. Never delete this event. If you are
+  stopped again, answer as before; if the provider turns a step down for good,
+  answer `partly-saved` with the step `occurrences` and the cause. Answer
+  `not_found` where the event no longer exists.
+
+A plugin that answers `created_event_id` and creates in steps has to do all of
+this: the host uses what `created_event_id` finds as `resumes`.
+
 ## Memory ownership
 
 - The host owns the `args` buffer it passes in; the plugin must not retain

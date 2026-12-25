@@ -2617,6 +2617,7 @@ mod tests {
             send_invitations: false,
             uid_to_keep: None,
             key: Some("key-1".into()),
+            resumes: None,
             keeps_invitation: false,
             invites_by_file: false,
             changed_occurrences: Vec::new(),
@@ -3864,6 +3865,7 @@ mod tests {
         run(&fake, plain()).await.unwrap();
         let other = NewEvent {
             key: Some("key-2".into()),
+            resumes: None,
             ..plain()
         };
         run(&fake, other).await.unwrap_err();
@@ -3871,6 +3873,7 @@ mod tests {
         let fake = Fake::new(mondays(), vec![(Create, 0, Fault::LostAfter)]);
         let unkeyed = NewEvent {
             key: None,
+            resumes: None,
             ..plain()
         };
         run(&fake, unkeyed).await.unwrap_err();

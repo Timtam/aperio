@@ -53,6 +53,7 @@ pub(crate) fn to_create(event: &Event, tells: bool) -> NewEvent {
     NewEvent {
         send_invitations: tells,
         key: unique_part(&event.id).map(str::to_owned),
+        resumes: None,
         ..event_write::event_at_target(event, Vec::new(), false)
     }
 }

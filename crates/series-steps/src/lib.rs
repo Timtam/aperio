@@ -15,6 +15,20 @@
 //! The series stays, and the event says why nobody looked
 //! ([`cal_core::Event::last_look_error`]).
 //!
+//! A creation somebody will send again ([`cal_core::NewEvent::key`]) is not
+//! taken back for something that may pass: a provider that is busy or slow, a
+//! server error, a lost answer, a refused sign-in. The series is left as far as it got, the
+//! outcome says it may stand, with the wait that was asked for, and the next
+//! try names it ([`cal_core::NewEvent::resumes`]) and does what is missing.
+//! Not where the create itself invited: the guests would see the deleted
+//! occurrences until then. A series an earlier try made is never taken back:
+//! it stood before this run, and people may know it by now. What is turned
+//! down for good there stays undone, and the outcome says so
+//! ([`Stopped::Unfinished`]). Under a key every create is one of several, and
+//! nobody tells them apart: a series this run did not get confirmed as new
+//! counts as an earlier try's, and so does a deletion of a slot that stands in
+//! no listing any more.
+//!
 //! What the steps may take, which deletions are written again and how the
 //! outcome is told are cal-core's ([`cal_core::NewEvent::settle_budget`],
 //! [`cal_core::deletions_from_today`], [`cal_core::Error::deletions_not_kept`],
@@ -41,14 +55,14 @@ use std::collections::HashSet;
 use std::future::Future;
 use std::time::Duration;
 
-use cal_core::{Busy, Event, NewEvent, SettleBudget};
+use cal_core::{Busy, ErrorClass, Event, NewEvent, SettleBudget, WriteRefusal};
 use chrono::{DateTime, Utc};
 use tokio::time::Instant;
 
 pub use http::Method;
 pub use slots::{Adjustments, Occurrence, Slot};
 
-use slots::{describe_slot, judge, skip_reason, Wanted};
+use slots::{describe_slot, judge, near_counts, skip_reason, Wanted};
 
 /// One request, as the provider's API takes it: its path and query, or a
 /// whole address the provider named.
@@ -108,8 +122,11 @@ pub enum Cause {
     /// The token endpoint was busy renewing the sign-in on the way, and asked
     /// for a wait where it said. The request was not carried out.
     Busy(Busy, Option<Duration>),
-    /// Anything else, a refused sign-in among it: not carried out, and the
-    /// same request would fail the same way.
+    /// The sign-in was refused: not carried out, nor would anything else be
+    /// until the user signs in again. Says nothing against the step itself.
+    SignedOut,
+    /// Anything else: not carried out, and the same request would fail the
+    /// same way.
     Failed,
 }
 
@@ -278,14 +295,63 @@ pub struct Failure {
     /// A look at the series brought nothing to judge it by: no answer in time,
     /// a refused one, one that cannot be read. Says nothing against the series.
     unseen: bool,
+    /// Nothing says the step cannot be done: it may go through later.
+    later: bool,
 }
 
 impl Failure {
+    /// A step the provider, or what it holds, stands against.
     pub fn new(step: &'static str, why: impl Into<String>) -> Self {
         Self {
             why: why.into(),
             step,
             unseen: false,
+            later: false,
+        }
+    }
+
+    /// A step that may go through later.
+    fn for_now(step: &'static str, why: impl Into<String>) -> Self {
+        Self {
+            later: true,
+            ..Self::new(step, why)
+        }
+    }
+
+    /// A step whose request brought no answer. One that fails before it is
+    /// sent, the same way every time, stands against the step.
+    fn unanswered(step: &'static str, none: NoAnswer) -> Self {
+        match none.cause {
+            Cause::Failed => Self::new(step, none.why),
+            Cause::Lost | Cause::Unreached | Cause::Busy(..) | Cause::SignedOut => {
+                Self::for_now(step, none.why)
+            }
+        }
+    }
+
+    /// A listing that does not show what must stand. A provider whose listing
+    /// may lag behind ([`Provider::MAY_LAG`]) shows it later.
+    fn not_listed<P: Provider>(step: &'static str, why: &str) -> Self {
+        match P::MAY_LAG {
+            true => Self::for_now(step, why),
+            false => Self::new(step, why),
+        }
+    }
+
+    /// A step answered by something other than success, for the reason `why`.
+    fn answered(step: &'static str, answer: &Answer, why: String) -> Self {
+        match answer.status {
+            401 | 500.. => Self::for_now(step, why),
+            _ => Self::new(step, why),
+        }
+    }
+
+    /// A step answered by success in words nobody here can read. A page of
+    /// something on the way is no answer of the provider's.
+    fn unreadable(step: &'static str, answer: &Answer) -> Self {
+        match answer.is_json() {
+            true => Self::new(step, "unreadable"),
+            false => Self::for_now(step, "unreadable"),
         }
     }
 
@@ -298,10 +364,12 @@ impl Failure {
     }
 }
 
-/// A series that was not kept: what stands, and what the core is to say of it.
+/// A series the steps did not bring to its end: what stands, and what the core
+/// is to say of it.
 #[derive(Debug, Clone)]
 pub struct NotKept {
-    /// Deleted again; otherwise it may stand.
+    /// Deleted again; otherwise it may stand: taking it back failed, or it was
+    /// left as far as it got for the same creation, sent again, to go on with.
     pub undone: bool,
     pub why: String,
     /// Whether the invitees may have heard of it.
@@ -310,6 +378,15 @@ pub struct NotKept {
     pub wait: Option<Duration>,
     /// …and the busy answer that named it.
     pub answer: Option<Busy>,
+}
+
+/// How a series whose steps stopped ends.
+#[derive(Debug)]
+pub enum Stopped {
+    NotKept(NotKept),
+    /// An earlier try made it, and a step of this one was turned down for
+    /// good: it stands as far as it got ([`cal_core::Error::left_unfinished`]).
+    Unfinished(cal_core::Error),
 }
 
 /// One create in steps, from its first request to its outcome.
@@ -331,7 +408,8 @@ pub struct Run<'a, P> {
     deleted: Vec<(DateTime<Utc>, Slot)>,
     /// The slots of the occurrences changed.
     changed: HashSet<Slot>,
-    skipped: usize,
+    /// The slots nothing was written at.
+    skipped: Vec<Slot>,
     requests: usize,
     retries: usize,
     waited: Duration,
@@ -347,6 +425,12 @@ pub struct Run<'a, P> {
     create_busy: u32,
     /// Whether the invitees may have heard of the series.
     invited: bool,
+    /// Whether they may have before this run's steps began: with the create, or
+    /// in an earlier try.
+    told: bool,
+    /// Whether an earlier try of this creation made the series and left it
+    /// unfinished.
+    resumed: bool,
 }
 
 impl<'a, P: Provider> Run<'a, P> {
@@ -369,7 +453,7 @@ impl<'a, P: Provider> Run<'a, P> {
             started: Instant::now(),
             deleted: Vec::new(),
             changed: HashSet::new(),
-            skipped: 0,
+            skipped: Vec::new(),
             requests: 0,
             retries: 0,
             waited: Duration::ZERO,
@@ -378,6 +462,8 @@ impl<'a, P: Provider> Run<'a, P> {
             slowest: Duration::ZERO,
             create_busy: 0,
             invited: false,
+            told: false,
+            resumed: event.resumes.is_some(),
         }
     }
 
@@ -389,9 +475,20 @@ impl<'a, P: Provider> Run<'a, P> {
         self.requests += 1;
     }
 
-    /// The invitees may have heard of the series.
+    /// The invitees may have heard of the series with its create.
     pub fn note_invited(&mut self) {
         self.invited = true;
+        self.told = true;
+    }
+
+    /// The series is not known to be new: an earlier try of this creation may
+    /// have made it. Without a key there was none, and it stays this run's own.
+    /// `told` says whether its invitees may have heard of it: they are not
+    /// invited again.
+    pub fn found_again(&mut self, told: bool) {
+        self.resumed |= self.event.key.is_some();
+        self.invited |= told;
+        self.told |= told;
     }
 
     /// A wait the provider named, kept with the busy answer that named it:
@@ -495,7 +592,11 @@ impl<'a, P: Provider> Run<'a, P> {
         let proof_until = until + self.pacing.proof_borrow;
         let before = self.adjust(until).await?;
         let look = self.check(&before, proof_until).await;
-        let Some(request) = self.provider.invitation(&self.series) else {
+        let invitation = match self.told {
+            true => None,
+            false => self.provider.invitation(&self.series),
+        };
+        let Some(request) = invitation else {
             return self.last_look(look, P::PROVES_EACH_DELETION);
         };
         look?;
@@ -535,66 +636,79 @@ impl<'a, P: Provider> Run<'a, P> {
         }
     }
 
-    /// Delete each deleted occurrence and write each changed one: list, judge,
-    /// write. The occurrences listed before, none where the series ends before
-    /// its deletions.
-    async fn adjust(&mut self, until: Instant) -> Result<Vec<Occurrence>, Failure> {
-        let wanted = &self.adjustments.wanted;
-        let mut before = self.list(until, "list").await?;
-        if before.iter().any(|o| o.deleted) {
-            // A series just made has nothing deleted: someone else did it.
+    /// The series' occurrences before anything is written here. A series just
+    /// made has nothing deleted: someone else did it. One an earlier try left
+    /// unfinished has what that try deleted, and what people deleted since.
+    async fn listed(&mut self, until: Instant) -> Result<Vec<Occurrence>, Failure> {
+        let before = self.list(until, "list").await?;
+        if !self.resumed && before.iter().any(|o| o.deleted) {
             return Err(Failure::new("list", "foreign-deletion"));
         }
+        Ok(before)
+    }
+
+    /// Delete each deleted occurrence and write each changed one: list, judge,
+    /// write. The occurrences listed before, none where the series ends before
+    /// its deletions. In a series an earlier try left unfinished, a deletion
+    /// that is listed as made, or whose occurrence is gone, is done. A changed
+    /// occurrence is written again: the listing does not say whether that try
+    /// got to it. What somebody changed there since is overwritten.
+    async fn adjust(&mut self, until: Instant) -> Result<Vec<Occurrence>, Failure> {
+        let wanted = &self.adjustments.wanted;
+        if wanted.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut before = self.listed(until).await?;
         if before.is_empty() {
             self.pause(until, "list", self.pacing.first_wait).await?;
-            before = self.list(until, "list").await?;
-            if before.iter().any(|o| o.deleted) {
-                return Err(Failure::new("list", "foreign-deletion"));
-            }
+            before = self.listed(until).await?;
         }
         if before.is_empty() {
             // Nothing in their window: the series ended before them, or the
             // provider lists nothing at all.
             if self.any_occurrence(until).await? {
                 for wanted in wanted {
-                    self.skip(wanted, "past-end")?;
+                    self.without_place(wanted, "past-end")?;
                 }
                 return Ok(before);
             }
-            return Err(Failure::new("list", "control"));
+            return Err(Failure::not_listed::<P>("list", "control"));
         }
-        let mut matched = judge(wanted, &before);
+        let near = near_counts(self.event, self.resumed);
+        let mut matched = judge(wanted, &before, near);
         if matched.iter().any(Option::is_none) {
             // One listing may lag behind the create (269): once more.
             self.pause(until, "list", self.pacing.first_wait).await?;
-            let again = self.list(until, "list").await?;
-            if again.iter().any(|o| o.deleted) {
-                return Err(Failure::new("list", "foreign-deletion"));
-            }
+            let again = self.listed(until).await?;
             // A second listing that lost an occurrence the first one held
             // says nothing reliable about the series: judged on it, a
             // deletion matched before would be skipped without a word. The
-            // run stops, and the series is taken back.
+            // run stops.
             if before
                 .iter()
                 .any(|o| !again.iter().any(|a| a.slot == o.slot))
             {
-                return Err(Failure::new("list", "control"));
+                return Err(Failure::for_now("list", "control"));
             }
             before = again;
-            matched = judge(wanted, &before);
+            matched = judge(wanted, &before, near);
         }
         // Before anything is written: a changed one without a place stops the
         // run.
-        for (wanted, _) in wanted.iter().zip(&matched).filter(|(_, m)| m.is_none()) {
-            let reason = skip_reason(wanted.slot, self.event, &before);
-            self.skip(wanted, reason)?;
+        for (wanted, found) in wanted.iter().zip(&matched) {
+            match found.map(|index| &before[index]) {
+                None => {
+                    let reason = skip_reason(wanted.slot, self.event, &before);
+                    self.without_place(wanted, reason)?;
+                }
+                Some(occurrence) if occurrence.deleted => self.found_deleted(wanted, occurrence),
+                Some(_) => {}
+            }
         }
         for (wanted, found) in wanted.iter().zip(&matched) {
-            let Some(index) = found else {
+            let Some(occurrence) = found.map(|index| &before[index]).filter(|o| !o.deleted) else {
                 continue;
             };
-            let occurrence = &before[*index];
             if let Some(row) = &wanted.row {
                 self.change(occurrence, row, until).await?;
                 self.changed.insert(occurrence.slot);
@@ -616,7 +730,7 @@ impl<'a, P: Provider> Run<'a, P> {
         until: Instant,
     ) -> Result<(), Failure> {
         let step = "change";
-        let mut unsure = String::new();
+        let mut unsure = Failure::new(step, "control");
         for _ in 0..2 {
             let provider = self.provider;
             let Some(request) = provider.change_occurrence(&occurrence.id, row, self.event) else {
@@ -627,16 +741,27 @@ impl<'a, P: Provider> Run<'a, P> {
                     match provider.proves_changed(&answer.body, &self.series, occurrence) {
                         Some(true) => return Ok(()),
                         Some(false) => return Err(Failure::new(step, "control")),
-                        None => "unreadable".to_owned(),
+                        None => Failure::unreadable(step, &answer),
                     }
                 }
-                Ok(answer) if provider.unsure(&answer) => provider.why(&answer),
-                Ok(answer) => return Err(Failure::new(step, provider.why(&answer))),
-                Err(none) if matches!(none.cause, Cause::Lost) => none.why,
-                Err(none) => return Err(Failure::new(step, none.why)),
+                Ok(answer) => {
+                    let failure = Failure::answered(step, &answer, provider.why(&answer));
+                    if !provider.unsure(&answer) {
+                        return Err(failure);
+                    }
+                    failure
+                }
+                Err(none) => {
+                    let lost = matches!(none.cause, Cause::Lost);
+                    let failure = Failure::unanswered(step, none);
+                    if !lost {
+                        return Err(failure);
+                    }
+                    failure
+                }
             };
         }
-        Err(Failure::new(step, unsure))
+        Err(unsure)
     }
 
     /// Send the request that invites. Turned down or never sent, nothing went
@@ -645,19 +770,30 @@ impl<'a, P: Provider> Run<'a, P> {
         let step = cal_core::INVITATION;
         let (sent, may_have_mailed) = match self.send(request, until, step, false).await? {
             Ok(answer) if answer.is_success() => (Ok(()), true),
-            Ok(answer) => (Err(self.provider.why(&answer)), answer.status >= 500),
-            Err(none) => (Err(none.why), matches!(none.cause, Cause::Lost)),
+            Ok(answer) => {
+                let failure = Failure::answered(step, &answer, self.provider.why(&answer));
+                (Err(failure), answer.status >= 500)
+            }
+            Err(none) => {
+                let lost = matches!(none.cause, Cause::Lost);
+                (Err(Failure::unanswered(step, none)), lost)
+            }
         };
         self.invited |= may_have_mailed;
-        sent.map_err(|why| {
+        sent.map_err(|failure| {
             tracing::info!(
                 target: "series_steps::write",
                 provider = P::NAME,
-                %why,
+                why = %failure.why,
                 "the invitation of a new series failed"
             );
-            let busy = why == cal_core::PROVIDER_BUSY;
-            Failure::new(step, if busy { &why } else { step })
+            match failure.why == cal_core::PROVIDER_BUSY {
+                true => failure,
+                false => Failure {
+                    why: step.to_owned(),
+                    ..failure
+                },
+            }
         })
     }
 
@@ -686,7 +822,7 @@ impl<'a, P: Provider> Run<'a, P> {
     ) -> Result<(), Failure> {
         let remaining = until.saturating_duration_since(Instant::now());
         if !cal_core::may_send(remaining, wait, Duration::ZERO) {
-            return Err(Failure::new(step, self.out_of_time(false)));
+            return Err(Failure::for_now(step, self.out_of_time(false)));
         }
         self.waited += wait;
         tokio::time::sleep(wait).await;
@@ -715,7 +851,10 @@ impl<'a, P: Provider> Run<'a, P> {
         step: &'static str,
     ) -> Result<(), Failure> {
         let mut ids: HashSet<String> = HashSet::new();
-        for window in self.adjustments.windows(self.event, P::LONGEST_SPAN) {
+        for window in self
+            .adjustments
+            .windows(self.event, self.resumed, P::LONGEST_SPAN)
+        {
             let mut next: Option<String> = None;
             loop {
                 let request = self.provider.list(&self.series, window, next.as_deref());
@@ -760,7 +899,7 @@ impl<'a, P: Provider> Run<'a, P> {
                 None => failure.of_a_look(),
             };
             let answer = match self.send(request.clone(), until, step, false).await {
-                Ok(answer) => answer.map_err(|none| missed(Failure::new(step, none.why)))?,
+                Ok(answer) => answer.map_err(|none| missed(Failure::unanswered(step, none)))?,
                 Err(failure) if failure.why == cal_core::OUT_OF_TIME => {
                     return Err(not_found.unwrap_or(failure.of_a_look()));
                 }
@@ -771,11 +910,11 @@ impl<'a, P: Provider> Run<'a, P> {
                 let mut page = self
                     .provider
                     .page(&answer.body)
-                    .ok_or_else(|| missed(Failure::new(step, "unreadable")))?;
+                    .ok_or_else(|| missed(Failure::unreadable(step, &answer)))?;
                 page.occurrences.retain(|o| o.id != self.series);
                 return Ok(page);
             }
-            let failure = Failure::new(step, self.provider.why(&answer));
+            let failure = Failure::answered(step, &answer, self.provider.why(&answer));
             if !matches!(answer.status, 404 | 410) {
                 return Err(missed(failure));
             }
@@ -792,11 +931,13 @@ impl<'a, P: Provider> Run<'a, P> {
     /// Delete one occurrence and take the answer as the proof (208). An
     /// answer lost is decided by reading the occurrence.
     async fn delete(&mut self, occurrence: &Occurrence, until: Instant) -> Result<(), Failure> {
+        // What stops the run where the occurrence cannot tell either, or
+        // still stands after the last try.
+        let mut unsure = Failure::new("cancel", "control");
         for _ in 0..2 {
             let request = self.provider.delete_occurrence(&occurrence.id);
             let answer = self.send(request, until, "cancel", false).await?;
-            // What stops the run where the occurrence cannot tell either.
-            let unsure = match answer {
+            unsure = match answer {
                 Ok(answer) if answer.is_success() => {
                     let proof =
                         self.provider
@@ -804,21 +945,33 @@ impl<'a, P: Provider> Run<'a, P> {
                     match proof {
                         Some(true) => return Ok(()),
                         Some(false) => return Err(Failure::new("cancel", "control")),
-                        None => "unreadable".to_owned(),
+                        None => Failure::unreadable("cancel", &answer),
                     }
                 }
-                Ok(answer) if self.provider.unsure(&answer) => self.provider.why(&answer),
-                Ok(answer) => return Err(Failure::new("cancel", self.provider.why(&answer))),
-                Err(none) if matches!(none.cause, Cause::Lost) => none.why,
-                Err(none) => return Err(Failure::new("cancel", none.why)),
+                Ok(answer) => {
+                    let why = self.provider.why(&answer);
+                    let failure = Failure::answered("cancel", &answer, why);
+                    if !self.provider.unsure(&answer) {
+                        return Err(failure);
+                    }
+                    failure
+                }
+                Err(none) => {
+                    let lost = matches!(none.cause, Cause::Lost);
+                    let failure = Failure::unanswered("cancel", none);
+                    if !lost {
+                        return Err(failure);
+                    }
+                    failure
+                }
             };
             match self.is_gone(occurrence, until).await? {
                 Some(true) => return Ok(()),
                 Some(false) => {}
-                None => return Err(Failure::new("cancel", unsure)),
+                None => return Err(unsure),
             }
         }
-        Err(Failure::new("cancel", "control"))
+        Err(unsure)
     }
 
     /// One occurrence as the provider holds it now: `Some(true)` deleted,
@@ -862,13 +1015,13 @@ impl<'a, P: Provider> Run<'a, P> {
                     if ours.contains(&o.slot) {
                         !o.deleted
                     } else {
-                        o.deleted && before.iter().any(|b| b.slot == o.slot)
+                        let stood = |b: &Occurrence| !b.deleted && b.slot == o.slot;
+                        o.deleted && before.iter().any(stood)
                     }
                 });
-                return Err(if wrong || attempt > 0 {
-                    Failure::new(failure.step, failure.why)
-                } else {
-                    failure
+                return Err(Failure {
+                    unseen: failure.unseen && !wrong && attempt == 0,
+                    ..failure
                 });
             }
             let (gone, standing): (Vec<_>, Vec<_>) = after.into_iter().partition(|o| o.deleted);
@@ -890,7 +1043,7 @@ impl<'a, P: Provider> Run<'a, P> {
             let wait = self.back_off(attempt);
             attempt += 1;
             if attempt >= reads {
-                return Err(Failure::new("after-control", "after-control"));
+                return Err(Failure::not_listed::<P>("after-control", "after-control"));
             }
             self.pause(until, "after-control", wait).await?;
         }
@@ -925,7 +1078,7 @@ impl<'a, P: Provider> Run<'a, P> {
             let fits =
                 !remaining.is_zero() && cal_core::may_send(remaining, Duration::ZERO, needed);
             if !must_go && !fits {
-                return Err(Failure::new(step, self.out_of_time(throttled)));
+                return Err(Failure::for_now(step, self.out_of_time(throttled)));
             }
             let mut window = remaining;
             if read {
@@ -965,7 +1118,7 @@ impl<'a, P: Provider> Run<'a, P> {
                         _ => return Ok(Err(none)),
                     };
                     let last = if read && cut_off {
-                        Err(Failure::new(step, self.out_of_time(false)))
+                        Err(Failure::for_now(step, self.out_of_time(false)))
                     } else {
                         Ok(Err(none))
                     };
@@ -981,7 +1134,7 @@ impl<'a, P: Provider> Run<'a, P> {
                     let last = if garbled {
                         Ok(Ok(answer))
                     } else {
-                        Err(Failure::new(step, self.out_of_time(throttled)))
+                        Err(Failure::for_now(step, self.out_of_time(throttled)))
                     };
                     (wait, last)
                 }
@@ -1017,9 +1170,12 @@ impl<'a, P: Provider> Run<'a, P> {
             .min(self.pacing.max_wait)
     }
 
-    /// Skip a deleted occurrence the series has none for (207, 266). A changed
-    /// one is never skipped: the run stops.
-    fn skip(&mut self, wanted: &Wanted, where_: &str) -> Result<(), Failure> {
+    /// The series shows no occurrence at this slot, `where_` says why. Where
+    /// an earlier try may have deleted it (under a key every create may be a
+    /// repeat, answered like the first), that counts as made; any other has
+    /// nothing to delete and is skipped (207, 266). A changed occurrence is
+    /// never skipped: the run stops.
+    fn without_place(&mut self, wanted: &Wanted, where_: &str) -> Result<(), Failure> {
         if wanted.row.is_some() {
             tracing::warn!(
                 target: "series_steps::write",
@@ -1030,7 +1186,18 @@ impl<'a, P: Provider> Run<'a, P> {
             );
             return Err(Failure::new("change", "no-occurrence"));
         }
-        self.skipped += 1;
+        if self.resumed || self.event.key.is_some() {
+            self.deleted.push((wanted.asked, wanted.slot));
+            tracing::info!(
+                target: "series_steps::write",
+                provider = P::NAME,
+                slot = %describe_slot(wanted.slot),
+                r#where = where_,
+                "a deleted occurrence the series does not show counts as deleted by an earlier try",
+            );
+            return Ok(());
+        }
+        self.skipped.push(wanted.slot);
         tracing::info!(
             target: "series_steps::write",
             provider = P::NAME,
@@ -1041,7 +1208,69 @@ impl<'a, P: Provider> Run<'a, P> {
         Ok(())
     }
 
-    // ── the take-back ───────────────────────────────────────────────────
+    /// The occurrence at this slot is deleted in a series an earlier try left
+    /// unfinished: made by that try, or by someone since. One that was to be
+    /// changed stays deleted.
+    fn found_deleted(&mut self, wanted: &Wanted, occurrence: &Occurrence) {
+        if wanted.row.is_none() {
+            self.deleted.push((wanted.asked, occurrence.slot));
+            return;
+        }
+        self.skipped.push(wanted.slot);
+        tracing::info!(
+            target: "series_steps::write",
+            provider = P::NAME,
+            slot = %describe_slot(wanted.slot),
+            "an occurrence to be changed was deleted meanwhile; it stays deleted",
+        );
+    }
+
+    // ── what a step that failed leaves ──────────────────────────────────
+
+    /// End a series one of whose steps failed. It is taken back, unless the
+    /// same creation will be sent again and may get further then, or an
+    /// earlier try made the series: then it stays as far as it got.
+    pub async fn stop(&mut self, failure: Failure) -> Stopped {
+        let goes_on = match self.resumed {
+            true => failure.later,
+            false => self.event.key.is_some() && failure.later && !self.told,
+        };
+        if !goes_on && !self.resumed {
+            return Stopped::NotKept(self.take_back(failure).await);
+        }
+        self.log_stopped(&failure, "a new series was left unfinished: a step failed");
+        match goes_on {
+            true => Stopped::NotKept(self.not_kept(false, failure.why)),
+            false => {
+                Stopped::Unfinished(cal_core::Error::left_unfinished(cal_core::Error::refused(
+                    ErrorClass::Forbidden,
+                    WriteRefusal::ServerRefused,
+                    failure.why,
+                )))
+            }
+        }
+    }
+
+    /// The line a series that was not finished is read by.
+    fn log_stopped(&self, failure: &Failure, outcome: &str) {
+        tracing::warn!(
+            target: "series_steps::write",
+            provider = P::NAME,
+            asked = self.adjustments.wanted.len(),
+            past = self.adjustments.past,
+            deleted = self.deleted.len(),
+            changed = self.changed.len(),
+            skipped = self.skipped.len(),
+            step = failure.step,
+            why = %failure.why,
+            invited = self.invited,
+            requests = self.requests,
+            retries = self.retries,
+            waited_ms = self.waited.as_millis() as u64,
+            elapsed_ms = self.started.elapsed().as_millis() as u64,
+            "{outcome}",
+        );
+    }
 
     /// Sit out what is left of the wait the provider named before a
     /// take-back, where it fits the time until `until`
@@ -1059,7 +1288,7 @@ impl<'a, P: Provider> Run<'a, P> {
 
     /// Delete the new series again (203), inside the time kept for it, and
     /// say what stands.
-    pub async fn take_back(&mut self, failure: Failure) -> NotKept {
+    async fn take_back(&mut self, failure: Failure) -> NotKept {
         let failed_at = Instant::now();
         let confirmed = self.confirmed.unwrap_or(self.started);
         let until =
@@ -1121,23 +1350,12 @@ impl<'a, P: Provider> Run<'a, P> {
                 None => break,
             }
         }
-        tracing::warn!(
-            target: "series_steps::write",
-            provider = P::NAME,
-            asked = self.adjustments.wanted.len(),
-            past = self.adjustments.past,
-            deleted = self.deleted.len(),
-            changed = self.changed.len(),
-            skipped = self.skipped,
-            step = failure.step,
-            why = %failure.why,
-            invited = self.invited,
-            undo = if undone { "done" } else { "failed" },
-            requests = self.requests,
-            retries = self.retries,
-            waited_ms = self.waited.as_millis() as u64,
-            elapsed_ms = self.started.elapsed().as_millis() as u64,
-            "a new series was taken back: a step failed",
+        self.log_stopped(
+            &failure,
+            match undone {
+                true => "a new series was taken back: a step failed",
+                false => "a new series may stand: a step failed, and so did taking it back",
+            },
         );
         self.not_kept(undone, failure.why)
     }
@@ -1159,11 +1377,10 @@ impl<'a, P: Provider> Run<'a, P> {
             .wanted
             .iter()
             .map(|w| {
-                let done = self.deleted.iter().any(|(asked, _)| *asked == w.asked);
                 let what = match w.row {
+                    _ if self.skipped.contains(&w.slot) => "skipped",
                     Some(_) => "changed",
-                    None if done => "deleted",
-                    None => "skipped",
+                    None => "deleted",
                 };
                 format!("{} {what}", describe_slot(w.slot))
             })
@@ -1176,7 +1393,7 @@ impl<'a, P: Provider> Run<'a, P> {
             past = self.adjustments.past,
             deleted = self.deleted.len(),
             changed = self.changed.len(),
-            skipped = self.skipped,
+            skipped = self.skipped.len(),
             notify = self.invited,
             all_day = self.event.all_day,
             requests = self.requests,

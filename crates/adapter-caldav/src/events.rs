@@ -144,9 +144,10 @@ fn build_calendar_query(start: DateTime<Utc>, end: DateTime<Utc>) -> String {
 /// PUTs the iCal body to `<calendar_url>/<uid>.ics`, the UID made of the
 /// event's key ([`NewEvent::key`]) where it has one. `If-None-Match: *`
 /// makes the server reject the request (412) when a resource at that path
-/// already exists: under a key, an earlier try of the same creation made it,
-/// and nothing is written twice. Where no answer says whether it was made,
-/// the resource is asked for ([`stands_after_all`]). The returned [`Event`]
+/// already exists: an earlier try of the same creation, or a copy of this very
+/// request, made it, and nothing is written twice. There, and where no answer
+/// says whether it was made, the resource is asked for
+/// ([`stands_after_all`]). The returned [`Event`]
 /// carries the newly assigned UID and, where the server returned one, the
 /// freshly minted ETag.
 ///
@@ -232,9 +233,6 @@ pub async fn create_event(
     // fresh `{uuid}.ics` for a kept UID that is no plain name. Nobody else
     // can own that resource (review round 17 of #128).
     let minted_resource = given.is_none() || !own_slug;
-    // Whether an earlier try of this creation, with the same key and so the
-    // same UID, may have made it.
-    let keyed = given.is_none() && event.key.is_some();
     let there_already = match &sent {
         Ok(answer) if answer.response.status() == StatusCode::PRECONDITION_FAILED => {
             Some(answer.replayed)
@@ -266,7 +264,7 @@ pub async fn create_event(
         match written {
             Ok(etag) => etag,
             Err(err) if minted_resource => {
-                stands_after_all(client, &resource, credentials, err, keyed).await?;
+                stands_after_all(client, &resource, credentials, err).await?;
                 None
             }
             Err(err) => return Err(err),
@@ -328,18 +326,17 @@ pub async fn create_event(
 
 /// Whether a new event stands though its PUT ended as `err`. Where that
 /// leaves it open — the answer was lost, the server failed, or it says that
-/// one is there (a 412, which only an earlier try under the same key can have
-/// made: `keyed`) —, its resource, which nobody but Aperio names, is asked for
-/// once. Not there, the create ends as `err`; not to be asked, it may stand.
+/// one is there (a 412) —, its resource, which nobody but Aperio names, is
+/// asked for once. Not there, the create ends as `err`; not to be asked, it may
+/// stand.
 async fn stands_after_all(
     client: &Client,
     resource: &Url,
     credentials: &Credentials,
     err: CaldavError,
-    keyed: bool,
 ) -> CaldavResult<()> {
     let there_already = match &err {
-        CaldavError::Http { status: 412, .. } if keyed => true,
+        CaldavError::Http { status: 412, .. } => true,
         CaldavError::Network(_)
         | CaldavError::Http {
             status: 500..=599, ..
@@ -2790,6 +2787,7 @@ END:VCALENDAR</c:calendar-data>
             send_invitations: false,
             uid_to_keep: None,
             key: None,
+            resumes: None,
             keeps_invitation: false,
             invites_by_file: false,
             changed_occurrences: Vec::new(),
@@ -2835,6 +2833,7 @@ END:VCALENDAR</c:calendar-data>
     fn keyed() -> NewEvent {
         NewEvent {
             key: Some(KEY.into()),
+            resumes: None,
             ..sample_new_event()
         }
     }
@@ -2948,25 +2947,36 @@ END:VCALENDAR</c:calendar-data>
         }
     }
 
-    /// Without a key nobody tried before: a 412 says nothing was made.
+    /// Without a key Aperio named the resource too: a 412 says that a copy of
+    /// this request made it, and the resource tells.
     #[tokio::test]
-    async fn a_412_to_a_first_try_without_a_key_is_an_error() {
-        let mut server = Server::new_async().await;
-        server
-            .mock("PUT", mockito::Matcher::Any)
-            .with_status(412)
-            .create_async()
+    async fn a_412_without_a_key_is_decided_by_the_resource() {
+        for (status, made) in [(200, true), (404, false)] {
+            let mut server = Server::new_async().await;
+            let put = server
+                .mock("PUT", mockito::Matcher::Any)
+                .with_status(412)
+                .expect(1)
+                .create_async()
+                .await;
+            server
+                .mock("GET", mockito::Matcher::Any)
+                .with_status(status)
+                .with_body("BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n")
+                .create_async()
+                .await;
+            let cal_url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+            let created = create_event(
+                &client(),
+                &cal_url,
+                sample_new_event(),
+                &creds(&server.url()),
+                &WriteCtx::default(),
+            )
             .await;
-        let cal_url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
-        create_event(
-            &client(),
-            &cal_url,
-            sample_new_event(),
-            &creds(&server.url()),
-            &WriteCtx::default(),
-        )
-        .await
-        .unwrap_err();
+            assert_eq!(created.is_ok(), made, "{status}: {created:?}");
+            put.assert_async().await;
+        }
     }
 
     /// Whether an earlier try made the event, by the resource its key names.
@@ -3659,16 +3669,18 @@ END:VCALENDAR</c:calendar-data>
         assert_eq!(created.attendees, ["gast@example.net", "toni@example.org"]);
     }
 
-    /// A minted UID cannot be taken: a 412 on the first attempt is the plain
-    /// precondition failure it always was.
+    /// A minted UID cannot be taken: a 412 with nothing at the resource is a
+    /// plain precondition failure.
     #[tokio::test]
     async fn a_minted_uid_is_never_said_to_be_taken() {
         let mut server = Server::new_async().await;
-        server
-            .mock("PUT", mockito::Matcher::Any)
-            .with_status(412)
-            .create_async()
-            .await;
+        for (method, status) in [("PUT", 412), ("GET", 404)] {
+            server
+                .mock(method, mockito::Matcher::Any)
+                .with_status(status)
+                .create_async()
+                .await;
+        }
         let cal_url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
         let err = create_event(
             &client(),

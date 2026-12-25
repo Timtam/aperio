@@ -230,11 +230,19 @@ What is Microsoft's own:
   mails its cancellation. Where that last listing brings no answer, the
   deletions are proven and everyone is invited: the series is kept, and the
   event says why it was not seen (`last_look_error`), for the surfaces to ask
-  the user to check it. A 404 or 410 is the series gone, and a deletion that
-  stands takes it back, as before.
+  the user to check it. A 404 or 410 is the series gone. An
+  occurrence that stands again takes the series back; with a key the series
+  stays and is finished later.
 - **The take-back** is a plain DELETE of the series. A 404 there, or on the
   read after it, counts as gone only once a listing has found the series; else
   the series may stand.
+- **A creation with a key is finished later** where something stopped it that
+  may pass, as [at
+  Google](/developers/adapters/google/#a-new-series-keeps-its-deleted-and-changed-occurrences):
+  the series stays, and the next try names it (`NewEvent::resumes`). As nobody
+  is invited before the deletions are proven, this holds with invitees too. A
+  series that already has the invitees it is to have gets no second PATCH, so
+  nobody is mailed twice.
 - The caller gets the series as a last read finds it, with its current etag
   and its invitees — as it was sent, without an etag, where the last listing
   brought no answer.

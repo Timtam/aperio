@@ -656,6 +656,7 @@ fn to_core_error(err: GraphError) -> CoreError {
             wait,
             answer,
         } => CoreError::created_may_stand(&why, invited, wait).with_wait_busy(answer),
+        Unfinished(err) => err,
         // Throttling: nothing was done, try later (decision 270), and not
         // before the wait Graph named (DESIGN-write-operations.md §9.4.5a).
         Busy {

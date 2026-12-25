@@ -9,7 +9,7 @@ use chrono::{DateTime, Duration, NaiveDate, Utc};
 
 use crate::event_anchor::all_day_slot_day;
 use crate::event_diff::takes_place_alike;
-use crate::rrule_parts::{end_is_a_day, parse_parts, rule_until_text, with_until};
+use crate::rrule_parts::{at_most_once_a_day, parse_parts, rule_until_text, with_until};
 use crate::wall_clock::{
     clock_of, cut_through, series_end_instant, series_end_on_clock, until_through,
 };
@@ -76,7 +76,7 @@ pub fn has_been_cut(row: &Event, cut: &Event) -> bool {
 /// one with several times a day, which ends where you ended it.
 pub(crate) fn end_for(cut: &Event, row: &Event) -> Option<String> {
     let rrule = &cut.recurrence.as_ref()?.rrule;
-    if !end_is_a_day(rrule) {
+    if !at_most_once_a_day(rrule) {
         return None;
     }
     let last_day = match LastSlot::of(cut)? {

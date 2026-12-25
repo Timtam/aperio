@@ -210,7 +210,7 @@ pub use recurrence_summary::{
     RecurrenceSummaryQuestion, RepeatUnit, UndescribedReason, SUMMARY_KEYS,
 };
 pub use reminder::{Reminder, ReminderKind, SoundConfig, SoundSource};
-pub use rrule_parts::{rule_until_text, with_until};
+pub use rrule_parts::{at_most_once_a_day, rule_until_text, with_until};
 pub use series_clock::{
     canonical_zone, expansion_clock, listed_zones, named_clock, one_clock, read_edge_zones,
     read_zone, series_clock_zone, tzdata_spelling, written_zone, ExpansionClock, NameKind,
@@ -242,8 +242,8 @@ pub use spawn::{
 };
 pub use step_write::{
     all_day_deletion_day, busy_used_up, deletions_from_today, may_send, out_of_time_reason,
-    take_back_wait, DeletionsFromToday, SettleBudget, INVITATION, INVITED, OUT_OF_TIME,
-    PROVIDER_BUSY, SERIES_WITH_DELETIONS,
+    take_back_wait, DeletionsFromToday, SettleBudget, INVITATION, INVITED, OCCURRENCES_STEP,
+    OUT_OF_TIME, PROVIDER_BUSY, SERIES_WITH_DELETIONS,
 };
 pub use suggestion_decline::SuggestionDecline;
 pub use tail_exceptions::{

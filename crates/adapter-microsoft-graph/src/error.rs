@@ -99,6 +99,11 @@ pub enum GraphError {
         wait: Option<std::time::Duration>,
         answer: Option<cal_core::Busy>,
     },
+
+    /// A new series stands as far as its steps got, for the same creation to
+    /// bring to its end ([`cal_core::Error::left_unfinished`]).
+    #[error(transparent)]
+    Unfinished(cal_core::Error),
 }
 
 pub type GraphResult<T> = std::result::Result<T, GraphError>;

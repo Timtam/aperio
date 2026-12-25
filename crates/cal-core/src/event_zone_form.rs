@@ -40,7 +40,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::group_carry::{CarriedZone, CarryField};
 use crate::group_copy_zones::{CopyOccurrence, CopyZones};
-use crate::rrule_parts::end_is_a_day;
+use crate::rrule_parts::at_most_once_a_day;
 use crate::{canonical_zone, named_clock, one_clock, read_zone, series_clock_zone, CalendarZones};
 
 /// Which part of a series an editor opened from one of its occurrences
@@ -1811,7 +1811,13 @@ impl<'a> Facts<'a> {
     /// series) and repeats at most once a day (`endIsADay`). Only a picker
     /// asks it.
     fn typed_end(&self) -> bool {
-        !self.stored_series() && self.form.now.rrule.as_deref().is_some_and(end_is_a_day)
+        !self.stored_series()
+            && self
+                .form
+                .now
+                .rrule
+                .as_deref()
+                .is_some_and(at_most_once_a_day)
     }
 
     /// The series' clock change a save settles first (H8): the start's

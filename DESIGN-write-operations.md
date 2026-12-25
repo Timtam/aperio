@@ -50,9 +50,8 @@ Revision 5 ging an das Entfernen ungenutzter Plätze in der Aufräumrunde (Paket
 - Die Fehler-Nutzlast jeder Schnittstelle ist das `WriteError`-JSON (über die Plugin-Grenze gebaut in Stufe 2-2b, seine Tatsachen in 2-2c). Es geht unverändert durch `CommandError` (Desktop) und `StoreError` (Handy); das schließt B9, braucht aber eigene Swift- und Kotlin-Arbeit und einen Gerätetest.
 - Lesen über die Kennung kommt dazu: `get_event(id)`, `get_task(list, id)`, `get_contact(id)` (auch für den Host-eigenen lokalen Adapter und den Gerätekalender).
 - Ändern und Löschen bekommen eine Vorbedingung (etag oder ChangeKey). Google kennt `If-Match` und antwortet 412; Aperio schickt es heute nur nicht.
-- Neue Familie `OperationsVtable`: `op_plan` (sendet nichts, zieht die Schlüssel), `op_step`, `op_check` (liest nur über Schlüssel oder Kennung; ohne Anker zwingend „nicht entscheidbar“), `op_compensate`, `op_upgrade`. Ein Block `operations` im Manifest ersetzt `recurrence.deletions_in_steps`.
-- Arten, die ein Plugin nicht erklärt, wickelt der Host als einschrittige Vorgänge um den heutigen Trait-Aufruf.
-- SDK-Regeln mit Prüfgerüst: höchstens ein nicht-idempotentes Schreiben je Schritt; nie länger schlafen als die Taktung, sondern „warten“ zurückgeben; Plan-Daten ohne Geheimnisse und ohne URLs, die selbst berechtigen; Fehlerinjektion, die die Antwort nach dem Landen verliert.
+- **Keine eigene Familie für Schritte** (entschieden 2026-12-25, Stufe 9). Der erste Entwurf sah eine `OperationsVtable` mit `op_plan`, `op_step`, `op_check` und `op_compensate` vor. Es geht ohne sie: Der Anbieter kennt den Stand selbst, denn die Serie steht dort unter einem Schlüssel des Hosts. `create_event` bekommt deshalb nur ein Feld `resumes` dazu, die Kennung der angefangenen Serie, und holt nach, was fehlt. `created_event_id` findet sie nach einer verlorenen Antwort.
+- Regeln für Adapter, die in Schritten schreiben: Jeder Schritt lässt sich wiederholen, ohne etwas zu verdoppeln; nie länger schlafen als die Taktung, sondern „warten“ zurückgeben; Tests, die die Antwort nach dem Landen verlieren, an jeder Stelle des Laufs.
 
 ### 3.3 Speicherung
 
@@ -215,7 +214,7 @@ Jedes Gerät schreibt sofort und direkt zum Anbieter, ohne Journal (Desktop `src
 
 - **Entwurf `DESIGN-write-operations.md`** (recherchiert 2026-10-19, Richtung 2026-10-23). Er enthält:
   - Schritte mit Rücknahme (§3.1)
-  - `OperationsVtable` an der Plugin-Grenze (§3.2)
+  - Schritte an der Plugin-Grenze (§3.2, inzwischen ohne eigene Familie)
   - die Tabellen `write_operations`, `write_operation_steps` und `write_operation_targets` (§3.3, Zeile 56)
   - einen Planer in `host-core` mit Spur und Auslastungs-Tor je Konto (§3.4)
   - Zielzustand, Falten, Ketten und die Liste „Ausstehende Änderungen“ (§3.5)
@@ -282,9 +281,9 @@ Grundsatz: Es kommt keine zweite, „einfache“ Warteschlange neben den Bogen. 
 
 **9.4.3 Fortschritt ohne Duplikate.**
 - Vor jedem Senden wird „Versuch offen“ festgeschrieben. Danach werden Ergebnis und neuer Plan in **einer** Transaktion geschrieben.
-- Beim Weitermachen wird ein offener Versuch zuerst geprüft (`op_check`): Gelandet geht weiter. Nicht gelandet sendet neu. Ist es nicht entscheidbar, wird es eine Frage an dich.
+- Beim Weitermachen wird ein offener Versuch zuerst geprüft (über Schlüssel oder Kennung): Gelandet geht weiter. Nicht gelandet sendet neu. Ist es nicht entscheidbar, wird es eine Frage an dich.
 - Ein Register „Schritt läuft“ sperrt das Weitermachen, bis ein Plugin-Aufruf wirklich zurück ist. Ein Zeitlimit des Hosts beendet ihn nicht.
-- Schlüssel werden einmal in `op_plan` gezogen und gespeichert.
+- Schlüssel werden einmal gezogen und mit dem Vorgang gespeichert.
 
 **9.4.4 Idempotenz je Schritt.**
 
@@ -315,7 +314,7 @@ Grundsatz: Es kommt keine zweite, „einfache“ Warteschlange neben den Bogen. 
 **9.4.5a Wartezeit des Anbieters (Toni, 2026-12-17).** „Wenn Google sagt: Ich bin voll, gib mir 10 Minuten, dann warten wir 10 Minuten, bevor wir die Aktionen weiter abwickeln.“
 - Nennt ein Anbieter eine Wartezeit, hält die Spur seines Kontos genau so lange an, höchstens aber eine Stunde (G12; ein aufgebrauchtes Kontingent ist davon nicht betroffen, E5): kein Schritt dieses Kontos geht vorher hinaus, auch keiner eines anderen Vorgangs. Drückst du bei einem Vorgang „Jetzt versuchen“ (E10), geht er hinaus; hängt er in seiner Kette (§3.4) an Vorgängern, die noch offen sind, gehen diese zuerst. Alle anderen Vorgänge des Kontos warten weiter. Aperios eigene Pause (30 s, doppelt, höchstens 1 h) gilt nur, wo der Anbieter nichts nennt; sie verkürzt eine genannte Zeit nie.
 - Der Adapter übersetzt, was sein Anbieter schickt, in eine neutrale Dauer oder einen Zeitpunkt: `Retry-After` (Sekunden oder HTTP-Datum, Google, Graph), `BackOffMilliseconds` (Exchange, `ErrorServerBusy`), `x-ratelimit-reset` (Vikunja: die Epochen-Sekunde, zu der die Grenze zurückgesetzt wird, gemessen an der `Date` der Antwort; ab Vikunja 2.7.0 kommt dazu `Retry-After` in Sekunden), `error_extra.retry_after` im Fehlertext (Todoist). CalDAV kennt nur `Retry-After`. Der Kern kennt keine Anbieter-Namen (keine Adapter-Details im Kern).
-- **Plugin-Schnittstelle:** Ein Plugin muss die Wartezeit melden können. Seit Stufe 2-2c trägt `WriteError` sie als Feld `wait_ms` (ganze Sekunden, aufgerundet), auch über die Plugin-Grenze, mit der Reichweite der Auslastung (`busy.reach`, G7). Der Protokolltext des Kerns zeigt sie weiter als letztes Wort hinter `provider-busy:`, `deletions-not-kept:` und `created-may-stand:` (etwa `provider-busy: http-429 wait=600`; eingeführt in Stufe 1b-1a); das Wort schreibt nur der Kern (`WriteError::text`), und gelesen wird es nirgends mehr: Seit Stufe 2-3d bekommen die Oberflächen das Fehlerobjekt. Auch ein Schritt eines Plugin-Vorgangs (`op_step`) antwortet „warten“ mit dieser Zeit, statt selbst zu schlafen (SDK-Regel aus §3.2).
+- **Plugin-Schnittstelle:** Ein Plugin muss die Wartezeit melden können. Seit Stufe 2-2c trägt `WriteError` sie als Feld `wait_ms` (ganze Sekunden, aufgerundet), auch über die Plugin-Grenze, mit der Reichweite der Auslastung (`busy.reach`, G7). Der Protokolltext des Kerns zeigt sie weiter als letztes Wort hinter `provider-busy:`, `deletions-not-kept:` und `created-may-stand:` (etwa `provider-busy: http-429 wait=600`; eingeführt in Stufe 1b-1a); das Wort schreibt nur der Kern (`WriteError::text`), und gelesen wird es nirgends mehr: Seit Stufe 2-3d bekommen die Oberflächen das Fehlerobjekt. Auch ein Serienlauf, der später weitergeht, antwortet mit dieser Zeit, statt selbst zu schlafen (§3.2).
 - Gespeichert wird der Zeitpunkt als `not_before_ms` am Vorgang und am Tor des Kontos; er übersteht einen Neustart. Liest der Abgleich der Daten (`busy_paused`) dieselbe Auslastung, gilt dieselbe Zeit: ein Tor je Konto für Lesen und Schreiben.
 - Die Liste nennt die Uhrzeit, zu der es weitergeht („Google bittet um Geduld, weiter um 14:42“), Fehlersätze bleiben ohne Dauer (E4). „Jetzt versuchen“ übergeht auch eine genannte Zeit (E10, Toni 2026-12-19).
 - Ist ein Kontingent aufgebraucht (etwa ein Tageskontingent) und nennt der Anbieter, wann es zurückgesetzt wird, wartet die Änderung bis dahin, auch wenn das lange ist (E5). Nennt er bei einem aufgebrauchten Kontingent keine Zeit, wird die Änderung abgelehnt und bleibt in der Liste. Eine gewöhnliche Auslastung ohne genannte Zeit wartet dagegen Aperios eigene Pause ab.
@@ -680,6 +679,13 @@ Jede Stufe ist eine PR-Reihe, und jeder PR hält Desktop und Handy gleich.
     - **Nicht warten** die Kopien, deren Serie geteilt wird, und alles, was auch sonst nicht wartet (`can_wait`). Solche Kopien nennt der Dialog, und **Rest erneut versuchen** nimmt sie noch einmal vor.
     - **Verwirfst du die Änderung am ersten Termin,** nachdem die Kopien sie haben, stimmen sie nicht mehr überein, und die Gruppe zeigt es („3× ≠“). Jede Kopie ist ein eigener Eintrag in der Liste.
 - **Stufe 9, Schrittläufe der Plugins (O7/O8/O11, je Adapter 1 PR):** Serienläufe machen weiter, `restore_deletions`, App mitten im Lauf beendet.
+  - **9-1 (gebaut 2026-12-25): Google und Microsoft beenden eine angefangene Serie.** Für dich ändert sich noch nichts: Erst 9-3 lässt den Kern davon Gebrauch machen.
+    - **Nicht mehr zurücknehmen, was nur aufgehalten wurde** (F2). Hat die Anfrage einen Schlüssel (`NewEvent::key`), bleibt eine Serie mit gelöschten Terminen stehen, wenn der Anbieter ausgelastet oder zu langsam ist, eine Antwort verloren geht oder die Anmeldung abgelaufen ist. Die Antwort ist `created-may-stand` mit der genannten Wartezeit. Google mit Gästen nimmt die Serie wie bisher zurück, denn dort geht die Einladung mit dem Anlegen hinaus.
+    - **Weitermachen heißt nachsehen.** `NewEvent::resumes` nennt die angefangene Serie. Der Adapter legt nichts an, liest sie, löscht und ändert, was noch fehlt, und lädt zuletzt ein, wen er noch nicht eingeladen hat. Eine fortgesetzte Serie wird nie gelöscht. Lehnt der Anbieter dabei einen Schritt endgültig ab, ist sie „nur zum Teil gespeichert“ (`occurrences`). Ebenso zählt mit Schlüssel eine Serie, die nach unklarer Antwort auf das Anlegen schon dasteht: Sie kann das Werk eines früheren Versuchs sein.
+    - **Zeit dafür:** 15 Sekunden, dazu 3 für jeden geänderten Termin, ohne Obergrenze. Beim Fortsetzen schreibt Aperio jeden geänderten Termin noch einmal; mit der alten Grenze von 30 Sekunden wäre eine Serie mit sehr vielen davon nie fertig geworden. Hat jemand einen solchen Termin inzwischen selbst geändert, gilt wieder der Stand aus Aperio.
+    - **Mehrere Termine am Tag:** Beim Fortsetzen zählt dort nur der genau passende Termin. Sonst nähme Aperio für einen schon gelöschten Termin seinen Nachbarn (gefunden durch die Tests, nie ausgeliefert). Weicht die Zeitzone des Anbieters bei einer solchen Serie um eine Stunde ab, bleibt eine Löschung liegen und steht im Protokoll.
+    - **Der gemeinsame Lauf** (`crates/series-steps`) trägt beides; Exchange hat seinen eigenen und folgt in 9-2.
+    - **Offen für 9-3:** Der Kern braucht eine Grenze für Versuche, die ohne ausgelasteten Anbieter immer wieder stehen bleiben. Microsoft hat so einen Fall: eine jährliche Serie, deren erste Jahre nur gelöschte Termine haben, findet der Lauf beim Fortsetzen nicht wieder.
 - **Stufe 10:** Meetings (O12), Markierungen (O13).
 
 ### 9.6 Entscheidungen für Toni (beantwortet am 2026-12-19, siehe §10)

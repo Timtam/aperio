@@ -1480,6 +1480,7 @@ pub(crate) fn single_of(event: &Event) -> NewEvent {
         send_invitations: event.send_invitations,
         uid_to_keep: None,
         key: None,
+        resumes: None,
         keeps_invitation: false,
         // Who invites stays the user's choice for the detached single.
         invites_by_file: event.invites_by_file,
@@ -2977,6 +2978,7 @@ mod tests {
             send_invitations: false,
             uid_to_keep: None,
             key: None,
+            resumes: None,
             keeps_invitation: false,
             invites_by_file: false,
             changed_occurrences: Vec::new(),

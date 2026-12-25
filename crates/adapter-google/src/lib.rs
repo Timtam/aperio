@@ -790,6 +790,7 @@ fn to_core_error(err: GoogleError) -> CoreError {
             wait,
             answer,
         } => CoreError::created_may_stand(&why, invited, wait).with_wait_busy(answer),
+        Unfinished(err) => err,
         // Throttling: nothing was done, try later (decision 270), and not
         // before the wait Google named (DESIGN-write-operations.md §9.4.5a).
         Busy {
@@ -2013,6 +2014,7 @@ mod delta_tests {
             organized_elsewhere: false,
             uid_to_keep: None,
             key: None,
+            resumes: None,
             keeps_invitation: false,
             invites_by_file: false,
             changed_occurrences: Vec::new(),
