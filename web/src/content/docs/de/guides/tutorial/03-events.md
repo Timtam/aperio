@@ -738,7 +738,8 @@ nennt jede, die es schreiben wird, und jede, die es nicht darf. Ein
 Kollegenkalender ist nur lesbar, und ihn still zu überspringen ist der Weg, auf
 dem eine Gruppe am Ende zwei verschiedene Zeiten meint. Die Kopien werden nach
 ihrem **Kalender** benannt: Der Titel ist auf allen derselbe — das macht sie ja
-zur Gruppe.
+zur Gruppe. Auch eine Kopie, die eine fremde Einladung ist und auf die der
+Anbieter nur antworten lässt, bleibt, wie sie ist, und Aperio nennt sie.
 
 Am Handy ist die Frage ein Pop-up des Systems und sagt dasselbe; erst nach
 **Mitziehen** öffnet ein Bildschirm, der gleich beginnt und berichtet, was

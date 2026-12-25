@@ -98,6 +98,7 @@ export * from './titleSuggestions';
 export * from './eventGroups';
 export * from './collapseEventGroups';
 export * from './groupCarry';
+export * from './groupCarryRun';
 export * from './groupSuggestions';
 export * from './deviceRegistry';
 export * from './syncDisconnect';
