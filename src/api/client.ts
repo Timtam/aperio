@@ -1242,7 +1242,7 @@ export const setSectionColor = (
 /** Set / clear the host-local color override for an EXTERNAL event whose
  *  calendar can't store a per-event color (iCloud etc.). No-op for local
  *  events (those keep their color on the row via `update_event`). The
- *  `event_id` is the series master id. */
+ *  `event_id` is the event's own, a changed occurrence's too. */
 export const setEventColor = (
   event_id: string,
   calendar_id: string,

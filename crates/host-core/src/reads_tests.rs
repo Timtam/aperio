@@ -610,6 +610,29 @@ async fn a_series_to_write_anew_wears_the_colour_it_has_now() {
     }
 }
 
+/// So do its changed occurrences, whose colour this device keeps under their own id.
+#[tokio::test]
+async fn the_occurrences_to_write_anew_wear_their_own_colour() {
+    let own = "ev::rid::2026-07-30T08:00:00Z";
+    let provider = Provider {
+        events: vec![weekly("ev", &[]), event(own, 10, 11)],
+        ..Provider::default()
+    };
+    let f = Fixture::new("caldav", provider);
+    f.registry.note_calendar_route(CAL, ACC);
+    let green = f.local.create_color_label("Green", "#00ff00").unwrap().id;
+    OverridesRepo::new(&f.db.shared())
+        .set_event_color_label(own, green.as_str())
+        .unwrap();
+
+    let read = f.reads().whole_series(weekly("ev", &[]), true).await;
+
+    let read = read.unwrap();
+    assert_eq!(read.series.color_label, None);
+    assert_eq!(read.rows.len(), 1);
+    assert_eq!(read.rows[0].color_label.as_ref(), Some(&green));
+}
+
 /// An event you gave a repeat that still waits is a series: moved, it goes as one, with
 /// what its provider has of it. Also where that hands out no series as one: it holds a
 /// plain event.

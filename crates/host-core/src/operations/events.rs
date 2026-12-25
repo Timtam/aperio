@@ -40,7 +40,6 @@ use crate::cache::{
     has_occurrences_apart, names_the_same, native_id, occurrences_apart, put_event, series_of,
     CacheStore, SyncScope,
 };
-use crate::calendar_facts;
 use crate::db::DbResult;
 use crate::event_links::EventLinks;
 use crate::event_versions;
@@ -428,9 +427,6 @@ impl Waits for Event {
             return;
         };
         links.saved(list, id, None, saved);
-        if calendar_facts::stores_colours(&operations.registry, &operations.cache, list) {
-            calendar_facts::forget_colour(&operations.db.shared(), &saved.id);
-        }
     }
 
     fn of_parts(

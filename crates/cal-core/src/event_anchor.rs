@@ -18,6 +18,9 @@
 //! module holds it once: what to refresh, what to repoint, and — mostly — what
 //! to leave alone. Each caller applies the answer to its own table.
 
+use std::borrow::Cow;
+use std::collections::HashMap;
+
 use chrono::{DateTime, Utc};
 
 use crate::operation::is_own_name;
@@ -34,9 +37,10 @@ pub const OVERRIDE_ID_MARKER: &str = "::rid::";
 /// The id of the SERIES this event belongs to.
 ///
 /// A provider-sent override for one modified occurrence carries the master's
-/// id in front of the marker; everything keyed per event — private reminders,
-/// colour overrides, group membership — is keyed by the master, because a
-/// recurring appointment is one appointment. See [`OVERRIDE_ID_MARKER`].
+/// id in front of the marker; what is keyed per event — private reminders,
+/// group membership — is keyed by the master, because a recurring appointment
+/// is one appointment. Only a changed occurrence's colour is its own. See
+/// [`OVERRIDE_ID_MARKER`].
 ///
 /// # It is NOT the whole of the frontend's `seriesIdOf`
 ///
@@ -85,11 +89,21 @@ pub fn split_override_id(event_id: &str) -> crate::Result<Option<(&str, DateTime
     Ok(Some((&event_id[..idx], slot.with_timezone(&Utc))))
 }
 
-/// The id of the occurrence `slot` of the series `series_id`, as the readers mint
-/// it and `overrideIdFor` does in the frontend.
+/// The id of the occurrence `slot` of the series `series_id`, as most readers mint
+/// it and `overrideIdFor` does in the frontend. Exchange's spells the slot in other
+/// letters ([`slot_spelled`]).
 pub fn override_id(series_id: &str, slot: DateTime<Utc>) -> String {
     let slot = slot.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     format!("{series_id}{OVERRIDE_ID_MARKER}{slot}")
+}
+
+/// `event_id` with the slot of an occurrence spelled as [`override_id`] does, whoever
+/// minted it; any other id as it is.
+pub fn slot_spelled(event_id: &str) -> Cow<'_, str> {
+    match split_override_id(event_id) {
+        Ok(Some((series, slot))) => Cow::Owned(override_id(series, slot)),
+        _ => Cow::Borrowed(event_id),
+    }
 }
 
 /// The occurrence `slot` of `series`, an event read as one, as the series has it:
@@ -168,7 +182,8 @@ pub enum Repair {
 /// master, which is what the write paths bind to, and the row's own id, since
 /// a provider-sent override of one occurrence carries the master's in front of
 /// the marker. Recognising both keeps such a row where it is instead of
-/// quietly reclassifying it as a whole-series binding.
+/// quietly reclassifying it as a whole-series binding. How either of the two
+/// spells the slot does not matter ([`slot_spelled`]).
 ///
 /// An ALL-DAY candidate answers on the day, a timed one on the instant — see
 /// `starts_the_same`.
@@ -216,10 +231,11 @@ pub fn plan_repairs_with(
     // being re-findable here while still reading as "the same" there. See
     // [`crate::normalized_title`].
     let normalize = crate::normalized_title;
-    let mut present: std::collections::HashMap<&str, &Event> = std::collections::HashMap::new();
+    let mut present: HashMap<Cow<'_, str>, &Event> = HashMap::new();
     for ev in events {
-        present.insert(ev.id.as_str(), ev);
-        present.entry(series_master_id(&ev.id)).or_insert(ev);
+        present.insert(slot_spelled(&ev.id), ev);
+        let master = Cow::Borrowed(series_master_id(&ev.id));
+        present.entry(master).or_insert(ev);
     }
     // What this batch can speak for.
     let (mut lower, mut upper) = range;
@@ -230,7 +246,8 @@ pub fn plan_repairs_with(
 
     let mut out = Vec::new();
     for row in rows {
-        if let Some(ev) = present.get(row.event_id.as_str()) {
+        let named = slot_spelled(&row.event_id);
+        if let Some(ev) = present.get(&named) {
             let starts_at = ev.start.to_rfc3339();
             // Compared as an INSTANT, never as text. One moment has three
             // spellings in this codebase — chrono's `to_rfc3339` writes
@@ -278,12 +295,12 @@ pub fn plan_repairs_with(
         // The same item under a new id (see `plan_repairs_with`). An override
         // keeps its slot in the item, so a row bound to one occurrence only
         // ever finds that occurrence again.
-        let item = item_of(&row.event_id);
-        if item != row.event_id {
+        let item = item_of(&named);
+        if item != named {
             let mut same: Vec<&str> = events
                 .iter()
                 .map(|ev| ev.id.as_str())
-                .filter(|id| *id != row.event_id && item_of(id) == item)
+                .filter(|id| item_of(&slot_spelled(id)) == item)
                 .collect();
             same.sort_unstable();
             same.dedup();
@@ -566,6 +583,45 @@ mod tests {
         assert_eq!(
             plan_repairs_with(&bound, "cal", &same_slot, week_of(11), &item_of).len(),
             1
+        );
+    }
+
+    /// The slot of an occurrence is one instant, in whichever letters a reader spells
+    /// it. Ids that name no slot stay as they are.
+    #[test]
+    fn a_slot_is_spelled_one_way() {
+        let spelled = "ev-1::rid::2026-08-10T08:00:00Z";
+        for id in [
+            spelled,
+            "ev-1::rid::2026-08-10T08:00:00+00:00",
+            "ev-1::rid::2026-08-10T10:00:00+02:00",
+        ] {
+            assert_eq!(slot_spelled(id), spelled);
+        }
+        for id in ["ev-1", "ev-1::rid::A", ""] {
+            assert_eq!(slot_spelled(id), id);
+        }
+    }
+
+    /// A row written under one spelling is the row of an event read in the other: it
+    /// learns the event's words, and follows its item to a new version.
+    #[test]
+    fn a_row_finds_its_occurrence_in_either_spelling() {
+        let marker = OVERRIDE_ID_MARKER;
+        let kept = format!("M:A|ck1{marker}2026-06-10T09:00:00Z");
+        let read = |version: &str| {
+            let id = format!("M:A|{version}{marker}2026-06-10T09:00:00+00:00");
+            [event(&id, "cal", "New name", at(11))]
+        };
+        let rows = [row(&kept, "cal", "Old name", at(10))];
+        let plan =
+            |version: &str| plan_repairs_with(&rows, "cal", &read(version), week_of(11), &item_of);
+        assert!(
+            matches!(&plan("ck1")[..], [Repair::Refresh { event_id, title, .. }]
+                if *event_id == kept && title == "New name")
+        );
+        assert!(
+            matches!(&plan("ck2")[..], [Repair::Repoint { event_id, .. }] if *event_id == kept)
         );
     }
 

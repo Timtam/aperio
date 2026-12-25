@@ -1237,6 +1237,8 @@ async fn a_local_deletion_and_a_skip_are_told() {
     assert_eq!(store.heard.take(), [] as [String; 0]);
 }
 
+#[path = "event_save/colour_tests.rs"]
+mod colour;
 #[path = "event_save/detach_tests.rs"]
 mod detach;
 #[path = "event_save/split_tests.rs"]

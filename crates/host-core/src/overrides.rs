@@ -19,6 +19,7 @@
 //! local UPDATE) is a follow-up step that goes through a new
 //! `rename_calendar` trait method.
 
+use cal_core::slot_spelled;
 use chrono::Utc;
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -431,11 +432,15 @@ pub fn apply_color_to_sections(repo: &OverridesRepo<'_>, sections: &mut [cal_cor
 // keep the user's color binding here, host-local. LOCAL events carry their
 // (synced) binding on the event row, and external events on color-capable
 // calendars round-trip the color through the provider — neither appears
-// here. Keyed by the series master id (the color applies to the whole
-// series). Like sections, a single id namespace, so no `kind`.
+// here. Keyed by the event's own id: a series' colour is that of its unchanged
+// occurrences too, and a changed one has its own under its own id. Like
+// sections, a single id namespace, so no `kind`.
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EventColorOverride {
+    /// An occurrence's as [`cal_core::slot_spelled`] writes it, whatever its
+    /// provider does: a series copied from one into another names those of its
+    /// occurrences before anybody has read them there.
     pub event_id: String,
     pub color_label_id: String,
     /// The title the event had when the read path last saw it. Half of the
@@ -493,7 +498,7 @@ impl OverridesRepo<'_> {
              ON CONFLICT(event_id) DO UPDATE SET
                  color_label_id = excluded.color_label_id,
                  updated_at = excluded.updated_at",
-            params![event_id, color_label_id, now],
+            params![slot_spelled(event_id), color_label_id, now],
         )?;
         Ok(())
     }
@@ -503,7 +508,7 @@ impl OverridesRepo<'_> {
         let conn = self.db.lock().expect("db mutex poisoned");
         conn.execute(
             "DELETE FROM event_color_overrides WHERE event_id = ?",
-            params![event_id],
+            params![slot_spelled(event_id)],
         )?;
         Ok(())
     }
@@ -525,7 +530,7 @@ impl OverridesRepo<'_> {
             "UPDATE event_color_overrides
                 SET calendar_id = ?, title = ?, starts_at = ?
               WHERE event_id = ?",
-            params![calendar_id, title, starts_at, event_id],
+            params![calendar_id, title, starts_at, slot_spelled(event_id)],
         )?;
         Ok(())
     }
@@ -548,6 +553,7 @@ impl OverridesRepo<'_> {
         old_event_id: &str,
         new_event_id: &str,
     ) -> Result<bool, OverridesError> {
+        let (old_event_id, new_event_id) = (slot_spelled(old_event_id), slot_spelled(new_event_id));
         if old_event_id == new_event_id {
             return Ok(false);
         }
@@ -561,11 +567,11 @@ impl OverridesRepo<'_> {
             )
             .optional()
         };
-        if read(old_event_id)?.is_none() {
+        if read(&old_event_id)?.is_none() {
             tx.commit()?;
             return Ok(false);
         }
-        let moved = if read(new_event_id)?.is_some() {
+        let moved = if read(&new_event_id)?.is_some() {
             // Two rows want the same id. One of them belongs to an appointment
             // on screen; the other's claim rests on an absence. Leave both.
             false
@@ -581,17 +587,33 @@ impl OverridesRepo<'_> {
     }
 
     /// The event lies under `to` now (calendar and id), and so does its colour, as its
-    /// meeting does ([`crate::meetings::MeetingsRepo::moved`]).
+    /// meeting does ([`crate::meetings::MeetingsRepo::moved`]). Those of a series'
+    /// occurrences go with it.
     pub fn event_color_moved(
         &self,
         from: (&str, &str),
         to: (&str, &str),
     ) -> Result<(), OverridesError> {
-        let goes = from.1 == to.1 || self.heal_event_color(from.1, to.1)?;
-        match goes && from.0 != to.0 {
-            true => self.refresh_event_color_signature(to.1, to.0, "", ""),
-            false => Ok(()),
+        if from == to {
+            return Ok(());
         }
+        let goes = from.1 == to.1 || self.heal_event_color(from.1, to.1)?;
+        if goes && from.0 != to.0 {
+            self.refresh_event_color_signature(to.1, to.0, "", "")?;
+        }
+        let of = |series: &str| format!("{series}{}", cal_core::OVERRIDE_ID_MARKER);
+        let conn = self.db.lock().expect("db mutex poisoned");
+        // A row under the new id stays, as in `heal_event_color`.
+        conn.execute(
+            "UPDATE OR IGNORE event_color_overrides
+                SET event_id = ?1 || substr(event_id, length(?2) + 1),
+                    title = CASE calendar_id WHEN ?3 THEN title ELSE '' END,
+                    starts_at = CASE calendar_id WHEN ?3 THEN starts_at ELSE '' END,
+                    calendar_id = ?3
+              WHERE substr(event_id, 1, length(?2)) = ?2",
+            params![of(to.1), of(from.1), to.0],
+        )?;
+        Ok(())
     }
 }
 
@@ -678,7 +700,7 @@ pub fn apply_color_to_events(repo: &OverridesRepo<'_>, events: &mut [cal_core::E
         if event.color_hex.is_some() {
             continue;
         }
-        if let Some(label) = map.get(&event.id) {
+        if let Some(label) = map.get(slot_spelled(&event.id).as_ref()) {
             event.color_label = Some(cal_core::ColorLabelId(label.clone()));
         }
     }
@@ -1301,6 +1323,81 @@ mod tests {
         assert_eq!(
             repo.list_event_color_overrides().unwrap()[0].event_id,
             "icloud:series-new",
+        );
+    }
+
+    #[test]
+    fn a_changed_occurrence_wears_its_colour_in_either_spelling() {
+        let (_dir, db) = fresh_db();
+        let shared = db.shared();
+        let label = "INSERT INTO color_labels (id, name, hex) VALUES ('red', 'Red', '#ff0000')";
+        shared.lock().unwrap().execute(label, []).unwrap();
+        let repo = OverridesRepo::new(&shared);
+        let start = chrono::TimeZone::with_ymd_and_hms(&Utc, 2026, 8, 10, 8, 0, 0).unwrap();
+        let written = "ev-1::rid::2026-08-10T08:00:00Z";
+        let read = "ev-1::rid::2026-08-10T08:00:00+00:00";
+        let worn = |id: &str| {
+            let mut events = vec![event_fixture(id, "Standup", start)];
+            apply_color_to_events(&repo, &mut events);
+            events.remove(0).color_label.map(|label| label.0)
+        };
+        for (set, cleared) in [(written, read), (read, written)] {
+            repo.set_event_color_label(set, "red").unwrap();
+            let rows = repo.list_event_color_overrides().unwrap();
+            let ids: Vec<_> = rows.iter().map(|row| row.event_id.as_str()).collect();
+            assert_eq!(ids, [written]);
+            assert_eq!(worn(written).as_deref(), Some("red"));
+            assert_eq!(worn(read).as_deref(), Some("red"));
+            repo.clear_event_color_label(cleared).unwrap();
+            assert_eq!(worn(written), None);
+            assert_eq!(worn(read), None);
+        }
+    }
+
+    #[test]
+    fn a_moved_event_takes_its_colour_and_those_of_its_occurrences_along() {
+        let dir = tempfile::tempdir().unwrap();
+        let shared = DbHandle::open(dir.path().join("test.db")).unwrap().shared();
+        let label = "INSERT INTO color_labels (id, name, hex) VALUES ('red', 'Red', '#ff0000')";
+        shared.lock().unwrap().execute(label, []).unwrap();
+        let repo = OverridesRepo::new(&shared);
+        let ids = [
+            "ev-1",
+            "ev-1::rid::A",
+            "ev-1::rid::B",
+            "ev-10::rid::A",
+            "ev-2::rid::B",
+        ];
+        for id in ids {
+            repo.set_event_color_label(id, "red").unwrap();
+            repo.refresh_event_color_signature(id, "cal-a", "Standup", "2026-08-03T08:00:00Z")
+                .unwrap();
+        }
+        let rows = || {
+            let rows = repo.list_event_color_overrides().unwrap().into_iter();
+            let mut rows: Vec<_> = rows
+                .map(|row| format!("{} {} {}", row.calendar_id, row.event_id, row.title))
+                .collect();
+            rows.sort();
+            rows
+        };
+        let before = rows();
+        repo.event_color_moved(("cal-a", "ev-1"), ("cal-a", "ev-1"))
+            .unwrap();
+        assert_eq!(rows(), before);
+
+        repo.event_color_moved(("cal-a", "ev-1"), ("cal-b", "ev-2"))
+            .unwrap();
+        // The one that stood under the new id already stays.
+        assert_eq!(
+            rows(),
+            [
+                "cal-a ev-10::rid::A Standup",
+                "cal-a ev-1::rid::B Standup",
+                "cal-a ev-2::rid::B Standup",
+                "cal-b ev-2 ",
+                "cal-b ev-2::rid::A ",
+            ]
         );
     }
 

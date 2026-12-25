@@ -437,8 +437,9 @@ impl ReadHost<'_> {
     /// where the cache is complete: for a move, whose original goes.
     ///
     /// It comes as it is shown, with what you changed of it and has not arrived.
-    /// Its colour label is that of the colour it has now, which another device
-    /// may have changed since the caller read it.
+    /// Its colour label, and that of each changed occurrence, is that of the
+    /// colour it has now, which another device may have changed since the caller
+    /// read it.
     ///
     /// A series of Aperio's own naming ([`is_own_name`]) that is still to be created is all
     /// here: nobody has changed an occurrence of it. One that stands by now is read as what
@@ -492,8 +493,10 @@ impl ReadHost<'_> {
                 event.pending = None;
             }
         }
-        let series = std::slice::from_mut(&mut read.series);
-        self.colour(&OverridesRepo::new(&self.db.shared()), series);
+        let shared = self.db.shared();
+        let overrides = OverridesRepo::new(&shared);
+        self.colour(&overrides, std::slice::from_mut(&mut read.series));
+        self.colour(&overrides, &mut read.rows);
         Ok(read)
     }
 

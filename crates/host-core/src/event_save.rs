@@ -31,7 +31,7 @@ use sync_core::{EventPayload, IdPayload, SyncEvent};
 
 use crate::builtin_adapters::takes_changed_occurrences;
 use crate::cache::{series_of, CacheStore, SyncScope};
-use crate::calendar_facts;
+use crate::calendar_facts::{self, Colour};
 use crate::db::DbHandle;
 use crate::event_links::EventLinks;
 use crate::event_log::EventLogWriter;
@@ -192,9 +192,39 @@ impl<'a> EventWriteHost<'a> {
         (again, turn)
     }
 
-    /// The event a save moved lies under `to` now: [`calendar_facts::colour_after_move`].
-    fn colour_after_move(&self, to: (&str, &str), label: Option<&ColorLabelId>) {
-        calendar_facts::colour_after_move(self.registry, self.cache, &self.db.shared(), to, label);
+    /// The event a save wrote lies under `to` now: [`calendar_facts::keep_colour`].
+    fn keep_colour(&self, to: (&str, &str), colour: &Colour) {
+        calendar_facts::keep_colour(self.registry, self.cache, &self.db.shared(), to, colour);
+    }
+
+    /// The event `made` was written anew, and with it the occurrences `apart` that wear a
+    /// colour of their own.
+    fn keep_colours(&self, made: &Event, colour: &Colour, apart: &[(String, Colour)]) {
+        let calendar = made.calendar_id.as_str();
+        self.keep_colour((calendar, &made.id), colour);
+        for (occurrence, colour) in apart {
+            let there = cal_core::split_override_id(occurrence).ok().flatten();
+            let there = there.map(|(_, slot)| cal_core::override_id(&made.id, slot));
+            if let Some(id) = there {
+                self.keep_colour((calendar, &id), colour);
+            }
+        }
+    }
+
+    /// The colours that go to `calendar` with an event written anew, or that is changed,
+    /// and with the occurrences it brings along: [`calendar_facts::send_colour`].
+    fn send_colours(
+        &self,
+        calendar: &str,
+        (label, hex): (Option<&ColorLabelId>, &mut Option<String>),
+        apart: &mut [Event],
+    ) -> cal_core::Result<()> {
+        let (local, registry, cache) = (self.local, self.registry, self.cache);
+        for row in apart {
+            let (label, hex) = (row.color_label.as_ref(), &mut row.color_hex);
+            calendar_facts::send_colour(local, registry, cache, calendar, label, hex)?;
+        }
+        calendar_facts::send_colour(local, registry, cache, calendar, label, hex)
     }
 
     /// The event `id` is gone, and the colour this device kept for it.
@@ -202,11 +232,10 @@ impl<'a> EventWriteHost<'a> {
         calendar_facts::forget_colour(&self.db.shared(), id);
     }
 
-    /// The event `made` of another one stands: what only this device has of that is kept
-    /// with it as well. It stands whatever becomes of this.
-    fn keep_beside(&self, made: &Event, label: Option<&ColorLabelId>, reminders: &[Reminder]) {
+    /// The event `made` of another one stands: the private reminders of that are kept with
+    /// it as well. It stands whatever becomes of this.
+    fn keep_beside(&self, made: &Event, reminders: &[Reminder]) {
         let place = (made.calendar_id.as_str(), made.id.as_str());
-        self.colour_after_move(place, label);
         if reminders.is_empty() {
             return;
         }
@@ -527,17 +556,23 @@ async fn create_in_place_of(
     })?;
     event_write::guard_create(&mut new);
     calendar_facts::guard_invitations(&mut new, host.local, host.registry, host.cache, &calendar)?;
-    calendar_facts::send_colour(
-        host.local,
-        host.registry,
-        host.cache,
-        &calendar,
-        new.color_label.as_ref(),
-        &mut new.color_hex,
-    )?;
+    let colour = (new.color_label.as_ref(), &mut new.color_hex);
+    host.send_colours(&calendar, colour, &mut new.changed_occurrences)?;
     apply_default_reminder_policy(&host.db.shared(), &calendar, &mut new, unset);
     let may_wait = may_wait.then_some(asked);
-    create_new(host, (&account, &calendar), new, may_wait, replaces).await
+    let colour = Colour::given(new.color_label.as_ref());
+    let apart = own_colours(&new.changed_occurrences);
+    let made = create_new(host, (&account, &calendar), new, may_wait, replaces).await?;
+    host.keep_colours(&made.0, &colour, &apart);
+    Ok(made)
+}
+
+/// The occurrences of a series written anew that wear a colour of their own, by their id
+/// in the series they come from.
+fn own_colours(apart: &[Event]) -> Vec<(String, Colour)> {
+    let coloured = apart.iter().filter(|row| row.color_label.is_some());
+    let coloured = coloured.map(|row| (row.id.clone(), Colour::given(row.color_label.as_ref())));
+    coloured.collect()
 }
 
 /// Create `new` in `calendar`, past the guards. Where its provider cannot take it now it
@@ -662,13 +697,12 @@ struct InPlace {
     event: Event,
     before: Option<Event>,
     may_wait: bool,
-    /// Whether its calendar stores its colour itself.
-    stores_colour: bool,
 }
 
 /// A move under way, past the guards every one of them asks.
 struct Move {
     event: Event,
+    colour: Colour,
     /// Held until the save returns, however it returns: while it is, and after,
     /// no cached row of the calendar the event was read from counts as an opened
     /// copy until a refresh has read it again (decision 106).
@@ -703,7 +737,7 @@ pub async fn update_event(host: &EventWriteHost<'_>, save: EventSave) -> cal_cor
         event,
         previous_calendar_id,
         before,
-        changed_occurrences: changed,
+        changed_occurrences: mut changed,
         may_wait,
     } = save;
     let mut event = as_kept(event);
@@ -719,27 +753,23 @@ pub async fn update_event(host: &EventWriteHost<'_>, save: EventSave) -> cal_cor
     if source == LOCAL_ID {
         event = over_the_stored(host, event, before.as_ref())?;
     }
-    let stores_colour = calendar_facts::send_colour(
-        host.local,
-        host.registry,
-        host.cache,
-        &event.calendar_id,
-        event.color_label.as_ref(),
-        &mut event.color_hex,
-    )?;
+    let colour = (event.color_label.as_ref(), &mut event.color_hex);
+    host.send_colours(&event.calendar_id, colour, &mut changed)?;
     if previous.is_none() && target != LOCAL_ID {
         // One occurrence saved by itself takes nothing from its series.
         if event.recurrence.is_some() {
             let opened = before.as_ref().unwrap_or(&event);
             has_all_it_shows(host, (&target, &event.calendar_id), opened, None)?;
         }
+        let colour = Colour::of_edit(&event, before.as_ref());
         let save = InPlace {
             event,
             before: before.map(as_kept),
             may_wait,
-            stores_colour,
         };
-        return save_at_provider(host, save, &target).await;
+        let saved = save_at_provider(host, save, &target).await?;
+        host.keep_colour((&saved.calendar_id, &saved.id), &colour);
+        return Ok(saved);
     }
     if previous.is_some() && source != LOCAL_ID {
         // It was opened without the occurrences that wait to be events of their own, so its
@@ -763,6 +793,7 @@ pub async fn update_event(host: &EventWriteHost<'_>, save: EventSave) -> cal_cor
         let edit = (event, before.map(as_kept));
         return create_elsewhere(host, edit, (&read_from, &source), &target, may_wait).await;
     }
+    let colour = Colour::of(&event, before.as_ref());
     let write = event_write::guard_update(host.cache, &source, &read_from, &mut event);
     let Some(previous) = previous else {
         return save_locally(host, event).await;
@@ -770,7 +801,11 @@ pub async fn update_event(host: &EventWriteHost<'_>, save: EventSave) -> cal_cor
     if source == LOCAL_ID && target == LOCAL_ID {
         return move_locally(host, event, &previous).await;
     }
-    let save = Move { event, write };
+    let save = Move {
+        event,
+        colour,
+        write,
+    };
     if source == target {
         if let Some(moved) = move_at_provider(host, &save, &previous, &source).await? {
             return Ok(moved);
@@ -840,6 +875,7 @@ async fn create_elsewhere(
     may_wait: bool,
 ) -> cal_core::Result<Event> {
     let operations = host.operations;
+    let colour = Colour::of(&event, before.as_ref());
     let before = before.map(|before| as_named(before, &event.id));
     let alone = operations.event_here_alone((source, previous), &event, before.as_ref());
     let (event, tells) = alone.map_err(unread)?.ok_or_else(|| {
@@ -858,7 +894,7 @@ async fn create_elsewhere(
     // Before it goes from there, and what hangs on it with it.
     let to = (calendar, created.id.as_str());
     host.links().goes_by((previous, &event.id), to);
-    host.colour_after_move(to, event.color_label.as_ref());
+    host.keep_colour(to, &colour);
     operations.went_elsewhere::<Event>((source, previous, &event.id), (target, to.0, to.1));
     host.kept(previous);
     Ok(created)
@@ -911,7 +947,6 @@ async fn save_at_provider(
         mut event,
         mut before,
         may_wait,
-        stores_colour,
     } = save;
     let ext = host.external(account, &event.calendar_id)?;
     // The id as sent: a provider may hand the event back under a new one
@@ -973,7 +1008,6 @@ async fn save_at_provider(
             event,
             before,
             may_wait,
-            stores_colour,
         };
         return Box::pin(save_at_provider(host, save, account)).await;
     }
@@ -1013,9 +1047,6 @@ async fn save_at_provider(
     // would show the event under one that no longer exists, and heal its group back
     // onto that.
     host.operations.item_saved(&sent, Some(&saved));
-    if stores_colour {
-        host.forget_colour(&saved.id);
-    }
     host.links().saved(&calendar, &id, write.held_id(), &saved);
     host.read_again(account, &calendar);
     host.notice.changed();
@@ -1090,8 +1121,7 @@ async fn move_at_provider(
     if saved.id != landed.id {
         host.links().saved_after_move(at, &saved);
     }
-    let to = (saved.calendar_id.as_str(), saved.id.as_str());
-    host.colour_after_move(to, event.color_label.as_ref());
+    host.keep_colour((&saved.calendar_id, &saved.id), &save.colour);
     Ok(Some(saved))
 }
 
@@ -1110,8 +1140,13 @@ async fn copy_and_delete(
     from: (&str, &str),
     target: &str,
 ) -> cal_core::Result<Event> {
-    let Move { event, write } = save;
+    let Move {
+        event,
+        colour,
+        write,
+    } = save;
     let (previous, source) = from;
+    let apart = own_colours(&changed);
     let calendar = event.calendar_id.as_str();
     let mut copy = event_write::event_at_target(&event, changed, source != target);
     event_write::guard_create(&mut copy);
@@ -1125,7 +1160,7 @@ async fn copy_and_delete(
     // nothing takes the event for a deleted one in between.
     let to = (calendar, created.id.as_str());
     host.links().moved(previous, &event.id, write.held_id(), to);
-    host.colour_after_move(to, event.color_label.as_ref());
+    host.keep_colours(&created, &colour, &apart);
     // Each LOCAL side tells the other devices its own half; a provider brings
     // them the rest.
     if target == LOCAL_ID {

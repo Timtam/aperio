@@ -89,7 +89,6 @@ pub async fn split_series(
 
     // The cut is made right after it.
     tail.may_wait = false;
-    let label = tail.event.color_label.clone();
     let invites = tail.event.send_invitations;
     let tail = match create_event(host, tail).await {
         Ok(tail) => Box::new(tail),
@@ -101,7 +100,7 @@ pub async fn split_series(
     };
     let of_series = || host.private_of(&calendar, [&named, &opened.id]);
     let reminders = private_reminders.unwrap_or_else(of_series);
-    host.keep_beside(&tail, label.as_ref(), &reminders);
+    host.keep_beside(&tail, &reminders);
 
     let head = Event {
         recurrence: Some(repeat),

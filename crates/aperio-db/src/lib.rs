@@ -16,7 +16,7 @@ use thiserror::Error;
 
 /// The schema version the current code expects. [`run`] applies every
 /// migration up to and including this one.
-pub const CURRENT_SCHEMA_VERSION: u32 = 64;
+pub const CURRENT_SCHEMA_VERSION: u32 = 65;
 
 #[derive(Debug, Error)]
 pub enum MigrationError {
@@ -287,6 +287,10 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         target: 64,
         sql: include_str!("sql/0064_replaced_items.sql"),
+    },
+    Migration {
+        target: 65,
+        sql: include_str!("sql/0065_event_colours_one_spelling.sql"),
     },
 ];
 
@@ -699,6 +703,45 @@ mod tests {
             )
             .unwrap();
         assert_eq!(kept, ("Standup".to_owned(), 0, None));
+    }
+
+    /// A changed occurrence's colour stands under one spelling of its slot. Where both
+    /// had a row, one is left.
+    #[test]
+    fn migration_0065_spells_the_slot_one_way() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        let tx = conn.transaction().unwrap();
+        for migration in MIGRATIONS.iter().filter(|m| m.target < 65) {
+            tx.execute_batch(migration.sql).unwrap();
+        }
+        tx.commit().unwrap();
+        let slot = "::rid::2026-08-10T08:00:00";
+        conn.execute_batch(&format!(
+            "INSERT INTO color_labels (id, name, hex) VALUES ('red', 'Red', '#ff0000');
+             INSERT INTO color_labels (id, name, hex) VALUES ('blue', 'Blue', '#0000ff');
+             INSERT INTO event_color_overrides (event_id, color_label_id, updated_at) VALUES
+               ('M:A{slot}+00:00', 'red', 'now'),
+               ('M:B{slot}Z', 'blue', 'now'),
+               ('M:B{slot}+00:00', 'red', 'now'),
+               ('M:C{slot}Z', 'red', 'now'),
+               ('M:D+00:00', 'red', 'now');",
+        ))
+        .unwrap();
+        conn.execute_batch(include_str!("sql/0065_event_colours_one_spelling.sql"))
+            .unwrap();
+        let sql = "SELECT event_id || ' ' || color_label_id FROM event_color_overrides ORDER BY 1";
+        let mut read = conn.prepare(sql).unwrap();
+        let rows = read.query_map([], |row| row.get(0)).unwrap();
+        let rows: Vec<String> = rows.map(Result::unwrap).collect();
+        assert_eq!(
+            rows,
+            [
+                format!("M:A{slot}Z red"),
+                format!("M:B{slot}Z red"),
+                format!("M:C{slot}Z red"),
+                "M:D+00:00 red".to_owned(),
+            ]
+        );
     }
 
     /// What waited before 0062 changes what stands: it was never created by Aperio, and

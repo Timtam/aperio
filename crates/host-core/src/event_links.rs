@@ -252,11 +252,17 @@ impl<'a> EventLinks<'a> {
     }
 
     /// An event was saved where it lies, and may have come back under a new id
-    /// (Exchange folds its ChangeKey into it): its group follows. Local and
+    /// (Exchange folds its ChangeKey into it): its group follows, with its
+    /// colour on this device and the meeting Aperio made for it. Local and
     /// silent, like the healing it anticipates
     /// ([`EventGroupsRepo::follow_saved_event`]); the reminder scan heals the
     /// private reminders the same way.
     pub fn saved(&self, calendar_id: &str, sent: &str, held: Option<&str>, saved: &Event) {
+        let to = (saved.calendar_id.as_str(), saved.id.as_str());
+        // What stands under the newer of the two ids is the later word.
+        for id in held.into_iter().chain([sent]) {
+            self.known_here_moved((calendar_id, id), to);
+        }
         let shared = self.db.shared();
         let followed =
             EventGroupsRepo::new(&shared).follow_saved_event(calendar_id, sent, held, saved);
@@ -273,7 +279,6 @@ impl<'a> EventLinks<'a> {
         self.saved(&saved.calendar_id, landed.1, None, saved);
         let to = (saved.calendar_id.as_str(), saved.id.as_str());
         self.reminders_moved(landed, to);
-        self.known_here_moved(landed, to);
     }
 
     /// An event was deleted. It cannot go on meaning the same appointment as
