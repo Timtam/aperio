@@ -22,16 +22,18 @@ import {
   deleteContactList,
   deleteTaskList,
   listAdapterKinds,
+  moveFamily,
   renameAccount,
   renameContactList,
   renameContainer,
   reparentTaskList,
   setContainerColorLabel,
   showContextMenu,
+  taskFamily,
   type ContainerKind,
   type ContextMenuItemRequest,
 } from '../api/client';
-import type { CalendarEvent, ColorLabel } from '../api/types';
+import type { CalendarEvent, ColorLabel, Task } from '../api/types';
 import { getContactListDisplayName } from '../intl/contactList';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useDialogState } from '../state/dialogStateContext';
@@ -39,11 +41,9 @@ import {
   EVENT_DND_TYPE,
   moveEventToCalendar,
   prepareWrite,
-  moveTaskToList,
   readEventDrag,
   readTaskDrag,
   TASK_DND_TYPE,
-  type TaskDragPayload,
 } from '../state/moveActions';
 import {
   accountTriState,
@@ -78,11 +78,11 @@ import {
   invitationMoveQuestion,
   isBirthdayCalendarId,
   eventWriteLeftover,
-  movedSentence,
-  movedThenFailedSentence,
+  familyMovedSentence,
   originalKeptSentence,
   shownInNotice,
-  taskTimeLossQuestion,
+  familyTimeLossQuestion,
+  tasksThere,
   writeErrorMessage,
   type PreparedAnew,
   SeriesNotLoadedError,
@@ -1959,63 +1959,48 @@ function LeafRow({
   // A task with a time dropped on a list that keeps whole days loses it:
   // asked first, as the editor and the move dialog do (review round 3).
   const [dropTimeAsk, setDropTimeAsk] = useState<{
-    payload: TaskDragPayload;
+    task: Task;
     listId: string;
     title: string;
     message: string;
     confirm: string;
   } | null>(null);
   const handleTaskDrop = useCallback(
-    async (payload: TaskDragPayload, listId: string, withoutTimes = false) => {
-      if (payload.task.list_id === listId) return; // already in this list
-      if (!withoutTimes) {
-        const list = taskLists.find((l) => l.id === listId);
-        const ask = taskTimeLossQuestion(
-          {
-            storable: canSetTaskTime(list),
-            listName: list?.name ?? '',
-            task: payload.task,
-            moved: payload.family,
-            action: 'move',
-          },
-          t,
-        );
-        if (ask) {
-          setDropTimeAsk({ payload, listId, ...ask });
-          return;
-        }
-      }
+    async (task: Task, listId: string, withoutTimes = false) => {
+      if (task.list_id === listId) return; // already in this list
       try {
+        if (!withoutTimes) {
+          const list = taskLists.find((l) => l.id === listId);
+          const ask = await familyTimeLossQuestion(
+            {
+              storable: canSetTaskTime(list),
+              listName: list?.name ?? '',
+              task,
+              action: 'move',
+            },
+            () => taskFamily(task),
+            t,
+          );
+          if (ask) {
+            setDropTimeAsk({ task, listId, ...ask });
+            return;
+          }
+        }
         // No section: a drop onto a LIST names no place inside it, and
         // the section the task came from belongs to the list it left.
-        const moved = await moveTaskToList(payload.task, payload.family, {
-          listId,
-          sectionId: null,
-          withoutTimes,
-        });
+        const target = { list_id: listId, section_id: null, without_times: withoutTimes };
+        const there = await moveFamily({ task, target });
         invalidateData();
-        // An original the provider was too busy to delete is said (277), and
-        // a copy that stands without a part.
-        const kept = movedSentence(
-          moved,
-          (id) => taskLists.find((l) => l.id === id)?.name,
-          t,
-        );
-        const said = kept ?? t('sidebar.dnd.taskMoved', { title: payload.task.title });
-        announce(await withWaiting(said, moved, t));
+        const nameOf = (id: string) => taskLists.find((l) => l.id === id)?.name;
+        const said =
+          familyMovedSentence(there, nameOf, t) ??
+          t('sidebar.dnd.taskMoved', { title: task.title });
+        announce(await withWaiting(said, tasksThere(there), t));
       } catch (err) {
         // A failed move may have written at the target: it shows on the next
-        // read. One that failed at a subtask says first what its rows that
-        // came back need said.
+        // read.
         invalidateData();
-        announce(
-          movedThenFailedSentence(
-            err,
-            writeErrorMessage(err, t),
-            (id) => taskLists.find((l) => l.id === id)?.name,
-            t,
-          ),
-        );
+        announce(writeErrorMessage(err, t));
       }
     },
     [invalidateData, announce, t, taskLists],
@@ -2237,8 +2222,8 @@ function LeafRow({
               return;
             }
             if (leaf.kind === 'tasks') {
-              const payload = readTaskDrag(e.dataTransfer);
-              if (payload) void handleTaskDrop(payload, leaf.containerId);
+              const task = readTaskDrag(e.dataTransfer);
+              if (task) void handleTaskDrop(task, leaf.containerId);
             } else if (leaf.kind === 'calendars') {
               const event = readEventDrag(e.dataTransfer);
               if (event) void handleEventDrop(event, leaf.containerId);
@@ -2325,9 +2310,9 @@ function LeafRow({
           isOpen
           onClose={() => setDropTimeAsk(null)}
           onConfirm={() => {
-            const { payload, listId } = dropTimeAsk;
+            const { task, listId } = dropTimeAsk;
             setDropTimeAsk(null);
-            void handleTaskDrop(payload, listId, true);
+            void handleTaskDrop(task, listId, true);
           }}
           title={dropTimeAsk.title}
           message={dropTimeAsk.message}

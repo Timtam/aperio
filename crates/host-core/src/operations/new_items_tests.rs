@@ -124,8 +124,10 @@ impl Surface {
         change(&mut task);
         let save = TaskSave {
             task,
-            before: before.clone(),
-            previous_list_id: Some(list.into()),
+            before: Task {
+                list_id: list.into(),
+                ..before.clone()
+            },
             may_wait: true,
             by: SavedBy::You,
         };
@@ -839,7 +841,6 @@ async fn a_save_that_cannot_wait_names_no_parent_to_come() {
             ..before.clone()
         },
         before,
-        previous_list_id: Some(LIST.into()),
         may_wait: false,
         by: SavedBy::You,
     };

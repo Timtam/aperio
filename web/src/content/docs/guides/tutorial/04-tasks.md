@@ -151,8 +151,9 @@ your day or week, and work through them.
 > **Section** field offers the new list's sections; the one you pick arrives
 > with the task and its subtasks. The same goes for the section in the
 > Move/Copy dialog and for dropping onto a section header. Moving and copying
-> take all subtasks along, and the ones below them; only what is being deleted
-> stays behind. If the provider
+> take all subtasks along, also the ones below them and those in other lists of
+> the same account; only what is being deleted stays behind. A duplicate
+> (`Ctrl+D`) stands beside the task without its subtasks. If the provider
 > creates the task but drops part of it — its people, its section, its parent
 > task or its done status — the move still finishes: the original goes, and
 > Aperio tells you what is missing and why. Set the people, section or status
@@ -479,10 +480,10 @@ your change at once, and its row says how things stand with it:
 - **saving failed** – the provider refused the change, all of it or a part.
   The task shows again what the provider has.
 
-Creating, duplicating, editing, completing, rescheduling and deleting a task can
-wait like this, in the day start and with several tasks at once too. Moving or
-copying a task to another list cannot; Aperio then says that it did not work,
-and you try again later. Creating, editing and deleting an event
+Creating, duplicating, copying, editing, completing, rescheduling and deleting a
+task can wait like this, in the day start and with several tasks at once too.
+Moving a task to another list cannot; Aperio then says that it did not work, and
+you try again later. Creating, editing and deleting an event
 ([chapter 03](/guides/tutorial/03-events/)) or a contact
 ([chapter 05](/guides/tutorial/05-contacts/)) waits in the same way; each
 chapter says what cannot wait there.

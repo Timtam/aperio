@@ -19,6 +19,7 @@ import {
   duplicateTaskAndSay,
 } from './duplicateActions';
 import { Facts, coreError } from '../testing/coreErrors';
+import { taskCopied } from '../testing/taskFamily';
 
 /**
  * Ctrl+D duplicates the whole series from its own start (decision 260), with
@@ -249,7 +250,9 @@ describe('duplicateTaskAndSay (Ctrl+D on a task)', () => {
 
   it('says the copy when it lands', async () => {
     invokeMock.mockReset();
-    invokeMock.mockResolvedValue({ ...TASK, id: 't2' });
+    invokeMock.mockImplementation((_command: string, args: unknown) =>
+      Promise.resolve(taskCopied(args, 't2')),
+    );
     const announce = vi.fn();
     await duplicateTaskAndSay(TASK, { announce, invalidateData: () => {}, t });
     expect(announce.mock.calls[0][0]).toMatch(/^actions\.duplicated /);

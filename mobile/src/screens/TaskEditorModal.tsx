@@ -12,19 +12,20 @@ import {
   eventWriteLeftover,
   familyNotAllSentence,
   joinNames,
-  movedSentence,
+  familyMovedSentence,
+  familyTimeLossQuestion,
   moveStoppedSentence,
-  stoppedFamily,
   readErrorMessage,
   withLaterForBusy,
   writeAfterLanded,
   writeErrorMessage,
   writeNeverLanded,
   writeStatusLanded,
-  descendantsOf,
-  type FamilyMove,
+  type FamilyStopped,
+  type FamilyThere,
   idNow,
-  moveDescendants,
+  tasksThere,
+  withFamily,
 } from '@aperio/shared';
 import { useTranslation } from 'react-i18next';
 import {
@@ -70,7 +71,6 @@ import {
   offerUsable,
   pendingEditorNote,
   prefillTarget,
-  taskTimeLossQuestion,
   toBackend,
   type AssigneePool,
   type CurrentUserRead,
@@ -80,6 +80,8 @@ import {
   createTask,
   getTaskById,
   getTasks,
+  moveFamily,
+  taskFamily,
   taskListMembers,
   updateTask,
 } from '../api/client';
@@ -988,36 +990,34 @@ export default function TaskEditorModal({
     // saves without it. Mirrors the desktop.
     if (!withoutTimes) {
       // A list change takes the subtasks along, and their times with them
-      // (review round 2): read the family the save moves, as it will.
+      // (review round 2).
       const movesFamily =
-        !canSetTime &&
         loaded != null &&
         loaded.parent_id == null &&
         parentId == null &&
         form.listId !== loaded.list_id;
-      let moved: Task[] = [];
-      if (movesFamily) {
-        try {
-          moved = descendantsOf(loaded.id, await getTasks(loaded.list_id));
-        } catch {
-          // Unread, the save reads it again; the question names the task.
-          moved = [];
-        }
-      }
-      const ask = taskTimeLossQuestion(
-        {
-          storable: canSetTime,
-          listName: taskLists.find((l) => l.id === form.listId)?.name ?? '',
-          task: {
-            scheduled_date: form.scheduledDate,
-            scheduled_time: form.scheduledTime,
-            deadline_date: form.deadlineDate,
-            deadline_time: form.deadlineTime,
+      let ask: Awaited<ReturnType<typeof familyTimeLossQuestion>>;
+      try {
+        ask = await familyTimeLossQuestion(
+          {
+            storable: canSetTime,
+            listName: taskLists.find((l) => l.id === form.listId)?.name ?? '',
+            task: {
+              scheduled_date: form.scheduledDate,
+              scheduled_time: form.scheduledTime,
+              deadline_date: form.deadlineDate,
+              deadline_time: form.deadlineTime,
+            },
           },
-          moved,
-        },
-        t,
-      );
+          async () => (movesFamily ? taskFamily(loaded) : []),
+          t,
+        );
+      } catch (err) {
+        const message = writeErrorMessage(err, t);
+        setError(message);
+        AccessibilityInfo.announceForAccessibility(t('mobile.error', { message }));
+        return;
+      }
       if (ask) {
         // What an earlier press said no longer stands (review round 4).
         setError(null);
@@ -1068,10 +1068,10 @@ export default function TaskEditorModal({
     // The staged subtasks this save made: some may wait.
     const drafts: Task[] = [];
     // The rows a list change moved, for a failure after them to say what
-    // they need said (an original kept, a copy short of a part); and the
-    // subtasks still to go, named when it stops before every one went.
-    // Mirrors the desktop.
-    const going: FamilyMove = { moved: [], left: [] };
+    // they need said (an original kept, a copy short of a part); and where the
+    // move stopped at a subtask. Mirrors the desktop.
+    let moved: Task[] = [];
+    let stopped: FamilyStopped | null = null;
     // What of the family a status change wrote: some of it may wait, also
     // where the rest failed.
     const familySaved: Task[] = [];
@@ -1274,15 +1274,19 @@ export default function TaskEditorModal({
           await withWaiting(t('mobile.added', { title }), [created, ...drafts, ...above], t),
         );
       } else if (loaded != null) {
-        // A status change, or a (non-subtask) list change, must cascade to the
-        // family — capture the list's pre-edit task set before writing the root.
+        // A status change cascades to the family — capture the list's pre-edit
+        // task set before writing the root.
         const listChanged =
           loaded.parent_id == null &&
           parentId == null &&
           form.listId !== loaded.list_id;
         const statusChanged = form.status !== loaded.status;
+        const known = statusChanged ? await getTasks(loaded.list_id) : [];
+        // The move takes the subtasks of its other lists along too.
         const familyTasks =
-          listChanged || statusChanged ? await getTasks(loaded.list_id) : [];
+          statusChanged && listChanged
+            ? withFamily(known, await taskFamily(loaded))
+            : known;
         // Its provider may have named it since the editor opened.
         const rootId = idNow(loaded.id, familyTasks);
         // Only a status the subtasks take is one a stop can leave behind
@@ -1323,54 +1327,58 @@ export default function TaskEditorModal({
         // Spread ...loaded so store-managed fields (series_id, resurface_date,
         // etag, created_at) AND the not-yet-editable ones (per-task sound)
         // round-trip untouched; the edited fields below (incl. assignees) win.
-        // Pass loaded.list_id as the previous list so a list-picker change is
-        // detected as a cross-list move (create-on-target + delete-from-source)
-        // rather than an in-place PATCH at the wrong resource (412/404 external).
-        const root = (): Promise<Task> =>
-          updateTask(
-          {
-            ...loaded,
-            title,
-            list_id: form.listId,
-            // The picker's value: a list change offers the new list's
-            // sections, so on a move it is one of the target's or none (Toni,
-            // 2026-12-16); a list with no sections drops it.
-            section_id: canSection ? form.sectionId || null : null,
-            status: form.status,
-            priority: form.priority,
-            effort: form.effort,
-            scheduled_date: sched.date,
-            scheduled_time: sched.time,
+        const edited: Task = {
+          ...loaded,
+          title,
+          list_id: form.listId,
+          // The picker's value: a list change offers the new list's
+          // sections, so on a move it is one of the target's or none (Toni,
+          // 2026-12-16); a list with no sections drops it.
+          section_id: canSection ? form.sectionId || null : null,
+          status: form.status,
+          priority: form.priority,
+          effort: form.effort,
+          scheduled_date: sched.date,
+          scheduled_time: sched.time,
           scheduled_end_time: schedEnd,
-            deadline_date: dead.date,
-            deadline_time: dead.time,
-            // Per-task reminder override only rides along with a real deadline;
-            // a deadline-less task always falls back to the global countdown.
-            deadline_reminder_days: dead.date ? form.deadlineReminderDays : null,
-            recurrence: canRecur ? toBackend(form.recurrence) : null,
-            reminders: form.reminders,
-            assignees: rootAssignees,
-            description,
-            // Local task: the picker drives the colour; external: leave the
-            // (override-stamped) value untouched (external colour = later).
-            color_label: isLocalList
-              ? form.colorLabel || null
-              : loaded.color_label,
-            completed_at:
-              form.status === 'completed'
-                ? (loaded.completed_at ?? new Date().toISOString())
-                : null,
-          },
-          {
-            before: loaded,
-            previousListId: loaded.list_id,
-            // A move cannot wait (F10).
-            mayWait: form.listId === loaded.list_id,
-          },
-        );
-        let saved: Task;
+          deadline_date: dead.date,
+          deadline_time: dead.time,
+          // Per-task reminder override only rides along with a real deadline;
+          // a deadline-less task always falls back to the global countdown.
+          deadline_reminder_days: dead.date ? form.deadlineReminderDays : null,
+          recurrence: canRecur ? toBackend(form.recurrence) : null,
+          reminders: form.reminders,
+          assignees: rootAssignees,
+          description,
+          // Local task: the picker drives the colour; external: leave the
+          // (override-stamped) value untouched (external colour = later).
+          color_label: isLocalList ? form.colorLabel || null : loaded.color_label,
+          completed_at:
+            form.status === 'completed'
+              ? (loaded.completed_at ?? new Date().toISOString())
+              : null,
+        };
+        // A changed list takes the whole family along (the core's
+        // `move_family`): a parent is never left without its subtasks.
+        const target = {
+          list_id: form.listId,
+          section_id: canSection ? form.sectionId || null : null,
+          // Without their time too, as the user answered for the family.
+          without_times: withoutTimes,
+        };
+        let there: FamilyThere;
         try {
-          saved = await root();
+          there = listChanged
+            ? await moveFamily({ task: loaded, target, edited })
+            : {
+                rows: [
+                  {
+                    from: loaded.id,
+                    task: await updateTask(edited, { before: loaded, mayWait: true }),
+                  },
+                ],
+                stopped: null,
+              };
         } catch (err) {
           // Its save stood in part with the status — a later step of it
           // (Vikunja's assignees, Google's move) was turned away: the
@@ -1400,26 +1408,16 @@ export default function TaskEditorModal({
           }
           throw err;
         }
-        // Mirror the desktop TaskDialog: a parent's list change drags its whole
-        // family along, and a status change made via the editor cascades through
-        // the family (the root was just written above with its full field set).
         // The rows a list change moved: one whose original the provider was
         // too busy to delete says so (decision 277).
-        going.moved.push(saved);
-        // The same by the id the cascade below is planned under: it writes
-        // each as the move returned it, a new id on an external list (review
-        // round 20 of #128). Mirrors the desktop.
-        let movedById = new Map<string, Task>();
-        if (listChanged) {
-          const target = {
-            listId: form.listId,
-            sectionId: canSection ? form.sectionId || null : null,
-            // Without their time too, as the user answered for the family.
-            withoutTimes,
-          };
-          const all = descendantsOf(rootId, familyTasks);
-          movedById = await moveDescendants(rootId, all, target, updateTask, going);
-        }
+        moved = tasksThere(there);
+        stopped = there.stopped;
+        if (stopped) throw stopped.failure;
+        const saved = there.rows[0].task;
+        // Those that followed, by the id the cascade below is planned under: it
+        // writes each as the move returned it, a new id on an external list
+        // (review round 20 of #128). Mirrors the desktop.
+        const movedById = new Map(there.rows.slice(1).map(({ from, task: row }) => [from, row]));
         let family: Task[] = [];
         if (statusChanged) {
           // The cascade snapshot reflects the post-edit family (root's new
@@ -1446,11 +1444,7 @@ export default function TaskEditorModal({
           );
         }
         const kept = listChanged
-          ? movedSentence(
-              going.moved,
-              (id) => taskLists.find((l) => l.id === id)?.name,
-              t,
-            )
+          ? familyMovedSentence(there, (id) => taskLists.find((l) => l.id === id)?.name, t)
           : null;
         // A task this editor created whose subtasks did not all follow: the
         // drafts left are made under it now, and a draft that fails says the
@@ -1463,7 +1457,7 @@ export default function TaskEditorModal({
         AccessibilityInfo.announceForAccessibility(
           await withWaiting(
             t('mobile.saved', { title }),
-            [...going.moved, ...family, ...drafts, ...above],
+            [...moved, ...family, ...drafts, ...above],
             t,
           ),
         );
@@ -1480,17 +1474,17 @@ export default function TaskEditorModal({
       // rows that came back need said, as on the desktop; one stopped at a
       // subtask by a busy provider says busy once.
       const failure = moveStoppedSentence(
-        going.moved,
+        moved,
         err,
         writeErrorMessage(err, t),
         (id) => taskLists.find((l) => l.id === id)?.name,
         t,
-        stoppedFamily(going.left, loaded?.id ?? '', statusLeft),
+        { ...stopped, statusLeft },
       );
       if (eventWriteLeftover(err)) {
         const sentence = await withWaiting(
           `${failure}${familyFailed}`,
-          [...going.moved, ...familySaved],
+          [...moved, ...familySaved],
           t,
           { many: true },
         );
@@ -1514,7 +1508,7 @@ export default function TaskEditorModal({
       // what a list change before it needs said.
       if (made != null) {
         const stood = t(made === 'added' ? 'mobile.added' : 'mobile.saved', { title });
-        showNotice(await withWaiting(`${stood} ${failure}`, [...stands, ...going.moved, ...drafts], t));
+        showNotice(await withWaiting(`${stood} ${failure}`, [...stands, ...moved, ...drafts], t));
         return;
       }
       const message = failure;

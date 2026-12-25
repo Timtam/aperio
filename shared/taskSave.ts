@@ -24,8 +24,6 @@ export interface TaskSave {
    *  changed; the rest goes out as Aperio has it by then, so a save never
    *  undoes what another one did meanwhile. */
   before: Task;
-  /** The list it was loaded from, where the save may move it to another. */
-  previousListId?: string;
   /** The surface can show a save that waits: where the provider cannot take it
    *  now, it is kept on this device and the task comes back with `pending`.
    *  Without it such a save fails, as it must where a later step needs it. */

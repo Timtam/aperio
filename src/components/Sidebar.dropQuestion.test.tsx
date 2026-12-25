@@ -12,6 +12,7 @@ import {
 import { DEFAULT_TASK_CAPABILITIES, markShownInNotice } from '@aperio/shared';
 
 import type { Account, Calendar, CalendarEvent, Task, TaskList } from '../api/types';
+import { familyMoved, moveAsked } from '../testing/taskFamily';
 
 /**
  * Someone else's meeting dropped on another calendar in the sidebar asks
@@ -323,9 +324,11 @@ describe('Sidebar → dropping someone else’s meeting on another calendar', ()
 describe('Sidebar → dropping a task with a time on a list that keeps whole days', () => {
   async function dropOnExchangeList() {
     invokeMock.mockImplementation((command: string, payload?: unknown) =>
-      command === 'update_task'
-        ? Promise.resolve((payload as { task: Record<string, unknown> }).task)
-        : new Promise(() => {}),
+      command === 'move_family'
+        ? Promise.resolve(familyMoved(payload))
+        : command === 'task_family'
+          ? Promise.resolve([])
+          : new Promise(() => {}),
     );
     const { Sidebar } = await import('./Sidebar');
     render(<Sidebar collapsed={false} />);
@@ -333,7 +336,7 @@ describe('Sidebar → dropping a task with a time on a list that keeps whole day
       (el.textContent ?? '').includes('Exchange-Aufgaben'),
     );
     expect(row).toBeTruthy();
-    const payload = JSON.stringify({ task: TIMED_TASK, family: [] });
+    const payload = JSON.stringify(TIMED_TASK);
     const dataTransfer = {
       types: ['application/aperio-task'],
       getData: (type: string) => (type === 'application/aperio-task' ? payload : ''),
@@ -343,7 +346,7 @@ describe('Sidebar → dropping a task with a time on a list that keeps whole day
     });
     return screen.findByRole('dialog', { name: 'Ohne Uhrzeit verschieben?' });
   }
-  const moves = () => invokeMock.mock.calls.filter(([command]) => command === 'update_task');
+  const moves = () => invokeMock.mock.calls.filter(([command]) => command === 'move_family');
 
   it('asks before moving it, and moves nothing on Abbrechen', async () => {
     const question = await dropOnExchangeList();
@@ -360,10 +363,9 @@ describe('Sidebar → dropping a task with a time on a list that keeps whole day
     const question = await dropOnExchangeList();
     fireEvent.click(within(question).getByRole('button', { name: 'Ohne Uhrzeit verschieben' }));
     await waitFor(() => expect(moves()).toHaveLength(1));
-    const sent = (moves()[0][1] as { task: Record<string, unknown> }).task;
-    expect(sent.list_id).toBe('L2');
-    expect(sent.scheduled_date).toBe('2026-12-14');
-    expect(sent.scheduled_time).toBeNull();
+    const { task, target } = moveAsked(moves()[0][1]);
+    expect(task.id).toBe(TIMED_TASK.id);
+    expect(target).toEqual({ list_id: 'L2', section_id: null, without_times: true });
   });
 });
 

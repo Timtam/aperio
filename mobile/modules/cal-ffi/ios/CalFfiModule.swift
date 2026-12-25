@@ -645,15 +645,11 @@ public class CalFfiModule: Module {
     }.runOnQueue(writeQueue)
 
     AsyncFunction("updateTaskJson") {
-      (
-        taskJson: String, beforeJson: String, previousListId: String?, mayWait: Bool,
-        byJson: String
-      ) -> String in
+      (taskJson: String, beforeJson: String, mayWait: Bool, byJson: String) -> String in
       try self.inBackgroundTask("aperio.updateTask") {
         try self.hostCoded {
           try self.host.updateTaskJson(
-            taskJson: taskJson, beforeJson: beforeJson, previousListId: previousListId,
-            mayWait: mayWait, byJson: byJson)
+            taskJson: taskJson, beforeJson: beforeJson, mayWait: mayWait, byJson: byJson)
         }
       }
     }.runOnQueue(writeQueue)
@@ -664,6 +660,22 @@ public class CalFfiModule: Module {
         try self.hostCoded {
           try self.host.deleteTaskJson(id: taskId, listId: listId, mayWait: mayWait)
         }
+      }
+    }.runOnQueue(writeQueue)
+
+    AsyncFunction("taskFamilyJson") { (taskId: String, listId: String) -> String in
+      try self.hostCoded { try self.host.taskFamilyJson(id: taskId, listId: listId) }
+    }.runOnQueue(readQueue)
+
+    AsyncFunction("moveFamilyJson") { (familyJson: String) -> String in
+      try self.inBackgroundTask("aperio.moveFamily") {
+        try self.hostCoded { try self.host.moveFamilyJson(familyJson: familyJson) }
+      }
+    }.runOnQueue(writeQueue)
+
+    AsyncFunction("copyTaskJson") { (copyJson: String) -> String in
+      try self.inBackgroundTask("aperio.copyTask") {
+        try self.hostCoded { try self.host.copyTaskJson(copyJson: copyJson) }
       }
     }.runOnQueue(writeQueue)
 

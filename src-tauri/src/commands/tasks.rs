@@ -9,6 +9,7 @@ use sync_core::{EventPayload, IdPayload, SyncEvent};
 use tauri::{AppHandle, State};
 
 use host_core::builtin_adapters::task_capabilities_for_account;
+use host_core::task_family::{self, FamilyMove, FamilyThere, TaskToCopy};
 use host_core::task_write::{self, TaskSave};
 use plugin_core::PluginManager;
 // The row shape is declared once, in host-core, so the desktop and the mobile
@@ -479,8 +480,8 @@ pub async fn create_task(
     Ok(task_write::create_task(&task_writes(&app), &list_id, task, may_wait, by.into()).await?)
 }
 
-/// Save an edited task, a move to another list included: the one write path
-/// both hosts share (`host_core::task_write::update_task`). `before` is the task
+/// Save an edited task: the one write path both hosts share
+/// (`host_core::task_write::update_task`). `before` is the task
 /// as it was shown when the edit began. With `may_wait` a task comes back that says
 /// so (`pending`) where the provider cannot take it now. Where `by` hears nothing of
 /// it, one that is turned away stays in the list of the pending changes.
@@ -489,7 +490,6 @@ pub async fn update_task(
     app: AppHandle,
     task: Task,
     before: Task,
-    previous_list_id: Option<String>,
     may_wait: bool,
     by: SavedBy,
 ) -> CommandResult<Task> {
@@ -497,7 +497,6 @@ pub async fn update_task(
     let save = TaskSave {
         task,
         before,
-        previous_list_id,
         may_wait,
         by,
     };
@@ -515,6 +514,27 @@ pub async fn delete_task(
     may_wait: bool,
 ) -> CommandResult<Option<Task>> {
     Ok(task_write::delete_task(&task_writes(&app), id, list_id, may_wait).await?)
+}
+
+/// The subtasks a task of the list `list_id` takes along when it moves
+/// (`host_core::task_family::task_family`).
+#[tauri::command]
+pub async fn task_family(app: AppHandle, id: String, list_id: String) -> CommandResult<Vec<Task>> {
+    Ok(task_family::task_family(&task_writes(&app), &list_id, &id).await?)
+}
+
+/// Move a task with its subtasks to another list
+/// (`host_core::task_family::move_family`).
+#[tauri::command]
+pub async fn move_family(app: AppHandle, family: FamilyMove) -> CommandResult<FamilyThere> {
+    Ok(task_family::move_family(&task_writes(&app), family).await?)
+}
+
+/// Copy a task: into another list with its subtasks, or beside itself
+/// (`host_core::task_family::copy_task`).
+#[tauri::command]
+pub async fn copy_task(app: AppHandle, copy: TaskToCopy) -> CommandResult<FamilyThere> {
+    Ok(task_family::copy_task(&task_writes(&app), copy).await?)
 }
 
 // ── Section commands ────────────────────────────────────────────────

@@ -1,7 +1,4 @@
-// Among which tasks a family is looked for on the desktop (E13): what goes along
-// is `descendantsOf`, shared with the phone.
-
-import { descendantsOf } from '@aperio/shared';
+// Among which tasks a family is looked for on the desktop, for a new status.
 
 import { getTasks } from '../api/client';
 import type { Task, TaskList } from '../api/types';
@@ -20,16 +17,6 @@ function ofItsAccount(
       row.list_id === task.list_id ||
       (account != null && accounts.get(row.list_id) === account),
   );
-}
-
-/** Every subtask of `task` among the tasks `shown`, however deep. For a task that
- *  is shown itself, and its list with it. */
-export function shownFamily(
-  task: Task,
-  shown: readonly Task[],
-  lists: Iterable<TaskList>,
-): Task[] {
-  return descendantsOf(task.id, ofItsAccount(task, shown, lists));
 }
 
 /** The tasks the family of `task` is among: its own list as it is now, which the

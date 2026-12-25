@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hasTimeOfDay, taskTimeLossQuestion } from '@aperio/shared';
+import { familyTimeLossQuestion, hasTimeOfDay, taskTimeLossQuestion } from '@aperio/shared';
 
 import i18n from '../i18n';
 
@@ -110,5 +110,32 @@ describe('taskTimeLossQuestion', () => {
   it('counts a deadline time, and a time only with its date', () => {
     expect(hasTimeOfDay({ deadline_date: '2026-12-14', deadline_time: '18:00:00' })).toBe(true);
     expect(hasTimeOfDay({ scheduled_date: null, scheduled_time: '10:00:00' })).toBe(false);
+  });
+});
+
+/** A task that goes with its subtasks: they are read for the question alone. */
+describe('familyTimeLossQuestion', () => {
+  const timed = { scheduled_date: '2026-12-14', scheduled_time: '10:00:00' };
+  const dayOnly = { scheduled_date: '2026-12-14', scheduled_time: null };
+
+  it('asks about the times of the subtasks too', async () => {
+    const asked = await familyTimeLossQuestion(
+      { storable: false, listName: 'Google', task: dayOnly, action: 'move' },
+      () => Promise.resolve([timed]),
+      de,
+    );
+    expect(asked).toEqual(
+      taskTimeLossQuestion(
+        { storable: false, listName: 'Google', task: dayOnly, moved: [timed], action: 'move' },
+        de,
+      ),
+    );
+    expect(asked).not.toBeNull();
+  });
+
+  it('reads no subtask where the list keeps times', async () => {
+    const family = () => Promise.reject(new Error('read'));
+    const input = { storable: true, listName: 'Vikunja', task: timed };
+    await expect(familyTimeLossQuestion(input, family, de)).resolves.toBeNull();
   });
 });

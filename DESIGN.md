@@ -2322,11 +2322,10 @@ Personen der alten Liste im Formular und schickte sie mit.
 Ohne Rückfrage festgelegt:
 
 - Unteraufgaben, die beim Listenwechsel mitgehen, und Ziehen oder „Verschieben“
-  im Dialog schicken keine Personen mit (`assigneesAfterMove` in
-  `shared/assigneePool.ts`): Die Personen der alten Liste sind nicht die der
-  neuen. Im Ergebnis bleibt das, wie es war — die Kerne verwarfen sie bisher —,
-  nur sagt es jetzt die Oberfläche statt des Kerns. Bleibt eine Aufgabe in
-  ihrer Liste, behält sie ihre Personen.
+  im Dialog schicken keine Personen mit (`FamilyTarget::holds` in
+  `crates/host-core/src/task_family.rs`): Die Personen der alten Liste sind
+  nicht die der neuen. Bleibt eine Aufgabe in ihrer Liste, behält sie ihre
+  Personen.
 - Kehrt das Feld Liste zu einer Liste zurück, die es in dieser Bearbeitung
   schon verlassen hat, hält das Formular wieder, wen es dort hielt —
   gespeichert oder gerade erst gewählt, auch bei einer neuen Aufgabe (beide
@@ -2364,15 +2363,14 @@ und `moved_task` nimmt ihn mit. Vorher legte der Kern die Kopie immer ohne
 Abschnitt an, und der Editor schickte nach einem Listenwechsel keinen, auch
 zwischen zwei lokalen Listen. Unteraufgaben, die im Editor mitgehen, kommen in
 den Abschnitt ihrer Eltern, wie schon beim Ziehen und im Dialog, und hängen
-unter der neuen Kennung ihrer Eltern (`moveDescendants` in
-`shared/taskFamily.ts`, ein Weg für beide Editoren, das Ziehen und den Dialog,
-mit jeder Ebene): Vorher behielten sie die alte, und eine Unteraufgabe kam am
+unter der neuen Kennung ihrer Eltern (`move_family` in
+`crates/host-core/src/task_family.rs`, ein Weg für beide Editoren, das Ziehen
+und den Dialog, mit jeder Ebene): Vorher behielten sie die alte, und eine Unteraufgabe kam am
 Ziel flach an (TODO, gefunden in PR 7).
 
-Scheitert nach der verschobenen Aufgabe eine Unteraufgabe, trägt der Fehler
-die Zeilen, die schon zurückkamen (`withMovedRows`, `movedThenFailedSentence`
-in `shared/movedOriginals.ts`; die Editoren sammeln sie außerhalb des
-`try`). Gesagt wird zuerst, was diese Zeilen brauchen — ein behaltenes
+Scheitert nach der verschobenen Aufgabe eine Unteraufgabe, nennt die Antwort
+des Kerns neben dem Fehler die Zeilen, die schon stehen (`FamilyThere`).
+Gesagt wird zuerst, was diese Zeilen brauchen — ein behaltenes
 Original, eine Kopie ohne einen Teil —, dann der Fehler. Vorher gingen sie mit
 dem Fehler verloren (B14, Prüfrunde 5 von #128). Ein behaltenes Original hält
 dann noch die Unteraufgaben, die nicht mitkamen; der Satz sagt darum nur
@@ -2386,8 +2384,7 @@ Bricht das Verschieben bei den Unteraufgaben ab, weil der Anbieter ausgelastet
 ist (zum Teil gespeichert beim Schritt `subtasks`, mit Auslastung oder ohne
 Ursache), sagt ein eigener Satz das einmal
 (`moveStoppedSentence`, Toni 2026-12-17: „Anleitung im Satz“): welche
-Unteraufgaben fehlen (der Fehler trägt ihre Titel, `withMovedRows` mit
-`StoppedSubtasks`, gezählt in `FamilyMove.left`), welche Originale
+Unteraufgaben fehlen (`FamilyStopped.missing` trägt ihre Titel), welche Originale
 „deshalb“ blieben (weiter nie „Lösche es dort selbst“), dass die fehlenden
 noch unter dem Original der Aufgabe stehen, wenn es blieb, und was zu tun ist:
 die Aufgabe in der Zielliste öffnen, die fehlenden unter „Unteraufgaben“ neu
@@ -2412,9 +2409,9 @@ Ohne Rückfrage festgelegt:
   einmal. Keine Rückfrage: Es ist ein Ergebnis, und der Hinweis lässt sich
   nur schließen.
 - Die Anleitung gilt nur, wenn jede fehlende Unteraufgabe noch unter der
-  Aufgabe oder unter einer ebenfalls fehlenden steht (`stoppedFamily`,
-  Prüfrunde 1 von #311). Editor, Dialog und Ziehen verschieben Kinder vor
-  Enkeln (`shared/taskFamily.ts`): Bricht
+  Aufgabe oder unter einer ebenfalls fehlenden steht (sonst
+  `FamilyStopped.detached`, Prüfrunde 1 von #311). Kinder gehen vor
+  Enkeln: Bricht
   es bei einem späteren Kind ab, ist ein Enkel unter einem schon
   verschobenen Kind übrig, dessen Original vielleicht schon fort ist. Dann
   bleibt es beim bisherigen Satz „nur zum Teil gespeichert“, statt den Enkel

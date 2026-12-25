@@ -1,0 +1,448 @@
+//! A family on its way, between this device's lists and those of a provider that gives
+//! every task an id of its own.
+
+use std::sync::{Arc, Mutex};
+
+use async_trait::async_trait;
+use cal_core::operation::{is_own_name, PendingMark};
+use cal_core::{Section, TaskList, TaskUser, WriteLeftover};
+
+use super::*;
+use crate::cache::tests::task_list;
+use crate::task_write::delete_task;
+use crate::write_fixture::Store;
+
+const ACC: &str = "acc-x";
+
+/// Has the lists `L1` and `L2`.
+#[derive(Default)]
+struct Provider {
+    created: Mutex<Vec<Task>>,
+    updated: Mutex<Vec<Task>>,
+    deleted: Mutex<Vec<String>>,
+    /// Writes nothing for a task of this title.
+    fails_at: Mutex<Option<(&'static str, fn() -> Error)>>,
+    offline: Mutex<bool>,
+}
+
+impl Provider {
+    fn answers(&self, title: &str) -> cal_core::Result<()> {
+        if *self.offline.lock().unwrap() {
+            return Err(Error::unreached("no route"));
+        }
+        match *self.fails_at.lock().unwrap() {
+            Some((at, err)) if at == title => Err(err()),
+            _ => Ok(()),
+        }
+    }
+
+    fn stops_at(&self, title: &'static str, err: fn() -> Error) {
+        *self.fails_at.lock().unwrap() = Some((title, err));
+    }
+}
+
+#[async_trait]
+impl TasksFeature for Provider {
+    async fn list_task_lists(&self) -> cal_core::Result<Vec<TaskList>> {
+        Ok(Vec::new())
+    }
+    async fn get_tasks(&self, _list_id: &str) -> cal_core::Result<Vec<Task>> {
+        Ok(Vec::new())
+    }
+    async fn create_task(&self, list_id: &str, new: NewTask) -> cal_core::Result<Task> {
+        self.answers(&new.title)?;
+        let mut created = self.created.lock().unwrap();
+        let mut task = new.not_yet_created(list_id, chrono::Utc::now());
+        task.id = format!("new-{}", task.title);
+        created.push(task.clone());
+        Ok(task)
+    }
+    async fn update_task(&self, task: Task) -> cal_core::Result<Task> {
+        self.answers(&task.title)?;
+        self.updated.lock().unwrap().push(task.clone());
+        Ok(task)
+    }
+    async fn delete_task(&self, task_id: &str) -> cal_core::Result<()> {
+        self.answers("")?;
+        self.deleted.lock().unwrap().push(task_id.to_string());
+        Ok(())
+    }
+    async fn list_sections(&self, _list_id: &str) -> cal_core::Result<Vec<Section>> {
+        Ok(Vec::new())
+    }
+}
+
+struct Fixture {
+    store: Store,
+    provider: Arc<Provider>,
+}
+
+impl Fixture {
+    /// Must run inside a Tokio runtime ([`Store::new`]).
+    fn new() -> Self {
+        let (store, provider) = (Store::new(), Arc::new(Provider::default()));
+        store.task_account(ACC, "caldav", provider.clone(), &["L1", "L2"]);
+        let lists = ["L1", "L2"].map(task_list);
+        store.cache.replace_task_lists(ACC, &lists).unwrap();
+        Self { store, provider }
+    }
+
+    fn host(&self) -> TaskWriteHost<'_> {
+        TaskWriteHost {
+            local: &self.store.local,
+            registry: &self.store.registry,
+            cache: &self.store.cache,
+            event_log: &self.store.log,
+            operations: &self.store.operations,
+            notice: &self.store.heard,
+        }
+    }
+
+    fn has(&self, list: &str, tasks: &[Task]) {
+        let cache = &self.store.cache;
+        cache.replace_list_tasks(ACC, list, tasks).unwrap();
+    }
+
+    fn local_list(&self, name: &str) -> String {
+        let made = self
+            .store
+            .local
+            .create_task_list(name, None, None, None, None);
+        made.unwrap().id
+    }
+
+    /// `Trip` with `Pack` and `Book` below it, and `Shoes` below `Pack`, in a list of this
+    /// device.
+    fn local_trip(&self) -> (String, Task) {
+        let list = self.local_list("Home");
+        let trip = self.keeps(&list, "Trip", None);
+        let pack = self.keeps(&list, "Pack", Some(&trip));
+        self.keeps(&list, "Book", Some(&trip));
+        self.keeps(&list, "Shoes", Some(&pack));
+        (list, trip)
+    }
+
+    fn keeps(&self, list: &str, title: &str, parent: Option<&Task>) -> Task {
+        let new = NewTask::copy_of(&task(title, list, parent.map(|parent| &*parent.id)));
+        self.store.local.create_task_sync(list, new).unwrap()
+    }
+
+    /// The titles of what a list of this device has.
+    async fn left(&self, list: &str) -> Vec<String> {
+        let rows = self.store.local.get_tasks(list).await.unwrap();
+        rows.into_iter().map(|task| task.title).collect()
+    }
+
+    async fn moves(&self, task: &Task, to: &str) -> cal_core::Result<FamilyThere> {
+        let (task, target, edited) = (task.clone(), target(to), None);
+        let family = FamilyMove {
+            task,
+            target,
+            edited,
+        };
+        move_family(&self.host(), family).await
+    }
+
+    async fn copies(&self, task: &Task, to: Option<&str>) -> cal_core::Result<FamilyThere> {
+        let (task, target) = (task.clone(), to.map(target));
+        copy_task(&self.host(), TaskToCopy { task, target }).await
+    }
+}
+
+fn target(list: &str) -> FamilyTarget {
+    FamilyTarget {
+        list_id: list.into(),
+        section_id: Some("s-new".into()),
+        without_times: false,
+    }
+}
+
+/// The task named by its title.
+fn task(id: &str, list: &str, parent: Option<&str>) -> Task {
+    serde_json::from_value(serde_json::json!({
+        "id": id, "list_id": list, "title": id, "description": null,
+        "status": "open", "priority": "medium", "scheduled_date": "2026-12-14",
+        "scheduled_time": "10:00:00", "scheduled_end_time": "11:00:00",
+        "deadline_date": "2026-12-20", "deadline_time": "18:00:00", "recurrence": null,
+        "resurface_date": null, "series_id": null, "parent_id": parent, "section_id": null,
+        "color_label": null, "reminders": [], "sound": null, "deadline_reminder_days": null,
+        "assignees": [{"id": "1", "name": "Ada"}],
+        "created_at": "2026-12-01T00:00:00Z", "updated_at": "2026-12-01T00:00:00Z",
+        "completed_at": null, "etag": null
+    }))
+    .unwrap()
+}
+
+/// `title` with what it is below, `-` for nothing.
+fn placed(tasks: &[Task]) -> Vec<String> {
+    let said = |task: &Task| {
+        let parent = task.parent_id.as_deref().unwrap_or("-");
+        format!("{} {parent}", task.title)
+    };
+    tasks.iter().map(said).collect()
+}
+
+fn stands(there: &FamilyThere) -> Vec<Task> {
+    there.rows.iter().map(|row| row.task.clone()).collect()
+}
+
+/// A subtask may stand in another list of the account. One being deleted stays, and what
+/// is below it; a circle of parents ends.
+#[tokio::test]
+async fn a_family_is_looked_for_in_the_whole_account() {
+    let f = Fixture::new();
+    f.has(
+        "L1",
+        &[
+            task("shoes", "L1", Some("pack")),
+            task("trip", "L1", Some("shoes")),
+            task("book", "L1", Some("trip")),
+            task("pay", "L1", Some("book")),
+            task("other", "L1", None),
+        ],
+    );
+    f.has("L2", &[task("pack", "L2", Some("trip"))]);
+    let of_trip = || async {
+        let family = task_family(&f.host(), "L1", "trip").await.unwrap();
+        placed(&family)
+    };
+    assert_eq!(
+        of_trip().await,
+        ["book trip", "pack trip", "pay book", "shoes pack"]
+    );
+    *f.provider.offline.lock().unwrap() = true;
+    let deleted = delete_task(&f.host(), "book".into(), "L1".into(), true).await;
+    let mark = deleted.unwrap().and_then(|task| task.pending);
+    assert_eq!(mark, Some(PendingMark::Deleting));
+    assert_eq!(of_trip().await, ["pack trip", "shoes pack"]);
+}
+
+/// Somebody moved a subtask: it stands in both lists until both are read again.
+#[tokio::test]
+async fn a_subtask_two_lists_show_is_one() {
+    let f = Fixture::new();
+    for list in ["L1", "L2"] {
+        f.has(list, &[task("pack", list, Some("trip"))]);
+    }
+    let family = task_family(&f.host(), "L1", "trip").await.unwrap();
+    assert_eq!(placed(&family), ["pack trip"]);
+}
+
+/// A list just made is not among the account's lists before they are read again.
+#[tokio::test]
+async fn a_family_is_looked_for_in_a_list_just_made() {
+    let f = Fixture::new();
+    let cache = &f.store.cache;
+    cache.replace_task_lists(ACC, &[task_list("L2")]).unwrap();
+    f.has("L1", &[task("pack", "L1", Some("trip"))]);
+    let family = task_family(&f.host(), "L1", "trip").await.unwrap();
+    assert_eq!(placed(&family), ["pack trip"]);
+}
+
+/// Out of this device's lists every task is made anew, below its parent's new name, in the
+/// section all of them go to and with nobody of the old list; then the original goes.
+#[tokio::test]
+async fn a_family_goes_below_the_new_names_of_its_parents() {
+    let f = Fixture::new();
+    let (home, trip) = f.local_trip();
+    let there = f.moves(&trip, "L1").await.unwrap();
+    assert!(there.stopped.is_none());
+    let created = f.provider.created.lock().unwrap().clone();
+    assert_eq!(
+        placed(&created),
+        ["Trip -", "Pack new-Trip", "Book new-Trip", "Shoes new-Pack"]
+    );
+    assert_eq!(placed(&stands(&there)), placed(&created));
+    assert_eq!(there.rows[0].from, trip.id);
+    for task in &created {
+        assert_eq!(task.section_id.as_deref(), Some("s-new"));
+        assert_eq!(task.assignees, []);
+        assert!(task.scheduled_time.is_some());
+    }
+    assert_eq!(f.left(&home).await, [""; 0]);
+}
+
+/// Inside a provider's own list each row is only changed, and keeps its people. Their times
+/// go where the person agreed to it.
+#[tokio::test]
+async fn a_family_that_stays_in_its_list_keeps_its_people() {
+    let f = Fixture::new();
+    let trip = task("trip", "L1", None);
+    f.has("L1", &[trip.clone(), task("pack", "L1", Some("trip"))]);
+    let family = FamilyMove {
+        task: trip,
+        target: FamilyTarget {
+            without_times: true,
+            ..target("L1")
+        },
+        edited: None,
+    };
+    let there = move_family(&f.host(), family).await.unwrap();
+    assert!(there.stopped.is_none());
+    let updated = f.provider.updated.lock().unwrap().clone();
+    assert_eq!(placed(&updated), ["trip -", "pack trip"]);
+    for task in &updated {
+        assert_eq!(task.section_id.as_deref(), Some("s-new"));
+        assert_eq!(task.assignees.len(), 1);
+        let times = (
+            task.scheduled_time,
+            task.scheduled_end_time,
+            task.deadline_time,
+        );
+        assert_eq!(times, (None, None, None));
+    }
+    assert!(f.provider.created.lock().unwrap().is_empty());
+}
+
+/// What an editor made of the task goes as it says, its subtasks as they are.
+#[tokio::test]
+async fn a_task_goes_as_its_editor_says() {
+    let f = Fixture::new();
+    let (_, trip) = f.local_trip();
+    let ada = TaskUser {
+        id: "7".into(),
+        ..task("a", "L1", None).assignees[0].clone()
+    };
+    let edited = Task {
+        list_id: "L1".into(),
+        title: "Journey".into(),
+        assignees: vec![ada],
+        ..trip.clone()
+    };
+    let family = FamilyMove {
+        task: trip,
+        target: target("L1"),
+        edited: Some(edited),
+    };
+    move_family(&f.host(), family).await.unwrap();
+    let created = f.provider.created.lock().unwrap().clone();
+    assert_eq!(placed(&created[..2]), ["Journey -", "Pack new-Journey"]);
+    assert_eq!(created[0].assignees[0].id, "7");
+    assert_eq!(created[1].assignees, []);
+}
+
+/// A move that stops at a subtask says what stands, and what did not go. `detached`: one of
+/// those was below a subtask that did.
+#[tokio::test]
+async fn a_family_that_stops_says_how_far_it_came() {
+    let refused = || Error::Forbidden("no".into());
+    // Never said as where the task itself stopped.
+    let in_part = || Error::Forbidden("no".into()).after_landed("parent");
+    let all = vec!["Pack", "Book", "Shoes"];
+    for (at, err, went, missing, detached) in [
+        (
+            "Pack",
+            refused as fn() -> Error,
+            vec!["Trip"],
+            all.clone(),
+            false,
+        ),
+        ("Pack", in_part, vec!["Trip"], all, false),
+        (
+            "Book",
+            refused,
+            vec!["Trip", "Pack"],
+            vec!["Book", "Shoes"],
+            true,
+        ),
+    ] {
+        let f = Fixture::new();
+        let (_, trip) = f.local_trip();
+        f.provider.stops_at(at, err);
+        let there = f.moves(&trip, "L1").await.unwrap();
+        let titles: Vec<_> = stands(&there).into_iter().map(|task| task.title).collect();
+        assert_eq!(titles, went);
+        let stopped = there.stopped.unwrap();
+        assert_eq!(
+            (stopped.missing, stopped.detached),
+            (
+                missing.iter().map(|title| title.to_string()).collect(),
+                detached
+            )
+        );
+        assert_eq!(stopped.failure.leftover, Some(WriteLeftover::PartlySaved));
+        assert_eq!(stopped.failure.step.as_deref(), Some("subtasks"));
+        let cause = stopped.failure.cause.unwrap();
+        assert_eq!(cause.class, cal_core::ErrorClass::Forbidden);
+    }
+}
+
+/// Where the task itself does not go, none of its subtasks does.
+#[tokio::test]
+async fn a_task_that_stays_keeps_its_family() {
+    let f = Fixture::new();
+    let (home, trip) = f.local_trip();
+    f.provider
+        .stops_at("Trip", || Error::Forbidden("no".into()));
+    let err = f.moves(&trip, "L1").await.unwrap_err();
+    assert!(err.never_landed());
+    assert_eq!(f.left(&home).await.len(), 4);
+    assert!(f.provider.created.lock().unwrap().is_empty());
+}
+
+/// The copies are tasks of their own: the originals stay, and no copy goes on with the
+/// series of its original.
+#[tokio::test]
+async fn a_family_is_copied_whole() {
+    let f = Fixture::new();
+    let (trip, pack) = (
+        task("trip", "L1", Some("year")),
+        task("pack", "L1", Some("trip")),
+    );
+    let series_id = Some("s-1".into());
+    let trip = Task { series_id, ..trip };
+    f.has("L1", &[trip.clone(), pack]);
+    let there = f.copies(&trip, Some("L2")).await.unwrap();
+    assert_eq!(placed(&stands(&there)), ["trip -", "pack new-trip"]);
+    let created = f.provider.created.lock().unwrap().clone();
+    for task in &created {
+        assert_eq!(
+            (task.list_id.as_str(), task.series_id.as_deref()),
+            ("L2", None)
+        );
+        assert_eq!(task.assignees, []);
+    }
+    assert!(f.provider.deleted.lock().unwrap().is_empty());
+}
+
+/// Beside its original a copy is on its own and leaves the subtasks out; it keeps the
+/// people, who are of the same list.
+#[tokio::test]
+async fn a_duplicate_stands_beside_its_original() {
+    let f = Fixture::new();
+    let mut trip = task("trip", "L1", Some("year"));
+    trip.section_id = Some("s-1".into());
+    f.has("L1", &[trip.clone(), task("pack", "L1", Some("trip"))]);
+    let there = f.copies(&trip, None).await.unwrap();
+    let [copy] = &stands(&there)[..] else {
+        panic!("{there:?}")
+    };
+    assert_eq!(
+        (copy.id.as_str(), copy.parent_id.as_deref()),
+        ("new-trip", None)
+    );
+    assert_eq!(
+        (copy.list_id.as_str(), copy.section_id.as_deref()),
+        ("L1", Some("s-1"))
+    );
+    assert_eq!(copy.assignees.len(), 1);
+}
+
+/// With nobody to reach the copies wait, each below the one that waits.
+#[tokio::test]
+async fn a_copied_family_waits_as_one() {
+    let f = Fixture::new();
+    let (_, trip) = f.local_trip();
+    *f.provider.offline.lock().unwrap() = true;
+    let there = f.copies(&trip, Some("L1")).await.unwrap();
+    assert!(there.stopped.is_none());
+    let rows = stands(&there);
+    assert_eq!(rows.len(), 4);
+    assert!(rows.iter().all(|task| is_own_name(&task.id)));
+    assert!(rows
+        .iter()
+        .all(|task| task.pending == Some(PendingMark::NotSent)));
+    let parents: Vec<_> = rows.iter().map(|task| task.parent_id.as_ref()).collect();
+    let [trip, pack] = [&rows[0].id, &rows[1].id];
+    assert_eq!(parents, [None, Some(trip), Some(trip), Some(pack)]);
+}

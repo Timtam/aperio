@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import {
   assigneeField,
-  assigneesAfterMove,
   assigneePoolErrorMessage,
   readRefusal,
   type AssigneePool,
@@ -104,19 +103,5 @@ describe('a busy provider while the people load', () => {
     expect(said).toMatch(/dialogs\.event\.writeError\.reason\.providerBusy/);
     expect(said).toMatch(/common\.tryAgainLater$/);
     expect(said).not.toMatch(/forbidden|provider-busy/);
-  });
-});
-
-describe('assigneesAfterMove', () => {
-  // Both editors' subtasks and both move paths ask it (Toni, 2026-12-16).
-  const bob = { id: '3', name: 'bob', email: null };
-  const row = { list_id: 'L1', assignees: [bob] };
-
-  it('leaves the people of the list a task leaves behind', () => {
-    expect(assigneesAfterMove(row, 'L2')).toEqual([]);
-  });
-
-  it('keeps them where the task stays', () => {
-    expect(assigneesAfterMove(row, 'L1')).toEqual([bob]);
   });
 });

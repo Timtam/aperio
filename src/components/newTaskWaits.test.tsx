@@ -7,6 +7,7 @@ import type { Task, TaskList } from '../api/types';
 import { duplicateTaskAndSay } from './duplicateActions';
 import { QuickAddTaskDialog } from './QuickAddTaskDialog';
 import { TaskDialog } from './TaskDialog';
+import { taskCopied } from '../testing/taskFamily';
 
 /**
  * A new task whose provider cannot take it now (stage 7 of the pending
@@ -112,6 +113,13 @@ function offline() {
         });
         const { title, parent_id } = args.request;
         return Promise.resolve(task(id, title, { parent_id, was: id, pending: 'not_sent' }));
+      }
+      case 'copy_task': {
+        const id = 'aperio-new-copy';
+        changes.push({ id: 'op-c', account_id: 'A', list_id: 'L1', item_id: id, state: 'waiting' });
+        const { rows } = taskCopied(args, id);
+        const copy = { ...rows[0].task, was: id, pending: 'not_sent' };
+        return Promise.resolve({ rows: [{ ...rows[0], task: copy }], stopped: null });
       }
       case 'pending_changes':
         return Promise.resolve({ accounts: [], changes });

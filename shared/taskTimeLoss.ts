@@ -22,15 +22,6 @@ export function hasTimeOfDay(task: TimedTask): boolean {
   return timesOfDay(task) > 0;
 }
 
-/** The time fields a task is written without, once the user answered
- *  "Ohne Uhrzeit …": none rather than left for the server to drop, so the
- *  store and the caches agree. */
-export const WITHOUT_TIMES = {
-  scheduled_time: null,
-  scheduled_end_time: null,
-  deadline_time: null,
-} as const;
-
 /** How the task reaches the list: the editor saves it there, the move and
  *  copy gestures (menu, dialog, drag) move or copy it. */
 export type TimeLossAction = 'save' | 'move' | 'copy';
@@ -55,7 +46,7 @@ const YES: Record<TimeLossAction, string> = {
  * Paket"). `storable` is the list's own answer (`canSetTaskTime`); `task`
  * is the task as it would be written; `moved` are the subtasks that go
  * along (a list change, a copy), whose times are lost the same way. The
- * answer yes writes all of them without times (`WITHOUT_TIMES`).
+ * answer yes writes all of them without times.
  */
 export function taskTimeLossQuestion(
   input: {
@@ -91,4 +82,15 @@ export function taskTimeLossQuestion(
   const times = ownTimes + subtaskTimes;
   const title = t(TITLE[action], { count: times });
   return { title, message: `${reason} ${title}`, confirm: t(YES[action], { count: times }) };
+}
+
+/** {@link taskTimeLossQuestion} about a task that takes its subtasks along:
+ *  they are read only where the list keeps whole days. */
+export async function familyTimeLossQuestion(
+  input: Omit<Parameters<typeof taskTimeLossQuestion>[0], 'moved'>,
+  family: () => Promise<readonly TimedTask[]>,
+  t: Translate,
+): Promise<ReturnType<typeof taskTimeLossQuestion>> {
+  if (input.storable) return null;
+  return taskTimeLossQuestion({ ...input, moved: await family() }, t);
 }

@@ -3,16 +3,17 @@ import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 /**
- * A task is saved and deleted through `updateTask` and `deleteTask` of the api
- * client alone, on both devices: they say what the edit was made from and
- * whether it may wait (`TaskSave`). A direct call to the host leaves both out,
- * and its caller would not say that a change waits.
+ * A task is saved, deleted, moved and copied through the api client alone, on
+ * both devices: it says what the edit was made from and whether it may wait
+ * (`TaskSave`), and tells who shows the task that it goes by a new id. A direct
+ * call to the host leaves that out, and its caller would not say that a change
+ * waits.
  */
 
 const ROOT = join(__dirname, '..', '..');
 const DOORS = new Set(['src/api/client.ts', 'mobile/src/api/client.ts']);
 const CALLS =
-  /invoke(?:<[^(]*>)?\(\s*['"`](?:update_task|delete_task)['"`]|\b(?:updateTaskJson|deleteTaskJson)\(/;
+  /invoke(?:<[^(]*>)?\(\s*['"`](?:(?:update|delete|copy)_task|move_family)['"`]|\b(?:(?:update|delete|copy)Task|moveFamily)Json\(/;
 
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {

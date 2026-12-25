@@ -1037,8 +1037,8 @@ export function DayView() {
       handleEventTimeDrop(droppedEvent, dropMinuteFrom(e));
       return;
     }
-    const payload = readTaskDrag(e.dataTransfer);
-    if (!payload) return;
+    const dragged = readTaskDrag(e.dataTransfer);
+    if (!dragged) return;
     e.preventDefault();
     if (isMisfire(e)) {
       return;
@@ -1049,7 +1049,7 @@ export function DayView() {
     // land mid-drag, and re-sending the stale snapshot with a fresh
     // updated_at would silently revert another device's edit.
     const current =
-      tasks.find((row) => goesBy(row, payload.task.id)) ?? payload.task;
+      tasks.find((row) => goesBy(row, dragged.id)) ?? dragged;
     void (async () => {
       try {
         // Google Tasks and Exchange keep whole days. Writing
@@ -1574,12 +1574,7 @@ export function DayView() {
                     projection
                       ? undefined
                       : (dev) => {
-                          setTaskDrag(
-                            dev.dataTransfer,
-                            task,
-                            tasks,
-                            taskListById.values(),
-                          );
+                          setTaskDrag(dev.dataTransfer, task);
                           dragOriginRef.current = {
                             x: dev.clientX,
                             y: dev.clientY,
@@ -2101,12 +2096,7 @@ function DayUntimedTasks({
                 onDragStart={
                   variant === 'band' && !projection
                     ? (dev) => {
-                        setTaskDrag(
-                          dev.dataTransfer,
-                          task,
-                          allTasks,
-                          taskListById.values(),
-                        );
+                        setTaskDrag(dev.dataTransfer, task);
                       }
                     : undefined
                 }

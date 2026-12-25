@@ -5,6 +5,7 @@ import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
 
 import type { Task, TaskList } from '../api/types';
 import { TaskDialog } from './TaskDialog';
+import { familyMoved, moveAsked } from '../testing/taskFamily';
 
 /**
  * A task with a time saved into a list that keeps whole days only: the time
@@ -13,14 +14,12 @@ import { TaskDialog } from './TaskDialog';
  * and lands on the list picker (Toni, 2026-11-30: "Uhrzeit der Aufgabe").
  */
 
-/** The tasks of the list the editor's task is in, as a read of it finds them. */
-const LIST = vi.hoisted(() => ({ tasks: [] as unknown[] }));
+/** The subtasks the core finds below the editor's task. */
+const LIST = vi.hoisted(() => ({ below: [] as unknown[] }));
 const invokeMock = vi.hoisted(() =>
   vi.fn((command: string, args?: unknown) => {
-    if (command === 'get_tasks') return Promise.resolve(LIST.tasks);
-    if (command === 'update_task') {
-      return Promise.resolve((args as { task: Record<string, unknown> }).task);
-    }
+    if (command === 'task_family') return Promise.resolve(LIST.below);
+    if (command === 'move_family') return Promise.resolve(familyMoved(args, LIST.below as Task[]));
     return Promise.resolve(command === 'task_current_user' ? null : []);
   }),
 );
@@ -104,7 +103,7 @@ const TASK = {
   deadline_time: null,
 } as unknown as Task;
 
-const updates = () => invokeMock.mock.calls.filter((c) => c[0] === 'update_task');
+const updates = () => invokeMock.mock.calls.filter((c) => c[0] === 'move_family');
 
 async function openInDaysList(task: Task = TASK) {
   render(
@@ -123,7 +122,7 @@ async function openInDaysList(task: Task = TASK) {
 afterEach(() => {
   document.body.innerHTML = '';
   invokeMock.mockClear();
-  LIST.tasks = [];
+  LIST.below = [];
 });
 
 /** A subtask at 09:00, which a list change of its parent takes along. */
@@ -150,20 +149,17 @@ describe('TaskDialog → a time into a list that keeps whole days', () => {
     // The parent has no time; its subtask has one (review round 2). The sidebar
     // does not show their list: a search opened the task.
     const parent = { ...TASK, scheduled_time: null } as unknown as Task;
-    LIST.tasks = [parent, CHILD];
+    LIST.below = [CHILD];
     const { question } = await openInDaysList(parent);
     expect(question.textContent).toMatch(
       /„Google“ speichert nur ganze Tage: Die Uhrzeit einer Unteraufgabe ginge dort verloren/,
     );
     expect(updates()).toHaveLength(0);
     fireEvent.click(within(question).getByRole('button', { name: 'Ohne Uhrzeit speichern' }));
-    await waitFor(() => expect(updates()).toHaveLength(2));
-    const child = updates()
-      .map((call) => (call[1] as { task: Record<string, unknown> }).task)
-      .find((row) => row.id === 'task-2');
-    expect(child?.list_id).toBe('L2');
-    expect(child?.scheduled_date).toBe('2026-12-15');
-    expect(child?.scheduled_time).toBeNull();
+    await waitFor(() => expect(updates()).toHaveLength(1));
+    // The core takes it along, and its time off.
+    const { target } = moveAsked(updates()[0][1]);
+    expect(target).toEqual({ list_id: 'L2', section_id: null, without_times: true });
   });
 
   it('saves without the time once the answer is yes', async () => {
@@ -173,8 +169,9 @@ describe('TaskDialog → a time into a list that keeps whole days', () => {
     // Yes does not send the focus to the list: that is the way back after No.
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
     expect(document.activeElement).not.toBe(picker);
-    const sent = (updates()[0][1] as { task: Record<string, unknown> }).task;
-    expect(sent.scheduled_date).toBe('2026-12-14');
-    expect(sent.scheduled_time).toBeNull();
+    const { edited, target } = moveAsked(updates()[0][1]);
+    expect(edited?.scheduled_date).toBe('2026-12-14');
+    expect(edited?.scheduled_time).toBeNull();
+    expect(target.without_times).toBe(true);
   });
 });

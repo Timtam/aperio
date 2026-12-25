@@ -11,6 +11,7 @@ import type { Task, TaskList } from '../api/types';
 // while loading went on to render into the next one.
 import { TaskDialog } from './TaskDialog';
 import { Facts, coreError } from '../testing/coreErrors';
+import { familyMoved, moveAsked } from '../testing/taskFamily';
 
 /**
  * What the task editor says when a save fails (decision 273).
@@ -459,8 +460,13 @@ describe('TaskDialog: a list change and a status change in one save', () => {
     STORE.selectedTaskListIds = new Set(['L1', 'L3']);
     CASCADE.enabled = true;
     const parent = created('t-1', 'Umzug');
-    TASKS.current = [parent, created('t-2', 'Kisten', 't-1'), created('t-3', 'Strom', 't-1')];
+    const boxes = created('t-2', 'Kisten', 't-1');
+    // In a list of the account that nobody looks at.
+    const power = { ...created('t-3', 'Strom', 't-1'), list_id: 'L9' };
+    TASKS.current = [parent, boxes];
     answers.update_task = [(args) => Promise.resolve((args as { task: Task }).task)];
+    answers.task_family = [() => Promise.resolve([boxes, power])];
+    answers.move_family = [(args) => Promise.resolve(familyMoved(args, [boxes, power]))];
     const onClose = vi.fn();
     render(<TaskDialog isOpen onClose={onClose} task={parent} defaultListId="L1" />);
     fireEvent.change(screen.getByRole('combobox', { name: /^liste$/i }), {
@@ -492,13 +498,15 @@ describe('TaskDialog: a created task moved before its drafts are made', () => {
       () => Promise.reject(coreError(Facts.busy())),
     ];
     // The copy stands in the new list, the original stayed in the old one.
-    answers.update_task = [
-      (args) =>
-        Promise.resolve({
-          ...(args as { task: Task }).task,
+    answers.move_family = [
+      (args) => {
+        const copy = {
+          ...moveAsked(args).edited,
           id: 't-9',
           original_left_in: { container: 'L1', deletion: 'busy' },
-        }),
+        };
+        return Promise.resolve({ rows: [{ from: 't-1', task: copy }], stopped: null });
+      },
     ];
     await openNew();
     addDraft('Brot');
