@@ -81,7 +81,6 @@ import {
   pickerMisreadsRule,
   planCarry,
   groupHolding,
-  isUngrouped,
   pendingEditorNote,
   onSavedEventIdChange,
   savedSeriesKeys,
@@ -3420,7 +3419,7 @@ export function EventDialog({
             // It can wait for its provider as a whole event does.
             const landed = await apiUpdateEvent(overrideRow, event.calendar_id, {
               before: openedWithLink(openedCopy(event), linkedRef.current),
-              mayWait: await isUngrouped(event, eventGroupsForEvents),
+              mayWait: true,
             });
             // The occurrence stays in its series: the series keeps its key.
             await savePrivate(overrideRow, { oldKeyLivesOn: true });
@@ -3476,7 +3475,7 @@ export function EventDialog({
                 send_invitations: sendInvitations,
                 invites_by_file: invitesByFile,
                 ...organizerOf(event),
-                may_wait: await isUngrouped(event, eventGroupsForEvents),
+                may_wait: true,
               },
               // A list nobody could read is no choice.
               private_reminders:
@@ -4192,13 +4191,11 @@ export function EventDialog({
             !!updated.recurrence?.rrule
               ? { occurrence_shift_minutes: zoneShift }
               : {};
-          // A whole event in its place can wait for its provider, unless
-          // something is asked after the save that needs it to have arrived. One
-          // that is not created yet can wait in another calendar just as well.
+          // A whole event in its place can wait for its provider; one that is not
+          // created yet can in another calendar just as well. "This and all
+          // following" never waits, also where nothing is cut off before it.
           const mayWait =
-            wholeFromCut == null &&
-            (!movesCalendar || isToBeCreated(loadedSeries)) &&
-            (await isUngrouped(loadedSeries, eventGroupsForEvents));
+            wholeFromCut == null && (!movesCalendar || isToBeCreated(loadedSeries));
           const saved = await wait(
             form.calendarId !== event.calendar_id &&
               movesInSteps(

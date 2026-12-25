@@ -249,7 +249,6 @@ import {
   openedWithLink,
   planCarry,
   groupHolding,
-  isUngrouped,
   pendingEditorNote,
   onSavedEventIdChange,
   savedSeriesKeys,
@@ -2694,7 +2693,7 @@ export default function EventEditorModal({
         // Mirrors the desktop EventDialog.
         const updated = await updateEvent(overrideRow, original.calendar_id, {
           before: openedWithLink(original, linkedRef.current),
-          mayWait: await isUngrouped(original, eventGroupsForEvents),
+          mayWait: true,
         });
         // The occurrence stays in its series: the series keeps its key.
         await savePrivate(overrideRow, { oldKeyLivesOn: true });
@@ -2768,7 +2767,7 @@ export default function EventEditorModal({
             // The occurrence's organizer, so it never becomes an invitee of
             // the event (decision 72a).
             ...organizerOf(original),
-            may_wait: await isUngrouped(original, eventGroupsForEvents),
+            may_wait: true,
           },
           // A list nobody could read is no choice.
           private_reminders:
@@ -3420,14 +3419,11 @@ export default function EventEditorModal({
           !!sent.recurrence?.rrule
             ? { occurrence_shift_minutes: zoneShift }
             : {};
-        // A whole event in its place can wait for its provider, unless
-        // something is asked after the save that needs it to have arrived. One
-        // that is not created yet can wait in another calendar just as well.
+        // A whole event in its place can wait for its provider; one that is not
+        // created yet can in another calendar just as well. "This and all
+        // following" never waits, also where nothing is cut off before it.
         // Mirrors the desktop.
-        const mayWait =
-          wholeFromCut === null &&
-          (!movesCalendar || isToBeCreated(original)) &&
-          (await isUngrouped(original, eventGroupsForEvents));
+        const mayWait = wholeFromCut === null && (!movesCalendar || isToBeCreated(original));
         const updated = await stepWriteWait(
           calId !== original.calendar_id &&
             movesInSteps(

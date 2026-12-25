@@ -37,6 +37,7 @@ import type { RootStackScreenProps } from '../navigation/types';
 import { askNative } from '../components/askNative';
 import { carryOfferOf } from '../state/carryOffer';
 import { holdStepWriteWait, stepWriteWait } from '../state/stepWriteWait';
+import { withWaiting } from '../state/waitingWords';
 import { useThemedStyles, type ThemeColors } from '../theme';
 
 // Carrying a change to the other copies (DESIGN-event-groups.md, Stufe 2) —
@@ -247,6 +248,7 @@ export default function EventGroupCarryModal({
         ungroupEvent,
         eventGroupsForEvents,
         groupEvents,
+        withWaiting,
         wait: stepWriteWait,
         hold: holdStepWriteWait,
         stillOpen: () => alive.current,

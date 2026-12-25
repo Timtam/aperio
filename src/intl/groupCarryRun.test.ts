@@ -70,6 +70,12 @@ const GROUP: EventGroup = {
   ),
 };
 
+/** Stands in for `waitingWords`: how many of the saves wait. */
+const waiting: CarryHost['withWaiting'] = (sentence, saved) => {
+  const count = saved.filter((each) => each.pending).length;
+  return Promise.resolve(count ? `${sentence} ${count} warten.` : sentence);
+};
+
 /** The copies as their providers have them, and what happens to each. */
 function surface(copies: CalendarEvent[], over: Partial<CarryHost> = {}) {
   const host: CarryHost = {
@@ -85,6 +91,7 @@ function surface(copies: CalendarEvent[], over: Partial<CarryHost> = {}) {
     ungroupEvent: vi.fn(() => Promise.resolve(null)),
     eventGroupsForEvents: vi.fn(() => Promise.resolve([])),
     groupEvents: vi.fn(() => Promise.resolve(null)),
+    withWaiting: waiting,
     wait: (_steps, run) => run(),
     hold: () => () => Promise.resolve(),
     stillOpen: () => true,
@@ -140,7 +147,7 @@ describe('one pass of the carry', () => {
     expect(host.updateEvent).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'ev-b', title: 'Jahresplanung', location: 'Raum 3' }),
       'private',
-      { before: theirs },
+      { before: theirs, mayWait: true },
     );
     expect(pass.outcome).toBeNull();
     expect(pass.sentence).toBe(t('dialogs.eventGroupCarry.done', { count: 2 }));
@@ -194,6 +201,66 @@ describe('one pass of the carry', () => {
     expect(updateEvent.mock.calls.map(([event]) => event.id)).toEqual(['ev-b']);
     expect(second.outcome).toBeNull();
     expect(second.sentence).toBe(t('dialogs.eventGroupCarry.done', { count: 2 }));
+  });
+
+  it('counts a copy that waits for its provider as written, and says that it waits', async () => {
+    let refuses = true;
+    const host = surface([copy('private', 'ev-b'), copy('club', 'ev-c')], {
+      updateEvent: vi.fn((event: CalendarEvent) =>
+        refuses && event.id === 'ev-c'
+          ? Promise.reject(coreError(Facts.refused('server-refused')))
+          : Promise.resolve({ ...event, pending: refuses ? ('not_sent' as const) : null }),
+      ),
+    });
+    const first = await carryPass(host, request(), NOTHING_CARRIED);
+    expect(first.soFar.done).toBe(1);
+    expect(first.sentence).toBe(
+      t('dialogs.eventGroupCarry.partly', { done: 1, failed: 'Verein' }),
+    );
+    expect(first.outcome?.sentence).toBe(`${first.sentence} 1 warten.`);
+    expect(first.tail).toBe(' 1 warten.');
+    // Also where nobody sees the outcome any more.
+    expect(first.closed).toContain('1 warten.');
+
+    // By the next pass it may have arrived.
+    refuses = false;
+    const second = await carryPass(host, request(), first.soFar);
+    expect(second.outcome).toBeNull();
+    expect(second.tail).toBe('');
+  });
+
+  it('lets an occurrence of a copy wait too, with a row or as an event of its own', async () => {
+    const slot = '2026-08-24T08:00:00.000Z';
+    const weekly = { recurrence: { rrule: 'FREQ=WEEKLY;COUNT=10', exceptions: [] } };
+    const series = copy('private', 'ev-b', weekly);
+    const changed = copy('private', `ev-b::rid::${slot}`, { start: slot, location: 'Raum 3' });
+    const stood = copy('work', 'ev-a', { start: slot, end: '2026-08-24T09:00:00.000Z' });
+    const asked = request({
+      scope: 'occurrence',
+      occurrence: slot,
+      before: stood,
+      after: { ...stood, title: 'Jahresplanung' },
+    });
+    const host = surface([series, copy('club', 'ev-c', weekly)], {
+      getSeriesRows: vi.fn(({ series_id }) =>
+        Promise.resolve({
+          rows: series_id === 'ev-b' ? [changed] : [],
+          reach: { kind: 'complete' as const },
+        }),
+      ),
+    });
+    await carryPass(host, asked, NOTHING_CARRIED);
+    expect(host.updateEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Jahresplanung', location: 'Raum 3' }),
+      'private',
+      { before: changed, mayWait: true },
+    );
+    expect(host.detachOccurrence).toHaveBeenCalledWith(
+      expect.objectContaining({
+        series: 'ev-c',
+        event: expect.objectContaining({ may_wait: true }),
+      }),
+    );
   });
 
   it('ties the new rows together, those of an earlier pass included', async () => {

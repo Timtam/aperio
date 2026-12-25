@@ -38,6 +38,7 @@ import {
   updateEvent,
 } from '../api/client';
 import { useCalendarStore } from '../state/calendarStoreContext';
+import { withWaiting } from '../state/waitingWords';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Modal } from './Modal';
 import { useStepWriteWait } from './useStepWriteWait';
@@ -324,6 +325,7 @@ export function EventGroupCarryDialog({
         ungroupEvent,
         eventGroupsForEvents,
         groupEvents,
+        withWaiting,
         wait,
         hold,
         stillOpen: () => open.current,
