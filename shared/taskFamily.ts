@@ -62,9 +62,9 @@ export function familyMovedSentence(
   const rows = tasksThere(there);
   const { stopped } = there;
   if (stopped == null) return movedSentence(rows, containerName, t);
-  const failure = writeErrorMessage(stopped.failure, t);
-  const how = { ...stopped, statusLeft };
-  return moveStoppedSentence(rows, stopped.failure, failure, containerName, t, how);
+  const [{ from, task }] = there.rows;
+  const how = { statusLeft, inPlace: from === task.id };
+  return moveStoppedSentence(rows, stopped, containerName, t, how);
 }
 
 /** What the copy of a family says beyond "copied", or `null`: that it stopped

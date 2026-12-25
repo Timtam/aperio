@@ -697,14 +697,21 @@ Geht das Löschen gerade nicht, steht das Verschobene am Ziel, und das Original
 bleibt vorerst, wo es war. Verschiebe es nicht noch einmal, denn das legte am
 Ziel eine zweite Kopie an.
 
-**Bei einem Termin** löscht Aperio das Original selbst, sobald der Anbieter
-wieder antwortet. Bis dahin trägt es eine Markierung, und unter
-**Einstellungen → Ausstehende Änderungen** steht „Original eines verschobenen
-Termins löschen“. Hat jemand das Original inzwischen geändert oder könnte das
-Löschen Gäste benachrichtigen, fragt Aperio dich dort vorher. Lehnt der
-Anbieter das Löschen ab, steht dort, warum, und du kannst es noch einmal
-versuchen. Sagt Aperio, dass sich das Original nicht löschen ließ, lösche es
-selbst.
+Aperio löscht das Original selbst, sobald der Anbieter wieder antwortet. Bis
+dahin trägt es eine Markierung, und unter **Einstellungen → Ausstehende
+Änderungen** steht „Original eines verschobenen Termins löschen“ oder „Original
+einer verschobenen Aufgabe löschen“. Hat jemand das Original inzwischen geändert
+oder könnte das Löschen Gäste benachrichtigen, fragt Aperio dich dort vorher.
+Lehnt der Anbieter das Löschen ab, steht dort, warum, und du kannst es noch
+einmal versuchen. Sagt Aperio, dass sich das Original nicht löschen oder
+entfernen ließ, lösche es selbst.
+
+Das Original einer Aufgabe löscht Aperio nicht von selbst, solange in der alten
+Liste noch eine Unteraufgabe darunter steht: weil du sie behalten hast, weil der
+Anbieter ihr Löschen abgelehnt hat oder weil sie erst später dazukam. Unter
+**Ausstehende Änderungen** steht dann, dass darunter noch eine Unteraufgabe
+steht. Wählst du dort **Jetzt versuchen**, löscht Aperio das Original trotzdem.
+Je nach Anbieter gehen die Unteraufgaben darunter mit.
 
 **Wird aus einem Termin einer Serie ein eigener Termin**, weil du ihn in einen
 anderen Kalender verschiebst oder sein Kalender eine einzelne Änderung an der
@@ -714,22 +721,20 @@ Serie löschen, der jetzt ein eigener Termin ist“. Speichere oder verschiebe i
 nicht noch einmal. Solange der neue Termin selbst noch nicht angekommen ist, ist
 der alte ausgeblendet.
 
-**Bei einer Aufgabe** nennt Aperio die Liste, in der das Original noch steht,
-wenn der Anbieter ausgelastet war. Lösche es dort selbst.
+**Zieht eine Aufgabe mit ihren Unteraufgaben um**, legt Aperio erst alle am Ziel
+an und löscht dann die Originale. Lässt sich eine der Unteraufgaben dort nicht
+anlegen, hält das Verschieben an. Aperio sagt dann, welche Unteraufgaben nicht
+mitkamen und warum, oder dass unklar ist, ob eine von ihnen angekommen ist. Das
+Original der Aufgabe lässt es mit Absicht stehen, weil die fehlenden
+Unteraufgaben noch darunter stehen.
 
-Bricht das Verschieben einer Aufgabe bei ihren Unteraufgaben ab, weil der
-Anbieter ausgelastet ist, nennt Aperio die Unteraufgaben, die nicht mitkamen.
-Blieb dabei auch das Original stehen, hält es diese Unteraufgaben noch:
-Lösche es dann noch nicht und verschiebe es nicht noch einmal. Öffne
-stattdessen später die verschobene Aufgabe in der Zielliste, lege unter
-**Unteraufgaben** die fehlenden neu an und lösche danach das Original und was
-darunter steht. Hast du die Aufgabe dabei auch erledigt oder abgesagt und
-sollten ihre Unteraufgaben folgen, sagt Aperio, dass sie den neuen Status
-nicht übernommen haben. Gehörte eine der übrigen Unteraufgaben unter eine, die
-schon verschoben ist, sagt Aperio nichts davon, nur, dass die Änderung nur zum
-Teil gespeichert ist: Prüfe dann in beiden Listen, was angekommen ist. Eine
-Unteraufgabe einzeln zu verschieben bringt sie nicht unter die verschobene
-Aufgabe.
+Verschiebe die Aufgabe dann nicht noch einmal. Öffne die verschobene Aufgabe in
+der Zielliste und lege unter **Unteraufgaben** neu an, was dort fehlt; was unter
+einer anderen Unteraufgabe stand, legst du bei dieser an. Lösche erst danach das
+Original mit allem, was darunter steht. Hast du die Aufgabe dabei auch erledigt
+oder abgesagt und sollten ihre Unteraufgaben folgen, sagt Aperio, dass sie den
+neuen Status nicht übernommen haben. Eine Unteraufgabe einzeln zu verschieben
+bringt sie nicht unter die verschobene Aufgabe.
 
 ## Einen Fehler melden
 

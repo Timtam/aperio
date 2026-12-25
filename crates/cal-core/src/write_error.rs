@@ -1484,6 +1484,7 @@ mod tests {
             (WriteRefusal::SeriesNotStorable, "series-not-storable"),
             (WriteRefusal::RuleNotStorable, "rule-not-storable"),
             (WriteRefusal::EarlierChangeWaits, "earlier-change-waits"),
+            (WriteRefusal::SubtasksBelow, "subtasks-below"),
         ];
         assert_eq!(tokens.len() + 4, WriteRefusal::ALL.len());
         // A loss and a zone, which the adapters wrote into the detail until

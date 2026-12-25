@@ -20,7 +20,8 @@ account_name: string | null, list_id: string,
  */
 item_id: string | null, kind: OperationKind, 
 /**
- * A deletion Aperio makes itself: the event was moved, and this is its original.
+ * A deletion Aperio makes itself: the event or task was moved, and this is its
+ * original.
  */
 of_a_move: boolean, state: OperationState, title: string, 
 /**

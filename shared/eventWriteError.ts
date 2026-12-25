@@ -44,6 +44,7 @@ const REFUSAL_KEYS: Record<WriteRefusal, string> = {
   'series-not-storable': 'dialogs.event.writeError.seriesNotStorable',
   'rule-not-storable': 'dialogs.event.writeError.ruleNotStorable',
   'earlier-change-waits': 'dialogs.event.writeError.earlierChangeWaits',
+  'subtasks-below': 'dialogs.event.writeError.subtasksBelow',
 };
 
 /** The same refusals as a reason alone, for a sentence that goes on to say
@@ -66,6 +67,7 @@ const REFUSAL_REASON_KEYS: Record<WriteRefusal, string> = {
   'series-not-storable': 'dialogs.event.writeError.reason.seriesNotStorable',
   'rule-not-storable': 'dialogs.event.writeError.reason.ruleNotStorable',
   'earlier-change-waits': 'dialogs.event.writeError.reason.earlierChangeWaits',
+  'subtasks-below': 'dialogs.event.writeError.reason.subtasksBelow',
 };
 
 /** The sentence each leftover reads as (`cal_core::WriteLeftover`): something

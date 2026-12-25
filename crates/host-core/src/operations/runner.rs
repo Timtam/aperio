@@ -820,11 +820,13 @@ impl Operations {
             // more, nor was the other list read.
             let moved = !op.is_where(seen);
             let failed_since = (op.unsure || op.outdated) && op.changed_at_ms != seen.changed_at_ms;
-            // You may have made it a part of something meanwhile that is not there yet.
-            let target = op.change.as_ref().and_then(|change| change.target.as_ref());
-            let hangs = target.is_some_and(|target| target.waits_for().is_some());
+            // You may have made it a part of something meanwhile that is not there yet, or
+            // deleted what stands below it.
+            let ops = journal::open_of(tx, &seen.account)?;
+            let mut this = ops.iter().filter(|other| other.id == op.id);
+            let is_put_off = this.any(|op| is_put_off(&ops, op));
             let is_next = op.state == OperationState::Waiting && op.after.is_none();
-            if !is_next || moved || failed_since || hangs {
+            if !is_next || moved || failed_since || is_put_off {
                 return Ok(Ready::Left);
             }
             self.what_is_left(tx, op, now)
@@ -1109,6 +1111,9 @@ impl<C> Operation<C> {
 ///   arrived `op` is not to come; where it does not, it is.
 /// - The last one made to what the item of `op` is a part of ([`whole_of`]).
 /// - The one that creates the task `op` makes its own a part of.
+/// - The last one that deletes a subtask of the task `op` deletes the original of: you
+///   may be asked about that one, and keep it. Two that stand below one another do not
+///   wait.
 pub(super) fn put_off_by<'a>(
     ops: &'a [AnyOperation],
     op: &AnyOperation,
@@ -1116,7 +1121,10 @@ pub(super) fn put_off_by<'a>(
     let subject = op.kind.subject();
     let whole = whole_of(subject, &op.item);
     let new = hangs_on(op);
-    let holds = |other: &&AnyOperation| {
+    fn below(op: &AnyOperation) -> Option<&str> {
+        op.change.as_ref()?.deletes_below()
+    }
+    let holds = |other: &&'a AnyOperation| {
         let reopens = || other.change.as_ref().is_some_and(AnyChange::reopens);
         other.state.is_open()
             && other.kind.subject() == subject
@@ -1124,6 +1132,9 @@ pub(super) fn put_off_by<'a>(
             && match whole {
                 Some(whole) => other.item == whole,
                 None if other.kind.is_new() => Some(other.item.as_str()) == new,
+                None if op.is_of_a_move() => {
+                    below(other) == Some(op.item.as_str()) && below(op) != Some(other.item.as_str())
+                }
                 None => op.kind.is_of_a_turn() && other.item == op.item && reopens(),
             }
     };

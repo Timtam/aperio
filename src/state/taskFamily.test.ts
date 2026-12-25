@@ -6,6 +6,7 @@ import {
   tasksThere,
   type FamilyStopped,
   type FamilyThere,
+  type OriginalLeft,
 } from '@aperio/shared';
 import type { Task } from '../api/types';
 import i18n from '../i18n';
@@ -30,11 +31,13 @@ const there = (
   stopped: stopped && {
     failure: Facts.partlySaved('subtasks', Facts.busy()),
     missing: ['Milch'],
-    detached: false,
+    deeper: false,
     ...stopped,
   },
 });
-const kept = { original_left_in: { container: 'L1', deletion: 'busy' as const } };
+const left = (deletion: OriginalLeft['deletion']) => ({
+  original_left_in: { container: 'L1', deletion },
+});
 
 describe('what the move of a family says', () => {
   it('has the tasks that stand in the target, the task itself first', () => {
@@ -49,23 +52,25 @@ describe('what the move of a family says', () => {
   });
 
   it('names an original that stayed', () => {
-    expect(familyMovedSentence(there(['Paket', 'Milch'], kept), nameOf, de)).toBe(
+    expect(familyMovedSentence(there(['Paket', 'Milch'], left('busy')), nameOf, de)).toBe(
       '„Paket“ wurde verschoben, aber das Original in „Haushalt“ ließ sich nicht entfernen, weil der Anbieter gerade ausgelastet ist. Lösche es dort selbst; verschiebe es nicht noch einmal.',
     );
   });
 
   it('names the subtasks that did not go, and what to do about them', () => {
-    const said = familyMovedSentence(there(['Paket'], kept, {}), nameOf, de);
-    expect(said).toContain('„Paket“ wurde verschoben, aber ohne die Unteraufgabe „Milch“, weil');
-    expect(said).toContain('lösche erst danach in „Haushalt“ das Original');
+    const said = familyMovedSentence(there(['Paket'], left('kept'), {}), nameOf, de);
+    expect(said).toContain('„Paket“ wurde verschoben, aber ohne die Unteraufgabe „Milch“, denn');
+    expect(said).toContain('Lösche erst danach in „Haushalt“ das Original');
     // Once: neither for the original nor as the reason after it.
     expect(said?.match(/ausgelastet/g)).toHaveLength(1);
   });
 
-  it('gives no such advice where one of them lost its parent already', () => {
-    const said = familyMovedSentence(there(['Paket'], kept, { detached: true }), nameOf, de);
-    expect(said).not.toContain('Unteraufgabe „Milch“');
-    expect(said).toContain('Verschiebe es nicht noch einmal.');
+  it('has nothing added again where the task moved within its list', () => {
+    const { rows, stopped } = there(['Paket'], {}, {});
+    const inPlace = rows.map((row) => ({ ...row, from: row.task.id }));
+    const said = familyMovedSentence({ rows: inPlace, stopped }, nameOf, de);
+    expect(said).toContain('Was fehlt, gehört weiter zu „Paket“');
+    expect(said).not.toContain('neu an');
   });
 });
 

@@ -158,6 +158,13 @@ describe('the news of the changes that waited', () => {
     expect(over('refused')).toContain('„Yoga (Original)“');
   });
 
+  it('names the original of a moved task as that', () => {
+    const over = (state: 'landed' | 'refused') =>
+      said({ ...news(state, 'delete_task'), of_a_move: true })?.text;
+    expect(over('landed')).toBe('„Milch (Original)“ ist jetzt auch beim Anbieter gelöscht.');
+    expect(over('refused')).toContain('„Milch (Original)“');
+  });
+
   it('names the occurrence that became an event of its own with its day, too', () => {
     const occurrence = new Date(2026, 11, 24, 9, 30).toISOString();
     const item = { ...news('refused', 'delete_event'), title: 'Yoga', of_a_move: true };
@@ -216,6 +223,11 @@ describe('the news of the changes that waited', () => {
     expect(said(news('refused', 'delete_task', { class: 'not_found' }))?.text).toBe(
       'Die Löschung von „Milch“ ist nicht angekommen, weil es beim Anbieter nicht mehr ' +
         `zu finden ist. ${WHERE}`,
+    );
+    // The original of a moved task, with a subtask still under it.
+    const below = { class: 'conflict', refusal: 'subtasks-below' } as const;
+    expect(said({ ...news('refused', 'delete_task', below), of_a_move: true })?.text).toBe(
+      `„Milch (Original)“ ist nicht gelöscht, weil darunter noch eine Unteraufgabe steht. ${WHERE}`,
     );
     const partly = { class: 'network', leftover: 'partly-saved', step: 'assignees' } as const;
     expect(over(partly)).toBe(`Deine Änderung an „Milch“ ist nur zum Teil gespeichert. ${WHERE}`);
@@ -330,6 +342,14 @@ describe('where a change stands', () => {
     expect(pendingStateText(behind, google(), words)).toBe(
       'Wartet, bis eine andere Änderung daran angekommen ist.',
     );
+    // The original of a moved task goes after those of its subtasks.
+    const moved = { of_a_move: true, behind_another: true };
+    expect(pendingStateText(aChange({ ...moved, kind: 'delete_task' }), google(), words)).toBe(
+      'Wartet, bis eine andere Änderung daran oder an einer Unteraufgabe angekommen ist.',
+    );
+    expect(pendingStateText(aChange({ ...moved, kind: 'delete_event' }), google(), words)).toBe(
+      'Wartet, bis eine andere Änderung daran angekommen ist.',
+    );
     expect(pendingStateText(aChange({ hold: 'busy' }), google({ paused: true }), words)).toBe(
       'Noch nicht gesendet, weil du dieses Konto pausiert hast.',
     );
@@ -387,6 +407,10 @@ describe('where a change stands', () => {
     expect(over('refused')).toBe('Nicht gespeichert: Der Anbieter hat die Änderung abgelehnt.');
     expect(over('refused', { class: 'forbidden' } as never)).toBe(
       'Nicht gespeichert, denn der Anbieter erlaubt es nicht.',
+    );
+    const below = { class: 'conflict', detail: 'x', refusal: 'subtasks-below' };
+    expect(over('refused', below as never)).toBe(
+      'Nicht gespeichert, denn darunter steht noch eine Unteraufgabe, und manche Anbieter löschen die mit.',
     );
     // Part of it stands: the reason is that of the rest.
     const some = aChange({ state: 'refused', reason: partly });
@@ -531,6 +555,9 @@ describe('an entry of the list', () => {
     const original = aChange({ kind: 'delete_event', of_a_move: true });
     expect(pendingSummary(original, google(), words)).toBe(
       'Original eines verschobenen Termins löschen, noch nicht gesendet',
+    );
+    expect(pendingSummary({ ...original, kind: 'delete_task' }, google(), words)).toBe(
+      'Original einer verschobenen Aufgabe löschen, noch nicht gesendet',
     );
     const occurrence = new Date(2026, 11, 24, 9, 30).toISOString();
     expect(pendingSummary({ ...original, occurrence }, google(), words)).toBe(

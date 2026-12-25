@@ -10,7 +10,6 @@ export type FamilyStopped = { failure: WriteError,
  */
 missing: Array<string>, 
 /**
- * One of them was below a subtask that did go: it is no longer below the original of
- * the task itself.
+ * One of them belongs below another subtask, not below the task itself.
  */
-detached: boolean, };
+deeper: boolean, };

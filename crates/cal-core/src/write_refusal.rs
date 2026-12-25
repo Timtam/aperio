@@ -153,6 +153,10 @@ pub enum WriteRefusal {
     /// arrived (`DESIGN-write-operations.md` §9.4.10). Aperio's own word, no
     /// provider's. The detail says where the earlier one stands, for the log.
     EarlierChangeWaits,
+    /// Below the original of a moved task stands a subtask that did not go along, and
+    /// many a provider deletes that with it: Aperio does not do so by itself. Its own
+    /// word, no provider's. The detail is a word for the log.
+    SubtasksBelow,
 }
 
 /// What a provider answered when it turned a request away for throttling, as
@@ -280,7 +284,7 @@ impl std::fmt::Display for SeriesLoss {
 
 impl WriteRefusal {
     /// Every refusal.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::ReplyOnlyInvitation,
         Self::ServerRefused,
         Self::IdentityUnknown,
@@ -298,6 +302,7 @@ impl WriteRefusal {
         Self::SeriesNotStorable,
         Self::RuleNotStorable,
         Self::EarlierChangeWaits,
+        Self::SubtasksBelow,
     ];
 
     /// The token that starts the message.
@@ -320,6 +325,7 @@ impl WriteRefusal {
             Self::SeriesNotStorable => "series-not-storable",
             Self::RuleNotStorable => "rule-not-storable",
             Self::EarlierChangeWaits => "earlier-change-waits",
+            Self::SubtasksBelow => "subtasks-below",
         }
     }
 

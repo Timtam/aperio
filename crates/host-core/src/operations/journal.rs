@@ -19,7 +19,7 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 
 use crate::account_setup::{declared_schema, settings_digest};
-use crate::cache::prefix_end;
+use crate::cache::{native_id, prefix_end};
 use crate::db::{DbError, DbResult};
 
 /// The form of the three JSON columns this build writes, and the only one it
@@ -170,6 +170,16 @@ impl AnyChange {
     /// Whether it opens a completed task again.
     pub(super) fn reopens(&self) -> bool {
         matches!(self, Self::Task(change) if change.reopens())
+    }
+
+    /// The task the one it deletes is a subtask of.
+    pub(super) fn deletes_below(&self) -> Option<&str> {
+        match self {
+            Self::Task(change) if change.target.is_none() => {
+                change.base.parent_id.as_deref().map(native_id)
+            }
+            _ => None,
+        }
     }
 
     /// What it has to wait for, as it makes its item a part of that: a new task no

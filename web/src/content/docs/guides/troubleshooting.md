@@ -644,13 +644,20 @@ delete cannot go through right now, the moved item stands at the target, and
 the original stays where it was for the time being. Do not move it again,
 because that would create a second copy at the target.
 
-**For an appointment**, Aperio deletes the original itself as soon as the
-provider answers again. Until then it carries a mark, and **Settings → Pending
-changes** lists “delete the original of a moved event”. If somebody changed the
-original in the meantime, or deleting it could notify guests, Aperio asks you
-there first. If the provider refuses the delete, the list says why, and you can
-try again there. If Aperio says that the original could not be deleted, delete
-it yourself.
+Aperio deletes the original itself as soon as the provider answers again. Until
+then it carries a mark, and **Settings → Pending changes** lists “delete the
+original of a moved event” or “delete the original of a moved task”. If somebody
+changed the original in the meantime, or deleting it could notify guests, Aperio
+asks you there first. If the provider refuses the delete, the list says why, and
+you can try again there. If Aperio says that the original could not be deleted
+or removed, delete it yourself.
+
+Aperio does not delete the original of a task by itself while a subtask is still
+under it in the old list: because you kept it, because the provider refused to
+delete it, or because it was added later. **Pending changes** then says that
+there is still a subtask under it. If you choose **Try now** there, Aperio
+deletes the original all the same. Depending on the provider, the subtasks under
+it go as well.
 
 **When one occurrence of a series becomes an appointment of its own**, because
 you move it to another calendar or its calendar cannot hold a single change to
@@ -660,19 +667,19 @@ occurrence of a series that is now an event of its own”. Do not save or move
 it again. While the new appointment itself has not arrived yet, the old one is
 hidden.
 
-**For a task**, Aperio names the list the original is still in when the
-provider was busy. Delete it there yourself.
+**When a task moves with its subtasks**, Aperio first creates all of them at the
+target and only then deletes the originals. If one of the subtasks cannot be
+created there, the move stops. Aperio then says which subtasks did not come
+along and why, or that it is unclear whether one of them arrived. It leaves the
+original of the task where it was on purpose, because the missing subtasks are
+still under it.
 
-When a task's move stops at its subtasks because the provider is busy, Aperio
-names the subtasks that did not come along. If the original stayed too, it
-still holds them: do not delete it yet and do not move it again. Instead,
-later open the moved task in the target list, add the missing ones again under
-**Subtasks**, and then delete the original and what is under it. If you also
+Do not move the task again. Open the moved task in the target list and add what
+is missing there under **Subtasks**; what was under another subtask goes under
+that one. Only then delete the original with everything under it. If you also
 completed or cancelled the task and its subtasks were to follow, Aperio says
-that they did not take the new status. If one of the subtasks left belonged
-under a subtask that already moved, Aperio says none of this and only that the
-change was saved in part: check in both lists what got through. Moving a
-subtask on its own does not put it under the moved task.
+that they did not take the new status. Moving a subtask on its own does not put
+it under the moved task.
 
 ## Reporting a bug
 

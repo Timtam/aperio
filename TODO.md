@@ -1141,29 +1141,12 @@ Vorschläge sind nicht aufgenommen.
       Bereich gibt es dort nicht. Der Aufrufer sollte die Fähigkeit des Ziels
       mitgeben und dann einen Satz ohne den Editor-Weg sagen. Aus dem Bau von
       `moveStoppedSentence` (2026-12-17).
-- [ ] **Löscht ein Anbieter Unteraufgaben mit ihrer Mutter?** Ging das
-      Original der Aufgabe, aber nicht alle Unteraufgaben, sagt der Satz nur
-      „Steht sie danach noch in der alten Liste, lösche sie dort“, weil es
-      nicht gemessen ist: Todoist löscht sie laut Doku mit, Google, Vikunja
-      und CalDAV sind ungeprüft. Messen und den Satz danach genauer fassen.
-      Dasselbe gilt eine Ebene tiefer: Kinder ziehen vor Enkeln um. Bricht es
-      dazwischen ab, sagt der Satz nur „zum Teil gespeichert“
-      (`FamilyStopped::detached`), weil offen ist, ob der Enkel mit dem
-      Original seiner Mutter ging. Aus einer lokalen Liste geht er nicht
-      verloren (`delete_moved_task_sync`). Stehen fehlende Enkel unter einem
-      ebenfalls fehlenden Kind, rät die Anleitung, auch sie direkt unter
-      „Unteraufgaben“ der Aufgabe neu anzulegen. Aus dem Bau von
-      `moveStoppedSentence` (2026-12-17) und Prüfrunde 1 von #311.
 - [ ] **Unteraufgabe einzeln verschieben: Desktop und Handy uneins.** Das
       Kontextmenü am Desktop verbirgt „Verschieben“ für Unteraufgaben,
       Umschalt+M und Ziehen in der Aufgaben-Ansicht nicht; das Handy bietet es
       an jeder Zeile. Am Ziel kommt sie mit der Kennung ihrer alten Mutter
       an. Einheitlich entscheiden. Aus dem Bau von `moveStoppedSentence`
-      (2026-12-17). Dazu gehört, was mit ihr geschieht, wenn die Mutter
-      später umzieht: Steht sie in einer anderen Liste als diese, nimmt der
-      Desktop sie mit, wenn ihre Liste in der Seitenleiste angehakt ist; das
-      Handy lässt sie ohne ein Wort zurück. Bei Vikunja kann auch der Server
-      solche Familien haben. Aus der Prüfung von E13 (2026-12-23).
+      (2026-12-17).
 - [ ] **Zwei Vikunja-Server: Aufgaben mit derselben Nummer.** Vikunja
       nummeriert seine Aufgaben je Server, und Aperio kennt sie nur unter
       dieser Nummer. Beim Verschieben und beim Mitziehen des Status zählt

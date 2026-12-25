@@ -234,6 +234,8 @@ pub enum OriginalDeletion {
     Busy,
     /// It could not be deleted, or no answer says that it was, and nobody tries again.
     Failed,
+    /// Aperio leaves it there, as a subtask below it did not go along.
+    Kept,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

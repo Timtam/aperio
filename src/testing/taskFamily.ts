@@ -33,7 +33,7 @@ export function familyStopped(
   const [root, ...below] = rows;
   return {
     rows: [{ from: root.from, task: { ...root.task, ...more } }, ...below],
-    stopped: { failure, missing, detached: false },
+    stopped: { failure, missing, deeper: false },
   };
 }
 

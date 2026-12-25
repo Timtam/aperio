@@ -454,9 +454,9 @@ impl LocalAdapter {
     }
 
     /// Delete a task whose copy stands in another account by now. A plain
-    /// deletion takes the subtasks along; here they are moved one by one, and
-    /// what of them has not been moved, or cannot be, stays in the list as tasks
-    /// of its own. Returns those as they are then: the caller MUST emit a
+    /// deletion takes the subtasks along; here they are gone already, and what
+    /// still stands below it did not go along: it stays in the list as tasks of
+    /// its own. Returns those as they are then: the caller MUST emit a
     /// `task.updated` sync event for each before the one of the deletion, or
     /// that takes them along on every other device.
     pub fn delete_moved_task_sync(&self, task_id: &str) -> cal_core::Result<Vec<Task>> {
