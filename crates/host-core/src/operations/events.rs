@@ -90,7 +90,7 @@ fn is_to_lose_one(c: &Connection, place: (&str, &str), key: &str) -> DbResult<bo
 impl WaitingChanges<Event> {
     /// Whether the event `id` is not shown any more, though its provider still has it.
     pub(crate) fn is_left_out(&self, id: &str) -> bool {
-        self.gives_way(id) || self.is_cut_off(id)
+        self.gives_way(id) || self.is_cut_off(id) || self.is_half_made(id)
     }
 
     /// Whether a new event that waits takes the place of the event `id`.
@@ -106,6 +106,19 @@ impl WaitingChanges<Event> {
     fn is_cut_off(&self, id: &str) -> bool {
         let ops = series_of(id).and_then(|series| self.changes.get(series));
         ops.is_some_and(|ops| are_shown(ops) && is_cut_off(ops, id))
+    }
+
+    /// Whether the event `id` is, or belongs to, a new series that its provider has not
+    /// whole yet: that is shown as it is to be.
+    fn is_half_made(&self, id: &str) -> bool {
+        let key = event_key(id);
+        let series = series_of(&key).unwrap_or(&key);
+        let is_it = |op: &Operation<EventChange>| {
+            let made = op.stands_as.as_deref().filter(|_| op.unfinished);
+            made.is_some_and(|made| new_items::stands_as(series, made))
+        };
+        let mut shown = self.changes.values().filter(|ops| are_shown(ops));
+        shown.any(|ops| ops.iter().any(is_it))
     }
 
     /// The slots of the series `key` whose occurrences new events that wait take the
@@ -184,8 +197,14 @@ impl Waits for Event {
         let Some(change) = &op.change else {
             return Ok(None);
         };
-        let new = to_create(&change.base, op.tells);
+        let mut new = to_create(&change.base, op.tells);
+        new.key = op.key.clone().or(new.key);
         adapters.events()?.created_event_id(&op.list, &new).await
+    }
+
+    fn is_made_in_steps(op: &Operation<EventChange>) -> bool {
+        let base = op.change.as_ref().map(|change| &change.base);
+        base.is_some_and(|event| to_create(event, op.tells).settles_in_steps())
     }
 
     /// A changed occurrence that became an event of its own answers as that.
@@ -216,9 +235,9 @@ impl Waits for Event {
         // Its occurrences are its provider's, once it stands.
         if is_own_name(&row.id) {
             let is_whole = series_of(&row.id).is_none();
-            let is_one = |event: &Self| to_create(event, false).is_made_in_one();
+            let still_may = |event: &Self| to_create(event, false).can_wait_to_be_made();
             let may = event_change::can_wait(row, edit, false);
-            return Ok(is_whole && may && edit.is_none_or(|(edit, _)| is_one(edit)));
+            return Ok(is_whole && may && edit.is_none_or(|(edit, _)| still_may(edit)));
         }
         let is_deletion = |op: &Operation<_>| op.state.is_open() && op.is_deletion();
         let is_over = match series_of(&key) {
@@ -290,6 +309,8 @@ impl Waits for Event {
             item: mut event,
             over,
             tells,
+            resumes,
+            key,
             ..
         } = sending;
         if kind.is_deletion() {
@@ -305,8 +326,10 @@ impl Waits for Event {
         }
         if kind.is_new() {
             let calendar = event.calendar_id.clone();
-            let created = ext.create_event(&calendar, to_create(&event, tells));
-            return created.await.map(Some);
+            let mut new = to_create(&event, tells);
+            new.key = key.or(new.key);
+            new.resumes = resumes;
+            return ext.create_event(&calendar, new).await.map(Some);
         }
         if kind == OperationKind::AnswerEvent {
             let given = over.as_ref().and_then(|row| answer_between(row, &event));

@@ -887,6 +887,27 @@ impl CaldavAdapter {
         Ok(identity_of(&self.discovery_with_scheduling().await?))
     }
 
+    /// The rows of the resource the event `id` of `calendar` lies in: its series and the
+    /// changed occurrences.
+    async fn rows_of(&self, calendar_id: &str, id: &str) -> CoreResult<Vec<Event>> {
+        let calendar =
+            Url::parse(calendar_id).map_err(|err| CoreError::InvalidInput(err.to_string()))?;
+        let own = self.own_identity().await?;
+        let (http, credentials) = (&self.http, &self.credentials);
+        events::series_events(http, &calendar, id, calendar_id, credentials, &own)
+            .await
+            .map_err(to_core_error)
+    }
+
+    /// The event `id` as `calendar_id` has it: one an earlier create made. One request
+    /// makes the whole of it, so nothing is missing.
+    async fn standing_event(&self, calendar_id: &str, id: &str) -> CoreResult<Event> {
+        let rows = self.rows_of(calendar_id, id).await?;
+        let is_whole = |row: &Event| cal_core::series_master_id(&row.id) == row.id;
+        let row = rows.into_iter().find(is_whole);
+        row.ok_or_else(|| CoreError::NotFound(format!("event {id}")))
+    }
+
     /// Discovery, with a scheduling probe that failed for a reason that may
     /// pass asked again; its answer is kept. Fails while it keeps failing.
     /// When the answer changes whether the server schedules, the calendar
@@ -1240,6 +1261,9 @@ impl CalendarFeature for CaldavAdapter {
     }
 
     async fn create_event(&self, calendar_id: &str, event: NewEvent) -> CoreResult<Event> {
+        if let Some(id) = &event.resumes {
+            return self.standing_event(calendar_id, id).await;
+        }
         let cal_url =
             Url::parse(calendar_id).map_err(|err| CoreError::InvalidInput(err.to_string()))?;
         let guests = std::iter::once(&event.attendees)
@@ -1314,19 +1338,7 @@ impl CalendarFeature for CaldavAdapter {
     }
 
     async fn get_series_rows(&self, master: &Event) -> CoreResult<Vec<Event>> {
-        let calendar = Url::parse(&master.calendar_id)
-            .map_err(|err| CoreError::InvalidInput(err.to_string()))?;
-        let own = self.own_identity().await?;
-        events::series_events(
-            &self.http,
-            &calendar,
-            &master.id,
-            &master.calendar_id,
-            &self.credentials,
-            &own,
-        )
-        .await
-        .map_err(to_core_error)
+        self.rows_of(&master.calendar_id, &master.id).await
     }
 
     async fn record_guest_answer(
@@ -2876,6 +2888,50 @@ END:VCALENDAR\r\n",
         adapter.delete_event(&occurrence, false).await.unwrap();
         put.assert_async().await;
         delete.assert_async().await;
+    }
+
+    /// A series an earlier try made is whole: it is read, and nothing is written. One that
+    /// is gone is not made once more.
+    #[tokio::test]
+    async fn a_series_an_earlier_try_made_is_only_read() {
+        let mut server = Server::new_async().await;
+        mock_discovery_chain(&mut server).await;
+        let resource = "/calendars/alice/work/series-1.ics";
+        let there = server
+            .mock("GET", resource)
+            .with_status(200)
+            .with_header("etag", "\"server-etag\"")
+            .with_body(
+                "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n\
+BEGIN:VEVENT\r\nUID:series-1\r\nDTSTART:20260608T070000Z\r\nDTEND:20260608T073000Z\r\n\
+RRULE:FREQ=WEEKLY;BYDAY=MO\r\nEXDATE:20260615T070000Z\r\nSUMMARY:Weekly sync\r\n\
+END:VEVENT\r\nEND:VCALENDAR\r\n",
+            )
+            .create_async()
+            .await;
+        let written = server.mock("PUT", mockito::Matcher::Any).expect(0);
+        let written = written.create_async().await;
+
+        let adapter = build_adapter(&server);
+        let calendar = format!("{}/calendars/alice/work/", server.url());
+        let id = format!("{resource}|series-1");
+        let new = serde_json::json!({
+            "title": "Weekly sync", "start": "2026-06-08T07:00:00Z",
+            "end": "2026-06-08T07:30:00Z", "all_day": false,
+            "recurrence": { "rrule": "FREQ=WEEKLY;BYDAY=MO", "exceptions": [] },
+            "reminders": [], "attendees": [], "key": "series-1", "resumes": id,
+        });
+        let new: NewEvent = serde_json::from_value(new).unwrap();
+        let event = adapter.create_event(&calendar, new.clone()).await.unwrap();
+        assert_eq!((event.id, event.title), (id, "Weekly sync".to_owned()));
+        assert_eq!(event.recurrence.unwrap().exceptions.len(), 1);
+
+        there.remove_async().await;
+        let gone = server.mock("GET", resource).with_status(404);
+        gone.create_async().await;
+        let err = adapter.create_event(&calendar, new).await.unwrap_err();
+        assert!(matches!(err, CoreError::NotFound(_)), "{err}");
+        written.assert_async().await;
     }
 
     #[tokio::test]

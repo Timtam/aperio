@@ -303,6 +303,16 @@ impl Error {
         self.facts().and_then(|facts| facts.wait_busy)
     }
 
+    /// Whether a step-wise run stopped because its provider was busy or gave
+    /// no answer, which is no failure of the run's own.
+    pub fn waits_for_provider(&self) -> bool {
+        self.facts().is_some_and(|facts| {
+            let why = facts.why.as_deref();
+            facts.wait_busy.is_some()
+                || matches!(why, Some(crate::PROVIDER_BUSY | crate::NO_CONNECTION))
+        })
+    }
+
     /// What this error says beyond its kind and text, as its object; `None`
     /// for an error that says nothing more.
     pub fn facts(&self) -> Option<&crate::WriteError> {
@@ -691,6 +701,18 @@ impl From<crate::WriteError> for Error {
 mod tests {
     use super::*;
     use crate::{BusyDetail, BusyReach, ErrorClass, ReadRefusal, WriteError, WriteRefusal};
+
+    #[test]
+    fn a_run_waits_for_a_busy_or_silent_provider_only() {
+        let stopped = |why: &str| Error::created_may_stand(why, false, None);
+        for why in [crate::PROVIDER_BUSY, crate::NO_CONNECTION] {
+            assert!(stopped(why).waits_for_provider(), "{why}");
+        }
+        for why in [crate::OUT_OF_TIME, crate::INVITATION, "http-500"] {
+            assert!(!stopped(why).waits_for_provider(), "{why}");
+        }
+        assert!(!Error::Network("reset".into()).waits_for_provider());
+    }
 
     /// A busy provider is a refusal by its facts: busy, never landed, how
     /// far it reaches, its log text.

@@ -784,7 +784,7 @@ fn no_answer(err: &GraphError) -> NoAnswer {
     let why = match err {
         GraphError::Http { status, .. } => format!("http-{status}"),
         GraphError::Network(_) | GraphError::Unreached(_) | GraphError::NotBuilt(_) => {
-            "network".to_string()
+            cal_core::NO_CONNECTION.to_string()
         }
         GraphError::Protocol(_) => "unreadable".to_string(),
         GraphError::Config(_) => "config".to_string(),

@@ -1,12 +1,15 @@
 //! New events that wait to be created: shown under a name of Aperio's own until their
 //! provider has them, and created once, however often that is tried.
 
-use cal_core::operation::{is_own_name, Asked};
-use cal_core::override_id;
+use std::time::Duration;
+
+use cal_core::operation::{is_own_name, unique_part, Asked};
+use cal_core::{override_id, BusyDetail, BusyReach, ErrorClass};
 
 use super::*;
 use crate::cache::RefreshCoordinator;
 use crate::event_save::{create_event, EventCreate};
+use crate::operations::GOES_ON;
 use crate::reads::ReadHost;
 use crate::write_fixture::{spoken, NoViews};
 
@@ -28,6 +31,14 @@ pub(super) fn new(title: &str) -> NewEvent {
 fn new_series(title: &str) -> NewEvent {
     NewEvent {
         recurrence: weekly(&[]),
+        ..new(title)
+    }
+}
+
+/// [`new_series`] without the second Wednesday: its provider makes it in steps.
+fn new_with_a_gap(title: &str) -> NewEvent {
+    NewEvent {
+        recurrence: weekly(&["19T12:00"]),
         ..new(title)
     }
 }
@@ -80,6 +91,29 @@ impl Fixture {
         shown
     }
 
+    /// Create a series with a gap that its provider has without the gap, as it did not get
+    /// further, and find that out. Its name here.
+    async fn leaves_half(&self, title: &str) -> String {
+        let shown = self.loses(new_with_a_gap(title), true).await;
+        self.stops();
+        let asked = self.later().await;
+        assert_eq!(asked[0], format!("look for {title} in cal-a"));
+        assert_eq!(asked.last(), Some(&format!("go on with {title}-there")));
+        assert_eq!(self.states(), [OperationState::Waiting]);
+        shown.id
+    }
+
+    /// The next write stops before its series is whole, for no reason that stays.
+    fn stops(&self) {
+        self.answers(Answer::Fails(Error::created_may_stand("time", false, None)));
+    }
+
+    /// Whether its provider has the series `title` with its gap.
+    fn is_whole(&self, title: &str) -> bool {
+        let row = self.diary.row(&format!("{title}-there")).unwrap();
+        row.recurrence == weekly(&["19T12:00"])
+    }
+
     /// What a surface reads by.
     fn read_host<'a>(&'a self, coord: &'a Arc<RefreshCoordinator>) -> ReadHost<'a> {
         ReadHost {
@@ -99,6 +133,13 @@ impl Fixture {
         let ids = self.shown_in(august()).into_iter().map(|row| row.id);
         ids.filter(|id| !["Call", "Standup"].contains(&id.as_str()))
             .collect()
+    }
+
+    /// The key the only change in the journal went out under last.
+    fn sent_key(&self) -> Option<String> {
+        let sql = "SELECT creation_key FROM write_operations";
+        let read = |c: &Connection| c.query_row(sql, [], |row| row.get(0));
+        self.store.db.with_conn(read).unwrap()
     }
 
     /// How many events with this title the provider has.
@@ -540,15 +581,20 @@ async fn a_new_series_is_cut_before_it_stands() {
 #[tokio::test]
 async fn not_every_new_event_waits() {
     let f = Fixture::new();
-    let skipped = NewEvent {
-        recurrence: weekly(&["19T12:00"]),
-        ..new("Yoga")
+    let moved = Event {
+        id: override_id("one", at("19T12:00")),
+        start: at("20T12:00"),
+        ..event("", "Yoga")
+    };
+    let changed = NewEvent {
+        changed_occurrences: vec![moved],
+        ..new_series("Yoga")
     };
     let imported = NewEvent {
         uid_to_keep: Some("one@example.org".into()),
         ..new("Lunch")
     };
-    for event in [skipped, imported] {
+    for event in [changed, imported] {
         f.offline();
         let failed = f.creates(event).await.unwrap_err();
         assert_eq!(failed.landed(), Landed::Never);
@@ -619,4 +665,356 @@ async fn a_spoken_event_asked_for_again_is_created_once() {
         f.creates_by(spoken(), new("Lunch")).await.unwrap();
         assert_eq!(f.how_many("Lunch"), 1);
     }
+}
+
+/// A series with a gap waits as it is to be. Where an answer got lost it goes out under the
+/// same key again, by which its provider can tell that it has it already.
+#[tokio::test]
+async fn a_new_series_with_a_gap_waits_and_arrives() {
+    let f = Fixture::new();
+    let shown = f.creates_later(new_with_a_gap("Yoga")).await;
+    assert_eq!(shown.recurrence, weekly(&["19T12:00"]));
+    assert_eq!(f.new_ones(), std::slice::from_ref(&shown.id));
+    f.answers(Answer::Fails(Error::Network("reset".into())));
+    f.later().await;
+    let tried = f.sent_key();
+    let asked = f.later().await;
+    assert_eq!(
+        asked[..2],
+        ["look for Yoga in cal-a", "create Yoga in cal-a"]
+    );
+    assert_eq!(f.states(), [OperationState::Landed]);
+    assert_eq!(f.new_ones(), ["Yoga-there"]);
+    assert!(f.is_whole("Yoga"));
+    let keys = f.diary.keys.lock().unwrap();
+    assert_eq!(Some(&keys[0].0), tried.as_ref());
+}
+
+/// Its provider did not find it by its key once. It may stand all the same, so where the
+/// next request gets no answer about it either, it is looked for again and keeps its key.
+#[tokio::test]
+async fn a_lost_series_keeps_its_key_until_it_is_turned_down() {
+    let busy = Error::provider_busy(BusyDetail::TooManyRequests, BusyReach::Account);
+    for next in [busy, Error::unreached("no route")] {
+        let f = Fixture::new();
+        let shown = f.loses(new_with_a_gap("Yoga"), false).await;
+        f.answers(Answer::Fails(next));
+        let asked = f.later().await;
+        assert_eq!(asked, ["look for Yoga in cal-a", "create Yoga in cal-a"]);
+        assert!(f.listed()[0].unsure);
+        let asked = f.later().await;
+        assert_eq!(
+            asked[..2],
+            ["look for Yoga in cal-a", "create Yoga in cal-a"]
+        );
+        assert_eq!(f.states(), [OperationState::Landed]);
+        assert!(f.is_whole("Yoga"));
+        // The first request went out under the one its name here holds.
+        let keys = f.diary.keys.lock().unwrap();
+        assert_eq!(Some(keys[0].0.as_str()), unique_part(&shown.id));
+    }
+}
+
+/// Its answer got lost, its provider did not know its key, and turned it down under it:
+/// nothing stands. What you changed meanwhile is part of what is tried anew, and the key
+/// is used up.
+#[tokio::test]
+async fn a_lost_series_that_is_turned_down_is_tried_as_you_want_it_now() {
+    for refused in [
+        Error::Forbidden("not that title".into()),
+        Error::deletions_not_kept("time", false, None),
+    ] {
+        let f = Fixture::new();
+        let shown = f.loses(new_with_a_gap("Yoga"), false).await;
+        f.saves(&shown.id, title("Pilates")).await.unwrap();
+        f.answers(Answer::Fails(refused));
+        let asked = f.later().await;
+        assert_eq!(asked, ["look for Yoga in cal-a", "create Yoga in cal-a"]);
+        assert_eq!(f.states(), [OperationState::Refused]);
+        let change = f.listed().remove(0);
+        assert!(!change.unsure);
+        f.operations.retry(&change.id).await.unwrap();
+        assert_eq!(f.states(), [OperationState::Landed]);
+        assert_eq!(f.new_ones(), ["Pilates-there"]);
+        assert!(f.is_whole("Pilates"));
+        let keys = f.diary.keys.lock().unwrap();
+        assert_ne!(Some(keys[0].0.as_str()), unique_part(&shown.id));
+    }
+}
+
+/// Its key is taken there, maybe by what the lost request made. Tried anew it is looked for
+/// first, and goes out under the same key.
+#[tokio::test]
+async fn a_lost_series_whose_key_is_taken_keeps_it() {
+    let f = Fixture::new();
+    let shown = f.loses(new_with_a_gap("Yoga"), false).await;
+    let taken = Error::refused(ErrorClass::Conflict, WriteRefusal::UidTaken, "elsewhere");
+    f.answers(Answer::Fails(taken));
+    f.later().await;
+    assert_eq!(f.states(), [OperationState::Refused]);
+    let change = f.listed().remove(0);
+    assert!(change.unsure);
+    f.diary.asked();
+    f.operations.retry(&change.id).await.unwrap();
+    assert_eq!(f.diary.asked()[0], "look for Yoga in cal-a");
+    assert_eq!(f.states(), [OperationState::Landed]);
+    let keys = f.diary.keys.lock().unwrap();
+    assert_eq!(Some(keys[0].0.as_str()), unique_part(&shown.id));
+}
+
+/// Its provider turned it down, and an earlier try took back what it had made: the key of
+/// that one is used up.
+#[tokio::test]
+async fn a_series_that_was_taken_back_goes_out_under_another_key() {
+    let f = Fixture::new();
+    f.creates_later(new_with_a_gap("Yoga")).await;
+    f.answers(Answer::Fails(Error::deletions_not_kept(
+        "time", false, None,
+    )));
+    f.later().await;
+    assert_eq!(f.states(), [OperationState::Refused]);
+    let tried = f.sent_key().unwrap();
+    let refused = f.listed().remove(0);
+    f.operations.retry(&refused.id).await.unwrap();
+    assert_eq!(f.states(), [OperationState::Landed]);
+    let keys = f.diary.keys.lock().unwrap();
+    assert_ne!(keys[0].0, tried, "what is gone may hold it");
+}
+
+/// The try whose answer got lost took back what it had made, and its provider still knows
+/// that by its key: nobody ever saw it, so it is made anew.
+#[tokio::test]
+async fn a_series_nobody_ever_saw_is_made_anew() {
+    let f = Fixture::new();
+    f.loses(new_with_a_gap("Yoga"), true).await;
+    f.diary.gone_once_found.store(true, Ordering::Relaxed);
+    let asked = f.later().await;
+    assert_eq!(asked[0], "look for Yoga in cal-a");
+    let made = asked.iter().filter(|asked| asked.starts_with("create"));
+    assert_eq!(made.count(), 1);
+    assert_eq!(f.states(), [OperationState::Landed]);
+    assert_eq!(f.new_ones(), ["Yoga-there"]);
+    assert!(f.is_whole("Yoga"));
+    let keys = f.diary.keys.lock().unwrap();
+    assert_ne!(keys[0].0, keys[1].0);
+}
+
+/// What its provider did not finish is gone on with, never made once more. It is shown as
+/// it is to be until it is whole.
+#[tokio::test]
+async fn a_new_series_that_stands_in_part_is_gone_on_with() {
+    let f = Fixture::new();
+    let name = f.leaves_half("Yoga").await;
+    assert!(!f.is_whole("Yoga"));
+    assert_eq!(f.new_ones(), std::slice::from_ref(&name));
+    let shown = f.shown(&name).unwrap();
+    assert_eq!(shown.pending, Some(PendingMark::Unconfirmed));
+    assert_eq!(shown.recurrence, weekly(&["19T12:00"]));
+
+    let asked = f.later().await;
+    assert!(
+        asked.contains(&"go on with Yoga-there".to_owned()),
+        "{asked:?}"
+    );
+    assert!(!asked.iter().any(|asked| asked.starts_with("create")));
+    assert_eq!(f.states(), [OperationState::Landed]);
+    assert_eq!(f.new_ones(), ["Yoga-there"]);
+    assert!(f.is_whole("Yoga"));
+    assert_eq!(f.how_many("Yoga"), 1);
+}
+
+/// A provider that is out of reach or busy is no failure to finish it, however often.
+#[tokio::test]
+async fn a_series_in_part_waits_for_its_provider_as_long_as_it_takes() {
+    let f = Fixture::new();
+    f.leaves_half("Yoga").await;
+    let busy = || Error::provider_busy(BusyDetail::TooManyRequests, BusyReach::Account);
+    for _ in 0..GOES_ON {
+        f.offline();
+        f.later().await;
+        let minute = Some(Duration::from_secs(60));
+        let stands = Error::created_may_stand("busy", false, minute);
+        f.answers(Answer::Fails(stands.with_wait_busy(busy().busy())));
+        f.later().await;
+        assert_eq!(f.states(), [OperationState::Waiting]);
+        for why in [cal_core::PROVIDER_BUSY, cal_core::NO_CONNECTION] {
+            f.answers(Answer::Fails(Error::created_may_stand(why, false, None)));
+            f.later().await;
+            assert_eq!(f.states(), [OperationState::Waiting], "{why}");
+        }
+        f.answers(Answer::Fails(Error::Network("reset".into())));
+        f.later().await;
+        assert_eq!(f.states(), [OperationState::Waiting]);
+    }
+    f.later().await;
+    assert_eq!(f.states(), [OperationState::Landed]);
+    assert!(f.is_whole("Yoga"));
+}
+
+/// While its provider names no time, it waits twice as long each time.
+#[tokio::test]
+async fn a_series_in_part_waits_longer_each_time() {
+    let f = Fixture::new();
+    f.leaves_half("Yoga").await;
+    let pause = || {
+        let sql = "SELECT not_before_ms - anchored_at_ms FROM write_operations";
+        let read = |c: &Connection| c.query_row(sql, [], |row| row.get::<_, i64>(0));
+        f.store.db.with_conn(read).unwrap()
+    };
+    let first = pause();
+    for times in [2, 4, 8] {
+        let hours_ago = "UPDATE write_operations SET not_before_ms = not_before_ms - 36000000,
+            anchored_at_ms = anchored_at_ms - 36000000";
+        f.store.db.with_conn(|c| c.execute(hours_ago, [])).unwrap();
+        let why = cal_core::NO_CONNECTION;
+        f.answers(Answer::Fails(Error::created_may_stand(why, false, None)));
+        f.operations.run(Run::Due).await;
+        assert_eq!(pause(), first * times);
+    }
+}
+
+/// One that never gets whole is yours after a while. Tried anew it is looked for, and
+/// gone on with.
+#[tokio::test]
+async fn a_series_that_stays_in_part_is_turned_away() {
+    let f = Fixture::new();
+    f.leaves_half("Yoga").await;
+    for _ in 1..GOES_ON {
+        assert_eq!(f.states(), [OperationState::Waiting]);
+        f.stops();
+        f.later().await;
+    }
+    assert_eq!(f.states(), [OperationState::Refused]);
+    let refused = f.listed().remove(0);
+    assert!(refused.unsure);
+    assert_eq!(f.new_ones(), ["Yoga-there"], "as its provider has it");
+    f.diary.asked();
+    f.operations.retry(&refused.id).await.unwrap();
+    let asked = f.diary.asked();
+    assert_eq!(asked[0], "look for Yoga in cal-a");
+    assert!(!asked.iter().any(|asked| asked.starts_with("create")));
+    assert_eq!(f.states(), [OperationState::Landed]);
+    assert!(f.is_whole("Yoga"));
+}
+
+/// So is one of which its provider turns the rest away for good, at once.
+#[tokio::test]
+async fn the_rest_of_a_new_series_can_be_turned_away() {
+    let f = Fixture::new();
+    f.leaves_half("Yoga").await;
+    let refused = Error::left_unfinished(Error::Forbidden("no".into()));
+    f.answers(Answer::Fails(refused));
+    f.later().await;
+    assert_eq!(f.states(), [OperationState::Refused]);
+    assert!(f.listed()[0].unsure);
+    assert_eq!(f.how_many("Yoga"), 1);
+}
+
+/// One deleted elsewhere before it was whole does not come back.
+#[tokio::test]
+async fn a_series_in_part_deleted_elsewhere_stays_gone() {
+    for while_sent in [true, false] {
+        let f = Fixture::new();
+        f.leaves_half("Yoga").await;
+        match while_sent {
+            true => f.answers(Answer::Fails(Error::NotFound("gone".into()))),
+            false => f.diary.rows.lock().unwrap().clear(),
+        }
+        if while_sent {
+            f.later().await;
+            assert_eq!(f.states(), [OperationState::Waiting], "it is read first");
+            f.diary.rows.lock().unwrap().clear();
+        }
+        let asked = f.later().await;
+        assert!(!asked.iter().any(|asked| asked.starts_with("create")));
+        assert_eq!(f.new_ones(), NOTHING);
+        assert_eq!(f.how_many("Yoga"), 0);
+        assert_eq!(f.states(), [OperationState::Landed]);
+    }
+}
+
+/// What you change or delete meanwhile comes behind it, whether its provider answered or
+/// was out of reach.
+#[tokio::test]
+async fn a_series_in_part_is_changed_and_deleted_once_it_is_whole() {
+    for offline in [true, false] {
+        for deleted in [true, false] {
+            let f = Fixture::new();
+            let name = f.leaves_half("Yoga").await;
+            if offline {
+                f.offline();
+                f.later().await;
+            }
+            if deleted {
+                f.deletes(&name).await.unwrap();
+                f.later().await;
+                f.later().await;
+                assert_eq!((f.how_many("Yoga"), f.new_ones().len()), (0, 0));
+                continue;
+            }
+            f.saves(&name, title("Pilates")).await.unwrap();
+            assert_eq!(f.listed().len(), 2);
+            f.later().await;
+            f.later().await;
+            assert_eq!(f.new_ones(), ["Yoga-there"]);
+            let there = f.diary.row("Yoga-there").unwrap();
+            assert_eq!(there.title, "Pilates");
+            assert_eq!(there.recurrence, weekly(&["19T12:00"]));
+        }
+    }
+}
+
+/// Turned away and tried anew after somebody deleted it, it does not come back either.
+#[tokio::test]
+async fn a_series_seen_in_part_is_not_made_anew() {
+    let f = Fixture::new();
+    f.leaves_half("Yoga").await;
+    for _ in 1..GOES_ON {
+        f.stops();
+        f.later().await;
+    }
+    let refused = f.listed().remove(0);
+    f.diary.rows.lock().unwrap().clear();
+    f.diary.asked();
+    f.operations.retry(&refused.id).await.unwrap();
+    let asked = f.diary.asked();
+    assert!(!asked.iter().any(|asked| asked.starts_with("create")));
+    assert_eq!(f.how_many("Yoga"), 0);
+}
+
+/// Before its guests get mail of a series in part you are asked. It is shown once meanwhile,
+/// as it is to be, and gone on with once you agreed.
+#[tokio::test]
+async fn a_meeting_in_part_asks_before_it_is_gone_on_with() {
+    for agrees in [true, false] {
+        let f = Fixture::new();
+        let series = NewEvent {
+            recurrence: new_with_a_gap("Yoga").recurrence,
+            ..new_meeting("Yoga")
+        };
+        let name = f.loses(series, true).await.id;
+        f.later().await;
+        let asks = f.listed().remove(0);
+        assert!(asks.asks_for_mail);
+        assert_eq!(f.new_ones(), std::slice::from_ref(&name));
+        f.diary.asked();
+        assert!(f.operations.decide(&asks.id, agrees).unwrap());
+        let asked = f.later().await;
+        assert!(!asked.iter().any(|asked| asked.starts_with("create")));
+        assert_eq!(f.new_ones(), ["Yoga-there"]);
+        assert_eq!(f.is_whole("Yoga"), agrees);
+    }
+}
+
+/// Discarded it stays at its provider as far as it got.
+#[tokio::test]
+async fn a_series_in_part_can_be_discarded() {
+    let f = Fixture::new();
+    f.leaves_half("Yoga").await;
+    let change = f.listed().remove(0);
+    assert!(change.unsure, "you are told that it may stand");
+    assert!(f.operations.discard(&change.id).unwrap());
+    assert!(f.listed().is_empty());
+    assert_eq!(f.later().await, NOTHING);
+    assert_eq!(f.new_ones(), ["Yoga-there"]);
 }

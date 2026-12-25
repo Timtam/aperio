@@ -532,6 +532,12 @@ time. When it says inviting failed, the series was already there as it should
 be, and only the invitation did not go through, for example because the
 calendar does not accept an address.
 
+A new series with deleted but no changed occurrences Aperio removes only where
+the calendar turns something down for good, or where Google has already told the
+invitees. If only the connection is missing, or the provider is busy, the series
+is left as it is and finished later. Until then it is under
+[Pending changes](/guides/tutorial/03-events/#changes-that-have-not-arrived-yet).
+
 What you can do: try again later; if inviting failed, check the invitees
 first. If it keeps failing, send the log with the report (see below): it names
 the step that failed and why, without any appointment or calendar id.

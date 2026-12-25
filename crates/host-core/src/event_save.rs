@@ -577,8 +577,8 @@ fn own_colours(apart: &[Event]) -> Vec<(String, Colour)> {
 
 /// Create `new` in `calendar`, past the guards. Where its provider cannot take it now it
 /// waits, under a name of Aperio's own: the event as it is shown from here on, which says
-/// so ([`Event::pending`]). One that takes several requests (a series with changed
-/// occurrences) does not: half of it may stand after the first. `may_wait` names who asks
+/// so ([`Event::pending`]). A series with changed occurrences does not
+/// ([`NewEvent::can_wait_to_be_made`]). `may_wait` names who asks
 /// for it: where nobody is there to be told, one that is turned away stays in the list too,
 /// and a request that asked for it before gets no second one. `replaces`:
 /// [`create_in_place_of`].
@@ -599,7 +599,7 @@ async fn create_new(
         }
     }
     let has_provider = account != LOCAL_ID && !operations.is_device_account(account);
-    let may_wait = may_wait.filter(|_| has_provider && new.is_made_in_one());
+    let may_wait = may_wait.filter(|_| has_provider && new.can_wait_to_be_made());
     let Some(Asked { by, .. }) = may_wait else {
         let created = create_in(host, account, calendar, new).await?;
         operations.answered(request, (account, calendar), &created.id);

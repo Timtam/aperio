@@ -166,6 +166,9 @@ fn an_answer_says_what_becomes_of_the_change() {
         let refused = partly(Error::server_refused(403, "no"));
         if kind.is_new() {
             assert_eq!(step_outcome(kind, Err(&refused)), StepOutcome::Unsure);
+            // Unless it had been found, and this was to finish it.
+            let refused = Error::left_unfinished(Error::server_refused(403, "no"));
+            assert_eq!(step_outcome(kind, Err(&refused)), StepOutcome::Refused);
         }
         assert!(!can_wait(kind, &refused));
         assert!(can_wait(kind, &Error::Network("lost".into())));

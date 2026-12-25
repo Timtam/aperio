@@ -541,7 +541,7 @@ fn why_of(err: &EwsError) -> String {
         EwsError::Busy { .. } => "http-429".to_string(),
         EwsError::Soap { code, .. } => format!("ews-{}", bare_code(code)),
         EwsError::Network(_) | EwsError::Unreached(_) | EwsError::NotBuilt(_) => {
-            "network".to_string()
+            cal_core::NO_CONNECTION.to_string()
         }
         // A refusal was a protocol error's text until stage 2-2c, and keeps
         // its word.

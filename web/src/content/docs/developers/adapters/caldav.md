@@ -144,7 +144,9 @@ Apple's well-known endpoints.
   resource's name. A 412 on `If-None-Match: *` then says that the resource is
   there: made by an earlier try of the same creation, or by a copy of the
   request that something on the way sent twice. `created_event_id` asks for
-  that resource by its name.
+  that resource by its name. A series goes up in one request, with its deleted
+  occurrences, so there is never one to finish: a create that names an event of
+  an earlier try (`NewEvent::resumes`) only reads that one.
 - **A create without a clear answer is looked for.** Where none came, the
   server failed (a 5xx) or a 412 says the resource is there, it is asked
   for once (`stands_after_all`): standing, the event was made. Not there, the

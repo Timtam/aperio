@@ -16,7 +16,7 @@ use thiserror::Error;
 
 /// The schema version the current code expects. [`run`] applies every
 /// migration up to and including this one.
-pub const CURRENT_SCHEMA_VERSION: u32 = 65;
+pub const CURRENT_SCHEMA_VERSION: u32 = 66;
 
 #[derive(Debug, Error)]
 pub enum MigrationError {
@@ -291,6 +291,10 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         target: 65,
         sql: include_str!("sql/0065_event_colours_one_spelling.sql"),
+    },
+    Migration {
+        target: 66,
+        sql: include_str!("sql/0066_series_go_on.sql"),
     },
 ];
 

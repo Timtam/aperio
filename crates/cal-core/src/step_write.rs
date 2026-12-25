@@ -154,6 +154,12 @@ pub const INVITATION: &str = "invitation";
 /// [`OUT_OF_TIME`] stays for a slow provider and very many deletions.
 pub const PROVIDER_BUSY: &str = "busy";
 
+/// The reason a step-wise write gives when a request of it got no answer: it
+/// never left, it was cut off, or its answer got lost. No failure of the write
+/// itself, so what waits in the queue goes on trying
+/// ([`crate::Error::waits_for_provider`]).
+pub const NO_CONNECTION: &str = "network";
+
 /// The step a new series that stands unfinished stopped at
 /// ([`crate::Error::left_unfinished`]): writing its deleted and changed
 /// occurrences, or inviting to it, which comes last.

@@ -576,6 +576,12 @@ Zeit viele Anfragen kommen. Sagt sie, das Einladen sei fehlgeschlagen, stand
 die Serie schon richtig da, und nur die Einladung ging nicht durch, etwa weil
 der Kalender eine Adresse nicht annimmt.
 
+Eine neue Serie mit gelöschten, aber ohne geänderte Termine entfernt Aperio nur
+wieder, wenn der Kalender etwas endgültig ablehnt oder Google den Eingeladenen
+schon Bescheid gesagt hat. Fehlt nur die Verbindung oder ist der Anbieter
+ausgelastet, bleibt sie stehen und wird später fertig. Bis dahin steht sie unter
+[Ausstehende Änderungen](/de/guides/tutorial/03-events/#änderungen-die-noch-nicht-angekommen-sind).
+
 Was du tun kannst: Versuche es später noch einmal; ist das Einladen
 fehlgeschlagen, prüfe vorher die Eingeladenen. Scheitert es weiter, schick das
 Protokoll mit der Meldung (siehe unten): Es nennt den Schritt, der gescheitert

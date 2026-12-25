@@ -1017,6 +1017,15 @@ the deletion first and saves after that. If that is not possible right now,
 nothing changes, and Aperio tells you. It is the same if a new time or repeat
 is pending and you then delete this and all following events.
 
+**A new series with deleted occurrences**, one you duplicated for example, is
+created by Exchange, Google and Microsoft 365 as a whole first, and Aperio then
+deletes those occurrences. If that is interrupted, because the connection breaks
+or Aperio is closed, the series stays pending. Aperio shows it the way it will
+be, does not create it a second time, and finishes it later. If it still cannot
+be finished after about an hour of trying, Aperio tells you, and you decide in
+the list. If you discard the change then, the series stays at the provider as
+far as it got.
+
 **Your response to an invitation** waits too, as an entry of its own beside your
 other changes to the event. As it goes to the organizer, Aperio asks you here as
 well before it sends it. If you answer differently before that, only your last
@@ -1033,7 +1042,7 @@ These do not wait. Aperio says at once that they did not work:
   already has it or it is only on this device;
 - moving one occurrence of a series that is only on this device to a calendar at
   a provider;
-- copying a series that is at a provider or has changed or deleted occurrences.
+- copying a series that is at a provider or has changed occurrences.
 
 If something is already pending for the same event or its series, Aperio sends
 that first. If it does not arrive, the new change is not sent either, and Aperio
