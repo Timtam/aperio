@@ -669,8 +669,26 @@ pub struct NewEvent {
     /// [`CalendarFeature::created_event_id`](crate::CalendarFeature::created_event_id)
     /// can say whether it stands. `None` where nobody asks later: the adapter draws one
     /// for itself where it needs one.
+    ///
+    /// A key also says that an adapter which writes the event in steps may stop halfway:
+    /// it leaves what stands, answers
+    /// [`Error::created_may_stand`](crate::Error::created_may_stand), and the host comes back
+    /// with [`resumes`](Self::resumes). Without one it takes the event back, as nobody would
+    /// finish it. Once it was taken back
+    /// ([`Error::deletions_not_kept`](crate::Error::deletions_not_kept)) the key is used up:
+    /// a provider may know the deleted event by it, so another try needs a new one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
+    /// The provider's id of the event an earlier try under the same key made and did not
+    /// finish ([`CalendarFeature::created_event_id`](crate::CalendarFeature::created_event_id)
+    /// tells it where the answer was lost). The adapter then creates nothing: it reads that
+    /// event, makes what is still missing of the deleted and changed occurrences, and invites
+    /// whom it has not invited. What is already done is no error and is not undone, and the
+    /// event is never deleted. Stopped once more, it answers as the first try did, or
+    /// [`Error::left_unfinished`](crate::Error::left_unfinished) where the provider turned a
+    /// step down for good. `NotFound` where it no longer stands. `None` for a first try.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resumes: Option<String>,
 }
 
 impl NewEvent {

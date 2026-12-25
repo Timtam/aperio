@@ -117,6 +117,11 @@ pub enum GoogleError {
         answer: Option<cal_core::Busy>,
     },
 
+    /// A new series stands as far as its steps got, for the same creation to
+    /// bring to its end ([`cal_core::Error::left_unfinished`]).
+    #[error(transparent)]
+    Unfinished(cal_core::Error),
+
     /// A save of several requests failed after an earlier one had landed
     /// (decision 277): the change stands in part. `step` names the request
     /// that failed, a word for the log; `cause` is why. Mapped to a leftover,

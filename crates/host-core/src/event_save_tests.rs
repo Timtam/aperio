@@ -594,23 +594,24 @@ async fn a_spoken_event_of_an_own_calendar_is_created_once() {
     assert_eq!(store.told().await.len(), 1);
 }
 
-/// Each new event goes to its provider under a key of its own, whatever key it came with.
+/// A creation sent once names no key and takes up no unfinished one, whatever it came
+/// with: with a key, a provider may leave a series half made for the next try.
 #[tokio::test]
-async fn a_new_event_has_a_key_of_its_own() {
+async fn a_creation_nobody_sends_again_names_no_key() {
     let (store, provider) = served_by(Provider::default());
     for key in [None, Some("a copied one".to_string())] {
         let event = NewEvent {
+            resumes: key.clone(),
             key,
             ..new_event("Theirs")
         };
         create(&store, "cal-a", event).await.unwrap();
     }
     let made = provider.made.lock().unwrap();
-    let keys: Vec<uuid::Uuid> = made
+    assert_eq!(made.len(), 2);
+    assert!(made
         .iter()
-        .map(|new| new.key.as_ref().unwrap().parse().unwrap())
-        .collect();
-    assert_ne!(keys[0], keys[1]);
+        .all(|new| new.key.is_none() && new.resumes.is_none()));
 }
 
 /// What a new event may bring along. The organizer is no guest of their own meeting,

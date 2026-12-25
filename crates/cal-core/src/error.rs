@@ -243,9 +243,11 @@ impl Error {
     }
 
     /// A new series that could neither be completed nor deleted again, so it
-    /// may stand (decisions 203, 210): [`crate::WriteLeftover::CreatedMayStand`]
-    /// as a network error, the one kind that says "this may have landed",
-    /// with what [`Self::deletions_not_kept`] carries.
+    /// may stand (decisions 203, 210), or that was left as far as it got
+    /// because the host sends the creation again ([`crate::NewEvent::key`]):
+    /// [`crate::WriteLeftover::CreatedMayStand`] as a network error, the one
+    /// kind that says "this may have landed", with what
+    /// [`Self::deletions_not_kept`] carries.
     pub fn created_may_stand(why: &str, invited: bool, wait: Option<std::time::Duration>) -> Self {
         Self::from(crate::WriteError {
             leftover: Some(crate::WriteLeftover::CreatedMayStand),
@@ -254,6 +256,13 @@ impl Error {
             wait_ms: wait.and_then(crate::write_error::wait_ms_of),
             ..crate::WriteError::new(crate::ErrorClass::Network, "")
         })
+    }
+
+    /// A series an earlier try left unfinished ([`crate::NewEvent::resumes`])
+    /// and this one cannot finish either: the provider turned a step down for
+    /// good. A save that stands in part, stopped by `cause`.
+    pub fn left_unfinished(cause: Self) -> Self {
+        cause.after_landed(crate::step_write::OCCURRENCES_STEP)
     }
 
     /// Why the last look at a new series that stands brought no answer

@@ -31,13 +31,14 @@ use reqwest::Method;
 use serde::Deserialize;
 use series_steps::{
     Adjustments, Answer, Cause, Failure, NoAnswer, NotKept, Occurrence, Pacing, Page, Provider,
-    Request, Run, Slot,
+    Request, Run, Slot, Stopped,
 };
 
 use crate::api::{answer_error, throttled, urlencoding, ApiState};
 use crate::error::{GraphError, GraphResult};
 use crate::mapping::{
     bare_series_body, invitation_body, map_event, new_event_body, EventEntry, GraphDateTime,
+    GraphEmailAddressRead,
 };
 
 /// How the adapter sends its requests. [`ApiState`] sends them to Graph; the
@@ -65,8 +66,10 @@ impl Mailbox for ApiState {
 
 /// Create `event`. A series with `adjustments` as Graph can: bare, then each
 /// deletion made, then the invitation; see the module documentation. Any other
-/// event is one request, its invitees with it. `transaction` names this create
-/// to Graph; it, `device`, `budget` and `pacing` are seams for the tests
+/// event is one request, its invitees with it. A series an earlier try left
+/// unfinished ([`NewEvent::resumes`]) is not created again: it is read, and the
+/// steps make what is missing. `transaction` names this create to Graph; it,
+/// `device`, `budget` and `pacing` are seams for the tests
 /// ([`crate::api::create_event`] passes the event's key, the device's clock,
 /// [`NewEvent::settle_budget`] and [`Pacing::DOUBLING`]).
 #[allow(clippy::too_many_arguments)]
@@ -85,29 +88,34 @@ where
     D: TimeZone + Sync,
 {
     // Built before anything is sent: a rule Graph cannot store is refused here.
-    let at_once = adjustments.is_empty();
+    let at_once = adjustments.is_empty() && event.resumes.is_none();
     let body = if at_once {
         new_event_body(&event, &transaction, device)?
     } else {
         bare_series_body(&event, &transaction, device)?
     };
     let body = serde_json::to_value(body)?;
+    let invitation = invitation_body(&event);
     let graph = Graph {
         mailbox,
         calendar_id,
         start: event.start,
         all_day: event.all_day,
         transaction,
-        invitation: invitation_body(&event),
+        invitation,
     };
     let mut run = Run::new(&graph, &event, adjustments, budget, pacing);
     if at_once {
         return graph.create_at_once(body, &mut run, pacing).await;
     }
-    let mut created = graph.create(body, &mut run, pacing).await?;
+    let entry = match &event.resumes {
+        Some(id) => graph.standing(id, &mut run).await?,
+        None => graph.create(body, &mut run, pacing).await?,
+    };
+    let mut created = graph.as_asked(entry, &mut run).await?;
     let last_look_error = match run.complete().await {
         Ok(last_look_error) => last_look_error,
-        Err(failure) => return Err(run.take_back(failure).await.into()),
+        Err(failure) => return Err(run.stop(failure).await.into()),
     };
     run.log_success();
     // The steps changed the series after Graph answered the create: what it
@@ -135,6 +143,15 @@ where
     }
     created.last_look_error = last_look_error;
     Ok(created)
+}
+
+impl From<Stopped> for GraphError {
+    fn from(stopped: Stopped) -> Self {
+        match stopped {
+            Stopped::NotKept(told) => told.into(),
+            Stopped::Unfinished(why) => GraphError::Unfinished(why),
+        }
+    }
 }
 
 impl From<NotKept> for GraphError {
@@ -286,19 +303,38 @@ impl<M: Mailbox + Sync> Graph<'_, M> {
             .ok_or_else(|| GraphError::Protocol("create returned cancelled event".into()))
     }
 
+    /// The series an earlier try left unfinished, as it stands. Where it cannot
+    /// be read, nothing is written and that error says why; one somebody
+    /// deleted since is not found.
+    async fn standing(&self, id: &str, run: &mut Run<'_, Self>) -> GraphResult<Box<EventEntry>> {
+        run.note_request();
+        let answer = self
+            .mailbox
+            .send(Method::GET, self.event_path(id), None)
+            .await?;
+        if !answer.is_success() {
+            return Err(error_of(&answer));
+        }
+        let entry: EventEntry = serde_json::from_str(&answer.body)?;
+        run.found_again(invited(&entry));
+        Ok(Box::new(entry))
+    }
+
     /// The create of a series whose steps follow, never cut short by the clock
     /// (226). Turned down whole, it is that error. One that may have been made is
     /// sent once more, word for word: the transaction it names makes no second
     /// series of it. Where that tells nothing either, or a server error asks for
     /// a longer wait than the run sits out, the series is looked for, and where
     /// it cannot be found it may stand. A create asked to slow down made nothing
-    /// and is sent again after a wait, a few times.
+    /// and is sent again after a wait, a few times. Only a first request whose
+    /// answer says so made the series; Graph may answer a repeat the same way,
+    /// so guests in it, whom a create never names, tell an earlier try's.
     async fn create(
         &self,
         body: serde_json::Value,
         run: &mut Run<'_, Self>,
         pacing: Pacing,
-    ) -> GraphResult<Event> {
+    ) -> GraphResult<Box<EventEntry>> {
         // Whether an earlier request may have made the series: nothing a later
         // one is refused for says that none stands.
         let mut may_stand = false;
@@ -309,6 +345,7 @@ impl<M: Mailbox + Sync> Graph<'_, M> {
                 .send(Method::POST, self.calendar_path(), Some(body.clone()))
                 .await;
             match self.told(answer) {
+                Told::Made(entry) if !may_stand && !invited(&entry) => return Ok(entry),
                 Told::Made(entry) => break Some(entry),
                 Told::Known(id) => break self.look_for(id, None, run, pacing).await,
                 Told::Busy(answer) => {
@@ -341,19 +378,24 @@ impl<M: Mailbox + Sync> Graph<'_, M> {
                 }
             }
         };
-        let Some(entry) = entry else {
-            return Err(run.create_lost().into());
-        };
+        let entry = entry.ok_or_else(|| GraphError::from(run.create_lost()))?;
+        run.found_again(invited(&entry));
+        Ok(entry)
+    }
+
+    /// The series the steps write into, where it is one.
+    async fn as_asked(
+        &self,
+        entry: Box<EventEntry>,
+        run: &mut Run<'_, Self>,
+    ) -> GraphResult<Event> {
         run.confirm(&entry.id);
         let repeats = entry.recurrence.is_some();
         match map_event(*entry, self.calendar_id) {
             Ok(Some(created)) if repeats => Ok(created),
-            // Not a series, or not readable: it stands, so it is taken back
-            // like any step that failed.
-            _ => Err(run
-                .take_back(Failure::new("create", "control"))
-                .await
-                .into()),
+            // Not a series, or not readable: it stands, so it ends like any
+            // whose step failed.
+            _ => Err(run.stop(Failure::new("create", "control")).await.into()),
         }
     }
 
@@ -764,9 +806,31 @@ fn no_answer(err: &GraphError) -> NoAnswer {
             // backs off by its own clock.
             retry_after.filter(|wait| !wait.is_zero()),
         ),
+        GraphError::Http { status: 401, .. } => Cause::SignedOut,
         _ => Cause::Failed,
     };
     NoAnswer { cause, why }
+}
+
+/// Whether anybody was invited to the series `entry`. No create names a guest,
+/// so whoever stands in it was put there by an invitation. Which address Graph
+/// shows for a guest is its own affair, so none is compared with those that
+/// were asked for. The organizer, whom Graph may list too, tells nothing.
+fn invited(entry: &EventEntry) -> bool {
+    fn address(row: Option<&GraphEmailAddressRead>) -> Option<&str> {
+        row.and_then(|email| email.address.as_deref())
+    }
+    let organizer = entry
+        .organizer
+        .as_ref()
+        .and_then(|one| address(one.email_address.as_ref()));
+    entry.attendees.iter().any(|row| {
+        let answer = row.status.as_ref().and_then(|s| s.response.as_deref());
+        let own = address(row.email_address.as_ref())
+            .zip(organizer)
+            .is_some_and(|(row, organizer)| cal_core::attendee::same_address(row, organizer));
+        answer != Some("organizer") && !own
+    })
 }
 
 /// A create turned down, as the error every other write of the adapter makes
@@ -778,7 +842,7 @@ fn error_of(answer: &Answer) -> GraphError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cal_core::EventRecurrence;
+    use cal_core::{Error, ErrorClass, EventRecurrence};
     use std::collections::HashMap;
     use std::sync::Mutex;
     use tokio::time::Instant;
@@ -913,6 +977,16 @@ mod tests {
         fn with(self, change: impl FnOnce(&mut State)) -> Self {
             change(&mut self.state.lock().unwrap());
             self
+        }
+
+        /// The same mailbox as a later try finds it, with these faults: what
+        /// it holds and the mails it sent, no request yet.
+        fn later(self, faults: Vec<(Kind, usize, Fault)>) -> Self {
+            let was = self.state.into_inner().unwrap();
+            Self::new(self.shape, faults).with(|state| {
+                state.series = was.series;
+                state.mails = was.mails;
+            })
         }
 
         fn requests(&self, kind: Kind) -> Vec<(String, Option<serde_json::Value>)> {
@@ -1350,10 +1424,43 @@ mod tests {
             organized_elsewhere: false,
             uid_to_keep: None,
             key: None,
+            resumes: None,
             keeps_invitation: false,
             invites_by_file: false,
             changed_occurrences: Vec::new(),
         }
+    }
+
+    /// `event` as a caller asks for it that sends the same creation again
+    /// until it is through.
+    fn sent_again(event: NewEvent) -> NewEvent {
+        NewEvent {
+            key: Some("0123456789abcdef".into()),
+            ..event
+        }
+    }
+
+    /// `event` whose series an earlier try made and left unfinished.
+    fn resumed(event: NewEvent) -> NewEvent {
+        NewEvent {
+            resumes: Some("series0".into()),
+            ..sent_again(event)
+        }
+    }
+
+    /// What the host hears of a series left for the next try.
+    fn unfinished(result: GraphResult<Event>) -> Error {
+        let why = crate::core_error(result.expect_err("expected an unfinished series"));
+        assert_eq!(why.landed(), cal_core::Landed::Maybe, "{why:?}");
+        why
+    }
+
+    /// What the host hears of a series no try can finish.
+    fn given_up(result: GraphResult<Event>) -> cal_core::WriteError {
+        let why = crate::core_error(result.expect_err("expected a refused step"));
+        assert_eq!(why.partly_saved_step(), Some(cal_core::OCCURRENCES_STEP));
+        let facts = why.facts().expect("facts");
+        *facts.cause.clone().expect("a cause")
     }
 
     const NOW: &str = "2026-10-18T10:00:00Z";
@@ -2408,5 +2515,343 @@ mod tests {
             }
             Err(err) => assert!(standing.is_empty(), "{label}: {err:?}"),
         }
+    }
+
+    // ── a creation sent again until it is through ───────────────────────
+
+    /// A step Graph does not get to leaves the series as far as it got, with
+    /// nobody told; the next try makes what is missing and invites once.
+    #[tokio::test]
+    async fn a_busy_step_leaves_the_series_and_the_next_try_ends_it() {
+        let shape = mondays();
+        let event = || series(vec![slot_at(&shape, 1), slot_at(&shape, 3)], true);
+        let long = Some(Duration::from_secs(600));
+        let fake = Fake::new(shape.clone(), vec![(DeleteOne, 1, Fault::Busy(long))]);
+        let why = unfinished(run(&fake, sent_again(event())).await);
+        assert!(why.wait_busy().is_some(), "{why:?}");
+        let wait = why.provider_wait().expect("a wait");
+        assert!(wait > Duration::from_secs(590), "{wait:?}");
+        assert_eq!(fake.deleted_slots(), [shape[1]]);
+        assert!(fake.mails().is_empty());
+
+        let fake = fake.later(vec![]);
+        let created = run(&fake, resumed(event())).await.unwrap();
+        assert_eq!(created.id, "series0");
+        let exceptions = created.recurrence.unwrap().exceptions;
+        assert_eq!(exceptions, [slot_at(&shape, 1), slot_at(&shape, 3)]);
+        assert_eq!(fake.deleted_slots(), [shape[1], shape[3]]);
+        assert_eq!(fake.requests(DeleteOne).len(), 1);
+        assert!(fake.requests(Create).is_empty());
+        assert_eq!(fake.mails(), ["invitation"]);
+    }
+
+    /// Nobody sends a creation without a key again: its series is taken back.
+    /// So is one Graph turns down for good.
+    #[tokio::test]
+    async fn a_series_nobody_ends_is_taken_back() {
+        let shape = mondays();
+        let event = || series(vec![slot_at(&shape, 1)], true);
+        let long = Fault::Busy(Some(Duration::from_secs(600)));
+        for (event, fault) in [(event(), long), (sent_again(event()), Fault::Http(403))] {
+            let fake = Fake::new(shape.clone(), vec![(DeleteOne, 0, fault)]);
+            let (undone, _, invited) = not_kept(run(&fake, event).await);
+            assert!(undone && !invited);
+            assert!(fake.standing().is_empty());
+            assert!(fake.mails().is_empty());
+        }
+    }
+
+    /// Whether an invitation nobody answered went out is read from the series
+    /// by the next try: the guests stand in it, or they are invited now.
+    #[tokio::test]
+    async fn an_invitation_nobody_answered_goes_out_once() {
+        let shape = mondays();
+        let event = || series(vec![slot_at(&shape, 1)], true);
+        for (fault, sent_now) in [(Fault::LostAfter, 0), (Fault::LostBefore, 1)] {
+            let label = format!("{fault:?}");
+            let fake = Fake::new(shape.clone(), vec![(Invite, 0, fault)]);
+            unfinished(run(&fake, sent_again(event())).await);
+            assert_eq!(fake.standing().len(), 1, "{label}");
+            let fake = fake.later(vec![]);
+            run(&fake, resumed(event())).await.unwrap();
+            assert_eq!(fake.requests(Invite).len(), sent_now, "{label}");
+            assert_eq!(fake.mails(), ["invitation"], "{label}");
+            assert_eq!(fake.deleted_slots(), [shape[1]], "{label}");
+        }
+    }
+
+    /// Who was invited is read from the rows Graph shows, whatever address it
+    /// shows them under: one written with an alias may stand there with the
+    /// account's main address. The organizer's own row says nothing.
+    #[test]
+    fn whoever_stands_in_the_series_was_invited_but_for_its_organizer() {
+        let row = |address: &str, response: &str| {
+            serde_json::json!({
+                "emailAddress": { "address": address },
+                "status": { "response": response },
+            })
+        };
+        let me = || row("me@example.com", "organizer");
+        for (rows, expected) in [
+            (vec![], false),
+            (vec![me()], false),
+            (vec![row("Me@Example.com", "none")], false),
+            (vec![row("lea.main@example.com", "none")], true),
+            (vec![me(), row("lea@example.com", "accepted")], true),
+        ] {
+            let time = serde_json::json!({
+                "dateTime": "2026-11-02T09:00:00.0000000",
+                "timeZone": "UTC",
+            });
+            let entry = serde_json::from_value(serde_json::json!({
+                "id": "series0",
+                "start": time,
+                "end": time,
+                "organizer": { "emailAddress": { "address": "me@example.com" } },
+                "attendees": rows,
+            }))
+            .unwrap();
+            assert_eq!(invited(&entry), expected, "{entry:?}");
+        }
+    }
+
+    /// Once the invitation is out, a series somebody will send again is not
+    /// taken back for what may pass: a last look that keeps showing the deleted
+    /// occurrences may only lag behind. Where it is right and they came back
+    /// with the invitation, the next try deletes them, which the guests hear
+    /// of. Nobody is invited twice.
+    #[tokio::test]
+    async fn a_series_everyone_was_invited_to_is_brought_to_its_end() {
+        let shape = mondays();
+        let event = || series(vec![slot_at(&shape, 1), slot_at(&shape, 3)], true);
+        let clean = Fake::new(shape.clone(), vec![]);
+        run(&clean, event()).await.unwrap();
+        let last_look = clean.requests(List).len() - 1;
+        let stale = (last_look..500).map(|nth| (List, nth, Fault::StaleList));
+        let lags: (Vec<_>, &[&str]) = (stale.collect(), &[]);
+        let restored = (vec![(Invite, 0, Fault::Restores)], &["cancellation"; 2][..]);
+        for (faults, told) in [lags, restored] {
+            let label = format!("{:?}", faults[0]);
+            let fake = Fake::new(shape.clone(), faults);
+            unfinished(run(&fake, sent_again(event())).await);
+            assert!(fake.requests(DeleteSeries).is_empty(), "{label}");
+            let fake = fake.later(vec![]);
+            run(&fake, resumed(event())).await.expect(&label);
+            assert_eq!(fake.mails(), [&["invitation"], told].concat(), "{label}");
+            assert_eq!(fake.deleted_slots(), [shape[1], shape[3]], "{label}");
+        }
+    }
+
+    /// Tries can lie weeks apart. A series whose deletions all lie in the
+    /// past by then still has its guests to invite.
+    #[tokio::test]
+    async fn a_series_ended_late_still_invites_its_guests() {
+        let shape = mondays();
+        let event = || series(vec![slot_at(&shape, 0)], true);
+        let fake = Fake::new(shape.clone(), vec![(Invite, 0, Fault::Unreached)]);
+        unfinished(run(&fake, sent_again(event())).await);
+        assert!(fake.mails().is_empty());
+        let fake = fake.later(vec![]);
+        let event = resumed(event());
+        let adjustments = Adjustments::from_today(&event, at("2026-11-20T10:00:00Z"), &Utc);
+        assert!(adjustments.is_empty());
+        create(
+            &fake,
+            "cal@example.com",
+            event,
+            &adjustments,
+            &Utc,
+            budget(),
+            pace(),
+            TRANSACTION.to_string(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(fake.mails(), ["invitation"]);
+        assert_eq!(fake.deleted_slots(), [shape[0]]);
+        assert!(fake.requests(Create).is_empty());
+    }
+
+    /// Deleted by somebody since, or not to be read: nothing is written, and
+    /// which of the two is said.
+    #[tokio::test]
+    async fn a_series_gone_or_unread_since_is_not_written_into() {
+        let shape = mondays();
+        let event = || series(vec![slot_at(&shape, 1)], true);
+        let left = || async {
+            let fake = Fake::new(shape.clone(), vec![(DeleteOne, 0, Fault::Unreached)]);
+            unfinished(run(&fake, sent_again(event())).await);
+            fake
+        };
+        let fake = left().await.later(vec![]).with(|state| {
+            state.series[0].deleted = true;
+        });
+        let err = crate::core_error(run(&fake, resumed(event())).await.unwrap_err());
+        assert_eq!(err.class(), ErrorClass::NotFound, "{err:?}");
+        assert_eq!(fake.kinds(), [GetSeries]);
+
+        let fake = left().await.later(vec![(GetSeries, 0, Fault::Unreached)]);
+        let err = crate::core_error(run(&fake, resumed(event())).await.unwrap_err());
+        assert_eq!(err.class(), ErrorClass::Unreached, "{err:?}");
+        assert_eq!(fake.kinds(), [GetSeries]);
+    }
+
+    /// What Graph turns down for good in a series an earlier try made stays
+    /// undone: nothing takes the series back, and the refusal is said.
+    #[tokio::test]
+    async fn a_step_turned_down_for_good_leaves_a_series_made_before() {
+        let shape = mondays();
+        let event = || series(vec![slot_at(&shape, 1)], true);
+        let fake = Fake::new(shape.clone(), vec![(DeleteOne, 0, Fault::Unreached)]);
+        unfinished(run(&fake, sent_again(event())).await);
+        let refused = |nth| (DeleteOne, nth, Fault::Http(400));
+        let fake = fake.later((0..9).map(refused).collect());
+        let why = given_up(run(&fake, resumed(event())).await);
+        assert_eq!(why.refusal, Some(cal_core::WriteRefusal::ServerRefused));
+        assert_eq!(fake.standing().len(), 1);
+        assert!(fake.requests(DeleteSeries).is_empty());
+        assert!(fake.mails().is_empty());
+    }
+
+    /// The same creation sent once more meets the series the first try made,
+    /// however Graph says so: its own, with what was done to it so far.
+    #[tokio::test]
+    async fn a_creation_sent_twice_goes_on_where_the_first_try_stopped() {
+        for repeat in [Repeat::Named, Repeat::Unnamed, Repeat::Same] {
+            let shape = mondays();
+            let wanted = vec![slot_at(&shape, 1), slot_at(&shape, 3)];
+            let event = || sent_again(series(wanted.clone(), true));
+            let fake = Fake::new(shape.clone(), vec![(DeleteOne, 1, Fault::Unreached)]);
+            unfinished(run(&fake, event()).await);
+            let fake = fake.later(vec![]).with(|state| state.repeat = repeat);
+            let created = run(&fake, event()).await.unwrap();
+            assert_eq!(created.recurrence.unwrap().exceptions, wanted, "{repeat:?}");
+            assert_eq!(fake.standing().len(), 1, "{repeat:?}");
+            assert_eq!(fake.deleted_slots(), [shape[1], shape[3]], "{repeat:?}");
+            assert_eq!(fake.mails(), ["invitation"], "{repeat:?}");
+        }
+    }
+
+    /// A server that fails twice at the same deletion may be well later.
+    #[tokio::test]
+    async fn a_deletion_the_server_fails_at_twice_is_left_for_the_next_try() {
+        let shape = mondays();
+        let event = || series(vec![slot_at(&shape, 1)], true);
+        let failing = (0..2).map(|nth| (DeleteOne, nth, Fault::Http(500)));
+        let fake = Fake::new(shape.clone(), failing.collect());
+        unfinished(run(&fake, sent_again(event())).await);
+        assert_eq!(fake.requests(DeleteOne).len(), 2);
+        let fake = fake.later(vec![]);
+        run(&fake, resumed(event())).await.unwrap();
+        assert_eq!(fake.deleted_slots(), [shape[1]]);
+    }
+
+    /// Whatever goes wrong with a request of either of two tries, a series
+    /// left unfinished stands, and a try without a fault brings it to its
+    /// end: made once, invited to once, never deleted.
+    #[tokio::test]
+    async fn every_fault_leaves_a_series_the_next_try_ends() {
+        let faults = [
+            Fault::Busy(None),
+            Fault::Busy(Some(Duration::from_secs(60))),
+            Fault::Http(403),
+            Fault::Http(404),
+            Fault::Http(500),
+            Fault::DoneBut(502),
+            Fault::LostAfter,
+            Fault::LostBefore,
+            Fault::Unreached,
+            Fault::Pretend,
+            Fault::Garbled,
+            Fault::StaleList,
+            Fault::EmptyList,
+            Fault::RefreshRefused,
+            Fault::HttpAfter(503, Duration::from_secs(60)),
+        ];
+        let kinds = [Create, Search, List, DeleteOne, GetOne, Invite, GetSeries];
+        let single: Vec<(Kind, usize, Fault)> = kinds
+            .into_iter()
+            .flat_map(|kind| (0..3).map(move |nth| (kind, nth)))
+            .flat_map(|(kind, nth)| faults.iter().map(move |f| (kind, nth, f.clone())))
+            .collect();
+        // What the next try meets on top: one fault of each sort.
+        let then: Vec<_> = single
+            .iter()
+            .filter(|(_, nth, fault)| {
+                *nth < 2
+                    && matches!(
+                        fault,
+                        Fault::Busy(Some(_))
+                            | Fault::Http(403)
+                            | Fault::LostAfter
+                            | Fault::LostBefore
+                            | Fault::StaleList
+                    )
+            })
+            .collect();
+        let mut going = tokio::task::JoinSet::new();
+        let mut left = 0;
+        let mut count = |ended: Result<usize, tokio::task::JoinError>| left += ended.unwrap();
+        for first in &single {
+            for &second in &then {
+                if going.len() == 256 {
+                    count(going.join_next().await.unwrap());
+                }
+                going.spawn(is_ended_in_the_end(first.clone(), second.clone()));
+            }
+        }
+        while let Some(ended) = going.join_next().await {
+            count(ended);
+        }
+        assert!(left > 500, "{left}");
+    }
+
+    /// One case of it, and how many tries left the series unfinished.
+    async fn is_ended_in_the_end(
+        first: (Kind, usize, Fault),
+        second: (Kind, usize, Fault),
+    ) -> usize {
+        let label = format!("{first:?}, then {second:?}");
+        let shape = mondays();
+        let event = || series(vec![slot_at(&shape, 1), slot_at(&shape, 3)], true);
+        let may_pass = matches!(
+            first.2,
+            Fault::Busy(_)
+                | Fault::Http(500)
+                | Fault::DoneBut(_)
+                | Fault::HttpAfter(..)
+                | Fault::LostAfter
+                | Fault::LostBefore
+                | Fault::Unreached
+                | Fault::Garbled
+                | Fault::StaleList
+                | Fault::RefreshRefused
+        );
+        let fake = Fake::new(shape.clone(), vec![first]);
+        let answer = run(&fake, sent_again(event())).await;
+        let taken_back = !fake.requests(DeleteSeries).is_empty();
+        assert!(!(taken_back && may_pass), "{label}: {answer:?}");
+        match answer {
+            // Left as it got, not one whose take-back failed.
+            Err(GraphError::NotKept { undone: false, .. })
+                if fake.requests(DeleteSeries).is_empty() => {}
+            _ => return 0,
+        }
+        if fake.standing().is_empty() {
+            return 0; // The create itself went astray.
+        }
+        let mut left = 1;
+        let mut fake = fake.later(vec![second]);
+        if run(&fake, resumed(event())).await.is_err() {
+            assert!(fake.requests(DeleteSeries).is_empty(), "{label}");
+            left += 1;
+            fake = fake.later(vec![]);
+            run(&fake, resumed(event())).await.expect(&label);
+        }
+        assert!(fake.requests(Create).is_empty(), "{label}");
+        assert!(fake.requests(DeleteSeries).is_empty(), "{label}");
+        assert_eq!(fake.deleted_slots(), [shape[1], shape[3]], "{label}");
+        assert_eq!(fake.mails(), ["invitation"], "{label}");
+        left
     }
 }

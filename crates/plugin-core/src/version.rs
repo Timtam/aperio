@@ -118,7 +118,8 @@ use crate::error::{PluginError, PluginResult};
 ///   creation, and the calendar vtable the slot `created_event_id`, which
 ///   finds an event by it (stage 7-4). A plugin built from 7 before them
 ///   still loads: it creates as before, and an event whose answer got lost
-///   is not looked for by its key.
+///   is not looked for by its key. The event gained `resumes` with it (stage
+///   9-1): the event an earlier try under that key made and did not finish.
 ///
 ///   Named exports (`aperio_plugin_set_host_channel`,
 ///   `aperio_plugin_strings`) never move this number: the host looks them

@@ -1575,6 +1575,7 @@ mod tests {
             send_invitations: false,
             uid_to_keep: None,
             key: None,
+            resumes: None,
             keeps_invitation: false,
             invites_by_file: false,
             changed_occurrences: Vec::new(),

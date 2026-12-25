@@ -141,11 +141,12 @@ Apple's well-known endpoints.
   composite `{href}|{uid}`. The server's own `no-uid-conflict` (RFC 4791, 403
   or 409) says the same. Each is refused as `uid-taken`.
 - **A new event's key is its UID.** `NewEvent::key` becomes the `UID` and the
-  resource's name, so a 412 on `If-None-Match: *` means that an earlier try of
-  the same creation made the event. Without a key a 412 is an error.
-  `created_event_id` asks for that resource by its name.
+  resource's name. A 412 on `If-None-Match: *` then says that the resource is
+  there: made by an earlier try of the same creation, or by a copy of the
+  request that something on the way sent twice. `created_event_id` asks for
+  that resource by its name.
 - **A create without a clear answer is looked for.** Where none came, the
-  server failed (a 5xx) or a 412 names an earlier try, the resource is asked
+  server failed (a 5xx) or a 412 says the resource is there, it is asked
   for once (`stands_after_all`): standing, the event was made. Not there, the
   create ends as what went wrong. Only for a resource Aperio named itself.
 - **Subtasks ride `RELATED-TO`.** A VTODO's parameter-less `RELATED-TO`

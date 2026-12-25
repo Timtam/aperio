@@ -201,7 +201,7 @@ or Google answers 409, the event is read back by that id and never sent again;
 not found, the create ends as what went wrong. `created_event_id` reads the
 event by the id; one deleted since still answers as cancelled and counts as
 made, and so does a series Aperio took back itself. An event keeps its id for
-good, so every creation has a key of its own.
+good, so a creation that was taken back needs a new key.
 
 ## A new series keeps its deleted and changed occurrences
 
@@ -300,6 +300,20 @@ reaches through `series_steps::Provider`:
   stand, saying where the invitees may have heard of it (`invited` in its
   text). With notify on they may also have got a cancellation for
   each occurrence cancelled before.
+- A series whose creation has a key (`NewEvent::key`) and invited nobody is
+  not deleted again for something that may pass: Google busy, no time left, a
+  5xx, a lost answer. It stays as far as it got, as `created-may-stand` with
+  the wait Google named. The next try names it (`NewEvent::resumes`): the
+  series is read instead of created, its deleted occurrences count as done, a
+  changed occurrence is written once more, and the check at the end is the
+  same. It is never deleted, and a step Google turns down for good is told as
+  partly saved (`occurrences`). Google leaves out the deleted occurrences of
+  some listings, so where the rule makes several occurrences a day, only the
+  one starting exactly at the slot counts on a resume: the one an hour off
+  could be the neighbour of an occurrence already deleted. Where the create
+  mailed the invitees, the series is taken back, as they would see the deleted
+  occurrences until the next try. Not where the create brought no clear answer:
+  the series found then may be an earlier try's, and stays.
 - On `series_steps::write`, with `provider="google"` and never with an id:
   one INFO line per skipped slot; on success one INFO line with the counts,
   the time and every slot; on failure one WARN with the counts, the time,

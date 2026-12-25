@@ -159,12 +159,12 @@ pub fn with_until(rrule: &str, value: &str) -> String {
         .join(";")
 }
 
-/// Whether a rule's end is a day (`endIsADay`): it repeats at most once a
-/// day, so the end an editor types is that day. A rule by the hour or
-/// faster, or with more than one hour, minute or second, keeps a moment as
-/// its end, which a clock change moves with its occurrences. A rule that
-/// does not read counts as a day. Asked by the event zone form.
-pub(crate) fn end_is_a_day(rrule: &str) -> bool {
+/// Whether a rule repeats at most once a day: not by the hour or faster, nor
+/// at more than one hour, minute or second. The end an editor types is then a
+/// day (`endIsADay`); any other rule keeps a moment as its end, which a clock
+/// change moves with its occurrences. And no two of its occurrences are less
+/// than most of a day apart. A rule that does not read counts as one.
+pub fn at_most_once_a_day(rrule: &str) -> bool {
     let Ok((_, parts)) = parse_parts(rrule) else {
         return true;
     };
@@ -209,14 +209,14 @@ mod tests {
     }
 
     #[test]
-    fn an_end_is_a_day_where_the_rule_repeats_at_most_once_a_day() {
+    fn a_rule_by_the_hour_or_at_two_times_repeats_more_than_once_a_day() {
         for rule in [
             "FREQ=WEEKLY;UNTIL=20261231T235959Z",
             "RRULE:FREQ=DAILY;BYHOUR=9;BYMINUTE=30",
             "FREQ=MONTHLY;BYDAY=1MO",
             "not a rule",
         ] {
-            assert!(end_is_a_day(rule), "{rule}");
+            assert!(at_most_once_a_day(rule), "{rule}");
         }
         for rule in [
             "FREQ=HOURLY;UNTIL=20261231T120000Z",
@@ -226,7 +226,7 @@ mod tests {
             "FREQ=WEEKLY;BYMINUTE=0,30",
             "FREQ=DAILY;BYSECOND=0,30",
         ] {
-            assert!(!end_is_a_day(rule), "{rule}");
+            assert!(!at_most_once_a_day(rule), "{rule}");
         }
     }
 

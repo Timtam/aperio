@@ -645,13 +645,13 @@ async fn create_new(
     }
 }
 
-/// Create `new` in `calendar`, under a key of its own: a provider that keeps it finds
-/// the event by it where the answer got lost. One that failed may still have written: a new series
-/// taken back again, or one that may stand (decisions 203, 210). So the calendar is
-/// read again either way, and a refresh that read it halfway does not land. What a
-/// refresh proved about its other rows stands (decision 106), or the truncate that
-/// follows a split's create would write back every field it carries. Of one that stands
-/// the caller tells the reminders, once all that belongs to it is in its place.
+/// Create `new` in `calendar`, once and without a key, as nobody comes back to it. One
+/// that failed may still have written: a new series taken back again, or one that may
+/// stand (decisions 203, 210). So the calendar is read again either way, and a refresh
+/// that read it halfway does not land. What a refresh proved about its other rows stands
+/// (decision 106), or the truncate that follows a split's create would write back every
+/// field it carries. Of one that stands the caller tells the reminders, once all that
+/// belongs to it is in its place.
 async fn create_in(
     host: &EventWriteHost<'_>,
     account: &str,
@@ -662,7 +662,10 @@ async fn create_in(
         return host.local.create_event(calendar, new).await;
     }
     let ext = host.external(account, calendar)?;
-    new.key = Some(uuid::Uuid::new_v4().to_string());
+    // Nobody sends this creation again: a key would leave a series unfinished
+    // that a provider could not take whole.
+    new.key = None;
+    new.resumes = None;
     let created = ext.create_event(calendar, new).await;
     let _ = host.cache.invalidate_after_create(account, calendar);
     if created.is_err() {

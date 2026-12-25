@@ -25,7 +25,7 @@ use chrono::{DateTime, TimeZone, Utc};
 use reqwest::Method;
 use series_steps::{
     Adjustments, Cause, Failure, NoAnswer, NotKept, Occurrence, Pacing, Page, Provider, Request,
-    Run, Slot,
+    Run, Slot, Stopped,
 };
 
 use crate::api::{error_reason, urlencoding, Answer, ApiState};
@@ -60,8 +60,10 @@ impl Calendar for ApiState {
 
 /// Create `event` under `id`. A series with deleted or changed occurrences as
 /// Google can: bare, then each deletion from today on cancelled and each
-/// changed occurrence written. See the module documentation. `device`, `now`,
-/// `budget`, `pacing` and `id` are seams for the tests;
+/// changed occurrence written. See the module documentation. One an earlier try
+/// left unfinished ([`NewEvent::resumes`]) is not created again: it is read,
+/// and the steps make what is missing. `device`, `now`, `budget`, `pacing` and
+/// `id` are seams for the tests;
 /// [`crate::api::create_event`] passes the device's clock,
 /// [`NewEvent::settle_budget`], [`Pacing::DOUBLING`] and the id of the
 /// event's key.
@@ -95,7 +97,10 @@ where
     };
     let mut run = Run::new(&google, &event, &adjustments, budget, pacing);
     if adjustments.is_empty() {
-        let created = google.create_plain(&event, id, &mut run, pacing).await?;
+        let created = match &event.resumes {
+            Some(id) => google.mapped(google.standing(id, &mut run).await?)?,
+            None => google.create_plain(&event, id, &mut run, pacing).await?,
+        };
         if adjustments.past() > 0 {
             // Every deletion lies in the past (263): the series is created as
             // every series is, invitations with it, and shows them again.
@@ -107,7 +112,11 @@ where
         }
         return Ok(created);
     }
-    let mut created = google.create(&event, id, &mut run, pacing).await?;
+    let entry = match &event.resumes {
+        Some(id) => google.standing(id, &mut run).await?,
+        None => google.create(&event, id, &mut run, pacing).await?,
+    };
+    let mut created = google.as_asked(entry, &mut run).await?;
     match run.complete().await {
         Ok(last_look_error) => {
             run.log_success();
@@ -117,7 +126,16 @@ where
             }
             Ok(created)
         }
-        Err(failure) => Err(run.take_back(failure).await.into()),
+        Err(failure) => Err(run.stop(failure).await.into()),
+    }
+}
+
+impl From<Stopped> for GoogleError {
+    fn from(stopped: Stopped) -> Self {
+        match stopped {
+            Stopped::NotKept(told) => told.into(),
+            Stopped::Unfinished(why) => GoogleError::Unfinished(why),
+        }
     }
 }
 
@@ -182,10 +200,41 @@ impl<C: Calendar + Sync> Google<'_, C> {
         pacing: Pacing,
     ) -> GoogleResult<Event> {
         match self.make(event, &id, run, pacing, false).await {
-            Ok(entry) => map_event(entry, self.calendar_id)?
-                .ok_or_else(|| GoogleError::Protocol("create returned cancelled event".into())),
+            Ok(entry) => self.mapped(entry),
             Err(NotMade::Refused(err) | NotMade::Unsure(err)) => Err(err),
         }
+    }
+
+    fn mapped(&self, entry: EventEntry) -> GoogleResult<Event> {
+        map_event(entry, self.calendar_id)?
+            .ok_or_else(|| GoogleError::Protocol("create returned cancelled event".into()))
+    }
+
+    /// The series an earlier try left unfinished, as it stands. Where it
+    /// cannot be read, nothing is written and that error says why; one
+    /// somebody deleted since is not found.
+    async fn standing(&self, id: &str, run: &mut Run<'_, Self>) -> GoogleResult<EventEntry> {
+        let gone = || GoogleError::Http {
+            status: 404,
+            message: "the unfinished series was deleted meanwhile".into(),
+        };
+        run.note_request();
+        let answer = self
+            .cal
+            .send(Method::GET, self.event_path(id), None)
+            .await?;
+        match answer.status {
+            404 | 410 => return Err(gone()),
+            _ if !answer.is_success() => return Err(answer_error(&answer)),
+            _ => {}
+        }
+        let entry: EventEntry = serde_json::from_str(&answer.body)?;
+        if is_cancelled(&entry) {
+            return Err(gone());
+        }
+        // Its create invited whom there was to invite.
+        run.found_again(self.invite);
+        Ok(entry)
     }
 
     /// The create of a series whose steps follow, never cut short by the
@@ -198,16 +247,22 @@ impl<C: Calendar + Sync> Google<'_, C> {
         id: String,
         run: &mut Run<'_, Self>,
         pacing: Pacing,
-    ) -> GoogleResult<Event> {
-        let entry = match self.make(event, &id, run, pacing, true).await {
-            Ok(entry) => entry,
-            Err(NotMade::Refused(err)) => return Err(err),
-            Err(NotMade::Unsure(_)) => return Err(run.create_lost().into()),
-        };
-        run.confirm(&entry.id);
-        if self.invite {
-            run.note_invited();
+    ) -> GoogleResult<EventEntry> {
+        match self.make(event, &id, run, pacing, true).await {
+            Ok(entry) => {
+                if self.invite {
+                    run.note_invited();
+                }
+                Ok(entry)
+            }
+            Err(NotMade::Refused(err)) => Err(err),
+            Err(NotMade::Unsure(_)) => Err(run.create_lost().into()),
         }
+    }
+
+    /// The series the steps write into, where it is the one that was asked for.
+    async fn as_asked(&self, entry: EventEntry, run: &mut Run<'_, Self>) -> GoogleResult<Event> {
+        run.confirm(&entry.id);
         // The series as Google stored it carries its rule and no deletion: a
         // line of its own would be taken for what the steps are to make.
         let lines = entry.recurrence.clone().unwrap_or_default();
@@ -218,11 +273,8 @@ impl<C: Calendar + Sync> Google<'_, C> {
         match map_event(entry, self.calendar_id) {
             Ok(Some(created)) if rules == 1 && !others => Ok(created),
             // Not the series that was asked for, or not readable: it stands,
-            // so it is taken back like any step that failed.
-            _ => Err(run
-                .take_back(Failure::new("create", "control"))
-                .await
-                .into()),
+            // so it ends like any whose step failed.
+            _ => Err(run.stop(Failure::new("create", "control")).await.into()),
         }
     }
 
@@ -276,11 +328,12 @@ impl<C: Calendar + Sync> Google<'_, C> {
                 continue;
             }
             match answer.status {
-                // Under this very id one was made: no refusal of this event.
+                // Under this very id an earlier try made one: no refusal of
+                // this event.
                 409 => {
                     break GoogleError::Network(
                         "create: google knows the event's id already".into(),
-                    )
+                    );
                 }
                 // The server failed, maybe after making it.
                 500.. => break answer_error(&answer),
@@ -288,7 +341,11 @@ impl<C: Calendar + Sync> Google<'_, C> {
             }
         };
         match self.read_back(id, run, pacing).await {
-            Some(entry) => Ok(entry),
+            Some(entry) => {
+                // Which try made it, no answer said.
+                run.found_again(self.invite);
+                Ok(entry)
+            }
             None => Err(NotMade::Unsure(lost)),
         }
     }
@@ -554,6 +611,7 @@ fn no_answer(err: &GoogleError) -> NoAnswer {
             },
             *retry_after,
         ),
+        GoogleError::Http { status: 401, .. } => Cause::SignedOut,
         _ => Cause::Failed,
     };
     NoAnswer { cause, why }
@@ -580,7 +638,7 @@ fn answer_error(answer: &Answer) -> GoogleError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cal_core::EventRecurrence;
+    use cal_core::{Error, ErrorClass, EventRecurrence, WriteRefusal};
     use chrono::NaiveDate;
     use std::collections::HashMap;
     use std::sync::Mutex;
@@ -713,6 +771,12 @@ mod tests {
         fn with(self, change: impl FnOnce(&mut State)) -> Self {
             change(&mut self.state.lock().unwrap());
             self
+        }
+
+        /// The same calendar as a later try finds it, with these faults.
+        fn later(self, faults: Vec<(Kind, usize, Fault)>) -> Self {
+            let series = self.state.into_inner().unwrap().series;
+            Self::new(self.shape, faults).with(|state| state.series = series)
         }
 
         /// When each request of `kind` went out.
@@ -867,6 +931,10 @@ mod tests {
                 Insert => {
                     let body = body.unwrap();
                     let id = body["id"].as_str().unwrap().to_string();
+                    // An id once used stays used, by a deleted event as well.
+                    if state.series.as_ref().is_some_and(|s| s.id == id) {
+                        return refused(409, "duplicate");
+                    }
                     let mut lines: Vec<String> = body["recurrence"]
                         .as_array()
                         .map(|a| a.iter().map(|l| l.as_str().unwrap().to_string()).collect())
@@ -1217,6 +1285,7 @@ mod tests {
             organized_elsewhere: false,
             uid_to_keep: None,
             key: None,
+            resumes: None,
             keeps_invitation: false,
             invites_by_file: false,
             changed_occurrences: Vec::new(),
@@ -1248,6 +1317,38 @@ mod tests {
             changed_occurrences: rows,
             ..series(deleted, false)
         }
+    }
+
+    /// `event` as a caller asks for it that sends the same creation again
+    /// until it is through.
+    fn sent_again(event: NewEvent) -> NewEvent {
+        NewEvent {
+            key: Some("0123456789abcdef".into()),
+            ..event
+        }
+    }
+
+    /// `event` whose series an earlier try made and left unfinished.
+    fn resumed(event: NewEvent) -> NewEvent {
+        NewEvent {
+            resumes: Some(OWN_ID.into()),
+            ..sent_again(event)
+        }
+    }
+
+    /// What the host hears of a series left for the next try.
+    fn unfinished(result: GoogleResult<Event>) -> Error {
+        let why = crate::core_error(result.expect_err("expected an unfinished series"));
+        assert_eq!(why.landed(), cal_core::Landed::Maybe, "{why:?}");
+        why
+    }
+
+    /// What the host hears of a series no try can finish.
+    fn given_up(result: GoogleResult<Event>) -> cal_core::WriteError {
+        let why = crate::core_error(result.expect_err("expected a refused step"));
+        assert_eq!(why.partly_saved_step(), Some(cal_core::OCCURRENCES_STEP));
+        let facts = why.facts().expect("facts");
+        *facts.cause.clone().expect("a cause")
     }
 
     const NOW: &str = "2026-10-18T10:00:00Z";
@@ -2667,5 +2768,332 @@ mod tests {
                 }
             }
         }
+    }
+
+    // ── a creation sent again until it is through ───────────────────────
+
+    /// A step Google does not get to leaves the series as far as it got, and
+    /// the next try makes what is missing and nothing twice.
+    #[tokio::test]
+    async fn a_busy_step_leaves_the_series_and_the_next_try_ends_it() {
+        let shape = mondays();
+        let event = || {
+            series(
+                vec![slot_at(&shape, 1), slot_at(&shape, 3), slot_at(&shape, 4)],
+                false,
+            )
+        };
+        let long = Some(Duration::from_secs(600));
+        let fake = Fake::new(shape.clone(), vec![(Cancel, 1, Fault::Busy429(long))]);
+        let why = unfinished(run(&fake, sent_again(event())).await);
+        assert_eq!(why.wait_busy(), Some(CALENDARS_BUSY));
+        let wait = why.provider_wait().expect("a wait");
+        assert!(wait > Duration::from_secs(590), "{wait:?}");
+        assert!(fake.requests(Delete).is_empty());
+        assert_eq!(fake.cancelled_slots(), [shape[1]]);
+
+        let fake = fake.later(vec![]);
+        let created = run(&fake, resumed(event())).await.unwrap();
+        assert_eq!(created.id, OWN_ID);
+        assert_eq!(
+            created.recurrence.unwrap().exceptions,
+            [slot_at(&shape, 1), slot_at(&shape, 3), slot_at(&shape, 4)]
+        );
+        assert_eq!(fake.cancelled_slots(), [shape[1], shape[3], shape[4]]);
+        assert_eq!(fake.requests(Insert).len(), 0);
+        assert_eq!(fake.requests(Cancel).len(), 2, "the first is made already");
+        assert_eq!(fake.requests(Delete).len(), 0);
+    }
+
+    /// Without a key nobody sends the creation again, and with guests Google
+    /// told them already: either is taken back as ever.
+    #[tokio::test]
+    async fn a_series_nobody_ends_or_guests_know_of_is_taken_back() {
+        let shape = mondays();
+        let deleted = || vec![slot_at(&shape, 1)];
+        for event in [
+            series(deleted(), false),
+            sent_again(series(deleted(), true)),
+        ] {
+            let invited = event.send_invitations;
+            let fake = Fake::new(
+                shape.clone(),
+                vec![(Cancel, 0, Fault::Busy403("quotaExceeded"))],
+            );
+            let (undone, told) = not_kept(run(&fake, event).await);
+            assert!(undone);
+            assert_eq!(told.invited, invited);
+            assert!(fake.standing().is_none());
+        }
+    }
+
+    /// Something Google will turn down the next time as well is no reason to
+    /// keep half a series.
+    #[tokio::test]
+    async fn a_step_turned_down_for_good_is_taken_back_though_sent_again() {
+        let shape = mondays();
+        let fake = Fake::new(shape.clone(), vec![(Cancel, 0, Fault::Http(400))]);
+        let event = sent_again(series(vec![slot_at(&shape, 1)], false));
+        let (undone, told) = not_kept(run(&fake, event).await);
+        assert!(undone);
+        assert_eq!(told.why, "http-400");
+        // On a later try the series may hold what somebody did to it since:
+        // it stays, and the refusal says so.
+        let fake = Fake::new(shape.clone(), vec![(Cancel, 0, Fault::Unreached)]);
+        let event = || series(vec![slot_at(&shape, 1)], false);
+        unfinished(run(&fake, sent_again(event())).await);
+        let fake = fake.later(vec![(Cancel, 0, Fault::Http(400))]);
+        let why = given_up(run(&fake, resumed(event())).await);
+        assert_eq!(why.refusal, Some(WriteRefusal::ServerRefused));
+        assert!(fake.standing().is_some());
+        assert!(fake.requests(Delete).is_empty());
+    }
+
+    /// Deleted by somebody since, or not to be read: nothing is written, and
+    /// which of the two is said.
+    #[tokio::test]
+    async fn a_series_gone_or_unread_since_is_not_written_into() {
+        let shape = mondays();
+        let event = || series(vec![slot_at(&shape, 1)], false);
+        let left = || async {
+            let fake = Fake::new(shape.clone(), vec![(Cancel, 0, Fault::Unreached)]);
+            unfinished(run(&fake, sent_again(event())).await);
+            fake
+        };
+        let fake = left().await.later(vec![]).with(|state| {
+            state.series.as_mut().unwrap().deleted = true;
+        });
+        let err = crate::core_error(run(&fake, resumed(event())).await.unwrap_err());
+        assert!(matches!(err, Error::NotFound(_)), "{err:?}");
+        assert_eq!(fake.kinds(), [GetSeries]);
+
+        let fake = left().await.later(vec![(GetSeries, 0, Fault::Unreached)]);
+        let err = crate::core_error(run(&fake, resumed(event())).await.unwrap_err());
+        assert_eq!(err.class(), ErrorClass::Unreached, "{err:?}");
+        assert_eq!(fake.kinds(), [GetSeries]);
+    }
+
+    /// The series already lacks what an earlier try deleted. What stands next
+    /// to such a gap is another occurrence, not the one to delete.
+    #[tokio::test]
+    async fn a_neighbour_of_a_made_deletion_is_left_alone() {
+        let shape: Vec<Slot> = [
+            "2026-11-02T09:00:00Z",
+            "2026-11-02T09:40:00Z",
+            "2026-11-02T13:00:00Z",
+            "2026-11-02T13:40:00Z",
+        ]
+        .into_iter()
+        .map(|slot| Slot::At(at(slot)))
+        .collect();
+        let deleted = [slot_at(&shape, 0), slot_at(&shape, 2)];
+        let event = || NewEvent {
+            recurrence: Some(EventRecurrence {
+                rrule: "FREQ=DAILY;BYHOUR=10,14;BYMINUTE=0,40;COUNT=4".into(),
+                exceptions: deleted.to_vec(),
+            }),
+            ..series(vec![], false)
+        };
+        let fake = Fake::new(shape.clone(), vec![(Cancel, 1, Fault::Unreached)]);
+        unfinished(run(&fake, sent_again(event())).await);
+        assert_eq!(fake.cancelled_slots(), [shape[0]]);
+        for hidden in [false, true] {
+            let again = Fake::new(shape.clone(), vec![]).with(|state| {
+                state.series = fake.standing();
+                state.hide_cancelled = hidden;
+            });
+            let created = run(&again, resumed(event())).await.unwrap();
+            let gone = again.cancelled_slots();
+            assert_eq!(gone, [shape[0], shape[2]], "hidden: {hidden}");
+            assert_eq!(created.recurrence.unwrap().exceptions, deleted);
+        }
+    }
+
+    /// A changed occurrence an earlier try moved is found at its slot, and
+    /// one still missing is written.
+    #[tokio::test]
+    async fn changes_left_over_are_written_by_the_next_try() {
+        let shape = mondays();
+        let moved = at("2026-11-12T15:00:00Z");
+        let rows = || {
+            vec![
+                changed(slot_at(&shape, 1), "Runde am Donnerstag", moved),
+                changed(slot_at(&shape, 3), "Runde mit Lea", slot_at(&shape, 3)),
+            ]
+        };
+        let event = || with_changed(vec![slot_at(&shape, 2)], rows());
+        let fake = Fake::new(
+            shape.clone(),
+            vec![(Change, 1, Fault::Busy429(Some(Duration::from_secs(600))))],
+        );
+        unfinished(run(&fake, sent_again(event())).await);
+        let fake = fake.later(vec![]);
+        run(&fake, resumed(event())).await.unwrap();
+        let stands = fake.standing().unwrap();
+        assert_eq!(stands.occurrences[1].moved, Some(moved));
+        assert_eq!(stands.occurrences[3].moved, Some(slot_at(&shape, 3)));
+        assert_eq!(fake.cancelled_slots(), [shape[2]]);
+    }
+
+    /// The same creation sent once more meets the series the first try made:
+    /// its own, with what was done to it so far.
+    #[tokio::test]
+    async fn a_creation_sent_twice_goes_on_where_the_first_try_stopped() {
+        let shape = mondays();
+        let event = || sent_again(series(vec![slot_at(&shape, 1), slot_at(&shape, 3)], false));
+        let fake = Fake::new(shape.clone(), vec![(Cancel, 1, Fault::Unreached)]);
+        unfinished(run(&fake, event()).await);
+        let fake = fake.later(vec![]);
+        run(&fake, event()).await.unwrap();
+        assert_eq!(fake.cancelled_slots(), [shape[1], shape[3]]);
+        assert_eq!(fake.requests(Cancel).len(), 1);
+        assert!(fake.requests(Delete).is_empty());
+    }
+
+    /// Whatever goes wrong with a request of either of two tries, a series left
+    /// unfinished stands, and a try without a fault brings it to its end: made
+    /// once, never deleted.
+    #[tokio::test]
+    async fn every_fault_leaves_a_series_the_next_try_ends() {
+        let kinds = [Insert, List, Cancel, GetSeries, GetOccurrence, Delete];
+        let single = |nths: usize| {
+            kinds
+                .into_iter()
+                .flat_map(move |kind| (0..nths).map(move |nth| (kind, nth)))
+                .flat_map(|(kind, nth)| faults().into_iter().map(move |f| (kind, nth, f)))
+        };
+        let mut going = tokio::task::JoinSet::new();
+        for (kind, nth, fault) in single(3) {
+            // Met once, and by every request of its kind from there on.
+            for (notify, lasts) in [(false, 1), (false, 40), (true, 1), (true, 40)] {
+                let then: Vec<_> = single(2).collect();
+                let met = (nth..nth + lasts).map(|nth| (kind, nth, fault.clone()));
+                going.spawn(is_ended_in_the_end(met.collect(), notify, then));
+            }
+        }
+        let (mut left, mut left_again) = (0, 0);
+        while let Some(ended) = going.join_next().await {
+            let (first, second) = ended.unwrap();
+            left += first;
+            left_again += second;
+        }
+        assert!(left > 20 && left_again > 500, "{left}, {left_again}");
+    }
+
+    fn faults() -> Vec<Fault> {
+        vec![
+            Fault::Busy429(None),
+            Fault::Busy403("quotaExceeded"),
+            Fault::Http(400),
+            Fault::Http(404),
+            Fault::Http(500),
+            Fault::LostAfter,
+            Fault::LostBefore,
+            Fault::Unreached,
+            Fault::Garbled,
+            Fault::Pretend,
+            Fault::Foreign(2),
+            Fault::StaleList,
+            Fault::EmptyList,
+            Fault::OtherSeries,
+            Fault::RefreshRefused,
+        ]
+    }
+
+    /// Whether the same request may go through later.
+    fn passes(fault: &Fault) -> bool {
+        matches!(
+            fault,
+            Fault::Busy429(_)
+                | Fault::Http(500)
+                | Fault::LostAfter
+                | Fault::LostBefore
+                | Fault::Unreached
+                | Fault::Garbled
+                | Fault::RefreshRefused
+        )
+    }
+
+    /// A create whose answer was lost may be an earlier try's, where there may
+    /// be one: what Google turns down for good leaves that series standing.
+    /// Without a key it is this run's own and is taken back.
+    #[tokio::test]
+    async fn a_series_no_answer_told_new_is_not_taken_back_under_a_key() {
+        let shape = mondays();
+        let event = || series(vec![slot_at(&shape, 1)], false);
+        let faults = || {
+            let refused = (0..9).map(|nth| (Cancel, nth, Fault::Http(400)));
+            std::iter::once((Insert, 0, Fault::LostAfter))
+                .chain(refused)
+                .collect()
+        };
+        let fake = Fake::new(shape.clone(), faults());
+        given_up(run(&fake, sent_again(event())).await);
+        assert!(fake.requests(Delete).is_empty());
+        assert!(fake.standing().is_some());
+
+        let fake = Fake::new(shape.clone(), faults());
+        assert!(not_kept(run(&fake, event()).await).0);
+        assert!(fake.standing().is_none());
+    }
+
+    /// One first try and every second one of `then` after it: whether the
+    /// first left the series unfinished, and how many of the second did.
+    async fn is_ended_in_the_end(
+        met: Vec<(Kind, usize, Fault)>,
+        notify: bool,
+        then: Vec<(Kind, usize, Fault)>,
+    ) -> (usize, usize) {
+        let (kind, nth, fault) = &met[0];
+        let case = format!("{kind:?} {nth} {fault:?} {notify} {}", met.len());
+        let shape = mondays();
+        let deleted = vec![slot_at(&shape, 1), slot_at(&shape, 3)];
+        let event = || series(deleted.clone(), notify);
+        let may_pass = passes(fault);
+        let fake = Fake::new(shape.clone(), met);
+        let first = run(&fake, sent_again(event())).await;
+        // Taken back for what may pass only where the create invited.
+        let taken_back = !fake.requests(Delete).is_empty();
+        assert!(!taken_back || notify || !may_pass, "{case}: {first:?}");
+        match first {
+            // Left as it got, not one whose take-back failed.
+            Err(GoogleError::NotKept { undone: false, .. }) if fake.requests(Delete).is_empty() => {
+            }
+            Err(GoogleError::NotKept { undone: true, .. }) => {
+                assert!(fake.standing().is_none(), "{case}");
+                return (0, 0);
+            }
+            _ => return (0, 0),
+        }
+        let Some(stands) = fake.standing() else {
+            return (0, 0); // The create itself went astray.
+        };
+        let ended = |fake: &Fake, made: Event, case: &str| {
+            assert_eq!(made.id, OWN_ID, "{case}");
+            let gone = fake.cancelled_slots();
+            // The third may be somebody else's deletion (`Foreign`).
+            for (nth, is_gone) in [(0, false), (1, true), (3, true), (4, false)] {
+                assert_eq!(gone.contains(&shape[nth]), is_gone, "{case}");
+            }
+            assert_eq!(made.recurrence.unwrap().exceptions, deleted, "{case}");
+        };
+        let mut left_again = 0;
+        for met in then {
+            let case = format!("{case}, then {met:?}");
+            let again = Fake::new(shape.clone(), vec![met])
+                .with(|state| state.series = Some(stands.clone()));
+            let result = run(&again, resumed(event())).await;
+            assert!(again.requests(Insert).is_empty(), "{case}");
+            assert!(again.requests(Delete).is_empty(), "{case}");
+            if let Ok(made) = result {
+                ended(&again, made, &case);
+                continue;
+            }
+            left_again += 1;
+            let last = again.later(vec![]);
+            let made = run(&last, resumed(event())).await.expect(&case);
+            ended(&last, made, &case);
+        }
+        (1, left_again)
     }
 }

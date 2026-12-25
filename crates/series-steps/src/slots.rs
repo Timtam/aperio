@@ -99,13 +99,20 @@ impl Adjustments {
     /// The windows those occurrences lie in, in order, each wide enough that an
     /// occurrence starting or ending at its edge is listed: a provider may
     /// filter by an occurrence's end at the window's start. One for all of
-    /// them, or as many as keep those of each at most `longest` apart.
+    /// them, or as many as keep those of each at most `longest` apart. In a
+    /// series an earlier try left unfinished (`resumed`), a changed occurrence
+    /// may already stand where it was moved to.
     pub(crate) fn windows(
         &self,
         event: &NewEvent,
+        resumed: bool,
         longest: Option<chrono::Duration>,
     ) -> Vec<(DateTime<Utc>, DateTime<Utc>)> {
         let mut asked: Vec<DateTime<Utc>> = self.wanted.iter().map(|w| w.asked).collect();
+        if resumed {
+            let moved = self.wanted.iter().filter_map(|w| w.row.as_ref());
+            asked.extend(moved.flat_map(|row| [row.start, row.end]));
+        }
         asked.sort();
         let mut spans: Vec<(DateTime<Utc>, DateTime<Utc>)> = Vec::new();
         for at in asked {
@@ -128,32 +135,31 @@ impl Adjustments {
 /// Which listed occurrence each slot of `wanted` names (269), in the order of
 /// `wanted`: the one starting there, else the nearest one not yet taken that
 /// starts at most [`MATCH_TOLERANCE`] off and closer to the slot than half
-/// the way to its neighbours; an all-day slot by its day only. Deleted
-/// occurrences are no candidates.
-pub(crate) fn judge(wanted: &[Wanted], listed: &[Occurrence]) -> Vec<Option<usize>> {
+/// the way to its neighbours; an all-day slot by its day only. One listed as
+/// deleted is the occurrence of its slot all the same: passed over, its
+/// neighbour could be taken for it. Where that can happen although — the
+/// series lacks occurrences that a listing may leave out, and has several a
+/// day ([`near_counts`]) — only the one starting there counts (`near` false).
+pub(crate) fn judge(wanted: &[Wanted], listed: &[Occurrence], near: bool) -> Vec<Option<usize>> {
     let mut taken: HashSet<usize> = HashSet::new();
     let mut found: Vec<Option<usize>> = vec![None; wanted.len()];
     // Exact first, so a near one never takes an occurrence another slot names.
     for (w, wanted) in wanted.iter().enumerate() {
-        if let Some(index) = listed
-            .iter()
-            .position(|o| !o.deleted && o.slot == wanted.slot)
-        {
+        if let Some(index) = listed.iter().position(|o| o.slot == wanted.slot) {
             if taken.insert(index) {
                 found[w] = Some(index);
             }
         }
     }
-    let live: Vec<usize> = (0..listed.len()).filter(|&i| !listed[i].deleted).collect();
     for (w, wanted) in wanted.iter().enumerate() {
-        if found[w].is_some() {
+        if found[w].is_some() || !near {
             continue;
         }
         let Slot::At(at) = wanted.slot else {
             continue;
         };
         let mut best: Option<(chrono::Duration, usize)> = None;
-        for (k, &index) in live.iter().enumerate() {
+        for index in 0..listed.len() {
             if taken.contains(&index) {
                 continue;
             }
@@ -165,11 +171,11 @@ pub(crate) fn judge(wanted: &[Wanted], listed: &[Occurrence]) -> Vec<Option<usiz
                 continue;
             }
             // Closer than half the way to either neighbour.
-            let neighbour_gap = [k.checked_sub(1), Some(k + 1)]
+            let neighbour_gap = [index.checked_sub(1), Some(index + 1)]
                 .into_iter()
                 .flatten()
-                .filter_map(|n| live.get(n))
-                .filter_map(|&n| match listed[n].slot {
+                .filter_map(|n| listed.get(n))
+                .filter_map(|other| match other.slot {
                     Slot::At(other) => Some((other - start).abs()),
                     Slot::Day(_) => None,
                 })
@@ -187,6 +193,15 @@ pub(crate) fn judge(wanted: &[Wanted], listed: &[Occurrence]) -> Vec<Option<usiz
         }
     }
     found
+}
+
+/// Whether an occurrence that starts near a slot can only be the one it names:
+/// in a series just made, whose occurrences all stand, by the distance to its
+/// neighbours; in one an earlier try `resumed` here deleted from only where
+/// its neighbours are a day off, since a gap next to it says nothing.
+pub(crate) fn near_counts(event: &NewEvent, resumed: bool) -> bool {
+    let rule = event.recurrence.as_ref().map(|r| r.rrule.as_str());
+    !resumed || rule.is_none_or(cal_core::at_most_once_a_day)
 }
 
 /// Why a slot has no occurrence, for the log: before the series'
@@ -268,17 +283,51 @@ mod tests {
         };
         let window = |from: &str, to: &str| (at(from), at(to));
         assert_eq!(
-            deletions.windows(&event, None),
+            deletions.windows(&event, false, None),
             [window("2026-11-06T09:00:00Z", "2027-06-09T09:00:00Z")]
         );
         // As far apart as may be is still one window, a day more is not.
         assert_eq!(
-            deletions.windows(&event, Some(chrono::Duration::days(28))),
+            deletions.windows(&event, false, Some(chrono::Duration::days(28))),
             [
                 window("2026-11-06T09:00:00Z", "2026-12-09T09:00:00Z"),
                 window("2026-12-05T09:00:00Z", "2026-12-10T09:00:00Z"),
                 window("2027-06-04T09:00:00Z", "2027-06-09T09:00:00Z"),
             ]
+        );
+    }
+
+    /// An occurrence an earlier try moved is listed where it was moved to, so
+    /// a resumed series is looked at there as well.
+    #[test]
+    fn a_resumed_series_is_also_listed_where_its_changed_occurrences_went() {
+        let row: Event = serde_json::from_value(serde_json::json!({
+            "id": "row", "calendar_id": "cal", "title": "Teamrunde",
+            "start": "2026-11-20T09:00:00Z", "end": "2026-11-20T10:00:00Z",
+            "all_day": false, "reminders": [], "attendees": [],
+            "created_at": "2026-10-01T00:00:00Z", "updated_at": "2026-10-01T00:00:00Z",
+        }))
+        .unwrap();
+        let event: NewEvent = serde_json::from_value(serde_json::json!({
+            "title": "Teamrunde",
+            "start": "2026-11-02T09:00:00Z",
+            "end": "2026-11-02T10:00:00Z",
+            "all_day": false,
+            "reminders": [],
+            "attendees": [],
+        }))
+        .unwrap();
+        let mut wanted = wanted(&["2026-11-09T09:00:00Z"]);
+        wanted[0].row = Some(row);
+        let changed = Adjustments { wanted, past: 0 };
+        let first = at("2026-11-07T08:00:00Z");
+        assert_eq!(
+            changed.windows(&event, false, None),
+            [(first, at("2026-11-11T09:00:00Z"))]
+        );
+        assert_eq!(
+            changed.windows(&event, true, None),
+            [(first, at("2026-11-22T10:00:00Z"))]
         );
     }
 
@@ -292,12 +341,15 @@ mod tests {
         let found = judge(
             &wanted(&["2026-11-02T08:50:00Z", "2026-11-02T09:00:00Z"]),
             &listed,
+            true,
         );
         assert_eq!(found, [None, Some(1)]);
     }
 
+    /// A deleted one is still the occurrence of its slot: on a resumed run it
+    /// is the deletion already made, and its neighbour is not taken for it.
     #[test]
-    fn an_hour_off_is_the_one_and_a_deleted_one_never_is() {
+    fn an_hour_off_is_the_one_and_a_deleted_one_is_as_well() {
         let weekly = listed(&[
             ("2026-11-02T10:00:00Z", false),
             ("2026-11-09T09:00:00Z", true),
@@ -308,7 +360,14 @@ mod tests {
             "2026-11-09T09:00:00Z",
             "2026-11-16T09:00:00Z",
         ]);
-        assert_eq!(judge(&slots, &weekly), [Some(0), None, None]);
+        assert_eq!(judge(&slots, &weekly, true), [Some(0), Some(1), None]);
+
+        let half_hourly = listed(&[
+            ("2026-11-02T09:00:00Z", true),
+            ("2026-11-02T09:30:00Z", false),
+        ]);
+        let slot = wanted(&["2026-11-02T09:00:00Z"]);
+        assert_eq!(judge(&slot, &half_hourly, true), [Some(0)]);
     }
 
     #[test]
@@ -317,8 +376,40 @@ mod tests {
             ("2026-11-02T09:00:00Z", false),
             ("2026-11-02T10:00:00Z", false),
         ]);
-        let judged = |slot| judge(&wanted(&[slot]), &hourly);
+        let judged = |slot| judge(&wanted(&[slot]), &hourly, true);
         assert_eq!(judged("2026-11-02T09:29:00Z"), [Some(0)]);
         assert_eq!(judged("2026-11-02T09:30:00Z"), [None]);
+    }
+
+    /// Half past nine and ten are gone and not listed: nothing tells that
+    /// nine is not the deletion at half past nine, a zone table off.
+    #[test]
+    fn next_to_a_gap_an_earlier_try_made_only_the_exact_one_counts() {
+        let half_hourly = listed(&[
+            ("2026-11-02T09:00:00Z", false),
+            ("2026-11-02T10:30:00Z", false),
+        ]);
+        let gone = wanted(&["2026-11-02T09:30:00Z"]);
+        assert_eq!(judge(&gone, &half_hourly, true), [Some(0)]);
+        assert_eq!(judge(&gone, &half_hourly, false), [None]);
+        let there = wanted(&["2026-11-02T09:00:00Z"]);
+        assert_eq!(judge(&there, &half_hourly, false), [Some(0)]);
+
+        let ruled = |rrule: &str| {
+            serde_json::from_value::<NewEvent>(serde_json::json!({
+                "title": "Runde",
+                "start": "2026-11-02T09:00:00Z",
+                "end": "2026-11-02T09:10:00Z",
+                "all_day": false,
+                "recurrence": { "rrule": rrule, "exceptions": [] },
+                "reminders": [],
+                "attendees": [],
+            }))
+            .unwrap()
+        };
+        let weekly = ruled("FREQ=WEEKLY;BYDAY=MO");
+        let several = ruled("FREQ=DAILY;BYHOUR=9,10");
+        assert!(near_counts(&weekly, true) && near_counts(&several, false));
+        assert!(!near_counts(&several, true));
     }
 }

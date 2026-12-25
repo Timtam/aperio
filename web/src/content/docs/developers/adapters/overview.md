@@ -276,20 +276,34 @@ when caching:
 > `Ok(None)` so read-only adapters hide RSVP rather than erroring.
 
 > **A new event has a key.** `NewEvent::key` is a UUID the host draws once for
-> one creation. The adapter gives it to the provider in whatever the provider
-> keeps: CalDAV as the event's `UID` and its resource's name, Google as the
-> event's id, Graph as its `transactionId`, Exchange as a named property. So a
-> create whose answer got lost is looked for instead of reported as failed,
-> and nobody is invited twice. `created_event_id(calendar, event)` says
-> whether an earlier try made the event, and under which id. It looks by the
-> event's key alone, never by title or time, and one that could not look is an
-> error, never `None`: after a `None` the host may send the create again. An id
-> says that the event was made, not that everything the adapter writes after it
-> is there (a series' deletions and changed occurrences, the invitations). An
-> event moved to another calendar since is not found. An adapter that cannot
-> tell leaves the default `Unsupported`. A create that keeps a
-> file's UID or invitation has no key to look by
-> (`NewEvent::key_to_look_by`).
+> one creation it may come back to; without one the adapter draws its own. The
+> adapter gives it to the provider in whatever the provider keeps: CalDAV as the
+> event's `UID` and its resource's name, Google as the event's id, Graph as its
+> `transactionId`, Exchange as a named property. So a create whose answer got
+> lost is looked for instead of reported as failed, and nobody is invited twice.
+> `created_event_id(calendar, event)` says whether an earlier try made the
+> event, and under which id. It looks by the event's key alone, never by title
+> or time, and one that could not look is an error, never `None`: after a `None`
+> the host may send the create again. An id says that the event was made, not
+> that everything the adapter writes after it is there (a series' deletions and
+> changed occurrences, the invitations). An event moved to another calendar
+> since is not found. An adapter that cannot tell leaves the default
+> `Unsupported`. A create that keeps a file's UID or invitation has no key to
+> look by (`NewEvent::key_to_look_by`).
+
+> **A creation with a key can be finished later.** An adapter that writes a new
+> event in steps does not take it back for something that may pass (a busy
+> provider, no time left, a server error, a lost answer, a refused sign-in) when
+> the event has a key, unless the create itself told the invitees. It leaves the event as far as it got and
+> answers `Error::created_may_stand`, with the wait the provider named. The next
+> try names that event in `NewEvent::resumes`: the adapter then creates nothing,
+> reads the event, makes the deleted and changed occurrences that are missing,
+> and invites whoever is not invited yet. What an earlier try already did is no
+> error. With a key, an event whose create brought no clear answer counts as an
+> earlier try's too. It never deletes an event it resumes; a step the provider
+> turns down for good answers `Error::left_unfinished`. Every adapter that
+> answers `created_event_id` and creates in steps has to do both. Google and
+> Microsoft 365 get it from `series_steps::Run`.
 
 > **A series as the provider holds it now** comes from
 > `get_series_rows(master)`: every stored event of the series, its head and

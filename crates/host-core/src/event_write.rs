@@ -215,6 +215,7 @@ pub fn event_at_target(event: &Event, changed: Vec<Event>, other_account: bool) 
             .then(|| event.ical_uid.clone())
             .flatten(),
         key: None,
+        resumes: None,
         keeps_invitation: false,
         // Who invites stays the user's choice at the target.
         invites_by_file: event.invites_by_file,
