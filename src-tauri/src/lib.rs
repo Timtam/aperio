@@ -503,6 +503,8 @@ pub fn run() {
             commands::task_family,
             commands::move_family,
             commands::copy_task,
+            commands::change_task_status,
+            commands::create_subtask,
             commands::get_sections,
             commands::task_list_members,
             commands::task_current_user,

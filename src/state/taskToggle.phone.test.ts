@@ -1,25 +1,25 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { refusedBesideMayStand } from '@aperio/shared';
-import type { StatusWrite, Task, TaskSave } from '@aperio/shared';
+import type { StatusChanged, StatusPress, StatusWrite, Task } from '@aperio/shared';
 import { Facts, coreError, rejected, rejectionOf } from '../testing/coreErrors';
+import { statusTaken } from '../testing/taskStatus';
 
 /**
- * The phone's status cascade (`applyStatusWrites`, the twin of the desktop's
- * `applyCascade`): every write is attempted, and where another write of the
+ * A status pressed on the phone, and the editor's status cascade there
+ * (`applyStatusWrites`): every write is attempted, and where another write of the
  * cascade landed or may have, the failure it throws never says "nothing was
  * changed" (decision 277). The phone has no test runner of its own, so its module runs
  * here.
  */
 
-const { updateTask, deleteTask, pendingChanges, pressMe, BEHAVIOUR } = vi.hoisted(() => ({
+const { updateTask, changeTaskStatus, pendingChanges, pressMe, BEHAVIOUR } = vi.hoisted(() => ({
   updateTask: vi.fn(),
-  deleteTask: vi.fn(),
+  changeTaskStatus: vi.fn(),
   pendingChanges: vi.fn(async () => ({ accounts: [], changes: [] })),
   pressMe: vi.fn(async (_listId: string) => null),
   BEHAVIOUR: { autoSelfAssign: false },
 }));
-vi.mock('../../mobile/src/api/client', () => ({ deleteTask, updateTask }));
+vi.mock('../../mobile/src/api/client', () => ({ changeTaskStatus, updateTask }));
 vi.mock('../../mobile/src/api/accounts', () => ({ listAccounts: async () => [] }));
 vi.mock('../../mobile/src/api/pendingChanges', () => ({ pendingChanges }));
 vi.mock('../../mobile/src/api/logs', () => ({ logLine: async () => undefined }));
@@ -29,7 +29,6 @@ vi.mock('../../mobile/src/state/currentUser', () => ({
 vi.mock('../../mobile/src/state/taskBehaviour', () => ({
   canStoreInProgress: () => true,
   effectiveForList: () => ({ cascade: true, autoDate: false }),
-  nextCheckoffStatus: () => 'completed',
   readTaskBehaviour: async () => ({ autoSelfAssign: BEHAVIOUR.autoSelfAssign }),
 }));
 
@@ -60,7 +59,7 @@ const BUSY = coreError(Facts.busy());
 // Braces: a function returned from beforeEach runs as its teardown.
 beforeEach(() => {
   updateTask.mockReset();
-  deleteTask.mockReset();
+  changeTaskStatus.mockReset();
   pendingChanges.mockClear();
   pressMe.mockClear();
   BEHAVIOUR.autoSelfAssign = false;
@@ -125,67 +124,6 @@ describe('the family after a root saved in part with its status', () => {
   });
 });
 
-describe('the phone check-off of a task saved in part with its status', () => {
-  it('says the task, then what of its family did not take', async () => {
-    // Review round 20 of #128: the family's failure was dropped, unlike on
-    // the desktop.
-    const kid = { ...task('kid'), parent_id: 'root' } as unknown as Task;
-    updateTask
-      .mockRejectedValueOnce(coreError(Facts.partlySaved('assignees', Facts.busy())))
-      .mockRejectedValueOnce(BUSY);
-    const phoneModule = (await import(/* @vite-ignore */ PHONE_TASK_TOGGLE)) as {
-      setTaskStatusTo: (task: Task, status: string, list: undefined, all: Task[]) => Promise<Task[]>;
-      checkOffErrorMessage: (err: unknown, t: (key: string) => string) => Promise<string>;
-    };
-    const failure = await phoneModule
-      .setTaskStatusTo(task('root'), 'completed', undefined, [task('root'), kid])
-      .then(() => null, (err: unknown) => err);
-    const said = await phoneModule.checkOffErrorMessage(failure, (key) => key);
-    expect(said).toContain('dialogs.event.writeError.partlySaved');
-    expect(said).toContain('dialogs.task.subtasks.familyNotAll');
-  });
-
-  it('says nothing of a family member whose save stood in part with its status', async () => {
-    // Review round 21 of #128: it took the new status, yet the sentence said
-    // it did not.
-    const kid = { ...task('kid'), parent_id: 'root' } as unknown as Task;
-    updateTask
-      .mockRejectedValueOnce(coreError(Facts.partlySaved('assignees', Facts.busy())))
-      .mockRejectedValueOnce(coreError(Facts.partlySaved('assignees', Facts.busy())));
-    const phoneModule = (await import(/* @vite-ignore */ PHONE_TASK_TOGGLE)) as {
-      setTaskStatusTo: (task: Task, status: string, list: undefined, all: Task[]) => Promise<Task[]>;
-      checkOffErrorMessage: (err: unknown, t: (key: string) => string) => Promise<string>;
-    };
-    const failure = await phoneModule
-      .setTaskStatusTo(task('root'), 'completed', undefined, [task('root'), kid])
-      .then(() => null, (err: unknown) => err);
-    const said = await phoneModule.checkOffErrorMessage(failure, (key) => key);
-    expect(said).toContain('dialogs.event.writeError.partlySaved');
-    expect(said).not.toContain('dialogs.task.subtasks.familyNotAll');
-  });
-
-  it('names the refusal and that a relative may have changed when its answer was lost (TODO B14)', async () => {
-    // As on the desktop: the checked task turned down, a relative's answer
-    // lost. The relative may have taken the status, so never "nothing was
-    // changed", and the refusal is said with it.
-    const kid = { ...task('kid'), parent_id: 'root' } as unknown as Task;
-    updateTask
-      .mockRejectedValueOnce({ code: 'forbidden', message: 'no access' })
-      .mockRejectedValueOnce({ code: 'network', message: 'connection reset' });
-    const phoneModule = (await import(/* @vite-ignore */ PHONE_TASK_TOGGLE)) as {
-      setTaskStatusTo: (task: Task, status: string, list: undefined, all: Task[]) => Promise<Task[]>;
-      checkOffErrorMessage: (err: unknown, t: (key: string) => string) => Promise<string>;
-    };
-    const failure = await phoneModule
-      .setTaskStatusTo(task('root'), 'completed', undefined, [task('root'), kid])
-      .then(() => null, (err: unknown) => err);
-    expect(refusedBesideMayStand((failure as { task: unknown }).task)?.step).toBe('cascade');
-    const said = await phoneModule.checkOffErrorMessage(failure, (key) => key);
-    expect(said).toContain('dialogs.event.writeError.refusedBesideMayStand.family');
-    expect(said).not.toContain('dialogs.event.writeError.forbidden');
-  });
-});
-
 describe('the phone editor cascade after a list change', () => {
   it('writes each moved subtask as the move returned it', async () => {
     // Review round 20 of #128: written under the id the move deleted, it
@@ -224,18 +162,6 @@ describe('who you are on a phone press (G14)', () => {
     expect(pressMe.mock.calls).toEqual([['L1']]);
     await applyStatusWrites(WRITES, SNAPSHOT, true);
     expect(pressMe.mock.calls).toEqual([['L1'], ['L1']]);
-  });
-
-  it('asks once for a check-off of a task and its family', async () => {
-    BEHAVIOUR.autoSelfAssign = true;
-    updateTask.mockResolvedValue({});
-    const kid = { ...task('kid'), parent_id: 'root' } as unknown as Task;
-    const phoneModule = (await import(/* @vite-ignore */ PHONE_TASK_TOGGLE)) as {
-      setTaskStatusTo: (task: Task, status: string, list: undefined, all: Task[]) => Promise<Task[]>;
-    };
-    await phoneModule.setTaskStatusTo(task('root'), 'completed', undefined, [task('root'), kid]);
-    expect(updateTask).toHaveBeenCalledTimes(2);
-    expect(pressMe.mock.calls).toEqual([['L1']]);
   });
 
   it('asks the family after a save that stood in part with the save’s own reader', async () => {
@@ -287,203 +213,67 @@ describe('who you are on a phone press (G14)', () => {
   });
 });
 
-describe('a phone check-off that waits', () => {
+describe('a status pressed on the phone', () => {
   type Module = {
-    applyTaskToggle: (
+    applyTaskToggle: (task: Task, how?: { by: string }) => Promise<StatusChanged> | null;
+    checkOff: (task: Task, t: Translate) => Promise<StatusPress | null>;
+    setTaskStatusTo: (
       task: Task,
-      list: undefined,
-      all: Task[],
-      how?: { by: string },
-    ) => Promise<{ status: string; saved: Task[] } | null>;
-    checkOffAnnounce: (
-      t: (key: string, values?: Record<string, unknown>) => string,
-      done: { status: string; saved: Task[] },
-      title: string,
-    ) => Promise<string>;
-    setTaskStatusTo: (task: Task, status: string, list: undefined, all: Task[]) => Promise<Task[]>;
-    checkOffErrorMessage: (err: unknown, t: (key: string) => string) => Promise<string>;
+      status: string,
+      t: Translate,
+      done?: string,
+    ) => Promise<StatusPress>;
   };
+  type Translate = (key: string, values?: Record<string, unknown>) => string;
   const phone = async () => (await import(/* @vite-ignore */ PHONE_TASK_TOGGLE)) as Module;
   const key = (name: string) => name;
-  const waiting = (row: Task) => ({ ...row, pending: 'not_sent' }) as Task;
 
-  it('may wait, says what the edit was made from, and is announced as waiting', async () => {
+  it('is one request to the core, which says where the press leads', async () => {
     const root = task('root');
-    updateTask.mockImplementation(async (row: Task) => waiting(row));
-    const phoneModule = await phone();
-    const done = await phoneModule.applyTaskToggle(root, undefined, [root]);
-    expect(updateTask.mock.calls[0][1]).toEqual({
-      before: root,
-      mayWait: true,
-      by: 'you',
-    });
-    expect(done?.status).toBe('completed');
-    expect(await phoneModule.checkOffAnnounce(key, done!, 'root')).toBe(
-      'mobile.completed pendingChanges.saved.one',
-    );
-  });
-
-  it('says of each save who made it', async () => {
-    const kid = { ...task('kid'), parent_id: 'root' } as unknown as Task;
-    updateTask.mockImplementation(async (row: Task) => row);
-    const all = [task('root'), kid];
-    await (await phone()).applyTaskToggle(all[0], undefined, all, { by: 'widget' });
-    const saves = updateTask.mock.calls.map(([, save]) => (save as TaskSave).by);
-    expect(saves).toEqual(['widget', 'widget']);
-  });
-
-  it('says what of the family waits after the failure of another', async () => {
-    const kid = { ...task('kid'), parent_id: 'root' } as unknown as Task;
-    updateTask.mockRejectedValueOnce(BUSY).mockImplementation(async (row: Task) => waiting(row));
-    const phoneModule = await phone();
-    const failure = await phoneModule
-      .setTaskStatusTo(task('root'), 'completed', undefined, [task('root'), kid])
-      .then(() => null, (err: unknown) => err);
-    expect(await phoneModule.checkOffErrorMessage(failure, key)).toMatch(
-      /partlySaved.* pendingChanges\.saved\.many$/,
-    );
-  });
-
-  it('keeps nothing of the family for later once the task itself did not change', async () => {
-    const kid = { ...task('kid'), parent_id: 'root' } as unknown as Task;
-    const phoneModule = await phone();
-    const press = () =>
-      phoneModule
-        .setTaskStatusTo(task('root'), 'completed', undefined, [task('root'), kid])
-        .then(() => null, (err: unknown) => err);
-    const kept = () => updateTask.mock.calls.map(([, save]) => (save as TaskSave).mayWait);
-    updateTask.mockImplementation(async (row: Task) => row).mockRejectedValueOnce(BUSY);
-    await press();
-    expect(kept()).toEqual([true, false]);
-    updateTask.mockClear();
-    // Its status stands there all the same: the family follows it.
-    updateTask.mockRejectedValueOnce(coreError(Facts.partlySaved('assignees', Facts.busy())));
-    await press();
-    expect(kept()).toEqual([true, true]);
-  });
-
-  it('keeps nothing above one of the family that did not follow', async () => {
-    // The parent was turned away and nothing of it waits. The one above it
-    // must not be done later while it still stands.
-    const top = task('top');
-    const mid = { ...task('mid'), parent_id: 'top' } as unknown as Task;
-    const low = { ...task('low'), parent_id: 'mid' } as unknown as Task;
-    const phoneModule = await phone();
-    updateTask
-      .mockImplementation(async (row: Task) => row)
-      .mockImplementationOnce(async (row: Task) => waiting(row))
-      .mockRejectedValueOnce(BUSY);
-    await phoneModule
-      .setTaskStatusTo(low, 'completed', undefined, [top, mid, low])
-      .then(() => null, (err: unknown) => err);
-    const sent = updateTask.mock.calls.map(([row, save]) => [
-      (row as Task).id,
-      (save as TaskSave).mayWait,
+    changeTaskStatus.mockResolvedValue(statusTaken(root, 'completed', { saved: [task('kid')] }));
+    const pressed = await (await phone()).checkOff(root, key);
+    expect(changeTaskStatus.mock.calls).toEqual([
+      [{ task: root, today: expect.stringMatching(/^\d{4}-\d\d-\d\d$/), by: 'you' }],
     ]);
-    expect(sent).toEqual([
-      ['low', true],
-      ['mid', true],
-      ['top', false],
-    ]);
+    expect(pressed).toMatchObject({ status: 'completed', stands: true, failed: false });
+    expect(await pressed?.sentence()).toBe('mobile.completed views.tasks.cascadeSuffix');
+  });
+
+  it('says who pressed, where it was not in the app', async () => {
+    changeTaskStatus.mockResolvedValue(statusTaken(task('root'), 'completed'));
+    await (await phone()).applyTaskToggle(task('root'), { by: 'widget' });
+    expect(changeTaskStatus.mock.calls[0][0]).toMatchObject({ by: 'widget' });
+  });
+
+  it('sets a status outright, in the words of the surface', async () => {
+    changeTaskStatus.mockResolvedValue(statusTaken(task('root'), 'completed'));
+    const { setTaskStatusTo } = await phone();
+    const plain = await setTaskStatusTo(task('root'), 'completed', key);
+    expect(changeTaskStatus.mock.calls[0][0]).toMatchObject({ status: 'completed' });
+    expect(await plain.sentence()).toBe('mobile.completed');
+    const own = await setTaskStatusTo(task('root'), 'completed', key, 'Tidied.');
+    expect(await own.sentence()).toBe('Tidied.');
   });
 
   it('does nothing on a second tap before the first is through', async () => {
     // The bridge starts the second only once the first has ended: a repeating
     // task would be done for its next turn too.
     const root = task('root');
-    let answer = (_row: Task) => {};
-    updateTask.mockImplementationOnce(
-      () => new Promise<Task>((resolve) => (answer = resolve)),
+    let answer = (_changed: StatusChanged) => {};
+    changeTaskStatus.mockImplementationOnce(
+      () => new Promise<StatusChanged>((resolve) => (answer = resolve)),
     );
-    const phoneModule = await phone();
-    const first = phoneModule.applyTaskToggle(root, undefined, [root]);
-    expect(await phoneModule.applyTaskToggle(root, undefined, [root])).toBeNull();
-    await vi.waitFor(() => expect(updateTask).toHaveBeenCalledTimes(1));
-    answer(root);
+    const { applyTaskToggle, checkOff } = await phone();
+    const first = applyTaskToggle(root);
+    expect(applyTaskToggle(root)).toBeNull();
+    expect(await checkOff(root, key)).toBeNull();
+    expect(changeTaskStatus).toHaveBeenCalledTimes(1);
+    answer(statusTaken(root, 'completed'));
     expect((await first)?.status).toBe('completed');
     // Once it is through, or has failed, a tap counts again.
-    updateTask.mockRejectedValueOnce(BUSY);
-    await expect(phoneModule.applyTaskToggle(root, undefined, [root])).rejects.toBeTruthy();
-    updateTask.mockResolvedValue(root);
-    expect(await phoneModule.applyTaskToggle(root, undefined, [root])).not.toBeNull();
-  });
-});
-
-describe('a phone deletion of a subtask', () => {
-  type Remove = (
-    task: Task,
-    family: Task[],
-    gone: () => void,
-  ) => Promise<{ shown: Task | null; above: Task[] }>;
-  const remove: Remove = async (...args) => {
-    const phoneModule = (await import(/* @vite-ignore */ PHONE_TASK_TOGGLE)) as {
-      deleteTaskOfFamily: Remove;
-    };
-    return phoneModule.deleteTaskOfFamily(...args);
-  };
-  const kid = (id: string, status = 'open') =>
-    ({ ...task(id), parent_id: 'root', status }) as unknown as Task;
-
-  it('waits only where no parent is done with it (F10)', async () => {
-    const gone = vi.fn();
-    // One open subtask is left: the parent stays as it is.
-    const shown = { ...kid('k1'), pending: 'deleting' } as Task;
-    deleteTask.mockResolvedValueOnce(shown);
-    expect(await remove(kid('k1'), [task('root'), kid('k1'), kid('k2')], gone)).toEqual({
-      shown,
-      above: [],
-    });
-    expect(deleteTask.mock.calls[0][1]).toEqual({ mayWait: true });
-    expect(gone).not.toHaveBeenCalled();
-    expect(updateTask).not.toHaveBeenCalled();
-
-    // The last open one goes: the parent is done with it, once it is gone.
-    deleteTask.mockResolvedValueOnce(null);
-    updateTask.mockImplementation(async (row: Task) => row);
-    const family = [task('root'), kid('k1'), kid('k2', 'completed')];
-    const { above } = await remove(kid('k1'), family, gone);
-    expect(deleteTask.mock.calls[1][1]).toEqual({ mayWait: false });
-    expect(gone).toHaveBeenCalledTimes(1);
-    expect(above).toEqual([expect.objectContaining({ id: 'root', status: 'completed' })]);
-  });
-
-  it('waits where the parent would only be under way', async () => {
-    // A provider that keeps no "in progress" shows such a parent as open for
-    // good: a deletion there could never wait.
-    const shown = { ...kid('k1'), pending: 'deleting' } as Task;
-    deleteTask.mockResolvedValueOnce(shown);
-    updateTask.mockImplementation(async (row: Task) => row);
-    const family = [task('root'), kid('k1'), kid('k2'), kid('k3', 'completed')];
-    expect(await remove(kid('k1'), family, vi.fn())).toEqual({
-      shown,
-      above: [expect.objectContaining({ id: 'root', status: 'in_progress' })],
-    });
-    expect(deleteTask.mock.calls[0][1]).toEqual({ mayWait: true });
-  });
-
-  it('lets the parent follow at once where the deletion waits', async () => {
-    // Nothing would do it once the deletion has arrived.
-    const shown = { ...kid('k1', 'in_progress'), pending: 'deleting' } as Task;
-    deleteTask.mockResolvedValueOnce(shown);
-    updateTask.mockImplementation(async (row: Task) => ({ ...row, pending: 'not_sent' }) as Task);
-    const root = { ...task('root'), status: 'in_progress' } as unknown as Task;
-    const gone = vi.fn();
-    const { above } = await remove(kid('k1', 'in_progress'), [root, kid('k1'), kid('k2')], gone);
-    expect(deleteTask.mock.calls[0][1]).toEqual({ mayWait: true });
-    expect(above).toEqual([
-      expect.objectContaining({ id: 'root', status: 'open', pending: 'not_sent' }),
-    ]);
-    expect(gone).not.toHaveBeenCalled();
-  });
-
-  it('says a parent that did not follow as a later step', async () => {
-    deleteTask.mockResolvedValueOnce(null);
-    updateTask.mockRejectedValueOnce(BUSY);
-    const gone = vi.fn();
-    const failure = await rejectionOf(
-      remove(kid('k1'), [task('root'), kid('k1'), kid('k2', 'completed')], gone),
-    );
-    expect(gone).toHaveBeenCalledTimes(1);
-    expect(failure).toEqual(rejected(Facts.partlySaved('cascade', Facts.busy())));
+    changeTaskStatus.mockRejectedValueOnce(BUSY);
+    await expect(applyTaskToggle(root)).rejects.toBeTruthy();
+    changeTaskStatus.mockResolvedValue(statusTaken(root, 'completed'));
+    expect(await applyTaskToggle(root)).not.toBeNull();
   });
 });

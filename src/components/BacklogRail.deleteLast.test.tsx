@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Task, TaskList } from '../api/types';
+import { deletionAsked } from '../testing/taskStatus';
 
 /**
  * Delete on the backlog's last task (review round 2 of #310): the list
@@ -36,7 +37,9 @@ const EMPTY = () => ({ tasks: [] as Task[], taskListById: new Map([[LIST.id, LIS
 
 const h = vi.hoisted(() => ({
   tasks: { tasks: [] as Task[], taskListById: new Map() },
-  invoke: vi.fn((_command: string, _args?: unknown) => Promise.resolve(null as unknown)),
+  invoke: vi.fn(async (command: string, _args?: unknown): Promise<unknown> =>
+    command === 'delete_task' ? (await import('../testing/taskStatus')).TASK_GONE : null,
+  ),
   invalidateData: vi.fn(),
 }));
 
@@ -98,7 +101,8 @@ describe('Delete on the backlog rail’s last task', () => {
     fireEvent.keyDown(list, { key: 'Delete' });
     fireEvent.click(await screen.findByRole('button', { name: /^löschen$|^bestätigen$/i }));
     await waitFor(() => expect(h.invalidateData).toHaveBeenCalledTimes(1));
-    expect(h.invoke).toHaveBeenCalledWith('delete_task', { id: 't-1', listId: 'L1', mayWait: true });
+    const asked = h.invoke.mock.calls.filter(([command]) => command === 'delete_task');
+    expect(asked.map(([, args]) => deletionAsked(args).task.id)).toEqual(['t-1']);
     // The data reads again: the task is gone.
     h.tasks = { tasks: [], taskListById: new Map([[LIST.id, LIST]]) };
     act(() => view.rerender(<BacklogRail />));

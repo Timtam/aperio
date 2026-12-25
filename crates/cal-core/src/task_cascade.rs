@@ -10,8 +10,9 @@
 //! never wording (DESIGN §4.5 a) — and the core reads no clock: today travels
 //! in as [`CascadeOptions::today`] (`tests/core_contracts.rs`). Whether it
 //! travels at all — the auto-date setting, a provider that cannot hold
-//! `in_progress`, a per-list rule — is the surface's decision, as is applying
-//! the writes and announcing the outcome.
+//! `in_progress`, a per-list rule — is the caller's decision, as is applying
+//! the writes: `host_core::task_status` for a press on a status and for a
+//! subtask that came or went, the surface for a save in the task editor.
 //!
 //! # Two directions
 //!
@@ -52,6 +53,7 @@ use std::collections::{HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 
 use crate::operation::{is_leaving, PendingMark};
+use crate::task_settings::CheckoffMode;
 use crate::types::TaskStatus;
 
 /// What the planners read of a task — by the same field names as `Task`, so a
@@ -148,6 +150,18 @@ pub struct StatusWrite {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts-export", ts(optional))]
     pub scheduled_date: Option<String>,
+}
+
+/// Where a press on a task's check box leads. `in_progress`: the task's account can hold
+/// that; the step is left out where it cannot.
+pub fn next_status(mode: CheckoffMode, status: TaskStatus, in_progress: bool) -> TaskStatus {
+    match (mode, status) {
+        (_, TaskStatus::Completed) | (CheckoffMode::Cycle, TaskStatus::Cancelled) => {
+            TaskStatus::Open
+        }
+        (CheckoffMode::Cycle, TaskStatus::Open) if in_progress => TaskStatus::InProgress,
+        _ => TaskStatus::Completed,
+    }
 }
 
 fn non_empty(s: Option<&str>) -> Option<&str> {
@@ -456,6 +470,27 @@ pub fn plan_ancestor_recompute_json(input_json: &str) -> Result<String, serde_js
         &input.parent_id,
         &input.options,
     ))
+}
+
+#[cfg(test)]
+mod press {
+    use super::next_status;
+    use crate::task_settings::CheckoffMode::{Cycle, Toggle};
+    use crate::types::TaskStatus::{Cancelled, Completed, InProgress, Open};
+
+    #[test]
+    fn a_check_box_goes_back_and_forth_or_round() {
+        let from = |mode, in_progress| {
+            [Open, InProgress, Completed, Cancelled].map(|at| next_status(mode, at, in_progress))
+        };
+        for in_progress in [true, false] {
+            let done_and_back = [Completed, Completed, Open, Completed];
+            assert_eq!(from(Toggle, in_progress), done_and_back);
+        }
+        assert_eq!(from(Cycle, true), [InProgress, Completed, Open, Open]);
+        // It would be open again with the next read, and never be done.
+        assert_eq!(from(Cycle, false), [Completed, Completed, Open, Open]);
+    }
 }
 
 /// The contract with the TypeScript this replaced.

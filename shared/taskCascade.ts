@@ -205,13 +205,6 @@ export function cascadeWaits(
   };
 }
 
-/** Whether a subtask's deletion may wait until its provider can take it, where
- *  `above` is what its parents become without it: not where one would be done
- *  while the subtask still stands (F10). */
-export function deletionMayWait(above: readonly StatusWrite[]): boolean {
-  return above.every(({ status }) => status !== 'completed' && status !== 'cancelled');
-}
-
 /**
  * Recompute ancestors after a non-status mutation (subtask created,
  * subtask deleted). The up-half of `planStatusCascade`, starting directly

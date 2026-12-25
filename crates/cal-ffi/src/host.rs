@@ -67,6 +67,7 @@ use host_core::sftp_host_keys::UserPrefsHostKeyVerifier;
 use host_core::sync::build_orchestrator;
 use host_core::sync_log::{SyncLogCounters, SyncLogRepo, SyncTrigger};
 use host_core::task_family::{self, FamilyMove, TaskToCopy};
+use host_core::task_status::{self, StatusChange, SubtaskToCreate, TaskToDelete};
 use host_core::user_prefs::UserPrefsRepo;
 use host_core::wire::{CalendarRow, ContactListRow};
 use host_core::write_notice::NoNotice;
@@ -1083,6 +1084,7 @@ impl Host {
     /// reminders after every write itself, so it hears of nothing here.
     fn task_writes(&self) -> host_core::task_write::TaskWriteHost<'_> {
         host_core::task_write::TaskWriteHost {
+            db: &self.db,
             local: &self.adapter,
             registry: &self.registry,
             cache: &self.cache,
@@ -3115,23 +3117,13 @@ impl Host {
         to_json(&saved)
     }
 
-    /// Delete a task of the list `list_id` (`host_core::task_write::delete_task`).
-    /// With `may_wait` the task as JSON where the provider cannot take that now:
-    /// it is shown so until the deletion arrives. `None` once the task is gone.
-    pub fn delete_task_json(
-        &self,
-        id: String,
-        list_id: String,
-        may_wait: bool,
-    ) -> Result<Option<String>, StoreError> {
+    /// Delete a task, and have those above it follow. `deletion_json` is a
+    /// `host_core::task_status::TaskToDelete`; the answer is its `TaskDeleted`.
+    pub fn delete_task_json(&self, deletion_json: String) -> Result<String, StoreError> {
+        let deletion: TaskToDelete = from_json("deletion", &deletion_json)?;
         let host = self.task_writes();
-        let shown = self
-            .runtime
-            .block_on(host_core::task_write::delete_task(
-                &host, id, list_id, may_wait,
-            ))
-            .map_err(map_store_err)?;
-        shown.as_ref().map(to_json).transpose()
+        let deleted = task_status::delete_task(&host, deletion);
+        to_json(&self.runtime.block_on(deleted).map_err(map_store_err)?)
     }
 
     /// The subtasks a task of the list `list_id` takes along when it moves, as
@@ -3159,6 +3151,26 @@ impl Host {
         let host = self.task_writes();
         let there = task_family::copy_task(&host, copy);
         to_json(&self.runtime.block_on(there).map_err(map_store_err)?)
+    }
+
+    /// Change the status of a task and its family's with it. `change_json` is a
+    /// `host_core::task_status::StatusChange`; the answer is its
+    /// `StatusChanged`.
+    pub fn change_task_status_json(&self, change_json: String) -> Result<String, StoreError> {
+        let change: StatusChange = from_json("change", &change_json)?;
+        let host = self.task_writes();
+        let changed = task_status::change_status(&host, change);
+        to_json(&self.runtime.block_on(changed).map_err(map_store_err)?)
+    }
+
+    /// Create a subtask, and have the tasks above it follow. `subtask_json` is a
+    /// `host_core::task_status::SubtaskToCreate`; the answer is its
+    /// `SubtaskCreated`.
+    pub fn create_subtask_json(&self, subtask_json: String) -> Result<String, StoreError> {
+        let subtask: SubtaskToCreate = from_json("subtask", &subtask_json)?;
+        let host = self.task_writes();
+        let created = task_status::create_subtask(&host, subtask);
+        to_json(&self.runtime.block_on(created).map_err(map_store_err)?)
     }
 
     /// Sections of a list as a JSON array (`cal_core::Section[]`), routed to the
@@ -9765,27 +9777,15 @@ mod tests {
         );
 
         let before = generation();
-        let task = serde_json::json!({
-            "id": "t-1", "list_id": "L1", "title": "Einkaufen", "description": null,
-            "status": "open", "priority": "medium", "scheduled_date": null,
-            "scheduled_time": null, "scheduled_end_time": null, "deadline_date": null,
-            "deadline_time": null, "recurrence": null, "resurface_date": null,
-            "series_id": null, "parent_id": null, "section_id": null, "color_label": null,
-            "reminders": [], "sound": null, "deadline_reminder_days": null,
-            "created_at": "2026-05-01T00:00:00Z", "updated_at": "2026-05-01T00:00:00Z",
-            "completed_at": null, "etag": null
-        });
-        let task = task.to_string();
+        let task = a_task("t-1", "L1");
         assert!(host
-            .update_task_json(task.clone(), task, false, "\"you\"".into())
+            .update_task_json(task.clone(), task.clone(), false, "\"you\"".into())
             .is_err());
         assert!(generation() > before, "a failed save reads the list again");
 
         // A delete whose answer was lost may have landed (277).
         let before = generation();
-        assert!(host
-            .delete_task_json("t-1".into(), "L1".into(), false)
-            .is_err());
+        assert!(host.delete_task_json(deletion_of(&task)).is_err());
         assert!(
             generation() > before,
             "a failed delete reads the list again"
@@ -10814,6 +10814,25 @@ mod tests {
         );
     }
 
+    /// A task as a surface hands it in.
+    fn a_task(id: &str, list_id: &str) -> String {
+        serde_json::json!({
+            "id": id, "list_id": list_id, "title": "Einkaufen", "description": null,
+            "status": "open", "priority": "medium", "scheduled_date": null,
+            "scheduled_time": null, "scheduled_end_time": null, "deadline_date": null,
+            "deadline_time": null, "recurrence": null, "resurface_date": null,
+            "series_id": null, "parent_id": null, "section_id": null, "color_label": null,
+            "reminders": [], "sound": null, "deadline_reminder_days": null,
+            "created_at": "2026-05-01T00:00:00Z", "updated_at": "2026-05-01T00:00:00Z",
+            "completed_at": null, "etag": null
+        })
+        .to_string()
+    }
+
+    fn deletion_of(task: &str) -> String {
+        format!(r#"{{"task": {task}, "today": "2026-05-01"}}"#)
+    }
+
     /// A calendar, task list or contact list no live adapter serves (its
     /// account removed while a screen was open) is not found, in the words
     /// both shells say it in (`host_core::registry::calendar_not_routable`
@@ -10838,7 +10857,7 @@ mod tests {
             )
         );
         let err = host
-            .delete_task_json("t-1".into(), "L9".into(), false)
+            .delete_task_json(deletion_of(&a_task("t-1", "L9")))
             .unwrap_err();
         let not_found = |words: &str| {
             (

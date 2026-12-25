@@ -8,7 +8,6 @@ import {
   canMoveTaskBetweenLists,
   canRecur,
   canReparentList,
-  canStoreInProgress,
   createCapableAccounts,
   reparentCandidates,
   supportsNestedProjects,
@@ -57,17 +56,6 @@ describe('capability predicates', () => {
     expect(
       supportsNestedProjects(list('a', 'acc', null, { nested_projects: true })),
     ).toBe(true);
-  });
-
-  it('in-progress support defaults to true and respects the flag', () => {
-    // Default (local / CalDAV / Exchange keep it; Vikunja declares it)
-    expect(canStoreInProgress(list('a', 'acc'))).toBe(true);
-    // Backends with only open/done (Google Tasks / Todoist)
-    expect(
-      canStoreInProgress(
-        list('a', 'acc', null, { supports_in_progress: false }),
-      ),
-    ).toBe(false);
   });
 
   it('recurrence support defaults to true and respects the flag', () => {

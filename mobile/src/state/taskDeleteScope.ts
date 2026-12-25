@@ -1,6 +1,6 @@
 import type { Task, TaskList } from '@aperio/shared';
 import { writeErrorMessage } from '@aperio/shared';
-import { fromBackend, nextTaskOccurrence } from '@aperio/shared';
+import { fromBackend, nextTaskOccurrence, todayIsoKey } from '@aperio/shared';
 
 import { listAccounts } from '../api/accounts';
 import { deleteTask, updateTask } from '../api/client';
@@ -102,7 +102,7 @@ export function confirmDeleteTask(
     const deleteSeries = () =>
       run(
         // The device's own reminders are written here and now: nothing waits.
-        () => deleteTask(task),
+        () => deleteTask({ task, today: todayIsoKey() }),
         t('dialogs.taskDeleteScope.deleted', { title: task.title }),
         'removed',
       );

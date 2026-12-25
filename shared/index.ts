@@ -27,6 +27,7 @@ export * from './contactName';
 export * from './taskCascade';
 export * from './taskAssignment';
 export * from './taskFamily';
+export * from './taskStatusChange';
 export * from './assigneePool';
 export * from './dayStart';
 export * from './taskSettings';

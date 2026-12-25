@@ -249,9 +249,11 @@ and shifts the day-to-day work onto the subtasks:
   that carries its own deadline also shows in the backlog's **Deadline** column.
   So the day-start review only ever asks you about the **subtask due that day**, not
   the whole project.
-- **Closing the project.** Once **every** subtask is done (or cancelled), the
-  parent returns to the day-start review so you can close it out — Aperio does
-  **not** auto-complete it for you.
+- **Closing the project.** Once **every** subtask is done (or cancelled), Aperio
+  completes the parent too. That also happens when you delete the last open one,
+  and if you add another later, the project goes on. With **Couple parent
+  and subtask status** turned off (**Settings → Tasks**), the parent returns to
+  the day-start review instead, so you can close it out yourself.
 
 A term paper (deadline in three weeks, a growing list of subtasks spread across
 the days) therefore plans itself through its subtasks, while the parent quietly

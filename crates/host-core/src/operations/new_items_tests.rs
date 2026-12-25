@@ -82,6 +82,7 @@ impl Surface {
 
     fn host(&self) -> TaskWriteHost<'_> {
         TaskWriteHost {
+            db: &self.f.db,
             local: &self.local,
             registry: &self.operations.registry,
             cache: &self.cache,

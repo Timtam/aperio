@@ -10,6 +10,9 @@ use tauri::{AppHandle, State};
 
 use host_core::builtin_adapters::task_capabilities_for_account;
 use host_core::task_family::{self, FamilyMove, FamilyThere, TaskToCopy};
+use host_core::task_status::{
+    self, StatusChange, StatusChanged, SubtaskCreated, SubtaskToCreate, TaskDeleted, TaskToDelete,
+};
 use host_core::task_write::{self, TaskSave};
 use plugin_core::PluginManager;
 // The row shape is declared once, in host-core, so the desktop and the mobile
@@ -503,17 +506,11 @@ pub async fn update_task(
     Ok(task_write::update_task(&host, save).await?)
 }
 
-/// Delete a task of the list `list_id` (`host_core::task_write::delete_task`). With
-/// `may_wait` the task where the provider cannot take that now: it is shown so
-/// until the deletion arrives. `None` once the task is gone.
+/// Delete a task, and have those above it follow
+/// (`host_core::task_status::delete_task`).
 #[tauri::command]
-pub async fn delete_task(
-    app: AppHandle,
-    id: String,
-    list_id: String,
-    may_wait: bool,
-) -> CommandResult<Option<Task>> {
-    Ok(task_write::delete_task(&task_writes(&app), id, list_id, may_wait).await?)
+pub async fn delete_task(app: AppHandle, deletion: TaskToDelete) -> CommandResult<TaskDeleted> {
+    Ok(task_status::delete_task(&task_writes(&app), deletion).await?)
 }
 
 /// The subtasks a task of the list `list_id` takes along when it moves
@@ -535,6 +532,26 @@ pub async fn move_family(app: AppHandle, family: FamilyMove) -> CommandResult<Fa
 #[tauri::command]
 pub async fn copy_task(app: AppHandle, copy: TaskToCopy) -> CommandResult<FamilyThere> {
     Ok(task_family::copy_task(&task_writes(&app), copy).await?)
+}
+
+/// Change the status of a task and its family's with it
+/// (`host_core::task_status::change_status`).
+#[tauri::command]
+pub async fn change_task_status(
+    app: AppHandle,
+    change: StatusChange,
+) -> CommandResult<StatusChanged> {
+    Ok(task_status::change_status(&task_writes(&app), change).await?)
+}
+
+/// Create a subtask, and have the tasks above it follow
+/// (`host_core::task_status::create_subtask`).
+#[tauri::command]
+pub async fn create_subtask(
+    app: AppHandle,
+    subtask: SubtaskToCreate,
+) -> CommandResult<SubtaskCreated> {
+    Ok(task_status::create_subtask(&task_writes(&app), subtask).await?)
 }
 
 // ── Section commands ────────────────────────────────────────────────

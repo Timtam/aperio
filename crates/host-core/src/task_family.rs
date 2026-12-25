@@ -106,39 +106,50 @@ pub async fn task_family(
     task_id: &str,
 ) -> cal_core::Result<Vec<Task>> {
     let account = host.account_of(list_id);
-    let mut all = Vec::new();
-    if account == LOCAL_ID {
-        for list in host.local.list_task_lists_sync()? {
-            all.extend(host.local.get_tasks(&list.id).await?);
-        }
-    } else {
-        let unread = |err: DbError| Error::internal(err.to_string());
-        let listed = host.cache.read_task_lists(&account).map_err(unread)?;
-        let mut lists: Vec<String> = listed.into_iter().map(|list| list.id).collect();
-        // One just made is not among them before they are read again.
-        if !lists.iter().any(|list| list == list_id) {
-            lists.push(list_id.to_owned());
-        }
-        for list in lists {
-            all.extend(host.cache.shown_tasks(&account, &list).map_err(unread)?);
-        }
-    }
+    let all = tasks_beside(host, list_id).await?;
     let root = host
         .operations
         .named_now::<Task>(&account, list_id, task_id);
     Ok(below(&root, all))
 }
 
-fn below(root: &str, all: Vec<Task>) -> Vec<Task> {
-    let mut children: HashMap<String, Vec<Task>> = HashMap::new();
+/// Every task of the account of `list_id` as it is shown, those of the list itself first.
+pub(crate) async fn tasks_beside(
+    host: &TaskWriteHost<'_>,
+    list_id: &str,
+) -> cal_core::Result<Vec<Task>> {
+    let account = host.account_of(list_id);
+    let unread = |err: DbError| Error::internal(err.to_string());
+    let lists: Vec<String> = if account == LOCAL_ID {
+        let lists = host.local.list_task_lists_sync()?;
+        lists.into_iter().map(|list| list.id).collect()
+    } else {
+        let lists = host.cache.read_task_lists(&account).map_err(unread)?;
+        lists.into_iter().map(|list| list.id).collect()
+    };
+    let others = lists.iter().map(String::as_str).filter(|id| *id != list_id);
+    // The list itself in any case: one just made is not among them before they are read
+    // again.
+    let mut tasks = Vec::new();
+    for list in std::iter::once(list_id).chain(others) {
+        tasks.extend(if account == LOCAL_ID {
+            host.local.get_tasks(list).await?
+        } else {
+            host.cache.shown_tasks(&account, list).map_err(unread)?
+        });
+    }
     // A task that somebody moved stands in two lists until both are read again.
     let mut seen = HashSet::new();
+    tasks.retain(|task| seen.insert(task.id.clone()));
+    Ok(tasks)
+}
+
+fn below(root: &str, all: Vec<Task>) -> Vec<Task> {
+    let mut children: HashMap<String, Vec<Task>> = HashMap::new();
     for task in all {
         let goes = task.id != root && !is_leaving(task.pending);
         if let (true, Some(parent)) = (goes, task.parent_id.clone()) {
-            if seen.insert(task.id.clone()) {
-                children.entry(parent).or_default().push(task);
-            }
+            children.entry(parent).or_default().push(task);
         }
     }
     // Each is taken out of there once: a provider may deliver a circle of parents.
@@ -274,4 +285,4 @@ fn went<'a>(rows: &'a [FamilyRow], task: &Task) -> Option<&'a FamilyRow> {
 
 #[cfg(test)]
 #[path = "task_family_tests.rs"]
-mod tests;
+pub(crate) mod tests;

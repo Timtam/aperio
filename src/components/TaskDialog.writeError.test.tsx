@@ -12,6 +12,7 @@ import type { Task, TaskList } from '../api/types';
 import { TaskDialog } from './TaskDialog';
 import { Facts, coreError } from '../testing/coreErrors';
 import { familyMoved, moveAsked } from '../testing/taskFamily';
+import { written } from '../testing/taskStatus';
 
 /**
  * What the task editor says when a save fails (decision 273).
@@ -556,32 +557,39 @@ describe('TaskDialog: the edit of a created task keeps the drafts guard', () => 
 });
 
 /**
- * A subtask added to a task that stands, whose parent the cascade then
- * re-opens (decision 277): the subtask is made, so a busy answer to the
- * parent's update says the change is partly saved, the field empties so
- * adding again does not make it twice, and the rows read again.
+ * A subtask added to a task that stands, whose parent the core then opens
+ * again (decision 277): the subtask is made, so a busy answer to the parent's
+ * update is said beside it, the field empties so adding again does not make it
+ * twice, and the rows read again.
  */
 describe('TaskDialog: a subtask added before its parent met a busy provider', () => {
-  it('says partly saved, empties the field and reads again', async () => {
-    CASCADE.enabled = true;
+  it('says what did not follow, empties the field and reads again', async () => {
     const full = (task: Task) =>
       ({ ...task, priority: 'medium', effort: 'medium', assignees: [], reminders: [] }) as Task;
     const parent = full({ ...created('p1', 'Einkaufen'), status: 'completed' } as Task);
     TASKS.current = [parent];
-    answers.create_task = [() => Promise.resolve(full(created('c1', 'Milch', 'p1')))];
-    answers.update_task = [
-      () => Promise.reject(coreError(Facts.busy())),
+    answers.create_subtask = [
+      () =>
+        Promise.resolve({
+          task: full(created('c1', 'Milch', 'p1')),
+          above: written({ failures: [Facts.busy()] }),
+        }),
     ];
     render(<TaskDialog isOpen onClose={() => {}} task={parent} />);
     addDraft('Milch');
     await waitFor(() =>
-      expect(announce).toHaveBeenCalledWith(expect.stringMatching(/nur zum Teil gespeichert/)),
+      expect(announce.mock.calls).toEqual([
+        [
+          'Unteraufgabe „Milch" hinzugefügt. Nicht jede Aufgabe darüber oder darunter hat den ' +
+            'neuen Status übernommen: der Anbieter ist gerade ausgelastet.',
+        ],
+      ]),
     );
     expect(
       (screen.getByLabelText('Titel der neuen Unteraufgabe') as HTMLInputElement).value,
     ).toBe('');
     expect(invalidateData).toHaveBeenCalled();
-    expect(invokeMock.mock.calls.filter((c) => c[0] === 'create_task')).toHaveLength(1);
+    expect(invokeMock.mock.calls.filter((c) => c[0] === 'create_subtask')).toHaveLength(1);
   });
 
   it('empties the field when the subtask itself stands in part', async () => {
@@ -590,7 +598,7 @@ describe('TaskDialog: a subtask added before its parent met a busy provider', ()
       ({ ...task, priority: 'medium', effort: 'medium', assignees: [], reminders: [] }) as Task;
     const parent = full(created('p1', 'Einkaufen'));
     TASKS.current = [parent];
-    answers.create_task = [
+    answers.create_subtask = [
       () => Promise.reject(coreError(Facts.partlySaved('parent', Facts.busy()))),
     ];
     render(<TaskDialog isOpen onClose={() => {}} task={parent} />);

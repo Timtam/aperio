@@ -92,9 +92,8 @@ it kept nothing yet, the views wait, and only what you open or press asks who
 you are: the task editor, and checking off a task or setting its status
 yourself, wherever you do it, while **Assign shared-list tasks to me** is on;
 **Mark all done** in the day start and moving a task back to the backlog do
-not assign you, so they do not ask; on the phone, adding or deleting a subtask
-that changes its parent's status asks too. Without a network it takes what it
-knew last; editing an account forgets both. An update you start, **Sync
+not assign you, so they do not ask; adding or deleting a subtask that changes
+its parent's status asks too. Without a network it takes what it knew last; editing an account forgets both. An update you start, **Sync
 contacts now** and a change to an account still ask, on the phone also
 granting access to the device's calendars, for the device's own accounts. So
 does anything you open or look up yourself, such as availability, a list's

@@ -8,6 +8,7 @@ import { invoke } from '@tauri-apps/api/core';
 import {
   type DetachOccurrence,
   localizeBirthdayCalendarName,
+  notePersonFound,
   noteSavedEvent,
   type EventSaveOptions,
   type Answered,
@@ -26,8 +27,14 @@ import {
   type TapData,
   type FamilyMove,
   type FamilyThere,
+  type StatusChange,
+  type StatusChanged,
+  type SubtaskCreated,
+  type SubtaskToCreate,
+  type TaskDeleted,
   type TaskSave,
   type TaskToCopy,
+  type TaskToDelete,
 } from '@aperio/shared';
 import i18n from '../i18n';
 import { notifyDayMarkersChanged } from '../state/dayMarkersChanged';
@@ -574,12 +581,28 @@ export const updateTask = (
   { before, mayWait = false, by = 'you' }: TaskSave,
 ) => invoke<Task>('update_task', { task, before, mayWait, by });
 
-/** Delete a task. The task as it is shown until then where the deletion waits,
- *  which it may with `mayWait`; `null` where it is gone. */
-export const deleteTask = (
-  { id, list_id: listId }: Pick<Task, 'id' | 'list_id'>,
-  { mayWait = false }: Pick<TaskSave, 'mayWait'> = {},
-) => invoke<Task | null>('delete_task', { id, listId, mayWait });
+/** Change the status of a task, and of its family with it. Fails only where the
+ *  task is not there; what its writes came to is in the answer. */
+export const changeTaskStatus = async (change: StatusChange) => {
+  const changed = await invoke<StatusChanged>('change_task_status', { change });
+  notePersonFound(changed.written);
+  return changed;
+};
+
+/** Create a subtask, and have the tasks above it follow. */
+export const createSubtask = async (subtask: SubtaskToCreate) => {
+  const created = await invoke<SubtaskCreated>('create_subtask', { subtask });
+  notePersonFound(created.above);
+  return created;
+};
+
+/** Delete a task, and have those above it follow. The answer has the task as it
+ *  is shown until then where the deletion waits. */
+export const deleteTask = async (deletion: TaskToDelete) => {
+  const deleted = await invoke<TaskDeleted>('delete_task', { deletion });
+  notePersonFound(deleted.above);
+  return deleted;
+};
 
 /** Every subtask that goes along when this task goes to another list, whichever
  *  list of its account it is in: each after its parent. */

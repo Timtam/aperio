@@ -102,8 +102,8 @@ Gemerkte; wo es noch nichts gemerkt hat, warten die Ansichten, und nur was du
 einer Aufgabe oder ein Status, den du selbst an ihr setzt, wo auch immer,
 solange **In geteilten Listen mir zuweisen** an ist; **Alle erledigt** im
 Tagesstart und das Zurücklegen einer Aufgabe in den Backlog weisen dich nicht
-zu und fragen daher nicht; am Handy fragt auch das Anlegen oder Löschen einer
-Unteraufgabe, das den Status ihrer Elternaufgabe ändert. Ohne Netz nimmt es,
+zu und fragen daher nicht; auch das Anlegen oder Löschen einer Unteraufgabe
+fragt, wenn es den Status ihrer Elternaufgabe ändert. Ohne Netz nimmt es,
 was es zuletzt wusste; bearbeitest du ein Konto, vergisst es beides. Eine
 Aktualisierung, die du startest, **Kontakte jetzt abgleichen** und die
 Änderung eines Kontos fragen trotzdem, am Handy auch ein erteilter Zugriff auf

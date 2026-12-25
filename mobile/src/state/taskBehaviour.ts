@@ -13,7 +13,6 @@ import {
   type ListOverrides,
   type PriorityScale,
   type TaskList,
-  type TaskStatus,
 } from '@aperio/shared';
 
 import { getUserPref, setUserPref } from '../api/prefs';
@@ -329,29 +328,3 @@ export function canSetTaskTime(list: TaskList | undefined): boolean {
   return list?.task_capabilities?.task_time_of_day ?? true;
 }
 
-/**
- * Next status for a check-off, honouring the mode. Ported verbatim from the
- * desktop useTaskStatusToggle:
- *   - toggle (default): completed → open; anything else → completed.
- *   - cycle: open → in_progress → completed → open; a cancelled task re-enters
- *     at open. Drops the in_progress step where the provider can't store it.
- */
-export function nextCheckoffStatus(
-  current: TaskStatus,
-  mode: CheckoffMode,
-  canInProgress: boolean,
-): TaskStatus {
-  if (mode === 'cycle') {
-    switch (current) {
-      case 'open':
-        return canInProgress ? 'in_progress' : 'completed';
-      case 'in_progress':
-        return 'completed';
-      case 'completed':
-        return 'open';
-      default:
-        return 'open';
-    }
-  }
-  return current === 'completed' ? 'open' : 'completed';
-}

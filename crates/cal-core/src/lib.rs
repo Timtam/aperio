@@ -257,7 +257,7 @@ pub use task_assignment::{
     SelfAssignOutcome,
 };
 pub use task_cascade::{
-    auto_date_on_start, auto_date_on_start_json, derive_status_from_children,
+    auto_date_on_start, auto_date_on_start_json, derive_status_from_children, next_status,
     plan_ancestor_recompute, plan_ancestor_recompute_json, plan_status_cascade,
     plan_status_cascade_json, AutoDateInput, CascadeInput, CascadeOptions, CascadeTask,
     RecomputeInput, StatusWrite,

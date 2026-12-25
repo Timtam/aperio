@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Task, TaskList } from '../../api/types';
 import type { WeekStart } from '../../state/viewMath';
+import { deletionAsked } from '../../testing/taskStatus';
 
 /**
  * The Delete key on a task in the week and month grids (Toni, 2026-12-16):
@@ -42,7 +43,9 @@ const h = vi.hoisted(() => {
   };
   const tasks = { tasks: [] as unknown[], taskListById: new Map() };
   const announce = vi.fn();
-  const invoke = vi.fn((_command: string, _args?: unknown) => Promise.resolve([] as unknown));
+  const invoke = vi.fn(async (command: string, _args?: unknown): Promise<unknown> =>
+    command === 'delete_task' ? (await import('../../testing/taskStatus')).TASK_GONE : [],
+  );
   return { viewState, store, dialogState, invalidateData, tasks, announce, invoke };
 });
 
@@ -154,7 +157,7 @@ describe.each(['week', 'month'] as const)('the Delete key on a task in the %s vi
     expect(deletes()).toHaveLength(0);
     fireEvent.click(screen.getByRole('button', { name: /^löschen$|^bestätigen$/i }));
     await waitFor(() => expect(h.invalidateData).toHaveBeenCalledTimes(1));
-    expect(deletes()).toEqual([['delete_task', { id: 't-1', listId: 'L1', mayWait: true }]]);
+    expect(deletes().map(([, args]) => deletionAsked(args).task.id)).toEqual(['t-1']);
   });
 
   it('says a task in a read-only list cannot be deleted, and asks nothing', async () => {

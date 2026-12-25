@@ -659,6 +659,11 @@ Jede Stufe ist eine PR-Reihe, und jeder PR hält Desktop und Handy gleich.
     - **Kopieren wartet** wie jede neue Aufgabe, mit den Unteraufgaben. **Verschieben wartet noch nicht:** Das Original muss dafür ausgeblendet und beim Verwerfen wieder da sein (`replaced_items` wie in 8-4).
     - **Personen** bleiben zurück, wenn die Liste wechselt. Eine Kopie in derselben Liste behält sie, wie ein Duplikat.
     - **Am Handy** nahm das Verschieben nur Unteraufgaben derselben Liste mit; jetzt alle des Kontos, wie am Desktop.
+  - **8-7 (gebaut 2026-12-25): Den Status einer Aufgabe ändert der Kern samt ihrer Familie.** `host_core::task_status` plant und schreibt, was die Kopplung verlangt; vorher las, plante und schrieb die Oberfläche, je Aufgabe ein Aufruf. Abhaken, Statusmenü, Tagesstart, Widget, eine schnell angelegte Unteraufgabe und das Löschen gehen auf beiden Geräten diesen einen Weg. Beim Speichern im Editor zieht die Familie noch in der Oberfläche mit; das kommt mit dem Editor in den Kern.
+    - **Ausgangspunkt ist der Stand im Speicher**, nicht die Zeile auf dem Bildschirm: Was inzwischen an der Aufgabe geändert wurde, bleibt.
+    - **Ein Ergebnis, kein halber Fehler** (`StatusChanged`, `StatusesWritten`): welche Aufgaben ihren Status haben oder darauf warten, warum die gedrückte ihn nicht hat und warum andere nicht. Ein Fehler heißt: Nichts davon wurde geschrieben. Die Sätze dazu baut für beide Geräte `shared/taskStatusChange.ts`. Eine Unteraufgabe, deren Elternaufgabe nicht mitkam, heißt darum „hinzugefügt“ und nicht mehr „nur zum Teil gespeichert“.
+    - **Die Aufgaben darüber** folgen jetzt überall auch einer gelöschten Unteraufgabe, nicht nur im Editor.
+    - **Beide Geräte gleich:** Eine Aufgabe, die durch ihre Familie in Arbeit kommt oder fertig wird, weist Aperio auch am Desktop dir zu, und das heutige Datum bekommt sie auch am Handy nur, wo das Konto „in Arbeit“ kennt. Das Abhaken nennt auch am Handy, wie viele verwandte Aufgaben mitkamen.
 - **Stufe 9, Schrittläufe der Plugins (O7/O8/O11, je Adapter 1 PR):** Serienläufe machen weiter, `restore_deletions`, App mitten im Lauf beendet.
 - **Stufe 10:** Meetings (O12), Markierungen (O13).
 

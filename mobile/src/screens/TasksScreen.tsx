@@ -32,6 +32,7 @@ import {
   statusMarker,
   subtaskProgressSuffix,
   type TaskGroupBy,
+  todayIsoKey,
   writeErrorMessage,
 } from '@aperio/shared';
 
@@ -41,7 +42,7 @@ import {
   selectableRole,
 } from '../a11y/roles';
 import { ActionsMenu, type MenuAction } from '../components/ActionsMenu';
-import { duplicateTask } from '../api/client';
+import { deleteTask, duplicateTask } from '../api/client';
 import { confirmDeleteTask } from '../state/taskDeleteScope';
 import { usePullRefresh } from '../state/usePullRefresh';
 import { useCurrentDayKey } from '../hooks/useCurrentDayKey';
@@ -58,13 +59,8 @@ import {
   focusAfterFailedAction,
   type FailedAction,
 } from '../state/reviewFocus';
-import {
-  applyTaskToggle,
-  checkOffAnnounce,
-  checkOffErrorMessage,
-  deleteTaskOfFamily,
-} from '../state/taskToggle';
-import { deletedOrWaiting, withWaiting } from '../state/waitingWords';
+import { checkOff } from '../state/taskToggle';
+import { taskDeleted, withWaiting } from '../state/waitingWords';
 import { useTasks } from '../state/useTasks';
 import { MagicTapView } from '../components/MagicTapView';
 import { PendingGlyph } from '../components/PendingGlyph';
@@ -462,25 +458,13 @@ export default function TasksScreen({
 
   const toggleDone = useCallback(
     async (task: Task) => {
-      // The check-off honours the synced task-behaviour knobs (mode, status
-      // coupling, auto-date) via the shared toggle path; it returns the new
-      // status (or null if nothing changed).
+      // What the press means — the check-off mode, the family, the day — is the
+      // core's; `null` where one on this task is under way.
       failedFocus.current = null;
-      try {
-        const done = await applyTaskToggle(task, taskListById.get(task.list_id), tasks);
-        if (done == null) return;
-        // Keep SR focus sensible after the refetch remounts the list: a task
-        // that became completed slips into the (collapsed) Done group, so land
-        // focus on a surviving sibling — or the Done header when it was the
-        // only visible task; otherwise the row stays visible, so keep focus on
-        // it. Set just before the refetch so the pending-focus effect picks it.
-        pendingFocusId.current =
-          done.status === 'completed'
-            ? (focusTargetAfterRemoving(entries, lastingKey(task)) ?? DONE_GROUP_ID)
-            : lastingKey(task);
-        invalidateData();
-        announce(await checkOffAnnounce(t, done, task.title));
-      } catch (err) {
+      const pressed = await checkOff(task, t);
+      if (pressed == null) return;
+      const next = focusTargetAfterRemoving(entries, lastingKey(task)) ?? DONE_GROUP_ID;
+      if (pressed.failed) {
         // A check-off that landed in part — the task, not its parent — is
         // real: the rows read again, as on the desktop (decision 277). Focus
         // stays on the row while it shows — never set on it again, which on
@@ -489,15 +473,22 @@ export default function TasksScreen({
         failedFocusBy.current = 'shown';
         failedFocus.current = {
           acted: [lastingKey(task)],
-          fallback: focusTargetAfterRemoving(entries, lastingKey(task)) ?? DONE_GROUP_ID,
+          fallback: next,
           version: versionShown.current + 1,
           until: Date.now() + FAILED_FOCUS_WATCH_MS,
         };
-        invalidateData();
-        announce(t('mobile.error', { message: await checkOffErrorMessage(err, t) }));
+      } else {
+        // Keep SR focus sensible after the refetch remounts the list: a task
+        // that became completed slips into the (collapsed) Done group, so land
+        // focus on a surviving sibling — or the Done header when it was the
+        // only visible task; otherwise the row stays visible, so keep focus on
+        // it. Set just before the refetch so the pending-focus effect picks it.
+        pendingFocusId.current = pressed.status === 'completed' ? next : lastingKey(task);
       }
+      invalidateData();
+      announce(await pressed.sentence());
     },
-    [announce, entries, invalidateData, t, tasks, taskListById],
+    [announce, entries, invalidateData, t],
   );
 
   const removeTask = useCallback(
@@ -512,41 +503,28 @@ export default function TasksScreen({
         } else {
           pendingEmptyFocus.current = true;
         }
-        let deleted = false;
         try {
-          // A subtask's removal can change the parent's derived status (e.g. the
-          // last open child gone → parent completes).
-          const { shown, above } = await deleteTaskOfFamily(task, tasks, () => {
-            deleted = true;
-          });
-          if (shown != null) {
+          const deleted = await deleteTask({ task, today: todayIsoKey() });
+          if (deleted.waits != null) {
             // Its row stays until the deletion goes: so does focus.
             pendingEmptyFocus.current = false;
             pendingFocusId.current = lastingKey(task);
           }
           invalidateData();
-          const said = await deletedOrWaiting(
-            t('mobile.deleted', { title: task.title }),
-            shown,
-            t,
-          );
-          announce(await withWaiting(said, above, t, { many: true }));
+          announce(await taskDeleted(deleted, t('mobile.deleted', { title: task.title }), t));
         } catch (err) {
-          // What landed shows (decision 277). A task that is gone leaves focus
-          // to the sibling chosen above; one whose delete failed keeps it
-          // while its row shows, and hands it on if a read in the next
+          // What landed shows (decision 277). A task whose delete failed keeps
+          // focus while its row shows, and hands it on if a read in the next
           // moments takes the row away after all.
-          if (!deleted) {
-            pendingFocusId.current = null;
-            pendingEmptyFocus.current = false;
-            failedFocusBy.current = 'data';
-            failedFocus.current = {
-              acted: [lastingKey(task)],
-              fallback: siblingId ?? EMPTY_FOCUS,
-              version: versionShown.current + 1,
-              until: Date.now() + FAILED_FOCUS_WATCH_MS,
-            };
-          }
+          pendingFocusId.current = null;
+          pendingEmptyFocus.current = false;
+          failedFocusBy.current = 'data';
+          failedFocus.current = {
+            acted: [lastingKey(task)],
+            fallback: siblingId ?? EMPTY_FOCUS,
+            version: versionShown.current + 1,
+            until: Date.now() + FAILED_FOCUS_WATCH_MS,
+          };
           invalidateData();
           announce(t('mobile.error', { message: writeErrorMessage(err, t) }));
         }
@@ -595,7 +573,7 @@ export default function TasksScreen({
         plainConfirm,
       );
     },
-    [announce, entries, invalidateData, t, tasks, taskLists],
+    [announce, entries, invalidateData, t, taskLists],
   );
 
   // Duplicate a task (flat copy in the same list); land SR focus on the copy

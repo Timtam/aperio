@@ -91,6 +91,7 @@ import {
   statusMarker,
   subtaskParentSuffix,
   subtaskProgressSuffix,
+  todayIsoKey,
 } from '@aperio/shared';
 
 import {
@@ -133,8 +134,8 @@ import { confirmDeleteTask } from '../state/taskDeleteScope';
 import { usePullRefresh } from '../state/usePullRefresh';
 import { editEventWithScope } from '../state/eventEditScope';
 import { priorityScaleFor, readTaskBehaviour } from '../state/taskBehaviour';
-import { applyTaskToggle, checkOffAnnounce, checkOffErrorMessage } from '../state/taskToggle';
-import { deletedOrWaiting } from '../state/waitingWords';
+import { checkOff } from '../state/taskToggle';
+import { taskDeleted } from '../state/waitingWords';
 import { useTaskListShowCompleted } from '../state/useTaskListShowCompleted';
 import { getDayLogsInRange, listDayMarkers } from '../api/dayMarkers';
 import { DayLogDialog } from './DayLogDialog';
@@ -1476,20 +1477,14 @@ export function CalendarDayList({
   // is not forcibly restored across the reload.
   const toggleTask = useCallback(
     async (task: Task) => {
-      try {
-        const done = await applyTaskToggle(task, listsById.get(task.list_id), tasks);
-        if (done == null) return;
-        setWriteError(null);
-        announce(await checkOffAnnounce(t, done, task.title));
-        await load();
-      } catch (err) {
-        // A check-off that landed in part is real: the day reads again, as on
-        // the desktop (decision 277).
-        void load();
-        announce(t('mobile.error', { message: await checkOffErrorMessage(err, t) }));
-      }
+      const pressed = await checkOff(task, t);
+      if (pressed == null) return;
+      if (!pressed.failed) setWriteError(null);
+      // Also where it failed: one that landed in part is real (decision 277).
+      void load();
+      announce(await pressed.sentence());
     },
-    [announce, listsById, load, t, tasks],
+    [announce, load, t],
   );
 
   const removeTask = useCallback(
@@ -1506,10 +1501,10 @@ export function CalendarDayList({
               onPress: () => {
                 void (async () => {
                   try {
-                    const shown = await apiDeleteTask(task, { mayWait: true });
+                    const deleted = await apiDeleteTask({ task, today: todayIsoKey() });
                     setWriteError(null);
                     announce(
-                      await deletedOrWaiting(t('mobile.deleted', { title: task.title }), shown, t),
+                      await taskDeleted(deleted, t('mobile.deleted', { title: task.title }), t),
                     );
                     await load();
                   } catch (err) {

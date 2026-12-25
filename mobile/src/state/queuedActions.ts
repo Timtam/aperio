@@ -6,7 +6,7 @@ import {
   newEventZones,
   writeNeverLanded,
 } from '@aperio/shared';
-import type { Task, TaskList } from '@aperio/shared';
+import type { Task } from '@aperio/shared';
 
 import i18n from '../../i18n';
 import CalFfi from '../../modules/cal-ffi';
@@ -79,9 +79,8 @@ interface QueuedAction {
  *  survives the update between them. */
 const SUPPORTED_VERSION = 1;
 
-/** The tasks a check-off is planned with. */
+/** The tasks a request can name. */
 interface Catalogue {
-  lists: TaskList[];
   tasks: Task[];
   /** The lists that could not be read. */
   unread: Set<string>;
@@ -98,7 +97,7 @@ async function readCatalogue(): Promise<Catalogue> {
       }),
     ),
   );
-  return { lists, tasks: tasks.flat(), unread };
+  return { tasks: tasks.flat(), unread };
 }
 
 async function readPending(): Promise<QueuedAction[]> {
@@ -182,7 +181,7 @@ export async function drainQueuedActions(): Promise<boolean> {
     const pending = await readPending();
     if (pending.length === 0) return false;
 
-    // The task catalogue is only needed to plan a check-off cascade, so it is
+    // The task catalogue is only needed to find the tapped task, so it is
     // loaded only when a tap is actually queued — a spoken "new event" must not
     // pay for a full fan-out, nor be dropped because one failed.
     let catalogue: Catalogue | null = null;
@@ -204,7 +203,7 @@ export async function drainQueuedActions(): Promise<boolean> {
           action.action === 'toggle' &&
           catalogue != null
         ) {
-          const { tasks, lists, unread: listsUnread } = catalogue;
+          const { tasks, unread: listsUnread } = catalogue;
           // `itemId` is optional on the union — a `toggle` without one is a
           // malformed entry, not a task that happens to be missing.
           const task = tasks.find((t) => goesBy(t, action.itemId ?? ''));
@@ -220,9 +219,7 @@ export async function drainQueuedActions(): Promise<boolean> {
             appliedUnseen = true;
             // The next tap may be on the same family, which stands otherwise now.
             catalogue = null;
-            await applyTaskToggle(task, lists.find((l) => l.id === task.list_id), tasks, {
-              by: 'widget',
-            });
+            await applyTaskToggle(task, { by: 'widget' });
           }
         } else if (action.version === SUPPORTED_VERSION && action.action === 'createEvent') {
           if (await createSpokenEvent(action)) {

@@ -18,14 +18,20 @@ import type {
   FamilyThere,
   MemberRight,
   Section,
+  StatusChange,
+  StatusChanged,
+  SubtaskCreated,
+  SubtaskToCreate,
   Task,
+  TaskDeleted,
   TaskList,
   TaskListShare,
   TaskSave,
   TaskToCopy,
+  TaskToDelete,
   TaskUser,
 } from '@aperio/shared';
-import { goesBy } from '@aperio/shared';
+import { goesBy, notePersonFound } from '@aperio/shared';
 
 import { scheduleBackgroundPush } from './syncTriggers';
 
@@ -214,15 +220,42 @@ export const updateTask = async (
   return updated;
 };
 
-/** Delete a task. The task as it is shown until then where the deletion waits,
- *  which it may with `mayWait`; `null` where it is gone. */
-export const deleteTask = async (
-  { id, list_id }: Pick<Task, 'id' | 'list_id'>,
-  { mayWait = false }: Pick<TaskSave, 'mayWait'> = {},
-): Promise<Task | null> => {
-  const shown = await CalFfi.deleteTaskJson(id, list_id, mayWait);
-  scheduleBackgroundPush();
-  return shown == null ? null : (JSON.parse(shown) as Task);
+/** Change the status of a task, and of its family with it. Fails only where the
+ *  task is not there; what its writes came to is in the answer. */
+export const changeTaskStatus = async (change: StatusChange): Promise<StatusChanged> => {
+  try {
+    const json = await CalFfi.changeTaskStatusJson(JSON.stringify(change));
+    const changed = JSON.parse(json) as StatusChanged;
+    notePersonFound(changed.written);
+    return changed;
+  } finally {
+    scheduleBackgroundPush();
+  }
+};
+
+/** Create a subtask, and have the tasks above it follow. */
+export const createSubtask = async (subtask: SubtaskToCreate): Promise<SubtaskCreated> => {
+  try {
+    const json = await CalFfi.createSubtaskJson(JSON.stringify(subtask));
+    const created = JSON.parse(json) as SubtaskCreated;
+    notePersonFound(created.above);
+    return created;
+  } finally {
+    scheduleBackgroundPush();
+  }
+};
+
+/** Delete a task, and have those above it follow. The answer has the task as it
+ *  is shown until then where the deletion waits. */
+export const deleteTask = async (deletion: TaskToDelete): Promise<TaskDeleted> => {
+  try {
+    const json = await CalFfi.deleteTaskJson(JSON.stringify(deletion));
+    const deleted = JSON.parse(json) as TaskDeleted;
+    notePersonFound(deleted.above);
+    return deleted;
+  } finally {
+    scheduleBackgroundPush();
+  }
 };
 
 /** Every subtask that goes along when this task goes to another list, whichever
