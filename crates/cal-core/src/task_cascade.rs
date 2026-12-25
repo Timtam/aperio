@@ -2,17 +2,15 @@
 //! and which writes a status change plans — the root, the descendants that
 //! follow, the ancestors re-derived — in the order the caller applies them.
 //!
-//! Was `shared/taskCascade.ts`, run on both surfaces when a task is checked
-//! off. A check-off on the phone and the same check-off on the desktop have to
-//! plan the same writes in the same order, and a frontend that is not
-//! JavaScript has to plan them too; so the planner lives here, once, and each
-//! surface asks it through its door. The answer is WRITES — ids and states,
-//! never wording (DESIGN §4.5 a) — and the core reads no clock: today travels
-//! in as [`CascadeOptions::today`] (`tests/core_contracts.rs`). Whether it
-//! travels at all — the auto-date setting, a provider that cannot hold
-//! `in_progress`, a per-list rule — is the caller's decision, as is applying
-//! the writes: `host_core::task_status` for a press on a status and for a
-//! subtask that came or went, the surface for a save in the task editor.
+//! A check-off on the phone and the same check-off on the desktop have to plan
+//! the same writes in the same order; so the planner lives here, once. The
+//! answer is WRITES — ids and states, never wording (DESIGN §4.5 a) — and the
+//! core reads no clock: today travels in as [`CascadeOptions::today`]
+//! (`tests/core_contracts.rs`). Whether it travels at all — the auto-date
+//! setting, a provider that cannot hold `in_progress`, a per-list rule — is the
+//! caller's decision, as is applying the writes: `host_core::task_status` for a
+//! press on a status and for a subtask that came or went, `host_core::task_edit`
+//! for a save in the task editor.
 //!
 //! # Two directions
 //!
@@ -37,62 +35,45 @@
 //! of a node, then the LAST child's subtree, then the first's), then the
 //! ancestors nearest first. Pinned row by row in
 //! `tests/fixtures/taskCascade.json`, measured from the TypeScript this
-//! replaces; the `contract` module below reads it, and so does the TypeScript
-//! contract test on the other side of the boundary.
+//! replaced; the `contract` module below reads it.
 //!
 //! # What the TypeScript did with empty strings, kept
 //!
 //! Three JS truthiness tests became rules and are pinned as they were: an
 //! empty `parent_id` is no parent (in both directions), an empty today key is
-//! no today, and an empty `scheduled_date` counts as dated. The shell sends
-//! `null` for the first two anyway; the core reads them the same way so the
-//! answer does not depend on which side normalised.
+//! no today, and an empty `scheduled_date` counts as dated.
 
 use std::collections::{HashMap, HashSet};
-
-use serde::{Deserialize, Serialize};
 
 use crate::operation::{is_leaving, PendingMark};
 use crate::task_settings::CheckoffMode;
 use crate::types::TaskStatus;
 
-/// What the planners read of a task — by the same field names as `Task`, so a
-/// full task's JSON deserializes into it. `scheduled_date` stays text: only
-/// its presence matters here, and the core never compares it.
-#[derive(Debug, Clone, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+/// What the planners read of a task. `scheduled_date` stays text: only its
+/// presence matters here, and the core never compares it.
+#[derive(Debug, Clone)]
 pub struct CascadeTask {
     pub id: String,
     pub status: TaskStatus,
-    #[serde(default)]
     pub parent_id: Option<String>,
-    #[serde(default)]
     pub scheduled_date: Option<String>,
     /// What it says of a change that has not arrived.
-    #[serde(default)]
     pub pending: Option<PendingMark>,
 }
 
-/// How the planners behave, decided by the surface.
-#[derive(Debug, Clone, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+/// How the planners behave, decided by the caller.
+#[derive(Debug, Clone)]
 pub struct CascadeOptions {
     /// The parent/subtask coupling (Settings → Tasks); off degrades
     /// [`plan_status_cascade`] to the single root write and
-    /// [`plan_ancestor_recompute`] to nothing. Absent = on.
-    #[serde(default = "coupling_on")]
+    /// [`plan_ancestor_recompute`] to nothing. On unless said otherwise.
     pub cascade_enabled: bool,
     /// Today as `YYYY-MM-DD`, present only when the "started → pin to today"
     /// rule applies: every write that moves a dateless task into
     /// `in_progress` then carries it as [`StatusWrite::scheduled_date`].
     /// Absent = the rule is off (the setting, or a provider that cannot hold
     /// `in_progress`). Independent of the coupling.
-    #[serde(default)]
     pub today: Option<String>,
-}
-
-fn coupling_on() -> bool {
-    true
 }
 
 impl Default for CascadeOptions {
@@ -104,51 +85,13 @@ impl Default for CascadeOptions {
     }
 }
 
-/// The question [`plan_status_cascade`] answers, over the wire.
-#[derive(Debug, Clone, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct CascadeInput {
-    pub tasks: Vec<CascadeTask>,
-    /// The task whose status changes.
-    pub task_id: String,
-    /// What it changes to.
-    pub status: TaskStatus,
-    #[serde(default)]
-    pub options: CascadeOptions,
-}
-
-/// The question [`plan_ancestor_recompute`] answers, over the wire.
-#[derive(Debug, Clone, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct RecomputeInput {
-    pub tasks: Vec<CascadeTask>,
-    /// The parent to re-derive first; the climb continues above it.
-    pub parent_id: String,
-    #[serde(default)]
-    pub options: CascadeOptions,
-}
-
-/// The question [`auto_date_on_start`] answers, over the wire.
-#[derive(Debug, Clone, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct AutoDateInput {
-    pub status: TaskStatus,
-    #[serde(default)]
-    pub scheduled_date: Option<String>,
-    #[serde(default)]
-    pub today: Option<String>,
-}
-
 /// One write the caller applies: `task_id` becomes `status`; when
 /// `scheduled_date` is set, the task's scheduled day becomes it too — the
 /// "started → pin to today" companion.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StatusWrite {
     pub task_id: String,
     pub status: TaskStatus,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ts-export", ts(optional))]
     pub scheduled_date: Option<String>,
 }
 
@@ -185,16 +128,6 @@ pub fn auto_date_on_start(
         return None;
     }
     Some(today.to_string())
-}
-
-/// [`auto_date_on_start`] over the wire; the answer is the day or `null`.
-pub fn auto_date_on_start_json(input_json: &str) -> Result<String, serde_json::Error> {
-    let input: AutoDateInput = serde_json::from_str(input_json)?;
-    serde_json::to_string(&auto_date_on_start(
-        input.status,
-        input.scheduled_date.as_deref(),
-        input.today.as_deref(),
-    ))
 }
 
 /// A parent's status, derived from its children; `None` when there are none
@@ -407,17 +340,6 @@ pub fn plan_status_cascade(
     writes
 }
 
-/// [`plan_status_cascade`] over the wire.
-pub fn plan_status_cascade_json(input_json: &str) -> Result<String, serde_json::Error> {
-    let input: CascadeInput = serde_json::from_str(input_json)?;
-    serde_json::to_string(&plan_status_cascade(
-        &input.tasks,
-        &input.task_id,
-        input.status,
-        &input.options,
-    ))
-}
-
 /// The ancestors re-derived after a non-status change — a subtask created or
 /// deleted — starting at `parent_id` and climbing to the root. The up-half of
 /// [`plan_status_cascade`] with one deliberate difference: an ancestor that
@@ -462,16 +384,6 @@ pub fn plan_ancestor_recompute(
     writes
 }
 
-/// [`plan_ancestor_recompute`] over the wire.
-pub fn plan_ancestor_recompute_json(input_json: &str) -> Result<String, serde_json::Error> {
-    let input: RecomputeInput = serde_json::from_str(input_json)?;
-    serde_json::to_string(&plan_ancestor_recompute(
-        &input.tasks,
-        &input.parent_id,
-        &input.options,
-    ))
-}
-
 #[cfg(test)]
 mod press {
     use super::next_status;
@@ -495,8 +407,7 @@ mod press {
 
 /// The contract with the TypeScript this replaced.
 ///
-/// Its other half is `src/state/taskCascade.contract.test.ts`, reading this
-/// same file through the doors. The fixture was written by running the
+/// The fixture was written by running the
 /// TypeScript BEFORE the port, so the port is measured against what was; it
 /// spells writes and options the way that TypeScript did (`taskId`,
 /// `scheduledDate`, `cascadeEnabled`, `todayKey`), and this test translates.
@@ -528,7 +439,14 @@ mod contract {
                 for (k, v) in over.as_object().expect("an override object") {
                     row[k] = v.clone();
                 }
-                serde_json::from_value(row).expect("a task row deserializes")
+                let text = |key: &str| row[key].as_str().map(str::to_string);
+                CascadeTask {
+                    id: text("id").expect("a task has an id"),
+                    status: status(&row["status"]),
+                    parent_id: text("parent_id"),
+                    scheduled_date: text("scheduled_date"),
+                    pending: None,
+                }
             })
             .collect()
     }
@@ -724,46 +642,5 @@ mod contract {
         // Any other mark says nothing about that.
         let unsent = Some(PendingMark::NotSent);
         assert_eq!(done(&family(unsent, None), "p"), ["p", "a", "b", "below"]);
-    }
-
-    #[test]
-    fn the_wire_accepts_a_full_task_and_defaults_the_options() {
-        let input = r#"{"tasks": [
-            {"id": "p", "list_id": "L", "title": "P", "status": "in_progress", "priority": "medium",
-             "effort": "medium", "parent_id": null, "scheduled_date": null, "assignees": [],
-             "reminders": [], "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z"},
-            {"id": "c", "status": "open", "parent_id": "p"}
-        ], "task_id": "c", "status": "completed"}"#;
-        let writes: Vec<StatusWrite> =
-            serde_json::from_str(&plan_status_cascade_json(input).expect("the input is valid"))
-                .expect("the answer round-trips");
-        assert_eq!(
-            writes,
-            vec![
-                StatusWrite {
-                    task_id: "c".into(),
-                    status: TaskStatus::Completed,
-                    scheduled_date: None
-                },
-                StatusWrite {
-                    task_id: "p".into(),
-                    status: TaskStatus::Completed,
-                    scheduled_date: None
-                },
-            ]
-        );
-        // The companion date is absent from the wire when it is not set.
-        assert!(!plan_status_cascade_json(input)
-            .expect("valid")
-            .contains("scheduled_date"));
-        assert_eq!(
-            auto_date_on_start_json(r#"{"status": "in_progress", "today": "2026-05-21"}"#)
-                .expect("valid"),
-            "\"2026-05-21\""
-        );
-        assert_eq!(
-            plan_ancestor_recompute_json(r#"{"tasks": [], "parent_id": "p"}"#).expect("valid"),
-            "[]"
-        );
     }
 }

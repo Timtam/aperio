@@ -27,13 +27,17 @@ import {
   type TapData,
   type FamilyMove,
   type FamilyThere,
+  type NewTask,
   type StatusChange,
   type StatusChanged,
   type SubtaskCreated,
   type SubtaskToCreate,
   type TaskDeleted,
+  type TaskEdit,
   type TaskSave,
+  type TaskSaved,
   type TaskToCopy,
+  type TaskToCreate,
   type TaskToDelete,
 } from '@aperio/shared';
 import i18n from '../i18n';
@@ -543,28 +547,8 @@ export const updateSection = (section: Section) =>
 export const deleteSection = (id: string, list_id: string) =>
   invoke<void>('delete_section', { id, listId: list_id });
 
-export interface CreateTaskRequest {
+export interface CreateTaskRequest extends NewTask {
   list_id: string;
-  title: string;
-  description: string | null;
-  status: Task['status'];
-  priority: Task['priority'];
-  effort: Task['effort'];
-  scheduled_date: string | null;
-  scheduled_time: string | null;
-  /** End of the planned block; needs `scheduled_time`. Optional: most create
-   *  paths plan no block, and the backend defaults an absent value to none. */
-  scheduled_end_time?: string | null;
-  deadline_date: string | null;
-  deadline_time: string | null;
-  deadline_reminder_days: Task['deadline_reminder_days'];
-  recurrence: unknown;
-  parent_id: string | null;
-  section_id: string | null;
-  color_label: string | null;
-  reminders: Task['reminders'];
-  assignees: Task['assignees'];
-  sound: Task['sound'];
 }
 
 /** Create a task. With `mayWait` one its provider cannot take now is kept on this
@@ -587,6 +571,22 @@ export const changeTaskStatus = async (change: StatusChange) => {
   const changed = await invoke<StatusChanged>('change_task_status', { change });
   notePersonFound(changed.written);
   return changed;
+};
+
+/** Save what an editor made of a task, with all it brings along: its family into
+ *  another list, their statuses, its new subtasks. Fails only where the task
+ *  itself was not saved, or may not have been. */
+export const saveTask = async (edit: TaskEdit) => {
+  const saved = await invoke<TaskSaved>('save_task', { edit });
+  notePersonFound(saved.followed);
+  return saved;
+};
+
+/** Create a task and the subtasks staged with it. Fails as {@link saveTask}. */
+export const createTaskWithSubtasks = async (task: TaskToCreate) => {
+  const saved = await invoke<TaskSaved>('create_task_with_subtasks', { new: task });
+  notePersonFound(saved.followed);
+  return saved;
 };
 
 /** Create a subtask, and have the tasks above it follow. */

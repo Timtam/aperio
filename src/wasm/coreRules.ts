@@ -43,13 +43,9 @@ import init, {
   splitDeadlinesByWeek as wasmSplitDeadlinesByWeek,
   taskI18nKeys as wasmTaskI18nKeys,
   subtaskProgress as wasmSubtaskProgress,
-  planStatusCascade as wasmPlanStatusCascade,
-  planAncestorRecompute as wasmPlanAncestorRecompute,
-  autoDateOnStart as wasmAutoDateOnStart,
   expandTaskOccurrences as wasmExpandTaskOccurrences,
   nextTaskOccurrence as wasmNextTaskOccurrence,
   occurrenceMoveTarget as wasmOccurrenceMoveTarget,
-  selfAssignOnStatusChange as wasmSelfAssignOnStatusChange,
   taskAssignmentMode as wasmTaskAssignmentMode,
   clampAssignees as wasmClampAssignees,
   signatureIn as wasmSignatureIn,
@@ -262,24 +258,6 @@ export function subtaskProgressJson(inputJson: string): string {
   return wasmSubtaskProgress(inputJson);
 }
 
-/** See `cal_core::task_cascade::plan_status_cascade_json`. */
-export function planStatusCascadeJson(inputJson: string): string {
-  assertReady();
-  return wasmPlanStatusCascade(inputJson);
-}
-
-/** See `cal_core::task_cascade::plan_ancestor_recompute_json`. */
-export function planAncestorRecomputeJson(inputJson: string): string {
-  assertReady();
-  return wasmPlanAncestorRecompute(inputJson);
-}
-
-/** See `cal_core::task_cascade::auto_date_on_start_json`. */
-export function autoDateOnStartJson(inputJson: string): string {
-  assertReady();
-  return wasmAutoDateOnStart(inputJson);
-}
-
 /** See `cal_core::task_occurrences::expand_task_occurrences_json`. */
 export function expandTaskOccurrencesJson(inputJson: string): string {
   assertReady();
@@ -296,12 +274,6 @@ export function nextTaskOccurrenceJson(inputJson: string): string {
 export function occurrenceMoveTargetJson(inputJson: string): string {
   assertReady();
   return wasmOccurrenceMoveTarget(inputJson);
-}
-
-/** See `cal_core::task_assignment::self_assign_on_status_json`. */
-export function selfAssignOnStatusChangeJson(inputJson: string): string {
-  assertReady();
-  return wasmSelfAssignOnStatusChange(inputJson);
 }
 
 /** See `cal_core::task_assignment::task_assignment_mode_json`. */

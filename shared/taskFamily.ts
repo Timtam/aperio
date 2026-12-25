@@ -6,7 +6,6 @@
 import { writeErrorMessage } from './errors';
 import type { FamilyThere } from './generated/FamilyThere';
 import { moveStoppedSentence, movedSentence } from './movedOriginals';
-import { goesBy } from './ownNames';
 import type { Task } from './types';
 
 export type { FamilyRow } from './generated/FamilyRow';
@@ -49,28 +48,23 @@ export function tasksThere({ rows }: FamilyThere): Task[] {
   return rows.map((row) => row.task);
 }
 
-/** `rows` with the `family` as it was read after them: a subtask may be in another
- *  list than the ones `rows` were read from, or have its provider's id by now. */
-export function withFamily(rows: readonly Task[], family: readonly Task[]): Task[] {
-  const apart = rows.filter((row) => !family.some((task) => goesBy(task, row.id)));
-  return [...apart, ...family];
-}
-
 /**
  * What the move of a family says beyond "moved", or `null`: an original that
  * stayed, a copy that stands without a part, and a move that stopped at a
- * subtask.
+ * subtask; `statusLeft`: before the statuses of the family were changed.
  */
 export function familyMovedSentence(
   there: FamilyThere,
   containerName: (id: string) => string | undefined,
   t: Translate,
+  { statusLeft = false }: { statusLeft?: boolean } = {},
 ): string | null {
   const rows = tasksThere(there);
   const { stopped } = there;
   if (stopped == null) return movedSentence(rows, containerName, t);
   const failure = writeErrorMessage(stopped.failure, t);
-  return moveStoppedSentence(rows, stopped.failure, failure, containerName, t, stopped);
+  const how = { ...stopped, statusLeft };
+  return moveStoppedSentence(rows, stopped.failure, failure, containerName, t, how);
 }
 
 /** What the copy of a family says beyond "copied", or `null`: that it stopped

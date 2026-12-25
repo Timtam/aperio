@@ -1,9 +1,12 @@
 // Your own person ("me") per task list, remembered for the session: both
 // apps' `currentUser` modules are this memo over their own command. It is
-// used to self-assign on a status change and to tell your tasks from the
-// others'. The rule of when the host asks a waiting account lives in the core
-// (`host_core::cache::own_person`, `Lookup::for_task_user`); this only says
-// which callers are the user's own act and how long an answer stands.
+// used to tell your tasks from the others' and by the task editor, which names
+// you among the people to choose from. Who is put on a task when its status
+// changes is decided in the core, which finds out itself who you are
+// ({@link notePersonFound}). The rule of when the host asks a waiting account
+// lives there too (`host_core::cache::own_person`, `Lookup::for_task_user`);
+// this only says which callers are the user's own act and how long an answer
+// stands.
 
 import { isProviderBusy } from './eventWriteError';
 import type { StatusesWritten } from './generated/StatusesWritten';
@@ -20,12 +23,9 @@ export const BUSY_ANSWER_STANDS_MS = 60_000;
 export const BUSY_ANSWER_STANDS_AT_MOST_MS = 60 * 60_000;
 
 /** Asks the host for your own person at `listId`'s account; `opened`: the
- *  user opened or pressed something, which asks even a waiting account where
- *  nothing is noted (G14). */
+ *  user opened something, which asks even a waiting account where nothing is
+ *  noted (G14). */
 export type AskCurrentUser = (listId: string, opened: boolean) => Promise<TaskUser | null>;
-
-/** Reads your own person for a list. */
-export type CurrentUserRead = (listId: string) => Promise<TaskUser | null>;
 
 export interface CurrentUserMemo {
   /** Aperio's own read (the views, the day start, the badge, the widget):
@@ -34,12 +34,6 @@ export interface CurrentUserMemo {
    *  says the views may ask again. A busy or failed answer is also asked
    *  again once the user's own act finds a person the memo did not know. */
   forList(listId: string): Promise<TaskUser | null>;
-  /** A status change the user made while self-assign is on: the remembered
-   *  person, and where none is known, asks as the user's own act (G14), every
-   *  press anew; {@link oncePerPress} keeps it to one ask for all the writes
-   *  of one press. A list the host said has nobody is not asked again. Never
-   *  rejects; a failure is the person the memo knew, if any. */
-  forPress(listId: string): Promise<TaskUser | null>;
   /** What the user opened (the task editor): asks every time, as the user's
    *  own act, and remembers the answer. Never rejects; a failure is the
    *  person the memo knew, if any, and leaves the memo as it was. */
@@ -179,14 +173,6 @@ export function currentUserMemo(ask: AskCurrentUser): CurrentUserMemo {
       if (known && !known.stale) return known.answer;
       return listRead(listId).answer;
     },
-    async forPress(listId) {
-      const known = entries.get(listId);
-      if (known) {
-        const user = await known.answer;
-        if (known.state === 'answered') return user;
-      }
-      return userRead(listId);
-    },
     forOpened: userRead,
     subscribe(listener) {
       listeners.add(listener);
@@ -194,21 +180,6 @@ export function currentUserMemo(ask: AskCurrentUser): CurrentUserMemo {
         listeners.delete(listener);
       };
     },
-  };
-}
-
-/** One press's reads of your person: each list asked at most once, however
- *  many tasks the press writes (a check-off's subtasks and parents, the
- *  editor's task and its family). */
-export function oncePerPress(read: CurrentUserRead): CurrentUserRead {
-  const asked = new Map<string, Promise<TaskUser | null>>();
-  return (listId) => {
-    let answer = asked.get(listId);
-    if (!answer) {
-      answer = read(listId);
-      asked.set(listId, answer);
-    }
-    return answer;
   };
 }
 

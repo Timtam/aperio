@@ -20,15 +20,14 @@ import { useDateFormat } from '../intl/dateFormat';
 import {
   createSection,
   createSubtask,
-  createTask as apiCreateTask,
+  createTaskWithSubtasks,
   deleteSection,
   deleteTask,
+  saveTask,
   showContextMenu,
   taskListMembers,
   updateSection,
-  moveFamily,
   taskFamily,
-  updateTask,
   type ContextMenuItemRequest,
 } from '../api/client';
 import {
@@ -36,55 +35,34 @@ import {
   assigneeField,
   type AssigneePool,
   assigneePoolErrorMessage,
-  autoDateOnStart,
   clampAssignees,
   type CodedError,
-  cascadeWaits,
   effortSuffix,
-  eventWriteFailureReason,
   eventWriteLeftover,
-  failureOfWrites,
-  familyNotAllSentence,
   findOffer,
   fromBackend as recurrenceFromBackend,
   isImportantPriority,
-  joinNames,
-  familyMovedSentence,
   familyTimeLossQuestion,
-  type FamilyStopped,
-  type FamilyThere,
-  moveStoppedSentence,
   normalPriority,
   offerOptions,
   offerUsable,
-  partlySavedCauseReason,
   pendingEditorNote,
   pendingSuffix,
-  planStatusCascade,
   prefillTarget,
   priorityMarker,
   prioritySuffix,
   readFailureSentence,
   selectableTaskLists,
-  selfAssignOnStatusChange,
   statusI18nKey,
   statusMarker,
-  type StatusWrite,
   TASK_RECURRENCE_DEFAULT,
   taskAssignmentMode,
   taskPrefillFrom,
   type TaskRecurrenceValue,
   toBackend as recurrenceToBackend,
-  withLaterForBusy,
-  writeAfterLanded,
   writeErrorMessage,
-  writeNeverLanded,
-  writeStatusLanded,
-  goesBy,
   idNow,
   isToBeCreated,
-  tasksThere,
-  withFamily,
 } from '@aperio/shared';
 import { CloseOnlyNotice } from './CloseOnlyNotice';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
@@ -100,8 +78,7 @@ import type {
 import { useCalendarStore } from '../state/calendarStoreContext';
 import type { SectionWrite } from '../state/CalendarStore';
 import { sectionColorAfterLanded } from '../state/sectionColor';
-import { currentUserForOpened, currentUserForPress } from '../state/currentUser';
-import { readFamilyRows } from '../state/familyRows';
+import { currentUserForOpened } from '../state/currentUser';
 import { useViewState } from '../state/viewStateContext';
 import { timeInputStep } from '../state/timeStep';
 import {
@@ -114,7 +91,7 @@ import {
 import { useDialogState } from '../state/dialogStateContext';
 import { useTaskCascadeEnabled } from '../state/taskCascadeContext';
 import { useTasks } from '../state/useTasks';
-import { subtaskAdded, taskDeleted, withWaiting } from '../state/waitingWords';
+import { editorSaved, subtaskAdded, taskDeleted } from '../state/waitingWords';
 import { useTaskPriorityAction } from '../state/useTaskPriority';
 import { useTaskStatusActions } from '../state/useTaskStatusToggle';
 import { readLastUsedTaskList, writeLastUsedTaskList } from './lastUsedTaskList';
@@ -251,22 +228,13 @@ export function TaskDialog({
       assigneesLeftOn.current.clear();
     }
   }, [isOpen]);
-  // Shared status actions — they own the parent/subtask cascade
-  // (taskCascade.ts) and the SR announce. Used both for the listbox
+  // Shared status actions — one request to the core, which has the family
+  // follow, and the SR announce. Used both for the listbox
   // Space-toggle and the per-row context menu.
   const { toggle: toggleSubtaskAction, set: setSubtaskAction } =
     useTaskStatusActions();
   const setSubtaskPriority = useTaskPriorityAction();
-  // Settings → Tasks → "couple parent and subtask status" + auto-date
-  // toggle. The first short-circuits both planners; the second drops
-  // the `todayKey` companion-write so a started backlog task isn't
-  // auto-pinned to today.
-  const {
-    enabled: cascadeEnabled,
-    autoDate,
-    autoSelfAssign,
-    priorityScale,
-  } = useTaskCascadeEnabled();
+  const { priorityScale } = useTaskCascadeEnabled();
 
   const isEdit = task !== null;
   // Subtask = a task that has a parent. The list dropdown locks
@@ -652,10 +620,9 @@ export function TaskDialog({
   ]);
 
   // Mirror a subtask-cascade-updated status into the Status field while the
-  // editor is open — the DISPLAY half of the fix (the persistence half is in
-  // onSubmit). Matches the mobile editor's `syncParent`. Edit mode only (a
-  // brand-new task has no store row), and only until the user changes the field
-  // by hand.
+  // editor is open. Saving keeps it by itself (`status_chosen`). Matches the
+  // mobile editor's `syncParent`. Edit mode only (a brand-new task has no store
+  // row), and only until the user changes the field by hand.
   const liveStatus = task
     ? tasks.find((tt) => tt.id === task.id)?.status
     : undefined;
@@ -1351,128 +1318,82 @@ export function TaskDialog({
         ? { ...split, scheduled_time: null, scheduled_end_time: null, deadline_time: null }
         : split;
 
-      // "Started → pin to today": a task that moves into `in_progress`
-      // while it has no scheduled day gets pinned to today, so the
-      // carry-over / missed-tasks flow can find it later. The cascade
-      // (`attachAutoDate`) applies this to ancestors, but the edited /
-      // created task itself is written here separately, so it needs the
-      // rule too — otherwise setting a backlog task to "in progress" from
-      // the editor never schedules it. Only on the *transition* into
-      // in_progress, and only when this save leaves it dateless; an
-      // explicit date set in the same edit wins. Gated by the global
-      // Settings → Tasks "auto-date on start" toggle.
-      const startsInProgress =
-        form.status === 'in_progress' &&
-        (!isEdit || (task !== null && task.status !== 'in_progress'));
-      const rootScheduledDate =
-        (startsInProgress
-          ? autoDateOnStart(
-              form.status,
-              scheduled_date,
-              autoDate ? todayIsoKey() : undefined,
-            )
-          : undefined) ?? scheduled_date;
-
-      // Those of them made by this save: some may wait.
-      const drafts: Task[] = [];
-      // The subtasks staged on the form, made under `parent` once it stands.
-      // They inherit its section so they group with it, and default to
-      // open/medium like the inline add — but a parent in a terminal state
-      // passes it down (cascade-down semantics: open children under a
-      // completed parent would derive the parent right back to open on the
-      // next recompute). One that fails leaves the editor on the parent, as
-      // its edit, with the drafts not yet made (273); a subtask that stands
-      // without a step of its own is made. `true` when all were made.
-      // The family's status writes after a root whose save stood in part
-      // with its status: every one attempted; what did not take, as a
-      // sentence to follow the root's (`familyNotAllSentence`), empty when
-      // every one did. The rows that took go into `kept`: some may wait. The
-      // phone says the same.
-      const followFamily = async (
-        writes: StatusWrite[],
-        rows: Task[],
-        kept: Task[],
-      ): Promise<string> => {
-        const { failures, saved } = await tryAncestorWrites(writes, rows);
-        kept.push(...saved);
-        const family = familyNotAllSentence(failures, t);
-        return family ? ` ${family}` : '';
+      const fields = {
+        title: trimmedTitle,
+        // The picker's value: a list change empties it and offers the new
+        // list's sections, so on a move it is one of the target's or none
+        // (Toni, 2026-12-16).
+        section_id: form.sectionId || null,
+        status: form.status,
+        priority: form.priority,
+        effort: form.effort,
+        scheduled_date,
+        scheduled_time,
+        scheduled_end_time,
+        deadline_date,
+        deadline_time,
+        // Per-task reminder override only rides along with a real deadline;
+        // a deadline-less task always falls back to the global countdown.
+        deadline_reminder_days: deadline_date ? form.deadlineReminderDays : null,
+        recurrence: recurrenceToBackend(form.recurrence),
+        description: form.description.trim() || null,
+        color_label: form.colorLabel,
+        reminders: form.reminders,
+        assignees: form.assignees,
       };
-
-      // `said`: what a list change that came before says first — an
-      // original kept, a copy short of a part — so a draft that fails does
-      // not swallow it.
-      const makeDrafts = async (parent: Task, said: string | null = null): Promise<boolean> => {
-        const first = (sentence: string) => (said ? `${said} ${sentence}` : sentence);
-        const draftStatus =
-          parent.status === 'completed' || parent.status === 'cancelled'
-            ? parent.status
-            : 'open';
-        const left = [...draftSubtasks];
-        while (left.length > 0) {
-          try {
-            const draft = await apiCreateTask(
-              {
-                list_id: parent.list_id,
-                title: left[0],
-                description: null,
-                status: draftStatus,
-                priority: 'medium',
-                effort: 'medium',
-                scheduled_date: null,
-                scheduled_time: null,
-                deadline_date: null,
-                deadline_time: null,
-                deadline_reminder_days: null,
-                recurrence: null,
-                parent_id: parent.id,
-                section_id: parent.section_id,
-                color_label: null,
-                reminders: [],
-                assignees: [],
-                sound: null,
-              },
-              { mayWait: true },
-            );
-            drafts.push(draft);
-          } catch (err) {
-            invalidateData();
-            // A draft that stands without a step of its own is made, and is
-            // named by itself: the drafts after it were not sent (Toni,
-            // 2026-10-24). So is one that may stand — its answer was lost,
-            // say: only one that surely never landed is offered again
-            // (review round 17 of #128).
-            const leftover = eventWriteLeftover(err) != null;
-            const mayStand = !leftover && !writeNeverLanded(err);
-            const partly = leftover || mayStand ? left.shift() : undefined;
-            const draft =
-              partly != null ? t('actions.quotedTitle', { title: partly }) : '';
-            const reason = eventWriteFailureReason(err, t);
-            const partlyWhy = partlySavedCauseReason(err, t);
-            // What stands may wait on this device: the task, and those made.
-            const inFull = (sentence: string) =>
-              withWaiting(first(sentence), [parent, ...drafts], t, { many: true });
-            if (left.length === 0) {
-              showNotice(
-                await inFull(
-                  mayStand
-                    ? t('dialogs.task.subtasks.draftMayStand', {
-                        title: parent.title,
-                        draft,
-                        reason,
-                      })
-                    : writeErrorMessage(err, t),
-                ),
-              );
-              return false;
-            }
+      const today = todayIsoKey();
+      // Staged only for a task this editor creates, or created.
+      const newSubtasks = task || createSupportsSubtasks ? draftSubtasks : [];
+      setSubmitting(true);
+      try {
+        const saving = task
+          ? saveTask({
+              task,
+              edited: { ...task, ...fields, list_id: form.listId },
+              // Not the user's own choice, it follows its subtasks: one of
+              // them may have changed it while the editor was open.
+              status_chosen: statusTouched.current,
+              without_times: withoutTimes,
+              subtasks: newSubtasks,
+              today,
+            })
+          : createTaskWithSubtasks({
+              list_id: form.listId,
+              task: { ...fields, parent_id: null, sound: null },
+              subtasks: newSubtasks,
+              today,
+            });
+        const saved = await editorSaved(
+          saving,
+          {
+            done: t(task ? 'dialogs.task.updated' : 'dialogs.task.created', {
+              title: trimmedTitle,
+            }),
+            subtasks: newSubtasks,
+            containerName: (id) => taskLists.find((l) => l.id === id)?.name,
+          },
+          t,
+        );
+        // Remember for next time — only on create, not edit.
+        if (!task && saved.kind !== 'failed') writeLastUsedTaskList(form.listId);
+        if (saved.kind === 'notice' || saved.kind === 'again') invalidateData();
+        const sentence = await saved.sentence();
+        switch (saved.kind) {
+          case 'done':
+            announce(sentence);
+            onClose();
+            break;
+          case 'notice':
+            showNotice(sentence);
+            break;
+          case 'again':
             // The editor edits what stands from here: the form takes the
             // task as it was stored, with what its create derived (a day
             // pinned on start), so saving it changes only what the user
             // changes.
             setForm(
               buildInitialState(
-                parent,
+                saved.task,
                 defaultListId,
                 defaultDate,
                 defaultTitle,
@@ -1481,294 +1402,14 @@ export function TaskDialog({
               ),
             );
             statusTouched.current = false;
-            setCreatedTask(parent);
-            setDraftSubtasks(left);
-            const titles = joinNames(
-              left.map((title) => t('actions.quotedTitle', { title })),
-              t,
-            );
-            const message =
-              mayStand
-                ? t('dialogs.task.subtasks.draftMayStandThenRest', {
-                    title: parent.title,
-                    draft,
-                    reason,
-                    count: left.length,
-                    titles,
-                  })
-                : partly != null
-                  ? // A draft made in part says why: busy in its own
-                    // sentence, any other cause in words (#309).
-                    partlyWhy
-                    ? t('dialogs.task.subtasks.draftPartlyWhyThenRest', {
-                        title: parent.title,
-                        draft,
-                        reason: partlyWhy,
-                        count: left.length,
-                        titles,
-                      })
-                    : t('dialogs.task.subtasks.draftPartlyThenRest', {
-                        title: parent.title,
-                        draft,
-                        count: left.length,
-                        titles,
-                      })
-                  : withLaterForBusy(
-                      t('dialogs.task.subtasks.draftsFailed', {
-                        title: parent.title,
-                        count: left.length,
-                        titles,
-                        reason,
-                      }),
-                      err,
-                      t,
-                    );
-            setError(await inFull(message));
-            return false;
-          }
-          left.shift();
+            setCreatedTask(saved.task);
+            setDraftSubtasks(saved.subtasks);
+            setError(sentence);
+            break;
+          case 'failed':
+            setError(sentence);
+            break;
         }
-        return true;
-      };
-
-      // What the family's status writes did not take, after a root whose
-      // save stood in part with its status: said after the root's sentence.
-      let familyFailed = '';
-      // The rows a list change moved, for a failure after them to say what
-      // they need said (an original kept, a copy short of a part); and where it
-      // stopped before every subtask went.
-      let moved: Task[] = [];
-      let stopped: FamilyStopped | null = null;
-      // What of the family a status change wrote: some of it may wait, also
-      // where the rest failed.
-      const familySaved: Task[] = [];
-      // Whether the subtasks were to take a new status after the move: a
-      // stop before that says so (review rounds 1 and 2).
-      let statusLeft = false;
-      setSubmitting(true);
-      try {
-        if (isEdit && task) {
-          // Editor self-assign (shared lists): when the user CHANGES the status
-          // here, apply the same rule as a check-off to the ROOT — assign me on
-          // →in_progress/→completed of an unassigned task, drop only me on →open.
-          // Gated on a real status change so editing other fields of an already
-          // (un)assigned task never touches ownership.
-          // A subtask toggled while THIS editor was open can cascade this task's
-          // OWN status in the store (a child → in_progress lifts the parent to
-          // in_progress). The Status field follows it live (the `statusTouched`
-          // sync effect mirrors the store value into the form). On Save we keep
-          // that live value UNLESS the user actually changed the Status field
-          // themselves — only then do we overwrite + cascade + self-assign.
-          // Gating on `statusTouched` (rather than form-vs-snapshot) is robust
-          // against the sync effect's render timing.
-          const liveRow = tasks.find((tt) => goesBy(tt, task.id));
-          const liveStatusNow = liveRow?.status ?? task.status;
-          const statusChanged =
-            statusTouched.current && form.status !== liveStatusNow;
-          const statusToWrite = statusChanged ? form.status : liveStatusNow;
-          const completedAtToWrite =
-            statusToWrite === 'completed'
-              ? liveRow?.completed_at ??
-                task.completed_at ??
-                new Date().toISOString()
-              : null;
-          let rootAssignees = form.assignees;
-          if (autoSelfAssign && statusChanged) {
-            const me = await currentUserForPress(form.listId);
-            rootAssignees =
-              selfAssignOnStatusChange(form.status, form.assignees, me, true) ??
-              form.assignees;
-          }
-          const updated: Task = {
-            ...task,
-            title: trimmedTitle,
-            list_id: form.listId,
-            // The picker's value: a list change empties it and offers the
-            // new list's sections, so on a move it is one of the target's
-            // or none (Toni, 2026-12-16).
-            section_id: form.sectionId || null,
-            status: statusToWrite,
-            priority: form.priority,
-            effort: form.effort,
-            scheduled_date: rootScheduledDate,
-            scheduled_time,
-            scheduled_end_time,
-            deadline_date,
-            deadline_time,
-            // Per-task reminder override only rides along with a real deadline;
-            // a deadline-less task always falls back to the global countdown.
-            deadline_reminder_days: deadline_date
-              ? form.deadlineReminderDays
-              : null,
-            recurrence: recurrenceToBackend(form.recurrence),
-            description: form.description.trim() || null,
-            color_label: form.colorLabel,
-            reminders: form.reminders,
-            assignees: rootAssignees,
-            completed_at: completedAtToWrite,
-          };
-          // Status cascade: if the user changed the Status dropdown
-          // on the form, propagate the change through the family
-          // (cascade-down for completed/cancelled; cascade-up for
-          // every status). Skip the root write — it goes below with
-          // its full field set. The snapshot we hand the planner
-          // reflects the *new* status so up-cascade reads a coherent
-          // state.
-          const known = statusChanged ? await readFamilyRows(task, tasks, taskLists) : tasks;
-          // The move takes the subtasks of lists nobody looks at along too.
-          const rows =
-            statusChanged && movesFamily ? withFamily(known, await taskFamily(task)) : known;
-          // Its provider may have named it since the editor opened.
-          const rootId = idNow(task.id, rows);
-          const snapshot = rows.map((row) =>
-            row.id === rootId ? { ...row, status: form.status } : row,
-          );
-          const cascadeWrites = statusChanged
-            ? planStatusCascade(rootId, form.status, snapshot, {
-                cascadeEnabled,
-                ...(autoDate ? { todayKey: todayIsoKey() } : {}),
-              }).filter((w) => w.taskId !== rootId)
-            : [];
-          statusLeft = cascadeWrites.length > 0;
-          // A changed list takes the whole family along (the core's
-          // `move_family`): a parent is never left without its subtasks.
-          const target = {
-            list_id: form.listId,
-            section_id: form.sectionId || null,
-            // Without their time too, as the user answered for the family
-            // (`taskTimeLossQuestion` named it).
-            without_times: withoutTimes,
-          };
-          let there: FamilyThere;
-          try {
-            there = movesFamily
-              ? await moveFamily({ task, target, edited: updated })
-              : {
-                  rows: [
-                    {
-                      from: task.id,
-                      task: await updateTask(updated, { before: task, mayWait: true }),
-                    },
-                  ],
-                  stopped: null,
-                };
-          } catch (err) {
-            // Its save stood in part with the status — a later step of it
-            // (Vikunja's assignees, Google's move) was turned away: the
-            // family still follows, every write attempted, as on a
-            // check-off; saving again could not, the status being set
-            // (review round 17 of #128).
-            if (writeStatusLanded(err) && cascadeWrites.length > 0) {
-              familyFailed = await followFamily(cascadeWrites, snapshot, familySaved);
-            }
-            throw err;
-          }
-          // The rows a list change moved: one whose original the provider
-          // was too busy to delete says so (decision 277).
-          moved = tasksThere(there);
-          stopped = there.stopped;
-          if (stopped) throw stopped.failure;
-          const saved = there.rows[0].task;
-          // Those that followed, by the id the cascade was planned under: it
-          // writes each as it stands now, never back on the old list (review
-          // round 19 of #128). Mirrors the phone.
-          const movedRows = new Map(there.rows.slice(1).map(({ from, task: row }) => [from, row]));
-          const family = statusChanged
-            ? await writeAfterLanded('cascade', () =>
-                applyAncestorWrites(cascadeWrites, snapshot, movedRows, familySaved),
-              )
-            : [];
-          const kept = movesFamily
-            ? familyMovedSentence(there, (id) => taskLists.find((l) => l.id === id)?.name, t)
-            : null;
-          // A task this editor created whose subtasks did not all follow:
-          // the drafts left are made under it now, and a draft that fails
-          // says the move's sentence first.
-          if (draftSubtasks.length > 0 && !(await makeDrafts(saved, kept))) return;
-          if (kept) {
-            invalidateData();
-            showNotice(kept);
-            return;
-          }
-          const said = t('dialogs.task.updated', { title: trimmedTitle });
-          announce(await withWaiting(said, [...moved, ...family, ...drafts], t));
-        } else {
-          const created = await apiCreateTask(
-            {
-              list_id: form.listId,
-              title: trimmedTitle,
-              description: form.description.trim() || null,
-              status: form.status,
-              priority: form.priority,
-              effort: form.effort,
-              scheduled_date: rootScheduledDate,
-              scheduled_time,
-              scheduled_end_time,
-              deadline_date,
-              deadline_time,
-              // Per-task reminder override only rides along with a real deadline;
-              // a deadline-less task always falls back to the global countdown.
-              deadline_reminder_days: deadline_date
-                ? form.deadlineReminderDays
-                : null,
-              recurrence: recurrenceToBackend(form.recurrence),
-              parent_id: null,
-              section_id: form.sectionId || null,
-              color_label: form.colorLabel,
-              reminders: form.reminders,
-              assignees: form.assignees,
-              sound: null,
-            },
-            { mayWait: true },
-          );
-          // Remember for next time — only on create, not edit.
-          writeLastUsedTaskList(created.list_id);
-          if (createSupportsSubtasks && !(await makeDrafts(created))) return;
-          const said = t('dialogs.task.created', { title: trimmedTitle });
-          announce(await withWaiting(said, [created, ...drafts], t));
-        }
-        onClose();
-      } catch (err) {
-        // Something stands that saving again would write twice: a task saved
-        // without one of its follow-up steps (273). Said in place of the
-        // form, which only closes, and the data reloads. A new task's staged
-        // subtasks were never made, and are named so nothing goes unsaid.
-        // A list change that failed after its task moved says first what
-        // the rows that came back need said: an original kept, a copy short
-        // of a part. One stopped at a subtask by a busy provider says busy
-        // once and what to do about the subtasks that did not go.
-        const failure = moveStoppedSentence(
-          moved,
-          err,
-          writeErrorMessage(err, t),
-          (id) => taskLists.find((l) => l.id === id)?.name,
-          t,
-          { ...stopped, statusLeft },
-        );
-        if (eventWriteLeftover(err)) {
-          invalidateData();
-          // Drafts exist only for a task this editor creates, or created.
-          const unmade = draftSubtasks;
-          const sentence = await withWaiting(
-            `${failure}${familyFailed}`,
-            [...moved, ...familySaved],
-            t,
-            { many: true },
-          );
-          showNotice(
-            unmade.length > 0
-              ? `${sentence} ${t('dialogs.task.subtasks.draftsNotCreated', {
-                  count: unmade.length,
-                  titles: joinNames(
-                    unmade.map((title) => t('actions.quotedTitle', { title })),
-                    t,
-                  ),
-                })}`
-              : sentence,
-          );
-          return;
-        }
-        setError(failure);
       } finally {
         setSubmitting(false);
       }
@@ -1776,16 +1417,11 @@ export function TaskDialog({
     [
       form,
       submitting,
-      isEdit,
       task,
       timeOfDayStorable,
       announce,
       onClose,
       t,
-      tasks,
-      cascadeEnabled,
-      autoDate,
-      autoSelfAssign,
       draftSubtasks,
       createSupportsSubtasks,
       draftsFit,
@@ -2840,68 +2476,6 @@ interface DeadlineFields {
   scheduled_end_time: string | null;
   deadline_date: string | null;
   deadline_time: string | null;
-}
-
-/**
- * Apply a list of ancestor recompute writes — flips the `status` and
- * `completed_at` of each affected task. The cascade planner produces
- * the writes; this helper just executes them. Iterates the snapshot
- * so each Task object stays canonical (we only change two fields).
- * Gives the saved rows back: some may wait. They go into `kept` too, which
- * holds them where another write failed.
- */
-async function applyAncestorWrites(
-  writes: StatusWrite[],
-  snapshot: Task[],
-  since?: Map<string, Task>,
-  kept: Task[] = [],
-): Promise<Task[]> {
-  const { failures, saved } = await tryAncestorWrites(writes, snapshot, since);
-  kept.push(...saved);
-  if (failures.length > 0) throw failureOfWrites('cascade', failures, saved.length > 0);
-  return saved;
-}
-
-/** [`applyAncestorWrites`]'s writes, every one attempted, as on the phone.
- *  `since`: rows written since the plan, by the id it names them under. */
-async function tryAncestorWrites(
-  writes: StatusWrite[],
-  snapshot: Task[],
-  since: Map<string, Task> = new Map(),
-): Promise<{ failures: unknown[]; saved: Task[] }> {
-  const failures: unknown[] = [];
-  const saved: Task[] = [];
-  const byId = new Map(snapshot.map((row) => [row.id, row]));
-  const waits = cascadeWaits(null, snapshot);
-  for (const w of writes) {
-    const target = since.get(w.taskId) ?? byId.get(w.taskId);
-    if (!target) continue;
-    try {
-      saved.push(await writeAncestor(target, w, waits.mayWait(w.taskId)));
-    } catch (err) {
-      failures.push(err);
-      waits.failed(w.taskId, err);
-    }
-  }
-  return { failures, saved };
-}
-
-/** One planned status write of the family, onto `target` as the snapshot
- *  holds it. */
-async function writeAncestor(target: Task, w: StatusWrite, mayWait: boolean): Promise<Task> {
-  return updateTask(
-    {
-      ...target,
-      status: w.status,
-      completed_at:
-        w.status === 'completed' ? (target.completed_at ?? new Date().toISOString()) : null,
-      // The planner's day for a task that starts without one; `undefined`
-      // leaves the day alone.
-      scheduled_date:
-        w.scheduledDate !== undefined ? w.scheduledDate : target.scheduled_date,
-    },
-    { before: target, mayWait },
-  );
 }
 
 /**

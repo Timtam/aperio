@@ -17,6 +17,7 @@ import type {
   FamilyMove,
   FamilyThere,
   MemberRight,
+  NewTask,
   Section,
   StatusChange,
   StatusChanged,
@@ -24,10 +25,13 @@ import type {
   SubtaskToCreate,
   Task,
   TaskDeleted,
+  TaskEdit,
   TaskList,
   TaskListShare,
   TaskSave,
+  TaskSaved,
   TaskToCopy,
+  TaskToCreate,
   TaskToDelete,
   TaskUser,
 } from '@aperio/shared';
@@ -46,29 +50,8 @@ export interface CreateTaskListRequest {
   color_label?: string | null;
 }
 
-export interface CreateTaskRequest {
+export interface CreateTaskRequest extends NewTask {
   list_id: string;
-  title: string;
-  description: string | null;
-  status: Task['status'];
-  priority: Task['priority'];
-  effort: Task['effort'];
-  scheduled_date: string | null;
-  scheduled_time: string | null;
-  /** End of the planned block; needs `scheduled_time`. Optional, because most
-   *  create paths (quick-add, a new subtask) plan no block at all and the
-   *  backend defaults an absent value to "none". */
-  scheduled_end_time?: string | null;
-  deadline_date: string | null;
-  deadline_time: string | null;
-  deadline_reminder_days: Task['deadline_reminder_days'];
-  recurrence: unknown;
-  parent_id: string | null;
-  section_id: string | null;
-  color_label: string | null;
-  reminders: Task['reminders'];
-  assignees: Task['assignees'];
-  sound: Task['sound'];
 }
 
 export interface CreateSectionRequest {
@@ -228,6 +211,31 @@ export const changeTaskStatus = async (change: StatusChange): Promise<StatusChan
     const changed = JSON.parse(json) as StatusChanged;
     notePersonFound(changed.written);
     return changed;
+  } finally {
+    scheduleBackgroundPush();
+  }
+};
+
+/** Save what an editor made of a task, with all it brings along: its family into
+ *  another list, their statuses, its new subtasks. Fails only where the task
+ *  itself was not saved, or may not have been. */
+export const saveTask = async (edit: TaskEdit): Promise<TaskSaved> => {
+  try {
+    const saved = JSON.parse(await CalFfi.saveTaskJson(JSON.stringify(edit))) as TaskSaved;
+    notePersonFound(saved.followed);
+    return saved;
+  } finally {
+    scheduleBackgroundPush();
+  }
+};
+
+/** Create a task and the subtasks staged with it. Fails as {@link saveTask}. */
+export const createTaskWithSubtasks = async (task: TaskToCreate): Promise<TaskSaved> => {
+  try {
+    const json = await CalFfi.createTaskWithSubtasksJson(JSON.stringify(task));
+    const saved = JSON.parse(json) as TaskSaved;
+    notePersonFound(saved.followed);
+    return saved;
   } finally {
     scheduleBackgroundPush();
   }

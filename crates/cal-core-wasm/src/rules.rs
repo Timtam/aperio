@@ -280,22 +280,6 @@ pub fn subtask_progress(input_json: &str) -> Result<String, WireError> {
     cal_core::subtask_progress_json(input_json).map_err(|e| WireError::BadJson(e.to_string()))
 }
 
-/// See [`planStatusCascade`](crate::plan_status_cascade).
-pub fn plan_status_cascade(input_json: &str) -> Result<String, WireError> {
-    cal_core::plan_status_cascade_json(input_json).map_err(|e| WireError::BadJson(e.to_string()))
-}
-
-/// See [`planAncestorRecompute`](crate::plan_ancestor_recompute).
-pub fn plan_ancestor_recompute(input_json: &str) -> Result<String, WireError> {
-    cal_core::plan_ancestor_recompute_json(input_json)
-        .map_err(|e| WireError::BadJson(e.to_string()))
-}
-
-/// See [`autoDateOnStart`](crate::auto_date_on_start).
-pub fn auto_date_on_start(input_json: &str) -> Result<String, WireError> {
-    cal_core::auto_date_on_start_json(input_json).map_err(|e| WireError::BadJson(e.to_string()))
-}
-
 /// See [`expandTaskOccurrences`](crate::expand_task_occurrences).
 pub fn expand_task_occurrences(input_json: &str) -> Result<String, WireError> {
     cal_core::expand_task_occurrences_json(input_json)
@@ -310,11 +294,6 @@ pub fn next_task_occurrence(input_json: &str) -> Result<String, WireError> {
 /// See [`occurrenceMoveTarget`](crate::occurrence_move_target).
 pub fn occurrence_move_target(input_json: &str) -> Result<String, WireError> {
     cal_core::occurrence_move_target_json(input_json).map_err(|e| WireError::BadJson(e.to_string()))
-}
-
-/// See [`selfAssignOnStatusChange`](crate::self_assign_on_status_change).
-pub fn self_assign_on_status_change(input_json: &str) -> Result<String, WireError> {
-    cal_core::self_assign_on_status_json(input_json).map_err(|e| WireError::BadJson(e.to_string()))
 }
 
 /// See [`taskAssignmentMode`](crate::task_assignment_mode).

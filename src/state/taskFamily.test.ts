@@ -4,7 +4,6 @@ import {
   familyCopiedSentence,
   familyMovedSentence,
   tasksThere,
-  withFamily,
   type FamilyStopped,
   type FamilyThere,
 } from '@aperio/shared';
@@ -36,16 +35,6 @@ const there = (
   },
 });
 const kept = { original_left_in: { container: 'L1', deletion: 'busy' as const } };
-
-describe('the rows a family is planned with', () => {
-  const task = (id: string, more: Partial<Task> = {}) => ({ id, title: id, ...more }) as Task;
-
-  it('has a subtask once, by the id its provider gave it meanwhile', () => {
-    const rows = [task('trip'), task('own-1', { title: 'pack' })];
-    const family = [task('t-9', { title: 'pack', was: 'own-1' }), task('book')];
-    expect(withFamily(rows, family).map((row) => row.id)).toEqual(['trip', 't-9', 'book']);
-  });
-});
 
 describe('what the move of a family says', () => {
   it('has the tasks that stand in the target, the task itself first', () => {

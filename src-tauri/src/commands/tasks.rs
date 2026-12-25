@@ -9,6 +9,7 @@ use sync_core::{EventPayload, IdPayload, SyncEvent};
 use tauri::{AppHandle, State};
 
 use host_core::builtin_adapters::task_capabilities_for_account;
+use host_core::task_edit::{self, TaskEdit, TaskSaved, TaskToCreate};
 use host_core::task_family::{self, FamilyMove, FamilyThere, TaskToCopy};
 use host_core::task_status::{
     self, StatusChange, StatusChanged, SubtaskCreated, SubtaskToCreate, TaskDeleted, TaskToDelete,
@@ -552,6 +553,23 @@ pub async fn create_subtask(
     subtask: SubtaskToCreate,
 ) -> CommandResult<SubtaskCreated> {
     Ok(task_status::create_subtask(&task_writes(&app), subtask).await?)
+}
+
+/// Save a task as its editor has it, with everything that goes along
+/// (`host_core::task_edit::save_task`).
+#[tauri::command]
+pub async fn save_task(app: AppHandle, edit: TaskEdit) -> CommandResult<TaskSaved> {
+    Ok(task_edit::save_task(&task_writes(&app), edit).await?)
+}
+
+/// Create a task as its editor has it, with the subtasks entered there
+/// (`host_core::task_edit::create_with_subtasks`).
+#[tauri::command]
+pub async fn create_task_with_subtasks(
+    app: AppHandle,
+    new: TaskToCreate,
+) -> CommandResult<TaskSaved> {
+    Ok(task_edit::create_with_subtasks(&task_writes(&app), new).await?)
 }
 
 // ── Section commands ────────────────────────────────────────────────

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
+import type { TaskSaved } from '@aperio/shared';
 
 import type { Task, TaskList } from '../api/types';
 
@@ -11,7 +12,13 @@ import type { Task, TaskList } from '../api/types';
 // while loading went on to render into the next one.
 import { TaskDialog } from './TaskDialog';
 import { Facts, coreError } from '../testing/coreErrors';
-import { familyMoved, moveAsked } from '../testing/taskFamily';
+import {
+  creationAsked,
+  editAsked,
+  editSaved,
+  subtasksStopped,
+  taskStands,
+} from '../testing/taskEdit';
 import { written } from '../testing/taskStatus';
 
 /**
@@ -119,7 +126,6 @@ afterEach(() => {
   invalidateData.mockClear();
   announce.mockClear();
   TASKS.current = [];
-  CASCADE.enabled = false;
   STORE.taskLists = [LIST];
   STORE.selectedTaskListIds = new Set(['L1']);
   resetAnswers();
@@ -155,13 +161,22 @@ function addDraft(title: string) {
 
 const create = () => fireEvent.click(screen.getByRole('button', { name: 'Anlegen' }));
 
-const createCalls = () => invokeMock.mock.calls.filter((call) => call[0] === 'create_task');
+const asked = (command: string) =>
+  invokeMock.mock.calls.filter((call) => call[0] === command).map((call) => call[1]);
+const creations = () => asked('create_task_with_subtasks').map(creationAsked);
+const edits = () => asked('save_task').map(editAsked);
+
+/** "Einkaufen" stands, and the subtasks staged with it stopped at `failure`. */
+const createdButNot =
+  (failure: Parameters<typeof subtasksStopped>[0], ...missing: string[]) =>
+  () =>
+    Promise.resolve(
+      taskStands(created('t-1', 'Einkaufen'), subtasksStopped(failure, ...missing)),
+    );
 
 describe('TaskDialog → a save that failed', () => {
   it('says a busy provider in words, never its token', async () => {
-    answers.create_task = [
-      () => Promise.reject(coreError(Facts.busy())),
-    ];
+    answers.create_task_with_subtasks = [() => Promise.reject(coreError(Facts.busy()))];
     await openNew();
     create();
     const alert = await screen.findByRole('alert');
@@ -171,14 +186,16 @@ describe('TaskDialog → a save that failed', () => {
   });
 
   it('keeps what the host said for anything else', async () => {
-    answers.create_task = [() => Promise.reject({ code: 'network', message: 'timed out' })];
+    answers.create_task_with_subtasks = [
+      () => Promise.reject({ code: 'network', message: 'timed out' }),
+    ];
     await openNew();
     create();
     expect((await screen.findByRole('alert')).textContent).toBe('network: timed out');
   });
 
   it('only closes once the task stands without one of its steps', async () => {
-    answers.create_task = [
+    answers.create_task_with_subtasks = [
       () => Promise.reject(coreError(Facts.partlySaved('assignees', Facts.busy()))),
     ];
     const onClose = vi.fn();
@@ -194,14 +211,13 @@ describe('TaskDialog → a save that failed', () => {
     expect(invalidateData).toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Schließen' }));
     expect(onClose).toHaveBeenCalledTimes(1);
-    expect(createCalls()).toHaveLength(1);
+    expect(creations()).toHaveLength(1);
   });
 
   it('names a draft that stands in part by itself, then the drafts not sent after it', async () => {
     // Vikunja: the draft is made, its parent link is turned away busy.
-    answers.create_task = [
-      () => Promise.resolve(created('t-1', 'Einkaufen')),
-      () => Promise.reject(coreError(Facts.partlySaved('parent', Facts.busy()))),
+    answers.create_task_with_subtasks = [
+      createdButNot(Facts.partlySaved('parent', Facts.busy()), 'Milch', 'Brot'),
     ];
     await openNew(vi.fn());
     addDraft('Milch');
@@ -211,7 +227,7 @@ describe('TaskDialog → a save that failed', () => {
     expect(alert.textContent).toBe(
       '„Einkaufen“ wurde angelegt, die Unteraufgabe „Milch“ aber nur zum Teil, weil der Anbieter gerade ausgelastet ist; prüfe sie. Die Unteraufgabe „Brot“ wurde danach nicht mehr angelegt. Du bearbeitest jetzt die angelegte Aufgabe; Speichern legt die Unteraufgabe mit an. Versuche es später noch einmal.',
     );
-    expect(createCalls()).toHaveLength(2);
+    expect(creations().map((c) => c.subtasks)).toEqual([['Milch', 'Brot']]);
     // The draft that stands is gone from the drafts; the one not sent stays.
     expect(screen.queryByText('Milch')).toBeNull();
     expect(screen.getByText('Brot')).toBeTruthy();
@@ -220,9 +236,8 @@ describe('TaskDialog → a save that failed', () => {
   it('names a draft that stands in part for another cause with that cause, never as busy (#309)', async () => {
     // Todoist: the draft is made, its close is turned away for another
     // reason than a busy server. It stands in part all the same.
-    answers.create_task = [
-      () => Promise.resolve(created('t-1', 'Einkaufen')),
-      () => Promise.reject(coreError(Facts.partlySaved('status', Facts.plain('auth', 'HTTP 403')))),
+    answers.create_task_with_subtasks = [
+      createdButNot(Facts.partlySaved('status', Facts.plain('auth', 'HTTP 403')), 'Milch', 'Brot'),
     ];
     await openNew(vi.fn());
     addDraft('Milch');
@@ -239,9 +254,8 @@ describe('TaskDialog → a save that failed', () => {
   it('names a draft whose answer was lost as one that may stand, and offers only the rest', async () => {
     // Review round 17 of #128: said "was not created" and offered again, it
     // was made twice.
-    answers.create_task = [
-      () => Promise.resolve(created('t-1', 'Einkaufen')),
-      () => Promise.reject({ code: 'network', message: 'timed out' }),
+    answers.create_task_with_subtasks = [
+      createdButNot(Facts.plain('network', 'timed out'), 'Milch', 'Brot'),
     ];
     await openNew(vi.fn());
     addDraft('Milch');
@@ -260,9 +274,8 @@ describe('TaskDialog → a save that failed', () => {
   });
 
   it('only closes on a last draft whose answer was lost, saying it may stand', async () => {
-    answers.create_task = [
-      () => Promise.resolve(created('t-1', 'Einkaufen')),
-      () => Promise.reject({ code: 'network', message: 'timed out' }),
+    answers.create_task_with_subtasks = [
+      createdButNot(Facts.plain('network', 'timed out'), 'Milch'),
     ];
     await openNew(vi.fn());
     addDraft('Milch');
@@ -271,20 +284,22 @@ describe('TaskDialog → a save that failed', () => {
     expect(note.textContent).toContain('„Einkaufen“ wurde angelegt. Ob auch die Unteraufgabe „Milch“');
     expect(screen.queryByRole('button', { name: 'Anlegen' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Speichern' })).toBeNull();
-    expect(createCalls()).toHaveLength(2);
   });
 
   it('edits a created task whose subtasks did not all follow, and saves its changes with them', async () => {
-    answers.create_task = [
-      // Stored with a day its create derived (started → pinned to today).
+    // Stored with a day its create derived (started → pinned to today).
+    const stands = { ...created('t-1', 'Einkaufen'), scheduled_date: '2026-10-24' } as Task;
+    answers.create_task_with_subtasks = [
       () =>
-        Promise.resolve({ ...created('t-1', 'Einkaufen'), scheduled_date: '2026-10-24' } as Task),
-      () => Promise.resolve(created('t-2', 'Milch', 't-1')),
-      () => Promise.reject(coreError(Facts.busy())),
-      () => Promise.resolve(created('t-3', 'Brot', 't-1')),
+        Promise.resolve(
+          taskStands(stands, {
+            subtasks: [created('t-2', 'Milch', 't-1')],
+            ...subtasksStopped(Facts.busy(), 'Brot'),
+          }),
+        ),
     ];
-    answers.update_task = [
-      (args) => Promise.resolve((args as { task: Task }).task),
+    answers.save_task = [
+      (args) => Promise.resolve(editSaved(args, { subtasks: [created('t-3', 'Brot', 't-1')] })),
     ];
     const onClose = vi.fn();
     await openNew(onClose);
@@ -310,119 +325,99 @@ describe('TaskDialog → a save that failed', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-    const updates = invokeMock.mock.calls
-      .filter((call) => call[0] === 'update_task')
-      .map((call) => (call[1] as { task: Task }).task);
-    expect(updates.map((u) => [u.id, u.title])).toEqual([['t-1', 'Einkaufen Samstag']]);
+    const [{ task, edited, subtasks }] = edits();
+    expect(task).toEqual(stands);
+    expect([edited.id, edited.title]).toEqual(['t-1', 'Einkaufen Samstag']);
     // The day the create stored is kept, though the form never showed it.
-    expect(updates[0].scheduled_date).toBe('2026-10-24');
-    // The parent was not created again: only the draft left, under it.
-    const sent = createCalls().map(
-      (call) => (call[1] as { request: { title: string; parent_id: string | null } }).request,
-    );
-    expect(sent.map((r) => [r.title, r.parent_id])).toEqual([
-      ['Einkaufen', null],
-      ['Milch', 't-1'],
-      ['Brot', 't-1'],
-      ['Brot', 't-1'],
+    expect(edited.scheduled_date).toBe('2026-10-24');
+    // The task was not created again: only the draft left goes, under it.
+    expect(subtasks).toEqual(['Brot']);
+    expect(creations().map((c) => [c.task.title, c.subtasks])).toEqual([
+      ['Einkaufen', ['Milch', 'Brot']],
     ]);
+    expect(edits()).toHaveLength(1);
     expect(announce).toHaveBeenCalledWith(expect.stringContaining('Einkaufen Samstag'));
   });
 });
 
 describe('TaskDialog: a status change whose save stood in part', () => {
-  // Review round 17 of #128: the family's cascade came after the root and was
-  // skipped, and saving again could not run it, the status being set.
   const parent = created('t-1', 'Umzug');
-  const kids = [created('t-2', 'Kisten', 't-1'), created('t-3', 'Strom', 't-1')];
+  const done = (id: string, title: string) =>
+    ({ ...created(id, title, 't-1'), status: 'completed' }) as Task;
+  const waits = (task: Task) => ({ ...task, pending: 'not_sent' }) as Task;
+  const boxes = done('t-2', 'Kisten');
+  const power = done('t-3', 'Strom');
+  /** The task took its new status, and not all of its assignees. */
+  const partly = Facts.partlySaved('assignees', Facts.busy());
 
-  async function completeParent() {
-    CASCADE.enabled = true;
-    TASKS.current = [parent, ...kids];
+  async function completeParent(answer: Partial<TaskSaved>) {
+    TASKS.current = [parent];
+    answers.save_task = [(args) => Promise.resolve(editSaved(args, { others: 2, ...answer }))];
+    answers.pending_changes = [() => Promise.resolve({ accounts: [], changes: [] })];
     render(<TaskDialog isOpen onClose={vi.fn()} task={parent} defaultListId="L1" />);
     fireEvent.change(screen.getByRole('combobox', { name: 'Status' }), {
       target: { value: 'completed' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+    const note = await screen.findByText(/nur zum Teil gespeichert|nicht jede Aufgabe/i);
+    expect(edits().map((e) => [e.status_chosen, e.edited.status])).toEqual([[true, 'completed']]);
+    return note.textContent ?? '';
   }
+  /** Nothing of the task's own came back with its failure. */
+  const nothing = { rows: [], stopped: null };
 
-  const updates = () =>
-    invokeMock.mock.calls
-      .filter((call) => call[0] === 'update_task')
-      .map((call) => (call[1] as { task: Task }).task);
-
-  it('still completes the subtasks', async () => {
-    answers.update_task = [
-      () => Promise.reject(coreError(Facts.partlySaved('assignees', Facts.busy()))),
-      (args) => Promise.resolve((args as { task: Task }).task),
-    ];
-    await completeParent();
-    const note = await screen.findByText(/nur zum Teil gespeichert/);
-    expect(note.textContent).not.toContain('Nicht jede Aufgabe');
-    expect(updates().map((u) => [u.id, u.status])).toEqual([
-      ['t-1', 'completed'],
-      ['t-2', 'completed'],
-      ['t-3', 'completed'],
-    ]);
+  it('says nothing of the subtasks that took it', async () => {
+    const said = await completeParent({
+      there: nothing,
+      own_failure: partly,
+      followed: written({ saved: [boxes, power] }),
+    });
+    expect(said).not.toContain('Nicht jede Aufgabe');
   });
 
-  it('says what of the family did not take, after every write was tried', async () => {
-    answers.update_task = [
-      () => Promise.reject(coreError(Facts.partlySaved('assignees', Facts.busy()))),
-      () => Promise.reject(coreError(Facts.busy())),
-      (args) => Promise.resolve((args as { task: Task }).task),
-    ];
-    await completeParent();
-    const note = await screen.findByText(/Nicht jede Aufgabe darüber oder darunter/);
-    expect(note.textContent).toMatch(/^Die Änderung ist nur zum Teil gespeichert/);
+  it('says what of the family did not take it', async () => {
+    const said = await completeParent({
+      there: nothing,
+      own_failure: partly,
+      followed: written({ saved: [power], failures: [Facts.busy()] }),
+    });
+    expect(said).toMatch(/^Die Änderung ist nur zum Teil gespeichert/);
     // The failure's own reason, as on the phone (review round 18 of #128).
-    expect(note.textContent).toContain(
+    expect(said).toContain(
       'Nicht jede Aufgabe darüber oder darunter hat den neuen Status übernommen: der Anbieter ist gerade ausgelastet.',
     );
-    expect(updates()).toHaveLength(3);
   });
 
   it('says what waits beside a subtask that was turned away', async () => {
     // The task and the other subtask are kept on this device: "partly saved,
     // check what got through" alone would send the reader looking there.
-    const waits: (args: unknown) => Promise<Task> = (args) =>
-      Promise.resolve({ ...(args as { task: Task }).task, pending: 'not_sent' });
-    answers.update_task = [waits, () => Promise.reject(coreError(Facts.busy())), waits];
-    answers.pending_changes = [() => Promise.resolve({ accounts: [], changes: [] })];
-    await completeParent();
-    const note = await screen.findByText(/nur zum Teil gespeichert/);
-    expect(note.textContent).toMatch(
+    const said = await completeParent({
+      there: { rows: [{ from: 't-1', task: waits(parent) }], stopped: null },
+      followed: written({ saved: [waits(power)], failures: [Facts.busy()] }),
+    });
+    expect(said).toMatch(
       / 2 Änderungen sind bisher nur auf diesem Gerät gespeichert\. Aperio schickt sie weiter, sobald der Anbieter antwortet\.$/,
     );
-    expect(updates()).toHaveLength(3);
   });
 
   it('says what of the family waits where the task itself was saved in part', async () => {
-    const waits: (args: unknown) => Promise<Task> = (args) =>
-      Promise.resolve({ ...(args as { task: Task }).task, pending: 'not_sent' });
-    answers.update_task = [
-      () => Promise.reject(coreError(Facts.partlySaved('assignees', Facts.busy()))),
-      waits,
-      waits,
-    ];
-    answers.pending_changes = [() => Promise.resolve({ accounts: [], changes: [] })];
-    await completeParent();
-    const note = await screen.findByText(/nur zum Teil gespeichert/);
-    expect(note.textContent).toMatch(/ 2 Änderungen sind bisher nur auf diesem Gerät gespeichert\./);
+    const said = await completeParent({
+      there: nothing,
+      own_failure: partly,
+      followed: written({ saved: [waits(boxes), waits(power)] }),
+    });
+    expect(said).toMatch(/ 2 Änderungen sind bisher nur auf diesem Gerät gespeichert\./);
   });
 
   it('says nothing of a family member whose save stood in part with its status', async () => {
     // Review round 21 of #128: it took the new status, yet the sentence said
     // it did not.
-    answers.update_task = [
-      () => Promise.reject(coreError(Facts.partlySaved('assignees', Facts.busy()))),
-      () => Promise.reject(coreError(Facts.partlySaved('assignees', Facts.busy()))),
-      (args) => Promise.resolve((args as { task: Task }).task),
-    ];
-    await completeParent();
-    const note = await screen.findByText(/nur zum Teil gespeichert/);
-    expect(note.textContent).not.toContain('Nicht jede Aufgabe');
-    expect(updates()).toHaveLength(3);
+    const said = await completeParent({
+      there: nothing,
+      own_failure: partly,
+      followed: written({ saved: [power], failures: [partly] }),
+    });
+    expect(said).not.toContain('Nicht jede Aufgabe');
   });
 });
 
@@ -432,7 +427,7 @@ describe('TaskDialog: an edit that stopped at a full section (TODO B14)', () => 
   it('says the section is full, reloads and only closes', async () => {
     const task = created('t-1', 'Umzug');
     TASKS.current = [task];
-    answers.update_task = [
+    answers.save_task = [
       () =>
         Promise.reject(coreError(Facts.partlySaved('section', Facts.refused('section-full', 'vikunja-10004')))),
     ];
@@ -445,45 +440,10 @@ describe('TaskDialog: an edit that stopped at a full section (TODO B14)', () => 
     );
     expect(invalidateData).toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: 'Speichern' })).toBeNull();
-    expect(invokeMock.mock.calls.filter((c) => c[0] === 'update_task')).toHaveLength(1);
+    expect(edits()).toHaveLength(1);
     expect(onClose).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Schließen' }));
     expect(onClose).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('TaskDialog: a list change and a status change in one save', () => {
-  it('cascades the moved subtasks on the new list, never back on the old one', async () => {
-    // Review round 19 of #128: the cascade wrote each subtask as the store
-    // held it before the move, and put it back on the old list.
-    const OTHER: TaskList = { ...LIST, id: 'L3', name: 'Garten' } as unknown as TaskList;
-    STORE.taskLists = [LIST, OTHER];
-    STORE.selectedTaskListIds = new Set(['L1', 'L3']);
-    CASCADE.enabled = true;
-    const parent = created('t-1', 'Umzug');
-    const boxes = created('t-2', 'Kisten', 't-1');
-    // In a list of the account that nobody looks at.
-    const power = { ...created('t-3', 'Strom', 't-1'), list_id: 'L9' };
-    TASKS.current = [parent, boxes];
-    answers.update_task = [(args) => Promise.resolve((args as { task: Task }).task)];
-    answers.task_family = [() => Promise.resolve([boxes, power])];
-    answers.move_family = [(args) => Promise.resolve(familyMoved(args, [boxes, power]))];
-    const onClose = vi.fn();
-    render(<TaskDialog isOpen onClose={onClose} task={parent} defaultListId="L1" />);
-    fireEvent.change(screen.getByRole('combobox', { name: /^liste$/i }), {
-      target: { value: 'L3' },
-    });
-    fireEvent.change(screen.getByRole('combobox', { name: 'Status' }), {
-      target: { value: 'completed' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
-    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-    const updates = invokeMock.mock.calls
-      .filter((call) => call[0] === 'update_task')
-      .map((call) => (call[1] as { task: Task }).task);
-    const cascaded = updates.filter((u) => u.status === 'completed' && u.id !== 't-1');
-    expect(cascaded.map((u) => u.id).sort()).toEqual(['t-2', 't-3']);
-    expect(cascaded.every((u) => u.list_id === 'L3')).toBe(true);
   });
 });
 
@@ -494,19 +454,16 @@ describe('TaskDialog: a created task moved before its drafts are made', () => {
     const OTHER: TaskList = { ...LIST, id: 'L3', name: 'Garten' } as unknown as TaskList;
     STORE.taskLists = [LIST, OTHER];
     STORE.selectedTaskListIds = new Set(['L1', 'L3']);
-    answers.create_task = [
-      () => Promise.resolve(created('t-1', 'Einkaufen')),
-      () => Promise.reject(coreError(Facts.busy())),
-    ];
+    answers.create_task_with_subtasks = [createdButNot(Facts.busy(), 'Brot')];
     // The copy stands in the new list, the original stayed in the old one.
-    answers.move_family = [
+    answers.save_task = [
       (args) => {
         const copy = {
-          ...moveAsked(args).edited,
+          ...editAsked(args).edited,
           id: 't-9',
           original_left_in: { container: 'L1', deletion: 'busy' },
-        };
-        return Promise.resolve({ rows: [{ from: 't-1', task: copy }], stopped: null });
+        } as Task;
+        return Promise.resolve(taskStands(copy, subtasksStopped(Facts.busy(), 'Brot')));
       },
     ];
     await openNew();
@@ -517,17 +474,21 @@ describe('TaskDialog: a created task moved before its drafts are made', () => {
       target: { value: 'L3' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
-    await waitFor(() => expect(createCalls()).toHaveLength(3));
+    await waitFor(() => expect(edits()).toHaveLength(1));
     const alert = await screen.findByRole('alert');
     await waitFor(() => expect(alert.textContent).toMatch(/Haushalt/));
     expect(alert.textContent).toBe(
       '„Einkaufen“ wurde verschoben, aber das Original in „Haushalt“ ließ sich nicht entfernen, weil der Anbieter gerade ausgelastet ist. Lösche es dort selbst; verschiebe es nicht noch einmal. ' +
         '„Einkaufen“ wurde angelegt, die Unteraufgabe „Brot“ aber nicht: der Anbieter ist gerade ausgelastet. Du bearbeitest jetzt die angelegte Aufgabe; Speichern legt die Unteraufgabe mit an. Versuche es später noch einmal.',
     );
-    // The draft went under the copy, never under the original left behind.
-    expect(
-      createCalls().map((call) => (call[1] as { request: { parent_id: string } }).request.parent_id),
-    ).toEqual([null, 't-1', 't-9']);
+    // The draft goes under the copy, never under the original left behind: the
+    // editor is the one of the copy by now.
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+    await waitFor(() => expect(edits()).toHaveLength(2));
+    expect(edits().map((e) => [e.task.id, e.subtasks])).toEqual([
+      ['t-1', ['Brot']],
+      ['t-9', ['Brot']],
+    ]);
   });
 });
 
@@ -535,10 +496,7 @@ describe('TaskDialog: the edit of a created task keeps the drafts guard', () => 
   it('blocks a save that would make the drafts left on a list without subtasks', async () => {
     STORE.taskLists = [LIST, FLAT_LIST];
     STORE.selectedTaskListIds = new Set(['L1', 'L2']);
-    answers.create_task = [
-      () => Promise.resolve(created('t-1', 'Einkaufen')),
-      () => Promise.reject(coreError(Facts.busy())),
-    ];
+    answers.create_task_with_subtasks = [createdButNot(Facts.busy(), 'Brot')];
     await openNew();
     addDraft('Brot');
     create();
@@ -552,7 +510,7 @@ describe('TaskDialog: the edit of a created task keeps the drafts guard', () => 
     expect(
       (await screen.findByRole('alert')).textContent,
     ).toBe('Die gewählte Liste unterstützt keine Unteraufgaben. Entferne die Entwürfe oder wähle eine andere Liste.');
-    expect(invokeMock.mock.calls.filter((c) => c[0] === 'update_task')).toHaveLength(0);
+    expect(edits()).toHaveLength(0);
   });
 });
 

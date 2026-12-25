@@ -960,17 +960,6 @@ Vorschläge sind nicht aufgenommen.
       nicht, und eine Einladung dazu lässt sich nicht beantworten, obwohl die
       Ansichten ihn zeigen.
 
-- [ ] **Selbstzuweisung: die Familie einer Aufgabe am Desktop ohne, am Handy
-      mit** (Prüfrunde 4 von #347, geprüft 2026-12-21): Änderst du im
-      Aufgaben-Editor den Status einer Aufgabe mit Unteraufgaben, oder ändert
-      das Anlegen oder Löschen einer Unteraufgabe den Status ihrer Eltern,
-      weist das Handy dich diesen Aufgaben zu, wenn „In geteilten Listen mir
-      zuweisen“ an ist (`cascadeEditorStatus`, `recomputeAncestors` in
-      mobile/src/state/taskToggle.ts). Der Desktop schreibt dort nur ihren
-      Status (`applyAncestorWrites` in src/components/TaskDialog.tsx). Beim
-      Abhaken in der Liste weisen beide die ganze Familie zu. Eine Regel für
-      beide Geräte festlegen.
-
 - [ ] **CalDAV: geänderte Termine nach einem Datumswechsel der ganzen Serie**
       (Zeitzonen-Bogen, Stufe 13, Teil 2, 2026-11-28): Verschiebt das
       Speichern der ganzen Serie sie auf ein anderes Datum oder eine andere
@@ -1165,12 +1154,6 @@ Vorschläge sind nicht aufgenommen.
       ebenfalls fehlenden Kind, rät die Anleitung, auch sie direkt unter
       „Unteraufgaben“ der Aufgabe neu anzulegen. Aus dem Bau von
       `moveStoppedSentence` (2026-12-17) und Prüfrunde 1 von #311.
-- [ ] **Status-Mitziehen im Editor sagt die Auslastung zweimal.** Scheitert
-      nach einem Listenwechsel mit behaltenem Original das Mitziehen des
-      Status an der Auslastung (`partly-saved: cascade`), steht „Verschiebe
-      es nicht noch einmal“ neben „versuche den Rest später noch einmal“ —
-      derselbe Doppelsatz, den `moveStoppedSentence` für die Unteraufgaben
-      behebt. Aus dem Bau (2026-12-17).
 - [ ] **Unteraufgabe einzeln verschieben: Desktop und Handy uneins.** Das
       Kontextmenü am Desktop verbirgt „Verschieben“ für Unteraufgaben,
       Umschalt+M und Ziehen in der Aufgaben-Ansicht nicht; das Handy bietet es
@@ -1183,8 +1166,8 @@ Vorschläge sind nicht aufgenommen.
       solche Familien haben. Aus der Prüfung von E13 (2026-12-23).
 - [ ] **Zwei Vikunja-Server: Aufgaben mit derselben Nummer.** Vikunja
       nummeriert seine Aufgaben je Server, und Aperio kennt sie nur unter
-      dieser Nummer. Beim Verschieben zählt deshalb nur, was im selben Konto
-      steht (`src/state/familyRows.ts`). Die Status-Kaskade, die
+      dieser Nummer. Beim Verschieben und beim Mitziehen des Status zählt
+      deshalb nur, was im selben Konto steht (`host_core::task_family`). Die
       Unteraufgaben im Editor und die Einrückung in den Ansichten vergleichen
       am Desktop weiter nur die Nummer. Aus der Prüfung von E13
       (2026-12-23).

@@ -19,10 +19,10 @@ import { SoundPrefField } from './SoundPrefField';
 /**
  * Tasks settings panel.
  *
- * Hosts the three task-behaviour switches. The cascade implemented in
- * `taskCascade.ts` is on by default — users who prefer fully
- * independent tasks can opt out and the planners degrade to single-
- * row writes / no-ops. The auto-date logic (#104) is gated by its own
+ * Hosts the three task-behaviour switches. The cascade
+ * (`cal_core::task_cascade`) is on by default — users who prefer fully
+ * independent tasks can opt out and a status changes its own task
+ * only. The auto-date logic (#104) is gated by its own
  * toggle. The carry-over default (#107) controls whether the
  * day-start dialog opens at all or runs as a silent batch action.
  *

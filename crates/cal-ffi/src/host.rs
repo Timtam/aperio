@@ -66,6 +66,7 @@ use host_core::registry::{AdapterRegistry, LOCAL_ID};
 use host_core::sftp_host_keys::UserPrefsHostKeyVerifier;
 use host_core::sync::build_orchestrator;
 use host_core::sync_log::{SyncLogCounters, SyncLogRepo, SyncTrigger};
+use host_core::task_edit::{self, TaskEdit, TaskToCreate};
 use host_core::task_family::{self, FamilyMove, TaskToCopy};
 use host_core::task_status::{self, StatusChange, SubtaskToCreate, TaskToDelete};
 use host_core::user_prefs::UserPrefsRepo;
@@ -3170,6 +3171,26 @@ impl Host {
         let subtask: SubtaskToCreate = from_json("subtask", &subtask_json)?;
         let host = self.task_writes();
         let created = task_status::create_subtask(&host, subtask);
+        to_json(&self.runtime.block_on(created).map_err(map_store_err)?)
+    }
+
+    /// Save a task as its editor has it, with everything that goes along.
+    /// `edit_json` is a `host_core::task_edit::TaskEdit`; the answer is its
+    /// `TaskSaved`.
+    pub fn save_task_json(&self, edit_json: String) -> Result<String, StoreError> {
+        let edit: TaskEdit = from_json("edit", &edit_json)?;
+        let host = self.task_writes();
+        let saved = task_edit::save_task(&host, edit);
+        to_json(&self.runtime.block_on(saved).map_err(map_store_err)?)
+    }
+
+    /// Create a task as its editor has it, with the subtasks entered there.
+    /// `new_json` is a `host_core::task_edit::TaskToCreate`; the answer is a
+    /// `TaskSaved`.
+    pub fn create_task_with_subtasks_json(&self, new_json: String) -> Result<String, StoreError> {
+        let new: TaskToCreate = from_json("new task", &new_json)?;
+        let host = self.task_writes();
+        let created = task_edit::create_with_subtasks(&host, new);
         to_json(&self.runtime.block_on(created).map_err(map_store_err)?)
     }
 

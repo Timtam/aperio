@@ -7,25 +7,11 @@ import {
   type RefObject,
 } from 'react';
 import {
-  eventWriteFailureReason,
-  partlySavedCauseReason,
-  eventWriteLeftover,
-  familyNotAllSentence,
-  joinNames,
-  familyMovedSentence,
   familyTimeLossQuestion,
-  moveStoppedSentence,
   readErrorMessage,
-  withLaterForBusy,
-  writeAfterLanded,
+  todayIsoKey,
   writeErrorMessage,
-  writeNeverLanded,
-  writeStatusLanded,
-  type FamilyStopped,
-  type FamilyThere,
-  idNow,
-  tasksThere,
-  withFamily,
+  type TaskSaved,
 } from '@aperio/shared';
 import { useTranslation } from 'react-i18next';
 import {
@@ -62,8 +48,6 @@ import {
   assigneeField,
   assigneePoolErrorMessage,
   clampAssignees,
-  oncePerPress,
-  selfAssignOnStatusChange,
   taskAssignmentMode,
   taskPrefillFrom,
   findOffer,
@@ -73,17 +57,14 @@ import {
   prefillTarget,
   toBackend,
   type AssigneePool,
-  type CurrentUserRead,
 } from '@aperio/shared';
 
 import {
-  createTask,
+  createTaskWithSubtasks,
   getTaskById,
-  getTasks,
-  moveFamily,
+  saveTask,
   taskFamily,
   taskListMembers,
-  updateTask,
 } from '../api/client';
 import { AssigneePicker } from '../components/AssigneePicker';
 import { ColorLabelSelect } from '../components/ColorLabelSelect';
@@ -112,19 +93,13 @@ import { useCancelHeader } from '../components/useCancelHeader';
 import { useActionHeader } from '../components/useActionHeader';
 import { formatLocalDate, formatLocalTime } from '../intl/dateTimeField';
 import { useShowHiddenTaskListTargets } from '../settings/hiddenTargets';
-import { currentUserForOpened, currentUserForPress } from '../state/currentUser';
+import { currentUserForOpened } from '../state/currentUser';
 import { writeLastUsedTaskList } from '../state/lastUsedTaskList';
 import { priorityScaleFor, readTaskBehaviour } from '../state/taskBehaviour';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
 import { useSoundPref } from '../state/useSoundPref';
 import { useTaskStore } from '../state/taskStoreContext';
-import {
-  cascadeEditorStatus,
-  editorStatusFollows,
-  followEditorStatus,
-  recomputeAncestors,
-} from '../state/taskToggle';
-import { withWaiting } from '../state/waitingWords';
+import { editorSaved } from '../state/waitingWords';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useThemedStyles, type ThemeColors } from '../theme';
 
@@ -1050,470 +1025,108 @@ export default function TaskEditorModal({
       : toStored(form.deadlineDate, form.deadlineTime);
     const description = form.description.trim() || null;
     setError(null);
-    // The staged subtasks not made yet, as the save goes: what a leftover
-    // names as never created. Drafts exist only for a task this editor
-    // creates, or created.
-    let unmade: string[] = [...draftSubtasks];
-    // The new task stands, or the staged subtasks of the task this editor
-    // created do: whatever fails after them, saving again would make them
-    // twice (review rounds 15 and 17 of #128). Said as added or as saved.
-    let made: 'added' | 'saved' | null = null;
-    // The task it created, once it stands.
-    const stands: Task[] = [];
-    // What the family's status writes did not take, after a root whose save
-    // stood in part with its status: said after the root's sentence.
-    let familyFailed = '';
-    // The parents that followed a subtask of this save: some may wait.
-    let above: Task[] = [];
-    // The staged subtasks this save made: some may wait.
-    const drafts: Task[] = [];
-    // The rows a list change moved, for a failure after them to say what
-    // they need said (an original kept, a copy short of a part); and where the
-    // move stopped at a subtask. Mirrors the desktop.
-    let moved: Task[] = [];
-    let stopped: FamilyStopped | null = null;
-    // What of the family a status change wrote: some of it may wait, also
-    // where the rest failed.
-    const familySaved: Task[] = [];
-    // Whether the subtasks were to take a new status after the move: a stop
-    // before that says so. Mirrors the desktop.
-    let statusLeft = false;
-    // The staged subtasks, made under `parent` once it stands (they default
-    // to open/medium and inherit its section, matching the edit-mode add),
-    // then the parent's derived status recomputed. A parent in a terminal
-    // state passes it down (cascade-down semantics) — otherwise the
-    // recompute would derive a completed parent right back to open from its
-    // open children. One that fails leaves the editor on the parent, as its
-    // edit, with the drafts not yet made (273); a subtask that stands without
-    // a step of its own is made. `true` when all were made.
-    // `said`: what a list change that came before says first, as on the
-    // desktop.
-    const makeDrafts = async (
-      parent: Task,
-      said: string | null = null,
-      // The save's reader of me, so its ancestor recompute asks a list once.
-      myPerson?: CurrentUserRead,
-    ): Promise<boolean> => {
-      const first = (sentence: string) => (said ? `${said} ${sentence}` : sentence);
-      const draftStatus =
-        parent.status === 'completed' || parent.status === 'cancelled'
-          ? parent.status
-          : 'open';
-      const left = [...draftSubtasks];
-      unmade = left;
-      while (left.length > 0) {
-        try {
-          const draft = await createTask(
-            {
-              list_id: parent.list_id,
-              title: left[0],
-              description: null,
-              status: draftStatus,
-              priority: 'medium',
-              effort: 'medium',
-              scheduled_date: null,
-              scheduled_time: null,
-              deadline_date: null,
-              deadline_time: null,
-              deadline_reminder_days: null,
-              recurrence: null,
-              parent_id: parent.id,
-              section_id: parent.section_id,
-              color_label: null,
-              reminders: [],
-              assignees: [],
-              sound: null,
-            },
-            { mayWait: true },
-          );
-          drafts.push(draft);
-        } catch (err) {
-          // A draft that stands without a step of its own is made, and is
-          // named by itself: the drafts after it were not sent. So is one
-          // that may stand. Mirrors the desktop.
-          const leftover = eventWriteLeftover(err) != null;
-          const mayStand = !leftover && !writeNeverLanded(err);
-          const partly = leftover || mayStand ? left.shift() : undefined;
-          const draft =
-            partly != null ? t('actions.quotedTitle', { title: partly }) : '';
-          const reason = eventWriteFailureReason(err, t);
-          const partlyWhy = partlySavedCauseReason(err, t);
-          // What stands may wait on this device: the task, and those made.
-          const inFull = (sentence: string) =>
-            withWaiting(first(sentence), [parent, ...drafts], t, { many: true });
-          if (left.length === 0) {
-            showNotice(
-              await inFull(
-                mayStand
-                  ? t('dialogs.task.subtasks.draftMayStand', {
-                      title: parent.title,
-                      draft,
-                      reason,
-                    })
-                  : writeErrorMessage(err, t),
-              ),
-            );
-            return false;
-          }
-          // The editor edits what stands from here: the form takes the task
-          // as it was stored, with what its create derived (a day pinned on
-          // start). Mirrors the desktop.
-          setForm(buildInitialState(parent, listId));
-          setCreatedTask(parent);
-          setLoaded(parent);
-          setDraftSubtasks(left);
-          const titles = joinNames(
-            left.map((name) => t('actions.quotedTitle', { title: name })),
-            t,
-          );
-          const message = mayStand
-            ? t('dialogs.task.subtasks.draftMayStandThenRest', {
-                title: parent.title,
-                draft,
-                reason,
-                count: left.length,
-                titles,
-              })
-            : partly != null
-              ? // A draft made in part says why, as on the desktop.
-                partlyWhy
-                ? t('dialogs.task.subtasks.draftPartlyWhyThenRest', {
-                    title: parent.title,
-                    draft,
-                    reason: partlyWhy,
-                    count: left.length,
-                    titles,
-                  })
-                : t('dialogs.task.subtasks.draftPartlyThenRest', {
-                    title: parent.title,
-                    draft,
-                    count: left.length,
-                    titles,
-                  })
-              : withLaterForBusy(
-                  t('dialogs.task.subtasks.draftsFailed', {
-                    title: parent.title,
-                    count: left.length,
-                    titles,
-                    reason,
-                  }),
-                  err,
-                  t,
-                );
-          const full = await inFull(message);
-          setError(full);
-          AccessibilityInfo.announceForAccessibility(full);
-          return false;
-        }
-        left.shift();
-      }
-      if (made == null) made = 'saved';
-      above = await writeAfterLanded('cascade', async () =>
-        recomputeAncestors(parent.id, await getTasks(parent.list_id), myPerson),
-      );
-      return true;
+    const fields = {
+      title,
+      // The picker's value: a list change offers the new list's sections, so
+      // on a move it is one of the target's or none (Toni, 2026-12-16); a
+      // list with no sections drops it.
+      section_id: canSection ? form.sectionId || null : null,
+      status: form.status,
+      priority: form.priority,
+      effort: form.effort,
+      scheduled_date: sched.date,
+      scheduled_time: sched.time,
+      scheduled_end_time: schedEnd,
+      deadline_date: dead.date,
+      deadline_time: dead.time,
+      // Per-task reminder override only rides along with a real deadline;
+      // a deadline-less task always falls back to the global countdown.
+      deadline_reminder_days: dead.date ? form.deadlineReminderDays : null,
+      recurrence: canRecur ? toBackend(form.recurrence) : null,
+      description,
+      reminders: form.reminders,
+      // Rides through to a sharing-capable external adapter; the local store
+      // ignores it (the picker is hidden for local lists, so it's empty there).
+      assignees: form.assignees,
     };
-    try {
-      if (taskId == null) {
-        const created = await createTask(
-          {
-            list_id: form.listId,
-            title,
-            description,
-            status: form.status,
-            priority: form.priority,
-            effort: form.effort,
-            scheduled_date: sched.date,
-            scheduled_time: sched.time,
-            scheduled_end_time: schedEnd,
-            deadline_date: dead.date,
-            deadline_time: dead.time,
-            // Per-task reminder override only rides along with a real deadline;
-            // a deadline-less task always falls back to the global countdown.
-            deadline_reminder_days: dead.date ? form.deadlineReminderDays : null,
-            recurrence: canRecur ? toBackend(form.recurrence) : null,
-            parent_id: parentId ?? null,
-            section_id: canSection ? form.sectionId || null : null,
-            color_label: isLocalList ? form.colorLabel || null : null,
-            reminders: form.reminders,
-            // Rides through to a sharing-capable external adapter; the local store
-            // ignores it (the picker is hidden for local lists, so it's empty there).
-            assignees: form.assignees,
-            sound: null,
-          },
-          { mayWait: true },
-        );
-        made = 'added';
-        stands.push(created);
-        // Write any staged draft subtasks under the freshly-created parent (they
-        // default to open/medium and inherit the parent's section, matching the
-        // edit-mode add), then recompute the new parent's derived status. The
-        // capability re-check backs up the save-time block above. A parent
-        // CREATED in a terminal state passes it down (cascade-down semantics)
-        // — otherwise the recompute below would derive the fresh completed
-        // parent right back to open from its open children.
-        // Remember the chosen list so the next quick-add / new-task defaults to
-        // it (a top-level create; a subtask's list is locked to its parent's).
-        if (parentId == null) await writeLastUsedTaskList(created.list_id);
-        if (
-          draftSubtasks.length > 0 &&
-          (caps?.subtasks ?? true) &&
-          !(await makeDrafts(created))
-        ) {
-          return;
-        }
-        // Adding a subtask can change the parent's derived status (e.g. an open
-        // child re-opens a completed parent). Recompute ancestors against the
-        // owning list's post-create snapshot, honouring the coupling knob.
-        if (parentId != null) {
-          above = await writeAfterLanded('cascade', async () =>
-            recomputeAncestors(parentId, await getTasks(created.list_id)),
-          );
-        }
-        AccessibilityInfo.announceForAccessibility(
-          await withWaiting(t('mobile.added', { title }), [created, ...drafts, ...above], t),
-        );
-      } else if (loaded != null) {
-        // A status change cascades to the family — capture the list's pre-edit
-        // task set before writing the root.
-        const listChanged =
-          loaded.parent_id == null &&
-          parentId == null &&
-          form.listId !== loaded.list_id;
-        const statusChanged = form.status !== loaded.status;
-        const known = statusChanged ? await getTasks(loaded.list_id) : [];
-        // The move takes the subtasks of its other lists along too.
-        const familyTasks =
-          statusChanged && listChanged
-            ? withFamily(known, await taskFamily(loaded))
-            : known;
-        // Its provider may have named it since the editor opened.
-        const rootId = idNow(loaded.id, familyTasks);
-        // Only a status the subtasks take is one a stop can leave behind
-        // (review round 2): the writes this editor's cascade would make, as
-        // the desktop counts its own.
-        statusLeft =
-          listChanged &&
-          statusChanged &&
-          (await editorStatusFollows(
-            rootId,
-            form.status,
-            form.listId,
-            taskLists.find((l) => l.id === form.listId),
-            familyTasks.map((row) =>
-              row.id === rootId ? { ...row, status: form.status } : row,
-            ),
-          ));
-        // Editor self-assign (shared lists): a status change here applies the
-        // check-off rule to the ROOT too — assign me on →in_progress/→completed
-        // of an unassigned task, drop only me on →open. Gated on a real status
-        // change; the family (children) self-assign via cascadeEditorStatus below,
-        // with the same reader of me, so the save asks each list once.
-        const myPerson = oncePerPress(currentUserForPress);
-        let rootAssignees = form.assignees;
-        if (statusChanged) {
-          const behaviour = await readTaskBehaviour();
-          const me = behaviour.autoSelfAssign
-            ? await myPerson(form.listId)
-            : null;
-          rootAssignees =
-            selfAssignOnStatusChange(
-              form.status,
-              form.assignees,
-              me,
-              behaviour.autoSelfAssign,
-            ) ?? form.assignees;
-        }
-        // Spread ...loaded so store-managed fields (series_id, resurface_date,
-        // etag, created_at) AND the not-yet-editable ones (per-task sound)
-        // round-trip untouched; the edited fields below (incl. assignees) win.
-        const edited: Task = {
+    const today = todayIsoKey();
+    // Staged only for a task this editor creates, or created.
+    const newSubtasks = [...draftSubtasks];
+    let saving: Promise<TaskSaved>;
+    if (taskId == null) {
+      saving = createTaskWithSubtasks({
+        list_id: form.listId,
+        task: {
+          ...fields,
+          color_label: isLocalList ? form.colorLabel || null : null,
+          parent_id: parentId ?? null,
+          sound: null,
+        },
+        subtasks: newSubtasks,
+        today,
+      });
+    } else if (loaded != null) {
+      saving = saveTask({
+        task: loaded,
+        // Spread ...loaded so the store-managed fields and the ones no editor
+        // offers yet (the per-task sound) stay as they are.
+        edited: {
           ...loaded,
-          title,
+          ...fields,
           list_id: form.listId,
-          // The picker's value: a list change offers the new list's
-          // sections, so on a move it is one of the target's or none (Toni,
-          // 2026-12-16); a list with no sections drops it.
-          section_id: canSection ? form.sectionId || null : null,
-          status: form.status,
-          priority: form.priority,
-          effort: form.effort,
-          scheduled_date: sched.date,
-          scheduled_time: sched.time,
-          scheduled_end_time: schedEnd,
-          deadline_date: dead.date,
-          deadline_time: dead.time,
-          // Per-task reminder override only rides along with a real deadline;
-          // a deadline-less task always falls back to the global countdown.
-          deadline_reminder_days: dead.date ? form.deadlineReminderDays : null,
-          recurrence: canRecur ? toBackend(form.recurrence) : null,
-          reminders: form.reminders,
-          assignees: rootAssignees,
-          description,
           // Local task: the picker drives the colour; external: leave the
           // (override-stamped) value untouched (external colour = later).
           color_label: isLocalList ? form.colorLabel || null : loaded.color_label,
-          completed_at:
-            form.status === 'completed'
-              ? (loaded.completed_at ?? new Date().toISOString())
-              : null,
-        };
-        // A changed list takes the whole family along (the core's
-        // `move_family`): a parent is never left without its subtasks.
-        const target = {
-          list_id: form.listId,
-          section_id: canSection ? form.sectionId || null : null,
-          // Without their time too, as the user answered for the family.
-          without_times: withoutTimes,
-        };
-        let there: FamilyThere;
-        try {
-          there = listChanged
-            ? await moveFamily({ task: loaded, target, edited })
-            : {
-                rows: [
-                  {
-                    from: loaded.id,
-                    task: await updateTask(edited, { before: loaded, mayWait: true }),
-                  },
-                ],
-                stopped: null,
-              };
-        } catch (err) {
-          // Its save stood in part with the status — a later step of it
-          // (Vikunja's assignees, Google's move) was turned away: the
-          // family still follows, as on a check-off; saving again could not,
-          // the status being set (review round 17 of #128). Mirrors the
-          // desktop.
-          if (statusChanged && writeStatusLanded(err)) {
-            // As on the desktop (`familyNotAllSentence`).
-            let failures: unknown[];
-            try {
-              failures = await followEditorStatus(
-                rootId,
-                form.status,
-                loaded.list_id,
-                taskLists.find((l) => l.id === loaded.list_id),
-                familyTasks.map((row) =>
-                  row.id === rootId ? { ...row, status: form.status } : row,
-                ),
-                familySaved,
-                myPerson,
-              );
-            } catch (planErr) {
-              failures = [planErr];
-            }
-            const family = familyNotAllSentence(failures, t);
-            if (family) familyFailed = ` ${family}`;
-          }
-          throw err;
-        }
-        // The rows a list change moved: one whose original the provider was
-        // too busy to delete says so (decision 277).
-        moved = tasksThere(there);
-        stopped = there.stopped;
-        if (stopped) throw stopped.failure;
-        const saved = there.rows[0].task;
-        // Those that followed, by the id the cascade below is planned under: it
-        // writes each as the move returned it, a new id on an external list
-        // (review round 20 of #128). Mirrors the desktop.
-        const movedById = new Map(there.rows.slice(1).map(({ from, task: row }) => [from, row]));
-        let family: Task[] = [];
-        if (statusChanged) {
-          // The cascade snapshot reflects the post-edit family (root's new
-          // status + new list, moved descendants' new list) so its writes never
-          // revert the list move.
-          const cascadeSnapshot = familyTasks.map((row) =>
-            row.id === rootId
-              ? { ...row, status: form.status, list_id: form.listId }
-              : movedById.has(row.id)
-                ? { ...row, list_id: form.listId }
-                : row,
-          );
-          family = await writeAfterLanded('cascade', () =>
-            cascadeEditorStatus(
-              rootId,
-              form.status,
-              form.listId,
-              taskLists.find((l) => l.id === form.listId),
-              cascadeSnapshot,
-              movedById,
-              myPerson,
-              familySaved,
-            ),
-          );
-        }
-        const kept = listChanged
-          ? familyMovedSentence(there, (id) => taskLists.find((l) => l.id === id)?.name, t)
-          : null;
-        // A task this editor created whose subtasks did not all follow: the
-        // drafts left are made under it now, and a draft that fails says the
-        // move's sentence first.
-        if (draftSubtasks.length > 0 && !(await makeDrafts(saved, kept, myPerson))) return;
-        if (kept != null) {
-          showNotice(kept);
-          return;
-        }
-        AccessibilityInfo.announceForAccessibility(
-          await withWaiting(
-            t('mobile.saved', { title }),
-            [...moved, ...family, ...drafts, ...above],
-            t,
-          ),
-        );
-      } else {
-        return;
-      }
-      navigation.goBack();
-    } catch (err) {
-      // Something stands that saving again would write twice: a task saved
-      // without one of its follow-up steps (273). Said in place of the form,
-      // which only closes. A new task's staged subtasks were never made, and
-      // are named so nothing goes unsaid.
-      // A list change that failed after its task moved says first what the
-      // rows that came back need said, as on the desktop; one stopped at a
-      // subtask by a busy provider says busy once.
-      const failure = moveStoppedSentence(
-        moved,
-        err,
-        writeErrorMessage(err, t),
-        (id) => taskLists.find((l) => l.id === id)?.name,
-        t,
-        { ...stopped, statusLeft },
-      );
-      if (eventWriteLeftover(err)) {
-        const sentence = await withWaiting(
-          `${failure}${familyFailed}`,
-          [...moved, ...familySaved],
-          t,
-          { many: true },
-        );
-        showNotice(
-          unmade.length > 0
-            ? `${sentence} ${t('dialogs.task.subtasks.draftsNotCreated', {
-                count: unmade.length,
-                titles: joinNames(
-                  unmade.map((name) => t('actions.quotedTitle', { title: name })),
-                  t,
-                ),
-              })}`
-            : sentence,
-        );
-        return;
-      }
-      // A step after the create failed that came back as no leftover — the
-      // later steps all go through `writeAfterLanded`, so this is a safety
-      // net: the task stands, and so do its drafts. Said in place of the
-      // form, which only closes, so the create is not offered again, with
-      // what a list change before it needs said.
-      if (made != null) {
-        const stood = t(made === 'added' ? 'mobile.added' : 'mobile.saved', { title });
-        showNotice(await withWaiting(`${stood} ${failure}`, [...stands, ...moved, ...drafts], t));
-        return;
-      }
-      const message = failure;
-      setError(message);
-      AccessibilityInfo.announceForAccessibility(t('mobile.error', { message }));
+        },
+        // Not the user's own choice, it follows its subtasks: one of them may
+        // have changed it while the editor was open.
+        status_chosen: statusTouched.current,
+        without_times: withoutTimes,
+        subtasks: newSubtasks,
+        today,
+      });
+    } else {
+      return;
+    }
+    const saved = await editorSaved(
+      saving,
+      {
+        done: t(taskId == null ? 'mobile.added' : 'mobile.saved', { title }),
+        subtasks: newSubtasks,
+        containerName: (id) => taskLists.find((l) => l.id === id)?.name,
+      },
+      t,
+    );
+    // Remember the chosen list so the next quick-add / new-task defaults to it
+    // (a top-level create; a subtask's list is locked to its parent's).
+    if (taskId == null && parentId == null && saved.kind !== 'failed') {
+      await writeLastUsedTaskList(form.listId);
+    }
+    const sentence = await saved.sentence();
+    switch (saved.kind) {
+      case 'done':
+        AccessibilityInfo.announceForAccessibility(sentence);
+        navigation.goBack();
+        break;
+      case 'notice':
+        showNotice(sentence);
+        break;
+      case 'again':
+        // The editor edits what stands from here: the form takes the task as
+        // it was stored, with what its create derived (a day pinned on
+        // start). Mirrors the desktop.
+        setForm(buildInitialState(saved.task, listId));
+        statusTouched.current = false;
+        setCreatedTask(saved.task);
+        setLoaded(saved.task);
+        setDraftSubtasks(saved.subtasks);
+        setError(sentence);
+        AccessibilityInfo.announceForAccessibility(sentence);
+        break;
+      case 'failed':
+        setError(sentence);
+        AccessibilityInfo.announceForAccessibility(t('mobile.error', { message: sentence }));
+        break;
     }
   }, [
     acted,

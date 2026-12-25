@@ -11,7 +11,6 @@ import {
   installTaskGroupingRules,
   installTaskDayRules,
   installTaskStatusRules,
-  installTaskCascadeRules,
   installTaskOccurrenceRules,
   installTaskAssignmentRules,
   installSignatureRules,
@@ -57,13 +56,9 @@ import {
   splitDeadlinesByWeekJson,
   taskI18nKeysJson,
   subtaskProgressJson,
-  planStatusCascadeJson,
-  planAncestorRecomputeJson,
-  autoDateOnStartJson,
   expandTaskOccurrencesJson,
   nextTaskOccurrenceJson,
   occurrenceMoveTargetJson,
-  selfAssignOnStatusChangeJson,
   taskAssignmentModeJson,
   clampAssigneesJson,
   signatureInJson,
@@ -201,13 +196,6 @@ initCoreRules()
     // progress.
     installTaskStatusRules({ taskI18nKeysJson, subtaskProgressJson });
 
-    // The parent/subtask status coupling: what a check-off writes, in order.
-    installTaskCascadeRules({
-      planStatusCascadeJson,
-      planAncestorRecomputeJson,
-      autoDateOnStartJson,
-    });
-
     // The recurring-task projection: the days a repeating task shows on.
     installTaskOccurrenceRules({
       expandTaskOccurrencesJson,
@@ -215,10 +203,8 @@ initCoreRules()
       occurrenceMoveTargetJson,
     });
 
-    // The assignment rules: who holds a task after a status change, and what
-    // a list can hold.
+    // The assignment rules: what a list can hold.
     installTaskAssignmentRules({
-      selfAssignOnStatusChangeJson,
       taskAssignmentModeJson,
       clampAssigneesJson,
     });

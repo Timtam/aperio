@@ -1,37 +1,16 @@
-// Test support for the taskAssignment contract: the three answers of
+// Test support for the taskAssignment contract: the two answers of
 // shared/taskAssignment.ts, which ask the core, reduced to plain data in and
 // plain data out for the contract test; nothing in the app imports this.
-import type { TaskStatus, TaskUser } from '../api/types';
+import type { TaskUser } from '../api/types';
 import {
   clampAssignees,
-  selfAssignOnStatusChange,
   taskAssignmentMode,
   type TaskAssignment,
 } from '@aperio/shared';
 
-/** A user is its id here; the rule compares ids alone. */
-export function user(id: string): TaskUser {
+/** A user is its id here; the rule only counts. */
+function user(id: string): TaskUser {
   return { id, name: `Name of ${id}`, email: null };
-}
-
-export interface SelfAssignInput {
-  nextStatus: TaskStatus;
-  /** Assignee ids, in order. */
-  assignees: string[];
-  /** The account's own id, or null when the adapter reports no identity. */
-  me: string | null;
-  enabled: boolean;
-}
-
-/** The new assignee ids, or null when nothing should change. */
-export function answerSelfAssign(input: SelfAssignInput): string[] | null {
-  const out = selfAssignOnStatusChange(
-    input.nextStatus,
-    input.assignees.map(user),
-    input.me === null ? null : user(input.me),
-    input.enabled,
-  );
-  return out === undefined ? null : out.map((u) => u.id);
 }
 
 export interface ModeInput {

@@ -41,13 +41,9 @@ import uniffi.cal_ffi.backlogWeeks as uniffiBacklogWeeks
 import uniffi.cal_ffi.splitDeadlinesByWeek as uniffiSplitDeadlinesByWeek
 import uniffi.cal_ffi.taskI18nKeys as uniffiTaskI18nKeys
 import uniffi.cal_ffi.subtaskProgress as uniffiSubtaskProgress
-import uniffi.cal_ffi.planStatusCascade as uniffiPlanStatusCascade
-import uniffi.cal_ffi.planAncestorRecompute as uniffiPlanAncestorRecompute
-import uniffi.cal_ffi.autoDateOnStart as uniffiAutoDateOnStart
 import uniffi.cal_ffi.expandTaskOccurrences as uniffiExpandTaskOccurrences
 import uniffi.cal_ffi.nextTaskOccurrence as uniffiNextTaskOccurrence
 import uniffi.cal_ffi.occurrenceMoveTarget as uniffiOccurrenceMoveTarget
-import uniffi.cal_ffi.selfAssignOnStatusChange as uniffiSelfAssignOnStatusChange
 import uniffi.cal_ffi.taskAssignmentMode as uniffiTaskAssignmentMode
 import uniffi.cal_ffi.clampAssignees as uniffiClampAssignees
 import uniffi.cal_ffi.signatureIn as uniffiSignatureIn
@@ -595,20 +591,6 @@ class CalFfiModule : Module() {
       uniffiSubtaskProgress(inputJson)
     }
 
-    // The parent/subtask status coupling: the writes a status change plans,
-    // the ancestors re-derived after a subtask came or went, the auto-date.
-    Function("planStatusCascade") { inputJson: String ->
-      uniffiPlanStatusCascade(inputJson)
-    }
-
-    Function("planAncestorRecompute") { inputJson: String ->
-      uniffiPlanAncestorRecompute(inputJson)
-    }
-
-    Function("autoDateOnStart") { inputJson: String ->
-      uniffiAutoDateOnStart(inputJson)
-    }
-
     // The recurring-task projection: occurrences in a window, one step of
     // the walk, and what a move can be where the source owns the date.
     Function("expandTaskOccurrences") { inputJson: String ->
@@ -623,12 +605,8 @@ class CalFfiModule : Module() {
       uniffiOccurrenceMoveTarget(inputJson)
     }
 
-    // The assignment rules: who holds a task after a status change, how many
-    // a list can hold, what a list of assignees is trimmed to.
-    Function("selfAssignOnStatusChange") { inputJson: String ->
-      uniffiSelfAssignOnStatusChange(inputJson)
-    }
-
+    // The assignment rules: how many people a list can hold on one task, and
+    // what a list of assignees is trimmed to.
     Function("taskAssignmentMode") { inputJson: String ->
       uniffiTaskAssignmentMode(inputJson)
     }
@@ -798,6 +776,14 @@ class CalFfiModule : Module() {
 
     AsyncFunction("createSubtaskJson") { subtaskJson: String ->
       hostCoded { host.createSubtaskJson(subtaskJson) }
+    }.runOnQueue(writeScope)
+
+    AsyncFunction("saveTaskJson") { editJson: String ->
+      hostCoded { host.saveTaskJson(editJson) }
+    }.runOnQueue(writeScope)
+
+    AsyncFunction("createTaskWithSubtasksJson") { newJson: String ->
+      hostCoded { host.createTaskWithSubtasksJson(newJson) }
     }.runOnQueue(writeScope)
 
     AsyncFunction("sectionsJson") { listId: String ->

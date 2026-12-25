@@ -173,7 +173,7 @@ pub async fn create_subtask(
 }
 
 /// A subtask with nothing but its title, in the section its parent is in.
-fn subtask_of(parent: Task, title: String) -> NewTask {
+pub(crate) fn subtask_of(parent: Task, title: String) -> NewTask {
     NewTask {
         title,
         parent_id: Some(parent.id),
@@ -238,11 +238,11 @@ impl StatusesWritten {
 }
 
 /// The tasks of one account, and what the settings say of them.
-struct Family<'a> {
+pub(crate) struct Family<'a> {
     host: &'a TaskWriteHost<'a>,
-    account: String,
-    tasks: Vec<Task>,
-    settings: TaskSettingsRead,
+    pub(crate) account: String,
+    pub(crate) tasks: Vec<Task>,
+    pub(crate) settings: TaskSettingsRead,
     /// Whether the account can hold "in progress".
     keeps_in_progress: bool,
     today: NaiveDate,
@@ -250,7 +250,7 @@ struct Family<'a> {
 }
 
 impl<'a> Family<'a> {
-    async fn read(
+    pub(crate) async fn read(
         host: &'a TaskWriteHost<'a>,
         list_id: &str,
         today: NaiveDate,
@@ -271,11 +271,17 @@ impl<'a> Family<'a> {
         })
     }
 
-    fn task(&self, id: &str) -> Option<&Task> {
+    /// Its tasks go to `account`: what that one can hold counts.
+    pub(crate) fn is_for(&mut self, account: &str) {
+        let can = self.host.operations.task_capabilities(account);
+        self.keeps_in_progress = can.supports_in_progress;
+    }
+
+    pub(crate) fn task(&self, id: &str) -> Option<&Task> {
         self.tasks.iter().find(|task| task.id == id)
     }
 
-    fn rows(&self) -> Vec<CascadeTask> {
+    pub(crate) fn rows(&self) -> Vec<CascadeTask> {
         let row = |task: &Task| CascadeTask {
             id: task.id.clone(),
             status: task.status,
@@ -287,7 +293,7 @@ impl<'a> Family<'a> {
     }
 
     /// As set for the list `list_id`.
-    fn options(&self, list_id: &str) -> CascadeOptions {
+    pub(crate) fn options(&self, list_id: &str) -> CascadeOptions {
         let settings = &self.settings;
         let globals = TaskListGlobals {
             cascade_enabled: settings.cascade_enabled,
@@ -308,7 +314,7 @@ impl<'a> Family<'a> {
     }
 
     /// What the tasks above `task` become, given what is below them now.
-    fn plan_above(&self, task: &Task) -> Vec<StatusWrite> {
+    pub(crate) fn plan_above(&self, task: &Task) -> Vec<StatusWrite> {
         let parent = task.parent_id.as_deref().and_then(|parent| {
             let operations = self.host.operations;
             operations.parent_now(&self.account, &task.list_id, parent.to_owned())
@@ -324,7 +330,11 @@ impl<'a> Family<'a> {
 
     /// Save what was planned, one after the other. `pressed`: the task itself, where it is
     /// one of them.
-    async fn write(&self, plan: Vec<StatusWrite>, pressed: Option<&str>) -> StatusesWritten {
+    pub(crate) async fn write(
+        &self,
+        plan: Vec<StatusWrite>,
+        pressed: Option<&str>,
+    ) -> StatusesWritten {
         let mut written = StatusesWritten::default();
         let mut waiting = Waiting::of(self, pressed);
         let mut me = None;
@@ -336,7 +346,7 @@ impl<'a> Family<'a> {
             let mut task = with_status(before, &write, now);
             if self.settings.auto_self_assign && self.account != LOCAL_ID {
                 if me.is_none() {
-                    me = Some(self.me(&mut written.person_found).await);
+                    me = Some(self.me(&self.account, &mut written.person_found).await);
                 }
                 assign(&mut task, me.as_ref().and_then(Option::as_ref));
             }
@@ -362,27 +372,22 @@ impl<'a> Family<'a> {
         written
     }
 
-    /// Who you are at the account: as noted, and asked where nothing is, though the account
+    /// Who you are at `account`: as noted, and asked where nothing is, though the account
     /// waits (G14). `found` where that gave an answer.
-    async fn me(&self, found: &mut bool) -> Option<TaskUser> {
-        let ext = self.host.registry.task_adapter(&self.account)?;
+    pub(crate) async fn me(&self, account: &str, found: &mut bool) -> Option<TaskUser> {
+        let ext = self.host.registry.task_adapter(account)?;
         let cache = self.host.cache;
-        if let Ok(Some(noted)) = cache.noted_person(&self.account) {
+        if let Ok(Some(noted)) = cache.noted_person(account) {
             return noted;
         }
-        let asked = own_person(
-            cache,
-            ext.as_ref(),
-            &self.account,
-            Lookup::for_task_user(true),
-        );
+        let asked = own_person(cache, ext.as_ref(), account, Lookup::for_task_user(true));
         match asked.await {
             Ok(me) => {
                 *found = me.is_some();
                 me
             }
             Err(err) => {
-                tracing::warn!(account = %self.account, %err, "nobody is assigned: who you are is unknown");
+                tracing::warn!(%account, %err, "nobody is assigned: who you are is unknown");
                 None
             }
         }
@@ -405,7 +410,7 @@ fn with_status(task: &Task, write: &StatusWrite, now: DateTime<Utc>) -> Task {
 }
 
 /// Who holds the task with its new status.
-fn assign(task: &mut Task, me: Option<&TaskUser>) {
+pub(crate) fn assign(task: &mut Task, me: Option<&TaskUser>) {
     let holders: Vec<String> = task.assignees.iter().map(|user| user.id.clone()).collect();
     let id = me.map(|me| me.id.as_str());
     match self_assign_on_status_change(task.status, &holders, id, true) {
@@ -478,4 +483,4 @@ fn settings(host: &TaskWriteHost<'_>) -> TaskSettingsRead {
 
 #[cfg(test)]
 #[path = "task_status_tests.rs"]
-mod tests;
+pub(crate) mod tests;

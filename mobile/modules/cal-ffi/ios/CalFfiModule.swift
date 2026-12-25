@@ -466,20 +466,6 @@ public class CalFfiModule: Module {
       try subtaskProgress(inputJson: inputJson)
     }
 
-    // The parent/subtask status coupling: the writes a status change plans,
-    // the ancestors re-derived after a subtask came or went, the auto-date.
-    Function("planStatusCascade") { (inputJson: String) -> String in
-      try planStatusCascade(inputJson: inputJson)
-    }
-
-    Function("planAncestorRecompute") { (inputJson: String) -> String in
-      try planAncestorRecompute(inputJson: inputJson)
-    }
-
-    Function("autoDateOnStart") { (inputJson: String) -> String in
-      try autoDateOnStart(inputJson: inputJson)
-    }
-
     // The recurring-task projection: occurrences in a window, one step of
     // the walk, and what a move can be where the source owns the date.
     Function("expandTaskOccurrences") { (inputJson: String) -> String in
@@ -494,12 +480,8 @@ public class CalFfiModule: Module {
       try occurrenceMoveTarget(inputJson: inputJson)
     }
 
-    // The assignment rules: who holds a task after a status change, how many
-    // a list can hold, what a list of assignees is trimmed to.
-    Function("selfAssignOnStatusChange") { (inputJson: String) -> String in
-      try selfAssignOnStatusChange(inputJson: inputJson)
-    }
-
+    // The assignment rules: how many people a list can hold on one task, and
+    // what a list of assignees is trimmed to.
     Function("taskAssignmentMode") { (inputJson: String) -> String in
       try taskAssignmentMode(inputJson: inputJson)
     }
@@ -685,6 +667,18 @@ public class CalFfiModule: Module {
     AsyncFunction("createSubtaskJson") { (subtaskJson: String) -> String in
       try self.inBackgroundTask("aperio.createSubtask") {
         try self.hostCoded { try self.host.createSubtaskJson(subtaskJson: subtaskJson) }
+      }
+    }.runOnQueue(writeQueue)
+
+    AsyncFunction("saveTaskJson") { (editJson: String) -> String in
+      try self.inBackgroundTask("aperio.saveTask") {
+        try self.hostCoded { try self.host.saveTaskJson(editJson: editJson) }
+      }
+    }.runOnQueue(writeQueue)
+
+    AsyncFunction("createTaskWithSubtasksJson") { (newJson: String) -> String in
+      try self.inBackgroundTask("aperio.createTaskWithSubtasks") {
+        try self.hostCoded { try self.host.createTaskWithSubtasksJson(newJson: newJson) }
       }
     }.runOnQueue(writeQueue)
 
