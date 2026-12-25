@@ -89,7 +89,7 @@ import {
   collapseEventGroups,
   compactDaySummary,
   type DayLog,
-  deletionsNotRestoredSentence,
+  deletionsBackSentence,
   dropMinuteInWindow,
   effortSizeModifier,
   effortSuffix,
@@ -913,11 +913,10 @@ export function DayView() {
         },
       );
       if (!moved) return; // dropped back on its own time — nothing happened
-      // Deleted occurrences of the series that came back and could not be
-      // deleted again (decision 253) are said in place of the plain move.
-      const back = saved?.deletions_not_restored;
+      // Deleted occurrences of the series that came back with it (decision
+      // 253) are said in place of the plain move.
       const said =
-        deletionsNotRestoredSentence(back, ev.title, i18n.language, t) ??
+        deletionsBackSentence(saved, ev.title, i18n.language, t) ??
         t('views.eventMovedToTime', {
           title: ev.title,
           date: fmt.format(new Date(`${targetDayKey}T00:00:00`), 'PPP'),

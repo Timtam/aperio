@@ -367,8 +367,20 @@ Siehe DESIGN §4.2.
         Kontakte warten (6-3), Termine ohne Gäste warten (6-4), einzelne
         Vorkommen warten (6-5a), Besprechungen warten und fragen vor der Post
         (6-5b), Antworten auf Einladungen (6-5c).
-      - [ ] Stufen 7 bis 10: Anlagen, zusammengesetzte Abläufe im Kern,
-        Schrittläufe der Plugins, Meetings und Markierungen.
+      - [x] Stufe 7: Neue Aufgaben, Termine und Kontakte warten (gemergt
+        2026-12-24).
+      - [~] Stufe 8: Zusammengesetzte Abläufe laufen im Kern und warten.
+        Gebaut bis 8-12; offen sind das Teilen einer Serie und das
+        Verschieben, die ohne Verbindung noch nicht warten. Toni hat dazu
+        am 2026-12-25 alles entschieden (DESIGN §10, S1 bis S4, S9, S10).
+      - [~] Stufe 9: Schrittläufe der Plugins, gebaut bis 9-5.
+      - [ ] Stufe 10: Meetings (S5 bis S8) und Markierungen.
+      - [ ] Kleinere Punkte aus Tonis Antworten vom 2026-12-25 (DESIGN §10):
+        Unteraufgaben gehen in einen anderen Abschnitt mit (S11), Termine am
+        Handy duplizieren (S13), Rückfrage beim Verwerfen einer halb
+        angelegten Serie (S14), Pop-up, wenn der Anbieter etwas über Siri
+        Angelegtes ablehnt (S15), Kontakte zwischen Adressbüchern verschieben
+        (S16).
       - [ ] Ein „ausgelastet“, das ein Plugin in sich schluckt, erreicht
         das Tor nicht (1b-1b-3), und das Konto wird bis zu seiner nächsten
         Antwort weiter gefragt: Graphs Löschen nach einem gelungenen
@@ -389,12 +401,6 @@ Siehe DESIGN §4.2.
         die Proben, das erneute Löschen und der ChangeKey, bei Todoist die
         Namen der Zugewiesenen. Mit Stufe 4 sollen sie ihre Zeit melden
         (DESIGN-write-operations.md §9.4.5a, 1b-1b).
-    - [ ] **Warten auch beim Ändern an Ort und Stelle** (aus 265): Ändert ein
-      Speichern Beginn, Zone oder Muster einer ganzen Exchange-Serie, löscht
-      `restore_deletions` (253) danach jede Löschung einzeln, ohne Uhr und ohne
-      Warte-Dialog. Die Oberfläche weiß vorher nicht sicher, ob das passiert.
-      Zu entscheiden: Dialog bei jeder solchen Änderung, oder der Adapter
-      meldet die Schritte.
     - [ ] **Geänderte Vorkommen in die neue Serie mitnehmen** (D8 der
       PR-8-Planung, eigene PRs): Ein einzeln geänderter Termin kommt in der
       neuen Serie zu seiner üblichen Zeit zurück; seine Änderung bleibt in
@@ -873,7 +879,8 @@ Vorschläge sind nicht aufgenommen.
       Aperio gezeigt hatte.
 
 - [ ] **Wiederkehrende Aufgabe: vom eigentlichen Tag aus weiterzählen**
-      (Prüfrunden 2 und 3 der Stufe 5, geprüft 2026-12-23): Der nächste
+      (Prüfrunden 2 und 3 der Stufe 5, geprüft 2026-12-23; Toni 2026-12-25:
+      ja, ab dem geplanten Tag, S12 in DESIGN-write-operations.md §10): Der nächste
       Durchgang zählt ab dem Tag, auf dem die Aufgabe gerade geplant ist, nicht
       ab dem, für den der Durchgang gedacht war (`next_turn` in
       crates/cal-core/src/spawn.rs). Den hält heute niemand fest, und aus Plan,

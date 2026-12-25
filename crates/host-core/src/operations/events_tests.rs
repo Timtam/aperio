@@ -49,6 +49,8 @@ struct Diary {
     keeps_one_reminder: bool,
     /// The deleted occurrences it brings back when a series is saved, as Exchange.
     brings_back: Vec<DateTime<Utc>>,
+    /// The ones it brings back and has no time to delete again.
+    leaves_back: Vec<DateTime<Utc>>,
     /// It moves an event from one of its calendars to another by itself.
     moves: bool,
     /// It takes forever to read an event.
@@ -239,6 +241,10 @@ impl CalendarFeature for Diary {
             };
             next_version(&mut saved);
             rows[at] = saved.clone();
+            if let Some(repeat) = &mut rows[at].recurrence {
+                let back = |slot: &DateTime<Utc>| self.leaves_back.contains(slot);
+                repeat.exceptions.retain(|slot| !back(slot));
+            }
             if self.keeps_one_reminder {
                 rows[at].reminders.truncate(1);
             }
@@ -246,6 +252,8 @@ impl CalendarFeature for Diary {
                 rows.retain(|row| !ends_before(&event, &row.id));
             }
             saved.deletions_not_restored.clone_from(&self.brings_back);
+            saved.deletions_left.clone_from(&self.leaves_back);
+            saved.send_invitations = event.send_invitations;
             saved
         })
     }

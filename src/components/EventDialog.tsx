@@ -71,7 +71,7 @@ import {
   offerOptions,
   offerUsable,
   prefillTarget,
-  deletionsNotRestoredSentence,
+  deletionsBackSentence,
   lastLookMissedSentence,
   eventWriteErrorMessage,
   exceptionsLossOf,
@@ -4293,11 +4293,11 @@ export function EventDialog({
           const carry = async () =>
             (await carryOnly()) || offerInvitation(seriesBefore, landed);
           // Deleted occurrences the provider brought back and Aperio could not
-          // delete again (253): the save stands, and the days are said on
-          // screen, focused, before the editor goes on — as after a split
-          // that may show twice (146).
-          const back = deletionsNotRestoredSentence(
-            saved?.deletions_not_restored,
+          // delete again (253) or deletes later: the save stands, and the
+          // days are said on screen, focused, before the editor goes on — as
+          // after a split that may show twice (146).
+          const back = deletionsBackSentence(
+            saved,
             trimmedTitle,
             i18n.language,
             t,

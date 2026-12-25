@@ -111,17 +111,17 @@ describe('deleteThisAndFuture', () => {
 
   it('hands the cut, as the provider saved it, to the caller (253)', async () => {
     // Cutting the series can make Exchange bring deleted occurrences back;
-    // the ones it could not delete again ride on the saved series, for the
-    // caller to say. A delete of the whole series cuts nothing.
+    // they ride on the saved series, for the caller to say. A delete of the
+    // whole series cuts nothing.
     onFile.master = MASTER;
     onFile.saved = { ...MASTER, deletions_not_restored: ['2026-08-17T09:00:00Z'] };
     const { deleteThisAndFuture } = await import('./deleteSeriesFromOccurrence');
     const cut = '2026-08-24T09:00:00.000Z';
     const done = await deleteThisAndFuture(occurrenceAt(cut), cut, false);
-    expect(done.back).toEqual(['2026-08-17T09:00:00Z']);
+    expect(done.shown?.deletions_not_restored).toEqual(['2026-08-17T09:00:00Z']);
 
     const whole = await deleteThisAndFuture(occurrenceAt(MASTER.start), MASTER.start, false);
-    expect(whole.back).toBeUndefined();
+    expect(whole.shown).toBeNull();
   });
 
   it('hands a cut that waits to the caller, with its mark', async () => {

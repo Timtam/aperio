@@ -489,6 +489,7 @@ fn map_event(
         accepts_exception_loss: false,
         occurrence_shift_minutes: None,
         deletions_not_restored: Vec::new(),
+        deletions_left: Vec::new(),
         last_look_error: None,
         id,
         calendar_id: calendar_id.to_string(),

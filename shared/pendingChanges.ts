@@ -9,7 +9,7 @@
 import { channelLabelText, toContactValues } from './contactChannels';
 import { localDateKey } from './dateKey';
 import { eventWriteFailureReason } from './eventWriteError';
-import { deletionsNotRestoredSentence } from './exceptionsLoss';
+import { deletionsBackSentence } from './exceptionsLoss';
 import { weekdayName } from './intlNames';
 import { joinNames } from './listWords';
 import { daysCoveredKeys } from './multiDay';
@@ -910,7 +910,9 @@ export function pendingNewsSentence(
     said.push(t('pendingChanges.news.landed.withoutPhoto', { count: bare.length, names }));
   }
   for (const change of holed) {
-    said.push(deletionsNotRestoredSentence(change.back, change.title, language, t) ?? '');
+    // What is left to delete is an entry of its own.
+    const back = { deletions_not_restored: change.back };
+    said.push(deletionsBackSentence(back, change.title, language, t) ?? '');
   }
   if (said.length === 0) return null;
   const urgent = news.some((change) => change.state !== 'landed');

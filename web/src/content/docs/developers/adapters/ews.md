@@ -606,6 +606,11 @@ the iCalendar reader):
   cannot be read again, as the update moved it, a day if it left the series
   all-day —, and the editors, the drag and the carry dialogs say its day —
   also after the cut of a split or of a delete from one occurrence on.
+  Where Exchange is busy or cannot be reached meanwhile, or the deletions take
+  longer than 15 s (`cal_core::SERIES_WITH_DELETIONS`; no limit where the
+  update told the attendees), nothing more is sent, and the rest is named in
+  `Event::deletions_left` instead: the host keeps a deletion for each that the
+  series still takes place at and sends it once Exchange answers.
   Dragging a series asks too, in a confirm dialog of its own after the scope
   choice, and on a yes moves it again with the consent on the series' write
   only; the carry dialogs write every other copy first, ask once about the

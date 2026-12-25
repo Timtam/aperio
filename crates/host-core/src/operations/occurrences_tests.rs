@@ -136,6 +136,54 @@ async fn a_deleted_occurrence_waits() {
     }
 }
 
+/// Its provider brings the deleted occurrences at `slots` back with a save of the series,
+/// and has no time to delete them again.
+pub(super) fn leaves_back(slots: &[&str]) -> Diary {
+    Diary {
+        leaves_back: slots.iter().map(|slot| at(slot)).collect(),
+        ..Diary::default()
+    }
+}
+
+/// A deleted occurrence that came back with a save of its series is deleted again as soon
+/// as its provider has time: its deletion waits like one of yours.
+#[tokio::test]
+async fn a_deleted_occurrence_that_came_back_is_deleted_later() {
+    for waits in [false, true] {
+        // The series does not take place on the 11th, so nothing came back there.
+        let f = Fixture::with(leaves_back(&["10T08:00", "11T08:00"]), &[]);
+        f.skips("10T08:00").await;
+        assert_eq!(f.skipped(), [at("10T08:00")]);
+        let before = f.states().len();
+        if waits {
+            f.offline();
+        }
+        let saved = f.saves("Standup", title("Daily")).await.unwrap();
+        if waits {
+            assert_eq!(f.mark(TENTH), None);
+            assert_eq!(f.later().await[..2], ["read Standup", "save Daily"]);
+        } else {
+            assert_eq!(saved.deletions_left, [at("10T08:00")]);
+        }
+        let open = |f: &Fixture| f.states().iter().filter(|state| state.is_open()).count();
+        if !waits {
+            assert_eq!((f.states().len(), open(&f)), (before + 1, 1));
+            assert_eq!(f.mark(TENTH), Some(Some(PendingMark::Deleting)));
+            assert!(f.skipped().is_empty());
+            let shown = f.shown("Standup").unwrap();
+            assert!(shown.deletions_left.is_empty(), "a row keeps none");
+
+            // It is not there twice after the next save.
+            f.saves("Standup", title("Weekly")).await.unwrap();
+            assert_eq!(open(&f), 1);
+        }
+        f.later().await;
+        assert_eq!(open(&f), 0);
+        assert_eq!(f.skipped(), [at("10T08:00")]);
+        assert_eq!(f.mark(TENTH), None);
+    }
+}
+
 /// An occurrence that waits is made over its series as you see it, so it goes out after
 /// what waits of that.
 #[tokio::test]

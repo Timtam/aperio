@@ -823,6 +823,7 @@ impl Operations {
                 let place = (account.as_str(), list.as_str(), sent.item.as_str());
                 created = arrived_after_all::<T>(tx, place, row.is_none(), now)?;
                 put_or_drop(tx, account, list, &sent.item, row)?;
+                created |= self.keep_undone(tx, (account, list), row, now)?;
                 clear_lane(tx, account, Some(family(T::SUBJECT)))?;
             }
             let is_listed = |tx: &Connection| -> DbResult<bool> {
@@ -847,6 +848,50 @@ impl Operations {
             }
         }
         self.wake.notify_one();
+    }
+
+    /// What its provider left undone of a save it answered with `row`
+    /// ([`Waits::left_undone`]) waits from here on, as if you had just asked for it. Whether
+    /// there was something.
+    pub(super) fn keep_undone<T: Waits>(
+        &self,
+        tx: &Connection,
+        (account, list): (&str, &str),
+        row: Option<&T>,
+        now: i64,
+    ) -> DbResult<bool> {
+        let mut kept = false;
+        for (item, tells) in row.map(T::left_undone).unwrap_or_default() {
+            let key = T::key(tx, (account, list), item.id())?;
+            let waiting = journal::of_item::<Change<T>>(tx, account, list, &key)?;
+            if waiting.iter().any(|op| op.state.is_open()) {
+                continue;
+            }
+            let mut op = Operation::new(account, list, &key, Change::deletion(item), now);
+            op.made_for = self.account_state(tx, account)?;
+            op.tells = tells;
+            journal::put(tx, &op)?;
+            kept = true;
+        }
+        Ok(kept)
+    }
+
+    /// [`Self::keep_undone`] for a save no change was kept for, whose container is read
+    /// again.
+    pub(crate) fn finish_later<T: Waits>(&self, account: &str, list: &str, row: &T) {
+        let kept = self
+            .db
+            .with_immediate_tx(|tx| self.keep_undone(tx, (account, list), Some(row), now_ms()));
+        match kept {
+            Ok(true) => {
+                self.list_changed();
+                self.wake.notify_one();
+            }
+            Ok(false) => {}
+            Err(err) => {
+                tracing::warn!(account, %err, "what a save left undone could not be kept");
+            }
+        }
     }
 
     /// The save `sent` failed with `err`. `Some`, the item as it is shown from here

@@ -248,6 +248,14 @@ impl Waits for Event {
         drop_event(c, account, list, id)
     }
 
+    /// The deleted occurrences that stand again ([`Event::deletions_left`]). Whoever was told
+    /// of the save is told of them.
+    fn left_undone(&self) -> Vec<(Self, bool)> {
+        let there = |slot: &DateTime<Utc>| occurrence_at(&self.as_read(), *slot);
+        let left = self.deletions_left.iter().filter_map(there);
+        left.map(|row| (row, self.send_invitations)).collect()
+    }
+
     fn can_wait(
         c: &Connection,
         (account, list): (&str, &str),
@@ -375,7 +383,7 @@ impl Waits for Event {
         let calendar = event.calendar_id.clone();
         let _write = event_write::guard_update(cache, account, &calendar, &mut event);
         event_write::tell_what_changed(&mut event, over.as_ref(), true);
-        let saved = ext.update_event(event).await?;
+        let saved = event_versions::update(ext, event).await?;
         cache.note_own_save(account, over.clone(), over.as_ref(), &saved);
         Ok(Some(saved))
     }

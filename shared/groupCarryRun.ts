@@ -21,7 +21,7 @@ import {
   type CopyZones,
   type EventZoneDevice,
 } from './eventZoneForm';
-import { deletionsNotRestoredSentence, type ExceptionsLoss } from './exceptionsLoss';
+import { deletionsBackSentence, type ExceptionsLoss } from './exceptionsLoss';
 import {
   carryOnto,
   carryTargetKey,
@@ -296,7 +296,7 @@ function sayZones(
 /** Says which deleted occurrences came back with the write (decision 253). */
 function sayBack(run: Running, target: CarryTarget, saved: CalendarEvent): void {
   const { language, t } = run.request;
-  const back = deletionsNotRestoredSentence(saved.deletions_not_restored, saved.title, language, t);
+  const back = deletionsBackSentence(saved, saved.title, language, t);
   if (back) run.unsure.push(`${nameOf(run, target)}: ${back}`);
 }
 

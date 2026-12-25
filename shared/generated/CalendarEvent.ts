@@ -129,10 +129,19 @@ occurrence_shift_minutes?: number | null,
  * Transient read-only result of an update: occurrences of the series the
  * user had deleted, which the provider brought back when the update wrote
  * the series again, and which the adapter could not delete again (decision
- * 253). Set only on the event an adapter's update returns, so the surfaces
- * name them; empty everywhere else. NOT persisted.
+ * 253), each where it now stands. Set only on the event an adapter's update
+ * returns, so the surfaces name them; empty everywhere else. The host takes
+ * them out of the repeat's exceptions. NOT persisted.
  */
 deletions_not_restored?: Array<string>, 
+/**
+ * Transient read-only result of an update: more of those the provider brought back,
+ * which the adapter did not get to delete again. The provider was busy or out of
+ * reach, or it took too long. The host deletes them by itself, once it can, and takes
+ * them out of the repeat's exceptions until then. Set only on the event an adapter's
+ * update returns; empty everywhere else. NOT persisted.
+ */
+deletions_left?: Array<string>, 
 /**
  * Transient read-only result of a move to another calendar: its original is
  * still in the one it came from. The move stands. Set only on the row a move

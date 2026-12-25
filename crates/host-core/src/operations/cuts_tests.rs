@@ -1,7 +1,7 @@
 //! "This and all following" deleted while its provider cannot be reached: the series ends
 //! earlier, and what it had behind that is gone at once.
 
-use super::occurrences::{midnight, of_days};
+use super::occurrences::{leaves_back, midnight, of_days};
 use super::*;
 use crate::cache::series_rows;
 
@@ -124,6 +124,24 @@ async fn a_cut_names_the_deletions_that_came_back() {
     assert_eq!(f.operations.news().unwrap(), []);
     let shown = f.shown("Standup").unwrap();
     assert!(shown.deletions_not_restored.is_empty(), "a row keeps none");
+}
+
+/// The ones it had no time to delete again are no news: Aperio deletes them later.
+#[tokio::test]
+async fn a_cut_deletes_what_came_back_later() {
+    let f = Fixture::with(leaves_back(&["10T08:00"]), &[]);
+    f.skips("10T08:00").await;
+    f.cuts().await;
+    f.later().await;
+    f.later().await;
+    assert_eq!(f.skipped(), [at("10T08:00")]);
+    assert!(f.states().iter().all(|state| !state.is_open()));
+    assert!(f
+        .operations
+        .news()
+        .unwrap()
+        .iter()
+        .all(|new| new.back.is_empty()));
 }
 
 /// What waits of an occurrence behind the cut is over once that arrived, and what waits of

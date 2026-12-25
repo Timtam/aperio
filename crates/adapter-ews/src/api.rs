@@ -1126,11 +1126,12 @@ pub async fn update_event(
     // The update landed. The deleted occurrences it brought back are deleted
     // again where they now stand (decision 253); any that cannot be confirmed
     // or deleted is named on the event that comes back, so the surfaces say
-    // so. Deleting an occurrence changes the series' ChangeKey, so the series
-    // is read once more for it.
-    let mut deletions_not_restored = Vec::new();
+    // so, and any Exchange only had no time for is named apart, so the host
+    // deletes it later. Deleting an occurrence changes the series' ChangeKey,
+    // so the series is read once more for it, unless Exchange has no time.
+    let mut back = Back::default();
     if let (false, Some(shape)) = (restore.is_empty(), series.as_ref()) {
-        deletions_not_restored = restore_deletions(
+        back = restore_deletions(
             client,
             &target.item_id,
             shape,
@@ -1141,12 +1142,17 @@ pub async fn update_event(
                 written_all_day: plan.written_all_day,
                 written_clock: plan.written_clock.clone(),
                 notify,
+                // Each one left of a meeting whose guests were told would ask
+                // for its own cancellation, so there the save takes its time.
+                within: (!notify).then_some(cal_core::SERIES_WITH_DELETIONS.settle),
             },
             &restore,
         )
         .await;
-        if let Ok(Some(change_key)) = current_change_key(client, &target.item_id).await {
-            item_ref.change_key = Some(change_key);
+        if back.left.is_empty() {
+            if let Ok(Some(change_key)) = current_change_key(client, &target.item_id).await {
+                item_ref.change_key = Some(change_key);
+            }
         }
     }
     let new_id = match saved_kind(target.kind, plan.recurs) {
@@ -1161,7 +1167,8 @@ pub async fn update_event(
         // for later ones (the carry offer), which must ask again.
         accepts_exception_loss: false,
         occurrence_shift_minutes: None,
-        deletions_not_restored,
+        deletions_not_restored: back.told,
+        deletions_left: back.left,
         last_look_error: None,
         ..event.clone()
     })
@@ -1194,6 +1201,10 @@ pub async fn update_event(
 /// the user sees. Where the series cannot be read again, every one is
 /// returned, moved as the update moved the first start, on the kind and the
 /// clock the update left the series on.
+///
+/// Once Exchange has no time or cannot be reached ([`has_no_time`]), or
+/// [`Restore::within`] is over, nothing more is sent: what is not deleted by
+/// then is returned as [`Back::left`], for the host to delete later.
 async fn restore_deletions(
     client: &EwsClient,
     master_id: &str,
@@ -1201,7 +1212,7 @@ async fn restore_deletions(
     old_clock: Option<&crate::mapping::DayZone>,
     restore: Restore,
     deleted: &[DateTime<Utc>],
-) -> Vec<DateTime<Utc>> {
+) -> Back {
     use crate::mapping::Placement;
     let Restore {
         placement,
@@ -1209,7 +1220,10 @@ async fn restore_deletions(
         written_all_day,
         written_clock,
         notify,
+        within,
     } = restore;
+    let until = within.map(|time| tokio::time::Instant::now() + time);
+    let mut turned_away = false;
     let wall = |when: DateTime<Utc>, clock: Option<&crate::mapping::DayZone>| {
         clock.and_then(|zone| zone.wall(when))
     };
@@ -1253,6 +1267,7 @@ async fn restore_deletions(
         Ok(items) => items.into_iter().find(|it| it.item_id == master_id),
         Err(err) => {
             tracing::warn!(target: "adapter_ews::write", %err, "the series could not be read again; its deleted occurrences stay back");
+            turned_away = has_no_time(&err);
             None
         }
     };
@@ -1267,17 +1282,20 @@ async fn restore_deletions(
         // Where they stand, as the update moved them: a day where it left the
         // series all-day, read on the clock it left it on; an instant where it
         // gave it a time.
-        return deleted
-            .iter()
-            .map(|&gone| {
-                let near = shifted(gone);
-                if written_all_day {
-                    crate::mapping::all_day_anchor(near, written_clock.as_ref())
-                } else {
-                    near
-                }
-            })
-            .collect();
+        let stand = deleted.iter().map(|&gone| {
+            let near = shifted(gone);
+            if written_all_day {
+                crate::mapping::all_day_anchor(near, written_clock.as_ref())
+            } else {
+                near
+            }
+        });
+        let mut back = Back::default();
+        match turned_away {
+            true => back.left.extend(stand),
+            false => back.told.extend(stand),
+        }
+        return back;
     };
     // The day the user sees, for one that is returned.
     let as_seen = |when: DateTime<Utc>| {
@@ -1291,7 +1309,7 @@ async fn restore_deletions(
     let first_moved = wall(first, new_clock.as_ref())
         .zip(wall(before.start, old_clock))
         .map(|(now, then)| now - then);
-    let mut back = Vec::new();
+    let mut back = Back::default();
     // The occurrences this restore has deleted again, by index, with where
     // they stood: a probe of one answers "deleted" for it.
     let mut deleted_again: Vec<(u32, DateTime<Utc>)> = Vec::new();
@@ -1313,10 +1331,14 @@ async fn restore_deletions(
             ),
             (Placement::Same, _) => (gone, None),
             _ => {
-                back.push(as_seen(shifted(gone)));
+                back.told.push(as_seen(shifted(gone)));
                 continue;
             }
         };
+        if turned_away || until.is_some_and(|until| tokio::time::Instant::now() >= until) {
+            back.left.push(as_seen(near));
+            continue;
+        }
         // A moved schedule that falls into a gap of the new clock has no wall
         // time to match: the occurrence stands where the gap pushes it, which
         // is `near`.
@@ -1357,6 +1379,10 @@ async fn restore_deletions(
                     .map_or(Side::Kept, |&(_, start)| side_of(start)),
                 Probe::PastEnd => Side::After,
                 Probe::Unreadable => Side::Unknown,
+                Probe::Later => {
+                    turned_away = true;
+                    break;
+                }
             };
             sides.push((index, side));
         }
@@ -1377,21 +1403,46 @@ async fn restore_deletions(
                 let envelope = delete_occurrence_item(master_id, None, index, notify);
                 match client.post_soap(envelope).await {
                     Ok(_) => deleted_again.push((index, start)),
+                    Err(err) if has_no_time(&err) => {
+                        tracing::warn!(target: "adapter_ews::write", %err, index, "Exchange has no time to delete an occurrence again; left for later");
+                        turned_away = true;
+                        back.left.push(as_seen(start));
+                    }
                     Err(err) => {
                         tracing::warn!(target: "adapter_ews::write", %err, index, "a deleted occurrence came back and could not be deleted again");
                         // Named where it was read to stand.
-                        back.push(as_seen(start));
+                        back.told.push(as_seen(start));
                     }
                 }
             }
+            None if turned_away => back.left.push(as_seen(near)),
             None if nothing_back => {}
             None => {
                 tracing::warn!(target: "adapter_ews::write", %near, ?sides, "a deleted occurrence may have come back where it could not be confirmed");
-                back.push(as_seen(near));
+                back.told.push(as_seen(near));
             }
         }
     }
     back
+}
+
+/// Whether Exchange is busy or cannot be reached just now, so the same request
+/// may go through later. A lost answer counts: deleting an occurrence again
+/// that is gone already finds it gone.
+fn has_no_time(err: &EwsError) -> bool {
+    crate::busy_detail(err).is_some()
+        || matches!(err, EwsError::Unreached(_) | EwsError::Network(_))
+}
+
+/// The occurrences [`restore_deletions`] did not take out again, each where it
+/// now stands.
+#[derive(Debug, Default)]
+struct Back {
+    /// Not confirmed, or refused: only the user can delete it
+    /// ([`Event::deletions_not_restored`]).
+    told: Vec<DateTime<Utc>>,
+    /// Exchange had no time for it ([`Event::deletions_left`]).
+    left: Vec<DateTime<Utc>>,
 }
 
 /// Where an occurrence at `gone`, scheduled at the wall time `then` on the old
@@ -1426,6 +1477,9 @@ struct Restore {
     written_clock: Option<crate::mapping::DayZone>,
     /// Whether the update told the attendees.
     notify: bool,
+    /// How long it may take before the rest is left for later; `None`: as long
+    /// as it takes.
+    within: Option<std::time::Duration>,
 }
 
 /// Where an index the restore read stands against the place a deleted
@@ -1742,13 +1796,15 @@ async fn occurrence_item(
 
 /// What reading occurrence `index` of a series found, for
 /// [`restore_deletions`]: an occurrence and its slot; none, because Exchange
-/// says it is deleted, or past the series' end; or nothing it can tell from.
+/// says it is deleted, or past the series' end; nothing it can tell from; or
+/// nothing yet, because Exchange has no time ([`has_no_time`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Probe {
     At(DateTime<Utc>),
     Deleted,
     PastEnd,
     Unreadable,
+    Later,
 }
 
 /// [`occurrence_start`], telling "deleted" and "past the end" apart from each
@@ -1762,9 +1818,16 @@ async fn probe_occurrence(client: &EwsClient, master_id: &str, index: u32) -> Pr
         Ok(xml) => xml,
         Err(err) => {
             tracing::warn!(target: "adapter_ews::write", %err, index, "an occurrence could not be read");
-            return Probe::Unreadable;
+            return match has_no_time(&err) {
+                true => Probe::Later,
+                false => Probe::Unreadable,
+            };
         }
     };
+    if let Some(err) = busy_answer(&xml) {
+        tracing::warn!(target: "adapter_ews::write", %err, index, "an occurrence could not be read");
+        return Probe::Later;
+    }
     let start = crate::mapping::parse_get_calendar_items_response(&xml)
         .ok()
         .and_then(|items| {
@@ -2357,6 +2420,7 @@ pub(crate) fn build_event_from_new(
         accepts_exception_loss: false,
         occurrence_shift_minutes: None,
         deletions_not_restored: Vec::new(),
+        deletions_left: Vec::new(),
         last_look_error: None,
         id: aperio_id,
         calendar_id: calendar_id.to_string(),
@@ -3348,6 +3412,7 @@ mod tests {
             accepts_exception_loss: false,
             occurrence_shift_minutes: None,
             deletions_not_restored: Vec::new(),
+            deletions_left: Vec::new(),
             last_look_error: None,
             created_at: "2026-05-19T00:00:00Z".parse().unwrap(),
             updated_at: "2026-05-19T00:00:00Z".parse().unwrap(),
@@ -3856,6 +3921,7 @@ mod tests {
             accepts_exception_loss: false,
             occurrence_shift_minutes: None,
             deletions_not_restored: Vec::new(),
+            deletions_left: Vec::new(),
             last_look_error: None,
             created_at: "2026-05-19T00:00:00Z".parse().unwrap(),
             updated_at: "2026-05-19T00:00:00Z".parse().unwrap(),
@@ -3998,6 +4064,7 @@ mod tests {
             accepts_exception_loss: false,
             occurrence_shift_minutes: None,
             deletions_not_restored: Vec::new(),
+            deletions_left: Vec::new(),
             last_look_error: None,
             created_at: "2026-09-18T00:00:00Z".parse().unwrap(),
             updated_at: "2026-09-18T00:00:00Z".parse().unwrap(),
@@ -4196,6 +4263,7 @@ mod tests {
             accepts_exception_loss: false,
             occurrence_shift_minutes: None,
             deletions_not_restored: Vec::new(),
+            deletions_left: Vec::new(),
             last_look_error: None,
             created_at: "2026-09-18T00:00:00Z".parse().unwrap(),
             updated_at: "2026-09-18T00:00:00Z".parse().unwrap(),
@@ -4348,6 +4416,7 @@ mod tests {
             accepts_exception_loss: false,
             occurrence_shift_minutes: None,
             deletions_not_restored: Vec::new(),
+            deletions_left: Vec::new(),
             last_look_error: None,
             created_at: "2026-09-18T00:00:00Z".parse().unwrap(),
             updated_at: "2026-09-18T00:00:00Z".parse().unwrap(),
@@ -4529,6 +4598,7 @@ mod tests {
             accepts_exception_loss: false,
             occurrence_shift_minutes: None,
             deletions_not_restored: Vec::new(),
+            deletions_left: Vec::new(),
             last_look_error: None,
             created_at: "2026-09-18T00:00:00Z".parse().unwrap(),
             updated_at: "2026-09-18T00:00:00Z".parse().unwrap(),
@@ -4848,6 +4918,7 @@ mod tests {
             accepts_exception_loss: false,
             occurrence_shift_minutes: None,
             deletions_not_restored: Vec::new(),
+            deletions_left: Vec::new(),
             last_look_error: None,
             created_at: "2026-05-19T00:00:00Z".parse().unwrap(),
             updated_at: "2026-05-19T00:00:00Z".parse().unwrap(),

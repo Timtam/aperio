@@ -348,7 +348,12 @@ gehen verloren: Sie nehmen wieder die Angaben der Serie an.
 Was du tun kannst: „Abbrechen“ lässt die Serie, wie sie ist, und deine Änderung
 bleibt im Editor stehen. „Trotzdem speichern“ speichert sie. Ließ sich ein
 gelöschtes Vorkommen danach nicht wieder löschen, nennt Aperio seinen Tag; lösche
-es dann einzeln.
+es dann einzeln. War Exchange nur ausgelastet, zu langsam oder nicht erreichbar,
+sagt Aperio das, blendet das Vorkommen aus und löscht es später noch einmal. Bis
+dahin steht die Löschung unter
+[Ausstehende Änderungen](/de/guides/tutorial/03-events/#änderungen-die-noch-nicht-angekommen-sind).
+Du musst dann nichts tun, außer die Gäste haben vom Speichern erfahren: Dann
+fragt Aperio dich dort, bevor es löscht, denn auch davon erfahren sie.
 
 Wählst du unter **Zeitzone Beginn** eine andere Zeitzone, kommt die Frage
 beim Speichern ebenso, wenn dabei etwas verloren ginge. Ohne deine Wahl fragt

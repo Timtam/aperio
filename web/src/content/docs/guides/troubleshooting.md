@@ -314,7 +314,12 @@ they take the series' details again.
 
 What you can do: "Cancel" leaves the series as it is, and your change stays in
 the editor. "Save anyway" saves it. If a deleted occurrence could not be deleted
-again afterwards, Aperio names its day; then delete it on its own.
+again afterwards, Aperio names its day; then delete it on its own. If Exchange
+was only busy, too slow or out of reach, Aperio says so, hides the occurrence and
+deletes it again later. Until then the deletion stands under
+[Pending changes](/guides/tutorial/03-events/#changes-that-have-not-arrived-yet).
+There is nothing for you to do then, unless the guests were told of the save:
+Aperio asks you there before it deletes, because they hear of that too.
 
 When you choose another time zone under **Start time zone**, the question
 comes on saving as well, where something would be lost. Without your choice,

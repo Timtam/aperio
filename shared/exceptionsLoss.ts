@@ -1,6 +1,7 @@
 // Asking before a save makes the provider drop occurrences of a series the
 // user changed or deleted on their own (decisions 243-253), and naming the
-// deleted ones that came back when Aperio could not delete them again.
+// deleted ones that came back when Aperio could not delete them again, or
+// does so later.
 //
 // Only the adapter knows, from the provider's fresh copy, what an update
 // rewrites and how many occurrences that loses. Without the user's consent it
@@ -57,23 +58,53 @@ export function exceptionsLossQuestion(
   };
 }
 
+/** The deleted occurrences the save of a series brought back, on the row it
+ *  returns. */
+export interface DeletionsBack {
+  /** Those that could not be deleted again (decision 253). */
+  deletions_not_restored?: readonly string[];
+  /** Those Aperio deletes later: their provider had no time for it. */
+  deletions_left?: readonly string[];
+  /** Whether `attendees` were told of the save. */
+  send_invitations?: boolean;
+  attendees?: readonly unknown[];
+}
+
+/** What came back with `saved`, by its days; `null` where nothing did. */
+function cameBack(
+  saved: DeletionsBack | null | undefined,
+  language: string,
+  t: Translate,
+): string | null {
+  const named = (instants: readonly string[]) => ({
+    count: instants.length,
+    days: namedDays(instants, language, t),
+  });
+  const { deletions_not_restored: stay = [], deletions_left: later = [] } = saved ?? {};
+  const said: string[] = [];
+  if (stay.length > 0) said.push(t('dialogs.event.deletionsNotRestored', named(stay)));
+  if (later.length > 0) {
+    // Guests who were told of the save hear of the deletion too, and that asks first.
+    const asks = saved?.send_invitations && (saved.attendees?.length ?? 0) > 0;
+    const key = asks ? 'deletionsLeftAsk' : 'deletionsLeft';
+    said.push(t(`dialogs.event.${key}`, named(later)));
+  }
+  return said.length > 0 ? said.join(' ') : null;
+}
+
 /**
- * The sentence naming the deleted occurrences that came back and could not be
- * deleted again, by their days; `null` when there are none. The save itself
+ * The sentence naming the deleted occurrences that came back with a save of the
+ * series `title`, by their days; `null` when there are none. The save itself
  * landed, so it says so first.
  */
-export function deletionsNotRestoredSentence(
-  instants: readonly string[] | undefined,
+export function deletionsBackSentence(
+  saved: DeletionsBack | null | undefined,
   title: string,
   language: string,
   t: Translate,
 ): string | null {
-  if (!instants || instants.length === 0) return null;
-  return t('dialogs.event.deletionsNotRestored', {
-    title,
-    count: instants.length,
-    days: namedDays(instants, language, t),
-  });
+  const back = cameBack(saved, language, t);
+  return back && `${t('dialogs.event.isSaved', { title })} ${back}`;
 }
 
 /**
@@ -91,21 +122,17 @@ export function lastLookMissedSentence(
 
 /**
  * `said` — what a delete from one occurrence on did — followed by the deleted
- * occurrences its cut brought back and that could not be deleted again, as one
- * announcement (two in the same frame, only the last is heard).
+ * occurrences its cut `saved` brought back, as one announcement (two in the
+ * same frame, only the last is heard).
  */
-export function withDeletionsNotRestored(
+export function withDeletionsBack(
   said: string,
-  instants: readonly string[] | undefined,
+  saved: DeletionsBack | null | undefined,
   language: string,
   t: Translate,
 ): string {
-  if (!instants || instants.length === 0) return said;
-  const after = t('dialogs.event.deletionsNotRestoredAfter', {
-    count: instants.length,
-    days: namedDays(instants, language, t),
-  });
-  return `${said} ${after}`;
+  const back = cameBack(saved, language, t);
+  return back ? `${said} ${back}` : said;
 }
 
 /** The days of `instants` as the user reads them, joined. */

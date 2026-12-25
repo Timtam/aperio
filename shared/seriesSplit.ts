@@ -1205,11 +1205,9 @@ export type SeriesDeleteOutcome =
 export interface FollowingDeleted<E> {
   outcome: SeriesDeleteOutcome;
   /** The series as it is shown now: where it ends sooner, and that may still wait, or
-   *  where its deletion waits. None where it is gone. */
+   *  where its deletion waits. None where it is gone. With the deleted occurrences
+   *  the cut brought back ({@link DeletionsBack}). */
   shown: E | null;
-  /** The deleted occurrences the cut brought back and that could not be deleted
-   *  again (decision 253). */
-  back?: readonly string[];
 }
 
 /**

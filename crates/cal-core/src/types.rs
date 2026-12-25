@@ -364,10 +364,18 @@ pub struct Event {
     /// Transient read-only result of an update: occurrences of the series the
     /// user had deleted, which the provider brought back when the update wrote
     /// the series again, and which the adapter could not delete again (decision
-    /// 253). Set only on the event an adapter's update returns, so the surfaces
-    /// name them; empty everywhere else. NOT persisted.
+    /// 253), each where it now stands. Set only on the event an adapter's update
+    /// returns, so the surfaces name them; empty everywhere else. The host takes
+    /// them out of the repeat's exceptions. NOT persisted.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub deletions_not_restored: Vec<DateTime<Utc>>,
+    /// Transient read-only result of an update: more of those the provider brought back,
+    /// which the adapter did not get to delete again. The provider was busy or out of
+    /// reach, or it took too long. The host deletes them by itself, once it can, and takes
+    /// them out of the repeat's exceptions until then. Set only on the event an adapter's
+    /// update returns; empty everywhere else. NOT persisted.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub deletions_left: Vec<DateTime<Utc>>,
     /// Transient read-only result of a move to another calendar: its original is
     /// still in the one it came from. The move stands. Set only on the row a move
     /// returns; `None` everywhere else. NOT persisted.
@@ -737,6 +745,7 @@ impl NewEvent {
             accepts_exception_loss: false,
             occurrence_shift_minutes: None,
             deletions_not_restored: Vec::new(),
+            deletions_left: Vec::new(),
             original_left_in: None,
             last_look_error: None,
             keep_attendees: false,
@@ -794,8 +803,9 @@ impl Event {
 
     /// The event as a read carries it: every transient signal of a write
     /// (`send_invitations`, `keep_fields`, …) and every result of one
-    /// (`deletions_not_restored`, `original_left_in`, `last_look_error`) back at
-    /// its empty value, and what a host says of a change that waits.
+    /// (`deletions_not_restored`, `deletions_left`, `original_left_in`,
+    /// `last_look_error`) back at its empty value, and what a host says of a change
+    /// that waits.
     ///
     /// What an adapter's update returns is the event as SENT with the
     /// provider's new id and tag, not a read. A store that keeps such a row
@@ -810,6 +820,7 @@ impl Event {
             accepts_exception_loss: false,
             occurrence_shift_minutes: None,
             deletions_not_restored: Vec::new(),
+            deletions_left: Vec::new(),
             last_look_error: None,
             original_left_in: None,
             keep_attendees: false,
@@ -1987,6 +1998,7 @@ mod as_read_tests {
             "send_invitations": true, "truncate_tail_overrides": true,
             "accepts_exception_loss": true, "occurrence_shift_minutes": 60,
             "deletions_not_restored": ["2026-12-07T09:00:00Z"],
+            "deletions_left": ["2026-12-14T09:00:00Z"],
             "original_left_in": {"container": "private", "deletion": "busy"},
             "keep_attendees": true,
             "last_look_error": {"code": "network", "message": "time"},
@@ -2005,6 +2017,7 @@ mod as_read_tests {
             "accepts_exception_loss",
             "occurrence_shift_minutes",
             "deletions_not_restored",
+            "deletions_left",
             "original_left_in",
             "last_look_error",
             "keep_attendees",

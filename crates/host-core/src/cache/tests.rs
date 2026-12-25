@@ -120,6 +120,7 @@ pub(crate) fn event(id: &str, start_h: u32, end_h: u32) -> Event {
         accepts_exception_loss: false,
         occurrence_shift_minutes: None,
         deletions_not_restored: Vec::new(),
+        deletions_left: Vec::new(),
         last_look_error: None,
         created_at: Utc.with_ymd_and_hms(2026, 5, 1, 0, 0, 0).unwrap(),
         updated_at: Utc.with_ymd_and_hms(2026, 5, 1, 0, 0, 0).unwrap(),

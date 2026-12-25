@@ -364,7 +364,9 @@ keinen, dort ist die Wahl Tonis Sache.
   Platz, das nicht das erwartete ist, kam unbestätigt zurück. Eines, das sich
   nicht bestätigen oder löschen lässt, nennen beide Editoren, das Ziehen und
   das Übertragen nach dem Speichern mit seinem Tag, auch nach dem Kürzen beim
-  Teilen oder beim Löschen ab einem Termin (`deletions_not_restored`); lässt
+  Teilen oder beim Löschen ab einem Termin (`deletions_not_restored`; war
+  Exchange nur ausgelastet, löscht Aperio es später selbst,
+  `deletions_left`, DESIGN-write-operations.md 9-5); lässt
   sich die Serie danach nicht lesen, dort, wohin das Speichern sie verschob,
   als Tag, wenn es sie ganztägig ließ. Verschoben verspricht Aperio nur, wo es
   beide Uhren lesen kann; sonst zählt die Frage die gelöschten mit. Die Frage

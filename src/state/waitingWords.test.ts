@@ -191,8 +191,7 @@ describe('what an action says of a save that waits', () => {
     const of = { kind: 'edit_event', item_id: 'event-1', list_id: 'cal-1' } as const;
     const cut = (pending: 'not_sent' | null, back: string[] = []) => ({
       outcome: 'truncated' as const,
-      shown: anEvent({ title: 'Yoga', pending }),
-      back,
+      shown: anEvent({ title: 'Yoga', pending, deletions_not_restored: back }),
     });
     const say = (done: ReturnType<typeof cut>, over: Parameters<typeof change>[0] = {}) =>
       words({ changes: [change({ ...of, ...over })] }).followingDeletedOrWaiting(
@@ -211,7 +210,8 @@ describe('what an action says of a save that waits', () => {
     expect(waits.startsWith(`${ended} Auf diesem Gerät gespeichert. Aperio schickt es an Google, `))
       .toBe(true);
     expect(waits).toContain('Bevor');
-    expect(await say(cut(null, ['2026-08-17T09:00:00Z']))).toContain(`${told} `);
+    const back = await say(cut(null, ['2026-08-17T09:00:00Z']));
+    expect(back.startsWith(`${told} Ein gelöschtes Vorkommen hat Exchange `)).toBe(true);
   });
 
   it('says of a deletion that asks that it waits for you', async () => {

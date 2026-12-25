@@ -420,6 +420,12 @@ pub(crate) trait Waits: KeptItem {
         Ok(())
     }
 
+    /// The deletions the provider left undone when it answered a save with `self`: for each
+    /// the item as it stands there again, and whether somebody may be told that it goes.
+    fn left_undone(&self) -> Vec<(Self, bool)> {
+        Vec::new()
+    }
+
     /// You drop `op`. Whether it stays, out of the list, until it was looked up.
     fn stays_when_dropped(
         _tx: &Connection,
