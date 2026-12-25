@@ -11,10 +11,10 @@ use cal_core::attendee::MailTo;
 use cal_core::contact_diff::ContactField;
 use cal_core::event_change::EventPart;
 use cal_core::operation::{
-    is_own_name, Change, Hold, MailConsent, OperationKind, OperationState, Subject,
+    is_own_name, kept_error, Change, Hold, MailConsent, OperationKind, OperationState, Subject,
 };
 use cal_core::task_diff::TaskField;
-use cal_core::{Contact, Event, Task, WriteError};
+use cal_core::{Contact, Error, ErrorClass, Event, Task, WriteError, WriteRefusal};
 use chrono::{DateTime, Utc};
 use rusqlite::Connection;
 use serde::Serialize;
@@ -22,7 +22,7 @@ use serde::Serialize;
 use super::journal::{self, AnyOperation, Kept, Lane, Operation};
 use super::new_items::drop_new;
 use super::runner::is_put_off;
-use super::{go_on_without, scope_of, whatever, Note, Operations, Run, Waits};
+use super::{go_beside, go_on_without, scope_of, whatever, Note, Operations, Run, Waits};
 use crate::account_gate::now_ms;
 use crate::db::DbResult;
 
@@ -128,7 +128,8 @@ pub struct PendingEdit<T, F> {
     pub before: T,
     /// `None` for a deletion.
     pub after: Option<T>,
-    /// What you changed; empty for a deletion.
+    /// What you changed, and for a change you decide about what else becomes as `after`
+    /// has it once you insist; empty for a deletion.
     pub fields: Vec<F>,
     /// The provider's copy as it is now, for a change you decide about; `None`
     /// for any other, and where the item is gone.
@@ -156,6 +157,9 @@ pub struct PendingNews {
     pub occurrence: Option<DateTime<Utc>>,
     /// Why it is not saved, or not all of it.
     pub reason: Option<WriteError>,
+    /// The deleted occurrences of the series its provider brought back as it was
+    /// saved, and that could not be deleted again.
+    pub back: Vec<DateTime<Utc>>,
 }
 
 impl Operations {
@@ -274,7 +278,7 @@ impl Operations {
     }
 
     /// Let the change `id` wait again where it was turned away.
-    async fn wait_anew(&self, id: &str) -> DbResult<()> {
+    async fn wait_anew(self: &Arc<Self>, id: &str) -> DbResult<()> {
         let op: Option<AnyOperation> = self.db.with_read_conn(|c| journal::get(c, id))?;
         match op {
             Some(op) => whatever!(op, op => self.item_waits_anew(*op).await),
@@ -282,13 +286,20 @@ impl Operations {
         }
     }
 
-    /// [`Self::wait_anew`] for the change `op`.
-    async fn item_waits_anew<T: Waits>(&self, op: Operation<Change<T>>) -> DbResult<()> {
+    /// [`Self::wait_anew`] for the change `op`. Another one it cannot wait beside goes out
+    /// first, as before a save by hand; where that cannot, this one stays turned away.
+    async fn item_waits_anew<T: Waits>(self: &Arc<Self>, op: Operation<Change<T>>) -> DbResult<()> {
         type Found<T> = DbResult<Option<Operation<Change<T>>>>;
         let refused =
             |op: &Operation<Change<T>>| op.state == OperationState::Refused && op.change.is_some();
         if !refused(&op) {
             return Ok(());
+        }
+        if !self.db.with_read_conn(|c| goes_beside_open(c, &op))? {
+            let (account, list) = (op.account.as_str(), op.list.as_str());
+            if let Err(err) = self.send_first::<T>(account, list, &op.item, false).await {
+                tracing::debug!(account, %err, "a change tried anew has to wait for another");
+            }
         }
         // A later change of the item that is on its way can no longer go after it.
         // Once that arrived, this one may be over.
@@ -304,6 +315,12 @@ impl Operations {
         }
         let find = |c: &Connection| -> Found<T> { Ok(journal::get(c, &op.id)?.filter(refused)) };
         let anew = self.db.with_immediate_tx(|tx| match find(tx)? {
+            Some(mut op) if !goes_beside_open(tx, &op)? => {
+                let (class, why) = (ErrorClass::Conflict, WriteRefusal::EarlierChangeWaits);
+                op.last_error = Some(kept_error(&Error::refused(class, why, "it stays")));
+                journal::put(tx, &op)?;
+                Ok(Some(op))
+            }
             Some(op) => start_again(tx, op, now_ms()).map(Some),
             None => Ok(None),
         })?;
@@ -414,6 +431,10 @@ impl Operations {
                     title: op.title,
                     occurrence: op.change.as_ref().and_then(Kept::occurrence),
                     reason: op.last_error,
+                    back: match (op.state, &op.change) {
+                        (OperationState::Landed, Some(change)) => change.back(),
+                        _ => Vec::new(),
+                    },
                 });
             }
             Ok(news)
@@ -482,6 +503,7 @@ impl Operations {
         let theirs = row.filter(|_| op.state == OperationState::Question && !op.kind.creates());
         let what = |change: Change<T>| {
             let mine = change.insisted(theirs.clone());
+            let fields = says_too(&change, mine.as_ref());
             let since = |row| T::changed_since(&change, row);
             let their_fields = theirs.as_ref().map(since);
             T::what(PendingEdit {
@@ -490,7 +512,7 @@ impl Operations {
                 their_fields: their_fields.unwrap_or_default(),
                 before: change.base,
                 after: change.target,
-                fields: change.fields,
+                fields,
             })
         };
         let (hold, wants_sign_in) = (op.hold(), op.wants_sign_in());
@@ -526,6 +548,19 @@ impl Operations {
     }
 }
 
+/// What `change` says, and what else becomes as you have it once you insist on it, as it
+/// is then sent as `mine`.
+fn says_too<T: Waits>(change: &Change<T>, mine: Option<&Change<T>>) -> Vec<T::Field> {
+    let mut fields = change.fields.clone();
+    let Some((mine, target)) = mine.and_then(|mine| Some((mine, mine.target.as_ref()?))) else {
+        return fields;
+    };
+    let more = mine.fields.iter().copied();
+    let more = more.filter(|field| !change.fields.contains(field));
+    fields.extend(more.filter(|field| !T::alike(*field, &mine.base, target)));
+    fields
+}
+
 impl<C> Operation<C> {
     /// As [`PendingChange::of_a_move`]. No other event is deleted that you did not delete.
     pub(super) fn is_of_a_move(&self) -> bool {
@@ -543,6 +578,18 @@ fn drop_one<T: Waits>(tx: &Connection, op: &Operation<Change<T>>, now: i64) -> D
     }
     go_on_without(tx, op)?;
     journal::remove(tx, &op.id)
+}
+
+/// Whether the change `op`, which was turned away, can wait beside those of its item that
+/// wait by now ([`Waits::goes_beside`]).
+fn goes_beside_open<T: Waits>(c: &Connection, op: &Operation<Change<T>>) -> DbResult<bool> {
+    let Some(change) = &op.change else {
+        return Ok(true);
+    };
+    let ops = journal::of_item::<Change<T>>(c, &op.account, &op.list, &op.item)?;
+    let open = ops.iter().filter(|other| other.state.is_open());
+    let mut open = open.filter_map(|other| other.change.as_ref());
+    Ok(open.all(|open| go_beside(open, change)))
 }
 
 /// The change `op`, which was turned away, waits again, as you want it now, in its

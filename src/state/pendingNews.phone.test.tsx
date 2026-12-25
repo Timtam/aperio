@@ -87,6 +87,7 @@ const news = (state: string, title: string) => ({
   title,
   occurrence: null,
   reason: null,
+  back: [],
 });
 const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
 async function start() {

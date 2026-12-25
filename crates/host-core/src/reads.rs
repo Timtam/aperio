@@ -30,8 +30,8 @@ use std::sync::Arc;
 
 use adapter_local::{prepare_fts_query, LocalAdapter, SearchFilters, SearchResults};
 use cal_core::event_change::keeps_occurrences;
-use cal_core::event_diff::takes_place_alike;
 use cal_core::operation::is_own_name;
+use cal_core::series_cut::runs_alike;
 use cal_core::{
     Calendar, CalendarFeature, ColorLabelId, Contact, ContactList, ContactsFeature, DateRange,
     Event, Section, Task, TaskList, TasksFeature,
@@ -478,9 +478,9 @@ impl ReadHost<'_> {
             let shown = self.cache.shown_series(&account, series, rows);
             let (series, rows) = shown.map_err(|err| cal_core::Error::internal(err.to_string()))?;
             // A change that moves the series was made while none of its occurrences was
-            // changed or deleted.
+            // changed or deleted. One that ends it earlier moves none.
             let apart = !read.rows.is_empty();
-            if keeps_occurrences(&read.series, apart) && !takes_place_alike(&series, &read.series) {
+            if keeps_occurrences(&read.series, apart) && !runs_alike(&series, &read.series) {
                 return Err(cal_core::Error::Conflict(
                     "occurrences of the series were changed since you moved it".into(),
                 ));

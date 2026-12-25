@@ -132,6 +132,7 @@ describe('the news of the changes that waited', () => {
     title: 'Milch',
     occurrence: null as PendingNews['occurrence'],
     reason,
+    back: [] as PendingNews['back'],
   });
   const said = (...of: ReturnType<typeof news>[]) => pendingNewsSentence(of, words);
   const WHERE = 'Mehr dazu in den Einstellungen unter „Ausstehende Änderungen“.';
@@ -167,6 +168,19 @@ describe('the news of the changes that waited', () => {
     expect(over('refused', 'edit_event')).toBe(
       'Deine Änderung an „Yoga am Tag 2026-12-24“ ist nicht gespeichert, weil der Anbieter sie ' +
         `abgelehnt hat. ${WHERE}`,
+    );
+  });
+
+  it('names the deleted occurrences that came back with a series', () => {
+    const back = [3, 10].map((day) => new Date(2026, 7, day, 9).toISOString());
+    const series = { ...news('landed', 'edit_event'), title: 'Yoga', back };
+    const came =
+      '„Yoga“ ist gespeichert. 2 gelöschte Vorkommen hat Exchange dabei zurückgebracht, und ' +
+      'Aperio konnte sie nicht wieder löschen: 3. August 2026 und 10. August 2026. Lösche sie ' +
+      'bitte einzeln.';
+    expect(said(series)).toEqual({ text: came, urgent: false });
+    expect(said(series, news('landed'))?.text).toBe(
+      `Die Änderung an „Milch“ ist beim Anbieter angekommen. ${came}`,
     );
   });
 
@@ -235,7 +249,7 @@ describe('the news of the changes that waited', () => {
         const { mine, theirs } = pendingChoices(change, say);
         const news = NEWS.flatMap((state) =>
           [null, { class: 'not_found' } as const].map((reason) => {
-            const one = { ...change, state, reason };
+            const one = { ...change, state, reason, back: [] };
             const [single, several] = [[one], [one, one]].map((of) => pendingNewsSentence(of, inIt));
             return `${single?.text} ${several?.text}`;
           }),
@@ -862,6 +876,25 @@ describe('what a change changes', () => {
     const weekly = { rrule: 'FREQ=WEEKLY;BYDAY=TH', exceptions: [] };
     const [said] = moved({ recurrence: weekly, tzid: 'Europe/Berlin' }, ['repeat']);
     expect(said).toMatch(/^Wiederholung: vorher nichts, neu .*Donnerstag.*\.$/);
+  });
+
+  it('names what insisting takes back', () => {
+    const at = (day: number) => new Date(2026, 11, day, 9, 30).toISOString();
+    const times = (day: number) => ({ start: at(day), end: new Date(2026, 11, day, 10).toISOString() });
+    const what = anEventEdit({
+      before: anEvent({ ...times(24), location: null }),
+      after: anEvent({ ...times(24), location: 'Praxis' }),
+      fields: ['location', 'time'],
+      theirs: anEvent(times(25)),
+      their_fields: ['time'],
+      can_keep_mine: true,
+    });
+    const asks = aChange({ kind: 'edit_event', state: 'question', what });
+    expect(pendingParts(asks, words)).toEqual([
+      'Ort: vorher nichts, neu „Praxis“.',
+      'Zeit: beim Anbieter Tag 2026-12-25, 09:30 bis 10:00, mit deiner Änderung wieder ' +
+        'Tag 2026-12-24, 09:30 bis 10:00.',
+    ]);
   });
 
   it('of an event somebody was invited to meanwhile asks with their names', () => {

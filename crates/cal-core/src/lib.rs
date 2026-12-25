@@ -22,6 +22,8 @@ pub mod day_parts;
 pub mod day_start;
 pub mod error;
 pub mod event_anchor;
+// Which end a waiting cut gives a series is read on that series' clock.
+#[cfg(feature = "zones")]
 pub mod event_change;
 pub mod event_diff;
 pub mod event_group;
@@ -91,6 +93,8 @@ pub mod series_clock;
 // `zones` with cal-zone.
 #[cfg(feature = "zones")]
 pub mod series_clock_change;
+#[cfg(feature = "zones")]
+pub mod series_cut;
 pub mod series_end;
 pub mod series_shift;
 pub mod shell_error;

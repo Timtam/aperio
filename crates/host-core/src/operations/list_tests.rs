@@ -1266,6 +1266,27 @@ async fn a_deletion_that_arrived_ends_what_was_turned_away() {
     }
 }
 
+/// Also what another build wrote, which this one cannot read.
+#[tokio::test]
+async fn a_deletion_that_arrived_ends_what_nobody_can_read() {
+    let f = Fixture::new().await;
+    f.turns_away(SavedBy::You, true, |t| t.title = "Mine".into())
+        .await;
+    f.hold();
+    let deletion = f
+        .operations
+        .begin(ACC, LIST, "t1", Next::Delete, None, SavedBy::You);
+    deletion.waits().unwrap();
+    // Beside one it cannot read this build lets nothing wait.
+    f.sql(
+        "UPDATE write_operations SET version = 2, base_json = '{\"later\":1}'
+          WHERE state = 'refused'",
+    );
+    f.let_go();
+    f.run().await;
+    assert_eq!(f.states(), [OperationState::Landed]);
+}
+
 /// Nor does it where another change of yours waits as well, whichever came first.
 #[tokio::test]
 async fn what_waits_by_itself_stays_apart_while_one_of_yours_was_turned_away() {

@@ -2,6 +2,7 @@ use chrono::{DateTime, Duration, TimeZone, Utc};
 
 use super::*;
 use crate::change::{own_name, unique_part, Found, Next, Remaining};
+use crate::series_cut::LastSlot;
 use crate::{AttendeeResponse, AttendeeStatus, EventRecurrence, NewEvent, Reminder, ReminderKind};
 
 fn at(day: u32, hour: u32) -> DateTime<Utc> {
@@ -216,12 +217,447 @@ fn what_counts_for_one_write_does_not_wait() {
         assert_eq!(waits(meeting, Some(&renamed), false), *can);
         assert_eq!(waits(&event, Some(meeting), false), *can);
     }
-    let once = [
-        with(|event| event.truncate_tail_overrides = true),
-        with(|event| event.accepts_exception_loss = true),
-    ];
-    for edit in &once {
-        assert!(!waits(&event, Some(edit), false));
+    let once = with(|event| event.accepts_exception_loss = true);
+    assert!(!waits(&event, Some(&once), false));
+}
+
+/// The series `row` cut before its third week.
+fn cut(row: &Event) -> Event {
+    let mut cut = row.clone();
+    cut.truncate_tail_overrides = true;
+    cut.recurrence.as_mut().unwrap().rrule = "FREQ=WEEKLY;UNTIL=20270111T085959Z".into();
+    cut
+}
+
+/// A cut waits whatever became of single occurrences: it moves none of them.
+#[test]
+fn a_cut_waits_with_changed_occurrences() {
+    let row = weekly(event(), vec![at(28, 9) + Duration::weeks(1)]);
+    assert!(waits(&row, Some(&cut(&row)), false));
+    assert!(waits(&row, Some(&cut(&row)), true));
+    let mut ends = cut(&row);
+    ends.truncate_tail_overrides = false;
+    assert!(!waits(&row, Some(&ends), true));
+    let moved = Event {
+        start: at(28, 11),
+        end: at(28, 12),
+        ..cut(&row)
+    };
+    assert!(!waits(&row, Some(&moved), true));
+    assert!(!waits(&row, Some(&moved), false), "it does two things");
+}
+
+/// Which occurrences a cut deletes is said by when the series takes place: neither waits
+/// behind the other. Everything else goes along with both.
+#[test]
+fn a_cut_and_another_time_do_not_wait_together() {
+    let row = weekly(event(), Vec::new());
+    let cutting = edit(&row, |event| *event = cut(event));
+    let moving = edit(&row, |event| {
+        (event.start, event.end) = (at(28, 7), at(28, 8));
+    });
+    let ending = edit(&row, |event| *event = ended(event, 1, false));
+    let renaming = edit(&row, |event| event.title = "Kieferorthopäde".into());
+    let goes_along = |waiting: &EventChange, next: &EventChange| {
+        waits_with(waiting, (next.target.as_ref().unwrap(), &next.fields))
+    };
+    for other in [&moving, &ending] {
+        assert!(!goes_along(&cutting, other));
+        assert!(!goes_along(other, &cutting));
+        assert!(goes_along(other, &moving));
+    }
+    for change in [&cutting, &moving, &ending, &renaming] {
+        assert!(goes_along(change, &renaming));
+        assert!(goes_along(&renaming, change));
+    }
+    assert!(goes_along(&cutting, &cutting));
+    assert!(goes_along(&EventChange::deletion(row), &cutting));
+}
+
+/// What was deleted of the series while its cut waited stays deleted, and the cut goes
+/// all the same.
+#[test]
+fn a_cut_leaves_the_occurrences_before_it() {
+    let row = weekly(event(), Vec::new());
+    let change = edit(&row, |event| *event = cut(event));
+    let skipped = weekly(event(), vec![at(28, 9) + Duration::weeks(1)]);
+    let Remaining::Send(sent) = change.remaining(Some(&skipped)) else {
+        panic!("nobody else said anything of its end");
+    };
+    assert!(sent.truncate_tail_overrides);
+    let [was, is] = [&skipped, &*sent].map(|event| event.recurrence.as_ref().unwrap());
+    assert_eq!(was.exceptions, is.exceptions);
+    assert_eq!(is.rrule, "FREQ=WEEKLY;UNTIL=20270111T085959Z");
+}
+
+/// One whose answer was lost, or that somebody else made as well, has arrived.
+#[test]
+fn a_cut_that_stands_has_nothing_left() {
+    let row = weekly(event(), Vec::new());
+    let change = edit(&row, |event| *event = cut(event));
+    let until = |until: &str| {
+        let mut row = weekly(event(), vec![at(28, 9)]);
+        row.recurrence.as_mut().unwrap().rrule = format!("FREQ=WEEKLY;UNTIL={until}");
+        row
+    };
+    let left = |until_: &str| change.remaining(Some(&until(until_)));
+    assert!(matches!(left("20270111T085959Z"), Remaining::Nothing));
+    assert!(matches!(left("20270104T085959Z"), Remaining::Nothing));
+    assert!(matches!(left("20270201T085959Z"), Remaining::Ask(_)));
+}
+
+/// The occurrences a cut deletes are those of the series you saw.
+#[test]
+fn a_cut_of_a_series_somebody_changed_is_a_question() {
+    let row = weekly(event(), Vec::new());
+    let change = edit(&row, |event| *event = cut(event));
+    let renamed = Event {
+        title: "Kieferorthopäde".into(),
+        ..row.clone()
+    };
+    let reminded = Event {
+        color_hex: Some("#ff0000".into()),
+        ..row.clone()
+    };
+    let left = |row: &Event| change.remaining(Some(row));
+    assert!(matches!(left(&renamed), Remaining::Ask(_)));
+    assert!(matches!(left(&reminded), Remaining::Send(_)));
+}
+
+/// A later edit of the series goes along with its cut.
+#[test]
+fn an_edit_behind_a_cut_keeps_it() {
+    let row = weekly(event(), Vec::new());
+    let change = edit(&row, |event| *event = cut(event));
+    let shown = change.over(&row);
+    let renamed = Event {
+        title: "Kieferorthopäde".into(),
+        ..shown.clone()
+    };
+    let both = change.joined(&row, Next::Edit(Box::new(renamed)));
+    let target = both.unwrap().target.unwrap();
+    assert!(target.truncate_tail_overrides);
+    assert_eq!(target.recurrence, shown.recurrence);
+}
+
+/// `row` with the end of its series before the week `week`, as a cut or as a plain edit.
+fn ended(row: &Event, week: i64, is_cut: bool) -> Event {
+    let end = at(28, 9) + Duration::weeks(week) - Duration::seconds(1);
+    let mut ended = row.clone();
+    ended.truncate_tail_overrides = is_cut;
+    let repeat = ended.recurrence.as_mut().unwrap();
+    repeat.rrule = format!("FREQ=WEEKLY;UNTIL={}", end.format("%Y%m%dT%H%M%SZ"));
+    ended
+}
+
+/// The series laid over a cut that waits is cut once more only where it ends earlier then.
+#[test]
+fn a_second_cut_counts_where_it_ends_earlier() {
+    let row = weekly(event(), Vec::new());
+    let first = edit(&row, |event| *event = cut(event));
+    let shown = first.over(&row);
+    assert!(shown.truncate_tail_overrides);
+    let earlier = ended(&shown, 1, true);
+    let second = edit(&shown, |event| *event = earlier.clone());
+    assert_eq!(second.fields, [EventPart::Repeat]);
+    let both = first.joined(&row, Next::Edit(Box::new(earlier.clone())));
+    assert_eq!(both.unwrap().target.unwrap(), earlier);
+    assert!(Change::edit(shown.clone(), ended(&shown, 4, true)).is_none());
+}
+
+/// Another edit of the series does not say that its cut is meant for what somebody else made
+/// of it.
+#[test]
+fn an_edit_behind_a_cut_answers_nothing() {
+    let row = weekly(event(), Vec::new());
+    let cutting = edit(&row, |event| *event = cut(event));
+    let moved = Event {
+        start: at(28, 7),
+        end: at(28, 8),
+        location: Some("Turin".into()),
+        ..row.clone()
+    };
+    assert!(matches!(cutting.remaining(Some(&moved)), Remaining::Ask(_)));
+    let renamed = Event {
+        title: "Kieferorthopäde".into(),
+        ..cutting.over(&moved)
+    };
+    let both = cutting.joined(&moved, Next::Edit(Box::new(renamed)));
+    let both = both.unwrap();
+    assert_eq!(both.fields, [EventPart::Title, EventPart::Repeat]);
+    assert!(matches!(both.remaining(Some(&moved)), Remaining::Ask(_)));
+    let shown = both.over(&moved);
+    assert_eq!(shown.title, "Kieferorthopäde");
+    assert_eq!(
+        (shown.start, &shown.location),
+        (moved.start, &moved.location)
+    );
+    // Answered it is what the cut alone would have been, and the new title.
+    let yours = both.insisted(Some(moved.clone())).unwrap();
+    let cut_alone = cutting.insisted(Some(moved.clone())).unwrap();
+    let [yours, cut_alone] = [&yours, &cut_alone].map(|change| change.over(&moved));
+    assert_eq!(yours.recurrence, cut_alone.recurrence);
+    assert_eq!(yours.start, moved.start);
+    // A cut you make of the moved series is meant for that one.
+    let again = ended(&cutting.over(&moved), 1, true);
+    let again = cutting.joined(&moved, Next::Edit(Box::new(again))).unwrap();
+    assert!(matches!(again.remaining(Some(&moved)), Remaining::Send(_)));
+}
+
+/// Nor does it where an occurrence was deleted meanwhile, or where it is the very thing
+/// somebody else changed: each is asked about once, and answered once.
+#[test]
+fn an_edit_behind_a_cut_answers_nothing_whatever_it_touches() {
+    let row = weekly(event(), Vec::new());
+    let cutting = edit(&row, |event| *event = cut(event));
+    let moved = Event {
+        start: at(28, 7),
+        end: at(28, 8),
+        ..weekly(event(), vec![at(28, 7) + Duration::days(7)])
+    };
+    let retitled = Event {
+        title: "Zahnarzt, neu".into(),
+        ..row.clone()
+    };
+    for theirs in [moved, retitled] {
+        assert!(matches!(
+            cutting.remaining(Some(&theirs)),
+            Remaining::Ask(_)
+        ));
+        let renamed = Event {
+            title: "Kieferorthopäde".into(),
+            ..cutting.over(&theirs)
+        };
+        let both = cutting.joined(&theirs, Next::Edit(Box::new(renamed)));
+        let both = both.unwrap();
+        assert_eq!(both.fields, [EventPart::Title, EventPart::Repeat]);
+        assert!(matches!(both.remaining(Some(&theirs)), Remaining::Ask(_)));
+        let yours = both.insisted(Some(theirs.clone())).unwrap();
+        assert!(matches!(yours.remaining(Some(&theirs)), Remaining::Send(_)));
+        let sent = yours.over(&theirs);
+        assert_eq!(
+            (sent.title.as_str(), sent.start),
+            ("Kieferorthopäde", theirs.start)
+        );
+        let skipped = |event: &Event| event.recurrence.clone().unwrap().exceptions;
+        assert_eq!(skipped(&sent), skipped(&theirs));
+        assert!(cut_of(&yours).is_some());
+    }
+}
+
+/// `change` with what `edit` makes of the series as it is shown over `row`.
+fn then(change: &EventChange, row: &Event, edit: impl FnOnce(&mut Event)) -> EventChange {
+    let mut target = Event {
+        truncate_tail_overrides: false,
+        ..change.over(row)
+    };
+    edit(&mut target);
+    // As it is laid over what is shown: a cut keeps its word where its end is untouched.
+    let shown = change.over(row);
+    let edit = Change::edit(Event::as_read(&shown), target).expect("something is changed");
+    let next = Next::Edit(Box::new(edit.over(&shown)));
+    change.joined(row, next).expect("something is left")
+}
+
+/// What you set back to what it was before somebody else changed it stays yours, whatever
+/// you save after that.
+#[test]
+fn what_you_set_back_behind_a_cut_stays() {
+    let row = weekly(event(), Vec::new());
+    let cutting = edit(&row, |event| *event = cut(event));
+    let theirs = Event {
+        title: "Team".into(),
+        location: Some("Turin".into()),
+        ..row.clone()
+    };
+    let back = then(&cutting, &theirs, |event| {
+        event.title.clone_from(&row.title);
+        event.location.clone_from(&row.location);
+    });
+    let again = then(&back, &theirs, |event| {
+        event.description = Some("Akte".into())
+    });
+    for change in [&back, &again] {
+        assert!(matches!(change.remaining(Some(&theirs)), Remaining::Ask(_)));
+        let yours = change.insisted(Some(theirs.clone())).unwrap();
+        let sent = yours.over(&theirs);
+        assert_eq!((&sent.title, &sent.location), (&row.title, &row.location));
+        assert!(cut_of(&yours).is_some());
+    }
+    // Your own title taken back leaves theirs.
+    let retitled = then(&cutting, &row, |event| {
+        event.title = "Kieferorthopäde".into()
+    });
+    let taken_back = then(&retitled, &theirs, |event| {
+        event.title.clone_from(&row.title)
+    });
+    assert!(!taken_back.fields.contains(&EventPart::Title));
+}
+
+/// Reminders and a colour somebody else set say nothing against the cut, though you set
+/// others now.
+#[test]
+fn other_reminders_behind_a_cut_ask_nothing() {
+    let row = weekly(event(), Vec::new());
+    let cutting = edit(&row, |event| *event = cut(event));
+    let theirs = Event {
+        color_hex: Some("#112233".into()),
+        ..row.clone()
+    };
+    let both = then(&cutting, &theirs, |event| {
+        event.color_hex = Some("#445566".into());
+    });
+    let Remaining::Send(sent) = both.remaining(Some(&theirs)) else {
+        panic!("a colour makes no other series");
+    };
+    assert_eq!(sent.color_hex.as_deref(), Some("#445566"));
+    assert!(sent.truncate_tail_overrides);
+}
+
+/// What you change of a series while its cut waits cuts nothing itself.
+#[test]
+fn an_edit_over_a_cut_is_no_cut() {
+    let row = weekly(event(), Vec::new());
+    let cutting = edit(&row, |event| *event = cut(event));
+    assert!(cut_of(&cutting).is_some());
+    let renamed = edit(&cutting.over(&row), |event| {
+        event.title = "Kieferorthopäde".into()
+    });
+    assert_eq!(renamed.fields, [EventPart::Title]);
+    assert!(cut_of(&renamed).is_none());
+    let elsewhere = Event {
+        location: Some("Turin".into()),
+        ..row
+    };
+    let Remaining::Send(sent) = renamed.remaining(Some(&elsewhere)) else {
+        panic!("nobody else renamed it");
+    };
+    assert_eq!(sent.recurrence, elsewhere.recurrence);
+    assert!(!sent.truncate_tail_overrides);
+}
+
+/// Where it ends earlier by now anyway, the cut has nothing left to delete: what else you
+/// changed goes out unasked, and the series is not made longer.
+#[test]
+fn a_cut_somebody_else_made_asks_nothing() {
+    let row = weekly(event(), Vec::new());
+    let change = edit(&row, |event| {
+        *event = cut(event);
+        event.title = "Kieferorthopäde".into();
+    });
+    let elsewhere = Event {
+        location: Some("Turin".into()),
+        ..ended(&row, 1, false)
+    };
+    let Remaining::Send(sent) = change.remaining(Some(&elsewhere)) else {
+        panic!("the series ends before your cut already");
+    };
+    assert_eq!(sent.title, "Kieferorthopäde");
+    assert_eq!(sent.recurrence, elsewhere.recurrence);
+    assert!(!sent.truncate_tail_overrides, "that end is not yours");
+}
+
+/// A cut you insist on leaves the series at the time somebody else moved it to. What takes
+/// place there from the day on that you chose goes, at whatever hour.
+#[test]
+fn a_cut_you_insist_on_keeps_the_new_time() {
+    let row = weekly(event(), Vec::new());
+    let change = edit(&row, |event| *event = cut(event));
+    let moved = [7, 15].map(|hour| Event {
+        start: at(28, hour),
+        end: at(28, hour + 1),
+        ..row.clone()
+    });
+    for moved in &moved {
+        assert!(matches!(change.remaining(Some(moved)), Remaining::Ask(_)));
+        let yours = change.insisted(Some(moved.clone())).unwrap();
+        assert_eq!(yours.fields, [EventPart::Repeat]);
+        let target = yours.target.as_ref().unwrap();
+        assert_eq!((target.start, target.end), (moved.start, moved.end));
+        let last = LastSlot::of(target).unwrap();
+        assert!(!last.is_before(moved.start + Duration::weeks(1)));
+        assert!(last.is_before(moved.start + Duration::weeks(2)));
+        let Remaining::Send(sent) = yours.remaining(Some(moved)) else {
+            panic!("you were asked");
+        };
+        assert!(sent.truncate_tail_overrides);
+        assert_eq!(sent.start, moved.start);
+        assert_eq!(yours.insisted(Some(moved.clone())).as_ref(), Some(&yours));
+    }
+    // Moved again before it went out.
+    let [early, late] = &moved;
+    let twice = change.insisted(Some(early.clone())).unwrap();
+    let twice = twice.insisted(Some(late.clone())).unwrap();
+    assert_eq!(Some(twice), change.insisted(Some(late.clone())));
+}
+
+/// Moved to another weekday, the time somebody gave it does not fit the repeat you cut:
+/// insisting, you keep the time you saw as well.
+#[test]
+fn a_cut_you_insist_on_takes_another_weekday_back() {
+    let repeats = |mut event: Event, rrule: &str| {
+        event.recurrence.as_mut().unwrap().rrule = rrule.into();
+        event
+    };
+    let row = repeats(weekly(event(), Vec::new()), "FREQ=WEEKLY;BYDAY=MO");
+    let ends = "FREQ=WEEKLY;BYDAY=MO;UNTIL=20270110T085959Z";
+    let change = edit(&row, |event| {
+        *event = repeats(event.clone(), ends);
+        event.truncate_tail_overrides = true;
+    });
+    let tuesday = Event {
+        start: at(29, 14),
+        end: at(29, 15),
+        ..repeats(row.clone(), "FREQ=WEEKLY;BYDAY=TU")
+    };
+    assert!(matches!(
+        change.remaining(Some(&tuesday)),
+        Remaining::Ask(_)
+    ));
+    let yours = change.insisted(Some(tuesday.clone())).unwrap();
+    let Remaining::Send(sent) = yours.remaining(Some(&tuesday)) else {
+        panic!("you were asked");
+    };
+    assert_eq!((sent.start, sent.end), (row.start, row.end));
+    assert_eq!(sent.recurrence.unwrap().rrule, ends);
+    assert!(sent.truncate_tail_overrides);
+}
+
+/// A cut and another time or repeat, each made over the series as it was: once one of them
+/// arrived you are asked about the other, whichever came first. The time or repeat you insist
+/// on is the whole of it, so that the series ends as it did before.
+#[test]
+fn a_cut_and_another_time_ask_after_each_other() {
+    let repeats = |mut event: Event, rrule: &str| {
+        event.recurrence.as_mut().unwrap().rrule = rrule.into();
+        event
+    };
+    let row = repeats(weekly(event(), Vec::new()), "FREQ=WEEKLY;BYDAY=MO");
+    let change = edit(&row, |event| {
+        *event = repeats(event.clone(), "FREQ=WEEKLY;BYDAY=MO;UNTIL=20270111T085959Z");
+        event.truncate_tail_overrides = true;
+    });
+    let cut = change.target.clone().unwrap();
+    for (day, hour, rrule) in [
+        (28, 7, "FREQ=WEEKLY;BYDAY=MO"),
+        (29, 9, "FREQ=WEEKLY;BYDAY=TU"),
+        (28, 9, "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO"),
+    ] {
+        let moved = edit(&row, |event| {
+            *event = repeats(event.clone(), rrule);
+            event.start = at(day, hour);
+            event.end = at(day, hour + 1);
+        });
+        let there = moved.target.clone().unwrap();
+        for (left, row) in [(&change, &there), (&moved, &cut)] {
+            assert!(matches!(left.remaining(Some(row)), Remaining::Ask(_)));
+        }
+        let yours = moved.insisted(Some(cut.clone())).unwrap();
+        let Remaining::Send(sent) = yours.remaining(Some(&cut)) else {
+            panic!("you were asked again: {rrule}");
+        };
+        assert_eq!((sent.start, sent.end), (there.start, there.end));
+        assert_eq!(sent.recurrence.unwrap().rrule, rrule);
     }
 }
 

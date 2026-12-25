@@ -243,6 +243,12 @@ pub(crate) trait Waits: KeptItem {
         Ok(true)
     }
 
+    /// Whether an edit can wait beside the change `open` of the same item. What cannot
+    /// goes out one after the other ([`Operations::send_first`]).
+    fn goes_beside(_open: &Change<Self>, _edit: (&Self, &[Self::Field])) -> bool {
+        true
+    }
+
     /// Read what `op` is made to from its provider and keep it: the whole container
     /// ([`crate::cache::reread_tasks`]), or only the item where the container is too
     /// much to read for one ([`Operation::read_with`]).
@@ -396,6 +402,11 @@ pub(crate) trait Waits: KeptItem {
     /// `op` arrived, and the change after it knows.
     fn passed(_tx: &Connection, _op: &Operation<Change<Self>>) -> DbResult<()> {
         Ok(())
+    }
+
+    /// Whether the part `part` of an item is over with it where `landed` arrived.
+    fn takes_along(landed: &Change<Self>, _part: &str) -> bool {
+        landed.target.is_none()
     }
 
     /// The changes made to the parts of `item` ([`whole_of`]).
@@ -2043,6 +2054,10 @@ fn landed<T: Waits>(
         op.rest(OperationState::Landed, now);
         op.announced = op.kind.is_of_a_turn();
         op.last_error = T::left_out(tx, &op)?.as_ref().map(kept_error);
+        let sent = op.change.as_mut().and_then(|change| change.target.as_mut());
+        if let (Some(sent), Some(answer)) = (sent, row) {
+            sent.keep_said(answer);
+        }
         journal::put(tx, &op)?;
         journal::trim_arrived(tx)?;
     } else {
@@ -2076,7 +2091,7 @@ fn others_go_on<T: Waits>(
 }
 
 /// `landed`, a change of `item`, arrived: the changes of its parts start from what those
-/// are now, and with the item they are over.
+/// are now, and those of the ones it took along are over.
 fn parts_go_on<T: Waits>(
     tx: &Connection,
     (account, list, item): (&str, &str, &str),
@@ -2085,7 +2100,7 @@ fn parts_go_on<T: Waits>(
     let mut parts = T::of_parts(tx, account, list, item)?;
     parts.retain(|part| part.state != OperationState::Landed);
     for mut part in parts {
-        if landed.target.is_none() {
+        if T::takes_along(landed, &part.item) {
             journal::remove(tx, &part.id)?;
         } else if part.state.is_open() {
             if let Some(row) = T::row(tx, account, list, &part.item)? {
@@ -2097,10 +2112,28 @@ fn parts_go_on<T: Waits>(
     Ok(())
 }
 
+/// Whether the change `one` can wait beside `other` ([`Waits::goes_beside`]).
+fn go_beside<T: Waits>(one: &Change<T>, other: &Change<T>) -> bool {
+    let target = other.target.as_ref();
+    target.is_none_or(|target| T::goes_beside(one, (target, &other.fields)))
+}
+
+/// `change` without what `new`, which cannot wait beside it, says as well.
+fn without_said<T: Waits>(change: Change<T>, new: &Change<T>) -> Option<Change<T>> {
+    let mut said = new.fields.clone();
+    said.retain(|field| {
+        let fields = vec![*field];
+        let new = new.clone();
+        go_beside(&change, &Change { fields, ..new })
+    });
+    change.less(&said)
+}
+
 /// Of the change `op`, `new` arrived and left `row` at the provider: what that says
 /// something about is over in the older ones of its item that were turned away.
 /// Something you wanted stays, where Aperio made `op` by itself, until its item is
-/// gone.
+/// gone. So does what could not wait beside the other ([`Waits::goes_beside`]): as it
+/// was made for the item before that, you are asked once it is tried anew.
 fn older_end<T: Waits>(
     tx: &Connection,
     op: &Operation<Change<T>>,
@@ -2110,18 +2143,28 @@ fn older_end<T: Waits>(
     let ops = journal::of_item::<Change<T>>(tx, &op.account, &op.list, &op.item)?;
     let older = ops.into_iter().take_while(|old| old.id != op.id);
     for mut old in older.filter(|old| old.state == OperationState::Refused) {
-        let left = match old.change.clone() {
-            _ if new.target.is_none() => None,
-            Some(change) if op.by_itself && !old.by_itself => Some(change),
-            Some(change) => change.less(&new.fields),
-            None => continue,
+        if new.target.is_none() {
+            journal::remove(tx, &old.id)?;
+            continue;
+        }
+        let Some(change) = old.change.clone() else {
+            continue;
+        };
+        let is_beside = go_beside(&change, new);
+        let left = if op.by_itself && !old.by_itself {
+            Some(change)
+        } else if is_beside {
+            change.less(&new.fields)
+        } else {
+            without_said(change, new)
+                .filter(|left| !matches!(left.remaining(row), Remaining::Nothing))
         };
         let Some(left) = left else {
             journal::remove(tx, &old.id)?;
             continue;
         };
         old.set_change(left);
-        if let Some(row) = row {
+        if let Some(row) = row.filter(|_| is_beside) {
             old.starts_after(new, row);
         }
         journal::put(tx, &old)?;

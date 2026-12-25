@@ -39,7 +39,11 @@ export function usePendingNews(): void {
         const at = parseDayKey(key);
         return at ? formatLongDate(at, i18n.language) : key;
       };
-      const said = pendingNewsSentence(await pendingNews(), { t: i18n.t, day });
+      const said = pendingNewsSentence(await pendingNews(), {
+        t: i18n.t,
+        language: i18n.language,
+        day,
+      });
       if (said != null) await sayWhole(said.text);
     };
     look.current = () => {

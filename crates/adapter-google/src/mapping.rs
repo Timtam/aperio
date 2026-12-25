@@ -196,7 +196,7 @@ pub(crate) fn wall_clock_in(tz: Zone, wall: NaiveDateTime) -> Option<DateTime<Ut
 /// adapter, so the views' local-day bucketing and the write-side round-trip
 /// line up in any timezone. A zone that skips midnight that day falls back to
 /// UTC midnight.
-fn local_midnight(day: NaiveDate) -> DateTime<Utc> {
+pub(crate) fn local_midnight(day: NaiveDate) -> DateTime<Utc> {
     let midnight = day.and_time(NaiveTime::MIN);
     Local
         .from_local_datetime(&midnight)

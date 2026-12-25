@@ -11,10 +11,11 @@ use serde::Serialize;
 use crate::attendee::same_address;
 use crate::change::{changed, is_own_name, Change, Item};
 use crate::event_diff::{
-    changed_fields, is_as_seen, no_other_repeat, still_the_one_to_delete, takes_place_alike,
-    EventField,
+    changed_fields, is_as_seen, makes_another, no_other_repeat, still_the_one_to_delete,
+    takes_place_alike, EventField,
 };
 use crate::operation::OperationKind;
+use crate::series_cut::{end_for, has_been_cut, only_ends};
 use crate::{AttendeeResponse, AttendeeStatus, Event, EventRecurrence};
 
 /// What of an event changes as one thing. It is written as its
@@ -127,7 +128,19 @@ impl EventPart {
                 to.tzid.clone_from(&from.tzid);
                 to.end_tzid.clone_from(&from.end_tzid);
             }
-            Self::Repeat => to.recurrence.clone_from(&from.recurrence),
+            Self::Repeat => {
+                let is_cut = from.truncate_tail_overrides;
+                let ends_earlier = has_been_cut(to, from);
+                // Its own end is no cut, and a provider is not to read it as one.
+                to.truncate_tail_overrides = is_cut && !ends_earlier;
+                match (&mut to.recurrence, &from.recurrence) {
+                    _ if ends_earlier => {}
+                    // A cut says nothing of the occurrences before it: one deleted
+                    // meanwhile stays deleted.
+                    (Some(to), Some(from)) if is_cut => to.rrule.clone_from(&from.rrule),
+                    (to, from) => to.clone_from(from),
+                }
+            }
             Self::Location => to.location.clone_from(&from.location),
             Self::Description => to.description.clone_from(&from.description),
             Self::Reminders => to.reminders.clone_from(&from.reminders),
@@ -183,6 +196,20 @@ impl Item for Event {
         }
     }
 
+    /// A series that ends no later than where it is to be cut needs no cut.
+    fn alike(part: EventPart, now: &Self, target: &Self) -> bool {
+        part.same(now, target) || (part == EventPart::Repeat && has_been_cut(now, target))
+    }
+
+    /// An occurrence somebody deleted is nothing a cut overrides.
+    fn is_theirs(part: EventPart, now: &Self, target: &Self, seen: &Self) -> bool {
+        let untouched = match part == EventPart::Repeat && target.truncate_tail_overrides {
+            true => !makes_another(EventField::Recurrence, now, seen),
+            false => Self::untouched(part, now, seen),
+        };
+        !Self::alike(part, now, target) && !untouched
+    }
+
     fn with(row: &Self, from: &Self, parts: &[EventPart]) -> Self {
         let mut out = row.clone();
         for part in parts {
@@ -234,7 +261,7 @@ impl Item for Event {
             return Vec::new();
         }
         let mut against = changed(now, seen);
-        against.retain(|part| !matches!(part, EventPart::Reminders | EventPart::Color));
+        against.retain(|part| !says_nothing_against(*part));
         if against.is_empty() {
             // Called off when you deleted it, it takes place after all.
             against.push(match became_a_meeting(now, seen) {
@@ -246,22 +273,77 @@ impl Item for Event {
     }
 
     /// When it takes place and how it repeats is one thing: a start somebody else
-    /// moved does not fit the repeat you chose.
+    /// moved does not fit the repeat you chose. An earlier end does, whenever it takes
+    /// place.
     fn torn(a: &Self, b: &Self, merged: &Self) -> Vec<EventPart> {
         let slot: Vec<_> = EventPart::ALL.into_iter().filter(|p| p.is_slot()).collect();
-        let as_in = |side: &Self| slot.iter().all(|part| part.same(side, merged));
-        match as_in(a) || as_in(b) {
+        let as_in = |side: &Self| slot.iter().all(|part| Self::alike(*part, merged, side));
+        match only_ends(a, b) || as_in(a) || as_in(b) {
             true => Vec::new(),
             false => slot,
         }
     }
 
     /// Somebody is invited by now, who may be mailed: you were not asked about that. Or
-    /// what you answered for takes place at another time, or not at all.
+    /// what you answered for takes place at another time, or not at all. Or a series is to
+    /// be cut that is not the one you saw: its occurrences from there on are deleted.
     fn is_doubtful(change: &EventChange, row: &Self, _merged: &Self) -> bool {
-        match change.kind() {
-            OperationKind::AnswerEvent => is_another_to_answer(row, &change.base),
-            _ => became_a_meeting(row, &change.base),
+        if change.kind() == OperationKind::AnswerEvent {
+            return is_another_to_answer(row, &change.base);
+        }
+        match cut_of(change).is_some_and(|cut| !has_been_cut(row, cut)) {
+            true => !Self::against_deletion(row, &change.base).is_empty(),
+            false => became_a_meeting(row, &change.base),
+        }
+    }
+
+    /// A cut stays one of the series you saw when you made it, whatever else you change
+    /// later: only the answer to the question says that it is meant for another one.
+    fn joined(first: &EventChange, row: &Self, base: Self, target: Self) -> Option<EventChange> {
+        // What you set back to what it was before somebody else changed it is your edit of
+        // theirs, though it is as in the copy the cut was made from.
+        let is_set_back = |part: &EventPart| {
+            let yours = first.target.as_ref();
+            *part != EventPart::Repeat && yours.is_some_and(|yours| part.same(&first.base, yours))
+        };
+        let back: Vec<_> = first.fields.iter().copied().filter(is_set_back).collect();
+        let mut joined = Change::edit(Self::with(&base, row, &back), target)?;
+        let both = cut_of(first).zip(cut_of(&joined));
+        // The deleted occurrences are the row's in an edit made of what is shown.
+        let is_same = |(a, b): &(&Event, &Event)| !makes_another(EventField::Recurrence, a, b);
+        let Some((before, now)) = both.filter(is_same) else {
+            return Some(joined);
+        };
+        // What you change now is compared with what you cut, too: somebody else's value of
+        // it, which you only replaced, does not vanish from the question.
+        let mut asked = EventPart::ALL.to_vec();
+        asked.retain(|part| !says_nothing_against(*part));
+        let base = Self::with(&joined.base, &first.base, &asked);
+        let mut rest = EventPart::ALL.to_vec();
+        rest.retain(|part| !first.fields.contains(part) && !joined.fields.contains(part));
+        let target = Self::with(now, before, &rest);
+        joined.base = base;
+        joined.target = Some(target);
+        Some(joined)
+    }
+
+    /// A series somebody moved keeps its new time, and is cut on the day you chose.
+    fn fitted(change: EventChange) -> EventChange {
+        // Where theirs does not fit your repeat, the time is yours as well.
+        let is_moved = |cut: &&Event| {
+            !change.fields.contains(&EventPart::Time) && !EventPart::Time.same(cut, &change.base)
+        };
+        let Some(cut) = cut_of(&change).filter(is_moved) else {
+            return change;
+        };
+        let end = end_for(cut, &change.base);
+        let mut target = Self::with(cut, &change.base, &[EventPart::Time]);
+        if let Some((repeat, end)) = target.recurrence.as_mut().zip(end) {
+            repeat.rrule = end;
+        }
+        Change {
+            target: Some(target),
+            ..change
         }
     }
 
@@ -282,6 +364,11 @@ impl Item for Event {
         }
         parts
     }
+}
+
+/// Whether somebody else's value of `part` makes no other event of one you delete.
+fn says_nothing_against(part: EventPart) -> bool {
+    matches!(part, EventPart::Reminders | EventPart::Color)
 }
 
 /// Your answer `status` to the invitation `shown`, which went to `me`. `None` where `me`
@@ -362,6 +449,39 @@ pub fn answer_between(row: &Event, answered: &Event) -> Option<AttendeeStatus> {
     Some(yours.status)
 }
 
+/// The series as `change` cuts it ([`Event::truncate_tail_overrides`]); `None` where it does
+/// something else. A change made over a series whose cut waits holds that word as well, and
+/// cuts nothing itself.
+pub fn cut_of(change: &EventChange) -> Option<&Event> {
+    let target = change.target.as_ref();
+    target.filter(|target| cuts((target, &change.fields)))
+}
+
+/// Whether an `edit` of these `parts` cuts the series.
+pub fn cuts((edit, parts): (&Event, &[EventPart])) -> bool {
+    edit.truncate_tail_overrides && parts.contains(&EventPart::Repeat)
+}
+
+/// Whether an edit gives an event another time or repeat, and does not only cut it.
+fn moves((edit, parts): (&Event, &[EventPart])) -> bool {
+    let is_moved = |part: &EventPart| match part {
+        EventPart::Repeat => !edit.truncate_tail_overrides,
+        _ => part.is_slot(),
+    };
+    parts.iter().any(is_moved)
+}
+
+/// Whether an `edit` of these parts can wait as one with the change `waiting`, or behind
+/// it. A cut and another time or repeat of the series cannot: what goes with the cut is
+/// said by when the series takes place, so one of them has to arrive first.
+pub fn waits_with(waiting: &EventChange, edit: (&Event, &[EventPart])) -> bool {
+    let Some(target) = &waiting.target else {
+        return true;
+    };
+    let waiting = (target, &waiting.fields[..]);
+    !(cuts(waiting) && moves(edit) || moves(waiting) && cuts(edit))
+}
+
 fn target_of_an_answer(change: &EventChange) -> Option<&Event> {
     let target = change.target.as_ref();
     target.filter(|_| change.kind() == OperationKind::AnswerEvent)
@@ -392,11 +512,12 @@ fn same_answers(a: &Event, b: &Event) -> bool {
 /// first ([`crate::operation::MailConsent`]).
 ///
 /// - A meeting invited by file does not: Aperio offers the file once it is saved.
-/// - Nor does what counts for one write only: the cut of a series, or a loss of changed
-///   occurrences you agreed to.
+/// - Nor does what counts for one write only: a loss of changed occurrences you agreed
+///   to.
 /// - Nor does another time or repeat of a series with changed or deleted occurrences,
 ///   nor how far those go along: what becomes of them only its provider knows, so
-///   Aperio could not show it.
+///   Aperio could not show it. A cut can: those behind it go, and all others stay.
+/// - Nor a cut that gives the series another time as well ([`waits_with`]).
 /// - Nor an occurrence that is to repeat, which none can.
 pub fn can_wait(row: &Event, edit: Option<(&Event, &[EventPart])>, apart: bool) -> bool {
     let Ok(occurrence) = crate::split_override_id(&row.id) else {
@@ -408,18 +529,28 @@ pub fn can_wait(row: &Event, edit: Option<(&Event, &[EventPart])>, apart: bool) 
     let Some((edit, parts)) = edit else {
         return true;
     };
-    let once = edit.truncate_tail_overrides
-        || edit.accepts_exception_loss
+    let once = edit.accepts_exception_loss
         || (edit.occurrence_shift_minutes.is_some() && keeps_occurrences(row, apart));
     let repeats = occurrence.is_some() && edit.recurrence.is_some();
     let by_file = edit.invites_by_file;
-    !once && !repeats && !by_file && !moves_kept_occurrences(row, parts, apart)
+    let does_both = cuts((edit, parts)) && moves((edit, parts));
+    let moves_kept = moves_kept_occurrences(row, (edit, parts), apart);
+    !once && !repeats && !by_file && !does_both && !moves_kept
 }
 
-/// Whether a change of these `parts` moves the series `row` away from under its
-/// changed or deleted occurrences. `apart` as for [`can_wait`].
-pub fn moves_kept_occurrences(row: &Event, parts: &[EventPart], apart: bool) -> bool {
-    keeps_occurrences(row, apart) && parts.iter().any(|part| part.is_slot())
+/// Whether an `edit` of these `parts` moves the series `row` away from under its
+/// changed or deleted occurrences. One that only ends it earlier
+/// ([`only_ends`]) moves none. `apart` as for [`can_wait`].
+pub fn moves_kept_occurrences(
+    row: &Event,
+    (edit, parts): (&Event, &[EventPart]),
+    apart: bool,
+) -> bool {
+    let moves = |part: &EventPart| match part {
+        EventPart::Repeat => !only_ends(edit, row),
+        _ => part.is_slot(),
+    };
+    keeps_occurrences(row, apart) && parts.iter().any(moves)
 }
 
 /// Whether the series `row` has changed or deleted occurrences. `apart` as for

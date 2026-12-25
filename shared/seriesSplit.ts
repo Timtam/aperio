@@ -475,13 +475,8 @@ export function planSeriesSplit<E extends SplittableEvent>(
   // nothing for is an exception of it (`deletedSlots`) — a cancelled row's
   // slot included, a changed occurrence's slot not: the new series shows that
   // occurrence at its pattern time, with the new series' content. The old
-  // series keeps its rows up to the cut. After it, a timed series loses them
-  // with the truncate (Exchange drops them itself); an all-day series on
-  // Google or CalDAV keeps them, because the adapters skip that cleanup for
-  // days, so a changed all-day occurrence after the cut shows twice — the
-  // head's row and the new series' occurrence. That was so before this rule
-  // too, and it goes with the truncate, not here: keeping the exception for
-  // it would take the changed occurrences of Exchange out of both halves.
+  // series keeps its rows up to the cut, and loses them after it with the
+  // truncate (Exchange drops them itself).
   const after = (x: number) => (master.all_day ? x >= at + slotMargin : x > at);
   const deleted = deletedSlots(master, ownRows).filter((x) => after(Date.parse(x)));
   return {
@@ -1210,7 +1205,8 @@ export type SeriesDeleteOutcome =
 /** A "delete this and all following", once it is through. */
 export interface FollowingDeleted<E> {
   outcome: SeriesDeleteOutcome;
-  /** The series as it is shown, where its deletion waits for the provider. */
+  /** The series as it is shown now: where it ends sooner, and that may still wait, or
+   *  where its deletion waits. None where it is gone. */
   shown: E | null;
   /** The deleted occurrences the cut brought back and that could not be deleted
    *  again (decision 253). */

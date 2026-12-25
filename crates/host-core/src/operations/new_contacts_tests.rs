@@ -135,6 +135,7 @@ async fn what_you_do_to_a_waiting_contact_is_done_here() {
         .await
         .unwrap();
     assert_eq!(saved.id, shown.id);
+    assert_eq!(saved.notes.as_deref(), Some("Göttingen"));
     let host = f.host();
     set_contact_photo(&host, &shown.id, Some(BOOK), picture(7))
         .await

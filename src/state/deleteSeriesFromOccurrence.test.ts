@@ -97,10 +97,13 @@ describe('deleteThisAndFuture', () => {
     const { deleteThisAndFuture } = await import('./deleteSeriesFromOccurrence');
     const cut = '2026-08-24T09:00:00.000Z';
     const outcome = await deleteThisAndFuture(occurrenceAt(cut), cut, false);
-    expect(outcome).toMatchObject({ outcome: 'truncated', shown: null });
+    expect(outcome).toMatchObject({ outcome: 'truncated', shown: { id: 'series-1' } });
     expect(calls('delete_event')).toHaveLength(0);
-    const sent = (calls('update_event')[0][1] as { event: CalendarEvent & { truncate_tail_overrides: boolean } })
-      .event;
+    const { event: sent, mayWait } = calls('update_event')[0][1] as {
+      event: CalendarEvent & { truncate_tail_overrides: boolean };
+      mayWait: boolean;
+    };
+    expect(mayWait).toBe(true);
     expect(sent.id).toBe('series-1');
     expect(sent.recurrence?.rrule).toBe('FREQ=WEEKLY;UNTIL=20260824T085959Z');
     expect(sent.truncate_tail_overrides).toBe(true);
@@ -119,6 +122,15 @@ describe('deleteThisAndFuture', () => {
 
     const whole = await deleteThisAndFuture(occurrenceAt(MASTER.start), MASTER.start, false);
     expect(whole.back).toBeUndefined();
+  });
+
+  it('hands a cut that waits to the caller, with its mark', async () => {
+    onFile.master = MASTER;
+    onFile.saved = { ...MASTER, pending: 'not_sent' };
+    const { deleteThisAndFuture } = await import('./deleteSeriesFromOccurrence');
+    const cut = '2026-08-24T09:00:00.000Z';
+    const done = await deleteThisAndFuture(occurrenceAt(cut), cut, false);
+    expect(done.shown?.pending).toBe('not_sent');
   });
 
   it('keeps the head when an earlier occurrence was changed elsewhere, not deleted', async () => {

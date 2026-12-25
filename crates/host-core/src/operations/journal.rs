@@ -49,6 +49,9 @@ pub trait Kept: Sized {
     /// When it takes place, of one occurrence of a series, as you found it.
     fn occurrence(&self) -> Option<DateTime<Utc>>;
 
+    /// The deleted occurrences its provider brought back as it arrived.
+    fn back(&self) -> Vec<DateTime<Utc>>;
+
     /// What stands in the row.
     fn written(&self) -> DbResult<Written>;
 
@@ -73,6 +76,15 @@ pub trait KeptItem: Item + Serialize + DeserializeOwned {
     fn occurrence(&self) -> Option<DateTime<Utc>> {
         None
     }
+
+    /// The deleted occurrences of this series its provider brought back
+    /// ([`Event::deletions_not_restored`]).
+    fn back(&self) -> &[DateTime<Utc>] {
+        &[]
+    }
+
+    /// Keep what `answer`, the provider's row, says of the save alone.
+    fn keep_said(&mut self, _answer: &Self) {}
 }
 
 impl KeptItem for Task {
@@ -90,6 +102,15 @@ impl KeptItem for Event {
         let slot = split_override_id(&self.id).ok()?;
         slot.map(|_| self.start)
     }
+
+    fn back(&self) -> &[DateTime<Utc>] {
+        &self.deletions_not_restored
+    }
+
+    fn keep_said(&mut self, answer: &Self) {
+        self.deletions_not_restored
+            .clone_from(&answer.deletions_not_restored);
+    }
 }
 
 impl<T: KeptItem> Kept for Change<T> {
@@ -105,6 +126,11 @@ impl<T: KeptItem> Kept for Change<T> {
 
     fn occurrence(&self) -> Option<DateTime<Utc>> {
         self.base.occurrence()
+    }
+
+    fn back(&self) -> Vec<DateTime<Utc>> {
+        let target = self.target.as_ref();
+        target.map_or_else(Vec::new, |target| target.back().to_vec())
     }
 
     fn written(&self) -> DbResult<Written> {
@@ -180,6 +206,14 @@ impl Kept for AnyChange {
             Self::Task(change) => change.occurrence(),
             Self::Contact(change) => change.occurrence(),
             Self::Event(change) => change.occurrence(),
+        }
+    }
+
+    fn back(&self) -> Vec<DateTime<Utc>> {
+        match self {
+            Self::Task(change) => change.back(),
+            Self::Contact(change) => change.back(),
+            Self::Event(change) => change.back(),
         }
     }
 

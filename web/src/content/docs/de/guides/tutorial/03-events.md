@@ -1071,6 +1071,21 @@ Termin ab, steht er nur noch in der Liste der ausstehenden Änderungen. Hat der
 Termin Teilnehmer, geht die Einladung erst mit **Jetzt senden** hinaus. Einen
 eigenen Benachrichtigungston bekommt er erst, wenn er angekommen ist.
 
+**Löschst du bei einer Serie diesen und alle folgenden**, verschwinden diese
+Termine sofort aus Kalender, Suche und Erinnerungen, auch solche, die du einzeln
+geändert hast. Verwirfst du die ausstehende Änderung, sind sie wieder da. Hat
+jemand anderes die Serie inzwischen geändert, fragt Aperio dich vorher: Was
+hinter dem neuen Ende liegt, wird beim Anbieter ja gelöscht. Hat jemand
+geändert, wie sich die Serie wiederholt, und sind einzelne Termine daraus
+geändert oder gelöscht, löscht Aperio nichts. Die Serie steht dann wieder ganz
+da, und Aperio sagt dir, dass deine Änderung nicht mehr passt.
+
+Solange dieses Löschen aussteht, kannst du an der Serie alles andere ändern.
+Nur eine neue Zeit oder Wiederholung wartet nicht daneben: Aperio schickt dann
+zuerst das Löschen los und speichert danach. Geht das gerade nicht, ändert
+sich nichts, und Aperio sagt es dir. Genauso ist es, wenn eine neue Zeit oder
+Wiederholung aussteht und du dann diesen und alle folgenden löschst.
+
 **Deine Antwort auf eine Einladung** wartet auch, als eigener Eintrag neben
 deinen anderen Änderungen an dem Termin. Weil sie an den Organisator geht, fragt
 Aperio dich hier ebenfalls, bevor es sie sendet. Antwortest du vorher noch
@@ -1081,7 +1096,7 @@ Das hier wartet nicht, sondern sagt gleich, dass es nicht ging:
 
 - eine Einladung oder ein Termin aus einer Datei;
 - ein Termin, zu dem du die Einladungen selbst verschickst;
-- **Diesen und alle folgenden** bei einer Serie;
+- eine Änderung für **Diesen und alle folgenden** bei einer Serie;
 - eine andere Zeit oder Wiederholung für eine Serie, aus der einzelne Termine
   geändert oder gelöscht sind;
 - der Wechsel eines Termins, den der Anbieter schon hat, in einen anderen

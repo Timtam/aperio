@@ -22,4 +22,9 @@ occurrence: string | null,
 /**
  * Why it is not saved, or not all of it.
  */
-reason: WriteError | null, };
+reason: WriteError | null, 
+/**
+ * The deleted occurrences of the series its provider brought back as it was
+ * saved, and that could not be deleted again.
+ */
+back: Array<string>, };

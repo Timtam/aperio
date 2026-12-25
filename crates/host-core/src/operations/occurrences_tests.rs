@@ -640,13 +640,13 @@ async fn what_arrived_is_no_change_of_the_next_save() {
 }
 
 /// Midnight of a day in August on this device.
-fn midnight(day: u32) -> DateTime<Utc> {
+pub(super) fn midnight(day: u32) -> DateTime<Utc> {
     let at = chrono::Local.with_ymd_and_hms(2026, 8, day, 0, 0, 0);
     at.unwrap().with_timezone(&Utc)
 }
 
 /// "Days", whole days from Monday the 3rd on, as `rule` says.
-fn of_days(rule: &str) -> Event {
+pub(super) fn of_days(rule: &str) -> Event {
     Event {
         all_day: true,
         start: midnight(3),

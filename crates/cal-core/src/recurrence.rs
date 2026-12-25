@@ -259,6 +259,21 @@ pub fn rrule_until_instant(rrule: &str) -> Option<chrono::DateTime<chrono::Utc>>
 mod tests {
     use super::*;
 
+    #[test]
+    fn rrule_until_instant_parses_datetime_and_date_only() {
+        use chrono::{TimeZone, Utc};
+        assert_eq!(
+            rrule_until_instant("FREQ=WEEKLY;BYDAY=MO;UNTIL=20260810T085959Z"),
+            Some(Utc.with_ymd_and_hms(2026, 8, 10, 8, 59, 59).unwrap()),
+        );
+        // Date-only (all-day series) → that day's last instant (inclusive).
+        assert_eq!(
+            rrule_until_instant("FREQ=WEEKLY;BYDAY=MO;UNTIL=20260614"),
+            Some(Utc.with_ymd_and_hms(2026, 6, 14, 23, 59, 59).unwrap()),
+        );
+        assert_eq!(rrule_until_instant("FREQ=WEEKLY;BYDAY=MO"), None);
+    }
+
     fn rule(
         frequency: RecurrenceFrequency,
         interval: u32,

@@ -231,6 +231,22 @@ pub(crate) fn drop_event(c: &Connection, account: &str, calendar: &str, id: &str
     Ok(())
 }
 
+/// The occurrences of the series `id` that keep a row of their own and `are_over` are
+/// gone with a part of the series: it says itself that it has none there.
+pub(crate) fn drop_occurrences(
+    c: &Connection,
+    account: &str,
+    calendar: &str,
+    id: &str,
+    are_over: impl Fn(&Event) -> bool,
+) -> DbResult<()> {
+    let rows = occurrences_apart(c, account, calendar, id)?;
+    for row in rows.iter().filter(|row| are_over(row)) {
+        delete(c, account, calendar, &row.id)?;
+    }
+    Ok(())
+}
+
 /// Put every event of the store as `anew` spells it in its place. `anew` is told whether an
 /// occurrence belongs to a series of whole days, as far as the store knows that. Where the
 /// store has one under that name already, that was read since and counts. The calendars,
@@ -362,7 +378,7 @@ impl CacheStore {
 
     /// The event `id` as its provider has it, and as it is shown. The provider's copy of
     /// an occurrence without a row of its own is the one its series gives, with what
-    /// waits of that.
+    /// waits of that. `None` for one that is cut off its series.
     pub(crate) fn held_and_shown(
         &self,
         account: &str,
@@ -374,6 +390,7 @@ impl CacheStore {
             let waiting = WaitingChanges::of(&tx, account, calendar)?;
             let now = |series| Ok(waiting.laid_over_one(series));
             let row = event_row(&tx, account, calendar, id, now)?;
+            let row = row.filter(|row| !waiting.is_cut_off(&event_key(&row.id)));
             Ok(row.map(|row| (row.clone(), over(&waiting, row))))
         })
     }
@@ -434,8 +451,8 @@ fn occurrences_shown(
     series: &Event,
     rows: Vec<Event>,
 ) -> Vec<Event> {
-    let laid = rows.into_iter().map(|row| waiting.laid_over_one(row));
-    let mut rows: Vec<Event> = laid.collect();
+    let stand = rows.into_iter().filter(|row| !is_cut_off(waiting, row));
+    let mut rows: Vec<Event> = stand.map(|row| waiting.laid_over_one(row)).collect();
     let known = rows.len();
     for (item, mark, slot) in waiting_of(waiting, series) {
         let is_known = |row: &Event| names_the_same(item, &row.id, series.all_day);
@@ -451,8 +468,13 @@ fn occurrences_shown(
     rows
 }
 
+/// Whether `row` is an occurrence that what waits of its series cuts off.
+fn is_cut_off(waiting: &WaitingChanges<Event>, row: &Event) -> bool {
+    waiting.is_cut_off(&event_key(&row.id))
+}
+
 /// The occurrences of `series` that say something of their changes: the key of each, what
-/// it says, and its slot.
+/// it says, and its slot. Not those that are cut off.
 fn waiting_of<'a>(
     waiting: &'a WaitingChanges<Event>,
     series: &Event,
@@ -460,6 +482,7 @@ fn waiting_of<'a>(
     let key = event_key(&series.id);
     let of_series = |item: &&str| series_of(item) == Some(key.as_str());
     let items = waiting.items().into_iter().filter(of_series);
+    let items = items.filter(|item| !waiting.is_cut_off(item));
     let marked = items.filter_map(|item| {
         let (_, slot) = cal_core::split_override_id(item).ok()??;
         Some((item, waiting.mark(item)?, slot))
@@ -509,23 +532,25 @@ fn with_mark_of_series(waiting: &WaitingChanges<Event>, event: Event) -> Event {
 }
 
 /// `event` of a calendar, its own changes laid over already, with what its series says
-/// ([`over`]).
+/// ([`over`]). `None` for an occurrence that is cut off that.
 pub(super) fn said_by_series(
     c: &Connection,
     account: &str,
     calendar: &str,
     event: Event,
-) -> DbResult<Event> {
+) -> DbResult<Option<Event>> {
     if series_of(&event.id).is_none() {
-        return Ok(event);
+        return Ok(Some(event));
     }
     let waiting = WaitingChanges::of(c, account, calendar)?;
-    Ok(with_mark_of_series(&waiting, event))
+    let event = Some(event).filter(|event| !is_cut_off(&waiting, event));
+    Ok(event.map(|event| with_mark_of_series(&waiting, event)))
 }
 
 /// `rows`, the events of a calendar that touch `range`, as they are shown. An event
 /// that a change that waits takes to another time is where you put it, and one whose row
-/// has left the store meanwhile stands as the change was made from it.
+/// has left the store meanwhile stands as the change was made from it. An occurrence that
+/// a change of its series cuts off is not among them, nor does the series have it.
 fn shown_among(
     c: &Connection,
     (account, calendar): (&str, &str),
@@ -537,13 +562,16 @@ fn shown_among(
     let mut shown = Vec::with_capacity(rows.len());
     for row in rows {
         let changed = elsewhere.remove(event_key(&row.id).as_str());
+        if is_cut_off(waiting, row) {
+            continue;
+        }
         let row = over(waiting, row.clone());
         match !changed || is_in(&row, range) {
             true => shown.push(row),
             false => shown.extend(left_empty(&row)),
         }
     }
-    for key in elsewhere {
+    for key in elsewhere.into_iter().filter(|key| !waiting.is_cut_off(key)) {
         // What was new stands under the id its provider gave it.
         if let Some(created) = waiting.stands_as(key) {
             if event_row(c, account, calendar, created, Ok)?.is_some() {

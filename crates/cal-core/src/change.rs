@@ -40,10 +40,12 @@ pub trait Item: Clone + PartialEq {
     /// Whether two copies say the same in `field`.
     fn same(field: Self::Field, a: &Self, b: &Self) -> bool;
 
-    /// Whether two copies say it in the same way, too: an edit may change no more
-    /// than the order of a list.
-    fn alike(field: Self::Field, a: &Self, b: &Self) -> bool {
-        Self::same(field, a, b)
+    /// Whether the copy `now` says in `field` already what an edit to `target` is to
+    /// make of it, and in the same way, too: an edit may change no more than the order
+    /// of a list. What `target` says may be there already without `now` being what
+    /// `target` has: a series that ends earlier has no need of a later end.
+    fn alike(field: Self::Field, now: &Self, target: &Self) -> bool {
+        Self::same(field, now, target)
     }
 
     /// Whether nobody changed `field` since the copy `seen`, given the one the
@@ -73,6 +75,13 @@ pub trait Item: Clone + PartialEq {
     /// What `change` does.
     fn kind(change: &Change<Self>) -> OperationKind;
 
+    /// Whether somebody else says something in `field` of the copy the provider has
+    /// `now`: neither what an edit is to make of it (`target`), nor what that was made
+    /// from (`seen`).
+    fn is_theirs(field: Self::Field, now: &Self, target: &Self, seen: &Self) -> bool {
+        !Self::same(field, now, target) && !Self::untouched(field, now, seen)
+    }
+
     /// What of the copy `now` speaks against deleting it, for somebody who saw
     /// `seen`.
     fn against_deletion(now: &Self, seen: &Self) -> Vec<Self::Field> {
@@ -89,6 +98,23 @@ pub trait Item: Clone + PartialEq {
     /// `merged`, though nobody else said anything in its fields.
     fn is_doubtful(_change: &Change<Self>, _row: &Self, _merged: &Self) -> bool {
         false
+    }
+
+    /// `target`, saved over `first`, which waits, as one change with it from `base`
+    /// ([`Change::joined`]).
+    fn joined(
+        _first: &Change<Self>,
+        _row: &Self,
+        base: Self,
+        target: Self,
+    ) -> Option<Change<Self>> {
+        Change::edit(base, target)
+    }
+
+    /// `change`, which counts whatever somebody else said ([`Change::insisted`]), as it
+    /// is meant for the copy it is made from now.
+    fn fitted(change: Change<Self>) -> Change<Self> {
+        change
     }
 
     /// `row` as what `change` is made from, where it is made anew from that.
@@ -203,7 +229,7 @@ impl<T: Item> Change<T> {
     pub fn edit(base: T, target: T) -> Option<Self> {
         let fields = T::FIELDS.iter().copied();
         let fields: Vec<_> = fields
-            .filter(|field| !T::alike(*field, &target, &base))
+            .filter(|field| !T::alike(*field, &base, &target))
             .collect();
         (!fields.is_empty()).then_some(Self {
             base,
@@ -322,7 +348,7 @@ impl<T: Item> Change<T> {
         }
         let base = T::with(row, &self.base, &self.fields);
         match next {
-            Next::Edit(target) => Self::edit(base, *target),
+            Next::Edit(target) => T::joined(self, row, base, *target),
             Next::Own(own) => Some(own.made_from(base)).filter(Self::changes_something),
             Next::Delete => Some(Self::deletion(base)),
         }
@@ -332,7 +358,7 @@ impl<T: Item> Change<T> {
     pub fn changes_something(&self) -> bool {
         self.target.as_ref().is_none_or(|target| {
             let mut fields = self.fields.iter();
-            self.kind().creates() || fields.any(|field| !T::alike(*field, target, &self.base))
+            self.kind().creates() || fields.any(|field| !T::alike(*field, &self.base, target))
         })
     }
 
@@ -448,9 +474,7 @@ impl<T: Item> Change<T> {
         {
             return Remaining::Nothing;
         }
-        let theirs = |field: &T::Field| {
-            !T::same(*field, row, target) && !T::untouched(*field, row, &self.base)
-        };
+        let theirs = |field: &T::Field| T::is_theirs(*field, row, target, &self.base);
         let theirs: Vec<_> = self.fields.iter().copied().filter(theirs).collect();
         if !theirs.is_empty() {
             return Remaining::Ask(theirs);
@@ -482,6 +506,6 @@ impl<T: Item> Change<T> {
             let yours = |field: &T::Field| change.fields.contains(field) || torn.contains(field);
             change.fields = T::FIELDS.iter().copied().filter(yours).collect();
         }
-        Some(change)
+        Some(T::fitted(change))
     }
 }

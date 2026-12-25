@@ -9,7 +9,8 @@ export type PendingEdit<T, F> = { before: T,
  */
 after: T | null, 
 /**
- * What you changed; empty for a deletion.
+ * What you changed, and for a change you decide about what else becomes as `after`
+ * has it once you insist; empty for a deletion.
  */
 fields: Array<F>, 
 /**

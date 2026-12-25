@@ -367,20 +367,41 @@ pub fn until_through(
     if let Some(at) = last_instant.filter(|at| reads_at(*at)) {
         return at;
     }
-    // A change that skips the day's end pushes an occurrence of `day` set
-    // after the change past the day's last instant: the `UNTIL` reaches it
-    // where it stands.
-    let pushed = crate::rrule_parts::parse_parts(rrule)
-        .ok()
-        .and_then(|(_, parts)| crate::series_end::rule_times(&parts, zone.wall(start).time()))
-        .and_then(|times| {
-            times
-                .into_iter()
-                .filter_map(|time| zone.to_utc(day.and_time(time), WallPolicy::Rfc5545))
-                .max()
-        })
+    let pushed = last_start_on(day, rrule, start, zone)
         .filter(|at| last_instant.is_some_and(|last| *at > last) && reads_at(*at));
     pushed.or(last_instant).unwrap_or(marker)
+}
+
+/// The instant a rule gives its last occurrence of `day`. A change that skips the day's
+/// end pushes one set after the change past the day's last instant.
+fn last_start_on(
+    day: NaiveDate,
+    rrule: &str,
+    start: DateTime<Utc>,
+    zone: Zone,
+) -> Option<DateTime<Utc>> {
+    let (_, parts) = crate::rrule_parts::parse_parts(rrule).ok()?;
+    let times = crate::series_end::rule_times(&parts, zone.wall(start).time())?;
+    let times = times.into_iter();
+    times
+        .filter_map(|time| zone.to_utc(day.and_time(time), WallPolicy::Rfc5545))
+        .max()
+}
+
+/// The `UNTIL` that cuts a timed series after `day`, on the clock it repeats on. A cut is
+/// read as the instant it says ([`crate::written_end_day`]), so it never is the end of a
+/// UTC day that [`until_through`] gives ([`crate::cut_before`]).
+pub(crate) fn cut_through(
+    day: NaiveDate,
+    rrule: &str,
+    start: DateTime<Utc>,
+    tzid: Option<&str>,
+) -> Option<DateTime<Utc>> {
+    let (zone, _) = clock_of(tzid);
+    let last = last_at_or_before(zone, day.and_hms_opt(23, 59, 59)?)?;
+    let pushed = last_start_on(day, rrule, start, zone).filter(|at| *at > last);
+    let after = pushed.unwrap_or(last) + chrono::Duration::seconds(1);
+    Some(crate::cut_before(after, rrule))
 }
 
 /// The last instant a series' stored `UNTIL` lets an occurrence start at,

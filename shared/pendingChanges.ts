@@ -9,6 +9,7 @@
 import { channelLabelText, toContactValues } from './contactChannels';
 import { localDateKey } from './dateKey';
 import { eventWriteFailureReason } from './eventWriteError';
+import { deletionsNotRestoredSentence } from './exceptionsLoss';
 import { weekdayName } from './intlNames';
 import { joinNames } from './listWords';
 import { daysCoveredKeys } from './multiDay';
@@ -763,7 +764,10 @@ function daysOf({ after }: PendingEdit<Task, TaskField>, words: PendingWords): s
   });
 }
 
-/** `here`: you changed the part; `there`: somebody else did. */
+/**
+ * `here`: you changed the part, or it becomes as `after` has it once you insist;
+ * `there`: somebody else changed it.
+ */
 function partSentence<T, F, P>(
   part: P,
   { before, after, theirs }: PendingEdit<T, F>,
@@ -782,6 +786,9 @@ function partSentence<T, F, P>(
       : t('pendingChanges.changed.thereFrom', { label, from, now });
   }
   const to = telling.text(part, after, words);
+  if (there && to != null && now != null && from === to && now !== to) {
+    return t('pendingChanges.changed.undone', { label, to, now });
+  }
   // Two values may read the same here and still not be.
   if (from == null || to == null || now == null || from === to || (there && now === from)) {
     return t(`pendingChanges.changed.${there ? 'hereAndThere' : 'here'}`, { label: name });
@@ -854,13 +861,16 @@ const NEWS = ['question', 'refused', 'given_up', 'landed'] as const;
  */
 export function pendingNewsSentence(
   news: readonly PendingNews[],
-  words: Pick<PendingWords, 't' | 'day'>,
+  words: Pick<PendingWords, 't' | 'language' | 'day'>,
 ): { text: string; urgent: boolean } | null {
-  const { t } = words;
+  const { t, language } = words;
   const bare = news.filter((change) => change.state === 'landed' && lacksItsPhoto(change));
+  // Of a series whose provider brought deleted occurrences back, a sentence of its own
+  // names them.
+  const holed = news.filter((change) => change.back.length > 0);
   const said = NEWS.flatMap((state) => {
     const [first, ...more] = news.filter(
-      (change) => change.state === state && !bare.includes(change),
+      (change) => change.state === state && !bare.includes(change) && !holed.includes(change),
     );
     if (first == null) return [];
     const key = `pendingChanges.news.${state}`;
@@ -883,6 +893,9 @@ export function pendingNewsSentence(
       t,
     );
     said.push(t('pendingChanges.news.landed.withoutPhoto', { count: bare.length, names }));
+  }
+  for (const change of holed) {
+    said.push(deletionsNotRestoredSentence(change.back, change.title, language, t) ?? '');
   }
   if (said.length === 0) return null;
   const urgent = news.some((change) => change.state !== 'landed');
