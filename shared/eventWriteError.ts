@@ -475,10 +475,9 @@ export function afterLanded(err: unknown, step: string): CodedError {
  * {@link failureOfWrites} say it under this step instead, keeping its cause.
  * A `cascade` carries the checked task's own failure too, first: wrapped, it
  * names this step as well, so `writeStatusLanded` is read on an item's own
- * error before it is wrapped, as both check-off paths do. The core's own
- * `Error::after_landed` never wraps another item's save, so it keeps a
- * leftover's step; the door says it under this step where it is told the step
- * carries other items' writes (`others`).
+ * error before it is wrapped, as both check-off paths do. The core says it so
+ * where it is told the step carries other items' writes (`others`,
+ * `Error::after_others_landed`).
  */
 const OTHER_ITEMS_STEPS = new Set(['cascade', 'subtasks', 'batch', 'undo']);
 

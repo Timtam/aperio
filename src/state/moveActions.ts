@@ -38,8 +38,6 @@ import {
   shiftSeriesRule,
   writeWithoutWaiting,
   zonesWrittenInto,
-  type FamilyTarget,
-  moveFamily,
 } from '@aperio/shared';
 
 import {
@@ -51,8 +49,7 @@ import {
   updateEvent as apiUpdateEvent,
   updateTask,
 } from '../api/client';
-import type { CalendarEvent, Task, TaskList } from '../api/types';
-import { shownFamily } from './familyRows';
+import type { CalendarEvent, Task } from '../api/types';
 
 // ── Drag-and-drop payloads ──────────────────────────────────────────────
 //
@@ -65,32 +62,19 @@ import { shownFamily } from './familyRows';
 export const TASK_DND_TYPE = 'application/aperio-task';
 export const EVENT_DND_TYPE = 'application/aperio-event';
 
-export interface TaskDragPayload {
-  task: Task;
-  /** All its subtasks, however deep: a drop on another list takes them along. */
-  family: Task[];
-}
-
-/** Arm a task drag with its family, which is among the tasks `shown` of `lists`.
- *  Also sets the legacy `text/aperio-task` id used by the week planner's day-drop
- *  (schedule-by-drop). */
-export function setTaskDrag(
-  dt: DataTransfer,
-  task: Task,
-  shown: readonly Task[],
-  lists: Iterable<TaskList>,
-): void {
-  const payload: TaskDragPayload = { task, family: shownFamily(task, shown, lists) };
-  dt.setData(TASK_DND_TYPE, JSON.stringify(payload));
+/** Arm a task drag. Also sets the legacy `text/aperio-task` id used by the week
+ *  planner's day-drop target. */
+export function setTaskDrag(dt: DataTransfer, task: Task): void {
+  dt.setData(TASK_DND_TYPE, JSON.stringify(task));
   dt.setData('text/aperio-task', task.id);
   dt.effectAllowed = 'move';
 }
 
-export function readTaskDrag(dt: DataTransfer): TaskDragPayload | null {
+export function readTaskDrag(dt: DataTransfer): Task | null {
   const raw = dt.getData(TASK_DND_TYPE);
   if (!raw) return null;
   try {
-    return JSON.parse(raw) as TaskDragPayload;
+    return JSON.parse(raw) as Task;
   } catch {
     return null;
   }
@@ -123,18 +107,6 @@ export async function moveTaskToSection(
   sectionId: string | null,
 ): Promise<Task> {
   return updateTask({ ...task, section_id: sectionId }, { before: task, mayWait: true });
-}
-
-/**
- * Move a task with its whole family (`descendantsOf`) to a different **list**:
- * the desktop's saves for `moveFamily`.
- */
-export function moveTaskToList(
-  task: Task,
-  family: readonly Task[],
-  target: FamilyTarget,
-): Promise<Task[]> {
-  return moveFamily(task, family, target, updateTask);
 }
 
 /**

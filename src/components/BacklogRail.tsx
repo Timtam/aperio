@@ -344,9 +344,8 @@ export function BacklogRail() {
 
   const dropToBacklog = async (e: React.DragEvent) => {
     e.preventDefault();
-    const payload = readTaskDrag(e.dataTransfer);
-    if (!payload) return;
-    const { task } = payload;
+    const task = readTaskDrag(e.dataTransfer);
+    if (!task) return;
     if (!task.scheduled_date && !task.deadline_date) return; // already backlog
     try {
       const saved = await moveTaskToBacklog(task);
@@ -659,9 +658,7 @@ export function BacklogList({
             : undefined
         }
         draggable
-        onDragStart={(e) =>
-          setTaskDrag(e.dataTransfer, task, tasks, taskListById.values())
-        }
+        onDragStart={(e) => setTaskDrag(e.dataTransfer, task)}
         onClick={() => setActiveIndex(i)}
         onDoubleClick={() => {
           setActiveIndex(i);

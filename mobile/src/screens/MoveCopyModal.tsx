@@ -2,18 +2,19 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   eventMoveQuestion,
   eventWriteLeftover,
+  familyCopiedSentence,
+  familyMovedSentence,
+  familyTimeLossQuestion,
   intoCalendarFailureText,
   intoCalendarRefusalText,
   invitationMoveQuestion,
   movedSentence,
-  movedThenFailedSentence,
   type PreparedAnew,
   readErrorMessage,
   eventWriteErrorMessage,
   SeriesNotLoadedError,
-  taskTimeLossQuestion,
+  tasksThere,
   writeErrorMessage,
-  descendantsOf,
 } from '@aperio/shared';
 import { useTranslation } from 'react-i18next';
 import {
@@ -30,9 +31,11 @@ import { isSeriesOccurrence, selectableTaskLists } from '@aperio/shared';
 
 import { Calendar, listCalendars, type CalendarEvent } from '../api/calendar';
 import {
+  copyTask,
   createSection,
   getTaskById,
-  getTasks,
+  moveFamily,
+  taskFamily,
 } from '../api/client';
 import { CloseOnlyNotice } from '../components/CloseOnlyNotice';
 import { FormScrollView } from '../components/FormScrollView';
@@ -41,7 +44,6 @@ import { SegmentedSelect } from '../components/SegmentedSelect';
 import { useCancelHeader } from '../components/useCancelHeader';
 import {
   moveOrCopyEvent,
-  moveOrCopyTask,
   prepareWrite,
   type MoveCopyMode,
   type MoveCopyScope,
@@ -83,7 +85,8 @@ export default function MoveCopyModal({
   const showHiddenTaskListTargets = useShowHiddenTaskListTargets();
 
   const [task, setTask] = useState<Task | null>(null);
-  const [family, setFamily] = useState<Task[]>([]);
+  /** How many go along, for the line that says so. */
+  const [subtasks, setSubtasks] = useState(0);
   const [calendars, setCalendars] = useState<Calendar[]>([]);
   const [chosenMode, setMode] = useState<MoveCopyMode>('move');
   const [scope, setScope] = useState<MoveCopyScope>('occurrence');
@@ -124,17 +127,14 @@ export default function MoveCopyModal({
   const isRecurringOccurrence =
     params.kind === 'event' && isSeriesOccurrence(params.event);
 
-  // Load: a task is re-fetched by id (+ its family); event surfaces just
+  // Load: a task is re-fetched by id (+ how many subtasks it has); event surfaces just
   // need the calendar list (the event itself rode in via params).
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       try {
         if (params.kind === 'task') {
-          const [loaded, siblings] = await Promise.all([
-            getTaskById(params.taskId, params.listId),
-            getTasks(params.listId),
-          ]);
+          const loaded = await getTaskById(params.taskId, params.listId);
           if (cancelled) return;
           if (loaded == null) {
             setError(t('mobile.taskMissing'));
@@ -142,7 +142,9 @@ export default function MoveCopyModal({
             return;
           }
           setTask(loaded);
-          setFamily(descendantsOf(params.taskId, siblings));
+          // The move reads them itself, and says what fails.
+          const family = await taskFamily(loaded).catch(() => []);
+          if (!cancelled) setSubtasks(family.length);
         } else {
           const cals = await listCalendars();
           if (!cancelled) setCalendars(cals);
@@ -413,28 +415,43 @@ export default function MoveCopyModal({
     // Mirrors the desktop.
     if (!withoutTimes && params.kind === 'task' && task != null) {
       const list = taskLists.find((l) => l.id === targetContainerId);
-      const ask = taskTimeLossQuestion(
-        {
-          storable: canSetTaskTime(list),
-          listName: list?.name ?? '',
-          task,
-          moved: family,
-          action: mode,
-        },
-        t,
-      );
-      if (ask) {
-        asking.current = true;
-        const yes = await askNative(ask, t('dialogs.confirm.cancel'));
-        asking.current = false;
-        if (yes) await submit(null, true);
+      asking.current = true;
+      try {
+        const ask = await familyTimeLossQuestion(
+          {
+            storable: canSetTaskTime(list),
+            listName: list?.name ?? '',
+            task,
+            action: mode,
+          },
+          () => taskFamily(task),
+          t,
+        );
+        if (ask) {
+          const yes = await askNative(ask, t('dialogs.confirm.cancel'));
+          asking.current = false;
+          if (yes) await submit(null, true);
+          return;
+        }
+      } catch (err) {
+        const message = writeErrorMessage(err, t);
+        setError(message);
+        AccessibilityInfo.announceForAccessibility(t('mobile.error', { message }));
         return;
+      } finally {
+        asking.current = false;
       }
     }
     setSubmitting(true);
     try {
+      const nameOf = (id: string) =>
+        (params.kind === 'event' ? calendars : taskLists).find((c) => c.id === id)?.name;
       // As on the desktop: some of them may wait in the place they went to.
       let moved: (Task | CalendarEvent)[] = [];
+      // What must be read: an original that is still there (277), a copy that
+      // stands without a part, a stop at a subtask. Said, and only closed —
+      // moving it again would make a second copy.
+      let more: string | null = null;
       if (params.kind === 'event') {
         const row = await moveOrCopyEvent(params.event, targetContainerId, mode, scope, {
           wait: stepWriteWait,
@@ -443,31 +460,24 @@ export default function MoveCopyModal({
           prepared: prepared ?? undefined,
         });
         moved = [row];
+        more = movedSentence(moved, nameOf, t);
       } else if (task != null) {
-        moved = await moveOrCopyTask(
+        const family = {
           task,
-          family,
-          {
-            listId: targetContainerId,
-            sectionId: sectionsEnabled ? targetSectionId || null : null,
-            withoutTimes,
+          target: {
+            list_id: targetContainerId,
+            section_id: sectionsEnabled ? targetSectionId || null : null,
+            without_times: withoutTimes,
           },
-          mode,
-        );
+        };
+        const moves = mode === 'move';
+        const there = moves ? await moveFamily(family) : await copyTask(family);
+        moved = tasksThere(there);
+        more = moves ? familyMovedSentence(there, nameOf, t) : familyCopiedSentence(there, t);
       }
       invalidateData();
-      // An original that is still there (277): said, and
-      // only closed — moving it again would make a second copy.
-      // A moved task whose copy stands without its people or section says so
-      // too.
-      const kept = movedSentence(
-        moved,
-        (id) =>
-          (params.kind === 'event' ? calendars : taskLists).find((c) => c.id === id)?.name,
-        t,
-      );
-      if (kept != null) {
-        showNotice(kept);
+      if (more != null) {
+        showNotice(await withWaiting(more, moved, t));
         return;
       }
       const said = t(mode === 'move' ? 'dialogs.moveCopy.moved' : 'dialogs.moveCopy.copied', {
@@ -489,17 +499,10 @@ export default function MoveCopyModal({
       const message =
         err instanceof SeriesNotLoadedError
           ? t('dialogs.event.seriesLoadFailed', { title: itemTitle })
-          : // In words, a provider's refusal included, as on the desktop. A
-            // task move that failed at a subtask says first what its rows
-            // that came back need said.
+          : // In words, a provider's refusal included, as on the desktop.
             params.kind === 'event'
             ? eventWriteErrorMessage(err, t)
-            : movedThenFailedSentence(
-                err,
-                writeErrorMessage(err, t),
-                (id) => taskLists.find((c) => c.id === id)?.name,
-                t,
-              );
+            : writeErrorMessage(err, t);
       // Something stands — a new series (210), a task without one of its
       // steps (273): said in place of the form and only closed.
       if (eventWriteLeftover(err)) {
@@ -519,7 +522,6 @@ export default function MoveCopyModal({
     initialContainerId,
     params,
     task,
-    family,
     itemTitle,
     invalidateData,
     navigation,
@@ -675,9 +677,9 @@ export default function MoveCopyModal({
         </Text>
       )}
 
-      {params.kind === 'task' && family.length > 0 && (
+      {params.kind === 'task' && subtasks > 0 && (
         <Text style={styles.hint} accessibilityRole="text">
-          {t('dialogs.moveCopy.subtasksIncluded', { count: family.length })}
+          {t('dialogs.moveCopy.subtasksIncluded', { count: subtasks })}
         </Text>
       )}
 

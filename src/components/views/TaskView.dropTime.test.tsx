@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
 
 import type { Task, TaskList } from '../../api/types';
+import { familyMoved, moveAsked } from '../../testing/taskFamily';
 
 /**
  * A task with a time dropped on a section of another list that keeps whole
@@ -13,9 +14,9 @@ import type { Task, TaskList } from '../../api/types';
 
 const invokeMock = vi.hoisted(() =>
   vi.fn((command: string, payload?: unknown) =>
-    command === 'update_task'
-      ? Promise.resolve((payload as { task: Record<string, unknown> }).task)
-      : Promise.resolve(null),
+    command === 'move_family'
+      ? Promise.resolve(familyMoved(payload))
+      : Promise.resolve(command === 'task_family' ? [] : null),
   ),
 );
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
@@ -113,7 +114,7 @@ afterEach(() => {
   localStorage.removeItem('aperio.tasks.groupBy');
 });
 
-const moves = () => invokeMock.mock.calls.filter(([command]) => command === 'update_task');
+const moves = () => invokeMock.mock.calls.filter(([command]) => command === 'move_family');
 
 async function dropOnLater() {
   const { TaskView } = await import('./TaskView');
@@ -121,7 +122,7 @@ async function dropOnLater() {
   // The section's own row: the one its label sits in, which takes the drop.
   const header = (await screen.findByText(/^Später/)).parentElement;
   expect(header).toBeTruthy();
-  const payload = JSON.stringify({ task: TIMED, family: [] });
+  const payload = JSON.stringify(TIMED);
   const dataTransfer = {
     types: ['application/aperio-task'],
     getData: (type: string) => (type === 'application/aperio-task' ? payload : ''),
@@ -148,9 +149,8 @@ describe('TaskView → dropping a task with a time on another list’s section',
     const question = await dropOnLater();
     fireEvent.click(within(question).getByRole('button', { name: 'Ohne Uhrzeit verschieben' }));
     await waitFor(() => expect(moves()).toHaveLength(1));
-    const sent = (moves()[0][1] as { task: Record<string, unknown> }).task;
-    expect(sent.list_id).toBe('L2');
-    expect(sent.section_id).toBe('S2');
-    expect(sent.scheduled_time).toBeNull();
+    const { task: moved, target } = moveAsked(moves()[0][1]);
+    expect(moved.id).toBe('t-1');
+    expect(target).toEqual({ list_id: 'L2', section_id: 'S2', without_times: true });
   });
 });

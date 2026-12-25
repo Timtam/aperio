@@ -1,210 +1,80 @@
 // A task goes to another list with its whole family (E13 of
 // `DESIGN-write-operations.md`): its subtasks, theirs, and so on. Moved or
 // copied, dragged or saved in the editor, on the desktop and on the phone, it
-// is this one way.
+// is one request to the core (`host_core::task_family`).
 
-import { assigneesAfterMove } from './assigneePool';
-import { writeAfterLanded } from './eventWriteError';
-import { stoppedFamily, withMovedRows } from './movedOriginals';
-import { idNow } from './ownNames';
-import { isLeaving, type TaskSave } from './taskSave';
-import { WITHOUT_TIMES } from './taskTimeLoss';
+import { writeErrorMessage } from './errors';
+import type { FamilyThere } from './generated/FamilyThere';
+import { moveStoppedSentence, movedSentence } from './movedOriginals';
+import { goesBy } from './ownNames';
 import type { Task } from './types';
 
-/** Every subtask of `taskId` in `all`, however deep, each after its parent. Not
- *  one on its way out, nor what is below it: taken along it would stay. */
-export function descendantsOf(taskId: string, all: readonly Task[]): Task[] {
-  const out: Task[] = [];
-  const root = idNow(taskId, all);
-  const stack: string[] = [root];
-  // Every task once at most: a provider may deliver a circle of parents.
-  const seen = new Set<string>([root]);
-  for (let id = stack.pop(); id != null; id = stack.pop()) {
-    for (const task of all) {
-      if (task.parent_id === id && !seen.has(task.id) && !isLeaving(task)) {
-        seen.add(task.id);
-        out.push(task);
-        stack.push(task.id);
-      }
-    }
-  }
-  return out;
-}
+export type { FamilyRow } from './generated/FamilyRow';
+export type { FamilyStopped } from './generated/FamilyStopped';
+export type { FamilyThere } from './generated/FamilyThere';
+
+type Translate = (key: string, values?: Record<string, unknown>) => string;
 
 /** Where a family goes. */
 export interface FamilyTarget {
-  listId: string;
+  list_id: string;
   /** Where inside the list all of it lands, or `null` for no section. The
    *  section a task has now means something only in the list it leaves, so
    *  whoever has none in mind says so. */
-  sectionId: string | null;
+  section_id: string | null;
   /** Written without times, as the person answered "Ohne Uhrzeit …" for a list
    *  that keeps whole days (`taskTimeLossQuestion`). */
-  withoutTimes?: boolean;
+  without_times?: boolean;
 }
 
-/** How far a move came: the rows that came back, the task first, and the
- *  subtasks still to go. */
+/** A task to move with its family. */
 export interface FamilyMove {
-  moved: Task[];
-  left: Task[];
+  /** As the surface showed it, in the list it leaves. */
+  task: Task;
+  target: FamilyTarget;
+  /** What an editor made of it, already in the target. */
+  edited?: Task;
 }
 
-/** `task` as it stands in the target. */
-function inTarget(task: Task, { listId, sectionId, withoutTimes }: FamilyTarget): Task {
-  return {
-    ...task,
-    list_id: listId,
-    section_id: sectionId,
-    // The people of the list it leaves are not the target's.
-    assignees: assigneesAfterMove(task, listId),
-    ...(withoutTimes ? WITHOUT_TIMES : {}),
-  };
+/** A task to copy. */
+export interface TaskToCopy {
+  task: Task;
+  /** Where its copy goes, with a copy of every subtask below it. Without one:
+   *  beside it, on its own. */
+  target?: FamilyTarget;
 }
 
-/**
- * Have the subtasks `family` ({@link descendantsOf}) of the task `rootId`
- * follow it to `target`. It moved already, and its row is the first of
- * `going.moved`; what follows is noted there, for what a move says that stops
- * part way.
- *
- * A move to or from a provider gives each copy a new id: every subtask goes
- * under its parent's new one. The rows by the ids the tasks had before.
- */
-export async function moveDescendants(
-  rootId: string,
-  family: readonly Task[],
-  target: FamilyTarget,
-  save: (task: Task, how: TaskSave) => Promise<Task>,
-  going: FamilyMove,
-): Promise<Map<string, Task>> {
-  const rows = new Map<string, Task>();
-  const root = going.moved[0].id;
-  const parents = new Map([[rootId, root]]);
-  going.left = [...family];
-  for (const task of family) {
-    const parent = task.parent_id;
-    // The task itself moved: a subtask's failure never reads as "nothing was
-    // changed" (decision 277).
-    const row = await writeAfterLanded('subtasks', () =>
-      save(
-        {
-          ...inTarget(task, target),
-          parent_id: (parent != null && parents.get(parent)) || root,
-        },
-        { before: task, previousListId: task.list_id },
-      ),
-    );
-    going.moved.push(row);
-    going.left.shift();
-    rows.set(task.id, row);
-    parents.set(task.id, row.id);
-  }
-  return rows;
+/** The tasks that stand in the target, or wait to: the task itself first. */
+export function tasksThere({ rows }: FamilyThere): Task[] {
+  return rows.map((row) => row.task);
+}
+
+/** `rows` with the `family` as it was read after them: a subtask may be in another
+ *  list than the ones `rows` were read from, or have its provider's id by now. */
+export function withFamily(rows: readonly Task[], family: readonly Task[]): Task[] {
+  const apart = rows.filter((row) => !family.some((task) => goesBy(task, row.id)));
+  return [...apart, ...family];
 }
 
 /**
- * Move `task` with its subtasks `family` ({@link descendantsOf}) to another
- * list. Each save names the list it leaves: the same store updates the row, any
- * other writes it anew there and deletes the original.
- *
- * The rows as the host returned them, the task first: one whose original a busy
- * provider kept carries `original_left_in` (decision 277), for the surface to
- * say. A move that stops at a subtask rejects with the rows that came back and
- * the subtasks that did not go (`withMovedRows`).
+ * What the move of a family says beyond "moved", or `null`: an original that
+ * stayed, a copy that stands without a part, and a move that stopped at a
+ * subtask.
  */
-export async function moveFamily(
-  task: Task,
-  family: readonly Task[],
-  target: FamilyTarget,
-  save: (task: Task, how: TaskSave) => Promise<Task>,
-): Promise<Task[]> {
-  const root = await save(inTarget(task, target), {
-    before: task,
-    previousListId: task.list_id,
-  });
-  const going: FamilyMove = { moved: [root], left: [] };
-  try {
-    await moveDescendants(task.id, family, target, save, going);
-  } catch (err) {
-    const stopped = stoppedFamily(going.left, task.id, false);
-    throw withMovedRows(err as object, going.moved, stopped);
-  }
-  return going.moved;
+export function familyMovedSentence(
+  there: FamilyThere,
+  containerName: (id: string) => string | undefined,
+  t: Translate,
+): string | null {
+  const rows = tasksThere(there);
+  const { stopped } = there;
+  if (stopped == null) return movedSentence(rows, containerName, t);
+  const failure = writeErrorMessage(stopped.failure, t);
+  return moveStoppedSentence(rows, stopped.failure, failure, containerName, t, stopped);
 }
 
-/** What a new task starts with that is a copy of another. */
-export type TaskCopy = Pick<
-  Task,
-  | 'list_id'
-  | 'title'
-  | 'description'
-  | 'status'
-  | 'priority'
-  | 'effort'
-  | 'scheduled_date'
-  | 'scheduled_time'
-  | 'scheduled_end_time'
-  | 'deadline_date'
-  | 'deadline_time'
-  | 'deadline_reminder_days'
-  | 'recurrence'
-  | 'parent_id'
-  | 'section_id'
-  | 'color_label'
-  | 'reminders'
-  | 'assignees'
-  | 'sound'
->;
-
-/** A copy of `task`, as it stands, with `changed` instead. */
-export function taskCopy(task: Task, changed: Partial<TaskCopy> = {}): TaskCopy {
-  return {
-    list_id: task.list_id,
-    title: task.title,
-    description: task.description,
-    status: task.status,
-    priority: task.priority,
-    effort: task.effort,
-    scheduled_date: task.scheduled_date,
-    scheduled_time: task.scheduled_time,
-    scheduled_end_time: task.scheduled_end_time,
-    deadline_date: task.deadline_date,
-    deadline_time: task.deadline_time,
-    deadline_reminder_days: task.deadline_reminder_days,
-    recurrence: task.recurrence,
-    parent_id: task.parent_id,
-    section_id: task.section_id,
-    color_label: task.color_label,
-    reminders: task.reminders,
-    assignees: task.assignees,
-    sound: task.sound,
-    ...changed,
-  };
-}
-
-/**
- * Copy `task` with its subtasks `family` ({@link descendantsOf}) into another
- * list. The originals stay as they are. A copy starts with nobody assigned: the
- * list has other members.
- */
-export async function copyFamily(
-  task: Task,
-  family: readonly Task[],
-  target: FamilyTarget,
-  create: (copy: TaskCopy) => Promise<Task>,
-): Promise<void> {
-  const copy = (original: Task, parent_id: string | null) =>
-    create(taskCopy(inTarget(original, target), { parent_id, assignees: [] }));
-  const root = await copy(task, null);
-  const parents = new Map([[task.id, root.id]]);
-  // The copy of the task itself stands: a subtask's failure never reads as
-  // "nothing was changed" (decision 277).
-  await writeAfterLanded('subtasks', async () => {
-    for (const subtask of family) {
-      const parent = subtask.parent_id;
-      const row = await copy(subtask, (parent != null && parents.get(parent)) || root.id);
-      parents.set(subtask.id, row.id);
-    }
-  });
+/** What the copy of a family says beyond "copied", or `null`: that it stopped
+ *  at a subtask. */
+export function familyCopiedSentence({ stopped }: FamilyThere, t: Translate): string | null {
+  return stopped && writeErrorMessage(stopped.failure, t);
 }

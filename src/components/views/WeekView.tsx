@@ -867,8 +867,8 @@ export function WeekView() {
   // only there).
   const dropTaskAtTime = useCallback(
     (e: React.DragEvent<HTMLElement>, dayKey: string) => {
-      const payload = readTaskDrag(e.dataTransfer);
-      if (!payload) return; // event drag → bubble on to the cell handler
+      const dragged = readTaskDrag(e.dataTransfer);
+      if (!dragged) return; // event drag → bubble on to the cell handler
       e.preventDefault();
       e.stopPropagation();
       setDragOverDayKey(null);
@@ -893,7 +893,7 @@ export function WeekView() {
       // updated_at would silently revert another device's edit (the sibling
       // day-drop resolves from the store for the same reason).
       const current =
-        tasks.find((row) => goesBy(row, payload.task.id)) ?? payload.task;
+        tasks.find((row) => goesBy(row, dragged.id)) ?? dragged;
       void (async () => {
         try {
           // Google Tasks and Exchange keep whole days. Writing
@@ -2009,12 +2009,7 @@ export function WeekView() {
                                 projection
                                   ? undefined
                                   : (ev) => {
-                                      setTaskDrag(
-                                        ev.dataTransfer,
-                                        task,
-                                        tasks,
-                                        taskListById.values(),
-                                      );
+                                      setTaskDrag(ev.dataTransfer, task);
                                       setDraggingTaskId(task.id);
                                       dragOriginRef.current = {
                                         x: ev.clientX,
@@ -2353,12 +2348,7 @@ export function WeekView() {
                     labelById={labelById}
                     draggingTaskId={draggingTaskId}
                     onDragStart={(task, ev) => {
-                      setTaskDrag(
-                        ev.dataTransfer,
-                        task,
-                        tasks,
-                        taskListById.values(),
-                      );
+                      setTaskDrag(ev.dataTransfer, task);
                       setDraggingTaskId(task.id);
                     }}
                     onDragEnd={() => {

@@ -4,17 +4,14 @@ import {
   type AnewOptions,
   type AnewWrite,
   IntoCalendarRefusedError,
-  stoppedOf,
-  movedRowsOf,
   NOTHING_LOST,
   type PreparedAnew,
   SeriesNotLoadedError,
   type StepWriteOptions,
   type StepWriteWait,
-  writeErrorOf,
 } from '@aperio/shared';
 
-import type { CalendarEvent, Task } from '../api/types';
+import type { CalendarEvent } from '../api/types';
 
 const { invokeMock, phone } = vi.hoisted(() => ({
   invokeMock: vi.fn(),
@@ -24,24 +21,18 @@ const { invokeMock, phone } = vi.hoisted(() => ({
     getEventById: vi.fn(),
     getWholeSeries: vi.fn(),
     updateEvent: vi.fn(),
-    updateTask: vi.fn(),
   },
 }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 vi.mock('../../mobile/src/api/calendar', () => phone);
-vi.mock('../../mobile/src/api/client', () => ({
-  createTask: vi.fn(),
-  updateTask: phone.updateTask,
-}));
+vi.mock('../../mobile/src/api/client', () => ({ updateTask: vi.fn() }));
 
 import {
   moveEventToDay,
   moveOrCopyEvent as desktopMoveOrCopy,
-  moveTaskToList as desktopMoveTaskToList,
   OriginalKeptError,
   prepareWrite as desktopPrepareWrite,
 } from './moveActions';
-import { Facts, coreError } from '../testing/coreErrors';
 
 /**
  * The phone's module, loaded through a path the type checker does not follow,
@@ -102,7 +93,6 @@ const rowAt = (slot: string, extra: object = {}) =>
   });
 
 const BUSY_IN_C1 = { container: 'c1', deletion: 'busy' };
-const BUSY_IN_L1 = { container: 'L1', deletion: 'busy' };
 
 const SHAPES = {
   // Exchange lists the changed 5 June's slot among the exceptions and keeps
@@ -665,112 +655,5 @@ describe('a move or copy into a calendar that cannot store its zones, on the des
       tzid: 'America/New_York',
       end_tzid: 'America/New_York',
     });
-  });
-});
-
-describe('a task moved to another list leaves its people behind, on the desktop and the phone alike', () => {
-  // The people a task names are members of the list it leaves; the target's
-  // differ. The host now carries whom a moved row names (the editor's picks
-  // from the target list, Toni 2026-12-16), so a drag or the move dialog
-  // sends nobody, for the task and each subtask that goes along.
-  const bob = { id: '3', name: 'bob', email: null };
-  const task = {
-    id: 't1',
-    list_id: 'L1',
-    title: 'Einkaufen',
-    assignees: [bob],
-    parent_id: null,
-    section_id: null,
-  } as unknown as Task;
-  const child = { ...task, id: 't2', parent_id: 't1' } as Task;
-  type MoveTask = typeof desktopMoveTaskToList;
-  const phoneMoveTask: MoveTask = async (...args) => {
-    const phoneModule = (await import(/* @vite-ignore */ PHONE_MOVE_ACTIONS)) as {
-      moveOrCopyTask: (...args: [...Parameters<MoveTask>, 'move']) => Promise<Task[]>;
-    };
-    return phoneModule.moveOrCopyTask(...args, 'move');
-  };
-  const desktopWrites = () =>
-    invokeMock.mock.calls
-      .filter(([cmd]) => cmd === 'update_task')
-      .map(([, args]) => (args as { task: Task }).task.assignees.map((a) => a.id));
-  const phoneWrites = () =>
-    phone.updateTask.mock.calls.map(([row]) => (row as Task).assignees.map((a) => a.id));
-
-  beforeEach(() => {
-    invokeMock.mockImplementation((_cmd: string, args: { task: Task }) =>
-      Promise.resolve({ ...args.task, id: `${args.task.id}-new` }),
-    );
-    phone.updateTask.mockImplementation((row: Task) =>
-      Promise.resolve({ ...row, id: `${row.id}-new` }),
-    );
-  });
-
-  it('desktop: to another list, nobody', async () => {
-    await desktopMoveTaskToList(task, [child], { listId: 'L2', sectionId: null });
-    expect(desktopWrites()).toEqual([[], []]);
-  });
-
-  it('phone: to another list, nobody', async () => {
-    await phoneMoveTask(task, [child], { listId: 'L2', sectionId: null });
-    expect(phoneWrites()).toEqual([[], []]);
-  });
-
-  it('within its own list, its people stay, on both', async () => {
-    await desktopMoveTaskToList(task, [child], { listId: 'L1', sectionId: 's1' });
-    await phoneMoveTask(task, [child], { listId: 'L1', sectionId: 's1' });
-    expect(desktopWrites()).toEqual([['3'], ['3']]);
-    expect(phoneWrites()).toEqual([['3'], ['3']]);
-  });
-  it('a subtask that fails after the task moved keeps the rows that came back, on both', async () => {
-    // B14 (round 5 of #128): the task's copy stood and a busy provider kept
-    // its original; then a subtask failed. The failure carries the task's
-    // row, so the surface still says where the original stayed.
-    const busy = coreError(Facts.busy());
-    const kept = (row: Task) =>
-      row.id === 't1'
-        ? Promise.resolve({ ...row, id: 't1-new', original_left_in: BUSY_IN_L1 })
-        : Promise.reject(busy);
-    invokeMock.mockImplementation((_cmd: string, args: { task: Task }) => kept(args.task));
-    phone.updateTask.mockImplementation(kept);
-    for (const move of [desktopMoveTaskToList, phoneMoveTask]) {
-      const err = await move(task, [child], { listId: 'L2', sectionId: null }).then(
-        () => null,
-        (e: unknown) => e,
-      );
-      expect(writeErrorOf(err)).toEqual(Facts.partlySaved('subtasks', Facts.busy()));
-      expect(movedRowsOf(err)).toEqual([
-        expect.objectContaining({ id: 't1-new', original_left_in: BUSY_IN_L1 }),
-      ]);
-    }
-  });
-
-  it('a busy stop at the subtasks names the failing one and every one after it, on both', async () => {
-    // TODO B14: the sentence names the subtasks that did not go, so the
-    // failure carries their titles; one that went before is not among them.
-    const busy = coreError(Facts.busy());
-    const milch = { ...child, title: 'Milch' } as Task;
-    const brot = { ...child, id: 't3', title: 'Brot' } as Task;
-    const hafer = { ...child, id: 't4', title: 'Hafer' } as Task;
-    const stopAt = (failing: string) => (row: Task) =>
-      row.id === failing
-        ? Promise.reject(busy)
-        : Promise.resolve({ ...row, id: `${row.id}-new` });
-    for (const move of [desktopMoveTaskToList, phoneMoveTask]) {
-      invokeMock.mockImplementation((_cmd: string, args: { task: Task }) => stopAt('t2')(args.task));
-      phone.updateTask.mockImplementation(stopAt('t2'));
-      const first = await move(task, [milch, brot], { listId: 'L2', sectionId: null }).then(
-        () => null,
-        (e: unknown) => e,
-      );
-      expect(stoppedOf(first).missing).toEqual(['Milch', 'Brot']);
-      invokeMock.mockImplementation((_cmd: string, args: { task: Task }) => stopAt('t3')(args.task));
-      phone.updateTask.mockImplementation(stopAt('t3'));
-      const later = await move(task, [milch, brot, hafer], { listId: 'L2', sectionId: null }).then(
-        () => null,
-        (e: unknown) => e,
-      );
-      expect(stoppedOf(later).missing).toEqual(['Brot', 'Hafer']);
-    }
   });
 });

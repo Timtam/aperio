@@ -24,7 +24,10 @@ import {
   type SeriesSplitOutcome,
   type WholeSeries,
   type TapData,
+  type FamilyMove,
+  type FamilyThere,
   type TaskSave,
+  type TaskToCopy,
 } from '@aperio/shared';
 import i18n from '../i18n';
 import { notifyDayMarkersChanged } from '../state/dayMarkersChanged';
@@ -565,11 +568,11 @@ export const createTask = (
 ) => invoke<Task>('create_task', { request, mayWait, by });
 
 /** Save an edited task. The one way in: it says what the edit was made from,
- *  and whether it may wait. */
+ *  and whether it may wait. A task goes to another list with {@link moveFamily}. */
 export const updateTask = (
   task: Task,
-  { before, previousListId, mayWait = false, by = 'you' }: TaskSave,
-) => invoke<Task>('update_task', { task, before, previousListId, mayWait, by });
+  { before, mayWait = false, by = 'you' }: TaskSave,
+) => invoke<Task>('update_task', { task, before, mayWait, by });
 
 /** Delete a task. The task as it is shown until then where the deletion waits,
  *  which it may with `mayWait`; `null` where it is gone. */
@@ -577,6 +580,21 @@ export const deleteTask = (
   { id, list_id: listId }: Pick<Task, 'id' | 'list_id'>,
   { mayWait = false }: Pick<TaskSave, 'mayWait'> = {},
 ) => invoke<Task | null>('delete_task', { id, listId, mayWait });
+
+/** Every subtask that goes along when this task goes to another list, whichever
+ *  list of its account it is in: each after its parent. */
+export const taskFamily = ({ id, list_id: listId }: Pick<Task, 'id' | 'list_id'>) =>
+  invoke<Task[]>('task_family', { id, listId });
+
+/** Move a task to another list, with every subtask below it. Fails only where
+ *  the task itself did not go; a stop at a subtask comes with the answer. */
+export const moveFamily = (family: FamilyMove) =>
+  invoke<FamilyThere>('move_family', { family });
+
+/** Copy a task, into a list with every subtask below it or beside itself on
+ *  its own. Fails only where the task itself was not copied. */
+export const copyTask = (copy: TaskToCopy) =>
+  invoke<FamilyThere>('copy_task', { copy });
 
 // ── Day markers ────────────────────────────────────────────────────────────
 //

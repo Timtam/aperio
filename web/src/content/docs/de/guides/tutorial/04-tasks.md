@@ -170,8 +170,9 @@ deinen Tag oder deine Woche ein und arbeitest sie ab.
 > der gewählte kommt mit der Aufgabe und ihren Unteraufgaben an. Ebenso der
 > Abschnitt im Verschieben/Kopieren-Dialog und das Ziehen auf einen
 > Abschnitts-Kopf. Beim Verschieben und beim Kopieren kommen alle
-> Unteraufgaben mit, auch die unter ihnen; nur was gerade gelöscht wird, bleibt
-> zurück. Legt der Anbieter die Aufgabe an, nimmt aber einen Teil
+> Unteraufgaben mit, auch die unter ihnen und die in anderen Listen desselben
+> Kontos; nur was gerade gelöscht wird, bleibt zurück. Ein Duplikat (`Strg+D`)
+> steht ohne Unteraufgaben daneben. Legt der Anbieter die Aufgabe an, nimmt aber einen Teil
 > davon nicht – die Personen, den Abschnitt, die übergeordnete Aufgabe oder
 > den Status „erledigt“ –, ist das Verschieben trotzdem fertig: Das Original
 > verschwindet, und Aperio sagt dir, was fehlt und warum. Personen, Abschnitt
@@ -538,9 +539,9 @@ ihre Zeile sagt, wie es um sie steht:
 - **Speichern fehlgeschlagen** – der Anbieter hat die Änderung abgelehnt, ganz
   oder zum Teil. Die Aufgabe zeigt wieder, was dort steht.
 
-So warten kann das Anlegen, Duplizieren, Bearbeiten, Abhaken, Umplanen und
-Löschen einer Aufgabe, auch im Tagesstart und bei mehreren auf einmal. Nicht
-warten kann das Verschieben oder Kopieren in eine andere Liste; dort sagt
+So warten kann das Anlegen, Duplizieren, Kopieren, Bearbeiten, Abhaken,
+Umplanen und Löschen einer Aufgabe, auch im Tagesstart und bei mehreren auf
+einmal. Nicht warten kann das Verschieben in eine andere Liste; dort sagt
 Aperio, dass es nicht ging, und du versuchst es später noch einmal. Genauso
 warten das Anlegen, Bearbeiten und Löschen eines Termins
 ([Kapitel 03](/de/guides/tutorial/03-events/)) oder Kontakts

@@ -687,8 +687,8 @@ export function MonthView() {
     async (day: Date, e: React.DragEvent) => {
       e.preventDefault();
       const dayKey = localDateKey(day);
-      const payload = readTaskDrag(e.dataTransfer);
-      if (!payload) {
+      const task = readTaskDrag(e.dataTransfer);
+      if (!task) {
         const dropped = readEventDrag(e.dataTransfer);
         if (!dropped) return;
         if (refuseLockedDrag(dropped)) return;
@@ -699,12 +699,12 @@ export function MonthView() {
         await performEventDrop(dropped, dayKey, 'series');
         return;
       }
-      if (payload.task.scheduled_date === dayKey) return;
+      if (task.scheduled_date === dayKey) return;
       try {
-        const saved = await scheduleTaskOnDay(payload.task, dayKey);
+        const saved = await scheduleTaskOnDay(task, dayKey);
         invalidateData();
         const said = t('views.backlog.scheduled', {
-          title: payload.task.title,
+          title: task.title,
           date: fmt.format(day, 'PPP'),
         });
         announce(await withWaiting(said, [saved], t));
@@ -1312,12 +1312,7 @@ export function MonthView() {
                                 projection
                                   ? undefined
                                   : (dev) => {
-                                      setTaskDrag(
-                                        dev.dataTransfer,
-                                        task,
-                                        tasks,
-                                        taskListById.values(),
-                                      );
+                                      setTaskDrag(dev.dataTransfer, task);
                                       setDraggingTaskId(task.id);
                                     }
                               }

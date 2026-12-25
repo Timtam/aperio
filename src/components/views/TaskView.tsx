@@ -18,8 +18,7 @@ import {
   effortSizeModifier,
   effortSuffix,
   type Entry,
-  movedSentence,
-  movedThenFailedSentence,
+  familyMovedSentence,
   pendingSuffix,
   priorityMarker,
   type PriorityScale,
@@ -29,7 +28,8 @@ import {
   subtaskProgress,
   subtaskProgressSuffix,
   type TaskGroupBy,
-  taskTimeLossQuestion,
+  familyTimeLossQuestion,
+  tasksThere,
   writeErrorMessage,
 } from '@aperio/shared';
 
@@ -57,17 +57,17 @@ import { ColorPickerModal } from '../ColorPickerModal';
 import { PendingGlyph } from '../PendingGlyph';
 import {
   deleteSection,
+  moveFamily,
   setSectionColor as setSectionColorCmd,
   showContextMenu,
+  taskFamily,
   type ContextMenuItemRequest,
 } from '../../api/client';
 import {
-  moveTaskToList,
   moveTaskToSection,
   readTaskDrag,
   setTaskDrag,
   TASK_DND_TYPE,
-  type TaskDragPayload,
 } from '../../state/moveActions';
 
 /**
@@ -381,7 +381,7 @@ export function TaskView() {
   // loses it: asked first, as the editor and the move dialog do (review
   // round 3).
   const [dropTimeAsk, setDropTimeAsk] = useState<{
-    payload: TaskDragPayload;
+    task: Task;
     sectionId: string;
     sectionListId: string;
     title: string;
@@ -390,33 +390,32 @@ export function TaskView() {
   } | null>(null);
   const moveDroppedTask = useCallback(
     async (
-      payload: TaskDragPayload,
+      task: Task,
       sectionId: string,
       sectionListId: string,
       withoutTimes = false,
     ) => {
-      const { task, family } = payload;
       if (task.list_id === sectionListId && task.section_id === sectionId) {
         return; // already there
       }
-      if (!withoutTimes && task.list_id !== sectionListId) {
-        const list = taskListById.get(sectionListId);
-        const ask = taskTimeLossQuestion(
-          {
-            storable: canSetTaskTime(list),
-            listName: list?.name ?? '',
-            task,
-            moved: family,
-            action: 'move',
-          },
-          t,
-        );
-        if (ask) {
-          setDropTimeAsk({ payload, sectionId, sectionListId, ...ask });
-          return;
-        }
-      }
       try {
+        if (!withoutTimes && task.list_id !== sectionListId) {
+          const list = taskListById.get(sectionListId);
+          const ask = await familyTimeLossQuestion(
+            {
+              storable: canSetTaskTime(list),
+              listName: list?.name ?? '',
+              task,
+              action: 'move',
+            },
+            () => taskFamily(task),
+            t,
+          );
+          if (ask) {
+            setDropTimeAsk({ task, sectionId, sectionListId, ...ask });
+            return;
+          }
+        }
         let kept: string | null = null;
         let saved: Task[];
         if (task.list_id === sectionListId) {
@@ -425,35 +424,23 @@ export function TaskView() {
           // The drop target IS a section, so the move files there
           // directly — no intermediate state where the task sits in the
           // new list under the old list's section id.
-          saved = await moveTaskToList(task, family, {
-            listId: sectionListId,
-            sectionId,
-            withoutTimes,
-          });
-          // An original the provider was too busy to delete is said (277),
-          // and a copy that stands without a part.
-          kept = movedSentence(
-            saved,
-            (id) => taskListById.get(id)?.name,
-            t,
-          );
+          const target = {
+            list_id: sectionListId,
+            section_id: sectionId,
+            without_times: withoutTimes,
+          };
+          const there = await moveFamily({ task, target });
+          saved = tasksThere(there);
+          kept = familyMovedSentence(there, (id) => taskListById.get(id)?.name, t);
         }
         invalidateData();
         const said = kept ?? t('views.tasks.movedToSection', { title: task.title });
         announce(await withWaiting(said, saved, t));
       } catch (err) {
         // A failed move may have written at the target: it shows on the next
-        // read. One that failed at a subtask says first what its rows that
-        // came back need said.
+        // read.
         invalidateData();
-        announce(
-          movedThenFailedSentence(
-            err,
-            writeErrorMessage(err, t),
-            (id) => taskListById.get(id)?.name,
-            t,
-          ),
-        );
+        announce(writeErrorMessage(err, t));
       }
     },
     [invalidateData, announce, t, taskListById],
@@ -462,9 +449,9 @@ export function TaskView() {
     (sectionId: string, sectionListId: string, e: React.DragEvent) => {
       e.preventDefault();
       setDragOverSectionId(null);
-      const payload = readTaskDrag(e.dataTransfer);
-      if (!payload) return;
-      void moveDroppedTask(payload, sectionId, sectionListId);
+      const task = readTaskDrag(e.dataTransfer);
+      if (!task) return;
+      void moveDroppedTask(task, sectionId, sectionListId);
     },
     [moveDroppedTask],
   );
@@ -896,9 +883,9 @@ export function TaskView() {
           isOpen
           onClose={() => setDropTimeAsk(null)}
           onConfirm={() => {
-            const { payload, sectionId, sectionListId } = dropTimeAsk;
+            const { task, sectionId, sectionListId } = dropTimeAsk;
             setDropTimeAsk(null);
-            void moveDroppedTask(payload, sectionId, sectionListId, true);
+            void moveDroppedTask(task, sectionId, sectionListId, true);
           }}
           title={dropTimeAsk.title}
           message={dropTimeAsk.message}
@@ -1029,7 +1016,7 @@ function renderTreeItem(
       role="treeitem"
       draggable
       onDragStart={(e) => {
-        setTaskDrag(e.dataTransfer, task, tasks, taskListById.values());
+        setTaskDrag(e.dataTransfer, task);
       }}
       aria-selected={focused}
       aria-label={aria}

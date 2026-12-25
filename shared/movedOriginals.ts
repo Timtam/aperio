@@ -161,79 +161,6 @@ export function movedSentence(
   return said.length > 0 ? said.join(' ') : null;
 }
 
-/** The subtasks a move did not move: their titles, and whether the
- *  instructions how to add them again would put one at the wrong place
- *  ({@link stoppedFamily}). */
-export interface StoppedSubtasks {
-  missing: readonly string[];
-  detached?: boolean;
-}
-
-/** A move's failure after some of its rows came back, carrying those rows
- *  and the subtasks that did not go. */
-export type MovedInPart<E> = E & { moved: readonly MovedRow[]; stopped: StoppedSubtasks };
-
-/** `err`, carrying the rows of the move that came back before it failed, and
- *  the subtasks it did not move (the failing one and every one after it). */
-export function withMovedRows<E extends object>(
-  err: E,
-  moved: readonly MovedRow[],
-  stopped: StoppedSubtasks = { missing: [] },
-): MovedInPart<E> {
-  return { ...err, moved, stopped };
-}
-
-/** The subtasks a failed move did not move ({@link withMovedRows}), or none. */
-export function stoppedOf(err: unknown): StoppedSubtasks {
-  return (err as { stopped?: StoppedSubtasks } | null)?.stopped ?? { missing: [] };
-}
-
-/** The rows a failed move carries ({@link withMovedRows}), or none. */
-export function movedRowsOf(err: unknown): readonly MovedRow[] {
-  const moved = (err as { moved?: unknown } | null)?.moved;
-  return Array.isArray(moved) ? (moved as MovedRow[]) : [];
-}
-
-/**
- * What a move of tasks that failed part way says: what its rows that came
- * back need said first — an original kept, a copy short of a part — then
- * `failure`, the failure's own sentence. A kept original still holds the
- * subtasks that did not go, so it is never to be deleted by hand.
- */
-export function movedThenFailedSentence(
-  err: unknown,
-  failure: string,
-  containerName: (id: string) => string | undefined,
-  t: Translate,
-): string {
-  return moveStoppedSentence(movedRowsOf(err), err, failure, containerName, t, {
-    ...stoppedOf(err),
-    unfinished: true,
-  });
-}
-
-/** What the move of a whole family hands {@link moveStoppedSentence} when it
- *  stopped: the subtasks still to go (`left`), the moved task's id,
- *  and whether the subtasks were to take a new status after the move (it
- *  never ran). `detached`: one still to go whose parent went
- *  already — it is no longer under the moved task's original, and that
- *  parent's original may be gone (review round 1). One under a subtask also
- *  still to go stays where it was. */
-export function stoppedFamily(
-  left: readonly { id: string; title: string; parent_id: string | null }[],
-  rootId: string,
-  statusLeft: boolean,
-): { missing: string[]; detached: boolean; statusLeft: boolean } {
-  const ids = new Set(left.map((row) => row.id));
-  return {
-    missing: left.map((row) => row.title),
-    detached: left.some(
-      (row) => row.parent_id !== rootId && !(row.parent_id != null && ids.has(row.parent_id)),
-    ),
-    statusLeft,
-  };
-}
-
 /** A move that stopped at its subtasks because the provider was busy: the
  *  step with a busy cause, or none (`afterLanded`, `metBusyProvider`). */
 function busyAtSubtasks(err: unknown): boolean {
@@ -253,8 +180,10 @@ function busyAtSubtasks(err: unknown): boolean {
  * under the copy: a subtask moved on its own takes its old parent along, and
  * no surface hangs a task under another. Any other stop says the rows, then
  * `failure`, as before; so does a stop with a subtask still to go whose
- * parent went already (`detached`, see {@link stoppedFamily}): the
- * instructions would put it at the wrong place (review round 1).
+ * parent went already (`detached`): it is no longer under the task's original,
+ * and that parent's may be gone, so the instructions would put it at the wrong
+ * place (review round 1). A kept original still holds the subtasks that did
+ * not go: with any `missing` it is never said to be deleted by hand.
  * `statusLeft`: the save changed a status the subtasks were to take after
  * the move, which never ran — only when there was one to take (review
  * round 2: an open or in-progress task, or coupling off, passes none).
@@ -267,12 +196,10 @@ export function moveStoppedSentence(
   t: Translate,
   {
     missing = [],
-    unfinished = missing.length > 0,
     detached = false,
     statusLeft = false,
   }: {
     missing?: readonly string[];
-    unfinished?: boolean;
     detached?: boolean;
     statusLeft?: boolean;
   } = {},
@@ -281,7 +208,7 @@ export function moveStoppedSentence(
   if (task && missing.length > 0 && !detached && busyAtSubtasks(err)) {
     return subtasksStoppedSentence(rows, missing, containerName, t, statusLeft);
   }
-  const said = movedSentence(rows, containerName, t, { unfinished });
+  const said = movedSentence(rows, containerName, t, { unfinished: missing.length > 0 });
   return said ? `${said} ${failure}` : failure;
 }
 

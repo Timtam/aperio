@@ -25,6 +25,8 @@ import {
   showContextMenu,
   taskListMembers,
   updateSection,
+  moveFamily,
+  taskFamily,
   updateTask,
   type ContextMenuItemRequest,
 } from '../api/client';
@@ -47,7 +49,10 @@ import {
   fromBackend as recurrenceFromBackend,
   isImportantPriority,
   joinNames,
-  movedSentence,
+  familyMovedSentence,
+  familyTimeLossQuestion,
+  type FamilyStopped,
+  type FamilyThere,
   moveStoppedSentence,
   normalPriority,
   offerOptions,
@@ -66,24 +71,21 @@ import {
   statusI18nKey,
   statusMarker,
   type StatusWrite,
-  stoppedFamily,
   TASK_RECURRENCE_DEFAULT,
   taskAssignmentMode,
   taskPrefillFrom,
   type TaskRecurrenceValue,
-  taskTimeLossQuestion,
   toBackend as recurrenceToBackend,
   withLaterForBusy,
   writeAfterLanded,
   writeErrorMessage,
   writeNeverLanded,
   writeStatusLanded,
-  descendantsOf,
   goesBy,
   idNow,
   isToBeCreated,
-  type FamilyMove,
-  moveDescendants,
+  tasksThere,
+  withFamily,
 } from '@aperio/shared';
 import { CloseOnlyNotice } from './CloseOnlyNotice';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
@@ -1382,38 +1384,34 @@ export function TaskDialog({
       }
 
       // A list change takes the subtasks along.
-      const movesFamily = task !== null && !isSubtask && form.listId !== task.list_id;
+      const movesFamily = task !== null && form.listId !== task.list_id;
       if (!withoutTimes) {
-        // Their times go with them.
-        let moved: Task[] = [];
-        if (movesFamily && !timeOfDayStorable) {
-          setSubmitting(true);
-          try {
-            const rows = await readFamilyRows(task, tasks, taskLists);
-            moved = descendantsOf(task.id, rows);
-          } catch {
-            // Unread, the save reads it again; the question names the task.
-          } finally {
-            setSubmitting(false);
-          }
-        }
-        const ask = taskTimeLossQuestion(
-          {
-            storable: timeOfDayStorable,
-            listName: taskLists.find((l) => l.id === form.listId)?.name ?? '',
-            task: {
-              scheduled_date: form.scheduledDate,
-              scheduled_time: form.scheduledTime,
-              deadline_date: form.deadlineDate,
-              deadline_time: form.deadlineTime,
+        setSubmitting(true);
+        try {
+          const ask = await familyTimeLossQuestion(
+            {
+              storable: timeOfDayStorable,
+              listName: taskLists.find((l) => l.id === form.listId)?.name ?? '',
+              task: {
+                scheduled_date: form.scheduledDate,
+                scheduled_time: form.scheduledTime,
+                deadline_date: form.deadlineDate,
+                deadline_time: form.deadlineTime,
+              },
             },
-            moved,
-          },
-          t,
-        );
-        if (ask) {
-          setTimeLossAsk(ask);
+            // Their times go with them.
+            async () => (movesFamily ? taskFamily(task) : []),
+            t,
+          );
+          if (ask) {
+            setTimeLossAsk(ask);
+            return;
+          }
+        } catch (err) {
+          setError(writeErrorMessage(err, t));
           return;
+        } finally {
+          setSubmitting(false);
         }
       }
 
@@ -1614,9 +1612,10 @@ export function TaskDialog({
       // save stood in part with its status: said after the root's sentence.
       let familyFailed = '';
       // The rows a list change moved, for a failure after them to say what
-      // they need said (an original kept, a copy short of a part); and the
-      // subtasks still to go, named when it stops before every one went.
-      const going: FamilyMove = { moved: [], left: [] };
+      // they need said (an original kept, a copy short of a part); and where it
+      // stopped before every subtask went.
+      let moved: Task[] = [];
+      let stopped: FamilyStopped | null = null;
       // What of the family a status change wrote: some of it may wait, also
       // where the rest failed.
       const familySaved: Task[] = [];
@@ -1692,10 +1691,10 @@ export function TaskDialog({
           // its full field set. The snapshot we hand the planner
           // reflects the *new* status so up-cascade reads a coherent
           // state.
+          const known = statusChanged ? await readFamilyRows(task, tasks, taskLists) : tasks;
+          // The move takes the subtasks of lists nobody looks at along too.
           const rows =
-            statusChanged || movesFamily
-              ? await readFamilyRows(task, tasks, taskLists)
-              : tasks;
+            statusChanged && movesFamily ? withFamily(known, await taskFamily(task)) : known;
           // Its provider may have named it since the editor opened.
           const rootId = idNow(task.id, rows);
           const snapshot = rows.map((row) =>
@@ -1708,22 +1707,28 @@ export function TaskDialog({
               }).filter((w) => w.taskId !== rootId)
             : [];
           statusLeft = cascadeWrites.length > 0;
-          // Pass the *original* list_id as the move hint so the
-          // backend can tell an in-place edit (list picker
-          // untouched) apart from a cross-list move (picker
-          // pointing somewhere new). Without it, a CalDAV-VTODO
-          // edit that changes the list would PATCH the wrong
-          // resource URL and iCloud-shaped servers reject the
-          // precondition with 412 / Conflict — same root cause
-          // the event-side `previousCalendarId` hint addresses.
-          let saved: Task;
+          // A changed list takes the whole family along (the core's
+          // `move_family`): a parent is never left without its subtasks.
+          const target = {
+            list_id: form.listId,
+            section_id: form.sectionId || null,
+            // Without their time too, as the user answered for the family
+            // (`taskTimeLossQuestion` named it).
+            without_times: withoutTimes,
+          };
+          let there: FamilyThere;
           try {
-            saved = await updateTask(updated, {
-              before: task,
-              previousListId: task.list_id,
-              // A move cannot wait (F10).
-              mayWait: form.listId === task.list_id,
-            });
+            there = movesFamily
+              ? await moveFamily({ task, target, edited: updated })
+              : {
+                  rows: [
+                    {
+                      from: task.id,
+                      task: await updateTask(updated, { before: task, mayWait: true }),
+                    },
+                  ],
+                  stopped: null,
+                };
           } catch (err) {
             // Its save stood in part with the status — a later step of it
             // (Vikunja's assignees, Google's move) was turned away: the
@@ -1737,40 +1742,22 @@ export function TaskDialog({
           }
           // The rows a list change moved: one whose original the provider
           // was too busy to delete says so (decision 277).
-          going.moved.push(saved);
-          // List-cohabitation: if a parent's list changed, every
-          // descendant follows along so the family stays together.
-          // Otherwise a subsequent reload would surface a parent in
-          // list B with children stranded in list A — exactly the
-          // split-state the move/copy invariant prevents elsewhere.
-          // The rows the list change moved, by the id the cascade was
-          // planned under: it writes each as it stands now, never back on
-          // the old list (review round 19 of #128). Mirrors the phone.
-          let movedRows = new Map<string, Task>();
-          if (movesFamily) {
-            const target = {
-              listId: form.listId,
-              sectionId: form.sectionId || null,
-              // Without their time too, as the user answered for the family
-              // (`taskTimeLossQuestion` named it).
-              withoutTimes,
-            };
-            const all = descendantsOf(rootId, rows);
-            movedRows = await moveDescendants(rootId, all, target, updateTask, going);
-          }
+          moved = tasksThere(there);
+          stopped = there.stopped;
+          if (stopped) throw stopped.failure;
+          const saved = there.rows[0].task;
+          // Those that followed, by the id the cascade was planned under: it
+          // writes each as it stands now, never back on the old list (review
+          // round 19 of #128). Mirrors the phone.
+          const movedRows = new Map(there.rows.slice(1).map(({ from, task: row }) => [from, row]));
           const family = statusChanged
             ? await writeAfterLanded('cascade', () =>
                 applyAncestorWrites(cascadeWrites, snapshot, movedRows, familySaved),
               )
             : [];
-          const kept =
-            form.listId !== task.list_id
-              ? movedSentence(
-                  going.moved,
-                  (id) => taskLists.find((l) => l.id === id)?.name,
-                  t,
-                )
-              : null;
+          const kept = movesFamily
+            ? familyMovedSentence(there, (id) => taskLists.find((l) => l.id === id)?.name, t)
+            : null;
           // A task this editor created whose subtasks did not all follow:
           // the drafts left are made under it now, and a draft that fails
           // says the move's sentence first.
@@ -1781,7 +1768,7 @@ export function TaskDialog({
             return;
           }
           const said = t('dialogs.task.updated', { title: trimmedTitle });
-          announce(await withWaiting(said, [...going.moved, ...family, ...drafts], t));
+          announce(await withWaiting(said, [...moved, ...family, ...drafts], t));
         } else {
           const created = await apiCreateTask(
             {
@@ -1828,12 +1815,12 @@ export function TaskDialog({
         // of a part. One stopped at a subtask by a busy provider says busy
         // once and what to do about the subtasks that did not go.
         const failure = moveStoppedSentence(
-          going.moved,
+          moved,
           err,
           writeErrorMessage(err, t),
           (id) => taskLists.find((l) => l.id === id)?.name,
           t,
-          stoppedFamily(going.left, task?.id ?? '', statusLeft),
+          { ...stopped, statusLeft },
         );
         if (eventWriteLeftover(err)) {
           invalidateData();
@@ -1841,7 +1828,7 @@ export function TaskDialog({
           const unmade = draftSubtasks;
           const sentence = await withWaiting(
             `${failure}${familyFailed}`,
-            [...going.moved, ...familySaved],
+            [...moved, ...familySaved],
             t,
             { many: true },
           );
@@ -1872,7 +1859,6 @@ export function TaskDialog({
       announce,
       onClose,
       t,
-      isSubtask,
       tasks,
       cascadeEnabled,
       autoDate,
@@ -2933,16 +2919,6 @@ interface DeadlineFields {
   deadline_time: string | null;
 }
 
-/**
- * Walk the whole subtree rooted at `parentId` and return every
- * descendant — direct children plus grand-children, recursively.
- * Used by the list-change cascade so a parent moving to a new
- * task list takes its entire family along.
- *
- * Iterative to avoid stack issues on adversarial deep nesting,
- * even though the UI doesn't currently encourage trees beyond two
- * levels.
- */
 /**
  * Apply a list of ancestor recompute writes — flips the `status` and
  * `completed_at` of each affected task. The cascade planner produces

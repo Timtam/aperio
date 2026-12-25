@@ -1159,7 +1159,7 @@ Vorschläge sind nicht aufgenommen.
       und CalDAV sind ungeprüft. Messen und den Satz danach genauer fassen.
       Dasselbe gilt eine Ebene tiefer: Kinder ziehen vor Enkeln um. Bricht es
       dazwischen ab, sagt der Satz nur „zum Teil gespeichert“
-      (`stoppedFamily`, `detached`), weil offen ist, ob der Enkel mit dem
+      (`FamilyStopped::detached`), weil offen ist, ob der Enkel mit dem
       Original seiner Mutter ging. Aus einer lokalen Liste geht er nicht
       verloren (`delete_moved_task_sync`). Stehen fehlende Enkel unter einem
       ebenfalls fehlenden Kind, rät die Anleitung, auch sie direkt unter

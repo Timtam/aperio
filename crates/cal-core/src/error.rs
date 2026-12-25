@@ -451,6 +451,23 @@ impl Error {
         })
     }
 
+    /// [`Self::after_landed`] for a `step` that carries other items' writes (a
+    /// moved task's subtasks): one of those items' own save made in part is
+    /// said under this step, its cause kept. Its own step would read as where
+    /// the whole action stopped (review rounds 2 and 3 of #309).
+    pub fn after_others_landed(self, step: &str) -> Self {
+        match self.facts() {
+            Some(facts) if facts.leftover == Some(crate::WriteLeftover::PartlySaved) => {
+                Self::from(crate::WriteError {
+                    class: crate::ErrorClass::Network,
+                    step: Some(step.to_owned()),
+                    ..facts.clone()
+                })
+            }
+            _ => self.after_landed(step),
+        }
+    }
+
     /// Whether this error says a write certainly changed nothing at the
     /// provider ([`Self::landed`]): a refusal among its facts, a refusing
     /// kind, or a request never sent — and never a leftover, which says

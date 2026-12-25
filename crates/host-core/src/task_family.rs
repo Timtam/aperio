@@ -1,0 +1,277 @@
+//! A task goes to another list with its whole family (E13 of
+//! `DESIGN-write-operations.md`): its subtasks, theirs, and so on. Moved or copied,
+//! dragged or saved in the editor, on the desktop and on the phone, it is this one way.
+
+use std::collections::{HashMap, HashSet};
+
+use cal_core::operation::{is_leaving, Asked, SavedBy};
+use cal_core::{Error, NewTask, Task, TasksFeature, WriteError};
+use serde::{Deserialize, Serialize};
+
+use crate::db::DbError;
+use crate::registry::LOCAL_ID;
+use crate::task_write::{create_task, update_task, TaskSave, TaskWriteHost};
+
+/// Where a family goes.
+#[derive(Debug, Clone, Deserialize)]
+pub struct FamilyTarget {
+    pub list_id: String,
+    /// Where inside the list all of it lands, or `None` for no section. The section a task
+    /// has now means something only in the list it leaves.
+    #[serde(default)]
+    pub section_id: Option<String>,
+    /// Written without times, as the person agreed to for a list that keeps whole days.
+    #[serde(default)]
+    pub without_times: bool,
+}
+
+impl FamilyTarget {
+    /// `task` as it stands there.
+    fn holds(&self, task: &Task) -> Task {
+        let mut there = task.clone();
+        if there.list_id != self.list_id {
+            // The people of the list it leaves are not the target's.
+            there.assignees.clear();
+        }
+        there.list_id.clone_from(&self.list_id);
+        there.section_id.clone_from(&self.section_id);
+        if self.without_times {
+            there.scheduled_time = None;
+            there.scheduled_end_time = None;
+            there.deadline_time = None;
+        }
+        there
+    }
+}
+
+/// A task to move with its family, as both shells hand it in.
+#[derive(Debug, Deserialize)]
+pub struct FamilyMove {
+    /// The task as the surface showed it, in the list it leaves.
+    pub task: Task,
+    pub target: FamilyTarget,
+    /// What an editor made of it, already in the target; `None`: it goes as it is.
+    #[serde(default)]
+    pub edited: Option<Task>,
+}
+
+/// A task to copy, as both shells hand it in.
+#[derive(Debug, Deserialize)]
+pub struct TaskToCopy {
+    pub task: Task,
+    /// Where its copy goes, with a copy of every subtask below it; `None`: beside it, on
+    /// its own.
+    #[serde(default)]
+    pub target: Option<FamilyTarget>,
+}
+
+/// How far a family came. An error instead of it is one before any of it stood in the
+/// target.
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct FamilyThere {
+    /// The tasks that stand there, or wait to be created there. The first is the task
+    /// itself.
+    pub rows: Vec<FamilyRow>,
+    /// `None`: all of them do.
+    pub stopped: Option<FamilyStopped>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct FamilyRow {
+    /// The id of the task it was moved or copied from: a provider gives a new one.
+    pub from: String,
+    pub task: Task,
+}
+
+/// A family that stopped at one of its subtasks.
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct FamilyStopped {
+    pub failure: Box<WriteError>,
+    /// The titles of those that did not go, the failing one first.
+    pub missing: Vec<String>,
+    /// One of them was below a subtask that did go: it is no longer below the original of
+    /// the task itself.
+    pub detached: bool,
+}
+
+/// Every subtask of `task_id`, however deep, each after its parent, wherever in the account
+/// of `list_id` it is. Not one on its way out, nor what is below it: taken along it would
+/// stay.
+pub async fn task_family(
+    host: &TaskWriteHost<'_>,
+    list_id: &str,
+    task_id: &str,
+) -> cal_core::Result<Vec<Task>> {
+    let account = host.account_of(list_id);
+    let mut all = Vec::new();
+    if account == LOCAL_ID {
+        for list in host.local.list_task_lists_sync()? {
+            all.extend(host.local.get_tasks(&list.id).await?);
+        }
+    } else {
+        let unread = |err: DbError| Error::internal(err.to_string());
+        let listed = host.cache.read_task_lists(&account).map_err(unread)?;
+        let mut lists: Vec<String> = listed.into_iter().map(|list| list.id).collect();
+        // One just made is not among them before they are read again.
+        if !lists.iter().any(|list| list == list_id) {
+            lists.push(list_id.to_owned());
+        }
+        for list in lists {
+            all.extend(host.cache.shown_tasks(&account, &list).map_err(unread)?);
+        }
+    }
+    let root = host
+        .operations
+        .named_now::<Task>(&account, list_id, task_id);
+    Ok(below(&root, all))
+}
+
+fn below(root: &str, all: Vec<Task>) -> Vec<Task> {
+    let mut children: HashMap<String, Vec<Task>> = HashMap::new();
+    // A task that somebody moved stands in two lists until both are read again.
+    let mut seen = HashSet::new();
+    for task in all {
+        let goes = task.id != root && !is_leaving(task.pending);
+        if let (true, Some(parent)) = (goes, task.parent_id.clone()) {
+            if seen.insert(task.id.clone()) {
+                children.entry(parent).or_default().push(task);
+            }
+        }
+    }
+    // Each is taken out of there once: a provider may deliver a circle of parents.
+    let mut family = children.remove(root).unwrap_or_default();
+    let mut next = 0;
+    while let Some(task) = family.get(next) {
+        let its = children.remove(&task.id).unwrap_or_default();
+        family.extend(its);
+        next += 1;
+    }
+    family
+}
+
+/// Move a task with every subtask below it. Each is saved on its own: the same store
+/// updates the row, any other writes it anew there and deletes the original. One whose
+/// original stayed says so ([`Task::original_left_in`]).
+pub async fn move_family(
+    host: &TaskWriteHost<'_>,
+    family: FamilyMove,
+) -> cal_core::Result<FamilyThere> {
+    let FamilyMove {
+        task,
+        target,
+        edited,
+    } = family;
+    let there = edited.unwrap_or_else(|| target.holds(&task));
+    bring(host, Goes::Itself, &target, (task, there)).await
+}
+
+/// Copy a task. The originals stay as they are. A copy waits where its provider cannot
+/// take it now.
+pub async fn copy_task(
+    host: &TaskWriteHost<'_>,
+    copy: TaskToCopy,
+) -> cal_core::Result<FamilyThere> {
+    let TaskToCopy { task, target } = copy;
+    let on_its_own = |there: Task| Task {
+        parent_id: None,
+        ..there
+    };
+    if let Some(target) = target {
+        let there = on_its_own(target.holds(&task));
+        return bring(host, Goes::AsACopy, &target, (task, there)).await;
+    }
+    let from = task.id.clone();
+    let there = on_its_own(task.clone());
+    let task = Goes::AsACopy.to(host, task, there).await?;
+    Ok(FamilyThere {
+        rows: vec![FamilyRow { from, task }],
+        stopped: None,
+    })
+}
+
+#[derive(Clone, Copy)]
+enum Goes {
+    Itself,
+    AsACopy,
+}
+
+impl Goes {
+    /// Have `task` stand as `there` says.
+    async fn to(self, host: &TaskWriteHost<'_>, task: Task, there: Task) -> cal_core::Result<Task> {
+        match self {
+            Self::Itself => {
+                let save = TaskSave {
+                    task: there,
+                    before: task,
+                    may_wait: false,
+                    by: SavedBy::You,
+                };
+                update_task(host, save).await
+            }
+            Self::AsACopy => {
+                let copy = NewTask {
+                    // A series of its own, which begins with it.
+                    series_id: None,
+                    resurface_date: None,
+                    // Asked for by a move only (decision 277).
+                    keep_what_landed: false,
+                    ..NewTask::copy_of(&there)
+                };
+                create_task(host, &there.list_id, copy, true, Asked::default()).await
+            }
+        }
+    }
+}
+
+/// Bring a task to `target`, where it stands as `there` says, and every subtask below it
+/// after it, each under its own parent there.
+async fn bring(
+    host: &TaskWriteHost<'_>,
+    goes: Goes,
+    target: &FamilyTarget,
+    (task, there): (Task, Task),
+) -> cal_core::Result<FamilyThere> {
+    // Read ahead of it: what is below a task that leaves this device's lists is let go.
+    let family = task_family(host, &task.list_id, &task.id).await?;
+    let from = task.id.clone();
+    let task = goes.to(host, task, there).await?;
+    let mut rows = vec![FamilyRow { from, task }];
+    for (gone, subtask) in family.iter().enumerate() {
+        let mut there = target.holds(subtask);
+        let parent = went(&rows, subtask).unwrap_or(&rows[0]);
+        there.parent_id = Some(parent.task.id.clone());
+        let from = subtask.id.clone();
+        match goes.to(host, subtask.clone(), there).await {
+            Ok(task) => rows.push(FamilyRow { from, task }),
+            Err(err) => {
+                let left = &family[gone..];
+                let stopped = FamilyStopped {
+                    // The task itself stands there: a subtask's failure never reads as
+                    // "nothing was changed" (decision 277).
+                    failure: Box::new(err.after_others_landed("subtasks").to_write_error()),
+                    missing: left.iter().map(|task| task.title.clone()).collect(),
+                    detached: left.iter().any(|task| went(&rows, task).is_some()),
+                };
+                let stopped = Some(stopped);
+                return Ok(FamilyThere { rows, stopped });
+            }
+        }
+    }
+    Ok(FamilyThere {
+        rows,
+        stopped: None,
+    })
+}
+
+/// The subtask among `rows` that `task` was below.
+fn went<'a>(rows: &'a [FamilyRow], task: &Task) -> Option<&'a FamilyRow> {
+    let parent = task.parent_id.as_deref()?;
+    rows.iter().skip(1).find(|row| row.from == parent)
+}
+
+#[cfg(test)]
+#[path = "task_family_tests.rs"]
+mod tests;

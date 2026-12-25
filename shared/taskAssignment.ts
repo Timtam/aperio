@@ -119,9 +119,9 @@ export function taskAssignmentMode(
  *
  * The guard for a list that keeps one: a form holding two while the picker
  * can show only one would send both, and the adapter would quietly drop one.
- * A move brings nobody along any more (`assigneesAfterMove`: the people of the
- * list a task leaves are not the next list's), so this is a guard, not the
- * path a move takes.
+ * A move brings nobody along (the core's `move_family`: the people of the list a
+ * task leaves are not the next list's), so this is a guard, not the path a move
+ * takes.
  *
  * `none` is deliberately NOT emptied. The editor simply does not show the
  * picker there; the task may still carry assignees written by another client,

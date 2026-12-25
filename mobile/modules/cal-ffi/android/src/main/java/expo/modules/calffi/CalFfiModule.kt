@@ -772,12 +772,24 @@ class CalFfiModule : Module() {
       hostCoded { host.createTaskJson(listId, newTaskJson, mayWait, askedJson) }
     }.runOnQueue(writeScope)
 
-    AsyncFunction("updateTaskJson") { taskJson: String, beforeJson: String, previousListId: String?, mayWait: Boolean, byJson: String ->
-      hostCoded { host.updateTaskJson(taskJson, beforeJson, previousListId, mayWait, byJson) }
+    AsyncFunction("updateTaskJson") { taskJson: String, beforeJson: String, mayWait: Boolean, byJson: String ->
+      hostCoded { host.updateTaskJson(taskJson, beforeJson, mayWait, byJson) }
     }.runOnQueue(writeScope)
 
     AsyncFunction("deleteTaskJson") { taskId: String, listId: String, mayWait: Boolean ->
       hostCoded { host.deleteTaskJson(taskId, listId, mayWait) }
+    }.runOnQueue(writeScope)
+
+    AsyncFunction("taskFamilyJson") { taskId: String, listId: String ->
+      hostCoded { host.taskFamilyJson(taskId, listId) }
+    }.runOnQueue(readScope)
+
+    AsyncFunction("moveFamilyJson") { familyJson: String ->
+      hostCoded { host.moveFamilyJson(familyJson) }
+    }.runOnQueue(writeScope)
+
+    AsyncFunction("copyTaskJson") { copyJson: String ->
+      hostCoded { host.copyTaskJson(copyJson) }
     }.runOnQueue(writeScope)
 
     AsyncFunction("sectionsJson") { listId: String ->

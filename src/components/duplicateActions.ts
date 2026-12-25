@@ -8,7 +8,6 @@ import {
   intoCalendarFailureText,
   organizerOf,
   inviteWayOf,
-  taskCopy,
   writeFailureSentence,
   writeWithoutWaiting,
   SeriesNotLoadedError,
@@ -17,7 +16,7 @@ import {
 
 import {
   createEvent as apiCreateEvent,
-  createTask as apiCreateTask,
+  copyTask,
 } from '../api/client';
 import type { CalendarEvent, Task } from '../api/types';
 import { prepareWrite } from '../state/moveActions';
@@ -124,8 +123,10 @@ export function duplicateFailedSentence(
 }
 
 /** A flat copy in the same list, with its section and its people. It may wait. */
-export const duplicateTask = (task: Task): Promise<Task> =>
-  apiCreateTask(taskCopy(task, { parent_id: null }), { mayWait: true });
+export async function duplicateTask(task: Task): Promise<Task> {
+  const { rows } = await copyTask({ task });
+  return rows[0].task;
+}
 
 /**
  * Ctrl+D and the context menu's Duplicate on a task: a flat copy in the same

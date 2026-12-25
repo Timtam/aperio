@@ -14,15 +14,18 @@
 
 import CalFfi from '../../modules/cal-ffi';
 import type {
+  FamilyMove,
+  FamilyThere,
   MemberRight,
   Section,
   Task,
   TaskList,
   TaskListShare,
   TaskSave,
+  TaskToCopy,
   TaskUser,
 } from '@aperio/shared';
-import { goesBy, taskCopy } from '@aperio/shared';
+import { goesBy } from '@aperio/shared';
 
 import { scheduleBackgroundPush } from './syncTriggers';
 
@@ -184,31 +187,25 @@ export const createTask = async (
 
 /** Duplicate a task as a new top-level task in the same list (no subtree),
  *  keeping its section / colour / recurrence / reminders / dates. Mirrors the
- *  desktop duplicateTask (Ctrl+D); `parent_id` is reset so the copy stands
- *  alone. Returns the created copy, which may wait. */
-export const duplicateTask = (task: Task): Promise<Task> =>
-  createTask(taskCopy(task, { parent_id: null }), { mayWait: true });
+ *  desktop duplicateTask (Ctrl+D); the copy stands alone. Returns the created copy, which may wait. */
+export const duplicateTask = async (task: Task): Promise<Task> => {
+  const { rows } = await copyTask({ task });
+  return rows[0].task;
+};
 
 /** Full-overwrite update. Send the task exactly as read so the store-managed
  *  `series_id` / `resurface_date` round-trip. Completing a recurring task
  *  spawns its next instance (visible on the next fetch) — callers must refetch
- *  (bump dataVersion), never optimistically splice.
- *
- *  `previousListId` is the list the editor loaded the task FROM — pass it when
- *  the list picker may have changed so the bridge detects a cross-list MOVE
- *  (create-on-target + best-effort-delete-from-source); without it a move to an
- *  external list would PATCH the wrong resource and fail (412/404). A
- *  cross-adapter move returns the freshly-created task at the target (new id),
- *  so callers must refetch rather than splice the old id. */
+ *  (bump dataVersion), never optimistically splice. A task goes to another list
+ *  with {@link moveFamily}. */
 export const updateTask = async (
   task: Task,
-  { before, previousListId, mayWait = false, by = 'you' }: TaskSave,
+  { before, mayWait = false, by = 'you' }: TaskSave,
 ): Promise<Task> => {
   const updated = JSON.parse(
     await CalFfi.updateTaskJson(
       JSON.stringify(task),
       JSON.stringify(before),
-      previousListId ?? null,
       mayWait,
       JSON.stringify(by),
     ),
@@ -226,6 +223,34 @@ export const deleteTask = async (
   const shown = await CalFfi.deleteTaskJson(id, list_id, mayWait);
   scheduleBackgroundPush();
   return shown == null ? null : (JSON.parse(shown) as Task);
+};
+
+/** Every subtask that goes along when this task goes to another list, whichever
+ *  list of its account it is in: each after its parent. */
+export const taskFamily = async ({
+  id,
+  list_id,
+}: Pick<Task, 'id' | 'list_id'>): Promise<Task[]> =>
+  JSON.parse(await CalFfi.taskFamilyJson(id, list_id)) as Task[];
+
+/** Move a task to another list, with every subtask below it. Fails only where
+ *  the task itself did not go; a stop at a subtask comes with the answer. */
+export const moveFamily = async (family: FamilyMove): Promise<FamilyThere> => {
+  try {
+    return JSON.parse(await CalFfi.moveFamilyJson(JSON.stringify(family))) as FamilyThere;
+  } finally {
+    scheduleBackgroundPush();
+  }
+};
+
+/** Copy a task, into a list with every subtask below it or beside itself on
+ *  its own. Fails only where the task itself was not copied. */
+export const copyTask = async (copy: TaskToCopy): Promise<FamilyThere> => {
+  try {
+    return JSON.parse(await CalFfi.copyTaskJson(JSON.stringify(copy))) as FamilyThere;
+  } finally {
+    scheduleBackgroundPush();
+  }
 };
 
 // ── Sections ─────────────────────────────────────────────────────────────────

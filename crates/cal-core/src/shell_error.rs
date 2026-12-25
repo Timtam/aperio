@@ -12,7 +12,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, ErrorClass, Landed, WriteError, WriteLeftover};
+use crate::{Error, ErrorClass, Landed, WriteError};
 
 /// An error as a host handed it to a shell: the code it came with, where it
 /// came with one (Expo drops it on iOS), and its message — a core error's
@@ -109,10 +109,8 @@ pub fn read_shell_error(handed: &HandedError) -> ShellError {
 /// an earlier call of it landed (decision 277): [`Error::after_landed`]. A
 /// host's own error is its cause as the kind its code names, internal where
 /// it names none of the core's. Where `others` says the step carries other
-/// items' writes, one of those items' own save made in part is said under
-/// this step, its cause kept: its own step would read as where the whole
-/// action stopped (review rounds 2 and 3 of #309). Handed back as a host
-/// hands a core error on.
+/// items' writes, [`Error::after_others_landed`]. Handed back as a host hands
+/// a core error on.
 pub fn after_landed(handed: &HandedError, step: &str, others: bool) -> HandedError {
     let err = carried(&handed.message).unwrap_or_else(|| {
         let class = handed
@@ -122,15 +120,10 @@ pub fn after_landed(handed: &HandedError, step: &str, others: bool) -> HandedErr
             .unwrap_or(ErrorClass::Internal);
         Error::from(WriteError::new(class, handed.message.clone()))
     });
-    let after = match err.facts() {
-        Some(facts) if others && facts.leftover == Some(WriteLeftover::PartlySaved) => {
-            Error::from(WriteError {
-                class: ErrorClass::Network,
-                step: Some(step.to_owned()),
-                ..facts.clone()
-            })
-        }
-        _ => err.after_landed(step),
+    let after = if others {
+        err.after_others_landed(step)
+    } else {
+        err.after_landed(step)
     };
     HandedError {
         code: Some(after.code().to_owned()),
@@ -159,7 +152,7 @@ pub fn after_landed_json(question_json: &str) -> Result<String, serde_json::Erro
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{BusyDetail, BusyReach, WriteRefusal};
+    use crate::{BusyDetail, BusyReach, WriteLeftover, WriteRefusal};
 
     fn handed(err: &Error) -> HandedError {
         HandedError {

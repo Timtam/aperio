@@ -8,12 +8,9 @@ import {
   type AnewReads,
   type AnewWrite,
   changedOccurrencesOf,
-  copyFamily,
   createsInSteps,
   colourOf,
-  type FamilyTarget,
   isSeriesOccurrence,
-  moveFamily,
   movesInSteps,
   occurrenceIsoOf,
   organizerOf,
@@ -33,7 +30,7 @@ import {
   updateEvent,
   type CalendarEvent,
 } from '../api/calendar';
-import { createTask, updateTask } from '../api/client';
+import { updateTask } from '../api/client';
 
 const anewReads: AnewReads<CalendarEvent> = { getEventById, getWholeSeries };
 
@@ -62,24 +59,6 @@ export type MoveCopyScope = 'occurrence' | 'series';
  */
 export async function surfaceTaskNow(task: Task): Promise<Task> {
   return updateTask({ ...task, resurface_date: null }, { before: task, mayWait: true });
-}
-
-/**
- * Move or copy a task with its whole family (`descendantsOf`) to another list:
- * the phone's writes for `moveFamily` and `copyFamily`.
- *
- * The moved rows, for what the surface says; a copy deletes nothing and gives
- * none back.
- */
-export async function moveOrCopyTask(
-  task: Task,
-  family: readonly Task[],
-  target: FamilyTarget,
-  mode: MoveCopyMode,
-): Promise<Task[]> {
-  if (mode === 'move') return moveFamily(task, family, target, updateTask);
-  await copyFamily(task, family, target, createTask);
-  return [];
 }
 
 /**

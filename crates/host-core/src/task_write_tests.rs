@@ -185,7 +185,8 @@ fn on_demand() -> TaskRecurrence {
     }
 }
 
-/// Save `task` from a surface that shows what the store has now.
+/// Save `task` from a surface that shows what the store has now, in the list
+/// `previous_list_id` where it moves from there.
 async fn update_task(
     host: &TaskWriteHost<'_>,
     task: Task,
@@ -211,9 +212,11 @@ fn save_of(
     let rows = host.cache.shown_tasks(&host.account_of(list), list);
     let shown = rows.unwrap().into_iter().find(|row| row.id == task.id);
     TaskSave {
-        before: shown.unwrap_or_else(|| task.clone()),
+        before: shown.unwrap_or_else(|| Task {
+            list_id: list.clone(),
+            ..task.clone()
+        }),
         task,
-        previous_list_id,
         may_wait,
         by: SavedBy::You,
     }
@@ -827,7 +830,6 @@ async fn a_turn_is_completed_once() {
         let save = TaskSave {
             task: completed(open.clone()),
             before: open.clone(),
-            previous_list_id: None,
             may_wait: false,
             by: SavedBy::You,
         };

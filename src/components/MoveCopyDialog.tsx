@@ -18,38 +18,37 @@ import {
   invitationMoveQuestion,
   isSeriesOccurrence,
   movedSentence,
-  movedThenFailedSentence,
+  familyCopiedSentence,
+  familyMovedSentence,
+  familyTimeLossQuestion,
   type PreparedAnew,
   readFailureSentence,
   selectableEventCalendars,
   selectableTaskLists,
-  taskTimeLossQuestion,
+  tasksThere,
   writeErrorMessage,
   SeriesNotLoadedError,
-  copyFamily,
-  type FamilyTarget,
 } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import {
   createSection as apiCreateSection,
-  createTask as apiCreateTask,
+  copyTask,
+  moveFamily,
+  taskFamily,
 } from '../api/client';
 import type { CalendarEvent, Task } from '../api/types';
 import {
   moveOrCopyEvent,
-  moveTaskToList,
   prepareWrite,
   type MoveCopyScope,
 } from '../state/moveActions';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { FocusableNote } from '../a11y/FocusableNote';
 import { ConfirmDialog } from './ConfirmDialog';
-import { shownFamily } from '../state/familyRows';
 import { canAssignSection, canSetTaskTime } from '../state/taskMoves';
 import type { MoveCopyTarget } from '../state/DialogState';
 import { useDialogState } from '../state/dialogStateContext';
-import { useTasks } from '../state/useTasks';
 import { useViewState } from '../state/viewStateContext';
 import { withWaiting } from '../state/waitingWords';
 import { CloseOnlyNotice } from './CloseOnlyNotice';
@@ -155,11 +154,21 @@ export function MoveCopyDialog({
   // The dialog still surfaces a one-line info when there are any
   // so the user knows the move/copy is going to touch more rows
   // than just the focused one.
-  const { tasks } = useTasks();
-  const family = useMemo(() => {
-    if (target.kind !== 'task') return [];
-    return shownFamily(target.task, tasks, taskLists);
-  }, [tasks, target, taskLists]);
+  const [subtasks, setSubtasks] = useState(0);
+  useEffect(() => {
+    if (target.kind !== 'task') return undefined;
+    let current = true;
+    taskFamily(target.task).then(
+      (family) => {
+        if (current) setSubtasks(family.length);
+      },
+      // The move reads them itself, and says what fails.
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [target]);
 
   const containers = useMemo(() => {
     // Move / copy targets must accept writes — drop read-only
@@ -388,27 +397,32 @@ export function MoveCopyDialog({
         }
       }
 
-      if (!withoutTimes && target.kind === 'task') {
-        const ask = taskTimeLossQuestion(
-          {
-            storable: canSetTaskTime(targetList),
-            listName: targetList?.name ?? '',
-            task: target.task,
-            moved: family,
-            action: mode,
-          },
-          t,
-        );
-        if (ask) {
-          setTimeAsk({ ...ask, run: () => onSubmit(e, null, true) });
-          return;
-        }
-      }
-
       setSubmitting(true);
       try {
+        if (!withoutTimes && target.kind === 'task') {
+          const { task } = target;
+          const ask = await familyTimeLossQuestion(
+            {
+              storable: canSetTaskTime(targetList),
+              listName: targetList?.name ?? '',
+              task,
+              action: mode,
+            },
+            () => taskFamily(task),
+            t,
+          );
+          if (ask) {
+            setTimeAsk({ ...ask, run: () => onSubmit(e, null, true) });
+            return;
+          }
+        }
+        const nameOf = (id: string) =>
+          (target.kind === 'event' ? calendars : taskLists).find((c) => c.id === id)?.name;
         // Some of them may wait in the place they went to.
         let moved: (Task | CalendarEvent)[];
+        // What must be read: an original that stayed, a copy that stands without
+        // a part, a stop at a subtask.
+        let more: string | null;
         if (target.kind === 'event') {
           const row = await moveOrCopyEvent(target.event, targetContainerId, mode, scope, {
             wait,
@@ -418,30 +432,26 @@ export function MoveCopyDialog({
             prepared: prepared ?? undefined,
           });
           moved = [row];
+          more = movedSentence(moved, nameOf, t);
         } else {
-          moved = await moveOrCopyTask(
-            target.task,
-            family,
-            {
-              listId: targetContainerId,
-              sectionId: sectionsEnabled ? targetSectionId || null : null,
-              withoutTimes,
+          const family = {
+            task: target.task,
+            target: {
+              list_id: targetContainerId,
+              section_id: sectionsEnabled ? targetSectionId || null : null,
+              without_times: withoutTimes,
             },
-            mode,
-          );
+          };
+          const moves = mode === 'move';
+          const there = moves ? await moveFamily(family) : await copyTask(family);
+          moved = tasksThere(there);
+          more = moves
+            ? familyMovedSentence(there, nameOf, t)
+            : familyCopiedSentence(there, t);
         }
-        // A moved task whose copy stands without its people or section says
-        // so too.
-        const kept = movedSentence(
-          moved,
-          (id) =>
-            (target.kind === 'event' ? calendars : taskLists).find((c) => c.id === id)
-              ?.name,
-          t,
-        );
-        if (kept) {
+        if (more) {
           invalidateData();
-          showNotice(kept);
+          showNotice(await withWaiting(more, moved, t));
           return;
         }
         const said = t(
@@ -458,16 +468,7 @@ export function MoveCopyDialog({
         invalidateData();
         // In words, a provider's refusal included.
         const say = target.kind === 'event' ? eventWriteErrorMessage : writeErrorMessage;
-        // A task move that failed at a subtask says first what its rows
-        // that came back need said: an original kept, a copy short of a part.
-        const failed = movedThenFailedSentence(
-          err,
-          say(err, t),
-          (id) =>
-            (target.kind === 'event' ? calendars : taskLists).find((c) => c.id === id)
-              ?.name,
-          t,
-        );
+        const failed = say(err, t);
         const refused = intoCalendarFailureText(err, 'copy', t);
         if (err instanceof SeriesNotLoadedError) {
           setError(t('dialogs.event.seriesLoadFailed', { title: itemTitle }));
@@ -497,7 +498,6 @@ export function MoveCopyDialog({
       onClose,
       itemTitle,
       t,
-      family,
       sectionsEnabled,
       targetSectionId,
       targetList,
@@ -727,7 +727,7 @@ export function MoveCopyDialog({
           </div>
         )}
 
-        {target.kind === 'task' && family.length > 0 && (
+        {target.kind === 'task' && subtasks > 0 && (
           <p className="form__hint">
             {/* Subtasks always travel with their parent; the
                 checkbox went away once we settled the invariant
@@ -735,7 +735,7 @@ export function MoveCopyDialog({
                 list. The line still surfaces so the user isn't
                 surprised by an N-row mutation. */}
             {t('dialogs.moveCopy.subtasksIncluded', {
-              count: family.length,
+              count: subtasks,
             })}
           </p>
         )}
@@ -802,17 +802,3 @@ export function MoveCopyDialog({
     </>
   );
 }
-
-/** The moved rows, for what the dialog says; a copy deletes nothing and gives
- *  none back. */
-async function moveOrCopyTask(
-  task: Task,
-  family: readonly Task[],
-  target: FamilyTarget,
-  mode: Mode,
-): Promise<Task[]> {
-  if (mode === 'move') return moveTaskToList(task, family, target);
-  await copyFamily(task, family, target, apiCreateTask);
-  return [];
-}
-

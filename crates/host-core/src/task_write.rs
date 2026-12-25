@@ -39,7 +39,7 @@ pub struct TaskWriteHost<'a> {
 
 impl TaskWriteHost<'_> {
     /// The account a list belongs to; an unknown list is the local one.
-    fn account_of(&self, list_id: &str) -> String {
+    pub(crate) fn account_of(&self, list_id: &str) -> String {
         self.registry
             .account_for_task_list(list_id)
             .unwrap_or_else(|| LOCAL_ID.to_string())
@@ -226,12 +226,8 @@ pub struct TaskSave {
     pub task: Task,
     /// The task as the surface showed it when the edit began. What differs from
     /// it is what the save changes itself; all else goes out as the store has it by
-    /// then.
+    /// then. Where its list is another, the save is a move from there.
     pub before: Task,
-    /// The list the editor loaded it from: where it differs from the task's list,
-    /// the save is a move to that list (the list picker doubles as "move to
-    /// another list").
-    pub previous_list_id: Option<String>,
     /// Whether the surface can show a save that waits.
     pub may_wait: bool,
     /// Who makes it. One that nobody is told of ([`SavedBy::is_told`]) stays in the
@@ -267,7 +263,6 @@ async fn save_task(host: &TaskWriteHost<'_>, save: TaskSave) -> cal_core::Result
     let TaskSave {
         mut task,
         mut before,
-        previous_list_id,
         may_wait,
         by,
     } = save;
@@ -278,7 +273,7 @@ async fn save_task(host: &TaskWriteHost<'_>, save: TaskSave) -> cal_core::Result
     }
     name_the_series(&mut task.series_id, task.recurrence.as_ref());
     let target = host.account_of(&task.list_id);
-    let previous = previous_list_id.filter(|previous| *previous != task.list_id);
+    let previous = Some(before.list_id.clone()).filter(|previous| *previous != task.list_id);
     let list = previous.clone().unwrap_or_else(|| task.list_id.clone());
     let source = host.account_of(&list);
     // They may have been new when the surface read them, and stand since.
@@ -454,7 +449,6 @@ async fn create_elsewhere(
             ..created.clone()
         },
         before: created,
-        previous_list_id: None,
         may_wait: false,
         by,
     };
