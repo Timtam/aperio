@@ -2521,10 +2521,13 @@
         }
       },
       "lastLookMissed": "\"{{title}}\" is saved and the invitations are out. Aperio could not look at the series once more afterwards. Please check it briefly in the calendar.",
-      "deletionsNotRestored_one": "\"{{title}}\" is saved. Exchange brought back one deleted occurrence, and Aperio could not delete it again: {{days}}. Please delete it on its own.",
-      "deletionsNotRestored_other": "\"{{title}}\" is saved. Exchange brought back {{count}} deleted occurrences, and Aperio could not delete them again: {{days}}. Please delete them one by one.",
-      "deletionsNotRestoredAfter_one": "Exchange brought back one deleted occurrence, and Aperio could not delete it again: {{days}}. Please delete it on its own.",
-      "deletionsNotRestoredAfter_other": "Exchange brought back {{count}} deleted occurrences, and Aperio could not delete them again: {{days}}. Please delete them one by one.",
+      "isSaved": "\"{{title}}\" is saved.",
+      "deletionsNotRestored_one": "Exchange brought back one deleted occurrence, and Aperio could not delete it again: {{days}}. Please delete it on its own.",
+      "deletionsNotRestored_other": "Exchange brought back {{count}} deleted occurrences, and Aperio could not delete them again: {{days}}. Please delete them one by one.",
+      "deletionsLeft_one": "Exchange brought back one deleted occurrence: {{days}}. Aperio deletes it again as soon as it can; until then the deletion is listed under \"Pending changes\".",
+      "deletionsLeft_other": "Exchange brought back {{count}} deleted occurrences: {{days}}. Aperio deletes them again as soon as it can; until then the deletions are listed under \"Pending changes\".",
+      "deletionsLeftAsk_one": "Exchange brought back one deleted occurrence: {{days}}. Aperio deletes it again, but asks you first under \"Pending changes\", because the guests hear of that.",
+      "deletionsLeftAsk_other": "Exchange brought back {{count}} deleted occurrences: {{days}}. Aperio deletes them again, but asks you first under \"Pending changes\", because the guests hear of that.",
       "writeError": {
         "replyOnly": "Only the organizer can change this meeting. Nothing was changed.",
         "serverRefused": "The server refused this change ({{detail}}). Nothing was changed.",

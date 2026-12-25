@@ -116,7 +116,7 @@ import {
   attendeeNotice,
   type AttendeeNotice,
   defaultNewEventTimes,
-  deletionsNotRestoredSentence,
+  deletionsBackSentence,
   lastLookMissedSentence,
   describeRecurrence,
   eventPrefillFrom,
@@ -3499,10 +3499,10 @@ export default function EventEditorModal({
                 )
               : offerToCarry(original, updated, 'series', null, sent, zoneMove, followUp);
         // Deleted occurrences the provider brought back and Aperio could not
-        // delete again (253): the save stands, and the days are said on screen,
+        // delete again (253) or deletes later: the save stands, and the days are said on screen,
         // focused, before the editor goes on. Mirrors the desktop.
-        const back = deletionsNotRestoredSentence(
-          updated.deletions_not_restored,
+        const back = deletionsBackSentence(
+          updated,
           trimmedTitle,
           i18n.language,
           t,

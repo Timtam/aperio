@@ -23,7 +23,7 @@ import {
   type CollapsedRow,
   collapseEventGroups,
   daysCoveredKeys,
-  deletionsNotRestoredSentence,
+  deletionsBackSentence,
   effortSizeModifier,
   effortSuffix,
   eventInstanceKey,
@@ -596,12 +596,10 @@ export function MonthView() {
           },
         );
         if (!moved) return; // same-day drop — nothing to announce
-        // Deleted occurrences of the series that came back and could not be
-        // deleted again (decision 253) are said in place of the plain move;
-        // a time of day that moved on this device is named either way (K1,
-        // K6).
-        const back = saved?.deletions_not_restored;
-        const back253 = deletionsNotRestoredSentence(back, ev.title, i18n.language, t);
+        // Deleted occurrences of the series that came back with it (decision
+        // 253) are said in place of the plain move; a time of day that moved
+        // on this device is named either way (K1, K6).
+        const back253 = deletionsBackSentence(saved, ev.title, i18n.language, t);
         const said =
           back253 === null
             ? dayDropSentence(ev, dayKey, landed, fmt, t)

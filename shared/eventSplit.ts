@@ -6,7 +6,7 @@ import {
   eventWriteFailureReason,
   eventWriteLeftover,
 } from './eventWriteError';
-import { deletionsNotRestoredSentence, lastLookMissedSentence } from './exceptionsLoss';
+import { deletionsBackSentence, lastLookMissedSentence } from './exceptionsLoss';
 import type { CalendarEvent } from './generated/CalendarEvent';
 import type { NewEvent } from './generated/NewEvent';
 import type { Reminder } from './generated/Reminder';
@@ -76,7 +76,7 @@ export function splitSaid(
               date,
               detail: eventWriteFailureReason(outcome.failure, t),
             })
-          : deletionsNotRestoredSentence(outcome.head.deletions_not_restored, title, language, t);
+          : deletionsBackSentence(outcome.head, title, language, t);
       const missed = lastLookMissedSentence(outcome.tail, title, t);
       const notice = [cut, missed].filter(Boolean).join(' ');
       return { kind: 'written', tail: outcome.tail, notice: notice || null };

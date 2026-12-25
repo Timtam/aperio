@@ -131,8 +131,10 @@ pub(crate) fn tell_what_changed(event: &mut Event, read: Option<&Event>, proven:
     // And so are the edges whose zone the edit names anew: a writer that
     // spells zones in its platform's names respells only those (2f).
     (event.zone_changed, event.end_zone_changed) = cal_core::event_diff::changed_zones(event, read);
-    // The hint of a create that returned the row belongs to that create.
+    // What the write that returned the row says of itself belongs to that write.
     event.last_look_error = None;
+    event.deletions_not_restored = Vec::new();
+    event.deletions_left = Vec::new();
 }
 
 /// Before a create: see `cal_core::attendee::guard_create`.
@@ -283,8 +285,7 @@ pub async fn write_edit_after_move(
     edited.id = moved.id.clone();
     edited.etag = moved.etag.clone();
     edited.calendar_id = moved.calendar_id.clone();
-    adapter
-        .update_event(edited)
+    crate::event_versions::update(adapter, edited)
         .await
         .map_err(|err| err.after_landed("update"))
 }

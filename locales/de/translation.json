@@ -2521,10 +2521,13 @@
         }
       },
       "lastLookMissed": "„{{title}}“ ist gespeichert, und die Einladungen sind verschickt. Danach konnte Aperio die Serie nicht noch einmal ansehen. Bitte prüfe sie kurz im Kalender.",
-      "deletionsNotRestored_one": "„{{title}}“ ist gespeichert. Ein gelöschtes Vorkommen hat Exchange dabei zurückgebracht, und Aperio konnte es nicht wieder löschen: {{days}}. Lösche es bitte einzeln.",
-      "deletionsNotRestored_other": "„{{title}}“ ist gespeichert. {{count}} gelöschte Vorkommen hat Exchange dabei zurückgebracht, und Aperio konnte sie nicht wieder löschen: {{days}}. Lösche sie bitte einzeln.",
-      "deletionsNotRestoredAfter_one": "Ein gelöschtes Vorkommen hat Exchange dabei zurückgebracht, und Aperio konnte es nicht wieder löschen: {{days}}. Lösche es bitte einzeln.",
-      "deletionsNotRestoredAfter_other": "{{count}} gelöschte Vorkommen hat Exchange dabei zurückgebracht, und Aperio konnte sie nicht wieder löschen: {{days}}. Lösche sie bitte einzeln.",
+      "isSaved": "„{{title}}“ ist gespeichert.",
+      "deletionsNotRestored_one": "Ein gelöschtes Vorkommen hat Exchange dabei zurückgebracht, und Aperio konnte es nicht wieder löschen: {{days}}. Lösche es bitte einzeln.",
+      "deletionsNotRestored_other": "{{count}} gelöschte Vorkommen hat Exchange dabei zurückgebracht, und Aperio konnte sie nicht wieder löschen: {{days}}. Lösche sie bitte einzeln.",
+      "deletionsLeft_one": "Ein gelöschtes Vorkommen hat Exchange dabei zurückgebracht: {{days}}. Aperio löscht es noch einmal, sobald das geht; bis dahin steht die Löschung unter „Ausstehende Änderungen“.",
+      "deletionsLeft_other": "{{count}} gelöschte Vorkommen hat Exchange dabei zurückgebracht: {{days}}. Aperio löscht sie noch einmal, sobald das geht; bis dahin stehen die Löschungen unter „Ausstehende Änderungen“.",
+      "deletionsLeftAsk_one": "Ein gelöschtes Vorkommen hat Exchange dabei zurückgebracht: {{days}}. Aperio löscht es noch einmal, fragt dich aber vorher unter „Ausstehende Änderungen“, weil die Gäste davon erfahren.",
+      "deletionsLeftAsk_other": "{{count}} gelöschte Vorkommen hat Exchange dabei zurückgebracht: {{days}}. Aperio löscht sie noch einmal, fragt dich aber vorher unter „Ausstehende Änderungen“, weil die Gäste davon erfahren.",
       "writeError": {
         "replyOnly": "Nur der Organisator kann diese Besprechung ändern. Es wurde nichts geändert.",
         "serverRefused": "Der Server hat diese Änderung abgelehnt ({{detail}}). Es wurde nichts geändert.",

@@ -275,6 +275,34 @@ async fn first_change(
     send(adapter, cache, account, event, seen).await
 }
 
+/// Write `event` at its provider. The deleted occurrences that stand again after it are
+/// deleted no more in the answer. Of those still to delete ([`Event::deletions_left`]) it
+/// names the ones the series takes place at: where a provider could not look, it names each
+/// one it knows of.
+pub(crate) async fn update(adapter: &dyn CalendarFeature, event: Event) -> cal_core::Result<Event> {
+    let mut saved = adapter.update_event(event).await?;
+    let mut left = std::mem::take(&mut saved.deletions_left);
+    if let Some(repeat) = &mut saved.recurrence {
+        let back = [&*left, &*saved.deletions_not_restored].concat();
+        let stands = |gone| {
+            back.iter()
+                .any(|slot| same_slot(gone, *slot, saved.all_day))
+        };
+        repeat.exceptions.retain(|gone| !stands(*gone));
+    }
+    let named = left.len();
+    left.retain(|slot| occurrence_at(&saved, *slot).is_some());
+    if left.len() < named {
+        let dropped = named - left.len();
+        tracing::info!(
+            dropped,
+            "deleted occurrences the series no longer takes place at"
+        );
+    }
+    saved.deletions_left = left;
+    Ok(saved)
+}
+
 /// Write `event`, laying it over what stands at the provider as often as somebody
 /// else got there first.
 async fn send(
@@ -290,7 +318,7 @@ async fn send(
         series,
     } = seen;
     for tries_left in (0..TRIES).rev() {
-        let refused = match adapter.update_event(event.clone()).await {
+        let refused = match update(adapter, event.clone()).await {
             Ok(saved) => {
                 cache.note_own_save(account, shown, opened.as_ref(), &saved);
                 return Ok(saved);

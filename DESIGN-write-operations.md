@@ -129,7 +129,7 @@ Verschieben über Kalender und Listen (heute doppelt in Desktop und Handy, mit s
 - **O8** Exchanges Serienlauf macht weiter.
 - **O9** Zusammengesetzte Host-Vorgänge machen weiter: Verschieben, Folge-Instanz.
 - **O10** Abläufe der Oberfläche ziehen in den Kern (Teilen, Herauslösen, Unteraufgaben, Kaskaden, Übertrag).
-- **O11** Folgeschritte der Adapter als Plugin-Vorgänge, je Adapter ein PR (Google, Exchange, Graph mit ImmutableId, Vikunja, Todoist nach Prüfung seiner API).
+- **O11** Folgeschritte der Adapter als Plugin-Vorgänge, je Adapter ein PR (Google, Exchange, Graph mit ImmutableId, Vikunja, Todoist nach Prüfung seiner API). Gebaut 2026-12-25, ohne eigene Vorgänge im Plugin: Was von einem Speichern noch fehlt, schickt der Kern seit 4-2 noch einmal, und Serien gehen seit 9-1 bis 9-5 dort weiter, wo sie stehen blieben. Offen ist nur Graphs ImmutableId (§4 Punkt 18): Verschiebt jemand einen Termin in Outlook in einen anderen Kalender, bekommt er bei Microsoft eine neue Kennung, und eine wartende Änderung findet ihn nicht mehr. Dafür braucht es ein Microsoft-Konto zum Messen.
 - **O12** Meetings als systemübergreifende Vorgänge.
 - **O13** Markierungen beim Anbieter machen verlorene Anlagen entscheidbar (je Anbieter nach Messung).
 
@@ -704,7 +704,15 @@ Jede Stufe ist eine PR-Reihe, und jeder PR hält Desktop und Handy gleich.
     - **Änderst du die wartende Serie,** gilt dasselbe wie bei einer, die schon beim Anbieter steht: Eine andere Zeit oder Wiederholung geht nicht, weil die geänderten Vorkommen ihren Platz verlören. Kürzt du sie, fallen die Vorkommen hinter dem neuen Ende weg.
     - **Mit Gästen:** Hat nur ein geändertes Vorkommen Gäste, verschickt allein ein Kalender, der seine Gäste immer benachrichtigt (CalDAV mit Einladungen, etwa iCloud), dafür Einladungen; dann wartet auch das auf deine Zustimmung (E12).
     - **Ein einzelnes Vorkommen** änderst oder löschst du weiterhin erst, wenn die Serie steht (7-4b).
-- **Stufe 10:** Meetings (O12), Markierungen (O13).
+  - **9-5 (gebaut 2026-12-25): Gelöschte Termine, die Exchange zurückbringt, löscht Aperio später wieder.**
+    - **Worum es geht:** Änderst du Beginn, Zone oder Wiederholung einer Exchange-Serie, setzt Exchange ihre gelöschten Termine wieder ein. Aperio löscht sie danach einzeln wieder (253). War Exchange dabei ausgelastet, blieben sie bisher stehen, und Aperio nannte dir nur die Tage.
+    - **Jetzt** legt Aperio für jeden davon eine Löschung in die Ausstehenden Änderungen, wie wenn du ihn eben selbst gelöscht hättest. Der Termin ist auf diesem Gerät sofort weg, und die Meldung nach dem Speichern sagt es, mit Gästen auch, dass Aperio vorher fragt. Das gilt nach jedem Speichern einer Serie: aus dem Editor, beim Ziehen, beim Kürzen für „diesen und alle folgenden“, beim Verschieben im Konto und wenn die Änderung selbst schon gewartet hat.
+    - **Wann das greift:** wenn Exchange ausgelastet oder nicht erreichbar ist oder das Löschen länger als 15 Sekunden dauert. Danach fragt der Adapter nichts mehr und meldet den Rest als `Event::deletions_left`. Einen Dialog zum Warten braucht es deshalb nicht.
+    - **Von Hand bleibt,** was Exchange ablehnt oder was Aperio nicht sicher wiederfindet (`deletions_not_restored`): Ein zweiter Versuch ginge genauso aus.
+    - **Mit Gästen:** Haben sie von der Änderung erfahren, steht der Termin auch bei ihnen wieder. Dann gibt es keine Grenze von 15 Sekunden, denn jede liegen gebliebene Löschung verschickt eine Absage und fragt vorher (E12).
+    - **Grenze:** Wird Aperio genau in diesen Sekunden beendet, bleiben die übrigen Termine stehen. Die Änderung selbst steht nicht im Journal, denn eine Serie mit gelöschten Terminen wartet nicht mit einer anderen Zeit oder Wiederholung (6-4).
+    - **Ohne Exchange-Wissen im Kern:** Er fragt jede Antwort auf ein Speichern, was liegen geblieben ist (`Waits::left_undone`). Ein anderer Adapter kann dasselbe melden.
+- **Stufe 10:** Meetings (O12, S5 bis S8), Markierungen (O13).
 
 ### 9.6 Entscheidungen für Toni (beantwortet am 2026-12-19, siehe §10)
 
@@ -780,7 +788,7 @@ Die 15 Fragen aus `DESIGN-write-operations.md` §8 gelten weiter. Hier die neuen
 - 270-271 gemeinsamer getakteter Sender
 - 278-286 automatische Schreibvorgänge schweigen
 - 287-297 der Bogen selbst (um diesen Eintrag ergänzen)
-- 298-302 `restore_deletions` ohne Warten
+- 298-302 `restore_deletions` ohne Warten (gebaut mit 9-5)
 - 308-311 App mitten in den Löschungen beendet
 - 851-857 Verschieben nennt Auslastung zweimal und sagt nicht, wie es weitergeht (der Satz ist seit 2026-12-17 gebaut; offen bleibt, dass Aperio selbst weitermacht)
 - 875-898 Exchange-Ausnahme mit ausgelastetem Löschen
@@ -870,5 +878,33 @@ Toni beantwortete am 2026-12-19 alle Fragen aus §8 (F1-F15) und §9.6 (E1-E15).
 - **Q3:** Die Kontaktsuche fragt weiter jedes Konto, auch ein wartendes (G14).
 - **Q4:** Die Vorschläge für Antwortadressen nehmen bei einem wartenden Konto die gespeicherte Adresse; ist keine bekannt, fragen sie trotzdem.
 
-**Noch offen**
-- Vor Stufe 4 (die Liste): Entfällt die Benachrichtigung aus F14 unter Android (siehe F14)? Nennt am Desktop der Knopf „Externe Daten“ die Uhrzeit wie der Abgleich-Knopf am Handy (siehe E4)?
+**Nachtrag (Toni, 2026-12-25, vor Stufe 10 und dem Rest von Stufe 8)**
+
+Verschieben und Teilen:
+- **S1:** Hast du beim Verschieben zugestimmt, dass etwas verloren geht, läuft das wartende Verschieben still durch. Aperio fragt nur noch einmal, wenn dann etwas anderes verloren ginge.
+- **S2:** Ändert jemand den Termin, während sein Verschieben wartet, zieht die Änderung mit um. Gefragt wird nur, wenn ihr beide dasselbe Feld geändert habt.
+- **S3:** Lehnt der Anbieter beim wartenden „diesen und alle folgenden ändern“ das Kürzen der alten Serie ab, nimmt Aperio den neuen Teil zurück und nennt den Grund. Wissen Gäste schon vom neuen Teil, fragt es, ob beide Teile stehen bleiben sollen.
+- **S4:** Teilst du eine Serie mit Gästen und geht das erst später hinaus, fragt Aperio einmal für beide Mails, vor dem ersten Schritt.
+- **S9:** Bei „diesen und alle folgenden“ gehen Vorkommen, die eine andere App einzeln geändert hat, in die neue Serie mit, wo der Kalender das kann (CalDAV, Exchange, Google). Sonst fragt Aperio vorher und nennt die Zahl.
+- **S10:** Ohne Verbindung wartet das Verschieben in einen anderen Kalender bei einzelnen Terminen und bei Serien. Eine Serie liest Aperio vor dem Umzug noch einmal und fragt, wenn dabei etwas verloren ginge.
+- **S14:** Verwirfst du eine Serie, die beim Anbieter erst zum Teil steht, fragt Aperio, ob dieser Teil dort auch gelöscht werden soll.
+
+Meetings:
+- **S5:** Löschst du einen Termin, dessen Webex-Meeting Aperio angelegt hat, steht in der Löschfrage „Webex-Meeting auch löschen“, vorausgewählt. Das Meeting geht erst, wenn der Termin wirklich gelöscht ist. Bei einem nur verknüpften Meeting ist es nicht vorausgewählt.
+- **S6:** Änderst du Titel oder Zeit, zieht das Meeting nach dem Speichern von selbst mit. Scheitert das, sagt Aperio es.
+- **S7:** Echte Webex-Serien gehören in diesen Bogen, die Anleitung wird mit richtiggestellt.
+- **S8:** „Nur dieser Termin“ mit „Meeting erzeugen“: Meeting und Link gehören nur zu diesem Vorkommen.
+
+Aufgaben, Kontakte, Handy:
+- **S11:** Kommt eine Aufgabe in einen anderen Abschnitt derselben Liste, gehen ihre Unteraufgaben mit.
+- **S12:** Eine wiederkehrende Aufgabe, die du auf einen anderen Tag mitgenommen hast, zählt ihren nächsten Termin vom ursprünglich geplanten Tag aus.
+- **S13:** „Duplizieren“ für Termine gibt es auch am Handy, nach denselben Regeln wie am Desktop.
+- **S15:** Lehnt der Anbieter ab, was du über Siri angelegt hast, während Aperio offen ist, zeigt das iPhone ein Pop-up mit dem Grund. Wartet es nur, bleibt es beim Zähler und der Markierung.
+- **S16:** Wählst du bei einem vorhandenen Kontakt ein anderes Adressbuch, zieht er um: neu anlegen, im alten löschen. Vorher fragt Aperio, wenn das neue Adressbuch Angaben nicht speichern kann.
+
+**Kleine Punkte, die Claude entschieden hat (2026-12-25, Toni genannt)**
+- Ein wartendes Verschieben steht schon am neuen Ort, als wartend markiert. Das Original ist auf diesem Gerät ausgeblendet. Andere Geräte zeigen es, bis die Kopie angekommen ist.
+- Ziehst du ein Vorkommen einer Serie auf einen Kalender, zieht die ganze Serie um, und die Ansage sagt das.
+- Die Frage nach der Mail kommt erst, wenn der Anbieter wieder erreichbar ist.
+- Löschst du eine abgehakte wiederkehrende Aufgabe, deren Abhaken noch wartet, löschst du die ganze Wiederholung.
+- Unter Android gibt es keine Benachrichtigung aus F14, denn dort sendet Aperio im Hintergrund. Der Knopf „Externe Daten“ nennt die Uhrzeit wie der am Handy.

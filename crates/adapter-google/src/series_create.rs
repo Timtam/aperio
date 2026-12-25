@@ -1443,7 +1443,7 @@ mod tests {
 
     /// Each changed occurrence is written at its slot; one moved out of the
     /// window its series is listed in is still no foreign deletion.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_changed_occurrence_is_written_at_its_slot() {
         let shape = mondays();
         let (second, third, fourth) = (slot_at(&shape, 1), slot_at(&shape, 2), slot_at(&shape, 3));
@@ -1478,7 +1478,7 @@ mod tests {
 
     /// One the series makes no occurrence for is never dropped: nothing more
     /// is written, and the series goes again.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_changed_occurrence_without_a_place_takes_the_series_back() {
         let shape = mondays();
         let (second, behind) = (
@@ -1498,7 +1498,7 @@ mod tests {
     /// A change says the same each time, so one whose answer was lost is sent
     /// again; one turned down, or answered for another occurrence, takes the
     /// series back.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_change_is_proved_by_its_answer() {
         let shape = mondays();
         let slot = slot_at(&shape, 1);
@@ -1532,7 +1532,7 @@ mod tests {
 
     /// The guests hear of a changed occurrence only where the create tells
     /// them of the series.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_change_tells_the_guests_as_the_create_does() {
         for (notify, su) in [(true, "?sendUpdates=all"), (false, "?sendUpdates=none")] {
             let shape = mondays();
@@ -1551,7 +1551,7 @@ mod tests {
 
     /// An occurrence changed here that someone else deletes meanwhile is a
     /// foreign deletion as any other.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_changed_occurrence_deleted_by_another_takes_the_series_back() {
         let shape = mondays();
         let slot = slot_at(&shape, 1);
@@ -1562,7 +1562,7 @@ mod tests {
         assert_eq!(told.why, "foreign-deletion");
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn the_series_is_created_bare_then_its_deletions_cancelled() {
         for (notify, hide) in [(false, false), (true, false), (false, true)] {
             let shape = mondays();
@@ -1597,7 +1597,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn the_listing_reads_every_page() {
         // Three thousand days: three pages of a thousand.
         let start = at("2026-11-02T09:00:00Z");
@@ -1615,7 +1615,7 @@ mod tests {
         assert_eq!(fake.cancelled_slots(), [shape[5], shape[2900]]);
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn all_day_deletions_are_cancelled_by_the_day_they_name() {
         let day = |d: u32| NaiveDate::from_ymd_opt(2026, 11, d).unwrap();
         let shape: Vec<Slot> = (2..8).map(|d| Slot::Day(day(d))).collect();
@@ -1649,7 +1649,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn an_occurrence_an_hour_off_is_the_one_deleted_but_not_one_further() {
         // Google puts the 16th at 10:00 where Aperio's zone table says 09:00.
         let mut shape = mondays();
@@ -1667,7 +1667,7 @@ mod tests {
         assert!(fake.requests(Cancel).is_empty());
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_slot_the_series_makes_nothing_at_is_skipped_after_a_second_listing() {
         let shape = mondays();
         // Before its start, a Tuesday, after its end.
@@ -1684,7 +1684,7 @@ mod tests {
         assert_eq!(created.recurrence.unwrap().exceptions, [slot_at(&shape, 1)]);
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn deletions_only_in_the_past_create_the_series_as_any() {
         let fake = Fake::new(mondays(), vec![]);
         let created = run(&fake, series(vec![at("2026-10-12T09:00:00Z")], true))
@@ -1708,7 +1708,7 @@ mod tests {
 
     /// Nobody heard the end of the create, or Google says it holds the id
     /// already: the event is read back by its id, and its create counts.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_plain_create_whose_end_is_unknown_is_read_back() {
         for fault in [Fault::LostAfter, Fault::Garbled, Fault::KnownId] {
             for event in [single(), series(vec![], false)] {
@@ -1722,7 +1722,7 @@ mod tests {
 
     /// Not found by its id, the create ends as what went wrong: it may still
     /// stand, and nothing says it does.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_plain_create_not_found_again_is_what_went_wrong() {
         for (fault, unsure) in [
             (Fault::LostBefore, true),
@@ -1746,7 +1746,7 @@ mod tests {
 
     /// Refused, never left or busy: nothing was made, nothing is read back,
     /// and a plain create does not wait for a busy Google.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_plain_create_that_made_nothing_asks_nothing() {
         let after = Some(Duration::from_millis(1));
         for fault in [
@@ -1762,7 +1762,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_deletion_earlier_today_is_kept() {
         let mut shape = mondays();
         shape.insert(0, Slot::At(at("2026-10-18T08:00:00Z")));
@@ -1774,7 +1774,7 @@ mod tests {
         assert_eq!(fake.cancelled_slots(), [shape[0]]);
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_rule_google_spells_otherwise_still_passes_and_a_line_of_its_own_does_not() {
         let shape = mondays();
         let fake = Fake::new(shape.clone(), vec![]).with(|s| s.normalized = true);
@@ -1788,7 +1788,7 @@ mod tests {
         assert!(fake.standing().is_none());
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_series_that_ends_before_its_deletions_skips_them_all() {
         // Google lists nothing in the window; the series has occurrences.
         let fake = Fake::new(mondays(), vec![]);
@@ -1812,7 +1812,7 @@ mod tests {
         assert_eq!(detail.text, "control");
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_cancel_answered_with_less_is_taken_as_it_is() {
         let shape = mondays();
         let fake = Fake::new(shape.clone(), vec![(Cancel, 0, Fault::Bare)]);
@@ -1824,7 +1824,7 @@ mod tests {
 
     // ── failures ────────────────────────────────────────────────────────
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_cancel_answered_as_another_one_takes_everything_back() {
         for fault in [Fault::OtherSeries, Fault::OtherSlot] {
             let shape = mondays();
@@ -1837,7 +1837,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn an_answer_asking_to_slow_down_is_waited_out() {
         let shape = mondays();
         let fake = Fake::new(
@@ -1855,7 +1855,7 @@ mod tests {
         assert_eq!(fake.cancelled_slots(), [shape[2]]);
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_quota_used_up_is_not_waited_out() {
         let shape = mondays();
         let fake = Fake::new(
@@ -1868,14 +1868,14 @@ mod tests {
         assert_eq!(fake.requests(Cancel).len(), 1);
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn slowing_down_past_the_budget_takes_back_in_time() {
         let shape = mondays();
         let fake = Fake::new(
             shape.clone(),
             vec![(Cancel, 0, Fault::Busy429(Some(Duration::from_secs(30))))],
         );
-        let started = std::time::Instant::now();
+        let started = Instant::now();
         let (undone, detail) = not_kept(run(&fake, series(vec![slot_at(&shape, 2)], true)).await);
         // The 30 s asked for are not waited: the run ends within its budget.
         assert!(
@@ -1897,7 +1897,7 @@ mod tests {
         assert!(fake.requests(Delete)[0].0.ends_with("sendUpdates=all"));
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_take_back_sits_out_a_short_wait_first() {
         // Google asks for 250 ms on every cancel: the run waits it out while
         // it fits, then stops with what is left of it. The time kept to take
@@ -1942,7 +1942,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_take_back_keeps_room_for_its_first_deletes_floor() {
         // The same 250 ms, but only 350 ms kept to take back: the wait fits
         // beside the fake's quick answers, not beside the 200 ms the first
@@ -1987,7 +1987,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_shorter_wait_never_shortens_a_longer_one() {
         // 30 s named on a cancel, then 50 ms on the take-back: what is left of
         // the 30 s goes with the outcome.
@@ -2004,7 +2004,7 @@ mod tests {
         assert!(left > Duration::from_secs(26), "{detail:?}");
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_busy_token_endpoint_names_its_wait() {
         // Renewing the sign-in on a cancel meets a busy token endpoint: the
         // step stops, and its wait goes with the outcome.
@@ -2025,7 +2025,7 @@ mod tests {
         assert_eq!(detail.held, Some(account), "{detail:?}");
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_wait_already_waited_out_is_not_named() {
         // Asked for 30 ms, waited, and the run went on: by the outcome it has
         // passed, so the outcome names none.
@@ -2042,7 +2042,7 @@ mod tests {
         assert_eq!(detail.held, None, "{detail:?}");
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_long_wait_named_on_reading_back_is_not_read_through() {
         let shape = mondays();
         let fake = Fake::new(
@@ -2083,7 +2083,7 @@ mod tests {
                 ),
             ],
         );
-        let started = std::time::Instant::now();
+        let started = Instant::now();
         run(&fake, series(vec![slot_at(&shape, 2)], false))
             .await
             .unwrap();
@@ -2094,7 +2094,7 @@ mod tests {
     /// A server failure that names a time to retry after is no busy
     /// provider: the wait travels only with a throttling answer (§9.4.5a),
     /// on a step's read and on the read-back alike.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_failure_naming_a_wait_names_none_for_the_account() {
         let shape = mondays();
         let fake = Fake::new(
@@ -2118,7 +2118,7 @@ mod tests {
                 ),
             ],
         );
-        let started = std::time::Instant::now();
+        let started = Instant::now();
         let (undone, detail) = not_kept(run(&fake, series(vec![slot_at(&shape, 2)], false)).await);
         assert!(
             started.elapsed() < Duration::from_secs(2),
@@ -2134,7 +2134,7 @@ mod tests {
         assert_eq!(detail.wait, None, "{detail:?}");
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_busy_token_endpoint_on_reading_back_is_not_read_through() {
         // Renewing the sign-in for the read meets a busy token endpoint: its
         // wait counts as Google's own.
@@ -2180,7 +2180,7 @@ mod tests {
                 ),
             ],
         );
-        let started = std::time::Instant::now();
+        let started = Instant::now();
         run(&fake, series(vec![slot_at(&shape, 2)], false))
             .await
             .unwrap();
@@ -2188,7 +2188,7 @@ mod tests {
         assert!(fake.requests(GetSeries).len() >= 2);
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn waiting_half_the_time_for_a_busy_provider_names_it_when_time_runs_out() {
         // Two answers asking to wait 160 ms each, then a slow cancel: the run
         // is out of time at the next step, and half its 600 ms went to waiting.
@@ -2216,7 +2216,7 @@ mod tests {
         assert_eq!(detail.text, cal_core::OUT_OF_TIME);
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_create_whose_answer_was_lost_is_read_back_by_its_id() {
         let shape = mondays();
         let fake = Fake::new(shape.clone(), vec![(Insert, 0, Fault::LostAfter)]);
@@ -2239,7 +2239,7 @@ mod tests {
         assert_eq!(detail.text, "invited create-answer-lost");
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_create_lost_and_not_found_may_stand() {
         for notify in [false, true] {
             let shape = mondays();
@@ -2257,7 +2257,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_create_that_never_left_or_was_turned_down_is_that_error() {
         let shape = mondays();
         let fake = Fake::new(shape.clone(), vec![(Insert, 0, Fault::Unreached)]);
@@ -2296,7 +2296,7 @@ mod tests {
         assert_eq!(fake.kinds(), [Insert]);
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_create_asked_to_slow_down_is_sent_again_a_few_times() {
         let shape = mondays();
         let fake = Fake::new(
@@ -2324,14 +2324,14 @@ mod tests {
     /// A create Google asks to wait longer than the steps ever do is the
     /// busy provider at once: it made nothing, and the save is not held for
     /// the wait (270).
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_create_asked_to_wait_long_is_busy_at_once() {
         let shape = mondays();
         let fake = Fake::new(
             shape.clone(),
             vec![(Insert, 0, Fault::Busy429(Some(Duration::from_secs(30))))],
         );
-        let started = std::time::Instant::now();
+        let started = Instant::now();
         let err = run(&fake, series(vec![slot_at(&shape, 2)], false))
             .await
             .unwrap_err();
@@ -2356,7 +2356,7 @@ mod tests {
 
     /// A create that takes longer than the steps' budget leaves them their
     /// whole time from its confirmation (226): its own time is no step's.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_slow_create_leaves_the_steps_their_time() {
         let shape = mondays();
         let fake = Fake::new(
@@ -2373,7 +2373,7 @@ mod tests {
         assert_eq!(fake.cancelled_slots(), [shape[2]]);
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_cancel_that_did_nothing_takes_everything_back() {
         let shape = mondays();
         let fake = Fake::new(shape.clone(), vec![(Cancel, 0, Fault::Pretend)]);
@@ -2390,7 +2390,7 @@ mod tests {
     /// A second listing that lost an occurrence the first one held: the
     /// deletion matched before is never skipped for it; the run takes the
     /// series back (269).
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_second_listing_that_lost_an_occurrence_takes_back() {
         let shape = mondays();
         // One deletion on the rule, one on a Tuesday: the Tuesday sends a
@@ -2403,7 +2403,7 @@ mod tests {
         assert!(fake.requests(Cancel).is_empty());
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_listing_that_lags_once_is_read_again() {
         let shape = mondays();
         // The listing after the cancel shows the series as before it, once.
@@ -2425,7 +2425,7 @@ mod tests {
     /// Google invites with the create, and each cancel is proven by its own
     /// answer: a check that brings no answer is told, and no reason to cancel
     /// the meeting for everyone (Toni, 2026-12-22).
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn an_invited_series_is_kept_where_the_check_brings_no_answer() {
         let shape = mondays();
         let network = |why: &str| cal_core::Error::Network(why.into()).to_write_error();
@@ -2466,7 +2466,7 @@ mod tests {
 
     /// A check that broke off after a page showed something wrong was seen:
     /// the series is taken back, and kept where that page was right.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_page_that_shows_something_wrong_counts_though_the_next_is_missing() {
         let shape = mondays();
         let faulty = |faults| Fake::new(shape.clone(), faults).with(|s| s.page = 2);
@@ -2490,7 +2490,7 @@ mod tests {
         assert_eq!(detail.text, "invited http-400");
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn someone_elses_cancel_takes_everything_back() {
         for hide in [false, true] {
             let shape = mondays();
@@ -2504,7 +2504,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_cancel_whose_answer_was_lost_is_decided_by_the_occurrence() {
         let shape = mondays();
         let fake = Fake::new(shape.clone(), vec![(Cancel, 0, Fault::LostAfter)]);
@@ -2525,7 +2525,7 @@ mod tests {
     /// A listing the server keeps failing is read again while it fits, but
     /// those waits are no busy provider: the run is out of time (decision
     /// 276).
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_server_failing_its_listings_is_out_of_time_not_busy() {
         let shape = mondays();
         let faults = (0..60).map(|nth| (List, nth, Fault::Http(500))).collect();
@@ -2540,14 +2540,14 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_slow_cancel_is_cut_at_the_budget() {
         let shape = mondays();
         let fake = Fake::new(
             shape.clone(),
             vec![(Cancel, 0, Fault::Slow(Duration::from_secs(5)))],
         );
-        let started = std::time::Instant::now();
+        let started = Instant::now();
         let (undone, detail) = not_kept(run(&fake, series(vec![slot_at(&shape, 2)], false)).await);
         assert!(
             started.elapsed() < Duration::from_secs(3),
@@ -2558,7 +2558,7 @@ mod tests {
         assert_eq!(detail.text, "time");
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_sign_in_refused_mid_run_takes_everything_back() {
         let shape = mondays();
         let fake = Fake::new(shape.clone(), vec![(Cancel, 0, Fault::RefreshRefused)]);
@@ -2567,7 +2567,7 @@ mod tests {
         assert_eq!(detail.text, "http-401");
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn the_take_back_decides_what_stands() {
         let shape = mondays();
         // Its answer lost after the delete: the series reads deleted.
@@ -2593,7 +2593,7 @@ mod tests {
     /// Whatever goes wrong with whichever request, the outcome says what
     /// stands: never an error the shells read as "never made" while the series
     /// stands, never "taken back" while it stands.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn every_fault_ends_in_what_stands() {
         let faults = || {
             vec![
@@ -2665,7 +2665,7 @@ mod tests {
     /// still says what stands. A 404 is left out:
     /// the fake's does nothing, while Google answers 404 only for an event it
     /// does not hold, which the take-back reads as gone.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn every_fault_after_an_opening_fault_ends_in_what_stands() {
         let faults = || {
             vec![
@@ -2774,7 +2774,7 @@ mod tests {
 
     /// A step Google does not get to leaves the series as far as it got, and
     /// the next try makes what is missing and nothing twice.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_busy_step_leaves_the_series_and_the_next_try_ends_it() {
         let shape = mondays();
         let event = || {
@@ -2807,7 +2807,7 @@ mod tests {
 
     /// Without a key nobody sends the creation again, and with guests Google
     /// told them already: either is taken back as ever.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_series_nobody_ends_or_guests_know_of_is_taken_back() {
         let shape = mondays();
         let deleted = || vec![slot_at(&shape, 1)];
@@ -2829,7 +2829,7 @@ mod tests {
 
     /// Something Google will turn down the next time as well is no reason to
     /// keep half a series.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_step_turned_down_for_good_is_taken_back_though_sent_again() {
         let shape = mondays();
         let fake = Fake::new(shape.clone(), vec![(Cancel, 0, Fault::Http(400))]);
@@ -2851,7 +2851,7 @@ mod tests {
 
     /// Deleted by somebody since, or not to be read: nothing is written, and
     /// which of the two is said.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_series_gone_or_unread_since_is_not_written_into() {
         let shape = mondays();
         let event = || series(vec![slot_at(&shape, 1)], false);
@@ -2875,7 +2875,7 @@ mod tests {
 
     /// The series already lacks what an earlier try deleted. What stands next
     /// to such a gap is another occurrence, not the one to delete.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_neighbour_of_a_made_deletion_is_left_alone() {
         let shape: Vec<Slot> = [
             "2026-11-02T09:00:00Z",
@@ -2911,7 +2911,7 @@ mod tests {
 
     /// A changed occurrence an earlier try moved is found at its slot, and
     /// one still missing is written.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn changes_left_over_are_written_by_the_next_try() {
         let shape = mondays();
         let moved = at("2026-11-12T15:00:00Z");
@@ -2937,7 +2937,7 @@ mod tests {
 
     /// The same creation sent once more meets the series the first try made:
     /// its own, with what was done to it so far.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_creation_sent_twice_goes_on_where_the_first_try_stopped() {
         let shape = mondays();
         let event = || sent_again(series(vec![slot_at(&shape, 1), slot_at(&shape, 3)], false));
@@ -2953,7 +2953,7 @@ mod tests {
     /// Whatever goes wrong with a request of either of two tries, a series left
     /// unfinished stands, and a try without a fault brings it to its end: made
     /// once, never deleted.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn every_fault_leaves_a_series_the_next_try_ends() {
         let kinds = [Insert, List, Cancel, GetSeries, GetOccurrence, Delete];
         let single = |nths: usize| {
@@ -3017,7 +3017,7 @@ mod tests {
     /// A create whose answer was lost may be an earlier try's, where there may
     /// be one: what Google turns down for good leaves that series standing.
     /// Without a key it is this run's own and is taken back.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_series_no_answer_told_new_is_not_taken_back_under_a_key() {
         let shape = mondays();
         let event = || series(vec![slot_at(&shape, 1)], false);

@@ -10,7 +10,7 @@ import type {
   Task,
 } from './types';
 
-import { withDeletionsNotRestored } from './exceptionsLoss';
+import { withDeletionsBack } from './exceptionsLoss';
 import { lastingKey } from './ownNames';
 import { pendingMailNote } from './pendingChanges';
 import { isProviderOverride } from './recurrence';
@@ -218,7 +218,8 @@ export function waitingWords(read: () => Promise<WaitingFacts>) {
         done.outcome === 'truncated'
           ? await words.withWaiting(sentence, [done.shown], t)
           : await words.deletedOrWaiting(sentence, done.shown, t);
-      return withDeletionsNotRestored(said, done.back, language, t);
+      const cut = done.shown && 'calendar_id' in done.shown ? done.shown : null;
+      return withDeletionsBack(said, cut, language, t);
     },
   };
   return words;

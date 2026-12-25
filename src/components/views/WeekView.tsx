@@ -86,7 +86,7 @@ import {
   type CollapsedRow,
   collapseEventGroups,
   daysCoveredKeys,
-  deletionsNotRestoredSentence,
+  deletionsBackSentence,
   dropMinuteInWindow,
   effortSizeModifier,
   effortSuffix,
@@ -982,10 +982,9 @@ export function WeekView() {
           },
         );
         if (!moved) return; // nothing changed — nothing to announce
-        // Deleted occurrences of the series that came back and could not be
-        // deleted again (decision 253) are said in place of the plain move.
-        const back = saved?.deletions_not_restored;
-        const backSentence = deletionsNotRestoredSentence(back, ev.title, i18n.language, t);
+        // Deleted occurrences of the series that came back with it (decision
+        // 253) are said in place of the plain move.
+        const backSentence = deletionsBackSentence(saved, ev.title, i18n.language, t);
         // A drop on a day names a time of day that moved on this device
         // (K1, K6), also after the deleted occurrences that came back; a
         // drop in the grid the time it was dropped at.

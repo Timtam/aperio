@@ -8,6 +8,7 @@ use cal_core::operation::OperationState;
 use cal_core::{
     BusyDetail, BusyReach, Calendar, DateRange, EventRecurrence, FreeBusy, MovedEvent, NewEvent,
 };
+use chrono::TimeZone as _;
 
 use super::*;
 use crate::cache::tests::calendar;
@@ -43,6 +44,8 @@ struct Provider {
     mints: bool,
     /// The event as it stands there, where saves are held against its version.
     stands: Option<Event>,
+    /// The deleted occurrences a save brings back and leaves there.
+    leaves_back: Vec<DateTime<Utc>>,
 }
 
 impl Provider {
@@ -108,7 +111,11 @@ impl CalendarFeature for Provider {
             true => format!("{id}+"),
             false => id.clone(),
         };
-        Ok(Event { id, ..event })
+        Ok(Event {
+            id,
+            deletions_left: self.leaves_back.clone(),
+            ..event
+        })
     }
     async fn delete_event(&self, event: &ItemRef, tell: bool) -> cal_core::Result<()> {
         if let Some(db) = self.watches.get() {
@@ -1153,6 +1160,68 @@ async fn a_meeting_invited_by_file_is_moved_by_its_provider() {
     let (store, provider) = served_by(Provider::default());
     save(&store, by_file("cal-b"), Some("cal-a")).await.unwrap();
     assert_eq!(provider.asked().len(), 2);
+}
+
+/// A deleted occurrence that came back with the change written after the move waits to be
+/// deleted where the series lies now.
+#[tokio::test]
+async fn a_deletion_left_undone_after_a_move_waits_there() {
+    let slot: DateTime<Utc> = "2026-08-10T08:00:00Z".parse().unwrap();
+    let (store, _) = served_by(Provider {
+        moves: true,
+        leaves_back: vec![slot],
+        ..Provider::default()
+    });
+    let series = Event {
+        title: "Mine".into(),
+        invites_by_file: true,
+        recurrence: Some(cal_core::EventRecurrence {
+            rrule: "FREQ=WEEKLY".into(),
+            exceptions: Vec::new(),
+        }),
+        ..event("ev-1", "cal-b")
+    };
+    let saved = save(&store, series, Some("cal-a")).await.unwrap();
+    assert_eq!(saved.deletions_left, [slot]);
+    let listed = store.operations.list().unwrap().changes;
+    let left = listed.iter().map(|left| (&*left.list_id, left.occurrence));
+    assert_eq!(left.collect::<Vec<_>>(), [("cal-b", Some(slot))]);
+}
+
+/// A series that becomes one of whole days still names its deleted occurrence at the time it
+/// had. Where that came back, it stands and waits to be deleted.
+#[tokio::test]
+async fn a_deletion_left_undone_is_found_by_its_day_once_the_series_has_no_time() {
+    let on = |day, hour| {
+        let at = chrono::Local.with_ymd_and_hms(2026, 8, day, hour, 0, 0);
+        at.unwrap().with_timezone(&Utc)
+    };
+    let (store, _) = served_by(Provider {
+        leaves_back: vec![on(10, 0)],
+        ..Provider::default()
+    });
+    let timed = Event {
+        start: on(3, 9),
+        end: on(3, 10),
+        recurrence: Some(cal_core::EventRecurrence {
+            rrule: "FREQ=WEEKLY".into(),
+            exceptions: vec![on(10, 9)],
+        }),
+        ..event("ev-1", "cal-a")
+    };
+    caches(&store, std::slice::from_ref(&timed));
+    let of_days = Event {
+        all_day: true,
+        start: on(3, 0),
+        end: on(4, 0),
+        ..timed
+    };
+    let saved = save(&store, of_days, None).await.unwrap();
+    assert_eq!(saved.deletions_left, [on(10, 0)]);
+    assert!(saved.recurrence.unwrap().exceptions.is_empty());
+    let listed = store.operations.list().unwrap().changes;
+    let left = listed.iter().map(|left| left.occurrence);
+    assert_eq!(left.collect::<Vec<_>>(), [Some(on(10, 0))]);
 }
 
 /// What is deleted takes its group and its private reminders along. The provider

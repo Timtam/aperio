@@ -54,6 +54,26 @@ impl Fixture {
     }
 }
 
+/// An occurrence that came back with a save its guests were told of goes with your word.
+#[tokio::test]
+async fn a_deletion_left_undone_asks_before_it_mails() {
+    for agrees in [false, true] {
+        let f = Fixture::with(super::occurrences::leaves_back(&["10T08:00"]), &[]);
+        f.diary.elsewhere("Standup", guest);
+        f.reads("Standup");
+        f.skips("10T08:00").await;
+        f.tells("Standup", title("Daily")).await.unwrap();
+        // It asks once it could go out, and nothing goes out before your word.
+        assert_eq!(f.later().await, ["read Standup"]);
+        let left = f.listed().pop().unwrap();
+        assert!(left.asks_for_mail, "{left:?}");
+        assert!(f.operations.decide(&left.id, agrees).unwrap());
+        f.later().await;
+        let skipped: &[_] = if agrees { &[at("10T08:00")] } else { &[] };
+        assert_eq!(f.skipped(), skipped);
+    }
+}
+
 /// The change of a meeting waits like any other. Before it goes out you are asked, and
 /// its guests are mailed only with your word.
 #[tokio::test]

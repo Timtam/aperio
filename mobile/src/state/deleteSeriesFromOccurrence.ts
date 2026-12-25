@@ -113,5 +113,5 @@ export async function deleteThisAndFuture(
     // in the same send. Mirrors the desktop.
     offerInvitationSend({ event: saved, offer: 'update', ...goneFields(gone) });
   }
-  return { outcome: 'truncated', shown: saved, back: saved.deletions_not_restored };
+  return { outcome: 'truncated', shown: saved };
 }

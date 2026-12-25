@@ -981,11 +981,11 @@ mod tests {
 
         /// The same mailbox as a later try finds it, with these faults: what
         /// it holds and the mails it sent, no request yet.
-        fn later(self, faults: Vec<(Kind, usize, Fault)>) -> Self {
-            let was = self.state.into_inner().unwrap();
-            Self::new(self.shape, faults).with(|state| {
-                state.series = was.series;
-                state.mails = was.mails;
+        fn later(&self, faults: Vec<(Kind, usize, Fault)>) -> Self {
+            let was = self.state.lock().unwrap();
+            Self::new(self.shape.clone(), faults).with(|state| {
+                state.series = was.series.clone();
+                state.mails = was.mails.clone();
             })
         }
 
@@ -1530,7 +1530,7 @@ mod tests {
 
     // ── success ─────────────────────────────────────────────────────────
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn the_series_is_created_bare_then_its_deletions_made_then_invited() {
         for notify in [false, true] {
             let shape = mondays();
@@ -1564,7 +1564,7 @@ mod tests {
 
     /// Graph brings deleted occurrences back when a start, an end or a changed
     /// pattern comes along.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn the_invitation_names_the_invitees_and_nothing_else() {
         let shape = mondays();
         let fake = Fake::new(shape.clone(), vec![]);
@@ -1582,7 +1582,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_long_way_between_deletions_is_listed_in_windows_and_every_page_read() {
         let start = at("2026-11-02T09:00:00Z");
         let shape: Vec<Slot> = (0..3000)
@@ -1610,7 +1610,7 @@ mod tests {
         assert!(fake.requests(List).len() > first.len());
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn all_day_deletions_are_made_by_the_day_they_name() {
         let day = |d: u32| NaiveDate::from_ymd_opt(2026, 11, d).unwrap();
         let shape: Vec<Slot> = (2..8).map(|d| Slot::Day(day(d))).collect();
@@ -1641,7 +1641,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_timed_occurrence_is_found_by_its_original_start_else_its_start() {
         let changes: [fn(&mut serde_json::Value); 3] = [
             // The same instant, spelled with an offset.
@@ -1665,7 +1665,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_slot_the_series_makes_nothing_at_is_skipped() {
         let shape = mondays();
         let wednesday = at("2026-11-11T09:00:00Z");
@@ -1685,7 +1685,7 @@ mod tests {
         assert_eq!(fake.mails(), ["invitation"]);
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn the_finished_series_is_shown_even_where_it_cannot_be_read_back() {
         for fault in [Fault::Http(500), Fault::LostAfter, Fault::Garbled] {
             let shape = mondays();
@@ -1701,7 +1701,7 @@ mod tests {
 
     // ── what the listing says ───────────────────────────────────────────
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_row_that_cannot_be_placed_takes_everything_back() {
         let shape = mondays();
         let fake = Fake::new(shape.clone(), vec![]).with(|s| {
@@ -1717,7 +1717,7 @@ mod tests {
     }
 
     /// Deleting the series' own row would delete the whole series.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn the_series_itself_is_never_taken_for_an_occurrence() {
         let changes: [fn(&mut serde_json::Value); 2] = [
             |row| row["type"] = "seriesMaster".into(),
@@ -1734,7 +1734,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_series_not_found_yet_is_asked_for_again() {
         for lag in [1, 3] {
             let shape = mondays();
@@ -1748,7 +1748,7 @@ mod tests {
 
     /// A listing that hangs is cut off with time left for another one, and
     /// how long it hung keeps no write back.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_listing_that_hangs_is_sent_again() {
         let shape = mondays();
         let hangs = |nth| (List, nth, Fault::Slow(Duration::from_secs(60)));
@@ -1765,7 +1765,7 @@ mod tests {
 
     /// A busy token endpoint that names no wait is asked again by the run's own
     /// clock, not as fast as the network allows.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_token_endpoint_naming_no_wait_is_not_asked_without_a_pause() {
         let shape = mondays();
         let busy = (0..500).map(|n| (List, n, Fault::TokenBusy(Duration::ZERO)));
@@ -1778,7 +1778,7 @@ mod tests {
     }
 
     /// A sign-in refused once is refused again: nothing to wait for.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_refused_sign_in_ends_the_run_at_once() {
         let shape = mondays();
         let refused = (0..30).map(|n| (List, n, Fault::RefreshRefused)).collect();
@@ -1790,7 +1790,7 @@ mod tests {
 
     /// Graph asking to slow down is why the run stops, whatever it answered
     /// before.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_busy_graph_is_told_also_after_a_404() {
         let shape = mondays();
         let minute = Fault::Busy(Some(Duration::from_secs(60)));
@@ -1801,7 +1801,7 @@ mod tests {
 
     /// Never found, a 404 while taking the series back says nothing: it may
     /// turn up a minute later.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_series_never_found_may_stand() {
         let shape = mondays();
         let fake = Fake::new(shape.clone(), vec![]).with(|s| s.lag = usize::MAX);
@@ -1811,7 +1811,7 @@ mod tests {
         assert!(fake.requests(DeleteSeries).len() > 1, "tried again");
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_listing_that_lags_after_the_delete_is_read_again() {
         for reads in [1, 2] {
             let shape = mondays();
@@ -1826,7 +1826,7 @@ mod tests {
 
     // ── a delete ────────────────────────────────────────────────────────
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn what_a_delete_did_is_read_where_its_answer_does_not_say() {
         let unsure = [
             Fault::DoneBut(404),
@@ -1848,7 +1848,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_delete_not_made_takes_everything_back_before_anyone_hears_of_it() {
         for (fault, why) in [
             (Fault::Pretend, "after-control"),
@@ -1868,7 +1868,7 @@ mod tests {
 
     // ── the invitation ──────────────────────────────────────────────────
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn an_invitation_that_did_not_go_out_takes_back_silently() {
         for fault in [
             Fault::Http(400),
@@ -1889,7 +1889,7 @@ mod tests {
     }
 
     /// Where the token endpoint is what was busy, that is why.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_busy_token_endpoint_at_the_invitation_is_told_as_busy() {
         let shape = mondays();
         let minute = Fault::TokenBusy(Duration::from_secs(60));
@@ -1898,7 +1898,7 @@ mod tests {
         assert_eq!(told, (true, cal_core::PROVIDER_BUSY.into(), false));
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn an_invitation_that_may_have_gone_out_is_told() {
         for (fault, why) in [
             (Fault::LostAfter, "invitation"),
@@ -1916,7 +1916,7 @@ mod tests {
 
     /// Past the invitation, a series taken back mails everyone a cancellation:
     /// a listing whose answer is lost is no reason for one.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn an_invited_series_is_listed_again_before_it_is_given_up() {
         for faults in [
             vec![(List, 2, Fault::LostAfter)],
@@ -1947,7 +1947,7 @@ mod tests {
     /// The deletions are proven and the invitation is out: a last listing that
     /// brings no answer is told, and no reason to cancel the meeting (Toni,
     /// 2026-12-22).
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn an_invited_series_is_kept_where_the_last_listing_brings_no_answer() {
         let shape = mondays();
         let network = |why: &str| cal_core::Error::Network(why.into()).to_write_error();
@@ -2023,7 +2023,7 @@ mod tests {
 
     /// A last listing that broke off after a page showed something wrong was
     /// seen: the series is taken back, and kept where that page was right.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_page_that_shows_something_wrong_counts_though_the_next_is_missing() {
         let shape = mondays();
         let wanted = vec![slot_at(&shape, 1), slot_at(&shape, 4)];
@@ -2048,7 +2048,7 @@ mod tests {
 
     /// The proof's read may borrow time past the budget; the invitation, which
     /// mails the invitees, may not.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn no_invitation_goes_out_once_the_steps_time_is_spent() {
         let shape = mondays();
         let slow = |millis| Fault::Slow(Duration::from_millis(millis));
@@ -2074,7 +2074,7 @@ mod tests {
     // ── the create ──────────────────────────────────────────────────────
 
     /// The transaction makes one series of however many requests.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_create_that_may_have_been_made_is_sent_again_word_for_word() {
         for repeat in [Repeat::Same, Repeat::Named, Repeat::Unnamed, Repeat::Fails] {
             for fault in [
@@ -2109,7 +2109,7 @@ mod tests {
 
     /// A server error that names a long wait may have made the event all the
     /// same: it is looked for at once.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_plain_create_is_looked_for_whatever_wait_a_server_error_names() {
         let minute = Duration::from_secs(60);
         let fake = Fake::new(mondays(), vec![(Create, 0, Fault::HttpAfter(503, minute))]);
@@ -2122,7 +2122,7 @@ mod tests {
     /// Nobody heard the end of the create, or Graph says it knows the
     /// transaction already: the event is looked for, and its create counts.
     /// Nobody is invited twice.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_plain_create_whose_end_is_unknown_is_looked_for() {
         for fault in [Fault::LostAfter, Fault::Garbled, Fault::DoneBut(502)] {
             for event in [single(), series(vec![], true)] {
@@ -2141,7 +2141,7 @@ mod tests {
     }
 
     /// The same creation sent again: the event the first try made is the one.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_plain_create_sent_again_finds_what_the_first_try_made() {
         for repeat in [Repeat::Same, Repeat::Named, Repeat::Unnamed] {
             let fake = Fake::new(mondays(), vec![]).with(|s| s.repeat = repeat);
@@ -2160,7 +2160,7 @@ mod tests {
     }
 
     /// Not found: what went wrong with the create is told, once.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_plain_create_not_found_is_what_went_wrong() {
         let fake = Fake::new(mondays(), vec![(Create, 0, Fault::LostBefore)]);
         let err = run(&fake, single()).await.unwrap_err();
@@ -2176,7 +2176,7 @@ mod tests {
 
     /// Turned down or never sent, nothing is looked for, and a busy Graph is
     /// told at once.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_plain_create_that_made_nothing_asks_nothing() {
         for fault in [
             Fault::Http(400),
@@ -2191,7 +2191,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_create_lost_and_not_found_may_stand() {
         let shape = mondays();
         let faults = vec![
@@ -2206,7 +2206,7 @@ mod tests {
 
     /// Refused after a request that may have made it, a create says nothing
     /// about what stands.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_create_refused_only_the_second_time_is_looked_for() {
         for second in [Fault::Http(400), Fault::Unreached, Fault::RefreshRefused] {
             let shape = mondays();
@@ -2223,7 +2223,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_long_wait_named_after_a_lost_create_is_not_read_through() {
         for second in [
             Fault::Busy(Some(Duration::from_secs(60))),
@@ -2244,7 +2244,7 @@ mod tests {
 
     /// A server error's wait is waited out before the series is looked for,
     /// too, and a longer one is no reason not to look at all.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_server_error_with_a_wait_is_followed_by_a_look() {
         let short = Duration::from_millis(30);
         let minute = Duration::from_secs(60);
@@ -2285,7 +2285,7 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(10));
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_create_turned_down_is_that_error_and_nothing_stands() {
         for (fault, status) in [
             (Fault::Http(400), 400),
@@ -2306,7 +2306,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_rule_graph_cannot_store_is_refused_before_anything_is_sent() {
         let shape = mondays();
         let fake = Fake::new(shape.clone(), vec![]);
@@ -2326,7 +2326,7 @@ mod tests {
         assert!(fake.kinds().is_empty());
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_create_asked_to_slow_down_is_sent_again_a_few_times() {
         let shape = mondays();
         let busy = |n| (Create, n, Fault::Busy(None));
@@ -2347,7 +2347,7 @@ mod tests {
 
     /// 503 with a wait is a busy Graph for a read, and leaves a write open
     /// (decision 270).
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_busy_graph_names_its_wait_for_the_account() {
         let minute = Duration::from_secs(60);
         for (kind, fault, names) in [
@@ -2373,7 +2373,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_short_wait_is_waited_out() {
         let shape = mondays();
         let wait = Duration::from_millis(50);
@@ -2389,7 +2389,7 @@ mod tests {
 
     // ── what stands ─────────────────────────────────────────────────────
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn the_take_back_decides_what_stands() {
         for (faults, undone) in [
             (vec![], true),
@@ -2415,7 +2415,7 @@ mod tests {
 
     /// Whatever goes wrong with one request or two, what the outcome says is
     /// what Graph holds, and there is never a second series.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn every_fault_ends_in_what_stands() {
         let faults = [
             Fault::Busy(None),
@@ -2521,7 +2521,7 @@ mod tests {
 
     /// A step Graph does not get to leaves the series as far as it got, with
     /// nobody told; the next try makes what is missing and invites once.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_busy_step_leaves_the_series_and_the_next_try_ends_it() {
         let shape = mondays();
         let event = || series(vec![slot_at(&shape, 1), slot_at(&shape, 3)], true);
@@ -2547,7 +2547,7 @@ mod tests {
 
     /// Nobody sends a creation without a key again: its series is taken back.
     /// So is one Graph turns down for good.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_series_nobody_ends_is_taken_back() {
         let shape = mondays();
         let event = || series(vec![slot_at(&shape, 1)], true);
@@ -2563,7 +2563,7 @@ mod tests {
 
     /// Whether an invitation nobody answered went out is read from the series
     /// by the next try: the guests stand in it, or they are invited now.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn an_invitation_nobody_answered_goes_out_once() {
         let shape = mondays();
         let event = || series(vec![slot_at(&shape, 1)], true);
@@ -2620,7 +2620,7 @@ mod tests {
     /// occurrences may only lag behind. Where it is right and they came back
     /// with the invitation, the next try deletes them, which the guests hear
     /// of. Nobody is invited twice.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_series_everyone_was_invited_to_is_brought_to_its_end() {
         let shape = mondays();
         let event = || series(vec![slot_at(&shape, 1), slot_at(&shape, 3)], true);
@@ -2644,7 +2644,7 @@ mod tests {
 
     /// Tries can lie weeks apart. A series whose deletions all lie in the
     /// past by then still has its guests to invite.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_series_ended_late_still_invites_its_guests() {
         let shape = mondays();
         let event = || series(vec![slot_at(&shape, 0)], true);
@@ -2674,7 +2674,7 @@ mod tests {
 
     /// Deleted by somebody since, or not to be read: nothing is written, and
     /// which of the two is said.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_series_gone_or_unread_since_is_not_written_into() {
         let shape = mondays();
         let event = || series(vec![slot_at(&shape, 1)], true);
@@ -2698,7 +2698,7 @@ mod tests {
 
     /// What Graph turns down for good in a series an earlier try made stays
     /// undone: nothing takes the series back, and the refusal is said.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_step_turned_down_for_good_leaves_a_series_made_before() {
         let shape = mondays();
         let event = || series(vec![slot_at(&shape, 1)], true);
@@ -2715,7 +2715,7 @@ mod tests {
 
     /// The same creation sent once more meets the series the first try made,
     /// however Graph says so: its own, with what was done to it so far.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_creation_sent_twice_goes_on_where_the_first_try_stopped() {
         for repeat in [Repeat::Named, Repeat::Unnamed, Repeat::Same] {
             let shape = mondays();
@@ -2733,7 +2733,7 @@ mod tests {
     }
 
     /// A server that fails twice at the same deletion may be well later.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_deletion_the_server_fails_at_twice_is_left_for_the_next_try() {
         let shape = mondays();
         let event = || series(vec![slot_at(&shape, 1)], true);
@@ -2749,7 +2749,7 @@ mod tests {
     /// Whatever goes wrong with a request of either of two tries, a series
     /// left unfinished stands, and a try without a fault brings it to its
     /// end: made once, invited to once, never deleted.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn every_fault_leaves_a_series_the_next_try_ends() {
         let faults = [
             Fault::Busy(None),
@@ -2775,43 +2775,38 @@ mod tests {
             .flat_map(|(kind, nth)| faults.iter().map(move |f| (kind, nth, f.clone())))
             .collect();
         // What the next try meets on top: one fault of each sort.
-        let then: Vec<_> = single
-            .iter()
-            .filter(|(_, nth, fault)| {
-                *nth < 2
-                    && matches!(
-                        fault,
-                        Fault::Busy(Some(_))
-                            | Fault::Http(403)
-                            | Fault::LostAfter
-                            | Fault::LostBefore
-                            | Fault::StaleList
-                    )
-            })
-            .collect();
+        let then = single.iter().filter(|(_, nth, fault)| {
+            *nth < 2
+                && matches!(
+                    fault,
+                    Fault::Busy(Some(_))
+                        | Fault::Http(403)
+                        | Fault::LostAfter
+                        | Fault::LostBefore
+                        | Fault::StaleList
+                )
+        });
+        let then: Vec<_> = then.cloned().collect();
         let mut going = tokio::task::JoinSet::new();
-        let mut left = 0;
-        let mut count = |ended: Result<usize, tokio::task::JoinError>| left += ended.unwrap();
         for first in &single {
-            for &second in &then {
-                if going.len() == 256 {
-                    count(going.join_next().await.unwrap());
-                }
-                going.spawn(is_ended_in_the_end(first.clone(), second.clone()));
-            }
+            going.spawn(is_ended_in_the_end(first.clone(), then.clone()));
         }
+        let (mut left, mut left_again) = (0, 0);
         while let Some(ended) = going.join_next().await {
-            count(ended);
+            let (first, second) = ended.unwrap();
+            left += first;
+            left_again += second;
         }
-        assert!(left > 500, "{left}");
+        assert!(left > 20 && left_again > 250, "{left}, {left_again}");
     }
 
-    /// One case of it, and how many tries left the series unfinished.
+    /// One first try and every second one of `then` after it: whether the
+    /// first left the series unfinished, and how many of the second did.
     async fn is_ended_in_the_end(
         first: (Kind, usize, Fault),
-        second: (Kind, usize, Fault),
-    ) -> usize {
-        let label = format!("{first:?}, then {second:?}");
+        then: Vec<(Kind, usize, Fault)>,
+    ) -> (usize, usize) {
+        let label = format!("{first:?}");
         let shape = mondays();
         let event = || series(vec![slot_at(&shape, 1), slot_at(&shape, 3)], true);
         let may_pass = matches!(
@@ -2835,23 +2830,26 @@ mod tests {
             // Left as it got, not one whose take-back failed.
             Err(GraphError::NotKept { undone: false, .. })
                 if fake.requests(DeleteSeries).is_empty() => {}
-            _ => return 0,
+            _ => return (0, 0),
         }
         if fake.standing().is_empty() {
-            return 0; // The create itself went astray.
+            return (0, 0); // The create itself went astray.
         }
-        let mut left = 1;
-        let mut fake = fake.later(vec![second]);
-        if run(&fake, resumed(event())).await.is_err() {
+        let mut left_again = 0;
+        for second in then {
+            let label = format!("{label}, then {second:?}");
+            let mut fake = fake.later(vec![second]);
+            if run(&fake, resumed(event())).await.is_err() {
+                assert!(fake.requests(DeleteSeries).is_empty(), "{label}");
+                left_again += 1;
+                fake = fake.later(vec![]);
+                run(&fake, resumed(event())).await.expect(&label);
+            }
+            assert!(fake.requests(Create).is_empty(), "{label}");
             assert!(fake.requests(DeleteSeries).is_empty(), "{label}");
-            left += 1;
-            fake = fake.later(vec![]);
-            run(&fake, resumed(event())).await.expect(&label);
+            assert_eq!(fake.deleted_slots(), [shape[1], shape[3]], "{label}");
+            assert_eq!(fake.mails(), ["invitation"], "{label}");
         }
-        assert!(fake.requests(Create).is_empty(), "{label}");
-        assert!(fake.requests(DeleteSeries).is_empty(), "{label}");
-        assert_eq!(fake.deleted_slots(), [shape[1], shape[3]], "{label}");
-        assert_eq!(fake.mails(), ["invitation"], "{label}");
-        left
+        (1, left_again)
     }
 }

@@ -1142,13 +1142,17 @@ async fn move_at_provider(
             Err(Error::read_back_failed(landed.read_error.as_ref()))
         }
     };
-    written();
-    let saved = saved?;
-    if saved.id != landed.id {
-        host.links().saved_after_move(at, &saved);
+    // Before the calendars are read again, or they would show a deleted occurrence that
+    // came back until its deletion waits.
+    if let Ok(saved) = &saved {
+        if saved.id != landed.id {
+            host.links().saved_after_move(at, saved);
+        }
+        host.keep_colour((&saved.calendar_id, &saved.id), &save.colour);
+        operations.finish_later(account, &saved.calendar_id, saved);
     }
-    host.keep_colour((&saved.calendar_id, &saved.id), &save.colour);
-    Ok(Some(saved))
+    written();
+    saved.map(Some)
 }
 
 /// A move with at least one external side, across providers too. The event is

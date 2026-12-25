@@ -4046,6 +4046,7 @@ mod server_zone_tests {
             accepts_exception_loss: false,
             occurrence_shift_minutes: None,
             deletions_not_restored: Vec::new(),
+            deletions_left: Vec::new(),
             last_look_error: None,
             created_at: stamp,
             updated_at: stamp,
@@ -4149,6 +4150,7 @@ mod server_zone_tests {
             accepts_exception_loss: false,
             occurrence_shift_minutes: None,
             deletions_not_restored: Vec::new(),
+            deletions_left: Vec::new(),
             last_look_error: None,
             created_at: stamp,
             updated_at: stamp,
@@ -4583,6 +4585,89 @@ mod server_zone_tests {
                 assert_eq!(saved.etag.as_deref(), Some("CK3"), "read after the delete");
             } else {
                 assert!(deletes.is_empty(), "nothing unconfirmed is deleted");
+            }
+        }
+    }
+
+    /// Exchange brought the deleted occurrence back and has no time for the
+    /// rest, wherever it says so — on the series' read after the update, on the
+    /// look at an occurrence, on the delete. The save stands, nothing more is
+    /// asked, and the occurrence is handed back as one still to delete, not as
+    /// one Exchange refused. A delete refused for good is one that did not come
+    /// right.
+    #[tokio::test]
+    async fn an_occurrence_a_busy_exchange_brought_back_is_left_for_later() {
+        let stored = stored_with_occurrences(false, true);
+        let after = STORED_WEEKLY_W_EUROPE
+            .replace("2026-11-02T09:00:00Z", "2026-11-02T11:00:00Z")
+            .replace("2026-11-02T10:00:00Z", "2026-11-02T12:00:00Z");
+        for (at, code, later) in [
+            ("read", "ErrorServerBusy", true),
+            ("look", "ErrorServerBusy", true),
+            ("delete", "ErrorServerBusy", true),
+            ("delete", "ErrorAccessDenied", false),
+        ] {
+            let mut server = Server::new_async().await;
+            let (stored_answer, after_answer) = (stored.clone(), after.clone());
+            let requests = serve_routed(&mut server, move |body, was_updated| {
+                let step = if body.contains("<m:UpdateItem") {
+                    return updated("CK2");
+                } else if body.contains("<m:DeleteItem") {
+                    "delete"
+                } else if instance_index(body).is_some() {
+                    "look"
+                } else if was_updated {
+                    "read"
+                } else {
+                    return stored_answer.clone();
+                };
+                if step == at {
+                    return envelope(&format!(
+                        r#"<m:GetItemResponse><m:ResponseMessages>
+    <m:GetItemResponseMessage ResponseClass="Error">
+      <m:MessageText>No.</m:MessageText>
+      <m:ResponseCode>{code}</m:ResponseCode>
+    </m:GetItemResponseMessage>
+  </m:ResponseMessages></m:GetItemResponse>"#
+                    ));
+                }
+                match instance_index(body) {
+                    Some(index) => {
+                        occurrence(&format!("2026-11-{:02}T11:00:00Z", 2 + 7 * (index - 1)))
+                    }
+                    None => after_answer.clone(),
+                }
+            })
+            .await;
+            let adapter = EwsAdapter::new(server.url(), alice());
+            // The editor moves the deleted ones along with the series.
+            let edit = opened_and_edited(&stored, |e| {
+                e.start += chrono::Duration::hours(2);
+                e.end += chrono::Duration::hours(2);
+                for slot in &mut e.recurrence.as_mut().expect("a series").exceptions {
+                    *slot += chrono::Duration::hours(2);
+                }
+            });
+            let saved = adapter.update_event(edit).await.expect("the save stands");
+            let there: Vec<DateTime<Utc>> = vec!["2026-11-16T11:00:00Z".parse().unwrap()];
+            let (left, told) = if later {
+                (there, Vec::new())
+            } else {
+                (Vec::new(), there)
+            };
+            assert_eq!(saved.deletions_left, left, "{at} {code}");
+            assert_eq!(saved.deletions_not_restored, told, "{at} {code}");
+            if later {
+                let requests = requests.lock().unwrap();
+                let last = requests.last().expect("a request");
+                let asked_last = if last.contains("<m:DeleteItem") {
+                    "delete"
+                } else if instance_index(last).is_some() {
+                    "look"
+                } else {
+                    "read"
+                };
+                assert_eq!(asked_last, at, "nothing more is asked");
             }
         }
     }
@@ -5091,8 +5176,8 @@ mod server_zone_tests {
         let refused_delete = envelope(
             r#"<m:DeleteItemResponse><m:ResponseMessages>
     <m:DeleteItemResponseMessage ResponseClass="Error">
-      <m:MessageText>The server is busy.</m:MessageText>
-      <m:ResponseCode>ErrorServerBusy</m:ResponseCode>
+      <m:MessageText>Access is denied.</m:MessageText>
+      <m:ResponseCode>ErrorAccessDenied</m:ResponseCode>
     </m:DeleteItemResponseMessage>
   </m:ResponseMessages></m:DeleteItemResponse>"#,
         );
