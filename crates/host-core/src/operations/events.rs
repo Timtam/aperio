@@ -25,14 +25,15 @@ use cal_core::event_change::{
 use cal_core::operation::{is_own_name, unique_part, OperationKind, PendingMark};
 use cal_core::series_cut::LastSlot;
 use cal_core::{AttendeeStatus, Error, Event, ItemRef, NewEvent};
+use chrono::{DateTime, Utc};
 use rusqlite::Connection;
 
 use super::items::laid;
 use super::journal::{self, Operation};
 use super::runner::{deleted, Adapters, Ready, Sending};
 use super::{
-    are_shown, landed, new_items, taken_back, Operations, PendingEdit, PendingWhat, WaitingChanges,
-    Waits,
+    are_shown, landed, new_items, replaced, taken_back, Operations, PendingEdit, PendingWhat,
+    WaitingChanges, Waits,
 };
 use crate::cache::{
     calendar_row, drop_event, drop_occurrences, event_key, event_row, events_at,
@@ -80,12 +81,40 @@ fn is_cut_off(ops: &[Operation<EventChange>], id: &str) -> bool {
     cut.is_some_and(|cut| ends_before(cut, id))
 }
 
+/// Whether a new event that waits takes the place of an occurrence of the series `key`,
+/// which is deleted then.
+fn is_to_lose_one(c: &Connection, place: (&str, &str), key: &str) -> DbResult<bool> {
+    Ok(!replaced::creations_for_parts_of::<Event>(c, place, key)?.is_empty())
+}
+
 impl WaitingChanges<Event> {
-    /// Whether the event `id` is an occurrence that is not shown any more, as a change of
-    /// its series that waits ends that before.
-    pub(crate) fn is_cut_off(&self, id: &str) -> bool {
+    /// Whether the event `id` is not shown any more, though its provider still has it.
+    pub(crate) fn is_left_out(&self, id: &str) -> bool {
+        self.gives_way(id) || self.is_cut_off(id)
+    }
+
+    /// Whether a new event that waits takes the place of the event `id`.
+    fn gives_way(&self, id: &str) -> bool {
+        let is_seen = |seen: &Event| seen.is_named(id);
+        self.replaced
+            .iter()
+            .any(|one| one.item == id || one.seen.as_ref().is_some_and(is_seen))
+    }
+
+    /// Whether the event `id` is an occurrence whose series ends before it, once a change
+    /// of that which waits arrived.
+    fn is_cut_off(&self, id: &str) -> bool {
         let ops = series_of(id).and_then(|series| self.changes.get(series));
         ops.is_some_and(|ops| are_shown(ops) && is_cut_off(ops, id))
+    }
+
+    /// The slots of the series `key` whose occurrences new events that wait take the
+    /// place of.
+    pub(crate) fn slots_given_up(&self, key: &str) -> Vec<DateTime<Utc>> {
+        let of_series = |item: &&str| series_of(item) == Some(key);
+        let slot = |item: &str| Some(cal_core::split_override_id(item).ok()??.1);
+        let items = self.replaced.iter().map(|one| one.item.as_str());
+        items.filter(of_series).filter_map(slot).collect()
     }
 }
 
@@ -206,7 +235,8 @@ impl Waits for Event {
             parts.any(|part| part.state.is_open())
         };
         let apart = has_occurrences_apart(c, account, list, &row.id)?
-            || is_to_have(Self::of_parts(c, account, list, &key)?);
+            || is_to_have(Self::of_parts(c, account, list, &key)?)
+            || is_to_lose_one(c, (account, list), &key)?;
         Ok(event_change::can_wait(row, edit, apart))
     }
 
@@ -370,7 +400,9 @@ impl Waits for Event {
         }
         let mut left = change.fields.clone();
         left.retain(|part| !Event::alike(*part, row, target));
-        let apart = has_occurrences_apart(c, &op.account, &op.list, &row.id)?;
+        let place = (op.account.as_str(), op.list.as_str());
+        let apart = has_occurrences_apart(c, place.0, place.1, &row.id)?
+            || is_to_lose_one(c, place, &event_key(&row.id))?;
         let moves = event_change::moves_kept_occurrences(row, (target, &left), apart);
         let why = "the series has changed or deleted occurrences by now";
         Ok(moves.then(|| Error::Conflict(why.into())))

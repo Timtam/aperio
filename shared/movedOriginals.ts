@@ -15,6 +15,7 @@ import {
   isProviderBusy,
   metBusyProvider,
 } from './eventWriteError';
+import type { CalendarEvent } from './generated/CalendarEvent';
 import type { LeftOut } from './generated/LeftOut';
 import type { OriginalDeletion } from './generated/OriginalDeletion';
 import type { OriginalLeft } from './generated/OriginalLeft';
@@ -370,10 +371,12 @@ export function detachedOccurrenceKeptSentence(
 }
 
 /** Whether its series is without a detached occurrence: only then is there a gap to tell
- *  its guests of. Not yet while the deletion of its slot waits, as what they are sent is
- *  made from the series as its provider has it. */
-export function leavesItsSeries({ original_left_in: left }: MovedRow): boolean {
-  return left == null;
+ *  its guests of. Not yet while the event or the deletion of its slot waits, as what they
+ *  are sent is made from the series as its provider has it. */
+export function leavesItsSeries(
+  { original_left_in: left, pending }: MovedRow & Pick<CalendarEvent, 'pending'>,
+): boolean {
+  return left == null && pending == null;
 }
 
 /** What a row says whose original no busy provider kept: that one has the

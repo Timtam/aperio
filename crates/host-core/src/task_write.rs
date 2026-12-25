@@ -23,7 +23,7 @@ use sync_core::{EventPayload, IdPayload, SyncEvent};
 use crate::cache::{CacheStore, SyncScope};
 use crate::event_log::EventLogWriter;
 use crate::moves::original_left;
-use crate::operations::{Begun, ItemBegun, Meant, Operations, Stopped};
+use crate::operations::{Along, Begun, ItemBegun, Meant, Operations, Stopped};
 use crate::registry::{AdapterRegistry, LOCAL_ID};
 use crate::write_notice::WriteNotice;
 
@@ -189,7 +189,7 @@ pub async fn create_task(
     if has_to || (may_wait && !operations.is_device_account(&account)) {
         let task = operations.new_task(&account, list_id, new.clone(), request.as_deref());
         let meant = Meant { by, tells: false };
-        match operations.begin_new(&account, list_id, task, None, meant) {
+        match operations.begin_new(&account, list_id, task, Along::default(), meant) {
             ItemBegun::Waits((shown, _)) => {
                 host.waits(list_id);
                 return Ok(*shown);
@@ -440,7 +440,8 @@ async fn create_elsewhere(
     let (open, whole) = alone.ok_or_else(not_alone)?;
     let new = crate::moves::moved_task(&open);
     let created = Box::pin(create_task(host, &list, new, false, by.into())).await?;
-    operations.went_elsewhere::<Task>(source, previous, &task.id);
+    let to = (target, list.as_str(), created.id.as_str());
+    operations.went_elsewhere::<Task>((source, previous, &task.id), to);
     host.waits(previous);
     if open.status == whole.status {
         return Ok(created);

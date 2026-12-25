@@ -325,9 +325,9 @@ export type MoveCopyScope = 'occurrence' | 'series';
  * moved or copied as the series: from a row of a series the master is loaded
  * (see `moveEventToCalendar`), so a copy starts where the series starts.
  *
- * Returns the moved row of a whole-series move (see `moveEventToCalendar`),
- * and the row of a moved occurrence whose slot is still in its series
- * (`original_left_in`); `null` for everything else.
+ * Returns the row as it stands in the target, or waits for it (`pending`): of a
+ * whole-series move see `moveEventToCalendar`, of a moved occurrence
+ * `detachOccurrence`.
  *
  * The row written takes the zones the core gives for `steps.target`
  * (`zonesWrittenInto`); where the target cannot store them this throws
@@ -340,7 +340,7 @@ export async function moveOrCopyEvent(
   mode: MoveCopyMode,
   scope: MoveCopyScope = 'series',
   steps: AnewOptions<CalendarEvent> = {},
-): Promise<CalendarEvent | null> {
+): Promise<CalendarEvent> {
   const asOccurrence = scope === 'occurrence' && isSeriesOccurrence(event);
 
   // Whole-series move is the only path that updates the existing row in place
@@ -374,22 +374,21 @@ export async function moveOrCopyEvent(
     attendees: source.attendees,
     ...organizerOf(source),
     ...inviteWayOf(source),
+    may_wait: true,
   };
   const slot = mode === 'move' ? occurrenceIsoOf(event) : null;
   if (slot != null) {
-    const detached = await detachOccurrence({
+    return detachOccurrence({
       calendar_id: event.calendar_id,
       series: seriesIdOf(event),
       occurrence: slot,
       event: anew,
     });
-    return detached.original_left_in ? detached : null;
   }
-  await (steps.wait ?? writeWithoutWaiting)(
+  return (steps.wait ?? writeWithoutWaiting)(
     !asOccurrence && createsInSteps(steps.target, source.recurrence, changed),
     () => apiCreateEvent(anew),
   );
-  return null;
 }
 
 /**
@@ -427,10 +426,9 @@ export async function moveEventToDay(
 
 /** How a move of a whole series goes out, and what the caller hears back. */
 export interface MoveOptions {
-  /** A single event or a whole series as its save gave it back, for the caller
-   *  to say: a series names deleted occurrences that came back and could not
-   *  be deleted again (decision 253), and either can wait for its provider
-   *  (`pending`). */
+  /** What was moved as its save gave it back, for the caller to say: a series
+   *  names deleted occurrences that came back and could not be deleted again
+   *  (decision 253), and all of it can wait for its provider (`pending`). */
   onSaved?: (saved: CalendarEvent) => void;
   /** The user's yes to the question a refused move asked (decision 250): the
    *  whole series' write goes out with `accepts_exception_loss`, on that one
@@ -594,8 +592,10 @@ export async function moveEventToSlot(
         attendees: event.attendees,
         ...organizerOf(event),
         ...inviteWayOf(event),
+        may_wait: true,
       },
     });
+    options.onSaved?.(detached);
     options.onLanded?.(newStart);
     if (detached.original_left_in) throw new OriginalKeptError(detached);
     return true;

@@ -322,7 +322,8 @@ describe('an occurrence moved is detached from its series', () => {
     const moved = desktopMoveOrCopy(occurrence, 'c2', 'move', 'occurrence');
     await expect(moved).resolves.toEqual(kept);
     expect(invokeMock.mock.calls.map((c) => c[0])).toEqual(['detach_occurrence']);
-    expect(invokeMock.mock.calls[0][1].detach).toMatchObject(slot);
+    const { detach } = invokeMock.mock.calls[0][1];
+    expect(detach).toMatchObject({ ...slot, event: { may_wait: true } });
   });
 
   it('phone: names where the original stayed', async () => {
@@ -330,15 +331,22 @@ describe('an occurrence moved is detached from its series', () => {
     const moved = phoneMoveOrCopy(occurrence, 'c2', 'move', 'occurrence');
     await expect(moved).resolves.toEqual(kept);
     expect(phone.detachOccurrence).toHaveBeenCalledTimes(1);
-    expect(phone.detachOccurrence.mock.calls[0][0]).toMatchObject(slot);
+    const [detach] = phone.detachOccurrence.mock.calls[0];
+    expect(detach).toMatchObject({ ...slot, event: { may_wait: true } });
     expect(phone.createEvent).not.toHaveBeenCalled();
   });
 
-  it('has nothing to say where the slot is gone', async () => {
-    invokeMock.mockResolvedValue(detached);
-    phone.detachOccurrence.mockResolvedValue(detached);
-    expect(await desktopMoveOrCopy(occurrence, 'c2', 'move', 'occurrence')).toBeNull();
-    expect(await phoneMoveOrCopy(occurrence, 'c2', 'move', 'occurrence')).toBeNull();
+  it('hands the event over, which can wait for its provider, and so can a copy', async () => {
+    const waiting = { ...detached, pending: 'not_sent' };
+    invokeMock.mockResolvedValue(waiting);
+    phone.detachOccurrence.mockResolvedValue(waiting);
+    phone.createEvent.mockResolvedValue(waiting);
+    for (const mode of ['move', 'copy'] as const) {
+      expect(await desktopMoveOrCopy(occurrence, 'c2', mode, 'occurrence')).toEqual(waiting);
+      expect(await phoneMoveOrCopy(occurrence, 'c2', mode, 'occurrence')).toEqual(waiting);
+    }
+    expect(invokeMock.mock.lastCall?.[1].request).toMatchObject({ may_wait: true });
+    expect(phone.createEvent.mock.lastCall?.[0]).toMatchObject({ may_wait: true });
   });
 
   it('desktop, dragged to another day', async () => {
@@ -349,6 +357,16 @@ describe('an occurrence moved is detached from its series', () => {
     await expect(dragged).rejects.toBeInstanceOf(OriginalKeptError);
     await expect(dragged).rejects.toMatchObject({ detached: { original_left_in: BUSY_IN_C1 } });
     expect(invokeMock.mock.calls.map((c) => c[0])).toEqual(['detach_occurrence']);
+  });
+
+  it('desktop, dragged to another day while it waits', async () => {
+    const waiting = { ...detached, calendar_id: 'c1', pending: 'not_sent' };
+    invokeMock.mockResolvedValue(waiting);
+    const onSaved = vi.fn();
+    const dragged = moveEventToDay(occurrence, '2026-06-10', 'occurrence', null, { onSaved });
+    await expect(dragged).resolves.toBe(true);
+    expect(onSaved.mock.calls).toEqual([[waiting]]);
+    expect(invokeMock.mock.calls[0][1].detach.event.may_wait).toBe(true);
   });
 });
 

@@ -21,7 +21,7 @@ use crate::cache::{
     refresh_contacts, spawn_item_refresh, CacheObserver, CacheStore, RefreshCoordinator, SyncScope,
 };
 use crate::contact_versions;
-use crate::operations::{ItemBegun, ItemSent, Meant, Operations, Turn};
+use crate::operations::{Along, ItemBegun, ItemSent, Meant, Operations, Turn};
 use crate::registry::{contact_list_not_routable, AdapterRegistry, LOCAL_ID};
 use crate::write_notice::WriteNotice;
 
@@ -275,8 +275,11 @@ pub async fn create_contact(
     contact.photo = contact.photo.filter(|photo| !photo.data.is_empty());
     let operations = host.operations;
     let new = operations.new_contact(list_id, contact.clone());
-    let (photo, meant) = (contact.photo.as_ref(), Meant::default());
-    let begun = operations.begin_new(&book.account, list_id, new, photo, meant);
+    let along = Along {
+        photo: contact.photo.as_ref(),
+        replaces: None,
+    };
+    let begun = operations.begin_new(&book.account, list_id, new, along, Meant::default());
     let sent = match begun {
         ItemBegun::Waits((shown, _)) => {
             host.notice.contacts_changed();
@@ -425,7 +428,8 @@ async fn create_elsewhere(
     let new = operations.contact_here_alone(place, &contact, before);
     let new = new.map_err(internal)?.ok_or_else(not_alone)?;
     let created = host.local.create_contact(&contact.list_id, new).await?;
-    operations.went_elsewhere::<Contact>(place.0, place.1, &id);
+    let to = (LOCAL_ID, contact.list_id.as_str(), created.id.as_str());
+    operations.went_elsewhere::<Contact>((place.0, place.1, &id), to);
     host.notice.contacts_changed();
     Ok(created)
 }
@@ -452,7 +456,7 @@ pub async fn delete_contact(
     let (id, turn) = host.turn_now(&book, id).await;
     let id = id.as_str();
     let operations = host.operations;
-    if operations.drop_here::<Contact>(&book.account, book.list_id, id) {
+    if operations.drop_here::<Contact>(&book.account, book.list_id, id, false) {
         host.notice.contacts_changed();
         return Ok(None);
     }

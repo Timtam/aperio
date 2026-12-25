@@ -31,7 +31,6 @@ fn leaving(series: (&str, &str), to: &str) -> Detach {
             calendar_id: to.into(),
             event: new_event("Mine"),
             use_calendar_defaults: false,
-            // The core knows better: nothing of it may wait.
             may_wait: true,
             asked: Asked::default(),
         },
@@ -147,28 +146,82 @@ async fn a_slot_that_stays_is_taken_out_later() {
     }
 }
 
-/// An event that could not be created leaves the series whole, and what belongs to it.
-/// It does not wait either: its slot would be gone, and nothing to show for it.
+/// Aperio ended once the event stood, before the slot was taken out: that is done when it
+/// runs again.
+#[tokio::test]
+async fn a_slot_is_taken_out_though_aperio_ended() {
+    let (store, provider) = served_by(Provider {
+        stands: Some(weekly()),
+        ..Provider::default()
+    });
+    caches(&store, &[weekly()]);
+    let slot = crate::reminders::occurrence_at(&weekly(), slot()).unwrap();
+    let replaces = Replaces {
+        account: ACC,
+        list: "cal-a",
+        item: &slot,
+    };
+    let create = leaving(("cal-a", "ev-1"), "cal-b").event;
+    let made = create_in_place_of(&host(&store), create, Some(replaces)).await;
+    let (made, deletion) = made.unwrap();
+    assert_eq!((made.pending, deletion.is_some()), (None, true));
+    drop(deletion);
+    provider.asked();
+    store.operations.run(Run::Due).await;
+    let asked = provider.asked();
+    assert_eq!(asked, ["skip ev-1 in cal-a on 2026-08-10"]);
+}
+
+/// An event the provider turns down leaves the series whole, and what belongs to it.
 #[tokio::test]
 async fn a_failed_creation_leaves_the_series_whole() {
-    let busy = Provider {
+    let (store, provider) = served_by(Provider {
+        refused: &["create"],
+        ..Provider::default()
+    });
+    caches(&store, &[weekly()]);
+    tie(&store, "cal-a", "ev-1");
+    let made = detach_occurrence(&host(&store), leaving(("cal-a", "ev-1"), "cal-b")).await;
+    assert!(made.is_err(), "{made:?}");
+    assert_eq!(provider.asked(), ["create Mine in cal-b, 0 rows"]);
+    assert_eq!(store.operations.list().unwrap().changes.len(), 0);
+    assert_eq!(tied(&store), both("cal-a ev-1"));
+}
+
+/// One that waits has its private reminders already, and both calendars are read again.
+/// Nobody asks its provider to take the slot out before it stands. One that leaves a
+/// series of this device does not wait: nothing would take the slot out there later.
+#[tokio::test]
+async fn a_creation_that_waits_leaves_the_slot_for_later() {
+    let busy = || Provider {
         busy: &["create"],
         ..Provider::default()
     };
-    let lost = Provider {
-        lost: &["create"],
-        ..Provider::default()
-    };
-    for provider in [busy, lost] {
-        let (store, provider) = served_by(provider);
-        caches(&store, &[weekly()]);
-        tie(&store, "cal-a", "ev-1");
-        let made = detach_occurrence(&host(&store), leaving(("cal-a", "ev-1"), "cal-b")).await;
-        assert!(made.is_err(), "{made:?}");
-        assert_eq!(provider.asked(), ["create Mine in cal-b, 0 rows"]);
-        assert_eq!(store.operations.list().unwrap().changes.len(), 0);
-        assert_eq!(tied(&store), both("cal-a ev-1"));
+    let (store, provider) = served_by(busy());
+    caches(&store, &[weekly()]);
+    tie(&store, "cal-a", "ev-1");
+    store.heard.take();
+    let made = detach_occurrence(&host(&store), leaving(("cal-a", "ev-1"), "cal-b")).await;
+    let made = made.unwrap();
+    assert!(made.pending.is_some());
+    assert_eq!(made.original_left_in, None);
+    assert_eq!(private(&store, "cal-b", &made.id), Some(vec![minutes(10)]));
+    assert_eq!(provider.asked(), ["create Mine in cal-b, 0 rows"]);
+    let heard = store.heard.take();
+    for calendar in ["written cal-a", "written cal-b"] {
+        assert!(heard.contains(&calendar.to_string()), "{heard:?}");
     }
+
+    let (store, _) = served_by(busy());
+    let home = local_calendar(&store, "Home");
+    let mut series = local_event(&store, &home).await;
+    series.recurrence = weekly().recurrence;
+    let id = store.local.update_event(series).await.unwrap().id;
+    let made = detach_occurrence(&host(&store), leaving((&home, &id), "cal-b")).await;
+    assert!(made.is_err(), "{made:?}");
+    assert_eq!(store.operations.list().unwrap().changes.len(), 0);
+    let there = store.local.get_event_by_id(&id).unwrap().unwrap();
+    assert!(there.recurrence.unwrap().exceptions.is_empty());
 }
 
 /// It rings as the series does here, or as somebody chose for it; the series keeps its

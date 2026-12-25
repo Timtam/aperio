@@ -1,13 +1,14 @@
 //! One occurrence of a series becomes an event of its own: changed in the editor or
 //! dragged where its series cannot hold that, or moved to another calendar.
 
-use cal_core::{Error, Event, Reminder};
+use cal_core::{event_change, Error, Event, Reminder};
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 
-use super::{create_event, settle_event, EventCreate, EventWriteHost};
+use super::{create_in_place_of, settle_event, unread, EventCreate, EventWriteHost};
 use crate::event_reminders::EventRemindersRepo;
 use crate::moves::original_left;
+use crate::operations::Replaces;
 use crate::registry::LOCAL_ID;
 
 /// An occurrence that leaves its series, as both shells hand it in.
@@ -31,6 +32,9 @@ pub struct Detach {
 /// would be created twice. [`Event::original_left_in`] says where the slot is still there
 /// and whether Aperio tries again; that is no cancellation, so nobody is mailed.
 ///
+/// Where the event cannot be created now it waits, and so does the slot: the occurrence is
+/// not shown any more, and goes once the event stands ([`Replaces`]).
+///
 /// The private reminders and the colour only this device has are the event's as well. Its
 /// group and its meeting stay the series'.
 pub async fn detach_occurrence(
@@ -46,11 +50,21 @@ pub async fn detach_occurrence(
     } = detach;
     settle_event(host, &series, &calendar, None).await?;
     let account = host.account_of(&calendar);
-    let (named, _turn) = host.turn_now(&account, (&calendar, &series)).await;
-    // Its slot would be gone and the event nowhere but in this device's list.
-    create.may_wait = false;
+    let named = host.named_now(&account, &calendar, &series);
+    let left = as_it_stands(host, (&account, &calendar), &named, occurrence)?;
+    // Without its occurrence nothing would take the slot out once the event stands, and
+    // where that could not wait by itself, neither can the event: guests invited by file
+    // are told of the gap once it is there.
+    let slot_waits = |left: &Event| event_change::can_wait(left, None, false);
+    create.may_wait &= left.as_ref().is_some_and(slot_waits);
     let label = create.event.color_label.clone();
-    let mut created = create_event(host, create).await?;
+    let replaces = left.as_ref().map(|item| Replaces {
+        account: &account,
+        list: &calendar,
+        item,
+    });
+    // Not in the turn of the series: what is sent before the event may need that.
+    let (mut created, deletion) = create_in_place_of(host, create, replaces).await?;
 
     let stands = (created.calendar_id.as_str(), created.id.as_str());
     host.colour_after_move(stands, label.as_ref());
@@ -65,6 +79,11 @@ pub async fn detach_occurrence(
         }
     }
 
+    if created.pending.is_some() {
+        host.kept(&calendar);
+        return Ok(created);
+    }
+    let (named, _turn) = host.turn_now(&account, (&calendar, &series)).await;
     created.original_left_in = if account == LOCAL_ID {
         let skipped = host.skip_locally(&named, occurrence);
         let failed = skipped
@@ -76,10 +95,36 @@ pub async fn detach_occurrence(
         })
     } else {
         let slot = cal_core::override_id(&named, occurrence);
-        host.delete_original((&account, &calendar), &slot).await
+        let place = (account.as_str(), calendar.as_str());
+        match deletion {
+            Some(sent) => host.send_deletion(place, &slot, &sent).await,
+            None => host.delete_original(place, &slot).await,
+        }
     };
     host.notice.changed();
     Ok(created)
+}
+
+/// The `occurrence` of `series` as its provider has it, for a new event to wait in its
+/// place. `None` where nothing waits: a series on this device, or in its own calendars.
+///
+/// An error for one that is not shown any more: another event takes its place already.
+fn as_it_stands(
+    host: &EventWriteHost<'_>,
+    (account, calendar): (&str, &str),
+    series: &str,
+    occurrence: DateTime<Utc>,
+) -> cal_core::Result<Option<Event>> {
+    if account == LOCAL_ID || host.operations.is_device_account(account) {
+        return Ok(None);
+    }
+    let slot = cal_core::override_id(series, occurrence);
+    let left_out = host.cache.leaves_out(account, calendar, &slot);
+    if left_out.map_err(unread)? {
+        return Err(Error::NotFound(format!("the event '{slot}' is gone")));
+    }
+    let found = host.cache.held_and_shown(account, calendar, &slot);
+    Ok(found.map_err(unread)?.map(|(held, _)| held))
 }
 
 /// The private reminders of the series, for an occurrence nobody chose others for: under

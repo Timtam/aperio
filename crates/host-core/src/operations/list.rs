@@ -22,7 +22,7 @@ use serde::Serialize;
 use super::journal::{self, AnyOperation, Kept, Lane, Operation};
 use super::new_items::drop_new;
 use super::runner::is_put_off;
-use super::{go_beside, go_on_without, scope_of, whatever, Note, Operations, Run, Waits};
+use super::{go_beside, go_on_without, replaced, scope_of, whatever, Note, Operations, Run, Waits};
 use crate::account_gate::now_ms;
 use crate::db::DbResult;
 
@@ -327,6 +327,7 @@ impl Operations {
         drop(turn);
         if let Some(op) = anew {
             self.changed(T::SUBJECT, &op.account, &op.list);
+            self.changed_there(T::SUBJECT, self.place_it_takes(&op.id));
         }
         Ok(())
     }
@@ -462,10 +463,11 @@ impl Operations {
             let Some(op) = journal::get(tx, id)?.filter(may) else {
                 return Ok(None);
             };
+            let place = replaced::place_of(tx, id)?;
             whatever!(op.clone(), op => drop_one(tx, &op, now))?;
-            Ok(Some(op))
+            Ok(Some((op, place)))
         })?;
-        let Some(op) = dropped else {
+        let Some((op, place)) = dropped else {
             return Ok(false);
         };
         let subject = op.kind.subject();
@@ -477,6 +479,7 @@ impl Operations {
             }
         }
         self.changed(subject, &op.account, &op.list);
+        self.changed_there(subject, place);
         self.look_again();
         Ok(true)
     }

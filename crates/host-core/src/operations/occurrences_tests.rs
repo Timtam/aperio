@@ -8,11 +8,11 @@ use crate::cache::series_rows;
 use crate::operations::days;
 
 /// "Standup" of the 10th, and of the 17th, as an editor opens it.
-const TENTH: &str = "Standup::rid::2026-08-10T08:00:00Z";
-const SEVENTEENTH: &str = "Standup::rid::2026-08-17T08:00:00Z";
+pub(super) const TENTH: &str = "Standup::rid::2026-08-10T08:00:00Z";
+pub(super) const SEVENTEENTH: &str = "Standup::rid::2026-08-17T08:00:00Z";
 
 /// A fixture with a row for the occurrence of the 10th, or without one.
-fn standup(has_row: bool) -> Fixture {
+pub(super) fn standup(has_row: bool) -> Fixture {
     match has_row {
         true => Fixture::with(Diary::default(), &[moved_occurrence()]),
         false => Fixture::new(),
@@ -66,13 +66,13 @@ impl Fixture {
     }
 
     /// The slots "Standup" skips at its provider.
-    fn skipped(&self) -> Vec<DateTime<Utc>> {
+    pub(super) fn skipped(&self) -> Vec<DateTime<Utc>> {
         let series = self.diary.row("Standup").unwrap();
         series.recurrence.unwrap().exceptions
     }
 
     /// The mark of the event `id`, and `None` where it is not shown at all.
-    fn mark(&self, id: &str) -> Option<Option<PendingMark>> {
+    pub(super) fn mark(&self, id: &str) -> Option<Option<PendingMark>> {
         let shown = self.shown_in(august());
         let mut shown = shown.into_iter().filter(|row| !row.cancelled);
         shown

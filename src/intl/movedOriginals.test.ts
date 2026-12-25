@@ -117,6 +117,8 @@ describe('detachedOccurrenceKeptSentence', () => {
         original_left_in: deletion ? { container: 'work', deletion } : null,
       });
     expect(leaves()).toBe(true);
+    // Nothing has reached the provider while the event itself waits.
+    expect(leavesItsSeries({ title: 'Planung', pending: 'not_sent' })).toBe(false);
     const kept = (['waits', 'refused', 'busy', 'failed'] as const).filter((why) => !leaves(why));
     expect(kept).toEqual(['waits', 'refused', 'busy', 'failed']);
   });

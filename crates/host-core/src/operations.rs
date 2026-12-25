@@ -53,6 +53,7 @@ mod leave;
 pub(crate) mod links;
 mod list;
 mod new_items;
+mod replaced;
 mod runner;
 mod turns;
 
@@ -62,12 +63,14 @@ pub use leave::Left;
 pub use list::{
     PendingAccount, PendingChange, PendingChanges, PendingEdit, PendingNews, PendingWhat,
 };
-pub(crate) use new_items::still_to_come;
+pub(crate) use new_items::{still_to_come, Along};
+pub(crate) use replaced::Replaces;
 pub use runner::Run;
 pub(crate) use turns::NextTurn;
 
 use items::{keep_behind, laid, First, Joins};
 use journal::{pause_until, AnyOperation, Kept, KeptItem, Operation};
+use replaced::Replaced;
 use runner::{Adapters, Ready, Sending};
 
 /// What a change of `subject` is told to the surfaces as, and which of the account's
@@ -1352,7 +1355,7 @@ impl Operations {
             return Ok(None);
         };
         let mut ops = journal::of_item(tx, account, list, item)?;
-        if matches!(next, Next::Delete) && new_items::deleted_here(tx, &ops)? {
+        if matches!(next, Next::Delete) && new_items::deleted_here(tx, &ops, false)? {
             return Ok(Some(Begun::Over));
         }
         let made_for = self.account_state(tx, account)?;
@@ -1908,6 +1911,25 @@ impl Operations {
         self.tell(subject, account, list);
     }
 
+    /// The container (account and list) of what the new item of the change `op` is to take
+    /// the place of. Asked for before a step of that change, which may end it.
+    fn place_it_takes(&self, op: &str) -> Option<(String, String)> {
+        let place = self.db.with_read_conn(|c| replaced::place_of(c, op));
+        place.unwrap_or_else(|err| {
+            tracing::warn!(%err, "what a new item replaces could not be read");
+            None
+        })
+    }
+
+    /// Something was done with a new item: what it takes the place of, in the container
+    /// `place` ([`Self::place_it_takes`]), is another one now, or its deletion waits.
+    fn changed_there(&self, subject: Subject, place: Option<(String, String)>) {
+        if let Some((account, list)) = place {
+            self.changed(subject, &account, &list);
+            self.wake.notify_one();
+        }
+    }
+
     /// Whether nothing of the change `id` is left to send: it arrived.
     pub(crate) fn has_arrived(&self, id: &str) -> bool {
         let op = self
@@ -2064,7 +2086,11 @@ fn landed<T: Waits>(
         journal::remove(tx, &op.id)?;
     }
     match change {
-        Some(change) => parts_go_on(tx, (&account, &list, &item), &change),
+        Some(change) => {
+            let item = (account.as_str(), list.as_str(), item.as_str());
+            parts_go_on(tx, item, &change)?;
+            replaced::starts_after(tx, item, &change, row)
+        }
         None => Ok(()),
     }
 }
@@ -2426,10 +2452,12 @@ pub(crate) fn asks_about(db: &DbHandle, account: &str, list: Option<&str>) -> Db
 }
 
 /// What the tasks of one list, the contacts of one book, or the events of one calendar
-/// show of their changes, and the names Aperio gave those it created, by their keys.
+/// show of their changes, and the names Aperio gave those it created, by their keys. And
+/// which of them are not shown, as a new one that waits takes their place.
 pub(crate) struct WaitingChanges<T: Waits> {
     changes: HashMap<String, Vec<Operation<Change<T>>>>,
     names: HashMap<String, String>,
+    replaced: Vec<Replaced<T>>,
 }
 
 impl<T: Waits> WaitingChanges<T> {
@@ -2441,6 +2469,7 @@ impl<T: Waits> WaitingChanges<T> {
         Ok(Self {
             changes: waiting,
             names: journal::own_names(c, account, list)?,
+            replaced: replaced::in_list(c, account, list)?,
         })
     }
 
@@ -2476,9 +2505,10 @@ impl<T: Waits> WaitingChanges<T> {
         }
     }
 
-    /// Whether the rows of the list say nothing of any change, nor of a name.
+    /// Whether the rows of the list are shown as they are, and say nothing of any change,
+    /// nor of a name.
     pub(crate) fn is_empty(&self) -> bool {
-        self.changes.is_empty() && self.names.is_empty()
+        self.changes.is_empty() && self.names.is_empty() && self.replaced.is_empty()
     }
 
     /// The items with a change, by their keys.

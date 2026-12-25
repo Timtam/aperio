@@ -5,7 +5,6 @@ import {
   intoCalendarFailureText,
   intoCalendarRefusalText,
   invitationMoveQuestion,
-  type MovedRow,
   movedSentence,
   movedThenFailedSentence,
   type PreparedAnew,
@@ -434,9 +433,8 @@ export default function MoveCopyModal({
     }
     setSubmitting(true);
     try {
-      let moved: MovedRow[] = [];
-      // As on the desktop: some of them may wait in the list they went to.
-      let tasksMoved: Task[] = [];
+      // As on the desktop: some of them may wait in the place they went to.
+      let moved: (Task | CalendarEvent)[] = [];
       if (params.kind === 'event') {
         const row = await moveOrCopyEvent(params.event, targetContainerId, mode, scope, {
           wait: stepWriteWait,
@@ -444,9 +442,9 @@ export default function MoveCopyModal({
           source: from,
           prepared: prepared ?? undefined,
         });
-        if (row != null) moved = [row];
+        moved = [row];
       } else if (task != null) {
-        tasksMoved = await moveOrCopyTask(
+        moved = await moveOrCopyTask(
           task,
           family,
           {
@@ -456,7 +454,6 @@ export default function MoveCopyModal({
           },
           mode,
         );
-        moved = tasksMoved;
       }
       invalidateData();
       // An original that is still there (277): said, and
@@ -476,7 +473,7 @@ export default function MoveCopyModal({
       const said = t(mode === 'move' ? 'dialogs.moveCopy.moved' : 'dialogs.moveCopy.copied', {
         title: itemTitle,
       });
-      AccessibilityInfo.announceForAccessibility(await withWaiting(said, tasksMoved, t));
+      AccessibilityInfo.announceForAccessibility(await withWaiting(said, moved, t));
       navigation.goBack();
     } catch (err) {
       // A failed move or copy may still have written at the target: it shows

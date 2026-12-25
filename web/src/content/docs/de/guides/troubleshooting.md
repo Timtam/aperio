@@ -711,7 +711,8 @@ anderen Kalender verschiebst oder sein Kalender eine einzelne Änderung an der
 Serie nicht halten kann, gilt dasselbe für seinen Platz in der Serie. Der alte
 Termin steht dann noch neben dem neuen, und in der Liste heißt es „Termin einer
 Serie löschen, der jetzt ein eigener Termin ist“. Speichere oder verschiebe ihn
-nicht noch einmal.
+nicht noch einmal. Solange der neue Termin selbst noch nicht angekommen ist, ist
+der alte ausgeblendet.
 
 **Bei einer Aufgabe** nennt Aperio die Liste, in der das Original noch steht,
 wenn der Anbieter ausgelastet war. Lösche es dort selbst.

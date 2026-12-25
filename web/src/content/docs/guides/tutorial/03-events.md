@@ -986,6 +986,15 @@ the list of pending changes. If the event has attendees, the invitation goes out
 only with **Send now**. It gets a notification sound of its own only once it has
 arrived.
 
+**If an occurrence of a series becomes an event of its own**, because you move it
+to another calendar or its calendar cannot keep a single change within the
+series, the new event is there at once, and the old one is hidden. At the
+provider, Aperio deletes the old one only once the new one has arrived. In the
+list this is one entry: if you discard it, the old event is back. If you delete
+the new event, the old one goes with it. If the provider turns the new one down,
+you see the old one again. If somebody else changed the old event or its series
+meanwhile, Aperio asks you before it deletes it.
+
 **If you delete this and all following events of a series**, they disappear from
 the calendar, the search and the reminders at once, those you had changed one by
 one included. If you discard the pending change, they are back. If somebody else
@@ -1013,7 +1022,11 @@ These do not wait. Aperio says at once that they did not work:
 - an event whose invitations you send yourself;
 - a change to **This and all following** of a series;
 - another time or repeat for a series that has changed or deleted occurrences;
-- moving an event the provider already has to another calendar, and copying;
+- moving a whole event or a whole series to another calendar if the provider
+  already has it or it is only on this device;
+- moving one occurrence of a series that is only on this device to a calendar at
+  a provider;
+- copying a series that is at a provider or has changed or deleted occurrences;
 - an edit in the editor if the event belongs to a group.
 
 If something is already pending for the same event or its series, Aperio sends

@@ -17,7 +17,6 @@ import {
   intoCalendarRefusalText,
   invitationMoveQuestion,
   isSeriesOccurrence,
-  type MovedRow,
   movedSentence,
   movedThenFailedSentence,
   type PreparedAnew,
@@ -408,9 +407,8 @@ export function MoveCopyDialog({
 
       setSubmitting(true);
       try {
-        let moved: MovedRow[];
-        // The rows of a task no provider had yet wait in the list they went to.
-        let tasksMoved: Task[] = [];
+        // Some of them may wait in the place they went to.
+        let moved: (Task | CalendarEvent)[];
         if (target.kind === 'event') {
           const row = await moveOrCopyEvent(target.event, targetContainerId, mode, scope, {
             wait,
@@ -419,9 +417,9 @@ export function MoveCopyDialog({
             // What was asked about is what is written.
             prepared: prepared ?? undefined,
           });
-          moved = row ? [row] : [];
+          moved = [row];
         } else {
-          tasksMoved = await moveOrCopyTask(
+          moved = await moveOrCopyTask(
             target.task,
             family,
             {
@@ -431,7 +429,6 @@ export function MoveCopyDialog({
             },
             mode,
           );
-          moved = tasksMoved;
         }
         // A moved task whose copy stands without its people or section says
         // so too.
@@ -453,7 +450,7 @@ export function MoveCopyDialog({
             : 'dialogs.moveCopy.copied',
           { title: itemTitle },
         );
-        announce(await withWaiting(said, tasksMoved, t));
+        announce(await withWaiting(said, moved, t));
         onClose();
       } catch (err) {
         // A failed move or copy may still have written at the target: it

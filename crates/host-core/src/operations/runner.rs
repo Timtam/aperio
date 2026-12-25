@@ -507,6 +507,7 @@ impl Operations {
         if self.waits_as_told(account, T::SUBJECT, run) {
             return true;
         }
+        let place = self.place_it_takes(&op.id);
         // One that failed after the list was read is looked up anew, and so is
         // every one where a save by hand may have landed since.
         let unsettled = self.unsettled(account, list);
@@ -566,11 +567,13 @@ impl Operations {
                     T::is_over(self, kind, (account, list), &sent, row.as_ref());
                 }
                 self.changed(T::SUBJECT, account, list);
+                self.changed_there(T::SUBJECT, place);
                 return !ends;
             }
             Ok(Ready::Settled) => {
                 self.is_gone(&op);
                 self.changed(T::SUBJECT, account, list);
+                self.changed_there(T::SUBJECT, place);
             }
             // Not sent, and not to be asked for again in this run.
             Ok(Ready::Left) => {

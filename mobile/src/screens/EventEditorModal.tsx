@@ -2785,6 +2785,7 @@ export default function EventEditorModal({
             // The occurrence's organizer, so it never becomes an invitee of
             // the event (decision 72a).
             ...organizerOf(original),
+            may_wait: await isUngrouped(original, eventGroupsForEvents),
           },
           // A list nobody could read is no choice.
           private_reminders:
@@ -2811,7 +2812,7 @@ export default function EventEditorModal({
         // The series as it stands now, with its gap: `original` was read
         // before it, and a local calendar's file is made from the row offered
         // (review round 7).
-        // Where its slot stays in the series, there is no gap to tell of.
+        // Where its slot is still in the series, there is no gap to tell of.
         const seriesNow =
           original.invites_by_file === true &&
           original.attendees.length > 0 &&
@@ -2840,9 +2841,8 @@ export default function EventEditorModal({
           if (!carries && !offerInvitation(carvedFollowUp)) navigation.goBack();
         };
         if (kept == null) {
-          AccessibilityInfo.announceForAccessibility(
-            t('dialogs.event.occurrenceUpdated', { title: trimmedTitle }),
-          );
+          const said = t('dialogs.event.occurrenceUpdated', { title: trimmedTitle });
+          AccessibilityInfo.announceForAccessibility(await withWaiting(said, [created], t));
           await goOn();
         } else if (!shown.current) {
           AccessibilityInfo.announceForAccessibility(kept);

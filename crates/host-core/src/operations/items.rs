@@ -13,14 +13,14 @@ use cal_core::operation::{
     can_wait, is_own_name, Change, Item, Next, OperationKind, OperationState, Remaining, SavedBy,
     Subject,
 };
-use cal_core::{Error, ErrorClass, Landed, WriteRefusal};
+use cal_core::{Error, ErrorClass, Landed, WriteError, WriteRefusal};
 use rusqlite::Connection;
 
 use super::journal::{self, Operation};
 use super::new_items::{arrived_after_all, tried_anew};
 use super::{
-    clear_lane, family, go_on_without, key_of, landed, put_or_drop, scope_of, shown, take_back,
-    whole_of, Flight, Note, Operations, Run, Waits,
+    clear_lane, family, go_on_without, key_of, landed, put_or_drop, replaced, scope_of, shown,
+    take_back, whole_of, Flight, Note, Operations, Run, Waits,
 };
 use crate::account_gate::now_ms;
 use crate::db::DbResult;
@@ -351,12 +351,15 @@ impl Operations {
     }
 
     /// The last change that may still arrive, among those a view shows, of the item `id`,
-    /// of its parts or of what it is a part of ([`whole_of`]).
+    /// of its parts or of what it is a part of ([`whole_of`]). Where the item `keeps` its
+    /// parts, what is to take the place of one comes before all of them: that part goes
+    /// once it stands.
     fn last_open<T: Waits>(
         &self,
         account: &str,
         list: &str,
         id: &str,
+        keeps: bool,
     ) -> DbResult<Option<Operation<Change<T>>>> {
         self.db.with_read_conn(|c| {
             let item = T::key(c, (account, list), id)?;
@@ -368,14 +371,23 @@ impl Operations {
             ops.extend(journal::of_item(c, account, list, &item)?);
             ops.extend(T::of_parts(c, account, list, &item)?);
             ops.retain(|op| op.state.is_open() && !op.cannot_be_joined(&made_for));
+            if keeps {
+                ops.extend(self.creations_for_parts::<T>(c, (account, list), &item)?);
+            }
             Ok(ops.pop())
         })
     }
 
     /// Whether a change of the item `id` waits, or is on its way, or one that has to
     /// arrive with it ([`Self::last_open`]).
-    pub(crate) fn has_waiting<T: Waits>(&self, account: &str, list: &str, id: &str) -> bool {
-        let last = self.last_open::<T>(account, list, id);
+    pub(crate) fn has_waiting<T: Waits>(
+        &self,
+        account: &str,
+        list: &str,
+        id: &str,
+        keeps: bool,
+    ) -> bool {
+        let last = self.last_open::<T>(account, list, id, keeps);
         last.unwrap_or_else(|err| {
             tracing::warn!(account, %err, "the changes that wait could not be read");
             None
@@ -396,7 +408,6 @@ impl Operations {
         keeps: bool,
     ) -> cal_core::Result<()> {
         let unread = |err| Error::Internal(format!("the changes that wait: {err}"));
-        let last = || self.last_open::<T>(account, list, id).map_err(unread);
         if keeps {
             let called_off = self.db.with_immediate_tx(|tx| {
                 let item = T::key(tx, (account, list), id)?;
@@ -410,6 +421,87 @@ impl Operations {
                 self.list_changed();
             }
         }
+        self.send_all(|| {
+            self.last_open::<T>(account, list, id, keeps)
+                .map_err(unread)
+        })
+        .await
+    }
+
+    /// What is to take the place of parts of the item `id` is created now, before that moves
+    /// somewhere else as it is shown: without those. An error where one still waits; it may
+    /// be turned away, and is to be a part again then. Whoever asks does not hold the item's
+    /// turn.
+    pub(crate) async fn create_parts_first<T: Waits>(
+        self: &Arc<Self>,
+        account: &str,
+        list: &str,
+        id: &str,
+    ) -> cal_core::Result<()> {
+        let last = || {
+            let last = self.db.with_read_conn(|c| {
+                let item = T::key(c, (account, list), id)?;
+                let news = self.creations_for_parts::<T>(c, (account, list), &item);
+                news.map(|mut news| news.pop())
+            });
+            last.map_err(|err| Error::Internal(format!("the changes that wait: {err}")))
+        };
+        self.send_all(last).await?;
+        self.no_part_waits::<T>((account, list), id)
+    }
+
+    /// An error where what is to take the place of a part of the item `id` still waits,
+    /// though what waits was sent ([`Self::send_first`], [`Self::create_parts_first`]): made
+    /// for an account that is another one by now, it goes out for nobody.
+    pub(crate) fn no_part_waits<T: Waits>(
+        &self,
+        place: (&str, &str),
+        id: &str,
+    ) -> cal_core::Result<()> {
+        match self.replaced_parts::<T>(place, id, true)?.is_empty() {
+            true => Ok(()),
+            false => Err(held_up(None, OperationState::Waiting)),
+        }
+    }
+
+    /// The parts of the item `id` whose place a new item was to take ([`replaced::parts_of`]).
+    pub(crate) fn replaced_parts<T: Waits>(
+        &self,
+        (account, list): (&str, &str),
+        id: &str,
+        comes: bool,
+    ) -> cal_core::Result<Vec<String>> {
+        let found = self.db.with_read_conn(|c| {
+            let item = T::key(c, (account, list), id)?;
+            replaced::parts_of::<T>(c, (account, list), &item, comes)
+        });
+        found.map_err(|err| Error::Internal(format!("what new items replace: {err}")))
+    }
+
+    /// The changes that may still create what takes the place of a part of `item`.
+    fn creations_for_parts<T: Waits>(
+        &self,
+        c: &Connection,
+        place: (&str, &str),
+        item: &str,
+    ) -> DbResult<Vec<Operation<Change<T>>>> {
+        let mut found = Vec::new();
+        for new in replaced::creations_for_parts_of::<T>(c, place, item)? {
+            // It may be created in another account.
+            if !new.cannot_be_joined(&self.account_state(c, &new.account)?) {
+                found.push(new);
+            }
+        }
+        Ok(found)
+    }
+
+    /// Send each change that `last` names, until it names none. An error where one of them
+    /// still waits, or was to create what takes the place of a part and was turned away:
+    /// that is a part again, and whoever asks knows the item without it.
+    async fn send_all<T: Waits>(
+        self: &Arc<Self>,
+        last: impl Fn() -> cal_core::Result<Option<Operation<Change<T>>>>,
+    ) -> cal_core::Result<()> {
         let mut sent = HashSet::new();
         let op = loop {
             let Some(op) = last()? else {
@@ -418,16 +510,22 @@ impl Operations {
             if !sent.insert(op.id.clone()) {
                 break op;
             }
-            self.run(Run::Operation(op.id)).await;
+            self.run(Run::Operation(op.id.clone())).await;
+            let now: DbResult<_> = self.db.with_read_conn(|c| {
+                let takes = replaced::place_of(c, &op.id)?.is_some();
+                Ok(journal::get::<Change<T>>(c, &op.id)?.filter(|_| takes))
+            });
+            let now = now.map_err(|err| Error::Internal(format!("what became of it: {err}")))?;
+            let stays =
+                |op: &Operation<_>| op.state.is_open() || op.state == OperationState::Landed;
+            if let Some(op) = now.filter(|op| !stays(op)) {
+                return Err(held_up(op.last_error, op.state));
+            }
         };
-        let lane = self.db.with_read_conn(|c| journal::lane(c, account));
+        let lane = self.db.with_read_conn(|c| journal::lane(c, &op.account));
         let why = op.last_error.or(lane.ok().and_then(|lane| lane.last_error));
-        let why = why.map(Error::from);
-        // The save itself was not sent, whatever became of the one before.
         let is_held = op.state == OperationState::Waiting && !op.unsure;
-        let why = why.filter(|err| is_held && err.landed() == Landed::Never);
-        let (class, waits) = (ErrorClass::Conflict, WriteRefusal::EarlierChangeWaits);
-        Err(why.unwrap_or_else(|| Error::refused(class, waits, op.state.word())))
+        Err(held_up(why.filter(|_| is_held), op.state))
     }
 
     /// The change `op` of the item `id`, which is what you just saved, and mails somebody:
@@ -779,6 +877,15 @@ impl<C> Operation<C> {
     pub(super) fn cannot_be_joined(&self, made_for: &Option<String>) -> bool {
         self.change.is_none() || (self.state.is_open() && self.made_for != *made_for)
     }
+}
+
+/// What a save says that is not sent, as the change before it stopped in `state`, for `why`.
+/// The save itself changed nothing, whatever became of the one before.
+fn held_up(why: Option<WriteError>, state: OperationState) -> Error {
+    let why = why.map(Error::from);
+    let why = why.filter(|err| err.landed() == Landed::Never);
+    let (class, waits) = (ErrorClass::Conflict, WriteRefusal::EarlierChangeWaits);
+    why.unwrap_or_else(|| Error::refused(class, waits, state.word()))
 }
 
 #[cfg(test)]

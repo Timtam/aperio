@@ -101,10 +101,9 @@ export async function moveOrCopyTask(
  * an override carries no rule, so the master is loaded. Written from the row,
  * the series started at that occurrence and could lose its rule.
  *
- * Returns the moved row of a whole-series move, and the row of a moved
- * occurrence whose slot is still in its series: where the original is still
- * there, the row carries `original_left_in` (decision 277), for the surface to
- * say. `null` for everything else.
+ * Returns the row as it stands in the target, or waits for it (`pending`):
+ * where the original is still there, it carries `original_left_in` (decision
+ * 277), for the surface to say.
  *
  * The row written takes the zones the core gives for `steps.target`
  * (`zonesWrittenInto`; a row with times none where the calendar stores none,
@@ -118,7 +117,7 @@ export async function moveOrCopyEvent(
   mode: MoveCopyMode,
   scope: MoveCopyScope = 'series',
   steps: AnewOptions<CalendarEvent> = {},
-): Promise<CalendarEvent | null> {
+): Promise<CalendarEvent> {
   const asOccurrence = scope === 'occurrence' && isSeriesOccurrence(event);
   // The other calendar creates the series anew: in steps where it writes its
   // deleted and changed occurrences so (decisions 227, 265) and the account
@@ -161,20 +160,19 @@ export async function moveOrCopyEvent(
     attendees: source.attendees,
     ...organizerOf(source),
     ...inviteWayOf(source),
+    may_wait: true,
   };
   const slot = mode === 'move' ? occurrenceIsoOf(event) : null;
   if (slot != null) {
-    const detached = await detachOccurrence({
+    return detachOccurrence({
       calendar_id: event.calendar_id,
       series: seriesIdOf(event),
       occurrence: slot,
       event: anew,
     });
-    return detached.original_left_in ? detached : null;
   }
-  await wait(
+  return wait(
     !asOccurrence && createsInSteps(steps.target, source.recurrence, changed),
     () => createEvent(anew),
   );
-  return null;
 }

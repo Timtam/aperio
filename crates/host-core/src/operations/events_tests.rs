@@ -33,6 +33,8 @@ enum Answer {
     Fails(Error),
     /// It is written, and the answer says this.
     Lost(Error),
+    /// It is written.
+    Goes,
 }
 
 /// A server that writes only over the version it holds.
@@ -1290,6 +1292,9 @@ mod answers;
 
 #[path = "cuts_tests.rs"]
 mod cuts;
+
+#[path = "detaches_tests.rs"]
+mod detaches;
 
 #[path = "links_tests.rs"]
 mod links;

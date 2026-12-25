@@ -3503,6 +3503,7 @@ export function EventDialog({
                 send_invitations: sendInvitations,
                 invites_by_file: invitesByFile,
                 ...organizerOf(event),
+                may_wait: await isUngrouped(event, eventGroupsForEvents),
               },
               // A list nobody could read is no choice.
               private_reminders:
@@ -3519,7 +3520,7 @@ export function EventDialog({
             // A series its provider invites to still leaves the new
             // appointment to invite, where it went to a calendar that sends
             // by file (review round 7).
-            // Where its slot stays in the series, there is no gap to tell of.
+            // Where its slot is still in the series, there is no gap to tell of.
             const carvedFollowUp: InvitationSendOffer<CalendarEvent> | null =
               event.invites_by_file === true &&
               event.attendees.length > 0 &&
@@ -3543,7 +3544,8 @@ export function EventDialog({
               if (carvedFollowUp) openSendInvitation(carvedFollowUp);
             };
             if (!kept) {
-              announce(t('dialogs.event.occurrenceUpdated', { title: trimmedTitle }));
+              const said = t('dialogs.event.occurrenceUpdated', { title: trimmedTitle });
+              announce(await withWaiting(said, [created], t));
               await goOn();
             } else if (!shownRef.current) {
               announce(kept);
