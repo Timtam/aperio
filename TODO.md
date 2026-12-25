@@ -423,7 +423,7 @@ Siehe DESIGN §4.2.
       fertig sind, steht der halb fertige neue Teil neben der ungekürzten alten
       Serie, und keine Oberfläche weiß davon. Braucht das Teilen im
       Schreib-Journal. Andere neue Serien bringt Aperio seit Stufe 9-3 selbst
-      zu Ende, außer solchen mit einzeln geänderten Terminen (9-4).
+      zu Ende, seit 9-4 auch solche mit einzeln geänderten Terminen.
     - 🚩 Wechsel ganztägig/Uhrzeit bei einer Serie, deren Zone einen anderen Tag
       zeigt als das Gerät (New York 20 Uhr = Berlin 2 Uhr): Die Regel wird auf
       der alten Uhr gelesen, der ganztägige Beginn auf den Tagen des Geräts; die

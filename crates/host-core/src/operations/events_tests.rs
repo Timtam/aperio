@@ -22,7 +22,7 @@ use crate::event_save::{
 };
 use crate::operations::{PendingChange, Run};
 use crate::reminders::occurrence_at;
-use crate::write_fixture::{event, Store};
+use crate::write_fixture::{event, knows_caldav, Store};
 
 const ACC: &str = "acc-x";
 const CAL: &str = "cal-a";
@@ -49,6 +49,8 @@ struct Diary {
     keeps_one_reminder: bool,
     /// The deleted occurrences it brings back when a series is saved, as Exchange.
     brings_back: Vec<DateTime<Utc>>,
+    /// It moves an event from one of its calendars to another by itself.
+    moves: bool,
     /// It takes forever to read an event.
     stalls: AtomicBool,
     /// The keys its events were created with, and the ids it gave them.
@@ -87,7 +89,9 @@ impl Diary {
         self.write(id, None, |rows, at| {
             rows[at].recurrence = new.recurrence;
             next_version(&mut rows[at]);
-            rows[at].clone()
+            let made = rows[at].clone();
+            rows.extend(apart_of(&made, &new.changed_occurrences));
+            made
         })
     }
 
@@ -143,6 +147,9 @@ fn next_version(row: &mut Event) {
 
 #[async_trait]
 impl CalendarFeature for Diary {
+    fn moves_events(&self) -> bool {
+        self.moves
+    }
     async fn list_calendars(&self) -> cal_core::Result<Vec<Calendar>> {
         Ok(Vec::new())
     }
@@ -173,23 +180,27 @@ impl CalendarFeature for Diary {
             return Err(err);
         }
         let key = new.key.clone();
+        let apart = new.changed_occurrences.clone();
         let made = new.not_yet_created(calendar, at("01T00:00")).as_read();
         let mut made = Event {
             id: format!("{}-there", made.title),
             etag: Some("1".into()),
             ..made
         };
-        // Its deletions come after it.
-        if let (Some(Answer::Lost(_)), Some(rule)) = (&answer, &mut made.recurrence) {
-            rule.exceptions.clear();
-        }
         let mut keys = self.keys.lock().unwrap();
         keys.extend(key.map(|key| (key, made.id.clone())));
-        self.rows.lock().unwrap().push(made.clone());
-        match answer {
-            Some(Answer::Lost(err)) => Err(err),
-            _ => Ok(made),
+        let mut rows = self.rows.lock().unwrap();
+        if let Some(Answer::Lost(err)) = answer {
+            // Its deletions and its changed occurrences come after it.
+            if let Some(rule) = &mut made.recurrence {
+                rule.exceptions.clear();
+            }
+            rows.push(made);
+            return Err(err);
         }
+        rows.push(made.clone());
+        rows.extend(apart_of(&made, &apart));
+        Ok(made)
     }
     async fn created_event_id(
         &self,
@@ -328,6 +339,20 @@ impl CacheObserver for Views {
     fn pending_changed(&self) {}
 }
 
+/// `changed` as the occurrences of the series `made`.
+fn apart_of(made: &Event, changed: &[Event]) -> Vec<Event> {
+    let named = |row: &Event| {
+        let (_, slot) = cal_core::split_override_id(&row.id).unwrap().unwrap();
+        Event {
+            id: cal_core::override_id(&made.id, slot),
+            calendar_id: made.calendar_id.clone(),
+            etag: made.etag.clone(),
+            ..row.clone()
+        }
+    };
+    changed.iter().map(named).collect()
+}
+
 fn at(time: &str) -> DateTime<Utc> {
     format!("2026-08-{time}:00Z").parse().unwrap()
 }
@@ -421,14 +446,12 @@ impl Fixture {
     }
 
     fn host(&self) -> EventWriteHost<'_> {
-        static PLUGINS: std::sync::LazyLock<plugin_core::PluginManager> =
-            std::sync::LazyLock::new(|| plugin_core::PluginManager::new("0.1.0"));
         EventWriteHost {
             local: &self.store.local,
             registry: &self.store.registry,
             cache: &self.store.cache,
             db: &self.store.db,
-            plugins: &PLUGINS,
+            plugins: knows_caldav(),
             event_log: &self.store.log,
             operations: &self.operations,
             notice: &self.store.heard,

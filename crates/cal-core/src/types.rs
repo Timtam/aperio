@@ -712,7 +712,7 @@ impl NewEvent {
 
     /// The event this will be in the calendar `calendar_id`, before its provider gave it an
     /// id. `now` is when that was decided. The changed occurrences of a series and a UID to
-    /// keep are nothing an event says itself ([`Self::can_wait_to_be_made`]).
+    /// keep are nothing an event says itself.
     pub fn not_yet_created(self, calendar_id: &str, now: DateTime<Utc>) -> Event {
         Event {
             id: String::new(),
@@ -762,17 +762,13 @@ impl NewEvent {
         }
     }
 
-    /// Whether it can wait to be created: it brings no changed occurrences, no name it has
-    /// to keep, and Aperio offers no invitation as a file after it. That it stands is all
-    /// its key tells later
+    /// Whether it can wait to be created: it brings no name it has to keep, and Aperio
+    /// offers no invitation as a file after it. That it stands is all its key tells later
     /// ([`CalendarFeature::created_event_id`](crate::CalendarFeature::created_event_id));
-    /// the occurrences that are still to be deleted then, its provider finds by itself
-    /// ([`Self::resumes`]).
+    /// the occurrences that are still to be deleted or changed then, its provider finds by
+    /// itself ([`Self::resumes`]).
     pub fn can_wait_to_be_made(&self) -> bool {
-        self.changed_occurrences.is_empty()
-            && self.uid_to_keep.is_none()
-            && !self.keeps_invitation
-            && !self.invites_by_file
+        self.uid_to_keep.is_none() && !self.keeps_invitation && !self.invites_by_file
     }
 }
 

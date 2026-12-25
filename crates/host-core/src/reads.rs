@@ -442,8 +442,8 @@ impl ReadHost<'_> {
     /// read it.
     ///
     /// A series of Aperio's own naming ([`is_own_name`]) that is still to be created is all
-    /// here: nobody has changed an occurrence of it. One that stands by now is read as what
-    /// it became, and comes back under the name it was asked by.
+    /// here, with the changed occurrences it is created with. One that stands by now is read
+    /// as what it became, and comes back under the name it was asked by.
     pub async fn whole_series(&self, event: Event, live: bool) -> cal_core::Result<WholeSeries> {
         if !is_own_name(&event.id) {
             return self.series_that_stands(event, live).await;
@@ -460,7 +460,14 @@ impl ReadHost<'_> {
                 sound,
                 ..by_now
             };
-            let rows = Vec::new();
+            let account = owner(self.registry.account_for_calendar(&series.calendar_id));
+            let rows = self
+                .cache
+                .created_with(&account, &series.calendar_id, &series.id)
+                .map_err(|err| cal_core::Error::internal(err.to_string()))?;
+            let unmarked = rows.into_iter().map(|row| Event { pending, ..row });
+            let mut rows: Vec<Event> = unmarked.collect();
+            self.colour(&OverridesRepo::new(&self.db.shared()), &mut rows);
             return Ok(WholeSeries { series, rows });
         }
         let stands = Event {

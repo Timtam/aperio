@@ -1103,14 +1103,16 @@ zuerst das Löschen los und speichert danach. Geht das gerade nicht, ändert
 sich nichts, und Aperio sagt es dir. Genauso ist es, wenn eine neue Zeit oder
 Wiederholung aussteht und du dann diesen und alle folgenden löschst.
 
-**Eine neue Serie, aus der einzelne Termine gelöscht sind**, etwa eine, die du
-dupliziert hast, legen Exchange, Google und Microsoft 365 zuerst ganz an, und
-Aperio löscht diese Termine danach. Wird das unterbrochen, weil die Verbindung
-abreißt oder Aperio geschlossen wird, steht die Serie weiter aus. Aperio zeigt
-sie so, wie sie werden soll, legt sie kein zweites Mal an und stellt sie später
-fertig. Geht das nach etwa einer Stunde immer noch nicht, sagt Aperio es dir,
-und du entscheidest in der Liste. Verwirfst du die Änderung dann, bleibt die
-Serie beim Anbieter so stehen, wie sie bis dahin gekommen ist.
+**Eine neue Serie, aus der einzelne Termine gelöscht oder geändert sind**, etwa
+eine, die du dupliziert hast, wartet mit diesen Terminen zusammen. Exchange,
+Google und Microsoft 365 legen sie zuerst ganz an. Danach löscht Aperio die
+einzelnen Termine, bei Exchange und Google ändert es sie auch; Microsoft 365
+übernimmt keine geänderten. Wird das unterbrochen, weil die Verbindung abreißt
+oder Aperio geschlossen wird, steht die Serie weiter aus. Aperio zeigt sie so,
+wie sie werden soll, legt sie kein zweites Mal an und stellt sie später fertig.
+Geht das nach etwa einer Stunde immer noch nicht, sagt Aperio es dir, und du
+entscheidest in der Liste. Verwirfst du die Änderung dann, bleibt die Serie beim
+Anbieter so stehen, wie sie bis dahin gekommen ist.
 
 **Deine Antwort auf eine Einladung** wartet auch, als eigener Eintrag neben
 deinen anderen Änderungen an dem Termin. Weil sie an den Organisator geht, fragt
@@ -1129,8 +1131,8 @@ Das hier wartet nicht, sondern sagt gleich, dass es nicht ging:
   Kalender, wenn der Anbieter sie schon hat oder sie nur auf diesem Gerät steht;
 - einen Termin aus einer Serie, die nur auf diesem Gerät steht, in den Kalender
   eines Anbieters zu verschieben;
-- das Kopieren einer Serie, die bei einem Anbieter liegt oder aus der einzelne
-  Termine geändert sind.
+- das Kopieren einer Serie, die Aperio nicht vollständig hat, meist einer von
+  Google, solange ihr Anbieter nicht erreichbar ist.
 
 Steht an demselben Termin oder seiner Serie schon etwas aus, schickt Aperio das
 vorher. Kommt es nicht an, wird auch das Neue nicht gesendet, und Aperio sagt

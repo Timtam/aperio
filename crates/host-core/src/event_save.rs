@@ -40,10 +40,13 @@ use crate::event_versions;
 use crate::event_write::{self, EventWriteTicket};
 use crate::invitation_mail::provider_may_cancel;
 use crate::moves::original_left;
-use crate::operations::{Along, ItemBegun, ItemSent, Meant, Operations, Replaces, Shown, Turn};
+use crate::operations::{
+    still_in, still_to_come, Along, ItemBegun, ItemSent, Meant, Operations, Replaces, Shown, Turn,
+};
 use crate::registry::{calendar_not_routable, AdapterRegistry, LOCAL_ID};
 use crate::reminders::{apply_default_reminder_policy, same_slot};
 use crate::rsvp;
+use crate::series_read::of_series_named;
 use crate::write_notice::WriteNotice;
 
 mod detach;
@@ -577,11 +580,10 @@ fn own_colours(apart: &[Event]) -> Vec<(String, Colour)> {
 
 /// Create `new` in `calendar`, past the guards. Where its provider cannot take it now it
 /// waits, under a name of Aperio's own: the event as it is shown from here on, which says
-/// so ([`Event::pending`]). A series with changed occurrences does not
-/// ([`NewEvent::can_wait_to_be_made`]). `may_wait` names who asks
-/// for it: where nobody is there to be told, one that is turned away stays in the list too,
-/// and a request that asked for it before gets no second one. `replaces`:
-/// [`create_in_place_of`].
+/// so ([`Event::pending`]), with the changed occurrences of a series.
+/// `may_wait` names who asks for it: where nobody is there to be told, one that is turned
+/// away stays in the list too, and a request that asked for it before gets no second one.
+/// `replaces`: [`create_in_place_of`].
 async fn create_new(
     host: &EventWriteHost<'_>,
     (account, calendar): (&str, &str),
@@ -615,9 +617,18 @@ async fn create_new(
     let tells = new.send_invitations;
     let row = operations.new_event(calendar, new.clone(), request);
     let id = row.id.clone();
+    let occurrences = of_series_named(new.changed_occurrences.clone(), &id);
+    let as_new = |row: Event| Event {
+        calendar_id: calendar.to_owned(),
+        etag: None,
+        pending: None,
+        was: None,
+        ..row
+    };
     let along = Along {
         photo: None,
         replaces,
+        occurrences: occurrences.into_iter().map(as_new).collect(),
     };
     let sent = match operations.begin_new(account, calendar, row, along, Meant { by, tells }) {
         ItemBegun::Waits(kept) => {
@@ -794,7 +805,8 @@ pub async fn update_event(host: &EventWriteHost<'_>, save: EventSave) -> cal_cor
     event.id = id;
     if is_own_name(&event.id) {
         let edit = (event, before.map(as_kept));
-        return create_elsewhere(host, edit, (&read_from, &source), &target, may_wait).await;
+        let from = (read_from.as_str(), source.as_str());
+        return create_elsewhere(host, edit, changed, from, &target, may_wait).await;
     }
     let colour = Colour::of(&event, before.as_ref());
     let write = event_write::guard_update(host.cache, &source, &read_from, &mut event);
@@ -873,10 +885,19 @@ fn has_all_it_shows(
 async fn create_elsewhere(
     host: &EventWriteHost<'_>,
     (event, before): (Event, Option<Event>),
+    changed: Vec<Event>,
     (previous, source): (&str, &str),
     target: &str,
     may_wait: bool,
 ) -> cal_core::Result<Event> {
+    let by_provider = source == target && host.registry.moves_events(source);
+    if event.invites_by_file && by_provider && changed.is_empty() {
+        // Its surface left them to the provider, which moves only what it has.
+        let held = host.cache.created_with(source, previous, &event.id);
+        if !held.map_err(unread)?.is_empty() {
+            return Err(still_to_come());
+        }
+    }
     let operations = host.operations;
     let colour = Colour::of(&event, before.as_ref());
     let before = before.map(|before| as_named(before, &event.id));
@@ -886,7 +907,9 @@ async fn create_elsewhere(
         why.unwrap_or_else(|| Error::Conflict("the event to move stands by now".into()))
     })?;
     let calendar = event.calendar_id.as_str();
-    let mut new = event_write::event_at_target(&event, Vec::new(), source != target);
+    let apart = own_colours(&changed);
+    let with_it = still_in(&event, &changed).cloned().collect();
+    let mut new = event_write::event_at_target(&event, with_it, source != target);
     // Nobody was told of it so far.
     new.send_invitations = tells || event.send_invitations;
     event_write::guard_create(&mut new);
@@ -897,7 +920,7 @@ async fn create_elsewhere(
     // Before it goes from there, and what hangs on it with it.
     let to = (calendar, created.id.as_str());
     host.links().goes_by((previous, &event.id), to);
-    host.keep_colour(to, &colour);
+    host.keep_colours(&created, &colour, &apart);
     operations.went_elsewhere::<Event>((source, previous, &event.id), (target, to.0, to.1));
     host.kept(previous);
     Ok(created)

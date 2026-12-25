@@ -711,17 +711,17 @@ async fn known_by_its_day(id: String) {
 }
 
 /// Far enough from any zone the tests run in, one of them at least.
-const FAR: [&str; 3] = ["Pacific/Auckland", "Pacific/Honolulu", "Pacific/Kiritimati"];
+pub(super) const FAR: [&str; 3] = ["Pacific/Auckland", "Pacific/Honolulu", "Pacific/Kiritimati"];
 
 impl Fixture {
     /// Aperio runs on a device in `zone` now. What waits there.
-    fn is_in(&self, zone: &str) -> Vec<(String, EventChange)> {
+    pub(super) fn is_in(&self, zone: &str) -> Vec<(String, EventChange)> {
         let clock = cal_core::Zone::named(zone).unwrap();
         self.settles(&clock, zone)
     }
 
     /// Aperio is back on this device.
-    fn is_home(&self) -> Vec<(String, EventChange)> {
+    pub(super) fn is_home(&self) -> Vec<(String, EventChange)> {
         self.settles(&chrono::Local, days::zone_here().unwrap_or("home"))
     }
 
@@ -735,7 +735,7 @@ impl Fixture {
     }
 
     /// The provider's events as the store has them.
-    fn stored(&self) -> Vec<Event> {
+    pub(super) fn stored(&self) -> Vec<Event> {
         let range = DateRange {
             start: at("01T00:00") - chrono::Duration::days(300),
             end: at("01T00:00") + chrono::Duration::days(300),

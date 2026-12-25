@@ -6,10 +6,12 @@ use std::time::Duration;
 use cal_core::operation::{is_own_name, unique_part, Asked};
 use cal_core::{override_id, BusyDetail, BusyReach, ErrorClass};
 
+use super::occurrences::{midnight, of_days, FAR};
 use super::*;
 use crate::cache::RefreshCoordinator;
 use crate::event_save::{create_event, EventCreate};
 use crate::operations::GOES_ON;
+use crate::overrides::OverridesRepo;
 use crate::reads::ReadHost;
 use crate::write_fixture::{spoken, NoViews};
 
@@ -40,6 +42,21 @@ fn new_with_a_gap(title: &str) -> NewEvent {
     NewEvent {
         recurrence: weekly(&["19T12:00"]),
         ..new(title)
+    }
+}
+
+/// [`new_series`] whose second Wednesday is a day later and called "Pilates".
+fn new_with_a_change(title: &str) -> NewEvent {
+    let changed = Event {
+        id: override_id("one", at("19T12:00")),
+        title: "Pilates".into(),
+        start: at("20T12:00"),
+        end: at("20T13:00"),
+        ..event("", "")
+    };
+    NewEvent {
+        changed_occurrences: vec![changed],
+        ..new_series(title)
     }
 }
 
@@ -577,28 +594,259 @@ async fn a_new_series_is_cut_before_it_stands() {
     }
 }
 
-/// One that cannot be told by its key alone, or that no surface can show, does not wait.
+/// A series waits with its changed occurrences, which are shown beside it, and is created
+/// with them. Where only the series arrived, it is gone on with.
+#[tokio::test]
+async fn a_new_series_waits_with_its_changed_occurrences() {
+    let slot = at("19T12:00");
+    let coord = Arc::new(RefreshCoordinator::new());
+    for is_lost in [false, true] {
+        let f = Fixture::new();
+        let reads = f.read_host(&coord);
+        let shown = match is_lost {
+            true => f.loses(new_with_a_change("Yoga"), true).await,
+            false => f.creates_later(new_with_a_change("Yoga")).await,
+        };
+        let changed = override_id(&shown.id, slot);
+        assert_eq!(f.new_ones(), [&*shown.id, &changed]);
+        let row = f.shown(&changed).unwrap();
+        assert_eq!((&*row.title, row.start), ("Pilates", at("20T12:00")));
+        assert_eq!((row.pending, &*row.calendar_id), (shown.pending, CAL));
+        let one = reads.event(&changed, Some(CAL)).unwrap().unwrap();
+        assert_eq!((&*one.title, one.start), ("Pilates", at("20T12:00")));
+        let whole = reads.whole_series(shown.clone(), true).await.unwrap();
+        assert_eq!(whole.rows.len(), 1);
+        assert_eq!((&whole.rows[0].id, whole.rows[0].pending), (&changed, None));
+        let asked = f.later().await;
+        let last = match is_lost {
+            true => "go on with Yoga-there",
+            false => "create Yoga in cal-a",
+        };
+        assert!(asked.iter().any(|asked| asked == last), "{asked:?}");
+        assert_eq!(f.states(), [OperationState::Landed]);
+        let there = override_id("Yoga-there", slot);
+        assert_eq!(f.diary.row(&there).unwrap().title, "Pilates");
+        assert_eq!(f.new_ones(), ["Yoga-there", &*there]);
+        let whole = reads.whole_series(shown, true).await.unwrap();
+        let ids: Vec<_> = whole.rows.iter().map(|row| &row.id).collect();
+        assert_eq!(ids, [&changed]);
+    }
+}
+
+/// Another time would leave its changed occurrences without their place, as with a series
+/// that stands. Another title does not, and a cut takes those behind it along.
+#[tokio::test]
+async fn a_new_series_keeps_its_changed_occurrences_while_it_is_changed() {
+    let f = Fixture::new();
+    let shown = f.creates_later(new_with_a_change("Yoga")).await;
+    let changed = override_id(&shown.id, at("19T12:00"));
+    let later = |row: &mut Event| {
+        row.start = at("12T14:00");
+        row.end = at("12T15:00");
+    };
+    let refused = f.saves(&shown.id, later).await.unwrap_err();
+    assert_eq!(refused.refusal(), Some(WriteRefusal::EarlierChangeWaits));
+    f.saves(&shown.id, title("Theatre")).await.unwrap();
+    assert_eq!(f.new_ones(), [&*shown.id, &changed]);
+    let cut = |row: &mut Event| {
+        row.truncate_tail_overrides = true;
+        row.recurrence.as_mut().unwrap().rrule = "FREQ=WEEKLY;UNTIL=20260819T115959Z".into();
+    };
+    f.saves(&shown.id, cut).await.unwrap();
+    assert_eq!(f.new_ones(), std::slice::from_ref(&shown.id));
+    assert_eq!(f.later().await[0], "create Theatre in cal-a");
+    assert_eq!(f.how_many("Pilates"), 0);
+}
+
+/// Moved to another calendar before it stands, it takes them along, with the colours they
+/// have on this device alone.
+#[tokio::test]
+async fn a_new_series_is_moved_with_its_changed_occurrences() {
+    let f = Fixture::new();
+    let coord = Arc::new(RefreshCoordinator::new());
+    let shown = f.creates_later(new_with_a_change("Yoga")).await;
+    let red = f.store.local.create_color_label("Red", "#ff0000");
+    let red = red.unwrap().id;
+    let shared = f.store.db.shared();
+    let colours = OverridesRepo::new(&shared);
+    let slot = at("19T12:00");
+    let changed = override_id(&shown.id, slot);
+    colours
+        .set_event_color_label(&changed, red.as_str())
+        .unwrap();
+    let host = f.read_host(&coord);
+    let whole = host.whole_series(shown.clone(), true).await.unwrap();
+    assert_eq!(whole.rows[0].color_label.as_ref(), Some(&red));
+    let save = EventSave {
+        event: Event {
+            calendar_id: "cal-b".into(),
+            ..whole.series
+        },
+        previous_calendar_id: Some(CAL.into()),
+        before: Some(shown),
+        changed_occurrences: whole.rows,
+        may_wait: true,
+    };
+    f.offline();
+    let moved = update_event(&f.host(), save).await.unwrap();
+    assert_eq!(f.new_ones(), NOTHING);
+    let account = f.store.cache.created_with(ACC, "cal-b", &moved.id).unwrap();
+    assert_eq!(account[0].id, override_id(&moved.id, slot));
+    assert_eq!(account[0].calendar_id, "cal-b");
+    assert_eq!(f.later().await[0], "create Yoga in cal-b");
+    let there = override_id("Yoga-there", slot);
+    assert_eq!(f.diary.row(&there).unwrap().calendar_id, "cal-b");
+    let kept = colours.list_event_color_overrides().unwrap();
+    let kept: Vec<_> = kept.iter().map(|row| row.event_id.as_str()).collect();
+    assert_eq!(kept, [there]);
+}
+
+/// A surface that leaves the changed occurrences to the provider's own move does not know
+/// that none of them stands there: they are not dropped with it. Where the provider moves
+/// nothing, the surface asked, and you let them go.
+#[tokio::test]
+async fn a_new_series_moves_nowhere_without_its_changed_occurrences() {
+    for moves in [true, false] {
+        let diary = Diary {
+            moves,
+            ..Diary::default()
+        };
+        let f = Fixture::with(diary, &[]);
+        let shown = f.creates_later(new_with_a_change("Yoga")).await;
+        let save = EventSave {
+            event: Event {
+                calendar_id: "cal-b".into(),
+                attendees: vec!["guest@example.org".into()],
+                invites_by_file: true,
+                ..shown.clone()
+            },
+            previous_calendar_id: Some(CAL.into()),
+            before: Some(shown.clone()),
+            changed_occurrences: Vec::new(),
+            may_wait: true,
+        };
+        let saved = update_event(&f.host(), save).await;
+        if !moves {
+            assert_eq!(saved.unwrap().calendar_id, "cal-b");
+            assert_eq!((f.how_many("Yoga"), f.how_many("Pilates")), (1, 0));
+            continue;
+        }
+        let refused = saved.unwrap_err().refusal();
+        assert_eq!(refused, Some(WriteRefusal::EarlierChangeWaits));
+        let changed = override_id(&shown.id, at("19T12:00"));
+        assert_eq!(f.new_ones(), [&*shown.id, &changed]);
+        assert_eq!(f.later().await[0], "create Yoga in cal-a");
+        assert_eq!((f.how_many("Yoga"), f.how_many("Pilates")), (1, 1));
+    }
+}
+
+/// Whole days are spelled as the device reads them where it is now, and so are the
+/// changed ones a new series waits with.
+#[tokio::test]
+async fn a_new_series_of_days_takes_its_changed_days_on_a_journey() {
+    for zone in FAR {
+        let f = Fixture::new();
+        let of = |id: &str, day| Event {
+            id: override_id(id, midnight(day)),
+            title: "Pilates".into(),
+            all_day: true,
+            start: midnight(day),
+            end: midnight(day + 1),
+            ..event("", "")
+        };
+        let days = of_days("FREQ=DAILY;COUNT=20");
+        let new = NewEvent {
+            all_day: true,
+            start: days.start,
+            end: days.end,
+            recurrence: days.recurrence,
+            changed_occurrences: vec![of("one", 10)],
+            ..new("Yoga")
+        };
+        let shown = f.creates_later(new).await;
+        let far = f.is_in(zone).remove(0).1.target.unwrap().start - midnight(3);
+        let there = f.store.cache.created_with(ACC, CAL, &shown.id).unwrap();
+        let day = midnight(10) + far;
+        assert_eq!(there[0].id, override_id(&shown.id, day), "{zone}");
+        assert_eq!((there[0].start, there[0].end), (day, midnight(11) + far));
+        f.is_home();
+        f.later().await;
+        assert_eq!(f.states(), [OperationState::Landed], "{zone}");
+        let own = f.diary.row(&override_id("Yoga-there", midnight(10)));
+        let own = own.unwrap();
+        assert_eq!((own.start, own.end), (midnight(10), midnight(11)));
+    }
+}
+
+/// A calendar that always mails tells the guest of a changed occurrence too, so you are
+/// asked first. Any other tells nobody of a series without guests.
+#[tokio::test]
+async fn a_guest_of_a_changed_occurrence_is_told_with_your_word() {
+    for always in [false, true] {
+        let f = Fixture::new();
+        f.listed_as(|calendar| {
+            calendar.supports_scheduling = true;
+            calendar.always_notifies_attendees = always;
+        });
+        let mut new = new_with_a_change("Yoga");
+        new.changed_occurrences[0].attendees = vec!["guest@example.org".into()];
+        f.creates_later(new).await;
+        assert_eq!(f.listed()[0].mails, always.then_some(MailTo::Guests));
+        if always {
+            assert_eq!(f.later().await, NOTHING);
+            f.agrees();
+        }
+        assert_eq!(f.later().await[0], "create Yoga in cal-a");
+    }
+}
+
+/// The guest of an occurrence that a cut took from the series before it was created is
+/// told nothing.
+#[tokio::test]
+async fn a_guest_of_an_occurrence_cut_off_is_told_nothing() {
+    let f = Fixture::new();
+    f.listed_as(|calendar| {
+        calendar.supports_scheduling = true;
+        calendar.always_notifies_attendees = true;
+    });
+    let mut new = new_with_a_change("Yoga");
+    new.changed_occurrences[0].attendees = vec!["guest@example.org".into()];
+    let shown = f.creates_later(new).await;
+    let cut = |row: &mut Event| {
+        row.truncate_tail_overrides = true;
+        row.recurrence.as_mut().unwrap().rrule = "FREQ=WEEKLY;UNTIL=20260819T115959Z".into();
+    };
+    f.saves(&shown.id, cut).await.unwrap();
+    assert_eq!(f.listed()[0].mails, None);
+    assert_eq!(f.later().await[0], "create Yoga in cal-a");
+}
+
+/// A series whose changed occurrences cannot be read any more is not created without
+/// them: what becomes of it is yours to say, and they are kept.
+#[tokio::test]
+async fn a_new_series_is_not_created_without_its_changed_occurrences() {
+    let f = Fixture::new();
+    f.creates_later(new_with_a_change("Yoga")).await;
+    let sql = "UPDATE write_operations SET occurrences_json = '[7]'";
+    f.store.db.with_conn(|c| c.execute(sql, [])).unwrap();
+    assert_eq!(f.later().await, NOTHING);
+    assert_eq!(f.states(), [OperationState::Question]);
+    let sql = "SELECT occurrences_json FROM write_operations";
+    let read = |c: &Connection| c.query_row(sql, [], |row| row.get::<_, String>(0));
+    assert_eq!(f.store.db.with_conn(read).unwrap(), "[7]");
+}
+
+/// One that no surface can show, or that nobody lets wait, does not.
 #[tokio::test]
 async fn not_every_new_event_waits() {
     let f = Fixture::new();
-    let moved = Event {
-        id: override_id("one", at("19T12:00")),
-        start: at("20T12:00"),
-        ..event("", "Yoga")
-    };
-    let changed = NewEvent {
-        changed_occurrences: vec![moved],
-        ..new_series("Yoga")
-    };
     let imported = NewEvent {
         uid_to_keep: Some("one@example.org".into()),
         ..new("Lunch")
     };
-    for event in [changed, imported] {
-        f.offline();
-        let failed = f.creates(event).await.unwrap_err();
-        assert_eq!(failed.landed(), Landed::Never);
-    }
+    f.offline();
+    let failed = f.creates(imported).await.unwrap_err();
+    assert_eq!(failed.landed(), Landed::Never);
     f.offline();
     let create = EventCreate {
         calendar_id: CAL.into(),
@@ -810,6 +1058,11 @@ async fn a_new_series_that_stands_in_part_is_gone_on_with() {
     let shown = f.shown(&name).unwrap();
     assert_eq!(shown.pending, Some(PendingMark::Unconfirmed));
     assert_eq!(shown.recurrence, weekly(&["19T12:00"]));
+
+    // What its provider has of it was read with its calendar, and is found nowhere either.
+    let ids = f.stored().into_iter().map(|row| row.id);
+    assert!(ids.into_iter().any(|id| id == "Yoga-there"));
+    assert_eq!(f.finds("\"Yoga\""), ["Yoga"]);
 
     let asked = f.later().await;
     assert!(

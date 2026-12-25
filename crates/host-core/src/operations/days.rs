@@ -63,6 +63,9 @@ pub(super) fn settle<D: TimeZone>(
                     target.end = base.end;
                 }
             }
+            for row in &mut op.occurrences {
+                *row = days.settled(row, Some(base.all_day));
+            }
             change.base = base;
         }
         journal::put(c, &op)?;

@@ -2,11 +2,12 @@
 //! cache and sync log, and a notice that records what it hears.
 
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use adapter_local::LocalAdapter;
 use cal_core::operation::{Asked, SavedBy};
 use cal_core::{CalendarFeature, ContactsFeature, Event, TasksFeature};
+use plugin_core::{PluginManager, PluginManifest};
 use sync_core::DeviceId;
 use tempfile::TempDir;
 
@@ -56,6 +57,21 @@ impl CacheObserver for NoViews {
     fn pending_changed(&self) {}
 }
 
+/// A manager that knows CalDAV, whose manifest says what its calendars take.
+pub fn knows_caldav() -> &'static PluginManager {
+    static PLUGINS: LazyLock<PluginManager> = LazyLock::new(|| {
+        let plugins = PluginManager::new("0.1.0");
+        let manifest = PluginManifest::from_bytes(adapter_caldav_plugin::MANIFEST);
+        // Leaked for the life of the process, as every descriptor is.
+        let descriptor = unsafe { adapter_caldav_plugin::build_descriptor() };
+        let destroy = adapter_caldav_plugin::DESTROY_FN;
+        let registered = plugins.register_static(manifest.unwrap(), descriptor, destroy);
+        registered.unwrap();
+        plugins
+    });
+    &PLUGINS
+}
+
 /// Siri asks for something, under the id its request has.
 pub fn spoken() -> Asked {
     Asked {
@@ -88,7 +104,7 @@ impl Store {
         let db = DbHandle::open(tmp.path().join("test.sqlite")).unwrap();
         let log = event_log(tmp.path());
         let registry = Arc::new(AdapterRegistry::new(
-            Arc::new(plugin_core::PluginManager::new("0.1.0")),
+            Arc::new(PluginManager::new("0.1.0")),
             Arc::new(sync_engine::test_support::FakeSecrets::default()),
         ));
         let cache = Arc::new(CacheStore::new(db.clone()));

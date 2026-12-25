@@ -40,14 +40,20 @@ pub struct WholeSeries {
 impl WholeSeries {
     /// The same series under `id`, its occurrences too.
     pub(crate) fn under(mut self, id: &str) -> Self {
-        for row in &mut self.rows {
-            if let Some((_, slot)) = row.id.split_once(OVERRIDE_ID_MARKER) {
-                row.id = format!("{id}{OVERRIDE_ID_MARKER}{slot}");
-            }
-        }
+        self.rows = of_series_named(self.rows, id);
         self.series.id = id.to_owned();
         self
     }
+}
+
+/// The occurrences `rows` of one series, named as those of the series `id`.
+pub(crate) fn of_series_named(mut rows: Vec<Event>, id: &str) -> Vec<Event> {
+    for row in &mut rows {
+        if let Some((_, slot)) = row.id.split_once(OVERRIDE_ID_MARKER) {
+            row.id = format!("{id}{OVERRIDE_ID_MARKER}{slot}");
+        }
+    }
+    rows
 }
 
 /// The series `event` as stored: its head and its changed and cancelled
