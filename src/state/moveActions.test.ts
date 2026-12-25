@@ -231,21 +231,16 @@ describe('moveOrCopyEvent recurrence scope (§7.5)', () => {
     expect(args.request.start).toBe('2026-06-15T09:00:00.000Z');
   });
 
-  it('move + occurrence → create standalone, THEN EXDATE the source series', async () => {
+  it('move + occurrence → detached from the source series, in one request', async () => {
     await moveOrCopyEvent(occurrence(), 'c2', 'move', 'occurrence');
-    // What waits of the series arrives before the first of the two writes, but no
-    // deletion of it is taken back for one occurrence that leaves it.
-    const [settled, ...calls] = invokeMock.mock.calls;
-    expect(settled).toEqual(['settle_event', { id: 'e1', calendarId: 'c1', opened: null }]);
-    expect(calls).toHaveLength(2);
-    expect(calls[0][0]).toBe('create_event');
-    expect(calls[0][1].request.recurrence).toBeNull();
-    // EXDATE targets the MASTER series id + the occurrence date on the source.
-    expect(calls[1][0]).toBe('add_event_exdate');
-    expect(calls[1][1]).toMatchObject({
-      id: 'e1',
+    const { calls } = invokeMock.mock;
+    expect(calls.map(([cmd]) => cmd)).toEqual(['detach_occurrence']);
+    // The slot is named by the MASTER series id + the occurrence date on the source.
+    expect(calls[0][1].detach).toMatchObject({
+      calendar_id: 'c1',
+      series: 'e1',
       occurrence: '2026-06-15T09:00:00.000Z',
-      calendarId: 'c1',
+      event: { calendar_id: 'c2', recurrence: null },
     });
   });
 
@@ -481,25 +476,21 @@ describe('moveEventToDay (planner drag-and-drop)', () => {
     expect(invokeMock.mock.calls).toHaveLength(0);
   });
 
-  it('occurrence scope detaches: standalone create on the target day, then EXDATE', async () => {
+  it('occurrence scope detaches: a standalone event on the target day', async () => {
     const occ = occurrence();
     const target = localKey(occ.start, 3);
     const moved = await moveEventToDay(occ, target, 'occurrence');
     expect(moved).toBe(true);
-    // What waits of the series arrives before the first of the two writes.
-    const [settled, ...calls] = invokeMock.mock.calls;
-    expect(settled).toEqual(['settle_event', { id: 'e1', calendarId: 'c1', opened: null }]);
-    expect(calls).toHaveLength(2);
-    expect(calls[0][0]).toBe('create_event');
-    expect(calls[0][1].request.calendar_id).toBe('c1'); // same calendar
-    expect(calls[0][1].request.recurrence).toBeNull(); // detached
-    expect(localKey(calls[0][1].request.start)).toBe(target);
-    expect(calls[1][0]).toBe('add_event_exdate');
-    expect(calls[1][1]).toMatchObject({
-      id: 'e1',
+    const { calls } = invokeMock.mock;
+    expect(calls.map(([cmd]) => cmd)).toEqual(['detach_occurrence']);
+    const { detach } = calls[0][1];
+    expect(detach).toMatchObject({
+      calendar_id: 'c1',
+      series: 'e1',
       occurrence: '2026-06-15T09:00:00.000Z',
-      calendarId: 'c1',
+      event: { calendar_id: 'c1', recurrence: null },
     });
+    expect(localKey(detach.event.start)).toBe(target);
   });
 
   /**
@@ -537,8 +528,8 @@ describe('moveEventToDay (planner drag-and-drop)', () => {
       organized_elsewhere: true,
     } as unknown as CalendarEvent;
     await moveEventToDay(occ, localKey(occ.start, 3), 'occurrence');
-    const created = invokeMock.mock.calls.find(([cmd]) => cmd === 'create_event');
-    const request = created?.[1].request;
+    const detached = invokeMock.mock.calls.find(([cmd]) => cmd === 'detach_occurrence');
+    const request = detached?.[1].detach.event;
     expect(request.organizer).toBe('boss@example.com');
     expect(request.organized_elsewhere).toBe(true);
     // A copy never asks the provider to invite anyone (checked 2026-11-30:
@@ -636,14 +627,14 @@ describe('an occurrence moved, copied or dragged keeps the zones it stood on (T9
     }) as unknown as CalendarEvent;
   const sent = (cmd: string) => {
     const args = invokeMock.mock.calls.find((call) => call[0] === cmd)?.[1];
-    return (args?.event ?? args?.request) as CalendarEvent;
+    return (args?.event ?? args?.request ?? args?.detach.event) as CalendarEvent;
   };
 
   it("copies and moves an occurrence to another calendar with its series' zones", async () => {
     for (const mode of ['copy', 'move'] as const) {
       invokeMock.mockClear();
       await moveOrCopyEvent(zoned(), 'c2', mode, 'occurrence');
-      const created = sent('create_event');
+      const created = sent(mode === 'copy' ? 'create_event' : 'detach_occurrence');
       expect(created.recurrence).toBeNull();
       expect(created.tzid).toBe('Europe/Berlin');
       expect(created.end_tzid).toBe('America/New_York');
@@ -653,7 +644,7 @@ describe('an occurrence moved, copied or dragged keeps the zones it stood on (T9
   it('carves a dragged occurrence out as a single with its zones', async () => {
     const occ = zoned();
     await moveEventToDay(occ, localKey(occ.start, 3), 'occurrence');
-    const created = sent('create_event');
+    const created = sent('detach_occurrence');
     expect(created.tzid).toBe('Europe/Berlin');
     expect(created.end_tzid).toBe('America/New_York');
   });
@@ -687,8 +678,8 @@ describe('an occurrence moved, copied or dragged keeps the zones it stood on (T9
       end: '2026-06-16T00:00:00.000Z',
     });
     await moveEventToDay(occ, localKey(occ.start, 3), 'occurrence');
-    expect(sent('create_event').tzid ?? null).toBeNull();
-    expect(sent('create_event').end_tzid ?? null).toBeNull();
+    expect(sent('detach_occurrence').tzid ?? null).toBeNull();
+    expect(sent('detach_occurrence').end_tzid ?? null).toBeNull();
     invokeMock.mockClear();
     // Dragged in place, where the calendar holds a changed occurrence.
     await moveEventToDay(occ, localKey(occ.start, 3), 'occurrence', {

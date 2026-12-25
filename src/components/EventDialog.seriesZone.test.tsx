@@ -512,7 +512,7 @@ describe('EventDialog → an occurrence keeps the zones it stood on (T9, E6)', (
    *  return what `command` sent. */
   async function saveOccurrence(
     event: CalendarEvent,
-    command: 'update_event' | 'create_event',
+    command: 'update_event' | 'detach_occurrence',
     change?: () => void,
   ): Promise<CalendarEvent> {
     const { EventDialog } = await import('./EventDialog');
@@ -532,9 +532,9 @@ describe('EventDialog → an occurrence keeps the zones it stood on (T9, E6)', (
     );
     const call = invokeMock.mock.calls.find((c) => c[0] === command)?.[1] as {
       event?: CalendarEvent;
-      request?: CalendarEvent;
+      detach?: { event: CalendarEvent };
     };
-    return (call.event ?? call.request) as CalendarEvent;
+    return (call.event ?? call.detach?.event) as CalendarEvent;
   }
 
   it("writes an expanded occurrence in place with its series' zones", async () => {
@@ -588,7 +588,7 @@ describe('EventDialog → an occurrence keeps the zones it stood on (T9, E6)', (
   it("carves an occurrence out as a single that keeps its series' zones (E6)", async () => {
     // The calendar keeps no exceptions: the occurrence leaves its series.
     deviceInBerlin();
-    const created = await saveOccurrence(occurrenceOfFlightSeries, 'create_event');
+    const created = await saveOccurrence(occurrenceOfFlightSeries, 'detach_occurrence');
     expect(created.recurrence).toBeNull();
     expect(created.start).toBe(occurrenceOfFlightSeries.start);
     expect(created.tzid).toBe('Europe/Berlin');
@@ -597,7 +597,7 @@ describe('EventDialog → an occurrence keeps the zones it stood on (T9, E6)', (
 
   it('carves an occurrence made all-day out without a zone', async () => {
     deviceInBerlin();
-    const created = await saveOccurrence(occurrenceOfFlightSeries, 'create_event', () => {
+    const created = await saveOccurrence(occurrenceOfFlightSeries, 'detach_occurrence', () => {
       fireEvent.click(screen.getByRole('checkbox', { name: /ganztägig|all day/i }));
     });
     expect(created.all_day).toBe(true);
@@ -651,7 +651,7 @@ describe('EventDialog → an occurrence keeps the zones it stood on (T9, E6)', (
 
   it('gives an occurrence opened all-day and saved with a time no zone, carved out', async () => {
     deviceInBerlin();
-    const created = await saveOccurrence(allDayOccurrence, 'create_event', givenATime);
+    const created = await saveOccurrence(allDayOccurrence, 'detach_occurrence', givenATime);
     expect(created.all_day).toBe(false);
     expect(created.tzid).toBeNull();
     expect(created.end_tzid).toBeNull();

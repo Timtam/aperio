@@ -343,25 +343,37 @@ function subtasksStoppedSentence(
   return said.join(' ');
 }
 
+const SLOT_KEYS: Record<OriginalDeletion, string> = {
+  busy: 'actions.occurrenceKept',
+  waits: 'actions.occurrenceWaits',
+  refused: 'actions.occurrenceRefused',
+  failed: 'actions.occurrenceFailed',
+};
+
 /**
- * What an editor says when it saved one occurrence of a series as an event of
- * its own and a busy provider kept the occurrence in its series (decision
- * 277). Saved to another calendar, it is a move whose original stayed; in the
- * series' own calendar nothing moved — it was an edit, and saving again would
- * make a second event.
+ * What a save says that made one occurrence of a series an event of its own
+ * (`detached`) while its slot stayed in the series, or `null` where that is gone. In
+ * another calendar it is a move whose original stayed; in the series' own nothing
+ * moved: it was an edit, and saving again would make a second event.
  */
-export function carvedOccurrenceKeptSentence(
-  title: string,
-  sourceId: string,
-  targetId: string,
+export function detachedOccurrenceKeptSentence(
+  detached: MovedRow & { calendar_id: string },
   containerName: (id: string) => string | undefined,
   t: Translate,
-): string {
-  const source = containerName(sourceId) ?? sourceId;
-  return t(targetId === sourceId ? 'actions.occurrenceKept' : 'actions.originalKept', {
-    title,
-    source,
-  });
+): string | null {
+  const left = detached.original_left_in;
+  if (left?.container !== detached.calendar_id) {
+    return originalKeptSentence([detached], containerName, t);
+  }
+  const source = containerName(left.container) ?? left.container;
+  return t(SLOT_KEYS[left.deletion], { title: detached.title, source });
+}
+
+/** Whether its series is without a detached occurrence: only then is there a gap to tell
+ *  its guests of. Not yet while the deletion of its slot waits, as what they are sent is
+ *  made from the series as its provider has it. */
+export function leavesItsSeries({ original_left_in: left }: MovedRow): boolean {
+  return left == null;
 }
 
 /** What a row says whose original no busy provider kept: that one has the

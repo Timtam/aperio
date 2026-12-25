@@ -23,7 +23,7 @@ import { Facts, coreError } from '../testing/coreErrors';
  * not offered again — a retry would make a second standalone.
  */
 
-const { invokeMock, createFails, skipFails, announced, copyRow, seriesRows, rowsFail, updatedAs, updateLost } = vi.hoisted(() => {
+const { invokeMock, createFails, slotKept, announced, copyRow, seriesRows, rowsFail, updatedAs, updateLost } = vi.hoisted(() => {
   /** What a write hands back, where a test says the provider changed it. */
   const updatedAs: { current: Record<string, unknown> | null } = { current: null };
   /** A write that lands and whose answer is lost, once: the copy reads as
@@ -36,8 +36,8 @@ const { invokeMock, createFails, skipFails, announced, copyRow, seriesRows, rows
   const rowsFail: { current: unknown } = { current: null };
   /** What creating the copy's standalone fails with, when a test says so. */
   const createFails: { current: unknown } = { current: null };
-  /** What leaving the occurrence out of the copy's series fails with. */
-  const skipFails: { current: unknown } = { current: null };
+  /** Why the occurrence of the copy's series is still there, if it is. */
+  const slotKept: { current: string | null } = { current: null };
   /** What the dialog announced, in order. */
   const announced: string[] = [];
   const invokeMock = vi.fn((command: string, payload?: unknown) => {
@@ -55,20 +55,18 @@ const { invokeMock, createFails, skipFails, announced, copyRow, seriesRows, rows
       }
       return Promise.resolve(updatedAs.current ?? (payload as { event: unknown }).event);
     }
-    if (command === 'create_event') {
+    if (command === 'detach_occurrence') {
       if (createFails.current != null) return Promise.reject(createFails.current);
-      const request = (payload as { request: Record<string, unknown> }).request;
-      return Promise.resolve({ ...request, id: 'ev-b-single' });
-    }
-    if (command === 'add_event_exdate') {
-      if (skipFails.current != null) return Promise.reject(skipFails.current);
-      return Promise.resolve(null);
+      const { detach } = payload as { detach: { calendar_id: string; event: object } };
+      const left = { container: detach.calendar_id, deletion: slotKept.current };
+      const original_left_in = slotKept.current ? left : null;
+      return Promise.resolve({ ...detach.event, id: 'ev-b-single', original_left_in });
     }
     if (command === 'event_groups_for_events') return Promise.resolve([]);
     if (command === 'group_events') return Promise.resolve({ id: 'g-new', members: [] });
     return Promise.resolve(null);
   });
-  return { invokeMock, createFails, skipFails, announced, copyRow, seriesRows, rowsFail, updatedAs, updateLost };
+  return { invokeMock, createFails, slotKept, announced, copyRow, seriesRows, rowsFail, updatedAs, updateLost };
 });
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 vi.mock('@tauri-apps/api/event', () => ({
@@ -150,12 +148,24 @@ const SUCCESSOR = {
 
 const calls = (command: string) => invokeMock.mock.calls.filter((call) => call[0] === command);
 const BUSY = coreError(Facts.busy());
+/** What the one request that detaches the copy's occurrence was given. */
+const detach = () =>
+  (
+    calls('detach_occurrence')[0][1] as {
+      detach: {
+        calendar_id: string;
+        series: string;
+        occurrence: string;
+        event: Record<string, unknown>;
+      };
+    }
+  ).detach;
 
 afterEach(() => {
   document.body.innerHTML = '';
   invokeMock.mockClear();
   createFails.current = null;
-  skipFails.current = null;
+  slotKept.current = null;
   announced.length = 0;
   copyRow.current = null;
   seriesRows.current = [];
@@ -199,13 +209,17 @@ async function carry(options: Parameters<typeof open>[0] = {}) {
 }
 
 describe('EventGroupCarryDialog → "only this occurrence" to a copy', () => {
-  it('creates the standalone first, then leaves the occurrence out of the series', async () => {
+  it('makes it an event of its own in one request', async () => {
     await carry();
     await waitFor(() => expect(calls('group_events')).toHaveLength(1));
-    const order = invokeMock.mock.calls
+    const writes = invokeMock.mock.calls
       .map((call) => call[0])
-      .filter((command) => /^(settle_event|create_event|add_event_exdate)$/.test(command));
-    expect(order).toEqual(['settle_event', 'create_event', 'add_event_exdate']);
+      .filter((command) =>
+        /^(detach_occurrence|settle_event|create_event|add_event_exdate)$/.test(command),
+      );
+    expect(writes).toEqual(['detach_occurrence']);
+    expect(detach()).toMatchObject({ calendar_id: 'private', series: 'ev-b' });
+    expect(Date.parse(detach().occurrence)).toBe(Date.parse(OCCURRENCE));
   });
 
   it.each([
@@ -216,8 +230,8 @@ describe('EventGroupCarryDialog → "only this occurrence" to a copy', () => {
     Object.assign(COPY, colour);
     try {
       await carry();
-      await waitFor(() => expect(calls('create_event')).toHaveLength(1));
-      const request = (calls('create_event')[0][1] as { request: Record<string, unknown> }).request;
+      await waitFor(() => expect(calls('detach_occurrence')).toHaveLength(1));
+      const request = detach().event;
       expect(request).toMatchObject(colour);
     } finally {
       Object.assign(COPY, stood);
@@ -229,8 +243,8 @@ describe('EventGroupCarryDialog → "only this occurrence" to a copy', () => {
     Object.assign(COPY, { tzid: 'America/New_York', end_tzid: 'Europe/London' });
     try {
       await carry();
-      await waitFor(() => expect(calls('create_event')).toHaveLength(1));
-      const request = (calls('create_event')[0][1] as { request: Record<string, unknown> }).request;
+      await waitFor(() => expect(calls('detach_occurrence')).toHaveLength(1));
+      const request = detach().event;
       expect(request.recurrence).toBeNull();
       expect(request.tzid).toBe('America/New_York');
       expect(request.end_tzid).toBe('Europe/London');
@@ -239,11 +253,10 @@ describe('EventGroupCarryDialog → "only this occurrence" to a copy', () => {
     }
   });
 
-  it('says a copy "not changed" when its standalone could not be created, and skips nothing', async () => {
+  it('says a copy "not changed" when its standalone could not be created', async () => {
     createFails.current = BUSY;
     await carry();
     expect(await screen.findByText(/Nicht geändert: Privat|Not changed: Privat/)).toBeTruthy();
-    expect(calls('add_event_exdate')).toHaveLength(0);
   });
 
   it('says a standalone whose answer was lost as one that may stand, and offers it not again', async () => {
@@ -255,11 +268,10 @@ describe('EventGroupCarryDialog → "only this occurrence" to a copy', () => {
     await waitFor(() => expect(announced.some((line) => mayStand.test(line))).toBe(true));
     expect(screen.queryByText(/Nicht geändert|Not changed/)).toBeNull();
     expect(screen.queryByRole('button', { name: /erneut|again/i })).toBeNull();
-    expect(calls('add_event_exdate')).toHaveLength(0);
   });
 
-  it("says the copy's kept occurrence when a busy provider refused the skip after its standalone (277)", async () => {
-    skipFails.current = BUSY;
+  it("says the copy's kept occurrence where a busy provider did not delete it after its standalone (277)", async () => {
+    slotKept.current = 'busy';
     await carry();
     const kept = /Termin der Serie in „Privat“ ließ sich nicht auslassen|series' occurrence in "Privat" could not be left out/;
     await waitFor(() => expect(announced.some((line) => kept.test(line))).toBe(true));
@@ -277,15 +289,14 @@ describe('EventGroupCarryDialog → "only this occurrence" to a copy', () => {
     expect(said[0]).not.toMatch(/nichts geändert|nothing was changed/i);
   });
 
-  it('says a later failure of the skip as one, never "not changed" (277)', async () => {
-    // A refusal whose own sentence says nothing was changed: after the
-    // standalone landed, it must not reach the copy's line as it is.
-    skipFails.current = coreError(Facts.refused('server-refused', '403'));
+  it('says the occurrence whose deletion the provider refused as one, never "not changed" (277)', async () => {
+    slotKept.current = 'refused';
     await carry();
     await waitFor(() => expect(calls('group_events')).toHaveLength(1));
     expect(screen.getByText(/Eine Kopie aktualisiert|One copy updated/)).toBeTruthy();
     expect(screen.queryByText(/Nicht geändert|Not changed/)).toBeNull();
-    const said = announced.find((line) => /Privat:/.test(line));
+    const refused = /Löschen des Termins der Serie in „Privat“ abgelehnt|refused to delete .* "Privat"/;
+    const said = announced.find((line) => refused.test(line));
     expect(said).toBeDefined();
     expect(said).not.toMatch(/nichts geändert|nothing was changed/i);
   });
@@ -302,8 +313,7 @@ describe('EventGroupCarryDialog → "only this occurrence" to a copy', () => {
     expect(event.send_invitations).toBe(false);
     expect(event.start).toBe(MOVED.start);
     expect(event).toMatchObject({ color_label: 'blue', color_hex: '#0000ff' });
-    expect(calls('create_event')).toHaveLength(0);
-    expect(calls('add_event_exdate')).toHaveLength(0);
+    expect(calls('detach_occurrence')).toHaveLength(0);
     // Its id names its series: it joins no new group. A clean pass closes.
     await waitFor(() => expect(announced.at(-1)).toBe('Eine Kopie aktualisiert.'));
     expect(calls('group_events')).toHaveLength(0);
@@ -340,8 +350,7 @@ describe('EventGroupCarryDialog → "only this occurrence" to a copy', () => {
     const event = (calls('update_event')[0][1] as { event: Record<string, unknown> }).event;
     expect(event.id).toBe('ev-b');
     expect(event.start).toBe(MOVED.start);
-    expect(calls('create_event')).toHaveLength(0);
-    expect(calls('add_event_exdate')).toHaveLength(0);
+    expect(calls('detach_occurrence')).toHaveLength(0);
     expect(calls('get_series_rows')).toHaveLength(0);
     await waitFor(() => expect(announced.at(-1)).toBe('Eine Kopie aktualisiert.'));
     // A member of this group already: it joins no new one.
@@ -386,8 +395,7 @@ describe('EventGroupCarryDialog → "only this occurrence" to a copy', () => {
     // Not counted as written.
     expect(announced.find((line) => none.test(line))).toMatch(/^0 Kopien aktualisiert\.|^0 copies updated\./);
     expect(calls('update_event')).toHaveLength(0);
-    expect(calls('create_event')).toHaveLength(0);
-    expect(calls('add_event_exdate')).toHaveLength(0);
+    expect(calls('detach_occurrence')).toHaveLength(0);
     expect(screen.queryByText(/Nicht geändert|Not changed/)).toBeNull();
     expect(screen.queryByRole('button', { name: /erneut|again/i })).toBeNull();
   });
@@ -407,14 +415,11 @@ describe('EventGroupCarryDialog → "only this occurrence" to a copy', () => {
     const at = '2026-08-24T07:45:00.000Z';
     copyRow.current = { ...COPY, start: '2026-08-17T07:45:00.000Z', end: '2026-08-17T08:45:00.000Z' };
     await carry({ after: { ...STOOD, title: 'Wochenplanung neu' } });
-    await waitFor(() => expect(calls('add_event_exdate')).toHaveLength(1));
-    const request = (calls('create_event')[0][1] as { request: Record<string, unknown> }).request;
+    await waitFor(() => expect(calls('detach_occurrence')).toHaveLength(1));
+    const request = detach().event;
     expect(request.start).toBe(at);
     expect(request.title).toBe('Wochenplanung neu');
-    const skip = calls('add_event_exdate')[0][1] as Record<string, unknown>;
-    expect(Date.parse(String(Object.values(skip).find((value) => typeof value === 'string' && value.includes('T'))))).toBe(
-      Date.parse(at),
-    );
+    expect(Date.parse(detach().occurrence)).toBe(Date.parse(at));
   });
 
   it("names the day of the copy's own occurrence where its standalone may stand", async () => {
@@ -440,7 +445,7 @@ describe('EventGroupCarryDialog → "only this occurrence" to a copy', () => {
     expect(await screen.findByText(/Nicht geändert: Privat|Not changed: Privat/)).toBeTruthy();
     expect(screen.getByRole('button', { name: /erneut|again/i })).toBeTruthy();
     expect(calls('update_event')).toHaveLength(0);
-    expect(calls('create_event')).toHaveLength(0);
+    expect(calls('detach_occurrence')).toHaveLength(0);
   });
 
   it("writes nothing where its series' rows cannot be read", async () => {
@@ -448,7 +453,7 @@ describe('EventGroupCarryDialog → "only this occurrence" to a copy', () => {
     await carry();
     expect(await screen.findByText(/Nicht geändert: Privat|Not changed: Privat/)).toBeTruthy();
     expect(calls('update_event')).toHaveLength(0);
-    expect(calls('create_event')).toHaveLength(0);
+    expect(calls('detach_occurrence')).toHaveLength(0);
   });
 });
 
@@ -500,8 +505,8 @@ describe('EventGroupCarryDialog → the zone of "only this occurrence" (3.9c: K5
 
   it("carves an occurrence out on its series' zones, and says it changed without the new ones (K9, E6)", async () => {
     await carry({ before: NO_ZONE, after: { ...MOVED, zone: LONDON } });
-    await waitFor(() => expect(calls('add_event_exdate')).toHaveLength(1));
-    const request = (calls('create_event')[0][1] as { request: Record<string, unknown> }).request;
+    await waitFor(() => expect(calls('detach_occurrence')).toHaveLength(1));
+    const request = detach().event;
     expect(request.start).toBe(MOVED.start);
     expect(request.tzid).toBeNull();
     const said = /Die Kopie in Privat wurde ohne die Zeitzone geändert: dieser Kalender löst einen einzeln geänderten Termin als eigenen Termin aus der Serie heraus\./;
@@ -513,14 +518,13 @@ describe('EventGroupCarryDialog → the zone of "only this occurrence" (3.9c: K5
     const said = /Die Kopie in Privat wurde nicht geändert: dieser Kalender löst einen einzeln geänderten Termin als eigenen Termin aus der Serie heraus\./;
     await waitFor(() => expect(line(said)).toBeDefined());
     expect(line(said)).toMatch(/^0 Kopien aktualisiert\./);
-    expect(calls('create_event')).toHaveLength(0);
-    expect(calls('add_event_exdate')).toHaveLength(0);
+    expect(calls('detach_occurrence')).toHaveLength(0);
     expect(calls('update_event')).toHaveLength(0);
     expect(screen.queryByRole('button', { name: /erneut|again/i })).toBeNull();
   });
 
-  it('says a carved-out copy without the zones even where leaving its occurrence out failed after (277)', async () => {
-    skipFails.current = coreError(Facts.refused('server-refused', '403'));
+  it('says a carved-out copy without the zones even where its occurrence could not be deleted (277)', async () => {
+    slotKept.current = 'refused';
     await carry({ before: NO_ZONE, after: { ...MOVED, zone: LONDON } });
     await waitFor(() => expect(calls('group_events')).toHaveLength(1));
     const said = /Die Kopie in Privat wurde ohne die Zeitzone geändert: dieser Kalender löst einen einzeln geänderten Termin als eigenen Termin aus der Serie heraus\./;

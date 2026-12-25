@@ -55,7 +55,7 @@ use host_core::db::SharedConn;
 use host_core::contact_save;
 use host_core::event_groups::{EventGroupsError, EventGroupsRepo, NewMember, Removal};
 use host_core::event_log::OnboardingService;
-use host_core::event_save::{self, EventCreate, EventSave};
+use host_core::event_save::{self, Detach, EventCreate, EventSave};
 use host_core::meetings::{
     attendee_addresses, meeting_guests, should_provider_announce_removal, should_provider_notify,
     MeetingsRepo,
@@ -2917,6 +2917,17 @@ impl Host {
         ));
         let shown = skipped.map_err(map_store_err)?;
         shown.as_ref().map(to_json).transpose()
+    }
+
+    /// One occurrence of a series becomes an event of its own: `detach_json` is the whole
+    /// `host_core::event_save::Detach`, what comes back the event as `CalendarEvent` JSON
+    /// (`original_left_in`: its slot is still in the series). The desktop's
+    /// `detach_occurrence`.
+    pub fn detach_occurrence_json(&self, detach_json: String) -> Result<String, StoreError> {
+        let detach: Detach = from_json("detach", &detach_json)?;
+        let host = self.event_writes();
+        let detached = event_save::detach_occurrence(&host, detach);
+        to_json(&self.runtime.block_on(detached).map_err(map_store_err)?)
     }
 
     // ── Tasks / lists / sections (JSON bridge, sync-logged) ───────────────────

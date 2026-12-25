@@ -653,6 +653,13 @@ there first. If the provider refuses the delete, the list says why, and you can
 try again there. If Aperio says that the original could not be deleted, delete
 it yourself.
 
+**When one occurrence of a series becomes an appointment of its own**, because
+you move it to another calendar or its calendar cannot hold a single change to
+the series, the same goes for its place in the series. The old occurrence then
+still stands next to the new appointment, and the list says “delete the
+occurrence of a series that is now an event of its own”. Do not save or move
+it again.
+
 **For a task**, Aperio names the list the original is still in when the
 provider was busy. Delete it there yourself.
 

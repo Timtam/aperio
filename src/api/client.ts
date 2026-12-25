@@ -6,6 +6,7 @@
 
 import { invoke } from '@tauri-apps/api/core';
 import {
+  type DetachOccurrence,
   localizeBirthdayCalendarName,
   noteSavedEvent,
   type EventSaveOptions,
@@ -407,6 +408,12 @@ export const addEventExdate = async (
   });
   return shown ?? null;
 };
+
+/** One occurrence of a series becomes an event of its own: created first, then its slot
+ *  leaves the series. Resolves once the event stands; `original_left_in` says that the
+ *  slot is still there (`detachedOccurrenceKeptSentence`). */
+export const detachOccurrence = (detach: DetachOccurrence) =>
+  invoke<CalendarEvent>('detach_occurrence', { detach });
 
 // ── Task lists & tasks ─────────────────────────────────────────────────────
 

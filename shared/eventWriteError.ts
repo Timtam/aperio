@@ -542,27 +542,6 @@ export async function writeAfterLanded<T>(step: string, write: () => Promise<T>)
 }
 
 /**
- * The removal of an original after its copy landed — one occurrence moved to
- * another calendar or carved out of its series (decision 277). `true` when it
- * went; `false` when a busy provider kept the original: the copy stands, and
- * the caller says where the original stayed, as any move whose original
- * stayed does (`originalKeptSentence`) — doing it again would make a second
- * copy. Any other failure is a later step's, never "nothing was changed".
- */
-export async function removeOriginalAfterCopy(
-  step: string,
-  remove: () => Promise<unknown>,
-): Promise<boolean> {
-  try {
-    await remove();
-    return true;
-  } catch (err) {
-    if (isProviderBusy(err)) return false;
-    throw afterLanded(err, step);
-  }
-}
-
-/**
  * What one action of several writes says when some of them failed
  * (decision 277): the first failure, read as {@link afterLanded} says where
  * another write landed — the change stands in part. Where none landed but

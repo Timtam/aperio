@@ -11,7 +11,7 @@ use tauri::{AppHandle, State};
 use crate::cache::{own_address, CacheStore, Lookup, SeriesRows};
 
 use host_core::builtin_adapters::local_reminder_capabilities;
-use host_core::event_save::{self, Answered, EventCreate, EventSave};
+use host_core::event_save::{self, Answered, Detach, EventCreate, EventSave};
 use plugin_core::{PluginManager, RecurrenceCapabilities};
 
 use super::reads::read_host;
@@ -341,6 +341,13 @@ pub async fn add_event_exdate(
     let waits = may_wait.unwrap_or(false);
     let skipped = event_save::skip_occurrence(&host, &id, occurrence, &calendar_id, tell, waits);
     Ok(skipped.await?)
+}
+
+/// One occurrence of a series becomes an event of its own
+/// (`host_core::event_save::detach_occurrence`, the phone's `detach_occurrence_json`).
+#[tauri::command]
+pub async fn detach_occurrence(app: AppHandle, detach: Detach) -> CommandResult<Event> {
+    Ok(event_save::detach_occurrence(&event_writes(&app), detach).await?)
 }
 
 // ────────────────────────────────────────────────────────────────────────────

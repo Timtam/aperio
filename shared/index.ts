@@ -37,6 +37,7 @@ export * from './calendarWeek';
 export * from './dayParts';
 export * from './wallClock';
 export * from './intlNames';
+export * from './eventDetach';
 export * from './eventWriteError';
 export * from './currentUserMemo';
 export * from './stepWrite';

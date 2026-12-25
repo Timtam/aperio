@@ -887,6 +887,12 @@ public class CalFfiModule: Module {
       }
     }.runOnQueue(writeQueue)
 
+    AsyncFunction("detachOccurrenceJson") { (detachJson: String) -> String in
+      try self.inBackgroundTask("aperio.detachOccurrence") {
+        try self.hostCoded { try self.host.detachOccurrenceJson(detachJson: detachJson) }
+      }
+    }.runOnQueue(writeQueue)
+
     // ─── Importing a file (DESIGN-file-import.md) ───
     // The formats the enabled plugins read (the document picker's filter), and
     // one file read through the plugin for its format. Nothing is written.

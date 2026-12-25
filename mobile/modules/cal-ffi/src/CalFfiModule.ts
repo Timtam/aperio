@@ -482,6 +482,10 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
     sendCancellations: boolean,
     mayWait: boolean,
   ): Promise<string | null>;
+  /** One occurrence of a series becomes an event of its own. `detachJson` is a
+   *  `DetachOccurrence`; resolves with the event as `CalendarEvent` JSON, whose
+   *  `original_left_in` says that its slot is still in the series. */
+  detachOccurrenceJson(detachJson: string): Promise<string>;
 
   // ── Sync (full desktop peer: same engine, statically-embedded adapters) ──
   /** Point this device at an account it ALREADY has, and sync through it — the

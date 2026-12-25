@@ -9,6 +9,7 @@
 
 import CalFfi from '../../modules/cal-ffi';
 import {
+  type DetachOccurrence,
   localizeBirthdayCalendarName,
   noteSavedEvent,
   type EventSaveOptions,
@@ -267,6 +268,19 @@ export const addEventExdate = async (
   scheduleBackgroundPush();
   notifyCalendarChanged();
   return shown == null ? null : (JSON.parse(shown) as CalendarEvent);
+};
+
+/** One occurrence of a series becomes an event of its own: created first, then its slot
+ *  leaves the series. Resolves once the event stands; `original_left_in` says that the
+ *  slot is still there (`detachedOccurrenceKeptSentence`). Mirrors the desktop. */
+export const detachOccurrence = async (detach: DetachOccurrence): Promise<CalendarEvent> => {
+  try {
+    return JSON.parse(await CalFfi.detachOccurrenceJson(JSON.stringify(detach))) as CalendarEvent;
+  } finally {
+    // One that failed may still stand.
+    scheduleBackgroundPush();
+    notifyCalendarChanged();
+  }
 };
 
 /** Parse a free-form attendee entry ("Name <email>" or a bare email) into its

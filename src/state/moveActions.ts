@@ -30,7 +30,6 @@ import {
   organizerOf,
   prepareAnew,
   type PreparedAnew,
-  removeOriginalAfterCopy,
   seriesDayKey,
   seriesIdOf,
   seriesZoneOf,
@@ -44,12 +43,11 @@ import {
 } from '@aperio/shared';
 
 import {
-  addEventExdate,
   createEvent as apiCreateEvent,
+  detachOccurrence,
   getEventById,
   getWholeSeries,
   setEventColor,
-  settleEvent,
   updateEvent as apiUpdateEvent,
   updateTask,
 } from '../api/client';
@@ -318,17 +316,18 @@ export type MoveCopyScope = 'occurrence' | 'series';
  *
  *  - **series** → move the master row, or copy it with its recurrence rule.
  *  - **occurrence** → create a STANDALONE single event (no recurrence) at the
- *    occurrence's concrete time on the target. For a MOVE we then EXDATE the
- *    source series so the instance is detached — created first, excluded
- *    second, so a failed create never silently drops the occurrence.
+ *    occurrence's concrete time on the target. A MOVE detaches it: the core
+ *    takes its slot out of the series once the event stands
+ *    (`detachOccurrence`).
  *
  * `occurrence` scope only takes effect for an actual expanded occurrence; a
  * plain master row falls back to whole-series behaviour. The whole series is
  * moved or copied as the series: from a row of a series the master is loaded
  * (see `moveEventToCalendar`), so a copy starts where the series starts.
  *
- * Returns the moved row of a whole-series move, the one write that deletes an
- * original (see `moveEventToCalendar`); `null` for everything else.
+ * Returns the moved row of a whole-series move (see `moveEventToCalendar`),
+ * and the row of a moved occurrence whose slot is still in its series
+ * (`original_left_in`); `null` for everything else.
  *
  * The row written takes the zones the core gives for `steps.target`
  * (`zonesWrittenInto`); where the target cannot store them this throws
@@ -357,51 +356,39 @@ export async function moveOrCopyEvent(
   // becomes, on the zones it stood on (E6, T9); a series with the zones it
   // repeats on (T1).
   const zones = zonesWrittenInto(source, steps.target, asOccurrence);
-  if (mode === 'move') {
-    await settleEvent(seriesIdOf(event), event.calendar_id);
+  const anew = {
+    calendar_id: targetCalendarId,
+    title: source.title,
+    description: source.description,
+    location: source.location,
+    start: source.start,
+    end: source.end,
+    all_day: source.all_day,
+    // Occurrence scope detaches into a single event; series keeps the rule.
+    recurrence: asOccurrence ? null : source.recurrence,
+    ...changedOccurrencesOf(changed),
+    ...zones,
+    ...colourOf(source),
+    reminders: source.reminders,
+    sound: source.sound,
+    attendees: source.attendees,
+    ...organizerOf(source),
+    ...inviteWayOf(source),
+  };
+  const slot = mode === 'move' ? occurrenceIsoOf(event) : null;
+  if (slot != null) {
+    const detached = await detachOccurrence({
+      calendar_id: event.calendar_id,
+      series: seriesIdOf(event),
+      occurrence: slot,
+      event: anew,
+    });
+    return detached.original_left_in ? detached : null;
   }
-  const created = await (steps.wait ?? writeWithoutWaiting)(
+  await (steps.wait ?? writeWithoutWaiting)(
     !asOccurrence && createsInSteps(steps.target, source.recurrence, changed),
-    () =>
-      apiCreateEvent(
-        {
-          calendar_id: targetCalendarId,
-          title: source.title,
-          description: source.description,
-          location: source.location,
-          start: source.start,
-          end: source.end,
-          all_day: source.all_day,
-          // Occurrence scope detaches into a single event; series keeps the
-          // rule.
-          recurrence: asOccurrence ? null : source.recurrence,
-          ...changedOccurrencesOf(changed),
-          ...zones,
-          ...colourOf(source),
-          reminders: source.reminders,
-          sound: source.sound,
-          attendees: source.attendees,
-          ...organizerOf(source),
-          ...inviteWayOf(source),
-        },
-      ),
+    () => apiCreateEvent(anew),
   );
-
-  if (mode === 'move' && asOccurrence) {
-    const occIso = occurrenceIsoOf(event);
-    if (occIso) {
-      // The copy stands: a busy provider that kept the original is said as a
-      // move whose original stayed, naming its calendar; any other failure
-      // never reads as "nothing was changed" (decision 277).
-      const removed = await removeOriginalAfterCopy('source-delete', () =>
-        addEventExdate(seriesIdOf(event), occIso, event.calendar_id),
-      );
-      if (!removed) {
-        const left = { container: event.calendar_id, deletion: 'busy' as const };
-        return { ...created, original_left_in: left };
-      }
-    }
-  }
   return null;
 }
 
@@ -420,9 +407,8 @@ export async function moveOrCopyEvent(
  *    start, end and exceptions, and its rule through `cal_core::series_shift`
  *    (see `moveSeries`). A rule that cannot move by whole days throws
  *    `SeriesShiftRefusedError`.
- *  - **occurrence** — detach: create a STANDALONE event on the target
- *    day, then EXDATE the source occurrence (created first, excluded
- *    second, so a failed create never loses the occurrence). A provider
+ *  - **occurrence** — detach: a STANDALONE event on the target day, whose
+ *    slot leaves the series once it stands (`detachOccurrence`). A provider
  *    override — an occurrence changed before — moves in place instead, by
  *    its own id, as the editor saves it.
  *
@@ -583,40 +569,35 @@ export async function moveEventToSlot(
   }
 
   if (write.kind === 'carve-out') {
-    await settleEvent(write.seriesId, event.calendar_id);
-    const created = await apiCreateEvent({
+    const detached = await detachOccurrence({
       calendar_id: event.calendar_id,
-      title: event.title,
-      description: event.description,
-      location: event.location,
-      start: newStart,
-      end: newEnd,
-      all_day: event.all_day,
-      recurrence: null,
-      // The standalone event keeps the zones the occurrence stood on (E6, T9).
-      ...occurrenceZonesToSave({
-        row: event,
-        allDay: event.all_day,
-        openedAllDay: event.all_day,
-      }),
-      ...colourOf(event),
-      reminders: event.reminders,
-      sound: event.sound,
-      attendees: event.attendees,
-      ...organizerOf(event),
-      ...inviteWayOf(event),
+      series: write.seriesId,
+      occurrence: write.occurrence,
+      event: {
+        calendar_id: event.calendar_id,
+        title: event.title,
+        description: event.description,
+        location: event.location,
+        start: newStart,
+        end: newEnd,
+        all_day: event.all_day,
+        recurrence: null,
+        // The standalone event keeps the zones the occurrence stood on (E6, T9).
+        ...occurrenceZonesToSave({
+          row: event,
+          allDay: event.all_day,
+          openedAllDay: event.all_day,
+        }),
+        ...colourOf(event),
+        reminders: event.reminders,
+        sound: event.sound,
+        attendees: event.attendees,
+        ...organizerOf(event),
+        ...inviteWayOf(event),
+      },
     });
-    // The copy stands from here on, whatever the skip does (277), and the
-    // caller says where.
     options.onLanded?.(newStart);
-    // The standalone copy stands: a busy provider that kept the occurrence
-    // in its series is said as a move whose original stayed — dragging again
-    // would make a second copy; any other failure of the skip is a later
-    // step's, never "nothing was changed" (277).
-    const removed = await removeOriginalAfterCopy('skip', () =>
-      addEventExdate(write.seriesId, write.occurrence, event.calendar_id),
-    );
-    if (!removed) throw new OriginalKeptError(created.title, event.calendar_id);
+    if (detached.original_left_in) throw new OriginalKeptError(detached);
     return true;
   }
 
@@ -640,22 +621,19 @@ export async function moveEventToSlot(
 
 export type { ShiftRefusal };
 
-/** Moving someone else's meeting to another day or time was refused (77a):
- *  only the organizer may. The surface says so, naming the meeting. */
 /**
- * A drag whose copy landed while a busy provider kept the occurrence it left
- * in its series (decision 277): the view says it as a move whose original
- * stayed (`originalKeptSentence`), naming the calendar, and reads again.
+ * A drag that made an occurrence an event of its own while its slot stayed in
+ * the series (decision 277): the view says it as a move whose original stayed
+ * (`originalKeptSentence`), and reads again.
  */
 export class OriginalKeptError extends Error {
-  readonly title: string;
-  readonly calendarId: string;
+  /** The event that stands, with `original_left_in`. */
+  readonly detached: CalendarEvent;
 
-  constructor(title: string, calendarId: string) {
-    super(`"${title}" was moved; its original in ${calendarId} stayed`);
+  constructor(detached: CalendarEvent) {
+    super(`"${detached.title}" was moved; its original stayed`);
     this.name = 'OriginalKeptError';
-    this.title = title;
-    this.calendarId = calendarId;
+    this.detached = detached;
   }
 }
 

@@ -48,9 +48,9 @@ import { FocusableNote } from '../a11y/FocusableNote';
 import { DescriptionLinks } from './DescriptionLinks';
 import { SignatureButton } from './SignatureButton';
 import {
-  addEventExdate,
   createEvent as apiCreateEvent,
   deleteEventById,
+  detachOccurrence,
   eventGroupsForEvents,
   getEventById,
   getSeriesRows,
@@ -116,8 +116,8 @@ import {
   type ExceptionsLoss,
   type ZoneCarry,
   type ZoneMove,
-  removeOriginalAfterCopy,
-  carvedOccurrenceKeptSentence,
+  detachedOccurrenceKeptSentence,
+  leavesItsSeries,
 } from '@aperio/shared';
 import {
   createRunsInSteps,
@@ -3478,15 +3478,13 @@ export function EventDialog({
 
           if (occurrenceWriteKind.kind === 'carve-out') {
             // The provider cannot keep a changed occurrence inside its series,
-            // so the occurrence leaves it: the series skips the slot and a
-            // standalone event takes its place. The copy comes FIRST, as in
-            // the move (`moveActions.ts`): a create that fails — another
-            // calendar's account offline, say — then leaves the series whole,
-            // where skipping first would have lost the occurrence.
+            // so the occurrence leaves it for an event of its own.
             const occIso = occurrenceWriteKind.occurrence;
-            await settleEvent(seriesId, event.calendar_id);
-            {
-              const created = await apiCreateEvent({
+            const created = await detachOccurrence({
+              calendar_id: event.calendar_id,
+              series: seriesId,
+              occurrence: occIso,
+              event: {
                 calendar_id: form.calendarId,
                 title: trimmedTitle,
                 description: form.description.trim() || null,
@@ -3495,8 +3493,8 @@ export function EventDialog({
                 end,
                 all_day: form.allDay,
                 recurrence: null,
-                // The standalone event keeps the zones the occurrence stood
-                // on, or the ones picked: the core's (E6, T9).
+                // The event keeps the zones the occurrence stood on, or the
+                // ones picked: the core's (E6, T9).
                 ...occurrenceZones,
                 ...colourSent(event, form.colorLabel),
                 reminders: remindersForWire,
@@ -3504,71 +3502,58 @@ export function EventDialog({
                 attendees: form.attendees,
                 send_invitations: sendInvitations,
                 invites_by_file: invitesByFile,
-                ...organizerOf(event ?? {}),
-              });
-              // The standalone event stands: a busy provider that kept the
-              // occurrence in its series is said, and the editor only closes;
-              // any other failure never reads as "nothing was changed" (277).
-              const removed = await removeOriginalAfterCopy('skip', () =>
-                addEventExdate(seriesId, occIso, event.calendar_id),
+                ...organizerOf(event),
+              },
+              // A list nobody could read is no choice.
+              private_reminders:
+                privateSeedLanded || privateReminders.length > 0 ? privateReminders : null,
+            });
+            const kept = detachedOccurrenceKeptSentence(
+              created,
+              (id) => calendars.find((c) => c.id === id)?.name,
+              t,
+            );
+            // A series invited by file: its guests hear of the gap by an
+            // update of the series, then of the occurrence by an invitation
+            // to the appointment that now stands for it (review round 6).
+            // A series its provider invites to still leaves the new
+            // appointment to invite, where it went to a calendar that sends
+            // by file (review round 7).
+            // Where its slot stays in the series, there is no gap to tell of.
+            const carvedFollowUp: InvitationSendOffer<CalendarEvent> | null =
+              event.invites_by_file === true &&
+              event.attendees.length > 0 &&
+              leavesItsSeries(created)
+                ? { event, offer: 'update', then: sendsAfterSave(created, null) }
+                : sendsAfterSave(created, null);
+            const goOn = async () => {
+              const carries = await offerToCarry(
+                event,
+                created,
+                'occurrence',
+                occIso,
+                // The zones it was written with, as the in-place branch
+                // hands them over (3.9c).
+                { ...created, ...occurrenceZones },
+                null,
+                carvedFollowUp,
               );
-              // The series lives on without this slot, or with it while the
-              // provider is busy: it keeps its key, and the event that stands
-              // gets what Aperio keeps for it either way.
-              await savePrivate(created, { oldKeyLivesOn: true });
-              if (!storesColorNatively) {
-                await setEventColor(
-                  created.id,
-                  created.calendar_id,
-                  form.colorLabel,
-                );
-              }
-              if (!removed) {
-                throw new CloseOnlyNotice(
-                  carvedOccurrenceKeptSentence(
-                    created.title,
-                    event.calendar_id,
-                    created.calendar_id,
-                    (id) => calendars.find((c) => c.id === id)?.name,
-                    t,
-                  ),
-                );
-              }
-              announce(
-                t('dialogs.event.occurrenceUpdated', { title: trimmedTitle }),
-              );
-              // A series invited by file: its guests hear of the gap by an
-              // update of the series, then of the occurrence by an invitation
-              // to the appointment that now stands for it (review round 6).
-              // A series its provider invites to still leaves the new
-              // appointment to invite, where it went to a calendar that sends
-              // by file (review round 7).
-              const carvedFollowUp: InvitationSendOffer<CalendarEvent> | null =
-                event.invites_by_file === true && event.attendees.length > 0
-                  ? {
-                      event,
-                      offer: 'update',
-                      then: sendsAfterSave(created, null),
-                    }
-                  : sendsAfterSave(created, null);
-              if (
-                !(await offerToCarry(
-                  event,
-                  created,
-                  'occurrence',
-                  occIso,
-                  // The zones it was written with, as the in-place branch
-                  // hands them over (3.9c).
-                  { ...created, ...occurrenceZones },
-                  null,
-                  carvedFollowUp,
-                ))
-              ) {
-                onClose();
-                if (carvedFollowUp) openSendInvitation(carvedFollowUp);
-              }
-              return;
+              if (carries) return;
+              onClose();
+              if (carvedFollowUp) openSendInvitation(carvedFollowUp);
+            };
+            if (!kept) {
+              announce(t('dialogs.event.occurrenceUpdated', { title: trimmedTitle }));
+              await goOn();
+            } else if (!shownRef.current) {
+              announce(kept);
+            } else {
+              // The save stands: what stayed behind is said first, as after a
+              // move whose original is still there (277).
+              leavingNotice.current = false;
+              setSplitNotice({ sentence: kept, proceed: goOn });
             }
+            return;
           }
 
           // The recurrence "this and all following" writes, with the rule the

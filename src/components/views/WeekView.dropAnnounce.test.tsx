@@ -172,7 +172,10 @@ describe('a drop on a day in the week view', () => {
     const said = await dropOn14May(
       new Date(2026, 4, 14, 10, 15).toISOString(),
       undefined,
-      new OriginalKeptError('Call', 'work'),
+      new OriginalKeptError({
+        title: 'Call',
+        original_left_in: { container: 'work', deletion: 'busy' },
+      } as CalendarEvent),
     );
     expect(said).toContain('das Original in „work“');
     expect(said).toContain('„Call“ beginnt auf deinem Gerät jetzt am 14. Mai 2026 um 10:15');

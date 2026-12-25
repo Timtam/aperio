@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  carvedOccurrenceKeptSentence,
+  detachedOccurrenceKeptSentence,
+  leavesItsSeries,
   leftOutSentence,
   movedSentence,
   movedThenFailedSentence,
@@ -10,7 +11,7 @@ import {
   stoppedFamily,
   withMovedRows,
 } from '@aperio/shared';
-import type { LeftOut } from '@aperio/shared';
+import type { LeftOut, OriginalLeft } from '@aperio/shared';
 
 import i18n from '../i18n';
 import { Facts, coreError } from '../testing/coreErrors';
@@ -80,18 +81,49 @@ describe('originalKeptSentence', () => {
   });
 });
 
-describe('carvedOccurrenceKeptSentence', () => {
+describe('detachedOccurrenceKeptSentence', () => {
   const calendarName = (id: string) => ({ work: 'Arbeit', home: 'Privat' })[id];
-  it('says a carve-out kept in its own calendar as an edit, not a move', () => {
-    expect(carvedOccurrenceKeptSentence('Planung', 'work', 'work', calendarName, de)).toBe(
+  const said = (calendar_id: string, deletion?: OriginalLeft['deletion']) =>
+    detachedOccurrenceKeptSentence(
+      {
+        title: 'Planung',
+        calendar_id,
+        original_left_in: deletion ? { container: 'work', deletion } : null,
+      },
+      calendarName,
+      de,
+    );
+
+  it('says nothing where the series skips it', () => {
+    expect(said('work')).toBeNull();
+    expect(said('home')).toBeNull();
+  });
+
+  it('says a slot kept in its own calendar as an edit, not a move', () => {
+    expect(said('work', 'busy')).toBe(
       '„Planung“ ist als eigener Termin gespeichert, aber der Termin der Serie in „Arbeit“ ließ sich nicht auslassen, weil der Anbieter gerade ausgelastet ist. Lösche diesen Termin der Serie dort selbst; speichere nicht noch einmal.',
     );
+    expect(said('work', 'waits')).toBe(
+      '„Planung“ ist als eigener Termin gespeichert. Der Termin der Serie in „Arbeit“ ist noch da; Aperio löscht ihn, sobald das möglich ist. Speichere nicht noch einmal.',
+    );
+    expect(said('work', 'refused')).toContain('Unter „Ausstehende Änderungen“ steht, warum');
+    expect(said('work', 'failed')).toContain('Lösche ihn dort selbst, falls er noch da ist');
+  });
+
+  it('has left its series only once the slot is gone', () => {
+    const leaves = (deletion?: OriginalLeft['deletion']) =>
+      leavesItsSeries({
+        title: 'Planung',
+        original_left_in: deletion ? { container: 'work', deletion } : null,
+      });
+    expect(leaves()).toBe(true);
+    const kept = (['waits', 'refused', 'busy', 'failed'] as const).filter((why) => !leaves(why));
+    expect(kept).toEqual(['waits', 'refused', 'busy', 'failed']);
   });
 
   it('says one saved to another calendar as a move whose original stayed', () => {
-    expect(carvedOccurrenceKeptSentence('Planung', 'work', 'home', calendarName, de)).toContain(
-      'wurde verschoben, aber das Original in „Arbeit“',
-    );
+    expect(said('home', 'busy')).toContain('wurde verschoben, aber das Original in „Arbeit“');
+    expect(said('home', 'waits')).toContain('„Planung“ wurde verschoben. Das Original in „Arbeit“');
   });
 });
 

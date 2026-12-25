@@ -81,6 +81,10 @@ const { invokeMock, onFile, answers, announced, announce, openEventGroupCarry } 
       const request = (payload as { request: Record<string, unknown> }).request;
       return Promise.resolve({ ...request, id: 'created-1', ...(onFile.createdOver ?? {}) });
     }
+    if (command === 'detach_occurrence') {
+      const { event } = (payload as { detach: { event: Record<string, unknown> } }).detach;
+      return Promise.resolve({ ...event, id: 'created-1', ...(onFile.createdOver ?? {}) });
+    }
     if (command === 'get_series_rows') {
       return Promise.resolve({ rows: onFile.seriesRows, reach: { kind: 'complete' } });
     }

@@ -1232,3 +1232,6 @@ async fn a_local_deletion_and_a_skip_are_told() {
     assert!(matches!(gone, Err(Error::NotFound(_))), "{gone:?}");
     assert_eq!(store.heard.take(), [] as [String; 0]);
 }
+
+#[path = "event_save/detach_tests.rs"]
+mod detach;

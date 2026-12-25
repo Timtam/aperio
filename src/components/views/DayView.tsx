@@ -961,17 +961,12 @@ export function DayView() {
         return;
       }
       if (err instanceof OriginalKeptError) {
-        // The copy stands at the new slot; the occurrence it left could
-        // not be skipped while the provider is busy (277).
+        // The copy stands at the new slot; the one it left is still in its
+        // series (277).
         invalidateData();
         announce(
           originalKeptSentence(
-            [
-              {
-                title: err.title,
-                original_left_in: { container: err.calendarId, deletion: 'busy' },
-              },
-            ],
+            [err.detached],
             (id) => calendars.find((c) => c.id === id)?.name,
             t,
           ) ?? eventWriteErrorMessage(err, t),

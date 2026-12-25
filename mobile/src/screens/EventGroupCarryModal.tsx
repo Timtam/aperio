@@ -6,8 +6,7 @@ import { writeErrorMessage,
   exceptionsLossOf,
   exceptionsLossSentences,
   type ExceptionsLoss,
-  carvedOccurrenceKeptSentence,
-  removeOriginalAfterCopy,
+  detachedOccurrenceKeptSentence,
 } from '@aperio/shared';
 import { useTranslation } from 'react-i18next';
 import {
@@ -56,9 +55,9 @@ import {
 } from '@aperio/shared';
 
 import {
-  addEventExdate,
   createEvent,
   deleteEvent,
+  detachOccurrence,
   getEventById,
   getSeriesRows,
   listCalendars,
@@ -367,9 +366,6 @@ export default function EventGroupCarryModal({
         // Where this copy's series is split, once it is: a failure after that
         // names the day. Mirrors the desktop.
         let splitAt: string | null = null;
-        // Whether part of this copy's carry stands already (its standalone):
-        // a failure after that is never "not changed".
-        let landed = false;
         // Whether its standalone went out: one whose answer was lost may
         // stand; and the slot it stands at, the copy's own (3.9b). Mirrors
         // the desktop.
@@ -474,28 +470,31 @@ export default function EventGroupCarryModal({
               if (line) zoneLines.push(line);
             };
             if (carried.kind === 'carve-out') {
-              // The standalone first, then the skip (decision 277).
-              await settleEvent(carried.seriesId, target.calendar_id);
               carvedAt = carried.slot;
               standaloneSent = true;
-              const standalone = await createEvent({
+              const standalone = await detachOccurrence({
                 calendar_id: target.calendar_id,
-                title: carried.row.title,
-                description: carried.row.description,
-                location: carried.row.location,
-                start: carried.row.start,
-                end: carried.row.end,
-                all_day: carried.row.all_day,
-                recurrence: null,
-                // The zones of the occurrence it stands for (E6, T9).
-                ...carried.zones,
-                ...colourOf(current),
-                reminders: current.reminders,
-                sound: null,
-                attendees: current.attendees,
-                send_invitations: false,
-                ...organizerOf(current),
-                ...inviteWayOf(current),
+                series: carried.seriesId,
+                occurrence: carried.slot,
+                event: {
+                  calendar_id: target.calendar_id,
+                  title: carried.row.title,
+                  description: carried.row.description,
+                  location: carried.row.location,
+                  start: carried.row.start,
+                  end: carried.row.end,
+                  all_day: carried.row.all_day,
+                  recurrence: null,
+                  // The zones of the occurrence it stands for (E6, T9).
+                  ...carried.zones,
+                  ...colourOf(current),
+                  reminders: current.reminders,
+                  sound: null,
+                  attendees: current.attendees,
+                  send_invitations: false,
+                  ...organizerOf(current),
+                  ...inviteWayOf(current),
+                },
               });
               created.push({
                 calendar_id: standalone.calendar_id,
@@ -503,24 +502,11 @@ export default function EventGroupCarryModal({
                 title: standalone.title,
                 starts_at: standalone.start,
               });
-              landed = true;
-              // Said once it stands: a skip that fails after it still
-              // leaves it written on these zones.
               sayZones();
-              const removed = await removeOriginalAfterCopy('skip', () =>
-                addEventExdate(carried.seriesId, carried.slot, target.calendar_id),
-              );
-              if (!removed) {
-                unsure.push(
-                  carvedOccurrenceKeptSentence(
-                    standalone.title,
-                    target.calendar_id,
-                    target.calendar_id,
-                    calendarName,
-                    t,
-                  ),
-                );
-              }
+              // Counted as written also where its occurrence is still in its
+              // series: offered again, it would become a second one.
+              const kept = detachedOccurrenceKeptSentence(standalone, calendarName, t);
+              if (kept) unsure.push(kept);
             } else {
               // Written where it stands: its occurrence inside its series,
               // or the single it is (K10), by its own id.
@@ -1002,15 +988,6 @@ export default function EventGroupCarryModal({
                 calendar: calendarName(target.calendar_id),
                 date: cutoffDay(splitAt, i18n.language),
               }),
-            );
-            continue;
-          }
-          if (landed) {
-            // Its standalone stands and joins the new rows: written, with the
-            // failure after it said, and not offered again.
-            done += 1;
-            unsure.push(
-              `${calendarName(target.calendar_id)}: ${writeErrorMessage(err, t)}`,
             );
             continue;
           }
