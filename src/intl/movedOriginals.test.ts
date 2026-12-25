@@ -8,22 +8,24 @@ import {
   moveStoppedSentence,
   originalKeptSentence,
 } from '@aperio/shared';
-import type { LeftOut, MovedRow, OriginalLeft } from '@aperio/shared';
+import type {
+  FamilyStopped,
+  LeftOut,
+  MovedRow,
+  OriginalLeft,
+  WriteError,
+} from '@aperio/shared';
 
 import i18n from '../i18n';
-import { Facts, coreError } from '../testing/coreErrors';
+import { Facts } from '../testing/coreErrors';
 
 const de = i18n.getFixedT('de');
 const en = i18n.getFixedT('en');
-const names: Record<string, string> = { L1: 'Haushalt', L2: 'Arbeit' };
+const names: Record<string, string> = { L1: 'Haushalt', L2: 'Arbeit', L3: 'Privat' };
 const nameOf = (id: string) => names[id];
 const busyIn = (container: string) => ({ container, deletion: 'busy' as const });
-/** What a move says that stopped with `err` after `rows` came to stand in the
- *  target; the failure itself reads "FAILED.". */
-const stopped =
-  (err: unknown, rows: MovedRow[], left: { missing?: string[]; detached?: boolean } = {}) =>
-  (t: typeof de) =>
-    moveStoppedSentence(rows, err, 'FAILED.', nameOf, t, left);
+type OriginalDeletion = OriginalLeft['deletion'];
+const leftIn = (container: string, deletion: OriginalDeletion) => ({ container, deletion });
 
 /**
  * A move whose original the provider was too busy to delete (decision 277):
@@ -77,6 +79,32 @@ describe('originalKeptSentence', () => {
     );
   });
 
+  it('says one sentence for each thing that comes of them, and for each list', () => {
+    const row = (title: string, container: string, deletion: OriginalDeletion) => ({
+      title,
+      original_left_in: leftIn(container, deletion),
+    });
+    const rows = [
+      row('Einkaufen', 'L1', 'waits'),
+      row('Milch', 'L2', 'waits'),
+      row('Brot', 'L1', 'waits'),
+      row('Käse', 'L1', 'refused'),
+    ];
+    expect(originalKeptSentence(rows, nameOf, de)).toBe(
+      [[rows[0], rows[2]], [rows[1]], [rows[3]]]
+        .map((of) => originalKeptSentence(of, nameOf, de))
+        .join(' '),
+    );
+    const several = (deletion: OriginalDeletion) =>
+      originalKeptSentence([row('Brot', 'L1', deletion), row('Käse', 'L1', deletion)], nameOf, de);
+    expect(several('waits')).toBe(
+      'Verschoben, aber diese Originale in „Haushalt“ sind noch da: „Brot“ und „Käse“. Aperio löscht sie, sobald das möglich ist. Verschiebe sie nicht noch einmal.',
+    );
+    for (const deletion of ['kept', 'refused', 'failed'] as const) {
+      expect(several(deletion)).toMatch(/„Brot“ und „Käse“.*Verschiebe sie nicht|verschiebe sie/);
+    }
+  });
+
   it('falls back to the id of a list it cannot name', () => {
     expect(
       originalKeptSentence([{ title: 'Einkaufen', original_left_in: busyIn('L9') }], nameOf, en),
@@ -86,7 +114,7 @@ describe('originalKeptSentence', () => {
 
 describe('detachedOccurrenceKeptSentence', () => {
   const calendarName = (id: string) => ({ work: 'Arbeit', home: 'Privat' })[id];
-  const said = (calendar_id: string, deletion?: OriginalLeft['deletion']) =>
+  const said = (calendar_id: string, deletion?: OriginalDeletion) =>
     detachedOccurrenceKeptSentence(
       {
         title: 'Planung',
@@ -252,6 +280,12 @@ describe('movedSentence', () => {
     );
   });
 
+  it('says the busy provider of a copy short of a part beside an original that waits', () => {
+    const waits = { title: 'Einkaufen', original_left_in: leftIn('L1', 'waits') };
+    const said = movedSentence([{ ...waits, left_out: [people] }], nameOf, de);
+    expect(said).toContain('ohne die Personen. Grund: der Anbieter ist gerade ausgelastet.');
+  });
+
   it('names a subtask short of a part after its parent’s kept original', () => {
     const rows = [
       { title: 'Einkaufen', original_left_in: busyIn('L1') },
@@ -278,239 +312,147 @@ describe('movedSentence', () => {
   it('says nothing for a whole move', () => {
     expect(movedSentence([{ title: 'Einkaufen' }], nameOf, de)).toBeNull();
   });
-
-  it('never asks to delete an original that still holds subtasks that did not go', () => {
-    const rows = [{ title: 'Einkaufen', original_left_in: busyIn('L1') }];
-    const said = movedSentence(rows, nameOf, de, { unfinished: true });
-    expect(said).toBe(
-      '„Einkaufen“ wurde verschoben, aber das Original in „Haushalt“ ließ sich nicht entfernen, weil der Anbieter gerade ausgelastet ist. Verschiebe es nicht noch einmal.',
-    );
-    expect(
-      movedSentence([...rows, { title: 'Milch', original_left_in: busyIn('L1') }], nameOf, en, {
-        unfinished: true,
-      }),
-    ).not.toContain('Delete');
-  });
 });
 
 /**
- * A move that failed at a subtask after the task itself moved: what the rows
- * that came back need said comes first, then the failure (B14, decision 277).
+ * A move that stopped at a subtask after the task itself stood in the target: which
+ * subtasks are missing and why, which originals stayed, and what to do about them
+ * (TODO B14, Toni 2026-12-17: "Anleitung im Satz").
  */
-describe('moveStoppedSentence: any stop', () => {
-  it('says the kept original and the missing part before the failure', () => {
-    const say = stopped(
-      coreError(Facts.partlySaved('subtasks', Facts.plain('network', 'reset'))),
-      [
-        {
-          title: 'Einkaufen',
-          original_left_in: busyIn('L1'),
-          left_out: [{ part: 'assignees', cause: Facts.plain('network', 'reset') }],
-        },
-      ],
-      { missing: ['Milch'] },
-    );
-    expect(say(de)).toBe(
-      '„Einkaufen“ wurde verschoben, aber das Original in „Haushalt“ ließ sich nicht entfernen, weil der Anbieter gerade ausgelastet ist. Verschiebe es nicht noch einmal. Die Kopie steht außerdem ohne die Personen. Grund: die Verbindung zum Anbieter ist gescheitert (reset). Setze das im Editor erneut. FAILED.',
-    );
-  });
-
-  it('says only the failure when no row came back, or none needs a word', () => {
-    expect(stopped(new Error('x'), [])(de)).toBe('FAILED.');
-    expect(stopped({ code: 'network', message: 'm' }, [{ title: 'A' }])(de)).toBe('FAILED.');
-  });
-});
-
-/**
- * A move that a busy provider stopped at the subtasks says busy once, which
- * subtasks did not go, which originals stayed for the same reason, and what to
- * do about the missing ones (TODO B14, Toni 2026-12-17: "Anleitung im Satz").
- */
-describe('moveStoppedSentence: a busy stop at the subtasks', () => {
-  const busyStop = coreError(Facts.partlySaved('subtasks', Facts.busy()));
+describe('moveStoppedSentence', () => {
+  /** The stop at a subtask whose own create failed with `cause`. */
+  const stop = (
+    cause: WriteError,
+    missing: string[] = ['Milch'],
+    deeper = false,
+  ): FamilyStopped => ({ failure: Facts.partlySaved('subtasks', cause), missing, deeper });
   const busy = Facts.busy();
+  const forbidden = Facts.plain('forbidden', 'HTTP 403');
+  const lost = Facts.plain('network', 'reset');
+  /** The task in the target, its original left with what is under it. */
+  const task: MovedRow = {
+    title: 'Einkaufen',
+    list_id: 'L2',
+    original_left_in: leftIn('L1', 'kept'),
+  };
+  const says = (
+    stopped: FamilyStopped,
+    rows: MovedRow[] = [task],
+    more: { statusLeft?: boolean; inPlace?: boolean } = {},
+    t: typeof de = de,
+  ) => moveStoppedSentence(rows, stopped, nameOf, t, more);
 
-  it('names the missing subtasks, the kept original, and to add them again before deleting it', () => {
-    const say = stopped(
-      busyStop,
-      [{ title: 'Einkaufen', list_id: 'L2', original_left_in: busyIn('L1') }],
-      { missing: ['Milch', 'Brot'] },
+  it('says what is missing and why, that the original stayed, and what to do', () => {
+    expect(says(stop(busy, ['Milch', 'Brot']))).toBe(
+      '„Einkaufen“ wurde verschoben, aber ohne die Unteraufgaben „Milch“ und „Brot“, denn der Anbieter ist gerade ausgelastet. ' +
+        'Das Original von „Einkaufen“ in „Haushalt“ hat Aperio stehen lassen, damit nichts verloren geht, was darunter steht. Verschiebe es nicht noch einmal. ' +
+        'Öffne später „Einkaufen“ in „Arbeit“ und lege unter „Unteraufgaben“ neu an, was dort fehlt. ' +
+        'Lösche erst danach in „Haushalt“ das Original mit allem, was darunter steht.',
     );
-    const said = say(de);
-    expect(said).toBe(
-      '„Einkaufen“ wurde verschoben, aber ohne die Unteraufgaben „Milch“ und „Brot“, weil der Anbieter gerade ausgelastet ist. Auch das Original von „Einkaufen“ in „Haushalt“ ließ sich deshalb nicht entfernen. Verschiebe es nicht noch einmal, sonst steht es zweimal in „Arbeit“. Die fehlenden Unteraufgaben stehen noch unter dem Original von „Einkaufen“. Öffne später „Einkaufen“ in „Arbeit“, lege dort unter „Unteraufgaben“ die fehlenden Unteraufgaben neu an und lösche erst danach in „Haushalt“ das Original mit allem, was darunter steht.',
+    expect(says(stop(busy, ['Milch']), [task], {}, en)).toBe(
+      '"Einkaufen" was moved, but without its subtask "Milch", because the provider is busy right now. ' +
+        'Aperio left the original of "Einkaufen" in "Haushalt" where it is, so that nothing under it is lost. Do not move it again. ' +
+        'Later, open "Einkaufen" in "Arbeit" and add again under "Subtasks" what is missing there. ' +
+        'Only then delete the original in "Haushalt" with everything under it.',
     );
-    expect(say(en)).toBe(
-      '"Einkaufen" was moved, but without its subtasks "Milch" and "Brot", because the provider is busy right now. For the same reason, the original of "Einkaufen" in "Haushalt" could not be removed. Do not move it again, or it will be in "Arbeit" twice. The missing subtasks are still under the original of "Einkaufen". Later, open "Einkaufen" in "Arbeit", add the missing subtasks again under "Subtasks", and only then delete the original in "Haushalt" with everything under it.',
+  });
+
+  it('says any other cause as well, and "later" only for a busy provider', () => {
+    const said = says(stop(forbidden));
+    expect(said).toContain('aber ohne die Unteraufgabe „Milch“, denn ');
+    expect(said).not.toContain('ausgelastet');
+    expect(said).toContain('Öffne „Einkaufen“ in „Arbeit“ und lege');
+  });
+
+  it('never says a subtask is missing whose answer was lost', () => {
+    const one = says(stop(lost));
+    expect(one).toContain('Ob auch die Unteraufgabe „Milch“ angekommen ist, ist unklar, denn ');
+    expect(one).not.toContain('ohne die Unteraufgabe');
+    expect(one).not.toContain('danach nicht mehr');
+    // Those after it were not sent at all.
+    expect(says(stop(lost, ['Milch', 'Brot']))).toContain(
+      'Die Unteraufgabe „Brot“ wurde danach nicht mehr verschoben.',
+    );
+    expect(says(stop(lost, ['Milch', 'Brot', 'Käse']))).toContain(
+      'Die Unteraufgaben „Brot“ und „Käse“ wurden danach nicht mehr verschoben.',
+    );
+  });
+
+  it('says where a subtask of a subtask is added', () => {
+    const word = 'Was unter einer anderen Unteraufgabe stand, legst du bei dieser an.';
+    expect(says(stop(busy, ['Hafermilch'], true))).toContain(`was dort fehlt. ${word} Lösche`);
+    expect(says(stop(busy))).not.toContain(word);
+  });
+
+  it('says once that originals were left: that of the task stands for those below it', () => {
+    const below = { title: 'Brot', list_id: 'L2', original_left_in: leftIn('L1', 'kept') };
+    const said = says(stop(busy), [task, below]);
+    expect(said).toBe(says(stop(busy)));
+  });
+
+  it('names the original of a subtask that came from another list', () => {
+    const below = { title: 'Brot', list_id: 'L2', original_left_in: leftIn('L3', 'kept') };
+    const said = says(stop(busy), [task, below]);
+    expect(said).toContain('Das Original von „Einkaufen“ in „Haushalt“ hat Aperio stehen lassen');
+    expect(said).toContain('Das Original von „Brot“ in „Privat“ hat Aperio stehen lassen');
+    expect(said).toMatch(
+      /Lösche erst danach in „Haushalt“ und „Privat“ die Originale mit allem, was darunter steht\.$/,
+    );
+  });
+
+  it('says what comes of the originals that go', () => {
+    const waits = (title: string) => ({
+      title,
+      list_id: 'L2',
+      original_left_in: leftIn('L1', 'waits'),
+    });
+    const said = says(stop(busy), [task, waits('Brot'), waits('Käse')]);
+    expect(said).toContain(
+      'Verschiebe es nicht noch einmal. Verschoben, aber diese Originale in „Haushalt“ sind noch da: „Brot“ und „Käse“. Aperio löscht sie, sobald das möglich ist. Verschiebe sie nicht noch einmal. Öffne später',
+    );
+  });
+
+  it('has the old one deleted where no original was left on purpose', () => {
+    const said = says(stop(busy), [{ title: 'Einkaufen', list_id: 'L2' }]);
+    expect(said).not.toContain('Original');
+    expect(said).toMatch(/fehlt\. Steht es danach noch in der alten Liste, lösche es dort\.$/);
+  });
+
+  it('has nothing added or deleted where the task stayed itself', () => {
+    const row = { title: 'Einkaufen', list_id: 'L1' };
+    expect(says(stop(busy), [row], { inPlace: true })).toBe(
+      '„Einkaufen“ wurde verschoben, aber ohne die Unteraufgabe „Milch“, denn der Anbieter ist gerade ausgelastet. ' +
+        'Was fehlt, gehört weiter zu „Einkaufen“, steht aber noch am alten Platz. Verschiebe es später selbst.',
+    );
+  });
+
+  it('says a copy short of a part before what to do, and a busy provider once', () => {
+    const short = { ...task, left_out: [{ part: 'assignees', cause: busy }] as LeftOut[] };
+    const said = says(stop(busy), [short]);
+    expect(said).toContain(
+      'Verschiebe es nicht noch einmal. Die Kopie steht außerdem ohne die Personen. Setze das später im Editor erneut. Öffne später',
     );
     expect(said.match(/ausgelastet/g)).toHaveLength(1);
-    expect(said).not.toContain('FAILED.');
-    expect(said).not.toContain('nur zum Teil gespeichert');
-    expect(said).not.toContain('Lösche es dort selbst');
-    expect(said).not.toContain('versuche den Rest');
+    // Said here, as nothing before it named it.
+    expect(says(stop(forbidden), [short]).match(/ausgelastet/g)).toHaveLength(1);
   });
 
-  it('says one missing subtask in the singular', () => {
-    const say = stopped(
-      busyStop,
-      [{ title: 'Einkaufen', list_id: 'L2', original_left_in: busyIn('L1') }],
-      { missing: ['Milch'] },
+  it('says the status the subtasks did not take, right after why', () => {
+    // Its "for the same reason" must not lean on another cause (review round 3).
+    const short = {
+      title: 'Brot',
+      list_id: 'L2',
+      left_out: [
+        { part: 'section', cause: Facts.refused('section-full', 'vikunja-10004') },
+      ] as LeftOut[],
+    };
+    // The moved subtask missed it as well as the one that did not go.
+    expect(says(stop(busy), [task, short], { statusLeft: true })).toContain(
+      'ist gerade ausgelastet. Deshalb haben die Unteraufgaben den neuen Status von „Einkaufen“ nicht übernommen. Das Original',
     );
-    const said = say(de);
-    expect(said).toContain('aber ohne die Unteraufgabe „Milch“, weil');
-    expect(said).toContain('Die fehlende Unteraufgabe steht noch unter dem Original von „Einkaufen“.');
-    expect(said).toContain('lege dort unter „Unteraufgaben“ die fehlende Unteraufgabe neu an und lösche erst danach');
-  });
-
-  it('names every original that stayed, the task first', () => {
-    const say = stopped(
-      busyStop,
-      [
-        { title: 'Einkaufen', list_id: 'L2', original_left_in: busyIn('L1') },
-        { title: 'Milch', list_id: 'L2', original_left_in: busyIn('L1') },
-      ],
-      { missing: ['Brot'] },
+    expect(says(stop(busy), [task], { statusLeft: true }, en)).toContain(
+      'For the same reason, the subtask did not take the new status of "Einkaufen".',
     );
-    const said = say(de);
-    expect(said).toBe(
-      '„Einkaufen“ wurde verschoben, aber ohne die Unteraufgabe „Brot“, weil der Anbieter gerade ausgelastet ist. Auch die Originale von „Einkaufen“ und „Milch“ in „Haushalt“ ließen sich deshalb nicht entfernen. Verschiebe sie nicht noch einmal, sonst stehen sie zweimal in „Arbeit“. Die fehlende Unteraufgabe steht noch unter dem Original von „Einkaufen“. Öffne später „Einkaufen“ in „Arbeit“, lege dort unter „Unteraufgaben“ die fehlende Unteraufgabe neu an und lösche erst danach in „Haushalt“ das Original mit allem, was darunter steht.',
-    );
-  });
-
-  it('says only a subtask kept, and to delete the missing ones at the old list once added again', () => {
-    const say = stopped(
-      busyStop,
-      [
-        { title: 'Einkaufen', list_id: 'L2' },
-        { title: 'Milch', list_id: 'L2', original_left_in: busyIn('L1') },
-      ],
-      { missing: ['Brot'] },
-    );
-    const said = say(de);
-    expect(said).toBe(
-      '„Einkaufen“ wurde verschoben, aber ohne die Unteraufgabe „Brot“, weil der Anbieter gerade ausgelastet ist. Auch das Original von „Milch“ in „Haushalt“ ließ sich deshalb nicht entfernen. Verschiebe es nicht noch einmal, sonst steht es zweimal in „Arbeit“. Öffne später „Einkaufen“ in „Arbeit“ und lege dort unter „Unteraufgaben“ die fehlende Unteraufgabe neu an. Steht sie danach noch in der alten Liste, lösche sie dort.',
-    );
-  });
-
-  it('says busy once and the advice when every original went', () => {
-    const say = stopped(busyStop, [{ title: 'Einkaufen', list_id: 'L2' }], {
-      missing: ['Milch', 'Brot'],
-    });
-    const said = say(en);
-    expect(said).toBe(
-      '"Einkaufen" was moved, but without its subtasks "Milch" and "Brot", because the provider is busy right now. Later, open "Einkaufen" in "Arbeit" and add the missing subtasks again under "Subtasks". If they are still in the old list then, delete them there.',
-    );
-  });
-
-  it('says a copy short of a part before the advice, without the busy provider again', () => {
-    const say = stopped(
-      busyStop,
-      [
-        {
-          title: 'Einkaufen',
-          list_id: 'L2',
-          original_left_in: busyIn('L1'),
-          left_out: [{ part: 'assignees', cause: busy }],
-        },
-      ],
-      { missing: ['Milch'] },
-    );
-    const said = say(de);
-    expect(said).toContain(
-      'Die fehlende Unteraufgabe steht noch unter dem Original von „Einkaufen“. Die Kopie steht außerdem ohne die Personen. Setze das später im Editor erneut. Öffne später „Einkaufen“ in „Arbeit“',
-    );
-    expect(said.match(/ausgelastet/g)).toHaveLength(1);
-  });
-
-  it('names the copy short of a part by its title when only a subtask original stayed', () => {
-    // Review round 1: "Die Kopie …" right after Milch's kept original read
-    // as Milch's copy.
-    const say = stopped(
-      busyStop,
-      [
-        { title: 'Einkaufen', list_id: 'L2', left_out: [{ part: 'section', cause: busy }] },
-        { title: 'Milch', list_id: 'L2', original_left_in: busyIn('L1') },
-      ],
-      { missing: ['Brot'] },
-    );
-    const said = say(de);
-    expect(said).toContain(
-      'Verschiebe es nicht noch einmal, sonst steht es zweimal in „Arbeit“. „Einkaufen“ wurde verschoben, aber ohne den Abschnitt. Setze das später im Editor erneut.',
-    );
-    expect(said).not.toContain('Die Kopie');
-    expect(said.match(/ausgelastet/g)).toHaveLength(1);
-  });
-
-  it('says the status the subtasks did not take when there was one to take', () => {
-    const rows = [{ title: 'Einkaufen', list_id: 'L2' }];
-    const said = moveStoppedSentence(rows, busyStop, 'FAILED.', nameOf, de, {
-      missing: ['Milch'],
-      statusLeft: true,
-    });
-    expect(said).toContain(
-      'weil der Anbieter gerade ausgelastet ist. Deshalb hat die Unteraufgabe den neuen Status von „Einkaufen“ nicht übernommen. Öffne später',
-    );
-    expect(
-      moveStoppedSentence(rows, busyStop, 'FAILED.', nameOf, en, {
-        missing: ['Milch'],
-        statusLeft: true,
-      }),
-    ).toContain('For the same reason, the subtask did not take the new status of "Einkaufen".');
-    // Right after the busy stop, never after another cause (review round
-    // 3), and counting the moved subtasks too.
-    const kept = [
-      { title: 'Einkaufen', list_id: 'L2', original_left_in: busyIn('L1') },
-      {
-        title: 'Brot',
-        list_id: 'L2',
-        left_out: [
-          { part: 'section', cause: Facts.refused('section-full', 'vikunja-10004') },
-        ] as LeftOut[],
-      },
-    ];
-    const both = moveStoppedSentence(kept, busyStop, 'FAILED.', nameOf, de, {
-      missing: ['Milch'],
-      statusLeft: true,
-    });
-    expect(both).toContain(
-      'weil der Anbieter gerade ausgelastet ist. Deshalb haben die Unteraufgaben den neuen Status von „Einkaufen“ nicht übernommen. Auch das Original',
-    );
-    expect(both).not.toMatch(/Platz, dann setze das im Editor erneut\. Deshalb/);
-    expect(
-      moveStoppedSentence(rows, busyStop, 'FAILED.', nameOf, de, { missing: ['Milch'] }),
-    ).not.toContain('Status');
-  });
-
-  it('keeps the plain sentence when a subtask still to go lost its parent already', () => {
-    // The instructions would put it under the moved task, and its parent's
-    // original may be gone (review round 1).
-    const rows = [{ title: 'Einkaufen', list_id: 'L2', original_left_in: busyIn('L1') }];
-    expect(
-      moveStoppedSentence(rows, busyStop, 'FAILED.', nameOf, de, {
-        missing: ['Brot', 'Hafermilch'],
-        detached: true,
-      }),
-    ).toBe(`${movedSentence(rows, nameOf, de, { unfinished: true })} FAILED.`);
-  });
-
-  it('keeps the plain sentence and its reason for a stop that was not a busy provider', () => {
-    const say = stopped(
-      coreError(Facts.partlySaved('subtasks', Facts.plain('auth', 'Vikunja HTTP 403'))),
-      [{ title: 'Einkaufen', list_id: 'L2', original_left_in: busyIn('L1') }],
-      { missing: ['Milch'] },
-    );
-    expect(say(de)).toBe(
-      '„Einkaufen“ wurde verschoben, aber das Original in „Haushalt“ ließ sich nicht entfernen, weil der Anbieter gerade ausgelastet ist. Verschiebe es nicht noch einmal. FAILED.',
-    );
-  });
-
-  it('keeps the plain sentence when the stop names no missing subtask', () => {
-    const rows = [{ title: 'Einkaufen', list_id: 'L2', original_left_in: busyIn('L1') }];
-    expect(moveStoppedSentence(rows, busyStop, 'FAILED.', nameOf, de, { missing: [] })).toBe(
-      `${movedSentence(rows, nameOf, de)} FAILED.`,
-    );
-    expect(moveStoppedSentence([], busyStop, 'FAILED.', nameOf, de, { missing: ['Milch'] })).toBe(
-      'FAILED.',
-    );
+    expect(says(stop(busy))).not.toContain('Status');
   });
 });

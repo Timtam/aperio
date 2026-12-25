@@ -12,6 +12,7 @@ import {
 import type { StatusChanged } from './generated/StatusChanged';
 import type { SubtaskCreated } from './generated/SubtaskCreated';
 import type { TaskDeleted } from './generated/TaskDeleted';
+import { joinSentences } from './listWords';
 import type { waitingWords } from './taskSave';
 import type { SavedBy, Task, TaskStatus } from './types';
 
@@ -68,7 +69,7 @@ export function statusWords({
 }: Pick<ReturnType<typeof waitingWords>, 'withWaiting' | 'deletedOrWaiting'>) {
   /** `sentence`, and that a task above or below did not follow. */
   const andFamily = (sentence: string, failures: readonly unknown[], t: Translate): string =>
-    [sentence, familyNotAllSentence(failures, t)].filter(Boolean).join(' ');
+    joinSentences(sentence, familyNotAllSentence(failures, t));
 
   return {
     /** What became of `change`, a press on the task `title`; `done` says that

@@ -9384,12 +9384,11 @@ mod tests {
         }
     }
 
-    /// A move whose source delete a busy provider turned away stands, and
-    /// names the list the original stayed in (decision 277; Toni,
-    /// 2026-10-23): never an error, which would invite moving again. The
-    /// source list is read again rather than the original removed from it.
+    /// A move whose source delete a busy provider turned away stands: never an
+    /// error, which would invite moving again. It names the list the original is
+    /// still in, and Aperio deletes it there later.
     #[test]
-    fn a_move_whose_source_delete_is_busy_names_the_list_the_original_stayed_in() {
+    fn a_move_whose_source_delete_is_busy_deletes_the_original_later() {
         let (_dir, host, _) = open_host();
         host.registry.register_host_adapter(
             "acc-x",
@@ -9423,9 +9422,6 @@ mod tests {
         host.cache
             .replace_list_tasks("acc-x", "L1", &[original])
             .unwrap();
-        let before = host
-            .cache
-            .refresh_generation("acc-x", SyncScope::Tasks, "L1");
         let task = serde_json::json!({
             "id": "t-old", "list_id": "L2", "title": "Einkaufen", "description": null,
             "status": "open", "priority": "medium", "scheduled_date": null,
@@ -9442,16 +9438,12 @@ mod tests {
         let moved: serde_json::Value = serde_json::from_str(&moved).unwrap();
         assert_eq!(moved["id"], "t-new");
         assert_eq!(moved["original_left_in"]["container"], "L1");
-        assert!(
-            host.cache
-                .refresh_generation("acc-x", SyncScope::Tasks, "L1")
-                > before,
-            "the source list is read again"
-        );
-        // The original still stands at the provider: its row is not removed.
+        assert_eq!(moved["original_left_in"]["deletion"], "waits");
+        // The original still stands at the provider: its row stays, marked.
         let left: serde_json::Value =
             serde_json::from_str(&host.tasks_json("L1".into()).unwrap()).unwrap();
         assert_eq!(left[0]["id"], "t-old");
+        assert_eq!(left[0]["pending"], "deleting");
         assert_eq!(left.as_array().unwrap().len(), 1);
     }
 

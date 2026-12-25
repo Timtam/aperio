@@ -3,4 +3,4 @@
 /**
  * What becomes of the original of something moved ([`OriginalLeft`]).
  */
-export type OriginalDeletion = "waits" | "refused" | "busy" | "failed";
+export type OriginalDeletion = "waits" | "refused" | "busy" | "failed" | "kept";

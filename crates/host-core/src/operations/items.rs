@@ -20,7 +20,7 @@ use super::journal::{self, Operation};
 use super::new_items::{arrived_after_all, tried_anew};
 use super::{
     clear_lane, family, go_on_without, key_of, landed, put_or_drop, replaced, scope_of, shown,
-    take_back, whole_of, Flight, Note, Operations, Run, Waits,
+    subtasks_below, take_back, whole_of, Flight, Note, Operations, Run, Waits,
 };
 use crate::account_gate::now_ms;
 use crate::db::DbResult;
@@ -195,6 +195,7 @@ pub(super) fn keep_behind<T: Waits>(
             // one with it would not take what you say now.
             last.taken_back = false;
             last.queued = true;
+            last.by_itself &= joins.by_itself;
             last.tells = joins.tells;
             last.mail = None;
             journal::put(tx, &last)?;
@@ -242,8 +243,9 @@ pub(super) fn keep_behind<T: Waits>(
             // Guests who were to be told of one edit hear of both. A deletion and an edit
             // have nothing of one another.
             last.tells = joins.tells || (last.tells && keeps && !last.is_deletion());
+            // Nothing of an edit is left in a deletion: that is of whoever deletes.
+            last.by_itself = joins.by_itself && (last.by_itself || !(keeps || last.is_deletion()));
             last.set_change(change);
-            last.by_itself &= joins.by_itself;
             // It is another change than the one you agreed to.
             last.mail = None;
             if !last.state.is_open() {
@@ -306,7 +308,9 @@ impl Operations {
     /// or has a change of the item only you can decide about, the save goes out as ever.
     ///
     /// A conflict where what you change has another value by now, in a change that
-    /// waits or at the provider under one.
+    /// waits or at the provider under one. What Aperio deletes by itself while something
+    /// stands below it waits for the run, which says what becomes of it once it read what is
+    /// below it now. Where that cannot wait, it is refused.
     pub(crate) fn begin_item<T: Waits>(
         &self,
         account: &str,
@@ -317,15 +321,21 @@ impl Operations {
         how: Meant,
     ) -> Result<ItemBegun<T>, Error> {
         let gated = self.told_to_wait(account, T::SUBJECT, now_ms()).is_some();
-        let save = ItemSave {
-            next,
-            before,
-            how,
-            gated,
-        };
-        let begun = self
-            .db
-            .with_immediate_tx(|tx| self.keep_item(tx, (account, list, id), save));
+        let asks = matches!(next, Next::Delete) && how.by == SavedBy::Aperio;
+        let begun = self.db.with_immediate_tx(|tx| {
+            let place = (account, list);
+            let below = asks && T::has_below(tx, place, &T::key(tx, place, id)?)?;
+            let save = ItemSave {
+                next,
+                before,
+                how,
+                gated: gated || below,
+            };
+            Ok(match self.keep_item(tx, (account, list, id), save)? {
+                Ok(None) if below => Err(subtasks_below()),
+                kept => kept,
+            })
+        });
         let begun = begun.unwrap_or_else(|err| {
             tracing::warn!(account, %err, "a change could not be kept; it is sent at once");
             Ok(None)
@@ -596,12 +606,13 @@ impl Operations {
     }
 
     /// The item `id` stands somewhere else now, as it was shown here: nothing of what
-    /// waited for it is left to send.
+    /// waited for it is left to send. What was turned away was not shown, and stays in the
+    /// list.
     pub(crate) fn item_left<T: Waits>(&self, account: &str, list: &str, id: &str) {
         let item = key_of(T::SUBJECT, id);
-        let ended = self
-            .db
-            .with_immediate_tx(|tx| self.end_all::<T>(tx, account, list, &item));
+        let ended = self.db.with_immediate_tx(|tx| {
+            self.end::<T>(tx, account, list, &item, OperationState::is_open)
+        });
         match ended {
             Ok(true) => self.list_changed(),
             Ok(false) => {}
@@ -620,10 +631,24 @@ impl Operations {
         list: &str,
         item: &str,
     ) -> DbResult<bool> {
+        self.end::<T>(tx, account, list, item, |state| {
+            state != OperationState::Landed
+        })
+    }
+
+    /// [`Self::end_all`], but only those whose state `ends`.
+    fn end<T: Waits>(
+        &self,
+        tx: &Connection,
+        account: &str,
+        list: &str,
+        item: &str,
+        ends: impl Fn(OperationState) -> bool,
+    ) -> DbResult<bool> {
         let made_for = self.account_state(tx, account)?;
         let mut ops = journal::of_item::<Change<T>>(tx, account, list, item)?;
         ops.extend(T::of_parts(tx, account, list, item)?);
-        ops.retain(|op| op.made_for == made_for && op.state != OperationState::Landed);
+        ops.retain(|op| op.made_for == made_for && ends(op.state));
         for op in &ops {
             journal::remove(tx, &op.id)?;
         }

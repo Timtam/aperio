@@ -4,8 +4,9 @@
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
+use cal_core::operation::OperationState;
 use cal_core::{
-    BusyDetail, NewTask, OriginalDeletion, RecurrenceAnchor, RecurrenceFrequency,
+    BusyDetail, NewTask, OriginalDeletion, OriginalLeft, RecurrenceAnchor, RecurrenceFrequency,
     RecurrencePlacement, Section, Task, TaskList, TaskRecurrence, TaskStatus, TasksFeature,
 };
 
@@ -355,61 +356,113 @@ async fn a_local_original_is_logged_deleted_only_where_its_delete_went_through()
     }
 }
 
-/// A move between external lists: the cache drops the original only where
-/// its delete went through. Where it failed, the original may still stand and
-/// the list is read again; a busy provider that kept it is named on the row
-/// (decision 277).
+/// A move from a local list whose original cannot be deleted says so, and tells no other
+/// device that it is gone.
 #[tokio::test]
-async fn the_cache_drops_a_moved_original_only_where_its_delete_went_through() {
-    let cases: [(fn() -> cal_core::Result<()>, bool, Option<&str>); 3] = [
+async fn a_local_original_that_stays_is_not_told_as_deleted() {
+    let f = Fixture::new();
+    f.task_account(ACC, "caldav", Provider::fine(), &["L2"]);
+    let from = f.local_list("Home");
+    let mut moved = f.local.create_task_sync(&from, new_task(None)).unwrap();
+    moved.list_id = "L2".into();
+    let refuses = "CREATE TRIGGER stays BEFORE DELETE ON tasks
+                   BEGIN SELECT RAISE(ABORT, 'no'); END";
+    let shared = f.db.shared();
+    shared.lock().unwrap().execute_batch(refuses).unwrap();
+    let saved = update_task(&f.host(), moved, Some(from.clone()), false)
+        .await
+        .unwrap();
+    assert_eq!(
+        saved.original_left_in,
+        left(&from, OriginalDeletion::Failed)
+    );
+    assert_eq!(f.log_text().await, "");
+    assert_eq!(f.heard(), ["written L2", "changed"]);
+}
+
+fn left(list: &str, deletion: OriginalDeletion) -> Option<OriginalLeft> {
+    Some(OriginalLeft {
+        container: list.into(),
+        deletion,
+    })
+}
+
+fn unanswered() -> cal_core::Result<()> {
+    Err(Error::Network("reset".into()))
+}
+
+/// Move `t-old` of the list `L1` to `L2`.
+async fn moves(f: &Fixture) -> Task {
+    let mut moved = task("t-old", "L1");
+    moved.list_id = "L2".into();
+    let from = Some("L1".into());
+    update_task(&f.host(), moved, from, false).await.unwrap()
+}
+
+/// A task stands in its new list, and its original could not be deleted: Aperio does that
+/// itself, as soon as the provider takes it. What it turned down stays in the list of
+/// changes. The move says which it is, and a held account is not even asked.
+#[tokio::test]
+async fn an_original_that_stays_is_deleted_later() {
+    let (waits, no) = (OriginalDeletion::Waits, OriginalDeletion::Refused);
+    let (waiting, refusal) = (OperationState::Waiting, OperationState::Refused);
+    type Answer = fn() -> cal_core::Result<()>;
+    let cases: [(Answer, bool, Option<(OriginalDeletion, OperationState)>); 5] = [
         (|| Ok(()), false, None),
-        (|| Err(cal_core::Error::Network("reset".into())), true, None),
-        (
-            || {
-                Err(cal_core::Error::provider_busy(
-                    BusyDetail::TooManyRequests,
-                    cal_core::BusyReach::Account,
-                ))
-            },
-            true,
-            Some("L1"),
-        ),
+        (busy, false, Some((waits, waiting))),
+        (unanswered, false, Some((waits, waiting))),
+        (read_only, false, Some((no, refusal))),
+        (|| Ok(()), true, Some((waits, waiting))),
     ];
-    for (delete, cached_after, left_in) in cases {
+    for (delete, held, stays) in cases {
         let f = Fixture::new();
         let provider = Provider::answering(|| Ok(()), delete);
         f.task_account(ACC, "caldav", provider.clone(), &["L1", "L2"]);
         f.cache
             .replace_list_tasks(ACC, "L1", &[task("t-old", "L1")])
             .unwrap();
-        let mut moved = task("t-old", "L1");
-        moved.list_id = "L2".into();
-        let read_before = f.cache.refresh_generation(ACC, SyncScope::Tasks, "L1");
-
-        let saved = update_task(&f.host(), moved, Some("L1".into()), false)
-            .await
-            .unwrap();
-
-        assert_eq!(*provider.deleted.lock().unwrap(), ["t-old"]);
-        let left = saved
-            .original_left_in
-            .map(|left| (left.container, left.deletion));
-        assert_eq!(
-            left,
-            left_in.map(|list| (list.into(), OriginalDeletion::Busy))
-        );
+        f.operations.pause(ACC, held).unwrap();
+        f.heard();
+        let saved = moves(&f).await;
+        let expected = stays.and_then(|(deletion, _)| left("L1", deletion));
+        assert_eq!(saved.original_left_in, expected);
+        assert_eq!(provider.deleted.lock().unwrap().len(), usize::from(!held));
+        let listed = f.operations.list().unwrap().changes;
+        let listed: Vec<_> = listed.iter().map(|c| (c.of_a_move, c.state)).collect();
+        let state = stays.map(|(_, state)| (true, state));
+        assert_eq!(listed, Vec::from_iter(state));
+        // The move itself says what became of it.
+        assert_eq!(f.operations.news().unwrap().len(), 0);
         let cached = f.cache.read_tasks(ACC, "L1").unwrap();
-        assert_eq!(
-            cached.iter().any(|t| t.id == "t-old"),
-            cached_after,
-            "left in {left_in:?}: {cached:?}"
-        );
-        assert!(
-            f.cache.refresh_generation(ACC, SyncScope::Tasks, "L1") > read_before,
-            "the source list is read again, left in {left_in:?}"
-        );
+        assert_eq!(cached.len(), usize::from(stays.is_some()));
         assert_eq!(f.heard(), ["written L2", "written L1", "changed"]);
         assert_eq!(f.log_text().await, "", "an external move logs nothing");
+    }
+}
+
+/// Nothing waits of an original that is not cached, as nothing would tell later which it
+/// is: it is named, and its list is read again.
+#[tokio::test]
+async fn an_original_nobody_knows_is_only_named() {
+    type Answer = fn() -> cal_core::Result<()>;
+    let cases: [(Answer, Option<OriginalDeletion>); 3] = [
+        (|| Err(Error::NotFound("404".into())), None),
+        (busy, Some(OriginalDeletion::Busy)),
+        (unanswered, Some(OriginalDeletion::Failed)),
+    ];
+    for (delete, deletion) in cases {
+        let f = Fixture::new();
+        let provider = Provider::answering(|| Ok(()), delete);
+        f.task_account(ACC, "caldav", provider.clone(), &["L1", "L2"]);
+        let read = || f.cache.refresh_generation(ACC, SyncScope::Tasks, "L1");
+        let before = read();
+        let saved = moves(&f).await;
+        assert_eq!(*provider.deleted.lock().unwrap(), ["t-old"]);
+        let expected = deletion.and_then(|deletion| left("L1", deletion));
+        assert_eq!(saved.original_left_in, expected);
+        assert!(f.operations.list().unwrap().changes.is_empty());
+        assert!(deletion.is_none() || read() > before);
+        assert_eq!(f.heard(), ["written L2", "written L1", "changed"]);
     }
 }
 
@@ -560,7 +613,7 @@ fn read_only() -> cal_core::Result<()> {
 }
 
 /// The states of the changes the list shows.
-fn listed(f: &Fixture) -> Vec<cal_core::operation::OperationState> {
+fn listed(f: &Fixture) -> Vec<OperationState> {
     let changes = f.operations.list().unwrap().changes;
     changes.iter().map(|change| change.state).collect()
 }
@@ -570,7 +623,6 @@ fn listed(f: &Fixture) -> Vec<cal_core::operation::OperationState> {
 /// where you pressed it, and nothing of it is kept.
 #[tokio::test]
 async fn a_refusal_nobody_was_there_for_stays_in_the_list() {
-    use cal_core::operation::OperationState;
     let f = Fixture::new();
     f.task_account(ACC, "caldav", Provider::answering(read_only, busy), &["L1"]);
     let rows = [task("t-1", "L1")];
@@ -615,7 +667,7 @@ async fn a_refusal_nobody_was_there_for_stays_in_the_list() {
 /// laid over that by the queue, not lost.
 #[tokio::test]
 async fn an_outdated_save_nobody_was_there_for_waits() {
-    use cal_core::operation::{OperationState, PendingMark};
+    use cal_core::operation::PendingMark;
     fn outdated() -> cal_core::Result<()> {
         Err(Error::Conflict("412".into()))
     }
@@ -775,15 +827,17 @@ async fn a_deletion_reaches_the_cache_the_sync_log_and_the_notice() {
 #[tokio::test]
 async fn a_move_takes_the_waiting_change_along() {
     let f = Fixture::new();
-    let provider = Provider::answering(busy, || Ok(()));
+    let provider = Provider::fine();
     f.task_account(ACC, "caldav", provider.clone(), &["L1", "L2"]);
     f.cache
         .replace_list_tasks(ACC, "L1", &[task("t-1", "L1")])
         .unwrap();
     let mut edit = task("t-1", "L1");
     edit.title = "Bins out, both".into();
+    f.operations.pause(ACC, true).unwrap();
     let mut moved = update_task(&f.host(), edit, None, true).await.unwrap();
     assert_eq!(f.kept(), 1);
+    f.operations.pause(ACC, false).unwrap();
     moved.list_id = "L2".into();
 
     update_task(&f.host(), moved, Some("L1".into()), true)
@@ -925,15 +979,17 @@ async fn a_task_that_is_gone_is_deleted() {
     let gone = || Err(Error::NotFound("404".into()));
     for moves in [false, true] {
         let f = Fixture::new();
-        let provider = Provider::answering(busy, gone);
+        let provider = Provider::answering(|| Ok(()), gone);
         f.task_account(ACC, "caldav", provider.clone(), &["L1", "L2"]);
         f.cache
             .replace_list_tasks(ACC, "L1", &[task("t-1", "L1")])
             .unwrap();
         let mut edit = task("t-1", "L1");
         edit.title = "Bins out, both".into();
+        f.operations.pause(ACC, true).unwrap();
         let mut shown = update_task(&f.host(), edit, None, true).await.unwrap();
         assert_eq!(f.kept(), 1);
+        f.operations.pause(ACC, false).unwrap();
         if moves {
             shown.list_id = "L2".into();
             let copy = update_task(&f.host(), shown, Some("L1".into()), false)

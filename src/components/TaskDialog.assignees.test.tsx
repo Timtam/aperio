@@ -487,7 +487,7 @@ describe('TaskDialog → moving to another list', () => {
     // kept its original and turned its people away, and then a subtask
     // failed. The rows that came back used to be lost with the failure.
     saved.answer = stoppedAtMilk(Facts.busy(), {
-      original_left_in: { container: 'list-shared', deletion: 'busy' },
+      original_left_in: { container: 'list-shared', deletion: 'kept' },
       left_out: [{ part: 'assignees', cause: Facts.busy() }],
     });
     const task = {
@@ -512,7 +512,7 @@ describe('TaskDialog → moving to another list', () => {
 
     const notice = await screen.findByText(/außerdem ohne die Personen|also without its people/);
     const said = notice.textContent ?? '';
-    // The original still holds the subtask that did not go: never "delete it".
+    // The original still holds the subtask that did not go: not to be deleted yet.
     expect(said).toMatch(/Verschiebe es nicht noch einmal|Do not move it again/);
     expect(said).not.toMatch(/Lösche es dort selbst|Delete it there yourself/);
     expect(said).toMatch(/Die Kopie steht außerdem ohne die Personen|The copy is also without its people/);
@@ -583,10 +583,10 @@ describe('TaskDialog → moving to another list', () => {
     fireEvent.click(screen.getByRole('button', { name: /^speichern$|^save$/i }));
 
     const notice = await screen.findByText(
-      /Sie brach bei den übrigen Unteraufgaben ab|it stopped at the remaining subtasks/,
+      /ohne die Unteraufgabe „Milch“|without its subtask "Milch"/,
     );
     expect(notice.textContent).toMatch(
-      /Grund: der Anbieter hat den Zugang abgelehnt \(Vikunja HTTP 403\)|Reason: the provider refused access \(Vikunja HTTP 403\)/,
+      /denn der Anbieter hat den Zugang abgelehnt \(Vikunja HTTP 403\)|because the provider refused access \(Vikunja HTTP 403\)/,
     );
     expect(notice.textContent).not.toMatch(/auth:/);
     // The form is gone: nothing offers to save the move a second time.

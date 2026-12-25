@@ -419,6 +419,15 @@ impl Fixture {
         row
     }
 
+    /// The move `sent` made the copy of the task `id`, and its original went.
+    fn moved(&self, id: &str, sent: OnItsWay) {
+        drop(sent);
+        self.operations.item_left::<Task>(ACC, LIST, id);
+        let gone = self.operations.item_outside::<Task>(ACC, LIST, id);
+        self.operations.item_saved::<Task>(&gone, None);
+        self.operations.did(ACC, id, Turns::moved_away);
+    }
+
     /// What becomes of a save that has its turn now.
     fn up(&self, task: &Task, sent: &mut OnItsWay) -> Result<Task, Stopped> {
         self.operations.brought_up(task.clone(), sent)
@@ -1477,7 +1486,8 @@ async fn a_save_outside_the_queue_leaves_what_was_refused() {
     let task = f.edited("t1", |_| ());
     let mut moved = f.operations.moving(ACC, LIST, &task, &f.opened(&task.id));
     f.operations.brought_up(task, &mut moved).unwrap();
-    f.operations.saved(ACC, LIST, "t1", None, moved);
+    drop(moved);
+    f.operations.item_left::<Task>(ACC, LIST, "t1");
     assert_eq!(f.states(), [OperationState::Refused]);
 }
 
@@ -2314,7 +2324,7 @@ async fn a_move_takes_all_that_waits_along() {
         ("Mine", "list-2")
     );
     assert_eq!(copy.section_id.as_deref(), Some("7"));
-    f.operations.saved(ACC, LIST, "t1", None, taken);
+    f.moved("t1", taken);
     assert_eq!(f.journal(), []);
 
     f.save("t2", "Two").await.unwrap();
@@ -2328,7 +2338,7 @@ async fn a_move_takes_all_that_waits_along() {
     let copy = f.operations.brought_up(moved, &mut taken).unwrap();
     assert_eq!(copy.title, "Mine");
     // Nothing is left to change once the original is gone.
-    f.operations.saved(ACC, LIST, "t2", None, taken);
+    f.moved("t2", taken);
     assert_eq!(f.journal(), []);
 }
 
@@ -2447,10 +2457,9 @@ async fn a_kept_save_still_sees_what_somebody_else_changed() {
     assert_eq!(f.states(), [OperationState::Question]);
 }
 
-/// What came between a move and its turn goes along with it. What is saved from
-/// then on is a change of its own, and not lost with the original.
+/// What came between a move and its turn goes along with it.
 #[tokio::test]
-async fn a_change_made_during_a_move_is_not_lost() {
+async fn a_change_made_before_a_move_has_its_turn_goes_along() {
     let f = Fixture::new().await;
     let sent = f.kept(&f.edited("t1", |t| t.title = "First".into()));
     let moved = f.edited("t1", |t| t.list_id = "list-2".into());
@@ -2460,13 +2469,8 @@ async fn a_change_made_during_a_move_is_not_lost() {
     f.save("t1", "Second").await.unwrap();
     let copy = f.operations.brought_up(moved, &mut taken).unwrap();
     assert_eq!(copy.title, "Second");
-    let late = f.edited("t1", |t| t.description = Some("late".into()));
-    assert!(matches!(f.begin(&late), Begun::Waits(_)));
-    f.operations.saved(ACC, LIST, "t1", None, taken);
-    let left = f.journal().pop().expect("it stays in sight");
-    assert_eq!(left.after, None);
-    let left = left.change.unwrap();
-    assert_eq!(left.fields, [TaskField::Description]);
+    f.moved("t1", taken);
+    assert_eq!(f.journal(), []);
 }
 
 /// A change made for another account under the same row stays out of a save by
@@ -2515,7 +2519,7 @@ async fn nothing_is_sent_for_what_is_over() {
     let moved = f.edited("t2", |t| t.list_id = "list-2".into());
     let first = f.operations.moving(ACC, LIST, &moved, &f.opened(&moved.id));
     let mut second = f.operations.moving(ACC, LIST, &moved, &f.opened(&moved.id));
-    f.operations.saved(ACC, LIST, "t2", None, first);
+    f.moved("t2", first);
     let up = f.operations.brought_up(moved.clone(), &mut second);
     assert!(matches!(up, Err(Stopped::Fails(Error::NotFound(_)))));
     // Nor from a list that was not read since.
@@ -2664,12 +2668,11 @@ async fn nothing_follows_a_save_that_may_have_arrived() {
     f.operations.failed(first, &busy());
     f.up(&moved, &mut second).unwrap();
     // The copy stands, whatever kept the original here.
-    for err in [busy(), lost()] {
-        let (first, mut second) = (moving(), moving());
-        f.operations.original_stands(first, &err);
-        let up = f.up(&moved, &mut second);
-        assert!(is_conflict(&up), "{up:?}");
-    }
+    let (first, mut second) = (moving(), moving());
+    drop(first);
+    f.operations.did(ACC, "t2", Turns::lost);
+    let up = f.up(&moved, &mut second);
+    assert!(is_conflict(&up), "{up:?}");
 }
 
 /// Somebody took the repeat away since the editor opened: your check-off is one

@@ -112,6 +112,12 @@ fn hangs_on(task: &Task) -> Option<&str> {
         .filter(|parent| is_own_name(parent))
 }
 
+/// Why Aperio does not delete the original of a moved task by itself.
+fn subtasks_below() -> Error {
+    let (class, below) = (ErrorClass::Conflict, WriteRefusal::SubtasksBelow);
+    Error::refused(class, below, "original-of-a-move")
+}
+
 /// The family `subject` belongs to: one busy answer may hold all of it.
 fn family(subject: Subject) -> Family {
     family_of(scope_of(subject))
@@ -329,6 +335,12 @@ pub(crate) trait Waits: KeptItem {
         _tells: bool,
     ) -> DbResult<Option<MailTo>> {
         Ok(None)
+    }
+
+    /// Whether something stands below `item`, or is about to come there, that many a
+    /// provider deletes along with it.
+    fn has_below(_c: &Connection, _place: (&str, &str), _item: &str) -> DbResult<bool> {
+        Ok(false)
     }
 
     /// Why `op` cannot go out as it was meant any more, now that its provider has
@@ -594,6 +606,30 @@ impl Waits for Task {
     ) -> DbResult<()> {
         operations.what_follows(tx, op, true, now)?;
         Ok(())
+    }
+
+    fn has_below(c: &Connection, (account, list): (&str, &str), item: &str) -> DbResult<bool> {
+        let is_below = |task: &Task| {
+            let parent = task.parent_id.as_deref();
+            task.list_id == list && parent.is_some_and(|parent| native_id(parent) == item)
+        };
+        if task_rows(c, account, list)?.iter().any(is_below) {
+            return Ok(true);
+        }
+        let comes = |op: AnyOperation| match op.change {
+            Some(journal::AnyChange::Task(change)) => change.target.as_ref().is_some_and(is_below),
+            _ => false,
+        };
+        Ok(journal::open_of(c, account)?.into_iter().any(comes))
+    }
+
+    /// Aperio does not delete the original of a moved task by itself over what stands
+    /// below it: that may go with it, and nobody asked you.
+    fn speaks_against(c: &Connection, op: &Operation, _row: &Self) -> DbResult<Option<Error>> {
+        if !op.is_of_a_move() || !Self::has_below(c, (&op.account, &op.list), &op.item)? {
+            return Ok(None);
+        }
+        Ok(Some(subtasks_below()))
     }
 
     fn stays_when_dropped(tx: &Connection, op: &Operation, now: i64) -> DbResult<bool> {
@@ -1011,12 +1047,8 @@ impl Carried {
         Ok(Up::Goes(sent))
     }
 
-    /// The turn it completes, as that stands once it arrived. In another list the
-    /// task has no turn to come.
+    /// The turn it completes, as that stands once it arrived.
     fn completed_turn(&self) -> Option<Task> {
-        if self.moves {
-            return None;
-        }
         match &self.change {
             Some(change) => change.completed_turn(),
             None => self.turn.clone(),
@@ -1045,7 +1077,7 @@ impl Carried {
     /// left to want.
     fn takes(&self, op: &Operation, gone: bool) -> bool {
         if self.laid.contains(&op.id) {
-            return self.moves || self.saw(op);
+            return self.saw(op);
         }
         if !gone && self.leaves(op) {
             return false;
@@ -1621,9 +1653,6 @@ impl Operations {
                 if let Some((change, row)) = change.zip(row) {
                     self.did(account, id, |done| done.arrived(change, row));
                 }
-                if matches!(&sent, OnItsWay::Outside(carried) if carried.moves) {
-                    self.did(account, id, Turns::moved_away);
-                }
                 created = created_after_all(tx, (account, list, id), row.is_none(), now)?;
                 put_or_drop(tx, account, list, id, row)?;
                 clear_lane(tx, account, Some(Family::Tasks))?;
@@ -1832,18 +1861,6 @@ impl Operations {
             self.wake.notify_one();
         }
         kept
-    }
-
-    /// The task the move `sent` copied stands in the other list, and in this one
-    /// too: `err` met its deletion here. Another move that waits for its turn makes
-    /// no second copy.
-    pub(crate) fn original_stands(&self, sent: OnItsWay, err: &Error) {
-        if let OnItsWay::Outside(carried) = &sent {
-            if err.landed() == Landed::Never {
-                self.did(&carried.account, &carried.item, Turns::lost);
-            }
-        }
-        self.failed(sent, err);
     }
 
     /// What the failure `err` makes of the change `op` that was sent.

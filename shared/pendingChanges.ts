@@ -81,7 +81,7 @@ const KINDS = {
 } as const satisfies Record<OperationKind, { of: PendingSubject; word: string }>;
 
 /** What the item of `change` is called: of one occurrence of a series with its day,
- *  since its siblings have the same name, as the original of a moved event has. */
+ *  since its siblings have the same name, as the original of something moved has. */
 export function pendingTitle(
   { title, occurrence, of_a_move }: Pick<PendingChange, 'title' | 'occurrence' | 'of_a_move'>,
   { t, day }: Pick<PendingWords, 't' | 'day'>,
@@ -93,10 +93,11 @@ export function pendingTitle(
   return of_a_move ? t('pendingChanges.original', { title: named }) : named;
 }
 
-/** Of the original Aperio deletes itself: the event was moved, or one occurrence of a
- *  series became an event of its own. */
-function originalWord({ occurrence }: PendingChange): 'original' | 'detached' {
-  return occurrence == null ? 'original' : 'detached';
+/** Of the original Aperio deletes itself: the task or event was moved, or one occurrence
+ *  of a series became an event of its own. */
+function originalWord(change: PendingChange): 'originalTask' | 'original' | 'detached' {
+  if (pendingSubject(change) === 'task') return 'originalTask';
+  return change.occurrence == null ? 'original' : 'detached';
 }
 
 /** What `change` does. */
@@ -345,7 +346,11 @@ function questionText(change: PendingChange, words: PendingWords): string {
 /** Why a change that waits does. */
 function waitingText(change: PendingChange, paused: boolean, words: PendingWords): string {
   const { t } = words;
-  if (change.behind_another) return t('pendingChanges.state.behindAnother');
+  if (change.behind_another) {
+    // The original of a moved task also waits for those of its subtasks.
+    const ofTasks = change.of_a_move && change.kind === 'delete_task';
+    return t(`pendingChanges.state.${ofTasks ? 'behindSubtask' : 'behindAnother'}`);
+  }
   if (change.taken_back || change.unsure) {
     // Something went out: "not sent yet" would not be true.
     const known = arrivedInPart(change.reason) ? 'partly' : 'unsure';
@@ -891,7 +896,9 @@ export function pendingNewsSentence(
     // A change nobody can decide about, such as of a series whose occurrences
     // somebody changed meanwhile.
     const outdated = why === 'conflict' && (wordOf(first) === 'edit' || answers(first));
-    const kind = why === 'not_found' ? 'gone.' : outdated ? 'outdated.' : '';
+    const below = refused[0]?.refusal === 'subtasks-below';
+    const kind =
+      why === 'not_found' ? 'gone.' : below ? 'below.' : outdated ? 'outdated.' : '';
     const word = partly ? 'partly' : `${kind}${wordOf(first)}`;
     return [t(`${key}.${word}`, { title: pendingTitle(first, words) })];
   });

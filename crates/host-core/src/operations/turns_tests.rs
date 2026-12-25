@@ -1192,7 +1192,7 @@ async fn a_save_after_a_discarded_check_off_knows_nothing_of_it() {
             let mut sent = f.operations.moving(ACC, LIST, &mine, &before);
             let up = f.up(&mine, &mut sent).unwrap();
             assert_eq!((up.status, up.title.as_str()), (TaskStatus::Open, "Mine"));
-            f.operations.saved(ACC, LIST, "t1", None, sent);
+            f.moved("t1", sent);
             assert_eq!(f.journal(), []);
             continue;
         }

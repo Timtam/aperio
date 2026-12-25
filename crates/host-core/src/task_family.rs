@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::db::DbError;
 use crate::registry::LOCAL_ID;
-use crate::task_write::{create_task, update_task, TaskSave, TaskWriteHost};
+use crate::task_write::{create_task, save_and_leave, Original, TaskSave, TaskWriteHost};
 
 /// Where a family goes.
 #[derive(Debug, Clone, Deserialize)]
@@ -92,9 +92,8 @@ pub struct FamilyStopped {
     pub failure: Box<WriteError>,
     /// The titles of those that did not go, the failing one first.
     pub missing: Vec<String>,
-    /// One of them was below a subtask that did go: it is no longer below the original of
-    /// the task itself.
-    pub detached: bool,
+    /// One of them belongs below another subtask, not below the task itself.
+    pub deeper: bool,
 }
 
 /// Every subtask of `task_id`, however deep, each after its parent, wherever in the account
@@ -164,8 +163,11 @@ fn below(root: &str, all: Vec<Task>) -> Vec<Task> {
 }
 
 /// Move a task with every subtask below it. Each is saved on its own: the same store
-/// updates the row, any other writes it anew there and deletes the original. One whose
-/// original stayed says so ([`Task::original_left_in`]).
+/// updates the row, any other writes it anew there. The originals go once all of it stands
+/// there, a subtask before its parent: a provider may delete with a task what is below it.
+/// Where the family stops on its way, each that has a missing one below it stays, so nothing
+/// is without its parent. One whose original is still there says so
+/// ([`Task::original_left_in`]).
 pub async fn move_family(
     host: &TaskWriteHost<'_>,
     family: FamilyMove,
@@ -196,7 +198,7 @@ pub async fn copy_task(
     }
     let from = task.id.clone();
     let there = on_its_own(task.clone());
-    let task = Goes::AsACopy.to(host, task, there).await?;
+    let (task, _) = Goes::AsACopy.to(host, task, there).await?;
     Ok(FamilyThere {
         rows: vec![FamilyRow { from, task }],
         stopped: None,
@@ -210,8 +212,14 @@ enum Goes {
 }
 
 impl Goes {
-    /// Have `task` stand as `there` says.
-    async fn to(self, host: &TaskWriteHost<'_>, task: Task, there: Task) -> cal_core::Result<Task> {
+    /// Have `task` stand as `there` says, and what it was moved from, if that is still to
+    /// go.
+    async fn to(
+        self,
+        host: &TaskWriteHost<'_>,
+        task: Task,
+        there: Task,
+    ) -> cal_core::Result<(Task, Option<Original>)> {
         match self {
             Self::Itself => {
                 let save = TaskSave {
@@ -220,7 +228,7 @@ impl Goes {
                     may_wait: false,
                     by: SavedBy::You,
                 };
-                update_task(host, save).await
+                save_and_leave(host, save).await
             }
             Self::AsACopy => {
                 let copy = NewTask {
@@ -231,7 +239,9 @@ impl Goes {
                     keep_what_landed: false,
                     ..NewTask::copy_of(&there)
                 };
-                create_task(host, &there.list_id, copy, true, Asked::default()).await
+                let how = Asked::default();
+                let copy = create_task(host, &there.list_id, copy, true, how).await?;
+                Ok((copy, None))
             }
         }
     }
@@ -248,33 +258,62 @@ async fn bring(
     // Read ahead of it: what is below a task that leaves this device's lists is let go.
     let family = task_family(host, &task.list_id, &task.id).await?;
     let from = task.id.clone();
-    let task = goes.to(host, task, there).await?;
+    let (task, original) = goes.to(host, task, there).await?;
     let mut rows = vec![FamilyRow { from, task }];
+    let mut originals = vec![original];
+    let mut stopped = None;
     for (gone, subtask) in family.iter().enumerate() {
         let mut there = target.holds(subtask);
         let parent = went(&rows, subtask).unwrap_or(&rows[0]);
         there.parent_id = Some(parent.task.id.clone());
         let from = subtask.id.clone();
         match goes.to(host, subtask.clone(), there).await {
-            Ok(task) => rows.push(FamilyRow { from, task }),
+            Ok((task, original)) => {
+                rows.push(FamilyRow { from, task });
+                originals.push(original);
+            }
             Err(err) => {
                 let left = &family[gone..];
-                let stopped = FamilyStopped {
+                stopped = Some(FamilyStopped {
                     // The task itself stands there: a subtask's failure never reads as
                     // "nothing was changed" (decision 277).
                     failure: Box::new(err.after_others_landed("subtasks").to_write_error()),
                     missing: left.iter().map(|task| task.title.clone()).collect(),
-                    detached: left.iter().any(|task| went(&rows, task).is_some()),
-                };
-                let stopped = Some(stopped);
-                return Ok(FamilyThere { rows, stopped });
+                    deeper: left.iter().any(|task| parent_in(&family, task).is_some()),
+                });
+                break;
             }
         }
     }
-    Ok(FamilyThere {
-        rows,
-        stopped: None,
-    })
+    let above = above_all(&family, &family[rows.len() - 1..]);
+    for (at, (row, original)) in rows.iter_mut().zip(originals).enumerate().rev() {
+        let Some(original) = original else { continue };
+        // Every missing one is below the task itself, which `family` does not name.
+        let stays = stopped.is_some() && (at == 0 || above.contains(row.from.as_str()));
+        row.task.original_left_in = match stays {
+            true => Some(original.keep(host)),
+            false => original.delete(host).await,
+        };
+    }
+    Ok(FamilyThere { rows, stopped })
+}
+
+/// The subtask of `family` that `task` is below.
+fn parent_in<'a>(family: &'a [Task], task: &Task) -> Option<&'a Task> {
+    let parent = task.parent_id.as_deref()?;
+    family.iter().find(|task| task.id == parent)
+}
+
+/// The ids of the subtasks of `family` that one of `tasks` is somewhere below.
+fn above_all<'a>(family: &'a [Task], tasks: &[Task]) -> HashSet<&'a str> {
+    let mut above = HashSet::new();
+    for task in tasks {
+        let mut parent = parent_in(family, task);
+        while let Some(task) = parent.filter(|task| above.insert(task.id.as_str())) {
+            parent = parent_in(family, task);
+        }
+    }
+    above
 }
 
 /// The subtask among `rows` that `task` was below.

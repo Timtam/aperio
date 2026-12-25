@@ -65,7 +65,8 @@ pub struct PendingChange {
     /// none any more.
     pub item_id: Option<String>,
     pub kind: OperationKind,
-    /// A deletion Aperio makes itself: the event was moved, and this is its original.
+    /// A deletion Aperio makes itself: the event or task was moved, and this is its
+    /// original.
     pub of_a_move: bool,
     pub state: OperationState,
     pub title: String,
@@ -405,7 +406,7 @@ impl Operations {
         }
         op.made_for = made_for;
         // From here on it is what you want.
-        op.by_itself = false;
+        op.by_itself = stays_of_a_move(&op);
         op.start_over(now);
         journal::put(tx, &op)?;
         Ok(true)
@@ -565,10 +566,21 @@ fn says_too<T: Waits>(change: &Change<T>, mine: Option<&Change<T>>) -> Vec<T::Fi
 }
 
 impl<C> Operation<C> {
-    /// As [`PendingChange::of_a_move`]. No other event is deleted that you did not delete.
+    /// As [`PendingChange::of_a_move`]. Nothing else is deleted that you did not delete.
     pub(super) fn is_of_a_move(&self) -> bool {
-        self.by_itself && self.kind == OperationKind::DeleteEvent
+        let deletes = matches!(
+            self.kind,
+            OperationKind::DeleteEvent | OperationKind::DeleteTask
+        );
+        self.by_itself && deletes
     }
+}
+
+/// Whether `op`, which goes out as you say now, stays Aperio's deletion of an original:
+/// that still looks for what is below it. Turned away for that, it goes over it.
+fn stays_of_a_move<C>(op: &Operation<C>) -> bool {
+    let refusal = op.last_error.as_ref().and_then(|err| err.refusal);
+    op.is_of_a_move() && refusal != Some(WriteRefusal::SubtasksBelow)
 }
 
 /// You drop `op`, and the one after it goes on without it.
@@ -613,7 +625,7 @@ fn start_again<T: Waits>(
             journal::put(tx, &next)?;
         }
     }
-    op.by_itself = false;
+    op.by_itself = stays_of_a_move(&op);
     op.start_over(now);
     journal::put(tx, &op)?;
     Ok(op)

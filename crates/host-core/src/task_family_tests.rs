@@ -4,11 +4,12 @@
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use cal_core::operation::{is_own_name, PendingMark};
-use cal_core::{Section, TaskList, TaskUser, WriteLeftover};
+use cal_core::operation::{is_own_name, Next, OperationState, PendingMark, SavedBy};
+use cal_core::{OriginalDeletion, Section, TaskList, TaskUser, WriteLeftover, WriteRefusal};
 
 use super::*;
 use crate::cache::tests::task_list;
+use crate::operations::{ItemBegun, Meant, Run};
 use crate::task_write::delete_task;
 use crate::write_fixture::Store;
 
@@ -20,7 +21,10 @@ pub(crate) struct Provider {
     pub(crate) created: Mutex<Vec<Task>>,
     pub(crate) updated: Mutex<Vec<Task>>,
     pub(crate) deleted: Mutex<Vec<String>>,
-    /// Writes nothing for a task of such a title.
+    /// What it has when it is read.
+    has: Mutex<Vec<Task>>,
+    /// Writes nothing for a task of such a title, deletes none for the empty one and not
+    /// the one that `delete <id>` names.
     fails_at: Mutex<Vec<(&'static str, fn() -> Error)>>,
     pub(crate) offline: Mutex<bool>,
     /// Who you are there, and how often it was asked.
@@ -49,8 +53,10 @@ impl TasksFeature for Provider {
     async fn list_task_lists(&self) -> cal_core::Result<Vec<TaskList>> {
         Ok(Vec::new())
     }
-    async fn get_tasks(&self, _list_id: &str) -> cal_core::Result<Vec<Task>> {
-        Ok(Vec::new())
+    async fn get_tasks(&self, list_id: &str) -> cal_core::Result<Vec<Task>> {
+        let mut has = self.has.lock().unwrap().clone();
+        has.retain(|task| task.list_id == list_id);
+        Ok(has)
     }
     async fn create_task(&self, list_id: &str, new: NewTask) -> cal_core::Result<Task> {
         self.answers(&new.title)?;
@@ -67,7 +73,9 @@ impl TasksFeature for Provider {
     }
     async fn delete_task(&self, task_id: &str) -> cal_core::Result<()> {
         self.answers("")?;
+        self.answers(&format!("delete {task_id}"))?;
         self.deleted.lock().unwrap().push(task_id.to_string());
+        self.has.lock().unwrap().retain(|task| task.id != task_id);
         Ok(())
     }
     async fn list_sections(&self, _list_id: &str) -> cal_core::Result<Vec<Section>> {
@@ -193,6 +201,14 @@ fn placed(tasks: &[Task]) -> Vec<String> {
 
 fn stands(there: &FamilyThere) -> Vec<Task> {
     there.rows.iter().map(|row| row.task.clone()).collect()
+}
+
+/// Which originals are still there, and why.
+fn left_behind(there: &FamilyThere) -> Vec<(&str, OriginalDeletion)> {
+    let left = |row: &FamilyRow| Some(row.task.original_left_in.as_ref()?.deletion);
+    let rows = there.rows.iter();
+    rows.filter_map(|row| Some((&*row.from, left(row)?)))
+        .collect()
 }
 
 /// A subtask may stand in another list of the account. One being deleted stays, and what
@@ -330,28 +346,35 @@ async fn a_task_goes_as_its_editor_says() {
     assert_eq!(created[1].assignees, []);
 }
 
-/// A move that stops at a subtask says what stands, and what did not go. `detached`: one of
-/// those was below a subtask that did.
+/// A move that stops at a subtask says what stands, and what did not go. `deeper`: one of
+/// those was below another subtask.
 #[tokio::test]
 async fn a_family_that_stops_says_how_far_it_came() {
     let refused = || Error::Forbidden("no".into());
     // Never said as where the task itself stopped.
     let in_part = || Error::Forbidden("no".into()).after_landed("parent");
     let all = vec!["Pack", "Book", "Shoes"];
-    for (at, err, went, missing, detached) in [
+    for (at, err, went, missing, deeper) in [
         (
             "Pack",
             refused as fn() -> Error,
             vec!["Trip"],
             all.clone(),
-            false,
+            true,
         ),
-        ("Pack", in_part, vec!["Trip"], all, false),
+        ("Pack", in_part, vec!["Trip"], all, true),
         (
             "Book",
             refused,
             vec!["Trip", "Pack"],
             vec!["Book", "Shoes"],
+            true,
+        ),
+        (
+            "Shoes",
+            refused,
+            vec!["Trip", "Pack", "Book"],
+            vec!["Shoes"],
             true,
         ),
     ] {
@@ -363,10 +386,10 @@ async fn a_family_that_stops_says_how_far_it_came() {
         assert_eq!(titles, went);
         let stopped = there.stopped.unwrap();
         assert_eq!(
-            (stopped.missing, stopped.detached),
+            (stopped.missing, stopped.deeper),
             (
                 missing.iter().map(|title| title.to_string()).collect(),
-                detached
+                deeper
             )
         );
         assert_eq!(stopped.failure.leftover, Some(WriteLeftover::PartlySaved));
@@ -374,6 +397,317 @@ async fn a_family_that_stops_says_how_far_it_came() {
         let cause = stopped.failure.cause.unwrap();
         assert_eq!(cause.class, cal_core::ErrorClass::Forbidden);
     }
+}
+
+/// The originals go once the whole family stands, a subtask before its parent, as a
+/// provider may delete with a task what is below it. Where the family stops, each one with
+/// a missing one below it stays, and Aperio does not come back to it.
+#[tokio::test]
+async fn an_original_goes_once_all_below_it_stands() {
+    use OriginalDeletion::Kept;
+    let trip = || task("trip", "L1", None);
+    let below = |id, parent| task(id, "L1", Some(parent));
+    let whole = vec![
+        trip(),
+        below("pack", "trip"),
+        below("rest", "trip"),
+        below("shoes", "pack"),
+    ];
+    let flat = whole[..3].to_vec();
+    type Left = Vec<(&'static str, OriginalDeletion)>;
+    let both: Left = vec![("trip", Kept), ("pack", Kept)];
+    for (family, stops_at, deleted, left, deeper) in [
+        (
+            &whole,
+            None,
+            vec!["shoes", "rest", "pack", "trip"],
+            vec![],
+            false,
+        ),
+        (&whole, Some("shoes"), vec!["rest"], both.clone(), true),
+        (&whole, Some("rest"), vec![], both, true),
+        (
+            &flat,
+            Some("rest"),
+            vec!["pack"],
+            vec![("trip", Kept)],
+            false,
+        ),
+    ] {
+        let f = Fixture::new();
+        f.has("L1", family);
+        if let Some(title) = stops_at {
+            f.provider.stops_at(title, || Error::Forbidden("no".into()));
+        }
+        let there = f.moves(&trip(), "L2").await.unwrap();
+        assert_eq!(*f.provider.deleted.lock().unwrap(), deleted, "{stops_at:?}");
+        assert_eq!(left_behind(&there), left, "{stops_at:?}");
+        let stopped = there.stopped.as_ref();
+        assert_eq!(stopped.is_some(), stops_at.is_some());
+        assert_eq!(stopped.is_some_and(|stopped| stopped.deeper), deeper);
+        assert!(f.store.operations.list().unwrap().changes.is_empty());
+        let kept = f.store.cache.read_tasks(ACC, "L1").unwrap();
+        assert_eq!(kept.len(), family.len() - deleted.len());
+    }
+}
+
+/// A subtask that is in the new list already only changes its parent, and has no original
+/// to go. One below it that did not go keeps only what it was below in the old list.
+#[tokio::test]
+async fn a_subtask_that_is_there_already_leaves_nothing() {
+    let f = Fixture::new();
+    let trip = task("trip", "L1", None);
+    f.has("L1", &[trip.clone(), task("shoes", "L1", Some("pack"))]);
+    f.has("L2", &[task("pack", "L2", Some("trip"))]);
+    f.provider
+        .stops_at("shoes", || Error::Forbidden("no".into()));
+    let there = f.moves(&trip, "L2").await.unwrap();
+    assert_eq!(placed(&stands(&there)), ["trip -", "pack new-trip"]);
+    assert_eq!(left_behind(&there), [("trip", OriginalDeletion::Kept)]);
+    assert!(f.provider.deleted.lock().unwrap().is_empty());
+}
+
+/// Originals the provider cannot be reached for are deleted later, in the same order.
+#[tokio::test]
+async fn the_originals_of_a_family_wait_to_be_deleted() {
+    let f = Fixture::new();
+    let trip = task("trip", "L1", None);
+    let pack = task("pack", "L1", Some("trip"));
+    let family = [trip.clone(), pack, task("shoes", "L1", Some("pack"))];
+    f.has("L1", &family);
+    *f.provider.has.lock().unwrap() = family.to_vec();
+    f.provider.stops_at("", || Error::unreached("no route"));
+    let there = f.moves(&trip, "L2").await.unwrap();
+    assert!(there.stopped.is_none());
+    let waits = OriginalDeletion::Waits;
+    let left = [("trip", waits), ("pack", waits), ("shoes", waits)];
+    assert_eq!(left_behind(&there), left);
+    let listed = f.store.operations.list().unwrap().changes;
+    assert_eq!(listed.len(), 3);
+    assert!(listed.iter().all(|change| change.of_a_move));
+
+    f.provider.fails_at.lock().unwrap().clear();
+    f.store.operations.run(Run::Everything).await;
+    assert_eq!(
+        *f.provider.deleted.lock().unwrap(),
+        ["shoes", "pack", "trip"]
+    );
+    let told = f.store.operations.news().unwrap();
+    let told: Vec<_> = told.iter().map(|n| (n.of_a_move, n.state)).collect();
+    assert_eq!(told, [(true, OperationState::Landed); 3]);
+}
+
+/// `trip` with `pack` below it, moved while nobody could delete: both originals wait, and
+/// the provider can be reached again.
+async fn both_wait() -> Fixture {
+    let f = Fixture::new();
+    let trip = task("trip", "L1", None);
+    let family = [trip.clone(), task("pack", "L1", Some("trip"))];
+    f.has("L1", &family);
+    *f.provider.has.lock().unwrap() = family.to_vec();
+    f.provider.stops_at("", || Error::unreached("no route"));
+    f.moves(&trip, "L2").await.unwrap();
+    f.provider.fails_at.lock().unwrap().clear();
+    f
+}
+
+impl Fixture {
+    /// What is listed: of which task, how it stands, and why.
+    fn waiting(&self) -> Vec<(String, OperationState, Option<WriteRefusal>)> {
+        let listed = self.store.operations.list().unwrap().changes;
+        let open = listed.into_iter();
+        let open = open.filter(|change| change.state != OperationState::Landed);
+        open.map(|change| {
+            assert!(change.of_a_move);
+            let why = change.reason.and_then(|reason| reason.refusal);
+            (change.title, change.state, why)
+        })
+        .collect()
+    }
+
+    /// The change that waits of the task `title`.
+    fn waits_of(&self, title: &str) -> String {
+        let listed = self.store.operations.list().unwrap().changes;
+        let mut of = listed.into_iter().filter(|change| change.title == title);
+        of.next().unwrap().id
+    }
+
+    /// Somebody else changes `pack`, and you are asked about it.
+    async fn asks_about_pack(&self) {
+        for task in self.provider.has.lock().unwrap().iter_mut() {
+            if task.id == "pack" {
+                task.description = Some("two bags".into());
+                task.etag = Some("2".into());
+            }
+        }
+        self.store.operations.run(Run::Everything).await;
+        let (trip, pack) = ("trip".to_owned(), "pack".to_owned());
+        let asked = self.waiting();
+        let waits = asked.iter().map(|(title, state, _)| (title, *state));
+        let waits: Vec<_> = waits.collect();
+        let expected = [
+            (&pack, OperationState::Question),
+            (&trip, OperationState::Waiting),
+        ];
+        assert_eq!(waits, expected);
+        assert!(self.provider.deleted.lock().unwrap().is_empty());
+    }
+}
+
+/// Many a provider deletes the subtasks along with their task: the original waits until
+/// you said what becomes of the one below it.
+#[tokio::test]
+async fn an_original_waits_for_the_question_about_its_subtask() {
+    let f = both_wait().await;
+    f.asks_about_pack().await;
+    let listed = f.store.operations.list().unwrap().changes;
+    assert!(listed.iter().any(|c| c.title == "trip" && c.behind_another));
+    // Nor does it go because you ask for it before you answered.
+    let trip = f.waits_of("trip");
+    f.store.operations.retry(&trip).await.unwrap();
+    f.store.operations.run(Run::Operation(trip)).await;
+    assert!(f.provider.deleted.lock().unwrap().is_empty());
+
+    let pack = f.waits_of("pack");
+    f.store.operations.decide(&pack, true).unwrap();
+    f.store.operations.run(Run::Everything).await;
+    assert_eq!(*f.provider.deleted.lock().unwrap(), ["pack", "trip"]);
+    assert_eq!(f.waiting(), []);
+}
+
+/// A subtask you keep in the old list keeps its task there, until you want that gone all
+/// the same.
+#[tokio::test]
+async fn a_subtask_that_is_kept_keeps_its_task() {
+    let f = both_wait().await;
+    f.asks_about_pack().await;
+    f.store
+        .operations
+        .decide(&f.waits_of("pack"), false)
+        .unwrap();
+    f.store.operations.run(Run::Everything).await;
+    let below = Some(WriteRefusal::SubtasksBelow);
+    let stays = [("trip".to_owned(), OperationState::Refused, below)];
+    assert_eq!(f.waiting(), stays);
+    assert!(f.provider.deleted.lock().unwrap().is_empty());
+
+    let trip = f.waits_of("trip");
+    f.store.operations.retry(&trip).await.unwrap();
+    f.store.operations.run(Run::Operation(trip)).await;
+    assert_eq!(*f.provider.deleted.lock().unwrap(), ["trip"]);
+}
+
+/// What came below an original since it was copied is not deleted with it.
+#[tokio::test]
+async fn a_subtask_added_since_keeps_its_task() {
+    let f = both_wait().await;
+    let ticket = task("ticket", "L1", Some("trip"));
+    f.provider.has.lock().unwrap().push(ticket);
+    f.store.operations.run(Run::Everything).await;
+    assert_eq!(*f.provider.deleted.lock().unwrap(), ["pack"]);
+    let below = Some(WriteRefusal::SubtasksBelow);
+    let stays = ("trip".to_owned(), OperationState::Refused, below);
+    assert_eq!(f.waiting(), [stays]);
+}
+
+/// Deleted right away, an original stays as well where that of its subtask had to.
+#[tokio::test]
+async fn an_original_stays_with_the_one_below_it() {
+    let f = Fixture::new();
+    let trip = task("trip", "L1", None);
+    let family = [trip.clone(), task("pack", "L1", Some("trip"))];
+    f.has("L1", &family);
+    *f.provider.has.lock().unwrap() = family.to_vec();
+    f.provider
+        .stops_at("delete pack", || Error::Forbidden("no".into()));
+    let there = f.moves(&trip, "L2").await.unwrap();
+    let (waits, refused) = (OriginalDeletion::Waits, OriginalDeletion::Refused);
+    assert_eq!(left_behind(&there), [("trip", waits), ("pack", refused)]);
+    f.store.operations.run(Run::Everything).await;
+    let below = Some(WriteRefusal::SubtasksBelow);
+    let stays = ("trip".to_owned(), OperationState::Refused, below);
+    let refused = ("pack".to_owned(), OperationState::Refused, None);
+    assert_eq!(f.waiting(), [refused, stays]);
+    assert!(f.provider.deleted.lock().unwrap().is_empty());
+
+    f.provider.fails_at.lock().unwrap().clear();
+    for title in ["pack", "trip"] {
+        let id = f.waits_of(title);
+        f.store.operations.retry(&id).await.unwrap();
+        f.store.operations.run(Run::Operation(id)).await;
+    }
+    assert_eq!(*f.provider.deleted.lock().unwrap(), ["pack", "trip"]);
+}
+
+impl Fixture {
+    /// Aperio deletes the original `id` by itself.
+    fn deletes_original(&self, id: &str) -> Result<ItemBegun<Task>, Error> {
+        let how = Meant {
+            by: SavedBy::Aperio,
+            tells: false,
+        };
+        let operations = &self.store.operations;
+        operations.begin_item::<Task>(ACC, "L1", id, Next::Delete, None, how)
+    }
+}
+
+/// An edit of the original that waited does not make its deletion yours.
+#[tokio::test]
+async fn an_original_you_edited_stays_over_its_subtask() {
+    let f = Fixture::new();
+    let trip = task("trip", "L1", None);
+    let family = [trip.clone(), task("pack", "L1", Some("trip"))];
+    f.has("L1", &family);
+    *f.provider.has.lock().unwrap() = family.to_vec();
+    f.store.operations.pause(ACC, true).unwrap();
+    let mut edited = trip.clone();
+    edited.description = Some("by train".into());
+    let edit = Next::Edit(Box::new(edited));
+    let how = Meant::default();
+    let operations = &f.store.operations;
+    let begun = operations.begin_item(ACC, "L1", "trip", edit, Some(&trip), how);
+    assert!(matches!(begun.unwrap(), ItemBegun::Waits(_)));
+    let begun = f.deletes_original("trip").unwrap();
+    assert!(matches!(begun, ItemBegun::Waits(_)));
+    operations.pause(ACC, false).unwrap();
+    operations.run(Run::Everything).await;
+    let below = Some(WriteRefusal::SubtasksBelow);
+    let stays = ("trip".to_owned(), OperationState::Refused, below);
+    assert_eq!(f.waiting(), [stays]);
+    assert!(f.provider.deleted.lock().unwrap().is_empty());
+}
+
+/// Where its deletion cannot wait, an original stays over its subtask.
+#[tokio::test]
+async fn an_original_that_cannot_wait_stays_over_its_subtask() {
+    let f = Fixture::new();
+    f.has("L1", &[task("pack", "L1", Some("trip"))]);
+    let err = f.deletes_original("trip").unwrap_err();
+    assert_eq!(err.refusal(), Some(WriteRefusal::SubtasksBelow));
+    assert!(err.never_landed());
+    f.has("L1", &[]);
+    let begun = f.deletes_original("trip").unwrap();
+    assert!(matches!(begun, ItemBegun::Goes { .. }));
+}
+
+/// Two that stand below one another do not wait for each other for good.
+#[tokio::test]
+async fn originals_below_one_another_are_refused() {
+    let f = Fixture::new();
+    let (trip, pack) = (
+        task("trip", "L1", Some("pack")),
+        task("pack", "L1", Some("trip")),
+    );
+    f.has("L1", &[trip.clone(), pack.clone()]);
+    *f.provider.has.lock().unwrap() = vec![trip, pack];
+    for id in ["pack", "trip"] {
+        let begun = f.deletes_original(id).unwrap();
+        assert!(matches!(begun, ItemBegun::Waits(_)));
+    }
+    f.store.operations.run(Run::Everything).await;
+    let below = Some(WriteRefusal::SubtasksBelow);
+    let stays = ["pack", "trip"].map(|id| (id.to_owned(), OperationState::Refused, below));
+    assert_eq!(f.waiting(), stays);
 }
 
 /// Where the task itself does not go, none of its subtasks does.

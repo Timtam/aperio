@@ -14,7 +14,7 @@ import {
 } from './eventWriteError';
 import type { SubtasksStopped } from './generated/SubtasksStopped';
 import type { TaskSaved } from './generated/TaskSaved';
-import { joinNames } from './listWords';
+import { joinSentences, quotedTitles } from './listWords';
 import { familyMovedSentence, tasksThere } from './taskFamily';
 import type { waitingWords } from './taskSave';
 import type { Task } from './types';
@@ -115,7 +115,7 @@ export function editorWords({ withWaiting }: Pick<ReturnType<typeof waitingWords
         subtasks.length > 0
           ? t('dialogs.task.subtasks.draftsNotCreated', {
               count: subtasks.length,
-              titles: quoted(subtasks, t),
+              titles: quotedTitles(subtasks, t),
             })
           : null;
       let saved: TaskSaved;
@@ -125,7 +125,7 @@ export function editorWords({ withWaiting }: Pick<ReturnType<typeof waitingWords
         const failure = writeErrorMessage(err, t);
         // Something of it stands: saving again would write that twice.
         return eventWriteLeftover(err) != null
-          ? { kind: 'notice', sentence: async () => sentences(failure, notCreated) }
+          ? { kind: 'notice', sentence: async () => joinSentences(failure, notCreated) }
           : { kind: 'failed', sentence: async () => failure };
       }
       const { there, own_failure: own, others, followed, subtasks_stopped: stopped } = saved;
@@ -137,19 +137,20 @@ export function editorWords({ withWaiting }: Pick<ReturnType<typeof waitingWords
       const moved = familyMovedSentence(there, containerName, t, { statusLeft: others > 0 });
       const family = familyNotAllSentence(followed.failures, t);
       if (own != null || there.stopped != null) {
-        const text = own != null ? sentences(writeErrorMessage(own, t), family) : (moved ?? '');
-        return { kind: 'notice', sentence: async () => sentences(await waiting(text), notCreated) };
+        const text = own != null ? joinSentences(writeErrorMessage(own, t), family) : (moved ?? '');
+        const sentence = async () => joinSentences(await waiting(text), notCreated);
+        return { kind: 'notice', sentence };
       }
       if (stopped != null) {
         const [task] = rows;
         const { text, left } = newSubtasksStopped(task.title, stopped, t);
-        const sentence = () => waiting(sentences(moved, text, family));
+        const sentence = () => waiting(joinSentences(moved, text, family));
         return left.length > 0
           ? { kind: 'again', task, subtasks: left, sentence }
           : { kind: 'notice', sentence };
       }
       if (moved || family) {
-        return { kind: 'notice', sentence: () => waiting(sentences(moved ?? done, family)) };
+        return { kind: 'notice', sentence: () => waiting(joinSentences(moved ?? done, family)) };
       }
       return { kind: 'done', sentence: () => withWaiting(done, all, t) };
     },
@@ -167,14 +168,14 @@ function newSubtasksStopped(
   const mayStand = !partly && !writeNeverLanded(failure);
   const reason = eventWriteFailureReason(failure, t);
   const left = partly || mayStand ? missing.slice(1) : missing;
-  const draft = quoted(missing.slice(0, 1), t);
+  const draft = quotedTitles(missing.slice(0, 1), t);
   if (left.length === 0) {
     const text = mayStand
       ? t('dialogs.task.subtasks.draftMayStand', { title, draft, reason })
       : writeErrorMessage(failure, t);
     return { text, left };
   }
-  const values = { title, count: left.length, titles: quoted(left, t) };
+  const values = { title, count: left.length, titles: quotedTitles(left, t) };
   if (mayStand) {
     const text = t('dialogs.task.subtasks.draftMayStandThenRest', { ...values, draft, reason });
     return { text, left };
@@ -190,11 +191,3 @@ function newSubtasksStopped(
   const text = t('dialogs.task.subtasks.draftsFailed', { ...values, reason });
   return { text: withLaterForBusy(text, failure, t), left };
 }
-
-const quoted = (titles: readonly string[], t: Translate): string =>
-  joinNames(
-    titles.map((title) => t('actions.quotedTitle', { title })),
-    t,
-  );
-
-const sentences = (...parts: (string | null)[]): string => parts.filter(Boolean).join(' ');
