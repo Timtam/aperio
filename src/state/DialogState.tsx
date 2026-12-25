@@ -27,6 +27,7 @@ import type {
   EventGroup,
   InvitationOffer,
   InvitationSendOffer,
+  NewGroupMember,
   OccurrenceCancel,
   ReplyOutcome,
   CopyZonesAsked,
@@ -36,7 +37,7 @@ import type {
   ZoneMove,
 } from '@aperio/shared';
 
-import { getEventById, type NewGroupMember } from '../api/client';
+import { getEventById } from '../api/client';
 import type {
   Account,
   CalendarEvent,

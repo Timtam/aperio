@@ -1667,9 +1667,9 @@ Vorschläge sind nicht aufgenommen.
       Englisch: Aufgaben speichern, löschen und abhaken (TaskDialog,
       TaskView, am Handy TaskEditorModal und taskToggle), eine Aufgabenliste
       anlegen (CalDAV ohne Kalender-Home), Abschnitte, am Handy auch
-      Schnell-Hinzufügen und Gruppen-Übertrag von Terminen. Beide
-      Codes dort genauso übersetzen, ohne „Kalender“ zu nennen. Aus Prüfrunde
-      2 der schreibgeschützten Kalender (2026-11-30).
+      Schnell-Hinzufügen. Beide Codes dort genauso übersetzen, ohne
+      „Kalender“ zu nennen. Aus Prüfrunde 2 der schreibgeschützten Kalender
+      (2026-11-30).
 
 ### B15 · Gelöschte Termine einer Serie wiederherstellen `[ ]`
 

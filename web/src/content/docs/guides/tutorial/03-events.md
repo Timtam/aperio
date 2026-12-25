@@ -680,7 +680,8 @@ asks whether the other copies should follow, names each one it will write, and
 names each one it may not. A colleague's calendar is read-only, and skipping it
 quietly is how a group ends up meaning two different times. The copies are
 named by their **calendar**: the title is the same on all of them — that is
-what makes them a group.
+what makes them a group. A copy that is somebody else's invitation, which its
+provider only lets you reply to, stays as it is too, and Aperio names it.
 
 On the phone the question is a system pop-up saying the same; only after
 **Carry over** does a screen open, which starts at once and reports what was

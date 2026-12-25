@@ -27,6 +27,7 @@ import {
   type TapData,
   type FamilyMove,
   type FamilyThere,
+  type NewGroupMember,
   type NewTask,
   type StatusChange,
   type StatusChanged,
@@ -1051,15 +1052,6 @@ export const detachMeeting = async (request: {
 //
 // Nothing here reaches a provider: grouping two events changes neither of
 // them, and ungrouping leaves both exactly as they were.
-
-/** A member on the way in: the reference plus its signature at this moment. */
-export interface NewGroupMember {
-  calendar_id: string;
-  /** Series master id. */
-  event_id: string;
-  title: string;
-  starts_at: string;
-}
 
 /** Declare that these events mean the same appointment.
  *

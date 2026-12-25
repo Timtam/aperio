@@ -6,6 +6,7 @@ import type {
   EventGroup,
   InvitationOffer,
   InvitationSendOffer,
+  NewGroupMember,
   OccurrenceCancel,
   CopyZonesAsked,
   FutureCopiesAsked,
@@ -15,7 +16,6 @@ import type {
 } from '@aperio/shared';
 import type { FileImport, ImportedEvent, Task } from '@aperio/shared';
 import type { CalendarEvent } from '../api/calendar';
-import type { NewGroupMember } from '../api/eventGroups';
 
 /** The invitation offer that follows a save (E11): opened after the group
  *  carry where one is asked first, as on the desktop. A cancellation to
