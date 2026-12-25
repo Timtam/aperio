@@ -81,6 +81,16 @@ impl Diary {
         next_version(row);
     }
 
+    /// Delete what the series `id`, which an earlier try made, still has too much.
+    fn go_on_with(&self, id: &str, new: NewEvent) -> cal_core::Result<Event> {
+        self.ask(format!("go on with {id}"));
+        self.write(id, None, |rows, at| {
+            rows[at].recurrence = new.recurrence;
+            next_version(&mut rows[at]);
+            rows[at].clone()
+        })
+    }
+
     /// Write what `apply` does to the event `id` under `version`.
     fn write<T>(
         &self,
@@ -153,6 +163,9 @@ impl CalendarFeature for Diary {
         Ok(rows.iter().filter(of_it).cloned().collect())
     }
     async fn create_event(&self, calendar: &str, new: NewEvent) -> cal_core::Result<Event> {
+        if let Some(id) = new.resumes.clone() {
+            return self.go_on_with(&id, new);
+        }
         let told = if new.send_invitations { ", told" } else { "" };
         self.ask(format!("create {} in {calendar}{told}", new.title));
         let answer = self.writes.lock().unwrap().pop_front();
@@ -161,11 +174,15 @@ impl CalendarFeature for Diary {
         }
         let key = new.key.clone();
         let made = new.not_yet_created(calendar, at("01T00:00")).as_read();
-        let made = Event {
+        let mut made = Event {
             id: format!("{}-there", made.title),
             etag: Some("1".into()),
             ..made
         };
+        // Its deletions come after it.
+        if let (Some(Answer::Lost(_)), Some(rule)) = (&answer, &mut made.recurrence) {
+            rule.exceptions.clear();
+        }
         let mut keys = self.keys.lock().unwrap();
         keys.extend(key.map(|key| (key, made.id.clone())));
         self.rows.lock().unwrap().push(made.clone());

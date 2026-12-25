@@ -294,8 +294,8 @@ when caching:
 > **A creation with a key can be finished later.** An adapter that writes a new
 > event in steps does not take it back for something that may pass (a busy
 > provider, no time left, a server error, a lost answer, a refused sign-in) when
-> the event has a key, unless the create itself told the invitees. It leaves the event as far as it got and
-> answers `Error::created_may_stand`, with the wait the provider named. The next
+> the event has a key, unless the create itself told the invitees. It leaves the
+> event as far as it got and answers `Error::created_may_stand`, with the wait the provider named. The next
 > try names that event in `NewEvent::resumes`: the adapter then creates nothing,
 > reads the event, makes the deleted and changed occurrences that are missing,
 > and invites whoever is not invited yet. What an earlier try already did is no

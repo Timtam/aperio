@@ -294,6 +294,15 @@ pub struct Operation<C = TaskChange> {
     /// Of something new: you are asked since its container was read, and what that has of
     /// its name may be it.
     pub looked: bool,
+    /// Of something new that stands as [`Self::stands_as`]: it may not be whole yet, and is
+    /// gone on with.
+    pub unfinished: bool,
+    /// Of something new: the key it went out under last, where that is not the one its own
+    /// name holds.
+    pub key: Option<String>,
+    /// Of something new its provider makes in steps: it was read there, not whole yet. Gone
+    /// since, somebody deleted it; never seen, the try that made it took it back.
+    pub was_seen: bool,
     /// The change of the same item that has to arrive first.
     pub after: Option<String>,
     /// Failures in a row that were this change's own.
@@ -336,6 +345,9 @@ impl<C: Kept> Operation<C> {
             stands_as: None,
             known: Vec::new(),
             looked: false,
+            unfinished: false,
+            key: None,
+            was_seen: false,
             after: None,
             failures: 0,
             pause: None,
@@ -381,6 +393,9 @@ impl<C> Operation<C> {
             stands_as: self.stands_as,
             known: self.known,
             looked: self.looked,
+            unfinished: self.unfinished,
+            key: self.key,
+            was_seen: self.was_seen,
             after: self.after,
             failures: self.failures,
             pause: self.pause,
@@ -511,7 +526,8 @@ fn entry(not_before_ms: i64, anchored_at_ms: i64) -> GateEntry {
 const COLUMNS: &str = "id, account_id, list_id, item_id, kind, state, title, version, base_json,
     target_json, fields_json, queued, unsure, outdated, after_id, failures, not_before_ms,
     anchored_at_ms, sent_by, last_error, made_for, account_name, announced, created_at_ms,
-    changed_at_ms, taken_back, by_itself, tells, mail, stands_as, known, looked";
+    changed_at_ms, taken_back, by_itself, tells, mail, stands_as, known, looked,
+    unfinished, creation_key, was_seen";
 
 /// The changes that match `filter`, the oldest first. One made to something else
 /// than `C` is for is left out by the filter ([`of`]).
@@ -777,7 +793,8 @@ pub(super) fn put<C: Kept>(c: &Connection, op: &Operation<C>) -> DbResult<()> {
             not_before_ms = ?8, anchored_at_ms = ?9, sent_by = ?10, last_error = ?11,
             made_for = ?12, changed_at_ms = ?13, announced = ?14, taken_back = ?15,
             by_itself = ?16, item_id = ?17, tells = ?18, mail = ?19, stands_as = ?20,
-            known = ?21, looked = ?22
+            known = ?21, looked = ?22, unfinished = ?23, creation_key = ?24,
+            was_seen = ?25
           WHERE id = ?1",
         params![
             op.id,
@@ -802,6 +819,9 @@ pub(super) fn put<C: Kept>(c: &Connection, op: &Operation<C>) -> DbResult<()> {
             op.stands_as,
             known,
             op.looked,
+            op.unfinished,
+            op.key,
+            op.was_seen,
         ],
     )?;
     let Some(change) = &op.change else {
@@ -832,9 +852,10 @@ pub(super) fn put<C: Kept>(c: &Connection, op: &Operation<C>) -> DbResult<()> {
              target_json, fields_json, queued, unsure, outdated, after_id, failures,
              not_before_ms, anchored_at_ms, sent_by, last_error, made_for, created_at_ms,
              changed_at_ms, announced, taken_back, by_itself, tells, mail, stands_as, known,
-             looked)
+             looked, unfinished, creation_key, was_seen)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
-                 ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31)",
+                 ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31,
+                 ?32, ?33, ?34)",
         params![
             op.id,
             op.account,
@@ -867,6 +888,9 @@ pub(super) fn put<C: Kept>(c: &Connection, op: &Operation<C>) -> DbResult<()> {
             op.stands_as,
             known,
             op.looked,
+            op.unfinished,
+            op.key,
+            op.was_seen,
         ],
     )?;
     Ok(())
@@ -1183,7 +1207,8 @@ pub(crate) fn give_up_account(c: &Connection, account: &str) -> rusqlite::Result
     )?;
     let sql = format!(
         "UPDATE write_operations
-            SET state = ?2, sent_by = NULL, after_id = NULL, stands_as = NULL,
+            SET state = ?2, sent_by = NULL, after_id = NULL, stands_as = NULL, unfinished = 0,
+                was_seen = 0,
                 -- What was turned away before, and told, ends no other way now.
                 announced = CASE WHEN state = '{refused}' THEN announced ELSE 0 END
           WHERE account_id = ?1 AND state IN {shown}",
@@ -1267,6 +1292,9 @@ fn read<C: Kept>(r: &Row<'_>) -> rusqlite::Result<Operation<C>> {
             .and_then(|known| serde_json::from_str(&known).ok())
             .unwrap_or_default(),
         looked: r.get(31)?,
+        unfinished: r.get(32)?,
+        key: r.get(33)?,
+        was_seen: r.get(34)?,
     })
 }
 

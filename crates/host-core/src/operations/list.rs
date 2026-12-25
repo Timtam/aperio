@@ -404,6 +404,9 @@ impl Operations {
             // nothing of that.
             op.unsure = false;
         }
+        if op.made_for != made_for {
+            op.forget_where_it_stands();
+        }
         op.made_for = made_for;
         // From here on it is what you want.
         op.by_itself = stays_of_a_move(&op);
@@ -458,9 +461,10 @@ impl Operations {
         let now = now_ms();
         let dropped = self.db.with_immediate_tx(|tx| -> DbResult<_> {
             // A save outside the queue may take it along, and be on its way. Nor is there
-            // anything left to drop of what was only just created.
-            let may =
-                |op: &AnyOperation| may(op.state) && !self.is_carried(id) && op.stands_as.is_none();
+            // anything left to drop of what was only just created; what is not whole yet
+            // stays at its provider as it is.
+            let is_made = |op: &AnyOperation| op.stands_as.is_some() && !op.unfinished;
+            let may = |op: &AnyOperation| may(op.state) && !self.is_carried(id) && !is_made(op);
             let Some(op) = journal::get(tx, id)?.filter(may) else {
                 return Ok(None);
             };

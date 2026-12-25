@@ -590,7 +590,7 @@ fn no_answer(err: &GoogleError) -> NoAnswer {
     let why = match err {
         GoogleError::Http { status, .. } => format!("http-{status}"),
         GoogleError::Network(_) | GoogleError::Unreached(_) | GoogleError::NotBuilt(_) => {
-            "network".to_string()
+            cal_core::NO_CONNECTION.to_string()
         }
         GoogleError::Protocol(_) => "unreadable".to_string(),
         GoogleError::Config(_) => "config".to_string(),

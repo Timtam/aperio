@@ -310,13 +310,15 @@ pub trait CalendarFeature: Send + Sync {
 
     /// Under which id the event stands that an earlier [`Self::create_event`] of `event`
     /// may have made in `calendar_id`, found by its [`NewEvent::key`] alone: by its
-    /// title and time it could be another. `None`: there is none, so the same
-    /// create, with the same key, may be sent again.
+    /// title and time it could be another. `None`: there is none, so the event may be
+    /// created again.
     ///
     /// The host asks where the answer to a create was lost. `Some` says that the event
     /// was made, not that the create came to its end: a series whose deletions and
     /// changed occurrences are written after it may stand without them, and its guests
-    /// may have no invitation. An event deleted since, by the user or by a create that
+    /// may have no invitation. The host then hands the id to [`Self::create_event`] as
+    /// [`NewEvent::resumes`], so an adapter that answers `Some` for such a series has to
+    /// finish it there. An event deleted since, by the user or by a create that
     /// took it back, counts as made where the provider still says so. One moved to
     /// another calendar or, where the provider can only be asked about a span of time,
     /// to another day is not found.

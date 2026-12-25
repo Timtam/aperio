@@ -82,7 +82,7 @@ pub(super) fn not_yet_there<T: Waits>(
 }
 
 /// What is still to be created of `items`, each the changes of one item, as it is shown
-/// beside `rows`, the provider's: the oldest first, and none that stands among them.
+/// beside `rows`, the provider's: the oldest first, and none that stands whole among them.
 pub(super) fn shown_beside<'a, T: Waits + 'a>(
     items: impl IntoIterator<Item = &'a Vec<Operation<Change<T>>>>,
     rows: &[T],
@@ -90,7 +90,7 @@ pub(super) fn shown_beside<'a, T: Waits + 'a>(
     let to_come = |ops: &'a Vec<Operation<Change<T>>>| {
         let op = creation(ops).filter(|op| op.state.is_open())?;
         let stands = |id: &String| rows.iter().any(|row| stands_as(row.id(), id));
-        let is_there = op.stands_as.as_ref().is_some_and(stands);
+        let is_there = !op.unfinished && op.stands_as.as_ref().is_some_and(stands);
         (are_shown(ops) && !is_there).then_some((op, ops))
     };
     let mut new: Vec<_> = items.into_iter().filter_map(to_come).collect();
@@ -233,7 +233,7 @@ fn drop_all_of<T: Waits>(tx: &Connection, op: &Operation<Change<T>>, tells: bool
 }
 
 /// Your deletion of the new item `op`, where you deleted it since.
-fn deleted_since<T: Waits>(
+pub(super) fn deleted_since<T: Waits>(
     tx: &Connection,
     op: &Operation<Change<T>>,
 ) -> DbResult<Option<Operation<Change<T>>>> {
@@ -343,6 +343,9 @@ fn stands<T: Waits>(
     }
     op.known.clear();
     op.unsure = false;
+    op.unfinished = false;
+    op.was_seen = false;
+    op.key = None;
     op.outdated = false;
     if let Some(id) = &id {
         op.item = T::key(tx, place, id)?;
@@ -379,7 +382,9 @@ fn stands_after_all<T: Waits>(
     gone: bool,
     now: i64,
 ) -> DbResult<bool> {
-    let Some(change) = op.change.as_ref().filter(|_| op.is_lost()) else {
+    // One that is on its way again is told by its answer.
+    let is_lost = op.is_lost() && op.state != OperationState::Sending;
+    let Some(change) = op.change.as_ref().filter(|_| is_lost) else {
         return Ok(false);
     };
     let rows = op.of_its_name(tx)?;
@@ -641,13 +646,24 @@ impl Operations {
         };
         if let Some(id) = &op.stands_as {
             let row = T::created(tx, &op.account, &op.list, id)?;
-            let row = row.as_ref();
-            let left = row.and_then(|row| change.left_of_new(row, true));
-            stands(tx, op, row, left, now)?;
-            return Ok(Ready::Settled);
+            let is_deleted = deleted_since(tx, &op)?.is_some();
+            if op.unfinished && !op.was_seen && row.is_none() && !is_deleted {
+                // It never was there to be seen: the try that made it took it back, and only
+                // its key still tells of it.
+                op.forget_where_it_stands();
+                op.unsure = false;
+            } else if !op.unfinished || row.is_none() || is_deleted {
+                let row = row.as_ref();
+                let left = row.and_then(|row| change.left_of_new(row, true));
+                stands(tx, op, row, left, now)?;
+                return Ok(Ready::Settled);
+            } else {
+                // It stands, and is gone on with.
+                op.was_seen = true;
+            }
         }
         let of_its_name = op.of_its_name(tx)?;
-        if op.unsure {
+        if op.is_lost() {
             // Its provider was asked for its key: it is none of those.
             let may_be = |row: &&T| !T::HAS_KEY && op.may_have_become(row);
             match change.found(of_its_name.iter().filter(may_be)) {
@@ -665,7 +681,7 @@ impl Operations {
                     journal::put(tx, &op)?;
                     return Ok(Ready::Settled);
                 }
-                Found::No if op.stood_in_part() => {
+                Found::No if op.was_seen || op.stood_in_part() => {
                     went_again(tx, op, now)?;
                     return Ok(Ready::Settled);
                 }
@@ -679,7 +695,17 @@ impl Operations {
             return Ok(Ready::Settled);
         }
         op.note_known(tx, &of_its_name)?;
+        let in_steps = T::is_made_in_steps(&op);
+        if !op.unfinished && !op.unsure && in_steps {
+            // Nothing stands of it. What an earlier try made was taken back, and a provider
+            // may know what is gone by its key. Where an answer got lost, the key stays: by it
+            // the provider can tell that it has it already.
+            op.key = Some(uuid::Uuid::new_v4().simple().to_string());
+        }
+        // Not found by its key it may stand all the same, unless it is turned down now.
+        let was_lost = op.unsure && in_steps;
         op.send_by(&self.holder);
+        op.unsure |= was_lost;
         op.changed_at_ms = now;
         journal::put(tx, &op)?;
         Ok(Ready::Send(Box::new(Sending {
@@ -688,6 +714,8 @@ impl Operations {
             over: None,
             tells: op.tells && mail == Some(MailTo::Guests),
             photo: T::photo(tx, &op)?,
+            resumes: op.stands_as,
+            key: op.key,
         })))
     }
 
@@ -1075,6 +1103,8 @@ pub(super) fn arrived<T: Waits>(
     T::stands_as_told(tx, &op, row)?;
     replaced::goes_on::<T>(tx, &op.id, now)?;
     op.stands_as = Some(row.id().to_owned());
+    op.unfinished = false;
+    op.was_seen = false;
     op.rest(OperationState::Waiting, now);
     op.queued = true;
     op.unsure = true;

@@ -74,6 +74,10 @@ use journal::{pause_until, AnyOperation, Kept, KeptItem, Operation};
 use replaced::Replaced;
 use runner::{Adapters, Ready, Sending};
 
+/// At which stop of its own in a row something new that stands in part counts as turned
+/// away: about an hour after the first.
+const GOES_ON: u32 = 8;
+
 /// What a change of `subject` is told to the surfaces as, and which of the account's
 /// gates holds it.
 pub(crate) const fn scope_of(subject: Subject) -> SyncScope {
@@ -180,6 +184,12 @@ pub(crate) trait Waits: KeptItem {
         _op: &Operation<Change<Self>>,
     ) -> impl Future<Output = cal_core::Result<Option<String>>> + Send {
         async { Ok(None) }
+    }
+
+    /// Whether the provider makes the new item of `op` in several steps, so that one that
+    /// stands may not be whole.
+    fn is_made_in_steps(_op: &Operation<Change<Self>>) -> bool {
+        false
     }
 
     /// The name of the new item this one waits for, as it is a part of that.
@@ -1871,8 +1881,19 @@ impl Operations {
         err: &Error,
         now: i64,
     ) -> DbResult<StepOutcome> {
+        // What stands in part may stand now, as may what an earlier request got no answer to.
+        op.unsure |= op.kind.is_new() && err.landed() == Landed::Partly;
+        // It waits for its provider then, which is no failure of its own.
+        let waits = op.kind.is_new() && (err.waits_for_provider() || op.got_no_answer(err));
         let outcome = match step_outcome(op.kind, Err(err)) {
             StepOutcome::Refused if T::is_looked_up(tx, &op, err)? => StepOutcome::Unsure,
+            // It is read whether what was to be finished is gone.
+            StepOutcome::Refused if op.unfinished && err.class() == ErrorClass::NotFound => {
+                StepOutcome::Unsure
+            }
+            StepOutcome::Unsure if op.unfinished && !waits && op.failures + 1 >= GOES_ON => {
+                StepOutcome::Refused
+            }
             outcome => outcome,
         };
         op.last_error = Some(kept_error(err));
@@ -1880,7 +1901,7 @@ impl Operations {
         if op.made_for != self.account_state(tx, &op.account)? {
             // The server before said so. The one the account has now neither waits
             // for that, nor gets the change unasked.
-            op.unsure = err.landed() != Landed::Never;
+            op.unsure |= err.landed() != Landed::Never;
             if !taken_back(tx, &op)? {
                 op.ask(now);
                 journal::put(tx, &op)?;
@@ -1895,7 +1916,14 @@ impl Operations {
             StepOutcome::Unsure => {
                 op.rest(OperationState::Waiting, now);
                 op.unsure = true;
-                op.stand_back(now);
+                match (waits, err.wait_busy()) {
+                    (false, _) => op.stand_back(now),
+                    // Its account holds for as long as its provider asked.
+                    (true, Some(_)) => {
+                        op.pause = Some(pause_until(now, pause_after(op.failures.max(1))));
+                    }
+                    (true, None) => op.wait_longer(now),
+                }
             }
             StepOutcome::Outdated => {
                 clear_lane(tx, &op.account, Some(family(T::SUBJECT)))?;
@@ -1906,6 +1934,12 @@ impl Operations {
             // the caller takes for done.
             StepOutcome::Refused | StepOutcome::Landed => {
                 clear_lane(tx, &op.account, Some(family(T::SUBJECT)))?;
+                // Its provider did not know its key, and has now turned it down under it. One
+                // that says the key is taken may mean what the lost request made.
+                let taken = err.refusal() == Some(WriteRefusal::UidTaken);
+                if op.kind.is_new() && err.landed() == Landed::Never && !taken {
+                    op.unsure = false;
+                }
                 if op.kind.is_new() && taken_back(tx, &op)? {
                     return Ok(outcome);
                 }
@@ -2540,10 +2574,11 @@ impl<T: Waits> WaitingChanges<T> {
     }
 
     /// The id that the new item with the key `item` has at its provider, where that is
-    /// known already.
+    /// known already, and it is whole.
     pub(crate) fn stands_as(&self, item: &str) -> Option<&str> {
         let mut ops = self.changes.get(item)?.iter();
-        ops.find_map(|op| op.stands_as.as_deref())
+        let made = ops.find(|op| op.stands_as.is_some() && !op.unfinished)?;
+        made.stands_as.as_deref()
     }
 
     /// What the item with the key `item` says of its changes.
@@ -2718,7 +2753,8 @@ impl<C> Operation<C> {
     fn send_by(&mut self, holder: &str) {
         self.state = OperationState::Sending;
         self.sent_by = Some(holder.to_owned());
-        self.unsure = false;
+        // What stands in part stands, whatever this request comes to.
+        self.unsure = self.unfinished;
         self.outdated = false;
     }
 
@@ -2741,10 +2777,18 @@ impl<C> Operation<C> {
         self.kind.is_new() && (self.unsure || self.stands_as.is_some())
     }
 
+    /// Whether `err` says that the run to finish it, which stands in part, never got an
+    /// answer.
+    fn got_no_answer(&self, err: &Error) -> bool {
+        let says_why = err.facts().is_some_and(|facts| facts.why.is_some());
+        self.unfinished && err.class() == ErrorClass::Network && !says_why
+    }
+
     /// It was turned away for good. Something new may stand all the same.
     fn turned_away(&mut self, now: i64) {
         self.unsure = self.may_stand();
         self.stands_as = None;
+        self.unfinished = false;
         self.outdated = false;
         self.rest(OperationState::Refused, now);
     }
@@ -2752,8 +2796,12 @@ impl<C> Operation<C> {
     /// Only you can tell whether it is to be sent. It waits for nothing else then. Tried
     /// anew, something new that may stand is looked for first.
     fn ask(&mut self, now: i64) {
+        self.wait_for_you(now);
+        self.forget_where_it_stands();
+    }
+
+    fn wait_for_you(&mut self, now: i64) {
         self.unsure = self.may_stand();
-        self.stands_as = None;
         self.outdated = false;
         self.rest(OperationState::Question, now);
         self.pause = None;
@@ -2761,9 +2809,17 @@ impl<C> Operation<C> {
         self.mail = None;
     }
 
-    /// Mail would go out with it, which you were not asked about.
+    /// It is to be looked for once more: under which id it stands says nothing any more.
+    fn forget_where_it_stands(&mut self) {
+        self.stands_as = None;
+        self.unfinished = false;
+        self.was_seen = false;
+    }
+
+    /// Mail would go out with it, which you were not asked about. What stands of it in
+    /// part is still gone on with then.
     fn ask_for_mail(&mut self, now: i64) {
-        self.ask(now);
+        self.wait_for_you(now);
         self.mail = Some(MailConsent::Asked);
     }
 
@@ -2776,6 +2832,17 @@ impl<C> Operation<C> {
     fn stand_back(&mut self, now: i64) {
         self.failures = self.failures.saturating_add(1);
         self.pause = Some(pause_until(now, pause_after(self.failures)));
+    }
+
+    /// It waits for its provider, which named no time: twice as long as the last time.
+    fn wait_longer(&mut self, now: i64) {
+        let last = self.pause.map_or(0, |last| {
+            last.not_before_ms.saturating_sub(last.anchored_at_ms)
+        });
+        let last = Duration::from_millis(u64::try_from(last).unwrap_or(0));
+        let twice = last.saturating_mul(2);
+        let pause = twice.clamp(pause_after(1), pause_after(u32::MAX));
+        self.pause = Some(pause_until(now, pause));
     }
 
     /// You changed it: it is new again, unless its list wants a sign-in. That

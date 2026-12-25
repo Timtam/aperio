@@ -413,14 +413,17 @@ Siehe DESIGN §4.2.
       den üblichen Termin.
     - [ ] **„Abgesagt“ ist im Editor und im Verschiebe-Dialog nicht zu
       sehen**: Nur die Ansichten nennen es.
-    - [ ] **Verlorene Antwort auf die Einladung selbst**: Geht beim Anlegen in
-      Schritten die Antwort auf die Einladungs-Anfrage verloren, nimmt Aperio
-      die Serie zurück, obwohl die Einladung meist draußen ist. Seit PR 10a
-      bleibt eine Serie nur stehen, wenn erst der Blick danach fehlt.
-    - [ ] **Abgebrochene App mitten in den Löschungen**: Wird die App beendet
-      oder von iOS angehalten, bevor die Löschungen fertig sind, steht die
-      halb fertige neue Serie neben der ungekürzten alten, und keine
-      Oberfläche weiß davon. Braucht ein Schreib-Journal.
+    - [ ] **Verlorene Antwort auf die Einladung selbst**: Geht beim Teilen
+      einer Serie die Antwort auf die Einladungs-Anfrage des neuen Teils
+      verloren, nimmt Aperio ihn zurück, obwohl die Einladung meist draußen
+      ist. Ebenso bei einer Kopie mit einzeln geänderten Terminen. Seit PR 10a
+      bleibt eine solche Serie nur stehen, wenn erst der Blick danach fehlt.
+    - [ ] **Abgebrochene App mitten in den Löschungen**: Wird die App beim
+      Teilen einer Serie beendet oder von iOS angehalten, bevor die Löschungen
+      fertig sind, steht der halb fertige neue Teil neben der ungekürzten alten
+      Serie, und keine Oberfläche weiß davon. Braucht das Teilen im
+      Schreib-Journal. Andere neue Serien bringt Aperio seit Stufe 9-3 selbst
+      zu Ende, außer solchen mit einzeln geänderten Terminen (9-4).
     - 🚩 Wechsel ganztägig/Uhrzeit bei einer Serie, deren Zone einen anderen Tag
       zeigt als das Gerät (New York 20 Uhr = Berlin 2 Uhr): Die Regel wird auf
       der alten Uhr gelesen, der ganztägige Beginn auf den Tagen des Geräts; die

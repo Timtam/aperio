@@ -712,7 +712,7 @@ impl NewEvent {
 
     /// The event this will be in the calendar `calendar_id`, before its provider gave it an
     /// id. `now` is when that was decided. The changed occurrences of a series and a UID to
-    /// keep are nothing an event says itself ([`Self::is_made_in_one`]).
+    /// keep are nothing an event says itself ([`Self::can_wait_to_be_made`]).
     pub fn not_yet_created(self, calendar_id: &str, now: DateTime<Utc>) -> Event {
         Event {
             id: String::new(),
@@ -762,20 +762,17 @@ impl NewEvent {
         }
     }
 
-    /// Whether the event stands whole once its provider has created it: it brings no
-    /// deleted or changed occurrences, no name it has to keep, and Aperio offers no
-    /// invitation as a file after it. Only such a one can wait to be created: that it
-    /// stands is all its key tells later
-    /// ([`CalendarFeature::created_event_id`](crate::CalendarFeature::created_event_id)).
-    pub fn is_made_in_one(&self) -> bool {
+    /// Whether it can wait to be created: it brings no changed occurrences, no name it has
+    /// to keep, and Aperio offers no invitation as a file after it. That it stands is all
+    /// its key tells later
+    /// ([`CalendarFeature::created_event_id`](crate::CalendarFeature::created_event_id));
+    /// the occurrences that are still to be deleted then, its provider finds by itself
+    /// ([`Self::resumes`]).
+    pub fn can_wait_to_be_made(&self) -> bool {
         self.changed_occurrences.is_empty()
             && self.uid_to_keep.is_none()
             && !self.keeps_invitation
             && !self.invites_by_file
-            && self
-                .recurrence
-                .as_ref()
-                .is_none_or(|r| r.exceptions.is_empty())
     }
 }
 

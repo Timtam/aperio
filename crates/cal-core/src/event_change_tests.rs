@@ -1080,7 +1080,7 @@ fn new_event() -> EventChange {
         "attendees": [],
     }))
     .unwrap();
-    assert!(new.is_made_in_one());
+    assert!(new.can_wait_to_be_made());
     Change::new_item(Event {
         id: own_name("1"),
         ..new.not_yet_created("work", at(1, 0))
@@ -1152,7 +1152,7 @@ fn a_new_event_is_known_by_its_time_as_well() {
 /// What its provider writes in requests of their own, or is known by a name it has to
 /// keep, does not stand whole once it is created.
 #[test]
-fn what_needs_more_than_one_write_is_not_made_in_one() {
+fn what_nothing_can_finish_does_not_wait_to_be_made() {
     let whole = || {
         let base = event();
         let new = serde_json::json!({
@@ -1162,17 +1162,19 @@ fn what_needs_more_than_one_write_is_not_made_in_one() {
         });
         serde_json::from_value::<NewEvent>(new).unwrap()
     };
-    assert!(whole().is_made_in_one());
-    let more: [fn(&mut NewEvent); 5] = [
+    let mut with_a_gap = whole();
+    with_a_gap.recurrence.as_mut().unwrap().exceptions = vec![at(28, 9)];
+    assert!(whole().can_wait_to_be_made());
+    assert!(with_a_gap.can_wait_to_be_made(), "its provider goes on");
+    let more: [fn(&mut NewEvent); 4] = [
         |new| new.changed_occurrences = vec![event()],
         |new| new.uid_to_keep = Some("uid".into()),
         |new| new.keeps_invitation = true,
         |new| new.invites_by_file = true,
-        |new| new.recurrence.as_mut().unwrap().exceptions = vec![at(28, 9)],
     ];
     for add in more {
         let mut new = whole();
         add(&mut new);
-        assert!(!new.is_made_in_one());
+        assert!(!new.can_wait_to_be_made());
     }
 }

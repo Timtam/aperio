@@ -23,6 +23,7 @@ pub use crate::change::{
 };
 use crate::contact_diff::{self, contact_against_deletion, with_contact_fields, ContactField};
 use crate::spawn::{is_counted_down, next_trigger};
+use crate::step_write::OCCURRENCES_STEP;
 use crate::task_diff::{
     brought_times, changed_task_fields, completes_a_turn, unfit_times, with_task_fields, TaskField,
 };
@@ -383,7 +384,8 @@ pub enum StepOutcome {
 /// What `answer` makes of a change of `kind`. A deletion of something that is
 /// gone is done. A change that stands in part counts by what stopped the rest,
 /// but is never as good as unsent. What is to be created has no other version, and
-/// where it stands in part it is looked for, never created once more.
+/// where it stands in part it is looked for, never created once more, unless what is
+/// missing are occurrences of a series, and its provider refuses those for good.
 pub fn step_outcome(kind: OperationKind, answer: Result<(), &Error>) -> StepOutcome {
     let Err(err) = answer else {
         return StepOutcome::Landed;
@@ -392,7 +394,9 @@ pub fn step_outcome(kind: OperationKind, answer: Result<(), &Error>) -> StepOutc
         return StepOutcome::Landed;
     }
     if err.landed() == Landed::Partly {
-        return match !kind.is_new() && rest_is_turned_away(err) {
+        let step = err.to_write_error().step;
+        let is_known = !kind.is_new() || step.as_deref() == Some(OCCURRENCES_STEP);
+        return match is_known && rest_is_turned_away(err) {
             true => StepOutcome::Refused,
             false => StepOutcome::Unsure,
         };

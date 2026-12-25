@@ -183,6 +183,10 @@ pub(crate) struct Sending<T> {
     pub tells: bool,
     /// The picture of a new contact.
     pub photo: Option<ContactPhoto>,
+    /// What an earlier try made of something new and did not finish.
+    pub resumes: Option<String>,
+    /// The key something new goes out under, where that is not the one its name holds.
+    pub key: Option<String>,
 }
 
 /// What became of a change before it was sent.
@@ -720,6 +724,9 @@ impl Operations {
             };
             others_know(tx, &op, &id)?;
             op.stands_as = Some(id);
+            op.unfinished = T::is_made_in_steps(&op);
+            // They were failures to create it, none to finish it.
+            op.failures = 0;
             journal::put(tx, &op)?;
             Ok(Some(op))
         })
@@ -763,6 +770,9 @@ impl Operations {
                     op.looked = true;
                 } else if gone {
                     refuse(tx, &mut op, now)?;
+                } else if op.unfinished {
+                    // No failure to finish it.
+                    op.wait_longer(now);
                 } else {
                     op.stand_back(now);
                 }
@@ -924,6 +934,8 @@ impl Operations {
                     // Not where the provider is to tell nobody by now.
                     tells: op.tells && mail == Some(MailTo::Guests),
                     photo: None,
+                    resumes: None,
+                    key: None,
                 })));
             }
         }
@@ -960,6 +972,8 @@ impl Operations {
                 over: None,
                 tells: false,
                 photo: None,
+                resumes: None,
+                key: None,
             };
             return Ok(ControlFlow::Break(Ready::Send(Box::new(send))));
         }

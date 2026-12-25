@@ -1094,7 +1094,7 @@ impl<'a, P: Provider> Run<'a, P> {
             let answer = answer.unwrap_or_else(|_| {
                 Err(NoAnswer {
                     cause: Cause::Lost,
-                    why: "network".to_owned(),
+                    why: cal_core::NO_CONNECTION.to_owned(),
                 })
             });
             // How long a read hung says nothing about the next request.
