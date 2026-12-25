@@ -1071,6 +1071,16 @@ Termin ab, steht er nur noch in der Liste der ausstehenden Änderungen. Hat der
 Termin Teilnehmer, geht die Einladung erst mit **Jetzt senden** hinaus. Einen
 eigenen Benachrichtigungston bekommt er erst, wenn er angekommen ist.
 
+**Wird ein Termin aus einer Serie zum eigenen Termin**, weil du ihn in einen
+anderen Kalender verschiebst oder sein Kalender eine einzelne Änderung nicht in
+der Serie halten kann, steht der neue Termin sofort da, und der alte ist
+ausgeblendet. Beim Anbieter löscht Aperio den alten erst, wenn der neue
+angekommen ist. In der Liste ist das ein Eintrag: Verwirfst du ihn, ist der alte
+Termin wieder da. Löschst du den neuen Termin, geht der alte mit. Lehnt der
+Anbieter den neuen ab, siehst du den alten wieder. Hat jemand anderes den alten
+Termin oder seine Serie inzwischen geändert, fragt Aperio dich, bevor es ihn
+löscht.
+
 **Löschst du bei einer Serie diesen und alle folgenden**, verschwinden diese
 Termine sofort aus Kalender, Suche und Erinnerungen, auch solche, die du einzeln
 geändert hast. Verwirfst du die ausstehende Änderung, sind sie wieder da. Hat
@@ -1099,8 +1109,12 @@ Das hier wartet nicht, sondern sagt gleich, dass es nicht ging:
 - eine Änderung für **Diesen und alle folgenden** bei einer Serie;
 - eine andere Zeit oder Wiederholung für eine Serie, aus der einzelne Termine
   geändert oder gelöscht sind;
-- der Wechsel eines Termins, den der Anbieter schon hat, in einen anderen
-  Kalender, und das Kopieren;
+- das Verschieben eines ganzen Termins oder einer ganzen Serie in einen anderen
+  Kalender, wenn der Anbieter sie schon hat oder sie nur auf diesem Gerät steht;
+- einen Termin aus einer Serie, die nur auf diesem Gerät steht, in den Kalender
+  eines Anbieters zu verschieben;
+- das Kopieren einer Serie, die bei einem Anbieter liegt oder aus der einzelne
+  Termine geändert oder gelöscht sind;
 - das Bearbeiten im Editor, wenn der Termin zu einer Gruppe gehört.
 
 Steht an demselben Termin oder seiner Serie schon etwas aus, schickt Aperio das

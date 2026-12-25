@@ -523,7 +523,7 @@ fn shown_states() -> String {
 }
 
 /// The states `wanted` names.
-fn words(wanted: impl Fn(OperationState) -> bool) -> String {
+pub(super) fn words(wanted: impl Fn(OperationState) -> bool) -> String {
     let states = OperationState::ALL.into_iter();
     let states = states.filter(|state| wanted(*state));
     quoted(states.map(OperationState::word))
@@ -532,7 +532,7 @@ fn words(wanted: impl Fn(OperationState) -> bool) -> String {
 /// The changes made to what `C` is for. What a turn leaves to create is left out: the
 /// task beside which it is shows nothing of that, and no change of it has to do with that.
 /// One of a kind this build does not know is among them: it may be made to any.
-fn of<C: Kept>() -> String {
+pub(super) fn of<C: Kept>() -> String {
     let other = |kind: OperationKind| match C::SUBJECT {
         Some(subject) => kind.subject() != subject,
         None => false,
@@ -1189,10 +1189,15 @@ pub(crate) fn give_up_account(c: &Connection, account: &str) -> rusqlite::Result
         [account],
     )?;
     c.execute("DELETE FROM write_lanes WHERE account_id = ?1", [account])?;
+    // What another account is still to create takes the place of nothing any more.
+    c.execute(
+        "DELETE FROM replaced_items WHERE account_id = ?1",
+        [account],
+    )?;
     Ok(())
 }
 
-fn json<T: Serialize>(value: &T) -> DbResult<String> {
+pub(super) fn json<T: Serialize>(value: &T) -> DbResult<String> {
     serde_json::to_string(value)
         .map_err(|err| DbError::Invariant(format!("a waiting change is not serialisable: {err}")))
 }

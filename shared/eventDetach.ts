@@ -10,8 +10,9 @@ export interface DetachOccurrence {
   series: string;
   /** The slot it leaves. */
   occurrence: string;
-  /** What it becomes, in the same calendar or in another one. */
-  event: NewEvent & { calendar_id: string };
+  /** What it becomes, in the same calendar or in another one. With `may_wait` it comes
+   *  back as it is shown until it stands there (`pending`), and its slot goes then. */
+  event: NewEvent & { calendar_id: string; may_wait?: boolean };
   /** The reminders only Aperio has for it; without them, those the series has. */
   private_reminders?: Reminder[] | null;
 }

@@ -16,7 +16,7 @@ use thiserror::Error;
 
 /// The schema version the current code expects. [`run`] applies every
 /// migration up to and including this one.
-pub const CURRENT_SCHEMA_VERSION: u32 = 63;
+pub const CURRENT_SCHEMA_VERSION: u32 = 64;
 
 #[derive(Debug, Error)]
 pub enum MigrationError {
@@ -283,6 +283,10 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         target: 63,
         sql: include_str!("sql/0063_new_contact_photos.sql"),
+    },
+    Migration {
+        target: 64,
+        sql: include_str!("sql/0064_replaced_items.sql"),
     },
 ];
 
@@ -751,6 +755,28 @@ mod tests {
             .query_row("SELECT count(*) FROM new_contact_photos", [], |row| {
                 row.get(0)
             })
+            .unwrap();
+        assert_eq!(left, 0);
+    }
+
+    /// What a new item replaces stays where the change that would create it goes.
+    #[test]
+    fn a_replaced_item_is_left_with_the_change_that_replaces_it() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+        run(&mut conn).unwrap();
+        conn.execute_batch(
+            "INSERT INTO write_operations
+               (id, account_id, kind, list_id, item_id, state, title, version, base_json,
+                fields_json, queued, created_at_ms, changed_at_ms)
+               VALUES ('op', 'a', 'create_event', 'l', 'aperio-new-1', 'waiting', 'Standup', 1,
+                       '{}', '[]', 1, 1, 2);
+             INSERT INTO replaced_items VALUES ('op', 'b', 'm', 'series::ovr::1', NULL, '{}');
+             DELETE FROM write_operations;",
+        )
+        .unwrap();
+        let left: i64 = conn
+            .query_row("SELECT count(*) FROM replaced_items", [], |row| row.get(0))
             .unwrap();
         assert_eq!(left, 0);
     }

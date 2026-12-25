@@ -26,6 +26,7 @@ use rusqlite::Connection;
 
 use super::items::{First, Meant};
 use super::journal::{self, Operation};
+use super::replaced::{self, Replaces};
 use super::runner::{Ready, Sending};
 use super::{
     are_shown, clear_lane, family, given_back, go_on_without, hangs_on, key_of, landed, shown,
@@ -33,12 +34,29 @@ use super::{
 };
 use crate::account_gate::now_ms;
 use crate::cache::{native_id, task_row};
-use crate::db::DbResult;
+use crate::db::{DbError, DbResult};
 
 /// Why nothing can go out about an item that is still to be created at its provider.
 pub(crate) fn still_to_come() -> Error {
     let (class, why) = (ErrorClass::Conflict, WriteRefusal::EarlierChangeWaits);
     Error::refused(class, why, "it is not created yet")
+}
+
+/// What goes along with a new item that is kept.
+pub(crate) struct Along<'a, T> {
+    /// Its picture.
+    pub photo: Option<&'a ContactPhoto>,
+    /// What it is to take the place of.
+    pub replaces: Option<Replaces<'a, T>>,
+}
+
+impl<T> Default for Along<'_, T> {
+    fn default() -> Self {
+        Self {
+            photo: None,
+            replaces: None,
+        }
+    }
 }
 
 /// The creation among `ops`, the changes of one item.
@@ -202,18 +220,26 @@ fn never_sent_below<T: Waits>(
     Ok(below)
 }
 
-/// [`drop_new`] as you deleted it, with all that is still to be created below it.
-fn drop_all_of<T: Waits>(tx: &Connection, op: &Operation<Change<T>>) -> DbResult<()> {
+/// [`drop_new`] as you deleted it, with all that is still to be created below it. What it
+/// was to take the place of goes as well (`tells`: its guests hear of that).
+fn drop_all_of<T: Waits>(tx: &Connection, op: &Operation<Change<T>>, tells: bool) -> DbResult<()> {
     let below = never_sent_below(tx, op)?;
+    // One that was turned away left the other in its place.
+    if op.state.is_open() {
+        replaced::goes_too::<T>(tx, &op.id, tells, now_ms())?;
+    }
     drop_new(tx, op)?;
-    below.iter().try_for_each(|one| drop_all_of(tx, one))
+    below.iter().try_for_each(|one| drop_all_of(tx, one, tells))
 }
 
-/// Whether you deleted the new item `op` since.
-fn is_deleted_since<T: Waits>(tx: &Connection, op: &Operation<Change<T>>) -> DbResult<bool> {
+/// Your deletion of the new item `op`, where you deleted it since.
+fn deleted_since<T: Waits>(
+    tx: &Connection,
+    op: &Operation<Change<T>>,
+) -> DbResult<Option<Operation<Change<T>>>> {
     let ops = journal::of_item::<Change<T>>(tx, &op.account, &op.list, &op.item)?;
-    let last = ops.iter().rfind(|op| op.state.is_open());
-    Ok(last.is_some_and(|last| last.kind.is_deletion() && !last.taken_back))
+    let last = ops.into_iter().rfind(|op| op.state.is_open());
+    Ok(last.filter(|last| last.kind.is_deletion() && !last.taken_back))
 }
 
 /// [`drop_all_of`] where you deleted the item since: it did not arrive, so there is
@@ -222,11 +248,14 @@ pub(super) fn drop_new_if_over<T: Waits>(
     tx: &Connection,
     op: &Operation<Change<T>>,
 ) -> DbResult<bool> {
-    let is_over = op.kind.is_new() && is_deleted_since(tx, op)?;
-    if is_over {
-        drop_all_of(tx, op)?;
+    if !op.kind.is_new() {
+        return Ok(false);
     }
-    Ok(is_over)
+    let deletion = deleted_since(tx, op)?;
+    if let Some(deletion) = &deletion {
+        drop_all_of(tx, op, deletion.tells)?;
+    }
+    Ok(deletion.is_some())
 }
 
 /// The new item `op` is turned away: what you saved over it since becomes part of it, so
@@ -294,9 +323,12 @@ fn stands<T: Waits>(
     };
     let (account, list, name) = (op.account.clone(), op.list.clone(), op.item.clone());
     let place = (account.as_str(), list.as_str());
-    if is_deleted_since(tx, &op)? {
+    replaced::goes_on::<T>(tx, &op.id, now)?;
+    if deleted_since(tx, &op)?.is_some() {
         let below = never_sent_below(tx, &op)?;
-        below.iter().try_for_each(|one| drop_all_of(tx, one))?;
+        below
+            .iter()
+            .try_for_each(|one| drop_all_of(tx, one, false))?;
         // Nobody misses the picture of what you deleted.
         journal::keep_photo(tx, &op.id, None)?;
     }
@@ -480,17 +512,18 @@ impl Operations {
         })
     }
 
-    /// Keep that `item` is to be created, and the picture `photo` with it. It is sent now,
-    /// unless its account is held or what it hangs on is not there yet. Where the journal
-    /// cannot be used it goes out as ever.
+    /// Keep that `item` is to be created, and what goes `along`. It is sent now, unless its
+    /// account is held or what it hangs on is not there yet. Where the journal cannot be
+    /// used it goes out as ever.
     pub(crate) fn begin_new<T: Waits>(
         &self,
         account: &str,
         list: &str,
         item: T,
-        photo: Option<&ContactPhoto>,
+        along: Along<'_, T>,
         meant: Meant,
     ) -> ItemBegun<T> {
+        let Along { photo, replaces } = along;
         let told = self.told_to_wait(account, T::SUBJECT, now_ms());
         let gated = told.is_some() || item.waits_for().is_some();
         let id = item.id().to_owned();
@@ -505,6 +538,10 @@ impl Operations {
             };
             if let Some(op) = op.filter(|_| photo.is_some()) {
                 journal::keep_photo(tx, op, photo)?;
+            }
+            if let Some((op, it)) = op.zip(replaces.as_ref()) {
+                let made_for = self.account_state(tx, it.account)?;
+                replaced::keep(tx, op, it, made_for)?;
             }
             if let Some(First::Goes(flight)) = &first {
                 if let Some(mut op) = journal::get::<Change<T>>(tx, &flight.id)? {
@@ -525,6 +562,10 @@ impl Operations {
         match begun {
             Ok(Some(First::Waits(shown))) => {
                 self.list_changed();
+                // It is not shown there any more.
+                if let Some(it) = replaces {
+                    self.changed(T::SUBJECT, it.account, it.list);
+                }
                 self.wake.notify_one();
                 ItemBegun::Waits(shown)
             }
@@ -537,8 +578,9 @@ impl Operations {
         }
     }
 
-    /// The new item `sent` stands at its provider as `row`.
-    pub(crate) fn new_saved<T: Waits>(&self, sent: &ItemSent, row: &T) {
+    /// The new item `sent` stands at its provider as `row`. What comes back is the deletion
+    /// of what it takes the place of, where the caller is to send that now.
+    pub(crate) fn new_saved<T: Waits>(&self, sent: &ItemSent, row: &T) -> Option<ItemSent> {
         let now = now_ms();
         let account = sent.account.as_str();
         let done = self.db.with_immediate_tx(|tx| {
@@ -548,7 +590,7 @@ impl Operations {
                 None => None,
             };
             let Some(op) = op.filter(|op| op.state.is_open()) else {
-                return Ok(false);
+                return Ok((false, None));
             };
             let ops = journal::of_item::<Change<T>>(tx, &op.account, &op.list, &op.item)?;
             if ops.len() == 1 && op.is_sent_by(&self.holder) {
@@ -557,21 +599,33 @@ impl Operations {
                 let place = (op.account.as_str(), op.list.as_str());
                 let item = key_of(T::SUBJECT, row.id());
                 journal::name_became(tx, &op.item, place, &item, now)?;
+                let next = replaced::goes_at_once::<T>(tx, &op.id, &self.holder, now)?;
                 journal::remove(tx, &op.id)?;
-                return Ok(false);
+                let next = next.map(|next| {
+                    let mut flight = self.flight(&next.id);
+                    flight.by = SavedBy::Aperio;
+                    ItemSent {
+                        account: next.account,
+                        list: next.list,
+                        item: next.item,
+                        kept: Some(Box::new(flight)),
+                    }
+                });
+                return Ok((false, next));
             }
             // What came after it, and whoever took it for lost meanwhile, goes on once
             // the list was read.
-            arrived(tx, op, row, now).map(|()| true)
+            arrived(tx, op, row, now).map(|()| (true, None))
         });
-        match done {
-            Ok(true) => self.list_changed(),
-            Ok(false) => {}
-            Err(err) => {
-                tracing::warn!(account, %err, "a created item is looked for once more");
-            }
+        let (is_news, next) = done.unwrap_or_else(|err| {
+            tracing::warn!(account, %err, "a created item is looked for once more");
+            (false, None)
+        });
+        if is_news {
+            self.list_changed();
         }
         self.wake.notify_one();
+        next
     }
 
     /// The new item `op`, now that its container was read: it goes out, or it is seen what
@@ -678,22 +732,35 @@ impl Operations {
     }
 
     /// You delete the new item `id` of `list`: whether that was here alone, and is over.
-    pub(crate) fn drop_here<T: Waits>(&self, account: &str, list: &str, id: &str) -> bool {
+    /// What it was to take the place of goes with it (`tells`: its guests hear of that).
+    pub(crate) fn drop_here<T: Waits>(
+        &self,
+        account: &str,
+        list: &str,
+        id: &str,
+        tells: bool,
+    ) -> bool {
         if !is_own_name(id) {
             return false;
         }
         let dropped = self.db.with_immediate_tx(|tx| {
             let ops = journal::of_item::<Change<T>>(tx, account, list, id)?;
-            deleted_here(tx, &ops)
+            let place = match creation(&ops) {
+                Some(op) => replaced::place_of(tx, &op.id)?,
+                None => None,
+            };
+            Ok(deleted_here(tx, &ops, tells)?.then_some(place))
         });
-        let dropped = dropped.unwrap_or_else(|err| {
+        let dropped = dropped.unwrap_or_else(|err: DbError| {
             tracing::warn!(account, %err, "a new item could not be dropped");
-            false
+            None
         });
-        if dropped {
+        let is_over = dropped.is_some();
+        if let Some(place) = dropped {
             self.list_changed();
+            self.changed_there(T::SUBJECT, place);
         }
-        dropped
+        is_over
     }
 
     /// The picture of the new contact `id` of the book `list`, as it waits with it.
@@ -963,19 +1030,36 @@ impl Operations {
         })
     }
 
-    /// The new item `id` was created in another container instead.
-    pub(crate) fn went_elsewhere<T: Waits>(&self, account: &str, list: &str, id: &str) {
+    /// The new item `id` was created in another container instead, as the item `to` of that
+    /// (its account, its list and the id): that takes the place of what this one was to.
+    pub(crate) fn went_elsewhere<T: Waits>(
+        &self,
+        (account, list, id): (&str, &str, &str),
+        to: (&str, &str, &str),
+    ) {
         let dropped = self.db.with_immediate_tx(|tx| {
             let ops = journal::of_item::<Change<T>>(tx, account, list, id)?;
-            match creation(&ops) {
-                Some(op) => drop_new(tx, op),
-                None => Ok(()),
+            let Some(op) = creation(&ops) else {
+                return Ok(None);
+            };
+            let place = replaced::place_of(tx, &op.id)?;
+            let there = journal::of_item::<Change<T>>(tx, to.0, to.1, to.2)?;
+            // One that was turned away there meanwhile takes the place of nothing yet.
+            match creation(&there).filter(|new| new.state != OperationState::Landed) {
+                Some(new) => replaced::goes_with(tx, &op.id, &new.id)?,
+                None => {
+                    replaced::goes_on::<T>(tx, &op.id, now_ms())?;
+                }
             }
+            drop_new(tx, op)?;
+            Ok(place)
         });
-        if let Err(err) = dropped {
+        let place = dropped.unwrap_or_else(|err: DbError| {
             tracing::warn!(account, %err, "a new item that was moved is still to be created");
-        }
+            None
+        });
         self.changed(T::SUBJECT, account, list);
+        self.changed_there(T::SUBJECT, place);
     }
 }
 
@@ -989,6 +1073,7 @@ pub(super) fn arrived<T: Waits>(
 ) -> DbResult<()> {
     others_know(tx, &op, row.id())?;
     T::stands_as_told(tx, &op, row)?;
+    replaced::goes_on::<T>(tx, &op.id, now)?;
     op.stands_as = Some(row.id().to_owned());
     op.rest(OperationState::Waiting, now);
     op.queued = true;
@@ -1020,14 +1105,15 @@ fn keys_of<T: Waits>(rows: &[T]) -> Vec<String> {
 }
 
 /// You delete the item of which `ops` are the changes: whether that was here alone, and is
-/// dropped with them.
+/// dropped with them ([`drop_all_of`]).
 pub(super) fn deleted_here<T: Waits>(
     tx: &Connection,
     ops: &[Operation<Change<T>>],
+    tells: bool,
 ) -> DbResult<bool> {
     let new = creation(ops).filter(|op| op.is_here_alone());
     if let Some(op) = new {
-        drop_all_of(tx, op)?;
+        drop_all_of(tx, op, tells)?;
     }
     Ok(new.is_some())
 }

@@ -378,7 +378,7 @@ impl CacheStore {
 
     /// The event `id` as its provider has it, and as it is shown. The provider's copy of
     /// an occurrence without a row of its own is the one its series gives, with what
-    /// waits of that. `None` for one that is cut off its series.
+    /// waits of that. `None` for one that is not shown any more ([`Self::leaves_out`]).
     pub(crate) fn held_and_shown(
         &self,
         account: &str,
@@ -390,8 +390,17 @@ impl CacheStore {
             let waiting = WaitingChanges::of(&tx, account, calendar)?;
             let now = |series| Ok(waiting.laid_over_one(series));
             let row = event_row(&tx, account, calendar, id, now)?;
-            let row = row.filter(|row| !waiting.is_cut_off(&event_key(&row.id)));
+            let row = row.filter(|row| !is_left_out(&waiting, row));
             Ok(row.map(|row| (row.clone(), over(&waiting, row))))
+        })
+    }
+
+    /// Whether the event `id` is not shown any more, though its provider still has it: a
+    /// change that waits cuts it off its series, or a new event that does takes its place.
+    pub(crate) fn leaves_out(&self, account: &str, calendar: &str, id: &str) -> DbResult<bool> {
+        self.db.with_read_conn(|c| {
+            let waiting = WaitingChanges::<Event>::of(c, account, calendar)?;
+            Ok(waiting.is_left_out(&event_key(id)))
         })
     }
 
@@ -415,8 +424,8 @@ impl CacheStore {
     }
 
     /// `rows`, the provider's changed and cancelled occurrences of the series `id`, with
-    /// what waits of its occurrences: one you deleted is a cancelled one, and one you
-    /// changed is among them.
+    /// what waits of its occurrences: one you deleted is a cancelled one, and so is one
+    /// whose place a new event takes. One you changed is among them.
     pub(crate) fn shown_occurrences(
         &self,
         account: &str,
@@ -434,12 +443,15 @@ impl CacheStore {
             let Some(series) = series else {
                 return Ok(rows);
             };
-            let rows = occurrences_shown(&waiting, &waiting.laid_over_one(series), rows);
+            let series = waiting.laid_over_one(series);
+            let rows = occurrences_shown(&waiting, &series, rows);
             let skipped = |row: Event| match row.pending {
                 Some(PendingMark::Deleting) => left_empty(&row).unwrap_or(row),
                 _ => row,
             };
-            Ok(rows.into_iter().map(skipped).collect())
+            let given_up = waiting.slots_given_up(&event_key(&series.id)).into_iter();
+            let given_up = given_up.filter_map(|slot| left_empty(&occurrence_at(&series, slot)?));
+            Ok(rows.into_iter().map(skipped).chain(given_up).collect())
         })
     }
 }
@@ -451,7 +463,7 @@ fn occurrences_shown(
     series: &Event,
     rows: Vec<Event>,
 ) -> Vec<Event> {
-    let stand = rows.into_iter().filter(|row| !is_cut_off(waiting, row));
+    let stand = rows.into_iter().filter(|row| !is_left_out(waiting, row));
     let mut rows: Vec<Event> = stand.map(|row| waiting.laid_over_one(row)).collect();
     let known = rows.len();
     for (item, mark, slot) in waiting_of(waiting, series) {
@@ -468,13 +480,13 @@ fn occurrences_shown(
     rows
 }
 
-/// Whether `row` is an occurrence that what waits of its series cuts off.
-fn is_cut_off(waiting: &WaitingChanges<Event>, row: &Event) -> bool {
-    waiting.is_cut_off(&event_key(&row.id))
+/// Whether `row` is not shown any more ([`CacheStore::leaves_out`]).
+fn is_left_out(waiting: &WaitingChanges<Event>, row: &Event) -> bool {
+    waiting.is_left_out(&event_key(&row.id))
 }
 
 /// The occurrences of `series` that say something of their changes: the key of each, what
-/// it says, and its slot. Not those that are cut off.
+/// it says, and its slot. Not those that are not shown any more.
 fn waiting_of<'a>(
     waiting: &'a WaitingChanges<Event>,
     series: &Event,
@@ -482,7 +494,7 @@ fn waiting_of<'a>(
     let key = event_key(&series.id);
     let of_series = |item: &&str| series_of(item) == Some(key.as_str());
     let items = waiting.items().into_iter().filter(of_series);
-    let items = items.filter(|item| !waiting.is_cut_off(item));
+    let items = items.filter(|item| !waiting.is_left_out(item));
     let marked = items.filter_map(|item| {
         let (_, slot) = cal_core::split_override_id(item).ok()??;
         Some((item, waiting.mark(item)?, slot))
@@ -492,19 +504,22 @@ fn waiting_of<'a>(
     marked
 }
 
-/// `series` as it is shown, skipping the occurrences you deleted. What is made from it, a
-/// part of it say, must not bring one back before its deletion arrived. One you are still
-/// asked about stands. Any other event as it is.
+/// `series` as it is shown, skipping the occurrences you deleted and those whose place a new
+/// event takes. What is made from it, a part of it say, must not bring one back before its
+/// deletion arrived. One you are still asked about stands. Any other event as it is.
 fn without_deleted(waiting: &WaitingChanges<Event>, mut series: Event) -> Event {
+    if series.recurrence.is_none() {
+        return series;
+    }
     let by_day = series.all_day;
-    let deleted: Vec<_> = match &series.recurrence {
-        Some(_) => waiting_of(waiting, &series),
-        None => return series,
-    };
+    let marked = waiting_of(waiting, &series).into_iter();
+    let deleted = marked.filter(|(_, mark, _)| *mark == PendingMark::Deleting);
+    let mut skipped: Vec<_> = deleted.map(|(_, _, slot)| slot).collect();
+    skipped.extend(waiting.slots_given_up(&event_key(&series.id)));
     if let Some(repeat) = &mut series.recurrence {
-        for (_, mark, slot) in deleted {
+        for slot in skipped {
             let known = |at: &DateTime<Utc>| same_slot(*at, slot, by_day);
-            if mark == PendingMark::Deleting && !repeat.exceptions.iter().any(known) {
+            if !repeat.exceptions.iter().any(known) {
                 repeat.exceptions.push(slot);
             }
         }
@@ -532,7 +547,7 @@ fn with_mark_of_series(waiting: &WaitingChanges<Event>, event: Event) -> Event {
 }
 
 /// `event` of a calendar, its own changes laid over already, with what its series says
-/// ([`over`]). `None` for an occurrence that is cut off that.
+/// ([`over`]). `None` for an occurrence that is not shown any more.
 pub(super) fn said_by_series(
     c: &Connection,
     account: &str,
@@ -543,14 +558,14 @@ pub(super) fn said_by_series(
         return Ok(Some(event));
     }
     let waiting = WaitingChanges::of(c, account, calendar)?;
-    let event = Some(event).filter(|event| !is_cut_off(&waiting, event));
+    let event = Some(event).filter(|event| !is_left_out(&waiting, event));
     Ok(event.map(|event| with_mark_of_series(&waiting, event)))
 }
 
 /// `rows`, the events of a calendar that touch `range`, as they are shown. An event
 /// that a change that waits takes to another time is where you put it, and one whose row
 /// has left the store meanwhile stands as the change was made from it. An occurrence that
-/// a change of its series cuts off is not among them, nor does the series have it.
+/// is not shown any more is not among them, nor does the series have it.
 fn shown_among(
     c: &Connection,
     (account, calendar): (&str, &str),
@@ -562,7 +577,7 @@ fn shown_among(
     let mut shown = Vec::with_capacity(rows.len());
     for row in rows {
         let changed = elsewhere.remove(event_key(&row.id).as_str());
-        if is_cut_off(waiting, row) {
+        if is_left_out(waiting, row) {
             continue;
         }
         let row = over(waiting, row.clone());
@@ -571,7 +586,8 @@ fn shown_among(
             false => shown.extend(left_empty(&row)),
         }
     }
-    for key in elsewhere.into_iter().filter(|key| !waiting.is_cut_off(key)) {
+    let elsewhere = elsewhere.into_iter();
+    for key in elsewhere.filter(|key| !waiting.is_left_out(key)) {
         // What was new stands under the id its provider gave it.
         if let Some(created) = waiting.stands_as(key) {
             if event_row(c, account, calendar, created, Ok)?.is_some() {

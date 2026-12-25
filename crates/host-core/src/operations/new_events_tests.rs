@@ -102,7 +102,7 @@ impl Fixture {
     }
 
     /// How many events with this title the provider has.
-    fn how_many(&self, title: &str) -> usize {
+    pub(super) fn how_many(&self, title: &str) -> usize {
         let rows = self.diary.rows.lock().unwrap();
         rows.iter().filter(|row| row.title == title).count()
     }

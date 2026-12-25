@@ -658,7 +658,8 @@ you move it to another calendar or its calendar cannot hold a single change to
 the series, the same goes for its place in the series. The old occurrence then
 still stands next to the new appointment, and the list says “delete the
 occurrence of a series that is now an event of its own”. Do not save or move
-it again.
+it again. While the new appointment itself has not arrived yet, the old one is
+hidden.
 
 **For a task**, Aperio names the list the original is still in when the
 provider was busy. Delete it there yourself.

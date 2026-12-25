@@ -39,9 +39,9 @@ use crate::event_versions;
 use crate::event_write::{self, EventWriteTicket};
 use crate::invitation_mail::provider_may_cancel;
 use crate::moves::original_left;
-use crate::operations::{ItemBegun, ItemSent, Meant, Operations, Shown, Turn};
+use crate::operations::{Along, ItemBegun, ItemSent, Meant, Operations, Replaces, Shown, Turn};
 use crate::registry::{calendar_not_routable, AdapterRegistry, LOCAL_ID};
-use crate::reminders::apply_default_reminder_policy;
+use crate::reminders::{apply_default_reminder_policy, same_slot};
 use crate::rsvp;
 use crate::write_notice::WriteNotice;
 
@@ -222,10 +222,11 @@ impl<'a> EventWriteHost<'a> {
     }
 
     /// Whether changes wait that a write to the event `id` was made over: its own, for an
-    /// occurrence those of its series, and for a series those of its occurrences.
-    fn waits(&self, account: &str, calendar: &str, id: &str) -> bool {
+    /// occurrence those of its series, and for a series those of its occurrences. For one
+    /// that `keeps` the event, new events that take the place of its occurrences too.
+    fn waits(&self, account: &str, calendar: &str, id: &str, keeps: bool) -> bool {
         let operations = self.operations;
-        operations.has_waiting::<Event>(account, calendar, id)
+        operations.has_waiting::<Event>(account, calendar, id, keeps)
     }
 
     /// What the event or series `id` says about its changes that have not arrived.
@@ -346,25 +347,54 @@ impl<'a> EventWriteHost<'a> {
     /// later, it does: you may have changed the original by then because you want it.
     async fn delete_original(&self, from: (&str, &str), id: &str) -> Option<OriginalLeft> {
         let (account, calendar) = from;
-        let original = ItemRef::new(calendar, id);
-        let failed = |err: Error| {
-            tracing::warn!(account, %err, "the original of a moved event may still be there");
-            Some(original_left(calendar, &err))
-        };
         if account == LOCAL_ID {
+            let original = ItemRef::new(calendar, id);
             let deleted = self.local.delete_event(&original, false).await;
             let left = match deleted {
                 Ok(()) | Err(Error::NotFound(_)) => {
                     self.log_deleted(id);
                     None
                 }
-                Err(err) => failed(err),
+                Err(err) => still_there(from, &err),
             };
             self.notice.changed();
             return left;
         }
-        let operations = self.operations;
-        operations.item_left::<Event>(account, calendar, id);
+        self.operations.item_left::<Event>(account, calendar, id);
+        let how = Meant {
+            by: SavedBy::Aperio,
+            tells: false,
+        };
+        let begun = self.begin(account, (calendar, id), (Next::Delete, how), None, true);
+        match begun {
+            Ok(ItemBegun::Goes { sent, .. }) => self.send_deletion(from, id, &sent).await,
+            Ok(ItemBegun::Waits(_)) => {
+                self.kept(calendar);
+                Some(OriginalLeft {
+                    container: calendar.to_string(),
+                    deletion: OriginalDeletion::Waits,
+                })
+            }
+            Err(err) => still_there(from, &err),
+        }
+    }
+
+    /// Send the deletion `sent` of the original `id` of a provider's calendar, as
+    /// [`Self::delete_original`] does.
+    async fn send_deletion(
+        &self,
+        from: (&str, &str),
+        id: &str,
+        sent: &ItemSent,
+    ) -> Option<OriginalLeft> {
+        let (account, calendar) = from;
+        let original = ItemRef::new(calendar, id);
+        let left = |deletion| {
+            Some(OriginalLeft {
+                container: calendar.to_string(),
+                deletion,
+            })
+        };
         let gone = || {
             self.read_again(account, calendar);
             self.notice.changed();
@@ -374,44 +404,31 @@ impl<'a> EventWriteHost<'a> {
             gone();
             return None;
         };
-        let left = |deletion| {
-            Some(OriginalLeft {
-                container: calendar.to_string(),
-                deletion,
-            })
-        };
-        let how = Meant {
-            by: SavedBy::Aperio,
-            tells: false,
-        };
-        let begun = self.begin(account, (calendar, id), (Next::Delete, how), None, true);
-        let sent = match begun {
-            Ok(ItemBegun::Goes { sent, .. }) => sent,
-            Ok(ItemBegun::Waits(_)) => {
-                self.kept(calendar);
-                return left(OriginalDeletion::Waits);
-            }
-            Err(err) => return failed(err),
-        };
         // An occurrence nobody changed on its own is skipped by its series.
         let has_row = event_versions::cached(self.cache, account, calendar, id).is_some();
         let deleted = event_versions::remove(ext.as_ref(), &original, has_row, false);
         let err = match deleted.await {
             Ok(()) | Err(Error::NotFound(_)) => {
-                operations.item_saved::<Event>(&sent, None);
+                self.operations.item_saved::<Event>(sent, None);
                 gone();
                 return None;
             }
             Err(err) => err,
         };
-        match self.failed(from, &sent, err) {
+        match self.failed(from, sent, err) {
             Ok(shown) if shown.pending == Some(PendingMark::NotSaved) => {
                 left(OriginalDeletion::Refused)
             }
             Ok(_) => left(OriginalDeletion::Waits),
-            Err(err) => failed(err),
+            Err(err) => still_there(from, &err),
         }
     }
+}
+
+/// The original of a moved event in `calendar` could not be deleted.
+fn still_there((account, calendar): (&str, &str), err: &Error) -> Option<OriginalLeft> {
+    tracing::warn!(account, %err, "the original of a moved event may still be there");
+    Some(original_left(calendar, err))
 }
 
 /// A new event, as both shells hand it in.
@@ -439,6 +456,19 @@ pub async fn create_event(
     host: &EventWriteHost<'_>,
     create: EventCreate,
 ) -> cal_core::Result<Event> {
+    let created = create_in_place_of(host, create, None).await;
+    created.map(|(created, _)| created)
+}
+
+/// [`create_event`]; one that waits takes the place of what it `replaces` as soon as it is
+/// shown, and that is deleted once it stands. Of one that stands when this returns, the
+/// caller deletes that: with the deletion that comes along, where there is one
+/// ([`Operations::new_saved`]).
+async fn create_in_place_of(
+    host: &EventWriteHost<'_>,
+    create: EventCreate,
+    replaces: Option<Replaces<'_, Event>>,
+) -> cal_core::Result<(Event, Option<ItemSent>)> {
     let EventCreate {
         calendar_id: calendar,
         event: mut new,
@@ -463,7 +493,7 @@ pub async fn create_event(
     )?;
     apply_default_reminder_policy(&host.db.shared(), &calendar, &mut new, unset);
     let may_wait = may_wait.then_some(asked);
-    create_new(host, &account, &calendar, new, may_wait).await
+    create_new(host, (&account, &calendar), new, may_wait, replaces).await
 }
 
 /// Create `new` in `calendar`, past the guards. Where its provider cannot take it now it
@@ -471,21 +501,22 @@ pub async fn create_event(
 /// so ([`Event::pending`]). One that takes several requests (a series with changed
 /// occurrences) does not: half of it may stand after the first. `may_wait` names who asks
 /// for it: where nobody is there to be told, one that is turned away stays in the list too,
-/// and a request that asked for it before gets no second one.
+/// and a request that asked for it before gets no second one. `replaces`:
+/// [`create_in_place_of`].
 async fn create_new(
     host: &EventWriteHost<'_>,
-    account: &str,
-    calendar: &str,
+    (account, calendar): (&str, &str),
     mut new: NewEvent,
     may_wait: Option<Asked>,
-) -> cal_core::Result<Event> {
+    replaces: Option<Replaces<'_, Event>>,
+) -> cal_core::Result<(Event, Option<ItemSent>)> {
     let operations = host.operations;
     let request = may_wait.as_ref().and_then(|asked| asked.request.clone());
     let request = request.as_deref();
     if request.is_some() {
         let row = operations.new_event(calendar, new.clone(), request);
         if operations.was_asked_for(&row.id) {
-            return Ok(row);
+            return Ok((row, None));
         }
     }
     let has_provider = account != LOCAL_ID && !operations.is_device_account(account);
@@ -499,18 +530,22 @@ async fn create_new(
             host.notice.external_calendar_written(calendar);
         }
         host.notice.changed();
-        return Ok(created);
+        return Ok((created, None));
     };
     let ext = host.external(account, calendar)?;
     let tells = new.send_invitations;
     let row = operations.new_event(calendar, new.clone(), request);
     let id = row.id.clone();
-    let sent = match operations.begin_new(account, calendar, row, None, Meant { by, tells }) {
+    let along = Along {
+        photo: None,
+        replaces,
+    };
+    let sent = match operations.begin_new(account, calendar, row, along, Meant { by, tells }) {
         ItemBegun::Waits(kept) => {
             let shown = kept.0.clone();
             let it = (calendar, id.as_str());
             let now = host.waits_or_mails(account, it, kept, tells).await?;
-            return Ok(now.unwrap_or(*shown));
+            return Ok((now.unwrap_or(*shown), None));
         }
         ItemBegun::Goes { sent, .. } => sent,
     };
@@ -519,12 +554,15 @@ async fn create_new(
     match ext.create_event(calendar, new).await {
         Ok(mut created) => {
             let _ = host.cache.invalidate_after_create(account, calendar);
-            operations.new_saved(&sent, &created);
+            let next = operations.new_saved(&sent, &created);
             host.kept(calendar);
             created.was = sent.own_name();
-            Ok(created)
+            Ok((created, next))
         }
-        Err(err) => host.failed((account, calendar), &sent, err),
+        Err(err) => {
+            let shown = host.failed((account, calendar), &sent, err)?;
+            Ok((shown, None))
+        }
     }
 }
 
@@ -646,6 +684,11 @@ pub async fn update_event(host: &EventWriteHost<'_>, save: EventSave) -> cal_cor
         &mut event.color_hex,
     )?;
     if previous.is_none() && target != LOCAL_ID {
+        // One occurrence saved by itself takes nothing from its series.
+        if event.recurrence.is_some() {
+            let opened = before.as_ref().unwrap_or(&event);
+            has_all_it_shows(host, (&target, &event.calendar_id), opened, None)?;
+        }
         let save = InPlace {
             event,
             before: before.map(as_kept),
@@ -653,6 +696,16 @@ pub async fn update_event(host: &EventWriteHost<'_>, save: EventSave) -> cal_cor
             stores_colour,
         };
         return save_at_provider(host, save, &target).await;
+    }
+    if previous.is_some() && source != LOCAL_ID {
+        // It was opened without the occurrences that wait to be events of their own, so its
+        // copy has none of them: where one is turned away after that, it would be lost.
+        let operations = host.operations;
+        operations
+            .create_parts_first::<Event>(&source, &read_from, &event.id)
+            .await?;
+        let opened = before.as_ref().unwrap_or(&event);
+        has_all_it_shows(host, (&source, &read_from), opened, Some(&event))?;
     }
     // Nothing that waited goes out while the event moves.
     let (id, _turn) = host.turn_now(&source, (&read_from, &event.id)).await;
@@ -675,6 +728,56 @@ pub async fn update_event(host: &EventWriteHost<'_>, save: EventSave) -> cal_cor
         }
     }
     copy_and_delete(host, save, changed, (&previous, &source), &target).await
+}
+
+/// A conflict where the series was `opened` without an occurrence that it shows again: the
+/// event of its own that was to take its place was turned away since. Saved like that, the
+/// series would lose it. `anew` is the series as another calendar gets it, where it moves.
+fn has_all_it_shows(
+    host: &EventWriteHost<'_>,
+    (account, calendar): (&str, &str),
+    opened: &Event,
+    anew: Option<&Event>,
+) -> cal_core::Result<()> {
+    let without = opened.recurrence.iter();
+    let without: Vec<_> = without.flat_map(|repeat| &repeat.exceptions).collect();
+    if without.is_empty() {
+        return Ok(());
+    }
+    let place = (account, calendar);
+    let given_back = host
+        .operations
+        .replaced_parts::<Event>(place, &opened.id, false)?;
+    for part in given_back {
+        let Ok(Some((_, slot))) = cal_core::split_override_id(&part) else {
+            continue;
+        };
+        let is_without = |at: &&DateTime<Utc>| same_slot(**at, slot, opened.all_day);
+        if !without.iter().any(is_without) {
+            continue;
+        }
+        // Some providers name each changed occurrence there, as it has a row of its own. A
+        // series written anew names the deleted ones only.
+        let leaves_out = |event: &Event| {
+            let repeat = event.recurrence.as_ref();
+            repeat.is_some_and(|repeat| repeat.exceptions.iter().any(|at| is_without(&at)))
+        };
+        let series = cal_core::series_master_id(&part);
+        let series = host.cache.held_and_shown(account, calendar, series);
+        let is_named = |(_, shown): &(_, Event)| leaves_out(shown);
+        let is_named = series.map_err(unread)?.as_ref().is_some_and(is_named);
+        if is_named && !anew.is_some_and(leaves_out) {
+            continue;
+        }
+        let shown = host.cache.held_and_shown(account, calendar, &part);
+        // You may have deleted it since.
+        let stands = |(_, shown): &(_, Event)| shown.pending != Some(PendingMark::Deleting);
+        if shown.map_err(unread)?.as_ref().is_some_and(stands) {
+            let changed = "the series has an occurrence it was opened without";
+            return Err(Error::Conflict(changed.into()));
+        }
+    }
+    Ok(())
 }
 
 /// The event `edit` is made of, as it was opened too, moves before its provider has it:
@@ -703,12 +806,12 @@ async fn create_elsewhere(
     calendar_facts::guard_invitations(&mut new, host.local, host.registry, host.cache, calendar)?;
     // Where it fails, it waits where it was.
     let may_wait = may_wait.then(Asked::default);
-    let created = create_new(host, target, calendar, new, may_wait).await?;
+    let (created, _) = create_new(host, (target, calendar), new, may_wait, None).await?;
     // Before it goes from there, and what hangs on it with it.
     let to = (calendar, created.id.as_str());
     host.links().goes_by((previous, &event.id), to);
     host.colour_after_move(to, event.color_label.as_ref());
-    operations.went_elsewhere::<Event>(source, previous, &event.id);
+    operations.went_elsewhere::<Event>((source, previous, &event.id), (target, to.0, to.1));
     host.kept(previous);
     Ok(created)
 }
@@ -826,10 +929,10 @@ async fn save_at_provider(
         };
         return Box::pin(save_at_provider(host, save, account)).await;
     }
-    if !sent.is_kept() && host.waits(account, &calendar, &id) {
+    // A cut takes back no deletion: what is left of the series would stay.
+    let keeps = !event.truncate_tail_overrides;
+    if !sent.is_kept() && host.waits(account, &calendar, &id, keeps) {
         drop(turn);
-        // A cut takes back no deletion: what is left of the series would stay.
-        let keeps = !event.truncate_tail_overrides;
         let (shown, now) = host.send_first(account, &calendar, &id, keeps).await?;
         let is_shown = event.etag.is_some() && event.etag == shown.etag;
         match seen.or_else(|| is_shown.then(|| shown.clone())) {
@@ -842,6 +945,10 @@ async fn save_at_provider(
             None => {}
         }
         turn = host.turn(account, &id).await;
+    }
+    if !sent.is_kept() && keeps && event.recurrence.is_some() {
+        host.operations
+            .no_part_waits::<Event>((account, &calendar), &id)?;
     }
     let _turn = turn;
     // Held until the save returns, as a [`Move`]'s.
@@ -1012,7 +1119,10 @@ pub async fn delete_event(
             let ext = host.external(&account, calendar)?;
             let (named, mut turn) = host.turn_now(&account, (calendar, id)).await;
             let id = named.as_str();
-            if host.operations.drop_here::<Event>(&account, calendar, id) {
+            if host
+                .operations
+                .drop_here::<Event>(&account, calendar, id, send_cancellations)
+            {
                 host.kept(calendar);
                 return Ok(None);
             }
@@ -1045,7 +1155,7 @@ pub async fn delete_event(
                 };
             }
             let occurrence = cal_core::series_master_id(id) != id;
-            if occurrence && !sent.is_kept() && host.waits(&account, calendar, id) {
+            if occurrence && !sent.is_kept() && host.waits(&account, calendar, id, false) {
                 drop(turn);
                 match host.send_first(&account, calendar, id, false).await {
                     Ok(_) => {}
@@ -1109,7 +1219,7 @@ pub async fn settle_event(
             return Err(err);
         }
         let mut as_shown = true;
-        if host.waits(&account, calendar_id, id) {
+        if host.waits(&account, calendar_id, id, opened.is_some()) {
             let mark = host.mark(&account, calendar_id, id)?;
             if opened.is_none() && mark == Some(PendingMark::Deleting) {
                 return Ok(());
@@ -1120,6 +1230,9 @@ pub async fn settle_event(
         }
         match opened {
             Some(opened) => {
+                let place = (account.as_str(), calendar_id);
+                host.operations.no_part_waits::<Event>(place, id)?;
+                has_all_it_shows(host, place, &opened, None)?;
                 let ext = host.external(&account, calendar_id)?;
                 event_versions::is_as_opened(ext.as_ref(), host.cache, &account, &opened).await?
             }

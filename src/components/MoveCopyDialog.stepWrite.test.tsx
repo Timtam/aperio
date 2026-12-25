@@ -16,6 +16,8 @@ const { invokeMock, onFile, invalidateData, announced } = vi.hoisted(() => {
   const onFile: {
     createFails: unknown;
     createGate: Promise<void> | null;
+    /** What a copy says of what has not reached its provider yet. */
+    pending: string | null;
     updateFails: unknown;
     updateGate: Promise<void> | null;
     /** The calendar a move's original stayed in (decision 277). */
@@ -23,6 +25,7 @@ const { invokeMock, onFile, invalidateData, announced } = vi.hoisted(() => {
   } = {
     createFails: null,
     createGate: null,
+    pending: null,
     updateFails: null,
     updateGate: null,
     originalLeftIn: null,
@@ -34,7 +37,7 @@ const { invokeMock, onFile, invalidateData, announced } = vi.hoisted(() => {
       const request = (payload as { request: Record<string, unknown> }).request;
       if (onFile.createFails != null) return Promise.reject(onFile.createFails);
       if (onFile.createGate) return onFile.createGate.then(() => ({ ...request, id: 'copy-1' }));
-      return Promise.resolve({ ...request, id: 'copy-1' });
+      return Promise.resolve({ ...request, id: 'copy-1', pending: onFile.pending });
     }
     if (command === 'update_event') {
       const event = (payload as { event: Record<string, unknown> }).event;
@@ -49,6 +52,9 @@ const { invokeMock, onFile, invalidateData, announced } = vi.hoisted(() => {
     if (command === 'get_whole_series') {
       const { event } = payload as { event: unknown };
       return Promise.resolve({ series: event, rows: [] });
+    }
+    if (command === 'pending_changes') {
+      return Promise.resolve({ accounts: [], changes: [] });
     }
     return Promise.resolve([]);
   });
@@ -119,6 +125,7 @@ afterEach(() => {
   invalidateData.mockClear();
   onFile.createFails = null;
   onFile.createGate = null;
+  onFile.pending = null;
   onFile.updateFails = null;
   onFile.updateGate = null;
   onFile.originalLeftIn = null;
@@ -258,6 +265,14 @@ describe('MoveCopyDialog → a series into a calendar that creates it in steps',
       expect(invokeMock.mock.calls.filter((c) => c[0] === 'create_event')).toHaveLength(1),
     );
     expect(waiting()).toBeNull();
+  });
+
+  it('says that a copy is only on this device while no provider can take it', async () => {
+    onFile.pending = 'not_sent';
+    await copyTo(/Privat/);
+    submit();
+    await waitFor(() => expect(announced).toHaveLength(1));
+    expect(announced[0]).toMatch(/ wurde kopiert\. Auf diesem Gerät gespeichert\. /);
   });
 
   it('says a copy that may stand on screen, focused and only closed, and reads again (210)', async () => {

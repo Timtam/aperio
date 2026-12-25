@@ -411,7 +411,8 @@ export const addEventExdate = async (
 
 /** One occurrence of a series becomes an event of its own: created first, then its slot
  *  leaves the series. Resolves once the event stands; `original_left_in` says that the
- *  slot is still there (`detachedOccurrenceKeptSentence`). */
+ *  slot is still there (`detachedOccurrenceKeptSentence`), `pending` that the event waits
+ *  and its slot with it. */
 export const detachOccurrence = (detach: DetachOccurrence) =>
   invoke<CalendarEvent>('detach_occurrence', { detach });
 

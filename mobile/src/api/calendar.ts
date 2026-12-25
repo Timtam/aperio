@@ -272,7 +272,8 @@ export const addEventExdate = async (
 
 /** One occurrence of a series becomes an event of its own: created first, then its slot
  *  leaves the series. Resolves once the event stands; `original_left_in` says that the
- *  slot is still there (`detachedOccurrenceKeptSentence`). Mirrors the desktop. */
+ *  slot is still there (`detachedOccurrenceKeptSentence`), `pending` that the event waits
+ *  and its slot with it. Mirrors the desktop. */
 export const detachOccurrence = async (detach: DetachOccurrence): Promise<CalendarEvent> => {
   try {
     return JSON.parse(await CalFfi.detachOccurrenceJson(JSON.stringify(detach))) as CalendarEvent;

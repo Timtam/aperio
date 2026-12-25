@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import type { Calendar, CalendarEvent } from '../api/types';
 import { aChange, anEvent } from '../testing/pendingChanges';
@@ -62,6 +62,10 @@ beforeEach(() => {
       case 'update_event': {
         const event = args?.event as CalendarEvent;
         return Promise.resolve(args?.mayWait ? { ...event, pending: 'not_sent' } : event);
+      }
+      case 'detach_occurrence': {
+        const { event } = args?.detach as { event: { may_wait?: boolean } };
+        return Promise.resolve({ ...event, id: 'new', pending: event.may_wait ? 'not_sent' : null });
       }
       case 'delete_event':
         return Promise.resolve(args?.mayWait ? { ...anEvent(), pending: 'deleting' } : null);
@@ -187,6 +191,38 @@ describe('an event with a pending change in its editor', () => {
     expect(sent).toMatchObject({ event: { id: event.id, title: 'Kieferorthopäde' }, before: event });
     expect(sent.mayWait).toBe(true);
     expect(h.announced).toEqual([expect.stringMatching(/ Auf diesem Gerät gespeichert\. /)]);
+  });
+
+  it('lets one that becomes an event of its own wait, unless a group holds it', async () => {
+    const detaches = async (onClosed: () => void) => {
+      const title = screen.getByRole('combobox', { name: /^titel$/i });
+      fireEvent.change(title, { target: { value: 'Kieferorthopäde' } });
+      fireEvent.change(screen.getByRole('combobox', { name: /^kalender$/i }), {
+        target: { value: 'cal-2' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: /^speichern$/i }));
+      await waitFor(onClosed);
+      const sent = h.invoke.mock.calls.filter(([command]) => command === 'detach_occurrence');
+      return sent.map(([, { detach }]) => detach.event.may_wait);
+    };
+    const onClose = await open(occurrence());
+    expect(await detaches(() => expect(onClose).toHaveBeenCalledTimes(1))).toEqual([true]);
+    expect(h.announced).toEqual([expect.stringMatching(/ Auf diesem Gerät gespeichert\. /)]);
+
+    cleanup();
+    h.invoke.mockClear();
+    h.groups = [
+      {
+        id: 'g1',
+        members: [
+          { calendar_id: 'cal-1', event_id: 'event-1' },
+          { calendar_id: 'cal-2', event_id: 'other' },
+        ],
+      },
+    ];
+    await open(occurrence());
+    const { openEventGroupCarry } = DIALOG_STATE;
+    expect(await detaches(() => expect(openEventGroupCarry).toHaveBeenCalled())).toEqual([false]);
   });
 
   it('says of the deletion of one occurrence that only this one goes', async () => {
