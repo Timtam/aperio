@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 
 import type { DefaultReminder } from '@aperio/shared';
 import type { Calendar, CalendarEvent } from '../api/types';
+import { splitAsked, splitDone } from '../testing/seriesSplit';
 
 /**
  * Which of a calendar's default reminders may appear as an editable row.
@@ -54,6 +55,7 @@ const invokeMock = vi.hoisted(() =>
       const request = (payload as { request: { calendar_id: string } }).request;
       return Promise.resolve({ ...EVENT, id: 'created-1', calendar_id: request.calendar_id });
     }
+    if (command === 'split_series') return Promise.resolve(splitDone(payload, 'created-1'));
     return Promise.resolve([]);
   }),
 );
@@ -541,9 +543,9 @@ describe('EventDialog → reminders Aperio keeps for this event', () => {
     expect(privateWrites()).toEqual([]);
   });
 
-  it('leaves the series key alone when the series is split at an occurrence', async () => {
+  it('hands the private reminders over with the split of a series', async () => {
     // The head keeps every week before the split: emptying its key would
-    // silence them on every device.
+    // silence them on every device. The core stores them for the new series.
     seriesMaster.current = {
       ...EVENT,
       id: 'series-1',
@@ -557,12 +559,14 @@ describe('EventDialog → reminders Aperio keeps for this event', () => {
     await waitFor(() => expect(reminderRows()).toHaveLength(1));
 
     fireEvent.click(screen.getByRole('button', { name: /speichern|save/i }));
-    await waitFor(() => expect(privateWrites()).toHaveLength(1));
+    const splits = () => invokeMock.mock.calls.filter((call) => call[0] === 'split_series');
+    await waitFor(() => expect(splits()).toHaveLength(1));
 
-    expect(invokeMock.mock.calls.some((call) => call[0] === 'create_event')).toBe(true);
-    expect(privateWrites()).toEqual([
-      expect.objectContaining({ calendar_id: 'cal-work', event_id: 'created-1', reminders: STORED }),
-    ]);
+    const { opened, tail, private_reminders } = splitAsked(splits()[0][1]);
+    expect(opened.id).toBe('series-1');
+    expect(tail.calendar_id).toBe('cal-work');
+    expect(private_reminders).toEqual(STORED);
+    expect(privateWrites()).toEqual([]);
   });
 
   it('sends the private reminders along when one occurrence is carved out', async () => {
@@ -584,7 +588,7 @@ describe('EventDialog → reminders Aperio keeps for this event', () => {
     expect(Date.parse(detaches()[0].occurrence)).toBe(Date.parse(OCCURRENCE.start));
     // One request does it all.
     const writes = invokeMock.mock.calls.map((call) => call[0]);
-    const alone = ['settle_event', 'create_event', 'add_event_exdate', 'update_event'];
+    const alone = ['create_event', 'add_event_exdate', 'update_event'];
     expect(writes.filter((command) => alone.includes(command))).toEqual([]);
     expect(privateWrites()).toEqual([]);
   });

@@ -265,8 +265,9 @@ Rechnung — COUNT-Arithmetik, EXDATE-Übergabe an den Rest, die Zone des
 Fortsetzungs-Teils, Benachrichtigung auf BEIDEN Schreibvorgängen und das
 Löschen des Rests, wenn das Kürzen des Kopfes abgelehnt wurde (erst der Rest,
 dann das Kürzen, 136) — aus den beiden Editoren in `shared/seriesSplit.ts`
-gezogen (`planSeriesSplit` rechnet, `writeSeriesSplit` schreibt in der
-richtigen Reihenfolge und heilt). Die gelöschten Termine des Rests schreibt
+gezogen (`planSeriesSplit` rechnet); schreiben, in der richtigen Reihenfolge
+und mit dem Zurücknehmen, tut seit Stufe 8 der Schreib-Vorgänge der Kern
+(`split_series`). Die gelöschten Termine des Rests schreibt
 der Anbieter: CalDAV mit der Serie, Exchange, Google und Microsoft 365 danach
 einzeln (Google sagt sie ab, die anderen löschen sie), und nur die ab heute;
 die davor erscheinen dort wieder (202-213, 263). Sie je Mitglied zu

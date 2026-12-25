@@ -6,6 +6,7 @@ import { DEFAULT_RECURRENCE_CAPABILITIES } from '@aperio/shared';
 
 import type { Calendar, CalendarEvent } from '../api/types';
 import { Facts, coreError } from '../testing/coreErrors';
+import { splitAsked, splitDone } from '../testing/seriesSplit';
 
 /**
  * A whole series saved into another calendar is written there as a NEW
@@ -49,6 +50,9 @@ const { invokeMock, rowsFail, rowsOnFile, wholeNow, wholeGate, onUpdate } = vi.h
     if (command === 'get_event_by_id') return Promise.resolve(SERIES);
     if (command === 'create_event') {
       return Promise.resolve({ ...(payload as { request: object }).request, id: 'M:new|CK' });
+    }
+    if (command === 'split_series') {
+      return Promise.resolve(splitDone(payload, 'M:new|CK'));
     }
     if (command === 'calendar_current_user_email' || command === 'get_user_pref') {
       return Promise.resolve(null);
@@ -305,12 +309,12 @@ describe('EventDialog → a whole series saved into another calendar (224, 259)'
     fireEvent.change(picker, { target: { value: 'cal-home' } });
     save();
   }
-  const creates = () => invokeMock.mock.calls.filter((call) => call[0] === 'create_event');
+  const splits = () => invokeMock.mock.calls.filter((call) => call[0] === 'split_series');
 
   it('asks nothing about "this and all following" from the middle of the series', async () => {
     await openTail('2026-11-23T09:00:00.000Z');
-    await waitFor(() => expect(creates()).toHaveLength(1));
-    expect(creates()[0][1]).toMatchObject({ request: { calendar_id: 'cal-home' } });
+    await waitFor(() => expect(splits()).toHaveLength(1));
+    expect(splitAsked(splits()[0][1]).tail.calendar_id).toBe('cal-home');
     expect(screen.queryByRole('dialog', { name: 'Trotzdem speichern?' })).toBeNull();
   });
 
@@ -318,7 +322,7 @@ describe('EventDialog → a whole series saved into another calendar (224, 259)'
     await openTail('2026-11-02T09:00:00.000Z');
     const question = await screen.findByRole('dialog', { name: 'Trotzdem speichern?' });
     expect(question.textContent).toMatch(/Ein einzeln geänderter Termin steht in „Privat“ wieder/);
-    expect(creates()).toHaveLength(0);
+    expect(splits()).toHaveLength(0);
     expect(updatesSent()).toHaveLength(0);
   });
 

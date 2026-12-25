@@ -12,7 +12,6 @@ use cal_core::{
 use super::*;
 use crate::cache::tests::calendar;
 use crate::event_groups::{EventGroupsRepo, NewMember};
-use crate::event_reminders::EventRemindersRepo;
 use crate::meetings::MeetingsRepo;
 use crate::operations::Run;
 use crate::overrides::OverridesRepo;
@@ -35,6 +34,8 @@ struct Provider {
     lost: &'static [&'static str],
     /// And these it turns down.
     refused: &'static [&'static str],
+    /// And for these there is no connection.
+    unreached: &'static [&'static str],
     /// Whether it moves an event itself, and whether it can read it back there.
     moves: bool,
     unread: bool,
@@ -53,6 +54,9 @@ impl Provider {
         }
         if self.refused.contains(&what) {
             return Err(Error::server_refused(403, "read only"));
+        }
+        if self.unreached.contains(&what) {
+            return Err(Error::unreached("offline"));
         }
         match self.lost.contains(&what) {
             true => Err(Error::Network("connection reset".into())),
@@ -1235,3 +1239,5 @@ async fn a_local_deletion_and_a_skip_are_told() {
 
 #[path = "event_save/detach_tests.rs"]
 mod detach;
+#[path = "event_save/split_tests.rs"]
+mod split;

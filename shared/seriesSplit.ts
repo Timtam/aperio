@@ -36,8 +36,8 @@
 //
 // That reasoning lived inline in both editors, and carrying an edit to a
 // group's other copies would have made it four. It lives here now: the
-// arithmetic in `planSeriesSplit`, the order and the undo in
-// `writeSeriesSplit`. What each caller still owns is the SHAPE of the row it
+// arithmetic in `planSeriesSplit`, the order and the undo in the core
+// (`split_series`). What each caller still owns is the SHAPE of the row it
 // creates — a copy keeps its own colour, reminders and calendar, and only the
 // caller knows those.
 //
@@ -72,7 +72,6 @@
 
 import { localDateKey } from './dateKey';
 import { droppedOnDay } from './dayDrag';
-import { eventWriteLeftover, neverSent, writeNeverLanded } from './eventWriteError';
 import { formatLongDay } from './intlNames';
 import type { SeriesReach } from './generated/SeriesReach';
 import type { RecurringEventLike } from './recurrence';
@@ -1480,43 +1479,6 @@ export function pairedOccurrence<E extends SplittableEvent, R extends RecurringE
 }
 
 /**
- * The three writes a split needs, in the caller's own terms.
- *
- * Deliberately narrow: the shaping of the rows is the caller's business (a copy
- * keeps its colour, its reminders and its calendar, and only the caller knows
- * what the user just typed), while the ORDER, the notify flag and the recovery
- * are the same everywhere and belong to `writeSeriesSplit`.
- */
-export interface SeriesSplitIo<Created> {
-  /**
-   * What waits of the master arrives (`settleEvent`), and nobody else has changed it:
-   * both halves are made from it as it was opened. Otherwise nothing is written;
-   * refused at the cut, the new series would be deleted again, and its guests would
-   * hear of both.
-   */
-  settle(): Promise<unknown>;
-  /** Create the tail series with this recurrence, keeping the zone verbatim. */
-  createTail(recurrence: TailRecurrence): Promise<Created>;
-  /**
-   * Write the master back ending just before the cutoff.
-   *
-   * Must pass the notify flag on, and must ask the adapter to drop provider-side
-   * overrides in the dropped tail — a cross-client single-occurrence change
-   * synced in as its own RECURRENCE-ID row otherwise survives the truncation and
-   * ghosts against the new series.
-   */
-  truncate(headRule: string): Promise<unknown>;
-  /**
-   * Delete the tail `createTail` just made.
-   *
-   * Called only when the truncate certainly changed nothing. Must carry the
-   * SAME notify flag as `createTail`: attendees invited to the new series have
-   * to hear that it is gone again.
-   */
-  removeTail(created: Created): Promise<unknown>;
-}
-
-/**
  * The day a split cuts at, written out in `language`: the day the user sees
  * the occurrence on, for a sentence that has to name it after the dialog is
  * gone.
@@ -1526,141 +1488,4 @@ export function cutoffDay(cutoffIso: string, language: string): string {
   return Number.isNaN(at.getTime())
     ? cutoffIso
     : formatLongDay(localDateKey(at), language);
-}
-
-/**
- * A split that was written: the new series, and whether the old one certainly
- * ends before the cutoff.
- *
- * `unsure` when cutting the old one short failed in a way that may have
- * reached the provider (decision 144). The new series stands either way, so
- * the caller treats it as written — its private reminders, its colour, its
- * group — and says that the series may show twice from the cutoff, with what
- * went wrong (`failure`), instead of that it changed (decision 145).
- */
-export type SeriesSplitWritten<Created> =
-  | { tail: Created; headCut: 'done' }
-  | { tail: Created; headCut: 'unsure'; failure: unknown };
-
-/** Marks a thrown error after which the series may show twice. */
-const MAYBE_SHOWN_TWICE = Symbol.for('aperio.seriesSplit.maybeShownTwice');
-
-/** Marks a refused cut after which the new series was deleted again. */
-const TAIL_REMOVED = Symbol.for('aperio.seriesSplit.tailRemoved');
-
-/**
- * Whether this failure may have left the series showing TWICE from the cutoff.
- *
- * The ordinary failure of a split changes nothing: the tail could not be
- * created, or the truncate was refused and the tail deleted again, and the
- * caller reports an error over an untouched calendar. But when the tail could
- * not be deleted after all, it may stand next to the old series, which runs
- * through the cutoff. That is a different thing to tell the user, and
- * reporting it as "not changed" would be the opposite of true.
- */
-export function seriesMaybeShownTwice(err: unknown): boolean {
-  return (
-    typeof err === 'object' &&
-    err !== null &&
-    (err as Record<symbol, unknown>)[MAYBE_SHOWN_TWICE] === true
-  );
-}
-
-/**
- * Whether this failure left the new series standing beside the old one because
- * the provider created it and could neither complete it nor delete it again
- * (decisions 203, 210): a series created in steps whose deletions failed. A
- * case of {@link seriesMaybeShownTwice}, with its own sentence: it is the new
- * part that may stand, not a cut that may not have landed.
- */
-export function seriesTailMayStand(err: unknown): boolean {
-  return seriesMaybeShownTwice(err) && eventWriteLeftover(err) !== null;
-}
-
-/**
- * Whether this failure came after the new series was created and deleted
- * again, because cutting the old one was refused. Where the new series invited
- * its attendees, they got its cancellation too, which the sentence says (212).
- */
-export function seriesTailRemoved(err: unknown): boolean {
-  return (
-    typeof err === 'object' &&
-    err !== null &&
-    (err as Record<symbol, unknown>)[TAIL_REMOVED] === true
-  );
-}
-
-/** The failure as thrown, marked: an object carries the mark itself. */
-function markedShownTwice(err: unknown): unknown {
-  return marked(err, MAYBE_SHOWN_TWICE);
-}
-
-function marked(err: unknown, mark: symbol): unknown {
-  const carrier =
-    typeof err === 'object' && err !== null ? err : new Error(String(err));
-  (carrier as Record<symbol, unknown>)[mark] = true;
-  return carrier;
-}
-
-/**
- * Create the tail, then truncate — and delete the tail if the truncate was
- * refused.
- *
- * The failure path is the reason this is one function. Deleting the series
- * just created is an exact undo, but only when the truncate certainly changed
- * nothing (`writeNeverLanded`): after a failure that may have reached the
- * provider, deleting the tail would leave a series that ends at the cutoff,
- * every appointment from there on gone. So then both stay (decision 144), and
- * the split is returned as written, with the old series' cut `unsure`
- * (decision 145): thrown, it would invite the caller to write it again, and
- * the new series would stand twice.
- *
- * A refused truncate throws its ORIGINAL failure — it is what the caller is
- * waiting for, and a second message about a failed repair would bury it. When
- * the tail could not be deleted either, that is marked on it, so the caller
- * can say the series may show twice (`seriesMaybeShownTwice`); when it was,
- * that is marked too (`seriesTailRemoved`). Where neither the truncate nor the
- * deletion got a connection, the split is returned as written, so that what the
- * caller keeps with the new series is kept.
- *
- * A tail the provider created and could neither complete nor delete again (a
- * series created in steps, decisions 203, 210) is marked the same way and
- * nothing else is done: the old series stays uncut, and the adapter already
- * tried to delete the new one (`seriesTailMayStand`).
- */
-export async function writeSeriesSplit<Created>(
-  io: SeriesSplitIo<Created>,
-  plan: SeriesCutPlan,
-): Promise<SeriesSplitWritten<Created>> {
-  // The type already refuses a plan with no head; this refuses one that got
-  // past it. Truncating such a series writes a rule that ends before it
-  // starts — the deleted series that goes on ringing (decision 118).
-  if ((plan as SeriesSplitPlan).kind !== 'cut') {
-    throw new Error(
-      'A series with nothing before the cutoff is not split: it is written whole.',
-    );
-  }
-  await io.settle();
-  let tail: Created;
-  try {
-    tail = await io.createTail(plan.tail);
-  } catch (err) {
-    if (eventWriteLeftover(err)) throw markedShownTwice(err);
-    throw err;
-  }
-  try {
-    await io.truncate(plan.headRule);
-  } catch (err) {
-    if (!writeNeverLanded(err)) return { tail, headCut: 'unsure', failure: err };
-    try {
-      await io.removeTail(tail);
-    } catch (undo) {
-      // Without a connection neither got through, and the new series stands:
-      // it is written whole, as where the cut may have landed.
-      if (neverSent(err) && neverSent(undo)) return { tail, headCut: 'unsure', failure: err };
-      throw markedShownTwice(err);
-    }
-    throw marked(err, TAIL_REMOVED);
-  }
-  return { tail, headCut: 'done' };
 }

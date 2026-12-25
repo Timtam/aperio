@@ -49,7 +49,6 @@ import { DescriptionLinks } from './DescriptionLinks';
 import { SignatureButton } from './SignatureButton';
 import {
   createEvent as apiCreateEvent,
-  deleteEventById,
   detachOccurrence,
   eventGroupsForEvents,
   getEventById,
@@ -58,7 +57,7 @@ import {
   queryFreeBusy,
   setEventColor,
   setEventLocalReminders,
-  settleEvent,
+  splitSeries,
   updateEvent as apiUpdateEvent,
 } from '../api/client';
 import type { CalendarEvent, FreeBusy, FreeBusySlot, ImportedEvent } from '../api/types';
@@ -75,7 +74,6 @@ import {
   deletionsNotRestoredSentence,
   lastLookMissedSentence,
   eventWriteErrorMessage,
-  eventWriteFailureReason,
   exceptionsLossOf,
   exceptionsLossQuestion,
   invitationLocked,
@@ -127,8 +125,6 @@ import {
   eventWriteLeftover,
   originalKeptSentence,
   writeNeverLanded,
-  seriesTailMayStand,
-  seriesTailRemoved,
 } from '@aperio/shared';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useDialogState } from '../state/dialogStateContext';
@@ -264,7 +260,6 @@ import {
 } from '@aperio/shared';
 import {
   answeredRuleSetAt,
-  cutoffDay,
   cutRuleSetAt,
   exceptionsAtSeriesTime,
   formInstants,
@@ -288,14 +283,13 @@ import {
   ruleStartDayOf,
   seriesFromCut,
   seriesIdOf,
-  seriesMaybeShownTwice,
   seriesRuleScope,
   seriesTimesFromOccurrenceEdit,
   seriesZoneOf,
   tailSeriesFor,
   TailShiftRefusedError,
   wireInstant,
-  writeSeriesSplit,
+  splitSaid,
 } from '@aperio/shared';
 import { EventRsvp } from './EventRsvp';
 import { TitleSuggestBox } from './TitleSuggestBox';
@@ -2972,12 +2966,14 @@ export function EventDialog({
       // form mistook that for a seed that never arrived, and the removed
       // reminder went on ringing on every device.
       const privateSeedLanded =
-        privateSeed.reminders.length === 0 ||
-        landedPrivateSeedRef.current === privateSeed.reminders;
-      // Write them against whatever the appointment ended up being — a
-      // create mints an id, an occurrence override makes a new event, a
-      // series split makes a tail. The signature travels with them so the
-      // row can find its event again after the provider remints the id.
+        privateSeed.known &&
+        (privateSeed.reminders.length === 0 ||
+          landedPrivateSeedRef.current === privateSeed.reminders);
+      // Write them against whatever the appointment ended up being: a create
+      // mints an id. The signature travels with them so the row can find its
+      // event again after the provider remints the id. (An occurrence that
+      // becomes its own event and the new part of a split get theirs in the
+      // core.)
       //
       // An emptied list is still written when there WAS a row: that is the
       // record of the decision, and a peer that has not heard yet must have
@@ -2986,8 +2982,7 @@ export function EventDialog({
       // less than an error the user cannot act on.
       //
       // `oldKeyLivesOn` is for a save that leaves the event the dialog opened
-      // where it was — an occurrence carved out of its series, the tail of a
-      // split, an occurrence written into its series. Its row is that
+      // where it was: an occurrence written into its series. Its row is that
       // event's and stays; only a save of the SAME event under another key
       // clears the old one (`privateReminderWrites`).
       const savePrivate = async (
@@ -2999,9 +2994,9 @@ export function EventDialog({
         if (privateReminders.length === 0 && !hadSomethingToLose) return;
         const seriesId = seriesIdOf(saved);
         // The SIGNATURE has to describe the event the row is keyed by. A
-        // save that carved one occurrence out of a series describes that
-        // occurrence, not the series the row names — so only a save of the
-        // series itself refreshes it; otherwise whatever was stored stands.
+        // save of one occurrence describes that, not the series the row
+        // names — so only a save of the series itself refreshes it;
+        // otherwise whatever was stored stands.
         const describesTheKeyedEvent = saved.id === seriesId;
         const oldCalendar = dialogCalendarId;
         const oldEvent = event ? seriesIdOf(event) : null;
@@ -3678,7 +3673,7 @@ export function EventDialog({
             // Split the series at this occurrence: create a NEW series from
             // here carrying the edits, then truncate the original to end just
             // before it (keeping its own fields; the order is decision 136,
-            // see `writeSeriesSplit`). The new series continues the
+            // made by the core, see `splitSeries`). The new series continues the
             // original PATTERN (with the remaining COUNT) — unless the user
             // changed the rule in the form, which then is the new series' rule
             // (decision 121).
@@ -3800,140 +3795,74 @@ export function EventDialog({
               };
               // The arithmetic — the COUNT the tail keeps, the EXDATEs that
               // travel with it, the series' zone it splits on — lives in
-              // `planSeriesSplit`; the order and the undo in
-              // `writeSeriesSplit`. See shared/seriesSplit.ts for why each of
-              // those details decides whether the two halves line up.
-              // The cut as the provider saved it: deleted occurrences it brought
-              // back and that could not be deleted again ride on it (253).
-              const head: { saved?: CalendarEvent } = {};
-              // What the old part stays, and what it is made from.
-              const opened = openedWithLink(master, seriesLink);
-              const written = await wait(
+              // `planSeriesSplit`, the order and the undo in the core. See
+              // shared/seriesSplit.ts for why each of those details decides
+              // whether the two halves line up.
+              const { headRule } = plan;
+              const outcome = await wait(
                 createsInSteps(
                   calendars.find((c) => c.id === form.calendarId),
                   tailSeries.recurrence,
                 ),
-                () => writeSeriesSplit(
-                  {
-                    settle: () => settleEvent(master.id, master.calendar_id, opened),
-                    createTail: () =>
-                      apiCreateEvent(
-                        {
-                          calendar_id: form.calendarId,
-                          title: trimmedTitle,
-                          description: form.description.trim() || null,
-                          location: form.location.trim() || null,
-                          start,
-                          end,
-                          all_day: form.allDay,
-                          ...tailSeries,
-                          ...colourSent(event, form.colorLabel),
-                          reminders: remindersForWire,
-                          sound: null,
-                          attendees: form.attendees,
-                          send_invitations: sendInvitations,
-                          invites_by_file: invitesByFile,
-                          ...organizerOf(master),
-                        },
-                      ),
-                    // Notify on the truncate too (symmetric with delete-this-and-
-                    // following): on notify-flag providers attendees must be told
-                    // the original series now ends before the cutoff, or they keep
-                    // the old occurrences AND get the new tail invite.
-                    truncate: async (headRule) => {
-                      head.saved = await apiUpdateEvent(
-                        {
-                          ...opened,
-                          recurrence: { ...masterRecurrence, rrule: headRule },
-                          // The head keeps the series' guests and its way:
-                          // they hear that it ends early as that way tells
-                          // them — by the switch the editor shows, or, where
-                          // the tail went to the file and no switch shows,
-                          // as a provider tells every change (review round
-                          // 2, finding 12).
-                          send_invitations: sendsInvitationsFor(
-                            attendeeNotice({
-                              calendar: targetCal,
-                              attendees: master.attendees ?? [],
-                              original: master,
-                              byFile: master.invites_by_file === true,
-                            }),
-                            invitesByFile && master.invites_by_file !== true
-                              ? true
-                              : notifyAttendees,
-                          ),
-                          // The head keeps the series' guests, and with them
-                          // the series' way (review round 1, finding 13).
-                          invites_by_file: master.invites_by_file === true,
-                          truncate_tail_overrides: true,
-                        },
-                        master.calendar_id,
-                        { before: opened },
-                      );
+                () =>
+                  splitSeries({
+                    // What the old part stays, and what it is made from.
+                    opened: openedWithLink(master, seriesLink),
+                    head_rule: headRule,
+                    // The guests of the old part hear that it ends early as
+                    // its way tells them, or they keep the old occurrences AND
+                    // get the new invitation: by the switch the editor shows,
+                    // or, where the new part went to the file and no switch
+                    // shows, as a provider tells every change (review round 2,
+                    // finding 12).
+                    tells: sendsInvitationsFor(
+                      attendeeNotice({
+                        calendar: targetCal,
+                        attendees: master.attendees ?? [],
+                        original: master,
+                        byFile: master.invites_by_file === true,
+                      }),
+                      invitesByFile && master.invites_by_file !== true
+                        ? true
+                        : notifyAttendees,
+                    ),
+                    tail: {
+                      calendar_id: form.calendarId,
+                      title: trimmedTitle,
+                      description: form.description.trim() || null,
+                      location: form.location.trim() || null,
+                      start,
+                      end,
+                      all_day: form.allDay,
+                      ...tailSeries,
+                      ...colourSent(event, form.colorLabel),
+                      reminders: remindersForWire,
+                      sound: null,
+                      attendees: form.attendees,
+                      send_invitations: sendInvitations,
+                      invites_by_file: invitesByFile,
+                      ...organizerOf(master),
                     },
-                    // The undo of the create, told as the create was.
-                    removeTail: (tail) =>
-                      deleteEventById(tail.id, tail.calendar_id, sendInvitations),
-                  },
-                  plan,
-                ),
-              ).catch((err: unknown) => {
-                const date = cutoffDay(occIso, i18n.language);
-                // The new series was created and could neither be completed
-                // nor deleted again (decisions 203, 210): it may stand beside
-                // the old one, which runs on uncut. Said on screen, and only
-                // closed: saving again would create another.
-                const leftover = eventWriteLeftover(err);
-                if (seriesTailMayStand(err) && leftover) {
-                  const sentence = t('dialogs.event.thisAndFutureNewMayStand', {
-                    title: trimmedTitle,
-                    date,
-                  });
-                  throw new CloseOnlyNotice(
-                    leftover.invited
-                      ? `${sentence} ${t('dialogs.event.writeError.invitationsMayHaveGone')}`
-                      : sentence,
-                  );
-                }
-                // The old series was not cut, and the new one could not be
-                // deleted again: it may stand twice. That is said first, with
-                // what went wrong — and only closed, as above (210).
-                // The new one was made with its invitation.
-                if (seriesMaybeShownTwice(err)) {
-                  const sentence = t('dialogs.event.thisAndFutureMaybeTwice', {
-                    title: trimmedTitle,
-                    date,
-                    detail: eventWriteFailureReason(err, t),
-                  });
-                  throw new CloseOnlyNotice(
-                    sendInvitations
-                      ? `${sentence} ${t('dialogs.event.writeError.invitationsMayHaveGone')}`
-                      : sentence,
-                  );
-                }
-                // Cutting the old series was refused and the new one deleted
-                // again: nothing changed, but invitees it invited got its
-                // cancellation too (212).
-                if (seriesTailRemoved(err) && sendInvitations) {
-                  throw new Error(
-                    `${eventWriteErrorMessage(err, t)} ${t('dialogs.event.writeError.invitationsCancelledToo')}`,
-                  );
-                }
-                throw err;
-              });
-              const created = written.tail;
-              // The tail is a continuation of the same appointment, so it gets
-              // the private list under its new id. The head keeps its own
-              // under the series key: it still has every occurrence before
-              // the change.
-              await savePrivate(created, { oldKeyLivesOn: true });
-              if (!storesColorNatively) {
-                await setEventColor(
-                  created.id,
-                  created.calendar_id,
-                  form.colorLabel,
-                );
+                    // The new part is a continuation of the same appointment.
+                    private_reminders:
+                      privateSeedLanded || privateReminders.length > 0 ? privateReminders : null,
+                  }),
+              );
+              const said = splitSaid(
+                outcome,
+                {
+                  title: trimmedTitle,
+                  cutoffIso: occIso,
+                  invited: sendInvitations,
+                  language: i18n.language,
+                },
+                t,
+              );
+              if (said.kind === 'close') throw new CloseOnlyNotice(said.notice);
+              if (said.kind === 'failed') {
+                throw said.sentence ? new Error(said.sentence) : said.failure;
               }
+              const created = said.tail;
               // The other copies have a series each, so carrying this means
               // splitting theirs at the same point — not updating a row. A
               // tail moved onto a clock picked for it carries the clock (K5,
@@ -3965,33 +3894,12 @@ export function EventDialog({
                   onClose();
                 }
               };
-              // The new series is written even when cutting the old one short
-              // may not have reached the provider (145): then the old one may
-              // still run through the cutoff. That is said on screen, focused,
-              // and the editor goes on only once it is closed (146) — an
-              // announcement alone was never seen, and the carry dialog
-              // opening next spoke over it.
-              //
-              // Cutting the old series can make Exchange bring its deleted
-              // occurrences back too (a zone it writes again, 247); any it
-              // could not delete again are said the same way (253). And so is
-              // a new series the last look at missed.
-              const cut =
-                written.headCut === 'unsure'
-                  ? t('dialogs.event.thisAndFutureUpdatedMaybeTwice', {
-                      title: trimmedTitle,
-                      date: cutoffDay(occIso, i18n.language),
-                      detail: eventWriteFailureReason(written.failure, t),
-                    })
-                  : deletionsNotRestoredSentence(
-                      head.saved?.deletions_not_restored,
-                      trimmedTitle,
-                      i18n.language,
-                      t,
-                    );
-              const missed = lastLookMissedSentence(created, trimmedTitle, t);
-              const sentence = [cut, missed].filter(Boolean).join(' ');
-              if (sentence) {
+              // What is not certain, or came back with the cut, is said on
+              // screen, focused, and the editor goes on only once it is closed
+              // (146) — an announcement alone was never seen, and the carry
+              // dialog opening next spoke over it.
+              if (said.notice) {
+                const sentence = said.notice;
                 // Left while it saved: no dialog to put the notice in, so it
                 // is said, once, and nothing opens after the user has gone.
                 if (!shownRef.current) {
@@ -4635,6 +4543,7 @@ export function EventDialog({
       // What was STORED for this event decides whether an emptied list is a
       // decision to write or ignorance to leave alone, and which signature a
       // save that does not describe the keyed event keeps (see `savePrivate`).
+      privateSeed.known,
       privateSeed.hadRow,
       privateSeed.reminders,
       privateSeed.title,

@@ -5,10 +5,9 @@
  * signature of the event it names. `from` is the key the editor opened, when
  * that key held a row and the save made the SAME event carry another key: the
  * provider minted a new id (Exchange does on every save), or the event moved
- * to another calendar. It is `null` when the old key's event lives on — an
- * occurrence carved out of its series, the tail of a split, an occurrence
- * written into its series — because that row is the other event's, and emptying
- * it would silence every occurrence the save did not touch.
+ * to another calendar. It is `null` when the old key's event lives on (an
+ * occurrence written into its series), because that row is the other event's,
+ * and emptying it would silence every occurrence the save did not touch.
  *
  * A key the event left is retired WITHOUT a signature
  * (`EventRemindersRepo::retire` in the core): emptied, so a peer holding the

@@ -5,6 +5,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { DEFAULT_RECURRENCE_CAPABILITIES } from '@aperio/shared';
 
 import type { Calendar, CalendarEvent } from '../api/types';
+import { splitAsked, splitDone } from '../testing/seriesSplit';
 
 /**
  * Each edge's zone in the desktop editor (DESIGN-event-time-zone.md, Stufe 2:
@@ -39,6 +40,9 @@ const { invokeMock, onFile, announced, announce } = vi.hoisted(() => {
     if (command === 'create_event') {
       const request = (payload as { request: Record<string, unknown> }).request;
       return Promise.resolve({ ...request, id: 'created-1' });
+    }
+    if (command === 'split_series') {
+      return Promise.resolve(splitDone(payload, 'created-1'));
     }
     if (command === 'detach_occurrence') {
       const { event } = (payload as { detach: { event: Record<string, unknown> } }).detach;
@@ -860,16 +864,15 @@ describe('EventDialog → "Nur dieser Termin" on the occurrence\'s own row (E11,
     // new series on London from the opened Wednesday; the head keeps New
     // York and ends before it.
     save();
-    await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+    await waitFor(() => expect(calls('split_series')).toHaveLength(1));
     expect(screen.queryByRole('dialog', { name: 'Welcher Wochentag soll gelten?' })).toBeNull();
-    const tail = created();
+    const { opened, head_rule, tail } = splitAsked(calls('split_series')[0][1]);
     expect(tail.start).toBe('2026-11-25T14:00:00.000Z');
     expect(tail.tzid).toBe('Europe/London');
     expect(tail.end_tzid).toBe('Europe/London');
     expect(tail.recurrence?.rrule).toMatch(/^FREQ=WEEKLY;BYDAY=WE;UNTIL=/);
-    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
-    expect(updated().tzid).toBe('America/New_York');
-    expect(updated().recurrence?.rrule).toMatch(/UNTIL=202611/);
+    expect(opened.tzid).toBe('America/New_York');
+    expect(head_rule).toMatch(/UNTIL=202611/);
   });
 });
 

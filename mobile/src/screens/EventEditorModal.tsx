@@ -115,14 +115,12 @@ import {
   asNewSeries,
   attendeeNotice,
   type AttendeeNotice,
-  cutoffDay,
   defaultNewEventTimes,
   deletionsNotRestoredSentence,
   lastLookMissedSentence,
   describeRecurrence,
   eventPrefillFrom,
   eventWriteErrorMessage,
-  eventWriteFailureReason,
   exceptionsAtSeriesTime,
   exceptionsLossOf,
   exceptionsLossQuestion,
@@ -167,7 +165,6 @@ import {
   sendsByFile,
   seriesDayKey,
   seriesFromCut,
-  seriesMaybeShownTwice,
   SeriesNotLoadedError,
   type ShiftRefusal,
   signatureIn,
@@ -177,7 +174,7 @@ import {
   toIso,
   type WholeSeriesPlan,
   withReadExceptions,
-  writeSeriesSplit,
+  splitSaid,
 } from '@aperio/shared';
 
 import { AttendeesEditor } from '../components/AttendeesEditor';
@@ -235,13 +232,12 @@ import {
   Calendar,
   CalendarEvent,
   createEvent,
-  deleteEvent,
   detachOccurrence,
   getEventById,
   getSeriesRows,
   getWholeSeries,
   listCalendars,
-  settleEvent,
+  splitSeries,
   updateEvent,
 } from '../api/calendar';
 import { listColorLabels } from '../api/colorLabels';
@@ -291,8 +287,6 @@ import {
   movesInSteps,
   eventWriteLeftover,
   writeNeverLanded,
-  seriesTailMayStand,
-  seriesTailRemoved,
   detachedOccurrenceKeptSentence,
   leavesItsSeries,
 } from '@aperio/shared';
@@ -2261,9 +2255,8 @@ export default function EventEditorModal({
     // error the user cannot act on.
     //
     // `oldKeyLivesOn` is for a save that leaves the event the editor opened
-    // where it was — an occurrence carved out of its series, the tail of a
-    // split, an occurrence written into its series. Its row is that event's and
-    // stays; only a save of the SAME event under another key clears the old one
+    // where it was: an occurrence written into its series. Its row is that event's
+    // and stays; only a save of the SAME event under another key clears the old one
     // (`privateReminderWrites`). Mirrors the desktop EventDialog.
     const savePrivate = async (
       saved: CalendarEvent,
@@ -2274,9 +2267,9 @@ export default function EventEditorModal({
       if (privateReminders.length === 0 && !hadSomethingToLose) return;
       const seriesId = seriesIdOf(saved);
       // The SIGNATURE has to describe the event the row is keyed by. A save
-      // that carved one occurrence out of a series describes that occurrence,
-      // not the series the row names — so only a save of the series itself
-      // refreshes it; otherwise whatever was stored stands.
+      // of one occurrence describes that, not the series the row names — so
+      // only a save of the series itself refreshes it; otherwise whatever was
+      // stored stands.
       const describesTheKeyedEvent = saved.id === seriesId;
       const oldEvent = original ? seriesIdOf(original) : null;
       const writes = privateReminderWrites({
@@ -2966,9 +2959,9 @@ export default function EventEditorModal({
         // "This and all following": split the series at this occurrence. The
         // arithmetic — the COUNT the tail keeps, the EXDATEs that travel with
         // it, the series' zone it splits on — lives in `planSeriesSplit`; the
-        // order and the undo in `writeSeriesSplit`. See shared/seriesSplit.ts
-        // for why each of those details decides whether the two halves line
-        // up. An occurrence of a series without a rule never gets here: it
+        // order and the undo in the core (`splitSeries`). See
+        // shared/seriesSplit.ts for why each of those details decides whether
+        // the two halves line up. An occurrence of a series without a rule never gets here: it
         // is refused before (H15).
         // The loaded `original` IS the master (getEventById resolves the
         // series), so its start anchors the occurrence count.
@@ -3051,132 +3044,69 @@ export default function EventEditorModal({
                 )),
             ...tailZones,
           };
-          const masterRecurrence = original.recurrence;
-          // The cut as the provider saved it: deleted occurrences it brought
-          // back and that could not be deleted again ride on it (253).
-          const head: { saved?: CalendarEvent } = {};
-          // What the old part stays, and what it is made from: with the link of a
-          // meeting made here.
-          const opened = openedWithLink(original, linkedRef.current);
-          const written = await stepWriteWait(
+          const { headRule } = plan;
+          const outcome = await stepWriteWait(
             createsInSteps(
               calendars.find((c) => c.id === calId),
               tailSeries.recurrence,
             ),
-            () => writeSeriesSplit(
-              {
-                settle: () => settleEvent(original.id, original.calendar_id, opened),
-                createTail: () =>
-                  createEvent(
-                    {
-                      calendar_id: calId,
-                      title: trimmedTitle,
-                      description: description.trim() || null,
-                      location: location.trim() || null,
-                      start,
-                      end,
-                      all_day: allDay,
-                      ...tailSeries,
-                      ...colourSent(original, colorToSend),
-                      reminders: remindersForWire,
-                      sound: null,
-                      attendees,
-                      send_invitations: sendInvitations,
-                      invites_by_file: invitesByFile,
-                      ...organizerOf(original),
-                    },
-                  ),
-                // Notify on the truncate too (symmetric with
-                // delete-this-and-following): on notify-flag providers attendees
-                // must learn the original series now ends before the cutoff, else
-                // they keep the old occurrences AND receive the new tail invite.
-                truncate: async (headRule) => {
-                  head.saved = await updateEvent(
-                    {
-                      ...opened,
-                      recurrence: { ...masterRecurrence, rrule: headRule },
-                      // The head keeps the series' guests and its way: they
-                      // hear that it ends early as that way tells them (review
-                      // round 2, finding 12). Mirrors the desktop.
-                      send_invitations: sendsInvitationsFor(
-                        attendeeNotice({
-                          calendar: cal,
-                          attendees: original.attendees ?? [],
-                          original,
-                          byFile: original.invites_by_file === true,
-                        }),
-                        invitesByFile && original.invites_by_file !== true
-                          ? true
-                          : notifyAttendees,
-                      ),
-                      // The head keeps the series' guests, and with them the
-                      // series' way (review round 1, finding 13). Mirrors the desktop.
-                      invites_by_file: original.invites_by_file === true,
-                      truncate_tail_overrides: true,
-                    },
-                    original.calendar_id,
-                    { before: opened },
-                  );
+            () =>
+              splitSeries({
+                // What the old part stays, and what it is made from: with the
+                // link of a meeting made here.
+                opened: openedWithLink(original, linkedRef.current),
+                head_rule: headRule,
+                // The guests of the old part hear that it ends early as its way
+                // tells them, or they keep the old occurrences AND get the new
+                // invitation (review round 2, finding 12). Mirrors the desktop.
+                tells: sendsInvitationsFor(
+                  attendeeNotice({
+                    calendar: cal,
+                    attendees: original.attendees ?? [],
+                    original,
+                    byFile: original.invites_by_file === true,
+                  }),
+                  invitesByFile && original.invites_by_file !== true ? true : notifyAttendees,
+                ),
+                tail: {
+                  calendar_id: calId,
+                  title: trimmedTitle,
+                  description: description.trim() || null,
+                  location: location.trim() || null,
+                  start,
+                  end,
+                  all_day: allDay,
+                  ...tailSeries,
+                  ...colourSent(original, colorToSend),
+                  reminders: remindersForWire,
+                  sound: null,
+                  attendees,
+                  send_invitations: sendInvitations,
+                  invites_by_file: invitesByFile,
+                  ...organizerOf(original),
                 },
-                // The undo of the create, told as the create was.
-                removeTail: (tail) =>
-                  deleteEvent(tail.id, tail.calendar_id, sendInvitations),
-              },
-              plan,
-            ),
-          ).catch((err: unknown) => {
-            const date = cutoffDay(occurrence, i18n.language);
-            // The new series was created and could neither be completed nor
-            // deleted again (decisions 203, 210): it may stand beside the old
-            // one, which runs on uncut. Said on screen, and only closed.
-            // Mirrors the desktop.
-            const leftover = eventWriteLeftover(err);
-            if (seriesTailMayStand(err) && leftover) {
-              const sentence = t('dialogs.event.thisAndFutureNewMayStand', {
-                title: trimmedTitle,
-                date,
-              });
-              throw new CloseOnlyNotice(
-                leftover.invited
-                  ? `${sentence} ${t('dialogs.event.writeError.invitationsMayHaveGone')}`
-                  : sentence,
-              );
-            }
-            // The old series was not cut, and the new one could not be deleted
-            // again: it may stand twice. That is said first, with what went
-            // wrong — and only closed, as above (210).
-            // The new one was made with its invitation.
-            if (seriesMaybeShownTwice(err)) {
-              const sentence = t('dialogs.event.thisAndFutureMaybeTwice', {
-                title: trimmedTitle,
-                date,
-                detail: eventWriteFailureReason(err, t),
-              });
-              throw new CloseOnlyNotice(
-                sendInvitations
-                  ? `${sentence} ${t('dialogs.event.writeError.invitationsMayHaveGone')}`
-                  : sentence,
-              );
-            }
-            // Cutting the old series was refused and the new one deleted
-            // again: nothing changed, but invitees it invited got its
-            // cancellation too (212).
-            if (seriesTailRemoved(err) && sendInvitations) {
-              throw new Error(
-                `${eventWriteErrorMessage(err, t)} ${t('dialogs.event.writeError.invitationsCancelledToo')}`,
-              );
-            }
-            throw err;
-          });
-          const created = written.tail;
-          // The tail is a continuation of the same appointment, so it gets the
-          // private list under its new id. The head keeps its own under the
-          // series key: it still has every occurrence before the change. Mirrors
-          // the desktop EventDialog.
-          await savePrivate(created, { oldKeyLivesOn: true });
-          if (!colorCapable) {
-            await setEventColor(created.id, calId, colorToSend);
+                // The new part is a continuation of the same appointment.
+                private_reminders:
+                  privateSeedRef.current.landed || privateReminders.length > 0
+                    ? privateReminders
+                    : null,
+              }),
+          );
+          const said = splitSaid(
+            outcome,
+            {
+              title: trimmedTitle,
+              cutoffIso: occurrence,
+              invited: sendInvitations,
+              language: i18n.language,
+            },
+            t,
+          );
+          if (said.kind === 'close') throw new CloseOnlyNotice(said.notice);
+          if (said.kind === 'failed') {
+            throw said.sentence ? new Error(said.sentence) : said.failure;
           }
+          const created = said.tail;
           // The other copies have a series each, so carrying this means splitting
           // theirs at the same point — not updating a row. A tail moved onto a
           // clock picked for it carries the clock (K5, K8): each copy is asked
@@ -3215,30 +3145,11 @@ export default function EventEditorModal({
             }
             navigation.goBack();
           };
-          // The new series is written even when cutting the old one short may
-          // not have reached the provider (145): then the old one may still run
-          // through the cutoff. That is said on screen, focused, and the editor
-          // goes on only once it is closed (146). Cutting the old series can
-          // make Exchange bring its deleted occurrences back too (a zone it
-          // writes again, 247); any it could not delete again are said the same
-          // way (253), and so is a new series the last look at missed. Mirrors
-          // the desktop.
-          const cut =
-            written.headCut === 'unsure'
-              ? t('dialogs.event.thisAndFutureUpdatedMaybeTwice', {
-                  title: trimmedTitle,
-                  date: cutoffDay(occurrence, i18n.language),
-                  detail: eventWriteFailureReason(written.failure, t),
-                })
-              : deletionsNotRestoredSentence(
-                  head.saved?.deletions_not_restored,
-                  trimmedTitle,
-                  i18n.language,
-                  t,
-                );
-          const missed = lastLookMissedSentence(created, trimmedTitle, t);
-          const sentence = [cut, missed].filter(Boolean).join(' ');
-          if (sentence) {
+          // What is not certain, or came back with the cut, is said on screen,
+          // focused, and the editor goes on only once it is closed (146).
+          // Mirrors the desktop.
+          if (said.notice) {
+            const sentence = said.notice;
             // Left while it saved: no screen to put the notice on, so it is
             // said — once, and nothing navigates from a screen that is gone.
             if (!shown.current) {

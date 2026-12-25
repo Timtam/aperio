@@ -34,11 +34,9 @@ import {
   TailShiftRefusedError,
   cutoffDay,
   readSeriesRows,
-  seriesMaybeShownTwice,
-  seriesTailMayStand,
   createsInSteps,
   colourOf,
-  writeSeriesSplit,
+  carriedSplitDoubt,
   textFields,
   calendarZoneFacts,
   carryTargetKey,
@@ -55,13 +53,11 @@ import {
 } from '@aperio/shared';
 
 import {
-  createEvent,
-  deleteEvent,
   detachOccurrence,
   getEventById,
   getSeriesRows,
   listCalendars,
-  settleEvent,
+  splitSeries,
   updateEvent,
   type Calendar,
   type CalendarEvent,
@@ -363,9 +359,6 @@ export default function EventGroupCarryModal({
         // Only a write of the copy's whole series asks; a split's cut says the
         // sentence, as in the editor (a yes would write its new series again).
         let askable = false;
-        // Where this copy's series is split, once it is: a failure after that
-        // names the day. Mirrors the desktop.
-        let splitAt: string | null = null;
         // Whether its standalone went out: one whose answer was lost may
         // stand; and the slot it stands at, the copy's own (3.9b). Mirrors
         // the desktop.
@@ -373,10 +366,6 @@ export default function EventGroupCarryModal({
         let carvedAt: string | null = null;
         // Whether its occurrence or single went out where it stands (3.9b).
         let updateSent = false;
-        // Whether its new series went out, and whether its create answered:
-        // one whose answer was lost may stand (review round 18 of #128).
-        let tailSent = false;
-        let tailMade = false;
         try {
           const current = await getEventById(target.event_id, target.calendar_id);
           if (current == null) {
@@ -694,86 +683,68 @@ export default function EventGroupCarryModal({
                 starts_at: carried.row.start,
               });
             } else {
-              splitAt = carried.cut;
               // Its new series from the cut: what it repeats by from there,
               // its deleted occurrences carried along (decisions 152, 189),
               // and its zones, decided before anything is written. Asked for
               // field by field: the row carries the copy's own id.
               const { row } = carried;
-              const written = await stepWriteWait(
+              const { headRule } = carried.plan;
+              const outcome = await stepWriteWait(
                 createsInSteps(
                   calendars?.find((c) => c.id === target.calendar_id),
                   row.recurrence,
                 ),
-                () => writeSeriesSplit(
-                  {
-                    settle: () => settleEvent(current.id, target.calendar_id, current),
-                    createTail: async () => {
-                      tailSent = true;
-                      const made = await createEvent(
-                        {
-                          calendar_id: target.calendar_id,
-                          title: row.title,
-                          description: row.description,
-                          location: row.location,
-                          start: row.start,
-                          end: row.end,
-                          all_day: row.all_day,
-                          recurrence: row.recurrence,
-                          tzid: row.tzid,
-                          end_tzid: row.end_tzid,
-                          // The copy keeps its own: what travels is what the
-                          // appointment IS.
-                          ...colourOf(current),
-                          reminders: current.reminders,
-                          sound: null,
-                          attendees: current.attendees,
-                          send_invitations: false,
-                          ...organizerOf(current),
-                          ...inviteWayOf(current),
-                        },
-                      );
-                      tailMade = true;
-                      return made;
+                () =>
+                  splitSeries({
+                    opened: current,
+                    head_rule: headRule,
+                    // The copies are the user's own bookkeeping — the invite
+                    // went out from the anchor, and telling every copy's
+                    // attendees again would mail them twice.
+                    tells: false,
+                    tail: {
+                      calendar_id: target.calendar_id,
+                      title: row.title,
+                      description: row.description,
+                      location: row.location,
+                      start: row.start,
+                      end: row.end,
+                      all_day: row.all_day,
+                      recurrence: row.recurrence,
+                      tzid: row.tzid,
+                      end_tzid: row.end_tzid,
+                      // The copy keeps its own: what travels is what the
+                      // appointment IS.
+                      ...colourOf(current),
+                      reminders: current.reminders,
+                      sound: null,
+                      attendees: current.attendees,
+                      send_invitations: false,
+                      ...organizerOf(current),
+                      ...inviteWayOf(current),
                     },
-                    // The cut can make the provider bring deleted occurrences
-                    // back as well (a zone it writes again, 247); any it could not
-                    // delete again are said with this pass's doubts (253).
-                    truncate: async (headRule) => {
-                      const cut = await updateEvent(
-                        {
-                          ...current,
-                          recurrence: { exceptions: [], ...current.recurrence, rrule: headRule },
-                          // The copies are the user's own bookkeeping — the invite
-                          // went out from the anchor, and telling every copy's
-                          // attendees again would mail them twice.
-                          send_invitations: false,
-                          truncate_tail_overrides: true,
-                        },
-                        target.calendar_id,
-                        { before: current },
-                      );
-                      noteBack(cut, target.calendar_id);
-                    },
-                    removeTail: (tail) =>
-                      deleteEvent(tail.id, tail.calendar_id, false),
-                  },
-                  carried.plan,
-                ),
-              );
-              const tail = written.tail;
-              sayZones();
-              // Written, but the copy's old series may still run through the
-              // cut (145): the new row is real, so it counts and is grouped, and
-              // the doubt is said instead of offering to write it again.
-              if (written.headCut === 'unsure') {
-                unsure.push(
-                  t('dialogs.eventGroupCarry.unsureCut', {
-                    calendar: calendarName(target.calendar_id),
-                    date: cutoffDay(carried.cut, i18n.language),
                   }),
-                );
-              }
+              );
+              if (outcome.cut === 'taken_back') throw outcome.failure;
+              const doubt = carriedSplitDoubt(
+                outcome,
+                {
+                  calendar: calendarName(target.calendar_id),
+                  cutoffIso: carried.cut,
+                  language: i18n.language,
+                },
+                t,
+              );
+              if (doubt) unsure.push(doubt);
+              // Its new series may stand: this is said, and it is not offered
+              // again, which would write it a second time.
+              if (outcome.cut === 'tail_unsure' || outcome.cut === 'twice') continue;
+              const { tail } = outcome;
+              sayZones();
+              // The cut can make the provider bring deleted occurrences back as
+              // well (a zone it writes again, 247); any it could not delete
+              // again are said with this pass's doubts (253).
+              if (outcome.cut === 'done') noteBack(outcome.head, target.calendar_id);
               created.push({
                 calendar_id: tail.calendar_id,
                 event_id: tail.id,
@@ -967,30 +938,6 @@ export default function EventGroupCarryModal({
           // An occurrence or single whose answer was lost may have landed:
           // offered again, and counted as written if it moved (3.9b).
           if (updateSent && !writeNeverLanded(err)) lostWrites.current.add(targetKey(target));
-          // A split whose new series could not be taken back may show this copy
-          // twice from the cut. Reporting that as "not changed" would be the
-          // opposite of true, and trying again would write the new series a
-          // second time: it is said in its own words, and not offered again.
-          // Mirrors the desktop. So is a new part the provider created and
-          // could neither complete nor delete again (decisions 203, 210).
-          if (seriesTailMayStand(err) && splitAt != null) {
-            unsure.push(
-              t('dialogs.eventGroupCarry.newPartMayStand', {
-                calendar: calendarName(target.calendar_id),
-                date: cutoffDay(splitAt, i18n.language),
-              }),
-            );
-            continue;
-          }
-          if (seriesMaybeShownTwice(err) && splitAt != null) {
-            unsure.push(
-              t('dialogs.eventGroupCarry.maybeShownTwice', {
-                calendar: calendarName(target.calendar_id),
-                date: cutoffDay(splitAt, i18n.language),
-              }),
-            );
-            continue;
-          }
           if (standaloneSent && carvedAt && !writeNeverLanded(err)) {
             // Its standalone may stand, its answer lost, say: said, and not
             // offered again, which would make a second one. Mirrors the
@@ -999,18 +946,6 @@ export default function EventGroupCarryModal({
               t('dialogs.eventGroupCarry.standaloneMayStand', {
                 calendar: calendarName(target.calendar_id),
                 date: cutoffDay(carvedAt, i18n.language),
-                reason: eventWriteFailureReason(err, t),
-              }),
-            );
-            continue;
-          }
-          if (tailSent && !tailMade && splitAt != null && !writeNeverLanded(err)) {
-            // Its new series may stand, its answer lost, say: said, and not
-            // offered again, which would write it a second time.
-            unsure.push(
-              t('dialogs.eventGroupCarry.tailMayStand', {
-                calendar: calendarName(target.calendar_id),
-                date: cutoffDay(splitAt, i18n.language),
                 reason: eventWriteFailureReason(err, t),
               }),
             );

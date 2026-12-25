@@ -465,10 +465,6 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
     sendCancellations: boolean | null,
     mayWait: boolean,
   ): Promise<string | null>;
-  /** What waits of an event or series arrives now, before the first of several
-   *  writes that build on one another. `openedJson` is the series as the editor
-   *  opened it, where its parts are made from that. */
-  settleEvent(id: string, calendarId: string, openedJson: string | null): Promise<void>;
   /** Exclude ONE occurrence of a recurring event (append its RFC-3339 instant to
    *  the master's EXDATE) — the "this occurrence only" delete/edit primitive.
    *  `calendarId` routes (a calendar no account claims is local).
@@ -486,6 +482,9 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
    *  `DetachOccurrence`; resolves with the event as `CalendarEvent` JSON, whose
    *  `original_left_in` says that its slot is still in the series. */
   detachOccurrenceJson(detachJson: string): Promise<string>;
+  /** "This and all following": `splitJson` is a `SeriesSplit`; resolves with its
+   *  `SeriesSplitOutcome` as JSON. */
+  splitSeriesJson(splitJson: string): Promise<string>;
 
   // ── Sync (full desktop peer: same engine, statically-embedded adapters) ──
   /** Point this device at an account it ALREADY has, and sync through it — the

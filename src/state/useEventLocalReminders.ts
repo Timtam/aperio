@@ -26,11 +26,12 @@ export interface EventLocalRemindersBinding {
    *  save path must still write it so a peer's older list cannot win. */
   hadRow: boolean;
   /** The stored SIGNATURE, kept so a save that does not describe the keyed
-   *  event (an occurrence carved out of a series) leaves it as it was. */
+   *  event (one occurrence of a series) leaves it as it was. */
   title: string;
   startsAt: string;
-  /** True until the first read returns. */
-  loading: boolean;
+  /** Whether the list was read: until then, and where that failed, an empty one is no
+   *  answer. */
+  known: boolean;
   /** Re-read after a save, so a reopened dialog shows what was stored. */
   refresh: () => void;
 }
@@ -61,7 +62,7 @@ export function useEventLocalReminders(
   const [reminders, setReminders] = useState<Reminder[]>(NONE);
   const [hadRow, setHadRow] = useState(false);
   const [signature, setSignature] = useState(NO_SIGNATURE);
-  const [loading, setLoading] = useState(true);
+  const [known, setKnown] = useState(false);
   const [generation, setGeneration] = useState(0);
 
   const refresh = useCallback(() => setGeneration((n) => n + 1), []);
@@ -72,10 +73,10 @@ export function useEventLocalReminders(
       setReminders(NONE);
       setHadRow(false);
       setSignature(NO_SIGNATURE);
-      setLoading(false);
+      setKnown(true);
       return;
     }
-    setLoading(true);
+    setKnown(false);
     void listEventLocalReminders()
       .then((rows) => {
         if (cancelled) return;
@@ -92,6 +93,7 @@ export function useEventLocalReminders(
             ? prev
             : { title, startsAt };
         });
+        setKnown(true);
       })
       .catch(() => {
         // Backend unreachable: an empty list reads as "none of its own", and
@@ -100,9 +102,6 @@ export function useEventLocalReminders(
           setReminders(NONE);
           setHadRow(false);
         }
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
       });
     return () => {
       cancelled = true;
@@ -114,7 +113,7 @@ export function useEventLocalReminders(
     hadRow,
     title: signature.title,
     startsAt: signature.startsAt,
-    loading,
+    known,
     refresh,
   };
 }

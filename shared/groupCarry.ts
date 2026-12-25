@@ -774,7 +774,7 @@ export type FutureZoneVerdict = ZoneCarry | CopyZones;
  *   answer's whole shift, a date moved after the answer included; zero
  *   without one.
  * - `split`: create `row` as the copy's new series from the cut, and cut its
- *   old one short by `plan` (`writeSeriesSplit`).
+ *   old one short by `plan` (`splitSeries`).
  * - `none`: nothing is written. `no_occurrence`: the copy has none left at
  *   the cut (K11); `unreadable`: the cut or the copy's own times cannot be
  *   read, nor the series' times its row is placed by (the zone answers'

@@ -215,7 +215,7 @@ describe('EventGroupCarryDialog → "only this occurrence" to a copy', () => {
     const writes = invokeMock.mock.calls
       .map((call) => call[0])
       .filter((command) =>
-        /^(detach_occurrence|settle_event|create_event|add_event_exdate)$/.test(command),
+        /^(detach_occurrence|create_event|add_event_exdate)$/.test(command),
       );
     expect(writes).toEqual(['detach_occurrence']);
     expect(detach()).toMatchObject({ calendar_id: 'private', series: 'ev-b' });

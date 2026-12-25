@@ -21,8 +21,8 @@ use cal_core::event_change::{answer, is_another_to_answer, past_the_others};
 use cal_core::event_diff::{is_as_seen, laid_over_in_store};
 use cal_core::operation::{is_own_name, unique_part, Asked, Next, PendingMark, SavedBy, Subject};
 use cal_core::{
-    AttendeeStatus, CalendarFeature, ColorLabelId, Error, Event, ItemRef, Landed, NewEvent,
-    OriginalDeletion, OriginalLeft,
+    AttendeeStatus, CalendarFeature, ColorLabelId, Error, Event, EventRecurrence, ItemRef, Landed,
+    NewEvent, OriginalDeletion, OriginalLeft, Reminder,
 };
 use chrono::{DateTime, Utc};
 use plugin_core::PluginManager;
@@ -35,6 +35,7 @@ use crate::calendar_facts;
 use crate::db::DbHandle;
 use crate::event_links::EventLinks;
 use crate::event_log::EventLogWriter;
+use crate::event_reminders::EventRemindersRepo;
 use crate::event_versions;
 use crate::event_write::{self, EventWriteTicket};
 use crate::invitation_mail::provider_may_cancel;
@@ -46,8 +47,10 @@ use crate::rsvp;
 use crate::write_notice::WriteNotice;
 
 mod detach;
+mod split;
 
 pub use detach::{detach_occurrence, Detach};
+pub use split::{split_series, SeriesSplit, SeriesSplitOutcome};
 
 /// What an event's write needs from its host.
 pub struct EventWriteHost<'a> {
@@ -192,6 +195,47 @@ impl<'a> EventWriteHost<'a> {
     /// The event a save moved lies under `to` now: [`calendar_facts::colour_after_move`].
     fn colour_after_move(&self, to: (&str, &str), label: Option<&ColorLabelId>) {
         calendar_facts::colour_after_move(self.registry, self.cache, &self.db.shared(), to, label);
+    }
+
+    /// The event `id` is gone, and the colour this device kept for it.
+    fn forget_colour(&self, id: &str) {
+        calendar_facts::forget_colour(&self.db.shared(), id);
+    }
+
+    /// The event `made` of another one stands: what only this device has of that is kept
+    /// with it as well. It stands whatever becomes of this.
+    fn keep_beside(&self, made: &Event, label: Option<&ColorLabelId>, reminders: &[Reminder]) {
+        let place = (made.calendar_id.as_str(), made.id.as_str());
+        self.colour_after_move(place, label);
+        if reminders.is_empty() {
+            return;
+        }
+        let (links, starts) = (self.links(), made.start.to_rfc3339());
+        let set = links.set_reminders(place.0, place.1, reminders, &made.title, &starts);
+        if let Err(err) = set {
+            tracing::warn!(%err, "a new event is without its private reminders");
+            return;
+        }
+        // A scan since the event was created read it without them.
+        if self.account_of(place.0) != LOCAL_ID {
+            self.notice.external_calendar_written(place.0);
+        }
+        self.notice.changed();
+    }
+
+    /// The private reminders of a series, for an event made of it that nobody chose others
+    /// for: under the name it has now, or under the one it was shown by.
+    fn private_of(&self, calendar: &str, names: [&str; 2]) -> Vec<Reminder> {
+        let shared = self.db.shared();
+        let kept = |name| {
+            let row = EventRemindersRepo::new(&shared).get(calendar, name);
+            row.unwrap_or_else(|err| {
+                tracing::warn!(%err, "the private reminders of a series could not be read");
+                None
+            })
+        };
+        let row = names.into_iter().find_map(kept);
+        row.map(|row| row.reminders).unwrap_or_default()
     }
 
     /// Why nothing about the event `id` can go out: its provider does not have it yet.
@@ -705,7 +749,12 @@ pub async fn update_event(host: &EventWriteHost<'_>, save: EventSave) -> cal_cor
             .create_parts_first::<Event>(&source, &read_from, &event.id)
             .await?;
         let opened = before.as_ref().unwrap_or(&event);
-        has_all_it_shows(host, (&source, &read_from), opened, Some(&event))?;
+        has_all_it_shows(
+            host,
+            (&source, &read_from),
+            opened,
+            event.recurrence.as_ref(),
+        )?;
     }
     // Nothing that waited goes out while the event moves.
     let (id, _turn) = host.turn_now(&source, (&read_from, &event.id)).await;
@@ -732,12 +781,13 @@ pub async fn update_event(host: &EventWriteHost<'_>, save: EventSave) -> cal_cor
 
 /// A conflict where the series was `opened` without an occurrence that it shows again: the
 /// event of its own that was to take its place was turned away since. Saved like that, the
-/// series would lose it. `anew` is the series as another calendar gets it, where it moves.
+/// series would lose it. `anew` is what is made of the series: as another calendar gets it,
+/// where it moves, or what goes on after a split.
 fn has_all_it_shows(
     host: &EventWriteHost<'_>,
     (account, calendar): (&str, &str),
     opened: &Event,
-    anew: Option<&Event>,
+    anew: Option<&EventRecurrence>,
 ) -> cal_core::Result<()> {
     let without = opened.recurrence.iter();
     let without: Vec<_> = without.flat_map(|repeat| &repeat.exceptions).collect();
@@ -758,13 +808,11 @@ fn has_all_it_shows(
         }
         // Some providers name each changed occurrence there, as it has a row of its own. A
         // series written anew names the deleted ones only.
-        let leaves_out = |event: &Event| {
-            let repeat = event.recurrence.as_ref();
-            repeat.is_some_and(|repeat| repeat.exceptions.iter().any(|at| is_without(&at)))
-        };
+        let leaves_out =
+            |repeat: &EventRecurrence| repeat.exceptions.iter().any(|at| is_without(&at));
         let series = cal_core::series_master_id(&part);
         let series = host.cache.held_and_shown(account, calendar, series);
-        let is_named = |(_, shown): &(_, Event)| leaves_out(shown);
+        let is_named = |(_, shown): &(_, Event)| shown.recurrence.as_ref().is_some_and(leaves_out);
         let is_named = series.map_err(unread)?.as_ref().is_some_and(is_named);
         if is_named && !anew.is_some_and(leaves_out) {
             continue;
@@ -966,7 +1014,7 @@ async fn save_at_provider(
     // onto that.
     host.operations.item_saved(&sent, Some(&saved));
     if stores_colour {
-        calendar_facts::forget_colour(&host.db.shared(), &saved.id);
+        host.forget_colour(&saved.id);
     }
     host.links().saved(&calendar, &id, write.held_id(), &saved);
     host.read_again(account, &calendar);

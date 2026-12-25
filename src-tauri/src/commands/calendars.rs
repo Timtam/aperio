@@ -11,7 +11,9 @@ use tauri::{AppHandle, State};
 use crate::cache::{own_address, CacheStore, Lookup, SeriesRows};
 
 use host_core::builtin_adapters::local_reminder_capabilities;
-use host_core::event_save::{self, Answered, Detach, EventCreate, EventSave};
+use host_core::event_save::{
+    self, Answered, Detach, EventCreate, EventSave, SeriesSplit, SeriesSplitOutcome,
+};
 use plugin_core::{PluginManager, RecurrenceCapabilities};
 
 use super::reads::read_host;
@@ -311,20 +313,6 @@ pub async fn get_event_by_id(
     Ok(read_host(&app).event(&id, calendar_id.as_deref())?)
 }
 
-/// What waits of an event or series arrives now, before the first of several writes that
-/// build on one another (`host_core::event_save::settle_event`, the phone's
-/// `settle_event`).
-#[tauri::command]
-pub async fn settle_event(
-    app: AppHandle,
-    id: String,
-    calendar_id: String,
-    opened: Option<Event>,
-) -> CommandResult<()> {
-    let host = event_writes(&app);
-    Ok(event_save::settle_event(&host, &id, &calendar_id, opened).await?)
-}
-
 /// "Delete only this occurrence" (`host_core::event_save::skip_occurrence`, the
 /// phone's `add_event_exdate_json`). Only the organizer's cancel-this-occurrence
 /// choice passes `send_cancellations`.
@@ -348,6 +336,13 @@ pub async fn add_event_exdate(
 #[tauri::command]
 pub async fn detach_occurrence(app: AppHandle, detach: Detach) -> CommandResult<Event> {
     Ok(event_save::detach_occurrence(&event_writes(&app), detach).await?)
+}
+
+/// "This and all following": a series ends ahead of an occurrence, and a new one goes on
+/// from there (`host_core::event_save::split_series`, the phone's `split_series_json`).
+#[tauri::command]
+pub async fn split_series(app: AppHandle, split: SeriesSplit) -> CommandResult<SeriesSplitOutcome> {
+    Ok(event_save::split_series(&event_writes(&app), split).await?)
 }
 
 // ────────────────────────────────────────────────────────────────────────────

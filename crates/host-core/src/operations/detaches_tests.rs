@@ -5,7 +5,8 @@ use super::new_events::new;
 use super::occurrences::{standup, SEVENTEENTH, TENTH};
 use super::*;
 use crate::event_save::{
-    detach_occurrence, settle_event, update_event, Detach, EventCreate, EventSave,
+    detach_occurrence, settle_event, split_series, update_event, Detach, EventCreate, EventSave,
+    SeriesSplit, SeriesSplitOutcome,
 };
 
 impl Fixture {
@@ -408,10 +409,9 @@ async fn one_of_another_login_keeps_its_series() {
     assert_eq!(f.states(), [OperationState::Waiting]);
 }
 
-/// Exchange names each occurrence with a row of its own in the series: a series opened anew
-/// lacks none, though the event that was to take the place of one was turned away.
-#[tokio::test]
-async fn a_row_of_its_own_is_named_in_its_series() {
+/// Exchange names each occurrence with a row of its own in the series. The event that was
+/// to take the place of the one on the 10th was turned away.
+async fn turned_away_at_exchange() -> Fixture {
     let f = standup(true);
     f.diary.elsewhere("Standup", |series| {
         series.recurrence.as_mut().unwrap().exceptions = vec![at("10T08:00")];
@@ -421,6 +421,13 @@ async fn a_row_of_its_own_is_named_in_its_series() {
     f.answers(Answer::Fails(Error::server_refused(403, "read only")));
     f.later().await;
     assert_eq!(f.on_the_tenth().len(), 1);
+    f
+}
+
+/// A series opened anew lacks no occurrence, though it names one that is shown.
+#[tokio::test]
+async fn a_row_of_its_own_is_named_in_its_series() {
+    let f = turned_away_at_exchange().await;
     let opened = f.shown("Standup");
     let settled = settle_event(&f.host(), "Standup", CAL, opened).await;
     settled.unwrap();
@@ -437,6 +444,40 @@ async fn a_row_of_its_own_is_named_in_its_series() {
     .await
     .unwrap();
     assert_eq!(f.diary.row("Standup"), None);
+}
+
+/// The new part of such a series names the deleted occurrences only. One that names the
+/// 10th was made when it was to go: nothing is written.
+#[tokio::test]
+async fn a_new_part_without_an_occurrence_that_is_shown_is_an_older_one() {
+    let f = turned_away_at_exchange().await;
+    let read = || vec!["read Standup".to_string()];
+    for (deleted, splits) in [(vec![at("10T08:00")], false), (Vec::new(), true)] {
+        f.diary.asked();
+        let opened = f.shown("Standup").unwrap();
+        let mut tail = new("From the 10th on");
+        let mut repeat = opened.recurrence.clone().unwrap();
+        repeat.exceptions = deleted;
+        tail.recurrence = Some(repeat);
+        let split = SeriesSplit {
+            opened,
+            head_rule: "FREQ=WEEKLY;UNTIL=20260809T235959Z".into(),
+            tells: false,
+            tail: EventCreate {
+                calendar_id: CAL.into(),
+                event: tail,
+                use_calendar_defaults: false,
+                may_wait: false,
+                asked: Default::default(),
+            },
+            private_reminders: None,
+        };
+        match split_series(&f.host(), split).await {
+            Ok(SeriesSplitOutcome::Done { .. }) => assert!(splits),
+            Err(Error::Conflict(_)) => assert_eq!((splits, f.diary.asked()), (false, read())),
+            other => panic!("{other:?}"),
+        }
+    }
 }
 
 /// An occurrence is saved by itself, though its series was opened without another one that

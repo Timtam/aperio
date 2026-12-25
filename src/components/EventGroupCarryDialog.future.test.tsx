@@ -11,12 +11,16 @@ import {
   type EventGroup,
   type ExceptionsLoss,
   type FutureCopiesAsked,
+  type SeriesSplitOutcome,
   type ZoneAnswer,
   type ZoneMove,
 } from '@aperio/shared';
 
 import type { Calendar } from '../api/types';
 import { Facts, coreError } from '../testing/coreErrors';
+import { splitAsked, splitDone } from '../testing/seriesSplit';
+
+type SplitDone = ReturnType<typeof splitDone>;
 
 /**
  * Carrying "this and all following" to a copy with nothing before its cut
@@ -30,7 +34,7 @@ import { Facts, coreError } from '../testing/coreErrors';
  * pulled into it.
  */
 
-const { invokeMock, groupOfAnchor, copyOnFile, truncateFails, truncateBack, savedId, lossUnlessConsent, deleteFails, createFails, readGate, announced, rowsOnFile, otherCopy } = vi.hoisted(() => {
+const { invokeMock, groupOfAnchor, copyOnFile, updateFails, savedId, lossUnlessConsent, splitAnswer, readGate, announced, rowsOnFile, otherCopy } = vi.hoisted(() => {
   /** The copy's own provider-kept rows, as `get_series_rows` answers. */
   const rowsOnFile: { current: unknown[] } = { current: [] };
   /** What the dialog announced, in order. */
@@ -38,20 +42,19 @@ const { invokeMock, groupOfAnchor, copyOnFile, truncateFails, truncateBack, save
   const groupOfAnchor: { current: unknown[] } = { current: [] };
   /** The copy as `get_event_by_id` answers; COPY unless a test says otherwise. */
   const copyOnFile: { current: unknown } = { current: null };
-  /** What cutting a copy's series short fails with, when a test says so. */
-  const truncateFails: { current: unknown } = { current: null };
-  // Deleted occurrences the cut brought back and could not delete again.
-  const truncateBack: { current: string[] | null } = { current: null };
+  /** What writing a copy in place fails with, when a test says so. */
+  const updateFails: { current: unknown } = { current: null };
   /** The id an update comes back under, where it is a new one (Exchange
    *  folds its ChangeKey into the id). */
   const savedId: { current: string | null } = { current: null };
   /** A series write refused as one that would lose these occurrences,
    *  unless it carries the user's yes. */
   const lossUnlessConsent: { current: ExceptionsLoss | null } = { current: null };
-  /** What deleting a copy's new part fails with, when a test says so. */
-  const deleteFails: { current: unknown } = { current: null };
-  /** What creating a copy's new part fails with, when a test says so. */
-  const createFails: { current: unknown } = { current: null };
+  /** What became of a copy's split, made from its written parts; both are written unless
+   *  a test says otherwise. */
+  const splitAnswer: { current: ((done: SplitDone) => SeriesSplitOutcome) | null } = {
+    current: null,
+  };
   /** Holds the next copy's read until it opens, when a test says so. */
   const readGate: { current: Promise<void> | null } = { current: null };
   /** A third copy, in its own calendar, and what writing it fails with. */
@@ -61,9 +64,6 @@ const { invokeMock, groupOfAnchor, copyOnFile, truncateFails, truncateBack, save
     current: null,
   };
   const invokeMock = vi.fn((command: string, payload?: unknown) => {
-    if (command === 'delete_event' && deleteFails.current != null) {
-      return Promise.reject(deleteFails.current);
-    }
     if (command === 'get_event_by_id' && readGate.current) {
       const gate = readGate.current;
       readGate.current = null;
@@ -79,13 +79,12 @@ const { invokeMock, groupOfAnchor, copyOnFile, truncateFails, truncateBack, save
     if (command === 'get_series_rows') {
       return Promise.resolve({ rows: rowsOnFile.current, reach: { kind: 'complete' } });
     }
-    if (command === 'create_event') {
-      if (createFails.current != null) return Promise.reject(createFails.current);
-      const request = (payload as { request: Record<string, unknown> }).request;
-      return Promise.resolve({ ...request, id: 'ev-b-tail' });
+    if (command === 'split_series') {
+      const done = splitDone(payload, 'ev-b-tail');
+      return Promise.resolve(splitAnswer.current ? splitAnswer.current(done) : done);
     }
     if (command === 'update_event') {
-      if (truncateFails.current != null) return Promise.reject(truncateFails.current);
+      if (updateFails.current != null) return Promise.reject(updateFails.current);
       const sent = (payload as { event: Record<string, unknown> }).event;
       const event = savedId.current ? { ...sent, id: savedId.current } : sent;
       if (otherCopy.current && event.calendar_id === otherCopy.current.event.calendar_id) {
@@ -96,9 +95,7 @@ const { invokeMock, groupOfAnchor, copyOnFile, truncateFails, truncateBack, save
           coreError(Facts.exceptionsWouldBeLost(lossUnlessConsent.current)),
         );
       }
-      return Promise.resolve(
-        truncateBack.current ? { ...event, deletions_not_restored: truncateBack.current } : event,
-      );
+      return Promise.resolve(event);
     }
     if (command === 'event_groups_for_events') {
       return Promise.resolve(groupOfAnchor.current);
@@ -108,7 +105,7 @@ const { invokeMock, groupOfAnchor, copyOnFile, truncateFails, truncateBack, save
     }
     return Promise.resolve(null);
   });
-  return { invokeMock, groupOfAnchor, copyOnFile, truncateFails, truncateBack, savedId, lossUnlessConsent, deleteFails, createFails, readGate, announced, rowsOnFile, otherCopy };
+  return { invokeMock, groupOfAnchor, copyOnFile, updateFails, savedId, lossUnlessConsent, splitAnswer, readGate, announced, rowsOnFile, otherCopy };
 });
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 vi.mock('@tauri-apps/api/event', () => ({
@@ -189,6 +186,8 @@ const ANCHOR = { calendar_id: 'work', event_id: 'ev-a' };
 const SUCCESSOR = { ...ANCHOR, title: 'Wochenplanung', starts_at: MOVED.start };
 
 const calls = (command: string) => invokeMock.mock.calls.filter((call) => call[0] === command);
+/** The split asked for a copy. */
+const split = () => splitAsked(calls('split_series')[0][1]);
 
 /**
  * The day `iso` is on by this machine's clock, as the dialog names it in
@@ -205,12 +204,10 @@ afterEach(() => {
   invokeMock.mockClear();
   groupOfAnchor.current = [];
   copyOnFile.current = null;
-  truncateFails.current = null;
-  truncateBack.current = null;
+  updateFails.current = null;
   savedId.current = null;
   lossUnlessConsent.current = null;
-  deleteFails.current = null;
-  createFails.current = null;
+  splitAnswer.current = null;
   readGate.current = null;
   announced.length = 0;
   rowsOnFile.current = [];
@@ -241,7 +238,7 @@ describe('EventGroupCarryDialog → "this and all following" to a copy with no h
     groupOfAnchor.current = [GROUP];
     await carry();
 
-    expect(calls('create_event')).toHaveLength(0);
+    expect(calls('split_series')).toHaveLength(0);
     const sent = (calls('update_event')[0][1] as { event: typeof COPY & { send_invitations: boolean } })
       .event;
     expect(sent.id).toBe('ev-b');
@@ -295,7 +292,7 @@ describe('EventGroupCarryDialog → "this and all following" to a copy with no h
     };
     await carry();
 
-    expect(calls('create_event')).toHaveLength(0);
+    expect(calls('split_series')).toHaveLength(0);
     const sent = (calls('update_event')[0][1] as { event: typeof COPY }).event;
     expect(sent.id).toBe('ev-b');
     expect(sent.start).toBe('2026-08-24T09:00:00.000Z');
@@ -336,9 +333,9 @@ describe('EventGroupCarryDialog → a copy whose split fails half way', () => {
     end: '2026-08-10T09:00:00.000Z',
   };
 
-  async function carryWhileTheCutFailsWith(failure: unknown) {
+  async function carrySplitAnswered(answer: (done: SplitDone) => SeriesSplitOutcome) {
     copyOnFile.current = SPLIT_COPY;
-    truncateFails.current = failure;
+    splitAnswer.current = answer;
     const { EventGroupCarryDialog } = await import('./EventGroupCarryDialog');
     render(
       <EventGroupCarryDialog
@@ -355,14 +352,12 @@ describe('EventGroupCarryDialog → a copy whose split fails half way', () => {
     );
     fireEvent.click(await screen.findByRole('button', { name: /mitziehen|carry over/i }));
   }
+  const lost = Facts.plain('network', 'connection reset');
 
   it('says, not asks, when cutting the copy short would drop its occurrences (251)', async () => {
-    // A yes would write the new part a second time: the cut is refused with
-    // the sentence, the new part is taken back, and nothing is asked.
-    await carryWhileTheCutFailsWith(
-      coreError(Facts.exceptionsWouldBeLost({ rewrite: 'zone', changed: 1, deleted: 0 })),
-    );
-    await waitFor(() => expect(calls('delete_event')).toHaveLength(1));
+    // The new part is taken back again: a yes would have to write it a second time.
+    const failure = Facts.exceptionsWouldBeLost({ rewrite: 'zone', changed: 1, deleted: 0 });
+    await carrySplitAnswered(() => ({ cut: 'taken_back', failure }));
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toMatch(/eine andere Zeitzone/);
     expect(alert.textContent).not.toMatch(/exceptions-would-be-lost/);
@@ -370,39 +365,29 @@ describe('EventGroupCarryDialog → a copy whose split fails half way', () => {
     expect(screen.getByText(/Nicht geändert: Privat|Not changed: Privat/)).toBeTruthy();
   });
 
-  it('creates the new part first, then cuts the copy short (136)', async () => {
+  it('asks for both parts at once, from the copy it read (136)', async () => {
     copyOnFile.current = SPLIT_COPY;
     await carry();
-
-    const order = invokeMock.mock.calls
-      .map((call) => call[0])
-      .filter((command) => /^(settle|create|update)_event$/.test(command));
-    expect(order).toEqual(['settle_event', 'create_event', 'update_event']);
-    expect(calls('settle_event')[0][1]).toMatchObject({ opened: SPLIT_COPY });
-    // Settled, it has another version: the cut says from which copy it was made.
-    expect(calls('update_event')[0][1]).toMatchObject({ before: SPLIT_COPY });
+    expect(calls('split_series')).toHaveLength(1);
+    expect(split().opened).toEqual(SPLIT_COPY);
+    expect(calls('create_event')).toHaveLength(0);
+    expect(calls('update_event')).toHaveLength(0);
   });
 
-  it('deletes the new part again when cutting the copy short was refused', async () => {
-    await carryWhileTheCutFailsWith({ code: 'conflict', message: 'etag mismatch' });
-    await waitFor(() => expect(calls('delete_event')).toHaveLength(1));
-
-    expect(calls('delete_event')[0][1]).toEqual({
-      id: 'ev-b-tail',
-      calendarId: 'private',
-      // The copies' writes tell nobody; neither does their undo.
-      sendCancellations: false,
-    });
+  it('counts a copy whose new part was taken back as not changed', async () => {
+    const failure = Facts.plain('conflict', 'etag mismatch');
+    await carrySplitAnswered(() => ({ cut: 'taken_back', failure }));
+    expect(await screen.findByText(/Nicht geändert: Privat|Not changed: Privat/)).toBeTruthy();
     expect(screen.queryByText(/möglicherweise doppelt|may now show twice/)).toBeNull();
+    expect(calls('group_events')).toHaveLength(0);
   });
 
   it('counts a copy written when its cut may have landed, and names its calendar and day (144, 145)', async () => {
-    await carryWhileTheCutFailsWith({ code: 'network', message: 'connection reset' });
+    await carrySplitAnswered(({ tail }) => ({ cut: 'unsure', tail, failure: lost }));
     const said = await screen.findByText(/möglicherweise doppelt|may show twice/);
 
     expect(said.textContent).toMatch(/Privat/);
     expect(said.textContent).toMatch(augustDay(CUT));
-    expect(calls('delete_event')).toHaveLength(0);
     // Written: its new part joins the new group, and nothing offers to write
     // it again — that would put the new series there twice.
     await waitFor(() => expect(calls('group_events')).toHaveLength(1));
@@ -421,47 +406,43 @@ describe('EventGroupCarryDialog → a copy whose split fails half way', () => {
   });
 
   it("names a copy's deleted occurrences its cut brought back and could not delete again (253)", async () => {
-    copyOnFile.current = SPLIT_COPY;
     const back = '2026-08-17T08:00:00Z';
-    truncateBack.current = [back];
-    await carry();
+    await carrySplitAnswered(({ head, tail }) => ({
+      cut: 'done',
+      head: { ...head, deletions_not_restored: [back] },
+      tail,
+    }));
     const said = await screen.findByText(/zurückgebracht|brought back/);
     expect(said.textContent).toMatch(/Privat/);
     expect(said.textContent).toMatch(augustDay(back));
   });
 
   it('does not offer a copy again whose new part could not be deleted', async () => {
-    deleteFails.current = { code: 'network', message: 'connection reset' };
-    await carryWhileTheCutFailsWith({ code: 'conflict', message: 'etag mismatch' });
+    await carrySplitAnswered(() => ({ cut: 'twice', failure: lost }));
     const said = await screen.findByText(/möglicherweise doppelt|may now show twice/);
 
     expect(said.textContent).toMatch(/Privat/);
-    expect(calls('delete_event')).toHaveLength(1);
     expect(screen.queryByRole('button', { name: /erneut|again/i })).toBeNull();
   });
 
-  it('does not offer a copy again whose new part may stand, and cuts nothing (203, 210)', async () => {
+  it('does not offer a copy again whose new part may stand (203, 210)', async () => {
     // Created in steps, its deletions failed, and it could not be deleted
     // again: the copy's old series runs on uncut.
-    createFails.current = coreError(Facts.createdMayStand('no-occurrence'));
-    await carryWhileTheCutFailsWith(null);
+    const failure = Facts.createdMayStand('no-occurrence');
+    await carrySplitAnswered(() => ({ cut: 'tail_unsure', failure }));
     const said = await screen.findByText(/neuer Teil ließ sich weder|new part could neither/);
 
     expect(said.textContent).toMatch(/Privat/);
-    expect(calls('update_event')).toHaveLength(0);
-    expect(calls('delete_event')).toHaveLength(0);
     expect(screen.queryByRole('button', { name: /erneut|again/i })).toBeNull();
   });
 
-  it('does not offer a copy again whose new part lost its answer, and cuts nothing', async () => {
+  it('does not offer a copy again whose new part lost its answer', async () => {
     // Review round 18 of #128: "not changed", and trying again wrote the new
     // series a second time.
-    createFails.current = { code: 'network', message: 'connection reset' };
-    await carryWhileTheCutFailsWith(null);
+    await carrySplitAnswered(() => ({ cut: 'tail_unsure', failure: lost }));
     const said = await screen.findByText(/Ob ihr neuer Teil angelegt wurde|whether its new part was created/);
 
     expect(said.textContent).toMatch(/Privat/);
-    expect(calls('update_event')).toHaveLength(0);
     expect(screen.queryByText(/Nicht geändert|Not changed/)).toBeNull();
     expect(screen.queryByRole('button', { name: /erneut|again/i })).toBeNull();
   });
@@ -491,10 +472,8 @@ describe('EventGroupCarryDialog → where a copy with rows of its own is cut (14
     ];
     await carry();
 
-    const tail = (calls('create_event')[0][1] as { request: { start: string } }).request;
-    expect(tail.start).toBe('2026-08-31T09:00:00.000Z');
-    const head = (calls('update_event')[0][1] as { event: typeof COPY }).event;
-    expect(head.recurrence.rrule).toContain('UNTIL=20260831T075959Z');
+    expect(split().tail.start).toBe('2026-08-31T09:00:00.000Z');
+    expect(split().head_rule).toContain('UNTIL=20260831T075959Z');
     // Read once, before the anchor: one read serves both.
     expect(calls('get_series_rows')).toHaveLength(1);
   });
@@ -539,15 +518,11 @@ describe('EventGroupCarryDialog → a copy whose rule names its days (189, 193)'
       },
       tzid: null,
     });
-    await waitFor(() => expect(calls('create_event')).toHaveLength(1));
-    const tail = (
-      calls('create_event')[0][1] as {
-        request: { start: string; recurrence: { rrule: string; exceptions: string[] } };
-      }
-    ).request;
+    await waitFor(() => expect(calls('split_series')).toHaveLength(1));
+    const { tail } = split();
     expect(tail.start).toBe('2026-08-25T08:00:00.000Z');
-    expect(tail.recurrence.rrule).toBe('FREQ=WEEKLY;BYDAY=TU');
-    expect(tail.recurrence.exceptions).toEqual(['2026-09-08T08:00:00.000Z']);
+    expect(tail.recurrence?.rrule).toBe('FREQ=WEEKLY;BYDAY=TU');
+    expect(tail.recurrence?.exceptions).toEqual(['2026-09-08T08:00:00.000Z']);
   });
 
   it('says a copy whose rule cannot move, and writes nothing for it', async () => {
@@ -564,7 +539,7 @@ describe('EventGroupCarryDialog → a copy whose rule names its days (189, 193)'
         /Die Kopie in Privat bleibt, wie sie ist, denn ihre Wiederholung kann nicht mit dem neuen Datum oder der neuen Uhrzeit wandern|The copy in Privat stays as it is, because its repeat cannot move with the new date or time/,
       ),
     ).toBeTruthy();
-    expect(calls('create_event')).toHaveLength(0);
+    expect(calls('split_series')).toHaveLength(0);
     expect(calls('update_event')).toHaveLength(0);
     // Named once, never offered again: a retry would meet the same rule
     // (3.9d), and it is not among the ones not changed, nor the ones written,
@@ -623,7 +598,7 @@ describe('EventGroupCarryDialog → "this and all following" through the core (3
     await carryTail(ON_BERLIN, END_LONDON);
     fireEvent.click(await carryButton());
     await waitFor(() => expect(calls('group_events')).toHaveLength(1));
-    const request = (calls('create_event')[0][1] as { request: Record<string, unknown> }).request;
+    const request = split().tail;
     expect(request).toMatchObject({
       start: CUT,
       tzid: BERLIN,
@@ -636,8 +611,7 @@ describe('EventGroupCarryDialog → "this and all following" through the core (3
     // Never the copy's own id: the new part is a row of its own.
     expect(request).not.toHaveProperty('id');
     // The head keeps its zones; only its rule is cut short.
-    const head = (calls('update_event')[0][1] as { event: Record<string, unknown> }).event;
-    expect(head).toMatchObject({ id: 'ev-b', tzid: BERLIN, end_tzid: BERLIN, truncate_tail_overrides: true });
+    expect(split().opened).toMatchObject({ id: 'ev-b', tzid: BERLIN, end_tzid: BERLIN });
   });
 
   it("keeps a series copy's own zones where the tail stopped repeating, as the offer named it (K4)", async () => {
@@ -657,7 +631,7 @@ describe('EventGroupCarryDialog → "this and all following" through the core (3
     fireEvent.click(await carryButton());
     await waitFor(() => expect(calls('group_events')).toHaveLength(1));
     // ...and cut on its own zones: the end's zone was the tail's, a single's.
-    const request = (calls('create_event')[0][1] as { request: Record<string, unknown> }).request;
+    const request = split().tail;
     expect(request).toMatchObject({ start: CUT, tzid: BERLIN, end_tzid: BERLIN });
   });
 
@@ -680,7 +654,7 @@ describe('EventGroupCarryDialog → "this and all following" through the core (3
     await carryTail(ON_BERLIN, END_LONDON);
     fireEvent.click(await carryButton());
     await waitFor(() => expect(calls('group_events')).toHaveLength(1));
-    expect(calls('create_event')).toHaveLength(0);
+    expect(calls('split_series')).toHaveLength(0);
     const sent = (calls('update_event')[0][1] as { event: Record<string, unknown> }).event;
     expect(sent).toMatchObject({ id: 'ev-b', tzid: BERLIN, end_tzid: LONDON, send_invitations: false });
     expect(sent).not.toHaveProperty('occurrence_shift_minutes');
@@ -702,7 +676,7 @@ describe('EventGroupCarryDialog → "this and all following" through the core (3
     ).toBeTruthy();
     fireEvent.click(await carryButton());
     await waitFor(() => expect(calls('group_events')).toHaveLength(1));
-    expect(calls('create_event')).toHaveLength(0);
+    expect(calls('split_series')).toHaveLength(0);
     const sent = (calls('update_event')[0][1] as { event: Record<string, unknown> }).event;
     expect(sent).toMatchObject({
       id: 'ev-b',
@@ -753,9 +727,9 @@ describe('EventGroupCarryDialog → "this and all following" through the core (3
       );
       fireEvent.click(await carryButton());
       await waitFor(() => expect(calls('group_events')).toHaveLength(1));
-      const request = (calls('create_event')[0][1] as { request: Record<string, unknown> }).request;
+      const request = split().tail;
       expect(request).toMatchObject({ title: 'Wochenplanung kurz', all_day: true });
-      expect(Date.parse(request.start as string)).toBe(Date.parse(day));
+      expect(Date.parse(request.start)).toBe(Date.parse(day));
       // Said with its reason: it got the texts, not the zone.
       expect(
         await screen.findByText(
@@ -783,7 +757,7 @@ describe('EventGroupCarryDialog → "this and all following" through the core (3
     // No copy can take it: the dialog can only close.
     expect(screen.queryByRole('button', { name: /^(Mitziehen|Carry over)$/ })).toBeNull();
     expect(calls('update_event')).toHaveLength(0);
-    expect(calls('create_event')).toHaveLength(0);
+    expect(calls('split_series')).toHaveLength(0);
   });
 
   it('names a copy that has nothing left from the cut only when written once, never to retry (K11)', async () => {
@@ -798,7 +772,7 @@ describe('EventGroupCarryDialog → "this and all following" through the core (3
     expect(retryButton()).toBeNull();
     expect(screen.queryByText(/Nicht geändert: Privat|Not changed: Privat/)).toBeNull();
     expect(calls('update_event')).toHaveLength(0);
-    expect(calls('create_event')).toHaveLength(0);
+    expect(calls('split_series')).toHaveLength(0);
     // Not counted as written either.
     await waitFor(() => expect(announced).toHaveLength(1));
     expect(announced[0]).not.toMatch(/Eine Kopie aktualisiert|One copy updated/);
@@ -823,12 +797,12 @@ describe('EventGroupCarryDialog → "this and all following" through the core (3
     const single = { ...COPY, recurrence: null, tzid: BERLIN, end_tzid: BERLIN };
     const earlier = { ...ON_BERLIN, start: '2026-08-24T06:00:00.000Z', end: '2026-08-24T07:00:00.000Z' };
     copyOnFile.current = single;
-    truncateFails.current = { code: 'network', message: 'connection reset' };
+    updateFails.current = { code: 'network', message: 'connection reset' };
     await carryTail(ON_BERLIN, earlier);
     fireEvent.click(await carryButton());
     const retry = await screen.findByRole('button', { name: /Rest erneut versuchen|Try the rest again/ });
     // Its write went out: the retry finds it moved, before the cut.
-    truncateFails.current = null;
+    updateFails.current = null;
     copyOnFile.current = { ...single, start: earlier.start, end: earlier.end };
     fireEvent.click(retry);
     await waitFor(() =>
@@ -858,7 +832,7 @@ describe('EventGroupCarryDialog → "this and all following" through the core (3
     };
     const earlier = { ...ON_BERLIN, start: '2026-08-24T06:00:00.000Z', end: '2026-08-24T07:00:00.000Z' };
     copyOnFile.current = whole;
-    truncateFails.current = { code: 'network', message: 'connection reset' };
+    updateFails.current = { code: 'network', message: 'connection reset' };
     await carryTail(ON_BERLIN, earlier);
     fireEvent.click(await carryButton());
     const retry = await screen.findByRole('button', { name: /Rest erneut versuchen|Try the rest again/ });
@@ -870,7 +844,7 @@ describe('EventGroupCarryDialog → "this and all following" through the core (3
     expect(lost.start).toBe(earlier.start);
     expect(lost.recurrence?.rrule).toMatch(/COUNT=1/);
     // The retry finds it moved, before the cut.
-    truncateFails.current = null;
+    updateFails.current = null;
     copyOnFile.current = { ...whole, start: earlier.start, end: earlier.end };
     fireEvent.click(retry);
     await waitFor(() =>
@@ -1040,7 +1014,7 @@ describe('EventGroupCarryDialog → a copy whose series would lose occurrences (
     // A guard: the adapter does not refuse a write that carries the consent
     // (decision 246), but should one be refused anyway, the dialog says the
     // sentence instead of asking again in a loop.
-    truncateFails.current = coreError(
+    updateFails.current = coreError(
       Facts.exceptionsWouldBeLost({ rewrite: 'slot', changed: 2, deleted: 0 }),
     );
     fireEvent.click(within(question).getByRole('button', { name: /trotzdem übertragen|carry over anyway/i }));
@@ -1212,7 +1186,7 @@ describe('EventGroupCarryDialog → a zone picked for "this and all following" (
     expect(message.textContent).toMatch(/Zeitzone: New York|time zone: New York/);
     fireEvent.click(await carryButton());
     await waitFor(() => expect(calls('group_events')).toHaveLength(1));
-    const request = (calls('create_event')[0][1] as { request: Record<string, unknown> }).request;
+    const request = split().tail;
     expect(request).toMatchObject({
       title: 'Wochenplanung kurz',
       start: CUT,
@@ -1223,8 +1197,7 @@ describe('EventGroupCarryDialog → a zone picked for "this and all following" (
     });
     expect(request).not.toHaveProperty('id');
     // The head keeps its clock; only its rule is cut short.
-    const head = (calls('update_event')[0][1] as { event: Record<string, unknown> }).event;
-    expect(head).toMatchObject({ id: 'ev-b', tzid: BERLIN, end_tzid: BERLIN, truncate_tail_overrides: true });
+    expect(split().opened).toMatchObject({ id: 'ev-b', tzid: BERLIN, end_tzid: BERLIN });
   });
 
   it('rewrites a whole copy on the clock picked, how far its occurrences move in the same write (95a)', async () => {
@@ -1235,7 +1208,7 @@ describe('EventGroupCarryDialog → a zone picked for "this and all following" (
     await carryOnto(tail, future);
     fireEvent.click(await carryButton());
     await waitFor(() => expect(calls('group_events')).toHaveLength(1));
-    expect(calls('create_event')).toHaveLength(0);
+    expect(calls('split_series')).toHaveLength(0);
     const sent = (calls('update_event')[0][1] as { event: Record<string, unknown> }).event;
     // Where it stands, on New York's clock: six hours earlier there, and its
     // occurrences changed on their own with it.
@@ -1261,7 +1234,7 @@ describe('EventGroupCarryDialog → a zone picked for "this and all following" (
     ).toBeTruthy();
     fireEvent.click(await carryButton());
     await waitFor(() => expect(calls('group_events')).toHaveLength(1));
-    expect(calls('create_event')).toHaveLength(0);
+    expect(calls('split_series')).toHaveLength(0);
     const sent = (calls('update_event')[0][1] as { event: Record<string, unknown> }).event;
     // Half an hour later, as you moved it; not the six hours the zone's
     // answer would have moved it by.
@@ -1285,7 +1258,7 @@ describe('EventGroupCarryDialog → a zone picked for "this and all following" (
       ).toBeTruthy();
       fireEvent.click(await carryButton());
       await waitFor(() => expect(calls('group_events')).toHaveLength(1));
-      const request = (calls('create_event')[0][1] as { request: Record<string, unknown> }).request;
+      const request = split().tail;
       expect(request).toMatchObject({ title: 'Wochenplanung kurz', start: CUT, tzid: BERLIN, end_tzid: BERLIN });
       expect(
         await screen.findByText(
