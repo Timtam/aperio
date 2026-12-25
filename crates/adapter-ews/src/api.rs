@@ -749,6 +749,9 @@ pub async fn create_event(
         )
         .await;
     }
+    // One the caller gave is sent under again: what is left unfinished here is
+    // brought to its end then.
+    let keyed = event.key.is_some();
     event
         .key
         .get_or_insert_with(|| uuid::Uuid::new_v4().to_string());
@@ -766,6 +769,7 @@ pub async fn create_event(
         client,
         calendar_id,
         event,
+        keyed,
         server_zones,
         &chrono::Local,
         Utc::now(),

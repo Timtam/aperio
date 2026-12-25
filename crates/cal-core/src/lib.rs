@@ -241,9 +241,9 @@ pub use spawn::{
     advance, follows_completion, moved_on, next_recurrence_instance, stands_already, RuleDays,
 };
 pub use step_write::{
-    all_day_deletion_day, busy_used_up, deletions_from_today, may_send, out_of_time_reason,
-    take_back_wait, DeletionsFromToday, SettleBudget, INVITATION, INVITED, OCCURRENCES_STEP,
-    OUT_OF_TIME, PROVIDER_BUSY, SERIES_WITH_DELETIONS,
+    all_day_deletion_day, busy_used_up, deletions_from_today, left_for_later, may_send,
+    out_of_time_reason, take_back_wait, DeletionsFromToday, SettleBudget, INVITATION, INVITED,
+    OCCURRENCES_STEP, OUT_OF_TIME, PROVIDER_BUSY, SERIES_WITH_DELETIONS,
 };
 pub use suggestion_decline::SuggestionDecline;
 pub use tail_exceptions::{

@@ -446,6 +446,10 @@ pub struct ParsedItem {
     /// forcing a re-sync.
     #[serde(default)]
     pub appointment_state: Option<i32>,
+    /// Whether Exchange sent the meeting's invitations; `None` where it did
+    /// not say. The attendees do not tell: a silent create stores them too.
+    #[serde(default)]
+    pub meeting_request_was_sent: Option<bool>,
     pub reminder_is_set: bool,
     pub reminder_minutes_before_start: Option<i64>,
     pub created: Option<DateTime<Utc>>,
@@ -820,6 +824,9 @@ pub fn parse_sync_folder_items_response(xml: &str) -> EwsResult<SyncFolderItemsR
                     b"appointmentstate" if inside_item => {
                         text_target = Some("appointment_state");
                     }
+                    b"meetingrequestwassent" if inside_item => {
+                        text_target = Some("meeting_request_was_sent");
+                    }
                     b"reminderisset" if inside_item => {
                         text_target = Some("reminder_on");
                     }
@@ -1011,6 +1018,9 @@ pub fn parse_sync_folder_items_response(xml: &str) -> EwsResult<SyncFolderItemsR
                     }
                     Some("appointment_state") => {
                         current.appointment_state = s.parse::<i32>().ok();
+                    }
+                    Some("meeting_request_was_sent") => {
+                        current.meeting_request_was_sent = Some(s.eq_ignore_ascii_case("true"));
                     }
                     Some("reminder_on") => {
                         current.reminder_is_set = s.eq_ignore_ascii_case("true");
@@ -1303,6 +1313,9 @@ pub fn parse_get_calendar_items_response(xml: &str) -> EwsResult<Vec<ParsedItem>
                     b"appointmentstate" if inside_item && !inside_modified_occurrence => {
                         text_target = Some("appointment_state");
                     }
+                    b"meetingrequestwassent" if inside_item && !inside_modified_occurrence => {
+                        text_target = Some("meeting_request_was_sent");
+                    }
                     b"calendaritemtype" if inside_item => text_target = Some("item_type"),
                     // Organizer + attendee subtree. The `Mailbox`
                     // (EmailAddress/Name) is shared by both, so the
@@ -1514,6 +1527,9 @@ pub fn parse_get_calendar_items_response(xml: &str) -> EwsResult<Vec<ParsedItem>
                     }
                     Some("appointment_state") => {
                         current.appointment_state = s.parse::<i32>().ok();
+                    }
+                    Some("meeting_request_was_sent") => {
+                        current.meeting_request_was_sent = Some(s.eq_ignore_ascii_case("true"));
                     }
                     Some("location") => {
                         let acc = current.location.get_or_insert_with(String::new);
@@ -5632,6 +5648,7 @@ mod tests {
             detail_fetched: false,
             cancelled: false,
             appointment_state: None,
+            meeting_request_was_sent: None,
         };
         let ev = to_event(item, "FID|CK").unwrap();
         // No `<t:CalendarItemType>` element → defaults to Single,
@@ -7957,6 +7974,7 @@ mod tests {
             detail_fetched: false,
             cancelled: false,
             appointment_state: None,
+            meeting_request_was_sent: None,
         };
         assert_eq!(to_event(mk(Some("Single")), "FID").unwrap().id, "S:IID|ICK");
         assert_eq!(

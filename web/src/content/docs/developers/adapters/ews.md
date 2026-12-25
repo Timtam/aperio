@@ -294,12 +294,37 @@ The endpoint is discovered or user-supplied.
     carries the ChangeKey the invitation's answer names and why the series was
     not seen (`last_look_error`), and the surfaces ask the user to check it.
     `ErrorItemNotFound` or `ErrorFolderNotFound` there is the series gone.
-  - Any other failure deletes the series again inside the 15 s kept for that,
-    cancelling only where an invitation may have gone out (every failure of
-    the invitation but one Exchange turned down whole, one refused for the
-    sign-in or a gone item, and one that never left). A write counts as done
-    only where its answer says `Success`; an empty or unreadable 200 is read
-    as a lost answer and decided by reading the series:
+  - A step stopped by something that may pass — a busy server, no time left, a
+    failure of the server, a lost answer, a refused sign-in (HTTP 401 or its
+    SOAP codes, not `ErrorAccessDenied`), an HTTP 404 of the address — leaves the
+    series as far as it got where the event has a key
+    (`cal_core::left_for_later`): `created-may-stand` with the wait Exchange
+    named. The next try names it (`NewEvent::resumes`), and nothing is created:
+    - The master is read first. Where it is gone or cannot be read, that is
+      the answer.
+    - What `DeletedOccurrences` holds already is done, a changed occurrence
+      deleted there too: it stands as an appointment of its own, or somebody
+      deleted it since. The search passes over the indexes Exchange answers as
+      deleted (`Place::Blind`), and a slot among them is one deleted already.
+    - Every other changed occurrence is compared again and written where it
+      differs. The proof lets the series hold more deletions than this run made.
+    - A single appointment carries the series' key and its slot
+      (`{key}/{slot}`) in `AperioKey`. A try with a key looks for it before it
+      creates one: also a series that was taken back may have left it. A lost
+      answer to creating it is decided the same way.
+    - The silent `CreateItem` stores the invitees, so they do not say whether
+      they were invited. `calendar:MeetingRequestWasSent` does: only where it is
+      true does the resume send no invitation. Not measured live yet.
+    - The resumed series is never deleted. A step Exchange turns down for good
+      answers `partly-saved` (`EwsError::Unfinished`).
+    - A series found by its key after an unclear create counts as resumed: it
+      may be an earlier try's.
+  - Any other failure of a first try deletes the series again inside the 15 s
+    kept for that, cancelling only where an invitation may have gone out (every
+    failure of the invitation but one Exchange turned down whole, one refused
+    for the sign-in or a gone item, and one that never left). A write counts as
+    done only where its answer says `Success`; an empty or unreadable 200 is
+    read as a lost answer and decided by reading the series:
     `deletions-not-kept` (a refusal) when it is gone, `created-may-stand` (a
     network error, never a refusal) when it may stand, saying where the
     invitees may have heard of it (`invited` in its text).

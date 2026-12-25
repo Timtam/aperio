@@ -147,6 +147,12 @@ pub enum EwsError {
         step: &'static str,
         cause: Box<EwsError>,
     },
+
+    /// A series an earlier try had left unfinished, whose next step Exchange
+    /// turned down for good: it stands without some of its deleted or changed
+    /// occurrences, and sending it once more brings it no further.
+    #[error("the series stands without all of its deleted or changed occurrences ({why})")]
+    Unfinished { why: String },
 }
 
 pub type EwsResult<T> = std::result::Result<T, EwsError>;
