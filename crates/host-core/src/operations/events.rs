@@ -47,15 +47,26 @@ use crate::event_write;
 use crate::reminders::occurrence_at;
 use crate::rsvp;
 
-/// The new event `event` as it goes out, under the key its provider finds it by later.
-/// `tells`: its guests are told.
-pub(crate) fn to_create(event: &Event, tells: bool) -> NewEvent {
+/// The new event `event` as it goes out, under the key its provider finds it by later, with
+/// those of `occurrences`, which differ from it, that it reaches. `tells`: its guests are
+/// told.
+fn to_create(event: &Event, occurrences: &[Event], tells: bool) -> NewEvent {
+    let with_it = still_in(event, occurrences).cloned().collect();
     NewEvent {
         send_invitations: tells,
         key: unique_part(&event.id).map(str::to_owned),
         resumes: None,
-        ..event_write::event_at_target(event, Vec::new(), false)
+        ..event_write::event_at_target(event, with_it, false)
     }
+}
+
+/// Those of `occurrences` that `series` does not end before.
+pub(crate) fn still_in<'a>(
+    series: &'a Event,
+    occurrences: &'a [Event],
+) -> impl Iterator<Item = &'a Event> {
+    let is_in = |row: &&Event| !ends_before(series, &row.id);
+    occurrences.iter().filter(is_in)
 }
 
 /// Whether the `cut` of a series leaves out the slot of its occurrence `id`.
@@ -169,12 +180,17 @@ impl Waits for Event {
         if !is_own_name(id) {
             return event_row(c, account, list, id, now);
         }
-        let Ok(Some((series, slot))) = cal_core::split_override_id(id) else {
+        let Ok(Some((name, slot))) = cal_core::split_override_id(id) else {
             return new_items::not_yet_there(c, account, list, id);
         };
-        let series = new_items::not_yet_there(c, account, list, series)?;
-        let series = series.map(now).transpose()?;
-        Ok(series.and_then(|series| occurrence_at(&series, slot)))
+        let series = new_items::not_yet_there(c, account, list, name)?;
+        let Some(series) = series.map(now).transpose()? else {
+            return Ok(None);
+        };
+        let ops = journal::of_item(c, account, list, name)?;
+        let mut with_it = Self::created_with(&ops, &series).into_iter();
+        let own = with_it.find(|row| names_the_same(&row.id, id, series.all_day));
+        Ok(own.or_else(|| occurrence_at(&series, slot)))
     }
 
     /// Those at its time: at another it is another event.
@@ -197,14 +213,27 @@ impl Waits for Event {
         let Some(change) = &op.change else {
             return Ok(None);
         };
-        let mut new = to_create(&change.base, op.tells);
+        let mut new = to_create(&change.base, &op.occurrences, op.tells);
         new.key = op.key.clone().or(new.key);
         adapters.events()?.created_event_id(&op.list, &new).await
     }
 
     fn is_made_in_steps(op: &Operation<EventChange>) -> bool {
         let base = op.change.as_ref().map(|change| &change.base);
-        base.is_some_and(|event| to_create(event, op.tells).settles_in_steps())
+        let new = base.map(|event| to_create(event, &op.occurrences, op.tells));
+        new.is_some_and(|new| new.settles_in_steps())
+    }
+
+    /// The occurrences that differ from it. They wait as the series does.
+    fn created_with(ops: &[Operation<EventChange>], item: &Self) -> Vec<Self> {
+        let Some(new) = new_items::creation(ops) else {
+            return Vec::new();
+        };
+        let with_it = still_in(item, &new.occurrences).map(|row| Event {
+            pending: item.pending,
+            ..row.clone()
+        });
+        with_it.collect()
     }
 
     /// A changed occurrence that became an event of its own answers as that.
@@ -235,8 +264,9 @@ impl Waits for Event {
         // Its occurrences are its provider's, once it stands.
         if is_own_name(&row.id) {
             let is_whole = series_of(&row.id).is_none();
-            let still_may = |event: &Self| to_create(event, false).can_wait_to_be_made();
-            let may = event_change::can_wait(row, edit, false);
+            let still_may = |event: &Self| to_create(event, &[], false).can_wait_to_be_made();
+            let apart = new_items::creation(&ops).is_some_and(|op| !op.occurrences.is_empty());
+            let may = event_change::can_wait(row, edit, apart);
             return Ok(is_whole && may && edit.is_none_or(|(edit, _)| still_may(edit)));
         }
         let is_deletion = |op: &Operation<_>| op.state.is_open() && op.is_deletion();
@@ -311,6 +341,7 @@ impl Waits for Event {
             tells,
             resumes,
             key,
+            occurrences,
             ..
         } = sending;
         if kind.is_deletion() {
@@ -326,7 +357,7 @@ impl Waits for Event {
         }
         if kind.is_new() {
             let calendar = event.calendar_id.clone();
-            let mut new = to_create(&event, tells);
+            let mut new = to_create(&event, &occurrences, tells);
             new.key = key.or(new.key);
             new.resumes = resumes;
             return ext.create_event(&calendar, new).await.map(Some);
@@ -350,7 +381,7 @@ impl Waits for Event {
     }
 
     /// A guest may be invited to a changed occurrence alone: with its series that is
-    /// cancelled too.
+    /// cancelled too. With a new series only a calendar that always mails tells them.
     fn mailed(
         c: &Connection,
         op: &Operation<EventChange>,
@@ -365,6 +396,11 @@ impl Waits for Event {
         }
         let mail = |row, edit| mail_with(calendar.as_ref(), row, edit, tells);
         let own = mail(row, edit);
+        if op.kind.is_new() {
+            let mut with_it = still_in(row, &op.occurrences);
+            let mail = |row| mail_with(calendar.as_ref(), row, Some(row), false);
+            return Ok(own.or_else(|| with_it.find_map(mail)));
+        }
         if own.is_some() || edit.is_some() || row.recurrence.is_none() {
             return Ok(own);
         }

@@ -18,7 +18,7 @@ use super::{
     insert_event, native_id, now_ts, range_end_utc, rows_to_structs, ts, CacheStore, SyncScope,
 };
 use crate::db::DbResult;
-use crate::operations::WaitingChanges;
+use crate::operations::{WaitingChanges, Waits};
 use crate::reminders::{occurrence_at, same_slot};
 
 /// The key of one event of one native resource, whatever version of it and whatever
@@ -423,6 +423,23 @@ impl CacheStore {
         Ok((without_deleted(&waiting, series), all))
     }
 
+    /// The changed occurrences the new series `id` is to be created with, as they are
+    /// shown.
+    pub(crate) fn created_with(
+        &self,
+        account: &str,
+        calendar: &str,
+        id: &str,
+    ) -> DbResult<Vec<Event>> {
+        self.db.with_read_conn(|c| {
+            let tx = c.unchecked_transaction()?;
+            let waiting = WaitingChanges::of(&tx, account, calendar)?;
+            let series = Event::row(&tx, account, calendar, id)?;
+            let with_it = series.map(|row| waiting.created_with(id, &over(&waiting, row)));
+            Ok(with_it.unwrap_or_default())
+        })
+    }
+
     /// `rows`, the provider's changed and cancelled occurrences of the series `id`, with
     /// what waits of its occurrences: one you deleted is a cancelled one, and so is one
     /// whose place a new event takes. One you changed is among them.
@@ -547,16 +564,13 @@ fn with_mark_of_series(waiting: &WaitingChanges<Event>, event: Event) -> Event {
 }
 
 /// `event` of a calendar, its own changes laid over already, with what its series says
-/// ([`over`]). `None` for an occurrence that is not shown any more.
+/// ([`over`]). `None` for one that is not shown any more.
 pub(super) fn said_by_series(
     c: &Connection,
     account: &str,
     calendar: &str,
     event: Event,
 ) -> DbResult<Option<Event>> {
-    if series_of(&event.id).is_none() {
-        return Ok(Some(event));
-    }
     let waiting = WaitingChanges::of(c, account, calendar)?;
     let event = Some(event).filter(|event| !is_left_out(&waiting, event));
     Ok(event.map(|event| with_mark_of_series(&waiting, event)))
@@ -604,9 +618,12 @@ fn shown_among(
         };
         // One whose slot its provider spells in its own way.
         shown.retain(|other| other.id != row.id);
-        match is_in(&row, range) {
-            true => shown.push(row),
-            false => shown.extend(left_empty(&row)),
+        let with_it = waiting.created_with(key, &row);
+        for row in std::iter::once(row).chain(with_it) {
+            match is_in(&row, range) {
+                true => shown.push(row),
+                false => shown.extend(left_empty(&row)),
+            }
         }
     }
     Ok(shown)

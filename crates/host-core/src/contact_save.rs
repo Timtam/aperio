@@ -277,7 +277,7 @@ pub async fn create_contact(
     let new = operations.new_contact(list_id, contact.clone());
     let along = Along {
         photo: contact.photo.as_ref(),
-        replaces: None,
+        ..Along::default()
     };
     let begun = operations.begin_new(&book.account, list_id, new, along, Meant::default());
     let sent = match begun {

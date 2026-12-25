@@ -15,7 +15,7 @@ use crate::event_groups::{EventGroupsRepo, NewMember};
 use crate::meetings::MeetingsRepo;
 use crate::operations::Run;
 use crate::overrides::OverridesRepo;
-use crate::write_fixture::{event, spoken, Store};
+use crate::write_fixture::{event, knows_caldav, spoken, Store};
 
 const ACC: &str = "acc-x";
 
@@ -157,26 +157,13 @@ impl CalendarFeature for Provider {
     }
 }
 
-/// A manager that knows CalDAV, whose manifest says what its calendars take.
-fn plugins() -> PluginManager {
-    let plugins = PluginManager::new("0.1.0");
-    let manifest = plugin_core::PluginManifest::from_bytes(adapter_caldav_plugin::MANIFEST);
-    // Leaked for the life of the process, as every descriptor is.
-    let descriptor = unsafe { adapter_caldav_plugin::build_descriptor() };
-    let destroy = adapter_caldav_plugin::DESTROY_FN;
-    let registered = plugins.register_static(manifest.unwrap(), descriptor, destroy);
-    registered.unwrap();
-    plugins
-}
-
 fn host(store: &Store) -> EventWriteHost<'_> {
-    static PLUGINS: std::sync::LazyLock<PluginManager> = std::sync::LazyLock::new(plugins);
     EventWriteHost {
         local: &store.local,
         registry: &store.registry,
         cache: &store.cache,
         db: &store.db,
-        plugins: &PLUGINS,
+        plugins: knows_caldav(),
         event_log: &store.log,
         operations: &store.operations,
         notice: &store.heard,

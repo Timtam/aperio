@@ -17,11 +17,14 @@
 
 use serde::Serialize;
 
+use cal_core::operation::is_own_name;
 use cal_core::{Event, OVERRIDE_ID_MARKER};
 
 use super::{unbounded_window, CacheStore, SyncScope};
 use crate::birthdays::is_birthday_calendar_id;
+use crate::operations::links::event_by_now;
 use crate::registry::{AdapterRegistry, LOCAL_ID};
+use crate::series_read::of_series_named;
 
 /// How far a calendar's cached rows reach: where a series' rows can be missing
 /// because the cache never held them.
@@ -109,12 +112,40 @@ pub fn series_rows(
     calendar_id: &str,
     series_id: &str,
 ) -> cal_core::Result<SeriesRows> {
+    if is_own_name(series_id) && !series_id.contains(OVERRIDE_ID_MARKER) {
+        return new_series_rows(registry, cache, calendar_id, series_id);
+    }
     let SeriesRows { mut rows, reach } = kept_series_rows(registry, cache, calendar_id, series_id)?;
     if let Some(account) = registry.account_for_calendar(calendar_id) {
         rows = cache
             .shown_occurrences(&account, calendar_id, series_id, rows)
             .map_err(|err| cal_core::Error::internal(err.to_string()))?;
     }
+    Ok(SeriesRows { rows, reach })
+}
+
+/// [`series_rows`] of a series that Aperio named itself. One that stands by now is read as
+/// what it became; before that, what it is to be created with is all there is.
+fn new_series_rows(
+    registry: &AdapterRegistry,
+    cache: &CacheStore,
+    calendar_id: &str,
+    series_id: &str,
+) -> cal_core::Result<SeriesRows> {
+    let unread = |err: crate::db::DbError| cal_core::Error::internal(err.to_string());
+    let by_now = cache.db.with_read_conn(|c| event_by_now(c, series_id));
+    if let Some((calendar, id)) = by_now {
+        let SeriesRows { rows, reach } = series_rows(registry, cache, &calendar, &id)?;
+        let rows = of_series_named(rows, series_id);
+        return Ok(SeriesRows { rows, reach });
+    }
+    let Some(account) = registry.account_for_calendar(calendar_id) else {
+        return Ok(SeriesRows::none());
+    };
+    let rows = cache
+        .created_with(&account, calendar_id, series_id)
+        .map_err(unread)?;
+    let reach = SeriesReach::Complete;
     Ok(SeriesRows { rows, reach })
 }
 

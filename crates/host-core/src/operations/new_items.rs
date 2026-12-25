@@ -48,6 +48,8 @@ pub(crate) struct Along<'a, T> {
     pub photo: Option<&'a ContactPhoto>,
     /// What it is to take the place of.
     pub replaces: Option<Replaces<'a, T>>,
+    /// The occurrences of a new series that differ from it.
+    pub occurrences: Vec<Event>,
 }
 
 impl<T> Default for Along<'_, T> {
@@ -55,6 +57,7 @@ impl<T> Default for Along<'_, T> {
         Self {
             photo: None,
             replaces: None,
+            occurrences: Vec::new(),
         }
     }
 }
@@ -528,7 +531,11 @@ impl Operations {
         along: Along<'_, T>,
         meant: Meant,
     ) -> ItemBegun<T> {
-        let Along { photo, replaces } = along;
+        let Along {
+            photo,
+            replaces,
+            occurrences,
+        } = along;
         let told = self.told_to_wait(account, T::SUBJECT, now_ms());
         let gated = told.is_some() || item.waits_for().is_some();
         let id = item.id().to_owned();
@@ -543,6 +550,12 @@ impl Operations {
             };
             if let Some(op) = op.filter(|_| photo.is_some()) {
                 journal::keep_photo(tx, op, photo)?;
+            }
+            if let Some(op) = op.filter(|_| !occurrences.is_empty()) {
+                if let Some(mut op) = journal::get::<Change<T>>(tx, op)? {
+                    op.occurrences.clone_from(&occurrences);
+                    journal::put(tx, &op)?;
+                }
             }
             if let Some((op, it)) = op.zip(replaces.as_ref()) {
                 let made_for = self.account_state(tx, it.account)?;
@@ -716,6 +729,7 @@ impl Operations {
             photo: T::photo(tx, &op)?,
             resumes: op.stands_as,
             key: op.key,
+            occurrences: op.occurrences,
         })))
     }
 

@@ -58,6 +58,7 @@ mod replaced;
 mod runner;
 mod turns;
 
+pub(crate) use events::still_in;
 pub(crate) use items::{ItemBegun, ItemSent, Meant, Shown};
 pub(crate) use journal::{clear_lane, give_up_account};
 pub use leave::Left;
@@ -190,6 +191,12 @@ pub(crate) trait Waits: KeptItem {
     /// stands may not be whole.
     fn is_made_in_steps(_op: &Operation<Change<Self>>) -> bool {
         false
+    }
+
+    /// What is created with the new item `item`, as it is shown with its changes `ops`,
+    /// and is a row of its own beside it.
+    fn created_with(_ops: &[Operation<Change<Self>>], _item: &Self) -> Vec<Self> {
+        Vec::new()
     }
 
     /// The name of the new item this one waits for, as it is a part of that.
@@ -2581,6 +2588,12 @@ impl<T: Waits> WaitingChanges<T> {
         made.stands_as.as_deref()
     }
 
+    /// What is created with the new item `item`, shown as `row`, and is a row of its own.
+    pub(crate) fn created_with(&self, item: &str, row: &T) -> Vec<T> {
+        let ops = self.changes.get(item).filter(|ops| are_shown(ops));
+        ops.map_or_else(Vec::new, |ops| T::created_with(ops, row))
+    }
+
     /// What the item with the key `item` says of its changes.
     pub(crate) fn mark(&self, item: &str) -> Option<PendingMark> {
         mark_of(self.changes.get(item)?)
@@ -2618,8 +2631,11 @@ pub(crate) fn changed_items<T: Waits>(c: &Connection) -> DbResult<Vec<(String, S
             let stands_as = ops.iter().find_map(|op| op.stands_as.as_deref());
             let there = stands_as.map(|id| T::created(c, &account, &list, id));
             let there = Vec::from_iter(there.transpose()?.flatten());
-            let new = new_items::shown_beside([&ops], &there).into_iter();
-            changed.extend(new.map(|new| (account.clone(), list.clone(), new)));
+            for new in new_items::shown_beside([&ops], &there) {
+                let with_it = T::created_with(&ops, &new);
+                let all = std::iter::once(new).chain(with_it);
+                changed.extend(all.map(|new| (account.clone(), list.clone(), new)));
+            }
         } else if let Some(row) = T::row(c, &account, &list, &op.item)? {
             changed.push((account, list, shown(row, &ops)));
         }

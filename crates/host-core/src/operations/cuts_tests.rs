@@ -44,7 +44,7 @@ impl Fixture {
     }
 
     /// The titles a search for `word` finds.
-    fn finds(&self, word: &str) -> Vec<String> {
+    pub(super) fn finds(&self, word: &str) -> Vec<String> {
         let filters = SearchFilters::default();
         let hits = self.store.cache.search_events_fts(word, &filters).unwrap();
         hits.into_iter().map(|row| row.title).collect()

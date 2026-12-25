@@ -1166,8 +1166,10 @@ fn what_nothing_can_finish_does_not_wait_to_be_made() {
     with_a_gap.recurrence.as_mut().unwrap().exceptions = vec![at(28, 9)];
     assert!(whole().can_wait_to_be_made());
     assert!(with_a_gap.can_wait_to_be_made(), "its provider goes on");
-    let more: [fn(&mut NewEvent); 4] = [
-        |new| new.changed_occurrences = vec![event()],
+    let mut with_a_change = with_a_gap.clone();
+    with_a_change.changed_occurrences = vec![event()];
+    assert!(with_a_change.can_wait_to_be_made());
+    let more: [fn(&mut NewEvent); 3] = [
         |new| new.uid_to_keep = Some("uid".into()),
         |new| new.keeps_invitation = true,
         |new| new.invites_by_file = true,

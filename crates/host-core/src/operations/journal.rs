@@ -303,6 +303,8 @@ pub struct Operation<C = TaskChange> {
     /// Of something new its provider makes in steps: it was read there, not whole yet. Gone
     /// since, somebody deleted it; never seen, the try that made it took it back.
     pub was_seen: bool,
+    /// Of a new series: its occurrences that differ from it, which are created with it.
+    pub occurrences: Vec<Event>,
     /// The change of the same item that has to arrive first.
     pub after: Option<String>,
     /// Failures in a row that were this change's own.
@@ -348,6 +350,7 @@ impl<C: Kept> Operation<C> {
             unfinished: false,
             key: None,
             was_seen: false,
+            occurrences: Vec::new(),
             after: None,
             failures: 0,
             pause: None,
@@ -396,6 +399,7 @@ impl<C> Operation<C> {
             unfinished: self.unfinished,
             key: self.key,
             was_seen: self.was_seen,
+            occurrences: self.occurrences,
             after: self.after,
             failures: self.failures,
             pause: self.pause,
@@ -527,7 +531,7 @@ const COLUMNS: &str = "id, account_id, list_id, item_id, kind, state, title, ver
     target_json, fields_json, queued, unsure, outdated, after_id, failures, not_before_ms,
     anchored_at_ms, sent_by, last_error, made_for, account_name, announced, created_at_ms,
     changed_at_ms, taken_back, by_itself, tells, mail, stands_as, known, looked,
-    unfinished, creation_key, was_seen";
+    unfinished, creation_key, was_seen, occurrences_json";
 
 /// The changes that match `filter`, the oldest first. One made to something else
 /// than `C` is for is left out by the filter ([`of`]).
@@ -828,11 +832,14 @@ pub(super) fn put<C: Kept>(c: &Connection, op: &Operation<C>) -> DbResult<()> {
         return Ok(());
     };
     let written = change.written()?;
+    let occurrences = (!op.occurrences.is_empty())
+        .then(|| json(&op.occurrences))
+        .transpose()?;
     if done > 0 {
         c.execute(
             "UPDATE write_operations SET
                 kind = ?2, title = ?3, version = ?4, base_json = ?5, target_json = ?6,
-                fields_json = ?7
+                fields_json = ?7, occurrences_json = ?8
               WHERE id = ?1",
             params![
                 op.id,
@@ -842,6 +849,7 @@ pub(super) fn put<C: Kept>(c: &Connection, op: &Operation<C>) -> DbResult<()> {
                 written.base,
                 written.target,
                 written.fields,
+                occurrences,
             ],
         )?;
         return Ok(());
@@ -852,10 +860,10 @@ pub(super) fn put<C: Kept>(c: &Connection, op: &Operation<C>) -> DbResult<()> {
              target_json, fields_json, queued, unsure, outdated, after_id, failures,
              not_before_ms, anchored_at_ms, sent_by, last_error, made_for, created_at_ms,
              changed_at_ms, announced, taken_back, by_itself, tells, mail, stands_as, known,
-             looked, unfinished, creation_key, was_seen)
+             looked, unfinished, creation_key, was_seen, occurrences_json)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
                  ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31,
-                 ?32, ?33, ?34)",
+                 ?32, ?33, ?34, ?35)",
         params![
             op.id,
             op.account,
@@ -891,6 +899,7 @@ pub(super) fn put<C: Kept>(c: &Connection, op: &Operation<C>) -> DbResult<()> {
             op.unfinished,
             op.key,
             op.was_seen,
+            occurrences,
         ],
     )?;
     Ok(())
@@ -1254,6 +1263,10 @@ fn read<C: Kept>(r: &Row<'_>) -> rusqlite::Result<Operation<C>> {
         }
         _ => None,
     };
+    let occurrences = r.get::<_, Option<String>>(35)?;
+    let occurrences = occurrences.map_or(Ok(Vec::new()), |rows| serde_json::from_str(&rows));
+    // A new series is not made without the occurrences it is to have.
+    let change = change.filter(|_| occurrences.is_ok());
     // Unread, nothing of it can be sent: it is yours to decide.
     let state = match state {
         Some(state) if change.is_some() || !state.is_open() => state,
@@ -1295,6 +1308,7 @@ fn read<C: Kept>(r: &Row<'_>) -> rusqlite::Result<Operation<C>> {
         unfinished: r.get(32)?,
         key: r.get(33)?,
         was_seen: r.get(34)?,
+        occurrences: occurrences.unwrap_or_default(),
     })
 }
 

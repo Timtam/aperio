@@ -18,7 +18,7 @@ use cal_core::operation::{
 };
 use cal_core::{
     stands_already, CalendarFeature, Contact, ContactPhoto, ContactsFeature, Error, ErrorClass,
-    ItemRef, Landed, NewContact, NewTask, Task, TaskStatus, TasksFeature,
+    Event, ItemRef, Landed, NewContact, NewTask, Task, TaskStatus, TasksFeature,
 };
 use rusqlite::Connection;
 
@@ -187,6 +187,8 @@ pub(crate) struct Sending<T> {
     pub resumes: Option<String>,
     /// The key something new goes out under, where that is not the one its name holds.
     pub key: Option<String>,
+    /// The occurrences of a new series that differ from it.
+    pub occurrences: Vec<Event>,
 }
 
 /// What became of a change before it was sent.
@@ -936,6 +938,7 @@ impl Operations {
                     photo: None,
                     resumes: None,
                     key: None,
+                    occurrences: Vec::new(),
                 })));
             }
         }
@@ -974,6 +977,7 @@ impl Operations {
                 photo: None,
                 resumes: None,
                 key: None,
+                occurrences: Vec::new(),
             };
             return Ok(ControlFlow::Break(Ready::Send(Box::new(send))));
         }
