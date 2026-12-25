@@ -1,13 +1,12 @@
 // The assignment rules — this surface's door into `cal_core::task_assignment`.
 //
-// Who holds a task after a status change (take it when starting or finishing
-// a task nobody owns, step back when reopening one I hold), how many people a
-// list can hold on one task, and what a list of assignees is trimmed to: that
-// decision lives in the core now, and both surfaces ask it when a task is
-// checked off or edited. What stays here is the shell — building the question
-// from what a caller holds (a user is its id; the rule compares ids alone) and
-// laying the answer (positions, or "take me") back over the caller's own user
-// rows. The ownership rule ("is this mine?") is the core's
+// How many people a list can hold on one task, and what a list of assignees is
+// trimmed to: that decision lives in the core, and both surfaces ask it when a
+// task is edited. What stays here is the shell — building the question from what
+// a caller holds (a user is its id) and laying the answer (positions) back over
+// the caller's own user rows. Who holds a task after a status change is asked
+// inside the core, by the request that changes it (`host_core::task_status`,
+// `host_core::task_edit`). The ownership rule ("is this mine?") is the core's
 // (`cal_core::is_mine_or_unassigned`); its last TypeScript copy went when the
 // day start moved into the core, which asks it there.
 //
@@ -18,11 +17,8 @@
 import type {
   AssignmentModeInput,
   ClampAssigneesInput,
-  SelfAssignInput,
-  SelfAssignOutcome,
   TaskAssignment,
   TaskCapabilities,
-  TaskStatus,
   TaskUser,
 } from './types';
 
@@ -30,7 +26,6 @@ import type {
 
 /** This surface's door into `cal_core::task_assignment`. */
 export interface TaskAssignmentRules {
-  selfAssignOnStatusChangeJson(inputJson: string): string;
   taskAssignmentModeJson(inputJson: string): string;
   clampAssigneesJson(inputJson: string): string;
 }
@@ -53,46 +48,6 @@ function rules(): TaskAssignmentRules {
     );
   }
   return installedRules;
-}
-
-/**
- * The new assignee list for a status transition, or `undefined` when nothing
- * should change. In shared lists where the adapter knows "me":
- *   - →`in_progress` / →`completed` on an UNASSIGNED task ⇒ `[me]`
- *   - →`open` while I'm an assignee                       ⇒ assignees minus me
- *
- * Only fires when `enabled` and a `me` identity exists for the task's list. The
- * reopen path removes ONLY me (a colleague's assignment survives), symmetric to
- * the auto-assign, which only acts on a task nobody owns. `cancelled` and
- * already-correct transitions are left untouched.
- *
- * The core answers with positions (which of the given assignees stay) or with
- * "take me"; the rows handed back are the caller's own.
- */
-export function selfAssignOnStatusChange(
-  nextStatus: TaskStatus,
-  assignees: TaskUser[],
-  me: TaskUser | null,
-  enabled: boolean,
-): TaskUser[] | undefined {
-  const input: SelfAssignInput = {
-    status: nextStatus,
-    assignees: assignees.map((a) => a.id),
-    me: me === null ? null : me.id,
-    enabled,
-  };
-  const outcome = JSON.parse(
-    rules().selfAssignOnStatusChangeJson(JSON.stringify(input)),
-  ) as SelfAssignOutcome;
-  switch (outcome.change) {
-    case 'unchanged':
-      return undefined;
-    case 'assign_me':
-      // `me` is present whenever the core answers this: no identity, no change.
-      return me === null ? undefined : [me];
-    case 'keep':
-      return outcome.positions.map((i) => assignees[i]);
-  }
 }
 
 /**

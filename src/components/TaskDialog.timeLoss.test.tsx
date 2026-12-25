@@ -5,7 +5,7 @@ import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
 
 import type { Task, TaskList } from '../api/types';
 import { TaskDialog } from './TaskDialog';
-import { familyMoved, moveAsked } from '../testing/taskFamily';
+import { editAsked, editSaved } from '../testing/taskEdit';
 
 /**
  * A task with a time saved into a list that keeps whole days only: the time
@@ -19,7 +19,7 @@ const LIST = vi.hoisted(() => ({ below: [] as unknown[] }));
 const invokeMock = vi.hoisted(() =>
   vi.fn((command: string, args?: unknown) => {
     if (command === 'task_family') return Promise.resolve(LIST.below);
-    if (command === 'move_family') return Promise.resolve(familyMoved(args, LIST.below as Task[]));
+    if (command === 'save_task') return Promise.resolve(editSaved(args));
     return Promise.resolve(command === 'task_current_user' ? null : []);
   }),
 );
@@ -103,7 +103,8 @@ const TASK = {
   deadline_time: null,
 } as unknown as Task;
 
-const updates = () => invokeMock.mock.calls.filter((c) => c[0] === 'move_family');
+const saves = () =>
+  invokeMock.mock.calls.filter((c) => c[0] === 'save_task').map((c) => editAsked(c[1]));
 
 async function openInDaysList(task: Task = TASK) {
   render(
@@ -139,10 +140,10 @@ describe('TaskDialog → a time into a list that keeps whole days', () => {
   it('asks before saving, writes nothing on Abbrechen, and lands on the list', async () => {
     const { picker, question } = await openInDaysList();
     expect(question.textContent).toMatch(/„Google“ speichert nur ganze Tage/);
-    expect(updates()).toHaveLength(0);
+    expect(saves()).toHaveLength(0);
     fireEvent.click(within(question).getByRole('button', { name: 'Abbrechen' }));
     await waitFor(() => expect(document.activeElement).toBe(picker));
-    expect(updates()).toHaveLength(0);
+    expect(saves()).toHaveLength(0);
   });
 
   it('names the subtasks a list change takes along, and saves them without their time too', async () => {
@@ -154,24 +155,24 @@ describe('TaskDialog → a time into a list that keeps whole days', () => {
     expect(question.textContent).toMatch(
       /„Google“ speichert nur ganze Tage: Die Uhrzeit einer Unteraufgabe ginge dort verloren/,
     );
-    expect(updates()).toHaveLength(0);
+    expect(saves()).toHaveLength(0);
     fireEvent.click(within(question).getByRole('button', { name: 'Ohne Uhrzeit speichern' }));
-    await waitFor(() => expect(updates()).toHaveLength(1));
+    await waitFor(() => expect(saves()).toHaveLength(1));
     // The core takes it along, and its time off.
-    const { target } = moveAsked(updates()[0][1]);
-    expect(target).toEqual({ list_id: 'L2', section_id: null, without_times: true });
+    const [{ edited, without_times }] = saves();
+    expect([edited.list_id, without_times]).toEqual(['L2', true]);
   });
 
   it('saves without the time once the answer is yes', async () => {
     const { picker, question } = await openInDaysList();
     fireEvent.click(within(question).getByRole('button', { name: 'Ohne Uhrzeit speichern' }));
-    await waitFor(() => expect(updates()).toHaveLength(1));
+    await waitFor(() => expect(saves()).toHaveLength(1));
     // Yes does not send the focus to the list: that is the way back after No.
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
     expect(document.activeElement).not.toBe(picker);
-    const { edited, target } = moveAsked(updates()[0][1]);
-    expect(edited?.scheduled_date).toBe('2026-12-14');
-    expect(edited?.scheduled_time).toBeNull();
-    expect(target.without_times).toBe(true);
+    const [{ edited, without_times }] = saves();
+    expect(edited.scheduled_date).toBe('2026-12-14');
+    expect(edited.scheduled_time).toBeNull();
+    expect(without_times).toBe(true);
   });
 });

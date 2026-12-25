@@ -129,13 +129,6 @@ export type { PriorityKeysByScale } from './generated/PriorityKeysByScale';
 export type { ProgressTask } from './generated/ProgressTask';
 export type { SubtaskProgressInput } from './generated/SubtaskProgressInput';
 export type { SubtaskProgress } from './generated/SubtaskProgress';
-// The parent/subtask status coupling, `cal_core::task_cascade`. The shell in
-// `shared/taskCascade.ts` speaks these.
-export type { CascadeTask } from './generated/CascadeTask';
-export type { CascadeInput } from './generated/CascadeInput';
-export type { RecomputeInput } from './generated/RecomputeInput';
-export type { AutoDateInput } from './generated/AutoDateInput';
-export type { StatusWrite as StatusWriteWire } from './generated/StatusWrite';
 // The recurring-task projection, `cal_core::task_occurrences`. The shell in
 // `shared/expandTaskOccurrences.ts` speaks these.
 export type { OccurrenceTask } from './generated/OccurrenceTask';
@@ -146,8 +139,6 @@ export type { MoveTargetInput } from './generated/MoveTargetInput';
 export type { MoveTarget } from './generated/MoveTarget';
 // The assignment rules, `cal_core::task_assignment`. The shell in
 // `shared/taskAssignment.ts` speaks these.
-export type { SelfAssignInput } from './generated/SelfAssignInput';
-export type { SelfAssignOutcome } from './generated/SelfAssignOutcome';
 export type { AssignmentCapabilities } from './generated/AssignmentCapabilities';
 export type { AssignmentModeInput } from './generated/AssignmentModeInput';
 export type { ClampAssigneesInput } from './generated/ClampAssigneesInput';

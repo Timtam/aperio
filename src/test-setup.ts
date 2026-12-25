@@ -47,7 +47,6 @@ import {
   installTaskGroupingRules,
   installTaskDayRules,
   installTaskStatusRules,
-  installTaskCascadeRules,
   installTaskOccurrenceRules,
   installTaskAssignmentRules,
   installSignatureRules,
@@ -89,13 +88,9 @@ import {
   splitDeadlinesByWeekJson,
   taskI18nKeysJson,
   subtaskProgressJson,
-  planStatusCascadeJson,
-  planAncestorRecomputeJson,
-  autoDateOnStartJson,
   expandTaskOccurrencesJson,
   nextTaskOccurrenceJson,
   occurrenceMoveTargetJson,
-  selfAssignOnStatusChangeJson,
   taskAssignmentModeJson,
   clampAssigneesJson,
   signatureInJson,
@@ -174,18 +169,12 @@ installTaskDayRules({
   languageTag: () => 'de',
 });
 installTaskStatusRules({ taskI18nKeysJson, subtaskProgressJson });
-installTaskCascadeRules({
-  planStatusCascadeJson,
-  planAncestorRecomputeJson,
-  autoDateOnStartJson,
-});
 installTaskOccurrenceRules({
   expandTaskOccurrencesJson,
   nextTaskOccurrenceJson,
   occurrenceMoveTargetJson,
 });
 installTaskAssignmentRules({
-  selfAssignOnStatusChangeJson,
   taskAssignmentModeJson,
   clampAssigneesJson,
 });

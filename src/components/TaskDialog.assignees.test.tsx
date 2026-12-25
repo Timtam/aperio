@@ -11,7 +11,8 @@ import type { Task, TaskList } from '../api/types';
 // while loading went on to render into the next one.
 import { TaskDialog } from './TaskDialog';
 import { Facts, coreError } from '../testing/coreErrors';
-import { familyMoved, familyStopped, moveAsked } from '../testing/taskFamily';
+import { editAsked, editSaved, taskStands } from '../testing/taskEdit';
+import { familyStopped } from '../testing/taskFamily';
 
 /**
  * The "Assigned to" field says what it knows (decision 130).
@@ -31,17 +32,13 @@ const TASKS = vi.hoisted(() => ({ rows: [] as unknown[] }));
 const { invokeMock, members, saved } = vi.hoisted(() => {
   /** What `task_list_members` answers, one entry per call; the last repeats. */
   const members: { answers: Array<() => Promise<unknown>> } = { answers: [] };
-  /** How the host answers a move; without one, that the family went. */
-  const saved: { moved: ((args: unknown) => unknown) | null } = { moved: null };
+  /** What the host answers to a save; without one, that all of it stands. */
+  const saved: { answer: ((args: unknown) => unknown) | null } = { answer: null };
   let calls = 0;
   const invokeMock = vi.fn((command: string, args?: unknown) => {
     if (command === 'get_tasks') return Promise.resolve(TASKS.rows);
-    // The host answers a save with the row it wrote.
-    if (command === 'update_task') return Promise.resolve((args as { task: unknown }).task);
     if (command === 'task_family') return Promise.resolve(TASKS.rows.slice(1));
-    if (command === 'move_family') {
-      return Promise.resolve(saved.moved?.(args) ?? familyMoved(args, TASKS.rows.slice(1) as Task[]));
-    }
+    if (command === 'save_task') return Promise.resolve(saved.answer?.(args) ?? editSaved(args));
     if (command === 'task_list_members') {
       const answer = members.answers[Math.min(calls, members.answers.length - 1)];
       calls += 1;
@@ -127,7 +124,7 @@ afterEach(() => {
   TASKS.rows = [];
   STORE.taskLists = [SHARED, OTHER, LOCAL];
   STORE.sectionsByList = {};
-  saved.moved = null;
+  saved.answer = null;
 });
 
 async function open(listId: string) {
@@ -136,6 +133,8 @@ async function open(listId: string) {
 
 const poolReads = () =>
   invokeMock.mock.calls.filter((call) => call[0] === 'task_list_members').length;
+const saves = () =>
+  invokeMock.mock.calls.filter((call) => call[0] === 'save_task').map((call) => editAsked(call[1]));
 
 describe('TaskDialog → "Assigned to"', () => {
   it('names the permission a refused token lacks, and reads again on request', async () => {
@@ -229,15 +228,12 @@ describe('TaskDialog → "Assigned to"', () => {
     await screen.findByRole('button', { name: /carol entfernen|remove carol/i });
 
     fireEvent.click(screen.getByRole('button', { name: /^speichern$|^save$/i }));
-    const moves = () => invokeMock.mock.calls.filter(([command]) => command === 'move_family');
-    await waitFor(() => expect(moves()).toHaveLength(1));
+    await waitFor(() => expect(saves()).toHaveLength(1));
     // One request for the task and its subtasks: the core takes them along.
-    const { task: opened, target, edited } = moveAsked(moves()[0][1]);
+    const [{ task: opened, edited }] = saves();
     expect(opened).toMatchObject({ id: 't1', list_id: 'list-shared' });
-    expect(target.list_id).toBe('list-other');
-    expect(edited?.list_id).toBe('list-other');
-    expect(edited?.assignees.map((a) => a.id)).toEqual(['5']);
-    expect(invokeMock.mock.calls.some(([command]) => command === 'update_task')).toBe(false);
+    expect(edited.list_id).toBe('list-other');
+    expect(edited.assignees.map((a) => a.id)).toEqual(['5']);
   });
 
   /** People are read for each list: Haushalt has bob and alice, Arbeit carol. */
@@ -423,6 +419,19 @@ describe('TaskDialog → "Assigned to"', () => {
   });
 });
 
+/** The task went as "n1", with `more` on it, and its subtask "Milch" was turned
+ *  away for `cause`; `others` tasks were to take its new status. */
+const stoppedAtMilk =
+  (cause: Parameters<typeof Facts.partlySaved>[1], more: Partial<Task> = {}, others = 0) =>
+  (args: unknown) => {
+    const { there } = editSaved(args);
+    const stopped = Facts.partlySaved('subtasks', cause);
+    return editSaved(args, {
+      there: familyStopped(there, stopped, ['Milch'], { id: 'n1', ...more }),
+      others,
+    });
+  };
+
 describe('TaskDialog → moving to another list', () => {
   /** Haushalt and Arbeit, both with sections. */
   const withSections = (list: TaskList) =>
@@ -441,11 +450,9 @@ describe('TaskDialog → moving to another list', () => {
       'list-shared': [{ id: 's1', list_id: 'list-shared', name: 'Wochenende' }],
       'list-other': [{ id: 's9', list_id: 'list-other', name: 'Diese Woche' }],
     };
-    saved.moved = (args) => {
-      const { rows } = familyMoved(args);
+    saved.answer = (args) => {
       const left_out = [{ part: 'assignees', cause: Facts.busy() }];
-      const task = { ...rows[0].task, id: 'n1', left_out };
-      return { rows: [{ ...rows[0], task }], stopped: null };
+      return taskStands({ ...editAsked(args).edited, id: 'n1', left_out } as unknown as Task);
     };
     const task = {
       id: 't1',
@@ -469,11 +476,9 @@ describe('TaskDialog → moving to another list', () => {
     fireEvent.change(section, { target: { value: 's9' } });
 
     fireEvent.click(screen.getByRole('button', { name: /^speichern$|^save$/i }));
-    const moves = () => invokeMock.mock.calls.filter(([command]) => command === 'move_family');
-    await waitFor(() => expect(moves()).toHaveLength(1));
-    const { edited, target } = moveAsked(moves()[0][1]);
-    expect([edited?.list_id, edited?.section_id]).toEqual(['list-other', 's9']);
-    expect([target.list_id, target.section_id]).toEqual(['list-other', 's9']);
+    await waitFor(() => expect(saves()).toHaveLength(1));
+    const [{ edited }] = saves();
+    expect([edited.list_id, edited.section_id]).toEqual(['list-other', 's9']);
     await screen.findByText(/„Einkaufen“ wurde verschoben, aber ohne die Personen|"Einkaufen" was moved, but without its people/);
   });
 
@@ -481,12 +486,10 @@ describe('TaskDialog → moving to another list', () => {
     // B14 (round 5 of #128, round 1 of #308): the task moved, a busy provider
     // kept its original and turned its people away, and then a subtask
     // failed. The rows that came back used to be lost with the failure.
-    saved.moved = (args) =>
-      familyStopped(familyMoved(args), Facts.partlySaved('subtasks', Facts.busy()), ['Milch'], {
-        id: 'n1',
-        original_left_in: { container: 'list-shared', deletion: 'busy' },
-        left_out: [{ part: 'assignees', cause: Facts.busy() }],
-      });
+    saved.answer = stoppedAtMilk(Facts.busy(), {
+      original_left_in: { container: 'list-shared', deletion: 'busy' },
+      left_out: [{ part: 'assignees', cause: Facts.busy() }],
+    });
     const task = {
       id: 't1',
       list_id: 'list-shared',
@@ -521,52 +524,35 @@ describe('TaskDialog → moving to another list', () => {
     expect(said).toMatch(/Öffne später „Einkaufen“ in „Arbeit“|Later, open "Einkaufen" in "Arbeit"/);
   });
 
-  it.each([
-    ['in_progress', false, false],
-    ['in_progress', true, false],
-    ['completed', false, false],
-    ['completed', true, true],
-  ] as const)(
-    'says the subtasks missed the new status only when they had one to take (%s, coupling %s)',
-    async (status, coupling, said) => {
-      // Review round 2: a moved task is a root, and only a completed or
-      // cancelled status with coupling on passes down to its subtasks.
-      CASCADE.enabled = coupling;
-      try {
-        saved.moved = (args) =>
-          familyStopped(familyMoved(args), Facts.partlySaved('subtasks', Facts.busy()), ['Milch'], {
-            id: 'n1',
-          });
-        const task = {
-          id: 't1',
-          list_id: 'list-shared',
-          title: 'Einkaufen',
-          status: 'open',
-          priority: 'medium',
-          effort: 'medium',
-          assignees: [],
-          reminders: [],
-          parent_id: null,
-          section_id: null,
-        } as unknown as Task;
-        const child = { ...task, id: 't2', title: 'Milch', parent_id: 't1' } as Task;
-        TASKS.rows = [task, child];
-        render(<TaskDialog isOpen onClose={() => {}} task={task} />);
+  it.each([0, 2])(
+    'says the subtasks missed the new status only when they had one to take (%s of them)',
+    async (others) => {
+      saved.answer = stoppedAtMilk(Facts.busy(), {}, others);
+      const task = {
+        id: 't1',
+        list_id: 'list-shared',
+        title: 'Einkaufen',
+        status: 'open',
+        priority: 'medium',
+        effort: 'medium',
+        assignees: [],
+        reminders: [],
+        parent_id: null,
+        section_id: null,
+      } as unknown as Task;
+      render(<TaskDialog isOpen onClose={() => {}} task={task} />);
 
-        fireEvent.change(screen.getByRole('combobox', { name: /^status$/i }), {
-          target: { value: status },
-        });
-        const list = screen.getByRole('combobox', { name: /^liste$|^list$/i });
-        fireEvent.change(list, { target: { value: 'list-other' } });
-        fireEvent.click(screen.getByRole('button', { name: /^speichern$|^save$/i }));
+      fireEvent.change(screen.getByRole('combobox', { name: /^status$/i }), {
+        target: { value: 'completed' },
+      });
+      const list = screen.getByRole('combobox', { name: /^liste$|^list$/i });
+      fireEvent.change(list, { target: { value: 'list-other' } });
+      fireEvent.click(screen.getByRole('button', { name: /^speichern$|^save$/i }));
 
-        const notice = await screen.findByText(
-          /ohne die Unteraufgabe „Milch“|without its subtask "Milch"/,
-        );
-        expect(/neuen Status|new status/.test(notice.textContent ?? '')).toBe(said);
-      } finally {
-        CASCADE.enabled = false;
-      }
+      const notice = await screen.findByText(
+        /ohne die Unteraufgabe „Milch“|without its subtask "Milch"/,
+      );
+      expect(/neuen Status|new status/.test(notice.textContent ?? '')).toBe(others > 0);
     },
   );
 
@@ -575,11 +561,7 @@ describe('TaskDialog → moving to another list', () => {
     // another reason than a busy provider. The editor used to stay open,
     // and saving again made a second copy. Now it closes into a sentence
     // that says what is missing and why, in words.
-    const refused = Facts.plain('auth', 'Vikunja HTTP 403');
-    saved.moved = (args) =>
-      familyStopped(familyMoved(args), Facts.partlySaved('subtasks', refused), ['Milch'], {
-        id: 'n1',
-      });
+    saved.answer = stoppedAtMilk(Facts.plain('auth', 'Vikunja HTTP 403'));
     const task = {
       id: 't1',
       list_id: 'list-shared',

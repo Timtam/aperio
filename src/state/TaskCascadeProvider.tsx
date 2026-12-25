@@ -31,15 +31,14 @@ import { useUserPrefsChanged } from './useUserPrefsChanged';
  * user can flip from the Settings → Tasks tab; all of them affect how
  * Aperio reacts to status / scheduling changes across the app.
  *
- *   1. **Cascade-status-coupling** — when on (default), the planners
- *      in `taskCascade.ts` propagate status changes between a task
- *      and its descendants / ancestors. Off makes every task an
- *      island and the planners degrade to single-row writes.
+ *   1. **Cascade-status-coupling** — when on (default), the core
+ *      (`cal_core::task_cascade`) propagates status changes between a
+ *      task and its descendants / ancestors. Off makes every task an
+ *      island.
  *
  *   2. **Auto-date-on-start** — when on (default), a backlog task
  *      transitioning into `in_progress` gets `scheduled_date` pinned
- *      to today. Off disables that pin; the planners are still
- *      called for the cascade, just without the `todayKey` option.
+ *      to today. Off disables that pin alone.
  *
  *   3. **Carry-over default action** — what `CarryOverChecker` does
  *      on app startup when there are tasks whose scheduled day has

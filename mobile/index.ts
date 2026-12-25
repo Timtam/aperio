@@ -10,7 +10,6 @@ import {
   installTaskGroupingRules,
   installTaskDayRules,
   installTaskStatusRules,
-  installTaskCascadeRules,
   installTaskOccurrenceRules,
   installTaskAssignmentRules,
   installSignatureRules,
@@ -140,13 +139,6 @@ installTaskStatusRules({
   subtaskProgressJson: (inputJson) => CalFfi.subtaskProgress(inputJson),
 });
 
-// The parent/subtask status coupling: what a check-off writes, in order.
-installTaskCascadeRules({
-  planStatusCascadeJson: (inputJson) => CalFfi.planStatusCascade(inputJson),
-  planAncestorRecomputeJson: (inputJson) => CalFfi.planAncestorRecompute(inputJson),
-  autoDateOnStartJson: (inputJson) => CalFfi.autoDateOnStart(inputJson),
-});
-
 // The recurring-task projection: the days a repeating task shows on.
 installTaskOccurrenceRules({
   expandTaskOccurrencesJson: (inputJson) => CalFfi.expandTaskOccurrences(inputJson),
@@ -154,10 +146,8 @@ installTaskOccurrenceRules({
   occurrenceMoveTargetJson: (inputJson) => CalFfi.occurrenceMoveTarget(inputJson),
 });
 
-// The assignment rules: who holds a task after a status change, and what a
-// list can hold.
+// The assignment rules: what a list can hold.
 installTaskAssignmentRules({
-  selfAssignOnStatusChangeJson: (inputJson) => CalFfi.selfAssignOnStatusChange(inputJson),
   taskAssignmentModeJson: (inputJson) => CalFfi.taskAssignmentMode(inputJson),
   clampAssigneesJson: (inputJson) => CalFfi.clampAssignees(inputJson),
 });

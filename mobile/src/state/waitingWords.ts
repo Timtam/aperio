@@ -1,4 +1,4 @@
-import { statusWords, waitingWords } from '@aperio/shared';
+import { editorWords, statusWords, waitingWords } from '@aperio/shared';
 
 import { listAccounts } from '../api/accounts';
 import { pendingChanges } from '../api/pendingChanges';
@@ -15,3 +15,6 @@ export const { withWaiting, deletedOrWaiting, followingDeletedOrWaiting } = word
 /** What a status change, a new subtask and a deleted task say, with the tasks
  *  above and below them. */
 export const { statusPressed, subtaskAdded, taskDeleted } = statusWords(words);
+
+/** What a task's editor does once its save is through, and says about it. */
+export const { editorSaved } = editorWords(words);

@@ -411,25 +411,6 @@ pub fn subtask_progress(input_json: &str) -> Result<String, JsValue> {
     rules::subtask_progress(input_json).map_err(to_js)
 }
 
-/// The writes a task's status change plans: the root, its descendants, its
-/// ancestors — in application order.
-#[wasm_bindgen(js_name = planStatusCascade)]
-pub fn plan_status_cascade(input_json: &str) -> Result<String, JsValue> {
-    rules::plan_status_cascade(input_json).map_err(to_js)
-}
-
-/// The ancestors re-derived after a subtask was created or deleted.
-#[wasm_bindgen(js_name = planAncestorRecompute)]
-pub fn plan_ancestor_recompute(input_json: &str) -> Result<String, JsValue> {
-    rules::plan_ancestor_recompute(input_json).map_err(to_js)
-}
-
-/// The "started → pin to today" companion date, or null.
-#[wasm_bindgen(js_name = autoDateOnStart)]
-pub fn auto_date_on_start(input_json: &str) -> Result<String, JsValue> {
-    rules::auto_date_on_start(input_json).map_err(to_js)
-}
-
 /// The occurrences of recurring scheduled tasks inside a window: which
 /// input task, on which day, real or projected.
 #[wasm_bindgen(js_name = expandTaskOccurrences)]
@@ -447,13 +428,6 @@ pub fn next_task_occurrence(input_json: &str) -> Result<String, JsValue> {
 #[wasm_bindgen(js_name = occurrenceMoveTarget)]
 pub fn occurrence_move_target(input_json: &str) -> Result<String, JsValue> {
     rules::occurrence_move_target(input_json).map_err(to_js)
-}
-
-/// Who holds a task after a status change: positions of the assignees that
-/// stay, or "take me", or nothing.
-#[wasm_bindgen(js_name = selfAssignOnStatusChange)]
-pub fn self_assign_on_status_change(input_json: &str) -> Result<String, JsValue> {
-    rules::self_assign_on_status_change(input_json).map_err(to_js)
 }
 
 /// How many people a list can hold on one task.

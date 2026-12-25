@@ -20,16 +20,16 @@
 //! reopening one I hold), how many people a list can hold on one task
 //! ([`task_assignment_mode`]: an undeclared capability is none), and what a
 //! list of assignees is trimmed to where a list keeps one ([`clamp_assignees`]:
-//! the FIRST stays, the same one Todoist's adapter keeps). Both surfaces apply
-//! them when a task is checked off or edited; they were TypeScript on both, and
-//! are here now. A user is its id on the wire — the rules compare ids alone —
-//! and the answer is positions (which of the given assignees stay) or a state
-//! ("take me"), never a user row (DESIGN §4.5 a). Pinned by
-//! `tests/fixtures/taskAssignment.json`, measured from the TypeScript this
-//! replaces; the `contract` module below reads it, and so does the
-//! TypeScript contract test on the other side of the boundary.
+//! the FIRST stays, the same one Todoist's adapter keeps). The first is asked
+//! in the core by the request that changes the status (`host_core::task_status`,
+//! `host_core::task_edit`), the other two by both surfaces' task editors. A user
+//! is its id — the rules compare ids alone — and the answer is positions (which
+//! of the given assignees stay) or a state ("take me"), never a user row
+//! (DESIGN §4.5 a). Pinned by `tests/fixtures/taskAssignment.json`, measured
+//! from the TypeScript this replaced; the `contract` module below reads it, and
+//! the TypeScript contract test reads the rows of the other two.
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use crate::{TaskAssignment, TaskStatus, TaskUser};
 
@@ -69,27 +69,9 @@ pub(crate) fn mine_or_unassigned<'a>(
     nobody
 }
 
-/// The question [`self_assign_on_status_change`] answers, over the wire. A
-/// user is its id.
-#[derive(Debug, Clone, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct SelfAssignInput {
-    /// The status the task changes to.
-    pub status: TaskStatus,
-    /// The assignee ids as the task carries them, in order.
-    pub assignees: Vec<String>,
-    /// The account's own id, or none when the adapter reports no identity.
-    #[serde(default)]
-    pub me: Option<String>,
-    /// The Settings → Tasks toggle.
-    pub enabled: bool,
-}
-
 /// Who holds the task afterwards: nothing changes, I take it, or these of
 /// the given assignees stay (positions into the input, in order).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "change", rename_all = "snake_case")]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SelfAssignOutcome {
     Unchanged,
     AssignMe,
@@ -133,17 +115,6 @@ pub fn self_assign_on_status_change(
         };
     }
     SelfAssignOutcome::Unchanged
-}
-
-/// [`self_assign_on_status_change`] over the wire.
-pub fn self_assign_on_status_json(input_json: &str) -> Result<String, serde_json::Error> {
-    let input: SelfAssignInput = serde_json::from_str(input_json)?;
-    serde_json::to_string(&self_assign_on_status_change(
-        input.status,
-        &input.assignees,
-        input.me.as_deref(),
-        input.enabled,
-    ))
 }
 
 /// The slice of a list's capabilities this rule reads; the rest of the block
@@ -321,28 +292,7 @@ mod contract {
     }
 
     #[test]
-    fn the_wire_speaks_the_outcome_and_reads_a_full_capabilities_block() {
-        assert_eq!(
-            self_assign_on_status_json(
-                r#"{"status": "open", "assignees": ["a", "me", "b"], "me": "me", "enabled": true}"#
-            )
-            .expect("valid"),
-            r#"{"change":"keep","positions":[0,2]}"#
-        );
-        assert_eq!(
-            self_assign_on_status_json(
-                r#"{"status": "completed", "assignees": [], "me": "me", "enabled": true}"#
-            )
-            .expect("valid"),
-            r#"{"change":"assign_me"}"#
-        );
-        assert_eq!(
-            self_assign_on_status_json(
-                r#"{"status": "completed", "assignees": [], "enabled": true}"#
-            )
-            .expect("valid"),
-            r#"{"change":"unchanged"}"#
-        );
+    fn the_wire_reads_a_full_capabilities_block() {
         // A full manifest block deserializes: the other fields are ignored.
         assert_eq!(
             task_assignment_mode_json(

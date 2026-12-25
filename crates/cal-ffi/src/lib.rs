@@ -421,34 +421,6 @@ pub fn subtask_progress(input_json: String) -> Result<String, StoreError> {
     })
 }
 
-/// The writes a task's status change plans: the root, its descendants, its
-/// ancestors — in application order.
-#[uniffi::export]
-pub fn plan_status_cascade(input_json: String) -> Result<String, StoreError> {
-    cal_core::plan_status_cascade_json(&input_json).map_err(|e| StoreError::InvalidField {
-        field: "status cascade input".into(),
-        detail: e.to_string(),
-    })
-}
-
-/// The ancestors re-derived after a subtask was created or deleted.
-#[uniffi::export]
-pub fn plan_ancestor_recompute(input_json: String) -> Result<String, StoreError> {
-    cal_core::plan_ancestor_recompute_json(&input_json).map_err(|e| StoreError::InvalidField {
-        field: "ancestor recompute input".into(),
-        detail: e.to_string(),
-    })
-}
-
-/// The "started → pin to today" companion date, or null.
-#[uniffi::export]
-pub fn auto_date_on_start(input_json: String) -> Result<String, StoreError> {
-    cal_core::auto_date_on_start_json(&input_json).map_err(|e| StoreError::InvalidField {
-        field: "auto-date input".into(),
-        detail: e.to_string(),
-    })
-}
-
 /// The occurrences of recurring scheduled tasks inside a window: which
 /// input task, on which day, real or projected.
 #[uniffi::export]
@@ -473,16 +445,6 @@ pub fn next_task_occurrence(input_json: String) -> Result<String, StoreError> {
 pub fn occurrence_move_target(input_json: String) -> Result<String, StoreError> {
     cal_core::occurrence_move_target_json(&input_json).map_err(|e| StoreError::InvalidField {
         field: "occurrence move input".into(),
-        detail: e.to_string(),
-    })
-}
-
-/// Who holds a task after a status change: positions of the assignees that
-/// stay, or "take me", or nothing.
-#[uniffi::export]
-pub fn self_assign_on_status_change(input_json: String) -> Result<String, StoreError> {
-    cal_core::self_assign_on_status_json(&input_json).map_err(|e| StoreError::InvalidField {
-        field: "self-assign input".into(),
         detail: e.to_string(),
     })
 }

@@ -505,6 +505,8 @@ pub fn run() {
             commands::copy_task,
             commands::change_task_status,
             commands::create_subtask,
+            commands::save_task,
+            commands::create_task_with_subtasks,
             commands::get_sections,
             commands::task_list_members,
             commands::task_current_user,

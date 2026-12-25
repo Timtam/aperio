@@ -7,6 +7,7 @@ import type { Task, TaskList } from '../api/types';
 import { duplicateTaskAndSay } from './duplicateActions';
 import { QuickAddTaskDialog } from './QuickAddTaskDialog';
 import { TaskDialog } from './TaskDialog';
+import { creationAsked, taskStands } from '../testing/taskEdit';
 import { taskCopied } from '../testing/taskFamily';
 import { subtaskAsked, subtaskStands } from '../testing/taskStatus';
 
@@ -89,31 +90,35 @@ const task = (id: string, title: string, more: Partial<Task> = {}): Task =>
     ...more,
   }) as unknown as Task;
 
-type Request = { list_id: string; title: string; parent_id: string | null };
-const creations = () =>
-  invokeMock.mock.calls
-    .filter(([command]) => command === 'create_task')
-    .map(([, args]) => args as { request: Request; mayWait?: boolean });
-
 /** Google does not answer: what may wait is kept, under a name of Aperio's own. */
 function offline() {
   let made = 0;
   const changes: unknown[] = [];
-  invokeMock.mockImplementation((command: string, args?: { request: Request; mayWait?: boolean }) => {
+  /** `title` kept, under the next name. */
+  const kept = (title: string, parent_id: string | null = null) => {
+    made += 1;
+    const id = `aperio-new-${made}`;
+    changes.push({
+      id: `op-${made}`,
+      account_id: 'A',
+      list_id: 'L1',
+      item_id: id,
+      state: 'waiting',
+    });
+    return task(id, title, { parent_id, was: id, pending: 'not_sent' });
+  };
+  invokeMock.mockImplementation((command: string, args?: unknown) => {
     switch (command) {
       case 'create_task': {
-        if (!args?.mayWait) return Promise.reject({ code: 'network', message: 'offline' });
-        made += 1;
-        const id = `aperio-new-${made}`;
-        changes.push({
-          id: `op-${made}`,
-          account_id: 'A',
-          list_id: 'L1',
-          item_id: id,
-          state: 'waiting',
-        });
-        const { title, parent_id } = args.request;
-        return Promise.resolve(task(id, title, { parent_id, was: id, pending: 'not_sent' }));
+        const { request, mayWait } = args as { request: { title: string }; mayWait?: boolean };
+        if (!mayWait) return Promise.reject({ code: 'network', message: 'offline' });
+        return Promise.resolve(kept(request.title));
+      }
+      case 'create_task_with_subtasks': {
+        const asked = creationAsked(args);
+        const root = kept(asked.task.title);
+        const subtasks = asked.subtasks.map((title) => kept(title, root.id));
+        return Promise.resolve(taskStands(root, { subtasks }));
       }
       case 'create_subtask': {
         const { parent, title } = subtaskAsked(args);
@@ -180,10 +185,11 @@ describe('a new task that waits', () => {
     announce.mockClear();
     fireEvent.click(screen.getByRole('button', { name: 'Anlegen' }));
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-    expect(creations().map(({ request }) => [request.title, request.parent_id])).toEqual([
-      ['Einkaufen', null],
-      ['Milch', OWN],
-      ['Brot', OWN],
+    const asked = invokeMock.mock.calls
+      .filter(([command]) => command === 'create_task_with_subtasks')
+      .map(([, args]) => creationAsked(args));
+    expect(asked.map((c) => [c.list_id, c.task.title, c.subtasks])).toEqual([
+      ['L1', 'Einkaufen', ['Milch', 'Brot']],
     ]);
     expect(announce.mock.calls).toEqual([
       [

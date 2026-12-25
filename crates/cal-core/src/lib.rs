@@ -252,15 +252,12 @@ pub use tail_exceptions::{
 };
 pub use task_assignment::{
     clamp_assignees, clamp_assignees_json, is_mine_or_unassigned, self_assign_on_status_change,
-    self_assign_on_status_json, task_assignment_mode, task_assignment_mode_json,
-    AssignmentCapabilities, AssignmentModeInput, ClampAssigneesInput, SelfAssignInput,
-    SelfAssignOutcome,
+    task_assignment_mode, task_assignment_mode_json, AssignmentCapabilities, AssignmentModeInput,
+    ClampAssigneesInput, SelfAssignOutcome,
 };
 pub use task_cascade::{
-    auto_date_on_start, auto_date_on_start_json, derive_status_from_children, next_status,
-    plan_ancestor_recompute, plan_ancestor_recompute_json, plan_status_cascade,
-    plan_status_cascade_json, AutoDateInput, CascadeInput, CascadeOptions, CascadeTask,
-    RecomputeInput, StatusWrite,
+    auto_date_on_start, derive_status_from_children, next_status, plan_ancestor_recompute,
+    plan_status_cascade, CascadeOptions, CascadeTask, StatusWrite,
 };
 pub use task_day::{
     backlog_weeks, backlog_weeks_json, end_time_on_day, is_deadline_chip, split_deadlines_by_week,

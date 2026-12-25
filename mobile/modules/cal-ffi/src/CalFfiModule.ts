@@ -139,16 +139,6 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
   /** How far every parent's subtasks are, for a whole task list at once. */
   subtaskProgress(inputJson: string): string;
 
-  /** The writes a task's status change plans: the root, its descendants, its
-   *  ancestors — in application order. */
-  planStatusCascade(inputJson: string): string;
-
-  /** The ancestors re-derived after a subtask was created or deleted. */
-  planAncestorRecompute(inputJson: string): string;
-
-  /** The "started → pin to today" companion date, or null. */
-  autoDateOnStart(inputJson: string): string;
-
   /** The occurrences of recurring scheduled tasks inside a window: which
    *  input task, on which day, real or projected. */
   expandTaskOccurrences(inputJson: string): string;
@@ -158,10 +148,6 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
 
   /** What "move to this day" can be on a source that owns the date. */
   occurrenceMoveTarget(inputJson: string): string;
-
-  /** Who holds a task after a status change: positions of the assignees
-   *  that stay, or "take me", or nothing. */
-  selfAssignOnStatusChange(inputJson: string): string;
 
   /** How many people a list can hold on one task. */
   taskAssignmentMode(inputJson: string): string;
@@ -311,6 +297,14 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
   /** Create a subtask, and have the tasks above it follow. `subtaskJson` is a
    *  JSON `SubtaskToCreate`, the answer a JSON `SubtaskCreated`. */
   createSubtaskJson(subtaskJson: string): Promise<string>;
+  /** Save a task as its editor has it, with everything that goes along.
+   *  `editJson` is a JSON `TaskEdit`, the answer a JSON `TaskSaved`. Rejects
+   *  only where the task itself was not saved. */
+  saveTaskJson(editJson: string): Promise<string>;
+  /** Create a task as its editor has it, with the subtasks entered there.
+   *  `newJson` is a JSON `TaskToCreate`, the answer a JSON `TaskSaved`. Rejects
+   *  only where the task itself was not created. */
+  createTaskWithSubtasksJson(newJson: string): Promise<string>;
   /** Sections of a list as a JSON `Section[]`. */
   sectionsJson(listId: string): Promise<string>;
   /** Create a section; returns the created `Section` as JSON. */

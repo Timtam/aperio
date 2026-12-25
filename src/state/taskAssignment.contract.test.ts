@@ -4,20 +4,18 @@ import contract from '../../crates/cal-core/tests/fixtures/taskAssignment.json';
 import {
   answerClamp,
   answerMode,
-  answerSelfAssign,
   type ClampInput,
   type ModeInput,
-  type SelfAssignInput,
 } from './taskAssignment.contractSupport';
 
 /**
  * The assignment rules, through this surface's door into the core.
  *
- * `selfAssignOnStatusChange` says who holds a task after a status change;
  * `taskAssignmentMode` says how many people a list can hold on one task;
  * `clampAssignees` trims a list to that. Both surfaces ask `cal-core` when a
- * task is checked off or moved. This file replays every case through the
- * door — the core's own contract test reads the same file.
+ * task is edited. This file replays every case through the door — the core's
+ * own contract test reads the same file, and the fixture's `selfAssign` rows
+ * besides: who holds a task after a status change is asked in the core alone.
  *
  * What stays out, and why, is written in the fixture's `notInThisTable`.
  */
@@ -25,29 +23,12 @@ describe('taskAssignment contract', () => {
   // Anti-silence: named rows, not a count. Each is the one case a whole rule
   // turns on; a fixture that lost it would pass for the wrong reason.
   it('still carries the rows the rules turn on', () => {
-    const selfAssign = new Set(contract.selfAssign.map((c) => c.name));
-    for (const needed of [
-      'an-unassigned-task-going-in-progress-becomes-mine',
-      'a-task-a-colleague-holds-is-not-taken',
-      'reopening-removes-only-me',
-      'reopening-keeps-the-order-when-i-am-in-the-middle',
-      'cancelling-changes-nothing',
-      'no-identity-changes-nothing',
-    ]) {
-      expect(selfAssign, `fixture lost ${needed}`).toContain(needed);
-    }
     const mode = new Set(contract.mode.map((c) => c.name));
     expect(mode).toContain('a-capabilities-block-without-the-field-cannot-assign');
     const clamp = new Set(contract.clamp.map((c) => c.name));
     expect(clamp).toContain('single-keeps-the-first');
     expect(clamp).toContain('none-never-empties-what-it-cannot-show');
   });
-
-  for (const c of contract.selfAssign) {
-    it(`self-assign: ${c.name}`, () => {
-      expect(answerSelfAssign(c.input as SelfAssignInput), c.note).toEqual(c.expect);
-    });
-  }
 
   for (const c of contract.mode) {
     it(`mode: ${c.name}`, () => {

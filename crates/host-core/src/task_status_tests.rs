@@ -10,12 +10,12 @@ use crate::task_family::tests::{task, Fixture, ACC};
 const REFUSES: fn() -> Error = || Error::InvalidInput("no".into());
 const UNREACHED: fn() -> Error = || Error::unreached("no route");
 
-fn today() -> NaiveDate {
+pub(crate) fn today() -> NaiveDate {
     "2026-12-25".parse().unwrap()
 }
 
 /// [`task`] with `status`, nobody's and on no day.
-fn row(id: &str, parent: Option<&str>, status: TaskStatus) -> Task {
+pub(crate) fn row(id: &str, parent: Option<&str>, status: TaskStatus) -> Task {
     Task {
         status,
         assignees: Vec::new(),
@@ -26,16 +26,16 @@ fn row(id: &str, parent: Option<&str>, status: TaskStatus) -> Task {
     }
 }
 
-fn open(id: &str, parent: Option<&str>) -> Task {
+pub(crate) fn open(id: &str, parent: Option<&str>) -> Task {
     row(id, parent, TaskStatus::Open)
 }
 
-fn person(id: &str) -> TaskUser {
+pub(crate) fn person(id: &str) -> TaskUser {
     serde_json::from_value(serde_json::json!({"id": id, "name": id})).unwrap()
 }
 
 /// `title status`, and `waits` where it does.
-fn became(tasks: &[Task]) -> Vec<String> {
+pub(crate) fn became(tasks: &[Task]) -> Vec<String> {
     let said = |task: &Task| {
         let waits = task.pending.map_or("", |_| " waits");
         format!("{} {:?}{waits}", task.title, task.status)
@@ -44,21 +44,21 @@ fn became(tasks: &[Task]) -> Vec<String> {
 }
 
 impl Fixture {
-    fn says(&self, key: &str, value: &str) {
+    pub(crate) fn says(&self, key: &str, value: &str) {
         let db = self.store.db.shared();
         UserPrefsRepo::new(&db).set(key, value).unwrap();
     }
 
-    fn is_offline(&self, offline: bool) {
+    pub(crate) fn is_offline(&self, offline: bool) {
         *self.provider.offline.lock().unwrap() = offline;
     }
 
-    fn you_are(&self, id: &str) {
+    pub(crate) fn you_are(&self, id: &str) {
         self.provider.me.lock().unwrap().0 = Some(person(id));
     }
 
     /// The tasks the provider took a save of.
-    fn sent(&self) -> Vec<Task> {
+    pub(crate) fn sent(&self) -> Vec<Task> {
         self.provider.updated.lock().unwrap().clone()
     }
 
@@ -93,7 +93,7 @@ impl Fixture {
 
 /// `trip` with `pack` below it, and `shoes` and `book` below that. Another list has a
 /// subtask too.
-fn trip(f: &Fixture) -> [Task; 4] {
+pub(crate) fn trip(f: &Fixture) -> [Task; 4] {
     let family = [
         open("trip", None),
         open("pack", Some("trip")),

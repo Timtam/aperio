@@ -6,6 +6,7 @@ import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
 import type { Task, TaskList } from '../api/types';
 import { CalendarStoreProvider } from '../state/CalendarStore';
 import { Facts, coreError } from '../testing/coreErrors';
+import { creationAsked, taskStands } from '../testing/taskEdit';
 
 /**
  * The task editor's inline section writes against the real store (decision
@@ -206,19 +207,19 @@ describe('TaskDialog → a section written where none could be read', () => {
     expect(picker.value).toBe('');
     expect(screen.queryByText('Bisheriger Abschnitt (nicht geladen)')).toBeNull();
     // And the save sends what the picker says: no section.
-    answers.create_task = [(args) => Promise.resolve({ ...(args as { request: object }).request, id: 't9' })];
+    answers.create_task_with_subtasks = [
+      (args) => Promise.resolve(taskStands({ ...creationAsked(args).task, id: 't9' } as Task)),
+    ];
     fireEvent.change(screen.getByRole('combobox', { name: /^titel$/i }), {
       target: { value: 'Milch' },
     });
     const dialogForm = within(picker.closest('form') as HTMLElement);
     fireEvent.click(dialogForm.getAllByRole('button', { name: 'Anlegen' }).at(-1) as HTMLElement);
-    await waitFor(() =>
-      expect(invokeMock.mock.calls.some(([cmd]) => cmd === 'create_task')).toBe(true),
-    );
-    const sent = invokeMock.mock.calls.find(([cmd]) => cmd === 'create_task')?.[1] as {
-      request: { list_id: string; section_id: string | null };
-    };
-    expect(sent.request).toMatchObject({ list_id: 'L2', section_id: null });
+    const asked = () =>
+      invokeMock.mock.calls.filter(([cmd]) => cmd === 'create_task_with_subtasks');
+    await waitFor(() => expect(asked()).toHaveLength(1));
+    const { list_id, task } = creationAsked(asked()[0][1]);
+    expect([list_id, task.section_id]).toEqual(['L2', null]);
     warn.mockRestore();
   });
 

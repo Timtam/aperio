@@ -6,7 +6,6 @@ import {
   currentUserMemo,
   currentUsersByList,
   notePersonFound,
-  oncePerPress,
   sameCurrentUsers,
 } from '@aperio/shared';
 import { Facts, coreError } from '../testing/coreErrors';
@@ -154,22 +153,14 @@ describe('Aperio’s own read (forList)', () => {
   });
 });
 
-describe('a press (forPress)', () => {
-  it('takes the person the views know without asking', async () => {
-    const ask = vi.fn().mockResolvedValue(ME);
-    const memo = currentUserMemo(ask);
-    await memo.forList('L');
-    expect(await memo.forPress('L')).toEqual(ME);
-    expect(ask.mock.calls).toEqual([['L', false]]);
-  });
-
+describe('a person the user’s own act found (forOpened)', () => {
   it('asks as the user’s own act where nobody is known, and the views take it', async () => {
     const ask = askedOnlyByTheUser();
     const memo = currentUserMemo(ask);
     const told = vi.fn();
     memo.subscribe(told);
     expect(await memo.forList('L')).toBeNull();
-    expect(await memo.forPress('L')).toEqual(ME);
+    expect(await memo.forOpened('L')).toEqual(ME);
     expect(ask.mock.calls).toEqual([
       ['L', false],
       ['L', true],
@@ -179,62 +170,16 @@ describe('a press (forPress)', () => {
     expect(ask).toHaveBeenCalledTimes(2);
   });
 
-  it('asks on every press while nobody is known; a failure leaves the views’ wait', async () => {
-    const ask = vi
-      .fn()
-      .mockRejectedValueOnce(BUSY)
-      .mockRejectedValueOnce(OFFLINE)
-      .mockRejectedValueOnce(BUSY)
-      .mockResolvedValue(ME);
+  it('leaves the views’ wait as it was where it fails', async () => {
+    const ask = vi.fn().mockRejectedValueOnce(BUSY).mockRejectedValueOnce(OFFLINE);
     const memo = currentUserMemo(ask);
     const told = vi.fn();
     memo.subscribe(told);
     expect(await memo.forList('L')).toBeNull();
-    expect(await memo.forPress('L')).toBeNull();
-    expect(await memo.forPress('L')).toBeNull();
-    expect(ask.mock.calls).toEqual([
-      ['L', false],
-      ['L', true],
-      ['L', true],
-    ]);
+    expect(await memo.forOpened('L')).toBeNull();
     // The views' busy answer still ends after its minute.
     await vi.advanceTimersByTimeAsync(BUSY_ANSWER_STANDS_MS);
     expect(told).toHaveBeenCalledWith('L');
-    expect(await memo.forPress('L')).toEqual(ME);
-  });
-
-  it('asks once for all the writes of one press, and again on the next press', async () => {
-    const ask = vi.fn().mockRejectedValue(BUSY);
-    const memo = currentUserMemo(ask);
-    const press = oncePerPress(memo.forPress);
-    for (let write = 0; write < 5; write += 1) expect(await press('L')).toBeNull();
-    expect(await press('M')).toBeNull();
-    expect(ask.mock.calls).toEqual([
-      ['L', true],
-      ['M', true],
-    ]);
-    await oncePerPress(memo.forPress)('L');
-    expect(ask).toHaveBeenCalledTimes(3);
-  });
-
-  it('does not ask a list the host said has nobody', async () => {
-    const ask = vi.fn().mockResolvedValue(null);
-    const memo = currentUserMemo(ask);
-    await memo.forList('local');
-    expect(await memo.forPress('local')).toBeNull();
-    expect(await memo.forPress('local')).toBeNull();
-    expect(ask.mock.calls).toEqual([['local', false]]);
-  });
-
-  it('asks where the views never asked, and never rejects', async () => {
-    const ask = vi.fn().mockRejectedValueOnce(BUSY).mockRejectedValueOnce(OFFLINE);
-    const memo = currentUserMemo(ask);
-    expect(await memo.forPress('L')).toBeNull();
-    expect(await memo.forPress('L')).toBeNull();
-    expect(ask.mock.calls).toEqual([
-      ['L', true],
-      ['L', true],
-    ]);
   });
 
   it('lets the lists that got none ask again once it found the person', async () => {
@@ -252,7 +197,7 @@ describe('a press (forPress)', () => {
     let finish: (user: typeof ME) => void = () => {};
     ask.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
     const underWay = memo.forList('W');
-    await memo.forPress('A');
+    await memo.forOpened('A');
     expect(told.mock.calls.map(([id]) => id).sort()).toEqual(['A', 'B', 'F']);
     ask.mockImplementation(() => Promise.resolve(ME));
     expect(await memo.forList('B')).toEqual(ME);
@@ -289,7 +234,7 @@ describe('a press (forPress)', () => {
     // The second busy answer in a row stands two minutes; a person found
     // meanwhile brings the next read forward, which stands two minutes too.
     await memo.forList('L');
-    await memo.forPress('A');
+    await memo.forOpened('A');
     await memo.forList('L');
     expect(await minutesUntilTold(told, 'L')).toBe(2);
   });
@@ -315,7 +260,7 @@ describe('a press (forPress)', () => {
     );
     const busyRead = memo.forList('B');
     const failedRead = memo.forList('F');
-    await memo.forPress('A');
+    await memo.forOpened('A');
     told.mockClear();
     busy(BUSY);
     failed(OFFLINE);
