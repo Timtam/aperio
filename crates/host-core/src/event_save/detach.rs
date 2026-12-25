@@ -56,7 +56,6 @@ pub async fn detach_occurrence(
     // are told of the gap once it is there.
     let slot_waits = |left: &Event| event_change::can_wait(left, None, false);
     create.may_wait &= left.as_ref().is_some_and(slot_waits);
-    let label = create.event.color_label.clone();
     let replaces = left.as_ref().map(|item| Replaces {
         account: &account,
         list: &calendar,
@@ -67,7 +66,7 @@ pub async fn detach_occurrence(
 
     let of_series = || host.private_of(&calendar, [&named, &series]);
     let reminders = private_reminders.unwrap_or_else(of_series);
-    host.keep_beside(&created, label.as_ref(), &reminders);
+    host.keep_beside(&created, &reminders);
 
     if created.pending.is_some() {
         host.kept(&calendar);

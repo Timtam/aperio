@@ -2601,11 +2601,8 @@ export default function EventEditorModal({
     // does not land on it, and the question says what helps (R3).
     const waits = view.start.wait !== null;
     if (await askSaveAnyway(view.calendarRefuses, waits, moveQuestion, moved?.changed)) return;
-    // Colour: the event carries the chosen label on the event itself — for a
-    // LOCAL event it rides its row; for a colour-CAPABLE external calendar the
-    // provider stores it as native COLOR; a non-capable provider ignores it,
-    // and the colour lives as a host-local override (set after the save below).
-    const colorCapable = cal?.account_id === 'local' || cal?.supports_event_color === true;
+    // The event carries the chosen label itself: the core gives it to a calendar
+    // that stores colours, and keeps it on this device for any other.
     const colorToSend = colorLabel || null;
     // The way taken here is the one the calendar's next meeting opens with
     // (E6).
@@ -2690,24 +2687,17 @@ export default function EventEditorModal({
         };
         // What comes back is normally the override itself. Exchange may instead
         // detach it as a single of its own, when it will not move an exception
-        // past a neighbouring occurrence, so the colour and the carry follow
-        // the row that came back. The private reminders stay on the series,
-        // where an override's belong: keyed by the single, the save would
-        // empty the series' own row. It can wait for its provider as a whole event
-        // does. Mirrors the desktop EventDialog.
+        // past a neighbouring occurrence, so the carry follows the row that
+        // came back. The private reminders stay on the series, where an
+        // override's belong: keyed by the single, the save would empty the
+        // series' own row. It can wait for its provider as a whole event does.
+        // Mirrors the desktop EventDialog.
         const updated = await updateEvent(overrideRow, original.calendar_id, {
           before: openedWithLink(original, linkedRef.current),
           mayWait: await isUngrouped(original, eventGroupsForEvents),
         });
         // The occurrence stays in its series: the series keeps its key.
         await savePrivate(overrideRow, { oldKeyLivesOn: true });
-        if (!colorCapable) {
-          await setEventColor(updated.id, calId, colorToSend);
-          if (updated.id !== overrideRow.id) {
-            // The override's id names nothing any more.
-            await setEventColor(overrideRow.id, calId, null).catch(() => undefined);
-          }
-        }
         const said = t('dialogs.event.occurrenceUpdated', { title: trimmedTitle });
         AccessibilityInfo.announceForAccessibility(await withWaiting(said, [updated], t));
         // The other copies have a series each, so carrying this means carving
@@ -3467,9 +3457,6 @@ export default function EventEditorModal({
         );
         lossAskable = false;
         await savePrivate(updated);
-        if (!colorCapable) {
-          await setEventColor(updated.id, calId, colorToSend);
-        }
         // The appointment may exist several times over. Ask — after the save,
         // so the user's own change is never at stake — whether the other
         // copies should follow (DESIGN-event-groups.md, Stufe 2). A "this and
@@ -3601,9 +3588,6 @@ export default function EventEditorModal({
           () => createEvent(request),
         );
         await savePrivate(created);
-        if (!colorCapable) {
-          await setEventColor(created.id, calId, colorToSend);
-        }
         // Remember the calendar for the next new-event open. CREATES only:
         // an edit shouldn't bias future picks, since the user might have just
         // touched a series in a calendar they never write to.
@@ -4607,10 +4591,10 @@ export default function EventEditorModal({
       )}
 
       {/* Colour — every calendar: a local or colour-capable external calendar
-          stores it on the event (color_label); a non-capable external event
-          keeps it as a host-local override (setEventColor on save). Real
-          swatches for sighted users + the label name for SR. Not where the
-          provider stores it and an attendee may not write one (77a). */}
+          stores it on the event (color_label); the core keeps that of any
+          other on this device. Real swatches for sighted users + the label
+          name for SR. Not where the provider stores it and an attendee may
+          not write one (77a). */}
       {(!asReceived ||
         calendars.find((c) => c.id === calId)?.supports_event_color !== true) && (
       <ColorLabelSelect

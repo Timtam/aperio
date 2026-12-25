@@ -6491,7 +6491,7 @@ impl Host {
     }
 
     /// Give an external event a colour on this device, or take it away again
-    /// (DESIGN §8.2): `host_core::calendar_facts::give_colour`, as the
+    /// (DESIGN §8.5): `host_core::calendar_facts::give_colour`, as the
     /// desktop's `set_event_color`.
     pub fn set_event_color(
         &self,

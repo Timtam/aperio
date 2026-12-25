@@ -30,9 +30,8 @@ export function colourSent(row: Coloured | null | undefined, chosen: string | nu
 /**
  * The colour of `source`, for a create derived from it: a copy, a duplicate,
  * an occurrence that leaves its series, a carried copy, a split's tail. Spread
- * next to `organizerOf(source)`. A calendar that stores no colours needs the
- * label given to the new event on this device as well (`setEventColor`); for an
- * occurrence that leaves its series and a split's tail the core does that.
+ * next to `organizerOf(source)`. Where the calendar stores no colours, the core
+ * keeps the label on this device.
  */
 export function colourOf(source: Coloured): EventColour {
   return colourSent(source, source.color_label ?? null);

@@ -6,7 +6,7 @@
 //! calendar never listed, or one the cache cannot read, offers nothing.
 
 use adapter_local::LocalAdapter;
-use cal_core::{Calendar, ColorLabelId, NewEvent};
+use cal_core::{Calendar, ColorLabelId, Event, NewEvent, OVERRIDE_ID_MARKER};
 
 use crate::cache::CacheStore;
 use crate::db::SharedConn;
@@ -57,11 +57,7 @@ pub fn can_invite(registry: &AdapterRegistry, cache: &CacheStore, calendar: &str
 
 /// Whether an external calendar stores an event's colour itself (RFC 7986
 /// `COLOR`).
-pub(crate) fn stores_colours(
-    registry: &AdapterRegistry,
-    cache: &CacheStore,
-    calendar: &str,
-) -> bool {
+fn stores_colours(registry: &AdapterRegistry, cache: &CacheStore, calendar: &str) -> bool {
     external(registry, calendar)
         .and_then(|account| listed(cache, &account, calendar))
         .is_some_and(|c| c.supports_event_color)
@@ -74,36 +70,33 @@ pub(crate) fn stores_colours(
 /// shared/eventColour.ts): that a label here has the colour of the row says
 /// nothing, as a row may come without its label.
 ///
-/// Whether the calendar stores it is the answer. A write that landed there
-/// then calls [`forget_colour`]. Any other calendar is sent no colour, unless
-/// its account was never listed: then nobody knows, and the event goes as it
-/// came.
+/// Any other calendar is sent no colour, unless its account was never listed:
+/// then nobody knows, and the event goes as it came. What this device keeps of
+/// the colour then is [`keep_colour`]'s.
 ///
 /// A lookup that fails fails the save: what it answers is written to the
 /// provider, and `None` would clear the colour on every device.
-pub fn send_colour(
+pub(crate) fn send_colour(
     local: &LocalAdapter,
     registry: &AdapterRegistry,
     cache: &CacheStore,
     calendar: &str,
     label: Option<&ColorLabelId>,
     hex: &mut Option<String>,
-) -> cal_core::Result<bool> {
+) -> cal_core::Result<()> {
     let stores = match external(registry, calendar) {
         Some(account) => match listed(cache, &account, calendar) {
             Some(calendar) => calendar.supports_event_color,
-            None => return Ok(false),
+            None => return Ok(()),
         },
         None => false,
     };
     if !stores {
         *hex = None;
-        return Ok(false);
-    }
-    if let Some(label) = label {
+    } else if let Some(label) = label {
         *hex = local.resolve_label_to_hex(label.as_str())?.or(hex.take());
     }
-    Ok(true)
+    Ok(())
 }
 
 /// Drop the colour given to an event on this device, its provider's now being
@@ -119,7 +112,7 @@ pub fn forget_colour(db: &SharedConn, event: &str) {
 }
 
 /// Give an external event a colour on this device, or take it away again with
-/// `None` (DESIGN.md §8.2). Nothing where the colour travels with the event: in
+/// `None` (DESIGN.md §8.5). Nothing where the colour travels with the event: in
 /// a local calendar, and in one that stores colours itself. `event` is the id
 /// of the series, or of an occurrence that wears its own.
 pub fn give_colour(
@@ -145,23 +138,71 @@ pub fn give_colour(
     }
 }
 
-/// An event a save moved lies under `to` now (calendar and id), and what was known here
-/// of its colour with it. The colour the save names is kept on this device where that
+/// What a save says of its event's colour, for the one this device keeps.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Colour {
+    /// Nothing. The one that is kept stays, and goes where the event goes.
+    Unsaid,
+    /// The event has none any more.
+    Gone,
+    Is(ColorLabelId),
+}
+
+impl Colour {
+    /// Of an event written anew.
+    pub(crate) fn given(label: Option<&ColorLabelId>) -> Self {
+        label.map_or(Self::Unsaid, |label| Self::Is(label.clone()))
+    }
+
+    /// Of `event`, made from the copy `opened`.
+    pub(crate) fn of(event: &Event, opened: Option<&Event>) -> Self {
+        let had_one = opened.is_some_and(|opened| opened.color_label.is_some());
+        match &event.color_label {
+            None if had_one => Self::Gone,
+            label => Self::given(label.as_ref()),
+        }
+    }
+
+    /// [`Self::of`], where the event stays in its calendar: one the save leaves as it was
+    /// may have been given another colour since. An occurrence wears that of its series
+    /// until it is changed, and from then on one of its own: the one it is shown in.
+    pub(crate) fn of_edit(event: &Event, opened: Option<&Event>) -> Self {
+        let is_as_opened = opened.is_some_and(|opened| opened.color_label == event.color_label);
+        if is_as_opened && !event.id.contains(OVERRIDE_ID_MARKER) {
+            return Self::Unsaid;
+        }
+        Self::of(event, opened)
+    }
+}
+
+/// An event a save wrote lies under `to` now (calendar and id), and what was known here
+/// of its colour with it. The `colour` the save names is kept on this device where that
 /// calendar stores none; where the colour travels with the event, nothing is kept.
-pub(crate) fn colour_after_move(
+pub(crate) fn keep_colour(
     registry: &AdapterRegistry,
     cache: &CacheStore,
     db: &SharedConn,
     to: (&str, &str),
-    label: Option<&ColorLabelId>,
+    colour: &Colour,
 ) {
-    let (calendar, event) = to;
+    // One that was to be created later may have come to stand since the save.
+    let stands = event_by_now(&db.lock().expect("db mutex poisoned"), to.1);
+    let (calendar, event) = match &stands {
+        Some((calendar, event)) => (calendar.as_str(), event.as_str()),
+        None => to,
+    };
     if external(registry, calendar).is_none() || stores_colours(registry, cache, calendar) {
         return forget_colour(db, event);
     }
-    let Some(label) = label else { return };
-    if let Err(err) = OverridesRepo::new(db).set_event_color_label(event, label.as_str()) {
-        tracing::warn!(?err, "a moved event's colour could not be kept here");
+    match colour {
+        Colour::Unsaid => {}
+        Colour::Gone => forget_colour(db, event),
+        Colour::Is(label) => {
+            let kept = OverridesRepo::new(db).set_event_color_label(event, label.as_str());
+            if let Err(err) = kept {
+                tracing::warn!(?err, "a saved event's colour could not be kept here");
+            }
+        }
     }
 }
 
@@ -239,7 +280,7 @@ mod tests {
         fn sent(&self, calendar: &str, label: Option<&str>, read: Option<&str>) -> Option<String> {
             let label = label.map(ColorLabelId::new);
             let mut hex = read.map(str::to_owned);
-            let stores = send_colour(
+            let sent = send_colour(
                 &self.local,
                 &self.registry,
                 &self.cache,
@@ -247,7 +288,7 @@ mod tests {
                 label.as_ref(),
                 &mut hex,
             );
-            assert_eq!(stores.unwrap(), calendar == CAL);
+            sent.unwrap();
             hex
         }
 
@@ -366,7 +407,7 @@ mod tests {
         let (keeps_none, _) = with(|_| ());
         let mut hex = read.map(str::to_owned);
         let (local, registry) = (&keeps_none.local, &keeps_none.registry);
-        assert!(!send_colour(local, registry, &keeps_none.cache, CAL, None, &mut hex).unwrap());
+        send_colour(local, registry, &keeps_none.cache, CAL, None, &mut hex).unwrap();
         assert_eq!(hex, None);
         assert_eq!(f.sent("unlisted", red, read).as_deref(), read);
     }

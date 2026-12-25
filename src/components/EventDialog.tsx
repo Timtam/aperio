@@ -3352,13 +3352,6 @@ export function EventDialog({
         // The way taken here is the one the calendar's next meeting opens
         // with (E6).
         void rememberInvitationWay();
-        // When the target stores the color natively (local, or color-capable
-        // CalDAV via RFC 7986 COLOR), apiCreate/UpdateEvent already carries it
-        // on `color_label` — so the extra setEventColor call is only needed
-        // for non-capable externals, where it writes a host-local override.
-        const storesColorNatively =
-          targetCal?.account_id === 'local' ||
-          targetCal?.supports_event_color === true;
 
         // Whether the carry question has already taken over the dialog stack:
         // it closes this editor itself, so closing again below would pop the
@@ -3421,9 +3414,9 @@ export function EventDialog({
             };
             // What comes back is normally the override itself. Exchange may
             // instead detach it as a single of its own, when it will not move
-            // an exception past a neighbouring occurrence, so the colour and
-            // the carry follow the row that came back. The private reminders
-            // stay on the series, where an override's belong.
+            // an exception past a neighbouring occurrence, so the carry follows
+            // the row that came back. The private reminders stay on the series,
+            // where an override's belong.
             // It can wait for its provider as a whole event does.
             const landed = await apiUpdateEvent(overrideRow, event.calendar_id, {
               before: openedWithLink(openedCopy(event), linkedRef.current),
@@ -3431,21 +3424,6 @@ export function EventDialog({
             });
             // The occurrence stays in its series: the series keeps its key.
             await savePrivate(overrideRow, { oldKeyLivesOn: true });
-            if (!storesColorNatively) {
-              await setEventColor(
-                landed.id,
-                landed.calendar_id,
-                form.colorLabel,
-              );
-              if (landed.id !== overrideRow.id) {
-                // The override's id names nothing any more.
-                await setEventColor(
-                  overrideRow.id,
-                  overrideRow.calendar_id,
-                  null,
-                ).catch(() => undefined);
-              }
-            }
             const said = t('dialogs.event.occurrenceUpdated', { title: trimmedTitle });
             announce(await withWaiting(said, [landed], t));
             // The other copies have a series each, so carrying this means
@@ -4257,19 +4235,9 @@ export function EventDialog({
           lossAskable = false;
           // A calendar-picker move is rerouted as create-on-target +
           // delete-from-source, so the appointment comes back with the id and
-          // calendar it has NOW. The private row and the colour are keyed by
-          // exactly those.
+          // calendar it has NOW. The private row is keyed by exactly those.
           const landed = saved ?? updated;
           await savePrivate(landed);
-          // Color rides update_event for local + color-capable calendars; only
-          // a non-capable external needs the separate host-local override.
-          if (!storesColorNatively) {
-            await setEventColor(
-              landed.id,
-              landed.calendar_id,
-              form.colorLabel,
-            );
-          }
           // The appointment may exist several times over. Ask — after the
           // save, so the user's own change is never at stake — whether the
           // other copies should follow (DESIGN-event-groups.md, Stufe 2).
@@ -4428,13 +4396,6 @@ export function EventDialog({
             () => apiCreateEvent(request),
           );
           await savePrivate(created);
-          if (!storesColorNatively) {
-            await setEventColor(
-              created.id,
-              created.calendar_id,
-              form.colorLabel,
-            );
-          }
           onImported?.();
           // Remember the calendar for the next new-event open. Only
           // for *creates*: edits shouldn't bias future picks, since

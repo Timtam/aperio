@@ -456,10 +456,9 @@ describe('EventDialog → a row of a series saved as the whole series', () => {
 });
 
 describe('EventDialog → one changed occurrence saved in place', () => {
-  it('keys the colour by the row that came back', async () => {
-    // Exchange will not move an exception past a neighbouring occurrence and
-    // detaches it as a single with an id of its own. The colour went to the
-    // override's id, which names nothing afterwards.
+  it('says the colour with the save, which the core keeps on the device', async () => {
+    // Exchange may detach it as a single with an id of its own, so only the core
+    // knows which event wears the colour.
     deviceInBerlin();
     const override = {
       ...SERIES,
@@ -467,29 +466,26 @@ describe('EventDialog → one changed occurrence saved in place', () => {
       start: '2026-07-06T07:30:00.000Z',
       end: '2026-07-06T08:30:00.000Z',
       recurrence: null,
+      color_label: 'red',
     } as unknown as CalendarEvent;
     onFile.updated = { ...override, id: 'S:NEW-ID|NCK' };
+    const onClose = vi.fn();
     const { EventDialog } = await import('./EventDialog');
     render(
       <StrictMode>
-        <EventDialog isOpen onClose={() => {}} event={override} initialScope="occurrence" />
+        <EventDialog isOpen onClose={onClose} event={override} initialScope="occurrence" />
       </StrictMode>,
     );
     await screen.findByRole('combobox', { name: /kalender/i }, { timeout: 8000 });
     fireEvent.click(screen.getByRole('button', { name: /speichern|save/i }));
-    await waitFor(() =>
-      expect(invokeMock.mock.calls.some((call) => call[0] === 'set_event_color')).toBe(true),
-    );
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
 
-    const update = invokeMock.mock.calls.find((call) => call[0] === 'update_event');
-    expect((update?.[1] as { event: CalendarEvent }).event.id).toBe(override.id);
-    const colours = invokeMock.mock.calls
-      .filter((call) => call[0] === 'set_event_color')
-      .map((call) => call[1] as { eventId: string; colorLabelId: string | null });
-    expect(colours[0].eventId).toBe('S:NEW-ID|NCK');
-    expect(colours).toContainEqual(
-      expect.objectContaining({ eventId: override.id, colorLabelId: null }),
-    );
+    const calls = (command: string) =>
+      invokeMock.mock.calls.filter((call) => call[0] === command).map((call) => call[1]);
+    expect(calls('update_event')).toMatchObject([
+      { event: { id: override.id, color_label: 'red' }, before: { color_label: 'red' } },
+    ]);
+    expect(calls('set_event_color')).toEqual([]);
   });
 });
 

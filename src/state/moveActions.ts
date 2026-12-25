@@ -45,7 +45,6 @@ import {
   detachOccurrence,
   getEventById,
   getWholeSeries,
-  setEventColor,
   updateEvent as apiUpdateEvent,
   updateTask,
 } from '../api/client';
@@ -526,15 +525,6 @@ export async function moveEventToSlot(
     options.onSaved?.(landed);
     // It stands from here on, whatever a later step does (277).
     options.onLanded?.(newStart);
-    // Exchange will not move an exception past a neighbouring occurrence and
-    // detaches it as a single with an id of its own. A colour Aperio keeps on
-    // the device, keyed by the override's id, follows it there.
-    if (landed?.id && landed.id !== write.id && event.color_label) {
-      await setEventColor(landed.id, landed.calendar_id, event.color_label);
-      await setEventColor(event.id, event.calendar_id, null).catch(
-        () => undefined,
-      );
-    }
     return true;
   }
 

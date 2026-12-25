@@ -557,10 +557,9 @@ describe('moveEventToDay (planner drag-and-drop)', () => {
     );
   });
 
-  it('a colour kept on the device follows an exception Exchange detaches', async () => {
-    // Exchange will not move an exception past a neighbouring occurrence; the
-    // adapter answers with a new single. The colour sat under the override's
-    // id, which names nothing afterwards.
+  it('says the colour with the drag, which the core keeps on the device', async () => {
+    // Exchange may answer with a new single, so only the core knows which event
+    // wears it.
     const override = {
       id: 'M:MASTER|MCK::rid::2026-06-15T09:00:00Z',
       calendar_id: 'c1',
@@ -582,13 +581,12 @@ describe('moveEventToDay (planner drag-and-drop)', () => {
       ),
     );
     expect(await moveEventToDay(override, localKey(override.start, 3), 'occurrence')).toBe(true);
-    const colours = invokeMock.mock.calls
-      .filter(([cmd]) => cmd === 'set_event_color')
-      .map(([, args]) => args);
-    expect(colours).toEqual([
-      { eventId: 'S:NEW|NCK', calendarId: 'c1', colorLabelId: 'red' },
-      { eventId: override.id, calendarId: 'c1', colorLabelId: null },
-    ]);
+    const sent = invokeMock.mock.calls.filter(([cmd]) => /event/.test(String(cmd)));
+    expect(sent.map(([cmd]) => cmd)).toEqual(['update_event']);
+    expect(sent[0][1]).toMatchObject({
+      event: { id: override.id, color_label: 'red' },
+      before: { color_label: 'red' },
+    });
   });
 });
 
