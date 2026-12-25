@@ -755,6 +755,7 @@
       "hereFrom": "{{label}}: vorher {{from}}, neu {{to}}.",
       "hereAndThere": "{{label}}: von dir und beim Anbieter geändert.",
       "both": "{{label}}: vorher {{from}}, von dir {{to}}, beim Anbieter {{now}}.",
+      "undone": "{{label}}: beim Anbieter {{now}}, mit deiner Änderung wieder {{to}}.",
       "there": "{{label}}: beim Anbieter geändert.",
       "thereFrom": "{{label}}: vorher {{from}}, beim Anbieter {{now}}.",
       "created": "{{label}}: {{value}}."
@@ -2575,7 +2576,7 @@
           "sectionFull": "der Abschnitt ist voll, der Anbieter lässt dort keine weitere Aufgabe zu",
           "seriesNotStorable": "dieser Kalender kann keine Serientermine speichern",
           "ruleNotStorable": "dieser Kalender kann diese Wiederholung nicht speichern",
-          "earlierChangeWaits": "eine frühere Änderung daran ist noch nicht angekommen",
+          "earlierChangeWaits": "eine andere Änderung daran ist noch nicht angekommen",
           "createdMayStand": "eine neue Serie wurde angelegt, ließ sich aber weder fertigstellen noch ganz wieder entfernen",
           "providerBusy": "der Anbieter ist gerade ausgelastet",
           "deletionsNotKeptBusy": "der Anbieter war ausgelastet, deshalb ließ sich die neue Serie nicht rechtzeitig fertigstellen",

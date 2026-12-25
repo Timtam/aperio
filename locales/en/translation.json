@@ -755,6 +755,7 @@
       "hereFrom": "{{label}}: was {{from}}, now {{to}}.",
       "hereAndThere": "{{label}}: changed by you and at the provider.",
       "both": "{{label}}: was {{from}}, yours {{to}}, at the provider {{now}}.",
+      "undone": "{{label}}: {{now}} at the provider, {{to}} again with your change.",
       "there": "{{label}}: changed at the provider.",
       "thereFrom": "{{label}}: was {{from}}, at the provider {{now}}.",
       "created": "{{label}}: {{value}}."
@@ -2575,7 +2576,7 @@
           "sectionFull": "the section is full, and the provider takes no more tasks there",
           "seriesNotStorable": "this calendar cannot store repeating appointments",
           "ruleNotStorable": "this calendar cannot store this repeat",
-          "earlierChangeWaits": "an earlier change to it has not arrived yet",
+          "earlierChangeWaits": "another change to it has not arrived yet",
           "createdMayStand": "a new series was created but could neither be completed nor fully removed again",
           "providerBusy": "the provider is busy right now",
           "deletionsNotKeptBusy": "the provider was busy, so the new series could not be finished in time",

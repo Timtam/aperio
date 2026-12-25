@@ -659,7 +659,8 @@ fn weekly(id: &str, exceptions: &[&str]) -> Event {
 }
 
 /// A new time of the series waits while somebody else deletes one of its occurrences:
-/// written anew at that time, the deleted one would be back. Another title goes along.
+/// written anew at that time, the deleted one would be back. Another title goes along, and
+/// an earlier end, which moves none.
 #[tokio::test]
 async fn a_series_moved_past_a_deleted_occurrence_is_not_written_anew() {
     let base = weekly("ev", &[]);
@@ -671,7 +672,10 @@ async fn a_series_moved_past_a_deleted_occurrence_is_not_written_anew() {
         title: "Sync".into(),
         ..base.clone()
     };
-    for (edit, goes) in [(moved, false), (renamed, true)] {
+    let mut cut = weekly("ev", &[]);
+    cut.truncate_tail_overrides = true;
+    cut.recurrence.as_mut().unwrap().rrule = "FREQ=WEEKLY;COUNT=4".into();
+    for (edit, goes) in [(moved, false), (renamed, true), (cut, true)] {
         let mut slot = base.start;
         slot += chrono::Duration::weeks(1);
         let provider = Provider {
@@ -682,11 +686,16 @@ async fn a_series_moved_past_a_deleted_occurrence_is_not_written_anew() {
         f.registry.note_calendar_route(CAL, ACC);
         let change = cal_core::change::Change::edit(base.clone(), edit.clone()).unwrap();
         crate::operations::tests::keep(&f.db, ACC, CAL, change);
-        let read = f.reads().whole_series(edit, true).await;
-        match goes {
-            true => assert_eq!(read.unwrap().series.title, "Sync"),
-            false => assert!(matches!(read, Err(cal_core::Error::Conflict(_)))),
+        let read = f.reads().whole_series(edit.clone(), true).await;
+        if !goes {
+            assert!(matches!(read, Err(cal_core::Error::Conflict(_))));
+            continue;
         }
+        let series = read.unwrap().series;
+        assert_eq!(series.title, edit.title);
+        let repeats = series.recurrence.unwrap();
+        assert_eq!(repeats.rrule, edit.recurrence.unwrap().rrule);
+        assert_eq!(repeats.exceptions, [slot]);
     }
 }
 

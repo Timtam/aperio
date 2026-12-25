@@ -234,8 +234,8 @@ pub fn drop_unserved_caches(
 }
 
 pub(crate) use event_rows::{
-    drop_event, event_key, event_row, events_at, has_occurrences_apart, names_the_same,
-    occurrences_apart, put_event, respell_events, series_of,
+    drop_event, drop_occurrences, event_key, event_row, events_at, has_occurrences_apart,
+    names_the_same, occurrences_apart, put_event, respell_events, series_of,
 };
 pub(crate) use observer::tell_refreshed;
 pub use observer::{CacheObserver, CacheRefreshStatus, FailingAccount, PassOutcome};

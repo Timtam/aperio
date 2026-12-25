@@ -12,7 +12,8 @@
 //! a different component name on the filter side and a different
 //! ID/etag tracking concern (completed_at vs start_utc).
 
-use cal_core::{rrule_until_instant, AttendeeStatus, DateRange, Event, NewEvent};
+use cal_core::series_cut::LastSlot;
+use cal_core::{AttendeeStatus, DateRange, Event, NewEvent};
 use chrono::{DateTime, Datelike, Utc};
 use reqwest::{
     header::{HeaderName, HeaderValue, ACCEPT, CONTENT_TYPE, ETAG, IF_MATCH, IF_NONE_MATCH},
@@ -672,12 +673,9 @@ fn splice_into_vevent(vcal: &str, lines: &str) -> String {
 ///
 /// An override id (`{href}|{uid}::rid::{slot}`) writes that one occurrence
 /// and nothing else, see `update_override`. "This and all following"
-/// (`truncate_tail_overrides` on a timed series with an UNTIL) drops the
-/// overrides past the cutoff. An ALL-DAY series keeps them all: its DATE-only
-/// UNTIL and its local-midnight RECURRENCE-IDs cannot be compared exactly, so
-/// their cross-client cleanup stays a known gap rather than a guess. A series
-/// made single ([`Event::clear_recurrence`], decision 280) drops every
-/// override. A series moved onto another zone
+/// (`truncate_tail_overrides`) drops the overrides behind the series' new end.
+/// A series made single ([`Event::clear_recurrence`], decision 280) drops
+/// every override. A series moved onto another zone
 /// ([`Event::occurrence_shift_minutes`], 95a) moves each override to its
 /// occurrence's new slot, see `merge_with_overrides`.
 pub async fn update_event(
@@ -694,34 +692,46 @@ pub async fn update_event(
         let series_id = series_id.to_string();
         return update_override(client, event, &series_id, slot, credentials, ctx).await;
     }
-    let cutoff = if event.clear_recurrence && event.recurrence.is_none() {
+    let goes = if event.clear_recurrence && event.recurrence.is_none() {
         // The repeat taken away (decision 280): every changed occurrence goes
         // with it, or it would stand beside the single as a ghost. Only on the
         // host's word, as a series whose rule Aperio cannot read arrives
-        // without one too. Nothing is compared, so an all-day series is no
-        // exception here.
-        Some(DateTime::<Utc>::MIN_UTC)
-    } else if event.truncate_tail_overrides && !event.all_day {
+        // without one too.
+        Some(Overrides::All)
+    } else if event.truncate_tail_overrides {
         // The end as the views read it, on the series' clock (101b, 116a): an
         // earlier end the cut kept, `…T235959Z` in New York at 20:00, keeps
         // the overrides of its last day; the UTC reading of the digits dropped
         // them.
-        event.recurrence.as_ref().and_then(|r| {
-            cal_core::series_end_instant(&r.rrule, event.start, false, event.series_zone())
-                .or_else(|| rrule_until_instant(&r.rrule))
-        })
+        LastSlot::of(&event).map(Overrides::Behind)
     } else {
         None
     };
-    update_master(client, event, cutoff, credentials, ctx).await
+    update_master(client, event, goes, credentials, ctx).await
+}
+
+/// The changed occurrences that go with what a save takes from their series.
+#[derive(Clone, Copy)]
+enum Overrides {
+    All,
+    Behind(LastSlot),
+}
+
+impl Overrides {
+    fn include(self, slot: DateTime<Utc>) -> bool {
+        match self {
+            Self::All => true,
+            Self::Behind(last) => last.is_before(slot),
+        }
+    }
 }
 
 /// Write a single event or a series master back into its resource; see
-/// [`update_event`]. `cutoff` drops the overrides after it.
+/// [`update_event`]. The overrides in `goes` are dropped.
 async fn update_master(
     client: &Client,
     event: Event,
-    cutoff: Option<DateTime<Utc>>,
+    goes: Option<Overrides>,
     credentials: &Credentials,
     ctx: &WriteCtx,
 ) -> CaldavResult<Event> {
@@ -790,7 +800,7 @@ async fn update_master(
             "a changed occurrence has guests the series does not, and taking the ORGANIZER away would cancel it for them",
         ));
     }
-    if cutoff.is_none()
+    if goes.is_none()
         && plan.change == PeopleChange::Keep
         && changed_fields(&event, &master.event).is_empty()
     {
@@ -825,7 +835,7 @@ async fn update_master(
         &body,
         &master_vcal,
         cal_url.as_str(),
-        |rid| cutoff.is_none_or(|until| rid <= until),
+        |rid| !goes.is_some_and(|goes| goes.include(rid)),
         |rid| {
             moves
                 .iter()
@@ -4918,6 +4928,40 @@ DTEND;TZID=Asia/Jerusalem:20400702T130000\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
         );
     }
 
+    /// The changed occurrences behind the end of a series that was cut go as well, of a
+    /// series of whole days those of the days behind it.
+    #[tokio::test]
+    async fn a_cut_series_of_days_loses_its_overrides_behind_the_end() {
+        const DAYS: &str = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//EN\r\n\
+BEGIN:VEVENT\r\nUID:series-1\r\nDTSTART;VALUE=DATE:20260803\r\n\
+DTEND;VALUE=DATE:20260804\r\nSUMMARY:Days\r\nRRULE:FREQ=DAILY\r\nEND:VEVENT\r\n\
+BEGIN:VEVENT\r\nUID:series-1\r\nRECURRENCE-ID;VALUE=DATE:20260810\r\n\
+DTSTART;VALUE=DATE:20260813\r\nDTEND;VALUE=DATE:20260814\r\nSUMMARY:Last day\r\n\
+END:VEVENT\r\n\
+BEGIN:VEVENT\r\nUID:series-1\r\nRECURRENCE-ID;VALUE=DATE:20260811\r\n\
+DTSTART;VALUE=DATE:20260809\r\nDTEND;VALUE=DATE:20260810\r\nSUMMARY:Behind\r\n\
+END:VEVENT\r\nEND:VCALENDAR\r\n";
+        let mut server = Server::new_async().await;
+        let (seen, _get, put) = serve_series(&mut server, DAYS, "\"server-etag\"", 1).await;
+        let cal_url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+        let href = Some("/calendars/alice/work/series.ics");
+        let own = Default::default();
+        let read = crate::mapping::parse_calendar_data_as(DAYS, cal_url.as_str(), href, &own);
+        let mut cut = read.unwrap().remove(0);
+        cut.etag = None;
+        cut.truncate_tail_overrides = true;
+        cut.recurrence.as_mut().unwrap().rrule = "FREQ=DAILY;UNTIL=20260810".into();
+        let credentials = creds(&server.url());
+        update_event(&client(), cut, &credentials, &WriteCtx::default())
+            .await
+            .unwrap();
+        put.assert_async().await;
+        let body = seen.lock().unwrap()[0].clone();
+        assert!(body.contains("UNTIL=20260810"), "{body}");
+        assert!(body.contains(block_of(DAYS, "Last day")), "{body}");
+        assert!(!body.contains("SUMMARY:Behind"), "{body}");
+    }
+
     /// Decision 280: a series made single drops its changed occurrences, but
     /// only on the host's word. A missing rule alone keeps every override, as
     /// a rule Aperio cannot read is missing too.
@@ -5971,20 +6015,6 @@ END:VEVENT\r\nEND:VCALENDAR\r\n";
     }
 
     #[test]
-    fn rrule_until_instant_parses_datetime_and_date_only() {
-        assert_eq!(
-            rrule_until_instant("FREQ=WEEKLY;BYDAY=MO;UNTIL=20260810T085959Z"),
-            Some(Utc.with_ymd_and_hms(2026, 8, 10, 8, 59, 59).unwrap()),
-        );
-        // Date-only (all-day series) → that day's last instant (inclusive).
-        assert_eq!(
-            rrule_until_instant("FREQ=WEEKLY;BYDAY=MO;UNTIL=20260614"),
-            Some(Utc.with_ymd_and_hms(2026, 6, 14, 23, 59, 59).unwrap()),
-        );
-        assert_eq!(rrule_until_instant("FREQ=WEEKLY;BYDAY=MO"), None);
-    }
-
-    #[test]
     fn override_recurrence_id_reads_the_rid_suffix() {
         assert_eq!(
             override_recurrence_id("href|uid::rid::2026-08-17T09:00:00Z"),
@@ -6057,13 +6087,13 @@ DTEND:20260817T103000Z\r\nSUMMARY:Moved tail\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
             ical_uid: None,
         };
         let master_vcal = event_to_ical(&master);
-        let until = rrule_until_instant(&master.recurrence.as_ref().unwrap().rrule).unwrap();
+        let last = LastSlot::of(&master).unwrap();
 
         let merged = merge_with_overrides(
             body,
             &master_vcal,
             "https://example.com/cal/",
-            |rid| rid <= until,
+            |rid| !last.is_before(rid),
             |_| None,
             str::to_string,
         )

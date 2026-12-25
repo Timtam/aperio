@@ -986,6 +986,21 @@ the list of pending changes. If the event has attendees, the invitation goes out
 only with **Send now**. It gets a notification sound of its own only once it has
 arrived.
 
+**If you delete this and all following events of a series**, they disappear from
+the calendar, the search and the reminders at once, those you had changed one by
+one included. If you discard the pending change, they are back. If somebody else
+changed the series meanwhile, Aperio asks you first: what lies behind the new
+end is deleted at the provider, after all. If somebody changed how the series
+repeats, and single events of it are changed or deleted, Aperio deletes nothing.
+The series is then shown whole again, and Aperio tells you that your change no
+longer fits.
+
+While this deletion is pending, you can change everything else about the
+series. Only a new time or repeat does not wait beside it: Aperio then sends
+the deletion first and saves after that. If that is not possible right now,
+nothing changes, and Aperio tells you. It is the same if a new time or repeat
+is pending and you then delete this and all following events.
+
 **Your response to an invitation** waits too, as an entry of its own beside your
 other changes to the event. As it goes to the organizer, Aperio asks you here as
 well before it sends it. If you answer differently before that, only your last
@@ -996,7 +1011,7 @@ These do not wait. Aperio says at once that they did not work:
 
 - an invitation or an event from a file;
 - an event whose invitations you send yourself;
-- **This and all following** for a series;
+- a change to **This and all following** of a series;
 - another time or repeat for a series that has changed or deleted occurrences;
 - moving an event the provider already has to another calendar, and copying;
 - an edit in the editor if the event belongs to a group.

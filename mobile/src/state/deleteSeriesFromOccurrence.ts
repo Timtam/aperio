@@ -25,6 +25,8 @@ import { deleteEventByUser, offerInvitationSend } from './invitationSendOffers';
  * owning calendar so an EXTERNAL master resolves via the SWR cache), set its
  * recurrence `UNTIL` one second before the cutoff, and write it back through the
  * normal update path. `sendCancellations` asks the provider to notify attendees.
+ * Where the provider cannot take that now, the cut waits: the series is shown
+ * without what follows until it is sent, and what comes back is marked.
  *
  * When nothing the calendar shows comes before the cutoff — the first
  * occurrence, or every earlier one deleted, counting the occurrences the
@@ -93,14 +95,16 @@ export async function deleteThisAndFuture(
         },
       )
     : null;
-  const saved = await updateEvent({
+  const cut: CalendarEvent = {
     ...master,
     recurrence: { ...master.recurrence, rrule: plan.headRule },
     send_invitations: sendCancellations,
     // Ask the adapter to drop any provider-side override in the dropped tail
     // (CalDAV/iCloud + Google) so it doesn't survive as a ghost occurrence.
     truncate_tail_overrides: true,
-  });
+  };
+  // The core lets none wait whose guests are told by file: they are told below.
+  const saved = await updateEvent(cut, null, { mayWait: true });
   // A series invited by file: the guests hear of the shorter series by an
   // update, whose file ends it where it now ends (stage 7). Mirrors the
   // desktop.
@@ -109,5 +113,5 @@ export async function deleteThisAndFuture(
     // in the same send. Mirrors the desktop.
     offerInvitationSend({ event: saved, offer: 'update', ...goneFields(gone) });
   }
-  return { outcome: 'truncated', shown: null, back: saved.deletions_not_restored };
+  return { outcome: 'truncated', shown: saved, back: saved.deletions_not_restored };
 }

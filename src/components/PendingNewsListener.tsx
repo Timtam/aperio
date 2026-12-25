@@ -20,7 +20,7 @@ const SETTLE_MS = 1_500;
  * is asked for when you come back. Renders nothing.
  */
 export function PendingNewsListener() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const fmt = useDateFormat();
   const announce = useAnnouncer();
   const { showToast } = useToast();
@@ -33,7 +33,7 @@ export function PendingNewsListener() {
       const at = parseDayKey(key);
       return at ? fmt.format(at, 'PPP') : key;
     };
-    const said = pendingNewsSentence(await pendingNews(), { t, day });
+    const said = pendingNewsSentence(await pendingNews(), { t, language: i18n.language, day });
     if (said == null) return;
     announce(said.text, said.urgent ? 'assertive' : 'polite');
     showToast({ message: said.text, announced: true });

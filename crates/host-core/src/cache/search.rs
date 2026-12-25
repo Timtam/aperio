@@ -109,9 +109,10 @@ trait Searched: Waits {
     /// Put it into the table of the store `c`.
     fn insert(&self, c: &Connection, account: &str, container: &str) -> DbResult<()>;
 
-    /// It with what changes of something else say about it.
-    fn in_its_series(self, _: &Connection, _: &str, _: &str) -> DbResult<Self> {
-        Ok(self)
+    /// It with what changes of something else say about it. `None` where one takes it
+    /// away.
+    fn in_its_series(self, _: &Connection, _: &str, _: &str) -> DbResult<Option<Self>> {
+        Ok(Some(self))
     }
 }
 
@@ -123,7 +124,12 @@ impl Searched for Event {
         insert_event(c, account, container, self, "")
     }
 
-    fn in_its_series(self, c: &Connection, account: &str, container: &str) -> DbResult<Self> {
+    fn in_its_series(
+        self,
+        c: &Connection,
+        account: &str,
+        container: &str,
+    ) -> DbResult<Option<Self>> {
         said_by_series(c, account, container, self)
     }
 }
@@ -185,7 +191,10 @@ impl Search {
             .into_iter()
             .filter(|hit| !elsewhere.contains(&place(hit)));
         hits.chain(shown)
-            .map(|(account, container, item)| item.in_its_series(c, &account, &container))
+            .filter_map(|(account, container, item)| {
+                let said = item.in_its_series(c, &account, &container);
+                said.transpose()
+            })
             .collect()
     }
 

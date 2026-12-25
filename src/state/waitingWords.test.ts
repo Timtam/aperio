@@ -187,6 +187,33 @@ describe('what an action says of a save that waits', () => {
     );
   });
 
+  it('says of a series cut short what it says of any save that waits', async () => {
+    const of = { kind: 'edit_event', item_id: 'event-1', list_id: 'cal-1' } as const;
+    const cut = (pending: 'not_sent' | null, back: string[] = []) => ({
+      outcome: 'truncated' as const,
+      shown: anEvent({ title: 'Yoga', pending }),
+      back,
+    });
+    const say = (done: ReturnType<typeof cut>, over: Parameters<typeof change>[0] = {}) =>
+      words({ changes: [change({ ...of, ...over })] }).followingDeletedOrWaiting(
+        done,
+        'Yoga',
+        true,
+        t,
+        'de',
+      );
+    const ended = t('dialogs.event.thisAndFutureDeleted', { title: 'Yoga' });
+    const told = t('dialogs.event.thisAndFutureCancelled', { title: 'Yoga' });
+    expect(told).not.toBe(ended);
+    expect(await say(cut(null))).toBe(told);
+    // Nobody has been told of one that waits, and Aperio asks before they are.
+    const waits = await say(cut('not_sent'), { mails: 'guests' });
+    expect(waits.startsWith(`${ended} Auf diesem Gerät gespeichert. Aperio schickt es an Google, `))
+      .toBe(true);
+    expect(waits).toContain('Bevor');
+    expect(await say(cut(null, ['2026-08-17T09:00:00Z']))).toContain(`${told} `);
+  });
+
   it('says of a deletion that asks that it waits for you', async () => {
     const shown = task({ title: 'Einkaufen', pending: 'deletion_question' });
     const asks = words({ changes: [change({ kind: 'delete_task', state: 'question' })] });

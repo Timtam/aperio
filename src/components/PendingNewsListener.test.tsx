@@ -45,6 +45,7 @@ const news = (state: PendingNews['state'], title: string): PendingNews => ({
   title,
   occurrence: null,
   reason: null,
+  back: [],
 });
 const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
 const inFront = vi.spyOn(document, 'hasFocus');

@@ -226,6 +226,7 @@ async fn a_change_before_it_goes_out_is_a_part_of_it() {
     let f = Fixture::new();
     let shown = f.creates_later(new("Lunch")).await;
     let shown = f.saves(&shown.id, title("Dinner")).await.unwrap();
+    assert_eq!(Some(&shown), f.shown(&shown.id).as_ref());
     f.saves(&shown.id, from("13T19:00")).await.unwrap();
     assert_eq!(f.listed().len(), 1);
     assert_eq!(f.new_ones(), [shown.id]);
@@ -505,6 +506,34 @@ async fn a_new_series_is_not_split_before_it_stands() {
     assert_eq!(split.unwrap_err().landed(), Landed::Never);
     assert_eq!(f.diary.asked(), NOTHING);
     assert_eq!(f.listed().len(), 1);
+}
+
+/// Cut short before it went out it is created that short; behind a creation nobody knows
+/// the end of, the cut follows it.
+#[tokio::test]
+async fn a_new_series_is_cut_before_it_stands() {
+    const SHORT: &str = "FREQ=WEEKLY;UNTIL=20260826T115959Z";
+    let cut = |row: &mut Event| {
+        row.truncate_tail_overrides = true;
+        row.recurrence.as_mut().unwrap().rrule = SHORT.into();
+    };
+    for is_lost in [false, true] {
+        let f = Fixture::new();
+        let series = match is_lost {
+            true => f.loses(new_series("Yoga"), true).await,
+            false => f.creates_later(new_series("Yoga")).await,
+        };
+        let shown = f.saves(&series.id, cut).await.unwrap();
+        assert_eq!(shown.recurrence.unwrap().rrule, SHORT, "lost: {is_lost}");
+        assert!(shown.pending.is_some() && !shown.truncate_tail_overrides);
+        let asked = f.later().await;
+        let is_saved = asked.iter().any(|asked| asked.starts_with("save"));
+        assert_eq!(is_saved, is_lost, "{asked:?}");
+        let there = f.diary.row("Yoga-there").unwrap();
+        assert_eq!(there.recurrence.unwrap().rrule, SHORT);
+        assert_eq!(f.how_many("Yoga"), 1);
+        assert!(!f.states().iter().any(|state| state.is_open()));
+    }
 }
 
 /// One that cannot be told by its key alone, or that no surface can show, does not wait.

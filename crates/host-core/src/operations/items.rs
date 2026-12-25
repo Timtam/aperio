@@ -670,6 +670,8 @@ impl Operations {
         }
         let change = keep_behind(tx, &row, &open, next, joins, now_ms())?;
         let ops = journal::of_item(tx, account, list, item)?;
+        // What is still to be created is what you just made of it.
+        let row = T::row(tx, account, list, id)?.unwrap_or(row);
         let shown = Box::new(shown(row, &ops));
         // Saved as it is shown, it is no word for what waits already.
         let change = change.filter(|_| says_something);

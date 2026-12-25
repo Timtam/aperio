@@ -7,7 +7,9 @@
 //!
 //! An occurrence of a series waits by itself, after what waits of its series. Its
 //! provider need not have a row of it: it stands as its series has it then, and what
-//! goes out makes one.
+//! goes out makes one. One behind the end a change that waits gives its series
+//! ([`ends_before`]) is not shown any more, and what waits of it is over once that
+//! arrived; until then you may discard the one and have the other again.
 //!
 //! Your answer to an invitation is no save of the event: it goes out in a request of its
 //! own ([`rsvp`]), beside the changes of the event, and always with your word.
@@ -16,20 +18,26 @@ use std::collections::HashMap;
 use std::ops::ControlFlow;
 
 use cal_core::attendee::{mail_with, mail_with_answer, MailTo};
+use cal_core::change::Item;
 use cal_core::event_change::{
     self, after_its_series, answer_between, answers_nothing, given_answer, EventChange, EventPart,
 };
 use cal_core::operation::{is_own_name, unique_part, OperationKind, PendingMark};
+use cal_core::series_cut::LastSlot;
 use cal_core::{AttendeeStatus, Error, Event, ItemRef, NewEvent};
 use rusqlite::Connection;
 
 use super::items::laid;
 use super::journal::{self, Operation};
 use super::runner::{deleted, Adapters, Ready, Sending};
-use super::{landed, new_items, taken_back, Operations, PendingEdit, PendingWhat, Waits};
+use super::{
+    are_shown, landed, new_items, taken_back, Operations, PendingEdit, PendingWhat, WaitingChanges,
+    Waits,
+};
 use crate::cache::{
-    calendar_row, drop_event, event_key, event_row, events_at, has_occurrences_apart,
-    names_the_same, native_id, occurrences_apart, put_event, series_of, CacheStore, SyncScope,
+    calendar_row, drop_event, drop_occurrences, event_key, event_row, events_at,
+    has_occurrences_apart, names_the_same, native_id, occurrences_apart, put_event, series_of,
+    CacheStore, SyncScope,
 };
 use crate::calendar_facts;
 use crate::db::DbResult;
@@ -46,6 +54,38 @@ pub(crate) fn to_create(event: &Event, tells: bool) -> NewEvent {
         send_invitations: tells,
         key: unique_part(&event.id).map(str::to_owned),
         ..event_write::event_at_target(event, Vec::new(), false)
+    }
+}
+
+/// Whether the `cut` of a series leaves out the slot of its occurrence `id`.
+fn ends_before(cut: &Event, id: &str) -> bool {
+    let slot = || Some(cal_core::split_override_id(id).ok()??.1);
+    let last = LastSlot::of(cut);
+    last.zip(slot())
+        .is_some_and(|(last, slot)| last.is_before(slot))
+}
+
+/// The changes among `ops` that are still to arrive.
+fn to_arrive(ops: &[Operation<EventChange>]) -> impl DoubleEndedIterator<Item = &EventChange> {
+    let open = |op: &&Operation<EventChange>| op.state.is_open() && !op.is_dropped_unsure();
+    ops.iter().filter(open).filter_map(|op| op.change.as_ref())
+}
+
+/// Whether the series with the changes `ops` ends before its occurrence `id` once they
+/// arrived.
+fn is_cut_off(ops: &[Operation<EventChange>], id: &str) -> bool {
+    let mut open = to_arrive(ops).rev();
+    let last = open.find(|change| change.fields.contains(&EventPart::Repeat));
+    let cut = last.and_then(event_change::cut_of);
+    cut.is_some_and(|cut| ends_before(cut, id))
+}
+
+impl WaitingChanges<Event> {
+    /// Whether the event `id` is an occurrence that is not shown any more, as a change of
+    /// its series that waits ends that before.
+    pub(crate) fn is_cut_off(&self, id: &str) -> bool {
+        let ops = series_of(id).and_then(|series| self.changes.get(series));
+        ops.is_some_and(|ops| are_shown(ops) && is_cut_off(ops, id))
     }
 }
 
@@ -137,6 +177,13 @@ impl Waits for Event {
         row: &Self,
         edit: Option<(&Self, &[EventPart])>,
     ) -> DbResult<bool> {
+        let key = event_key(&row.id);
+        let ops_of = |item: &str| journal::of_item::<EventChange>(c, account, list, item);
+        let ops = ops_of(&key)?;
+        let goes_beside = |edit| to_arrive(&ops).all(|open| Self::goes_beside(open, edit));
+        if !edit.is_none_or(goes_beside) {
+            return Ok(false);
+        }
         // Its occurrences are its provider's, once it stands.
         if is_own_name(&row.id) {
             let is_whole = series_of(&row.id).is_none();
@@ -144,13 +191,27 @@ impl Waits for Event {
             let may = event_change::can_wait(row, edit, false);
             return Ok(is_whole && may && edit.is_none_or(|(edit, _)| is_one(edit)));
         }
+        let is_deletion = |op: &Operation<_>| op.state.is_open() && op.is_deletion();
+        let is_over = match series_of(&key) {
+            // It goes with what is cut off.
+            Some(series) => is_cut_off(&ops_of(series)?, &key),
+            // A cut takes back no deletion: what is left of the series would stay.
+            None => edit.is_some_and(event_change::cuts) && ops.iter().any(is_deletion),
+        };
+        if is_over {
+            return Ok(false);
+        }
         let is_to_have = |parts: Vec<Operation<EventChange>>| {
             let mut parts = parts.iter();
             parts.any(|part| part.state.is_open())
         };
         let apart = has_occurrences_apart(c, account, list, &row.id)?
-            || is_to_have(Self::of_parts(c, account, list, &event_key(&row.id))?);
+            || is_to_have(Self::of_parts(c, account, list, &key)?);
         Ok(event_change::can_wait(row, edit, apart))
+    }
+
+    fn goes_beside(open: &EventChange, edit: (&Self, &[EventPart])) -> bool {
+        event_change::waits_with(open, edit)
     }
 
     async fn reread(
@@ -308,9 +369,9 @@ impl Waits for Event {
             return Ok(Some(Error::NotFound("you are not invited any more".into())));
         }
         let mut left = change.fields.clone();
-        left.retain(|part| !part.same(row, target));
+        left.retain(|part| !Event::alike(*part, row, target));
         let apart = has_occurrences_apart(c, &op.account, &op.list, &row.id)?;
-        let moves = event_change::moves_kept_occurrences(row, &left, apart);
+        let moves = event_change::moves_kept_occurrences(row, (target, &left), apart);
         let why = "the series has changed or deleted occurrences by now";
         Ok(moves.then(|| Error::Conflict(why.into())))
     }
@@ -356,8 +417,27 @@ impl Waits for Event {
         self.recurrence.is_some() || series_of(&self.id).is_some()
     }
 
+    fn takes_along(landed: &EventChange, part: &str) -> bool {
+        let cut = event_change::cut_of(landed);
+        landed.target.is_none() || cut.is_some_and(|cut| ends_before(cut, part))
+    }
+
+    /// Its provider has no rows of what a cut took off either.
+    fn passed(tx: &Connection, op: &Operation<EventChange>) -> DbResult<()> {
+        let Some(cut) = op.change.as_ref().and_then(event_change::cut_of) else {
+            return Ok(());
+        };
+        let is_behind = |row: &Self| ends_before(cut, &row.id);
+        drop_occurrences(tx, &op.account, &op.list, &op.item, is_behind)
+    }
+
+    /// That a series is cut is a word for its provider, and none of the event.
     fn marked(self, pending: Option<PendingMark>) -> Self {
-        Self { pending, ..self }
+        Self {
+            pending,
+            truncate_tail_overrides: false,
+            ..self
+        }
     }
 
     fn that_was(self, name: &str) -> Self {

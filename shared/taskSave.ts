@@ -203,8 +203,9 @@ export function waitingWords(read: () => Promise<WaitingFacts>) {
 
     /**
      * What "delete this and all following" says of the series `title`: whether it
-     * ends or is gone (118), or that its deletion waits, and which deleted
-     * occurrences came back (253). `notified`: its guests were told.
+     * ends or is gone (118), that this waits, and which deleted occurrences came
+     * back (253). `notified`: its guests are told, which they are not yet by what
+     * waits.
      */
     async followingDeletedOrWaiting(
       done: FollowingDeleted<Item>,
@@ -213,8 +214,12 @@ export function waitingWords(read: () => Promise<WaitingFacts>) {
       t: Translate,
       language: string,
     ): Promise<string> {
-      const sentence = t(thisAndFutureDeletedKey(done.outcome, notified), { title });
-      const said = await words.deletedOrWaiting(sentence, done.shown, t);
+      const told = notified && !waits(done.shown);
+      const sentence = t(thisAndFutureDeletedKey(done.outcome, told), { title });
+      const said =
+        done.outcome === 'truncated'
+          ? await words.withWaiting(sentence, [done.shown], t)
+          : await words.deletedOrWaiting(sentence, done.shown, t);
       return withDeletionsNotRestored(said, done.back, language, t);
     },
   };

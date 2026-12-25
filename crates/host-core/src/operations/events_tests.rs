@@ -45,6 +45,8 @@ struct Diary {
     reads_no_event: bool,
     /// It keeps one reminder, as Exchange, and answers as if it kept all.
     keeps_one_reminder: bool,
+    /// The deleted occurrences it brings back when a series is saved, as Exchange.
+    brings_back: Vec<DateTime<Utc>>,
     /// It takes forever to read an event.
     stalls: AtomicBool,
     /// The keys its events were created with, and the ids it gave them.
@@ -210,6 +212,10 @@ impl CalendarFeature for Diary {
             if self.keeps_one_reminder {
                 rows[at].reminders.truncate(1);
             }
+            if event.truncate_tail_overrides {
+                rows.retain(|row| !ends_before(&event, &row.id));
+            }
+            saved.deletions_not_restored.clone_from(&self.brings_back);
             saved
         })
     }
@@ -1281,6 +1287,9 @@ async fn a_save_without_an_answer_is_looked_up() {
 
 #[path = "answers_tests.rs"]
 mod answers;
+
+#[path = "cuts_tests.rs"]
+mod cuts;
 
 #[path = "links_tests.rs"]
 mod links;

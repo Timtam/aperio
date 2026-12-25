@@ -11,9 +11,9 @@
 
 use std::sync::Arc;
 
+use cal_core::series_cut::LastSlot;
 use cal_core::{
-    rrule_until_instant, AttendeeStatus, Calendar, DateRange, Event, FreeBusy, FreeBusySlot,
-    ItemRef, NewEvent,
+    AttendeeStatus, Calendar, DateRange, Event, FreeBusy, FreeBusySlot, ItemRef, NewEvent,
 };
 use chrono::{DateTime, Duration, Utc};
 use serde::de::DeserializeOwned;
@@ -27,7 +27,7 @@ pub(crate) use series_steps::Answer;
 use crate::auth::{self, TokenSet, GOOGLE_TOKEN_URL};
 use crate::error::{GoogleError, GoogleResult};
 use crate::mapping::{
-    all_day_slot, event_to_body, invitation_import_body, map_calendar, map_event,
+    all_day_slot, event_to_body, invitation_import_body, local_midnight, map_calendar, map_event,
     CalendarListResponse, EventEntry, EventListResponse,
 };
 
@@ -1091,19 +1091,10 @@ pub async fn update_event(state: &ApiState, ev: &Event) -> GoogleResult<Event> {
     // that survives the truncation as a ghost. Best-effort cleanup — a failure
     // here must NOT fail the (already-committed) truncation, so a leftover ghost
     // is no worse than before this feature.
-    //
-    // TIMED series only: for an all-day series the DATE-only UNTIL (end-of-day
-    // UTC) and an instance's local-midnight-anchored original start use different
-    // anchorings, mis-classifying the cutoff-day instance off UTC. All-day
-    // truncations skip the cleanup (a rare gap, unchanged from before).
-    if ev.truncate_tail_overrides && !ev.all_day {
+    if ev.truncate_tail_overrides {
         // The end as the views read it, on the series' clock (101b, 116a).
-        if let Some(until) = ev.recurrence.as_ref().and_then(|r| {
-            cal_core::series_end_instant(&r.rrule, ev.start, false, ev.series_zone())
-                .or_else(|| rrule_until_instant(&r.rrule))
-        }) {
-            if let Err(e) =
-                drop_tail_modified_instances(state, &ev.calendar_id, &ev.id, until).await
+        if let Some(last) = LastSlot::of(ev) {
+            if let Err(e) = drop_tail_modified_instances(state, &ev.calendar_id, &ev.id, last).await
             {
                 warn!(
                     master = %ev.id,
@@ -1117,7 +1108,7 @@ pub async fn update_event(state: &ApiState, ev: &Event) -> GoogleResult<Event> {
 }
 
 /// Cancel the SEPARATE modified-instance events of `master_id` that sit in the
-/// deleted tail (original slot after `until`). `singleEvents=false` returns only
+/// deleted tail (original slot after `last`). `singleEvents=false` returns only
 /// STORED events (the master + its finite modified instances), not the expanded
 /// occurrences, so the set is small and complete even after the master was
 /// truncated. Silent (`sendUpdates=none`): the master update already carried the
@@ -1127,14 +1118,18 @@ async fn drop_tail_modified_instances(
     state: &ApiState,
     calendar_id: &str,
     master_id: &str,
-    until: DateTime<Utc>,
+    last: LastSlot,
 ) -> GoogleResult<()> {
     let cal_enc = urlencoding(calendar_id);
     // Widen the lower bound so an instance MOVED slightly before its original
     // slot still surfaces; the precise gate below is on the ORIGINAL start. The
     // upper bound is generous — modified instances are finite and near-term.
-    let lo = until - Duration::days(1);
-    let hi = until + Duration::days(3660);
+    let end = match last {
+        LastSlot::At(end) => end,
+        LastSlot::Day(day) => local_midnight(day),
+    };
+    let lo = end - Duration::days(1);
+    let hi = end + Duration::days(3660);
     let path = format!(
         "/calendars/{cal_enc}/events?singleEvents=false&showDeleted=false&maxResults=2500\
          &timeMin={}&timeMax={}",
@@ -1142,7 +1137,7 @@ async fn drop_tail_modified_instances(
         urlencoding(&hi.to_rfc3339()),
     );
     let resp: EventListResponse = state.get_json(&path).await?;
-    let ids = tail_override_instance_ids(&resp.items, master_id, until);
+    let ids = modified_instance_ids(&resp.items, master_id, |slot| last.is_before(slot));
     debug!(
         master = master_id,
         count = ids.len(),
@@ -1175,7 +1170,7 @@ async fn drop_modified_instances(
         urlencoding(uid),
     );
     let resp: EventListResponse = state.get_json(&path).await?;
-    let ids = tail_override_instance_ids(&resp.items, master_id, DateTime::<Utc>::MIN_UTC);
+    let ids = modified_instance_ids(&resp.items, master_id, |_| true);
     debug!(
         master = master_id,
         count = ids.len(),
@@ -1263,13 +1258,13 @@ async fn delete_instances_silently(
     Ok(())
 }
 
-/// The ids of `master_id`'s modified-instance events whose ORIGINAL slot is
-/// strictly after `until` (the deleted tail). Pure, for testing. Skips already-
-/// cancelled instances and any event that isn't a modified instance of `master_id`.
-fn tail_override_instance_ids(
+/// The ids of `master_id`'s modified-instance events whose ORIGINAL slot
+/// `goes`. Pure, for testing. Skips already-cancelled instances and any event
+/// that isn't a modified instance of `master_id`.
+fn modified_instance_ids(
     items: &[EventEntry],
     master_id: &str,
-    until: DateTime<Utc>,
+    goes: impl Fn(DateTime<Utc>) -> bool,
 ) -> Vec<String> {
     items
         .iter()
@@ -1282,7 +1277,7 @@ fn tail_override_instance_ids(
             }
             let src = it.original_start_time.as_ref().unwrap_or(&it.start);
             let (orig, _) = src.resolve().ok()?;
-            (orig > until).then(|| it.id.clone())
+            goes(orig).then(|| it.id.clone())
         })
         .collect()
 }
@@ -1684,10 +1679,11 @@ pub(crate) fn urlencoding(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
+    use cal_core::EventRecurrence;
+    use chrono::{NaiveDate, TimeZone};
 
     #[test]
-    fn tail_override_instance_ids_picks_only_the_masters_tail() {
+    fn modified_instance_ids_picks_only_the_masters_tail() {
         let items: Vec<EventEntry> = serde_json::from_value(serde_json::json!([
             // Modified instance of "m" in the deleted tail → picked.
             { "id": "m_20260817", "status": "confirmed", "recurringEventId": "m",
@@ -1710,9 +1706,9 @@ mod tests {
               "start": { "dateTime": "2026-08-03T09:00:00Z" } },
         ]))
         .unwrap();
-        let until = Utc.with_ymd_and_hms(2026, 8, 10, 8, 59, 59).unwrap();
+        let last = LastSlot::At(Utc.with_ymd_and_hms(2026, 8, 10, 8, 59, 59).unwrap());
         assert_eq!(
-            tail_override_instance_ids(&items, "m", until),
+            modified_instance_ids(&items, "m", |slot| last.is_before(slot)),
             vec!["m_20260817".to_string()],
         );
     }
@@ -3693,6 +3689,64 @@ mod tests {
         removed.assert_async().await;
         left.assert_async().await;
         assert!(updated.recurrence.is_none());
+    }
+
+    /// The changed occurrences behind the end of a series that was cut go as well, of a
+    /// series of whole days those of the days behind it.
+    #[tokio::test]
+    async fn a_cut_series_of_days_loses_its_changed_occurrences_behind_the_end() {
+        let instance = |day: &str| {
+            serde_json::json!({
+                "id": format!("master-1_{day}"), "status": "confirmed",
+                "recurringEventId": "master-1", "originalStartTime": { "date": day },
+                "start": { "date": day }, "end": { "date": "2026-08-20" },
+            })
+        };
+        let mut server = mockito::Server::new_async().await;
+        let _patch = server
+            .mock(
+                "PATCH",
+                "/calendars/primary/events/master-1?sendUpdates=none",
+            )
+            .with_body(
+                r#"{"id":"master-1","status":"confirmed","summary":"Moved again",
+                    "start":{"date":"2026-08-03"},"end":{"date":"2026-08-04"}}"#,
+            )
+            .create_async()
+            .await;
+        let days = ["2026-08-09", "2026-08-10", "2026-08-11", "2026-08-12"];
+        let _listed = server
+            .mock("GET", "/calendars/primary/events")
+            .match_query(mockito::Matcher::Any)
+            .with_body(serde_json::json!({ "items": days.map(instance) }).to_string())
+            .create_async()
+            .await;
+        let mut deletions = Vec::new();
+        for (day, times) in days.iter().zip([0, 0, 1, 1]) {
+            let path = format!("/calendars/primary/events/master-1_{day}?sendUpdates=none");
+            let deletion = server.mock("DELETE", path.as_str()).with_status(204);
+            deletions.push(deletion.expect(times).create_async().await);
+        }
+
+        let first = NaiveDate::from_ymd_opt(2026, 8, 3).unwrap();
+        let cut = Event {
+            id: "master-1".into(),
+            all_day: true,
+            start: local_midnight(first),
+            end: local_midnight(first.succ_opt().unwrap()),
+            recurrence: Some(EventRecurrence {
+                rrule: "FREQ=DAILY;UNTIL=20260810".into(),
+                exceptions: Vec::new(),
+            }),
+            truncate_tail_overrides: true,
+            ..moved_override()
+        };
+        update_event(&fixture_state(&server.url()), &cut)
+            .await
+            .unwrap();
+        for deletion in deletions {
+            deletion.assert_async().await;
+        }
     }
 
     /// Without the host's signal a series edit neither deletes the repeat nor
