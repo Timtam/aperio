@@ -745,6 +745,12 @@ Am Handy ist die Frage ein Pop-up des Systems und sagt dasselbe; erst nach
 **Mitziehen** öffnet ein Bildschirm, der gleich beginnt und berichtet, was
 geschrieben ist.
 
+Ist ein Anbieter gerade nicht erreichbar, warten die Kopien wie jede andere
+Änderung, und Aperio sagt das dazu. Jede steht für sich unter
+**Ausstehende Änderungen**. Was sonst nicht wartet, wartet auch hier nicht,
+etwa eine Kopie, deren Serie dafür geteilt werden muss, oder eine andere
+Uhrzeit für eine Serie mit geänderten oder gelöschten Terminen.
+
 Geht dabei etwas schief, bleibt der Dialog offen und sagt, welche Kalender
 nicht geschrieben werden konnten; **Rest erneut versuchen** nimmt genau die noch
 einmal vor. Halb mitgezogen ist der eine Zustand, den Sie sehen müssen. Anders
@@ -1115,8 +1121,7 @@ Das hier wartet nicht, sondern sagt gleich, dass es nicht ging:
 - einen Termin aus einer Serie, die nur auf diesem Gerät steht, in den Kalender
   eines Anbieters zu verschieben;
 - das Kopieren einer Serie, die bei einem Anbieter liegt oder aus der einzelne
-  Termine geändert oder gelöscht sind;
-- das Bearbeiten im Editor, wenn der Termin zu einer Gruppe gehört.
+  Termine geändert oder gelöscht sind.
 
 Steht an demselben Termin oder seiner Serie schon etwas aus, schickt Aperio das
 vorher. Kommt es nicht an, wird auch das Neue nicht gesendet, und Aperio sagt

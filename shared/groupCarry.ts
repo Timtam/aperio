@@ -337,7 +337,16 @@ type OccurrenceCopy = CarryableFields &
  * the core's (`zonesOntoCopy`), for the offer's sentences.
  */
 export type OccurrenceCarry<T> =
-  | { kind: 'in-place'; id: string; slot: string; row: T; zones: EventZones; verdict: CopyZones }
+  | {
+      kind: 'in-place';
+      id: string;
+      slot: string;
+      /** What `row` was made from: the changed occurrence, or the series it is one of. */
+      from: T;
+      row: T;
+      zones: EventZones;
+      verdict: CopyZones;
+    }
   | {
       kind: 'carve-out';
       seriesId: string;
@@ -469,6 +478,7 @@ export function occurrenceCarryFor<T extends OccurrenceCopy>(input: {
       kind: 'in-place',
       id: write.id,
       slot: paired.slot,
+      from,
       row: { ...built, id: write.id, recurrence: null },
       zones,
       verdict,

@@ -687,6 +687,12 @@ On the phone the question is a system pop-up saying the same; only after
 **Carry over** does a screen open, which starts at once and reports what was
 written.
 
+If a provider cannot be reached right now, the copies wait like any other
+change, and Aperio says so. Each has its own entry under **Pending changes**.
+What never waits does not wait here either: a copy whose series has to be
+split for this, for example, or another time for a series with changed or
+deleted occurrences.
+
 If something goes wrong along the way, the dialog stays open and says which
 calendars could not be written; **Try the rest again** retries exactly those.
 Half-carried is the one state you have to see. A copy whose series may now show
@@ -1027,8 +1033,7 @@ These do not wait. Aperio says at once that they did not work:
   already has it or it is only on this device;
 - moving one occurrence of a series that is only on this device to a calendar at
   a provider;
-- copying a series that is at a provider or has changed or deleted occurrences;
-- an edit in the editor if the event belongs to a group.
+- copying a series that is at a provider or has changed or deleted occurrences.
 
 If something is already pending for the same event or its series, Aperio sends
 that first. If it does not arrive, the new change is not sent either, and Aperio

@@ -97,6 +97,14 @@ function occurrence(): CalendarEvent {
   });
 }
 
+const GROUP = {
+  id: 'g1',
+  members: [
+    { calendar_id: 'cal-1', event_id: 'event-1' },
+    { calendar_id: 'cal-2', event_id: 'other' },
+  ],
+};
+
 async function open(event: CalendarEvent) {
   const onClose = vi.fn();
   const { EventDialog } = await import('./EventDialog');
@@ -138,23 +146,17 @@ describe('an event with a pending change in its editor', () => {
     ]);
   });
 
-  it('does not wait where a group holds it, whose other events are asked about', async () => {
-    h.groups = [
-      {
-        id: 'g1',
-        members: [
-          { calendar_id: 'cal-1', event_id: 'event-1' },
-          { calendar_id: 'cal-2', event_id: 'other' },
-        ],
-      },
-    ];
+  it('waits where a group holds it too, whose other events are asked about', async () => {
+    h.changes = [aChange({ kind: 'edit_event' })];
+    h.groups = [GROUP];
     await open(anEvent());
     const title = screen.getByRole('combobox', { name: /^titel$/i });
     fireEvent.change(title, { target: { value: 'Kieferorthopäde' } });
     fireEvent.click(screen.getByRole('button', { name: /^speichern$/i }));
     await waitFor(() => expect(DIALOG_STATE.openEventGroupCarry).toHaveBeenCalledTimes(1));
     const sent = h.invoke.mock.calls.find(([command]) => command === 'update_event');
-    expect(sent?.[1]).not.toHaveProperty('mayWait');
+    expect(sent?.[1]).toHaveProperty('mayWait', true);
+    expect(h.announced).toEqual([expect.stringMatching(/ Auf diesem Gerät gespeichert\. /)]);
   });
 
   it('does not wait where it moves to another calendar', async () => {
@@ -193,7 +195,7 @@ describe('an event with a pending change in its editor', () => {
     expect(h.announced).toEqual([expect.stringMatching(/ Auf diesem Gerät gespeichert\. /)]);
   });
 
-  it('lets one that becomes an event of its own wait, unless a group holds it', async () => {
+  it('lets one that becomes an event of its own wait, in a group too', async () => {
     const detaches = async (onClosed: () => void) => {
       const title = screen.getByRole('combobox', { name: /^titel$/i });
       fireEvent.change(title, { target: { value: 'Kieferorthopäde' } });
@@ -211,18 +213,10 @@ describe('an event with a pending change in its editor', () => {
 
     cleanup();
     h.invoke.mockClear();
-    h.groups = [
-      {
-        id: 'g1',
-        members: [
-          { calendar_id: 'cal-1', event_id: 'event-1' },
-          { calendar_id: 'cal-2', event_id: 'other' },
-        ],
-      },
-    ];
+    h.groups = [GROUP];
     await open(occurrence());
     const { openEventGroupCarry } = DIALOG_STATE;
-    expect(await detaches(() => expect(openEventGroupCarry).toHaveBeenCalled())).toEqual([false]);
+    expect(await detaches(() => expect(openEventGroupCarry).toHaveBeenCalled())).toEqual([true]);
   });
 
   it('says of the deletion of one occurrence that only this one goes', async () => {

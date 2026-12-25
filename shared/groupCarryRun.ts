@@ -90,6 +90,13 @@ export interface CarryHost {
   ungroupEvent: (calendarId: string, eventId: string, bookkeeping: boolean) => Promise<unknown>;
   eventGroupsForEvents: (events: NewGroupMember[]) => Promise<({ id: string } | null)[]>;
   groupEvents: (members: NewGroupMember[]) => Promise<unknown>;
+  /** `waitingWords`' own. */
+  withWaiting: (
+    sentence: string,
+    saved: readonly CalendarEvent[],
+    t: Translate,
+    options?: { many?: boolean },
+  ) => Promise<string>;
   /** The "please wait" dialog while a copy's new series is created in steps (decisions
    *  227, 265). */
   wait: StepWriteWait;
@@ -177,7 +184,7 @@ export interface CarryPass {
   /** The copies whose series would lose occurrences (decision 251): asked about once,
    *  after every other copy. */
   asked: { target: CarryTarget; loss: ExceptionsLoss }[];
-  /** What it came to, `outcome`'s sentence where there is one. */
+  /** What it came to. `outcome` says with it which copies wait for their provider. */
   sentence: string;
   /** What is said after `sentence`. */
   tail: string;
@@ -214,6 +221,8 @@ interface Running {
   today: string;
   device: EventZoneDevice | undefined;
   created: NewGroupMember[];
+  /** The rows as their saves gave them back: some may wait for their provider. */
+  saved: CalendarEvent[];
   unsure: string[];
   zoneLines: string[];
 }
@@ -227,6 +236,20 @@ const nameIn = (calendars: readonly CalendarRow[], id: string): string =>
 /** Every copy bears the same title, so its calendar is what names it. */
 const nameOf = ({ request }: Running, target: CarryTarget): string =>
   nameIn(request.calendars, target.calendar_id);
+
+/** Writes a copy. Nothing the pass does afterwards needs it to have arrived, so it can wait
+ *  for its provider like any other edit. */
+async function save(
+  run: Running,
+  target: CarryTarget,
+  event: CalendarEvent,
+  before: CalendarEvent,
+): Promise<CalendarEvent> {
+  const options = { before, mayWait: true };
+  const saved = await run.host.updateEvent(event, target.calendar_id, options);
+  run.saved.push(saved);
+  return saved;
+}
 
 const memberOf = (event: CalendarEvent): NewGroupMember => ({
   calendar_id: event.calendar_id,
@@ -354,8 +377,10 @@ async function toOccurrence(
         recurrence: null,
         ...carried.zones,
         ...keepsItsOwn(current),
+        may_wait: true,
       },
     });
+    run.saved.push(standalone);
     run.created.push(memberOf(standalone));
     sayZones(run, target, { ...said, written: true });
     const kept = detachedOccurrenceKeptSentence(
@@ -367,10 +392,11 @@ async function toOccurrence(
     return 'written';
   }
   attempt.sent = true;
-  const saved = await host.updateEvent(
+  const saved = await save(
+    run,
+    target,
     { ...carried.row, ...carried.zones, send_invitations: false },
-    target.calendar_id,
-    carried.kind === 'single' ? { before: current } : undefined,
+    carried.kind === 'single' ? current : carried.from,
   );
   sayZones(run, target, { ...said, written: true });
   // Exchange may hand an occurrence back as a single of its own (79b). An id that names
@@ -436,7 +462,9 @@ async function fromCutOn(
     const whole = carried.kind === 'whole';
     attempt.askable = whole;
     attempt.sent = true;
-    const saved = await host.updateEvent(
+    const saved = await save(
+      run,
+      target,
       {
         ...carried.row,
         ...(carried.kind === 'single' ? carried.zones : {}),
@@ -446,8 +474,7 @@ async function fromCutOn(
         ...(whole && attempt.agreed ? { accepts_exception_loss: true } : {}),
         send_invitations: false,
       },
-      target.calendar_id,
-      { before: current },
+      current,
     );
     attempt.askable = false;
     sayZones(run, target, said);
@@ -496,13 +523,14 @@ async function seriesZone(
   move: ZoneMove,
   attempt: Attempt,
 ): Promise<CopyResult> {
-  const { host, request } = run;
-  const { after, plan, zonesTo, t } = request;
+  const { after, plan, zonesTo, t } = run.request;
   const verdict = zoneVerdictFor(move, current, calendarOf(run, target), run.today);
   const texts = textFields(plan.changed);
   if (verdict.outcome === 'changed') {
     attempt.askable = true;
-    const saved = await host.updateEvent(
+    const saved = await save(
+      run,
+      target,
       {
         ...carryOnto(current, after, texts),
         start: verdict.start,
@@ -518,8 +546,7 @@ async function seriesZone(
         ...(attempt.agreed ? { accepts_exception_loss: true } : {}),
         send_invitations: false,
       },
-      target.calendar_id,
-      { before: current },
+      current,
     );
     attempt.askable = false;
     sayBack(run, target, saved);
@@ -535,9 +562,7 @@ async function seriesZone(
     // On a retry, standing on the zone means that the earlier write arrived.
     return verdict.outcome === 'unchanged' && run.retried ? 'written' : 'left';
   }
-  const saved = await host.updateEvent(carryOnto(current, after, texts), target.calendar_id, {
-    before: current,
-  });
+  const saved = await save(run, target, carryOnto(current, after, texts), current);
   sayBack(run, target, saved);
   if (stays) {
     run.zoneLines.push(t('dialogs.eventGroupCarry.changedWithoutZone', { calendar, reason }));
@@ -601,15 +626,16 @@ async function wholeCopy(
         })
       : {};
   attempt.askable = true;
-  const saved = await host.updateEvent(
+  const saved = await save(
+    run,
+    target,
     {
       ...next,
       ...series,
       ...(carried.zones ?? {}),
       ...(attempt.agreed ? { accepts_exception_loss: true } : {}),
     },
-    target.calendar_id,
-    { before: current },
+    current,
   );
   attempt.askable = false;
   sayBack(run, target, saved);
@@ -694,6 +720,7 @@ export async function carryPass(
         ? deviceZoneFacts(deviceZoneName(), [])
         : undefined,
     created: [...soFar.created],
+    saved: [],
     unsure: [],
     zoneLines: [],
   };
@@ -787,7 +814,10 @@ export async function carryPass(
   } else if (doubts.length > 0 || zoneNotes.length > 0) {
     kind = 'written';
   }
+  // Of this pass only: what an earlier one kept may have arrived meanwhile.
+  const waiting = (await host.withWaiting('', run.saved, t, { many: done > 1 })).trim();
   const notes = [
+    waiting,
     ...locked.map((copy) =>
       t('dialogs.eventGroupCarry.skippedInvitation', { calendar: nameOf(run, copy) }),
     ),
@@ -809,11 +839,11 @@ export async function carryPass(
       ],
       lostWrites: run.lostWrites,
     },
-    outcome: kind && { kind, sentence },
+    outcome: kind && { kind, sentence: [sentence, waiting].filter(Boolean).join(' ') },
     asked,
     sentence,
     tail: after(notes),
     rest: after([lastFailure, ...notes]),
-    closed: [...run.zoneLines, ...run.unsure].join(' '),
+    closed: [waiting, ...run.zoneLines, ...run.unsure].filter(Boolean).join(' '),
   };
 }
