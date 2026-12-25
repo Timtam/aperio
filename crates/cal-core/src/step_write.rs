@@ -111,6 +111,18 @@ pub fn take_back_wait(
     left.filter(|wait| may_send(remaining, *wait, slowest.max(floor)))
 }
 
+/// Whether a new series one of whose steps failed is left as it stands, for a
+/// later try to go on with it, instead of being taken back.
+///
+/// `keyed`: the request came with a key of its own ([`NewEvent::key`]), so
+/// whoever sent it sends the same creation again. `resumed`: an earlier try
+/// made the series; nothing this one meets is a reason to take it back.
+/// `may_pass`: the failure may be gone by then. `told`: the create itself
+/// invited everyone; a first try that did ends as one without a key.
+pub fn left_for_later(keyed: bool, resumed: bool, may_pass: bool, told: bool) -> bool {
+    may_pass && (resumed || (keyed && !told))
+}
+
 /// The word the text of a step-wise write's outcome shows in front of its
 /// reason when the invitees may have heard of the write
 /// ([`crate::WriteError`]'s `invited`): an invitation may have gone out, so
@@ -238,6 +250,21 @@ pub fn deletions_from_today<D: TimeZone>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_series_is_left_only_where_a_later_try_goes_on_with_it() {
+        // A first try: only one that is sent again, for what may pass, while
+        // nobody was told.
+        assert!(left_for_later(true, false, true, false));
+        assert!(!left_for_later(false, false, true, false));
+        assert!(!left_for_later(true, false, false, false));
+        assert!(!left_for_later(true, false, true, true));
+        // One an earlier try made: whatever may pass.
+        for (keyed, told) in [(true, true), (true, false), (false, true)] {
+            assert!(left_for_later(keyed, true, true, told));
+            assert!(!left_for_later(keyed, true, false, told));
+        }
+    }
 
     #[test]
     fn a_step_out_of_time_names_a_busy_provider_where_it_was() {

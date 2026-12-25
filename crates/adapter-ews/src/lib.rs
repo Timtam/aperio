@@ -1592,7 +1592,8 @@ pub(crate) fn names_sign_in_or_gone(err: &EwsError) -> bool {
         | EwsError::Config(_)
         | EwsError::NotKept { .. }
         | EwsError::PartlySaved { .. }
-        | EwsError::TakenBack { .. } => false,
+        | EwsError::TakenBack { .. }
+        | EwsError::Unfinished { .. } => false,
     }
 }
 
@@ -1690,6 +1691,11 @@ fn to_core_error(err: EwsError) -> CoreError {
             wait,
             answer,
         } => CoreError::created_may_stand(&why, invited, wait).with_wait_busy(answer),
+        Unfinished { why } => CoreError::left_unfinished(CoreError::refused(
+            cal_core::ErrorClass::Forbidden,
+            cal_core::WriteRefusal::ServerRefused,
+            why,
+        )),
         Http { status, message } => match status {
             401 | 403 => CoreError::Authentication(message),
             // Nothing at the address speaks Exchange just now, so nothing was done: it

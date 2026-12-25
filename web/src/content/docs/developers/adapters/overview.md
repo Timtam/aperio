@@ -303,7 +303,8 @@ when caching:
 > earlier try's too. It never deletes an event it resumes; a step the provider
 > turns down for good answers `Error::left_unfinished`. Every adapter that
 > answers `created_event_id` and creates in steps has to do both. Google and
-> Microsoft 365 get it from `series_steps::Run`.
+> Microsoft 365 get it from `series_steps::Run`, Exchange has its own run
+> (`adapter-ews/src/series_create.rs`).
 
 > **A series as the provider holds it now** comes from
 > `get_series_rows(master)`: every stored event of the series, its head and

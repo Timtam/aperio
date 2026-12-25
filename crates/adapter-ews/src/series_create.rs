@@ -13,11 +13,17 @@
 //! adapter now creates the series bare and silently, deletes each deleted
 //! occurrence again by its slot, writes each changed one there, proves the
 //! result with a read of the series, and only then invites (225). Where a step
-//! fails it deletes the new series again
-//! (203): nothing stands and the old series is untouched. Where even that
-//! fails, it says the series may stand (210). Only a last read that brings no
-//! answer, once the invitation is out, takes nothing back: the series stays,
-//! and the event says why nobody looked ([`cal_core::Event::last_look_error`]).
+//! fails it deletes the new series again (203): nothing stands and the old
+//! series is untouched. Where even that fails, it says the series may stand
+//! (210). Only a last read that brings no answer, once the invitation is out,
+//! takes nothing back: the series stays, and the event says why nobody looked
+//! ([`cal_core::Event::last_look_error`]).
+//!
+//! Where the caller gave the key it sends the same creation again. A step that
+//! may get further then ([`may_pass`]) leaves the series as far as it got, and
+//! the next request names it ([`NewEvent::resumes`]): what the series holds
+//! already is not written twice, its invitees hear of it once
+//! (`MeetingRequestWasSent`), and it is never deleted.
 //!
 //! What the steps may take, which deletions are written again and how the
 //! outcome is told are cal-core's ([`NewEvent::settle_budget`],
@@ -112,6 +118,20 @@ const SERVER_FAILED_CODES: &[&str] = &[
     "Unknown",
 ];
 
+/// The codes with which Exchange turns a request down that may do better on the
+/// next try: it is busy, the sign-in was refused (not `ErrorAccessDenied`,
+/// which to a write means no rights), or the mailbox is being moved. The ones
+/// for the mailbox are from Microsoft's list, never seen live.
+const PASSING_CODES: &[&str] = &[
+    "ErrorServerBusy",
+    "ErrorInvalidAccessToken",
+    "ErrorPasswordExpired",
+    "ErrorADUnavailable",
+    "ErrorMailboxMoveInProgress",
+    "ErrorConnectionFailed",
+    "ErrorInsufficientResources",
+];
+
 /// Whether a SOAP code says the server failed: one of those, or a fault
 /// without a code of Exchange's own (`soap:Server`).
 fn server_failed(code: &str) -> bool {
@@ -145,7 +165,8 @@ const CHANGE_KEY_CODES: &[&str] = &[
 
 /// Create `event`. A series with deleted or changed occurrences as Exchange
 /// can: bare, then each deletion from today on and each changed occurrence
-/// again, proved, then invited. See the module documentation. `device`, `now`,
+/// again, proved, then invited. See the module documentation. `keyed`: the
+/// caller gave the key and sends the same creation again. `device`, `now`,
 /// `budget` and `pacing` are seams for the tests; [`crate::api::create_event`]
 /// passes the device's clock, [`NewEvent::settle_budget`] and
 /// [`Pacing::EXCHANGE`].
@@ -154,6 +175,7 @@ pub(crate) async fn create<M, D>(
     mailbox: &M,
     calendar_id: &str,
     event: NewEvent,
+    keyed: bool,
     server_zones: Option<&ServerTimeZones>,
     device: &D,
     now: DateTime<Utc>,
@@ -222,7 +244,8 @@ where
         budget,
         pacing,
     );
-    if wanted.is_empty() {
+    run.keyed = keyed;
+    if wanted.is_empty() && event.resumes.is_none() {
         let created = run.create_at_once(&folder, &item_xml).await?;
         if !parted.past.is_empty() {
             // Every deletion lies in the past (263): they show again.
@@ -242,7 +265,22 @@ where
         ));
     }
 
-    let created = run.create(&folder, &item_xml).await?;
+    let created = match event.resumes.as_deref() {
+        Some(id) => run.standing(id).await?,
+        None => run.create(&folder, &item_xml).await?,
+    };
+    if event.recurrence.is_none() {
+        // One that does not repeat was whole with its create.
+        let (id, change_key) = (&created.id, created.change_key);
+        return Ok(created_event(
+            &event,
+            &zones,
+            calendar_id,
+            id,
+            change_key,
+            Vec::new(),
+        ));
+    }
     run.master = created.id.clone();
     match run.complete(device, &folder, &attendees_xml).await {
         Ok(finished) => {
@@ -251,6 +289,7 @@ where
                 .deleted
                 .values()
                 .map(|done| done.asked)
+                .chain(run.held.iter().copied())
                 .collect::<Vec<_>>();
             let mut kept = created_event(
                 &event,
@@ -263,7 +302,7 @@ where
             kept.last_look_error = finished.last_look_error;
             Ok(kept)
         }
-        Err(failure) => Err(run.take_back(failure).await),
+        Err(failure) => Err(run.stop(failure).await),
     }
 }
 
@@ -317,13 +356,13 @@ impl Placed<'_> {
 
 /// Which of the blocked ones is to become an appointment of its own: the one
 /// in the way of the most others, so that few have to; among equals the one
-/// with the longest way.
+/// with the longest way, then the last one. A later try picks the same.
 fn to_leave(blocked: &[Placed<'_>], length: chrono::Duration) -> Option<usize> {
     let rank = |one: &Placed<'_>| {
         let hindered = blocked
             .iter()
             .filter(|other| other.passes(one.stood, length));
-        (hindered.count(), one.way())
+        (hindered.count(), one.way(), one.stood)
     };
     (0..blocked.len()).max_by_key(|&at| rank(&blocked[at]))
 }
@@ -352,14 +391,34 @@ struct Failure {
     /// A look at the series brought nothing to judge it by. Says nothing
     /// against the series; as in `series_steps`.
     unseen: bool,
+    /// Whether it may be gone by the next try.
+    later: bool,
 }
 
 impl Failure {
+    /// One the next try would meet as well.
     fn new(step: &'static str, why: impl Into<String>) -> Self {
         Self {
             why: why.into(),
             step,
             unseen: false,
+            later: false,
+        }
+    }
+
+    /// One that may be gone by the next try.
+    fn for_now(step: &'static str, why: impl Into<String>) -> Self {
+        Self {
+            later: true,
+            ..Self::new(step, why)
+        }
+    }
+
+    /// An answer that was an error.
+    fn of(step: &'static str, err: &EwsError) -> Self {
+        Self {
+            later: may_pass(err),
+            ..Self::new(step, why_of(err))
         }
     }
 
@@ -496,6 +555,7 @@ fn why_of(err: &EwsError) -> String {
         EwsError::NotKept { .. } => "not-kept".to_string(),
         EwsError::PartlySaved { step, .. } => format!("partly-saved-{step}"),
         EwsError::TakenBack { step, .. } => format!("taken-back-{step}"),
+        EwsError::Unfinished { .. } => "unfinished".to_string(),
     }
 }
 
@@ -562,6 +622,28 @@ fn write_may_be_made(err: &EwsError) -> bool {
     match err {
         EwsError::Network(_) | EwsError::Http { .. } => true,
         EwsError::Soap { code, .. } => server_failed(code),
+        _ => false,
+    }
+}
+
+/// Whether a request that failed so may do better on the next try: it never
+/// got through, its answer was lost or no answer, nothing at the address speaks
+/// Exchange just now (404), Exchange was busy or failed at it, the series was
+/// changed in between, or the sign-in was refused, which the user can mend.
+fn may_pass(err: &EwsError) -> bool {
+    match err {
+        EwsError::Network(_)
+        | EwsError::Unreached(_)
+        | EwsError::Busy { .. }
+        | EwsError::Protocol(_) => true,
+        EwsError::Http { status, .. } => match fault_in(err) {
+            Some(fault) => may_pass(&fault),
+            None => matches!(*status, 401 | 404) || *status >= 500,
+        },
+        EwsError::Soap { code, .. } => {
+            let bare = bare_code(code);
+            server_failed(code) || PASSING_CODES.contains(&bare) || CHANGE_KEY_CODES.contains(&bare)
+        }
         _ => false,
     }
 }
@@ -714,6 +796,18 @@ struct Run<'a, M> {
     slowest: Duration,
     /// Whether an invitation may have gone out.
     invited: bool,
+    /// Whether the caller sends this creation again under the same key.
+    keyed: bool,
+    /// Whether an earlier try made the series, or may have.
+    resumed: bool,
+    /// The series as [`Run::standing`] read it.
+    stored: Option<ParsedItem>,
+    /// Whether an earlier try invited everyone.
+    told: bool,
+    /// The slots deleted before this run began.
+    held: Vec<DateTime<Utc>>,
+    /// The occurrences asked for that were among them.
+    already: Vec<DateTime<Utc>>,
 }
 
 impl<'a, M: Mailbox + Sync> Run<'a, M> {
@@ -751,6 +845,12 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
             named: cal_core::NamedWait::default(),
             slowest: Duration::ZERO,
             invited: false,
+            keyed: false,
+            resumed: false,
+            stored: None,
+            told: false,
+            held: Vec::new(),
+            already: Vec::new(),
         }
     }
 
@@ -790,6 +890,29 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
         }
     }
 
+    /// The series an earlier try made, read before anything is written to it.
+    /// Where it is gone or cannot be read, that is the answer, and nothing was
+    /// done.
+    async fn standing(&mut self, id: &str) -> EwsResult<Created> {
+        let item_id = crate::mapping::decode_event_id(id).item_id;
+        let body = crate::soap::get_calendar_items_with_recurrence(&[(item_id.clone(), None)]);
+        self.requests += 1;
+        let xml = self.mailbox.post(body).await?;
+        crate::soap::check_for_fault(&xml)?;
+        let stored = crate::mapping::parse_get_calendar_items_response(&xml)?
+            .into_iter()
+            .find(|it| it.item_id == item_id)
+            .ok_or_else(|| EwsError::Protocol("the series could not be read".to_owned()))?;
+        self.resumed = true;
+        self.confirmed = Some(Instant::now());
+        let change_key = stored.change_key.clone();
+        self.stored = Some(stored);
+        Ok(Created {
+            id: item_id,
+            change_key,
+        })
+    }
+
     /// The silent `CreateItem` of a series whose steps follow (225), never cut
     /// short by the clock (226). Turned down before anything was saved, it is
     /// that error; where the series may have been saved and cannot be found,
@@ -799,7 +922,11 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
             Told::Made(created) => created,
             Told::NotMade(err) => return Err(err),
             Told::Unsure(err) => match self.look_for(folder).await {
-                Some(created) => created,
+                Some(created) => {
+                    // It may be the one an earlier try made.
+                    self.resumed = self.keyed;
+                    created
+                }
                 None => {
                     self.log_lost(&why_of(&fault_in(&err).unwrap_or(err)));
                     return Err(EwsError::NotKept {
@@ -873,12 +1000,11 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
         attendees_xml: &str,
     ) -> Result<Finished, Failure> {
         let settle_until = self.settle_until();
-        // The control before: the series as Exchange stored it, with nothing
-        // deleted yet.
-        let stored = self.read_master(settle_until, "control").await?;
-        if !stored.deleted_occurrence_starts.is_empty() {
-            return Err(Failure::new("control", "control"));
-        }
+        // The control before: the series as Exchange stored it.
+        let stored = match self.stored.take() {
+            Some(stored) => stored,
+            None => self.read_master(settle_until, "control").await?,
+        };
         let (Some(rule), Some(first)) = (stored.recurrence.clone(), stored.start) else {
             return Err(Failure::new("control", "control"));
         };
@@ -892,9 +1018,27 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
             None if stored.is_all_day => crate::mapping::all_day_anchor_in(at, None, device),
             None => at,
         };
+        if self.resumed {
+            // What the earlier try got done.
+            let deleted = stored.deleted_occurrence_starts.iter();
+            self.held = deleted.map(|&at| slot_of(at)).collect();
+            self.told = stored.meeting_request_was_sent == Some(true);
+            self.invited = self.told;
+        } else if !stored.deleted_occurrence_starts.is_empty() {
+            // Nothing is deleted yet in a series just made.
+            return Err(Failure::new("control", "control"));
+        }
         let first_slot = slot_of(first);
         let mut changes = Vec::new();
         for wanted in self.wanted {
+            // Deleted already. A changed occurrence stands as an appointment
+            // of its own then, made before its slot went, or somebody deleted
+            // it since.
+            let near = |&at: &DateTime<Utc>| (at - wanted.slot).abs() <= SLOT_TOLERANCE;
+            if self.held.iter().any(near) {
+                self.already.push(wanted.asked);
+                continue;
+            }
             // Before the series' first occurrence: nothing to delete (207).
             if wanted.slot < first_slot - SLOT_TOLERANCE {
                 self.skip(wanted, "before-start")?;
@@ -955,7 +1099,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
                     break;
                 };
                 let out = blocked.remove(at);
-                self.detach(out.row, folder, device, settle_until).await?;
+                self.detach(&out, folder, device, settle_until).await?;
                 self.delete(out.index, out.wanted, out.stood, &slot_of, settle_until)
                     .await?;
                 left.push(out.stood);
@@ -971,7 +1115,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
         let proof_until = settle_until + self.pacing.proof_borrow;
         let proved = self.read_master(proof_until, "after-control").await?;
         self.prove(&proved, &slot_of)?;
-        if !self.invite {
+        if !self.invite || self.told {
             return Ok(Finished {
                 change_key: proved.change_key,
                 last_look_error: None,
@@ -1068,7 +1212,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
             let fits =
                 !remaining.is_zero() && cal_core::may_send(remaining, Duration::ZERO, needed);
             if !must_go && !fits {
-                return Err(Failure::new(step, self.out_of_time(throttled)));
+                return Err(Failure::for_now(step, self.out_of_time(throttled)));
             }
             let mut window = remaining;
             if read {
@@ -1095,14 +1239,14 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
                     if let Some(asked) = asked {
                         self.note_wait(asked, busy);
                     }
-                    let last = Err(Failure::new(step, cal_core::PROVIDER_BUSY));
+                    let last = Err(Failure::for_now(step, cal_core::PROVIDER_BUSY));
                     (asked.unwrap_or_else(|| self.back_off(attempt)), last)
                 }
                 None if read
                     && (unanswered(&answer) || says_server_failed(&answer) || garbled(&answer)) =>
                 {
                     let last = if cut_off || says_server_failed(&answer) {
-                        Err(Failure::new(step, self.out_of_time(false)))
+                        Err(Failure::for_now(step, self.out_of_time(false)))
                     } else {
                         Ok(answer)
                     };
@@ -1150,7 +1294,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
     ) -> Result<ParsedItem, Failure> {
         let body = crate::soap::get_calendar_items_with_recurrence(&[(self.master.clone(), None)]);
         let failed = |err: EwsError| {
-            let failure = Failure::new(step, why_of(&err));
+            let failure = Failure::of(step, &err);
             if says_gone(&err) {
                 failure
             } else {
@@ -1166,7 +1310,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
         crate::mapping::parse_get_calendar_items_response(&xml)
             .ok()
             .and_then(|items| items.into_iter().find(|it| it.item_id == self.master))
-            .ok_or_else(|| Failure::new(step, "unreadable").of_a_look())
+            .ok_or_else(|| Failure::for_now(step, "unreadable").of_a_look())
     }
 
     /// The answer at `index`, read once per run.
@@ -1175,10 +1319,17 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
             return Ok(answer);
         }
         let body = crate::soap::get_occurrence_item(&self.master, None, index);
-        let answer = match self.send(Soap::Read(&body), until, "probe", false).await? {
-            Ok(xml) => probe_answer(&xml),
-            Err(_) => Answer::Unreadable,
-        };
+        let told = self.send(Soap::Read(&body), until, "probe", false).await?;
+        let answer = told.as_deref().map_or(Answer::Unreadable, probe_answer);
+        if matches!(answer, Answer::Unreadable) {
+            // Turned down for good: the next try would hear the same.
+            let err = told
+                .and_then(|xml| crate::soap::check_for_fault(&xml))
+                .err();
+            if let Some(err) = err.filter(|err| !may_pass(err)) {
+                return Err(Failure::of("probe", &err));
+            }
+        }
         if !matches!(answer, Answer::Busy(_) | Answer::Unreadable) {
             self.answers.insert(index, answer);
         }
@@ -1202,7 +1353,8 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
         slot_of: &impl Fn(DateTime<Utc>) -> DateTime<Utc>,
         until: Instant,
     ) -> Result<Found, Failure> {
-        /// The most occurrences one slot reads; the budget ends it sooner.
+        /// The most occurrences one slot reads, besides those deleted before
+        /// the run; the budget ends it sooner.
         const MAX_PROBES: usize = 64;
         let mut bounds = Bounds::default();
         // What this run read already, for other slots, counts too.
@@ -1214,7 +1366,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
                 place => bounds.note(index, place),
             }
         }
-        for _ in 0..MAX_PROBES {
+        for _ in 0..MAX_PROBES + self.held.len() {
             if let Some(found) = bounds.decided()? {
                 return Ok(found);
             }
@@ -1260,12 +1412,14 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
                 }
                 // Deleted by this run: it stood where Exchange said.
                 Some(done) => side(slot_of(done.stood)),
+                // Deleted before this run began: no answer says where it stood.
+                None if self.resumed => Place::Blind,
                 // A fresh series has no deletion this run did not make.
                 None => return Err(Failure::new("probe", "foreign-deletion")),
             },
             Answer::PastEnd => Place::After(None),
             Answer::Busy(_) | Answer::Unreadable => {
-                return Err(Failure::new("probe", "unreadable"))
+                return Err(Failure::for_now("probe", "unreadable"))
             }
         })
     }
@@ -1282,7 +1436,9 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
     ) -> Result<Option<String>, Failure> {
         let step = "change";
         let body = crate::soap::get_occurrence_content(&self.master, placed.index);
-        let failed = |err: EwsError| Failure::new(step, why_of(&err));
+        let failed = |err: EwsError| Failure::of(step, &err);
+        // What cannot be written now cannot be next time either.
+        let refused = |err: EwsError| Failure::new(step, why_of(&err));
         let xml = self
             .send(Soap::Read(&body), until, step, false)
             .await?
@@ -1291,12 +1447,12 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
         let mut item = crate::mapping::parse_get_calendar_items_response(&xml)
             .ok()
             .and_then(|items| items.into_iter().next())
-            .ok_or_else(|| Failure::new(step, "unreadable"))?;
+            .ok_or_else(|| Failure::for_now(step, "unreadable"))?;
         // Read and written in its series' zone, as every occurrence is.
         item.take_series_zones(&crate::mapping::SeriesZones::of(series));
         let zones = crate::mapping::StoredZones::of(&item);
         let (id, change_key) = (item.item_id.clone(), item.change_key.clone());
-        let holds = crate::mapping::to_event(item, folder.calendar_id).map_err(failed)?;
+        let holds = crate::mapping::to_event(item, folder.calendar_id).map_err(refused)?;
         // The one reminder Exchange keeps: only another one is a change.
         let reminder = crate::mapping::kept_reminder;
         let reminders = if reminder(&placed.row.reminders) == reminder(&holds.reminders) {
@@ -1327,7 +1483,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
             EventIdKind::Exception,
             device,
         )
-        .map_err(failed)?;
+        .map_err(refused)?;
         // An update never takes a description away; the series' own is not
         // this occurrence's.
         let blank = |text: &Option<String>| text.as_deref().is_none_or(|t| t.trim().is_empty());
@@ -1358,7 +1514,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
         until: Instant,
     ) -> Result<Changed, Failure> {
         let step = "change";
-        let mut unsure = String::new();
+        let mut unsure = Failure::for_now(step, "unsure");
         for sent in 0..3 {
             let Some(body) = self
                 .plan_change(placed, series, folder, device, until)
@@ -1375,32 +1531,44 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
                 Err(err) => {
                     let key_moved = matches!(&err, EwsError::Soap { code, .. }
                         if CHANGE_KEY_CODES.contains(&bare_code(code)));
+                    let failure = Failure::of(step, &err);
                     if !key_moved && !write_may_be_made(&err) {
-                        return Err(Failure::new(step, why_of(&err)));
+                        return Err(failure);
                     }
                     self.retries += 1;
-                    unsure = why_of(&err);
+                    unsure = failure;
                 }
             }
         }
-        Err(Failure::new(step, unsure))
+        Err(unsure)
     }
 
     /// Create a changed occurrence as an appointment of its own, silently: the
-    /// series cannot hold it where it stands.
+    /// series cannot hold it where it stands. It has a key made of the series'
+    /// and its slot, by which one an earlier try made, or whose answer was
+    /// lost, is found.
     async fn detach<D: TimeZone + Sync>(
         &mut self,
-        row: &Event,
+        out: &Placed<'_>,
         folder: &Folder<'_>,
         device: &D,
         until: Instant,
     ) -> Result<(), Failure> {
         let step = "detach";
-        let failed = |err: &EwsError| Failure::new(step, why_of(err));
-        let single = crate::api::single_of(row);
+        let key = self.event.key.as_ref();
+        let key = key.map(|key| format!("{key}/{}", describe_slot(out.wanted)));
+        // Also a first try may find one: of a try that was taken back, but for this.
+        if let (true, Some(key)) = (self.resumed || self.keyed, &key) {
+            if let Some(id) = self.single_under(key, folder, until).await? {
+                self.singles.push(id);
+                return Ok(());
+            }
+        }
+        let mut single = crate::api::single_of(out.row);
+        single.key = key.clone();
         let item_xml =
             crate::mapping::new_event_to_calendar_item_xml_in(&single, folder.server_zones, device)
-                .map_err(|err| failed(&err))?;
+                .map_err(|err| Failure::new(step, why_of(&err)))?;
         let body = crate::soap::create_calendar_item(
             &folder.id,
             folder.change_key.as_deref(),
@@ -1423,11 +1591,33 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
             }
             Err(err) => {
                 let refused = crate::turned_down_whole(&err) || crate::names_sign_in_or_gone(&err);
-                self.single_lost =
+                let lost =
                     !refused && (write_may_be_made(&err) || matches!(err, EwsError::Protocol(_)));
-                Err(failed(&err))
+                if let (true, Some(key)) = (lost, &key) {
+                    if let Ok(Some(id)) = self.single_under(key, folder, until).await {
+                        self.singles.push(id);
+                        return Ok(());
+                    }
+                }
+                self.single_lost = lost;
+                Err(Failure::of(step, &err))
             }
         }
+    }
+
+    /// The appointment made under `key`; `None` where none stands.
+    async fn single_under(
+        &mut self,
+        key: &str,
+        folder: &Folder<'_>,
+        until: Instant,
+    ) -> Result<Option<String>, Failure> {
+        let step = "detach";
+        let body = crate::soap::find_item_by_key(&folder.id, folder.change_key.as_deref(), key);
+        let answer = self.send(Soap::Read(&body), until, step, false).await?;
+        let found = answer.and_then(|xml| found_item(&xml));
+        let found = found.map_err(|err| Failure::of(step, &err))?;
+        Ok(found.map(|item| item.id))
     }
 
     /// Delete the occurrence at `index` again, silently (225).
@@ -1473,10 +1663,17 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
                             self.retries += 1;
                             self.answers.remove(&index);
                         }
-                        _ => return Err(Failure::new("delete", why_of(&err))),
+                        _ => return Err(Failure::of("delete", &err)),
                     }
                 }
-                Err(err) => return Err(Failure::new("delete", why_of(&err))),
+                // Somebody deleted it since it was read: as asked. In a series just
+                // made nobody did.
+                Err(EwsError::Soap { code, .. })
+                    if self.resumed && bare_code(&code) == crate::api::DELETED_OCCURRENCE =>
+                {
+                    break
+                }
+                Err(err) => return Err(Failure::of("delete", &err)),
             }
         }
         self.answers.insert(index, Answer::Deleted);
@@ -1494,14 +1691,15 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
     /// slot: no more (a wrong date deleted, one someone else made) and no
     /// fewer (a delete Exchange answered but did not make). And every
     /// occurrence this run wrote is among its changed ones; what each says is
-    /// not read again.
+    /// not read again. One an earlier try made has stood for a while: somebody
+    /// may have deleted more of it.
     fn prove(
         &self,
         master: &ParsedItem,
         slot_of: &impl Fn(DateTime<Utc>) -> DateTime<Utc>,
     ) -> Result<(), Failure> {
-        let mut made: Vec<DateTime<Utc>> =
-            self.deleted.values().map(|d| slot_of(d.stood)).collect();
+        let own = self.deleted.values().map(|d| slot_of(d.stood));
+        let mut made: Vec<DateTime<Utc>> = own.chain(self.held.iter().copied()).collect();
         let mut held: Vec<DateTime<Utc>> = master
             .deleted_occurrence_starts
             .iter()
@@ -1510,7 +1708,12 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
         made.sort();
         held.sort();
         let near = |a: DateTime<Utc>, b: DateTime<Utc>| (a - b).abs() <= SLOT_TOLERANCE;
-        let same = made.len() == held.len() && made.iter().zip(&held).all(|(a, b)| near(*a, *b));
+        let same = if self.resumed {
+            made.iter()
+                .all(|&slot| held.iter().any(|&at| near(at, slot)))
+        } else {
+            made.len() == held.len() && made.iter().zip(&held).all(|(a, b)| near(*a, *b))
+        };
         let changed = |slot: DateTime<Utc>| {
             let mut stand = master.modified_occurrences.iter();
             stand.any(|one| near(slot_of(one.original_start), slot))
@@ -1571,8 +1774,51 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
                     why = %why_of(&err),
                     "the invitation of a new series failed"
                 );
-                Err(Failure::new(step, step))
+                Err(Failure {
+                    later: may_pass(&err),
+                    ..Failure::new(step, step)
+                })
             }
+        }
+    }
+
+    /// End a series one of whose steps failed: it is taken back, or left as
+    /// far as it got for a later try ([`cal_core::left_for_later`]). One an
+    /// earlier try made is never taken back. Inviting is the last step, and
+    /// the series itself says whether it was made.
+    async fn stop(&mut self, failure: Failure) -> EwsError {
+        let goes_on = cal_core::left_for_later(self.keyed, self.resumed, failure.later, false);
+        if !goes_on && !self.resumed {
+            return self.take_back(failure).await;
+        }
+        tracing::warn!(
+            target: "adapter_ews::write",
+            asked = self.wanted.len(),
+            past = self.past.len(),
+            already = self.already.len(),
+            deleted = self.deleted.len(),
+            changed = self.changed,
+            skipped = self.skipped,
+            step = failure.step,
+            why = %failure.why,
+            invited = self.invited,
+            resumed = self.resumed,
+            goes_on,
+            requests = self.requests,
+            retries = self.retries,
+            waited_ms = self.waited.as_millis() as u64,
+            elapsed_ms = self.started.elapsed().as_millis() as u64,
+            "exchange series left unfinished: a step failed",
+        );
+        if !goes_on {
+            return EwsError::Unfinished { why: failure.why };
+        }
+        EwsError::NotKept {
+            undone: false,
+            why: failure.why,
+            invited: self.invited,
+            wait: self.wait_left(),
+            answer: self.named.answer(),
         }
     }
 
@@ -1705,7 +1951,8 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
             .wanted
             .iter()
             .map(|w| {
-                let done = self.deleted.values().any(|d| d.asked == w.asked);
+                let done = self.already.contains(&w.asked)
+                    || self.deleted.values().any(|d| d.asked == w.asked);
                 let what = match w.row {
                     Some(_) if done => "detached",
                     Some(_) => "changed",
@@ -1724,6 +1971,8 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
             changed = self.changed,
             skipped = self.skipped,
             notify = self.invite,
+            resumed = self.resumed,
+            already = self.already.len(),
             all_day = self.event.all_day,
             requests = self.requests,
             retries = self.retries,
@@ -1753,6 +2002,8 @@ enum Place {
     Before(DateTime<Utc>),
     /// After the slot, or past the series' end (`None`).
     After(Option<DateTime<Utc>>),
+    /// Deleted before this run began: no answer says where it stood.
+    Blind,
 }
 
 /// What [`Run::find`] knows of the occurrences around a slot.
@@ -1767,6 +2018,8 @@ struct Bounds {
     points: Vec<(u32, DateTime<Utc>)>,
     /// Every index answered, past the end included.
     read: std::collections::BTreeSet<u32>,
+    /// Those deleted before this run began ([`Place::Blind`]).
+    blind: std::collections::BTreeSet<u32>,
 }
 
 impl Bounds {
@@ -1787,12 +2040,16 @@ impl Bounds {
                     self.after = Some((index, stood));
                 }
             }
+            Place::Blind => {
+                self.blind.insert(index);
+            }
             Place::Match(_) | Place::Already => {}
         }
     }
 
-    /// The answer, where the bounds give one: next to each other with none
-    /// at the slot, the rule makes none there.
+    /// The answer, where the bounds give one: next to each other, or with
+    /// only occurrences deleted earlier between them, and none at the slot,
+    /// the rule makes none there.
     fn decided(&self) -> Result<Option<Found>, Failure> {
         let low = self.before.map_or(0, |(at, _)| at);
         let Some((high, stood)) = self.after else {
@@ -1802,7 +2059,7 @@ impl Bounds {
             // Answers that contradict each other: nothing can be trusted.
             return Err(Failure::new("probe", "no-occurrence"));
         }
-        if high != low + 1 {
+        if !(low + 1..high).all(|at| self.blind.contains(&at)) {
             return Ok(None);
         }
         Ok(Some(Found::NotMade(if low == 0 {
@@ -1831,9 +2088,24 @@ impl Bounds {
         (steps > 0 && seconds > 0).then(|| seconds / steps)
     }
 
-    /// The index to read next: strictly between the bounds, guessed from the
-    /// spacing of the occurrences read; `candidate` while nothing is known.
+    /// The index to read next: the guess, or the nearest one between the
+    /// bounds that was not deleted earlier.
     fn next(&self, candidate: u32, slot: DateTime<Utc>) -> u32 {
+        let guess = self.guess(candidate, slot);
+        if !self.blind.contains(&guess) {
+            return guess;
+        }
+        let low = self.before.map_or(0, |(at, _)| at);
+        let high = self.after.map_or(u32::MAX, |(at, _)| at);
+        let free = |at: &u32| !self.blind.contains(at);
+        let up = (guess.saturating_add(1)..high).find(free);
+        up.or_else(|| (low + 1..guess).rev().find(free))
+            .unwrap_or(guess)
+    }
+
+    /// Strictly between the bounds, from the spacing of the occurrences read;
+    /// `candidate` while nothing is known.
+    fn guess(&self, candidate: u32, slot: DateTime<Utc>) -> u32 {
         let low = self.before.map_or(0, |(at, _)| at);
         let high = self.after.map(|(at, _)| at);
         let clamp = |index: i64| -> u32 {
@@ -1940,6 +2212,8 @@ mod tests {
         Garbled,
         /// Delete this index instead of the one asked.
         Other(u32),
+        /// Somebody deleted the occurrence just before.
+        DeletedBefore,
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -2108,8 +2382,10 @@ mod tests {
         singles: (u32, u32),
         /// The guests the series was created with, as sent.
         guests: Option<String>,
-        /// What was created under a key: the key, the item's id and ChangeKey.
-        keyed: Option<(String, String, String)>,
+        /// What stands under a key: the key, the item's id and ChangeKey.
+        keyed: Vec<(String, String, String)>,
+        /// How often the guests of the series were invited.
+        invitations: u32,
         faults: Vec<(Kind, usize, Fault)>,
         seen: Vec<(Kind, String)>,
         /// When each request went out, in order.
@@ -2131,12 +2407,57 @@ mod tests {
                     changed: BTreeMap::new(),
                     singles: (0, 0),
                     guests: None,
-                    keyed: None,
+                    keyed: Vec::new(),
+                    invitations: 0,
                     faults,
                     seen: Vec::new(),
                     sent: Vec::new(),
                 }),
             }
+        }
+
+        /// The mailbox as an earlier try left it, with other faults ahead and
+        /// nothing asked of it yet.
+        fn later(self, faults: Vec<(Kind, usize, Fault)>) -> Self {
+            let mut state = self.state.into_inner().unwrap();
+            state.faults = faults;
+            state.seen.clear();
+            state.sent.clear();
+            if !state.exists {
+                // The next one has nothing of it.
+                state.deleted.clear();
+                state.changed.clear();
+            }
+            Self {
+                state: Mutex::new(state),
+            }
+        }
+
+        /// A series an earlier try made, with these occurrences deleted.
+        fn begun(shape: Shape, deleted: &[u32], faults: Vec<(Kind, usize, Fault)>) -> Self {
+            let fake = Self::new(shape, faults);
+            {
+                let mut state = fake.state.lock().unwrap();
+                state.exists = true;
+                state.version = 1;
+                state.deleted.extend(deleted);
+                state
+                    .keyed
+                    .push(("key-1".into(), "NEW".into(), "CK1".into()));
+            }
+            fake
+        }
+
+        /// What stands: the series, its deleted and changed occurrences, the
+        /// appointments of their own, and how often the guests were invited.
+        #[allow(clippy::type_complexity)]
+        fn stands(&self) -> (bool, Vec<u32>, Vec<(u32, String, DateTime<Utc>)>, u32, u32) {
+            let (deleted, mut changed) = (self.deleted(), self.changed());
+            // A deleted occurrence is no changed one.
+            changed.retain(|(index, ..)| !deleted.contains(index));
+            let state = self.state.lock().unwrap();
+            let (singles, invited) = (state.singles.0, state.invitations);
+            (state.exists, deleted, changed, singles, invited)
         }
 
         fn kinds(&self) -> Vec<Kind> {
@@ -2224,7 +2545,15 @@ mod tests {
             self.state.lock().unwrap().exists
         }
 
-        fn master(state: &State) -> String {
+        fn master(state: &State, body: &str) -> String {
+            // Exchange answers only what it is asked for.
+            let asked = body.contains("calendar:MeetingRequestWasSent");
+            let told = match (asked, state.invitations > 0) {
+                (false, _) => String::new(),
+                (true, told) => {
+                    format!("<t:MeetingRequestWasSent>{told}</t:MeetingRequestWasSent>")
+                }
+            };
             let shape = &state.shape;
             let start = shape.slots[0];
             let deleted: String = state
@@ -2269,7 +2598,7 @@ mod tests {
         <t:Subject>Weekly</t:Subject>
         <t:Start>{start}</t:Start>
         <t:End>{end}</t:End>
-        <t:IsAllDayEvent>{all_day}</t:IsAllDayEvent>
+        <t:IsAllDayEvent>{all_day}</t:IsAllDayEvent>{told}
         <t:CalendarItemType>RecurringMaster</t:CalendarItemType>
         <t:Recurrence>{pattern}<t:NumberedRecurrence><t:StartDate>{start_date}</t:StartDate><t:NumberOfOccurrences>{count}</t:NumberOfOccurrences></t:NumberedRecurrence></t:Recurrence>{deleted}
         <t:StartTimeZone Id="{start_zone}"/>
@@ -2292,7 +2621,8 @@ mod tests {
         fn note_key(state: &mut State, body: &str, id: &str, change_key: &str) {
             let value = r#"AperioKey" PropertyType="String"/><t:Value>"#;
             if let Some(key) = between(body, value, "<") {
-                state.keyed = Some((key, id.to_owned(), change_key.to_owned()));
+                let item = (key, id.to_owned(), change_key.to_owned());
+                state.keyed.push(item);
             }
         }
 
@@ -2326,10 +2656,8 @@ mod tests {
                 }
                 Kind::Find => {
                     let asked = between(body, r#"<t:Constant Value=""#, "\"");
-                    let found = state
-                        .keyed
-                        .as_ref()
-                        .filter(|(key, ..)| Some(key) == asked.as_ref());
+                    let mut keyed = state.keyed.iter();
+                    let found = keyed.find(|(key, ..)| Some(key) == asked.as_ref());
                     let (count, item) = found.map_or((0, String::new()), |(_, id, change_key)| {
                         let id = format!(r#"<t:ItemId Id="{id}" ChangeKey="{change_key}"/>"#);
                         (1, format!("<t:CalendarItem>{id}</t:CalendarItem>"))
@@ -2344,7 +2672,7 @@ mod tests {
                 _ if !state.exists && !matches!(kind, Kind::Single | Kind::DeleteSingle) => {
                     item_error("GetItemResponse", "ErrorItemNotFound")
                 }
-                Kind::Read => Self::master(state),
+                Kind::Read => Self::master(state, body),
                 Kind::Probe => {
                     let index = Self::index_of(body);
                     if index as usize > state.shape.slots.len() {
@@ -2440,6 +2768,7 @@ mod tests {
                 }
                 Kind::DeleteSingle => {
                     state.singles.0 -= 1;
+                    state.keyed.retain(|(_, id, _)| !body.contains(id.as_str()));
                     success("DeleteItemResponse", "")
                 }
                 Kind::DeleteOccurrence => {
@@ -2451,6 +2780,7 @@ mod tests {
                     success("DeleteItemResponse", "")
                 }
                 Kind::Invite => {
+                    state.invitations += 1;
                     state.version += 1;
                     success(
                         "UpdateItemResponse",
@@ -2462,6 +2792,7 @@ mod tests {
                 }
                 Kind::DeleteSeries => {
                     state.exists = false;
+                    state.keyed.retain(|(_, id, _)| id != "NEW");
                     success("DeleteItemResponse", "")
                 }
             }
@@ -2549,6 +2880,11 @@ mod tests {
                         Ok(Fake::apply(&mut state, kind, &body, Some(index), false)),
                         None,
                     ),
+                    Some(Fault::DeletedBefore) => {
+                        Fake::apply(&mut state, kind, &body, None, false);
+                        let code = crate::api::DELETED_OCCURRENCE;
+                        (Ok(item_error("DeleteItemResponse", code)), None)
+                    }
                 }
             };
             async move {
@@ -2667,7 +3003,43 @@ mod tests {
         now: DateTime<Utc>,
         budget: SettleBudget,
     ) -> EwsResult<Event> {
-        create(fake, "FOLDER|FCK", event, None, device, now, budget, PACING).await
+        create(
+            fake,
+            "FOLDER|FCK",
+            event,
+            false,
+            None,
+            device,
+            now,
+            budget,
+            PACING,
+        )
+        .await
+    }
+
+    /// [`run`] of a request that is sent again under its key where it fails.
+    async fn run_keyed(fake: &Fake, event: NewEvent, budget: SettleBudget) -> EwsResult<Event> {
+        let folder = "FOLDER|FCK";
+        create(
+            fake,
+            folder,
+            event,
+            true,
+            None,
+            &Utc,
+            today(),
+            budget,
+            PACING,
+        )
+        .await
+    }
+
+    /// The same creation sent again, naming the series that stands.
+    fn resumed(event: NewEvent) -> NewEvent {
+        NewEvent {
+            resumes: Some("M:NEW|CK1".into()),
+            ..event
+        }
     }
 
     async fn run_paced(
@@ -2677,7 +3049,18 @@ mod tests {
         pacing: Pacing,
     ) -> EwsResult<Event> {
         let folder = "FOLDER|FCK";
-        create(fake, folder, event, None, &Utc, today(), budget, pacing).await
+        create(
+            fake,
+            folder,
+            event,
+            false,
+            None,
+            &Utc,
+            today(),
+            budget,
+            pacing,
+        )
+        .await
     }
 
     async fn run(fake: &Fake, event: NewEvent) -> EwsResult<Event> {
@@ -3121,10 +3504,16 @@ mod tests {
         assert!(undone && !fake.exists());
         assert_eq!(fake.state.lock().unwrap().singles, (0, 1));
 
-        // Where the answer to creating it was lost, nothing can be proven
-        // gone; turned down, there is nothing.
+        // Where the answer to creating it was lost, it is found by its key.
+        let fake = Fake::new(shape.clone(), vec![(Single, 0, Fault::LostAfter)]);
+        run(&fake, with_changed(Vec::new(), rows())).await.unwrap();
+        assert_eq!(fake.state.lock().unwrap().singles, (1, 1));
+        assert_eq!(fake.deleted(), vec![2]);
+
+        // Not found, nothing can be proven gone; turned down, there is
+        // nothing.
         for (fault, gone) in [
-            (Fault::LostAfter, false),
+            (Fault::Http(502), false),
             (Fault::Http(400), true),
             (Fault::Http(403), true),
             (Fault::SoapIn500("ErrorSchemaValidation"), true),
@@ -3434,6 +3823,7 @@ mod tests {
             &fake,
             "FOLDER|FCK",
             event,
+            false,
             Some(&without_utc),
             &Utc,
             today(),
@@ -3487,7 +3877,7 @@ mod tests {
         );
         let (undone, core) = not_kept(run(&fake, series(vec![second], false)).await);
         assert!(undone);
-        assert_eq!(core.message(), "deletions-not-kept: unreadable");
+        assert_eq!(core.message(), "deletions-not-kept: ews-ErrorAccessDenied");
         assert!(fake.bodies(DeleteOccurrence).is_empty());
         assert_eq!(fake.bodies(DeleteSeries).len(), 1);
         assert!(!fake.exists());
@@ -3977,6 +4367,254 @@ mod tests {
         }
     }
 
+    /// A series of every kind of step: one occurrence deleted, one changed
+    /// where it stands, one moved past its neighbour, and a guest.
+    fn of_every_kind() -> (Shape, NewEvent) {
+        let shape = mondays();
+        let slots = shape.slots.clone();
+        let past = slots[2] + chrono::Duration::days(1);
+        let rows = vec![
+            changed(slots[1], "Review", past),
+            changed(slots[4], "Planning", slots[4] + chrono::Duration::hours(2)),
+        ];
+        (shape, invited(with_changed(vec![slots[3]], rows)))
+    }
+
+    /// The time a try gets that meets a fault that lasts.
+    const SHORT: SettleBudget = SettleBudget {
+        settle: Duration::from_millis(150),
+        undo: Duration::from_millis(150),
+    };
+
+    /// Every request `fake` was asked, as its kind and which of them it was.
+    fn asked(fake: &Fake) -> Vec<(Kind, usize)> {
+        let mut requests: Vec<(Kind, usize)> = Vec::new();
+        for kind in fake.kinds() {
+            let nth = requests.iter().filter(|(k, _)| *k == kind).count();
+            requests.push((kind, nth));
+        }
+        requests
+    }
+
+    /// `fault` on every request of `kind` from the `nth` on.
+    fn from_then_on(kind: Kind, nth: usize, fault: &Fault) -> Vec<(Kind, usize, Fault)> {
+        (nth..nth + 200)
+            .map(|nth| (kind, nth, fault.clone()))
+            .collect()
+    }
+
+    /// Whichever request a try ends at because of something that may pass:
+    /// what is sent again makes the series whole, writes nothing twice, and
+    /// invites everyone once.
+    #[tokio::test]
+    async fn a_series_left_at_any_step_is_brought_to_its_end() {
+        let (shape, event) = of_every_kind();
+        let clean = Fake::new(shape.clone(), Vec::new());
+        run(&clean, event.clone()).await.unwrap();
+        let whole = clean.stands();
+        assert_eq!((whole.0, whole.3, whole.4), (true, 1, 1));
+        assert_eq!(whole.1, vec![2, 4]);
+        let mut left = 0;
+        for (kind, nth) in asked(&clean) {
+            for fault in [
+                Fault::Busy(Some(60_000)),
+                Fault::LostAfter,
+                Fault::Unreached,
+                Fault::Http(503),
+                Fault::Http(401),
+                Fault::Http(404),
+                Fault::Soap("ErrorPasswordExpired"),
+            ] {
+                let label = format!("{kind:?} {nth} {fault:?}");
+                let faults = from_then_on(kind, nth, &fault);
+                let fake = Fake::new(shape.clone(), faults);
+                let first = run_keyed(&fake, event.clone(), SHORT).await;
+                assert!(fake.bodies(DeleteSeries).is_empty(), "{label}");
+                if first.is_ok() {
+                    assert_eq!(fake.stands(), whole, "{label}");
+                    continue;
+                }
+                // The key says what stands, as the caller looks it up.
+                let again = match fake.exists() {
+                    true => resumed(event.clone()),
+                    false => event.clone(),
+                };
+                if fake.exists() && kind != Create {
+                    left += 1;
+                    let (undone, core) = not_kept(first);
+                    assert!(!undone, "{label}");
+                    assert_eq!(core.landed(), cal_core::Landed::Maybe, "{label}");
+                }
+                let fake = fake.later(Vec::new());
+                run_keyed(&fake, again, BUDGET).await.expect(&label);
+                assert_eq!(fake.stands(), whole, "{label}");
+            }
+        }
+        assert!(left > 20, "{left}");
+    }
+
+    /// What Exchange turns down for good ends a first try with nothing left
+    /// of it. A later try leaves the series as it found it or further.
+    #[tokio::test]
+    async fn a_refusal_takes_back_a_first_try_and_leaves_what_an_earlier_one_made() {
+        let (shape, event) = of_every_kind();
+        let refused = Fault::Soap("ErrorAccessDenied");
+        let clean = Fake::new(shape.clone(), Vec::new());
+        run(&clean, event.clone()).await.unwrap();
+        let whole = clean.stands();
+        for (kind, nth) in asked(&clean) {
+            let label = format!("{kind:?} {nth}");
+            let fake = Fake::new(shape.clone(), from_then_on(kind, nth, &refused));
+            if run_keyed(&fake, event.clone(), SHORT).await.is_err() {
+                let (exists, .., singles, _) = fake.stands();
+                assert!(!exists && singles == 0, "{label}");
+            }
+        }
+
+        let begin = || async {
+            // The appointment is made, the occurrence it comes from still stands.
+            let faults = vec![(DeleteOccurrence, 1, Fault::Busy(Some(60_000)))];
+            let fake = Fake::new(shape.clone(), faults);
+            let (undone, _) = not_kept(run_keyed(&fake, event.clone(), BUDGET).await);
+            assert!(!undone);
+            assert_eq!(fake.stands().3, 1);
+            fake
+        };
+        let clean = begin().await.later(Vec::new());
+        run_keyed(&clean, resumed(event.clone()), BUDGET)
+            .await
+            .unwrap();
+        assert_eq!(clean.stands(), whole);
+        // The appointment made in the first try is found, not made again.
+        assert!(clean.bodies(Single).is_empty());
+        let mut unfinished = 0;
+        for (kind, nth) in asked(&clean) {
+            let label = format!("{kind:?} {nth}");
+            let fake = begin().await.later(from_then_on(kind, nth, &refused));
+            let result = run_keyed(&fake, resumed(event.clone()), SHORT).await;
+            assert!(fake.exists(), "{label}");
+            assert!(fake.bodies(DeleteSeries).is_empty(), "{label}");
+            assert!(fake.bodies(DeleteSingle).is_empty(), "{label}");
+            if let Err(err @ EwsError::Unfinished { .. }) = result {
+                unfinished += 1;
+                let core = crate::to_core_error_for_tests(err);
+                assert_eq!(core.landed(), cal_core::Landed::Partly, "{label}");
+            }
+            let fake = fake.later(Vec::new());
+            run_keyed(&fake, resumed(event.clone()), BUDGET)
+                .await
+                .expect(&label);
+            assert_eq!(fake.stands(), whole, "{label}");
+        }
+        assert!(unfinished > 4, "{unfinished}");
+    }
+
+    /// What was deleted before a try began stands in the way of nothing: no
+    /// answer says where such an occurrence stood, and what the user deleted
+    /// meanwhile stays deleted.
+    #[tokio::test]
+    async fn a_later_try_finds_its_slots_between_those_deleted_already() {
+        let shape = mondays();
+        let slots = shape.slots.clone();
+        let stray = slots[2] + chrono::Duration::days(1);
+        // The second and third deleted by the earlier try, the fifth by
+        // somebody since; the rule makes no occurrence at the stray slot.
+        let fake = Fake::begun(shape, &[2, 3, 5], Vec::new());
+        let wanted = vec![slots[1], slots[2], stray, slots[3]];
+        let event = resumed(series(wanted, false));
+        let created = run_keyed(&fake, event, BUDGET).await.unwrap();
+        assert_eq!(fake.deleted(), vec![2, 3, 4, 5]);
+        assert_eq!(fake.bodies(DeleteOccurrence).len(), 1);
+        assert!(fake.bodies(Create).is_empty());
+        let kept = created.recurrence.unwrap().exceptions;
+        // With the one somebody deleted.
+        for slot in &slots[1..5] {
+            assert!(kept.contains(slot), "{slot}: {kept:?}");
+        }
+        assert!(!kept.contains(&stray));
+    }
+
+    /// Somebody deletes an occurrence between the look at it and its delete: a
+    /// series gone on with has it as asked, one just made is nobody else's.
+    #[tokio::test]
+    async fn an_occurrence_somebody_deleted_first_is_deleted_as_asked() {
+        let shape = mondays();
+        let event = series(vec![shape.slots[1], shape.slots[3]], false);
+        let faults = || vec![(DeleteOccurrence, 0, Fault::DeletedBefore)];
+        let fake = Fake::begun(shape.clone(), &[], faults());
+        run_keyed(&fake, resumed(event.clone()), BUDGET)
+            .await
+            .unwrap();
+        assert_eq!(fake.deleted(), vec![2, 4]);
+
+        let fake = Fake::new(shape, faults());
+        let (undone, _) = not_kept(run_keyed(&fake, event, BUDGET).await);
+        assert!(undone);
+    }
+
+    /// The appointment a changed occurrence became outlives its series where
+    /// Exchange is busy as it is taken back. The next try finds it.
+    #[tokio::test]
+    async fn an_appointment_left_by_a_series_taken_back_is_found() {
+        let (shape, event) = of_every_kind();
+        let clean = Fake::new(shape.clone(), Vec::new());
+        run(&clean, event.clone()).await.unwrap();
+        let mut faults = from_then_on(DeleteSingle, 0, &Fault::Busy(Some(60_000)));
+        faults.push((DeleteOccurrence, 1, Fault::Soap("ErrorAccessDenied")));
+        let fake = Fake::new(shape, faults);
+        let (undone, _) = not_kept(run_keyed(&fake, event.clone(), SHORT).await);
+        assert!(!undone && !fake.exists());
+        assert_eq!(fake.stands().3, 1);
+        let fake = fake.later(Vec::new());
+        run_keyed(&fake, event, BUDGET).await.unwrap();
+        assert_eq!(fake.stands(), clean.stands());
+    }
+
+    /// An event that does not repeat was whole with its create.
+    #[tokio::test]
+    async fn an_event_that_does_not_repeat_is_whole_when_it_is_gone_on_with() {
+        let shape = mondays();
+        let event = NewEvent {
+            recurrence: None,
+            ..series(Vec::new(), false)
+        };
+        let fake = Fake::begun(shape, &[], Vec::new());
+        run_keyed(&fake, resumed(event), BUDGET).await.unwrap();
+        assert_eq!(fake.kinds(), vec![Read]);
+    }
+
+    /// A series that is gone by the next try is not made again by it, and
+    /// nothing is written.
+    #[tokio::test]
+    async fn a_series_gone_by_the_next_try_is_said_to_be_gone() {
+        let shape = mondays();
+        let event = resumed(series(vec![shape.slots[1]], false));
+        let fake = Fake::new(shape, Vec::new());
+        let err = run_keyed(&fake, event, BUDGET).await.unwrap_err();
+        let core = crate::to_core_error_for_tests(err);
+        assert_eq!(core.class(), cal_core::ErrorClass::NotFound);
+        assert_eq!(fake.kinds(), vec![Read]);
+    }
+
+    /// The answer to a create sent again is lost, and the key finds the
+    /// series an earlier try made: that one is gone on with, never deleted.
+    #[tokio::test]
+    async fn a_series_the_key_finds_may_be_an_earlier_trys() {
+        let shape = mondays();
+        let slots = shape.slots.clone();
+        let event = || series(vec![slots[1], slots[3]], false);
+        let lost = (Create, 0, Fault::Http(502));
+        let fake = Fake::begun(shape.clone(), &[2], vec![lost.clone()]);
+        run_keyed(&fake, event(), BUDGET).await.unwrap();
+        assert_eq!(fake.deleted(), vec![2, 4]);
+
+        let refused = (DeleteOccurrence, 0, Fault::Soap("ErrorAccessDenied"));
+        let fake = Fake::begun(shape, &[2], vec![lost, refused]);
+        let err = run_keyed(&fake, event(), BUDGET).await.unwrap_err();
+        assert!(matches!(err, EwsError::Unfinished { .. }), "{err:?}");
+        assert!(fake.exists());
+    }
+
     /// Past the invitation, a series taken back mails everyone a
     /// cancellation: a read whose answer is lost is no reason for one.
     #[tokio::test]
@@ -4215,7 +4853,7 @@ mod tests {
         let event = series(vec![second], false);
         let (undone, core) = not_kept(run_on(&fake, event, &Utc, today(), budget).await);
         assert!(!undone);
-        assert_eq!(core.message(), "created-may-stand: unreadable");
+        assert_eq!(core.message(), "created-may-stand: ews-ErrorAccessDenied");
         assert!(fake.exists());
     }
 

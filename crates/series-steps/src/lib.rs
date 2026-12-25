@@ -1231,10 +1231,8 @@ impl<'a, P: Provider> Run<'a, P> {
     /// same creation will be sent again and may get further then, or an
     /// earlier try made the series: then it stays as far as it got.
     pub async fn stop(&mut self, failure: Failure) -> Stopped {
-        let goes_on = match self.resumed {
-            true => failure.later,
-            false => self.event.key.is_some() && failure.later && !self.told,
-        };
+        let keyed = self.event.key.is_some();
+        let goes_on = cal_core::left_for_later(keyed, self.resumed, failure.later, self.told);
         if !goes_on && !self.resumed {
             return Stopped::NotKept(self.take_back(failure).await);
         }

@@ -684,8 +684,12 @@ Jede Stufe ist eine PR-Reihe, und jeder PR hält Desktop und Handy gleich.
     - **Weitermachen heißt nachsehen.** `NewEvent::resumes` nennt die angefangene Serie. Der Adapter legt nichts an, liest sie, löscht und ändert, was noch fehlt, und lädt zuletzt ein, wen er noch nicht eingeladen hat. Eine fortgesetzte Serie wird nie gelöscht. Lehnt der Anbieter dabei einen Schritt endgültig ab, ist sie „nur zum Teil gespeichert“ (`occurrences`). Ebenso zählt mit Schlüssel eine Serie, die nach unklarer Antwort auf das Anlegen schon dasteht: Sie kann das Werk eines früheren Versuchs sein.
     - **Zeit dafür:** 15 Sekunden, dazu 3 für jeden geänderten Termin, ohne Obergrenze. Beim Fortsetzen schreibt Aperio jeden geänderten Termin noch einmal; mit der alten Grenze von 30 Sekunden wäre eine Serie mit sehr vielen davon nie fertig geworden. Hat jemand einen solchen Termin inzwischen selbst geändert, gilt wieder der Stand aus Aperio.
     - **Mehrere Termine am Tag:** Beim Fortsetzen zählt dort nur der genau passende Termin. Sonst nähme Aperio für einen schon gelöschten Termin seinen Nachbarn (gefunden durch die Tests, nie ausgeliefert). Weicht die Zeitzone des Anbieters bei einer solchen Serie um eine Stunde ab, bleibt eine Löschung liegen und steht im Protokoll.
-    - **Der gemeinsame Lauf** (`crates/series-steps`) trägt beides; Exchange hat seinen eigenen und folgt in 9-2.
+    - **Der gemeinsame Lauf** (`crates/series-steps`) trägt beides; Exchange hat seinen eigenen (9-2).
     - **Offen für 9-3:** Der Kern braucht eine Grenze für Versuche, die ohne ausgelasteten Anbieter immer wieder stehen bleiben. Microsoft hat so einen Fall: eine jährliche Serie, deren erste Jahre nur gelöschte Termine haben, findet der Lauf beim Fortsetzen nicht wieder.
+  - **9-2 (gebaut 2026-12-25): Exchange beendet eine angefangene Serie.** Auch hier ändert sich für dich erst mit 9-3 etwas. Es gelten dieselben Regeln wie in 9-1 (`cal_core::left_for_later`); weil Exchange erst am Ende einlädt, bleibt auch eine Serie mit Gästen stehen.
+    - **Schon eingeladen?** Exchange speichert die Gäste schon beim stillen Anlegen. Ob die Einladung hinausging, sagt deshalb nur `MeetingRequestWasSent`. Fehlt die Angabe, lädt Aperio ein: lieber zweimal als nie. Ungemessen.
+    - **Termine, die Exchange nicht zwischen ihre Nachbarn lässt,** werden eigene Termine. Sie tragen jetzt einen Schlüssel aus dem der Serie und ihrem Platz, damit ein späterer Versuch sie findet, statt sie noch einmal anzulegen.
+    - **Verweigert Exchange einen einzelnen Schritt,** steht jetzt sein eigener Grund im Protokoll statt nur „nicht lesbar“.
 - **Stufe 10:** Meetings (O12), Markierungen (O13).
 
 ### 9.6 Entscheidungen für Toni (beantwortet am 2026-12-19, siehe §10)
