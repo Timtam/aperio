@@ -19,11 +19,10 @@ import type { CalendarEvent, Task } from '../api/types';
 const { invokeMock, phone } = vi.hoisted(() => ({
   invokeMock: vi.fn(),
   phone: {
-    addEventExdate: vi.fn(),
     createEvent: vi.fn(),
+    detachOccurrence: vi.fn(),
     getEventById: vi.fn(),
     getWholeSeries: vi.fn(),
-    settleEvent: vi.fn(),
     updateEvent: vi.fn(),
     updateTask: vi.fn(),
   },
@@ -152,6 +151,7 @@ function serve(master: CalendarEvent, rows: CalendarEvent[]) {
   phone.getWholeSeries.mockResolvedValue({ series: master, rows });
   phone.updateEvent.mockResolvedValue({});
   phone.createEvent.mockResolvedValue({});
+  phone.detachOccurrence.mockResolvedValue({});
 }
 
 /** What each surface wrote: the series' start, recurrence and zone. */
@@ -252,13 +252,19 @@ describe('a colour no label here has, on the desktop and the phone alike', () =>
         const source = scope === 'series' ? shape.master : FROM.occurrence(shape);
         await desktopMoveOrCopy(source, 'c2', mode, scope);
         await phoneMoveOrCopy(source, 'c2', mode, scope);
-        const updates = mode === 'move' && scope === 'series';
-        const written = invokeMock.mock.calls.find(
-          ([cmd]) => cmd === (updates ? 'update_event' : 'create_event'),
-        )?.[1];
-        expect(updates ? written.event : written.request).toMatchObject(colour);
-        const onPhone = updates ? phone.updateEvent : phone.createEvent;
-        expect(onPhone.mock.calls[0][0]).toMatchObject(colour);
+        const written = (command: string) =>
+          invokeMock.mock.calls.find(([cmd]) => cmd === command)?.[1];
+        const [onDesktop, onPhone] =
+          mode === 'copy'
+            ? [written('create_event').request, phone.createEvent.mock.calls[0][0]]
+            : scope === 'series'
+              ? [written('update_event').event, phone.updateEvent.mock.calls[0][0]]
+              : [
+                  written('detach_occurrence').detach.event,
+                  phone.detachOccurrence.mock.calls[0][0].event,
+                ];
+        expect(onDesktop).toMatchObject(colour);
+        expect(onPhone).toMatchObject(colour);
       });
     }
   }
@@ -266,8 +272,8 @@ describe('a colour no label here has, on the desktop and the phone alike', () =>
   it('goes along to another day', async () => {
     invokeMock.mockResolvedValue({});
     await moveEventToDay(FROM.occurrence(shape), '2026-06-10', 'occurrence', null);
-    const created = invokeMock.mock.calls.find(([cmd]) => cmd === 'create_event');
-    expect(created?.[1].request).toMatchObject(colour);
+    const detached = invokeMock.mock.calls.find(([cmd]) => cmd === 'detach_occurrence');
+    expect(detached?.[1].detach.event).toMatchObject(colour);
   });
 });
 
@@ -298,66 +304,51 @@ describe('a series made ready for the question, on the desktop and the phone ali
 
 /**
  * One occurrence moved to another calendar, on both surfaces, and one dragged
- * to another day where its calendar keeps no exceptions (decision 277): the
- * copy lands first, so a busy answer to the cancel of the original leaves the
- * move partly saved, never "nothing was changed" — moving again would make a
- * second copy.
+ * to another day where its calendar keeps no exceptions (decision 277): one
+ * request, whose answer names the slot that is still in its series.
  */
-describe('an occurrence moved: a busy cancel after its copy landed keeps the original', () => {
-  const busy = coreError(Facts.busy());
+describe('an occurrence moved is detached from its series', () => {
   const occurrence = FROM.occurrence(SHAPES.google);
+  const detached = { id: 'copy', title: 'Standup', calendar_id: 'c2' };
+  const kept = { ...detached, original_left_in: BUSY_IN_C1 };
+  const slot = {
+    calendar_id: 'c1',
+    series: 'e1',
+    occurrence: '2026-06-08T09:00:00.000Z',
+  };
 
-  it('desktop: the copy names where the original stayed', async () => {
-    invokeMock.mockImplementation((cmd: string) =>
-      cmd === 'add_event_exdate'
-        ? Promise.reject(busy)
-        : Promise.resolve({ id: 'copy', title: 'Standup', calendar_id: 'c2' }),
-    );
-    await expect(desktopMoveOrCopy(occurrence, 'c2', 'move', 'occurrence')).resolves.toEqual(
-      expect.objectContaining({ id: 'copy', original_left_in: BUSY_IN_C1 }),
-    );
-    expect(invokeMock.mock.calls.map((c) => c[0])).toEqual([
-      'settle_event',
-      'create_event',
-      'add_event_exdate',
-    ]);
+  it('desktop: names where the original stayed', async () => {
+    invokeMock.mockResolvedValue(kept);
+    const moved = desktopMoveOrCopy(occurrence, 'c2', 'move', 'occurrence');
+    await expect(moved).resolves.toEqual(kept);
+    expect(invokeMock.mock.calls.map((c) => c[0])).toEqual(['detach_occurrence']);
+    expect(invokeMock.mock.calls[0][1].detach).toMatchObject(slot);
   });
 
-  it('phone: the copy names where the original stayed', async () => {
-    phone.createEvent.mockResolvedValue({ id: 'copy', title: 'Standup', calendar_id: 'c2' });
-    phone.addEventExdate.mockRejectedValue(busy);
-    await expect(phoneMoveOrCopy(occurrence, 'c2', 'move', 'occurrence')).resolves.toEqual(
-      expect.objectContaining({ id: 'copy', original_left_in: BUSY_IN_C1 }),
-    );
-    expect(phone.settleEvent).toHaveBeenCalledWith('e1', 'c1');
-    expect(phone.createEvent).toHaveBeenCalledTimes(1);
+  it('phone: names where the original stayed', async () => {
+    phone.detachOccurrence.mockResolvedValue(kept);
+    const moved = phoneMoveOrCopy(occurrence, 'c2', 'move', 'occurrence');
+    await expect(moved).resolves.toEqual(kept);
+    expect(phone.detachOccurrence).toHaveBeenCalledTimes(1);
+    expect(phone.detachOccurrence.mock.calls[0][0]).toMatchObject(slot);
+    expect(phone.createEvent).not.toHaveBeenCalled();
   });
 
-  it('desktop: any other failure of the cancel may have landed', async () => {
-    invokeMock.mockImplementation((cmd: string) =>
-      cmd === 'add_event_exdate'
-        ? Promise.reject({ code: 'not_found', message: 'gone' })
-        : Promise.resolve({}),
-    );
-    await expect(desktopMoveOrCopy(occurrence, 'c2', 'move', 'occurrence')).rejects.toEqual(
-      expect.objectContaining({ code: 'network' }),
-    );
+  it('has nothing to say where the slot is gone', async () => {
+    invokeMock.mockResolvedValue(detached);
+    phone.detachOccurrence.mockResolvedValue(detached);
+    expect(await desktopMoveOrCopy(occurrence, 'c2', 'move', 'occurrence')).toBeNull();
+    expect(await phoneMoveOrCopy(occurrence, 'c2', 'move', 'occurrence')).toBeNull();
   });
 
   it('desktop, dragged to another day', async () => {
-    invokeMock.mockImplementation((cmd: string) =>
-      cmd === 'add_event_exdate' ? Promise.reject(busy) : Promise.resolve({}),
-    );
-    // The drag's copy stands; the occurrence it left stayed, which the view
-    // says as a move whose original stayed.
-    await expect(moveEventToDay(occurrence, '2026-06-10', 'occurrence', null)).rejects.toBeInstanceOf(
-      OriginalKeptError,
-    );
-    expect(invokeMock.mock.calls.map((c) => c[0])).toEqual([
-      'settle_event',
-      'create_event',
-      'add_event_exdate',
-    ]);
+    invokeMock.mockResolvedValue({ ...kept, calendar_id: 'c1' });
+    // The event stands; the slot it left stayed, which the view says as a move
+    // whose original stayed.
+    const dragged = moveEventToDay(occurrence, '2026-06-10', 'occurrence', null);
+    await expect(dragged).rejects.toBeInstanceOf(OriginalKeptError);
+    await expect(dragged).rejects.toMatchObject({ detached: { original_left_in: BUSY_IN_C1 } });
+    expect(invokeMock.mock.calls.map((c) => c[0])).toEqual(['detach_occurrence']);
   });
 });
 
@@ -407,11 +398,18 @@ describe('an occurrence moved or copied keeps its zones, on the desktop and the 
     for (const mode of ['move', 'copy'] as const) {
       it(`${mode} an ${fromName} occurrence`, async () => {
         serve(zonedMaster, []);
-        phone.addEventExdate.mockResolvedValue(null);
         await desktopMoveOrCopy(from.row, 'c2', mode, 'occurrence');
         await phoneMoveOrCopy(from.row, 'c2', mode, 'occurrence');
-        const desktop = invokeMock.mock.calls.find((c) => c[0] === 'create_event')?.[1].request;
-        const onPhone = phone.createEvent.mock.calls[0]?.[0];
+        const [desktop, onPhone] =
+          mode === 'copy'
+            ? [
+                invokeMock.mock.calls.find((c) => c[0] === 'create_event')?.[1].request,
+                phone.createEvent.mock.calls[0]?.[0],
+              ]
+            : [
+                invokeMock.mock.calls.find((c) => c[0] === 'detach_occurrence')?.[1].detach.event,
+                phone.detachOccurrence.mock.calls[0]?.[0].event,
+              ];
         expect({ tzid: desktop?.tzid, end_tzid: desktop?.end_tzid }).toEqual(from.zones);
         expect({ tzid: onPhone?.tzid, end_tzid: onPhone?.end_tzid }).toEqual(from.zones);
         expect(onPhone?.recurrence).toBeNull();
@@ -554,7 +552,9 @@ describe('a move or copy into a calendar that cannot store its zones, on the des
   const desktopWrites = () =>
     invokeMock.mock.calls.map((c) => c[0]).filter((cmd) => cmd !== 'get_event_by_id' && cmd !== 'get_whole_series');
   const phoneWrites = () =>
-    phone.updateEvent.mock.calls.length + phone.createEvent.mock.calls.length + phone.addEventExdate.mock.calls.length;
+    phone.updateEvent.mock.calls.length +
+    phone.createEvent.mock.calls.length +
+    phone.detachOccurrence.mock.calls.length;
 
   for (const [fromName, from] of [
     ['series', zonedMaster],
@@ -622,7 +622,6 @@ describe('a move or copy into a calendar that cannot store its zones, on the des
   for (const mode of ['move', 'copy'] as const) {
     it(`${mode} into a calendar without zones writes none (K7)`, async () => {
       serve(zonedMaster, []);
-      phone.addEventExdate.mockResolvedValue(null);
       await desktopMoveOrCopy(zonedMaster, 'c2', mode, 'series', steps({ time_zones: 'none' }));
       await phoneMoveOrCopy(zonedMaster, 'c2', mode, 'series', steps({ time_zones: 'none' }));
       const desktop = invokeMock.mock.calls.find((c) => c[0] === (mode === 'move' ? 'update_event' : 'create_event'));

@@ -485,6 +485,7 @@ pub fn run() {
             commands::delete_event,
             commands::settle_event,
             commands::add_event_exdate,
+            commands::detach_occurrence,
             commands::get_event_by_id,
             commands::query_free_busy,
             commands::calendar_current_user_email,

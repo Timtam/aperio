@@ -4,7 +4,6 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 
 import type { DefaultReminder } from '@aperio/shared';
 import type { Calendar, CalendarEvent } from '../api/types';
-import { Facts, coreError } from '../testing/coreErrors';
 
 /**
  * Which of a calendar's default reminders may appear as an editable row.
@@ -28,7 +27,8 @@ const savedEvent = vi.hoisted(() => ({ current: null as unknown }));
 const seriesMaster = vi.hoisted(() => ({ current: null as unknown }));
 /** Set to make `create_event` fail, as an offline account would. */
 const createFails = vi.hoisted(() => ({ current: false }));
-const exdateBusy = vi.hoisted(() => ({ current: false }));
+/** Why the occurrence a detached event stood for is still there, if it is. */
+const slotKept = vi.hoisted(() => ({ current: null as string | null }));
 const invokeMock = vi.hoisted(() =>
   vi.fn((command: string, payload?: unknown) => {
     void payload;
@@ -42,10 +42,12 @@ const invokeMock = vi.hoisted(() =>
     if (command === 'update_event' && savedEvent.current) {
       return Promise.resolve(savedEvent.current);
     }
-    // A carve-out creates the standalone copy; the dialog keys its private
-    // reminders by what came back.
-    if (command === 'add_event_exdate' && exdateBusy.current) {
-      return Promise.reject(coreError(Facts.busy()));
+    if (command === 'detach_occurrence') {
+      if (createFails.current) return Promise.reject(new Error('offline'));
+      const { detach } = payload as { detach: { calendar_id: string; event: object } };
+      const left = { container: detach.calendar_id, deletion: slotKept.current };
+      const original_left_in = slotKept.current ? left : null;
+      return Promise.resolve({ ...EVENT, ...detach.event, id: 'created-1', original_left_in });
     }
     if (command === 'create_event') {
       if (createFails.current) return Promise.reject(new Error('offline'));
@@ -149,7 +151,7 @@ afterEach(() => {
   savedEvent.current = null;
   seriesMaster.current = null;
   createFails.current = false;
-  exdateBusy.current = false;
+  slotKept.current = null;
   (CALENDARS[0] as { stores_occurrence_exceptions?: boolean }).stores_occurrence_exceptions =
     undefined;
 });
@@ -399,6 +401,11 @@ describe('EventDialog → reminders Aperio keeps for this event', () => {
   });
 
   /** The private-reminder writes the save sent, in order. */
+  /** What each request to detach an occurrence was given. */
+  const detaches = () =>
+    invokeMock.mock.calls
+      .filter((call) => call[0] === 'detach_occurrence')
+      .map((call) => (call[1] as { detach: { occurrence: string } }).detach);
   const privateWrites = () =>
     invokeMock.mock.calls
       .filter((call) => call[0] === 'set_event_local_reminders')
@@ -520,21 +527,18 @@ describe('EventDialog → reminders Aperio keeps for this event', () => {
     expect((update?.[1] as { event: { reminders: unknown[] } }).event.reminders).toEqual(STORED);
   });
 
-  it('keeps the occurrence in its series when the copy cannot be created', async () => {
-    // The copy comes first: skipping the slot first lost the occurrence
-    // whenever the create failed — another calendar's account offline, say.
+  it('says that nothing was saved when the event of its own cannot be created', async () => {
     createFails.current = true;
     await openEditor([], { event: OCCURRENCE, initialScope: 'occurrence' });
     fireEvent.change(screen.getByRole('combobox', { name: /kalender/i }), {
       target: { value: 'cal-home' },
     });
     fireEvent.click(screen.getByRole('button', { name: /speichern|save/i }));
-    await waitFor(() =>
-      expect(invokeMock.mock.calls.some((call) => call[0] === 'create_event')).toBe(true),
-    );
+    await waitFor(() => expect(detaches()).toHaveLength(1));
     await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument());
 
-    expect(invokeMock.mock.calls.some((call) => call[0] === 'add_event_exdate')).toBe(false);
+    // It is one request: nothing goes out beside it.
+    expect(privateWrites()).toEqual([]);
   });
 
   it('leaves the series key alone when the series is split at an occurrence', async () => {
@@ -561,7 +565,7 @@ describe('EventDialog → reminders Aperio keeps for this event', () => {
     ]);
   });
 
-  it('leaves the series key alone when one occurrence is carved out of it', async () => {
+  it('sends the private reminders along when one occurrence is carved out', async () => {
     // The series lives on without this one slot: emptying its key would
     // silence every other week, on every device.
     privateRows.current = [storedRow('series-1')];
@@ -569,21 +573,27 @@ describe('EventDialog → reminders Aperio keeps for this event', () => {
     await waitFor(() => expect(reminderRows()).toHaveLength(1));
 
     fireEvent.click(screen.getByRole('button', { name: /speichern|save/i }));
-    await waitFor(() => expect(privateWrites()).toHaveLength(1));
+    await waitFor(() => expect(detaches()).toHaveLength(1));
 
+    expect(detaches()[0]).toMatchObject({
+      calendar_id: 'cal-work',
+      series: 'series-1',
+      event: { calendar_id: 'cal-work' },
+      private_reminders: STORED,
+    });
+    expect(Date.parse(detaches()[0].occurrence)).toBe(Date.parse(OCCURRENCE.start));
+    // One request does it all.
     const writes = invokeMock.mock.calls.map((call) => call[0]);
-    const order = ['settle_event', 'create_event', 'add_event_exdate'];
-    expect(writes.filter((command) => order.includes(command))).toEqual(order);
-    expect(privateWrites()).toEqual([
-      expect.objectContaining({ calendar_id: 'cal-work', event_id: 'created-1', reminders: STORED }),
-    ]);
+    const alone = ['settle_event', 'create_event', 'add_event_exdate', 'update_event'];
+    expect(writes.filter((command) => alone.includes(command))).toEqual([]);
+    expect(privateWrites()).toEqual([]);
   });
 
-  it('says where the original of a carve-out stayed when its skip met a busy provider, and only closes', async () => {
-    // The standalone copy stands once it is created: "nothing was changed"
-    // would invite a second save and a second copy (decision 277); the
-    // sentence names the calendar the occurrence is still in.
-    exdateBusy.current = true;
+  it('says where the original of a carve-out stayed when a busy provider kept it, and only closes', async () => {
+    // The event of its own stands: "nothing was changed" would invite a second
+    // save and a second copy (decision 277); the sentence names the calendar the
+    // occurrence is still in.
+    slotKept.current = 'busy';
     privateRows.current = [storedRow('series-1')];
     await openEditor([], { event: OCCURRENCE, initialScope: 'occurrence' });
     await waitFor(() => expect(reminderRows()).toHaveLength(1));
@@ -594,16 +604,12 @@ describe('EventDialog → reminders Aperio keeps for this event', () => {
     expect(
       await screen.findByText(/als eigener Termin gespeichert, aber der Termin der Serie in „Arbeit“/),
     ).toBeTruthy();
-    // The copy that stands still got the reminders Aperio keeps for it.
-    expect(privateWrites()).toEqual([
-      expect.objectContaining({ calendar_id: 'cal-work', event_id: 'created-1', reminders: STORED }),
-    ]);
     // The save has settled: no update lands after the test.
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: /speichern|save/i })).toBeNull(),
     );
     expect(screen.queryByText(/nichts geändert/i)).toBeNull();
-    expect(invokeMock.mock.calls.filter((call) => call[0] === 'create_event')).toHaveLength(1);
+    expect(detaches()).toHaveLength(1);
   });
 
   it('carves an occurrence out of its series when the save moves it to another calendar', async () => {
@@ -619,17 +625,15 @@ describe('EventDialog → reminders Aperio keeps for this event', () => {
       target: { value: 'cal-home' },
     });
     fireEvent.click(screen.getByRole('button', { name: /speichern|save/i }));
-    await waitFor(() => expect(privateWrites()).toHaveLength(1));
+    await waitFor(() => expect(detaches()).toHaveLength(1));
 
     expect(invokeMock.mock.calls.some((call) => call[0] === 'update_event')).toBe(false);
-    expect(invokeMock.mock.calls.some((call) => call[0] === 'add_event_exdate')).toBe(true);
-    const created = invokeMock.mock.calls.find((call) => call[0] === 'create_event');
-    expect((created?.[1] as { request: { calendar_id: string } }).request.calendar_id).toBe(
-      'cal-home',
-    );
-    expect(privateWrites()).toEqual([
-      expect.objectContaining({ calendar_id: 'cal-home', event_id: 'created-1', reminders: STORED }),
-    ]);
+    // The series is looked for in the calendar it is in.
+    expect(detaches()[0]).toMatchObject({
+      calendar_id: 'cal-work',
+      event: { calendar_id: 'cal-home' },
+      private_reminders: STORED,
+    });
   });
 
   it('offers no placement choice on a calendar only Aperio reads', async () => {

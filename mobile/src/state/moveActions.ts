@@ -21,17 +21,15 @@ import {
   prepareAnew,
   type PreparedAnew,
   seriesIdOf,
-  removeOriginalAfterCopy,
   writeWithoutWaiting,
   zonesWrittenInto,
 } from '@aperio/shared';
 
 import {
-  addEventExdate,
   createEvent,
+  detachOccurrence,
   getEventById,
   getWholeSeries,
-  settleEvent,
   updateEvent,
   type CalendarEvent,
 } from '../api/calendar';
@@ -90,10 +88,10 @@ export async function moveOrCopyTask(
  *
  *  - **series** → move the master row in place (external adapters reroute via
  *    the move hint), or copy it with its recurrence rule.
- *  - **occurrence** → create a STANDALONE single event (no recurrence) at the
- *    occurrence's concrete time on the target. For a MOVE we then EXDATE the
- *    source series so the instance is detached — created first, excluded second,
- *    so a failed create never silently drops the occurrence.
+ *  - **occurrence** → a STANDALONE single event (no recurrence) at the
+ *    occurrence's concrete time on the target. A MOVE is one request
+ *    (`detachOccurrence`): the core creates it first and takes its slot out of
+ *    the series second, so a failed create never silently drops the occurrence.
  *
  * Occurrence scope only takes effect for an actual expanded occurrence; a plain
  * master row falls back to whole-series behaviour.
@@ -103,9 +101,10 @@ export async function moveOrCopyTask(
  * an override carries no rule, so the master is loaded. Written from the row,
  * the series started at that occurrence and could lose its rule.
  *
- * Returns the moved row of a whole-series move, the one write that deletes an
- * original: where that is still there, the row carries `original_left_in`
- * (decision 277), for the surface to say. `null` for everything else.
+ * Returns the moved row of a whole-series move, and the row of a moved
+ * occurrence whose slot is still in its series: where the original is still
+ * there, the row carries `original_left_in` (decision 277), for the surface to
+ * say. `null` for everything else.
  *
  * The row written takes the zones the core gives for `steps.target`
  * (`zonesWrittenInto`; a row with times none where the calendar stores none,
@@ -143,51 +142,39 @@ export async function moveOrCopyEvent(
   // becomes, on the zones it stood on (E6, T9); a series with the zones it
   // repeats on (T1).
   const zones = zonesWrittenInto(source, steps.target, asOccurrence);
-  if (mode === 'move') {
-    await settleEvent(seriesIdOf(event), event.calendar_id);
+  const anew = {
+    calendar_id: targetCalendarId,
+    title: source.title,
+    description: source.description,
+    location: source.location,
+    start: source.start,
+    end: source.end,
+    all_day: source.all_day,
+    // Occurrence scope detaches into a single event; series keeps the rule.
+    // Mirrors the desktop.
+    recurrence: asOccurrence ? null : source.recurrence,
+    ...changedOccurrencesOf(changed),
+    ...zones,
+    ...colourOf(source),
+    reminders: source.reminders,
+    sound: source.sound,
+    attendees: source.attendees,
+    ...organizerOf(source),
+    ...inviteWayOf(source),
+  };
+  const slot = mode === 'move' ? occurrenceIsoOf(event) : null;
+  if (slot != null) {
+    const detached = await detachOccurrence({
+      calendar_id: event.calendar_id,
+      series: seriesIdOf(event),
+      occurrence: slot,
+      event: anew,
+    });
+    return detached.original_left_in ? detached : null;
   }
-  const created = await wait(
+  await wait(
     !asOccurrence && createsInSteps(steps.target, source.recurrence, changed),
-    () =>
-      createEvent(
-        {
-          calendar_id: targetCalendarId,
-          title: source.title,
-          description: source.description,
-          location: source.location,
-          start: source.start,
-          end: source.end,
-          all_day: source.all_day,
-          // Occurrence scope detaches into a single event; series keeps the
-          // rule. Mirrors the desktop.
-          recurrence: asOccurrence ? null : source.recurrence,
-          ...changedOccurrencesOf(changed),
-          ...zones,
-          ...colourOf(source),
-          reminders: source.reminders,
-          sound: source.sound,
-          attendees: source.attendees,
-          ...organizerOf(source),
-          ...inviteWayOf(source),
-        },
-      ),
+    () => createEvent(anew),
   );
-
-  if (mode === 'move' && asOccurrence) {
-    const occIso = occurrenceIsoOf(event);
-    if (occIso) {
-      // The copy stands: a busy provider that kept the original is said as a
-      // move whose original stayed, naming its calendar; any other failure
-      // never reads as "nothing was changed" (decision 277). Mirrors the
-      // desktop.
-      const removed = await removeOriginalAfterCopy('source-delete', () =>
-        addEventExdate(seriesIdOf(event), occIso, event.calendar_id),
-      );
-      if (!removed) {
-        const left = { container: event.calendar_id, deletion: 'busy' as const };
-        return { ...created, original_left_in: left };
-      }
-    }
-  }
   return null;
 }

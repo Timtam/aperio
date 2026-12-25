@@ -706,6 +706,13 @@ Anbieter das Löschen ab, steht dort, warum, und du kannst es noch einmal
 versuchen. Sagt Aperio, dass sich das Original nicht löschen ließ, lösche es
 selbst.
 
+**Wird aus einem Termin einer Serie ein eigener Termin**, weil du ihn in einen
+anderen Kalender verschiebst oder sein Kalender eine einzelne Änderung an der
+Serie nicht halten kann, gilt dasselbe für seinen Platz in der Serie. Der alte
+Termin steht dann noch neben dem neuen, und in der Liste heißt es „Termin einer
+Serie löschen, der jetzt ein eigener Termin ist“. Speichere oder verschiebe ihn
+nicht noch einmal.
+
 **Bei einer Aufgabe** nennt Aperio die Liste, in der das Original noch steht,
 wenn der Anbieter ausgelastet war. Lösche es dort selbst.
 

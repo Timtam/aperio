@@ -158,6 +158,14 @@ describe('the news of the changes that waited', () => {
     expect(over('refused')).toContain('„Yoga (Original)“');
   });
 
+  it('names the occurrence that became an event of its own with its day, too', () => {
+    const occurrence = new Date(2026, 11, 24, 9, 30).toISOString();
+    const item = { ...news('refused', 'delete_event'), title: 'Yoga', of_a_move: true };
+    expect(said({ ...item, occurrence })?.text).toContain(
+      '„Yoga am Tag 2026-12-24 (Original)“',
+    );
+  });
+
   it('names the day of one occurrence: its siblings are called the same', () => {
     const occurrence = new Date(2026, 11, 24, 9, 30).toISOString();
     const over = (state: 'landed' | 'refused', kind: PendingNews['kind']) =>
@@ -523,6 +531,10 @@ describe('an entry of the list', () => {
     const original = aChange({ kind: 'delete_event', of_a_move: true });
     expect(pendingSummary(original, google(), words)).toBe(
       'Original eines verschobenen Termins löschen, noch nicht gesendet',
+    );
+    const occurrence = new Date(2026, 11, 24, 9, 30).toISOString();
+    expect(pendingSummary({ ...original, occurrence }, google(), words)).toBe(
+      'Termin einer Serie löschen, der jetzt ein eigener Termin ist, noch nicht gesendet',
     );
     // A pause holds only what waits.
     expect(
@@ -918,6 +930,12 @@ describe('what a change changes', () => {
     expect(pendingStateText({ ...deletion, of_a_move: true }, google(), words)).toBe(
       '„Zahnarzt (Original)“ wurde beim Anbieter geändert, seit du den Termin verschoben hast. ' +
         'Soll es trotzdem gelöscht werden?',
+    );
+    const occurrence = new Date(2026, 11, 24, 9, 30).toISOString();
+    const detached = { ...deletion, of_a_move: true, occurrence };
+    expect(pendingStateText(detached, google(), words)).toBe(
+      '„Zahnarzt am Tag 2026-12-24 (Original)“ wurde beim Anbieter geändert, seit daraus ein ' +
+        'eigener Termin geworden ist. Soll es trotzdem gelöscht werden?',
     );
   });
 

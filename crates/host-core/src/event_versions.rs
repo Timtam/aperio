@@ -40,7 +40,7 @@ enum Now {
 }
 
 /// The cached copy of the event `id`.
-fn cached(cache: &CacheStore, account: &str, calendar: &str, id: &str) -> Option<Event> {
+pub(crate) fn cached(cache: &CacheStore, account: &str, calendar: &str, id: &str) -> Option<Event> {
     let row = cache.read_event(account, calendar, id);
     row.unwrap_or_else(|err| {
         tracing::warn!(?err, "reading a cached event failed");

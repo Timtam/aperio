@@ -40,6 +40,10 @@ const { invokeMock, onFile, announced, announce } = vi.hoisted(() => {
       const request = (payload as { request: Record<string, unknown> }).request;
       return Promise.resolve({ ...request, id: 'created-1' });
     }
+    if (command === 'detach_occurrence') {
+      const { event } = (payload as { detach: { event: Record<string, unknown> } }).detach;
+      return Promise.resolve({ ...event, id: 'created-1' });
+    }
     if (command === 'get_series_rows') {
       return Promise.resolve({ rows: [], reach: { kind: 'complete' } });
     }
@@ -189,6 +193,10 @@ interface Sent {
 }
 const updated = () => (calls('update_event')[0][1] as { event: Sent }).event;
 const created = () => (calls('create_event')[0][1] as { request: Sent }).request;
+/** The event of its own an occurrence became. */
+const detached = () =>
+  (calls('detach_occurrence')[0][1] as { detach: { event: Sent & { calendar_id: string } } })
+    .detach.event;
 
 async function open(event: CalendarEvent | null) {
   const { EventDialog } = await import('./EventDialog');
@@ -654,10 +662,10 @@ describe('EventDialog → "Nur dieser Termin" on the occurrence\'s own row (E11,
     await openOccurrence();
     await pick('beginn', 'London', 'London');
     save();
-    await waitFor(() => expect(calls('create_event')).toHaveLength(1));
-    expect(created().start).toBe('2026-11-25T14:00:00.000Z');
-    expect(created().tzid).toBe('Europe/London');
-    expect(created().end_tzid).toBe('Europe/London');
+    await waitFor(() => expect(calls('detach_occurrence')).toHaveLength(1));
+    expect(detached().start).toBe('2026-11-25T14:00:00.000Z');
+    expect(detached().tzid).toBe('Europe/London');
+    expect(detached().end_tzid).toBe('Europe/London');
   });
 
   it.each([true, false])('keeps a colour no label here has, in place: %s', async (inPlace) => {
@@ -665,9 +673,9 @@ describe('EventDialog → "Nur dieser Termin" on the occurrence\'s own row (E11,
     calendarKeeps({ occurrence_zone: true, stores_occurrence_exceptions: inPlace });
     await openOccurrence({ ...OCCURRENCE, ...colour } as CalendarEvent);
     save();
-    const command = inPlace ? 'update_event' : 'create_event';
+    const command = inPlace ? 'update_event' : 'detach_occurrence';
     await waitFor(() => expect(calls(command)).toHaveLength(1));
-    expect(inPlace ? updated() : created()).toMatchObject(colour);
+    expect(inPlace ? updated() : detached()).toMatchObject(colour);
   });
 
   it("takes an occurrence's colour away in place once \"none\" is chosen", async () => {
@@ -727,15 +735,14 @@ describe('EventDialog → "Nur dieser Termin" on the occurrence\'s own row (E11,
     expect((await screen.findByRole('alert')).textContent).toBe(
       'Dieser Kalender kann die Zeitzone Berlin nicht speichern. Wähle eine andere Zeitzone oder einen anderen Kalender.',
     );
-    expect(calls('create_event')).toHaveLength(0);
+    expect(calls('detach_occurrence')).toHaveLength(0);
     await pick('beginn', 'New York', 'New York');
     save();
-    await waitFor(() => expect(calls('create_event')).toHaveLength(1));
-    const request = calls('create_event')[0][1] as { request: Sent & { calendar_id: string } };
-    expect(request.request.calendar_id).toBe('cal-ny');
-    expect(request.request.start).toBe('2026-11-25T14:00:00.000Z');
-    expect(request.request.tzid).toBe('America/New_York');
-    expect(request.request.end_tzid).toBe('America/New_York');
+    await waitFor(() => expect(calls('detach_occurrence')).toHaveLength(1));
+    expect(detached().calendar_id).toBe('cal-ny');
+    expect(detached().start).toBe('2026-11-25T14:00:00.000Z');
+    expect(detached().tzid).toBe('America/New_York');
+    expect(detached().end_tzid).toBe('America/New_York');
   });
 
   it("shows the series' zone to read with the reason and the way out where the calendar keeps none of an occurrence (H6, H13)", async () => {
@@ -756,11 +763,11 @@ describe('EventDialog → "Nur dieser Termin" on the occurrence\'s own row (E11,
       target: { value: 'Abstimmung, verlegt' },
     });
     save();
-    await waitFor(() => expect(calls('create_event')).toHaveLength(1));
-    expect(created().start).toBe('2026-11-25T14:00:00.000Z');
-    expect(created().recurrence ?? null).toBeNull();
-    expect(created().tzid).toBe('America/New_York');
-    expect(created().end_tzid).toBe('America/New_York');
+    await waitFor(() => expect(calls('detach_occurrence')).toHaveLength(1));
+    expect(detached().start).toBe('2026-11-25T14:00:00.000Z');
+    expect(detached().recurrence ?? null).toBeNull();
+    expect(detached().tzid).toBe('America/New_York');
+    expect(detached().end_tzid).toBe('America/New_York');
   });
 
   it("takes this device's zone where an occurrence opened all-day is given times (E1)", async () => {

@@ -999,6 +999,10 @@ class CalFfiModule : Module() {
     AsyncFunction("addEventExdateJson") { id: String, occurrence: String, calendarId: String, sendCancellations: Boolean, mayWait: Boolean ->
       hostCoded { host.addEventExdateJson(id, occurrence, calendarId, sendCancellations, mayWait) }
     }.runOnQueue(writeScope)
+
+    AsyncFunction("detachOccurrenceJson") { detachJson: String ->
+      hostCoded { host.detachOccurrenceJson(detachJson) }
+    }.runOnQueue(writeScope)
   }
 
   /** Lifted out of `definition()` — see the note there. Importing a file (DESIGN-file-import.md). */

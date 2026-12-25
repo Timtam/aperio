@@ -232,11 +232,11 @@ import { ZonePickerDialog } from '../components/ZonePickerDialog';
 import { useCancelHeader } from '../components/useCancelHeader';
 import { useActionHeader } from '../components/useActionHeader';
 import {
-  addEventExdate,
   Calendar,
   CalendarEvent,
   createEvent,
   deleteEvent,
+  detachOccurrence,
   getEventById,
   getSeriesRows,
   getWholeSeries,
@@ -293,8 +293,8 @@ import {
   writeNeverLanded,
   seriesTailMayStand,
   seriesTailRemoved,
-  removeOriginalAfterCopy,
-  carvedOccurrenceKeptSentence,
+  detachedOccurrenceKeptSentence,
+  leavesItsSeries,
 } from '@aperio/shared';
 import { eventGroupsForEvents } from '../api/eventGroups';
 import type { InvitationFollowUp, RootStackScreenProps } from '../navigation/types';
@@ -2758,66 +2758,44 @@ export default function EventEditorModal({
       }
       if (editing && original != null && occurrenceWriteKind.kind === 'carve-out') {
         // The provider cannot keep a changed occurrence inside its series, so
-        // the occurrence leaves it: the series skips the slot (EXDATE) and a
-        // STANDALONE event carries the edits. Mirrors the desktop EventDialog.
-        // The copy comes FIRST, as in the move: a create that fails — another
-        // calendar's account offline, say — then leaves the series whole,
-        // where skipping first would have lost the occurrence.
-        await settleEvent(occurrenceWriteKind.seriesId, original.calendar_id);
-        const created = await createEvent({
-          calendar_id: calId,
-          title: trimmedTitle,
-          description: description.trim() || null,
-          location: location.trim() || null,
-          start,
-          end,
-          all_day: allDay,
-          recurrence: null,
-          // The standalone event keeps the zones the occurrence stood on, or
-          // the ones picked: the core's (E6, T9).
-          tzid: savedZones.tzid,
-          end_tzid: savedZones.end_tzid,
-          ...colourSent(original, colorToSend),
-          reminders: remindersForWire,
-          sound: null,
-          attendees,
-          send_invitations: sendInvitations,
-          invites_by_file: invitesByFile,
-          // The occurrence's organizer, so it never becomes an invitee of the
-          // standalone copy (decision 72a).
-          ...organizerOf(original),
+        // the occurrence leaves it for an event of its own. Mirrors the desktop.
+        const created = await detachOccurrence({
+          calendar_id: original.calendar_id,
+          series: occurrenceWriteKind.seriesId,
+          occurrence: occurrenceWriteKind.occurrence,
+          event: {
+            calendar_id: calId,
+            title: trimmedTitle,
+            description: description.trim() || null,
+            location: location.trim() || null,
+            start,
+            end,
+            all_day: allDay,
+            recurrence: null,
+            // The event keeps the zones the occurrence stood on, or the ones
+            // picked: the core's (E6, T9).
+            tzid: savedZones.tzid,
+            end_tzid: savedZones.end_tzid,
+            ...colourSent(original, colorToSend),
+            reminders: remindersForWire,
+            sound: null,
+            attendees,
+            send_invitations: sendInvitations,
+            invites_by_file: invitesByFile,
+            // The occurrence's organizer, so it never becomes an invitee of
+            // the event (decision 72a).
+            ...organizerOf(original),
+          },
+          // A list nobody could read is no choice.
+          private_reminders:
+            privateSeedRef.current.landed || privateReminders.length > 0
+              ? privateReminders
+              : null,
         });
-        // The standalone event stands: a busy provider that kept the
-        // occurrence in its series is said, and the editor only closes; any
-        // other failure never reads as "nothing was changed" (277). Mirrors
-        // the desktop.
-        const removed = await removeOriginalAfterCopy('skip', () =>
-          addEventExdate(
-            occurrenceWriteKind.seriesId,
-            occurrenceWriteKind.occurrence,
-            original.calendar_id,
-          ),
-        );
-        // The series lives on without this slot, or with it while the
-        // provider is busy: it keeps its key, and the event that stands gets
-        // what Aperio keeps for it either way.
-        await savePrivate(created, { oldKeyLivesOn: true });
-        if (!colorCapable) {
-          await setEventColor(created.id, calId, colorToSend);
-        }
-        if (!removed) {
-          throw new CloseOnlyNotice(
-            carvedOccurrenceKeptSentence(
-              created.title,
-              original.calendar_id,
-              created.calendar_id,
-              (id) => calendars.find((c) => c.id === id)?.name,
-              t,
-            ),
-          );
-        }
-        AccessibilityInfo.announceForAccessibility(
-          t('dialogs.event.occurrenceUpdated', { title: trimmedTitle }),
+        const kept = detachedOccurrenceKeptSentence(
+          created,
+          (id) => calendars.find((c) => c.id === id)?.name,
+          t,
         );
         // The other copies have a series each, so carrying this means carving
         // the same occurrence out of them — not updating a row. An override
@@ -2833,8 +2811,11 @@ export default function EventEditorModal({
         // The series as it stands now, with its gap: `original` was read
         // before it, and a local calendar's file is made from the row offered
         // (review round 7).
+        // Where its slot stays in the series, there is no gap to tell of.
         const seriesNow =
-          original.invites_by_file === true && original.attendees.length > 0
+          original.invites_by_file === true &&
+          original.attendees.length > 0 &&
+          leavesItsSeries(created)
             ? ((await getEventById(seriesIdOf(original), original.calendar_id).catch(
                 () => null,
               )) ?? original)
@@ -2842,8 +2823,8 @@ export default function EventEditorModal({
         const carvedFollowUp: InvitationFollowUp | null = seriesNow
           ? { event: seriesNow, offer: 'update', then: sendsAfterSave(created, null) }
           : sendsAfterSave(created, null);
-        if (
-          await offerToCarry(
+        const goOn = async () => {
+          const carries = await offerToCarry(
             isProviderOverride(original)
               ? original
               : occurrenceBefore(original, occurrenceWriteKind.occurrence),
@@ -2855,12 +2836,21 @@ export default function EventEditorModal({
             { ...created, tzid: savedZones.tzid, end_tzid: savedZones.end_tzid },
             null,
             carvedFollowUp,
-          )
-        ) {
-          return;
+          );
+          if (!carries && !offerInvitation(carvedFollowUp)) navigation.goBack();
+        };
+        if (kept == null) {
+          AccessibilityInfo.announceForAccessibility(
+            t('dialogs.event.occurrenceUpdated', { title: trimmedTitle }),
+          );
+          await goOn();
+        } else if (!shown.current) {
+          AccessibilityInfo.announceForAccessibility(kept);
+        } else {
+          // The save stands: what stayed behind is said first, as after a move
+          // whose original is still there (277). Mirrors the desktop.
+          setSplitNotice({ sentence: kept, proceed: goOn });
         }
-        if (offerInvitation(carvedFollowUp)) return;
-        navigation.goBack();
         return;
       }
       // "This and all following" where nothing comes before: the whole series

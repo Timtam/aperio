@@ -1227,7 +1227,7 @@ Vorschläge sind nicht aufgenommen.
       zurück, nur geloggt). Abhilfe: Das Ablösen gibt den Einzeltermin mit
       dem Kalender zurück, in dem die Ausnahme blieb (wie
       `original_left_in` beim Verschieben), und die Oberflächen sagen
-      `carvedOccurrenceKeptSentence` und tragen die Farbe nach. Gefunden in
+      `detachedOccurrenceKeptSentence` und tragen die Farbe nach. Gefunden in
       der fünften Prüfrunde von #128 (2026-10-24); auf Tonis Wunsch hier
       statt im PR.
 - [x] **Handy: eine Berechtigung erzwingt alle Konten.** Erlaubt man Aperio

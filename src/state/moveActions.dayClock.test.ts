@@ -67,7 +67,7 @@ const single = (extra: Partial<CalendarEvent> = {}) =>
 /** The event or request the command `cmd` was sent with. */
 const sent = (cmd: string) => {
   const call = invokeMock.mock.calls.find(([name]) => name === cmd);
-  return call?.[1].event ?? call?.[1].request;
+  return call?.[1].event ?? call?.[1].request ?? call?.[1].detach.event;
 };
 
 beforeEach(() => {
@@ -133,7 +133,7 @@ describe('a single or one occurrence dropped on a day', () => {
     } as Partial<CalendarEvent>);
     const landed = vi.fn();
     await moveEventToDay(occ, dayAfter(occ.start, 1), 'occurrence', null, { onLanded: landed });
-    expect(sent('create_event')).toMatchObject({
+    expect(sent('detach_occurrence')).toMatchObject({
       start: '2026-03-08T16:00:00.000Z',
       end: '2026-03-08T17:00:00.000Z',
     });
@@ -147,11 +147,12 @@ describe('a single or one occurrence dropped on a day', () => {
       occurrence_start: '2026-03-07T17:00:00.000Z',
       recurrence: { rrule: 'FREQ=DAILY', exceptions: [] },
     } as Partial<CalendarEvent>);
-    invokeMock.mockImplementation((cmd: string) =>
-      cmd === 'add_event_exdate'
-        ? Promise.reject(coreError(Facts.busy()))
-        : Promise.resolve({ id: 'copy', title: 'Call', calendar_id: 'c1' }),
-    );
+    invokeMock.mockResolvedValue({
+      id: 'copy',
+      title: 'Call',
+      calendar_id: 'c1',
+      original_left_in: { container: 'c1', deletion: 'busy' },
+    });
     const landed = vi.fn();
     await expect(
       moveEventToDay(occ, dayAfter(occ.start, 1), 'occurrence', null, { onLanded: landed }),
@@ -159,23 +160,20 @@ describe('a single or one occurrence dropped on a day', () => {
     expect(landed).toHaveBeenCalledWith('2026-03-08T16:00:00.000Z');
   });
 
-  it('says where a carved-out copy landed when its original could not be skipped', async () => {
+  it('says nothing landed where no copy was written', async () => {
     const occ = single({
       id: 'e1@2026-03-07T17:00:00.000Z',
       series_id: 'e1',
       occurrence_start: '2026-03-07T17:00:00.000Z',
       recurrence: { rrule: 'FREQ=DAILY', exceptions: [] },
     } as Partial<CalendarEvent>);
-    invokeMock.mockImplementation((cmd: string) =>
-      cmd === 'add_event_exdate'
-        ? Promise.reject({ code: 'forbidden', message: 'no' })
-        : Promise.resolve({ id: 'copy', title: 'Call', calendar_id: 'c1' }),
-    );
+    const busy = coreError(Facts.busy());
+    invokeMock.mockRejectedValue(busy);
     const landed = vi.fn();
     await expect(
       moveEventToDay(occ, dayAfter(occ.start, 1), 'occurrence', null, { onLanded: landed }),
-    ).rejects.toMatchObject({ code: 'network' });
-    expect(landed).toHaveBeenCalledWith('2026-03-08T16:00:00.000Z');
+    ).rejects.toBe(busy);
+    expect(landed).not.toHaveBeenCalled();
   });
 
   it("still places a drop in the hour grid on the device's clock (T13)", async () => {

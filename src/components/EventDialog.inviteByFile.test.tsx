@@ -13,9 +13,11 @@ import type { Calendar, CalendarEvent } from '../api/types';
  * with guests, the way stays, and a sentence says which it is.
  */
 
-const { invokeMock, prefs, said } = vi.hoisted(() => {
+const { invokeMock, prefs, said, slot } = vi.hoisted(() => {
   const prefs: Record<string, string> = {};
   const said: string[] = [];
+  /** What becomes of the slot a detached occurrence leaves; `null`: it is gone. */
+  const slot = { left: null as string | null };
   const invokeMock = vi.fn((command: string, payload?: unknown) => {
     if (command === 'update_event') {
       return Promise.resolve((payload as { event: unknown }).event);
@@ -23,6 +25,13 @@ const { invokeMock, prefs, said } = vi.hoisted(() => {
     if (command === 'create_event') {
       const { request } = payload as { request: Record<string, unknown> };
       return Promise.resolve({ ...request, id: 'S:NEW|CK' });
+    }
+    if (command === 'detach_occurrence') {
+      const { detach } = payload as { detach: { calendar_id: string; event: object } };
+      const original_left_in = slot.left
+        ? { container: detach.calendar_id, deletion: slot.left }
+        : null;
+      return Promise.resolve({ ...detach.event, id: 'S:NEW|CK', original_left_in });
     }
     if (command === 'calendar_current_user_email') {
       return Promise.resolve('me@example.com');
@@ -41,7 +50,7 @@ const { invokeMock, prefs, said } = vi.hoisted(() => {
     }
     return Promise.resolve([]);
   });
-  return { invokeMock, prefs, said };
+  return { invokeMock, prefs, said, slot };
 });
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 vi.mock('@tauri-apps/api/event', () => ({
@@ -416,8 +425,8 @@ describe('EventDialog → one occurrence of a meeting invited by file (E14)', ()
     invites_by_file: true,
   } as unknown as CalendarEvent;
 
-  async function openOccurrence() {
-    STORE.calendars.push(CALDAV);
+  async function openOccurrence(calendar = CALDAV) {
+    STORE.calendars.push(calendar);
     const { EventDialog } = await import('./EventDialog');
     render(
       <StrictMode>
@@ -429,6 +438,29 @@ describe('EventDialog → one occurrence of a meeting invited by file (E14)', ()
 
   afterEach(() => {
     STORE.calendars = STORE.calendars.filter((calendar) => calendar.id !== 'cal-dav');
+    slot.left = null;
+  });
+
+  // One that leaves its series is a new appointment to invite to. Its series has a gap
+  // to tell of once the slot is gone.
+  it.each([
+    [null, true],
+    ['waits', false],
+    ['refused', false],
+  ])('offers what is to send where the slot it left is %s', async (left, gap) => {
+    slot.left = left;
+    await openOccurrence({ ...CALDAV, stores_occurrence_exceptions: false } as Calendar);
+    fireEvent.click(screen.getByRole('button', { name: /^speichern$/i }));
+    if (left) {
+      await screen.findByText(/als eigener Termin gespeichert/);
+      expect(openSendInvitation).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: /^schließen$/i }));
+    }
+    await waitFor(() => expect(openSendInvitation).toHaveBeenCalledTimes(1));
+    const invites = { event: expect.objectContaining({ id: 'S:NEW|CK' }), offer: 'invite' };
+    expect(openSendInvitation).toHaveBeenCalledWith(
+      gap ? { event: OCCURRENCE, offer: 'update', then: invites } : invites,
+    );
   });
 
   it('offers the update where only its zone changed', async () => {

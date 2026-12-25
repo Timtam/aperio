@@ -100,8 +100,8 @@ const INVITATION = {
   organized_elsewhere: true,
 } as unknown as CalendarEvent;
 
-const writes = () =>
-  invokeMock.mock.calls.filter((c) => c[0] === 'update_event' || c[0] === 'create_event');
+const WRITES = ['update_event', 'create_event', 'detach_occurrence'];
+const writes = () => invokeMock.mock.calls.filter((c) => WRITES.includes(String(c[0])));
 
 function open(event: CalendarEvent = INVITATION, mode: 'move' | 'copy' = 'move') {
   render(

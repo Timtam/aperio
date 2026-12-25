@@ -86,14 +86,22 @@ export function pendingTitle(
   { title, occurrence, of_a_move }: Pick<PendingChange, 'title' | 'occurrence' | 'of_a_move'>,
   { t, day }: Pick<PendingWords, 't' | 'day'>,
 ): string {
-  if (of_a_move) return t('pendingChanges.original', { title });
-  if (occurrence == null) return title;
-  return t('pendingChanges.occurrence', { title, day: day(localDateKey(new Date(occurrence))) });
+  const named =
+    occurrence == null
+      ? title
+      : t('pendingChanges.occurrence', { title, day: day(localDateKey(new Date(occurrence))) });
+  return of_a_move ? t('pendingChanges.original', { title: named }) : named;
+}
+
+/** Of the original Aperio deletes itself: the event was moved, or one occurrence of a
+ *  series became an event of its own. */
+function originalWord({ occurrence }: PendingChange): 'original' | 'detached' {
+  return occurrence == null ? 'original' : 'detached';
 }
 
 /** What `change` does. */
-export function pendingKind({ kind, of_a_move }: PendingChange, t: Translate): string {
-  return t(`pendingChanges.kind.${of_a_move ? 'original' : kind}`);
+export function pendingKind(change: PendingChange, t: Translate): string {
+  return t(`pendingChanges.kind.${change.of_a_move ? originalWord(change) : change.kind}`);
 }
 
 type Kinded = Pick<PendingChange, 'kind'>;
@@ -360,7 +368,7 @@ function questionOf(change: PendingChange): string {
   if (change.account_changed || isOfATurn(change)) return 'accountChanged';
   if (isNew(change)) return change.reason?.class === 'unsupported' ? 'createUnclear' : 'create';
   if (change.what.theirs == null) return 'missing';
-  if (change.of_a_move) return 'original';
+  if (change.of_a_move) return originalWord(change);
   if (deletes(change)) return 'delete';
   if (answers(change)) return cancelledSince(change) ? 'answerCancelled' : 'answer';
   return guestsSince(change).length > 0 ? 'invited' : 'edit';

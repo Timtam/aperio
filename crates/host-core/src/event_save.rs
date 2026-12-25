@@ -21,8 +21,8 @@ use cal_core::event_change::{answer, is_another_to_answer, past_the_others};
 use cal_core::event_diff::{is_as_seen, laid_over_in_store};
 use cal_core::operation::{is_own_name, unique_part, Asked, Next, PendingMark, SavedBy, Subject};
 use cal_core::{
-    AttendeeStatus, CalendarFeature, Error, Event, ItemRef, Landed, NewEvent, OriginalDeletion,
-    OriginalLeft,
+    AttendeeStatus, CalendarFeature, ColorLabelId, Error, Event, ItemRef, Landed, NewEvent,
+    OriginalDeletion, OriginalLeft,
 };
 use chrono::{DateTime, Utc};
 use plugin_core::PluginManager;
@@ -44,6 +44,10 @@ use crate::registry::{calendar_not_routable, AdapterRegistry, LOCAL_ID};
 use crate::reminders::apply_default_reminder_policy;
 use crate::rsvp;
 use crate::write_notice::WriteNotice;
+
+mod detach;
+
+pub use detach::{detach_occurrence, Detach};
 
 /// What an event's write needs from its host.
 pub struct EventWriteHost<'a> {
@@ -123,6 +127,16 @@ impl<'a> EventWriteHost<'a> {
         }
     }
 
+    /// Take `occurrence` out of the local series `id`. The exception rewrites the series:
+    /// the other devices are told the row as it now is.
+    fn skip_locally(&self, id: &str, occurrence: DateTime<Utc>) -> cal_core::Result<()> {
+        self.local.add_event_exdate(id, occurrence)?;
+        if let Ok(Some(series)) = self.local.get_event_by_id(id) {
+            self.log_updated(&series);
+        }
+        Ok(())
+    }
+
     fn log_deleted(&self, id: &str) {
         self.event_log
             .append(SyncEvent::EventDeleted(IdPayload { id: id.to_string() }));
@@ -176,8 +190,7 @@ impl<'a> EventWriteHost<'a> {
     }
 
     /// The event a save moved lies under `to` now: [`calendar_facts::colour_after_move`].
-    fn colour_after_move(&self, to: (&str, &str), save: &Event) {
-        let label = save.color_label.as_ref();
+    fn colour_after_move(&self, to: (&str, &str), label: Option<&ColorLabelId>) {
         calendar_facts::colour_after_move(self.registry, self.cache, &self.db.shared(), to, label);
     }
 
@@ -380,7 +393,10 @@ impl<'a> EventWriteHost<'a> {
             }
             Err(err) => return failed(err),
         };
-        let err = match ext.delete_event(&original, false).await {
+        // An occurrence nobody changed on its own is skipped by its series.
+        let has_row = event_versions::cached(self.cache, account, calendar, id).is_some();
+        let deleted = event_versions::remove(ext.as_ref(), &original, has_row, false);
+        let err = match deleted.await {
             Ok(()) | Err(Error::NotFound(_)) => {
                 operations.item_saved::<Event>(&sent, None);
                 gone();
@@ -691,7 +707,7 @@ async fn create_elsewhere(
     // Before it goes from there, and what hangs on it with it.
     let to = (calendar, created.id.as_str());
     host.links().goes_by((previous, &event.id), to);
-    host.colour_after_move(to, &event);
+    host.colour_after_move(to, event.color_label.as_ref());
     operations.went_elsewhere::<Event>(source, previous, &event.id);
     host.kept(previous);
     Ok(created)
@@ -919,7 +935,8 @@ async fn move_at_provider(
     if saved.id != landed.id {
         host.links().saved_after_move(at, &saved);
     }
-    host.colour_after_move((&saved.calendar_id, &saved.id), event);
+    let to = (saved.calendar_id.as_str(), saved.id.as_str());
+    host.colour_after_move(to, event.color_label.as_ref());
     Ok(Some(saved))
 }
 
@@ -953,7 +970,7 @@ async fn copy_and_delete(
     // nothing takes the event for a deleted one in between.
     let to = (calendar, created.id.as_str());
     host.links().moved(previous, &event.id, write.held_id(), to);
-    host.colour_after_move(to, &event);
+    host.colour_after_move(to, event.color_label.as_ref());
     // Each LOCAL side tells the other devices its own half; a provider brings
     // them the rest.
     if target == LOCAL_ID {
@@ -1133,12 +1150,7 @@ pub async fn skip_occurrence(
         let id = cal_core::override_id(id, occurrence);
         return delete_event(host, &id, Some(calendar_id), send_cancellations, may_wait).await;
     }
-    host.local.add_event_exdate(id, occurrence)?;
-    // The exception rewrote the series: the other devices are told the row as it
-    // now is.
-    if let Ok(Some(series)) = host.local.get_event_by_id(id) {
-        host.log_updated(&series);
-    }
+    host.skip_locally(id, occurrence)?;
     host.notice.changed();
     Ok(None)
 }
