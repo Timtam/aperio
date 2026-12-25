@@ -19,6 +19,7 @@ import { FocusableNote } from '../a11y/FocusableNote';
 import { useDateFormat } from '../intl/dateFormat';
 import {
   createSection,
+  createSubtask,
   createTask as apiCreateTask,
   deleteSection,
   deleteTask,
@@ -39,7 +40,6 @@ import {
   clampAssignees,
   type CodedError,
   cascadeWaits,
-  deletionMayWait,
   effortSuffix,
   eventWriteFailureReason,
   eventWriteLeftover,
@@ -60,7 +60,6 @@ import {
   partlySavedCauseReason,
   pendingEditorNote,
   pendingSuffix,
-  planAncestorRecompute,
   planStatusCascade,
   prefillTarget,
   priorityMarker,
@@ -115,7 +114,7 @@ import {
 import { useDialogState } from '../state/dialogStateContext';
 import { useTaskCascadeEnabled } from '../state/taskCascadeContext';
 import { useTasks } from '../state/useTasks';
-import { deletedOrWaiting, withWaiting } from '../state/waitingWords';
+import { subtaskAdded, taskDeleted, withWaiting } from '../state/waitingWords';
 import { useTaskPriorityAction } from '../state/useTaskPriority';
 import { useTaskStatusActions } from '../state/useTaskStatusToggle';
 import { readLastUsedTaskList, writeLastUsedTaskList } from './lastUsedTaskList';
@@ -1060,65 +1059,19 @@ export function TaskDialog({
     // where I left it" from "the user tabbed away during the round-trip".
     const focusAtStart = document.activeElement;
     setSubtaskBusy(true);
-    let made = false;
     try {
-      const created = await apiCreateTask(
-        {
-          list_id: task.list_id,
-          title: trimmed,
-          description: null,
-          status: 'open',
-          priority: 'medium',
-          effort: 'medium',
-          scheduled_date: null,
-          scheduled_time: null,
-          deadline_date: null,
-          deadline_time: null,
-          // A fresh subtask uses the global countdown (no override).
-          deadline_reminder_days: null,
-          recurrence: null,
-          parent_id: task.id,
-          // Keep the subtask in its parent's section so it groups with it.
-          section_id: task.section_id,
-          color_label: null,
-          reminders: [],
-          assignees: [],
-          sound: null,
-        },
-        { mayWait: true },
-      );
-      made = true;
-      // Cascade-up: if the parent was completed before this new
-      // open child appeared, the parent should re-derive to
-      // in_progress (or open if no other progress exists). The
-      // snapshot we hand the planner has to *include* the freshly
-      // created row, since `tasks` is the pre-mutation cache. The
-      // subtask stands by then: a failure here is a later step (277).
-      // Its parent may be named by its provider by now, and these rows not yet.
-      const parentId = idNow(task.id, tasks);
-      const rows = [...tasks, { ...created, parent_id: parentId }];
-      const above = await writeAfterLanded('cascade', () =>
-        applyAncestorWrites(
-          planAncestorRecompute(parentId, rows, {
-            cascadeEnabled,
-            ...(autoDate ? { todayKey: todayIsoKey() } : {}),
-          }),
-          rows,
-        ),
-      );
+      const added = await createSubtask({ parent: task, title: trimmed, today: todayIsoKey() });
       // Clear only if the field still holds what we submitted. The input stays
       // enabled during the round-trip (so the Enter path never blurs to <body>),
       // so a fast user may have started the next title — don't wipe that.
       setNewSubtaskTitle((prev) => (prev.trim() === trimmed ? '' : prev));
       invalidateData();
-      const said = t('dialogs.task.subtasks.added', { title: trimmed });
-      announce(await withWaiting(said, [created, ...above], t));
+      announce(await subtaskAdded(added, t));
     } catch (err) {
-      // A subtask that stands leaves the field, so adding again does not make
-      // it twice, and the rows read again (decision 277) — also one whose own
-      // create stands in part (a leftover: Vikunja's bucket move or parent
-      // link turned away), as the drafts count it.
-      if (made || eventWriteLeftover(err)) {
+      // One that stands in part (a leftover: Vikunja's bucket move or parent
+      // link turned away) leaves the field too, so adding again does not make it
+      // twice, and the rows read again (decision 277).
+      if (eventWriteLeftover(err)) {
         setNewSubtaskTitle((prev) => (prev.trim() === trimmed ? '' : prev));
       }
       invalidateData();
@@ -1137,17 +1090,7 @@ export function TaskDialog({
         subtaskInputRef.current?.focus();
       }
     }
-  }, [
-    task,
-    newSubtaskTitle,
-    subtaskBusy,
-    invalidateData,
-    announce,
-    t,
-    tasks,
-    cascadeEnabled,
-    autoDate,
-  ]);
+  }, [task, newSubtaskTitle, subtaskBusy, invalidateData, announce, t]);
 
   // Create mode: stage a subtask title on the form. They're created right
   // after the parent on Save (the parent's id doesn't exist yet here).
@@ -1172,37 +1115,17 @@ export function TaskDialog({
   const deleteSubtask = useCallback(
     async (subtask: Task) => {
       try {
-        // Recompute ancestors against the post-deletion snapshot:
-        // removing the last open child should mark the parent
-        // completed (or whatever its other children imply).
-        const snapshot = tasks.filter((row) => row.id !== subtask.id);
-        const parentId = subtask.parent_id;
-        const above = parentId
-          ? planAncestorRecompute(parentId, snapshot, {
-              cascadeEnabled,
-              ...(autoDate ? { todayKey: todayIsoKey() } : {}),
-            })
-          : [];
-        const shown = await deleteTask(subtask, { mayWait: deletionMayWait(above) });
-        // The subtask is gone by then, or on its way out: a failure there is a
-        // later step (277).
-        const saved = await writeAfterLanded('cascade', () =>
-          applyAncestorWrites(above, snapshot),
-        );
+        const deleted = await deleteTask({ task: subtask, today: todayIsoKey() });
         invalidateData();
-        const said = await deletedOrWaiting(
-          t('dialogs.task.deleted', { title: subtask.title }),
-          shown,
-          t,
-        );
-        announce(await withWaiting(said, saved, t, { many: true }));
+        const said = t('dialogs.task.deleted', { title: subtask.title });
+        announce(await taskDeleted(deleted, said, t));
       } catch (err) {
         // What landed shows (decision 277).
         invalidateData();
         announce(writeErrorMessage(err, t));
       }
     },
-    [invalidateData, announce, t, tasks, cascadeEnabled, autoDate],
+    [invalidateData, announce, t],
   );
 
   const setSubtaskStatus = useCallback(
@@ -1882,9 +1805,9 @@ export function TaskDialog({
     setError(null);
     setSubmitting(true);
     try {
-      const shown = await deleteTask(task, { mayWait: true });
+      const deleted = await deleteTask({ task, today: todayIsoKey() });
       const said = t('dialogs.task.deleted', { title: task.title });
-      announce(await deletedOrWaiting(said, shown, t));
+      announce(await taskDeleted(deleted, said, t));
       onClose();
     } catch (err) {
       setError(writeErrorMessage(err, t));
@@ -2972,8 +2895,8 @@ async function writeAncestor(target: Task, w: StatusWrite, mayWait: boolean): Pr
       status: w.status,
       completed_at:
         w.status === 'completed' ? (target.completed_at ?? new Date().toISOString()) : null,
-      // Honour the planner's auto-date companion write — see the
-      // matching block in useTaskStatusToggle.applyCascade.
+      // The planner's day for a task that starts without one; `undefined`
+      // leaves the day alone.
       scheduled_date:
         w.scheduledDate !== undefined ? w.scheduledDate : target.scheduled_date,
     },

@@ -30,6 +30,7 @@ use cal_core::{
     recurrence_needs_extras, stands_already, Contact, ContactPhoto, Error, ErrorClass, Landed,
     Task, TaskStatus, WriteRefusal, PHOTO_STEP,
 };
+use plugin_core::TaskCapabilities;
 use rusqlite::Connection;
 use tokio::sync::{Notify, OwnedMutexGuard};
 
@@ -1300,6 +1301,11 @@ impl Operations {
 
     /// Whether the account keeps one date per task.
     fn keeps_one_date(&self, account: &str) -> bool {
+        self.task_capabilities(account).one_task_date
+    }
+
+    /// What the account can hold of a task.
+    pub(crate) fn task_capabilities(&self, account: &str) -> TaskCapabilities {
         let kinds = match AccountsRepo::new(&self.db.shared()).get(account) {
             Ok(found) => found.map(|found| (found.id, found.adapter_kind)),
             Err(err) => {
@@ -1308,7 +1314,7 @@ impl Operations {
             }
         };
         let kinds = kinds.into_iter().collect();
-        task_capabilities_for_account(self.registry.plugins(), account, &kinds).one_task_date
+        task_capabilities_for_account(self.registry.plugins(), account, &kinds)
     }
 
     /// What the account is now ([`journal::account_state`]).

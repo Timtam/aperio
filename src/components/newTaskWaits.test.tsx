@@ -8,6 +8,7 @@ import { duplicateTaskAndSay } from './duplicateActions';
 import { QuickAddTaskDialog } from './QuickAddTaskDialog';
 import { TaskDialog } from './TaskDialog';
 import { taskCopied } from '../testing/taskFamily';
+import { subtaskAsked, subtaskStands } from '../testing/taskStatus';
 
 /**
  * A new task whose provider cannot take it now (stage 7 of the pending
@@ -114,6 +115,10 @@ function offline() {
         const { title, parent_id } = args.request;
         return Promise.resolve(task(id, title, { parent_id, was: id, pending: 'not_sent' }));
       }
+      case 'create_subtask': {
+        const { parent, title } = subtaskAsked(args);
+        return Promise.resolve(subtaskStands(task('t10', title, { parent_id: parent.id })));
+      }
       case 'copy_task': {
         const id = 'aperio-new-copy';
         changes.push({ id: 'op-c', account_id: 'A', list_id: 'L1', item_id: id, state: 'waiting' });
@@ -218,7 +223,8 @@ describe('an editor open on a task that waited', () => {
     expect(screen.getByRole('group', { name: 'Benachrichtigungston' })).toBeTruthy();
     // What is added under it hangs on the task that stands.
     subtask('Brot');
-    await waitFor(() => expect(creations()).toHaveLength(1));
-    expect(creations()[0].request.parent_id).toBe('t9');
+    const asked = () => invokeMock.mock.calls.filter(([command]) => command === 'create_subtask');
+    await waitFor(() => expect(asked()).toHaveLength(1));
+    expect(subtaskAsked(asked()[0][1]).parent.id).toBe('t9');
   });
 });

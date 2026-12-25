@@ -654,12 +654,9 @@ public class CalFfiModule: Module {
       }
     }.runOnQueue(writeQueue)
 
-    AsyncFunction("deleteTaskJson") {
-      (taskId: String, listId: String, mayWait: Bool) -> String? in
+    AsyncFunction("deleteTaskJson") { (deletionJson: String) -> String in
       try self.inBackgroundTask("aperio.deleteTask") {
-        try self.hostCoded {
-          try self.host.deleteTaskJson(id: taskId, listId: listId, mayWait: mayWait)
-        }
+        try self.hostCoded { try self.host.deleteTaskJson(deletionJson: deletionJson) }
       }
     }.runOnQueue(writeQueue)
 
@@ -676,6 +673,18 @@ public class CalFfiModule: Module {
     AsyncFunction("copyTaskJson") { (copyJson: String) -> String in
       try self.inBackgroundTask("aperio.copyTask") {
         try self.hostCoded { try self.host.copyTaskJson(copyJson: copyJson) }
+      }
+    }.runOnQueue(writeQueue)
+
+    AsyncFunction("changeTaskStatusJson") { (changeJson: String) -> String in
+      try self.inBackgroundTask("aperio.changeTaskStatus") {
+        try self.hostCoded { try self.host.changeTaskStatusJson(changeJson: changeJson) }
+      }
+    }.runOnQueue(writeQueue)
+
+    AsyncFunction("createSubtaskJson") { (subtaskJson: String) -> String in
+      try self.inBackgroundTask("aperio.createSubtask") {
+        try self.hostCoded { try self.host.createSubtaskJson(subtaskJson: subtaskJson) }
       }
     }.runOnQueue(writeQueue)
 

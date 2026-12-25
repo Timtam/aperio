@@ -5,6 +5,7 @@ import { TASK_RECURRENCE_DEFAULT, toBackend } from '@aperio/shared';
 
 import type { Calendar, CalendarEvent, Task, TaskList } from '../../api/types';
 import type { WeekStart } from '../../state/viewMath';
+import { deletionAsked } from '../../testing/taskStatus';
 
 /**
  * "Zur aktuellen Aufgabe" on a preview of a recurring task in the week and
@@ -70,7 +71,9 @@ const h = vi.hoisted(() => {
   const events = { current: noEvents, none: noEvents };
   const tasks = { tasks: [] as unknown[], taskListById: new Map() };
   const announce = vi.fn();
-  const invoke = vi.fn((_command: string, _args?: unknown) => Promise.resolve([] as unknown));
+  const invoke = vi.fn(async (command: string, _args?: unknown): Promise<unknown> =>
+    command === 'delete_task' ? (await import('../../testing/taskStatus')).TASK_GONE : [],
+  );
   /** The jump the projection menu was handed, as the view built it. */
   const jump = { goToDay: null as ((day: Date) => void) | null, series: null as unknown };
   return {
@@ -265,7 +268,7 @@ describe.each([
     expect(question.textContent).toMatch(/Bericht/);
     fireEvent.click(screen.getByRole('button', { name: /^löschen$|^bestätigen$/i }));
     await waitFor(() => expect(h.invalidateData).toHaveBeenCalledTimes(1));
-    expect(deletes()).toEqual([['delete_task', { id: 't-1', listId: 'L1', mayWait: true }]]);
+    expect(deletes().map(([, args]) => deletionAsked(args).task.id)).toEqual(['t-1']);
   });
 
   it('opens the real task on Enter', async () => {

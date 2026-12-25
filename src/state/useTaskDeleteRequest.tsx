@@ -6,10 +6,11 @@ import { isRecurringProjection, writeErrorMessage } from '@aperio/shared';
 import { useAnnouncer } from '../a11y/announcerContext';
 import { deleteTask } from '../api/client';
 import type { Task } from '../api/types';
+import { todayIsoKey } from '../intl/taskDay';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useCalendarStore } from './calendarStoreContext';
 import { useDialogState } from './dialogStateContext';
-import { deletedOrWaiting } from './waitingWords';
+import { taskDeleted } from './waitingWords';
 
 /**
  * The Delete key on a task, in every place that lists tasks: the tasks view
@@ -55,10 +56,8 @@ export function useTaskDeleteRequest(): {
   const performDelete = useCallback(
     async (task: Task) => {
       try {
-        const shown = await deleteTask(task, { mayWait: true });
-        announce(
-          await deletedOrWaiting(t('dialogs.task.deleted', { title: task.title }), shown, t),
-        );
+        const deleted = await deleteTask({ task, today: todayIsoKey() });
+        announce(await taskDeleted(deleted, t('dialogs.task.deleted', { title: task.title }), t));
         // The question is local view-state, so its close doesn't run
         // through DialogState — bump explicitly.
         invalidateData();

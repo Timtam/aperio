@@ -37,15 +37,6 @@ export function canAssignSection(list: TaskList | undefined): boolean {
   return capabilitiesOf(list).sections;
 }
 
-/** Does `list`'s adapter store the "in progress" status as a distinct
- *  state? Backends with only open/done (Google Tasks, Vikunja, Todoist)
- *  report false — an in_progress write reads back as open. Used to skip
- *  the auto-schedule-to-today that a "started" task would otherwise get,
- *  since a status that can't stick shouldn't move the date. */
-export function canStoreInProgress(list: TaskList | undefined): boolean {
-  return capabilitiesOf(list).supports_in_progress;
-}
-
 /** Can tasks in `list` carry a recurrence the adapter actually stores?
  *  Backends that can't round-trip it (Google Tasks has no recurrence;
  *  Todoist uses natural-language due strings; CalDAV + EWS task

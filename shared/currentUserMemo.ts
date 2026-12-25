@@ -6,6 +6,7 @@
 // which callers are the user's own act and how long an answer stands.
 
 import { isProviderBusy } from './eventWriteError';
+import type { StatusesWritten } from './generated/StatusesWritten';
 import type { TaskUser } from './generated/TaskUser';
 
 /** How long a first busy answer stands before the views ask again: a
@@ -71,14 +72,41 @@ function busyStands(n: number): number {
   return Math.min(BUSY_ANSWER_STANDS_MS * 2 ** (n - 1), BUSY_ANSWER_STANDS_AT_MOST_MS);
 }
 
+/** Every memo of this app, for {@link notePersonFound}. */
+const memos = new Set<() => void>();
+
+/** Tells the memos what a request to the core found out on the way: it asks
+ *  who you are itself, and an account it had to ask is known since. What they
+ *  had no answer for is asked again. */
+export function notePersonFound({ person_found: found }: StatusesWritten): void {
+  if (found) for (const askAgain of [...memos]) askAgain();
+}
+
 export function currentUserMemo(ask: AskCurrentUser): CurrentUserMemo {
   const entries = new Map<string, Entry>();
   const listeners = new Set<(listId: string) => void>();
   const tell = (listId: string) => {
     for (const listener of [...listeners]) listener(listId);
   };
-  /** How many people the user's own act found that the memo did not know. */
+  /** How many people the user's own acts found that the memo did not know. */
   let found = 0;
+  /** The host noted an account's person: every list the views asked that
+   *  answered busy or failed asks again, and the account's lists take it. A
+   *  read still under way finishes first (`broughtForward`). Returns the lists
+   *  to {@link tell}. */
+  const askAgain = (): string[] => {
+    found += 1;
+    const again: string[] = [];
+    for (const [id, entry] of entries) {
+      if (entry.stale || (entry.state !== 'busy' && entry.state !== 'failed')) continue;
+      entry.stale = 'found';
+      again.push(id);
+    }
+    return again;
+  };
+  memos.add(() => {
+    for (const id of askAgain()) tell(id);
+  });
   /** Aperio's own read, which a waiting account answers without asking. */
   const listRead = (listId: string): Entry => {
     const before = entries.get(listId);
@@ -142,21 +170,7 @@ export function currentUserMemo(ask: AskCurrentUser): CurrentUserMemo {
       busyInARow: 0,
     });
     if (knew === (user?.id ?? null)) return user;
-    const changed = [listId];
-    if (user) {
-      // The host noted the account's person: every list the views asked
-      // that answered busy or failed asks again, and the account's lists
-      // take it. A read still under way finishes first (`broughtForward`).
-      found += 1;
-      for (const [id, other] of entries) {
-        if (id === listId || other.stale) continue;
-        if (other.state === 'busy' || other.state === 'failed') {
-          other.stale = 'found';
-          changed.push(id);
-        }
-      }
-    }
-    for (const id of changed) tell(id);
+    for (const id of [listId, ...(user ? askAgain() : [])]) tell(id);
     return user;
   };
   return {

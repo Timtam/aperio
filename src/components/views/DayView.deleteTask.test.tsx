@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Task, TaskList } from '../../api/types';
+import { deletionAsked } from '../../testing/taskStatus';
 
 /**
  * The Delete key on a task in the day view (Toni, 2026-12-16): it used to
@@ -42,9 +43,8 @@ const h = vi.hoisted(() => {
   };
   const tasks = { tasks: [] as unknown[], taskListById: new Map() };
   const announce = vi.fn();
-  const invoke = vi.fn((command: string, _args?: unknown) =>
-    // A deletion that went through answers nothing.
-    Promise.resolve((command === 'delete_task' ? null : []) as unknown),
+  const invoke = vi.fn(async (command: string, _args?: unknown): Promise<unknown> =>
+    command === 'delete_task' ? (await import('../../testing/taskStatus')).TASK_GONE : [],
   );
   return { viewState, store, dialogState, invalidateData, tasks, announce, invoke };
 });
@@ -154,7 +154,7 @@ describe('the Delete key on a task in the day view', () => {
     expect(deletes()).toHaveLength(0);
     fireEvent.click(screen.getByRole('button', { name: /^löschen$|^bestätigen$/i }));
     await waitFor(() => expect(h.invalidateData).toHaveBeenCalledTimes(1));
-    expect(deletes()).toEqual([['delete_task', { id: 't-1', listId: 'L1', mayWait: true }]]);
+    expect(deletes().map(([, args]) => deletionAsked(args).task.id)).toEqual(['t-1']);
     expect(h.announce).toHaveBeenCalledWith(expect.stringMatching(/Bericht/));
   });
 

@@ -23,6 +23,7 @@ use crate::reminders::SchedulerHandle;
 /// For `host_core::task_write`.
 pub(super) fn task_writes(app: &AppHandle) -> TaskWriteHost<'_> {
     TaskWriteHost {
+        db: app.state::<DbHandle>().inner(),
         local: app.state::<LocalAdapter>().inner(),
         registry: app.state::<Arc<AdapterRegistry>>().inner(),
         cache: app.state::<Arc<CacheStore>>().inner(),

@@ -21,6 +21,7 @@ use cal_core::{
 use sync_core::{EventPayload, IdPayload, SyncEvent};
 
 use crate::cache::{CacheStore, SyncScope};
+use crate::db::DbHandle;
 use crate::event_log::EventLogWriter;
 use crate::moves::original_left;
 use crate::operations::{Along, Begun, ItemBegun, Meant, Operations, Stopped};
@@ -29,6 +30,7 @@ use crate::write_notice::WriteNotice;
 
 /// What a task write needs from its host.
 pub struct TaskWriteHost<'a> {
+    pub db: &'a DbHandle,
     pub local: &'a LocalAdapter,
     pub registry: &'a AdapterRegistry,
     pub cache: &'a CacheStore,

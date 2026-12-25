@@ -110,6 +110,7 @@ impl Fixture {
 
     fn host(&self) -> TaskWriteHost<'_> {
         TaskWriteHost {
+            db: &self.store.db,
             local: &self.local,
             registry: &self.registry,
             cache: &self.cache,

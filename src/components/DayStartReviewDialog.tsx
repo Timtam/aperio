@@ -37,7 +37,7 @@ import { useDialogState } from '../state/dialogStateContext';
 import { useTaskCascadeEnabled } from '../state/taskCascadeContext';
 import { useTaskStatusActions } from '../state/useTaskStatusToggle';
 import { useTasks } from '../state/useTasks';
-import { deletedOrWaiting, withWaiting } from '../state/waitingWords';
+import { taskDeleted, withWaiting } from '../state/waitingWords';
 import { snoozeDayStartReview } from './dayStartReview';
 import { Modal } from './Modal';
 import { CloseOnlyNotice } from './CloseOnlyNotice';
@@ -513,12 +513,12 @@ export function DayStartReviewDialog({
       lastSaid.current = null;
       setBusy(true);
       try {
-        const shown = await apiDeleteTask(task, { mayWait: true });
+        const deleted = await apiDeleteTask({ task, today: todayIsoKey() });
         // Ready before the row goes, which may announce that all is handled:
         // of two in a frame the last one is heard.
-        const said = await deletedOrWaiting(
+        const said = await taskDeleted(
+          deleted,
           t('dialogs.dayStartReview.announceDeleted', { title: task.title }),
-          shown,
           t,
         );
         setResolvedIds((s) => new Set(s).add(task.id));

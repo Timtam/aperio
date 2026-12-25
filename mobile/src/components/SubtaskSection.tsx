@@ -19,6 +19,7 @@ import {
 
 import type {
   PriorityScale,
+  StatusPress,
   Task,
   TaskList,
   TaskPriority,
@@ -36,24 +37,17 @@ import {
   statusI18nKey,
   statusMarker,
   eventWriteLeftover,
-  writeAfterLanded,
+  todayIsoKey,
   writeErrorMessage,
 } from '@aperio/shared';
 
-import { createTask, getTasks, updateTask } from '../api/client';
+import { createSubtask, deleteTask, getTasks, updateTask } from '../api/client';
 import { useListFocusManager } from '../a11y/useListFocusManager';
 import { useCacheReload } from '../state/cacheObserver';
 import { FAILED_FOCUS_WATCH_MS } from '../state/reviewFocus';
 import { canStoreInProgress } from '../state/taskBehaviour';
-import {
-  applyTaskToggle,
-  checkOffAnnounce,
-  checkOffErrorMessage,
-  deleteTaskOfFamily,
-  recomputeAncestors,
-  setTaskStatusTo,
-} from '../state/taskToggle';
-import { deletedOrWaiting, withWaiting } from '../state/waitingWords';
+import { checkOff, setTaskStatusTo } from '../state/taskToggle';
+import { subtaskAdded, taskDeleted, withWaiting } from '../state/waitingWords';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { showSaid } from '../a11y/said';
 import { PendingGlyph } from './PendingGlyph';
@@ -62,9 +56,9 @@ import { PendingGlyph } from './PendingGlyph';
 // subtasks fieldset (edit mode). Mutations apply IMMEDIATELY (not staged with
 // the parent form's Save), matching the desktop: the common case is "tick a
 // subtask off mid-edit", which shouldn't be coupled to the parent's other
-// unsaved field edits. Every mutation cascades to ancestors via the shared
-// taskToggle helpers (so a reopened child re-opens a completed parent, etc.) and
-// then refetches the owning list's snapshot. Screen-reader-first: each row is a
+// unsaved field edits. Every mutation lets the tasks above follow (so a reopened
+// child re-opens a completed parent, etc.; the core's `task_status`) and then
+// refetches the owning list's snapshot. Screen-reader-first: each row is a
 // button (press toggles done) carrying custom actions for in-progress / cancel /
 // change-priority / delete — the mobile analogue of the desktop per-row context
 // menu, since TalkBack/VoiceOver have no submenu idiom.
@@ -196,52 +190,18 @@ export function SubtaskSection({
     goneWatch.current = null;
     setBusy(true);
     setError(null);
-    let made = false;
     try {
-      const created = await createTask(
-        {
-          list_id: parentTask.list_id,
-          title,
-          description: null,
-          status: 'open',
-          priority: 'medium',
-          effort: 'medium',
-          scheduled_date: null,
-          scheduled_time: null,
-          deadline_date: null,
-          deadline_time: null,
-          // A fresh subtask uses the global countdown (no override).
-          deadline_reminder_days: null,
-          recurrence: null,
-          parent_id: parentTask.id,
-          // Keep the subtask in its parent's section so it groups with it.
-          section_id: parentTask.section_id,
-          color_label: null,
-          reminders: [],
-          assignees: [],
-          sound: null,
-        },
-        { mayWait: true },
-      );
-      made = true;
-      // A new open child can re-derive the parent (e.g. completed → in_progress)
-      // — recompute ancestors against the post-create snapshot (coupling knob).
-      // The subtask stands by then: a failure there is a later step (277).
-      const above = await writeAfterLanded('cascade', async () =>
-        recomputeAncestors(parentTask.id, await getTasks(parentTask.list_id)),
-      );
+      const added = await createSubtask({ parent: parentTask, title, today: todayIsoKey() });
       setNewTitle('');
       onAdd();
       await reload();
       onChanged();
-      const said = t('dialogs.task.subtasks.added', { title });
-      announce(await withWaiting(said, [created, ...above], t));
+      announce(await subtaskAdded(added, t));
     } catch (err) {
-      // A subtask that stands leaves the field, so adding again does not make
-      // it twice, and the list reads again (decision 277) — also one whose
-      // own create stands in part (a leftover), as the editor's drafts count
-      // it. Mirrors the desktop.
-      if (made || eventWriteLeftover(err)) setNewTitle('');
+      // One that stands in part (a leftover) leaves the field too, so adding
+      // again does not make it twice, and the list reads again (decision 277).
+      // Mirrors the desktop.
+      if (eventWriteLeftover(err)) setNewTitle('');
       void reload();
       onChanged();
       setError(writeErrorMessage(err, t));
@@ -251,45 +211,36 @@ export function SubtaskSection({
     }
   }, [newTitle, busy, parentTask, onAdd, reload, onChanged, t]);
 
+  /** After a press on a subtask's status, also one that failed: the list reads
+   *  again, as one that landed in part is real (decision 277). */
+  const pressed = useCallback(
+    async (press: StatusPress) => {
+      await reload();
+      onChanged();
+      announce(await press.sentence());
+    },
+    [reload, onChanged],
+  );
+
   const toggle = useCallback(
     async (sub: Task) => {
       goneWatch.current = null;
-      try {
-        const done = await applyTaskToggle(sub, list, all);
-        await reload();
-        onChanged();
-        if (done) announce(await checkOffAnnounce(t, done, sub.title));
-      } catch (err) {
-        // A check-off that landed in part — the subtask, not its parent — is
-        // real: the list reads again, as on the desktop (decision 277).
-        void reload();
-        onChanged();
-        announce(await checkOffErrorMessage(err, t));
-      }
+      const press = await checkOff(sub, t);
+      if (press != null) await pressed(press);
     },
-    [all, list, reload, onChanged, t],
+    [pressed, t],
   );
 
   const setStatus = useCallback(
     async (sub: Task, status: TaskStatus) => {
       goneWatch.current = null;
-      try {
-        const saved = await setTaskStatusTo(sub, status, list, all);
-        await reload();
-        onChanged();
-        const said = t('mobile.subtaskStatusSet', {
-          title: sub.title,
-          status: t(`dialogs.task.status.${STATUS_LABEL_KEY[status]}`),
-        });
-        announce(await withWaiting(said, saved, t));
-      } catch (err) {
-        // As a check-off: what landed shows (decision 277).
-        void reload();
-        onChanged();
-        announce(await checkOffErrorMessage(err, t));
-      }
+      const said = t('mobile.subtaskStatusSet', {
+        title: sub.title,
+        status: t(`dialogs.task.status.${STATUS_LABEL_KEY[status]}`),
+      });
+      await pressed(await setTaskStatusTo(sub, status, t, said));
     },
-    [all, list, reload, onChanged, t],
+    [pressed, t],
   );
 
   // One rotor action, two behaviours. With three levels it walks the scale;
@@ -333,38 +284,23 @@ export function SubtaskSection({
   const remove = useCallback(
     async (sub: Task, index: number) => {
       goneWatch.current = null;
-      let deleted = false;
       try {
-        // Removing the last open child can mark the parent completed.
-        const { shown, above } = await deleteTaskOfFamily(
-          sub,
-          await getTasks(parentTask.list_id),
-          () => {
-            deleted = true;
-          },
-        );
+        const deleted = await deleteTask({ task: sub, today: todayIsoKey() });
         // Its row stays until a deletion that waits goes: so does focus.
-        if (shown == null) onRemove(index);
+        if (deleted.waits == null) onRemove(index);
         await reload();
         onChanged();
-        const said = await deletedOrWaiting(
-          t('dialogs.task.deleted', { title: sub.title }),
-          shown,
-          t,
-        );
-        announce(await withWaiting(said, above, t, { many: true }));
+        announce(await taskDeleted(deleted, t('dialogs.task.deleted', { title: sub.title }), t));
       } catch (err) {
-        // What landed shows (decision 277); a subtask that is gone moves
-        // focus on as a delete that worked does — also one whose delete
-        // failed but which a read in the next moments no longer holds.
-        if (deleted) onRemove(index);
-        else goneWatch.current = { id: sub.id, index, until: Date.now() + FAILED_FOCUS_WATCH_MS };
+        // What landed shows (decision 277). A read in the next moments that no
+        // longer holds the subtask moves focus on, as a delete that worked does.
+        goneWatch.current = { id: sub.id, index, until: Date.now() + FAILED_FOCUS_WATCH_MS };
         await reload();
         onChanged();
         announce(writeErrorMessage(err, t));
       }
     },
-    [parentTask.list_id, onRemove, reload, onChanged, t],
+    [onRemove, reload, onChanged, t],
   );
 
   const onAction = (sub: Task, index: number, event: AccessibilityActionEvent) => {

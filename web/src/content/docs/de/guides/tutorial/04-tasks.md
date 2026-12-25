@@ -282,8 +282,12 @@ Hat eine Aufgabe eigene **Unteraufgaben**, behandelt Aperio die Elternaufgabe al
   des Backlogs auf. So fragt dich die Tageswechsel-Übersicht nur noch nach der **an
   diesem Tag fälligen Unteraufgabe**, nicht nach dem ganzen Projekt.
 - **Projekt abschließen.** Sobald **alle** Unteraufgaben erledigt (oder
-  abgebrochen) sind, taucht die Elternaufgabe wieder in der
-  Tageswechsel-Übersicht auf, damit du sie abschließen kannst — Aperio erledigt sie **nicht** automatisch.
+  abgebrochen) sind, schließt Aperio die Elternaufgabe mit ab. Das gilt auch,
+  wenn du die letzte offene löschst; kommt später eine neue dazu, geht es dort
+  wieder weiter. Hast du **Status von Eltern- und Unteraufgaben koppeln**
+  ausgeschaltet (**Einstellungen → Aufgaben**), taucht die Elternaufgabe
+  stattdessen wieder in der Tageswechsel-Übersicht auf, damit du sie selbst
+  abschließen kannst.
 
 Eine Hausarbeit (Deadline in drei Wochen, eine wachsende Liste von Unteraufgaben
 über die Tage verteilt) plant sich damit über ihre Unteraufgaben, während die

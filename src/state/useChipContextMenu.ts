@@ -15,6 +15,7 @@ import {
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { useDateFormat } from '../intl/dateFormat';
+import { todayIsoKey } from '../intl/taskDay';
 import {
   deleteTask,
   eventGroupsForEvents,
@@ -49,7 +50,7 @@ import { useTaskCascadeEnabled } from './taskCascadeContext';
 import { useTaskPriorityAction } from './useTaskPriority';
 import { useTaskStatusActions } from './useTaskStatusToggle';
 import { ViewStateContext } from './viewStateContext';
-import { deletedOrWaiting, withWaiting } from './waitingWords';
+import { deletedOrWaiting, taskDeleted, withWaiting } from './waitingWords';
 
 /**
  * Native context menu for event chips and task rows. Mirrors the
@@ -564,13 +565,11 @@ export function useChipContextMenu(
           announce(writeErrorMessage(err, t));
         }
       } else if (selected === 'delete') {
-        // Tasks don't have a recurring-occurrence concept on the
-        // delete side (Phase 9.x leaves task recurrence as a future
-        // wave), so this is a flat delete.
+        // A task has no deletion of one turn: it goes with its repeat.
         try {
-          const shown = await deleteTask(task, { mayWait: true });
+          const deleted = await deleteTask({ task, today: todayIsoKey() });
           announce(
-            await deletedOrWaiting(t('dialogs.task.deleted', { title: task.title }), shown, t),
+            await taskDeleted(deleted, t('dialogs.task.deleted', { title: task.title }), t),
           );
           invalidateData();
         } catch (err) {

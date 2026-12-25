@@ -290,10 +290,9 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
     mayWait: boolean,
     byJson: string,
   ): Promise<string>;
-  /** Delete a task of `listId`. Rejects on unknown id. With `mayWait` a
-   *  deletion the provider cannot take now is kept: the task as it is shown
-   *  until then comes back as JSON, `null` where it is gone. */
-  deleteTaskJson(taskId: string, listId: string, mayWait: boolean): Promise<string | null>;
+  /** Delete a task, and have those above it follow. `deletionJson` is a JSON
+   *  `TaskToDelete`, the answer a JSON `TaskDeleted`. */
+  deleteTaskJson(deletionJson: string): Promise<string>;
   /** The subtasks a task of `listId` takes along when it moves, as a JSON
    *  `Task[]`: each after its parent, not one on its way out. */
   taskFamilyJson(taskId: string, listId: string): Promise<string>;
@@ -305,6 +304,13 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
    *  `copyJson` is a JSON `TaskToCopy`, the answer a JSON `FamilyThere`. A copy
    *  its provider cannot take now is kept. */
   copyTaskJson(copyJson: string): Promise<string>;
+  /** Change the status of a task and its family's with it. `changeJson` is a
+   *  JSON `StatusChange`, the answer a JSON `StatusChanged`. Rejects only where
+   *  none of it was written. */
+  changeTaskStatusJson(changeJson: string): Promise<string>;
+  /** Create a subtask, and have the tasks above it follow. `subtaskJson` is a
+   *  JSON `SubtaskToCreate`, the answer a JSON `SubtaskCreated`. */
+  createSubtaskJson(subtaskJson: string): Promise<string>;
   /** Sections of a list as a JSON `Section[]`. */
   sectionsJson(listId: string): Promise<string>;
   /** Create a section; returns the created `Section` as JSON. */

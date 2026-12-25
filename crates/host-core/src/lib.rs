@@ -64,6 +64,7 @@ pub mod sync;
 pub mod sync_log;
 pub mod sync_target;
 pub mod task_family;
+pub mod task_status;
 pub mod task_write;
 pub mod user_prefs;
 pub mod vc_calendar;

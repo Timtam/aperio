@@ -15,7 +15,7 @@
     "todayIsoKey": "the clock stays on the surface; the core takes `todayKey` as a parameter (tests/core_contracts.rs)",
     "canStoreInProgress_effectiveForList": "whether a provider can hold in_progress and which per-list setting applies decide WHETHER the caller passes a today key and the coupling flag — the surface’s",
     "filter(w => w.taskId !== taskId)": "the editor and the mobile toggle drop the root write because they write the root themselves — the caller’s, not the planner’s",
-    "applyStatusWrites_applyCascade": "persisting the writes and announcing the outcome (DESIGN §9.1, \"alles versuchen, dann berichten\") — the surface’s",
+    "applyStatusWrites": "persisting the writes and announcing the outcome (DESIGN §9.1, \"alles versuchen, dann berichten\") — the surface’s",
     "collectDescendants": "a different function in TaskDialog and taskToggle, not this module"
   },
   "shape": {

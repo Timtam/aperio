@@ -12,17 +12,19 @@ use crate::cache::tests::task_list;
 use crate::task_write::delete_task;
 use crate::write_fixture::Store;
 
-const ACC: &str = "acc-x";
+pub(crate) const ACC: &str = "acc-x";
 
 /// Has the lists `L1` and `L2`.
 #[derive(Default)]
-struct Provider {
-    created: Mutex<Vec<Task>>,
-    updated: Mutex<Vec<Task>>,
-    deleted: Mutex<Vec<String>>,
-    /// Writes nothing for a task of this title.
-    fails_at: Mutex<Option<(&'static str, fn() -> Error)>>,
-    offline: Mutex<bool>,
+pub(crate) struct Provider {
+    pub(crate) created: Mutex<Vec<Task>>,
+    pub(crate) updated: Mutex<Vec<Task>>,
+    pub(crate) deleted: Mutex<Vec<String>>,
+    /// Writes nothing for a task of such a title.
+    fails_at: Mutex<Vec<(&'static str, fn() -> Error)>>,
+    pub(crate) offline: Mutex<bool>,
+    /// Who you are there, and how often it was asked.
+    pub(crate) me: Mutex<(Option<TaskUser>, usize)>,
 }
 
 impl Provider {
@@ -30,14 +32,15 @@ impl Provider {
         if *self.offline.lock().unwrap() {
             return Err(Error::unreached("no route"));
         }
-        match *self.fails_at.lock().unwrap() {
-            Some((at, err)) if at == title => Err(err()),
-            _ => Ok(()),
+        let fails_at = self.fails_at.lock().unwrap();
+        match fails_at.iter().find(|(at, _)| *at == title) {
+            Some((_, err)) => Err(err()),
+            None => Ok(()),
         }
     }
 
-    fn stops_at(&self, title: &'static str, err: fn() -> Error) {
-        *self.fails_at.lock().unwrap() = Some((title, err));
+    pub(crate) fn stops_at(&self, title: &'static str, err: fn() -> Error) {
+        self.fails_at.lock().unwrap().push((title, err));
     }
 }
 
@@ -70,16 +73,21 @@ impl TasksFeature for Provider {
     async fn list_sections(&self, _list_id: &str) -> cal_core::Result<Vec<Section>> {
         Ok(Vec::new())
     }
+    async fn current_user(&self) -> cal_core::Result<Option<TaskUser>> {
+        let mut me = self.me.lock().unwrap();
+        me.1 += 1;
+        Ok(me.0.clone())
+    }
 }
 
-struct Fixture {
-    store: Store,
-    provider: Arc<Provider>,
+pub(crate) struct Fixture {
+    pub(crate) store: Store,
+    pub(crate) provider: Arc<Provider>,
 }
 
 impl Fixture {
     /// Must run inside a Tokio runtime ([`Store::new`]).
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let (store, provider) = (Store::new(), Arc::new(Provider::default()));
         store.task_account(ACC, "caldav", provider.clone(), &["L1", "L2"]);
         let lists = ["L1", "L2"].map(task_list);
@@ -87,8 +95,9 @@ impl Fixture {
         Self { store, provider }
     }
 
-    fn host(&self) -> TaskWriteHost<'_> {
+    pub(crate) fn host(&self) -> TaskWriteHost<'_> {
         TaskWriteHost {
+            db: &self.store.db,
             local: &self.store.local,
             registry: &self.store.registry,
             cache: &self.store.cache,
@@ -98,12 +107,12 @@ impl Fixture {
         }
     }
 
-    fn has(&self, list: &str, tasks: &[Task]) {
+    pub(crate) fn has(&self, list: &str, tasks: &[Task]) {
         let cache = &self.store.cache;
         cache.replace_list_tasks(ACC, list, tasks).unwrap();
     }
 
-    fn local_list(&self, name: &str) -> String {
+    pub(crate) fn local_list(&self, name: &str) -> String {
         let made = self
             .store
             .local
@@ -122,7 +131,7 @@ impl Fixture {
         (list, trip)
     }
 
-    fn keeps(&self, list: &str, title: &str, parent: Option<&Task>) -> Task {
+    pub(crate) fn keeps(&self, list: &str, title: &str, parent: Option<&Task>) -> Task {
         let new = NewTask::copy_of(&task(title, list, parent.map(|parent| &*parent.id)));
         self.store.local.create_task_sync(list, new).unwrap()
     }
@@ -158,7 +167,7 @@ fn target(list: &str) -> FamilyTarget {
 }
 
 /// The task named by its title.
-fn task(id: &str, list: &str, parent: Option<&str>) -> Task {
+pub(crate) fn task(id: &str, list: &str, parent: Option<&str>) -> Task {
     serde_json::from_value(serde_json::json!({
         "id": id, "list_id": list, "title": id, "description": null,
         "status": "open", "priority": "medium", "scheduled_date": "2026-12-14",

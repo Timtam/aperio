@@ -59,8 +59,8 @@ import {
   taskBehaviourDefaults,
   type TaskBehaviour,
 } from '../state/taskBehaviour';
-import { checkOffErrorMessage, setTaskStatusTo, statusAnnounce } from '../state/taskToggle';
-import { deletedOrWaiting, withWaiting } from '../state/waitingWords';
+import { setTaskStatusTo } from '../state/taskToggle';
+import { taskDeleted, withWaiting } from '../state/waitingWords';
 import { useCurrentUserByList } from '../state/currentUser';
 import { useTaskStore } from '../state/taskStoreContext';
 import { useTasks } from '../state/useTasks';
@@ -480,11 +480,9 @@ export default function DayStartReviewModal({
     kept.drop?.();
     return { said: `${kept.sentence} ${done}`, failed: kept.failed };
   }, [t]);
-  /** [`sayFailed`] of `err`: a check-off's own sentences, the family's after a
-   *  status saved in part (review round 20 of #128); any other failure as
-   *  itself. */
+  /** [`sayFailed`] of `err`. */
   const failed = useCallback(
-    async (err: unknown): Promise<void> => sayFailed(await checkOffErrorMessage(err, t)),
+    (err: unknown): void => sayFailed(writeErrorMessage(err, t)),
     [sayFailed, t],
   );
 
@@ -616,32 +614,17 @@ export default function DayStartReviewModal({
       setBusy(true);
       queueFocusAfter([task]);
       try {
-        // Completing a parent cascades to its open descendants; surface the
-        // count the same way a coupled status flip does elsewhere, so a
-        // screen-reader user hears that more than one task changed.
-        const saved = await setTaskStatusTo(
-          task,
-          'completed',
-          taskListById.get(task.list_id),
-          tasks,
-        );
-        const extra = saved.length - 1;
-        const base = statusAnnounce(t, 'completed', task.title);
-        const sentence = await withWaiting(
-          extra > 0 ? `${base} ${t('views.tasks.cascadeSuffix', { count: extra })}` : base,
-          saved,
-          t,
-        );
-        setResolvedIds((s) => new Set(s).add(task.id));
-        sayDone(sentence);
+        const pressed = await setTaskStatusTo(task, 'completed', t);
+        const sentence = await pressed.sentence();
+        // Done although a task above or below did not follow: it is answered.
+        if (pressed.stands) setResolvedIds((s) => new Set(s).add(task.id));
+        (pressed.failed ? sayFailed : sayDone)(sentence);
         invalidateData();
-      } catch (err) {
-        await failed(err);
       } finally {
         setBusy(false);
       }
     },
-    [sayDone, failed, invalidateData, queueFocusAfter, t, tasks, taskListById],
+    [sayDone, sayFailed, invalidateData, queueFocusAfter, t],
   );
 
   /**
@@ -682,7 +665,7 @@ export default function DayStartReviewModal({
         sayDone(sentence);
         invalidateData();
       } catch (err) {
-        await failed(err);
+        failed(err);
       } finally {
         setBusy(false);
       }
@@ -715,7 +698,7 @@ export default function DayStartReviewModal({
         sayDone(sentence);
         invalidateData();
       } catch (err) {
-        await failed(err);
+        failed(err);
       } finally {
         setBusy(false);
       }
@@ -843,8 +826,7 @@ export default function DayStartReviewModal({
         invalidateData();
       } catch (err) {
         // The row itself may wait, though a subtask's save was turned away.
-        const said = await checkOffErrorMessage(err, t);
-        sayFailed(await withWaiting(said, saved, t, { many: true }));
+        sayFailed(await withWaiting(writeErrorMessage(err, t), saved, t, { many: true }));
       } finally {
         setBusy(false);
       }
@@ -958,17 +940,17 @@ export default function DayStartReviewModal({
                   setBusy(true);
                   queueFocusAfter([task]);
                   try {
-                    const shown = await apiDeleteTask(task, { mayWait: true });
-                    const sentence = await deletedOrWaiting(
+                    const deleted = await apiDeleteTask({ task, today: todayIsoKey() });
+                    const sentence = await taskDeleted(
+                      deleted,
                       t('dialogs.dayStartReview.announceDeleted', { title: task.title }),
-                      shown,
                       t,
                     );
                     setResolvedIds((s) => new Set(s).add(task.id));
                     sayDone(sentence);
                     invalidateData();
                   } catch (err) {
-                    await failed(err);
+                    failed(err);
                   } finally {
                     setBusy(false);
                   }

@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { coreError, Facts } from '../testing/coreErrors';
+import { written } from '../testing/taskStatus';
 
 /**
  * What becomes of a request made elsewhere — a check-off on the home screen's
@@ -109,7 +110,7 @@ beforeEach(() => {
   phone.getTasks.mockResolvedValue([{ id: 'task-1', list_id: 'list-1', status: 'open' }]);
   phone.createEvent.mockResolvedValue({});
   phone.createTask.mockResolvedValue({});
-  phone.applyTaskToggle.mockResolvedValue({ status: 'completed', saved: [] });
+  phone.applyTaskToggle.mockResolvedValue({ status: 'completed', others: 0, written: written() });
 });
 afterEach(() => {
   phone.pending = [];
@@ -196,26 +197,24 @@ describe('a check-off on the widget', () => {
     expect(await drain()).toBe(true);
     expect(phone.applyTaskToggle).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'task-1' }),
-      expect.objectContaining({ id: 'list-1' }),
-      expect.anything(),
       { by: 'widget' },
     );
     expect(phone.cleared).toEqual(['w']);
     expect(await told()).toEqual([]);
   });
 
-  it('is planned with what the one before it left', async () => {
+  it('goes by the rows the one before it left', async () => {
     const other = { ...tap, id: 'w2', itemId: 'task-2' };
-    const rows = (first: string) => [
-      { id: 'task-1', list_id: 'list-1', status: first },
-      { id: 'task-2', list_id: 'list-1', status: 'open' },
+    const rows = (parent: string) => [
+      { id: 'task-1', list_id: 'list-1', status: 'open' },
+      { id: 'task-2', list_id: 'list-1', status: parent },
     ];
     phone.pending = [tap, other];
-    phone.getTasks.mockResolvedValueOnce(rows('open')).mockResolvedValue(rows('completed'));
+    phone.getTasks.mockResolvedValueOnce(rows('open')).mockResolvedValue(rows('in_progress'));
     await drain();
-    expect(phone.applyTaskToggle.mock.calls.map((call) => [call[0].id, call[2]])).toEqual([
-      ['task-1', rows('open')],
-      ['task-2', rows('completed')],
+    expect(phone.applyTaskToggle.mock.calls.map(([task]) => [task.id, task.status])).toEqual([
+      ['task-1', 'open'],
+      ['task-2', 'in_progress'],
     ]);
     expect(phone.cleared).toEqual(['w', 'w2']);
   });
