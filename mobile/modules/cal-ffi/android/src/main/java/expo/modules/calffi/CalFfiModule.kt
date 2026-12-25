@@ -992,16 +992,16 @@ class CalFfiModule : Module() {
       hostCoded { host.deleteEventJson(id, calendarId, sendCancellations, mayWait) }
     }.runOnQueue(writeScope)
 
-    AsyncFunction("settleEvent") { id: String, calendarId: String, openedJson: String? ->
-      hostCoded { host.settleEvent(id, calendarId, openedJson) }
-    }.runOnQueue(writeScope)
-
     AsyncFunction("addEventExdateJson") { id: String, occurrence: String, calendarId: String, sendCancellations: Boolean, mayWait: Boolean ->
       hostCoded { host.addEventExdateJson(id, occurrence, calendarId, sendCancellations, mayWait) }
     }.runOnQueue(writeScope)
 
     AsyncFunction("detachOccurrenceJson") { detachJson: String ->
       hostCoded { host.detachOccurrenceJson(detachJson) }
+    }.runOnQueue(writeScope)
+
+    AsyncFunction("splitSeriesJson") { splitJson: String ->
+      hostCoded { host.splitSeriesJson(splitJson) }
     }.runOnQueue(writeScope)
   }
 

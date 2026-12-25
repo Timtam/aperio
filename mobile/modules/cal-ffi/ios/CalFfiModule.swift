@@ -871,12 +871,6 @@ public class CalFfiModule: Module {
       }
     }.runOnQueue(writeQueue)
 
-    AsyncFunction("settleEvent") { (id: String, calendarId: String, openedJson: String?) in
-      try self.hostCoded {
-        try self.host.settleEvent(id: id, calendarId: calendarId, openedJson: openedJson)
-      }
-    }.runOnQueue(writeQueue)
-
     AsyncFunction("addEventExdateJson") { (id: String, occurrence: String, calendarId: String, sendCancellations: Bool, mayWait: Bool) -> String? in
       try self.inBackgroundTask("aperio.skipOccurrence") {
         try self.hostCoded {
@@ -890,6 +884,12 @@ public class CalFfiModule: Module {
     AsyncFunction("detachOccurrenceJson") { (detachJson: String) -> String in
       try self.inBackgroundTask("aperio.detachOccurrence") {
         try self.hostCoded { try self.host.detachOccurrenceJson(detachJson: detachJson) }
+      }
+    }.runOnQueue(writeQueue)
+
+    AsyncFunction("splitSeriesJson") { (splitJson: String) -> String in
+      try self.inBackgroundTask("aperio.splitSeries") {
+        try self.hostCoded { try self.host.splitSeriesJson(splitJson: splitJson) }
       }
     }.runOnQueue(writeQueue)
 

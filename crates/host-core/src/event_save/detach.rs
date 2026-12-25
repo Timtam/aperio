@@ -6,7 +6,6 @@ use chrono::{DateTime, Utc};
 use serde::Deserialize;
 
 use super::{create_in_place_of, settle_event, unread, EventCreate, EventWriteHost};
-use crate::event_reminders::EventRemindersRepo;
 use crate::moves::original_left;
 use crate::operations::Replaces;
 use crate::registry::LOCAL_ID;
@@ -66,18 +65,9 @@ pub async fn detach_occurrence(
     // Not in the turn of the series: what is sent before the event may need that.
     let (mut created, deletion) = create_in_place_of(host, create, replaces).await?;
 
-    let stands = (created.calendar_id.as_str(), created.id.as_str());
-    host.colour_after_move(stands, label.as_ref());
-    let reminders =
-        private_reminders.unwrap_or_else(|| private_of(host, &calendar, [&named, &series]));
-    if !reminders.is_empty() {
-        let starts = created.start.to_rfc3339();
-        let links = host.links();
-        let set = links.set_reminders(stands.0, stands.1, &reminders, &created.title, &starts);
-        if let Err(err) = set {
-            tracing::warn!(%err, "a detached occurrence is without its private reminders");
-        }
-    }
+    let of_series = || host.private_of(&calendar, [&named, &series]);
+    let reminders = private_reminders.unwrap_or_else(of_series);
+    host.keep_beside(&created, label.as_ref(), &reminders);
 
     if created.pending.is_some() {
         host.kept(&calendar);
@@ -125,19 +115,4 @@ fn as_it_stands(
     }
     let found = host.cache.held_and_shown(account, calendar, &slot);
     Ok(found.map_err(unread)?.map(|(held, _)| held))
-}
-
-/// The private reminders of the series, for an occurrence nobody chose others for: under
-/// the name it has now, or under the one it was shown by.
-fn private_of(host: &EventWriteHost<'_>, calendar: &str, names: [&str; 2]) -> Vec<Reminder> {
-    let shared = host.db.shared();
-    let kept = |name| {
-        let row = EventRemindersRepo::new(&shared).get(calendar, name);
-        row.unwrap_or_else(|err| {
-            tracing::warn!(%err, "the private reminders of a series could not be read");
-            None
-        })
-    };
-    let row = names.into_iter().find_map(kept);
-    row.map(|row| row.reminders).unwrap_or_default()
 }

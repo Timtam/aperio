@@ -32,7 +32,7 @@ export function colourSent(row: Coloured | null | undefined, chosen: string | nu
  * an occurrence that leaves its series, a carried copy, a split's tail. Spread
  * next to `organizerOf(source)`. A calendar that stores no colours needs the
  * label given to the new event on this device as well (`setEventColor`); for an
- * occurrence that leaves its series the core does that.
+ * occurrence that leaves its series and a split's tail the core does that.
  */
 export function colourOf(source: Coloured): EventColour {
   return colourSent(source, source.color_label ?? null);

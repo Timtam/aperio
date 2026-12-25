@@ -18,6 +18,8 @@ import {
   type SavedBy,
   type SeriesRows,
   type SeriesRowsRequest,
+  type SeriesSplit,
+  type SeriesSplitOutcome,
   type WholeSeries,
 } from '@aperio/shared';
 import i18n from '../../i18n';
@@ -231,20 +233,6 @@ export const deleteEvent = async (
   return shown == null ? null : (JSON.parse(shown) as CalendarEvent);
 };
 
-/** What waits of the event or series `id` arrives now. Asked before the first of
- *  several writes that are made from it as it is shown and build on one another:
- *  its new part is created, then it is cut; one occurrence becomes an event of its
- *  own, then leaves it. It fails, and none of them is to be made, where something
- *  still waits or the event is another one by then. `opened` is the series as the
- *  user opened it, where its parts are made from that: it stays, even where it was to
- *  be deleted, and its provider is asked whether somebody changed it since. Without,
- *  one occurrence only leaves it. */
-export const settleEvent = (
-  id: string,
-  calendarId: string,
-  opened: CalendarEvent | null = null,
-): Promise<void> => CalFfi.settleEvent(id, calendarId, opened && JSON.stringify(opened));
-
 /** Exclude ONE occurrence of a recurring event — append `occurrence` (its
  *  RFC-3339 instant) to the series master's EXDATE so the expansion engine skips
  *  it (the "delete / edit this occurrence only" flow). `calendarId` routes (a
@@ -279,6 +267,22 @@ export const detachOccurrence = async (detach: DetachOccurrence): Promise<Calend
     return JSON.parse(await CalFfi.detachOccurrenceJson(JSON.stringify(detach))) as CalendarEvent;
   } finally {
     // One that failed may still stand.
+    scheduleBackgroundPush();
+    notifyCalendarChanged();
+  }
+};
+
+/** "This and all following": the new series is created, then the old one ends ahead of it.
+ *  Resolves also where that failed halfway (`splitSaid`); it rejects where nothing was
+ *  written. Mirrors the desktop. */
+export const splitSeries = async (split: SeriesSplit): Promise<SeriesSplitOutcome> => {
+  try {
+    const json = await CalFfi.splitSeriesJson(JSON.stringify(split));
+    const outcome = JSON.parse(json) as SeriesSplitOutcome;
+    // The cut may give the old series a new id, as any save of it.
+    if (outcome.cut === 'done') noteSavedEvent(split.opened, outcome.head);
+    return outcome;
+  } finally {
     scheduleBackgroundPush();
     notifyCalendarChanged();
   }

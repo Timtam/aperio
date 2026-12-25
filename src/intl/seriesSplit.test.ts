@@ -33,9 +33,6 @@ import {
   TailShiftRefusedError,
   seriesEndOf,
   seriesFromCut,
-  seriesMaybeShownTwice,
-  seriesTailMayStand,
-  seriesTailRemoved,
   changedOccurrences,
   cutoffDay,
   deletedSlots,
@@ -43,7 +40,6 @@ import {
   installSeriesClockRules,
   thisAndFutureDeletedKey,
   truncateRRuleBefore,
-  writeSeriesSplit,
   type SeriesCutPlan,
   type SeriesSplitPlan,
   type TailRecurrence,
@@ -51,7 +47,6 @@ import {
   type WholeSeriesPlan,
   installEventZoneFormRules,
 } from '@aperio/shared';
-import { Facts, coreError } from '../testing/coreErrors';
 
 /** The tail's repeat with its zone in one object, as these cases read it.
  *  A case that names only the master's start zone stands for a stored row,
@@ -1012,283 +1007,6 @@ describe('thisAndFutureDeletedKey', () => {
   });
 });
 
-describe('writeSeriesSplit', () => {
-  /** A host error, as both surfaces hand it over. */
-  const coded = (code: string, message: string) => ({ code, message });
-  /** Nothing waits of the series. */
-  const settle = async () => undefined;
-
-  it('writes nothing where something still waits of the series', async () => {
-    const waits = coreError(Facts.refused('earlier-change-waits', 'question', 'conflict'));
-    const io = {
-      settle: vi.fn(async () => {
-        throw waits;
-      }),
-      createTail: vi.fn(async () => ({ id: 'tail' })),
-      truncate: vi.fn(async () => undefined),
-      removeTail: vi.fn(async () => undefined),
-    };
-    await expect(writeSeriesSplit(io, plan)).rejects.toBe(waits);
-    expect(io.createTail).not.toHaveBeenCalled();
-    expect(io.truncate).not.toHaveBeenCalled();
-    expect(io.removeTail).not.toHaveBeenCalled();
-  });
-
-  it('refuses a series with nothing before the cutoff, and writes nothing', async () => {
-    // The type refuses it already; this is the plan that got past it.
-    const io = {
-      settle: vi.fn(async () => undefined),
-      createTail: vi.fn(async () => ({ id: 'tail' })),
-      truncate: vi.fn(async () => undefined),
-      removeTail: vi.fn(async () => undefined),
-    };
-    const whole = planSeriesSplit(weekly, weekly.start, []);
-    await expect(writeSeriesSplit(io, whole as SeriesCutPlan)).rejects.toThrow();
-    expect(io.createTail).not.toHaveBeenCalled();
-    expect(io.truncate).not.toHaveBeenCalled();
-  });
-
-  const plan: SeriesCutPlan = {
-    kind: 'cut',
-    headRule: 'FREQ=WEEKLY;UNTIL=20260824T075959Z',
-    tail: { rrule: 'FREQ=WEEKLY;COUNT=7', exceptions: [], tzid: null },
-    occurrencesBefore: 3,
-    deleted: [],
-    standing: [],
-  };
-
-  /** Runs a split whose truncate fails with `failure`; says what happened. */
-  async function truncateFailsWith(
-    failure: unknown,
-    removal: () => Promise<unknown> = async () => undefined,
-  ) {
-    const removeTail = vi.fn(removal);
-    let caught: unknown = null;
-    let written: unknown = null;
-    try {
-      written = await writeSeriesSplit(
-        {
-          settle,
-          createTail: async () => ({ id: 'tail' }),
-          truncate: async () => {
-            throw failure;
-          },
-          removeTail,
-        },
-        plan,
-      );
-    } catch (err) {
-      caught = err;
-    }
-    return { caught, written, removeTail };
-  }
-
-  it('creates the tail first, then truncates (136)', async () => {
-    // The other order lost data: a truncate that landed and a tail that did
-    // not left the series ending at the cutoff, and putting the head back
-    // restored only its rule.
-    const order: string[] = [];
-    const created = await writeSeriesSplit(
-      {
-        settle,
-        createTail: async (rec) => {
-          order.push(`create:${rec.rrule}`);
-          return { id: 'tail' };
-        },
-        truncate: async (rule) => {
-          order.push(`truncate:${rule}`);
-        },
-        removeTail: async () => {
-          order.push('remove');
-        },
-      },
-      plan,
-    );
-    expect(created).toEqual({ tail: { id: 'tail' }, headCut: 'done' });
-    expect(order).toEqual([
-      'create:FREQ=WEEKLY;COUNT=7',
-      'truncate:FREQ=WEEKLY;UNTIL=20260824T075959Z',
-    ]);
-  });
-
-  it('writes nothing more when the tail cannot be created', async () => {
-    const truncate = vi.fn(async () => undefined);
-    const removeTail = vi.fn(async () => undefined);
-    let caught: unknown = null;
-    try {
-      await writeSeriesSplit(
-        {
-          settle,
-          createTail: async () => {
-            throw new Error('the server said no');
-          },
-          truncate,
-          removeTail,
-        },
-        plan,
-      );
-    } catch (err) {
-      caught = err;
-    }
-    expect((caught as Error).message).toBe('the server said no');
-    expect(truncate).not.toHaveBeenCalled();
-    expect(removeTail).not.toHaveBeenCalled();
-    // The calendar is as it was.
-    expect(seriesMaybeShownTwice(caught)).toBe(false);
-  });
-
-  it('deletes the tail again when the truncate was refused', async () => {
-    // A conflict, a missing right: the truncate changed nothing, so deleting
-    // the series just created leaves the calendar exactly as it was.
-    for (const refused of [
-      coded('conflict', 'the series changed on the server'),
-      coded('forbidden', 'read-only calendar'),
-      coded('invalid_input', 'no rule'),
-      // A refusal says so whatever kind carried it: an unknown identity
-      // travels as a network error, but no request went out.
-      coreError(Facts.refused('identity-unknown', 'me@example.org', 'network')),
-    ]) {
-      const { caught, removeTail } = await truncateFailsWith(refused);
-      expect(caught, refused.message).toBe(refused);
-      expect(removeTail, refused.message).toHaveBeenCalledWith({ id: 'tail' });
-      expect(seriesMaybeShownTwice(caught), refused.message).toBe(false);
-    }
-  });
-
-  it('keeps both when the truncate may have landed, and counts the tail written (144, 145)', async () => {
-    // The answer may be lost after the provider cut the series. Deleting the
-    // tail then would leave the series ending at the cutoff after all; and
-    // throwing would invite the caller to write the tail a second time.
-    for (const unsure of [
-      coded('network', 'connection reset'),
-      coded('protocol', 'unreadable answer'),
-      coded('internal', 'cache write failed'),
-      new Error('Call to function has been rejected.'),
-      'offline',
-    ]) {
-      const { caught, written, removeTail } = await truncateFailsWith(unsure);
-      expect(caught).toBeNull();
-      expect(removeTail).not.toHaveBeenCalled();
-      expect(written).toEqual({ tail: { id: 'tail' }, headCut: 'unsure', failure: unsure });
-    }
-  });
-
-  it('marks it when the tail cannot be deleted again', async () => {
-    const refused = coded('conflict', 'the series changed on the server');
-    const { caught, removeTail } = await truncateFailsWith(refused, async () => {
-      throw new Error('and the delete failed as well');
-    });
-    expect(removeTail).toHaveBeenCalledOnce();
-    // The failure the user is waiting to hear about, not the repair's.
-    expect(caught).toBe(refused);
-    expect(seriesMaybeShownTwice(caught)).toBe(true);
-  });
-
-  it('counts the tail written where the truncate got no connection, nor its deletion', async () => {
-    // It stands, so what is kept with it here is kept: its private reminders,
-    // its colour, its group.
-    const unreached = coreError(Facts.unreached('no route'));
-    const { caught, written, removeTail } = await truncateFailsWith(unreached, async () => {
-      throw coreError(Facts.unreached('no route'));
-    });
-    expect(removeTail).toHaveBeenCalledOnce();
-    expect(caught).toBeNull();
-    expect(written).toEqual({ tail: { id: 'tail' }, headCut: 'unsure', failure: unreached });
-    // Back in time for the deletion: nothing stands twice.
-    const back = await truncateFailsWith(unreached);
-    expect(back.caught).toBe(unreached);
-    expect(seriesTailRemoved(back.caught)).toBe(true);
-    // Back, but the answer to the deletion was lost: the new series may be gone,
-    // so nothing is kept with it.
-    const lost = await truncateFailsWith(unreached, async () => {
-      throw coded('network', 'timed out');
-    });
-    expect(lost.written).toBeNull();
-    expect(lost.caught).toBe(unreached);
-  });
-
-  it('marks a new series the provider could neither complete nor delete again, and cuts nothing (203, 210)', async () => {
-    const truncate = vi.fn(async () => undefined);
-    const removeTail = vi.fn(async () => undefined);
-    const leftover = coreError(Facts.createdMayStand('no-occurrence', { invited: true }));
-    let caught: unknown = null;
-    try {
-      await writeSeriesSplit(
-        {
-          settle,
-          createTail: async () => {
-            throw leftover;
-          },
-          truncate,
-          removeTail,
-        },
-        plan,
-      );
-    } catch (err) {
-      caught = err;
-    }
-    expect(caught).toBe(leftover);
-    // It may stand beside the old series, which runs on uncut; the adapter
-    // already tried to delete it, so nothing here touches either.
-    expect(seriesMaybeShownTwice(caught)).toBe(true);
-    expect(seriesTailMayStand(caught)).toBe(true);
-    expect(truncate).not.toHaveBeenCalled();
-    expect(removeTail).not.toHaveBeenCalled();
-  });
-
-  it('leaves a new series the provider took back again as nothing changed', async () => {
-    const truncate = vi.fn(async () => undefined);
-    const takenBack = coreError(Facts.deletionsNotKept('no-occurrence'));
-    let caught: unknown = null;
-    try {
-      await writeSeriesSplit(
-        {
-          settle,
-          createTail: async () => {
-            throw takenBack;
-          },
-          truncate,
-          removeTail: async () => undefined,
-        },
-        plan,
-      );
-    } catch (err) {
-      caught = err;
-    }
-    expect(caught).toBe(takenBack);
-    expect(seriesMaybeShownTwice(caught)).toBe(false);
-    expect(seriesTailMayStand(caught)).toBe(false);
-    expect(seriesTailRemoved(caught)).toBe(false);
-    expect(truncate).not.toHaveBeenCalled();
-  });
-
-  it('marks a refused cut whose new series was deleted again, so its invitees are told (212)', async () => {
-    const refused = coded('conflict', 'the series changed on the server');
-    const { caught } = await truncateFailsWith(refused);
-    expect(caught).toBe(refused);
-    expect(seriesTailRemoved(caught)).toBe(true);
-    expect(seriesTailMayStand(caught)).toBe(false);
-    // Not deleted after all: it may show twice instead.
-    const stuck = coded('conflict', 'the series changed on the server');
-    const { caught: left } = await truncateFailsWith(stuck, async () => {
-      throw new Error('and the delete failed as well');
-    });
-    expect(seriesTailRemoved(left)).toBe(false);
-    expect(seriesMaybeShownTwice(left)).toBe(true);
-    expect(seriesTailMayStand(left)).toBe(false);
-  });
-
-  it('marks a refusal that is no object on an error of its own', async () => {
-    // A core error's message thrown bare, without the host's object.
-    const bare = JSON.stringify(Facts.refused('server-refused', 'quota'));
-    const { caught } = await truncateFailsWith(bare, async () => {
-      throw new Error('and the delete failed as well');
-    });
-    expect((caught as Error).message).toBe(bare);
-    expect(seriesMaybeShownTwice(caught)).toBe(true);
-  });
-});
-
 describe('cutoffDay', () => {
   it('names the day the occurrence is on, in the reader language', () => {
     // Half past midnight local time: the UTC day may be the one before.
@@ -1399,23 +1117,14 @@ describe('carrying a future edit to another copy', () => {
         tailRecurrence,
       };
     }
-    let headRule: string | null = null;
-    let tailRule: string | null = null;
-    await writeSeriesSplit(
-      {
-        settle: async () => undefined,
-        truncate: async (rule) => {
-          headRule = rule;
-        },
-        createTail: async () => {
-          tailRule = tailRecurrence?.rrule ?? null;
-          return { id: 'ev-private-tail' };
-        },
-        removeTail: async () => undefined,
-      },
-      plan,
-    );
-    return { anchorIso, row, split: true, headRule, tailRule, tailRecurrence };
+    return {
+      anchorIso,
+      row,
+      split: true,
+      headRule: plan.headRule,
+      tailRule: tailRecurrence?.rrule ?? null,
+      tailRecurrence,
+    };
   }
 
   /** The anchor's occurrence as it stood before the edit. */

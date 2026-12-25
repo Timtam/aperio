@@ -55,7 +55,7 @@ use host_core::db::SharedConn;
 use host_core::contact_save;
 use host_core::event_groups::{EventGroupsError, EventGroupsRepo, NewMember, Removal};
 use host_core::event_log::OnboardingService;
-use host_core::event_save::{self, Detach, EventCreate, EventSave};
+use host_core::event_save::{self, Detach, EventCreate, EventSave, SeriesSplit};
 use host_core::meetings::{
     attendee_addresses, meeting_guests, should_provider_announce_removal, should_provider_notify,
     MeetingsRepo,
@@ -2868,24 +2868,6 @@ impl Host {
         shown.as_ref().map(to_json).transpose()
     }
 
-    /// What waits of an event or series arrives now, before the first of several writes
-    /// that build on one another
-    /// ([`host_core::event_save::settle_event`], the desktop's `settle_event`).
-    /// `opened_json` is the series as the editor opened it, where its parts are made
-    /// from that.
-    pub fn settle_event(
-        &self,
-        id: String,
-        calendar_id: String,
-        opened_json: Option<String>,
-    ) -> Result<(), StoreError> {
-        let opened = opened_json.map(|json| from_json("event", &json));
-        let opened = opened.transpose()?;
-        let host = self.event_writes();
-        let settled = event_save::settle_event(&host, &id, &calendar_id, opened);
-        self.runtime.block_on(settled).map_err(map_store_err)
-    }
-
     /// Append one occurrence's date to a recurring event's EXDATE list so the
     /// expansion engine skips it — the "delete / edit THIS occurrence only" flow
     /// (the master row's start/title/… are untouched). `occurrence` is the
@@ -2928,6 +2910,16 @@ impl Host {
         let host = self.event_writes();
         let detached = event_save::detach_occurrence(&host, detach);
         to_json(&self.runtime.block_on(detached).map_err(map_store_err)?)
+    }
+
+    /// "This and all following": `split_json` is the whole
+    /// `host_core::event_save::SeriesSplit`, what comes back its `SeriesSplitOutcome`. The
+    /// desktop's `split_series`.
+    pub fn split_series_json(&self, split_json: String) -> Result<String, StoreError> {
+        let split: SeriesSplit = from_json("split", &split_json)?;
+        let host = self.event_writes();
+        let split = event_save::split_series(&host, split);
+        to_json(&self.runtime.block_on(split).map_err(map_store_err)?)
     }
 
     // ── Tasks / lists / sections (JSON bridge, sync-logged) ───────────────────

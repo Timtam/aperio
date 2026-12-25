@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import type { Calendar, CalendarEvent } from '../api/types';
+import { splitAsked, splitDone } from '../testing/seriesSplit';
 import { EventDialog } from './EventDialog';
 
 /**
@@ -61,9 +62,7 @@ const { invokeMock, stored } = vi.hoisted(() => {
       return Promise.resolve({ event, meeting: { id: 'm-1', join_url: 'https://x' } });
     }
     if (command === 'update_event') return Promise.resolve((payload as { event: unknown }).event);
-    if (command === 'create_event') {
-      return Promise.resolve({ ...(payload as { request: object }).request, id: 'ev-2' });
-    }
+    if (command === 'split_series') return Promise.resolve(splitDone(payload, 'ev-2'));
     if (command === 'get_event_by_id') return Promise.resolve(stored.event);
     if (command === 'get_series_rows') {
       return Promise.resolve({ rows: [], reach: { kind: 'complete' } });
@@ -152,9 +151,9 @@ it('puts the link of an occurrence into its series, and takes it out of there', 
 
 it('leaves the link in the old part of a series that is split', async () => {
   await withMeeting(LATER, SERIES, 'this_and_future');
-  const { event, before } = await saved();
-  expect(calls('create_event')[0][1]).toMatchObject({ request: TEXTS });
-  expect(event).toMatchObject({ id: SERIES.id, truncate_tail_overrides: true, ...TEXTS });
-  expect(before).toEqual({ ...SERIES, ...TEXTS });
-  expect(calls('settle_event')[0][1]).toMatchObject({ opened: before });
+  fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+  await waitFor(() => expect(calls('split_series')).toHaveLength(1));
+  const { opened, tail } = splitAsked(calls('split_series')[0][1]);
+  expect(tail).toMatchObject(TEXTS);
+  expect(opened).toEqual({ ...SERIES, ...TEXTS });
 });

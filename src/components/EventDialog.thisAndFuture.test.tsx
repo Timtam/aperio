@@ -2,10 +2,11 @@ import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-import { occurrenceOfSeries } from '@aperio/shared';
+import { occurrenceOfSeries, type SeriesSplitOutcome } from '@aperio/shared';
 
 import type { Calendar, CalendarEvent } from '../api/types';
 import { Facts, coreError } from '../testing/coreErrors';
+import { splitAsked, splitDone } from '../testing/seriesSplit';
 
 /**
  * "This and all following", edited or deleted in the editor.
@@ -13,7 +14,8 @@ import { Facts, coreError } from '../testing/coreErrors';
  * At a later occurrence the series is cut in two: the head ends just before
  * it, and a new series carries the change from there — with the repeat rule
  * the user set, if they changed it (decision 121), and with its exceptions at
- * a new time of day.
+ * a new time of day. Both go to the core in one request, which writes them and
+ * says what became of them (`host_core::event_save::split_series`).
  *
  * Where nothing comes before — the first occurrence — there is no head
  * (decision 118). Cutting anyway wrote a rule that ends before it starts: the
@@ -30,58 +32,48 @@ const { invokeMock, onFile, announced, announce, openEventGroupCarry } = vi.hois
   const onFile: {
     series: unknown;
     groups: unknown[];
-    truncateFails: unknown;
-    truncateBack: string[] | null;
-    /** Why the last look at the new series brought no answer. */
+    /** Why the last look at a new event brought no answer. */
     lastLook: unknown;
-    deleteFails: unknown;
-    createFails: unknown;
-    settleFails: unknown;
-    createGate: Promise<void> | null;
+    /** What became of a split, where it is not that both parts are written. */
+    split: ((written: ReturnType<typeof splitDone>) => SeriesSplitOutcome) | null;
+    /** The error a split comes back with: before anything was written. */
+    splitFails: unknown;
+    /** Holds the answer to a split until it opens. */
+    splitGate: Promise<void> | null;
     /** The id an update comes back under, where it is a new one. */
     savedId: string | null;
   } = {
     series: null,
     groups: [],
-    truncateFails: null,
-    truncateBack: null,
     lastLook: null,
-    deleteFails: null,
-    createFails: null,
-    settleFails: null,
-    createGate: null,
+    split: null,
+    splitFails: null,
+    splitGate: null,
     savedId: null,
   };
   const openEventGroupCarry = vi.fn();
   const invokeMock = vi.fn((command: string, payload?: unknown) => {
     if (command === 'update_event') {
-      // The truncate of a split: the only update these tests make after a
-      // create.
-      if (onFile.truncateFails != null) return Promise.reject(onFile.truncateFails);
       const sent = (payload as { event: Record<string, unknown> }).event;
       // A provider that folds a version into the id (Exchange's ChangeKey).
-      const event = onFile.savedId ? { ...sent, id: onFile.savedId } : sent;
-      // Deleted occurrences the cut brought back and could not delete again.
-      return Promise.resolve(
-        onFile.truncateBack ? { ...event, deletions_not_restored: onFile.truncateBack } : event,
-      );
+      return Promise.resolve(onFile.savedId ? { ...sent, id: onFile.savedId } : sent);
     }
     if (command === 'create_event') {
       const request = (payload as { request: Record<string, unknown> }).request;
-      if (onFile.createFails != null) return Promise.reject(onFile.createFails);
       const missed = onFile.lastLook ? { last_look_error: onFile.lastLook } : {};
-      const created = { ...request, id: 'tail-1', ...missed };
-      if (onFile.createGate) return onFile.createGate.then(() => created);
-      return Promise.resolve(created);
+      return Promise.resolve({ ...request, id: 'new-1', ...missed });
+    }
+    if (command === 'split_series') {
+      if (onFile.splitFails != null) return Promise.reject(onFile.splitFails);
+      const written = splitDone(payload, 'tail-1');
+      const outcome = onFile.split ? onFile.split(written) : written;
+      return (onFile.splitGate ?? Promise.resolve()).then(() => outcome);
     }
     if (command === 'get_event_by_id') {
       return Promise.resolve(onFile.series);
     }
-    if (command === 'settle_event' && onFile.settleFails != null) {
-      return Promise.reject(onFile.settleFails);
-    }
     if (command === 'delete_event') {
-      return onFile.deleteFails != null ? Promise.reject(onFile.deleteFails) : Promise.resolve(null);
+      return Promise.resolve(null);
     }
     if (command === 'get_series_rows') {
       return Promise.resolve({ rows: [], reach: { kind: 'complete' } });
@@ -210,13 +202,10 @@ afterEach(() => {
   invokeMock.mockClear();
   onFile.series = null;
   onFile.groups = [];
-  onFile.truncateFails = null;
-  onFile.truncateBack = null;
   onFile.lastLook = null;
-  onFile.deleteFails = null;
-  onFile.createFails = null;
-  onFile.settleFails = null;
-  onFile.createGate = null;
+  onFile.split = null;
+  onFile.splitFails = null;
+  onFile.splitGate = null;
   onFile.savedId = null;
   STORE.colorLabels = [];
   delete (CALENDARS[0] as { recurrence_capabilities?: unknown }).recurrence_capabilities;
@@ -237,6 +226,19 @@ function deviceInBerlin() {
 
 const calls = (command: string) => invokeMock.mock.calls.filter((call) => call[0] === command);
 
+/** The split asked for, once it is: one request, and nothing beside it. */
+async function asked() {
+  await waitFor(() => expect(calls('split_series')).toHaveLength(1));
+  expect(writes()).toEqual(['split_series']);
+  return splitAsked(calls('split_series')[0][1]);
+}
+
+/** The requests that write an event, in order. */
+const writes = () =>
+  invokeMock.mock.calls
+    .map((call) => call[0])
+    .filter((command) => /^(create|update|delete|split)_(event|series)$/.test(command));
+
 async function open(event: CalendarEvent, onClose: () => void = () => {}) {
   const { EventDialog } = await import('./EventDialog');
   render(
@@ -249,6 +251,12 @@ async function open(event: CalendarEvent, onClose: () => void = () => {}) {
   // (E9, K8), and a field typed in the same commit would be reset with it.
   await act(async () => {});
 }
+
+/** A lost answer. */
+const LOST = Facts.plain('network', 'connection reset');
+
+/** `event`, whose last look brought no answer. */
+const unseen = (event: CalendarEvent): CalendarEvent => ({ ...event, last_look_error: Facts.busy() });
 
 /** The notice of a new series the last look at was missed. */
 const LOOK_MISSED = /nicht noch einmal ansehen|look at the series once more/;
@@ -297,20 +305,20 @@ describe('EventDialog → "this and all following" at the first occurrence', () 
 
   it.each([
     { part: 'the series', occurrence: FIRST, command: 'update_event', sent: 'event' },
-    { part: 'its new part', occurrence: JULY, command: 'create_event', sent: 'request' },
+    { part: 'its new part', occurrence: JULY, command: 'split_series', sent: 'split.tail' },
   ])('keeps a colour no label here has, for $part', async ({ occurrence, command, sent }) => {
     const colour = { color_label: null, color_hex: '#123456' };
     onFile.series = { ...SERIES, ...colour } as CalendarEvent;
     await open({ ...occurrence, ...colour } as CalendarEvent);
     save();
     await waitFor(() => expect(calls(command)).toHaveLength(1));
-    expect(calls(command)[0][1]).toMatchObject({ [sent]: colour });
+    expect(calls(command)[0][1]).toHaveProperty(sent, expect.objectContaining(colour));
   });
 
   // The host keeps a colour that comes without a label, so both have to go.
   it.each([
     { part: 'the series', occurrence: FIRST, command: 'update_event', sent: 'event' },
-    { part: 'its new part', occurrence: JULY, command: 'create_event', sent: 'request' },
+    { part: 'its new part', occurrence: JULY, command: 'split_series', sent: 'split.tail' },
   ])('takes a colour away once "none" is chosen, for $part', async ({ occurrence, command, sent }) => {
     STORE.colorLabels = [{ id: 'blue', name: 'Blau', hex: '#0000ff' }];
     const colour = { color_label: 'blue', color_hex: '#0000ff' };
@@ -321,7 +329,8 @@ describe('EventDialog → "this and all following" at the first occurrence', () 
     });
     save();
     await waitFor(() => expect(calls(command)).toHaveLength(1));
-    expect(calls(command)[0][1]).toMatchObject({ [sent]: { color_label: null, color_hex: null } });
+    const none = { color_label: null, color_hex: null };
+    expect(calls(command)[0][1]).toHaveProperty(sent, expect.objectContaining(none));
   });
 
   it('moves the rule of a series rewritten whole to the start it writes (189)', async () => {
@@ -478,6 +487,43 @@ describe('EventDialog → "this and all following" at the first occurrence', () 
     }
   });
 
+  it('names a series that was cut by the id its cut came back with', async () => {
+    // A split is one request, but what it saves gets a new id just the same.
+    deviceInBerlin();
+    onFile.series = SERIES;
+    onFile.groups = [
+      {
+        id: 'g1',
+        created_at: '2026-06-01T00:00:00Z',
+        updated_at: '2026-06-01T00:00:00Z',
+        members: [
+          { calendar_id: 'cal-work', event_id: 'ev-series|ck2', title: 'Teamrunde', starts_at: SERIES.start, added_at: '2026-06-01T00:00:00Z' },
+          { calendar_id: 'cal-work', event_id: 'ev-copy', title: 'Teamrunde', starts_at: SERIES.start, added_at: '2026-06-01T00:00:01Z' },
+        ],
+      },
+    ];
+    onFile.split = (written) =>
+      written.cut === 'done'
+        ? { ...written, head: { ...written.head, id: 'ev-series|ck2' } }
+        : written;
+    try {
+      await open(JULY);
+      fireEvent.change(screen.getByRole('combobox', { name: /^titel$|^title$/i }), {
+        target: { value: 'Teamrunde neu' },
+      });
+      save();
+      await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
+      const offer = openEventGroupCarry.mock.calls[0][0] as {
+        anchor: { event_id: string };
+        successor: { event_id: string } | null;
+      };
+      expect(offer.anchor.event_id).toBe('ev-series|ck2');
+      expect(offer.successor?.event_id).toBe('tail-1');
+    } finally {
+      onFile.split = null;
+    }
+  });
+
   it('deletes the whole series, and says why', async () => {
     deviceInBerlin();
     onFile.series = SERIES;
@@ -498,11 +544,8 @@ describe('EventDialog → "this and all following" at a later occurrence', () =>
     await open(JULY);
     fireEvent.click(screen.getByRole('button', { name: 'weekly' }));
     save();
-    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
-
-    const truncated = (calls('update_event')[0][1] as { event: CalendarEvent }).event;
-    expect(truncated.recurrence?.rrule).toContain('UNTIL=');
-    const tail = (calls('create_event')[0][1] as { request: CalendarEvent }).request;
+    const { head_rule, tail } = await asked();
+    expect(head_rule).toContain('UNTIL=');
     expect(tail.recurrence?.rrule).toBe('FREQ=WEEKLY');
     expect(tail.recurrence?.exceptions).toEqual(['2026-07-13T07:00:00.000Z']);
   });
@@ -512,9 +555,7 @@ describe('EventDialog → "this and all following" at a later occurrence', () =>
     onFile.series = SERIES;
     await open(JULY);
     save();
-    await waitFor(() => expect(calls('create_event')).toHaveLength(1));
-
-    const tail = (calls('create_event')[0][1] as { request: CalendarEvent }).request;
+    const { tail } = await asked();
     expect(tail.recurrence?.rrule).toBe('FREQ=WEEKLY;BYDAY=MO');
   });
 
@@ -530,9 +571,7 @@ describe('EventDialog → "this and all following" at a later occurrence', () =>
     onFile.series = COUNTED;
     await open(COUNTED_JULY);
     save();
-    await waitFor(() => expect(calls('create_event')).toHaveLength(1));
-
-    const tail = (calls('create_event')[0][1] as { request: CalendarEvent }).request;
+    const { tail } = await asked();
     expect(tail.recurrence?.rrule).toBe('FREQ=WEEKLY;BYDAY=MO;COUNT=7');
   });
 
@@ -544,9 +583,7 @@ describe('EventDialog → "this and all following" at a later occurrence', () =>
     await open(COUNTED_JULY);
     fireEvent.click(screen.getByRole('button', { name: 'fortnightly ten' }));
     save();
-    await waitFor(() => expect(calls('create_event')).toHaveLength(1));
-
-    const tail = (calls('create_event')[0][1] as { request: CalendarEvent }).request;
+    const { tail } = await asked();
     expect(tail.recurrence?.rrule).toBe('FREQ=WEEKLY;INTERVAL=2;COUNT=7');
   });
 
@@ -559,8 +596,7 @@ describe('EventDialog → "this and all following" at a later occurrence', () =>
     save();
     await screen.findByText(/wiederholt sich nicht mehr|no longer repeats/i);
 
-    expect(calls('update_event')).toHaveLength(0);
-    expect(calls('create_event')).toHaveLength(0);
+    expect(writes()).toEqual([]);
   });
 
   it('says it too where a changed occurrence opened the series that no longer repeats (H16)', async () => {
@@ -574,91 +610,70 @@ describe('EventDialog → "this and all following" at a later occurrence', () =>
     save();
     await screen.findByText(/wiederholt sich nicht mehr|no longer repeats/i);
 
-    expect(calls('update_event')).toHaveLength(0);
-    expect(calls('create_event')).toHaveLength(0);
+    expect(writes()).toEqual([]);
   });
 
-  it('creates the new series before it cuts the old one short (136)', async () => {
-    // The other order lost data when the create failed: the head went back
-    // with its rule, but not with the occurrences the cut had dropped.
+  it('hands the core the series as it was opened, its new rule and its new part', async () => {
+    // Somebody may have changed the series since: the core compares it.
     deviceInBerlin();
     onFile.series = SERIES;
-    await open(JULY);
+    const onClose = vi.fn();
+    await open(JULY, onClose);
     save();
-    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
-
-    const order = invokeMock.mock.calls
-      .map((call) => call[0])
-      .filter((command) => /^(settle|create|update)_event$/.test(command));
-    // What waits of the series arrives before either of them.
-    expect(order).toEqual(['settle_event', 'create_event', 'update_event']);
-    expect(calls('settle_event')[0][1]).toEqual({
-      id: 'ev-series',
-      calendarId: 'cal-work',
-      // Its new part is made from this copy: somebody may have changed it since.
-      opened: SERIES,
-    });
-    // Settled, it has another version: the cut says from which copy it was made.
-    expect(calls('update_event')[0][1]).toMatchObject({ before: SERIES });
-    expect(calls('delete_event')).toHaveLength(0);
+    const { opened, head_rule, tail, tells } = await asked();
+    expect(opened).toEqual(SERIES);
+    expect(head_rule).toMatch(/^FREQ=WEEKLY;BYDAY=MO;UNTIL=/);
+    expect(tail).toMatchObject({ calendar_id: 'cal-work', title: 'Teamrunde', start: JULY.start });
+    expect(tells).toBe(false);
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 
-  it('writes neither where something still waits of the series', async () => {
+  it('says why nothing was written, with Save live, where something still waits of the series', async () => {
     deviceInBerlin();
     onFile.series = SERIES;
-    onFile.settleFails = coreError(Facts.refused('earlier-change-waits', 'question', 'conflict'));
+    onFile.splitFails = coreError(Facts.refused('earlier-change-waits', 'question', 'conflict'));
     await open(JULY);
     save();
     await screen.findByText(/frühere Änderung|earlier change/i);
-    expect(calls('create_event')).toHaveLength(0);
-    expect(calls('update_event')).toHaveLength(0);
+    expect(screen.getByRole('button', { name: /^speichern$|^save$/i })).toBeTruthy();
   });
 
-  it('deletes the new series again when cutting the old one was refused', async () => {
-    // A conflict: nothing reached the provider, so the undo is exact.
+  it('says a refused cut as nothing changed, with Save live', async () => {
+    // The core has deleted the new series again.
     deviceInBerlin();
     onFile.series = SERIES;
-    onFile.truncateFails = { code: 'conflict', message: 'etag mismatch' };
+    onFile.split = () => ({ cut: 'taken_back', failure: Facts.plain('conflict', 'etag mismatch') });
     await open(JULY);
     save();
-    await screen.findByText(
+    const said = await screen.findByText(
       /anderswo geändert, seit du ihn geöffnet hast|changed elsewhere since you opened it/,
     );
-
-    expect(calls('delete_event')).toHaveLength(1);
-    expect(calls('delete_event')[0][1]).toEqual({
-      id: 'tail-1',
-      calendarId: 'cal-work',
-      // Told as the create was: nobody was invited, so nobody hears of it.
-      sendCancellations: false,
-    });
+    // Nobody was invited, so nobody heard of it.
+    expect(said.textContent).not.toMatch(/Absage|cancellation/);
+    expect(screen.getByRole('button', { name: /^speichern$|^save$/i })).toBeTruthy();
   });
 
   it('says, not asks, when cutting the old one would drop its occurrences (246, 247)', async () => {
     // Saying yes would create the new series a second time: the cut's
-    // refusal is the sentence, and the new series is taken back as for any
-    // refusal.
+    // refusal is the sentence.
     deviceInBerlin();
     onFile.series = SERIES;
-    onFile.truncateFails = coreError(
-      Facts.exceptionsWouldBeLost({ rewrite: 'zone', changed: 1, deleted: 0 }),
-    );
+    const loss = { rewrite: 'zone', changed: 1, deleted: 0 } as const;
+    onFile.split = () => ({ cut: 'taken_back', failure: Facts.exceptionsWouldBeLost(loss) });
     await open(JULY);
     save();
     await screen.findByText(/andere Zeitzone .* Es wurde nichts geändert/);
     expect(screen.queryByRole('dialog', { name: /vorkommen gehen verloren/i })).toBeNull();
-    expect(calls('delete_event')).toHaveLength(1);
-    expect(calls('create_event')).toHaveLength(1);
+    await asked();
   });
 
-  it('keeps both, counts the change written and says so on screen when the cut may have landed (144-146)', async () => {
-    // The answer was lost: the old series may already end at the cutoff, and
-    // deleting the new one would lose everything from there. The new series
-    // stands, so the save is done — and the editor stays with the doubt,
-    // focused and on screen, not as a failure a second save would repeat.
+  it('counts the change written and says so on screen when the cut may have landed (144-146)', async () => {
+    // The new series stands, so the save is done — and the editor stays with
+    // the doubt, focused and on screen, not as a failure a second save would
+    // repeat.
     deviceInBerlin();
     onFile.series = SERIES;
-    onFile.truncateFails = { code: 'network', message: 'connection reset' };
+    onFile.split = ({ tail }) => ({ cut: 'unsure', tail, failure: LOST });
     const onClose = vi.fn();
     await open(JULY, onClose);
     save();
@@ -672,12 +687,6 @@ describe('EventDialog → "this and all following" at a later occurrence', () =>
     // The reason in words, with the provider's text (Toni, 2026-12-16).
     expect(said.textContent).toMatch(/die Verbindung zum Anbieter ist gescheitert \(connection reset\)/);
     await waitFor(() => expect(document.activeElement).toBe(said));
-    expect(calls('delete_event')).toHaveLength(0);
-    // Written like any new series: its colour follows it (the private list,
-    // empty here, would too).
-    expect(calls('set_event_color').map((call) => (call[1] as { eventId: string }).eventId)).toContain(
-      'tail-1',
-    );
     // Nothing to save again, nor the plain "changed", nor an error.
     expect(screen.queryByRole('button', { name: /speichern|save/i })).toBeNull();
     expect(announced.some((line) => /bleiben unverändert|stay unchanged/.test(line))).toBe(false);
@@ -695,7 +704,10 @@ describe('EventDialog → "this and all following" at a later occurrence', () =>
     // said on screen, focused, and the editor goes on once it is closed.
     deviceInBerlin();
     onFile.series = SERIES;
-    onFile.truncateBack = ['2026-06-22T07:00:00Z'];
+    onFile.split = (written) => ({
+      ...written,
+      head: { ...written.head, deletions_not_restored: ['2026-06-22T07:00:00Z'] },
+    });
     const onClose = vi.fn();
     await open(JULY, onClose);
     save();
@@ -712,34 +724,21 @@ describe('EventDialog → "this and all following" at a later occurrence', () =>
     await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 
-  it('cuts the old series and says so where the last look at the new one was missed', async () => {
-    // The new series stands and its guests are invited: the split goes on, and
-    // the user is told to check it (Toni, 2026-12-22).
+  it('says so where the last look at the new series was missed', async () => {
+    // It stands and its guests are invited: the user is told to check it
+    // (Toni, 2026-12-22).
     deviceInBerlin();
     onFile.series = SERIES;
-    onFile.lastLook = coreError(Facts.busy());
+    onFile.split = (written) => ({ ...written, tail: unseen(written.tail) });
     const onClose = vi.fn();
     await open(JULY, onClose);
     save();
     const said = await screen.findByText(LOOK_MISSED);
     expect(said.textContent).toMatch(/Teamrunde/);
     await waitFor(() => expect(document.activeElement).toBe(said));
-    expect(calls('update_event')).toHaveLength(1);
-    expect(calls('delete_event')).toHaveLength(0);
     expect(onClose).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText(/^(Schließen|Close)$/, { selector: 'button.form__action' }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-  });
-
-  it('says a missed last look and an unsure cut in one notice', async () => {
-    deviceInBerlin();
-    onFile.series = SERIES;
-    onFile.lastLook = coreError(Facts.busy());
-    onFile.truncateFails = { code: 'network', message: 'connection reset' };
-    await open(JULY);
-    save();
-    const said = await screen.findByText(LOOK_MISSED);
-    expect(said.textContent).toMatch(/möglicherweise doppelt|may show twice/);
   });
 
   it('says so in place of "created" for a new appointment too', async () => {
@@ -779,7 +778,7 @@ describe('EventDialog → "this and all following" at a later occurrence', () =>
         ],
       },
     ];
-    onFile.truncateFails = { code: 'network', message: 'connection reset' };
+    onFile.split = ({ tail }) => ({ cut: 'unsure', tail, failure: LOST });
     const onClose = vi.fn();
     await open(JULY, onClose);
     fireEvent.change(screen.getByRole('combobox', { name: /^titel$|^title$/i }), {
@@ -800,25 +799,17 @@ describe('EventDialog → "this and all following" at a later occurrence', () =>
     expect(screen.queryByRole('button', { name: /speichern|save/i })).toBeNull();
   });
 
-  it('undoes the new series as it was sent, telling the attendees it invited (144)', async () => {
-    // Refused on a calendar that informs attendees: the new series' invitation
-    // went out, so its deletion has to be told too.
+  it('says a refused cut on a calendar that informs its guests: they heard of both (144, 212)', async () => {
     deviceInBerlin();
-    const meeting = { ...SERIES, calendar_id: 'cal-meet', attendees: ['a@example.org'] };
-    onFile.series = meeting;
-    onFile.truncateFails = { code: 'conflict', message: 'etag mismatch' };
+    onFile.series = { ...SERIES, calendar_id: 'cal-meet', attendees: ['a@example.org'] };
+    onFile.split = () => ({ cut: 'taken_back', failure: Facts.plain('conflict', 'etag mismatch') });
     await open({ ...JULY, calendar_id: 'cal-meet', attendees: ['a@example.org'] } as CalendarEvent);
     save();
-    await waitFor(() => expect(calls('delete_event')).toHaveLength(1));
-
-    const created = (calls('create_event')[0][1] as { request: { send_invitations: boolean } })
-      .request;
-    expect(created.send_invitations).toBe(true);
-    expect(calls('delete_event')[0][1]).toEqual({
-      id: 'tail-1',
-      calendarId: 'cal-meet',
-      sendCancellations: true,
-    });
+    const said = await screen.findByText(/auch die Absage bekommen|cancellation/);
+    expect(said.textContent).toMatch(/anderswo geändert|changed elsewhere/);
+    const { tail, tells } = await asked();
+    expect(tail.send_invitations).toBe(true);
+    expect(tells).toBe(true);
   });
 
   it('tells the old part’s guests it ends early when the new part goes to the file', async () => {
@@ -831,19 +822,9 @@ describe('EventDialog → "this and all following" at a later occurrence', () =>
       await screen.findByRole('radio', { name: /selbst verschicken|send the invitation myself/i }),
     );
     save();
-    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
-    const head = (
-      calls('update_event')[0][1] as {
-        event: { send_invitations?: boolean; invites_by_file?: boolean };
-      }
-    ).event;
-    expect(head.send_invitations).toBe(true);
-    expect(head.invites_by_file).toBe(false);
-    const tail = (
-      calls('create_event')[0][1] as {
-        request: { send_invitations?: boolean; invites_by_file?: boolean };
-      }
-    ).request;
+    const { opened, tells, tail } = await asked();
+    expect(tells).toBe(true);
+    expect(opened.invites_by_file ?? false).toBe(false);
     expect(tail.invites_by_file).toBe(true);
     expect(tail.send_invitations).toBe(false);
   });
@@ -853,13 +834,11 @@ describe('EventDialog → "this and all following" at a later occurrence', () =>
     // failed. A second save would write the new series once more: said.
     deviceInBerlin();
     onFile.series = SERIES;
-    onFile.truncateFails = { code: 'conflict', message: 'etag mismatch' };
-    onFile.deleteFails = { code: 'network', message: 'connection reset' };
+    onFile.split = () => ({ cut: 'twice', failure: Facts.plain('conflict', 'etag mismatch') });
     await open(JULY);
     save();
     const said = await screen.findByText(/möglicherweise doppelt|may now show twice/);
 
-    expect(calls('delete_event')).toHaveLength(1);
     expect(said.textContent).toMatch(/Teamrunde/);
     // The reason, and not the refusal's own "nothing was changed": something
     // was.
@@ -878,8 +857,7 @@ describe('EventDialog → "this and all following" at a later occurrence', () =>
   it('says that the guests may have an invitation of the new series that stayed', async () => {
     deviceInBerlin();
     onFile.series = { ...SERIES, calendar_id: 'cal-meet', attendees: ['a@example.org'] };
-    onFile.truncateFails = { code: 'conflict', message: 'etag mismatch' };
-    onFile.deleteFails = { code: 'network', message: 'connection reset' };
+    onFile.split = () => ({ cut: 'twice', failure: Facts.plain('conflict', 'etag mismatch') });
     await open({ ...JULY, calendar_id: 'cal-meet', attendees: ['a@example.org'] } as CalendarEvent);
     save();
     const said = await screen.findByText(/möglicherweise doppelt|may now show twice/);
@@ -891,7 +869,8 @@ describe('EventDialog → "this and all following" at a later occurrence', () =>
     // again: the old series runs on uncut, nothing here touches either.
     deviceInBerlin();
     onFile.series = SERIES;
-    onFile.createFails = coreError(Facts.createdMayStand('no-occurrence', { invited: true }));
+    const failure = Facts.createdMayStand('no-occurrence', { invited: true });
+    onFile.split = () => ({ cut: 'tail_unsure', failure });
     await open(JULY);
     save();
     const said = await screen.findByText(/neue Serie ließ sich weder|new series could neither/);
@@ -899,8 +878,7 @@ describe('EventDialog → "this and all following" at a later occurrence', () =>
     expect(said.textContent).toMatch(/Teamrunde/);
     // The invitees may have heard of it (228).
     expect(said.textContent).toMatch(/Eingeladenen eine Einladung|invitees may have received/);
-    expect(calls('update_event')).toHaveLength(0);
-    expect(calls('delete_event')).toHaveLength(0);
+    await asked();
     await waitFor(() => expect(document.activeElement).toBe(said));
     expect(screen.queryByRole('button', { name: /^speichern$|^save$/i })).toBeNull();
   });
@@ -908,22 +886,21 @@ describe('EventDialog → "this and all following" at a later occurrence', () =>
   it('says a new series taken back again as nothing changed, with Save live', async () => {
     deviceInBerlin();
     onFile.series = SERIES;
-    onFile.createFails = coreError(Facts.deletionsNotKept('no-occurrence'));
+    onFile.splitFails = coreError(Facts.deletionsNotKept('no-occurrence'));
     await open(JULY);
     save();
     await screen.findByText(/gelöschten oder geänderten Termine der neuen Serie nicht übernommen|did not take the new series/);
-    expect(calls('update_event')).toHaveLength(0);
     expect(screen.getByRole('button', { name: /^speichern$|^save$/i })).toBeTruthy();
   });
 
   it('does not close while it saves: Escape waits for the outcome', async () => {
     deviceInBerlin();
     onFile.series = SERIES;
-    onFile.createGate = new Promise<void>(() => {});
+    onFile.splitGate = new Promise<void>(() => {});
     const onClose = vi.fn();
     await open(JULY, onClose);
     save();
-    await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+    await asked();
     fireEvent.keyDown(screen.getByRole('combobox', { name: /kalender/i }), { key: 'Escape' });
     expect(onClose).not.toHaveBeenCalled();
   });
@@ -932,15 +909,16 @@ describe('EventDialog → "this and all following" at a later occurrence', () =>
     deviceInBerlin();
     onFile.series = SERIES;
     let release = () => {};
-    onFile.createGate = new Promise<void>((resolve) => {
+    onFile.splitGate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    await open(JULY);
+    const onClose = vi.fn();
+    await open(JULY, onClose);
     save();
-    await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+    await asked();
     expect(screen.queryByRole('dialog', { name: /Vorgang läuft|please wait/i })).toBeNull();
     release();
-    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 
   it('waits in a dialog while the new series is created in steps (227, 265)', async () => {
@@ -951,7 +929,7 @@ describe('EventDialog → "this and all following" at a later occurrence', () =>
       deletions_in_steps: true,
     };
     let release = () => {};
-    onFile.createGate = new Promise<void>((resolve) => {
+    onFile.splitGate = new Promise<void>((resolve) => {
       release = resolve;
     });
     await open(JULY);
@@ -967,7 +945,6 @@ describe('EventDialog → "this and all following" at a later occurrence', () =>
     await waitFor(() =>
       expect(screen.queryByRole('dialog', { name: /Vorgang läuft|please wait/i })).toBeNull(),
     );
-    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
   });
 
   it("moves the new series' exceptions to its new time", async () => {
@@ -977,11 +954,9 @@ describe('EventDialog → "this and all following" at a later occurrence', () =>
     await open(JULY);
     setStartTime('10:30');
     save();
-    await waitFor(() => expect(calls('create_event')).toHaveLength(1));
-
     // Read on the series' clock, as the field is (21a): the occurrence's day
     // at 10:30 in Berlin.
-    const tail = (calls('create_event')[0][1] as { request: CalendarEvent }).request;
+    const { tail } = await asked();
     expect(tail.start).toBe('2026-07-06T08:30:00.000Z');
     const moved = Date.parse(tail.start) - Date.parse(JULY.start);
     expect(moved).not.toBe(0);
@@ -1013,7 +988,6 @@ describe('EventDialog → deleted occurrences follow "this and all following" (1
       start: iso,
       end: new Date(Date.parse(iso) + 60 * 60 * 1000).toISOString(),
     }) as unknown as CalendarEvent;
-  const tailRequest = () => (calls('create_event')[0][1] as { request: CalendarEvent }).request;
 
   it('moves a deleted Monday to the Tuesday in its place when the date moves (152)', async () => {
     // Left on its Monday, the exception cancelled nothing: the new series
@@ -1026,8 +1000,8 @@ describe('EventDialog → deleted occurrences follow "this and all following" (1
       target: { value: dayOn('2026-07-06T07:00:00.000Z', 1) },
     });
     save();
-    await waitFor(() => expect(calls('create_event')).toHaveLength(1));
-    expect(tailRequest().recurrence?.exceptions).toEqual(['2026-07-14T07:00:00.000Z']);
+    const { tail } = await asked();
+    expect(tail.recurrence?.exceptions).toEqual(['2026-07-14T07:00:00.000Z']);
   });
 
   it('keeps an evening deletion on its day when the series becomes all-day', async () => {
@@ -1047,9 +1021,9 @@ describe('EventDialog → deleted occurrences follow "this and all following" (1
     await open(occurrenceOf(series, evening));
     fireEvent.click(screen.getByRole('checkbox', { name: /ganztägig|all day/i }));
     save();
-    await waitFor(() => expect(calls('create_event')).toHaveLength(1));
-    expect(tailRequest().all_day).toBe(true);
-    expect(tailRequest().recurrence?.exceptions).toEqual([new Date(2026, 6, 13).toISOString()]);
+    const { tail } = await asked();
+    expect(tail.all_day).toBe(true);
+    expect(tail.recurrence?.exceptions).toEqual([new Date(2026, 6, 13).toISOString()]);
   });
 
   it('drops a deletion on a week a fortnightly rule never meets (188)', async () => {
@@ -1060,14 +1034,13 @@ describe('EventDialog → deleted occurrences follow "this and all following" (1
     await open(JULY);
     fireEvent.click(screen.getByRole('button', { name: 'fortnightly ten' }));
     save();
-    await waitFor(() => expect(calls('create_event')).toHaveLength(1));
-    expect(tailRequest().recurrence?.rrule).toContain('INTERVAL=2');
-    expect(tailRequest().recurrence?.exceptions).toEqual([]);
+    const { tail } = await asked();
+    expect(tail.recurrence?.rrule).toContain('INTERVAL=2');
+    expect(tail.recurrence?.exceptions).toEqual([]);
   });
 });
 
 describe('EventDialog → the rule moves with "this and all following" (189, 192-197)', () => {
-  const tailRequest = () => (calls('create_event')[0][1] as { request: CalendarEvent }).request;
   const ruleShown = () => screen.getByRole('status', { name: 'rule shown' }).textContent;
   const setStartDate = (value: string) =>
     fireEvent.change(screen.getByLabelText(/^beginnt am$|^start date$|^startdatum$/i), {
@@ -1083,10 +1056,10 @@ describe('EventDialog → the rule moves with "this and all following" (189, 192
     // In the field before anything is saved (197).
     expect(ruleShown()).toBe('FREQ=WEEKLY;BYDAY=TU');
     save();
-    await waitFor(() => expect(calls('create_event')).toHaveLength(1));
-    expect(tailRequest().recurrence?.rrule).toBe('FREQ=WEEKLY;BYDAY=TU');
+    const { tail } = await asked();
+    expect(tail.recurrence?.rrule).toBe('FREQ=WEEKLY;BYDAY=TU');
     // The deleted 13 July is the deleted 14 July.
-    expect(tailRequest().recurrence?.exceptions).toEqual(['2026-07-14T07:00:00.000Z']);
+    expect(tail.recurrence?.exceptions).toEqual(['2026-07-14T07:00:00.000Z']);
   });
 
   it('says a rule that cannot move with the date, and writes nothing (193)', async () => {
@@ -1122,8 +1095,7 @@ describe('EventDialog → the rule moves with "this and all following" (189, 192
         /lässt sich ab hier nicht auf das neue Datum oder die neue Uhrzeit verschieben|cannot move to the new date or time from here on/,
       ),
     ).toBeTruthy();
-    expect(calls('create_event')).toHaveLength(0);
-    expect(calls('update_event')).toHaveLength(0);
+    expect(writes()).toEqual([]);
   });
 
   it('writes the rule the user set after moving the date as it is', async () => {
@@ -1134,10 +1106,10 @@ describe('EventDialog → the rule moves with "this and all following" (189, 192
     fireEvent.click(screen.getByRole('button', { name: 'weekly' }));
     expect(ruleShown()).toBe('FREQ=WEEKLY');
     save();
-    await waitFor(() => expect(calls('create_event')).toHaveLength(1));
-    expect(tailRequest().recurrence?.rrule).toBe('FREQ=WEEKLY');
+    const { tail } = await asked();
+    expect(tail.recurrence?.rrule).toBe('FREQ=WEEKLY');
     // Weekly from a Tuesday is the moved series, so the same deletion (196).
-    expect(tailRequest().recurrence?.exceptions).toEqual(['2026-07-14T07:00:00.000Z']);
+    expect(tail.recurrence?.exceptions).toEqual(['2026-07-14T07:00:00.000Z']);
   });
 
   it('keeps the days when only the title changes (192)', async () => {
@@ -1149,8 +1121,8 @@ describe('EventDialog → the rule moves with "this and all following" (189, 192
     });
     expect(ruleShown()).toBe('FREQ=WEEKLY;BYDAY=MO');
     save();
-    await waitFor(() => expect(calls('create_event')).toHaveLength(1));
-    expect(tailRequest().recurrence?.rrule).toBe('FREQ=WEEKLY;BYDAY=MO');
+    const { tail } = await asked();
+    expect(tail.recurrence?.rrule).toBe('FREQ=WEEKLY;BYDAY=MO');
   });
 });
 
@@ -1176,9 +1148,6 @@ describe('EventDialog → the zones "this and all following" writes are the core
       start: iso,
       end: new Date(Date.parse(iso) + Date.parse(series.end) - Date.parse(series.start)).toISOString(),
     }) as unknown as CalendarEvent;
-  const tail = () =>
-    (calls('create_event')[0][1] as { request: CalendarEvent }).request;
-  const head = () => (calls('update_event')[0][1] as { event: CalendarEvent }).event;
   /** All-day off, and the start at 09:00 on the fields' clock. */
   const timesAtNine = () => {
     fireEvent.click(screen.getByRole('checkbox', { name: /ganztägig|all day/i }));
@@ -1196,15 +1165,14 @@ describe('EventDialog → the zones "this and all following" writes are the core
     fireEvent.click(screen.getByRole('button', { name: 'never' }));
     timesAtNine();
     save();
-    await waitFor(() => expect(calls('create_event')).toHaveLength(1));
-    expect(tail().recurrence ?? null).toBeNull();
-    expect(tail().all_day).toBe(false);
-    expect(tail().tzid).toBe('Europe/Berlin');
-    expect(tail().end_tzid).toBe('Europe/Berlin');
+    const { opened, head_rule, tail } = await asked();
+    expect(tail.recurrence ?? null).toBeNull();
+    expect(tail.all_day).toBe(false);
+    expect(tail.tzid).toBe('Europe/Berlin');
+    expect(tail.end_tzid).toBe('Europe/Berlin');
     // The head stays the series it was.
-    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
-    expect(head().tzid ?? null).toBeNull();
-    expect(head().recurrence?.rrule).toMatch(/UNTIL=/);
+    expect(opened.tzid ?? null).toBeNull();
+    expect(head_rule).toMatch(/UNTIL=/);
   });
 
   it('gives a tail with its repeat that gets times the same zone', async () => {
@@ -1213,10 +1181,10 @@ describe('EventDialog → the zones "this and all following" writes are the core
     await open(occurrenceOf(DAYS, new Date(2026, 6, 6).toISOString()));
     timesAtNine();
     save();
-    await waitFor(() => expect(calls('create_event')).toHaveLength(1));
-    expect(tail().recurrence?.rrule).toMatch(/^FREQ=WEEKLY/);
-    expect(tail().tzid).toBe('Europe/Berlin');
-    expect(tail().end_tzid).toBe('Europe/Berlin');
+    const { tail } = await asked();
+    expect(tail.recurrence?.rrule).toMatch(/^FREQ=WEEKLY/);
+    expect(tail.tzid).toBe('Europe/Berlin');
+    expect(tail.end_tzid).toBe('Europe/Berlin');
   });
 
   it("keeps the series' own end zone in the tail and the head (E7)", async () => {
@@ -1225,12 +1193,11 @@ describe('EventDialog → the zones "this and all following" writes are the core
     await open(occurrenceOf(FLIGHT, '2026-07-06T07:00:00.000Z'));
     retitle();
     save();
-    await waitFor(() => expect(calls('create_event')).toHaveLength(1));
-    expect(tail().tzid).toBe('Europe/Berlin');
-    expect(tail().end_tzid).toBe('America/New_York');
-    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
-    expect(head().tzid).toBe('Europe/Berlin');
-    expect(head().end_tzid).toBe('America/New_York');
+    const { opened, tail } = await asked();
+    expect(tail.tzid).toBe('Europe/Berlin');
+    expect(tail.end_tzid).toBe('America/New_York');
+    expect(opened.tzid).toBe('Europe/Berlin');
+    expect(opened.end_tzid).toBe('America/New_York');
   });
 
   it('writes the tail without a zone where its calendar keeps none, as the core says', async () => {
@@ -1241,9 +1208,9 @@ describe('EventDialog → the zones "this and all following" writes are the core
     await open(occurrenceOf(FLIGHT, '2026-07-06T07:00:00.000Z'));
     retitle();
     save();
-    await waitFor(() => expect(calls('create_event')).toHaveLength(1));
-    expect(tail().tzid ?? null).toBeNull();
-    expect(tail().end_tzid ?? null).toBeNull();
+    const { tail } = await asked();
+    expect(tail.tzid ?? null).toBeNull();
+    expect(tail.end_tzid ?? null).toBeNull();
   });
 
   it('writes no zone for a tail made all-day', async () => {
@@ -1252,10 +1219,10 @@ describe('EventDialog → the zones "this and all following" writes are the core
     await open(occurrenceOf(FLIGHT, '2026-07-06T07:00:00.000Z'));
     fireEvent.click(screen.getByRole('checkbox', { name: /ganztägig|all day/i }));
     save();
-    await waitFor(() => expect(calls('create_event')).toHaveLength(1));
-    expect(tail().all_day).toBe(true);
-    expect(tail().tzid ?? null).toBeNull();
-    expect(tail().end_tzid ?? null).toBeNull();
+    const { tail } = await asked();
+    expect(tail.all_day).toBe(true);
+    expect(tail.tzid ?? null).toBeNull();
+    expect(tail.end_tzid ?? null).toBeNull();
   });
 
   it('keeps both zones for a tail whose repeat is cleared while it stays timed (F2)', async () => {
@@ -1264,10 +1231,10 @@ describe('EventDialog → the zones "this and all following" writes are the core
     await open(occurrenceOf(FLIGHT, '2026-07-06T07:00:00.000Z'));
     fireEvent.click(screen.getByRole('button', { name: 'never' }));
     save();
-    await waitFor(() => expect(calls('create_event')).toHaveLength(1));
-    expect(tail().recurrence ?? null).toBeNull();
-    expect(tail().tzid).toBe('Europe/Berlin');
-    expect(tail().end_tzid).toBe('America/New_York');
+    const { tail } = await asked();
+    expect(tail.recurrence ?? null).toBeNull();
+    expect(tail.tzid).toBe('Europe/Berlin');
+    expect(tail.end_tzid).toBe('America/New_York');
   });
 
   it("gives the series itself this device's zone at its first occurrence, without repeat and given times (E1)", async () => {
@@ -1277,12 +1244,12 @@ describe('EventDialog → the zones "this and all following" writes are the core
     fireEvent.click(screen.getByRole('button', { name: 'never' }));
     timesAtNine();
     save();
-    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
-    expect(calls('create_event')).toHaveLength(0);
-    expect(head().id).toBe('ev-series');
-    expect(head().recurrence ?? null).toBeNull();
-    expect(head().all_day).toBe(false);
-    expect(head().tzid).toBe('Europe/Berlin');
-    expect(head().end_tzid).toBe('Europe/Berlin');
+    await waitFor(() => expect(writes()).toEqual(['update_event']));
+    const whole = (calls('update_event')[0][1] as { event: CalendarEvent }).event;
+    expect(whole.id).toBe('ev-series');
+    expect(whole.recurrence ?? null).toBeNull();
+    expect(whole.all_day).toBe(false);
+    expect(whole.tzid).toBe('Europe/Berlin');
+    expect(whole.end_tzid).toBe('Europe/Berlin');
   });
 });

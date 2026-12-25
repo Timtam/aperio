@@ -20,6 +20,7 @@ import {
 
 import type { Calendar, CalendarEvent } from '../api/types';
 import { Facts, coreError } from '../testing/coreErrors';
+import { splitAsked, splitDone } from '../testing/seriesSplit';
 
 /**
  * Choosing an event's zones in the desktop editor (DESIGN-event-time-zone.md,
@@ -80,6 +81,9 @@ const { invokeMock, onFile, answers, announced, announce, openEventGroupCarry } 
     if (command === 'create_event') {
       const request = (payload as { request: Record<string, unknown> }).request;
       return Promise.resolve({ ...request, id: 'created-1', ...(onFile.createdOver ?? {}) });
+    }
+    if (command === 'split_series') {
+      return Promise.resolve(splitDone(payload, 'created-1'));
     }
     if (command === 'detach_occurrence') {
       const { event } = (payload as { detach: { event: Record<string, unknown> } }).detach;
@@ -195,6 +199,9 @@ function deviceInBerlin() {
 }
 
 const calls = (command: string) => invokeMock.mock.calls.filter((call) => call[0] === command);
+/** The split asked for, and the new part of the series in it. */
+const split = () => splitAsked(calls('split_series')[0][1]);
+const splitTail = () => split().tail;
 const updatesSent = () =>
   calls('update_event').map((call) => (call[1] as { event: CalendarEvent }).event);
 
@@ -2059,11 +2066,9 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       await scope(TAIL);
       expect(fiveDays()).toEqual([false, true, false, true, true]);
       save();
-      await waitFor(() => expect(calls('create_event')).toHaveLength(1));
-      const request = (calls('create_event')[0][1] as {
-        request: { recurrence: { rrule: string } };
-      }).request;
-      expect(request.recurrence.rrule).toMatch(/BYDAY=MO,TH,FR(;|$)/);
+      await waitFor(() => expect(calls('split_series')).toHaveLength(1));
+      const request = splitTail();
+      expect(request.recurrence?.rrule).toMatch(/BYDAY=MO,TH,FR(;|$)/);
     });
 
     it('keeps the days of a rule set at "Diesen und alle folgenden" for the whole series, and writes them', async () => {
@@ -2117,11 +2122,9 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       await scope(TAIL);
       expect(sevenDays()).toEqual([false, false, true, false, false, true, false]);
       save();
-      await waitFor(() => expect(calls('create_event')).toHaveLength(1));
-      const request = (calls('create_event')[0][1] as {
-        request: { recurrence: { rrule: string } };
-      }).request;
-      expect(request.recurrence.rrule).toMatch(/BYDAY=TU,FR(;|$)/);
+      await waitFor(() => expect(calls('split_series')).toHaveLength(1));
+      const request = splitTail();
+      expect(request.recurrence?.rrule).toMatch(/BYDAY=TU,FR(;|$)/);
     });
 
     it('says once that a rule changed elsewhere does not apply under "Nur diesen Termin", and keeps it for the way back (H17)', async () => {
@@ -2150,12 +2153,10 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       expect(announced).toEqual([]);
       expect(sevenDays()).toEqual([false, false, false, true, true, false, true]);
       save();
-      await waitFor(() => expect(calls('create_event')).toHaveLength(1));
-      const request = (calls('create_event')[0][1] as {
-        request: { recurrence: { rrule: string } };
-      }).request;
+      await waitFor(() => expect(calls('split_series')).toHaveLength(1));
+      const request = splitTail();
       // The days in the order they were ticked, each a day later.
-      expect(request.recurrence.rrule).toMatch(/BYDAY=WE,SA,TH(;|$)/);
+      expect(request.recurrence?.rrule).toMatch(/BYDAY=WE,SA,TH(;|$)/);
     });
 
     it('says the rule changed elsewhere does not apply also where the start is half typed (H17)', async () => {
@@ -2263,12 +2264,10 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       });
       await settle();
       save();
-      await waitFor(() => expect(calls('create_event')).toHaveLength(1));
-      const request = (calls('create_event')[0][1] as {
-        request: { recurrence: { rrule: string } };
-      }).request;
-      expect(request.recurrence.rrule).toMatch(/(^|;)INTERVAL=2(;|$)/);
-      expect(request.recurrence.rrule).toMatch(/(^|;)BYMONTHDAY=3(;|$)/);
+      await waitFor(() => expect(calls('split_series')).toHaveLength(1));
+      const request = splitTail();
+      expect(request.recurrence?.rrule).toMatch(/(^|;)INTERVAL=2(;|$)/);
+      expect(request.recurrence?.rrule).toMatch(/(^|;)BYMONTHDAY=3(;|$)/);
     });
 
     it('names a month day the rule leaves to its start on the series\' clock, not the occurrence\'s', async () => {
@@ -2293,12 +2292,10 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       });
       await settle();
       save();
-      await waitFor(() => expect(calls('create_event')).toHaveLength(1));
-      const request = (calls('create_event')[0][1] as {
-        request: { recurrence: { rrule: string } };
-      }).request;
-      expect(request.recurrence.rrule).toMatch(/(^|;)INTERVAL=2(;|$)/);
-      expect(request.recurrence.rrule).toMatch(/(^|;)BYMONTHDAY=2(;|$)/);
+      await waitFor(() => expect(calls('split_series')).toHaveLength(1));
+      const request = splitTail();
+      expect(request.recurrence?.rrule).toMatch(/(^|;)INTERVAL=2(;|$)/);
+      expect(request.recurrence?.rrule).toMatch(/(^|;)BYMONTHDAY=2(;|$)/);
     });
 
     it('shows no repeat under "Nur diesen Termin" for an occurrence its calendar changed (H18)', async () => {
@@ -2462,11 +2459,9 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       fireEvent.change(input(/^startzeit$/i), { target: { value: '21:00' } });
       await settle();
       save();
-      await waitFor(() => expect(calls('create_event')).toHaveLength(1));
-      const request = (calls('create_event')[0][1] as {
-        request: { recurrence: { rrule: string } };
-      }).request;
-      expect(request.recurrence.rrule).toMatch(/(^|;)BYMONTHDAY=10(;|$)/);
+      await waitFor(() => expect(calls('split_series')).toHaveLength(1));
+      const request = splitTail();
+      expect(request.recurrence?.rrule).toMatch(/(^|;)BYMONTHDAY=10(;|$)/);
     });
 
     it('reads a month day for the whole series at its start while the end time is half typed', async () => {
@@ -2559,9 +2554,9 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       await scope(TAIL);
       expect(input(/^startzeit$/i).value).toBe('14:00');
       save();
-      await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+      await waitFor(() => expect(calls('split_series')).toHaveLength(1));
       expect(screen.queryByRole('alert')).toBeNull();
-      expect((calls('create_event')[0][1] as { request: CalendarEvent }).request.tzid).toBe('Europe/Berlin');
+      expect(splitTail().tzid).toBe('Europe/Berlin');
     });
 
     it('says the times back on the clock the rule brought back puts them on (H11, H12, K8)', async () => {
@@ -2641,10 +2636,10 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
         await new Promise((resolve) => setTimeout(resolve, 200));
       });
       expect(calls('update_event')).toHaveLength(0);
-      expect(calls('create_event')).toHaveLength(0);
+      expect(calls('split_series')).toHaveLength(0);
       // Saved again, under the scope chosen.
       save();
-      await waitFor(() => expect(calls('update_event').length + calls('create_event').length).toBeGreaterThan(0));
+      await waitFor(() => expect(calls('update_event').length + calls('split_series').length).toBeGreaterThan(0));
     });
 
     it('cancels a list of zones waiting for the series where the scope switches', async () => {
@@ -2710,7 +2705,7 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       await waitFor(() => expect(calls('get_event_by_id').length).toBeGreaterThan(0));
       await settle();
     }
-    const created = () => (calls('create_event')[0][1] as { request: CalendarEvent }).request;
+    const created = splitTail;
     const AS_NOW = /wo die termine jetzt liegen$/i;
 
     it("asks about the tail's first occurrence, and writes the tail as a new series on the clock picked", async () => {
@@ -2732,7 +2727,7 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       await settle();
       expect([weekday('Mo'), weekday('Di'), weekday('Do'), weekday('Fr')]).toEqual([false, true, false, true]);
       save();
-      await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+      await waitFor(() => expect(calls('split_series')).toHaveLength(1));
       const tail = created();
       expect(tail.start).toBe(MO_TH_DECEMBER);
       expect(tail.tzid).toBe('Asia/Tokyo');
@@ -2740,11 +2735,9 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       expect(tail.recurrence?.rrule).toMatch(/BYDAY=TU,FR(;|$)/);
       expect(tail.recurrence?.exceptions.map((at) => Date.parse(at))).toEqual([Date.parse('2026-12-14T20:00:00.000Z')]);
       // The head keeps its clock and its days, and ends before the cut.
-      await waitFor(() => expect(updatesSent()).toHaveLength(1));
-      const head = updatesSent()[0];
-      expect(head.tzid).toBe('Europe/Berlin');
-      expect(head.recurrence?.rrule).toMatch(/BYDAY=MO,TH/);
-      expect(head.recurrence?.rrule).toMatch(/UNTIL=202612/);
+      expect(split().opened.tzid).toBe('Europe/Berlin');
+      expect(split().head_rule).toMatch(/BYDAY=MO,TH/);
+      expect(split().head_rule).toMatch(/UNTIL=202612/);
     });
 
     it('writes a tail the rule moves before the cut from where the answer puts it, the head ending at the cut (K8)', async () => {
@@ -2760,7 +2753,7 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       fireEvent.click(within(dialog).getByRole('button', { name: /wie die regel sagt/i }));
       await settle();
       save();
-      await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+      await waitFor(() => expect(calls('split_series')).toHaveLength(1));
       const tail = created();
       // Mondays and Thursdays at 05:00 in Tokyo: the first one Monday 7
       // December, Sunday evening in Berlin.
@@ -2769,8 +2762,7 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       expect(tail.recurrence?.rrule).toMatch(/BYDAY=MO,TH(;|$)/);
       // Monday 14 December, 05:00 in Tokyo.
       expect(tail.recurrence?.exceptions.map((at) => Date.parse(at))).toEqual([Date.parse('2026-12-13T20:00:00.000Z')]);
-      await waitFor(() => expect(updatesSent()).toHaveLength(1));
-      expect(updatesSent()[0].recurrence?.rrule).toMatch(/UNTIL=202612/);
+      expect(split().head_rule).toMatch(/UNTIL=202612/);
     });
 
     it('counts a tail of a series with a number of occurrences from the cut, once (K8)', async () => {
@@ -2786,7 +2778,7 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       fireEvent.click(within(dialog).getByRole('button', { name: AS_NOW }));
       await settle();
       save();
-      await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+      await waitFor(() => expect(calls('split_series')).toHaveLength(1));
       const tail = created();
       expect(tail.recurrence?.rrule).toMatch(/BYDAY=TU,FR(;|$)/);
       expect(tail.recurrence?.rrule).toMatch(/COUNT=10(;|$)/);
@@ -2825,7 +2817,7 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
         fireEvent.click(within(dialog).getByRole('button', { name: AS_NOW }));
         await settle();
         save();
-        await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+        await waitFor(() => expect(calls('split_series')).toHaveLength(1));
         const tail = created();
         expect(tail.start).toBe(MO_TH_DECEMBER);
         expect(tail.tzid).toBe('Asia/Tokyo');
@@ -2833,10 +2825,8 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
         // Only the real deletion goes along: the place the row stands in for
         // is the tail's own first occurrence, never deleted with it.
         expect(tail.recurrence?.exceptions.map((at) => Date.parse(at))).toEqual([Date.parse('2026-12-14T20:00:00.000Z')]);
-        // The head ends before the cut, and the row goes with the cut.
-        await waitFor(() => expect(updatesSent()).toHaveLength(1));
-        expect(updatesSent()[0].recurrence?.rrule).toMatch(/UNTIL=20261207T195959Z/);
-        expect(updatesSent()[0]).toMatchObject({ truncate_tail_overrides: true });
+        // The head ends before the cut.
+        expect(split().head_rule).toMatch(/UNTIL=20261207T195959Z/);
       },
     );
 
@@ -3037,7 +3027,7 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       await settle();
       save();
       await waitFor(() => expect(updatesSent()).toHaveLength(1));
-      expect(calls('create_event')).toHaveLength(0);
+      expect(calls('split_series')).toHaveLength(0);
       const sent = updatesSent()[0];
       const answer = changed(toTokyo(DELETED).asRule);
       expect(sent.id).toBe(DELETED.id);
@@ -3083,9 +3073,9 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       save();
       const dialog = await screen.findByRole('dialog', { name: 'Welcher Wochentag soll gelten?' });
       expect(dialog.textContent).toMatch(/fällt der Beginn auf Dienstag, 8\. Dezember, 05:00/);
-      expect(calls('create_event')).toHaveLength(0);
+      expect(calls('split_series')).toHaveLength(0);
       fireEvent.click(within(dialog).getByRole('button', { name: AS_NOW }));
-      await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+      await waitFor(() => expect(calls('split_series')).toHaveLength(1));
       expect(created().tzid).toBe('Asia/Tokyo');
       expect(created().recurrence?.rrule).toMatch(/BYDAY=TU,FR(;|$)/);
     });
@@ -3145,7 +3135,7 @@ describe.each([
     save();
     await settle();
     expect(calls('update_event')).toHaveLength(0);
-    expect(calls('create_event')).toHaveLength(0);
+    expect(calls('split_series')).toHaveLength(0);
     await release();
     if (scope === 'series') {
       await waitFor(() => expect(calls('update_event')).toHaveLength(1));
@@ -3153,10 +3143,8 @@ describe.each([
       expect(updatesSent()[0].end_tzid).toBe('Europe/Berlin');
       expect(updatesSent()[0].start).toBe(SERIES.start);
     } else {
-      await waitFor(() => expect(calls('create_event')).toHaveLength(1));
-      const request = (calls('create_event')[0][1] as {
-        request: { tzid?: string | null; end_tzid?: string | null };
-      }).request;
+      await waitFor(() => expect(calls('split_series')).toHaveLength(1));
+      const request = splitTail();
       expect(request.tzid).toBe('Europe/Berlin');
       expect(request.end_tzid).toBe('Europe/Berlin');
     }
@@ -3174,7 +3162,7 @@ describe.each([
       await new Promise((resolve) => setTimeout(resolve, 200));
     });
     expect(calls('update_event')).toHaveLength(0);
-    expect(calls('create_event')).toHaveLength(0);
+    expect(calls('split_series')).toHaveLength(0);
   });
 
   it('saves once where Save is pressed twice while the series loads', async () => {
@@ -3187,7 +3175,7 @@ describe.each([
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 200));
     });
-    expect(calls(scope === 'series' ? 'update_event' : 'create_event')).toHaveLength(1);
+    expect(calls(scope === 'series' ? 'update_event' : 'split_series')).toHaveLength(1);
   });
 
   it('says why, once, and writes nothing where a waiting save finds no series', async () => {
@@ -3202,7 +3190,7 @@ describe.each([
     // The alert says it; the load's own announcement does not say it again.
     expect(announced.filter((said) => /konnte nicht geladen werden/.test(said))).toEqual([]);
     expect(calls('update_event')).toHaveLength(0);
-    expect(calls('create_event')).toHaveLength(0);
+    expect(calls('split_series')).toHaveLength(0);
   });
 
   it('says why and writes nothing where a waiting save finds the series no longer repeating', async () => {
@@ -3213,7 +3201,7 @@ describe.each([
     await release();
     expect((await screen.findByRole('alert')).textContent).toMatch(/wiederholt sich nicht mehr/);
     expect(calls('update_event')).toHaveLength(0);
-    expect(calls('create_event')).toHaveLength(0);
+    expect(calls('split_series')).toHaveLength(0);
   });
 
   if (scope === 'series') {

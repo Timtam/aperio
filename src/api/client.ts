@@ -20,6 +20,8 @@ import {
   type ReplyOutcome,
   type SeriesRows,
   type SeriesRowsRequest,
+  type SeriesSplit,
+  type SeriesSplitOutcome,
   type WholeSeries,
   type TapData,
   type TaskSave,
@@ -370,20 +372,6 @@ export const respondToEvent = (
 export const getTaskById = (id: string) =>
   invoke<Task | null>('get_task_by_id', { id });
 
-/** What waits of the event or series `id` arrives now. Asked before the first of
- *  several writes that are made from it as it is shown and build on one another:
- *  its new part is created, then it is cut; one occurrence becomes an event of its
- *  own, then leaves it. It fails, and none of them is to be made, where something
- *  still waits or the event is another one by then. `opened` is the series as the
- *  user opened it, where its parts are made from that: it stays, even where it was to
- *  be deleted, and its provider is asked whether somebody changed it since. Without,
- *  one occurrence only leaves it. */
-export const settleEvent = (
-  id: string,
-  calendarId: string,
-  opened: CalendarEvent | null = null,
-) => invoke<void>('settle_event', { id, calendarId, opened });
-
 /** Append `occurrence` to a recurring event's EXDATE list. Used when
  *  the user deletes or overrides a single occurrence — the master row
  *  stays intact and the expansion engine simply skips that date.
@@ -415,6 +403,16 @@ export const addEventExdate = async (
  *  and its slot with it. */
 export const detachOccurrence = (detach: DetachOccurrence) =>
   invoke<CalendarEvent>('detach_occurrence', { detach });
+
+/** "This and all following": the new series is created, then the old one ends ahead of it.
+ *  Resolves also where that failed halfway (`splitSaid`); it rejects where nothing was
+ *  written. */
+export const splitSeries = async (split: SeriesSplit): Promise<SeriesSplitOutcome> => {
+  const outcome = await invoke<SeriesSplitOutcome>('split_series', { split });
+  // The cut may give the old series a new id, as any save of it.
+  if (outcome.cut === 'done') noteSavedEvent(split.opened, outcome.head);
+  return outcome;
+};
 
 // ── Task lists & tasks ─────────────────────────────────────────────────────
 
