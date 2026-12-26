@@ -474,21 +474,20 @@ Siri ebenso. Ganztägige Termine haben keine. Manche Kalender behalten weniger:
   **Verschieben oder kopieren** nennt dann die Zeitzone und bleibt offen: Wähle
   einen anderen Kalender oder ändere die Zeitzone im Termin. Ziehst du den
   Termin in der Seitenleiste auf einen solchen Kalender, bleibt er, wo er
-  ist, und dein Screenreader hört denselben Satz. Ein Duplikat (`Strg+D`)
-  bleibt im eigenen Kalender; dort hilft nur eine andere Zeitzone im Termin.
-  Die Importliste wählt einen Termin ab, dessen Zeitzone der Kalender nicht
+  ist, und dein Screenreader hört denselben Satz. Ein Duplikat bleibt im
+  eigenen Kalender; dort hilft nur eine andere Zeitzone im Termin. Die
+  Importliste wählt einen Termin ab, dessen Zeitzone der Kalender nicht
   speichern kann, und sagt, warum; wähle einen anderen Kalender, oder öffne
   ihn über **Bearbeiten …** und ändere dort die Zeitzone. Eine Einladung, die
   der Kalender als fremde behält, behält im Editor ihre Zeitzone; bei ihr
-  hilft nur ein anderer Kalender. Ein Kalender, der gar keine
-  Zeitzonen speichert, nimmt einen Termin mit Uhrzeit ohne Zeitzone. Eine
-  Zeitzone, die der Kalender doch nicht speichern kann, lässt Aperio bei
-  einem Termin, der keine Serie ist, trotzdem weg, und das Protokoll nennt
-  sie: wenn du ihn auf einem Exchange-Server anlegst, dorthin importierst,
-  kopierst oder verschiebst, der eine Zeitzone nicht kennt, die Exchange
-  sonst speichern kann. Stellst
-  du einen Termin, der schon dort ist, auf eine solche Zeitzone, behält er
-  seine alte.
+  hilft nur ein anderer Kalender. Ein Kalender, der gar keine Zeitzonen
+  speichert, nimmt einen Termin mit Uhrzeit ohne Zeitzone. Eine Zeitzone, die
+  der Kalender doch nicht speichern kann, lässt Aperio bei einem Termin, der
+  keine Serie ist, trotzdem weg, und das Protokoll nennt sie: wenn du ihn auf
+  einem Exchange-Server anlegst, dorthin importierst, kopierst oder
+  verschiebst, der eine Zeitzone nicht kennt, die Exchange sonst speichern
+  kann. Stellst du einen Termin, der schon dort ist, auf eine solche Zeitzone,
+  behält er seine alte.
 
 Die Kalenderansichten, Erinnerungen und das Widget zeigen weiter jeden Termin
 auf der Uhr deines Geräts. Direkt nach dem Update kann ein Termin, den du
@@ -521,9 +520,9 @@ Zeitzone in der anderen App ein, behält Aperio sie.
 ## Nach dem Verschieben, Kopieren oder Duplizieren einer Serie ist ein Termin wieder da
 
 Verschiebst du eine ganze Serie in einen anderen Kalender, kopierst sie,
-duplizierst sie mit `Strg+D` oder wählst im Editor einen anderen Kalender für
-sie, schreibt Aperio sie dort als neue Serie. Sie nimmt die gelöschten Termine
-der alten Serie mit:
+duplizierst sie oder wählst im Editor einen anderen Kalender für sie, schreibt
+Aperio sie dort als neue Serie. Sie nimmt die gelöschten Termine der alten
+Serie mit:
 
 - Ein einzeln geänderter Termin, etwa in Outlook, kommt nach iCloud, in andere
   CalDAV-Kalender, nach Exchange und nach Google unverändert mit, außer du

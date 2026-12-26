@@ -1,27 +1,22 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import {
-  eventMoveQuestion,
-  type PreparedAnew,
-  shownInNotice,
-} from '@aperio/shared';
+import { duplicateAnew, duplicateFailedSentence, type DuplicateQuestion } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import type { CalendarEvent } from '../api/types';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useDialogState } from '../state/dialogStateContext';
-import { prepareWrite } from '../state/moveActions';
+import { moveOrCopyEvent, prepareWrite } from '../state/moveActions';
 import { withWaiting } from '../state/waitingWords';
 import { ConfirmDialog } from './ConfirmDialog';
-import { duplicatedSentence, duplicateEvent, duplicateFailedSentence } from './duplicateActions';
 
 /**
  * Ctrl+D on an appointment, for a view of the calendar: `duplicate` writes the
  * copy and says how it went, and asks first where the copy loses something of
  * the original — its changed occurrences, that it is cancelled (Toni,
  * 2026-12-22). `duplicateDialog` is that question and goes into the view's
- * JSX.
+ * JSX. The flow is `duplicateAnew`, which the phone runs too.
  */
 export function useDuplicateEvent(): {
   duplicate: (event: CalendarEvent) => void;
@@ -32,12 +27,8 @@ export function useDuplicateEvent(): {
   const { calendars } = useCalendarStore();
   const { invalidateData, readWait, stepWriteWait } = useDialogState();
   const [asked, setAsked] = useState<{
-    event: CalendarEvent;
-    /** What was asked about is what is written. */
-    prepared: PreparedAnew<CalendarEvent>;
-    title: string;
-    message: string;
-    confirm: string;
+    question: DuplicateQuestion;
+    answer: (yes: boolean) => void;
   } | null>(null);
   // One at a time: a second Ctrl+D while the first still reads or writes would
   // write the series twice.
@@ -50,85 +41,51 @@ export function useDuplicateEvent(): {
     };
   }, []);
 
-  const run = useCallback(
-    async (event: CalendarEvent, counted: PreparedAnew<CalendarEvent> | null) => {
+  const duplicate = useCallback(
+    (event: CalendarEvent) => {
       if (running.current) return;
       running.current = true;
       const calendar = calendars.find((c) => c.id === event.calendar_id);
       const failure = (err: unknown) => duplicateFailedSentence(err, event.title, t);
-      try {
-        const prepared =
-          counted ??
-          (await readWait(failure)(() =>
-            prepareWrite(event, { mode: 'duplicate', source: calendar, target: calendar }),
-          ));
-        const ask =
-          counted === null &&
-          eventMoveQuestion(
-            {
-              target: calendar,
-              source: calendar,
-              prepared,
-              mode: 'duplicate',
-              invitation: null,
-            },
-            t,
-          );
-        if (ask) {
-          // The view may be left by now, and nothing can ask there any more:
-          // said, so the key press is never dropped in silence.
-          if (shown.current) setAsked({ event, prepared, ...ask });
-          else announce(t('actions.duplicateDropped', { title: event.title }));
-          return;
-        }
-        const { source, created } = await duplicateEvent(event, {
-          wait: stepWriteWait(failure),
-          target: calendar,
-          source: calendar,
-          prepared,
-        });
-        // Written outside the view's own dialogs: re-read explicitly.
-        invalidateData();
-        announce(await withWaiting(duplicatedSentence(source, t), [created], t));
-      } catch (err) {
-        // A failure may have written: what may stand shows on the next read.
-        invalidateData();
-        // Said in the dialog already where it waited (210).
-        if (!shownInNotice(err)) announce(failure(err));
-      } finally {
+      void duplicateAnew<CalendarEvent>(event, calendar, {
+        t,
+        prepare: (row, as) => readWait(failure)(() => prepareWrite(row, as)),
+        // The view may be left by now, and nothing can ask there any more.
+        ask: (question) =>
+          shown.current
+            ? new Promise((answer) => setAsked({ question, answer }))
+            : Promise.resolve(null),
+        copy: (row, prepared) =>
+          moveOrCopyEvent(row, prepared.row.calendar_id, 'copy', 'series', {
+            wait: stepWriteWait(failure),
+            target: calendar,
+            source: calendar,
+            prepared,
+          }),
+        reload: invalidateData,
+        landed: async (sentence, created) => announce(await withWaiting(sentence, [created], t)),
+        failed: (sentence) => announce(sentence),
+      }).finally(() => {
         running.current = false;
-      }
+      });
     },
     [announce, calendars, invalidateData, readWait, stepWriteWait, t],
-  );
-
-  const duplicate = useCallback(
-    (event: CalendarEvent) => {
-      // A calendar Aperio cannot write to takes no copy of its own appointment
-      // either: said, and nothing written.
-      if (calendars.find((c) => c.id === event.calendar_id)?.read_only === true) {
-        announce(t('views.readOnlyCalendar.duplicateRefused', { title: event.title }));
-        return;
-      }
-      void run(event, null);
-    },
-    [announce, calendars, run, t],
   );
 
   const duplicateDialog = asked && (
     <ConfirmDialog
       isOpen
       onClose={() => setAsked(null)}
+      onCancel={() => asked.answer(false)}
       onConfirm={() => {
         // Once the question has handed the focus back: the write may open
         // "please wait".
-        const { event, prepared } = asked;
-        setAsked(null);
-        requestAnimationFrame(() => requestAnimationFrame(() => void run(event, prepared)));
+        const { answer } = asked;
+        requestAnimationFrame(() => requestAnimationFrame(() => answer(true)));
       }}
-      title={asked.title}
-      message={asked.message}
-      confirmLabel={asked.confirm}
+      title={asked.question.title}
+      message={asked.question.message}
+      confirmLabel={asked.question.confirm}
     />
   );
   return { duplicate, duplicateDialog };

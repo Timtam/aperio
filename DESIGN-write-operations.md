@@ -900,7 +900,7 @@ Meetings:
 Aufgaben, Kontakte, Handy:
 - **S11:** Kommt eine Aufgabe in einen anderen Abschnitt derselben Liste, gehen ihre Unteraufgaben mit.
 - **S12:** Eine wiederkehrende Aufgabe, die du auf einen anderen Tag mitgenommen hast, zählt ihren nächsten Termin vom ursprünglich geplanten Tag aus.
-- **S13:** „Duplizieren“ für Termine gibt es auch am Handy, nach denselben Regeln wie am Desktop.
+- **S13:** „Duplizieren“ für Termine gibt es auch am Handy, nach denselben Regeln wie am Desktop. **Gebaut (2026-12-26):** als Aktion des Termins in Tag, Woche, Monat und Agenda; beide Geräte laufen durch denselben Ablauf (`duplicateAnew` in `shared/eventDuplicate.ts`), am Handy ist die Rückfrage ein Pop-up und eine Ablehnung steht über der Liste.
 - **S15:** Lehnt der Anbieter ab, was du über Siri angelegt hast, während Aperio offen ist, zeigt das iPhone ein Pop-up mit dem Grund. Wartet es nur, bleibt es beim Zähler und der Markierung.
 - **S16:** Wählst du bei einem vorhandenen Kontakt ein anderes Adressbuch, zieht er um: neu anlegen, im alten löschen. Vorher fragt Aperio, wenn das neue Adressbuch Angaben nicht speichern kann.
 

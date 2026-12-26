@@ -326,9 +326,10 @@ the editor opens. On the desktop the form repeats it as the read-only field
 > deletes again itself afterwards.
 
 > **A series in another calendar, copied or duplicated:** When you move a
-> whole series to another calendar, copy it, duplicate it with `Ctrl+D` or
-> give it another calendar in the editor, Aperio writes it there as a new
-> series. It takes along the occurrences deleted from the old one. Occurrences
+> whole series to another calendar, copy it, duplicate it (`Ctrl+D`, on the
+> phone **Duplicate** among the appointment's actions) or give it another
+> calendar in the editor, Aperio writes it there as a new series. It takes
+> along the occurrences deleted from the old one. Occurrences
 > changed on their own, for example in Outlook, come along as they are when
 > the new series is written into iCloud, another CalDAV calendar, Exchange or
 > Google; on Exchange and Google those that are not over before today. In
@@ -342,7 +343,7 @@ the editor opens. On the desktop the form repeats it as the read-only field
 > like that becomes an appointment of its own. An occurrence that became an
 > appointment of its own when you changed it in Aperio is not part of the
 > series any more: it stays in the old calendar, and you move it on its own.
-> `Ctrl+D` on any appointment of a series duplicates the whole series from its
+> Duplicating any appointment of a series duplicates the whole series from its
 > first appointment, in the same calendar. A copy or a duplicate keeps the
 > series' time zone. Where the other calendar cannot store it, Aperio says so
 > and writes nothing: choose another calendar or change the time zone in the

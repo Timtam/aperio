@@ -50,8 +50,8 @@ concepts), adapted to the way VoiceOver and TalkBack work:
   Swipe left or right to move between items, headings and controls.
 - **Actions instead of shortcuts.** Where the desktop uses keyboard shortcuts,
   the mobile app exposes **custom actions** on the focused item – complete or
-  reopen a task, edit, delete, reschedule, change status or priority, move it,
-  and so on:
+  reopen a task, edit, delete, reschedule, change status or priority, move,
+  duplicate and so on:
   - With **VoiceOver**, swipe up or down with one finger to move through the
     available actions, then double-tap to run the selected one.
   - With **TalkBack**, open the **actions menu** (swipe up then right) and

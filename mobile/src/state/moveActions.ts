@@ -1,6 +1,7 @@
 // "Move or copy an item to another container" primitives — the RN port of the
 // desktop moveActions, minus the drag-and-drop payloads (mobile has no DnD).
-// Pure async functions over the cal-ffi bridge; the MoveCopyModal drives them.
+// Pure async functions over the cal-ffi bridge; the MoveCopyModal drives them,
+// and "Duplicate" in the calendar lists (useDuplicateEvent).
 
 import type { Task } from '@aperio/shared';
 import {

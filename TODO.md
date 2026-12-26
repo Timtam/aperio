@@ -387,11 +387,10 @@ Siehe DESIGN §4.2.
         ändert, und ob es `integrationTags` annimmt und danach suchen lässt;
         dann fände Aperio ein verlorenes Meeting selbst wieder.
       - [ ] Kleinere Punkte aus Tonis Antworten vom 2026-12-25 (DESIGN §10):
-        Unteraufgaben gehen in einen anderen Abschnitt mit (S11), Termine am
-        Handy duplizieren (S13), Rückfrage beim Verwerfen einer halb
-        angelegten Serie (S14), Pop-up, wenn der Anbieter etwas über Siri
-        Angelegtes ablehnt (S15), Kontakte zwischen Adressbüchern verschieben
-        (S16).
+        Unteraufgaben gehen in einen anderen Abschnitt mit (S11), Rückfrage
+        beim Verwerfen einer halb angelegten Serie (S14), Pop-up, wenn der
+        Anbieter etwas über Siri Angelegtes ablehnt (S15), Kontakte zwischen
+        Adressbüchern verschieben (S16).
       - [ ] Ein „ausgelastet“, das ein Plugin in sich schluckt, erreicht
         das Tor nicht (1b-1b-3), und das Konto wird bis zu seiner nächsten
         Antwort weiter gefragt: Graphs Löschen nach einem gelungenen
@@ -1399,10 +1398,6 @@ Vorschläge sind nicht aufgenommen.
       (`src/components/Sidebar.tsx` `handleEventDrop`, Strg+D in
       `src/components/views/DayView.tsx` und `AgendaView.tsx`). Fund der
       Prüfrunde 1 von 3.4.
-- [ ] **Termin duplizieren am Handy.** Der Desktop dupliziert einen Termin
-      (Strg+D in Tag- und Agenda-Ansicht, `src/components/duplicateActions.ts`),
-      das Handy nur Aufgaben (`mobile/src/screens/TasksScreen.tsx`). Fund der
-      Kartierung zu Stufe 3 (wf_de5fcbe4-db8).
 - [ ] **Ziehen fragt nie „Teilnehmer benachrichtigen“.** Ein gezogener
       Termin mit Gästen geht ohne die Fragen des Editors hinaus: Gäste bei
       Google und Exchange hören nichts, bei iCloud und Microsoft 365 bekommen
@@ -6217,7 +6212,7 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
       3.3 gebaut: Der Kern urteilt, welche Zonen eine Zeile in einen
       Kalender mitnimmt und warum er sie ablehnt (`intoCalendar`), nach der
       Regel des Editors. 3.4 gebaut: Kopieren und Verschieben (auf beiden
-      Geräten) und Duplizieren (am Desktop) fragen es vor dem Schreiben; ein
+      Geräten) und Duplizieren fragen es vor dem Schreiben; ein
       abgelehnter Termin schreibt nichts, der Dialog bleibt offen und sagt
       Zone und Ausweg, Seitenleiste und Strg+D sagen es an (K2); ein Kalender
       ohne Zonen nimmt einen Termin mit Uhrzeit ohne sie (K7). 3.5 gebaut:

@@ -133,6 +133,8 @@ import { confirmDeleteEvent } from '../state/eventDeleteScope';
 import { confirmDeleteTask } from '../state/taskDeleteScope';
 import { usePullRefresh } from '../state/usePullRefresh';
 import { editEventWithScope } from '../state/eventEditScope';
+import { useAfterWrite } from '../state/afterWrite';
+import { useDuplicateEvent } from '../state/useDuplicateEvent';
 import { priorityScaleFor, readTaskBehaviour } from '../state/taskBehaviour';
 import { checkOff } from '../state/taskToggle';
 import { taskDeleted } from '../state/waitingWords';
@@ -1376,32 +1378,49 @@ export function CalendarDayList({
     [navigation],
   );
 
+  // What a write out of this list says, once it has landed or failed. The
+  // failure's line is a write's: neither the re-read nor a refresh it starts
+  // clears it.
+  const written = useCallback(
+    (message: string) => {
+      setWriteError(null);
+      announce(message);
+    },
+    [announce],
+  );
+  const failed = useCallback(
+    (message: string) => {
+      setWriteError(message);
+      announce(t('mobile.error', { message }));
+    },
+    [announce, t],
+  );
+  const after = useAfterWrite({ reload: load, written, failed });
+
   const removeEvent = useCallback(
     (ev: CalendarEvent) =>
       confirmDeleteEvent(
         ev,
         t,
         (message) => {
-          setWriteError(null);
-          announce(message);
-          void load();
+          after.written(message);
+          after.reload();
         },
         (message) => {
           // A delete that failed may have landed in part — a series cut
           // short — so the list reads again, as the desktop grid does (277).
-          // Its line is a write's: neither this re-read nor a refresh it
-          // starts clears it.
-          setWriteError(message);
-          void load();
-          announce(t('mobile.error', { message }));
+          after.failed(message);
+          after.reload();
         },
         {
           calendar: calendars.find((c) => c.id === ev.calendar_id),
           language: i18n.language,
         },
       ),
-    [announce, calendars, load, t, i18n.language],
+    [after, calendars, t, i18n.language],
   );
+
+  const duplicateEvent = useDuplicateEvent(calendars, after);
 
   const openTask = useCallback(
     (task: Task) =>
@@ -1780,6 +1799,7 @@ export function CalendarDayList({
       ...(join ? [join.action] : []),
       { name: 'activate', label: t('dialogs.event.editTitle') },
       { name: 'moveCopy', label: t('mobile.moveCopy') },
+      { name: 'duplicate', label: t('mobile.duplicate') },
       // The entry point to event groups. It sits with the non-destructive
       // verbs because it is a statement ABOUT the event, not something done to
       // it: no provider hears of it, and taking it back leaves nothing
@@ -1799,6 +1819,7 @@ export function CalendarDayList({
       if (name === 'join' && join) void openConference(join.conference, t);
       else if (name === 'delete') removeEvent(ev);
       else if (name === 'moveCopy') moveCopyEvent(ev);
+      else if (name === 'duplicate') duplicateEvent(ev);
       else if (name === 'group') groupEvent(ev);
       else if (name === 'sendInvitation') sendInvitationFor(ev);
       else editEvent(ev);

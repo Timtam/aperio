@@ -357,9 +357,9 @@ Feld mit `Tab` erreichst.
 
 > **Eine Serie in einem anderen Kalender, kopiert oder dupliziert:**
 > Verschiebst du eine ganze Serie in einen anderen Kalender, kopierst du sie,
-> duplizierst du sie mit `Strg+D` oder gibst ihr im Editor einen anderen
-> Kalender, schreibt Aperio sie dort als neue Serie. Sie nimmt die gelöschten
-> Termine der alten mit. Einzeln geänderte Termine, etwa in Outlook, kommen
+> duplizierst du sie (`Strg+D`, am Handy **Duplizieren** unter den Aktionen des
+> Termins) oder gibst ihr im Editor einen anderen Kalender, schreibt Aperio sie
+> dort als neue Serie. Sie nimmt die gelöschten Termine der alten mit. Einzeln geänderte Termine, etwa in Outlook, kommen
 > unverändert mit, wenn die neue Serie in iCloud, einem anderen
 > CalDAV-Kalender, Exchange oder Google steht; bei Exchange und Google die,
 > die nicht schon vor heute vorbei waren. In jedem anderen Kalender ist ein
@@ -372,8 +372,8 @@ Feld mit `Tab` erreichst.
 > den nächsten hineinragen; einer, der im alten Kalender so lag, wird zu einem
 > eigenen Termin. Ein Termin, der beim Ändern in Aperio zu einem eigenen
 > Termin wurde, gehört nicht mehr zur Serie: Er bleibt im alten Kalender, und
-> du verschiebst ihn einzeln. `Strg+D` auf einem Termin einer Serie dupliziert
-> die ganze Serie ab ihrem ersten Termin, im selben Kalender. Eine Kopie oder
+> du verschiebst ihn einzeln. Duplizierst du irgendeinen Termin einer Serie,
+> dupliziert Aperio die ganze Serie ab ihrem ersten Termin, im selben Kalender. Eine Kopie oder
 > ein Duplikat behält die Zeitzone der Serie. Kann der andere Kalender sie
 > nicht speichern, sagt Aperio das und schreibt nichts: Wähle einen anderen
 > Kalender oder ändere die Zeitzone in der Serie; ein Duplikat bleibt in

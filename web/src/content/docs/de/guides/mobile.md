@@ -55,7 +55,7 @@ von VoiceOver und TalkBack:
 - **Aktionen statt Tastenkürzel.** Wo der Desktop Tastenkürzel nutzt, bietet die
   mobile App **benutzerdefinierte Aktionen** am fokussierten Eintrag – eine
   Aufgabe erledigen oder wieder öffnen, bearbeiten, löschen, neu terminieren,
-  Status oder Priorität ändern, verschieben und so weiter:
+  Status oder Priorität ändern, verschieben, duplizieren und so weiter:
   - Mit **VoiceOver** wischst du mit einem Finger nach oben oder unten durch die
     verfügbaren Aktionen und tippst dann doppelt, um die ausgewählte auszuführen.
   - Mit **TalkBack** öffnest du das **Aktionsmenü** (nach oben, dann nach rechts

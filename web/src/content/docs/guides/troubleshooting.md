@@ -436,19 +436,18 @@ appointments have none. Some calendars keep less:
   and stays open: choose another calendar, or change the time zone in the
   appointment. Dropped on such a calendar in the sidebar, the appointment
   stays where it is, and your screen reader hears the same sentence. A
-  duplicate (`Ctrl+D`) stays in its own calendar, so there the only way out
-  is another time zone in the appointment. The import list unchecks an
-  appointment whose time zone the calendar cannot store and says why; choose
-  another calendar, or open it with **Edit …** and change its time zone
-  there. An invitation the calendar keeps as someone else's keeps its time
-  zone in the editor, so for it only another calendar helps. A calendar
-  that stores no time zones at all takes an appointment with a time of day
-  without one. A time zone the calendar cannot store after all is still left
-  out of an appointment that is not a series, and the log names it: when you
-  create, import, copy or move it onto an Exchange server that does not know
-  a time zone Exchange can otherwise store. If you set an
-  appointment that is already there to such a time zone, it keeps its old
-  one.
+  duplicate stays in its own calendar, so there the only way out is another
+  time zone in the appointment. The import list unchecks an appointment whose
+  time zone the calendar cannot store and says why; choose another calendar,
+  or open it with **Edit …** and change its time zone there. An invitation the
+  calendar keeps as someone else's keeps its time zone in the editor, so for
+  it only another calendar helps. A calendar that stores no time zones at all
+  takes an appointment with a time of day without one. A time zone the
+  calendar cannot store after all is still left out of an appointment that is
+  not a series, and the log names it: when you create, import, copy or move it
+  onto an Exchange server that does not know a time zone Exchange can
+  otherwise store. If you set an appointment that is already there to such a
+  time zone, it keeps its old one.
 
 The calendar views, reminders and the widget still show every appointment on
 your device's clock. Right after the update, an appointment you opened before
@@ -477,9 +476,9 @@ once you set its time zone in the other app, Aperio keeps it.
 
 ## An occurrence is back after a series was moved, copied or duplicated
 
-When you move a whole series to another calendar, copy it, duplicate it with
-`Ctrl+D` or choose another calendar for it in the editor, Aperio writes it
-there as a new series. It takes along the occurrences deleted from the old
+When you move a whole series to another calendar, copy it, duplicate it or
+choose another calendar for it in the editor, Aperio writes it there as a new
+series. It takes along the occurrences deleted from the old
 series:
 
 - An occurrence changed on its own, for example in Outlook, comes along as it
