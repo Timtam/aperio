@@ -894,7 +894,7 @@ Verschieben und Teilen:
 Meetings:
 - **S5:** Löschst du einen Termin, dessen Webex-Meeting Aperio angelegt hat, steht in der Löschfrage „Webex-Meeting auch löschen“, vorausgewählt. Das Meeting geht erst, wenn der Termin wirklich gelöscht ist. Bei einem nur verknüpften Meeting ist es nicht vorausgewählt.
 - **S6:** Änderst du Titel oder Zeit, zieht das Meeting nach dem Speichern von selbst mit. Scheitert das, sagt Aperio es.
-- **S7:** Echte Webex-Serien gehören in diesen Bogen, die Anleitung wird mit richtiggestellt.
+- **S7:** Echte Webex-Serien gehören in diesen Bogen, die Anleitung wird mit richtiggestellt. **Gebaut (10-5):** Der Kern gibt dem Dienst Regel und Zone der Serie und die Termine, die anders sind (`meeting_plan`), der Adapter übersetzt die Regel oder lehnt sie ab (`meeting-rule-not-storable`). Eine neue Zeit oder Regel lässt Webex vergessen, was an einzelnen Terminen anders war; Aperio sagt es danach neu. Ein Meeting hat bei Webex nur eine Regel: Nach „diesen und alle folgenden“ bleibt sie, wie sie war, solange der alte Teil noch Termine hat, dann geht das Meeting an den neuen Teil über und bekommt dessen Regel (`meeting_successors`). Fällt der neue Teil vorher weg, endet das Meeting mit dem alten.
 - **S8:** „Nur dieser Termin“ mit „Meeting erzeugen“: Meeting und Link gehören nur zu diesem Vorkommen.
 
 Aufgaben, Kontakte, Handy:

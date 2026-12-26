@@ -166,7 +166,8 @@ calendar cannot, Aperio says so there.
   following** it goes only where nothing of the series is left.
 - If the link stands in another event as well, such as a copy in another
   calendar, Aperio doesn't ask and the meeting stays. You can remove it with
-  that event.
+  that event. If you split a series, Aperio asks with the new part, as soon as
+  the old one has no dates left.
 - Aperio does not ask about a linked Personal Meeting Room: the room stays.
 
 You will see the remove button only for meetings **Aperio created** or you
@@ -193,6 +194,10 @@ All of its events have the same join link.
   series that has a meeting gets such a repeat later, the meeting keeps its old
   one, and **Pending changes** says why. As long as the change waits there,
   Webex doesn't hear of a new title, a new time or changed events either.
+- If you change this and all following events, the series becomes two. Both keep
+  the join link. The meeting goes by the old series as long as that has events
+  to come, and by the new one after that. Only then does Webex hear what you
+  changed about the new one.
 - Once a series has no more events to come, Aperio leaves its meeting at Webex
   until you remove it.
 

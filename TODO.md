@@ -379,9 +379,11 @@ Siehe DESIGN §4.2.
         Texte bleiben, eine verlorene Antwort wird gesagt, und der Link eines
         entfernten Meetings wartet (10-2); beim Löschen eines Termins geht
         sein Meeting auf Wunsch mit (10-3, S5); Titel und Zeit eines
-        geänderten Termins übernimmt sein Meeting (10-4, S6). Offen: echte
-        Serien bei Webex und ein Meeting nur an einem Termin (S7, S8). Zu
-        messen: ob Webex `integrationTags` annimmt und danach suchen lässt;
+        geänderten Termins übernimmt sein Meeting (10-4, S6); eine Serie ist
+        auch bei Webex eine, und nach „diesen und alle folgenden“ geht ihr
+        Meeting an den neuen Teil über (10-5, S7). Offen: ein Meeting nur an
+        einem Termin (S8). Zu messen: wie Webex Serien wirklich ändert, und
+        ob es `integrationTags` annimmt und danach suchen lässt;
         dann fände Aperio ein verlorenes Meeting selbst wieder.
       - [ ] Kleinere Punkte aus Tonis Antworten vom 2026-12-25 (DESIGN §10):
         Unteraufgaben gehen in einen anderen Abschnitt mit (S11), Termine am
@@ -1404,10 +1406,6 @@ Vorschläge sind nicht aufgenommen.
       Termin mit Gästen geht ohne die Fragen des Editors hinaus: Gäste bei
       Google und Exchange hören nichts, bei iCloud und Microsoft 365 bekommen
       sie Post (`src/state/moveActions.ts`). Fund der Kartierung zu Stufe 3.
-- [ ] **Webex-Besprechungen gehen in UTC hinaus**
-      (`crates/adapter-webex/src/meetings.rs` schreibt `timezone: "UTC"`).
-      Kommt mit den echten Serien (S7), denn eine Serie braucht ihre Zone.
-      Fund der Kartierung zu Stufe 3.
 - [ ] **`DESIGN.md` beschreibt „Unterkante ziehen“** (das Ende eines Termins
       in der Ansicht ziehen), das nicht gebaut ist: bauen oder aus DESIGN
       streichen. Fund der Kartierung zu Stufe 3.
@@ -1730,13 +1728,12 @@ Graph und Apples Gerätekalender haben keine Schnittstelle dafür.
   - Hilfe (Tutorial Termine, de und en): Sie schickt heute in die App des
     Anbieters (`web/src/content/docs/de/guides/tutorial/03-events.md` um
     Zeile 313).
-- [ ] **Nach „diesen und alle folgenden“ teilen sich zwei Serien ein Meeting.**
-      Der Link steht in beiden, gemerkt ist das Meeting nur bei der alten.
-      Entfernst du es dort, behält die neue einen toten Link, und nichts sagt
-      es. Dasselbe beim Herauslösen eines Termins. Beim Löschen eines Termins
-      sieht Aperio nach, ob der Link noch woanders steht; „Meeting entfernen“
-      kennt nur die Kopien aus der Gruppe. Gehört zu Stufe 10 des
-      Warteschlangen-Bogens (S7, S8).
+- [ ] **„Meeting entfernen“ kennt nur die Kopien aus der Gruppe.** Nach
+      „diesen und alle folgenden“ steht der Link in beiden Serien, gemerkt ist
+      das Meeting nur bei der alten (bei der neuen erst, wenn die alte vorbei
+      ist). Entfernst du es dort, behält die neue einen toten Link, und nichts
+      sagt es. Dasselbe beim Herauslösen eines Termins. Gehört zu Stufe 10 des
+      Warteschlangen-Bogens (S8).
 - [ ] **Entwickler-Doku zu CalDAV richtigstellen.**
       `web/src/content/docs/developers/adapters/caldav.md` (um Zeile 157)
       sagt, der Kopf einer Serie werde beim Überspringen eines Termins aus

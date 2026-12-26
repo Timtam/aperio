@@ -6,7 +6,7 @@ use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use std::sync::Arc;
 use sync_core::{EventPayload, IdPayload, SyncEvent};
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 
 use crate::cache::{own_address, CacheStore, Lookup, SeriesRows};
 
@@ -21,6 +21,7 @@ use super::videoconference::meetings;
 use super::writes::{event_links, event_writes};
 use super::CommandResult;
 use crate::event_log::EventLogWriter;
+use host_core::operations::Operations;
 use host_core::series_read::WholeSeries;
 // The row shape is declared once, in host-core, so the desktop and the mobile
 // bridge cannot answer with different fields — see `host_core::wire`.
@@ -90,8 +91,9 @@ pub async fn delete_calendar(
     // calendar's would still ring. Wake it to plan again.
     scheduler.invalidate();
     event_log.append(SyncEvent::CalendarDeleted(IdPayload { id: id.clone() }));
-    // The calendar's events went with it.
+    // The calendar's events went with it, and their meetings may be told.
     event_links(&app).forget_calendar(&id);
+    app.state::<Arc<Operations>>().look_again();
     Ok(())
 }
 

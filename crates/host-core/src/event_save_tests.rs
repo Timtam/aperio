@@ -93,6 +93,8 @@ impl CalendarFeature for Provider {
             title: new.title.clone(),
             start: new.start,
             end: new.end,
+            location: new.location.clone(),
+            recurrence: new.recurrence.clone(),
             ..event("made", calendar)
         };
         self.made.lock().unwrap().push(new);

@@ -376,3 +376,62 @@ fn the_dates_of_whole_days_are_known_by_their_day() {
     let found: Vec<_> = now.apart.iter().map(|apart| apart.slot).collect();
     assert_eq!(found, dates[1..2]);
 }
+
+/// The old part of a series that was split has the meeting until it is over. The rule and
+/// whatever is different behind it stay as they were told.
+#[test]
+fn a_meeting_stays_the_one_of_both_parts() {
+    let gone = [
+        skipped("2027-03-08T08:00:00Z"),
+        skipped("2027-04-05T07:00:00Z"),
+    ];
+    let away = held("2027-04-12T07:00:00Z", "2027-04-13T07:00:00Z");
+    let had = BookedMeeting {
+        apart: vec![gone[0].clone(), gone[1].clone(), away.clone()],
+        ..plan(&mondays(""), Vec::new())
+    };
+    let part = |apart: &[OccurrenceApart]| BookedMeeting {
+        apart: apart.to_vec(),
+        ..plan(&mondays(";UNTIL=20270321T225959Z"), Vec::new())
+    };
+    assert_eq!(until_it_passes(part(&gone[..1]), &had), had);
+    // One that takes place again is told, and so is the one behind that does not.
+    let again = until_it_passes(part(&[]), &had);
+    assert_eq!(again.apart, [gone[1].clone(), away.clone()]);
+
+    // Two hours later, what is different belongs to the dates of that hour.
+    let mut later = mondays(";UNTIL=20270321T225959Z");
+    later.start += Duration::hours(2);
+    later.end += Duration::hours(2);
+    let moved = until_it_passes(plan(&later, Vec::new()), &had);
+    assert_eq!(
+        (moved.start, &moved.repeat),
+        (Some(later.start), &had.repeat)
+    );
+    let there = [
+        skipped("2027-04-05T09:00:00Z"),
+        held("2027-04-12T09:00:00Z", "2027-04-13T07:00:00Z"),
+    ];
+    assert_eq!(moved.apart, there);
+
+    // Of the old part a single date may be left.
+    let one = BookedMeeting {
+        repeat: None,
+        ..part(&[])
+    };
+    assert_eq!(until_it_passes(one, &had), had);
+}
+
+/// A meeting that was made as a single one stays that.
+#[test]
+fn a_single_meeting_of_both_parts_does_not_repeat() {
+    let had = BookedMeeting {
+        repeat: None,
+        ..plan(&mondays(""), Vec::new())
+    };
+    let part = plan(
+        &mondays(";UNTIL=20270321T225959Z"),
+        vec![row("2027-03-08T08:00:00Z", "2027-03-09T08:00:00Z")],
+    );
+    assert_eq!(until_it_passes(part, &had), had);
+}

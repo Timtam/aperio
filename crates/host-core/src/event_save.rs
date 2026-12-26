@@ -1262,6 +1262,8 @@ pub(crate) async fn delete_event(
             host.local.delete_event(&event, false).await?;
             host.log_deleted(id);
             if let Some(calendar) = calendar_id {
+                // One that goes too does not go over to the series this one goes on as.
+                host.meeting_goes_along((calendar, id), meeting);
                 host.links().forget(calendar, id);
             }
             id.to_owned()

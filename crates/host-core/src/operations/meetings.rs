@@ -1,6 +1,7 @@
 //! The meeting of an event goes where its event goes. It takes the title and the time the
 //! event was saved with ([`follows`]), the meeting of a series also how that repeats and
-//! which of its dates are different ([`crate::meeting_plan`]). And it goes too where that
+//! which of its dates are different ([`crate::meeting_plan`]). Where that goes on as another
+//! series, it goes over to that ([`crate::meeting_successors`]). And it goes too where that
 //! was asked for as the event was deleted
 //! ([`crate::meetings::MeetingsRepo::goes_along`]). Only once the event has
 //! arrived, so a change that is turned away leaves the meeting as it is. What cannot arrive at
@@ -10,6 +11,7 @@
 use std::ops::ControlFlow;
 use std::sync::Arc;
 
+use adapter_local::LocalAdapter;
 use cal_core::attendee::MailTo;
 use cal_core::booked_meeting::{BookedMeeting, MeetingField};
 use cal_core::operation::{Change, Next, OperationKind, OperationState, PendingMark, Subject};
@@ -23,12 +25,15 @@ use super::list::{PendingEdit, PendingWhat};
 use super::runner::{Adapters, Ready, Sending};
 use super::{go_on_without, keep_behind, laid, links, Joins, Note, Operations, Run, Waits};
 use crate::account_gate::now_ms;
-use crate::cache::{kept_series_rows, CacheStore, SeriesReach, SeriesRows, SyncScope};
-use crate::db::DbResult;
-use crate::event_meetings::take_down;
-use crate::meeting_plan::{is_to_come, told, wanted};
+use crate::cache::{event_key, kept_series_rows, CacheStore, SeriesReach, SeriesRows, SyncScope};
+use crate::db::{DbError, DbResult};
+use crate::event_meetings::{carries, take_down};
+use crate::meeting_plan::{is_to_come, told, until_it_passes, wanted};
+use crate::meeting_successors::{
+    falls_out, goes_on_as, next_of, next_of_each, passes_on, successor, Successor,
+};
 use crate::meetings::{
-    booked, came, comes_again, follows, said, service_tells, takes_along, unbooked, went_along,
+    booked, came, comes_again, follows, said, seen, service_tells, takes_along, unbooked,
 };
 use crate::vc_calendar;
 
@@ -255,11 +260,88 @@ impl Operations {
     }
 
     /// The occurrence `id` of a series in `calendar` was deleted at once. So the meeting of
-    /// the series does not take place then either.
+    /// the series does not take place then either. Any other event may have left its meeting
+    /// to the series it goes on as, or have been that series.
     pub(crate) async fn meeting_skips(self: &Arc<Self>, calendar: &str, id: &str) {
-        if let Some(kept) = self.kept_skip(calendar, id) {
-            self.meeting_at_once(kept).await;
+        match self.kept_skip(calendar, id) {
+            Some(kept) => self.meeting_at_once(kept).await,
+            None => self.wake.notify_one(),
         }
+    }
+
+    /// The series at `from` (its calendar and its id) is to end where `tail` goes on, which
+    /// takes over its meeting then. Its service is not told of that end.
+    pub(crate) fn meeting_goes_on_as(&self, from: (&str, &str), tail: &Event) {
+        let kept = self.db.with_immediate_tx(|tx| goes_on_as(tx, from, tail));
+        if let Err(err) = kept {
+            tracing::warn!(%err, "the meeting of a series stays with its old part");
+        }
+    }
+
+    /// A series was split at once: it ends as `head`, and goes on as `tail`. Where the old
+    /// part has no date left, the meeting is the other one's at once too, where nothing holds
+    /// its account.
+    pub(crate) async fn meeting_passes(self: &Arc<Self>, head: &Event, tail: &Event) {
+        self.meetings_pass(&[head, tail]);
+        self.meeting_moves(tail).await;
+    }
+
+    /// The meetings whose series has no date left go over to the series that one goes on
+    /// as, and on from there where that has none left either. How the events `saved` just
+    /// now stand, no calendar was read for yet.
+    fn meetings_pass(&self, saved: &[&Event]) {
+        // Each time there is one less that is to take over a meeting.
+        loop {
+            let found = self.db.with_read_conn(next_of_each);
+            let found = found.unwrap_or_else(|err| {
+                tracing::warn!(%err, "whether a meeting goes over to another series is unknown");
+                Vec::new()
+            });
+            let passed = found.iter().filter(|next| {
+                self.passes_to(next, saved).unwrap_or_else(|err| {
+                    tracing::warn!(%err, "a meeting could not go over to another series");
+                    false
+                })
+            });
+            if passed.count() == 0 {
+                return;
+            }
+        }
+    }
+
+    /// [`Self::meetings_pass`] for one. It stays where it is unless both are at hand, and
+    /// for good where the new part was given another place to meet. Whether it was settled.
+    fn passes_to(&self, next: &Successor, saved: &[&Event]) -> DbResult<bool> {
+        let at_hand = |(calendar, id): &(String, String)| {
+            let key = event_key(id);
+            let is_it =
+                |event: &&&Event| event.calendar_id == *calendar && event_key(&event.id) == key;
+            match saved.iter().find(is_it) {
+                Some(event) => Ok(Some(Event::clone(event))),
+                None => self.at_hand(calendar, id),
+            }
+        };
+        let Some(tail) = at_hand(&next.event)? else {
+            return Ok(false);
+        };
+        if !carries(&tail, &next.link) {
+            self.db.with_immediate_tx(|tx| falls_out(tx, next))?;
+            return Ok(true);
+        }
+        let Some(head) = at_hand(&next.of)? else {
+            return Ok(false);
+        };
+        let (account, id) = (&next.meeting.0, &next.meeting.1);
+        let had = self.db.with_read_conn(|c| booked(c, account, id))?;
+        let had = had.unwrap_or_default();
+        let left = wanted(id, &head, &self.dates_of(&head), &had.apart);
+        // While it takes place its service may take nothing.
+        let begun = instant(now_ms()) - (head.end - head.start);
+        if is_to_come(&left, begun) {
+            return Ok(false);
+        }
+        self.db.with_immediate_tx(|tx| passes_on(tx, next))?;
+        Ok(true)
     }
 
     /// The deletion of the event `id` of `calendar` waited, and arrived now.
@@ -280,14 +362,17 @@ impl Operations {
     }
 
     /// The meeting of the event `id` of `calendar` did not take all yet that became of that
-    /// ([`came`]). Whether there is something to tell it, and whether that is all; `None`
-    /// where the event is not at hand, so that it is looked at another time.
-    fn meeting_comes(&self, calendar: &str, id: &str) -> DbResult<Option<(bool, bool)>> {
-        let moves = |event: Event| {
-            let is_all = event.recurrence.is_none() || is_read(&self.dates_of(&event));
-            Ok((self.keep_move(&event)?.is_some(), is_all))
+    /// ([`came`]). Whether there is something to tell it; nothing where the event is not at
+    /// hand, so that it is looked at another time.
+    fn meeting_comes(&self, calendar: &str, id: &str) -> DbResult<bool> {
+        let Some(event) = self.at_hand(calendar, id)? else {
+            return Ok(false);
         };
-        self.at_hand(calendar, id)?.map(moves).transpose()
+        let is_all = event.recurrence.is_none() || is_read(&self.dates_of(&event));
+        let moves = self.keep_move(&event)?.is_some();
+        self.db
+            .with_immediate_tx(|tx| seen(tx, id, &event, is_all))?;
+        Ok(moves)
     }
 
     /// The dates of the series `event` that are different, as far as they are known.
@@ -306,7 +391,8 @@ impl Operations {
     /// The event `id` of `calendar` as its provider has it, where that is known here.
     fn at_hand(&self, calendar: &str, id: &str) -> DbResult<Option<Event>> {
         let Some(account) = self.registry.account_for_calendar(calendar) else {
-            return Ok(None);
+            let event = LocalAdapter::new(self.db.shared()).get_event_by_id(id);
+            return event.map_err(|err| DbError::Invariant(err.to_string()));
         };
         self.db
             .with_read_conn(|c| Event::row(c, &account, calendar, id))
@@ -315,8 +401,10 @@ impl Operations {
     /// The meetings of new events of which it is known by now what became of them: those that
     /// stand take their meeting along, and those you deleted are not to come any more, though
     /// something of them had gone out already, so their meetings go. And those of series whose
-    /// dates are read by now. Whether something is to be sent for that.
+    /// dates are read by now, or that go on as another one. Whether something is to be sent for
+    /// that.
     pub(super) fn meetings_follow(&self) -> bool {
+        self.meetings_pass(&[]);
         let found = self
             .db
             .with_read_conn(|c| DbResult::Ok((came(c)?, links::gone_with_their_meeting(c)?)));
@@ -330,20 +418,8 @@ impl Operations {
         let mut follows = false;
         for (calendar, id) in stand {
             match self.meeting_comes(&calendar, &id) {
-                Ok(Some((moves, is_all))) => {
-                    follows |= moves;
-                    if !is_all {
-                        continue;
-                    }
-                }
-                Ok(None) => continue,
-                Err(err) => {
-                    tracing::warn!(%err, "the meeting of an event could not be told of it");
-                    continue;
-                }
-            }
-            if let Err(err) = self.db.with_conn(|c| went_along(c, &id)) {
-                tracing::warn!(%err, "that a meeting has all of its event was not kept");
+                Ok(moves) => follows |= moves,
+                Err(err) => tracing::warn!(%err, "the meeting of an event could not be told of it"),
             }
         }
         for (calendar, name) in gone {
@@ -418,6 +494,7 @@ impl Operations {
             return series.map_or(Ok(None), |series| self.keep_move(&series));
         }
         let place = (event.calendar_id.as_str(), event.id.as_str());
+        self.stays_out(event)?;
         let Some((account, id)) = self.db.with_read_conn(|c| follows(c, place))? else {
             return Ok(None);
         };
@@ -436,7 +513,10 @@ impl Operations {
             let mut left = journal::of_item::<Change<BookedMeeting>>(tx, &account, &list, &key)?;
             left.retain(|op| op.state != OperationState::Landed && !op.is_deletion());
             let has = laid(&meeting, &left.iter().collect::<Vec<_>>());
-            let wanted = wanted(&id, event, &rows, &has.apart);
+            let mut wanted = wanted(&id, event, &rows, &has.apart);
+            if next_of(tx, (&account, &id))?.is_some() {
+                wanted = until_it_passes(wanted, &has);
+            }
             if told(&has, &wanted, tells, now).is_none() {
                 if is_to_come(&wanted, now) {
                     return Ok(None);
@@ -481,6 +561,18 @@ impl Operations {
             let account = meant.account;
             Ok(Some(Kept { account, op }))
         })
+    }
+
+    /// `event` was saved. It does not take over a meeting any more whose link it does not
+    /// carry.
+    fn stays_out(&self, event: &Event) -> DbResult<()> {
+        let place = (event.calendar_id.as_str(), event.id.as_str());
+        let next = self.db.with_read_conn(|c| successor(c, place))?;
+        if let Some(next) = next.filter(|next| !carries(event, &next.link)) {
+            self.db.with_immediate_tx(|tx| falls_out(tx, &next))?;
+            self.wake.notify_one();
+        }
+        Ok(())
     }
 
     /// Put what is `meant` for a meeting into the queue: one with what waits of it already,

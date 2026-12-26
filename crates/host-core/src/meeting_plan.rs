@@ -209,6 +209,41 @@ pub(crate) fn wanted(
     meeting
 }
 
+/// `meeting` while its event still has dates to come, and goes on as another series behind
+/// them ([`crate::meeting_successors`]). The service holds one series for both: it keeps the
+/// rule it `had`, and behind the last date of this one also what was different there.
+pub(crate) fn until_it_passes(meeting: BookedMeeting, had: &BookedMeeting) -> BookedMeeting {
+    let Some((start, repeat)) = meeting.start.zip(had.repeat.clone()) else {
+        return BookedMeeting {
+            repeat: None,
+            apart: Vec::new(),
+            ..meeting
+        };
+    };
+    let half_a_day = Duration::hours(12);
+    let is_behind = |slot: DateTime<Utc>| match &meeting.repeat {
+        Some(own) => next_slot(start, own, slot - half_a_day).is_none(),
+        None => slot > start,
+    };
+    // The whole series may take place at another time by now.
+    let by_rule = |slot: DateTime<Utc>| {
+        let near = slots(start, &repeat, slot - half_a_day, slot + half_a_day);
+        near.into_iter().min_by_key(|at| (*at - slot).abs())
+    };
+    let behind = had.apart.iter().filter(|apart| is_behind(apart.slot));
+    let behind = behind.filter_map(|apart| {
+        let (slot, held) = (by_rule(apart.slot)?, apart.held.clone());
+        Some(OccurrenceApart { slot, held })
+    });
+    let mut apart: Vec<_> = meeting.apart.iter().cloned().chain(behind).collect();
+    apart.sort_by_key(|apart| apart.slot);
+    BookedMeeting {
+        repeat: Some(repeat),
+        apart,
+        ..meeting
+    }
+}
+
 /// The date `slot` of a series, held as the series is.
 fn by_rule_at(series: &BookedMeeting, slot: DateTime<Utc>) -> Option<OccurrenceHeld> {
     let (start, end) = series.start.zip(series.end)?;
@@ -229,6 +264,11 @@ pub(crate) fn is_to_come(meeting: &BookedMeeting, at: DateTime<Utc>) -> bool {
     };
     let mut held = meeting.apart.iter().filter_map(|apart| apart.held.as_ref());
     held.any(|held| held.start > at) || next_slot(start, repeat, at).is_some()
+}
+
+/// Whether anything of `event` is still to end after `at`, by its own rule.
+pub(crate) fn has_more(event: &Event, at: DateTime<Utc>) -> bool {
+    is_to_come(&by_its_rule("", event), at - (event.end - event.start))
 }
 
 /// What the service that has the meeting like `had` is to be told at `at`, so that it has

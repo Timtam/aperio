@@ -6,6 +6,9 @@ use cal_core::{ErrorClass, EventRecurrence, WriteRefusal};
 use super::*;
 use crate::event_save::detach::{detach_occurrence, Detach};
 
+#[path = "meeting_split_tests.rs"]
+mod split;
+
 const WEEKLY: &str = "FREQ=WEEKLY;INTERVAL=1;BYDAY=MO";
 
 /// [`to_come`], every Monday.

@@ -28,6 +28,7 @@ use crate::db::DbHandle;
 use crate::event_groups::{EventGroupsError, EventGroupsRepo, NewMember, Removal, Ungrouped};
 use crate::event_log::EventLogWriter;
 use crate::event_reminders::{EventRemindersError, EventRemindersRepo};
+use crate::meeting_successors::{gone, gone_with, moved};
 use crate::meetings::MeetingsRepo;
 use crate::operations::links::event_by_now;
 use crate::overrides::OverridesRepo;
@@ -203,6 +204,13 @@ impl<'a> EventLinks<'a> {
         if let Err(err) = MeetingsRepo::new(&shared).moved(from, to) {
             tracing::warn!(?err, "an event's meeting is not known by it any more");
         }
+        let next = self.db.with_immediate_tx(|tx| moved(tx, from, to));
+        if let Err(err) = next {
+            tracing::warn!(
+                ?err,
+                "a series does not take over the meeting of the other part"
+            );
+        }
     }
 
     /// The event Aperio named `name` itself (with its calendar) goes by `to` now: it
@@ -290,7 +298,16 @@ impl<'a> EventLinks<'a> {
     /// the scan's repair would point it at the one event of the calendar that
     /// shares its title and start. So the row is emptied and unsigned on every
     /// device ([`EventRemindersRepo::forget_event`]).
+    ///
+    /// The meeting of a series that goes on as another one is that one's now ([`gone`]).
+    /// Whether any other goes with its event was asked as you deleted that.
     pub fn forget(&self, calendar_id: &str, event_id: &str) {
+        let passed = self
+            .db
+            .with_immediate_tx(|tx| gone(tx, (calendar_id, event_id)));
+        if let Err(err) = passed {
+            tracing::warn!(?err, "the meeting of a deleted event is nobody's now");
+        }
         if let Err(err) = self.ungroup(calendar_id, event_id, Removal::Bookkeeping) {
             tracing::warn!(?err, "could not clear the deleted event's grouping");
         }
@@ -310,8 +327,13 @@ impl<'a> EventLinks<'a> {
 
     /// A calendar was deleted, and its events with it. The groups they leave are
     /// told. The private reminders go unannounced: the calendar's deletion is
-    /// what travels, and every device that applies it clears its own rows.
+    /// what travels, and every device that applies it clears its own rows. The
+    /// meetings go over as with [`Self::forget`].
     pub fn forget_calendar(&self, calendar_id: &str) {
+        let passed = self.db.with_immediate_tx(|tx| gone_with(tx, calendar_id));
+        if let Err(err) = passed {
+            tracing::warn!(?err, "the meetings of a deleted calendar are nobody's now");
+        }
         let shared = self.db.shared();
         match EventGroupsRepo::new(&shared).forget_calendar(calendar_id) {
             Ok(groups) => groups.iter().for_each(|group| self.tell_left(group)),
