@@ -13,7 +13,12 @@ import { deletionsBackSentence } from './exceptionsLoss';
 import { weekdayName } from './intlNames';
 import { joinNames } from './listWords';
 import { daysCoveredKeys } from './multiDay';
-import { lastOccurrenceDayKey, seriesDayKey, seriesZoneOf } from './recurrence';
+import {
+  lastOccurrenceDayKey,
+  seriesDayKey,
+  seriesZoneOf,
+  type RecurringEventLike,
+} from './recurrence';
 import { describeRecurrence, recurrenceSummaryText } from './recurrenceSummary';
 import { reminderPhrase } from './reminderPhrase';
 import { isImportantPriority, statusI18nKey, type PriorityScale } from './taskStatus';
@@ -707,12 +712,12 @@ function spanText(from: string, to: string, { t, language, day }: PendingWords):
     : t('pendingChanges.value.timeSpan', { ...values, endDay: day(endDay) });
 }
 
-function eventRepeat(event: CalendarEvent, { t, language }: PendingWords): string {
+function eventRepeat(event: RecurringEventLike, { t, language }: PendingWords): string {
   const rrule = event.recurrence?.rrule?.trim();
   if (!rrule) return t('pendingChanges.value.none');
   const summary = describeRecurrence({
     rrule,
-    start: seriesDayKey(event.start, seriesZoneOf(event), event.all_day),
+    start: seriesDayKey(event.start, seriesZoneOf(event), event.all_day ?? false),
     last_day: lastOccurrenceDayKey(event),
   });
   return recurrenceSummaryText(summary, { t, language });
@@ -724,15 +729,48 @@ const EVENTS: Telling<CalendarEvent, EventPart, EventPart> = {
   text: eventText,
 };
 
+type MeetingPart = 'title' | 'time' | 'repeat' | 'occurrences';
+
+const MEETING_LABELS: Record<MeetingPart, string> = {
+  title: EVENT_LABELS.title,
+  time: EVENT_LABELS.time,
+  repeat: EVENT_LABELS.repeat,
+  occurrences: 'pendingChanges.part.occurrences',
+};
+
 /** What a meeting takes over from its event. What it had may not be known. */
-const MEETINGS: Telling<BookedMeeting, MeetingField, 'title' | 'time'> = {
-  part: (field) => (field === 'title' ? 'title' : 'time'),
-  label: (part, { t }) => t(EVENT_LABELS[part]),
-  text: (part, { title, start, end }, words) => {
+const MEETINGS: Telling<BookedMeeting, MeetingField, MeetingPart> = {
+  part: (field) => (field === 'start' || field === 'end' ? 'time' : field),
+  label: (part, { t }) => t(MEETING_LABELS[part]),
+  text: (part, meeting, words) => {
+    const { id, title, start, end, repeat } = meeting;
     if (part === 'title') return title === '' ? null : quoted(title, words.t);
-    return start == null || end == null ? null : spanText(start, end, words);
+    if (start == null || end == null) return null;
+    if (part === 'time') return spanText(start, end, words);
+    if (part === 'occurrences') return occurrencesApart(meeting, words);
+    const recurrence = repeat && { rrule: repeat.rrule, exceptions: [] };
+    return eventRepeat({ id, start, end, recurrence, tzid: repeat?.timezone }, words);
   },
 };
+
+/** The dates of a series that are different, on this device's clock: which are left out,
+ *  and what the others are. `null` where there are too many to name. */
+function occurrencesApart({ title, apart }: BookedMeeting, words: PendingWords): string | null {
+  const { t } = words;
+  if (apart.length === 0) return t('pendingChanges.value.none');
+  if (apart.length > OCCURRENCES_NAMED) return null;
+  const said = apart.map(({ slot, held }) => {
+    const day = words.day(localDateKey(new Date(slot)));
+    if (held == null) return t('pendingChanges.value.leftOut', { day });
+    const span = spanText(held.start, held.end, words);
+    const value = held.title === title ? span : `${quoted(held.title, t)}, ${span}`;
+    return t('pendingChanges.value.instead', { day, value });
+  });
+  return said.join('; ');
+}
+
+/** So many different dates of a series are named one by one. */
+const OCCURRENCES_NAMED = 5;
 
 const REPEAT_UNITS = { daily: 'day', weekly: 'week', monthly: 'month', yearly: 'year' } as const;
 

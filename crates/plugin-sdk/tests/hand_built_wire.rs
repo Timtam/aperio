@@ -21,7 +21,7 @@ use plugin_sdk::plugin_core::{
     PLUGIN_ERR_INIT,
 };
 use plugin_sdk::sync_core::{SyncAdapter, SyncError};
-use plugin_sdk::vc_core::{MeetingChange, MeetingWindow, VcAdapter, VcError};
+use plugin_sdk::vc_core::{MeetingChange, MeetingWindow, Repeats, VcAdapter, VcError};
 
 /// A status and the bytes a slot answers with next. One per family and
 /// hook, so tests running side by side never take each other's.
@@ -366,11 +366,13 @@ async fn a_changed_meeting_reaches_a_slot_of_its_own() {
     let window = MeetingWindow {
         start_time: "2099-08-03T10:00:00Z".parse().unwrap(),
         end_time: "2099-08-03T11:00:00Z".parse().unwrap(),
+        repeat: Repeats::Once,
     };
     let mut change = MeetingChange {
         id: "m-1".into(),
         title: None,
         window: Some(window),
+        occurrences: Vec::new(),
         notify_attendees: true,
     };
     let handed =

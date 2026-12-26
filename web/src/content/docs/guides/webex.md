@@ -88,9 +88,10 @@ answer. Either way, Aperio:
   the full join block to the description,
 - and records that this meeting belongs to this event.
 
-If you open one event of a series, the meeting belongs to the whole series: the
-link is in all of its events afterwards, except those you have already changed
-on their own. For such an event you create a meeting of its own.
+If you open one event of a series, the meeting belongs to the whole series: it
+repeats at Webex [as your event does](#a-series-at-webex), and the link is in
+all of its events afterwards, except those you have already changed on their own.
+For such an event you create a meeting of its own.
 
 If a new event has not reached its provider yet, for example because you are
 without a connection, a note stands in place of the buttons. Once the event is
@@ -173,6 +174,32 @@ You will see the remove button only for meetings **Aperio created** or you
 Webex link gets a Join button and nothing else — that meeting is not yours to
 delete.
 
+## A series at Webex
+
+If you create a meeting for a series, Aperio makes a series at Webex as well.
+All of its events have the same join link.
+
+- Webex takes over what you change about single events: one you delete is left
+  out there, and one you move or rename is moved or renamed there too.
+- If you give the whole series another time or another repeat, Webex forgets what
+  was different about single events. Aperio then tells Webex again. For events
+  kept at a provider that can take until the calendar is refreshed next.
+- Webex only hears of what is still to come. Past events stay there as they
+  were.
+- Webex plans five years ahead at most. If your series ends later, its meeting
+  has no end at Webex.
+- Webex doesn't know some repeats, such as several days of a month or the last
+  day of every month. Aperio tells you so when you create the meeting. If a
+  series that has a meeting gets such a repeat later, the meeting keeps its old
+  one, and **Pending changes** says why. As long as the change waits there,
+  Webex doesn't hear of a new title, a new time or changed events either.
+- Once a series has no more events to come, Aperio leaves its meeting at Webex
+  until you remove it.
+
+Older versions of Aperio made only a single meeting for a series, at the time of
+its first event. Such a meeting becomes a series the next time you save the
+event.
+
 ## Meetings that have no calendar entry
 
 A meeting you create straight in Webex's own web interface exists only there. It
@@ -243,9 +270,6 @@ list under "Invited at the provider", so you can see who is actually coming. If
 Webex declines to answer — reading the invitee list of a meeting you only
 attend is not always permitted — the section is simply absent.
 
-**One meeting per event, including recurring ones.** A recurring series shares
-one meeting, exactly as a recurring meeting does in Webex itself.
-
 **Removing works from the device that created it.** The record of which meeting
 belongs to which event stays on the machine that made it — it is not
 synchronised, because it is bookkeeping about a Webex object rather than part of
@@ -268,8 +292,8 @@ tells the attendees; where it cannot, Webex mails them the new time.
 - The meeting follows only on the device that knows about it (see above). If
   you change the event on another device or in another app, change the meeting in
   Webex yourself.
-- An event that has already begun leaves its meeting as it is. For now that
-  includes a series whose first date is in the past.
+- An event that has already begun leaves its meeting as it is. For a series, see
+  [A series at Webex](#a-series-at-webex).
 - If several of your events have the same meeting, it follows the one Aperio
   created it for. If Aperio did not create it, it follows none of them.
 - A personal room keeps its name, and it has no time.

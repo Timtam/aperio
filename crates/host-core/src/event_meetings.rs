@@ -16,15 +16,17 @@ use cal_core::conferencing::{detect_conference, meeting_block, without_meeting_b
 use cal_core::conferencing::{ConferenceLink, ConferenceSources};
 use cal_core::operation::is_leaving;
 use cal_core::{series_master_id, Error, ErrorClass, Event, Landed};
+use chrono::Utc;
 use plugin_core::{StringCatalogue, FALLBACK_LANG};
 use serde::{Deserialize, Serialize};
-use vc_core::{Meeting, MeetingId, MeetingRemoval, NewMeeting, VcAdapter};
+use vc_core::{Meeting, MeetingId, MeetingRemoval, NewMeeting, Repeats, VcAdapter};
 
 use crate::accounts::AccountsRepo;
 use crate::cache::event_key;
 use crate::calendar_facts::{can_invite, is_locked, tells_guests};
 use crate::event_groups::EventGroupsRepo;
 use crate::event_save::{self, update_event, EventSave, EventWriteHost};
+use crate::meeting_plan::window_of_new;
 use crate::meetings::{
     block_lines, meeting_guests, service_tells, should_provider_notify, EventMeeting,
     MeetingsError, MeetingsRepo, Origin,
@@ -135,10 +137,16 @@ impl EventMeetings<'_> {
         let calendar_tells = self.mails(&event);
         let guests = meeting_guests(&event);
         let notify = should_provider_notify(&guests, calendar_tells);
+        // The dates of a series that are different follow as the link is saved.
+        let window = window_of_new(&event, Utc::now());
         let made = vc.create_meeting(NewMeeting {
             title: event.title.clone(),
-            start_time: Some(event.start),
-            end_time: Some(event.end),
+            start_time: Some(window.start_time),
+            end_time: Some(window.end_time),
+            repeat: match window.repeat {
+                Repeats::By(repeat) => Some(repeat),
+                Repeats::Once | Repeats::NoLonger => None,
+            },
             description: event.description.clone(),
             use_personal_room: request.use_personal_room,
             attendees: guests.clone(),

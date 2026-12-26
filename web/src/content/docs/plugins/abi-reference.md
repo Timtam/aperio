@@ -366,9 +366,19 @@ meeting down is also a question about the people who were invited. It may come
 long after the event is gone; "not found" and "unsupported" both let the
 meeting go.
 `update_meeting` gives a meeting the title and time its event has now, once
-the event is saved: `{id, title?, window?, notify_attendees}`, with
-`window` as `{start_time, end_time}`. A key that is absent means "leave that as
-it is", so do not fill it with a value of your own. A meeting without a title and
+the event is saved: `{id, title?, window?, occurrences?, notify_attendees}`,
+with `window` as `{start_time, end_time, repeat?}`. A key that is absent means
+"leave that as it is", so do not fill it with a value of your own. `repeat` is
+the exception, as it belongs to the window: absent for a meeting that takes
+place once and did before, `"no-longer"` where it was a series until now, and
+`{"by": {rrule, timezone}}` for a series. `create_meeting` gets the same
+`{rrule, timezone}` as its own `repeat`, absent for a single meeting. The rule
+has no `DTSTART`: the first date is the start, on the clock of `timezone`.
+Refuse a rule your service cannot plan with the refusal
+`meeting-rule-not-storable`, before anything is sent. `occurrences` names dates of
+the series that differ from its rule, as `{slot, held}`: `slot` is when the rule
+has the date begin, and `held` is `{title, start, end}`, or `null` where the date
+is left out. They apply after `title` and `window`. A meeting without a title and
 time of its own, such as a permanent room, has nothing to change: answer OK. The
 slot may be `NULL`; the meeting then keeps the title and time it was made with,
 and the host tells the user so whenever the event gets others.

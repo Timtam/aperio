@@ -7,6 +7,9 @@ use chrono::Duration;
 use super::*;
 use crate::operations::PendingWhat;
 
+#[path = "meeting_series_tests.rs"]
+mod series;
+
 /// "ev-1" of cal-a, still to come, with the link of a meeting.
 fn to_come() -> Event {
     Event {

@@ -5,7 +5,8 @@ use cal_core::event_anchor::override_id;
 use cal_core::operation::OperationKind;
 use cal_core::WriteLeftover;
 use vc_core::{
-    Meeting, MeetingChange, MeetingId, MeetingRemoval, NewMeeting, VcAdapter, VcError, VcResult,
+    Meeting, MeetingChange, MeetingId, MeetingRemoval, NewMeeting, Repeats, VcAdapter, VcError,
+    VcResult,
 };
 
 use super::*;
@@ -63,7 +64,9 @@ fn telling(tells: bool) -> &'static str {
 impl VcAdapter for Rooms {
     async fn create_meeting(&self, new: NewMeeting) -> VcResult<Meeting> {
         let (guests, tell) = (new.attendees.join(" "), telling(new.notify_attendees));
-        self.ask(format!("make {} [{guests}]{tell}", new.title));
+        let repeat = new.repeat.map(|repeat| format!(" {}", repeat.rrule));
+        let repeat = repeat.unwrap_or_default();
+        self.ask(format!("make {} [{guests}]{repeat}{tell}", new.title));
         tokio::task::yield_now().await;
         match self.makes {
             Some(error) => Err(error("no".into())),
@@ -79,11 +82,28 @@ impl VcAdapter for Rooms {
         let window = change.window.map(|window| {
             let clock = |at: DateTime<Utc>| at.format("%H:%M").to_string();
             let (start, end) = (clock(window.start_time), clock(window.end_time));
-            format!(" {start}-{end}")
+            let repeat = match window.repeat {
+                Repeats::Once => String::new(),
+                Repeats::NoLonger => " no longer".to_owned(),
+                Repeats::By(repeat) => format!(" {}", repeat.rrule),
+            };
+            format!(" {start}-{end}{repeat}")
         });
+        let dates = change.occurrences.iter().map(|apart| {
+            let slot = apart.slot.format("%m-%d");
+            let held = apart.held.as_ref();
+            held.map_or(format!(", not on {slot}"), |held| {
+                format!(
+                    ", {slot} on {} {}",
+                    held.start.format("%m-%d %H:%M"),
+                    held.title
+                )
+            })
+        });
+        let dates: String = dates.collect();
         let (title, window) = (title.unwrap_or_default(), window.unwrap_or_default());
         let tell = telling(change.notify_attendees);
-        self.ask(format!("change {}{title}{window}{tell}", change.id));
+        self.ask(format!("change {}{title}{window}{dates}{tell}", change.id));
         match self.keeps {
             Some(error) => Err(error("no".into())),
             None => Ok(()),

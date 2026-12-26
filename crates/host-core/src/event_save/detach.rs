@@ -72,7 +72,7 @@ pub async fn detach_occurrence(
         host.kept(&calendar);
         return Ok(created);
     }
-    let (named, _turn) = host.turn_now(&account, (&calendar, &series)).await;
+    let (named, turn) = host.turn_now(&account, (&calendar, &series)).await;
     created.original_left_in = if account == LOCAL_ID {
         let skipped = host.skip_locally(&named, occurrence);
         let failed = skipped
@@ -90,7 +90,15 @@ pub async fn detach_occurrence(
             None => host.delete_original(place, &slot).await,
         }
     };
+    drop(turn);
     host.notice.changed();
+    // The new event has no meeting of its own, and the old one's leaves the date out.
+    if account == LOCAL_ID {
+        host.meeting_of_local(&named).await;
+    } else if created.original_left_in.is_none() {
+        let slot = cal_core::override_id(&named, occurrence);
+        host.operations.meeting_skips(&calendar, &slot).await;
+    }
     Ok(created)
 }
 

@@ -158,6 +158,8 @@ export const aMeeting = (over: Partial<BookedMeeting> = {}): BookedMeeting => ({
   title: 'Planung',
   start: null,
   end: null,
+  repeat: null,
+  apart: [],
   ...over,
 });
 
