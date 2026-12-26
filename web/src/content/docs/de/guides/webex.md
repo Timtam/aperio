@@ -138,11 +138,18 @@ Kalender-App er benutzt.
 
 **Meeting entfernen** erscheint, sobald ein Termin eines hat. Es fragt zuerst
 („Meeting entfernen?“), löscht dann das Meeting bei Webex und nimmt den Link
-wieder aus dem Termin.
+wieder aus dem Termin. Steht der Termin als Gruppe in mehreren Kalendern, geht
+der Link aus allen. Gibt es das Meeting bei Webex schon nicht mehr, nimmt Aperio
+nur noch den Link heraus.
 
-Den Entfernen-Knopf siehst du nur bei Meetings, die **Aperio angelegt hat**. Ein
-Termin mit dem Webex-Link eines Kollegen bekommt einen Beitreten-Knopf und sonst
-nichts — dieses Meeting zu löschen steht dir nicht zu.
+Lässt sich der Termin mit dem neuen Link nicht speichern, löscht Aperio das
+Meeting gleich wieder. Gelingt auch das nicht, sagt Aperio, dass die Änderung
+nur zum Teil gespeichert ist, und bietet dir **Meeting entfernen** an.
+
+Den Entfernen-Knopf siehst du nur bei Meetings, die **Aperio angelegt hat** oder
+die du [übernommen hast](#was-du-wissen-solltest). Ein Termin mit
+dem Webex-Link eines Kollegen bekommt einen Beitreten-Knopf und sonst nichts —
+dieses Meeting zu löschen steht dir nicht zu.
 
 ## Meetings ohne Kalendereintrag
 

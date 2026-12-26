@@ -13,6 +13,8 @@ import { Facts, coreError } from '../testing/coreErrors';
 
 const holdNext = vi.hoisted(() => ({ on: false }));
 const detach = vi.hoisted(() => ({ leftover: false, release: null as null | (() => void) }));
+/** The event has no meeting yet; `partly`: it gets one, but not its link. */
+const attach = vi.hoisted(() => ({ none: false, partly: false }));
 const { invokeMock } = vi.hoisted(() => ({
   invokeMock: vi.fn((command: string, _payload?: unknown) => {
     void _payload;
@@ -20,6 +22,18 @@ const { invokeMock } = vi.hoisted(() => ({
       return Promise.resolve([
         { id: 'webex-1', display_name: 'Meine Webex', is_videoconference: true, kind_short_name: 'Webex' },
       ]);
+    }
+    if (command === 'inspect_event_meeting' && attach.none) {
+      return Promise.resolve({ binding: null, meeting: null, account_id: null });
+    }
+    if (command === 'attach_meeting') {
+      attach.none = false;
+      return attach.partly
+        ? Promise.reject(coreError(Facts.partlySaved('', Facts.busy())))
+        : Promise.resolve({
+            event: { id: 'ev-1' },
+            meeting: { id: 'm-1', join_url: 'https://example.webex.com/meet/m-1' },
+          });
     }
     if (command === 'inspect_event_meeting') {
       return Promise.resolve({
@@ -66,9 +80,29 @@ const detached = () => invokeMock.mock.calls.filter((call) => call[0] === 'detac
 afterEach(() => {
   document.body.innerHTML = '';
   invokeMock.mockClear();
+  attach.none = attach.partly = false;
   detach.leftover = false;
   detach.release = null;
   holdNext.on = false;
+});
+
+describe('MeetingControls → making a meeting', () => {
+  it.each([
+    ['Meeting erzeugen', false],
+    ['Persönlichen Raum verlinken', false],
+    // It stands without its link in the event: it is there to be removed.
+    ['Persönlichen Raum verlinken', true],
+  ])('offers to remove what "%s" made (in part: %s)', async (label, partly) => {
+    Object.assign(attach, { none: true, partly });
+    render(<MeetingControls event={EVENT} onEventChanged={() => {}} />);
+    const make = await screen.findByRole('button', { name: label });
+    await waitFor(() => expect(make.getAttribute('aria-disabled')).toBeNull());
+    make.focus();
+    fireEvent.click(make);
+    const remove = await screen.findByRole('button', { name: 'Meeting entfernen' });
+    await waitFor(() => expect(document.activeElement).toBe(remove));
+    expect(screen.queryByText(/nur zum Teil/) !== null).toBe(partly);
+  });
 });
 
 describe('MeetingControls → an event that is still to be created', () => {

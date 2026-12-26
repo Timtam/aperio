@@ -238,10 +238,12 @@ impl Waits for Event {
 
     /// A changed occurrence that became an event of its own answers as that.
     fn put_row(&self, c: &Connection, account: &str, list: &str, id: &str) -> DbResult<()> {
+        // First the new row: a calendar without any takes none.
+        put_event(c, account, list, self)?;
         if !names_the_same(id, &self.id, self.all_day) {
             drop_event(c, account, list, id)?;
         }
-        put_event(c, account, list, self)
+        Ok(())
     }
 
     fn drop_row(c: &Connection, account: &str, list: &str, id: &str) -> DbResult<()> {

@@ -8,9 +8,9 @@
 //!
 //! So this module keeps the one fact that cannot be recovered from the event:
 //! which provider-side meeting Aperio minted for which event, and through which
-//! account. It is host-local (see migration 0034 for why) and it exists so that
-//! deleting an event can also take its meeting down, rather than leaving one
-//! standing on the provider for every event anyone ever created.
+//! account. It is host-local (see migration 0034 for why), and it is what lets
+//! a meeting be removed again ([`crate::event_meetings`]). Deleting the event
+//! does not remove it.
 //!
 //! Nothing here knows a provider. The account id routes to whatever
 //! videoconference adapter is registered for it, and the meeting id is opaque.
@@ -24,8 +24,8 @@ use crate::operations::links::id_by_now;
 /// The meeting Aperio created for an event.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct EventMeeting {
-    /// Series master id — one meeting serves a whole recurring series, exactly
-    /// as a recurring meeting does on the provider side.
+    /// Series master id: one meeting serves a whole recurring series. At the
+    /// provider it is a single meeting at the time of the first occurrence.
     pub event_id: String,
     /// The videoconference account that minted it. Routes the later lookup or
     /// delete back to the same adapter.
@@ -38,8 +38,8 @@ pub struct EventMeeting {
     /// The title the appointment had when the read path last saw it, the start
     /// it had, and the calendar it lives in — the SIGNATURE that lets the row
     /// find its event again after the provider remints the id (migration
-    /// 0045). Empty until the event is first seen; see
-    /// [`cal_core::event_anchor`].
+    /// 0045). Written with the binding ([`MeetingsRepo::bind_to`]) and again
+    /// whenever the event is read; see [`cal_core::event_anchor`].
     pub title: String,
     pub starts_at: String,
     pub calendar_id: String,
@@ -73,7 +73,7 @@ pub fn attendee_addresses(attendees: &[String]) -> Vec<String> {
 /// a cached row may still list (decision 67a). Nobody at all for an event
 /// someone else organizes: only the organizer tells the guests anything
 /// (decision 70a), and the provider mails whomever it holds, on attach and
-/// again on removal. Both hosts ask this, so neither can drift.
+/// again on removal.
 pub fn meeting_guests(event: &cal_core::Event) -> Vec<String> {
     if event.organized_elsewhere {
         return Vec::new();
@@ -99,35 +99,12 @@ pub fn meeting_guests(event: &cal_core::Event) -> Vec<String> {
 /// duplicate risk, and so the case where it was the ONLY channel was off too.
 ///
 /// Nobody to notify means no mail, whatever the calendar can do. The caller
-/// owes the complement: when this answers `false` because the calendar CAN
-/// invite, the calendar write has to actually carry the invitation
+/// owes the complement: when this answers `false` because the calendar tells
+/// them, the calendar write has to actually carry the invitation
 /// (`Event::send_invitations`), or the two channels agree on silence and the
 /// join link reaches nobody at all.
-pub fn should_provider_notify(addresses: &[String], calendar_supports_scheduling: bool) -> bool {
-    !addresses.is_empty() && !calendar_supports_scheduling
-}
-
-/// Whether the provider should email that a meeting is OFF.
-///
-/// The mirror of [`should_provider_notify`], and deliberately NOT conditioned
-/// on the event's attendees — because on the way out they are the wrong list to
-/// ask. Three reasons, each of which happens:
-///
-/// - The provider mails *its own* invitees, not the event's. A meeting adopted
-///   from the provider's own web interface has invitees the event never heard
-///   of, and telling them is the entire point.
-/// - By removal time the event may be gone, or unreadable. An empty answer from
-///   a failed cache read is indistinguishable from "nobody was invited", and
-///   guessing "nobody" there means silence for people who were told.
-/// - An empty invitee list costs nothing. Asking a provider to notify a meeting
-///   nobody was invited to sends no mail, so the risk is one-sided.
-///
-/// What remains is the one fact that matters: can the calendar carry the
-/// cancellation itself? If it can, it does, and a provider mail on top is the
-/// contradictory second message. If it cannot, the provider's mail is the only
-/// word the attendees will get, and without it they simply turn up.
-pub fn should_provider_announce_removal(calendar_supports_scheduling: bool) -> bool {
-    !calendar_supports_scheduling
+pub fn should_provider_notify(addresses: &[String], calendar_tells: bool) -> bool {
+    !addresses.is_empty() && !calendar_tells
 }
 
 /// The lines of the block Aperio writes into an event, with every label already
@@ -229,6 +206,32 @@ impl<'a> MeetingsRepo<'a> {
         })
     }
 
+    /// [`Self::bind`] for an event in hand, described as it stands: it is found
+    /// again even where its provider gives it another id before any view has
+    /// shown it.
+    pub fn bind_to(
+        &self,
+        event: &cal_core::Event,
+        account_id: &str,
+        meeting_id: &str,
+        join_url: &str,
+    ) -> Result<EventMeeting, MeetingsError> {
+        let bound = self.bind(&event.id, account_id, meeting_id, join_url)?;
+        let starts_at = event.start.to_rfc3339();
+        self.refresh_signature(
+            &bound.event_id,
+            &event.calendar_id,
+            &event.title,
+            &starts_at,
+        )?;
+        Ok(EventMeeting {
+            title: event.title.clone(),
+            starts_at,
+            calendar_id: event.calendar_id.clone(),
+            ..bound
+        })
+    }
+
     /// The meeting bound to `event_id`, if Aperio created one.
     pub fn get(&self, event_id: &str) -> Result<Option<EventMeeting>, MeetingsError> {
         let conn = self.db.lock().expect("db mutex poisoned");
@@ -254,10 +257,9 @@ impl<'a> MeetingsRepo<'a> {
         Ok(row)
     }
 
-    /// Forget the binding. Returns what was there, so a caller that is about to
-    /// delete the event can take the meeting down with it in one step and know
-    /// exactly which meeting it removed.
-    /// The meeting bound to this event — or to any COPY of it.
+    /// The meeting bound to this event — or to any COPY of it, with the
+    /// calendar the event it is bound to lies in. A binding that does not know
+    /// its calendar yet is given the one its event was found by.
     ///
     /// A meeting hangs on exactly one event, and which one is a coincidence of
     /// the moment it was attached. Before groups that was simply how it was:
@@ -280,7 +282,16 @@ impl<'a> MeetingsRepo<'a> {
         calendar_id: &str,
         event_id: &str,
     ) -> Result<Option<EventMeeting>, MeetingsError> {
-        if let Some(own) = self.get(event_id)? {
+        let bound_in = |calendar: &str, event: &str| -> Result<_, MeetingsError> {
+            let mut found = self.get(event)?;
+            // One id may name an event in two calendars: Google's organizer and
+            // guest have the same.
+            if let Some(meeting) = found.as_mut().filter(|own| own.calendar_id.is_empty()) {
+                meeting.calendar_id = calendar.to_string();
+            }
+            Ok(found)
+        };
+        if let Some(own) = bound_in(calendar_id, event_id)? {
             return Ok(Some(own));
         }
         let groups = crate::event_groups::EventGroupsRepo::new(self.db);
@@ -292,7 +303,7 @@ impl<'a> MeetingsRepo<'a> {
                 if member.event_id == event_id {
                     continue;
                 }
-                if let Some(meeting) = self.get(&member.event_id)? {
+                if let Some(meeting) = bound_in(&member.calendar_id, &member.event_id)? {
                     return Ok(Some(meeting));
                 }
             }
@@ -388,6 +399,7 @@ impl<'a> MeetingsRepo<'a> {
         }
     }
 
+    /// Forget the binding. Returns what was there.
     pub fn unbind(&self, event_id: &str) -> Result<Option<EventMeeting>, MeetingsError> {
         let existing = self.get(event_id)?;
         if let Some(meeting) = &existing {
@@ -409,9 +421,9 @@ impl<'a> MeetingsRepo<'a> {
 /// [`cal_core::event_anchor::plan_repairs`], which every table of this kind
 /// shares; this only applies the answer.
 ///
-/// Losing a binding is quieter than losing a colour or a reminder: the Join
-/// button stops offering itself and the meeting can never be taken down with
-/// its event, so it stays on the provider with nothing left pointing at it.
+/// Losing a binding is quieter than losing a colour or a reminder: the meeting
+/// is no longer offered for removal, so it stays on the provider with nothing
+/// left pointing at it.
 /// That is the failure migration 0034 exists to prevent, which is why these
 /// rows are anchored too.
 pub fn heal_event_meeting_anchors(
@@ -743,17 +755,5 @@ mod tests {
             &attendee_addresses(&entries),
             false
         ));
-    }
-
-    // ── should_provider_announce_removal ────────────────────────────────────
-
-    #[test]
-    fn removal_asks_only_whether_the_calendar_can_cancel() {
-        // Deliberately not conditioned on the event's attendees: an adopted
-        // meeting has invitees the event never knew, and by removal time the
-        // event may be gone. The provider mails only who it holds, so asking
-        // costs nothing when it holds nobody.
-        assert!(should_provider_announce_removal(false));
-        assert!(!should_provider_announce_removal(true));
     }
 }

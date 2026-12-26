@@ -303,6 +303,15 @@ impl<'ast> Visit<'ast> for Inserted {
     }
 }
 
+/// Whether a function is there for tests only: it opens nothing a host uses.
+fn only_in_tests(f: &syn::ImplItemFn) -> bool {
+    f.attrs.iter().any(|a| {
+        a.path().is_ident("cfg")
+            && a.parse_args::<syn::Path>()
+                .is_ok_and(|under| under.is_ident("test"))
+    })
+}
+
 #[test]
 fn every_surface_the_registry_opens_is_watched() {
     let path = "crates/host-core/src/registry.rs";
@@ -322,7 +331,7 @@ fn every_surface_the_registry_opens_is_watched() {
         })
         .flat_map(|i| i.items.iter())
         .filter_map(|item| match item {
-            syn::ImplItem::Fn(f) => Some(f),
+            syn::ImplItem::Fn(f) if !only_in_tests(f) => Some(f),
             _ => None,
         })
         .collect::<Vec<_>>();

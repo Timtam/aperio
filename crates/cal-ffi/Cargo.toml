@@ -61,7 +61,6 @@ adapter-device-calendar.workspace = true
 # `adapter-local` below — including, since folder sync folded into it, its
 # mirror half.
 host-core.workspace = true
-vc-core.workspace = true
 host-plugins = { workspace = true, features = [
     "caldav",
     "ical",

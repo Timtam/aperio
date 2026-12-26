@@ -33,6 +33,7 @@ pub mod device_names;
 pub mod event_groups;
 pub mod event_links;
 pub mod event_log;
+pub mod event_meetings;
 pub mod event_reminders;
 pub mod event_save;
 mod event_versions;

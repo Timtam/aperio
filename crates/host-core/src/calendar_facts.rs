@@ -6,6 +6,7 @@
 //! calendar never listed, or one the cache cannot read, offers nothing.
 
 use adapter_local::LocalAdapter;
+use cal_core::attendee::{mail_with, MailTo};
 use cal_core::{Calendar, ColorLabelId, Event, NewEvent, OVERRIDE_ID_MARKER};
 
 use crate::cache::CacheStore;
@@ -53,6 +54,23 @@ pub fn can_invite(registry: &AdapterRegistry, cache: &CacheStore, calendar: &str
     external(registry, calendar)
         .and_then(|account| listed(cache, &account, calendar))
         .is_some_and(|c| c.supports_scheduling)
+}
+
+/// Whether nobody can change `row` here: its calendar is read-only, such as a subscribed one
+/// or that of a meeting account, or takes no more than an answer to someone else's meeting.
+pub(crate) fn is_locked(registry: &AdapterRegistry, cache: &CacheStore, row: &Event) -> bool {
+    external(registry, &row.calendar_id)
+        .and_then(|account| listed(cache, &account, &row.calendar_id))
+        .is_some_and(|c| c.read_only || (c.invitations_reply_only && row.organized_elsewhere))
+}
+
+/// Whether the calendar's provider mails the guests when `row` is saved as it stands there.
+/// The careful answer is no, as for [`can_invite`].
+pub(crate) fn tells_guests(registry: &AdapterRegistry, cache: &CacheStore, row: &Event) -> bool {
+    let mails = |calendar: &Calendar| mail_with(Some(calendar), row, Some(row), true);
+    external(registry, &row.calendar_id)
+        .and_then(|account| listed(cache, &account, &row.calendar_id))
+        .is_some_and(|calendar| mails(&calendar) == Some(MailTo::Guests))
 }
 
 /// Whether an external calendar stores an event's colour itself (RFC 7986

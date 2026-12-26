@@ -132,11 +132,18 @@ app they use.
 
 **Remove the meeting** appears once an event has one. It asks first
 ("Remove the meeting?"), then deletes the meeting at Webex and takes the link
-back out of the event.
+back out of the event. Where the event stands in several calendars as a group,
+the link goes from all of them. Where the meeting is already gone at Webex,
+Aperio only takes the link out.
 
-You will see the remove button only for meetings **Aperio created**. An event
-carrying a colleague's Webex link gets a Join button and nothing else — that
-meeting is not yours to delete.
+If the event cannot be saved with its new link, Aperio deletes the meeting
+again at once. Should that fail too, it says that the change is only partly
+saved and offers you **Remove the meeting**.
+
+You will see the remove button only for meetings **Aperio created** or you
+[took over](#things-worth-knowing). An event carrying a colleague's
+Webex link gets a Join button and nothing else — that meeting is not yours to
+delete.
 
 ## Meetings that have no calendar entry
 

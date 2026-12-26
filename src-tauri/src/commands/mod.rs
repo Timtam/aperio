@@ -104,15 +104,6 @@ impl From<crate::DbError> for CommandError {
     }
 }
 
-/// A meeting adapter's error as the core error it is
-/// ([`vc_core::VcError::into_core`]), so the phone's `vc_err` and this read
-/// it by one rule.
-impl From<vc_core::VcError> for CommandError {
-    fn from(err: vc_core::VcError) -> Self {
-        Self::from(err.into_core())
-    }
-}
-
 /// Shorthand used by every command implementation.
 pub type CommandResult<T> = std::result::Result<T, CommandError>;
 
@@ -264,70 +255,6 @@ mod tests {
         })
     }
 
-    /// What `after_meeting_landed` says, the one rule the meeting commands
-    /// apply once their meeting stands: a save made in part at the event,
-    /// each cause as the core reads it, a busy one without its wait; the log
-    /// text names its code and text behind the step, busy alone none. The
-    /// phone says the same
-    /// (`a_core_error_after_a_landed_event_reads_as_the_desktop_reads_it`).
-    /// No test drives the commands themselves: none can register a meeting
-    /// adapter.
-    #[test]
-    fn a_core_error_after_a_landed_event_keeps_its_cause() {
-        use cal_core::Error;
-        for (err, cause, log) in [
-            (
-                Error::provider_busy(
-                    cal_core::BusyDetail::TooManyRequests,
-                    cal_core::BusyReach::Account,
-                ),
-                busy(),
-                "partly-saved: event",
-            ),
-            (
-                Error::Network("reset".into()),
-                json!({"class": "network", "detail": "reset"}),
-                "partly-saved: event network: reset",
-            ),
-            (
-                Error::NotFound("gone".into()),
-                json!({"class": "not_found", "detail": "gone"}),
-                "partly-saved: event not_found: gone",
-            ),
-            (
-                Error::InvalidInput("bad".into()),
-                json!({"class": "invalid_input", "detail": "bad"}),
-                "partly-saved: event invalid_input: bad",
-            ),
-            (
-                Error::Internal("oops".into()),
-                json!({"class": "internal", "detail": "oops"}),
-                "partly-saved: event internal: oops",
-            ),
-            (
-                Error::AccessNotGranted("calendar".into()),
-                json!({"class": "forbidden", "refusal": "access-not-granted", "detail": "calendar"}),
-                "partly-saved: event forbidden: access-not-granted: calendar",
-            ),
-        ] {
-            let was = format!("{err:?}");
-            let after = super::videoconference::after_meeting_landed(err);
-            assert_eq!(after.code, "network", "{was}");
-            assert_eq!(
-                object(&after.message),
-                json!({
-                    "class": "network",
-                    "leftover": "partly-saved",
-                    "step": "event",
-                    "cause": cause,
-                }),
-                "{was}"
-            );
-            let facts: cal_core::WriteError = serde_json::from_str(&after.message).unwrap();
-            assert_eq!(facts.text(), log, "{was}");
-        }
-    }
-
     /// A sign-in or discovery failure that says more than its kind is the
     /// core error it is, in the code and text the phone gives it too
     /// (`a_sign_in_failure_with_facts_is_the_core_error_it_is` in cal-ffi);
@@ -431,40 +358,5 @@ mod tests {
             assert_eq!(shell.code, code);
             assert_eq!(object(&shell.message), facts);
         }
-    }
-
-    /// A meeting provider's error that carries a core error reaches the
-    /// shell as that core error: a busy Webex under `forbidden` as its
-    /// object, its wait included.
-    #[test]
-    fn a_meeting_error_carrying_a_core_error_reaches_the_shell_as_it() {
-        let busy = vc_core::VcError::from_core(cal_core::Error::provider_busy_waiting(
-            cal_core::BusyDetail::TooManyRequests,
-            cal_core::BusyReach::Account,
-            Some(std::time::Duration::from_secs(30)),
-        ));
-        let shell = super::CommandError::from(busy);
-        assert_eq!(shell.code, "forbidden");
-        let mut waiting = self::busy();
-        waiting["wait_ms"] = json!(30_000);
-        assert_eq!(object(&shell.message), waiting);
-        let refused = vc_core::VcError::from_core(cal_core::Error::refused(
-            cal_core::ErrorClass::Protocol,
-            cal_core::WriteRefusal::ServerRefused,
-            "HTTP 400",
-        ));
-        let shell = super::CommandError::from(refused);
-        assert_eq!(shell.code, "protocol");
-        assert_eq!(
-            object(&shell.message),
-            json!({"class": "protocol", "refusal": "server-refused", "detail": "HTTP 400"})
-        );
-        let never_sent = vc_core::VcError::from_core(cal_core::Error::unreached("reset"));
-        let shell = super::CommandError::from(never_sent);
-        assert_eq!(shell.code, "network");
-        assert_eq!(
-            object(&shell.message),
-            json!({"class": "unreached", "detail": "reset"})
-        );
     }
 }

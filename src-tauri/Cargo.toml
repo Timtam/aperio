@@ -69,7 +69,6 @@ adapter-local.workspace = true
 host-core.workspace = true
 sync-core.workspace = true
 sync-engine.workspace = true
-vc-core.workspace = true
 plugin-core.workspace = true
 # Zero direct adapter deps left after Iteration 9. Every
 # external service (CalDAV/iCal/EWS/Vikunja/Todoist/Google/
