@@ -253,7 +253,9 @@ impl ReadHost<'_> {
         );
         // What is tied to an event that has only just come to stand is looked for by its
         // id from here on.
-        follow(self.db, self.event_log);
+        if follow(self.db, self.event_log) {
+            self.coord.look_at_what_waits();
+        }
         let shared = self.db.shared();
         let overrides = OverridesRepo::new(&shared);
         let window = (range.start, range.end);

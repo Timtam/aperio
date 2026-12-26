@@ -755,8 +755,17 @@ struct Move {
 ///   target for a resource it does not have, under the version of the old one:
 ///   iCloud answers 412, which reads as a conflict, and the move silently fails.
 ///
-/// A moved event stands at its target as it was shown, with all that waited for it.
+/// A moved event stands at its target as it was shown, with all that waited for it. Once it
+/// is saved, its meeting takes its title and its time.
 pub async fn update_event(host: &EventWriteHost<'_>, save: EventSave) -> cal_core::Result<Event> {
+    let saved = save_or_move(host, save).await?;
+    if saved.pending.is_none() {
+        host.operations.meeting_moves(&saved).await;
+    }
+    Ok(saved)
+}
+
+async fn save_or_move(host: &EventWriteHost<'_>, save: EventSave) -> cal_core::Result<Event> {
     let EventSave {
         event,
         previous_calendar_id,

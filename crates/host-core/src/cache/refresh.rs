@@ -149,9 +149,6 @@ pub struct CacheRefresher {
     /// done signal of the contacts sync, which IS this refresh (Toni,
     /// 2026-11-09). Installed by the host ([`Self::set_contact_sync`]).
     contact_sync: Arc<Mutex<Option<ContactSync>>>,
-    /// The changes that wait for the accounts a pass reads. Installed by the
-    /// host ([`Self::set_operations`]).
-    operations: Arc<Mutex<Option<Arc<Operations>>>>,
     /// The contact accounts the current pass read, and whether all of each
     /// one's lists came through.
     contact_accounts: Arc<Mutex<BTreeMap<String, bool>>>,
@@ -463,7 +460,6 @@ impl CacheRefresher {
             follow_up: Arc::new(Mutex::new(None)),
             running_scope: Arc::new(Mutex::new(PassScope::FULL)),
             contact_sync: Arc::new(Mutex::new(None)),
-            operations: Arc::new(Mutex::new(None)),
             contact_accounts: Arc::new(Mutex::new(BTreeMap::new())),
             // Unset until a user `trigger` latches it.
             next_trigger: Arc::new(Mutex::new(Forcing::None)),
@@ -715,12 +711,7 @@ impl CacheRefresher {
     /// is forced ([`Operations::go_along`]), and has the others looked at once it
     /// read them.
     pub fn set_operations(&self, operations: Arc<Operations>) {
-        *self.operations.lock().expect("cache refresher poisoned") = Some(operations);
-    }
-
-    fn operations(&self) -> Option<Arc<Operations>> {
-        let installed = self.operations.lock();
-        installed.expect("cache refresher poisoned").clone()
+        self.coord.set_operations(operations);
     }
 
     /// [`Self::warm_all`] for a request that must not be lost.
@@ -893,7 +884,7 @@ impl CacheRefresher {
         // total is known once each has listed its containers, and the indicator
         // reports "fetched X of N" from then on.
         if !scope.only_contacts {
-            if let Some(operations) = self.operations() {
+            if let Some(operations) = self.coord.operations() {
                 operations.go_along(&request.forcing);
             }
         }
@@ -999,9 +990,7 @@ impl CacheRefresher {
         while set.join_next().await.is_some() {}
         // A read that arrived ended the account's pause.
         if !scope.only_contacts {
-            if let Some(operations) = self.operations() {
-                operations.look_again();
-            }
+            self.coord.look_at_what_waits();
         }
     }
 

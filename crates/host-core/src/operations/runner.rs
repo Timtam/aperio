@@ -276,6 +276,10 @@ impl Operations {
         let mut looked = (now_ms(), Instant::now());
         let mut again = self.send_off(&Run::Due, None, &mut lanes);
         loop {
+            // Whoever read a calendar may have found a new event standing there.
+            if self.meetings_follow() {
+                self.observer.pending_changed();
+            }
             self.tell_holds();
             // From when every account was looked at: one that came due since is
             // due now.
@@ -586,7 +590,7 @@ impl Operations {
                 return !ends;
             }
             Ok(Ready::Settled) => {
-                self.is_gone(&op);
+                self.is_settled(&op);
                 self.changed(T::SUBJECT, account, list);
                 self.changed_there(T::SUBJECT, place);
             }
@@ -661,18 +665,32 @@ impl Operations {
         ops.map(|op| (op.id, op.changed_at_ms)).collect()
     }
 
-    /// The change `op` was decided without a request. Where that is because its item
-    /// is gone, what hangs on it goes as well. A deletion that became a question instead is
-    /// still to go out.
-    fn is_gone<T: Waits>(&self, op: &Operation<Change<T>>) {
-        let over = op.is_deletion() && self.has_arrived(&op.id);
-        let Some(change) = op.change.as_ref().filter(|_| over) else {
+    /// The change `op` was decided without a request. Where that is because its provider has
+    /// it already, as the answer to it was lost, it is over like one that was sent
+    /// ([`Waits::is_over`]). One that became a question instead is still to go out, and one
+    /// that was dropped says nothing of its item.
+    fn is_settled<T: Waits>(&self, op: &Operation<Change<T>>) {
+        let Some(change) = op.change.as_ref().filter(|_| !op.kind.creates()) else {
             return;
         };
-        let row = |c: &Connection| T::row(c, &op.account, &op.list, &op.item);
-        if matches!(self.db.with_read_conn(row), Ok(None)) {
-            let place = (op.account.as_str(), op.list.as_str());
-            T::is_over(self, op.kind, place, change.base.id(), None);
+        let there: DbResult<_> = self.db.with_read_conn(|c| {
+            let now = journal::get::<journal::AnyChange>(c, &op.id)?;
+            let landed = now.as_ref().map(|now| now.state == OperationState::Landed);
+            let row = T::row(c, &op.account, &op.list, &op.item)?;
+            // A deletion nobody has to be told of is kept no longer.
+            let is_over = match row {
+                Some(_) => landed == Some(true) && !op.is_deletion(),
+                None => landed != Some(false) && op.is_deletion(),
+            };
+            Ok(is_over.then_some(row))
+        });
+        match there {
+            Ok(Some(row)) => {
+                let place = (op.account.as_str(), op.list.as_str());
+                T::is_over(self, op.kind, place, change.base.id(), row.as_ref());
+            }
+            Ok(None) => {}
+            Err(err) => tracing::warn!(%err, "what became of a change could not be read"),
         }
     }
 

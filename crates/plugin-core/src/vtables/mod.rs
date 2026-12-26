@@ -664,8 +664,9 @@ mod tests {
         assert_eq!(size_of::<ContactsVtable>(), 8 + 12 * 8);
         // 10 slots.
         assert_eq!(size_of::<SyncVtable>(), 8 + 10 * 8);
-        // 5 slots: create/get/delete_meeting, resolve_meeting, list_meetings.
-        assert_eq!(size_of::<VcVtable>(), 8 + 5 * 8);
+        // 6 slots: create/get/delete_meeting, resolve_meeting, list_meetings,
+        // update_meeting.
+        assert_eq!(size_of::<VcVtable>(), 8 + 6 * 8);
         // One pointer per feature family: calendar, tasks, contacts, sync,
         // videoconference.
         assert_eq!(size_of::<AdapterVtable>(), 8 + 5 * 8);

@@ -79,8 +79,9 @@ impl CalendarFeature for Provider {
     async fn list_calendars(&self) -> cal_core::Result<Vec<Calendar>> {
         Ok(Vec::new())
     }
-    async fn get_events(&self, _: &str, _: DateRange) -> cal_core::Result<Vec<Event>> {
-        Ok(Vec::new())
+    async fn get_events(&self, calendar: &str, _: DateRange) -> cal_core::Result<Vec<Event>> {
+        let there = self.stands.iter().filter(|row| row.calendar_id == calendar);
+        Ok(there.cloned().collect())
     }
     async fn create_event(&self, calendar: &str, new: NewEvent) -> cal_core::Result<Event> {
         let rows = new.changed_occurrences.len();
@@ -88,12 +89,14 @@ impl CalendarFeature for Provider {
             "create",
             format!("{} in {calendar}, {rows} rows", new.title),
         )?;
-        let title = new.title.clone();
-        self.made.lock().unwrap().push(new);
-        Ok(Event {
-            title,
+        let made = Event {
+            title: new.title.clone(),
+            start: new.start,
+            end: new.end,
             ..event("made", calendar)
-        })
+        };
+        self.made.lock().unwrap().push(new);
+        Ok(made)
     }
     /// What it was given to create without an answer never arrived.
     async fn created_event_id(

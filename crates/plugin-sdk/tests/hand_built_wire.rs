@@ -21,7 +21,7 @@ use plugin_sdk::plugin_core::{
     PLUGIN_ERR_INIT,
 };
 use plugin_sdk::sync_core::{SyncAdapter, SyncError};
-use plugin_sdk::vc_core::{VcAdapter, VcError};
+use plugin_sdk::vc_core::{MeetingChange, MeetingWindow, VcAdapter, VcError};
 
 /// A status and the bytes a slot answers with next. One per family and
 /// hook, so tests running side by side never take each other's.
@@ -32,6 +32,9 @@ static MOVE_NEXT: Answer = Mutex::new(None);
 static TASKS_NEXT: Answer = Mutex::new(None);
 static CONTACTS_NEXT: Answer = Mutex::new(None);
 static VC_NEXT: Answer = Mutex::new(None);
+/// What `update_meeting` answers with next, and what it was handed last.
+static VC_CHANGE_NEXT: Answer = Mutex::new(None);
+static VC_CHANGE: Mutex<String> = Mutex::new(String::new());
 static SYNC_NEXT: Answer = Mutex::new(None);
 static AUTH_NEXT: Answer = Mutex::new(None);
 static DISCOVER_NEXT: Answer = Mutex::new(None);
@@ -80,6 +83,16 @@ unsafe extern "C" fn vc_answers(_h: *mut c_void, _a: *const u8, _l: usize) -> Pl
     answer(&VC_NEXT)
 }
 
+unsafe extern "C" fn vc_changes(_h: *mut c_void, a: *const u8, l: usize) -> PluginCallResult {
+    // SAFETY: the host hands `l` bytes at `a`, which live through the call.
+    let handed = unsafe { std::slice::from_raw_parts(a, l) };
+    *VC_CHANGE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) =
+        String::from_utf8_lossy(handed).into_owned();
+    answer(&VC_CHANGE_NEXT)
+}
+
 unsafe extern "C" fn sync_answers(_h: *mut c_void, _a: *const u8, _l: usize) -> PluginCallResult {
     answer(&SYNC_NEXT)
 }
@@ -104,6 +117,7 @@ static VC_VTABLE: VcVtable = VcVtable {
     create_meeting: Some(vc_answers),
     get_meeting: Some(vc_answers),
     delete_meeting: Some(vc_answers),
+    update_meeting: Some(vc_changes),
     ..VcVtable::empty()
 };
 
@@ -341,6 +355,49 @@ async fn a_hand_written_error_reads_alike_in_every_family() {
     let text = calendar.list_calendars().await.unwrap_err();
     assert!(!text.is_provider_busy(), "{text:?}");
     assert_eq!(text.provider_wait(), None);
+}
+
+/// A meeting that takes the title or the time of its event: only what became
+/// different is there, and the answer to it is that of its own slot.
+#[tokio::test]
+async fn a_changed_meeting_reaches_a_slot_of_its_own() {
+    let manager = manager();
+    let vc = FfiVcAdapter::new(instance(&manager)).expect("vc slot");
+    let window = MeetingWindow {
+        start_time: "2099-08-03T10:00:00Z".parse().unwrap(),
+        end_time: "2099-08-03T11:00:00Z".parse().unwrap(),
+    };
+    let mut change = MeetingChange {
+        id: "m-1".into(),
+        title: None,
+        window: Some(window),
+        notify_attendees: true,
+    };
+    let handed =
+        || -> serde_json::Value { serde_json::from_str(&VC_CHANGE.lock().unwrap()).expect("JSON") };
+    set(&VC_CHANGE_NEXT, 0, b"null");
+    vc.update_meeting(change.clone()).await.unwrap();
+    assert_eq!(
+        handed(),
+        serde_json::json!({
+            "id": "m-1",
+            "window": {
+                "start_time": "2099-08-03T10:00:00Z",
+                "end_time": "2099-08-03T11:00:00Z",
+            },
+            "notify_attendees": true,
+        })
+    );
+    change.window = None;
+    change.title = Some("Review".into());
+    set(
+        &VC_CHANGE_NEXT,
+        10,
+        br#"{"class":"not_found","detail":"gone"}"#,
+    );
+    let got = vc.update_meeting(change).await.unwrap_err();
+    assert!(matches!(got, VcError::NotFound(_)), "{got:?}");
+    assert_eq!(handed()["title"], "Review");
 }
 
 /// A meeting provider's and a sync backend's failure, written by hand: the

@@ -192,10 +192,10 @@ row marked "2×", and opening the group names both copies and takes you to
 either one.
 
 That is worth a word, because it is the case where the old behaviour was quietly
-wrong. If the appointment is moved and the meeting is not, the join link still
-matches — so simply hiding the meeting would hide it at the very moment the two
-have stopped agreeing. A group does not: it stops folding and shows both rows,
-marked "≠".
+wrong. If the appointment is moved in another app and the meeting is not, the
+join link still matches — so simply hiding the meeting would hide it at the very
+moment the two have stopped agreeing. A group does not: it stops folding and
+shows both rows, marked "≠".
 
 If you take the two apart, they stay apart — on every device, not just this one.
 
@@ -254,9 +254,25 @@ ask about the meeting there. It then stays on Webex, where you can remove it in
 Webex's own interface. If you remove the Webex account from Aperio, Aperio
 forgets which meetings belong to which events; the links stay in the events.
 
-**Moving an event does not move the meeting.** Webex's API has no update in the
-set Aperio uses. If a time changes materially, remove the meeting and create it
-again.
+**The meeting follows its event.** If you rename an event or give it another
+time, the meeting takes over the title and the time as soon as the event is
+saved, and the join link stays the same. Where your calendar can invite, it
+tells the attendees; where it cannot, Webex mails them the new time.
+
+- If Webex cannot be reached, the change of the meeting waits under **Pending
+  changes**. If it would then send mail to the attendees, Aperio asks you first.
+  If it is the calendar that cannot be reached, the meeting follows once the
+  event has arrived there.
+- If Webex refuses the change, for example because the meeting is running, it
+  says so there. The event keeps its new time either way.
+- The meeting follows only on the device that knows about it (see above). If
+  you change the event on another device or in another app, change the meeting in
+  Webex yourself.
+- An event that has already begun leaves its meeting as it is. For now that
+  includes a series whose first date is in the past.
+- If several of your events have the same meeting, it follows the one Aperio
+  created it for. If Aperio did not create it, it follows none of them.
+- A personal room keeps its name, and it has no time.
 
 **Removing a linked personal room.** *Remove the meeting* takes the link back
 out of the event. The room itself stays — it belongs to your account, not to any

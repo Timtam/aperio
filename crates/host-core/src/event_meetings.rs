@@ -26,8 +26,8 @@ use crate::calendar_facts::{can_invite, is_locked, tells_guests};
 use crate::event_groups::EventGroupsRepo;
 use crate::event_save::{self, update_event, EventSave, EventWriteHost};
 use crate::meetings::{
-    block_lines, meeting_guests, should_provider_notify, EventMeeting, MeetingsError, MeetingsRepo,
-    Origin,
+    block_lines, meeting_guests, service_tells, should_provider_notify, EventMeeting,
+    MeetingsError, MeetingsRepo, Origin,
 };
 use crate::reads::ReadHost;
 use crate::registry::meeting_account_not_routable;
@@ -362,17 +362,16 @@ impl EventMeetings<'_> {
         let shared = self.writes.db.shared();
         let meetings = MeetingsRepo::new(&shared);
         meetings.moved(made_for, place(&event)).map_err(unread)?;
-        // The list of what waits names the meeting as its event was named last.
+        // Where nobody wrote down what its service was told, the list of what waits names the
+        // meeting as its event is named.
         let (title, start) = (event.title.as_str(), event.start.to_rfc3339());
         let named = meetings.refresh_signature(&event.id, &event.calendar_id, title, &start);
         named.map_err(unread)?;
         Ok(Some(self.service_tells(&event)))
     }
 
-    /// Whether the meeting's service is to tell the guests that it is off: only where no
-    /// calendar can. One that can was asked to, or was not on purpose.
     fn service_tells(&self, event: &Event) -> bool {
-        should_provider_notify(&meeting_guests(event), self.mails(event))
+        service_tells(self.reads.registry, self.reads.cache, event)
     }
 
     /// Whether an event of yours other than `event` and its occurrences names the link, and

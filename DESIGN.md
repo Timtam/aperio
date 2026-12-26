@@ -5050,8 +5050,10 @@ tatsächlich gefüllten Zeiger und lehnt ein Plugin ab, das mehr verspricht als
 es mitbringt.
 
 `AperioVcVtable` hinter dem `videoconference`-Zeiger trägt die Slots
-`create_meeting`, `get_meeting`, `delete_meeting` (Spiegel von
-`vc_core::VcAdapter`, siehe Abschnitt 11). Seit **ABI 3** kommen
+`create_meeting`, `get_meeting`, `update_meeting`, `delete_meeting` (Spiegel von
+`vc_core::VcAdapter`, siehe Abschnitt 11). `update_meeting` gibt einem Meeting
+Titel und Zeit seines Termins, sobald der gespeichert ist; fehlt der Slot, behält
+das Meeting, womit es angelegt wurde. Seit **ABI 3** kommen
 `resolve_meeting` und `list_meetings` hinzu:
 
 - `resolve_meeting(join_url)` löst den Beitrittslink exakt zu seinem Meeting auf.

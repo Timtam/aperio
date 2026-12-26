@@ -16,12 +16,15 @@
 //! videoconference adapter is registered for it, and the meeting id is opaque.
 
 use cal_core::booked_meeting::BookedMeeting;
+use cal_core::operation::own_name;
 use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 
-use crate::cache::event_key;
+use crate::cache::{event_key, CacheStore};
+use crate::calendar_facts::tells_guests;
 use crate::db::{DbResult, SharedConn};
 use crate::operations::links::id_by_now;
+use crate::registry::AdapterRegistry;
 
 /// How a meeting came to its event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -99,21 +102,63 @@ impl EventMeeting {
     }
 }
 
-/// The meeting `id` of `account`, as it is written down for its event.
+/// The meeting `id` of `account`, as its service was told of it; where nobody wrote that
+/// down, as its event is now, and with no end.
 pub(crate) fn booked(c: &Connection, account: &str, id: &str) -> DbResult<Option<BookedMeeting>> {
     let mut stmt = c.prepare_cached(
-        "SELECT title, starts_at FROM event_meetings WHERE account_id = ?1 AND meeting_id = ?2",
+        "SELECT COALESCE(said_title, title), COALESCE(said_start, starts_at), said_end
+           FROM event_meetings WHERE account_id = ?1 AND meeting_id = ?2
+          ORDER BY origin IS 'made' DESC LIMIT 1",
     )?;
+    let time = |at: String| DateTime::parse_from_rfc3339(&at).ok();
     let row = stmt.query_row([account, id], |row| {
-        let start: String = row.get(1)?;
-        let start = DateTime::parse_from_rfc3339(&start).ok();
         Ok(BookedMeeting {
             id: id.to_owned(),
             title: row.get(0)?,
-            start: start.map(|start| start.to_utc()),
+            start: time(row.get(1)?).map(|start| start.to_utc()),
+            end: row
+                .get::<_, Option<String>>(2)?
+                .and_then(time)
+                .map(|end| end.to_utc()),
         })
     });
     Ok(row.optional()?)
+}
+
+/// The service of `meeting`, one of `account`, has it like that now.
+pub(crate) fn said(c: &Connection, account: &str, meeting: &BookedMeeting) -> DbResult<()> {
+    let time = |at: Option<DateTime<Utc>>| at.map(|at| at.to_rfc3339());
+    c.execute(
+        "UPDATE event_meetings SET said_title = ?, said_start = ?, said_end = ?
+          WHERE account_id = ? AND meeting_id = ?",
+        params![
+            meeting.title,
+            time(meeting.start),
+            time(meeting.end),
+            account,
+            meeting.id
+        ],
+    )?;
+    Ok(())
+}
+
+/// The account and the id of the meeting that takes the title and the time of the event
+/// `place` names (its calendar and its id). One that was made for the event does, and any
+/// other that is no second event's: nobody could say which of them it is to follow. The
+/// room of an account follows nobody.
+pub(crate) fn follows(c: &Connection, place: (&str, &str)) -> DbResult<Option<(String, String)>> {
+    let Some(bound) = bound_to(c, place)? else {
+        return Ok(None);
+    };
+    let is_one_events = "SELECT COUNT(*) = 1 FROM event_meetings
+                          WHERE account_id = ?1 AND meeting_id = ?2";
+    let meeting = [&bound.account_id, &bound.meeting_id];
+    let follows = match bound.origin {
+        Some(Origin::Made) => true,
+        Some(Origin::Room) => false,
+        Some(Origin::Adopted) | None => c.query_row(is_one_events, meeting, |row| row.get(0))?,
+    };
+    Ok(follows.then_some((bound.account_id, bound.meeting_id)))
 }
 
 /// The meeting `id` of `account` is gone, for every event it was written down for.
@@ -149,6 +194,36 @@ pub(crate) fn takes_along(
 /// ([`MeetingsRepo::goes_along`]).
 pub(crate) fn stays(c: &Connection, place: (&str, &str)) -> DbResult<()> {
     set_goes(c, place, None)
+}
+
+/// The event Aperio named `name` itself stands at its provider now. Its meeting is to take
+/// what became of it while it waited ([`came`]).
+pub(crate) fn comes(c: &Connection, name: &str) -> DbResult<()> {
+    c.execute(
+        "UPDATE event_meetings SET came = 1 WHERE event_id = ?1",
+        [name],
+    )?;
+    Ok(())
+}
+
+/// The new events that stand now and whose meetings did not take yet what became of them
+/// ([`went_along`]): each with its calendar.
+pub(crate) fn came(c: &Connection) -> DbResult<Vec<(String, String)>> {
+    let mut stmt = c.prepare_cached(
+        "SELECT calendar_id, event_id FROM event_meetings
+          WHERE came IS NOT NULL AND event_id NOT GLOB ?1",
+    )?;
+    let found = stmt.query_map([own_name("*")], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(found.collect::<Result<_, _>>()?)
+}
+
+/// The meeting of the new event `id` took what became of that.
+pub(crate) fn went_along(c: &Connection, id: &str) -> DbResult<()> {
+    c.execute(
+        "UPDATE event_meetings SET came = NULL WHERE event_id = ?1",
+        [id],
+    )?;
+    Ok(())
 }
 
 fn set_goes(c: &Connection, place: (&str, &str), tells: Option<bool>) -> DbResult<()> {
@@ -243,6 +318,16 @@ pub fn should_provider_notify(addresses: &[String], calendar_tells: bool) -> boo
     !addresses.is_empty() && !calendar_tells
 }
 
+/// Whether the service of the meeting `event` has is to tell the guests what became of
+/// that: only where no calendar can. One that can was asked to, or was not on purpose.
+pub(crate) fn service_tells(
+    registry: &AdapterRegistry,
+    cache: &CacheStore,
+    event: &cal_core::Event,
+) -> bool {
+    should_provider_notify(&meeting_guests(event), tells_guests(registry, cache, event))
+}
+
 /// The lines of the block Aperio writes into an event, with every label already
 /// resolved into `lang`.
 ///
@@ -326,7 +411,11 @@ impl<'a> MeetingsRepo<'a> {
                 join_url   = excluded.join_url,
                 created_at = excluded.created_at,
                 origin     = NULL,
-                goes       = NULL",
+                goes       = NULL,
+                said_title = NULL,
+                said_start = NULL,
+                said_end   = NULL,
+                came       = NULL",
             params![event_id, account_id, meeting_id, join_url, created_at],
         )?;
         Ok(EventMeeting {
@@ -347,7 +436,8 @@ impl<'a> MeetingsRepo<'a> {
 
     /// [`Self::bind`] for an event in hand, described as it stands: it is found
     /// again even where its provider gives it another id before any view has
-    /// shown it. `origin`: how the meeting came to it.
+    /// shown it. `origin`: how the meeting came to it. From here on its service is told
+    /// what of the title and the time becomes different.
     pub fn bind_to(
         &self,
         event: &cal_core::Event,
@@ -365,8 +455,15 @@ impl<'a> MeetingsRepo<'a> {
         )?;
         let conn = self.db.lock().expect("db mutex poisoned");
         conn.execute(
-            "UPDATE event_meetings SET origin = ? WHERE event_id = ?",
-            params![origin.word(), bound.event_id],
+            "UPDATE event_meetings SET origin = ?, said_title = ?, said_start = ?, said_end = ?
+              WHERE event_id = ?",
+            params![
+                origin.word(),
+                event.title,
+                starts_at,
+                event.end.to_rfc3339(),
+                bound.event_id
+            ],
         )?;
         Ok(EventMeeting {
             title: event.title.clone(),
@@ -799,6 +896,7 @@ mod tests {
                 id: "m-9".into(),
                 title: "Standup".into(),
                 start: Some(start),
+                end: Some(event.end),
             };
             assert_eq!(goes(here), Some(("webex".into(), meeting, tells)));
             assert_eq!(goes(here), None);

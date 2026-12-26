@@ -82,6 +82,16 @@ pub struct VcVtable {
     /// NULL when the provider cannot enumerate; the host then
     /// simply offers no such view.
     pub list_meetings: Option<VtableMethodFn>,
+
+    // ── appended, no new ABI ───────────────────────────────────
+    /// `update_meeting(MeetingChange) -> ()` — give the meeting
+    /// the title and time its event has now:
+    /// `{id, title?, window?: {start_time, end_time},
+    /// notify_attendees}`. What is absent stays as it is.
+    ///
+    /// NULL when the provider cannot change a meeting; it then
+    /// keeps the title and time it was made with.
+    pub update_meeting: Option<VtableMethodFn>,
 }
 
 // SAFETY: `#[repr(C)]`, opens with `vtable_version` then `struct_size`, and
@@ -100,6 +110,7 @@ impl VcVtable {
             delete_meeting: None,
             resolve_meeting: None,
             list_meetings: None,
+            update_meeting: None,
         }
     }
 
@@ -132,6 +143,24 @@ mod tests {
         let json = serde_json::to_value(vc_core::MeetingRemoval::new("m1", true)).unwrap();
         assert_eq!(json["id"], "m1");
         assert_eq!(json["notify_attendees"], true);
+    }
+
+    #[test]
+    fn a_change_says_only_what_is_different() {
+        // An absent key means "as it stands", so a plugin must never find a null where
+        // the title or the time did not change.
+        let change = vc_core::MeetingChange {
+            id: "m1".into(),
+            title: Some("Weekly".into()),
+            window: None,
+            notify_attendees: false,
+        };
+        assert_eq!(
+            serde_json::to_value(&change).unwrap(),
+            serde_json::json!({ "id": "m1", "title": "Weekly", "notify_attendees": false })
+        );
+        let read: vc_core::MeetingChange = serde_json::from_str(r#"{"id":"m1"}"#).unwrap();
+        assert_eq!((read.title, read.window), (None, None));
     }
 
     #[test]

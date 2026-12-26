@@ -562,6 +562,7 @@
       "answer_event": "answer invitation",
       "next_turn": "create next due date",
       "turn_record": "create completed entry",
+      "edit_meeting": "edit meeting",
       "delete_meeting": "delete meeting"
     },
     "short": {
@@ -588,6 +589,7 @@
       "offline": "Not sent yet, because the provider cannot be reached.",
       "sign_in": "Not sent yet, because the provider wants you to sign in again.",
       "unsure": "It is not clear whether the last request arrived. Aperio checks before it sends the change again.",
+      "unsure_meeting": "It is not clear whether the last request arrived. That is why Aperio sends it again.",
       "partly": "Only part of it is saved so far. Aperio checks what is missing and sends the rest.",
       "takenBack": "You saved “{{title}}” again after deleting it. Aperio checks whether the deletion had already arrived and does not send it again.",
       "because": "Not sent yet, because {{reason}}.",
@@ -707,6 +709,7 @@
         "decline": "Aperio asks you before it deletes the event at the provider, because the organizer then hears that you decline.",
         "answer": "Aperio asks you before it sends your response, because it goes to the organizer.",
         "many": "Where attendees get mail about it, Aperio asks you first.",
+        "edit_meeting": "Aperio asks you before it changes the meeting at the provider, because the attendees get mail about it.",
         "delete_meeting": "Aperio asks you before it deletes the meeting at the provider, because the attendees then get a cancellation."
       },
       "question": {
@@ -822,6 +825,7 @@
     "discardTitle": "Discard change",
     "discardMessage": {
       "edit": "Your change to “{{title}}” will not be sent any more. Aperio then shows the provider's version again.",
+      "edit_meeting": "“{{title}}” will not be changed at the provider any more. Your event stays as you saved it.",
       "delete": "“{{title}}” will not be deleted any more.",
       "create": "“{{title}}” will not be created, and it is lost on this device.",
       "answer": "Your response to the invitation “{{title}}” will not be sent any more. Aperio then shows the response the provider has again.",

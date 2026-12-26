@@ -2,26 +2,32 @@
 //! what is left where one of the steps fails.
 
 use cal_core::event_anchor::override_id;
+use cal_core::operation::OperationKind;
 use cal_core::WriteLeftover;
-use vc_core::{Meeting, MeetingId, MeetingRemoval, NewMeeting, VcAdapter, VcError, VcResult};
+use vc_core::{
+    Meeting, MeetingChange, MeetingId, MeetingRemoval, NewMeeting, VcAdapter, VcError, VcResult,
+};
 
 use super::*;
 use crate::cache::RefreshCoordinator;
 use crate::event_meetings::{
     AdoptMeetingRequest, AttachMeetingRequest, EventMeetings, MeetingEvent,
 };
-use crate::meetings::EventMeeting;
+use crate::meetings::{EventMeeting, Origin};
+use crate::operations::PendingChange;
 use crate::reads::ReadHost;
 use crate::write_fixture::NoViews;
 
 #[path = "meeting_deletion_tests.rs"]
 mod deletion;
+#[path = "meeting_follows_tests.rs"]
+mod follows;
 
 const LINK: &str = "https://acme.webex.com/acme/j.php?MTID=m9";
 
 /// A meeting provider that says what it was asked. It makes no meeting where `makes` names
-/// the error it answers with, and takes none down where `keeps` does. `meanwhile` happens
-/// while it takes one down.
+/// the error it answers with, and neither changes one nor takes one down where `keeps` does.
+/// `meanwhile` happens while it takes one down.
 #[derive(Default)]
 struct Rooms {
     asked: Mutex<Vec<String>>,
@@ -67,6 +73,21 @@ impl VcAdapter for Rooms {
     async fn get_meeting(&self, id: &MeetingId) -> VcResult<Option<Meeting>> {
         self.ask(format!("read {id}"));
         Ok(Some(meeting()))
+    }
+    async fn update_meeting(&self, change: MeetingChange) -> VcResult<()> {
+        let title = change.title.map(|title| format!(" {title}"));
+        let window = change.window.map(|window| {
+            let clock = |at: DateTime<Utc>| at.format("%H:%M").to_string();
+            let (start, end) = (clock(window.start_time), clock(window.end_time));
+            format!(" {start}-{end}")
+        });
+        let (title, window) = (title.unwrap_or_default(), window.unwrap_or_default());
+        let tell = telling(change.notify_attendees);
+        self.ask(format!("change {}{title}{window}{tell}", change.id));
+        match self.keeps {
+            Some(error) => Err(error("no".into())),
+            None => Ok(()),
+        }
     }
     async fn delete_meeting(&self, removal: MeetingRemoval) -> VcResult<()> {
         let tell = telling(removal.notify_attendees);
@@ -184,10 +205,89 @@ impl Office {
         bound.unwrap();
     }
 
+    /// The meeting came to the event that way.
+    fn bind_as(&self, event: &Event, origin: Origin) {
+        let shared = self.store.db.shared();
+        let bound = MeetingsRepo::new(&shared).bind_to(event, ("webex", "m-9"), LINK, origin);
+        bound.unwrap();
+    }
+
+    /// The account and its calendars answer from here on as `provider` does.
+    fn answers(&mut self, provider: Provider) {
+        self.provider = Arc::new(provider);
+        let calendars = Some(self.provider.clone() as Arc<dyn CalendarFeature>);
+        let registry = &self.store.registry;
+        registry.register_host_adapter(ACC, calendars, None);
+    }
+
+    /// The meetings' service answers from here on as `rooms` does.
+    fn meets(&mut self, rooms: Rooms) {
+        self.rooms = Arc::new(rooms);
+        let registry = &self.store.registry;
+        registry.place_vc_for_tests("webex", self.rooms.clone());
+    }
+
+    /// `new`, a new event of cal-a, waits, with the meeting made for it.
+    async fn new_that_waits(&self, new: Event) -> Event {
+        let create = EventCreate {
+            calendar_id: "cal-a".into(),
+            event: event_write::event_at_target(&new, Vec::new(), true),
+            use_calendar_defaults: false,
+            may_wait: true,
+            asked: Asked::default(),
+        };
+        let row = create_event(&host(&self.store), create).await.unwrap();
+        assert!(row.pending.is_some());
+        self.bind_as(&row, Origin::Made);
+        row
+    }
+
+    /// Discard the change of this kind that waits.
+    fn discard(&self, kind: OperationKind) {
+        let found = self.listed(kind).remove(0);
+        assert!(self.store.operations.discard(&found.id).unwrap());
+    }
+
+    /// Send what waits, once every pause is over.
+    async fn later(&self) {
+        for table in ["write_lanes", "write_operations"] {
+            let sql = format!("UPDATE {table} SET not_before_ms = anchored_at_ms");
+            self.store.db.with_conn(|c| c.execute(&sql, [])).unwrap();
+        }
+        self.store.operations.run(Run::Due).await;
+    }
+
+    /// The changes of this kind in the list.
+    fn listed(&self, kind: OperationKind) -> Vec<PendingChange> {
+        let listed = self.store.operations.list().unwrap().changes.into_iter();
+        listed.filter(|change| change.kind == kind).collect()
+    }
+
+    fn news(&self) -> Vec<(OperationKind, OperationState)> {
+        let news = self.store.operations.news().unwrap().into_iter();
+        news.map(|news| (news.kind, news.state)).collect()
+    }
+
     /// The calendars are `listed` now.
     fn list(&self, listed: [Calendar; 2]) {
         let kept = self.store.cache.replace_calendars(ACC, &listed);
         kept.unwrap();
+    }
+}
+
+/// An event with a guest and the link of a meeting that was made for it.
+fn invited(id: &str, calendar: &str) -> Event {
+    Event {
+        attendees: vec!["ada@example.com".into()],
+        ..linked(event(id, calendar))
+    }
+}
+
+/// A calendar that can be reached, where `event` still stands.
+fn standing(event: &Event) -> Provider {
+    Provider {
+        stands: Some(event.clone()),
+        ..Provider::default()
     }
 }
 

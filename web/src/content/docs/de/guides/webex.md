@@ -200,10 +200,11 @@ die beiden über den Beitrittslink zusammen, der eindeutig ist, und
 Gruppe öffnet, sieht beide Kopien benannt und kommt zu jeder von ihnen.
 
 Das ist der Erwähnung wert, weil hier das frühere Verhalten still danebenlag:
-Wird der Termin verschoben und das Meeting nicht, passt der Beitrittslink
-weiterhin — das Meeting einfach zu verstecken würde es also genau dann
-verstecken, wenn die beiden aufgehört haben, sich einig zu sein. Eine Gruppe tut
-das nicht: Sie faltet dann nicht mehr und zeigt beide Zeilen, markiert mit „≠".
+Wird der Termin in einer anderen App verschoben und das Meeting nicht, passt der
+Beitrittslink weiterhin — das Meeting einfach zu verstecken würde es also genau
+dann verstecken, wenn die beiden aufgehört haben, sich einig zu sein. Eine Gruppe
+tut das nicht: Sie faltet dann nicht mehr und zeigt beide Zeilen, markiert mit
+„≠".
 
 Nimmst du die beiden auseinander, bleiben sie auseinander — auf allen Geräten,
 nicht nur auf diesem.
@@ -267,9 +268,26 @@ stehen, wo du es in Webex' eigener Oberfläche entfernen kannst. Entfernst du da
 Webex-Konto aus Aperio, vergisst Aperio, welches Meeting zu welchem Termin
 gehört; die Links bleiben in den Terminen.
 
-**Einen Termin zu verschieben verschiebt das Meeting nicht.** Webex' API kennt
-in dem Satz, den Aperio nutzt, kein Ändern. Wenn sich eine Zeit wesentlich
-ändert: Meeting entfernen und neu anlegen.
+**Das Meeting folgt seinem Termin.** Benennst du einen Termin um oder gibst ihm
+eine andere Zeit, übernimmt das Meeting Titel und Zeit, sobald der Termin
+gespeichert ist; der Beitrittslink bleibt derselbe. Kann dein Kalender einladen,
+sagt er den Teilnehmern Bescheid; kann er es nicht, schickt Webex ihnen die neue
+Zeit.
+
+- Ist Webex nicht zu erreichen, wartet die Änderung des Meetings unter
+  **Ausstehende Änderungen**. Würde sie dann Post an die Teilnehmer auslösen,
+  fragt Aperio dich vorher. Ist der Kalender nicht zu erreichen, folgt das
+  Meeting, sobald der Termin dort angekommen ist.
+- Lehnt Webex die Änderung ab, zum Beispiel weil das Meeting gerade läuft, steht
+  das ebenfalls dort. Der Termin behält seine neue Zeit in jedem Fall.
+- Das Meeting folgt nur auf dem Gerät, das von ihm weiß (siehe oben). Änderst du
+  den Termin auf einem anderen Gerät oder in einer anderen App, ändere das
+  Meeting in Webex selbst.
+- Ein Termin, der schon begonnen hat, lässt sein Meeting, wie es ist. Vorerst
+  gilt das auch für eine Serie, deren erster Termin vorbei ist.
+- Haben mehrere deiner Termine dasselbe Meeting, folgt es dem, für den Aperio es
+  angelegt hat. Hat Aperio es nicht selbst angelegt, folgt es keinem davon.
+- Ein persönlicher Raum behält seinen Namen, und eine Zeit hat er nicht.
 
 **Einen verlinkten persönlichen Raum entfernen.** *Meeting entfernen* nimmt den
 Link wieder aus dem Termin. Der Raum selbst bleibt — er gehört zu deinem Konto,

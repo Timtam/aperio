@@ -3,6 +3,7 @@
 
 import type {
   AttendeeStatus,
+  BookedMeeting,
   CalendarEvent,
   Contact,
   PendingChange,
@@ -151,11 +152,20 @@ export function anEdit(over: Partial<EditOf<'task'>> = {}): EditOf<'task'> {
   };
 }
 
+/** A meeting of which only the name is known. */
+export const aMeeting = (over: Partial<BookedMeeting> = {}): BookedMeeting => ({
+  id: 'meeting-1',
+  title: 'Planung',
+  start: null,
+  end: null,
+  ...over,
+});
+
 /** The deletion of a meeting whose event is gone, as the list says it. */
 export function aMeetingDeletion(over: Partial<EditOf<'meeting'>> = {}): EditOf<'meeting'> {
   return {
     of: 'meeting',
-    before: { id: 'meeting-1', title: 'Planung', start: null },
+    before: aMeeting(),
     after: null,
     fields: [],
     theirs: null,
@@ -163,6 +173,15 @@ export function aMeetingDeletion(over: Partial<EditOf<'meeting'>> = {}): EditOf<
     can_keep_mine: false,
     ...over,
   };
+}
+
+/** A meeting that takes over the new name of its event, as the list says it. */
+export function aMeetingEdit(over: Partial<EditOf<'meeting'>> = {}): EditOf<'meeting'> {
+  return aMeetingDeletion({
+    after: aMeeting({ title: 'Planung Herbst' }),
+    fields: ['title'],
+    ...over,
+  });
 }
 
 /** A waiting change of `google`, what its `kind` says. */
@@ -187,10 +206,11 @@ export function aChange(over: Partial<PendingChange> = {}): PendingChange {
     const { kind, ...rest } = over;
     return { ...aChange({ kind: 'edit_event', what: anAnswer(), ...rest }), kind };
   }
-  if (over.kind === 'delete_meeting') {
+  if (over.kind === 'edit_meeting' || over.kind === 'delete_meeting') {
     const { kind, ...rest } = over;
     const of = { list_id: 'google::meetings', item_id: 'meeting-1', title: 'Planung' };
-    return { ...aChange({ ...of, what: aMeetingDeletion(), ...rest }), kind };
+    const what = kind === 'edit_meeting' ? aMeetingEdit() : aMeetingDeletion();
+    return { ...aChange({ ...of, what, ...rest }), kind };
   }
   const edit = over.kind === 'delete_task' ? anEdit({ after: null, fields: [] }) : anEdit();
   return {

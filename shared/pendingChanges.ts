@@ -18,11 +18,13 @@ import { describeRecurrence, recurrenceSummaryText } from './recurrenceSummary';
 import { reminderPhrase } from './reminderPhrase';
 import { isImportantPriority, statusI18nKey, type PriorityScale } from './taskStatus';
 import type {
+  BookedMeeting,
   CalendarEvent,
   Contact,
   ContactAddress,
   ContactField,
   EventPart,
+  MeetingField,
   OperationKind,
   PendingAccount,
   PendingChange,
@@ -78,6 +80,7 @@ const KINDS = {
   edit_event: { of: 'event', word: 'edit' },
   delete_event: { of: 'event', word: 'delete' },
   answer_event: { of: 'event', word: 'answer' },
+  edit_meeting: { of: 'meeting', word: 'edit' },
   delete_meeting: { of: 'meeting', word: 'delete' },
 } as const satisfies Record<OperationKind, { of: PendingSubject; word: string }>;
 
@@ -328,7 +331,7 @@ export function pendingMailNote(change: PendingChange, t: Translate): string | n
   const mail = mailOf(change);
   if (mail == null) return null;
   const meeting = pendingSubject(change) === 'meeting';
-  return t(`pendingChanges.mail.before.${meeting ? 'delete_meeting' : mail}`);
+  return t(`pendingChanges.mail.before.${meeting ? `${mail}_meeting` : mail}`);
 }
 
 /** What the change asks you, and who gets mail where yours counts. */
@@ -360,8 +363,10 @@ function waitingText(change: PendingChange, paused: boolean, words: PendingWords
     return t(`pendingChanges.state.${ofTasks ? 'behindSubtask' : 'behindAnother'}`);
   }
   if (change.taken_back || change.unsure) {
-    // Something went out: "not sent yet" would not be true.
-    const known = arrivedInPart(change.reason) ? 'partly' : 'unsure';
+    // Something went out: "not sent yet" would not be true. Nobody can look
+    // up what a meeting was told: that goes once more.
+    const unsure = pendingSubject(change) === 'meeting' ? 'unsure_meeting' : 'unsure';
+    const known = arrivedInPart(change.reason) ? 'partly' : unsure;
     const key = change.taken_back ? 'takenBack' : known;
     const said = [t(`pendingChanges.waiting.${key}`, { title: pendingTitle(change, words) })];
     if (paused) said.push(t('pendingChanges.account.paused'));
@@ -678,16 +683,26 @@ function eventText(part: EventPart, event: CalendarEvent, words: PendingWords): 
 
 /** When an event takes place, on this device's clock; of a series, its first
  *  occurrence. */
-function eventTime(event: CalendarEvent, { t, language, day }: PendingWords): string {
-  const days = daysCoveredKeys(event);
-  const [first, last] = [day(days[0]), day(days[days.length - 1])];
+function eventTime(event: CalendarEvent, words: PendingWords): string {
   if (event.all_day) {
+    const { t, day } = words;
+    const days = daysCoveredKeys(event);
+    const [first, last] = [day(days[0]), day(days[days.length - 1])];
     return days.length === 1 ? first : t('pendingChanges.value.days', { from: first, to: last });
   }
-  const [start, end] = [new Date(event.start), new Date(event.end)];
-  const values = { day: first, time: timeText(start, language), end: timeText(end, language) };
-  const endDay = localDateKey(end);
-  return endDay === days[0]
+  return spanText(event.start, event.end, words);
+}
+
+/** From when to when, on this device's clock. */
+function spanText(from: string, to: string, { t, language, day }: PendingWords): string {
+  const [start, end] = [new Date(from), new Date(to)];
+  const [startDay, endDay] = [localDateKey(start), localDateKey(end)];
+  const values = {
+    day: day(startDay),
+    time: timeText(start, language),
+    end: timeText(end, language),
+  };
+  return endDay === startDay
     ? t('pendingChanges.value.dayTimes', values)
     : t('pendingChanges.value.timeSpan', { ...values, endDay: day(endDay) });
 }
@@ -707,6 +722,16 @@ const EVENTS: Telling<CalendarEvent, EventPart, EventPart> = {
   part: (field) => field,
   label: (part, { t }) => t(EVENT_LABELS[part]),
   text: eventText,
+};
+
+/** What a meeting takes over from its event. What it had may not be known. */
+const MEETINGS: Telling<BookedMeeting, MeetingField, 'title' | 'time'> = {
+  part: (field) => (field === 'title' ? 'title' : 'time'),
+  label: (part, { t }) => t(EVENT_LABELS[part]),
+  text: (part, { title, start, end }, words) => {
+    if (part === 'title') return title === '' ? null : quoted(title, words.t);
+    return start == null || end == null ? null : spanText(start, end, words);
+  },
 };
 
 const REPEAT_UNITS = { daily: 'day', weekly: 'week', monthly: 'month', yearly: 'year' } as const;
@@ -750,8 +775,7 @@ export function pendingParts(change: PendingChange, words: PendingWords): string
   if (what == null) return [];
   if (what.of === 'contact') return partsOf(change, what, CONTACTS, words);
   if (what.of === 'event') return partsOf(change, what, EVENTS, words);
-  // It is only ever deleted, whatever it has become.
-  if (what.of === 'meeting') return [];
+  if (what.of === 'meeting') return partsOf(change, what, MEETINGS, words);
   const creates = isNew(change) || isOfATurn(change);
   return creates ? daysOf(what, words) : partsOf(change, what, TASKS, words);
 }
@@ -959,7 +983,7 @@ export function pendingActions(change: PendingChange): PendingActions {
     remove: change.state === 'given_up',
     open:
       change.item_id != null &&
-      // Its event is gone, and Aperio has no view of a meeting.
+      // Aperio has no view of a meeting.
       pendingSubject(change) !== 'meeting' &&
       // The task it knows is the one that was completed.
       !isOfATurn(change) &&
@@ -1002,7 +1026,8 @@ export function pendingDiscardMessage(change: PendingChange, words: PendingWords
     const part = arrivedInPart(change.reason) ? 'discardPartlyMessage' : 'discardRefusedMessage';
     return t(`pendingChanges.${part}`, { title });
   }
-  const costs = t(`pendingChanges.discardMessage.${wordOf(change)}`, { title });
+  const word = change.kind === 'edit_meeting' ? change.kind : wordOf(change);
+  const costs = t(`pendingChanges.discardMessage.${word}`, { title });
   return change.unsure ? `${costs} ${t('pendingChanges.discardUnsure')}` : costs;
 }
 

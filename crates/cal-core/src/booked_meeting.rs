@@ -1,6 +1,7 @@
-//! A meeting Aperio booked at a videoconference service, as its deletion waits
-//! ([`crate::operation`]). The event it was for may be gone by then, and with it all that
-//! named the meeting: so it says itself what it was called and when it was.
+//! A meeting Aperio booked at a videoconference service, as a change of it waits
+//! ([`crate::operation`]): it goes with its event, and takes the title and the time that
+//! has. The event may be gone by then, and with it all that named the meeting: so it says
+//! itself what it is called and when it is.
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -17,6 +18,8 @@ pub struct BookedMeeting {
     pub title: String,
     /// When its event began, where that is known.
     pub start: Option<DateTime<Utc>>,
+    /// When its event ended. `None` where nobody wrote down what the service was told.
+    pub end: Option<DateTime<Utc>>,
 }
 
 /// What of a meeting changes as one thing.
@@ -26,18 +29,21 @@ pub struct BookedMeeting {
 pub enum MeetingField {
     Title,
     Start,
+    End,
 }
 
 impl Item for BookedMeeting {
     type Field = MeetingField;
 
-    const FIELDS: &'static [MeetingField] = &[MeetingField::Title, MeetingField::Start];
+    const FIELDS: &'static [MeetingField] =
+        &[MeetingField::Title, MeetingField::Start, MeetingField::End];
     const TITLE: MeetingField = MeetingField::Title;
 
     fn token(field: MeetingField) -> &'static str {
         match field {
             MeetingField::Title => "title",
             MeetingField::Start => "start",
+            MeetingField::End => "end",
         }
     }
 
@@ -45,6 +51,7 @@ impl Item for BookedMeeting {
         match field {
             MeetingField::Title => a.title == b.title,
             MeetingField::Start => a.start == b.start,
+            MeetingField::End => a.end == b.end,
         }
     }
 
@@ -54,6 +61,7 @@ impl Item for BookedMeeting {
             match field {
                 MeetingField::Title => with.title.clone_from(&from.title),
                 MeetingField::Start => with.start = from.start,
+                MeetingField::End => with.end = from.end,
             }
         }
         with
@@ -72,9 +80,11 @@ impl Item for BookedMeeting {
         &self.title
     }
 
-    /// Only its deletion waits.
-    fn kind(_change: &Change<Self>) -> OperationKind {
-        OperationKind::DeleteMeeting
+    fn kind(change: &Change<Self>) -> OperationKind {
+        match change.target {
+            Some(_) => OperationKind::EditMeeting,
+            None => OperationKind::DeleteMeeting,
+        }
     }
 
     /// It goes with its event, and what somebody else made of it at the service goes too.

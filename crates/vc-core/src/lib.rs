@@ -18,6 +18,8 @@
 //!   - [`VcAdapter::create_meeting`] — generate a fresh
 //!     meeting + return its join URL so the calendar layer can
 //!     embed it in the event description.
+//!   - [`VcAdapter::update_meeting`] — give the meeting the name
+//!     and time its event has now, after the event was saved.
 //!   - [`VcAdapter::delete_meeting`] — drop the meeting on the
 //!     provider side; called when the user removes the meeting
 //!     via the event editor, or deletes the event and lets its
@@ -47,7 +49,8 @@ use serde::{Deserialize, Serialize};
 /// the account that minted it (`host_core::meetings`), not on the event itself
 /// and not in anything that syncs: it is the provider's private handle, useless
 /// on another device, while the join URL in the event body is what every other
-/// client actually reads. Threaded back into `get_meeting` and `delete_meeting`.
+/// client actually reads. Threaded back into `get_meeting`, `update_meeting` and
+/// `delete_meeting`.
 pub type MeetingId = String;
 
 /// A meeting that already exists on the provider side. The
@@ -293,6 +296,35 @@ impl MeetingRemoval {
     }
 }
 
+/// When a meeting takes place. Both ends, because a provider that takes only one keeps
+/// the other where it stood, and that can lie before the new start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MeetingWindow {
+    pub start_time: DateTime<Utc>,
+    pub end_time: DateTime<Utc>,
+}
+
+/// Inputs the host hands to [`VcAdapter::update_meeting`]: what of a meeting is different
+/// now. What it leaves out stays as the provider has it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MeetingChange {
+    /// Which meeting, as it came back from [`VcAdapter::create_meeting`].
+    pub id: MeetingId,
+
+    /// The new title.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+
+    /// The new time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<MeetingWindow>,
+
+    /// Whether the provider should tell the attendees, answered as for
+    /// [`NewMeeting::notify_attendees`] and [`MeetingRemoval::notify_attendees`].
+    #[serde(default)]
+    pub notify_attendees: bool,
+}
+
 /// Error variants every provider-specific adapter has to map
 /// its underlying API errors onto. Mirrors the shape of
 /// `cal_core::Error` + `sync_core::SyncError` so the command
@@ -312,8 +344,8 @@ pub enum VcError {
     #[error("forbidden: {0}")]
     Forbidden(String),
 
-    /// The meeting id passed to `get_meeting` / `delete_meeting`
-    /// doesn't exist (already deleted, never created, wrong
+    /// The meeting id passed to `get_meeting` / `update_meeting` /
+    /// `delete_meeting` doesn't exist (already deleted, never created, wrong
     /// account, …).
     #[error("not found: {0}")]
     NotFound(String),
@@ -467,6 +499,23 @@ pub trait VcAdapter: Send + Sync {
     /// reasoning in the other direction — and an adapter whose provider cannot
     /// notify simply ignores it.
     async fn delete_meeting(&self, removal: MeetingRemoval) -> VcResult<()>;
+
+    /// Give a meeting the title and the time its event has now. Called once the event
+    /// itself is saved, which can be long after somebody changed it.
+    ///
+    /// The join link stays: it is in the event, and in every copy of it. One that has
+    /// neither title nor time of its own, such as a permanent room, has nothing to change:
+    /// that is `Ok`. Any error is told to the user, a meeting that is gone
+    /// ([`VcError::NotFound`]) as well.
+    ///
+    /// Defaults to [`VcError::Unsupported`]: a provider that cannot change a meeting keeps
+    /// it as it was made.
+    async fn update_meeting(&self, change: MeetingChange) -> VcResult<()> {
+        let _ = change;
+        Err(VcError::Unsupported(
+            "this provider cannot change a meeting".into(),
+        ))
+    }
 
     /// The meeting a join link belongs to, or `None` when the provider has
     /// none for it.
