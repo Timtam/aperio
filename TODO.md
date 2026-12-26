@@ -374,7 +374,8 @@ Siehe DESIGN §4.2.
         Verschieben, die ohne Verbindung noch nicht warten. Toni hat dazu
         am 2026-12-25 alles entschieden (DESIGN §10, S1 bis S4, S9, S10).
       - [~] Stufe 9: Schrittläufe der Plugins, gebaut bis 9-5.
-      - [ ] Stufe 10: Meetings (S5 bis S8) und Markierungen.
+      - [~] Stufe 10: Meetings (S5 bis S8) und Markierungen. Gebaut: Erzeugen,
+        Entfernen, Übernehmen und Nachsehen liegen im Kern (10-1).
       - [ ] Kleinere Punkte aus Tonis Antworten vom 2026-12-25 (DESIGN §10):
         Unteraufgaben gehen in einen anderen Abschnitt mit (S11), Termine am
         Handy duplizieren (S13), Rückfrage beim Verwerfen einer halb
@@ -1722,19 +1723,12 @@ Graph und Apples Gerätekalender haben keine Schnittstelle dafür.
   - Hilfe (Tutorial Termine, de und en): Sie schickt heute in die App des
     Anbieters (`web/src/content/docs/de/guides/tutorial/03-events.md` um
     Zeile 313).
-- [ ] **Aperio erkennt sein Meeting an einem Exchange-Termin nicht wieder.**
-      Der Link im Termin gibt ihm bei Exchange eine neue Kennung, gemerkt wird
-      das Meeting unter der alten (`attach_meeting` in `videoconference.rs`,
-      `attach_meeting_json` am Handy). Öffnest du den Termin neu, sagt der
-      Editor, das Meeting sei nicht von Aperio, und bietet „Übernehmen“ statt
-      „Meeting entfernen“ an. Unter der neuen Kennung merken, mit Kalender,
-      Titel und Beginn, und wie bei Gruppen nach dem Element suchen. Gehört zu
-      Stufe 10 des Warteschlangen-Bogens (O12), wie der nächste Punkt.
 - [ ] **Nach „diesen und alle folgenden“ teilen sich zwei Serien ein Meeting.**
       Der Link steht in beiden, gemerkt ist das Meeting nur bei der alten.
       Entfernst du es dort, behält die neue einen toten Link, und nichts sagt
       es. Dasselbe beim Herauslösen eines Termins. Vor dem Löschen beim
-      Anbieter nachsehen, wer das Meeting noch nutzt.
+      Anbieter nachsehen, wer das Meeting noch nutzt. Gehört zu Stufe 10 des
+      Warteschlangen-Bogens (O12), wie der Punkt „verwerfen Getipptes“.
 - [ ] **Entwickler-Doku zu CalDAV richtigstellen.**
       `web/src/content/docs/developers/adapters/caldav.md` (um Zeile 157)
       sagt, der Kopf einer Serie werde beim Überspringen eines Termins aus

@@ -29,6 +29,7 @@ use std::future::Future;
 use std::sync::Arc;
 
 use adapter_local::{prepare_fts_query, LocalAdapter, SearchFilters, SearchResults};
+use cal_core::event_anchor::split_override_id;
 use cal_core::event_change::keeps_occurrences;
 use cal_core::operation::is_own_name;
 use cal_core::series_cut::runs_alike;
@@ -334,6 +335,27 @@ impl ReadHost<'_> {
             true => Err(still_to_come()),
             false => Ok(event),
         }
+    }
+
+    /// Where the organizer's copy of the meeting lies that `event` is a guest's copy of, by
+    /// calendar and id; for a changed occurrence, that of the same occurrence. Empty where
+    /// Aperio does not have it.
+    pub(crate) fn organizers_copy(&self, event: &Event) -> Vec<(String, String)> {
+        let uid = event.ical_uid.as_deref();
+        let Some(uid) = uid.filter(|_| event.organized_elsewhere) else {
+            return Vec::new();
+        };
+        let rows = self.cache.read_events_by_uid(uid);
+        let rows = rows_or_logged_empty(rows, "events", &event.calendar_id);
+        let slot = |id: &str| split_override_id(id).map(|it| it.map(|(_, slot)| slot));
+        let its_own = slot(&event.id);
+        let is_the_same = |row: &Event| match (&its_own, slot(&row.id)) {
+            (Ok(own), Ok(slot)) => *own == slot,
+            _ => false,
+        };
+        let rows = rows.into_iter().filter(|row| !row.organized_elsewhere);
+        let rows = rows.filter(is_the_same);
+        rows.map(|row| (row.calendar_id, row.id)).collect()
     }
 
     /// The tasks of one list, those of an external one with the changes that

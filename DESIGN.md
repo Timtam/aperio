@@ -2504,7 +2504,8 @@ Ohne Rückfrage festgelegt:
   einem Code, den der Kern nicht kennt) eine der Art `internal`, mit seinen
   Worten (Stufe 2-3d). Die Besprechungs-Befehle lesen den
   Fehler des Termins, nachdem ihre Besprechung steht oder schon weg ist,
-  als Fehler des Kerns (`after_meeting_landed`, Stufe 2-2a); bis dahin baute
+  als Fehler des Kerns (Stufe 2-2a; seit 10-1 laufen sie ganz im Kern,
+  `host_core::event_meetings`); bis dahin baute
   jedes Gerät ihn aus Code und Text zurück, und das Handy sagte dabei eigene
   Worte („storage error: …“, „input: …“).
   Ausnahme in shared/ (Prüfrunde 2): Schreibt eine Oberfläche nach dem

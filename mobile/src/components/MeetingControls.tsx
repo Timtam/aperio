@@ -117,6 +117,13 @@ export function MeetingControls({
       onEventChanged(attached.event);
       announce(t('conferencing.meetingCreated'));
     } catch (err) {
+      // Made in part: the meeting stands and is the event's own, so it is
+      // offered to be removed.
+      if (eventWriteLeftover(err)) {
+        const at = { event_id: event.id, calendar_id: event.calendar_id };
+        const now = await inspectEventMeeting(at).catch(() => null);
+        if (now) setFound(now);
+      }
       const sentence = meetingFailureSentence(err, t);
       setError(sentence);
       announce(sentence);
@@ -180,6 +187,7 @@ export function MeetingControls({
     try {
       const binding = await adoptMeeting({
         event_id: event.id,
+        calendar_id: event.calendar_id,
         account_id: found.account_id,
         meeting_id: found.meeting.id,
         join_url: found.meeting.join_url,

@@ -1182,6 +1182,12 @@ impl AdapterRegistry {
         Ok(())
     }
 
+    #[cfg(test)]
+    pub(crate) fn place_vc_for_tests(&self, account_id: &str, adapter: Arc<dyn VcAdapter>) {
+        let mut accounts = self.external_vc.write().expect("registry vc poison");
+        accounts.insert(account_id.to_string(), adapter);
+    }
+
     fn insert_vc(
         &self,
         account_id: &str,

@@ -55,11 +55,8 @@ use host_core::db::SharedConn;
 use host_core::contact_save;
 use host_core::event_groups::{EventGroupsError, EventGroupsRepo, NewMember, Removal};
 use host_core::event_log::OnboardingService;
+use host_core::event_meetings::EventMeetings;
 use host_core::event_save::{self, Detach, EventCreate, EventSave, SeriesSplit};
-use host_core::meetings::{
-    attendee_addresses, meeting_guests, should_provider_announce_removal, should_provider_notify,
-    MeetingsRepo,
-};
 use host_core::operations::{Left, Operations};
 use host_core::overrides::{ContainerKind, OverridesError, OverridesRepo};
 use host_core::registry::{AdapterRegistry, LOCAL_ID};
@@ -82,7 +79,6 @@ use sync_core::{
     KEY_LEN,
 };
 use sync_engine::{EventLogWriter, SecretError, SecretSlot, SecretStore, SyncOrchestrator};
-use vc_core::NewMeeting;
 
 /// The account this device syncs through, for the Settings "connected" card.
 /// Serializes to `null` (Option::None) when it points at no account, or at one
@@ -1106,6 +1102,14 @@ impl Host {
             event_log: &self.writer,
             operations: &self.operations,
             notice: &NoNotice,
+        }
+    }
+
+    /// What the meetings of events need.
+    fn meetings(&self) -> EventMeetings<'_> {
+        EventMeetings {
+            reads: self.reads(),
+            writes: self.event_writes(),
         }
     }
 
@@ -6731,302 +6735,36 @@ impl Host {
 
     // ── Meetings ─────────────────────────────────────────────────────────────
     //
-    // The mobile twins of the desktop meeting commands. Attach and detach take
-    // the same three steps in the same order and for the same reasons: a
-    // meeting created without its link reaching the event is invisible, and a
-    // link written without the binding recorded is a meeting nobody can delete.
+    // The phone's side of `host_core::event_meetings`, which holds the rules.
 
-    /// Create a meeting for an event, write its link into the event, and record
-    /// which meeting that was. Returns `{event, meeting}` as JSON.
+    /// Make a meeting for an event and write its link into it. Returns
+    /// `{event, meeting}` as JSON.
     pub fn attach_meeting_json(&self, request_json: String) -> Result<String, StoreError> {
-        let req: AttachMeetingRequest = from_json("attach meeting", &request_json)?;
-        let vc = self.registry.vc_adapter(&req.account_id).ok_or_else(|| {
-            map_store_err(host_core::registry::meeting_account_not_routable(
-                &req.account_id,
-            ))
-        })?;
-
-        let event = self
-            .reads()
-            .event_for_meeting(&req.event_id, &req.calendar_id)
-            .map_err(map_store_err)?
-            .ok_or(StoreError::NotFound)?;
-
-        let shared = self.db.shared();
-        if MeetingsRepo::new(&shared)
-            .get(&req.event_id)
-            .map_err(meetings_err)?
-            .is_some()
-        {
-            return Err(StoreError::InvalidField {
-                field: "event_id".to_string(),
-                detail: "this event already has a meeting — remove it first".to_string(),
-            });
-        }
-
-        // Who is coming, and whether the provider is the one who has to tell
-        // them. Addresses, not the display strings the event carries: a
-        // provider validates this field as an email and refuses the meeting
-        // otherwise. Mirrors the desktop `attach_meeting`.
-        let can_invite = calendar_facts::can_invite(&self.registry, &self.cache, &req.calendar_id);
-        // Never the organizer, and nobody for someone else's meeting
-        // (decisions 67a, 70a).
-        let guests = meeting_guests(&event);
-        let notify = should_provider_notify(&guests, can_invite);
-        let meeting = self
-            .runtime
-            .block_on(vc.create_meeting(NewMeeting {
-                title: event.title.clone(),
-                start_time: Some(event.start),
-                end_time: Some(event.end),
-                description: event.description.clone(),
-                use_personal_room: req.use_personal_room,
-                attendees: guests.clone(),
-                notify_attendees: notify,
-            }))
-            .map_err(vc_err)?;
-
-        // The adapter named each line and supplied the values; its own
-        // catalogue supplies the words, in the language the request asked for.
-        // Mirrors the desktop `attach_meeting`.
-        let mut updated = event.clone();
-        let lang = req
-            .invitation_lang
-            .as_deref()
-            .unwrap_or(plugin_core::FALLBACK_LANG);
-        let catalogue = self.adapter_catalogue(&req.account_id);
-        let block = cal_core::conferencing::meeting_block(&host_core::meetings::block_lines(
-            &meeting.join_details,
-            &meeting.join_url,
-            catalogue.as_ref(),
-            lang,
-        ));
-        updated.description = Some(match updated.description.as_deref().map(str::trim) {
-            Some(existing) if !existing.is_empty() => format!("{existing}\n\n{block}"),
-            _ => block,
-        });
-        if updated
-            .location
-            .as_deref()
-            .map(str::trim)
-            .is_none_or(str::is_empty)
-        {
-            updated.location = Some(meeting.join_url.clone());
-        }
-        // The complement of the provider decision, and the half that made the
-        // rule work at all: exactly ONE channel announces the meeting. When the
-        // calendar is the one that can, this write has to actually carry the
-        // link to the attendees — the default is `false`, which on Exchange
-        // means `SendToNone`, and then the provider stayed quiet AND the
-        // calendar said nothing, so the join link reached nobody.
-        updated.send_invitations = can_invite && !guests.is_empty();
-
-        // Through the same write path every other edit takes.
-        let saved = match self.save_with_link(updated) {
-            Ok(saved) => saved,
-            Err(err) => {
-                // Nowhere for the meeting to live — take it back down rather
-                // than leaving one behind that nothing on this device knows of.
-                // The cancellation follows whatever the invitation did: if the
-                // provider was asked to mail everyone a moment ago, those mails
-                // are already out, and staying quiet now leaves people holding
-                // an invitation to a meeting that no longer exists.
-                if let Err(cleanup) = self.runtime.block_on(
-                    vc.delete_meeting(vc_core::MeetingRemoval::new(meeting.id.clone(), notify)),
-                ) {
-                    tracing::warn!(
-                        meeting_id = %meeting.id,
-                        ?cleanup,
-                        "could not roll back a meeting after the event failed to save"
-                    );
-                    // The meeting stands without the event carrying it: never
-                    // "nothing was changed" (decision 277).
-                    return Err(after_meeting_landed(err));
-                }
-                return Err(map_store_err(err));
-            }
-        };
-
-        MeetingsRepo::new(&shared)
-            .bind(
-                &req.event_id,
-                &req.account_id,
-                &meeting.id,
-                &meeting.join_url,
-            )
-            .map_err(meetings_err)?;
-
-        to_json(&serde_json::json!({
-            "event": saved,
-            "meeting": meeting,
-        }))
+        let request = from_json("attach meeting", &request_json)?;
+        let made = self.runtime.block_on(self.meetings().attach(request));
+        to_json(&made.map_err(map_store_err)?)
     }
 
-    /// Delete the meeting Aperio created for an event and take its link back
-    /// out. Returns the saved event as JSON, or `null` when there was no
-    /// meeting of ours — someone else's link is not ours to delete.
+    /// Remove an event's own meeting and take its link out. Returns the event
+    /// as JSON, or `null` where it has no meeting of its own.
     pub fn detach_meeting_json(&self, request_json: String) -> Result<String, StoreError> {
-        let req: AttachMeetingRequest = from_json("detach meeting", &request_json)?;
-        let shared = self.db.shared();
-        let Some(binding) = MeetingsRepo::new(&shared)
-            .get(&req.event_id)
-            .map_err(meetings_err)?
-        else {
-            return Ok("null".to_string());
-        };
-
-        let vc = self
-            .registry
-            .vc_adapter(&binding.account_id)
-            .ok_or_else(|| {
-                map_store_err(host_core::registry::meeting_account_not_routable(
-                    &binding.account_id,
-                ))
-            })?;
-        self.reads()
-            .event_for_meeting(&req.event_id, &req.calendar_id)
-            .map_err(map_store_err)?;
-        // Whether the provider announces the cancellation. Deliberately not
-        // asked of the event's attendee list: an adopted meeting has invitees
-        // the event never knew, and by now the event may be gone or unreadable
-        // — where "nobody" and "could not read" look identical. The provider
-        // mails only the invitees it holds, so asking costs nothing when it
-        // holds none. Mirrors the desktop `detach_meeting`.
-        let can_invite = calendar_facts::can_invite(&self.registry, &self.cache, &req.calendar_id);
-        let notify = should_provider_announce_removal(can_invite);
-
-        // Provider first: forgetting the id before the delete succeeds would
-        // strand the meeting for good.
-        // A permanent room cannot be deleted — the adapter answers `Unsupported`
-        // — and unlinking is then the whole of what "remove" can mean. Any
-        // other failure still aborts, since forgetting the id of a meeting that
-        // does exist would strand it.
-        match self
-            .runtime
-            .block_on(vc.delete_meeting(vc_core::MeetingRemoval::new(
-                binding.meeting_id.clone(),
-                notify,
-            ))) {
-            Ok(()) => {}
-            Err(vc_core::VcError::Unsupported(reason)) => {
-                tracing::info!(%reason, "unlinking a meeting the provider will not delete");
-            }
-            Err(err) => return Err(vc_err(err)),
-        }
-        MeetingsRepo::new(&shared)
-            .unbind(&req.event_id)
-            .map_err(meetings_err)?;
-
-        // The meeting is gone by then: what fails now is a later step, never
-        // "nothing was changed" (decision 277). Mirrors the desktop.
-        let Some(event) = self
-            .reads()
-            .event(&req.event_id, Some(&req.calendar_id))
-            .map_err(after_meeting_landed)?
-        else {
-            return Ok("null".to_string());
-        };
-        let mut updated = event.clone();
-        updated.description = updated
-            .description
-            .as_deref()
-            .map(|text| cal_core::conferencing::without_meeting_block(text, &binding.join_url))
-            .filter(|text| !text.is_empty());
-        if updated.location.as_deref().map(str::trim) == Some(binding.join_url.as_str()) {
-            updated.location = None;
-        }
-        // The complement again: when the calendar is the channel that
-        // announces, it has to announce that the link is gone too. Otherwise
-        // the attendees keep a join URL that now leads nowhere.
-        updated.send_invitations = can_invite && !attendee_addresses(&updated.attendees).is_empty();
-        let saved = self.save_with_link(updated).map_err(after_meeting_landed)?;
-        to_json(&saved)
+        let request = from_json("detach meeting", &request_json)?;
+        let left = self.runtime.block_on(self.meetings().detach(request));
+        to_json(&left.map_err(map_store_err)?)
     }
 
-    /// Everything known about the meeting on an event: whether it is ours, what
-    /// the provider says about it, and who it says is invited. As JSON.
-    ///
-    /// The lookup goes through the JOIN LINK, the only identifier that reaches
-    /// a calendar event, so this answers for meetings Aperio did not create.
-    /// The desktop twin is `inspect_event_meeting`.
+    /// Everything known about the meeting on an event, as JSON.
     pub fn inspect_event_meeting_json(&self, request_json: String) -> Result<String, StoreError> {
-        let req: AttachMeetingRequest = from_json("inspect meeting", &request_json)?;
-        let shared = self.db.shared();
-        // Any copy's meeting is this appointment's meeting: a group says these
-        // events are one thing, so which copy the link was made from stops
-        // being the coincidence that decides whether Join appears.
-        let binding = MeetingsRepo::new(&shared)
-            .get_including_copies(&req.calendar_id, &req.event_id)
-            .map_err(meetings_err)?;
-
-        if let Some(binding) = &binding {
-            if let Some(vc) = self.registry.vc_adapter(&binding.account_id) {
-                let meeting = self
-                    .runtime
-                    .block_on(vc.get_meeting(&binding.meeting_id))
-                    .unwrap_or(None);
-                return to_json(&serde_json::json!({
-                    "binding": binding,
-                    "meeting": meeting,
-                    "account_id": binding.account_id,
-                }));
-            }
-        }
-
-        let none = serde_json::json!({
-            "binding": binding,
-            "meeting": serde_json::Value::Null,
-            "account_id": serde_json::Value::Null,
-        });
-        let Some(event) = self
-            .reads()
-            .event(&req.event_id, Some(&req.calendar_id))
-            .map_err(map_store_err)?
-        else {
-            return to_json(&none);
-        };
-        let Some(conference) =
-            cal_core::conferencing::detect_conference(&cal_core::conferencing::ConferenceSources {
-                location: event.location.as_deref(),
-                description: event.description.as_deref(),
-                ..Default::default()
-            })
-        else {
-            return to_json(&none);
-        };
-        for (account_id, vc) in self.registry.snapshot_vc_adapters() {
-            match self
-                .runtime
-                .block_on(vc.resolve_meeting(&conference.join_url))
-            {
-                Ok(Some(meeting)) => {
-                    return to_json(&serde_json::json!({
-                        "binding": binding,
-                        "meeting": meeting,
-                        "account_id": account_id,
-                    }))
-                }
-                // Not this account's, or this provider has no lookup by link.
-                Ok(None) | Err(_) => continue,
-            }
-        }
-        to_json(&none)
+        let request = from_json("inspect meeting", &request_json)?;
+        let known = self.runtime.block_on(self.meetings().inspect(request));
+        to_json(&known.map_err(map_store_err)?)
     }
 
-    /// Take responsibility for a meeting Aperio did not create, so it can also
-    /// be removed. Writes nothing to the event — the link is already there.
+    /// Make a meeting Aperio did not create the event's own, so that it can be
+    /// removed here.
     pub fn adopt_meeting_json(&self, request_json: String) -> Result<String, StoreError> {
-        let req: AdoptMeetingRequest = from_json("adopt meeting", &request_json)?;
-        let shared = self.db.shared();
-        let bound = MeetingsRepo::new(&shared)
-            .bind(
-                &req.event_id,
-                &req.account_id,
-                &req.meeting_id,
-                &req.join_url,
-            )
-            .map_err(meetings_err)?;
-        to_json(&bound)
+        let request = from_json("adopt meeting", &request_json)?;
+        to_json(&self.meetings().adopt(request).map_err(map_store_err)?)
     }
 
     /// Every adapter this build knows, as JSON.
@@ -7525,40 +7263,6 @@ impl Host {
 /// no business crossing the FFI boundary — the client in particular holds a
 /// secret.
 impl Host {
-    /// Save the event a meeting's link was written into, or taken out of, where
-    /// it lies. With the core's error, which the callers read once more: the
-    /// meeting's own step has landed by then (decision 277). Mirrors the
-    /// desktop's `save_with_link`.
-    fn save_with_link(&self, event: Event) -> cal_core::Result<Event> {
-        let save = EventSave {
-            event,
-            previous_calendar_id: None,
-            before: None,
-            changed_occurrences: Vec::new(),
-            may_wait: false,
-        };
-        self.runtime
-            .block_on(event_save::update_event(&self.event_writes(), save))
-    }
-
-    /// The string catalogue of the plugin backing `account_id`, if it ships one.
-    ///
-    /// `None` is an ordinary answer: a plugin with no catalogue renders its
-    /// verbatim labels, which is what a third-party adapter with no
-    /// translations does by design. Mirrors the desktop `adapter_catalogue`.
-    fn adapter_catalogue(&self, account_id: &str) -> Option<plugin_core::StringCatalogue> {
-        let shared = self.db.shared();
-        let account = host_core::accounts::AccountsRepo::new(&shared)
-            .get(account_id)
-            .ok()
-            .flatten()?;
-        let plugin = self
-            .plugin_manager
-            .plugin_for_adapter_kind(account.adapter_kind.as_str())?;
-        let catalogue = plugin.manifest.strings.clone();
-        (!catalogue.is_empty()).then_some(catalogue)
-    }
-
     /// Run a plugin's sign-in phase with `args`: the one way every sign-in
     /// on the phone calls the plugin, as `run_plugin_auth` is on the
     /// desktop, so each says a failure alike ([`sign_in_err`]).
@@ -7808,49 +7512,6 @@ fn setup_err(err: host_core::account_setup::AccountSetupError) -> StoreError {
     }
 }
 
-/// Request body for [`Host::attach_meeting_json`] and
-/// [`Host::detach_meeting_json`]. `account_id` is ignored on detach — the
-/// binding already names the account that minted the meeting.
-#[derive(serde::Deserialize)]
-struct AttachMeetingRequest {
-    event_id: String,
-    calendar_id: String,
-    #[serde(default)]
-    account_id: String,
-    /// Link the account's permanent room instead of minting a meeting.
-    #[serde(default)]
-    use_personal_room: bool,
-    /// Which language the join block is written in. Per meeting, and not
-    /// necessarily the app's — the block is frozen into the event the moment it
-    /// is written, and lands in other people's calendars where nothing can
-    /// re-render it. Absent falls back to English.
-    #[serde(default)]
-    invitation_lang: Option<String>,
-}
-
-/// Request body for [`Host::adopt_meeting_json`].
-#[derive(serde::Deserialize)]
-struct AdoptMeetingRequest {
-    event_id: String,
-    account_id: String,
-    meeting_id: String,
-    join_url: String,
-}
-
-/// What an error of the event's read or save says once the meeting stands,
-/// or is already gone: the core's rule for a step after one that landed
-/// (decision 277), read off the core's own error — never "nothing was
-/// changed". Mirrors the desktop `after_meeting_landed`.
-pub(crate) fn after_meeting_landed(err: cal_core::Error) -> StoreError {
-    map_store_err(err.after_landed("event"))
-}
-
-fn meetings_err(err: host_core::meetings::MeetingsError) -> StoreError {
-    StoreError::Storage {
-        detail: err.to_string(),
-    }
-}
-
 /// A sign-in phase's failure ([`Host::sign_in`]): one that says more than its
 /// kind (a busy token endpoint) is the core error it is, as on the desktop
 /// (`interactive_auth_error_to_command`); any other a refused sign-in in the
@@ -7874,15 +7535,6 @@ fn discover_err(err: plugin_core::DiscoverError) -> StoreError {
             detail: other.to_string(),
         },
     }
-}
-
-/// A meeting adapter's error as the core error it is
-/// ([`vc_core::VcError::into_core`]), handed on as every core error
-/// ([`crate::map_store_err`]): the code and the object the desktop's
-/// `CommandError` gives it, so both shells read a refusal, a lost answer
-/// and a not-found alike.
-fn vc_err(err: vc_core::VcError) -> StoreError {
-    crate::map_store_err(err.into_core())
 }
 
 /// What a re-sign-in sends back. No client fields: the account already holds
@@ -9670,52 +9322,6 @@ mod tests {
                 ("action_key", "plugin status 5: no endpoint")
             ),
             other => panic!("{other:?}"),
-        }
-    }
-
-    /// A meeting adapter's errors keep the desktop's code and object on the
-    /// phone: a busy Webex keeps its refusal for the surfaces to translate, a
-    /// lost answer is a network error, never "internal", and a not-found or
-    /// invalid input says what the adapter said (decisions 270, 273).
-    #[test]
-    fn a_meeting_error_keeps_its_code() {
-        assert_eq!(
-            core_object(&vc_err(vc_core::VcError::from_core(
-                cal_core::Error::provider_busy(
-                    cal_core::BusyDetail::TooManyRequests,
-                    cal_core::BusyReach::Account,
-                )
-            ))),
-            ("forbidden", busy_object())
-        );
-        for (err, code, text) in [
-            (
-                vc_core::VcError::Forbidden("room locked".into()),
-                "forbidden",
-                "room locked",
-            ),
-            (
-                vc_core::VcError::Network("reset".into()),
-                "network",
-                "reset",
-            ),
-            (
-                vc_core::VcError::NotFound("meeting gone".into()),
-                "not_found",
-                "meeting gone",
-            ),
-            (
-                vc_core::VcError::InvalidInput("bad".into()),
-                "invalid_input",
-                "bad",
-            ),
-        ] {
-            let was = format!("{err:?}");
-            assert_eq!(
-                core_object(&vc_err(err)),
-                (code, serde_json::json!({"class": code, "detail": text})),
-                "{was}"
-            );
         }
     }
 

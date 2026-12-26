@@ -103,6 +103,7 @@ export const inspectEventMeeting = async (request: {
  *  removed. Writes nothing to the event. */
 export const adoptMeeting = async (request: {
   event_id: string;
+  calendar_id: string;
   account_id: string;
   meeting_id: string;
   join_url: string;

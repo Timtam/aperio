@@ -713,6 +713,7 @@ Jede Stufe ist eine PR-Reihe, und jeder PR hält Desktop und Handy gleich.
     - **Grenze:** Wird Aperio genau in diesen Sekunden beendet, bleiben die übrigen Termine stehen. Die Änderung selbst steht nicht im Journal, denn eine Serie mit gelöschten Terminen wartet nicht mit einer anderen Zeit oder Wiederholung (6-4).
     - **Ohne Exchange-Wissen im Kern:** Er fragt jede Antwort auf ein Speichern, was liegen geblieben ist (`Waits::left_undone`). Ein anderer Adapter kann dasselbe melden.
 - **Stufe 10:** Meetings (O12, S5 bis S8), Markierungen (O13).
+  - **10-1 (gebaut 2026-12-25):** Erzeugen, Entfernen, Übernehmen und Nachsehen eines Meetings laufen für beide Geräte im Kern (`host_core::event_meetings`). Nimmt der Termin den Link nicht an, geht das Meeting wieder weg; lässt es sich nicht löschen oder ist die Antwort auf das Speichern verloren, bleibt es als das des Termins gemerkt und lässt sich später entfernen. Ein Meeting, das es beim Anbieter nicht mehr gibt, hält „Meeting entfernen“ nicht mehr auf. Entfernt wird auch von einer verknüpften Kopie aus; der Link geht dann aus allen verknüpften Terminen. Gemerkt wird das Meeting mit Kalender, Titel und Beginn, damit ein Termin mit neuer Kennung (Exchange) es behält.
 
 ### 9.6 Entscheidungen für Toni (beantwortet am 2026-12-19, siehe §10)
 

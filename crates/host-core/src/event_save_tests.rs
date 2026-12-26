@@ -1298,5 +1298,7 @@ async fn a_local_deletion_and_a_skip_are_told() {
 mod colour;
 #[path = "event_save/detach_tests.rs"]
 mod detach;
+#[path = "event_save/meetings_tests.rs"]
+mod meetings;
 #[path = "event_save/split_tests.rs"]
 mod split;
