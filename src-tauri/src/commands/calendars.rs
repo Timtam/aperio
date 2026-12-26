@@ -17,6 +17,7 @@ use host_core::event_save::{
 use plugin_core::{PluginManager, RecurrenceCapabilities};
 
 use super::reads::read_host;
+use super::videoconference::meetings;
 use super::writes::{event_links, event_writes};
 use super::CommandResult;
 use crate::event_log::EventLogWriter;
@@ -185,22 +186,25 @@ pub async fn update_event(
     Ok(event_save::update_event(&event_writes(&app), save).await?)
 }
 
-/// Delete an event (`host_core::event_save::delete_event`, the phone's
+/// Delete an event (`host_core::event_meetings::EventMeetings::delete_event`, the phone's
 /// `delete_event`). `send_cancellations` is the organizer's choice to tell the
-/// guests, off where the caller omits it. The event as it is shown where the
-/// deletion waits for its provider, which only one that `may_wait` does; `None`
-/// once it is gone.
+/// guests, off where the caller omits it, and so is `with_meeting`: the event's
+/// meeting goes with it. The event as it is shown where the deletion waits for its
+/// provider, which only one that `may_wait` does; `None` once it is gone.
 #[tauri::command]
 pub async fn delete_event(
     app: AppHandle,
     id: String,
     calendar_id: Option<String>,
     send_cancellations: Option<bool>,
+    with_meeting: Option<bool>,
     may_wait: Option<bool>,
 ) -> CommandResult<Option<Event>> {
-    let (host, tell) = (event_writes(&app), send_cancellations.unwrap_or(false));
-    let (calendar, may_wait) = (calendar_id.as_deref(), may_wait.unwrap_or(false));
-    Ok(event_save::delete_event(&host, &id, calendar, tell, may_wait).await?)
+    let [tell, with_meeting, may_wait] =
+        [send_cancellations, with_meeting, may_wait].map(|asked| asked.unwrap_or(false));
+    let (calendar, meetings) = (calendar_id.as_deref(), meetings(&app));
+    let shown = meetings.delete_event(&id, calendar, tell, with_meeting, may_wait);
+    Ok(shown.await?)
 }
 
 /// Frontend payload for a free/busy query: which calendar's account to ask

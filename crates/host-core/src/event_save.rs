@@ -39,6 +39,7 @@ use crate::event_reminders::EventRemindersRepo;
 use crate::event_versions;
 use crate::event_write::{self, EventWriteTicket};
 use crate::invitation_mail::provider_may_cancel;
+use crate::meetings::MeetingsRepo;
 use crate::moves::original_left;
 use crate::operations::{
     still_in, still_to_come, Along, ItemBegun, ItemSent, Meant, Operations, Replaces, Shown, Turn,
@@ -360,6 +361,15 @@ impl<'a> EventWriteHost<'a> {
             .send_first::<Event>(account, calendar, id, keeps)
             .await?;
         Ok((shown, copies()?.0))
+    }
+
+    /// Write down whether the meeting of the event at `place` (its calendar and its id)
+    /// goes once that is gone ([`MeetingsRepo::goes_along`]).
+    fn meeting_goes_along(&self, place: (&str, &str), meeting: Option<bool>) {
+        let shared = self.db.shared();
+        if let Err(err) = MeetingsRepo::new(&shared).goes_along(place, meeting) {
+            tracing::warn!(%err, "whether a meeting goes with its event was not written down");
+        }
     }
 
     /// A change of an event of `calendar` waits: the event shows it from here on, so
@@ -1210,15 +1220,21 @@ async fn copy_and_delete(
 ///
 /// `Some`, the event as it is shown, where the deletion waits ([`EventSave::may_wait`]):
 /// it stays in sight until it arrived.
-pub async fn delete_event(
+///
+/// Once the event is gone its meeting goes too, where `meeting` says so: whether its
+/// service tells the guests. That one also goes whose event never came to stand there. A
+/// deletion that is turned away leaves the event its meeting, and what becomes of the
+/// meeting is no failure of the event's.
+pub(crate) async fn delete_event(
     host: &EventWriteHost<'_>,
     id: &str,
     calendar_id: Option<&str>,
     send_cancellations: bool,
     may_wait: bool,
+    meeting: Option<bool>,
 ) -> cal_core::Result<Option<Event>> {
     let account = calendar_id.map_or_else(|| LOCAL_ID.to_string(), |c| host.account_of(c));
-    match calendar_id.filter(|_| account != LOCAL_ID) {
+    let gone = match calendar_id.filter(|_| account != LOCAL_ID) {
         None => {
             let event = ItemRef::new(calendar_id.unwrap_or(LOCAL_ID), id);
             // A local event has nobody to tell.
@@ -1227,73 +1243,106 @@ pub async fn delete_event(
             if let Some(calendar) = calendar_id {
                 host.links().forget(calendar, id);
             }
+            id.to_owned()
         }
         Some(calendar) => {
-            let ext = host.external(&account, calendar)?;
-            let (named, mut turn) = host.turn_now(&account, (calendar, id)).await;
-            let id = named.as_str();
-            if host
-                .operations
-                .drop_here::<Event>(&account, calendar, id, send_cancellations)
-            {
-                host.kept(calendar);
-                return Ok(None);
+            // A deletion that was turned away may have left its own wish.
+            host.meeting_goes_along((calendar, id), None);
+            let tells = send_cancellations;
+            match delete_there(host, (&account, calendar, id), tells, may_wait, meeting).await? {
+                Deleted::Waits(shown) => return Ok(shown.map(|event| *event)),
+                Deleted::Gone(id) => id,
             }
-            let how = Meant {
-                tells: send_cancellations,
-                ..Meant::default()
-            };
-            let next = (Next::Delete, how);
-            let begun = host.begin(&account, (calendar, id), next, None, may_wait)?;
-            let sent = match begun {
-                ItemBegun::Waits(kept) => {
-                    drop(turn);
-                    let (it, tells) = ((calendar, id), send_cancellations);
-                    return host.waits_or_mails(&account, it, kept, tells).await;
-                }
-                ItemBegun::Goes { sent, .. } => sent,
-            };
-            if let Some(err) = host.not_there_yet(&account, (calendar, id)) {
-                let now = host.named_now(&account, calendar, id);
-                if now != id {
-                    drop(turn);
-                    let calendar = Some(calendar);
-                    let deleted = delete_event(host, &now, calendar, send_cancellations, may_wait);
-                    return Box::pin(deleted).await;
-                }
-                return match err {
-                    // Gone already is what you wanted.
-                    Error::NotFound(_) => Ok(None),
-                    err => Err(err),
-                };
-            }
-            let occurrence = cal_core::series_master_id(id) != id;
-            if occurrence && !sent.is_kept() && host.waits(&account, calendar, id, false) {
-                drop(turn);
-                match host.send_first(&account, calendar, id, false).await {
-                    Ok(_) => {}
-                    // Its deletion arrived, or that of its series.
-                    Err(Error::NotFound(_)) => return Ok(None),
-                    Err(err) => return Err(err),
-                }
-                turn = host.turn(&account, id).await;
-            }
-            let _turn = turn;
-            let (cache, ext) = (host.cache, ext.as_ref());
-            let tell = provider_may_cancel(cache, &account, calendar, id, send_cancellations);
-            match event_versions::delete(ext, cache, &account, calendar, id, tell).await {
-                Ok(()) | Err(Error::NotFound(_)) => {}
-                // Its answer may have been lost, or a meeting cancelled before its
-                // DELETE failed (decision 277).
-                Err(err) => return host.failed((&account, calendar), &sent, err).map(Some),
-            }
-            host.operations.item_saved::<Event>(&sent, None);
-            host.read_again(&account, calendar);
-            host.links().forget(calendar, id);
+        }
+    };
+    host.notice.changed();
+    if let Some(calendar) = calendar_id.filter(|_| meeting.is_some()) {
+        host.meeting_goes_along((calendar, &gone), meeting);
+        host.operations.meeting_goes(calendar, &gone).await;
+    }
+    Ok(None)
+}
+
+/// What became of an event you deleted at its provider.
+enum Deleted {
+    /// It is gone, by the id it had last.
+    Gone(String),
+    /// Its deletion waits: the event as it is shown. `None` where that arrived meanwhile
+    /// after all, and took the meeting along.
+    Waits(Option<Box<Event>>),
+}
+
+/// [`delete_event`] of the event `id` of `calendar`, which is kept at `account`.
+async fn delete_there(
+    host: &EventWriteHost<'_>,
+    (account, calendar, id): (&str, &str, &str),
+    tells: bool,
+    may_wait: bool,
+    meeting: Option<bool>,
+) -> cal_core::Result<Deleted> {
+    let ext = host.external(account, calendar)?;
+    let (named, mut turn) = host.turn_now(account, (calendar, id)).await;
+    let id = named.as_str();
+    let operations = host.operations;
+    if operations.drop_here::<Event>(account, calendar, id, tells) {
+        host.notice.external_calendar_written(calendar);
+        return Ok(Deleted::Gone(named));
+    }
+    // From here on the deletion may wait, and arrive when nobody watches.
+    host.meeting_goes_along((calendar, id), meeting);
+    let how = Meant {
+        tells,
+        ..Meant::default()
+    };
+    let next = (Next::Delete, how);
+    let sent = match host.begin(account, (calendar, id), next, None, may_wait)? {
+        ItemBegun::Waits(kept) => {
+            drop(turn);
+            let shown = host.waits_or_mails(account, (calendar, id), kept, tells);
+            return Ok(Deleted::Waits(shown.await?.map(Box::new)));
+        }
+        ItemBegun::Goes { sent, .. } => sent,
+    };
+    if let Some(err) = host.not_there_yet(account, (calendar, id)) {
+        let now = host.named_now(account, calendar, id);
+        if now != id {
+            drop(turn);
+            let it = (account, calendar, now.as_str());
+            return Box::pin(delete_there(host, it, tells, may_wait, meeting)).await;
+        }
+        return match err {
+            // Gone already is what you wanted.
+            Error::NotFound(_) => Ok(Deleted::Gone(named)),
+            err => Err(err),
+        };
+    }
+    let occurrence = cal_core::series_master_id(id) != id;
+    if occurrence && !sent.is_kept() && host.waits(account, calendar, id, false) {
+        drop(turn);
+        match host.send_first(account, calendar, id, false).await {
+            Ok(_) => {}
+            // Its deletion arrived, or that of its series.
+            Err(Error::NotFound(_)) => return Ok(Deleted::Gone(named)),
+            Err(err) => return Err(err),
+        }
+        turn = host.turn(account, id).await;
+    }
+    let _turn = turn;
+    let (cache, ext) = (host.cache, ext.as_ref());
+    let tell = provider_may_cancel(cache, account, calendar, id, tells);
+    match event_versions::delete(ext, cache, account, calendar, id, tell).await {
+        Ok(()) | Err(Error::NotFound(_)) => {}
+        // Its answer may have been lost, or a meeting cancelled before its DELETE failed
+        // (decision 277).
+        Err(err) => {
+            let shown = host.failed((account, calendar), &sent, err)?;
+            return Ok(Deleted::Waits(Some(Box::new(shown))));
         }
     }
-    host.notice.changed();
-    Ok(None)
+    operations.item_saved::<Event>(&sent, None);
+    host.read_again(account, calendar);
+    host.links().forget(calendar, id);
+    Ok(Deleted::Gone(named))
 }
 
 /// What waits of the event or series `id` arrives now, before writes that are made from
@@ -1374,7 +1423,8 @@ pub async fn skip_occurrence(
 ) -> cal_core::Result<Option<Event>> {
     if host.account_of(calendar_id) != LOCAL_ID {
         let id = cal_core::override_id(id, occurrence);
-        return delete_event(host, &id, Some(calendar_id), send_cancellations, may_wait).await;
+        let calendar = Some(calendar_id);
+        return delete_event(host, &id, calendar, send_cancellations, may_wait, None).await;
     }
     host.skip_locally(id, occurrence)?;
     host.notice.changed();

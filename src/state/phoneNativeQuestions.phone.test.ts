@@ -14,7 +14,7 @@ import { aChange, anEvent } from '../testing/pendingChanges';
  */
 
 const { alert, platform, sends, facts } = vi.hoisted(() => ({
-  facts: { changes: [] as unknown[] },
+  facts: { changes: [] as unknown[], meeting: null as unknown },
   alert: vi.fn(),
   platform: { OS: 'ios' as 'ios' | 'android' },
   sends: {
@@ -37,6 +37,10 @@ vi.mock('../../mobile/src/state/invitationSendOffers', () => ({
 }));
 vi.mock('../../mobile/src/state/deleteSeriesFromOccurrence', () => ({
   deleteThisAndFuture: sends.deleteThisAndFuture,
+  meetingOfFollowing: () => Promise.resolve(facts.meeting),
+}));
+vi.mock('../../mobile/src/state/meetingToo', () => ({
+  meetingToo: () => Promise.resolve(facts.meeting),
 }));
 
 /** The phone's modules, through paths the type checker does not follow (see
@@ -98,6 +102,7 @@ beforeEach(() => {
   platform.OS = 'ios';
   Object.values(sends).forEach((fn) => fn.mockClear());
   facts.changes = [];
+  facts.meeting = null;
 });
 
 describe('the scope question', () => {
@@ -156,13 +161,60 @@ describe('deleting an event', () => {
     };
     remove();
     await vi.waitFor(() => expect(said).toHaveBeenCalledTimes(1));
-    expect(sends.deleteEventByUser.mock.calls[0][3]).toEqual({ mayWait: true });
+    expect(sends.deleteEventByUser.mock.calls[0][3]).toEqual({
+      mayWait: true,
+      withMeeting: false,
+    });
     remove();
     await vi.waitFor(() => expect(said).toHaveBeenCalledTimes(2));
     expect(said.mock.calls).toEqual([
       ['„Zahnarzt“ wird gelöscht, sobald Google antwortet.'],
       [de('dialogs.event.deleted', { title: 'Zahnarzt' })],
     ]);
+  });
+});
+
+describe('deleting an event with a meeting (S5)', () => {
+  const MEETING = { service: 'Webex', preselected: true, tellsGuests: false };
+
+  it('asks last whether the meeting goes too, and a cancel deletes nothing', async () => {
+    facts.meeting = MEETING;
+    const { confirmDeleteEvent } = (await import(/* @vite-ignore */ DELETE)) as DeleteModule;
+    confirmDeleteEvent(anEvent(), de, vi.fn(), vi.fn(), { calendar: PLAIN, language: 'de' });
+    press(0, 'Löschen');
+    await vi.waitFor(() => expect(alert).toHaveBeenCalledTimes(2));
+    expect(alert.mock.calls[1].slice(0, 2)).toEqual([
+      'Meeting auch löschen?',
+      'Aperio hat für „Zahnarzt" ein Webex-Meeting erzeugt. Soll es mit gelöscht werden?',
+    ]);
+    expect(buttons(1).map((b) => [b.text, b.style])).toEqual([
+      ['Abbrechen', 'cancel'],
+      ['Meeting behalten', undefined],
+      ['Meeting auch löschen', 'destructive'],
+    ]);
+    press(1, 'Abbrechen');
+    expect(sends.deleteEventByUser).not.toHaveBeenCalled();
+    press(1, 'Meeting behalten');
+    press(1, 'Meeting auch löschen');
+    expect(sends.deleteEventByUser.mock.calls.map((call) => call[3])).toEqual([
+      { mayWait: true, withMeeting: false },
+      { mayWait: true, withMeeting: true },
+    ]);
+  });
+
+  it('asks it of this and all following, and not of a single occurrence', async () => {
+    facts.meeting = MEETING;
+    const { confirmDeleteEvent } = (await import(/* @vite-ignore */ DELETE)) as DeleteModule;
+    const plain = { ...OCCURRENCE, attendees: [] };
+    confirmDeleteEvent(plain, de, vi.fn(), vi.fn(), { calendar: PLAIN, language: 'de' });
+    press(0, 'Diesen und alle folgenden');
+    await vi.waitFor(() => expect(alert).toHaveBeenCalledTimes(2));
+    press(1, 'Meeting auch löschen');
+    await vi.waitFor(() => expect(sends.deleteThisAndFuture).toHaveBeenCalledTimes(1));
+    expect(sends.deleteThisAndFuture.mock.calls[0].slice(2)).toEqual([false, true]);
+    press(0, 'Nur diesen Termin');
+    await vi.waitFor(() => expect(sends.skipOccurrenceByUser).toHaveBeenCalledTimes(1));
+    expect(alert).toHaveBeenCalledTimes(2);
   });
 });
 

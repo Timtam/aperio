@@ -45,6 +45,7 @@ import {
 import { duplicateTaskAndSay } from '../components/duplicateActions';
 import { useCalendarStore } from './calendarStoreContext';
 import { useDialogState } from './dialogStateContext';
+import { meetingToo } from './meetingToo';
 import { surfaceTaskNow } from './moveActions';
 import { useTaskCascadeEnabled } from './taskCascadeContext';
 import { useTaskPriorityAction } from './useTaskPriority';
@@ -141,8 +142,9 @@ export function useChipContextMenu(
   options?: {
     /** The view's own delete flow, which asks first. Deleting someone else's
      *  meeting tells the organizer (83b), so the menu hands off to it instead
-     *  of doing it on one keystroke. */
-    requestDelete?: (event: CalendarEvent) => void;
+     *  of doing it on one keystroke. `tellGuests`: what the entry already says of
+     *  the guests; undefined for the plain delete. */
+    requestDelete?: (event: CalendarEvent, tellGuests?: boolean) => void;
   },
 ): ChipContextMenuActions {
   const requestDelete = options?.requestDelete;
@@ -312,10 +314,14 @@ export function useChipContextMenu(
         selected === 'cancel-silent'
       ) {
         // Someone else's meeting: removing the account's copy is an answer
-        // to the organizer, so the view's own dialog asks first.
+        // to the organizer, so the view's own dialog asks first. So does it
+        // where the event has a meeting that could go too.
         const readCalendar = calendars.find((c) => c.id === event.calendar_id);
-        if (invitationLocked(readCalendar, event) && requestDelete) {
-          requestDelete(event);
+        if (
+          requestDelete &&
+          (invitationLocked(readCalendar, event) || (await meetingToo(event)) != null)
+        ) {
+          requestDelete(event, selected === 'delete' ? undefined : selected === 'cancel-notify');
           return;
         }
         // Recurring events: deleting via the chip context menu maps

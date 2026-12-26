@@ -347,9 +347,12 @@ export function WeekView() {
   // The chip menu hands a locked invitation's delete to this view's own
   // flow, which asks first (83b). The view defines it further down, so the
   // menu gets a stable wrapper.
-  const requestDeleteRef = useRef<(event: CalendarEvent) => void>(() => {});
+  const requestDeleteRef = useRef<(event: CalendarEvent, tellGuests?: boolean) => void>(
+    () => {},
+  );
   const requestDeleteFromMenu = useCallback(
-    (event: CalendarEvent) => requestDeleteRef.current(event),
+    (event: CalendarEvent, tellGuests?: boolean) =>
+      requestDeleteRef.current(event, tellGuests),
     [],
   );
   const {
@@ -807,6 +810,8 @@ export function WeekView() {
     null,
   );
   const [scopeTarget, setScopeTarget] = useState<CalendarEvent | null>(null);
+  /** What the menu entry already said of the guests of the event to delete. */
+  const [tellGuests, setTellGuests] = useState<boolean>();
 
   // Drag-and-drop rescheduling (§ 9.4 "Drag & Drop auf Wochentage"):
   // a task chip can be dragged from its current day onto another day
@@ -1126,6 +1131,7 @@ export function WeekView() {
       ev: CalendarEvent,
       scope: 'occurrence' | 'this_and_future' | 'series',
       sendCancellations = false,
+      withMeeting = false,
     ) => {
       try {
         // `occurrenceIsoOf` / `seriesIdOf` rather than splitting the id on
@@ -1157,7 +1163,7 @@ export function WeekView() {
           announce(await deletedOrWaiting(said, kept, t));
         } else if (scope === 'this_and_future' && occIso) {
           // Truncate the series so it ends just before this occurrence.
-          const done = await deleteThisAndFuture(ev, occIso, sendCancellations);
+          const done = await deleteThisAndFuture(ev, occIso, sendCancellations, withMeeting);
           announce(
             await followingDeletedOrWaiting(done, ev.title, sendCancellations, t, i18n.language),
           );
@@ -1167,7 +1173,7 @@ export function WeekView() {
             seriesIdOf(ev),
             ev.calendar_id,
             sendCancellations,
-            { mayWait: true },
+            { mayWait: true, withMeeting },
           );
           const said = t(
             sendCancellations ? 'dialogs.event.meetingCancelled' : 'dialogs.event.deleted',
@@ -1191,7 +1197,7 @@ export function WeekView() {
   );
 
   const { requestTaskDelete, taskDeleteDialog } = useTaskDeleteRequest();
-  const requestDelete = useCallback((ev: CalendarEvent) => {
+  const requestDelete = useCallback((ev: CalendarEvent, tell?: boolean) => {
     // A calendar Aperio cannot write to: said, and nothing asked (the Delete
     // key; editor and menu offer no Delete there).
     if (calendarById.get(ev.calendar_id)?.read_only === true) {
@@ -1203,6 +1209,7 @@ export function WeekView() {
     // unparseable RRULE that couldn't be expanded) has no single occurrence —
     // offering "this occurrence" there would fall through to a full-series
     // delete — so it takes the plain confirm (which deletes the series).
+    setTellGuests(tell);
     if (isSeriesOccurrence(ev)) {
       setScopeTarget(ev);
     } else {
@@ -2364,8 +2371,11 @@ export function WeekView() {
 
       <DeleteEventConfirm
         event={confirmTarget}
+        tellGuests={tellGuests}
         onClose={() => setConfirmTarget(null)}
-        onDelete={(ev, send) => void performDelete(ev, 'series', send)}
+        onDelete={(ev, send, withMeeting) =>
+          void performDelete(ev, 'series', send, withMeeting)
+        }
       />
       {taskDeleteDialog}
 
@@ -2374,15 +2384,16 @@ export function WeekView() {
         onClose={() => setScopeTarget(null)}
         title={scopeTarget?.title ?? ''}
         event={scopeTarget}
+        tellGuests={tellGuests}
         onOccurrence={(send) => {
           if (scopeTarget) void performDelete(scopeTarget, 'occurrence', send);
         }}
-        onThisAndFuture={(send) => {
+        onThisAndFuture={(send, withMeeting) => {
           if (scopeTarget)
-            void performDelete(scopeTarget, 'this_and_future', send);
+            void performDelete(scopeTarget, 'this_and_future', send, withMeeting);
         }}
-        onSeries={(send) => {
-          if (scopeTarget) void performDelete(scopeTarget, 'series', send);
+        onSeries={(send, withMeeting) => {
+          if (scopeTarget) void performDelete(scopeTarget, 'series', send, withMeeting);
         }}
       />
       <MoveEventScopeDialog

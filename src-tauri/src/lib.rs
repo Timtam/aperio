@@ -674,12 +674,13 @@ pub fn run() {
             commands::list_sync_log_entries,
             commands::clear_sync_log,
             // §11 Videoconference: the editor attaches, detaches, inspects
-            // and adopts an event's meeting.
+            // and adopts an event's meeting, and a deletion asks about it.
             commands::attach_meeting,
             commands::detach_meeting,
             commands::tzdata_version,
             commands::inspect_event_meeting,
             commands::adopt_meeting,
+            commands::meeting_before_deletion,
             // §20.10 Settings → Plugins panel. list_plugins
             // surfaces metadata + enabled state;
             // set_plugin_enabled persists the toggle + re-syncs

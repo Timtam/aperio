@@ -876,12 +876,12 @@ public class CalFfiModule: Module {
       }
     }.runOnQueue(writeQueue)
 
-    AsyncFunction("deleteEventJson") { (id: String, calendarId: String?, sendCancellations: Bool?, mayWait: Bool) -> String? in
+    AsyncFunction("deleteEventJson") { (id: String, calendarId: String?, sendCancellations: Bool?, withMeeting: Bool, mayWait: Bool) -> String? in
       try self.inBackgroundTask("aperio.deleteEvent") {
         try self.hostCoded {
           try self.host.deleteEventJson(
             id: id, calendarId: calendarId, sendCancellations: sendCancellations,
-            mayWait: mayWait)
+            withMeeting: withMeeting, mayWait: mayWait)
         }
       }
     }.runOnQueue(writeQueue)
@@ -1615,6 +1615,12 @@ public class CalFfiModule: Module {
         try self.host.adoptMeetingJson(requestJson: requestJson)
       }
     }.runOnQueue(writeQueue)
+
+    AsyncFunction("meetingBeforeDeletionJson") { (requestJson: String) -> String in
+      try self.hostCoded {
+        try self.host.meetingBeforeDeletionJson(requestJson: requestJson)
+      }
+    }.runOnQueue(readQueue)
 
     AsyncFunction("listAdapterKindsJson") { (lang: String?) -> String in
       try self.hostCoded {

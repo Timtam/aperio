@@ -225,9 +225,18 @@ export const deleteEvent = async (
   id: string,
   calendarId: string | null = null,
   sendCancellations: boolean | null = null,
-  { mayWait = false }: { mayWait?: boolean } = {},
+  {
+    mayWait = false,
+    withMeeting = false,
+  }: { mayWait?: boolean; withMeeting?: boolean } = {},
 ): Promise<CalendarEvent | null> => {
-  const shown = await CalFfi.deleteEventJson(id, calendarId, sendCancellations, mayWait);
+  const shown = await CalFfi.deleteEventJson(
+    id,
+    calendarId,
+    sendCancellations,
+    withMeeting,
+    mayWait,
+  );
   scheduleBackgroundPush();
   notifyCalendarChanged();
   return shown == null ? null : (JSON.parse(shown) as CalendarEvent);

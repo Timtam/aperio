@@ -44,7 +44,7 @@ impl Fixture {
     /// Delete the event, and that its guests are told.
     async fn cancels(&self, id: &str) -> Option<Event> {
         let host = self.host();
-        let gone = delete_event(&host, id, Some(CAL), true, true).await;
+        let gone = delete_event(&host, id, Some(CAL), true, true, None).await;
         gone.unwrap()
     }
 

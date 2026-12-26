@@ -510,6 +510,8 @@
     "optionLabel": "{{account}} › {{name}}, {{summary}}",
     "occurrence": "{{title}} am {{day}}",
     "original": "{{title}} (Original)",
+    "meetingOf": "Meeting zu {{title}}",
+    "meeting": "Meeting",
     "mark": {
       "not_sent": "noch nicht gesendet",
       "unconfirmed": "noch nicht bestätigt",
@@ -559,7 +561,8 @@
       "detached": "Termin einer Serie löschen, der jetzt ein eigener Termin ist",
       "answer_event": "Einladung beantworten",
       "next_turn": "nächste Fälligkeit anlegen",
-      "turn_record": "Erledigt-Eintrag anlegen"
+      "turn_record": "Erledigt-Eintrag anlegen",
+      "delete_meeting": "Meeting löschen"
     },
     "short": {
       "waiting": "noch nicht gesendet",
@@ -703,7 +706,8 @@
         "delete": "Bevor Aperio den Termin beim Anbieter löscht, fragt es dich, denn die Teilnehmer bekommen dann eine Absage.",
         "decline": "Bevor Aperio den Termin beim Anbieter löscht, fragt es dich, denn der Organisator bekommt dann deine Absage.",
         "answer": "Bevor Aperio deine Antwort sendet, fragt es dich, denn sie geht an den Organisator.",
-        "many": "Wo Teilnehmer dazu Post bekommen, fragt Aperio dich vorher."
+        "many": "Wo Teilnehmer dazu Post bekommen, fragt Aperio dich vorher.",
+        "delete_meeting": "Bevor Aperio das Meeting beim Anbieter löscht, fragt es dich, denn die Teilnehmer bekommen dann eine Absage."
       },
       "question": {
         "edit": "Die Teilnehmer von „{{title}}“ bekommen Post, wenn deine Änderung hinausgeht. Soll Aperio sie jetzt senden?",
@@ -2112,6 +2116,16 @@
       "organizerGetsDecline": "Der Organisator bekommt eine Absage.",
       "organizerNotTold": "Der Organisator erfährt davon nichts.",
       "attendeesNotTold": "Die Teilnehmer erfahren von der Absage nichts."
+    },
+    "meetingToo": {
+      "title": "Meeting auch löschen?",
+      "label": "{{service}}-Meeting auch löschen",
+      "labelSeries": "{{service}}-Meeting auch löschen, wenn die ganze Serie gelöscht wird",
+      "tellsGuests": "{{service}} schickt den Teilnehmern dann selbst eine Absage.",
+      "made": "Aperio hat für „{{title}}\" ein {{service}}-Meeting erzeugt. Soll es mit gelöscht werden?",
+      "linked": "Zu „{{title}}\" gehört ein {{service}}-Meeting. Soll es mit gelöscht werden?",
+      "keep": "Meeting behalten",
+      "delete": "Meeting auch löschen"
     },
     "moveScope": {
       "title": "Serientermin verschieben",

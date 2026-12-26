@@ -5,17 +5,20 @@ import {
   declineSentence,
   eventWriteErrorMessage,
   invitationLocked,
+  meetingTooMessage,
   notifierSentence,
   silentSentence,
   occurrenceIsoOf,
   seriesIdOf,
+  type MeetingQuestion,
   type NoticeCalendar,
 } from '@aperio/shared';
 
 import { showEventScopeDialog } from './eventScopeDialog';
 import { CalendarEvent } from '../api/calendar';
 import { deleteEventByUser, skipOccurrenceByUser } from './invitationSendOffers';
-import { deleteThisAndFuture } from './deleteSeriesFromOccurrence';
+import { deleteThisAndFuture, meetingOfFollowing } from './deleteSeriesFromOccurrence';
+import { meetingToo } from './meetingToo';
 import { deletedOrWaiting, followingDeletedOrWaiting } from './waitingWords';
 
 // Shared event-delete confirmation with recurrence scope — the mobile analogue
@@ -59,7 +62,10 @@ const SCOPE_LABEL: Record<DeleteScope, string> = {
  *  already: the editor's, chosen when it opened (Toni, 2026-11-30: "Umfang
  *  übernehmen", as the desktop editor does). Then the scope is not asked
  *  again; the delete is confirmed for that scope, and an organizer is asked
- *  whether to notify. */
+ *  whether to notify.
+ *
+ *  An event with a meeting Aperio can delete asks last whether that goes too
+ *  (the desktop has a checkbox for it in the delete question). */
 export function confirmDeleteEvent(
   ev: CalendarEvent,
   t: Tr,
@@ -89,19 +95,52 @@ export function confirmDeleteEvent(
     })();
   };
 
+  // The last question of a deletion that takes the whole event/series, where it has a
+  // meeting: once that is answered, `go` deletes. A cancel deletes nothing.
+  const withItsMeeting = async (
+    found: Promise<MeetingQuestion | null>,
+    go: (withMeeting: boolean) => void,
+  ) => {
+    const meeting = await found;
+    if (meeting == null) {
+      go(false);
+      return;
+    }
+    Alert.alert(
+      t('dialogs.meetingToo.title'),
+      meetingTooMessage(meeting, ev.title, t),
+      [
+        { text: t('mobile.cancel'), style: 'cancel' },
+        { text: t('dialogs.meetingToo.keep'), onPress: () => go(false) },
+        {
+          text: t('dialogs.meetingToo.delete'),
+          style: 'destructive',
+          onPress: () => go(true),
+        },
+      ],
+      { cancelable: true },
+    );
+  };
+
   // Delete the whole event/series, optionally emailing a cancellation to the
   // attendees. Deleting a single occurrence (EXDATE) never notifies.
   const deleteWith = (sendCancellations: boolean) =>
-    run(
-      () => deleteEventByUser(series, ev.calendar_id, sendCancellations, { mayWait: true }),
-      (kept) =>
-        deletedOrWaiting(
-          sendCancellations
-            ? t('dialogs.event.meetingCancelled', { title: ev.title })
-            : t('dialogs.event.deleted', { title: ev.title }),
-          kept,
-          t,
-        ),
+    void withItsMeeting(meetingToo(ev), (withMeeting) =>
+      run(
+        () =>
+          deleteEventByUser(series, ev.calendar_id, sendCancellations, {
+            mayWait: true,
+            withMeeting,
+          }),
+        (kept) =>
+          deletedOrWaiting(
+            sendCancellations
+              ? t('dialogs.event.meetingCancelled', { title: ev.title })
+              : t('dialogs.event.deleted', { title: ev.title }),
+            kept,
+            t,
+          ),
+      ),
     );
 
   // Remove just this occurrence: silent local skip, or (organizer) a per-
@@ -125,10 +164,12 @@ export function confirmDeleteEvent(
   // Remove this occurrence AND all following ones: truncate the series, or
   // delete it when nothing comes before (decision 118).
   const removeThisAndFuture = (sendCancellations: boolean) =>
-    run(
-      () => deleteThisAndFuture(ev, occurrence!, sendCancellations),
-      (done) =>
-        followingDeletedOrWaiting(done, ev.title, sendCancellations, t, opts.language ?? 'en'),
+    void withItsMeeting(meetingOfFollowing(ev, occurrence!), (withMeeting) =>
+      run(
+        () => deleteThisAndFuture(ev, occurrence!, sendCancellations, withMeeting),
+        (done) =>
+          followingDeletedOrWaiting(done, ev.title, sendCancellations, t, opts.language ?? 'en'),
+      ),
     );
 
   // One scope's delete, with or without the attendees told.

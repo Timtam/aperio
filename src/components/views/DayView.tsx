@@ -322,9 +322,12 @@ export function DayView() {
   // The chip menu hands a locked invitation's delete to this view's own
   // flow, which asks first (83b). The view defines it further down, so the
   // menu gets a stable wrapper.
-  const requestDeleteRef = useRef<(event: CalendarEvent) => void>(() => {});
+  const requestDeleteRef = useRef<(event: CalendarEvent, tellGuests?: boolean) => void>(
+    () => {},
+  );
   const requestDeleteFromMenu = useCallback(
-    (event: CalendarEvent) => requestDeleteRef.current(event),
+    (event: CalendarEvent, tellGuests?: boolean) =>
+      requestDeleteRef.current(event, tellGuests),
     [],
   );
   const {
@@ -797,6 +800,8 @@ export function DayView() {
     null,
   );
   const [scopeTarget, setScopeTarget] = useState<CalendarEvent | null>(null);
+  /** What the menu entry already said of the guests of the event to delete. */
+  const [tellGuests, setTellGuests] = useState<boolean>();
   const [dayLogOpen, setDayLogOpen] = useState(false);
 
   // What this day was marked with. Read here rather than inside the dialog so
@@ -1095,6 +1100,7 @@ export function DayView() {
       ev: CalendarEvent,
       scope: 'occurrence' | 'this_and_future' | 'series',
       sendCancellations = false,
+      withMeeting = false,
     ) => {
       try {
         const occIso = occurrenceIsoOf(ev);
@@ -1115,7 +1121,7 @@ export function DayView() {
           );
           announce(await deletedOrWaiting(said, kept, t));
         } else if (scope === 'this_and_future' && occIso) {
-          const done = await deleteThisAndFuture(ev, occIso, sendCancellations);
+          const done = await deleteThisAndFuture(ev, occIso, sendCancellations, withMeeting);
           announce(
             await followingDeletedOrWaiting(done, ev.title, sendCancellations, t, i18n.language),
           );
@@ -1124,7 +1130,7 @@ export function DayView() {
             seriesIdOf(ev),
             ev.calendar_id,
             sendCancellations,
-            { mayWait: true },
+            { mayWait: true, withMeeting },
           );
           const said = t(
             sendCancellations ? 'dialogs.event.meetingCancelled' : 'dialogs.event.deleted',
@@ -1167,7 +1173,7 @@ export function DayView() {
     [calendarById, announce, t],
   );
   const { requestTaskDelete, taskDeleteDialog } = useTaskDeleteRequest();
-  const requestDelete = useCallback((ev: CalendarEvent) => {
+  const requestDelete = useCallback((ev: CalendarEvent, tell?: boolean) => {
     // A calendar Aperio cannot write to: said, and nothing asked (the Delete
     // key; editor and menu offer no Delete there).
     if (calendarById.get(ev.calendar_id)?.read_only === true) {
@@ -1179,6 +1185,7 @@ export function DayView() {
     // unparseable RRULE that couldn't be expanded) has no single occurrence —
     // offering "this occurrence" there would fall through to a full-series
     // delete — so it takes the plain confirm (which deletes the series).
+    setTellGuests(tell);
     if (isSeriesOccurrence(ev)) {
       setScopeTarget(ev);
     } else {
@@ -1861,8 +1868,11 @@ export function DayView() {
 
       <DeleteEventConfirm
         event={confirmTarget}
+        tellGuests={tellGuests}
         onClose={() => setConfirmTarget(null)}
-        onDelete={(ev, send) => void performDelete(ev, 'series', send)}
+        onDelete={(ev, send, withMeeting) =>
+          void performDelete(ev, 'series', send, withMeeting)
+        }
       />
       {taskDeleteDialog}
 
@@ -1913,15 +1923,16 @@ export function DayView() {
         onClose={() => setScopeTarget(null)}
         title={scopeTarget?.title ?? ''}
         event={scopeTarget}
+        tellGuests={tellGuests}
         onOccurrence={(send) => {
           if (scopeTarget) void performDelete(scopeTarget, 'occurrence', send);
         }}
-        onThisAndFuture={(send) => {
+        onThisAndFuture={(send, withMeeting) => {
           if (scopeTarget)
-            void performDelete(scopeTarget, 'this_and_future', send);
+            void performDelete(scopeTarget, 'this_and_future', send, withMeeting);
         }}
-        onSeries={(send) => {
-          if (scopeTarget) void performDelete(scopeTarget, 'series', send);
+        onSeries={(send, withMeeting) => {
+          if (scopeTarget) void performDelete(scopeTarget, 'series', send, withMeeting);
         }}
       />
     </section>

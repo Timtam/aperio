@@ -21,6 +21,7 @@ import {
   pendingSubject,
   pendingSuffix,
   pendingSummary,
+  pendingTitle,
   retriedSentence,
   settingsBadge,
   standsNowSentence,
@@ -62,6 +63,7 @@ const KINDS = [
   'edit_event',
   'delete_event',
   'answer_event',
+  'delete_meeting',
 ] as const;
 const NEWS = ['landed', 'question', 'refused', 'given_up'] as const;
 const t = i18n.getFixedT('de') as PendingWords['t'];
@@ -274,7 +276,9 @@ describe('the news of the changes that waited', () => {
             return `${single?.text} ${several?.text}`;
           }),
         );
-        const open = say(`pendingChanges.open.${pendingSubject(change)}`);
+        const subject = pendingSubject(change);
+        // Aperio has nowhere to show a meeting whose event is gone.
+        const open = subject === 'meeting' ? '' : say(`pendingChanges.open.${subject}`);
         const summary = pendingSummary(change, google(), inIt);
         const said = [...news, mine, theirs, open, summary, pendingDiscardMessage(change, inIt)];
         // A text that is missing reads as its key.
@@ -494,6 +498,25 @@ describe('where a change stands', () => {
     const invited = anEvent({ attendees: ['ada@example.com'] });
     const what = anEventEdit({ theirs: invited, their_fields: ['attendees'], can_keep_mine: true });
     expect(asks({ what })).toMatch(/benachrichtigen\. Was soll gelten\?$/);
+  });
+
+  it('says of a meeting that goes whose it is, and asks before its guests get mail', () => {
+    const goes = aChange({ kind: 'delete_meeting' });
+    expect(pendingTitle(goes, words)).toBe('Meeting zu Planung');
+    // Where the event was not known any more, its name is not.
+    expect(pendingTitle({ ...goes, title: '' }, words)).toBe('Meeting');
+    expect(pendingSummary(goes, google(), words)).toBe('Meeting löschen, noch nicht gesendet');
+    expect(pendingParts(goes, words)).toEqual([]);
+    expect(pendingActions(goes)).toMatchObject({ retry: true, discard: true, open: false });
+    expect(pendingStateText({ ...goes, mails: 'guests' }, google(), words)).toContain(
+      'Bevor Aperio das Meeting beim Anbieter löscht, fragt es dich, ' +
+        'denn die Teilnehmer bekommen dann eine Absage.',
+    );
+    const asks = { ...goes, state: 'question', mails: 'guests', asks_for_mail: true } as const;
+    expect(pendingStateText(asks, google(), words)).toBe(
+      'Die Teilnehmer von „Meeting zu Planung“ bekommen eine Absage, wenn du es löschst. ' +
+        'Soll Aperio es jetzt löschen?',
+    );
   });
 
   it('says of your answer to an invitation where it goes, and why it asks', () => {

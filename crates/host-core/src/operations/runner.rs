@@ -21,6 +21,7 @@ use cal_core::{
     Event, ItemRef, Landed, NewContact, NewTask, Task, TaskStatus, TasksFeature,
 };
 use rusqlite::Connection;
+use vc_core::VcAdapter;
 
 use super::items::drop_if_over;
 use super::journal::{AnyChange, AnyOperation, Container};
@@ -97,6 +98,7 @@ pub(crate) struct Adapters {
     tasks: Option<Arc<dyn TasksFeature>>,
     contacts: Option<Arc<dyn ContactsFeature>>,
     events: Option<Arc<dyn CalendarFeature>>,
+    meetings: Option<Arc<dyn VcAdapter>>,
 }
 
 impl Adapters {
@@ -105,6 +107,7 @@ impl Adapters {
             Subject::Task => self.tasks.is_some(),
             Subject::Contact => self.contacts.is_some(),
             Subject::Event => self.events.is_some(),
+            Subject::Meeting => self.meetings.is_some(),
         }
     }
 
@@ -120,6 +123,10 @@ impl Adapters {
         self.events.as_deref().ok_or_else(unserved)
     }
 
+    pub(super) fn meetings(&self) -> cal_core::Result<&dyn VcAdapter> {
+        self.meetings.as_deref().ok_or_else(unserved)
+    }
+
     /// Whether they are the very ones `other` has.
     fn are(&self, other: &Self) -> bool {
         fn same<A: ?Sized>(one: Option<&Arc<A>>, other: Option<&Arc<A>>) -> bool {
@@ -132,6 +139,7 @@ impl Adapters {
         same(self.tasks.as_ref(), other.tasks.as_ref())
             && same(self.contacts.as_ref(), other.contacts.as_ref())
             && same(self.events.as_ref(), other.events.as_ref())
+            && same(self.meetings.as_ref(), other.meetings.as_ref())
     }
 }
 
@@ -428,6 +436,7 @@ impl Operations {
             tasks: self.registry.task_adapter(account),
             contacts: self.registry.contact_adapter(account),
             events: self.registry.calendar_adapter(account),
+            meetings: self.registry.vc_adapter(account),
         };
         let Some(registered) = registered else {
             return adapters;
@@ -653,9 +662,11 @@ impl Operations {
     }
 
     /// The change `op` was decided without a request. Where that is because its item
-    /// is gone, what hangs on it goes as well.
+    /// is gone, what hangs on it goes as well. A deletion that became a question instead is
+    /// still to go out.
     fn is_gone<T: Waits>(&self, op: &Operation<Change<T>>) {
-        let Some(change) = op.change.as_ref().filter(|_| op.is_deletion()) else {
+        let over = op.is_deletion() && self.has_arrived(&op.id);
+        let Some(change) = op.change.as_ref().filter(|_| over) else {
             return;
         };
         let row = |c: &Connection| T::row(c, &op.account, &op.list, &op.item);

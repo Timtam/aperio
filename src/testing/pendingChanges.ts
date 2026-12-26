@@ -151,6 +151,20 @@ export function anEdit(over: Partial<EditOf<'task'>> = {}): EditOf<'task'> {
   };
 }
 
+/** The deletion of a meeting whose event is gone, as the list says it. */
+export function aMeetingDeletion(over: Partial<EditOf<'meeting'>> = {}): EditOf<'meeting'> {
+  return {
+    of: 'meeting',
+    before: { id: 'meeting-1', title: 'Planung', start: null },
+    after: null,
+    fields: [],
+    theirs: null,
+    their_fields: [],
+    can_keep_mine: false,
+    ...over,
+  };
+}
+
 /** A waiting change of `google`, what its `kind` says. */
 export function aChange(over: Partial<PendingChange> = {}): PendingChange {
   if (over.kind === 'edit_contact' || over.kind === 'delete_contact') {
@@ -172,6 +186,11 @@ export function aChange(over: Partial<PendingChange> = {}): PendingChange {
   if (over.kind === 'answer_event') {
     const { kind, ...rest } = over;
     return { ...aChange({ kind: 'edit_event', what: anAnswer(), ...rest }), kind };
+  }
+  if (over.kind === 'delete_meeting') {
+    const { kind, ...rest } = over;
+    const of = { list_id: 'google::meetings', item_id: 'meeting-1', title: 'Planung' };
+    return { ...aChange({ ...of, what: aMeetingDeletion(), ...rest }), kind };
   }
   const edit = over.kind === 'delete_task' ? anEdit({ after: null, fields: [] }) : anEdit();
   return {

@@ -149,6 +149,25 @@ If the calendar cannot be reached while you remove a meeting, Aperio still
 deletes the meeting at Webex at once. The link leaves the event as soon as the
 calendar answers again; until then this stands under **Pending changes**.
 
+**If you delete an event that has a meeting**, Aperio asks in the same dialog
+whether the meeting should go too: **Also delete the Webex meeting**. The box is
+checked where Aperio created the meeting, and not where you only took it over.
+On the phone this is a question of its own at the end, with **Keep the meeting**
+and **Delete the meeting too**. If Webex tells the attendees itself because your
+calendar cannot, Aperio says so there.
+
+- The meeting goes only once the event is really gone. If the deletion of the
+  event has to wait, the meeting waits too. If Webex cannot be reached, only the
+  meeting waits, under **Pending changes**. If Webex would send mail then,
+  Aperio asks you there first.
+- For a series the question is about the whole series. If you delete a single
+  occurrence, the meeting stays, for the others need it. With **This and all
+  following** it goes only where nothing of the series is left.
+- If the link stands in another event as well, such as a copy in another
+  calendar, Aperio doesn't ask and the meeting stays. You can remove it with
+  that event.
+- Aperio does not ask about a linked Personal Meeting Room: the room stays.
+
 You will see the remove button only for meetings **Aperio created** or you
 [took over](#things-worth-knowing). An event carrying a colleague's
 Webex link gets a Join button and nothing else — that meeting is not yours to
@@ -230,8 +249,10 @@ one meeting, exactly as a recurring meeting does in Webex itself.
 **Removing works from the device that created it.** The record of which meeting
 belongs to which event stays on the machine that made it — it is not
 synchronised, because it is bookkeeping about a Webex object rather than part of
-your event. On another device you can still delete the event; the meeting then
-stays on Webex, where you can remove it in Webex's own interface.
+your event. On another device you can still delete the event, but Aperio does not
+ask about the meeting there. It then stays on Webex, where you can remove it in
+Webex's own interface. If you remove the Webex account from Aperio, Aperio
+forgets which meetings belong to which events; the links stay in the events.
 
 **Moving an event does not move the meeting.** Webex's API has no update in the
 set Aperio uses. If a time changes materially, remove the meeting and create it

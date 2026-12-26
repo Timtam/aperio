@@ -224,9 +224,9 @@ impl<'a> EventLinks<'a> {
         self.known_here_moved(name, to);
     }
 
-    /// The event Aperio named `event_id` itself is not to come any more. Its meeting
-    /// stays written down, as for any event that is deleted: it is all Aperio knows of a
-    /// meeting that still stands.
+    /// The event Aperio named `event_id` itself is not to come any more. What becomes of
+    /// its meeting was asked as you deleted it
+    /// ([`crate::operations::Operations::meeting_goes`]).
     pub(crate) fn never_came(&self, calendar_id: &str, event_id: &str) {
         if let Err(err) = self.ungroup(calendar_id, event_id, Removal::Bookkeeping) {
             tracing::warn!(

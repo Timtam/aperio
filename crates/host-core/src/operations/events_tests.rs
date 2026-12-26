@@ -509,7 +509,7 @@ impl Fixture {
     }
 
     async fn deletes(&self, id: &str) -> cal_core::Result<Option<Event>> {
-        delete_event(&self.host(), id, Some(CAL), false, true).await
+        delete_event(&self.host(), id, Some(CAL), false, true, None).await
     }
 
     /// The next write meets no connection.
@@ -703,7 +703,7 @@ async fn a_save_waits_only_where_the_surface_can_show_it() {
     let failed = update_event(&f.host(), save).await;
     assert_eq!(failed.unwrap_err().landed(), Landed::Never);
     f.offline();
-    let failed = delete_event(&f.host(), "Call", Some(CAL), false, false).await;
+    let failed = delete_event(&f.host(), "Call", Some(CAL), false, false, None).await;
     assert_eq!(failed.unwrap_err().landed(), Landed::Never);
     // The phone's own calendar is at hand at any time.
     let device = crate::builtin_adapters::device_calendar_kind();
@@ -836,7 +836,7 @@ async fn nothing_overtakes_what_waits() {
             "by file" => f.saves("Call", guest_by_file).await.map(drop),
             "occurrence" => f.saves(&occurrence, guest_by_file).await.map(drop),
             "deletes one" => {
-                let gone = delete_event(&host, &occurrence, Some(CAL), false, false);
+                let gone = delete_event(&host, &occurrence, Some(CAL), false, false, None);
                 gone.await.map(drop)
             }
             _ => {
@@ -893,7 +893,7 @@ async fn an_occurrence_goes_with_its_deleted_series() {
             skip_occurrence(&host, "Standup", at("17T08:00"), CAL, false, false).await
         } else {
             let id = moved_occurrence().id;
-            delete_event(&host, &id, Some(CAL), false, false).await
+            delete_event(&host, &id, Some(CAL), false, false, None).await
         };
         assert_eq!(gone.unwrap(), None);
         assert_eq!(f.diary.asked(), ["read Standup", "delete Standup in cal-a"]);

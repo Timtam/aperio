@@ -4,7 +4,7 @@
 use cal_core::Event;
 use host_core::event_meetings::{
     AdoptMeetingRequest, AttachMeetingRequest, AttachedMeeting, EventMeetingInspection,
-    EventMeetings, MeetingEvent,
+    EventMeetings, MeetingEvent, MeetingToo,
 };
 use host_core::meetings::EventMeeting;
 use tauri::AppHandle;
@@ -13,7 +13,7 @@ use super::reads::read_host;
 use super::writes::event_writes;
 use super::CommandResult;
 
-fn meetings(app: &AppHandle) -> EventMeetings<'_> {
+pub(super) fn meetings(app: &AppHandle) -> EventMeetings<'_> {
     EventMeetings {
         reads: read_host(app),
         writes: event_writes(app),
@@ -39,6 +39,15 @@ pub async fn inspect_event_meeting(
 #[tauri::command]
 pub fn adopt_meeting(app: AppHandle, request: AdoptMeetingRequest) -> CommandResult<EventMeeting> {
     Ok(meetings(&app).adopt(request)?)
+}
+
+/// Whether to ask about the meeting before its event is deleted.
+#[tauri::command]
+pub fn meeting_before_deletion(
+    app: AppHandle,
+    request: MeetingEvent,
+) -> CommandResult<Option<MeetingToo>> {
+    Ok(meetings(&app).before_deletion(&request)?)
 }
 
 #[tauri::command]

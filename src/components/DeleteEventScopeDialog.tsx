@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next';
 
 import type { CalendarEvent } from '../api/types';
 import { useCancellationChoice } from '../state/useCancellationChoice';
+import { useMeetingToo } from '../state/useMeetingToo';
+import { ChoiceField } from './ChoiceField';
 import { Modal } from './Modal';
 
 /**
@@ -17,9 +19,12 @@ import { Modal } from './Modal';
  * whatever it is asked (iCloud, Microsoft 365) gets no choice: the message
  * says who informs them (decision 80a), and every scope notifies. Attendee
  * copies / non-meetings / local events show the scope buttons alone (silent).
- * Cancel takes initial focus for those; for the organizer form the radio group
- * is focused first (non-destructive) so the choice is surfaced before the
- * scope buttons.
+ *
+ * A series with a meeting Aperio can delete gets a checkbox after that, whether the
+ * meeting goes too; it counts only where the whole series is deleted (`useMeetingToo`).
+ *
+ * The first of these choices takes the initial focus: it does no harm, and is heard
+ * before the scope buttons. Without one, Cancel does.
  */
 export interface DeleteEventScopeDialogProps {
   isOpen: boolean;
@@ -28,20 +33,25 @@ export interface DeleteEventScopeDialogProps {
   title: string;
   /** The event being removed — drives the organizer/attendee notify choice. */
   event: CalendarEvent | null;
+  /** What the menu entry already said of the attendees: the choice starts there. */
+  tellGuests?: boolean;
   /** Drop just this occurrence; `sendCancellations` emails attendees. */
   onOccurrence: (sendCancellations: boolean) => void;
   /** Drop this occurrence and every later one (truncate the series);
-   *  `sendCancellations` emails attendees. */
-  onThisAndFuture: (sendCancellations: boolean) => void;
-  /** Drop the whole series; `sendCancellations` emails attendees. */
-  onSeries: (sendCancellations: boolean) => void;
+   *  `sendCancellations` emails attendees. `withMeeting` counts where that leaves
+   *  nothing of the series. */
+  onThisAndFuture: (sendCancellations: boolean, withMeeting: boolean) => void;
+  /** Drop the whole series; `sendCancellations` emails attendees, `withMeeting`
+   *  deletes its meeting too. */
+  onSeries: (sendCancellations: boolean, withMeeting: boolean) => void;
 }
 
 export function DeleteEventScopeDialog({
-  isOpen,
+  isOpen: wanted,
   onClose,
   title,
   event,
+  tellGuests = true,
   onOccurrence,
   onThisAndFuture,
   onSeries,
@@ -49,8 +59,12 @@ export function DeleteEventScopeDialog({
   const { t } = useTranslation();
   const { offersChoice, alwaysNotifies, silent, declines, sentence } =
     useCancellationChoice(event);
+  const meeting = useMeetingToo(wanted ? event : null, { series: true });
+  const isOpen = wanted && (event === null || meeting.asked);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const notifyRef = useRef<HTMLInputElement>(null);
+  const silentRef = useRef<HTMLInputElement>(null);
+  const meetingRef = useRef<HTMLInputElement>(null);
   const messageId = useId();
   // Live mirror of offersChoice so the open-focus effect can read the value AT
   // OPEN without depending on it (which would re-run and move focus if the
@@ -58,25 +72,28 @@ export function DeleteEventScopeDialog({
   const offersChoiceRef = useRef(offersChoice);
   offersChoiceRef.current = offersChoice;
 
+  const startRef = useRef(tellGuests);
+  startRef.current = tellGuests;
+
   // Notify default = on (the common intent when cancelling a meeting you own).
-  const [notify, setNotify] = useState(true);
+  const [notify, setNotify] = useState(tellGuests);
   useEffect(() => {
-    if (isOpen) setNotify(true);
+    if (isOpen) setNotify(startRef.current);
   }, [isOpen]);
 
-  // Focus ONCE per open — the radio when there is a choice (non-destructive),
-  // else Cancel; never a scope (delete) button. Keyed on isOpen only (reads
+  // Focus ONCE per open — the first choice there is (non-destructive), else
+  // Cancel; never a scope (delete) button. Keyed on isOpen only (reads
   // the ref), so a change while open never yanks focus.
   useEffect(() => {
     if (!isOpen) return;
     queueMicrotask(() => {
-      if (offersChoiceRef.current) notifyRef.current?.focus();
-      else cancelRef.current?.focus();
+      if (offersChoiceRef.current) (startRef.current ? notifyRef : silentRef).current?.focus();
+      else (meetingRef.current ?? cancelRef.current)?.focus();
     });
   }, [isOpen]);
 
-  const run = (fn: (send: boolean) => void) => {
-    fn(offersChoice ? notify : alwaysNotifies);
+  const run = (fn: (send: boolean, withMeeting: boolean) => void) => {
+    fn(offersChoice ? notify : alwaysNotifies, meeting.also);
     onClose();
   };
 
@@ -119,6 +136,7 @@ export function DeleteEventScopeDialog({
           </label>
           <label className="form__field form__field--inline">
             <input
+              ref={silentRef}
               type="radio"
               name="delete-scope-notify"
               checked={!notify}
@@ -128,6 +146,7 @@ export function DeleteEventScopeDialog({
           </label>
         </fieldset>
       )}
+      {meeting.choice && <ChoiceField choice={meeting.choice} inputRef={meetingRef} />}
       <div className="form__actions form__actions--stacked">
         <button
           ref={cancelRef}
@@ -139,7 +158,7 @@ export function DeleteEventScopeDialog({
         </button>
         <button
           type="button"
-          onClick={() => run(onOccurrence)}
+          onClick={() => run((send) => onOccurrence(send))}
           className="form__action form__action--danger"
         >
           {t('dialogs.deleteScope.occurrence')}

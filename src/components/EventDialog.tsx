@@ -128,10 +128,11 @@ import {
 } from '@aperio/shared';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useDialogState } from '../state/dialogStateContext';
-import { deleteThisAndFuture } from '../state/deleteSeriesFromOccurrence';
+import { deleteThisAndFuture, meetingOfFollowing } from '../state/deleteSeriesFromOccurrence';
 import { seriesContent, type EventContent } from '../state/seriesContent';
 import { useCalendarDefaultReminders } from '../state/useCalendarDefaultReminders';
 import { useEventLocalReminders } from '../state/useEventLocalReminders';
+import { meetingToo } from '../state/meetingToo';
 import { useCancellationChoice } from '../state/useCancellationChoice';
 import { useCalendarOwnAddress } from '../state/useCalendarOwnAddress';
 import { useHeldOnImport } from '../state/useHeldOnImport';
@@ -292,6 +293,8 @@ import {
   textWithLink,
   wireInstant,
   splitSaid,
+  type MeetingQuestion,
+  meetingTooChoice,
 } from '@aperio/shared';
 import { EventRsvp } from './EventRsvp';
 import { TitleSuggestBox } from './TitleSuggestBox';
@@ -4548,6 +4551,11 @@ export function EventDialog({
   // of its scheduling (98). Deleting a meeting stays a question in all three.
   const asksBeforeCancelling = offersChoice || alwaysNotifies || cancellationIsSilent;
   const [cancelChoiceOpen, setCancelChoiceOpen] = useState(false);
+  // The meeting that can go with the event, asked about in the same dialog.
+  const [goesAlong, setGoesAlong] = useState<{
+    meeting: MeetingQuestion;
+    also: boolean;
+  } | null>(null);
   const [declineOpen, setDeclineOpen] = useState(false);
   const [cancelChoiceScope, setCancelChoiceScope] = useState<
     'series' | 'occurrence' | 'this_and_future'
@@ -4557,7 +4565,7 @@ export function EventDialog({
   // cancellation to the attendees. Used both by the plain-delete path and the
   // cancel-choice dialog.
   const performDelete = useCallback(
-    async (sendCancellations: boolean) => {
+    async (sendCancellations: boolean, withMeeting = false) => {
       if (!event) return;
       setError(null);
       setSubmitting(true);
@@ -4565,6 +4573,7 @@ export function EventDialog({
         const seriesId = seriesIdOf(event);
         const kept = await deleteEventByUser(seriesId, event.calendar_id, sendCancellations, {
           mayWait: true,
+          withMeeting,
         });
         const said = sendCancellations
           ? t('dialogs.event.meetingCancelled', { title: event.title })
@@ -4621,14 +4630,14 @@ export function EventDialog({
   // occurrence — or delete it, when nothing comes before (decision 118).
   // `sendCancellations` notifies attendees of the change.
   const performThisAndFutureDelete = useCallback(
-    async (sendCancellations: boolean) => {
+    async (sendCancellations: boolean, withMeeting = false) => {
       if (!event) return;
       const occIso = occurrenceIsoOf(event);
       if (!occIso) return;
       setError(null);
       setSubmitting(true);
       try {
-        const done = await deleteThisAndFuture(event, occIso, sendCancellations);
+        const done = await deleteThisAndFuture(event, occIso, sendCancellations, withMeeting);
         announce(
           await followingDeletedOrWaiting(done, event.title, sendCancellations, t, i18n.language),
         );
@@ -4703,6 +4712,7 @@ export function EventDialog({
       // Organizer with attendees → offer "cancel this occurrence + notify" vs
       // silent local skip; otherwise a plain EXDATE (no attendee notification).
       if (asksBeforeCancelling) {
+        setGoesAlong(null);
         setCancelChoiceScope('occurrence');
         setCancelChoiceOpen(true);
         return;
@@ -4710,23 +4720,22 @@ export function EventDialog({
       await performOccurrenceDelete(false);
       return;
     }
-    // Removing this occurrence and all following ones (truncate the series).
-    if (isOccurrence && editScope === 'this_and_future') {
-      if (asksBeforeCancelling) {
-        setCancelChoiceScope('this_and_future');
-        setCancelChoiceOpen(true);
-        return;
-      }
-      await performThisAndFutureDelete(false);
-      return;
-    }
-    // Organizer removing a whole meeting/series with attendees → ask whether to notify.
-    if (asksBeforeCancelling) {
-      setCancelChoiceScope('series');
+    // Removing this occurrence and all following ones (truncate the series), or the
+    // whole event/series. An organizer with attendees is asked whether to notify, and
+    // where a meeting could go too, that is asked as well.
+    const following = isOccurrence && editScope === 'this_and_future';
+    const from = following ? occurrenceIsoOf(event) : null;
+    if (following && !from) return;
+    setSubmitting(true);
+    const meeting = await (from ? meetingOfFollowing(event, from) : meetingToo(event));
+    setSubmitting(false);
+    if (asksBeforeCancelling || meeting) {
+      setGoesAlong(meeting && { meeting, also: meeting.preselected });
+      setCancelChoiceScope(from ? 'this_and_future' : 'series');
       setCancelChoiceOpen(true);
       return;
     }
-    await performDelete(false);
+    await (from ? performThisAndFutureDelete(false) : performDelete(false));
   }, [
     event,
     submitting,
@@ -4738,6 +4747,17 @@ export function EventDialog({
     performOccurrenceDelete,
     performThisAndFutureDelete,
   ]);
+
+  // The dialog that asks says "delete" where nobody is told of a cancellation: the
+  // event tells none, or has no guests and asks only about its meeting.
+  const deletesPlainly = cancellationIsSilent || !asksBeforeCancelling;
+  const deleteAsAsked = (send: boolean) => {
+    const withMeeting = goesAlong?.also ?? false;
+    if (cancelChoiceScope === 'occurrence') void performOccurrenceDelete(send);
+    else if (cancelChoiceScope === 'this_and_future') {
+      void performThisAndFutureDelete(send, withMeeting);
+    } else void performDelete(send, withMeeting);
+  };
 
   // The scope chosen in the up-front prompt is part of WHAT this dialog edits,
   // so the title says it, and a screen reader reads it out on open. The form
@@ -5866,16 +5886,17 @@ export function EventDialog({
         title={t(
           // Nothing is cancelled for anyone when nobody is told: it is a
           // delete, and it says so.
-          cancellationIsSilent
+          deletesPlainly
             ? 'dialogs.confirm.deleteEventTitle'
             : 'dialogs.event.cancelChoice.title',
         )}
         message={
-          cancellationIsSilent
-            ? `${t('dialogs.confirm.deleteEventMessage', { title: event.title })} ${t(
-                cancellationSentence.key,
-                cancellationSentence.values,
-              )}`
+          deletesPlainly
+            ? `${t('dialogs.confirm.deleteEventMessage', { title: event.title })}${
+                cancellationIsSilent
+                  ? ` ${t(cancellationSentence.key, cancellationSentence.values)}`
+                  : ''
+              }`
             : alwaysNotifies
             ? t(
                 cancelChoiceScope === 'occurrence'
@@ -5898,7 +5919,7 @@ export function EventDialog({
               )
         }
         confirmLabel={
-          cancellationIsSilent
+          deletesPlainly
             ? undefined
             : t(
                 cancelChoiceScope === 'occurrence'
@@ -5910,27 +5931,21 @@ export function EventDialog({
         }
         onConfirm={() => {
           // Asking the provider to send would ask for what it will not do.
-          const send = !cancellationIsSilent;
-          if (cancelChoiceScope === 'occurrence') {
-            void performOccurrenceDelete(send);
-          } else if (cancelChoiceScope === 'this_and_future') {
-            void performThisAndFutureDelete(send);
-          } else {
-            void performDelete(send);
-          }
+          deleteAsAsked(!deletesPlainly);
         }}
-        extraActions={alwaysNotifies || cancellationIsSilent ? [] : [
+        choice={
+          goesAlong
+            ? {
+                ...meetingTooChoice(goesAlong.meeting, {}, t),
+                checked: goesAlong.also,
+                onChange: (also) => setGoesAlong({ ...goesAlong, also }),
+              }
+            : undefined
+        }
+        extraActions={alwaysNotifies || deletesPlainly ? [] : [
           {
             label: t('dialogs.event.cancelChoice.removeSilently'),
-            onClick: () => {
-              if (cancelChoiceScope === 'occurrence') {
-                void performOccurrenceDelete(false);
-              } else if (cancelChoiceScope === 'this_and_future') {
-                void performThisAndFutureDelete(false);
-              } else {
-                void performDelete(false);
-              }
-            },
+            onClick: () => deleteAsAsked(false),
             danger: true,
           },
         ]}

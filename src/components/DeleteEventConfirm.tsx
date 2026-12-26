@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 
 import type { CalendarEvent } from '../api/types';
 import { useCancellationChoice } from '../state/useCancellationChoice';
+import { useMeetingToo } from '../state/useMeetingToo';
 import { ConfirmDialog } from './ConfirmDialog';
 
 /**
@@ -21,37 +22,48 @@ import { ConfirmDialog } from './ConfirmDialog';
  *   (`scheduling_silenced`, RFC 6638): a plain delete, plus the sentence that
  *   nobody will hear of it (decision 98).
  *
- * `onDelete` gets whether to send the cancellations.
+ * An event with a meeting Aperio can delete asks in the same dialog whether that goes
+ * too (`useMeetingToo`).
+ *
+ * Where the menu entry already said whether the attendees are told (`tellGuests`), only
+ * that is offered, and not asked again.
+ *
+ * `onDelete` gets whether to send the cancellations, and whether the meeting goes.
  */
 export function DeleteEventConfirm({
   event,
+  tellGuests,
   onClose,
   onDelete,
 }: {
   event: CalendarEvent | null;
+  tellGuests?: boolean;
   onClose: () => void;
-  onDelete: (event: CalendarEvent, sendCancellations: boolean) => void;
+  onDelete: (event: CalendarEvent, sendCancellations: boolean, withMeeting: boolean) => void;
 }) {
   const { t } = useTranslation();
   const { offersChoice, alwaysNotifies, silent, declines, sentence } =
     useCancellationChoice(event);
+  const meeting = useMeetingToo(event);
   const title = event?.title ?? '';
-  const asks = offersChoice || alwaysNotifies;
+  const tells = offersChoice ? (tellGuests ?? true) : alwaysNotifies;
+  const isOpenChoice = offersChoice && tellGuests === undefined;
   return (
     <ConfirmDialog
-      isOpen={event !== null}
+      isOpen={event !== null && meeting.asked}
       onClose={onClose}
       onConfirm={() => {
-        if (event) onDelete(event, asks);
+        if (event) onDelete(event, tells, meeting.also);
       }}
-      title={t(asks ? 'dialogs.event.cancelChoice.title' : 'dialogs.confirm.deleteEventTitle')}
+      choice={meeting.choice}
+      title={t(tells ? 'dialogs.event.cancelChoice.title' : 'dialogs.confirm.deleteEventTitle')}
       message={
         alwaysNotifies
           ? t('dialogs.event.cancelChoice.alwaysMessage', {
               title,
               sentence: t(sentence.key, sentence.values),
             })
-          : offersChoice
+          : isOpenChoice
             ? t('dialogs.event.cancelChoice.message', { title })
             : // Deleting the account's copy of someone else's meeting is an
               // answer to the organizer, so the dialog says so (83b) — and
@@ -61,19 +73,21 @@ export function DeleteEventConfirm({
               }`
       }
       confirmLabel={
-        asks
+        tells
           ? t('dialogs.event.cancelChoice.cancelMeeting')
-          : declines
-            ? t('dialogs.event.deleteAndDecline')
-            : undefined
+          : offersChoice
+            ? t('dialogs.event.cancelChoice.removeSilently')
+            : declines
+              ? t('dialogs.event.deleteAndDecline')
+              : undefined
       }
       extraActions={
-        offersChoice
+        isOpenChoice
           ? [
               {
                 label: t('dialogs.event.cancelChoice.removeSilently'),
                 onClick: () => {
-                  if (event) onDelete(event, false);
+                  if (event) onDelete(event, false, meeting.also);
                 },
                 danger: true,
               },

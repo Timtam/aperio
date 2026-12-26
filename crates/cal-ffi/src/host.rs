@@ -2854,22 +2854,24 @@ impl Host {
 
     /// Delete an event; `calendar_id` omitted → local (desktop back-compat).
     /// `send_cancellations` is the organizer's choice to tell the guests, off
-    /// where it is omitted. Where the deletion `may_wait` and its provider cannot
-    /// take it now, the event as JSON: it is shown so until the deletion arrives.
-    /// `None` once it is gone. The desktop's `delete_event`; both go through
-    /// `host_core::event_save::delete_event`.
+    /// where it is omitted; `with_meeting`: the event's meeting goes with it. Where
+    /// the deletion `may_wait` and its provider cannot take it now, the event as
+    /// JSON: it is shown so until the deletion arrives. `None` once it is gone. The
+    /// desktop's `delete_event`; both go through
+    /// `host_core::event_meetings::EventMeetings::delete_event`.
     pub fn delete_event_json(
         &self,
         id: String,
         calendar_id: Option<String>,
         send_cancellations: Option<bool>,
+        with_meeting: bool,
         may_wait: bool,
     ) -> Result<Option<String>, StoreError> {
-        let shown = self.runtime.block_on(event_save::delete_event(
-            &self.event_writes(),
+        let shown = self.runtime.block_on(self.meetings().delete_event(
             &id,
             calendar_id.as_deref(),
             send_cancellations.unwrap_or(false),
+            with_meeting,
             may_wait,
         ));
         let shown = shown.map_err(map_store_err)?;
@@ -6767,6 +6769,14 @@ impl Host {
         to_json(&self.meetings().adopt(request).map_err(map_store_err)?)
     }
 
+    /// Whether to ask about the meeting before its event is deleted: a `MeetingToo` as
+    /// JSON, `null` where there is nothing to ask.
+    pub fn meeting_before_deletion_json(&self, request_json: String) -> Result<String, StoreError> {
+        let request = from_json("a deletion's meeting", &request_json)?;
+        let too = self.meetings().before_deletion(&request);
+        to_json(&too.map_err(map_store_err)?)
+    }
+
     /// Every adapter this build knows, as JSON.
     ///
     /// Assembled from the loaded manifests rather than from a list in the UI:
@@ -9544,7 +9554,7 @@ mod tests {
         };
         let before = generation();
         assert!(host
-            .delete_event_json("ev-1".into(), Some("cal-x".into()), None, false)
+            .delete_event_json("ev-1".into(), Some("cal-x".into()), None, false, false)
             .is_err());
         assert!(
             generation() > before,
@@ -10287,7 +10297,7 @@ mod tests {
             .as_str()
             .unwrap()
             .to_string();
-        host.delete_event_json(id.clone(), Some(cal), None, false)
+        host.delete_event_json(id.clone(), Some(cal), None, false, false)
             .unwrap();
         // get_event_by_id → JSON null after deletion.
         assert_eq!(host.get_event_by_id_json(id, None).unwrap().trim(), "null");
@@ -10302,7 +10312,7 @@ mod tests {
             .unwrap();
         let event: serde_json::Value = serde_json::from_str(&created).unwrap();
         let id = event["id"].as_str().unwrap().to_string();
-        host.delete_event_json(id.clone(), Some(cal), None, false)
+        host.delete_event_json(id.clone(), Some(cal), None, false, false)
             .unwrap();
         let err = host.update_event_json(event.to_string(), None).unwrap_err();
         assert_eq!(
@@ -10875,7 +10885,7 @@ mod tests {
         );
 
         host_a
-            .delete_event_json(event_id.clone(), Some(cal.clone()), None, false)
+            .delete_event_json(event_id.clone(), Some(cal.clone()), None, false, false)
             .unwrap();
         wait_for_pending(&dir_a);
         host_a.sync_now_json("manual".to_string()).unwrap();
@@ -13484,7 +13494,7 @@ mod tests {
             r#"{"events":"denied","reminders":"denied"}"#,
         )));
         host.registry.note_calendar_route("device-cal", &account);
-        match host.delete_event_json("ev-1".into(), Some("device-cal".into()), None, false) {
+        match host.delete_event_json("ev-1".into(), Some("device-cal".into()), None, false, false) {
             Err(err) => assert_eq!(
                 core_object(&err),
                 (

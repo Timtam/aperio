@@ -225,7 +225,8 @@ Mit **Speichern** wird der Termin angelegt; eine Live-Region bestätigt
   28.; dann sagt Aperio, warum, und bietet an, nur diesen Termin zu
   verschieben. Siehe auch **Einzeln geänderte oder gelöschte Termine** unten.
 - **Löschen:** Termin markieren und **Löschen** wählen (Standard: `Entf`).
-  Vor dem Löschen wird nachgefragt.
+  Vor dem Löschen wird nachgefragt. Hat der Termin ein
+  [Webex-Meeting](/de/guides/webex/), fragt Aperio auch, ob es mitgehen soll.
 
 Hat jemand anderes den Termin inzwischen geändert, oder du selbst auf einem
 anderen Gerät, bleibt beides erhalten: dein neuer Titel und der neue Ort von

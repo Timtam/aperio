@@ -20,7 +20,8 @@
 //!     embed it in the event description.
 //!   - [`VcAdapter::delete_meeting`] — drop the meeting on the
 //!     provider side; called when the user removes the meeting
-//!     via the event editor. Deleting the event does NOT cascade.
+//!     via the event editor, or deletes the event and lets its
+//!     meeting go too.
 //!   - [`VcAdapter::get_meeting`] — re-fetch a previously-
 //!     created meeting (status, join URL, password) so the
 //!     event-detail view can verify the meeting is still valid
@@ -452,9 +453,13 @@ pub trait VcAdapter: Send + Sync {
     async fn get_meeting(&self, id: &MeetingId) -> VcResult<Option<Meeting>>;
 
     /// Drop the meeting on the provider side. Called when the user removes the
-    /// meeting from an event — there is no event-delete cascade; deleting an
-    /// event leaves its meeting standing, because the binding that names it is
-    /// host-local and the event may be deleted on a device that never had it.
+    /// meeting from an event, and when they delete the event and chose that its
+    /// meeting goes too. That second call comes once the event is gone, which can
+    /// be long after they asked.
+    ///
+    /// A meeting that is gone already ([`VcError::NotFound`]) and one the provider
+    /// cannot delete, such as a permanent room ([`VcError::Unsupported`]), are
+    /// both let go by the host.
     ///
     /// [`MeetingRemoval::notify_attendees`] says whether the provider should
     /// email the people who were invited. The host answers it from the event's

@@ -6,6 +6,7 @@
 pub mod account_gate;
 pub mod adapter;
 pub mod attendee;
+pub mod booked_meeting;
 pub mod calendar_week;
 mod calendar_zones;
 pub mod change;

@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use cal_core::account_gate::GateEntry;
 use cal_core::attendee::MailTo;
+use cal_core::booked_meeting::{BookedMeeting, MeetingField};
 use cal_core::contact_diff::ContactField;
 use cal_core::event_change::EventPart;
 use cal_core::operation::{
@@ -25,6 +26,7 @@ use super::runner::is_put_off;
 use super::{go_beside, go_on_without, replaced, scope_of, whatever, Note, Operations, Run, Waits};
 use crate::account_gate::now_ms;
 use crate::db::DbResult;
+use crate::meetings;
 
 /// The pending changes of this device.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -120,6 +122,7 @@ pub enum PendingWhat {
     Task(Box<PendingEdit<Task, TaskField>>),
     Contact(Box<PendingEdit<Contact, ContactField>>),
     Event(Box<PendingEdit<Event, EventPart>>),
+    Meeting(Box<PendingEdit<BookedMeeting, MeetingField>>),
 }
 
 /// What a change does to its item.
@@ -587,8 +590,12 @@ fn stays_of_a_move<C>(op: &Operation<C>) -> bool {
     op.is_of_a_move() && refusal != Some(WriteRefusal::SubtasksBelow)
 }
 
-/// You drop `op`, and the one after it goes on without it.
+/// You drop `op`, and the one after it goes on without it. The meeting of an event you do
+/// not create after all, or do not delete, stays.
 fn drop_one<T: Waits>(tx: &Connection, op: &Operation<Change<T>>, now: i64) -> DbResult<()> {
+    if op.kind.is_new() || op.is_deletion() {
+        meetings::stays(tx, (&op.list, &op.item))?;
+    }
     if op.kind.is_new() {
         return drop_new(tx, op);
     }

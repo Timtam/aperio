@@ -156,6 +156,25 @@ Meeting bei Webex trotzdem gleich. Der Link verschwindet aus dem Termin, sobald
 der Kalender wieder antwortet; bis dahin steht das unter
 **Ausstehende Änderungen**.
 
+**Löschst du einen Termin, der ein Meeting hat**, fragt Aperio im selben Dialog,
+ob das Meeting mitgehen soll: **Webex-Meeting auch löschen**. Das Häkchen ist
+gesetzt, wenn Aperio das Meeting angelegt hat, und nicht gesetzt, wenn du es nur
+übernommen hast. Am Handy ist das am Ende eine eigene Frage mit **Meeting
+behalten** und **Meeting auch löschen**. Sagt Webex den Teilnehmern selbst ab,
+weil dein Kalender das nicht kann, steht das dabei.
+
+- Das Meeting geht erst, wenn der Termin wirklich gelöscht ist. Muss das Löschen
+  des Termins warten, wartet auch das Meeting. Ist nur Webex nicht zu erreichen,
+  wartet das Meeting allein, unter **Ausstehende Änderungen**. Würde Webex dann
+  Post verschicken, fragt Aperio dich dort vorher.
+- Bei einer Serie geht es um die ganze Serie. Löschst du nur einen Termin
+  daraus, bleibt das Meeting, denn die anderen brauchen es. Bei **Diesen und
+  alle folgenden** geht es nur mit, wenn von der Serie nichts übrig bleibt.
+- Steht der Link auch in einem anderen Termin, etwa in einer Kopie in einem
+  anderen Kalender, fragt Aperio nicht, und das Meeting bleibt. Du kannst es mit
+  jenem Termin löschen.
+- Nach einem verlinkten persönlichen Raum fragt Aperio nicht: Der Raum bleibt.
+
 Den Entfernen-Knopf siehst du nur bei Meetings, die **Aperio angelegt hat** oder
 die du [übernommen hast](#was-du-wissen-solltest). Ein Termin mit
 dem Webex-Link eines Kollegen bekommt einen Beitreten-Knopf und sonst nichts —
@@ -243,8 +262,10 @@ Meeting, genau wie ein wiederkehrendes Meeting in Webex selbst.
 Meeting zu welchem Termin gehört, bleibt auf dem Rechner, der es erzeugt hat —
 er wird nicht synchronisiert, weil er Buchhaltung über ein Webex-Objekt ist und
 nicht Teil deines Termins. Auf einem anderen Gerät kannst du den Termin trotzdem
-löschen; das Meeting bleibt dann bei Webex stehen, wo du es in Webex' eigener
-Oberfläche entfernen kannst.
+löschen, aber nach dem Meeting fragt Aperio dort nicht. Es bleibt dann bei Webex
+stehen, wo du es in Webex' eigener Oberfläche entfernen kannst. Entfernst du das
+Webex-Konto aus Aperio, vergisst Aperio, welches Meeting zu welchem Termin
+gehört; die Links bleiben in den Terminen.
 
 **Einen Termin zu verschieben verschiebt das Meeting nicht.** Webex' API kennt
 in dem Satz, den Aperio nutzt, kein Ändern. Wenn sich eine Zeit wesentlich

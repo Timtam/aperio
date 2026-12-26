@@ -9,17 +9,46 @@
 //! So this module keeps the one fact that cannot be recovered from the event:
 //! which provider-side meeting Aperio minted for which event, and through which
 //! account. It is host-local (see migration 0034 for why), and it is what lets
-//! a meeting be removed again ([`crate::event_meetings`]). Deleting the event
-//! does not remove it.
+//! a meeting be removed again, by itself or with its event
+//! ([`crate::event_meetings`]).
 //!
 //! Nothing here knows a provider. The account id routes to whatever
 //! videoconference adapter is registered for it, and the meeting id is opaque.
 
+use cal_core::booked_meeting::BookedMeeting;
 use chrono::{DateTime, Utc};
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, Row};
 
-use crate::db::SharedConn;
+use crate::cache::event_key;
+use crate::db::{DbResult, SharedConn};
 use crate::operations::links::id_by_now;
+
+/// How a meeting came to its event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Origin {
+    /// Aperio made it for the event.
+    Made,
+    /// It is the account's own room. Any event may use it, and it stays for good.
+    Room,
+    /// It stood at the service already, and the event carried its link.
+    Adopted,
+}
+
+impl Origin {
+    const ALL: [Self; 3] = [Self::Made, Self::Room, Self::Adopted];
+
+    const fn word(self) -> &'static str {
+        match self {
+            Self::Made => "made",
+            Self::Room => "room",
+            Self::Adopted => "adopted",
+        }
+    }
+
+    fn read(word: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|origin| origin.word() == word)
+    }
+}
 
 /// The meeting Aperio created for an event.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -44,6 +73,113 @@ pub struct EventMeeting {
     pub starts_at: String,
     pub calendar_id: String,
     pub created_at: String,
+    /// `None` where nobody wrote it down (before migration 0068).
+    #[serde(skip)]
+    pub origin: Option<Origin>,
+}
+
+impl EventMeeting {
+    const COLUMNS: &'static str = "event_id, account_id, meeting_id, join_url, title, starts_at,
+                                   calendar_id, created_at, origin";
+
+    fn of_row(row: &Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self {
+            event_id: row.get(0)?,
+            account_id: row.get(1)?,
+            meeting_id: row.get(2)?,
+            join_url: row.get(3)?,
+            title: row.get(4)?,
+            starts_at: row.get(5)?,
+            calendar_id: row.get(6)?,
+            created_at: row.get(7)?,
+            origin: row
+                .get::<_, Option<String>>(8)?
+                .and_then(|word| Origin::read(&word)),
+        })
+    }
+}
+
+/// The meeting `id` of `account`, as it is written down for its event.
+pub(crate) fn booked(c: &Connection, account: &str, id: &str) -> DbResult<Option<BookedMeeting>> {
+    let mut stmt = c.prepare_cached(
+        "SELECT title, starts_at FROM event_meetings WHERE account_id = ?1 AND meeting_id = ?2",
+    )?;
+    let row = stmt.query_row([account, id], |row| {
+        let start: String = row.get(1)?;
+        let start = DateTime::parse_from_rfc3339(&start).ok();
+        Ok(BookedMeeting {
+            id: id.to_owned(),
+            title: row.get(0)?,
+            start: start.map(|start| start.to_utc()),
+        })
+    });
+    Ok(row.optional()?)
+}
+
+/// The meeting `id` of `account` is gone, for every event it was written down for.
+pub(crate) fn unbooked(c: &Connection, account: &str, id: &str) -> DbResult<()> {
+    c.execute(
+        "DELETE FROM event_meetings WHERE account_id = ?1 AND meeting_id = ?2",
+        [account, id],
+    )?;
+    Ok(())
+}
+
+/// The event `event_id` of `calendar_id` is gone. Its meeting where that goes too
+/// ([`MeetingsRepo::goes_along`]), which is asked for once: its account, itself, and
+/// whether its service tells the guests.
+pub(crate) fn takes_along(
+    c: &Connection,
+    (calendar_id, event_id): (&str, &str),
+) -> DbResult<Option<(String, BookedMeeting, bool)>> {
+    let Some(bound) = bound_to(c, (calendar_id, event_id))? else {
+        return Ok(None);
+    };
+    let goes = "SELECT goes FROM event_meetings WHERE event_id = ?1";
+    let tells: Option<bool> = c.query_row(goes, [&bound.event_id], |row| row.get(0))?;
+    let Some(tells) = tells else {
+        return Ok(None);
+    };
+    stays(c, (calendar_id, event_id))?;
+    let booked = booked(c, &bound.account_id, &bound.meeting_id)?;
+    Ok(booked.map(|meeting| (bound.account_id, meeting, tells)))
+}
+
+/// The meeting of the event `event_id` of `calendar_id` stays, whatever becomes of that
+/// ([`MeetingsRepo::goes_along`]).
+pub(crate) fn stays(c: &Connection, place: (&str, &str)) -> DbResult<()> {
+    set_goes(c, place, None)
+}
+
+fn set_goes(c: &Connection, place: (&str, &str), tells: Option<bool>) -> DbResult<()> {
+    if let Some(bound) = bound_to(c, place)? {
+        c.execute(
+            "UPDATE event_meetings SET goes = ? WHERE event_id = ?",
+            params![tells, bound.event_id],
+        )?;
+    }
+    Ok(())
+}
+
+/// What is written down for the event `event_id` of `calendar_id`, whichever version of
+/// itself its id names (Exchange). One id may name an event in two calendars: Google's
+/// organizer and guest have the same.
+fn bound_to(
+    c: &Connection,
+    (calendar_id, event_id): (&str, &str),
+) -> DbResult<Option<EventMeeting>> {
+    let key = event_key(&id_by_now(c, event_id));
+    let sql = format!("SELECT {} FROM event_meetings", EventMeeting::COLUMNS);
+    let mut stmt = c.prepare_cached(&sql)?;
+    let rows = stmt.query_map([], EventMeeting::of_row)?;
+    for row in rows {
+        let row = row?;
+        let lies_there = row.calendar_id.is_empty() || row.calendar_id == calendar_id;
+        if lies_there && event_key(&row.event_id) == key {
+            return Ok(Some(row));
+        }
+    }
+    Ok(None)
 }
 
 /// The bare email addresses in an event's attendee list.
@@ -188,7 +324,9 @@ impl<'a> MeetingsRepo<'a> {
                 account_id = excluded.account_id,
                 meeting_id = excluded.meeting_id,
                 join_url   = excluded.join_url,
-                created_at = excluded.created_at",
+                created_at = excluded.created_at,
+                origin     = NULL,
+                goes       = NULL",
             params![event_id, account_id, meeting_id, join_url, created_at],
         )?;
         Ok(EventMeeting {
@@ -203,18 +341,19 @@ impl<'a> MeetingsRepo<'a> {
             starts_at: String::new(),
             calendar_id: String::new(),
             created_at,
+            origin: None,
         })
     }
 
     /// [`Self::bind`] for an event in hand, described as it stands: it is found
     /// again even where its provider gives it another id before any view has
-    /// shown it.
+    /// shown it. `origin`: how the meeting came to it.
     pub fn bind_to(
         &self,
         event: &cal_core::Event,
-        account_id: &str,
-        meeting_id: &str,
+        (account_id, meeting_id): (&str, &str),
         join_url: &str,
+        origin: Origin,
     ) -> Result<EventMeeting, MeetingsError> {
         let bound = self.bind(&event.id, account_id, meeting_id, join_url)?;
         let starts_at = event.start.to_rfc3339();
@@ -224,35 +363,36 @@ impl<'a> MeetingsRepo<'a> {
             &event.title,
             &starts_at,
         )?;
+        let conn = self.db.lock().expect("db mutex poisoned");
+        conn.execute(
+            "UPDATE event_meetings SET origin = ? WHERE event_id = ?",
+            params![origin.word(), bound.event_id],
+        )?;
         Ok(EventMeeting {
             title: event.title.clone(),
             starts_at,
             calendar_id: event.calendar_id.clone(),
+            origin: Some(origin),
             ..bound
         })
+    }
+
+    /// Whether the meeting of the event at `place` (its calendar and its id) goes once the
+    /// event is gone, its service telling the guests or not (`Some`), or stays (`None`).
+    pub fn goes_along(&self, place: (&str, &str), tells: Option<bool>) -> DbResult<()> {
+        let conn = self.db.lock().expect("db mutex poisoned");
+        set_goes(&conn, place, tells)
     }
 
     /// The meeting bound to `event_id`, if Aperio created one.
     pub fn get(&self, event_id: &str) -> Result<Option<EventMeeting>, MeetingsError> {
         let conn = self.db.lock().expect("db mutex poisoned");
-        let mut stmt = conn.prepare(
-            "SELECT event_id, account_id, meeting_id, join_url, title, starts_at,
-                    calendar_id, created_at
-               FROM event_meetings WHERE event_id = ?",
-        )?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {} FROM event_meetings WHERE event_id = ?",
+            EventMeeting::COLUMNS
+        ))?;
         let row = stmt
-            .query_row(params![id_by_now(&conn, event_id)], |row| {
-                Ok(EventMeeting {
-                    event_id: row.get(0)?,
-                    account_id: row.get(1)?,
-                    meeting_id: row.get(2)?,
-                    join_url: row.get(3)?,
-                    title: row.get(4)?,
-                    starts_at: row.get(5)?,
-                    calendar_id: row.get(6)?,
-                    created_at: row.get(7)?,
-                })
-            })
+            .query_row(params![id_by_now(&conn, event_id)], EventMeeting::of_row)
             .optional()?;
         Ok(row)
     }
@@ -315,23 +455,11 @@ impl<'a> MeetingsRepo<'a> {
     /// meeting for — and the anchor repair needs them all at once.
     pub fn list(&self) -> Result<Vec<EventMeeting>, MeetingsError> {
         let conn = self.db.lock().expect("db mutex poisoned");
-        let mut stmt = conn.prepare(
-            "SELECT event_id, account_id, meeting_id, join_url, title, starts_at,
-                    calendar_id, created_at
-               FROM event_meetings",
-        )?;
-        let rows = stmt.query_map([], |row| {
-            Ok(EventMeeting {
-                event_id: row.get(0)?,
-                account_id: row.get(1)?,
-                meeting_id: row.get(2)?,
-                join_url: row.get(3)?,
-                title: row.get(4)?,
-                starts_at: row.get(5)?,
-                calendar_id: row.get(6)?,
-                created_at: row.get(7)?,
-            })
-        })?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {} FROM event_meetings",
+            EventMeeting::COLUMNS
+        ))?;
+        let rows = stmt.query_map([], EventMeeting::of_row)?;
         let mut out = Vec::new();
         for row in rows {
             out.push(row?);
@@ -643,6 +771,50 @@ mod tests {
         let read = repo.get("ev-1").unwrap().expect("bound");
         assert_eq!(read, bound);
         assert_eq!(read.meeting_id, "m-123");
+    }
+
+    /// The wish belongs to one deletion of one event: it is asked for once, and a meeting
+    /// bound afresh knows nothing of it.
+    #[test]
+    fn a_meeting_goes_along_once() {
+        let (_tmp, db) = fresh();
+        let shared = db.shared();
+        let repo = MeetingsRepo::new(&shared);
+        let start = "2026-08-03T08:00:00Z".parse().unwrap();
+        let event = cal_core::Event {
+            calendar_id: "cal-a".into(),
+            ..meeting_event("S:ev-1|a", "Standup", start)
+        };
+        let bind = || repo.bind_to(&event, ("webex", "m-9"), "link", Origin::Made);
+        let goes = |place: (&str, &str)| db.with_conn(|c| takes_along(c, place)).unwrap();
+        let here = ("cal-a", "S:ev-1|b");
+
+        bind().unwrap();
+        assert_eq!(goes(here), None);
+        for tells in [true, false] {
+            repo.goes_along(here, Some(tells)).unwrap();
+            // Another event may have the same id elsewhere.
+            assert_eq!(goes(("cal-b", "S:ev-1|b")), None);
+            let meeting = BookedMeeting {
+                id: "m-9".into(),
+                title: "Standup".into(),
+                start: Some(start),
+            };
+            assert_eq!(goes(here), Some(("webex".into(), meeting, tells)));
+            assert_eq!(goes(here), None);
+        }
+        repo.goes_along(here, Some(true)).unwrap();
+        repo.goes_along(here, None).unwrap();
+        assert_eq!(goes(here), None);
+        repo.goes_along(here, Some(true)).unwrap();
+        bind().unwrap();
+        assert_eq!(goes(here), None);
+        assert!(repo.get("S:ev-1|a").unwrap().is_some());
+
+        db.with_conn(|c| unbooked(c, "other", "m-9")).unwrap();
+        assert!(repo.get("S:ev-1|a").unwrap().is_some());
+        db.with_conn(|c| unbooked(c, "webex", "m-9")).unwrap();
+        assert!(repo.get("S:ev-1|a").unwrap().is_none());
     }
 
     #[test]
