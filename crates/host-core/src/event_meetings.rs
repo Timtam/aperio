@@ -26,7 +26,8 @@ use crate::cache::event_key;
 use crate::calendar_facts::{can_invite, is_locked, tells_guests};
 use crate::event_groups::EventGroupsRepo;
 use crate::event_save::{self, update_event, EventSave, EventWriteHost};
-use crate::meeting_plan::window_of_new;
+use crate::meeting_plan::{has_more, window_of_new};
+use crate::meeting_successors::next_of;
 use crate::meetings::{
     block_lines, meeting_guests, service_tells, should_provider_notify, EventMeeting,
     MeetingsError, MeetingsRepo, Origin,
@@ -307,7 +308,8 @@ impl EventMeetings<'_> {
     ///
     /// Nothing where there is none to delete: it belongs to somebody else, its account is
     /// not connected, or it is the account's own room, which stays. And nothing where
-    /// another event leads to the meeting still. That one can remove it later.
+    /// another event leads to the meeting still, or is to take it over. That one can remove
+    /// it later.
     pub fn before_deletion(&self, at: &MeetingEvent) -> cal_core::Result<Option<MeetingToo>> {
         let event = self.reads.event(&at.event_id, Some(&at.calendar_id))?;
         let Some(event) = event.filter(|event| !event.organized_elsewhere) else {
@@ -318,7 +320,10 @@ impl EventMeetings<'_> {
         };
         let is_served = self.reads.registry.vc_adapter(&own.account_id).is_some();
         let is_room = own.origin == Some(Origin::Room);
-        if !is_served || is_room || self.is_elsewhere(&own.join_url, &event)? {
+        if !is_served || is_room || self.goes_over(&own)? {
+            return Ok(None);
+        }
+        if self.is_elsewhere(&own.join_url, &event)? {
             return Ok(None);
         }
         Ok(Some(MeetingToo {
@@ -382,8 +387,17 @@ impl EventMeetings<'_> {
         service_tells(self.reads.registry, self.reads.cache, event)
     }
 
+    /// Whether a series is to take over the meeting once its event is gone or over.
+    fn goes_over(&self, own: &EventMeeting) -> cal_core::Result<bool> {
+        let meeting = (own.account_id.as_str(), own.meeting_id.as_str());
+        let next = self.writes.db.with_read_conn(|c| next_of(c, meeting));
+        next.map(|next| next.is_some())
+            .map_err(|err| Error::Internal(err.to_string()))
+    }
+
     /// Whether an event of yours other than `event` and its occurrences names the link, and
-    /// is to stay.
+    /// is to stay. One that is over does not count where this one is not: a series you split
+    /// leaves the meeting to its new part, and names it for good.
     fn is_elsewhere(&self, link: &str, event: &Event) -> cal_core::Result<bool> {
         let words = link.split(|c: char| !c.is_alphanumeric());
         let words: Vec<_> = words.filter(|word| !word.is_empty()).collect();
@@ -396,8 +410,11 @@ impl EventMeetings<'_> {
             let series = event_key(series_master_id(&event.id)).to_owned();
             (event.calendar_id.clone(), series)
         };
+        let now = Utc::now();
+        let has_more = |event: &Event| has_more(event, now);
         Ok(found.events.iter().any(|other| {
             carries(other, link)
+                && (has_more(other) || !has_more(event))
                 && !other.organized_elsewhere
                 && !is_leaving(other.pending)
                 && whole(other) != whole(event)
@@ -627,7 +644,7 @@ fn place(event: &Event) -> (&str, &str) {
 }
 
 /// Whether the event names the link, as its place or in its text.
-fn carries(event: &Event, link: &str) -> bool {
+pub(crate) fn carries(event: &Event, link: &str) -> bool {
     let text = event.description.as_deref().unwrap_or_default();
     is_place(event, link) || text.contains(link)
 }

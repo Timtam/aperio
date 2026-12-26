@@ -60,7 +60,8 @@ pub enum SeriesSplitOutcome {
 /// where neither the cut nor that deletion had a connection.
 ///
 /// The private reminders and the colour only this device has are the new series' as well.
-/// Its group and its meeting stay the old one's.
+/// Its group stays the old one's, and so does its meeting while that has dates to come: the
+/// new series takes it over then ([`crate::meeting_successors`]).
 pub async fn split_series(
     host: &EventWriteHost<'_>,
     split: SeriesSplit,
@@ -101,6 +102,8 @@ pub async fn split_series(
     let of_series = || host.private_of(&calendar, [&named, &opened.id]);
     let reminders = private_reminders.unwrap_or_else(of_series);
     host.keep_beside(&tail, &reminders);
+    let operations = host.operations;
+    operations.meeting_goes_on_as((&calendar, &named), &tail);
 
     let head = Event {
         recurrence: Some(repeat),
@@ -119,6 +122,7 @@ pub async fn split_series(
     };
     let err = match update_event(host, cut).await {
         Ok(head) => {
+            operations.meeting_passes(&head, &tail).await;
             let head = Box::new(head);
             return Ok(SeriesSplitOutcome::Done { head, tail });
         }

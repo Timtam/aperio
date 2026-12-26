@@ -46,6 +46,7 @@ pub mod invitation_mail;
 pub mod invitation_reply;
 pub mod logging;
 mod meeting_plan;
+mod meeting_successors;
 pub mod meetings;
 pub mod moves;
 pub mod operations;

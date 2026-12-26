@@ -17,6 +17,7 @@
 
 use cal_core::booked_meeting::{BookedMeeting, MeetingRepeat};
 use cal_core::operation::own_name;
+use cal_core::Event;
 use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 
@@ -206,17 +207,24 @@ pub(crate) fn takes_along(
     c: &Connection,
     (calendar_id, event_id): (&str, &str),
 ) -> DbResult<Option<(String, BookedMeeting, bool)>> {
-    let Some(bound) = bound_to(c, (calendar_id, event_id))? else {
+    let place = (calendar_id, event_id);
+    let Some((bound, tells)) = bound_to(c, place)?.zip(goes_too(c, place)?) else {
+        return Ok(None);
+    };
+    stays(c, place)?;
+    let booked = booked(c, &bound.account_id, &bound.meeting_id)?;
+    Ok(booked.map(|meeting| (bound.account_id, meeting, tells)))
+}
+
+/// Whether the meeting of the event at `place` goes with that
+/// ([`MeetingsRepo::goes_along`]), its service telling the guests or not; `None` where it
+/// stays.
+pub(crate) fn goes_too(c: &Connection, place: (&str, &str)) -> DbResult<Option<bool>> {
+    let Some(bound) = bound_to(c, place)? else {
         return Ok(None);
     };
     let goes = "SELECT goes FROM event_meetings WHERE event_id = ?1";
-    let tells: Option<bool> = c.query_row(goes, [&bound.event_id], |row| row.get(0))?;
-    let Some(tells) = tells else {
-        return Ok(None);
-    };
-    stays(c, (calendar_id, event_id))?;
-    let booked = booked(c, &bound.account_id, &bound.meeting_id)?;
-    Ok(booked.map(|meeting| (bound.account_id, meeting, tells)))
+    Ok(c.query_row(goes, [&bound.event_id], |row| row.get(0))?)
 }
 
 /// The meeting of the event `event_id` of `calendar_id` stays, whatever becomes of that
@@ -242,8 +250,9 @@ pub(crate) fn comes_again(c: &Connection, place: (&str, &str)) -> DbResult<()> {
     bound.map_or(Ok(()), |bound| comes(c, &bound.event_id))
 }
 
-/// The events whose meetings did not take yet all that became of them ([`went_along`]): new
-/// ones that stand now, and series whose dates were not read since. Each with its calendar.
+/// The events whose meetings did not take yet all that became of them ([`seen`]): new
+/// ones that stand now, series whose dates were not read since, and those that took over the
+/// meeting of another one ([`crate::meeting_successors`]). Each with its calendar.
 pub(crate) fn came(c: &Connection) -> DbResult<Vec<(String, String)>> {
     let mut stmt = c.prepare_cached(
         "SELECT calendar_id, event_id FROM event_meetings
@@ -253,11 +262,20 @@ pub(crate) fn came(c: &Connection) -> DbResult<Vec<(String, String)>> {
     Ok(found.collect::<Result<_, _>>()?)
 }
 
-/// The meeting of the event `id` took what became of that.
-pub(crate) fn went_along(c: &Connection, id: &str) -> DbResult<()> {
+/// The meeting of the event `id` took what became of that, `is_all` there is to take. It is
+/// written down as `event` is now: one that took over the meeting was not described yet, and
+/// its id may have changed since ([`heal_event_meeting_anchors`] finds none without a title).
+pub(crate) fn seen(c: &Connection, id: &str, event: &Event, is_all: bool) -> DbResult<()> {
+    if is_all {
+        c.execute(
+            "UPDATE event_meetings SET came = NULL WHERE event_id = ?1",
+            [id],
+        )?;
+    }
     c.execute(
-        "UPDATE event_meetings SET came = NULL WHERE event_id = ?1",
-        [id],
+        "UPDATE OR IGNORE event_meetings SET event_id = ?, title = ?, starts_at = ?
+          WHERE event_id = ? AND title = ''",
+        params![event.id, event.title, event.start.to_rfc3339(), id],
     )?;
     Ok(())
 }
@@ -275,7 +293,7 @@ fn set_goes(c: &Connection, place: (&str, &str), tells: Option<bool>) -> DbResul
 /// What is written down for the event `event_id` of `calendar_id`, whichever version of
 /// itself its id names (Exchange). One id may name an event in two calendars: Google's
 /// organizer and guest have the same.
-fn bound_to(
+pub(crate) fn bound_to(
     c: &Connection,
     (calendar_id, event_id): (&str, &str),
 ) -> DbResult<Option<EventMeeting>> {

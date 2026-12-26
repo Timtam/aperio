@@ -538,8 +538,9 @@ pub trait VcAdapter: Send + Sync {
     /// notify simply ignores it.
     async fn delete_meeting(&self, removal: MeetingRemoval) -> VcResult<()>;
 
-    /// Give a meeting the title and the time its event has now. Called once the event
-    /// itself is saved, which can be long after somebody changed it.
+    /// Give a meeting the title, the time and the repeat its event has now, and the dates
+    /// of a series that are different ([`MeetingChange`]). Called once the event itself is
+    /// saved, which can be long after somebody changed it.
     ///
     /// The join link stays: it is in the event, and in every copy of it. One that has
     /// neither title nor time of its own, such as a permanent room, has nothing to change:

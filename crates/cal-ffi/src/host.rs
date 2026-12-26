@@ -2711,8 +2711,9 @@ impl Host {
     /// local-only `delete_calendar`.
     pub fn delete_calendar(&self, id: String) -> Result<(), StoreError> {
         self.adapter.delete_calendar(&id).map_err(map_store_err)?;
-        // The calendar's events went with it.
+        // The calendar's events went with it, and their meetings may be told.
         self.event_links().forget_calendar(&id);
+        self.operations.look_again();
         self.writer
             .append(SyncEvent::CalendarDeleted(IdPayload { id }));
         Ok(())

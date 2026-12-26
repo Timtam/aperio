@@ -173,7 +173,8 @@ weil dein Kalender das nicht kann, steht das dabei.
   alle folgenden** geht es nur mit, wenn von der Serie nichts übrig bleibt.
 - Steht der Link auch in einem anderen Termin, etwa in einer Kopie in einem
   anderen Kalender, fragt Aperio nicht, und das Meeting bleibt. Du kannst es mit
-  jenem Termin löschen.
+  jenem Termin löschen. Hast du eine Serie geteilt, fragt Aperio erst beim neuen
+  Teil, sobald der alte keine Termine mehr vor sich hat.
 - Nach einem verlinkten persönlichen Raum fragt Aperio nicht: Der Raum bleibt.
 
 Den Entfernen-Knopf siehst du nur bei Meetings, die **Aperio angelegt hat** oder
@@ -202,6 +203,10 @@ an. Alle ihre Termine haben denselben Beitrittslink.
   behält das Meeting seine alte, und der Grund steht unter **Ausstehende
   Änderungen**. Solange die Änderung dort steht, erfährt Webex auch von einem
   neuen Titel, einer neuen Zeit und geänderten Terminen nichts.
+- Änderst du diesen und alle folgenden Termine, werden aus der Serie zwei. Beide
+  behalten den Beitrittslink. Das Meeting richtet sich nach der alten Serie,
+  solange sie noch Termine hat, und danach nach der neuen. Erst dann erfährt
+  Webex, was du an der neuen geändert hast.
 - Hat die Serie keinen kommenden Termin mehr, lässt Aperio ihr Meeting bei Webex
   stehen, bis du es entfernst.
 
