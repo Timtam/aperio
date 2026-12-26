@@ -482,10 +482,9 @@ your change at once, and its row says how things stand with it:
 - **saving failed** – the provider refused the change, all of it or a part.
   The task shows again what the provider has.
 
-Creating, duplicating, copying, editing, completing, rescheduling and deleting a
-task can wait like this, in the day start and with several tasks at once too.
-Moving a task to another list cannot; Aperio then says that it did not work, and
-you try again later. Creating, editing and deleting an event
+Creating, duplicating, copying, moving, editing, completing, rescheduling and
+deleting a task can wait like this, in the day start and with several tasks at
+once too. Creating, editing and deleting an event
 ([chapter 03](/guides/tutorial/03-events/)) or a contact
 ([chapter 05](/guides/tutorial/05-contacts/)) waits in the same way; each
 chapter says what cannot wait there.
@@ -499,6 +498,16 @@ not get it twice. If all it finds is one with the same title and other content,
 it asks you. If the provider refuses it, it is only in the list of pending
 changes from then on. It gets a notification sound of its own once it has
 arrived.
+
+A task whose **move to another list** waits stands in the new list at once, with
+its subtasks. In the old list Aperio hides it on this device; other devices show
+it there until the move has arrived. Each task has its own entry in the list of
+pending changes. If you discard one, its task is back in the old list, and the
+tasks above it stay there too, as do its subtasks that are still waiting to
+move. If the provider refuses a task, that one also stays in the old list with
+the tasks above it. If somebody else changes the task in the old list meanwhile,
+that change comes along. If you both changed the same field, your version counts
+in the new list, and Aperio asks you before it deletes the task in the old list.
 
 While the check-off of a **repeating task** waits, the task shows as completed.
 Its next due date appears once the check-off has arrived. If you reopen the task

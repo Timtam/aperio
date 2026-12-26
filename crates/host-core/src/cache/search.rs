@@ -22,7 +22,7 @@ use rusqlite::Connection;
 use super::event_rows::said_by_series;
 use super::{insert_event, insert_row, CacheStore};
 use crate::db::DbResult;
-use crate::operations::{changed_items, Waits};
+use crate::operations::{changed_items, gives_way, Waits};
 
 /// Same cap as the local search — beyond this the user should refine.
 const LIMIT: usize = 200;
@@ -111,9 +111,12 @@ trait Searched: Waits {
 
     /// It with what changes of something else say about it. `None` where one takes it
     /// away.
-    fn in_its_series(self, _: &Connection, _: &str, _: &str) -> DbResult<Option<Self>> {
-        Ok(Some(self))
-    }
+    fn beside_others(
+        self,
+        c: &Connection,
+        account: &str,
+        container: &str,
+    ) -> DbResult<Option<Self>>;
 }
 
 impl Searched for Event {
@@ -124,7 +127,7 @@ impl Searched for Event {
         insert_event(c, account, container, self, "")
     }
 
-    fn in_its_series(
+    fn beside_others(
         self,
         c: &Connection,
         account: &str,
@@ -140,6 +143,17 @@ impl Searched for Task {
 
     fn insert(&self, c: &Connection, account: &str, container: &str) -> DbResult<()> {
         insert_row(c, Self::TABLE, (account, container, &self.id), self)
+    }
+
+    fn beside_others(
+        self,
+        c: &Connection,
+        account: &str,
+        container: &str,
+    ) -> DbResult<Option<Self>> {
+        let place = (account, container);
+        let is_moved = gives_way(c, place, &Self::key(c, place, &self.id)?)?;
+        Ok((!is_moved).then_some(self))
     }
 }
 
@@ -192,7 +206,7 @@ impl Search {
             .filter(|hit| !elsewhere.contains(&place(hit)));
         hits.chain(shown)
             .filter_map(|(account, container, item)| {
-                let said = item.in_its_series(c, &account, &container);
+                let said = item.beside_others(c, &account, &container);
                 said.transpose()
             })
             .collect()

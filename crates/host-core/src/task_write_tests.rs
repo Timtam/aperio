@@ -58,8 +58,10 @@ impl TasksFeature for Provider {
     async fn get_tasks(&self, _list_id: &str) -> cal_core::Result<Vec<Task>> {
         Ok(Vec::new())
     }
+    /// The answer takes a while.
     async fn create_task(&self, list_id: &str, new: NewTask) -> cal_core::Result<Task> {
         self.created.lock().unwrap().push(new.clone());
+        tokio::task::yield_now().await;
         if let Some(err) = self.create_fails.lock().unwrap().take() {
             return Err(err);
         }
@@ -1182,6 +1184,101 @@ async fn a_local_task_that_is_being_moved_takes_no_change() {
     assert!(matches!(edited, Err(Error::NotFound(_))), "{edited:?}");
     assert!(matches!(deleted, Err(Error::NotFound(_))), "{deleted:?}");
     assert_eq!(f.log_text().await.matches("task.deleted").count(), 1);
+}
+
+/// The move of a task comes to wait while a save or a deletion of it waits for its turn: its
+/// copy stands for it from then on, and would know of neither.
+#[tokio::test]
+async fn a_task_whose_move_came_to_wait_takes_no_change() {
+    for case in 0..8 {
+        let [is_here, is_before, is_deleted] = [1, 2, 4].map(|bit| case & bit != 0);
+        let f = Fixture::new();
+        let provider = Provider::fine();
+        f.task_account(ACC, "caldav", provider.clone(), &["L1", "L2"]);
+        let (account, old) = if is_here {
+            let home = f.local_list("Home");
+            let old = f.local.create_task_sync(&home, new_task(None));
+            (LOCAL_ID, old.unwrap())
+        } else {
+            (ACC, task("t-1", "L1"))
+        };
+        if !is_here {
+            let rows = std::slice::from_ref(&old);
+            f.cache.replace_list_tasks(ACC, "L1", rows).unwrap();
+        }
+        *provider.create_fails.lock().unwrap() = Some(Error::unreached("no route"));
+        let mut moved = old.clone();
+        moved.list_id = "L2".into();
+        let host = f.host();
+        // It asks before the copy is on its way, or while it is.
+        let turn = match is_before {
+            true => Some(f.operations.turn(account, &old.id).await),
+            false => None,
+        };
+        let changed = async {
+            if is_deleted {
+                let (id, list) = (old.id.clone(), old.list_id.clone());
+                super::delete_task(&host, id, list, true).await.map(drop)
+            } else {
+                let done = completed(old.clone());
+                update_task(&host, done, None, true).await.map(drop)
+            }
+        };
+        let (moving, changed, ()) = tokio::join!(
+            update_task(&host, moved, Some(old.list_id.clone()), true),
+            changed,
+            async { drop(turn) },
+        );
+        assert!(moving.unwrap().pending.is_some());
+        let case = (is_here, is_before, is_deleted);
+        assert!(
+            matches!(changed, Err(Error::NotFound(_))),
+            "{case:?} {changed:?}"
+        );
+        assert_eq!(provider.updated.lock().unwrap().len(), 0, "{case:?}");
+        assert_eq!(provider.deleted.lock().unwrap().len(), 0, "{case:?}");
+        assert_eq!(f.kept(), 1, "only the copy waits: {case:?}");
+        if is_here {
+            let kept = f.local.get_task_by_id(&old.id).unwrap().unwrap();
+            assert_eq!(kept.status, old.status, "{case:?}");
+        }
+        let told = format!("written {}", old.list_id);
+        assert!(f.heard().contains(&told), "{case:?}");
+    }
+}
+
+/// Of a copy that may stand without a part of it nobody knows whether the task is still
+/// meant here: what you do to it meanwhile is refused, and says so.
+#[tokio::test]
+async fn a_task_whose_move_may_stand_takes_no_change() {
+    for is_deleted in [false, true] {
+        let f = Fixture::new();
+        let provider = Provider::fine();
+        f.task_account(ACC, "caldav", provider.clone(), &["L1", "L2"]);
+        let old = task("t-1", "L1");
+        let rows = std::slice::from_ref(&old);
+        f.cache.replace_list_tasks(ACC, "L1", rows).unwrap();
+        let partly = Error::Forbidden("no".into()).after_landed("assignees");
+        *provider.create_fails.lock().unwrap() = Some(partly);
+        let mut moved = old.clone();
+        moved.list_id = "L2".into();
+        let host = f.host();
+        let changed = async {
+            if is_deleted {
+                let gone = super::delete_task(&host, "t-1".into(), "L1".into(), true);
+                gone.await.map(drop)
+            } else {
+                let done = completed(old.clone());
+                update_task(&host, done, None, true).await.map(drop)
+            }
+        };
+        let from = Some("L1".into());
+        let (moving, changed) = tokio::join!(update_task(&host, moved, from, true), changed);
+        assert!(moving.is_err(), "{moving:?}");
+        assert!(matches!(changed, Err(Error::Conflict(_))), "{changed:?}");
+        assert_eq!(provider.updated.lock().unwrap().len(), 0);
+        assert_eq!(provider.deleted.lock().unwrap().len(), 0);
+    }
 }
 
 /// Deleted while it goes to another list or after, from a view that still shows it

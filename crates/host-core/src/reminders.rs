@@ -170,11 +170,13 @@ const EVENT_QUERY: &str = "SELECT id, title, start_utc, end_utc, reminders, \
 /// deadline_time, reminders, recurrence, list_id, status FROM tasks` —
 /// `recurrence` is the JSON `TaskRecurrence`; `scheduled_time` pairs each date
 /// with its own time-of-day; `list_id` resolves the §14.4 container sound;
-/// `status` leaves a finished task out ([`stored_status_is_finished`]).
+/// `status` leaves a finished task out ([`stored_status_is_finished`]). One that waits to be
+/// created in another account instead is reminded of there (migration 0072).
 const TASK_QUERY: &str = "SELECT id, title, \
     scheduled_date, scheduled_time, \
     deadline_date, deadline_time, \
-    reminders, recurrence, list_id, status FROM tasks";
+    reminders, recurrence, list_id, status FROM tasks \
+    WHERE id NOT IN (SELECT item_id FROM moved_away WHERE account_id = 'local')";
 
 /// A done or cancelled task reminds of nothing. Its reminders stay on it (a
 /// task reopened rings again), but no scan turns them into triggers. Until

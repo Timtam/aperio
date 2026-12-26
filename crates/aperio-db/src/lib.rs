@@ -16,7 +16,7 @@ use thiserror::Error;
 
 /// The schema version the current code expects. [`run`] applies every
 /// migration up to and including this one.
-pub const CURRENT_SCHEMA_VERSION: u32 = 71;
+pub const CURRENT_SCHEMA_VERSION: u32 = 72;
 
 #[derive(Debug, Error)]
 pub enum MigrationError {
@@ -315,6 +315,10 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         target: 71,
         sql: include_str!("sql/0071_meeting_successors.sql"),
+    },
+    Migration {
+        target: 72,
+        sql: include_str!("sql/0072_originals_of_a_move.sql"),
     },
 ];
 
@@ -866,7 +870,8 @@ mod tests {
                 fields_json, queued, created_at_ms, changed_at_ms)
                VALUES ('op', 'a', 'create_event', 'l', 'aperio-new-1', 'waiting', 'Standup', 1,
                        '{}', '[]', 1, 1, 2);
-             INSERT INTO replaced_items VALUES ('op', 'b', 'm', 'series::ovr::1', NULL, '{}');
+             INSERT INTO replaced_items (operation_id, account_id, list_id, item_id, item_json)
+               VALUES ('op', 'b', 'm', 'series::ovr::1', '{}');
              DELETE FROM write_operations;",
         )
         .unwrap();

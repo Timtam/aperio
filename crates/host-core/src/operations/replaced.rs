@@ -1,13 +1,17 @@
 //! What a new item that waits is to take the place of, such as an occurrence that is to
-//! stand on its own (migration 0064).
+//! stand on its own (migration 0064), or a task that was moved.
 //!
 //! Until the new one stands, the other is only not shown ([`in_list`]). Its deletion is
 //! written in the transaction that says the new one stands ([`goes_on`]): Aperio may end at
 //! any moment, and neither may be lost, nor stand twice for good. What is kept here goes
 //! with the change that creates the new one. Where you take that back, the other is as it
 //! was.
+//!
+//! A task takes all below it along when it is deleted. So one that was moved goes only once
+//! the last of those stands in the other list: until then it is left to the change that
+//! creates that one (migration 0072), and stays for good where you take that back.
 
-use cal_core::operation::{Change, Next, OperationState};
+use cal_core::operation::{changed, Change, Next, OperationState};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 
 use super::items::{keep_behind, Joins};
@@ -15,6 +19,7 @@ use super::journal::{self, Operation};
 use super::Waits;
 use crate::cache::prefix_end;
 use crate::db::DbResult;
+use crate::registry::LOCAL_ID;
 
 /// The item a new one takes the place of, as its provider has it.
 pub(crate) struct Replaces<'a, T> {
@@ -25,6 +30,9 @@ pub(crate) struct Replaces<'a, T> {
 
 /// What a new item takes the place of, as it is kept.
 pub(super) struct Replaced<T> {
+    id: i64,
+    /// Whether what its change creates takes its place, and not that of something below it.
+    own: bool,
     pub account: String,
     pub list: String,
     /// What its changes are kept under.
@@ -35,15 +43,17 @@ pub(super) struct Replaced<T> {
     pub seen: Option<T>,
 }
 
-const COLUMNS: &str = "r.account_id, r.list_id, r.item_id, r.made_for, r.item_json";
+const COLUMNS: &str = "r.id, r.own, r.account_id, r.list_id, r.item_id, r.made_for, r.item_json";
 
 fn read<T: Waits>(r: &Row<'_>) -> rusqlite::Result<Replaced<T>> {
-    let seen: String = r.get(4)?;
+    let seen: String = r.get(6)?;
     Ok(Replaced {
-        account: r.get(0)?,
-        list: r.get(1)?,
-        item: r.get(2)?,
-        made_for: r.get(3)?,
+        id: r.get(0)?,
+        own: r.get(1)?,
+        account: r.get(2)?,
+        list: r.get(3)?,
+        item: r.get(4)?,
+        made_for: r.get(5)?,
         seen: serde_json::from_str(&seen)
             .inspect_err(|err| tracing::warn!(%err, "what a new item replaces is unreadable"))
             .ok(),
@@ -60,30 +70,42 @@ pub(super) fn keep<T: Waits>(
 ) -> DbResult<()> {
     let key = T::key(tx, (it.account, it.list), it.item.id())?;
     let seen = journal::json(it.item)?;
-    tx.execute("DELETE FROM replaced_items WHERE operation_id = ?1", [op])?;
+    is_left_to_caller(tx, op)?;
     tx.execute(
         "INSERT INTO replaced_items
-            (operation_id, account_id, list_id, item_id, made_for, item_json)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            (operation_id, own, account_id, list_id, item_id, made_for, item_json)
+         VALUES (?1, 1, ?2, ?3, ?4, ?5, ?6)",
         params![op, it.account, it.list, key, made_for, seen],
+    )?;
+    tx.execute(
+        "UPDATE write_operations SET origin_list = ?2, origin_item = ?3 WHERE id = ?1",
+        params![op, it.list, key],
     )?;
     Ok(())
 }
 
-/// The container of what the new item of `op` takes the place of.
-pub(super) fn place_of(c: &Connection, op: &str) -> DbResult<Option<(String, String)>> {
-    let found = c.query_row(
-        "SELECT account_id, list_id FROM replaced_items WHERE operation_id = ?1",
-        [op],
-        |r| Ok((r.get(0)?, r.get(1)?)),
-    );
-    Ok(found.optional()?)
+/// Whoever created the new item of the change `op` deletes what it takes the place of.
+pub(super) fn is_left_to_caller(tx: &Connection, op: &str) -> DbResult<()> {
+    let mut stmt =
+        tx.prepare_cached("DELETE FROM replaced_items WHERE operation_id = ?1 AND own = 1")?;
+    stmt.execute([op])?;
+    Ok(())
+}
+
+/// The containers of what is not shown because of the change `op`: what its new item takes
+/// the place of, and what was left to it.
+pub(super) fn places_of(c: &Connection, op: &str) -> DbResult<Vec<(String, String)>> {
+    let mut stmt = c.prepare_cached(
+        "SELECT DISTINCT account_id, list_id FROM replaced_items WHERE operation_id = ?1",
+    )?;
+    let rows = stmt.query_map([op], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// What the new item of `op` was to take the place of: its container, and the item.
 pub(super) fn original_of(c: &Connection, op: &str) -> DbResult<Option<(String, String)>> {
     let found = c.query_row(
-        "SELECT list_id, item_id FROM replaced_items WHERE operation_id = ?1",
+        "SELECT list_id, item_id FROM replaced_items WHERE operation_id = ?1 AND own = 1",
         [op],
         |r| Ok((r.get(0)?, r.get(1)?)),
     );
@@ -94,6 +116,12 @@ pub(super) fn original_of(c: &Connection, op: &str) -> DbResult<Option<(String, 
 pub(super) fn goes_with(tx: &Connection, op: &str, other: &str) -> DbResult<()> {
     tx.execute(
         "UPDATE replaced_items SET operation_id = ?2 WHERE operation_id = ?1",
+        [op, other],
+    )?;
+    tx.execute(
+        "UPDATE write_operations SET (origin_list, origin_item) =
+            (SELECT origin_list, origin_item FROM write_operations WHERE id = ?1)
+          WHERE id = ?2",
         [op, other],
     )?;
     Ok(())
@@ -115,6 +143,38 @@ pub(super) fn in_list<T: Waits>(
     let mut stmt = c.prepare_cached(&sql)?;
     let rows = stmt.query_map([account, list], read)?;
     Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Whether the item kept as `item` of the container is not shown, as a new one takes its
+/// place.
+pub(crate) fn gives_way(
+    c: &Connection,
+    (account, list): (&str, &str),
+    item: &str,
+) -> DbResult<bool> {
+    let mut stmt = c.prepare_cached(
+        "SELECT EXISTS (SELECT 1 FROM moved_away
+                         WHERE account_id = ?1 AND list_id = ?2 AND item_id = ?3)",
+    )?;
+    Ok(stmt.query_row([account, list, item], |r| r.get(0))?)
+}
+
+/// Whether what is to take the place of the item kept as `item` of the container is being
+/// created for somebody who waits for the answer. Until then the item is shown.
+pub(super) fn is_being_moved(
+    c: &Connection,
+    (account, list): (&str, &str),
+    item: &str,
+) -> DbResult<bool> {
+    let sql = format!(
+        "SELECT EXISTS (SELECT 1
+           FROM replaced_items r JOIN write_operations o ON o.id = r.operation_id
+          WHERE r.own = 1 AND r.account_id = ?1 AND r.list_id = ?2 AND r.item_id = ?3
+            AND o.queued = 0 AND o.state IN {})",
+        journal::words(OperationState::is_open),
+    );
+    let mut stmt = c.prepare_cached(&sql)?;
+    Ok(stmt.query_row([account, list, item], |r| r.get(0))?)
 }
 
 /// The parts of the item `whole` whose place a new one was to take: those whose new one may
@@ -171,7 +231,8 @@ pub(super) fn creations_for_parts_of<T: Waits>(
 
 /// `landed`, a change of the item `whole`, arrived and left `row` at the provider: what new
 /// items take the place of, that one or parts of it, starts from there. Its deletion asks
-/// about what others changed, not about that.
+/// about what others changed, not about that. Where the new one stands already, it does not
+/// have that change: there the deletion asks about it, too.
 pub(super) fn starts_after<T: Waits>(
     tx: &Connection,
     (account, list, whole): (&str, &str, &str),
@@ -181,16 +242,16 @@ pub(super) fn starts_after<T: Waits>(
     let from = format!("{whole}{}", cal_core::OVERRIDE_ID_MARKER);
     let until = prefix_end(&from);
     let sql = format!(
-        "SELECT {COLUMNS}, r.operation_id
+        "SELECT {COLUMNS}
            FROM replaced_items r JOIN write_operations o ON o.id = r.operation_id
           WHERE r.account_id = ?1 AND r.list_id = ?2
-            AND (r.item_id = ?3 OR (r.item_id >= ?4 AND r.item_id < ?5)) AND {}",
+            AND (r.item_id = ?3 OR (r.item_id >= ?4 AND r.item_id < ?5)) AND r.own = 1 AND {}",
         journal::of::<Change<T>>()
     );
     let mut stmt = tx.prepare_cached(&sql)?;
     let place = params![account, list, whole, from, until];
-    let found = stmt.query_map(place, |r| Ok((read::<T>(r)?, r.get::<_, String>(5)?)))?;
-    for (it, op) in found.collect::<Result<Vec<_>, _>>()? {
+    let found = stmt.query_map(place, read::<T>)?;
+    for it in found.collect::<Result<Vec<_>, _>>()? {
         let now = match it.item == whole {
             true => row.cloned(),
             false => T::row(tx, account, list, &it.item)?,
@@ -199,23 +260,204 @@ pub(super) fn starts_after<T: Waits>(
             continue;
         };
         let seen = Change::deletion(seen).once_landed(landed, &now).base;
-        tx.execute(
-            "UPDATE replaced_items SET item_json = ?2 WHERE operation_id = ?1",
-            params![op, journal::json(&seen)?],
-        )?;
+        is_seen(tx, it.id, &seen)?;
     }
     Ok(())
 }
 
-/// The new item of the change `op` stands: what it takes the place of is to be deleted.
-/// Aperio does that by itself, and it is no cancellation, so nobody is told. Whether it
-/// took the place of one.
-pub(super) fn goes_on<T: Waits>(tx: &Connection, op: &str, now: i64) -> DbResult<bool> {
-    let Some(it) = take::<T>(tx, op)? else {
+/// `copy`, the new item of the change `op`, with what somebody else changed since of what it
+/// takes the place of. Where both of you changed the same, yours stays, and a provider's
+/// original is not deleted before you were asked about that (S2). `None` where nothing is to
+/// be taken along. `wanted` is `copy` with what you saved over it since. Both are as the
+/// account of `copy` keeps them, which `kept_by` makes of any item.
+pub(super) fn caught_up<T: Waits>(
+    tx: &Connection,
+    op: &str,
+    (copy, wanted): (&T, &T),
+    kept_by: impl Fn(T) -> DbResult<T>,
+) -> DbResult<Option<T>> {
+    let mut items = of_change::<T>(tx, op)?.into_iter();
+    let Some(it) = items.find(|it| it.own) else {
+        return Ok(None);
+    };
+    let Some(seen) = &it.seen else {
+        return Ok(None);
+    };
+    let Some(now) = T::original_now(tx, (&it.account, &it.list), seen.id())? else {
+        return Ok(None);
+    };
+    let theirs = changed(&now, seen);
+    if theirs.is_empty() {
+        return Ok(None);
+    }
+    let (before, there) = (kept_by(seen.clone())?, kept_by(now.clone())?);
+    let mut yours = changed(copy, &before);
+    yours.extend(changed(wanted, copy));
+    let of_its_list = |field: &T::Field| T::OF_ITS_LIST.contains(field);
+    let is_theirs = |field| [copy, wanted].iter().all(|it| !T::same(field, &there, it));
+    let (both, others): (Vec<_>, Vec<_>) = changed(&there, &before)
+        .into_iter()
+        .partition(|field| !of_its_list(field) && yours.contains(field) && is_theirs(*field));
+    if both.is_empty() || it.account == LOCAL_ID {
+        is_seen(tx, it.id, &now)?;
+    } else {
+        // What makes a difference where both changed the same is still to be asked about.
+        let mut known = seen.clone();
+        for field in theirs {
+            let with = T::with(&known, &now, &[field]);
+            let kept = kept_by(with.clone())?;
+            if !changed(&kept, &before).iter().any(|it| both.contains(it)) {
+                known = with;
+            }
+        }
+        is_seen(tx, it.id, &known)?;
+    }
+    let along: Vec<_> = others.into_iter().filter(|it| !of_its_list(it)).collect();
+    Ok((!along.is_empty()).then(|| T::with(copy, &there, &along)))
+}
+
+fn is_seen<T: Waits>(tx: &Connection, id: i64, seen: &T) -> DbResult<()> {
+    let seen = journal::json(seen)?;
+    let mut stmt = tx.prepare_cached("UPDATE replaced_items SET item_json = ?2 WHERE id = ?1")?;
+    stmt.execute(params![id, seen])?;
+    Ok(())
+}
+
+/// The new item of the change `op` stands: what it takes the place of is to be deleted, and
+/// so is what was left to it. Aperio does that by itself, and it is no cancellation, so
+/// nobody is told.
+pub(super) fn goes_on<T: Waits>(tx: &Connection, op: &str, now: i64) -> DbResult<()> {
+    let items = of_change::<T>(tx, op)?;
+    go(tx, op, items, now)
+}
+
+/// `items`, which were kept with the change `op`, are to be deleted, what is below another
+/// one first. One with something below it that is still to be created elsewhere is left to
+/// the change that does that.
+fn go<T: Waits>(tx: &Connection, op: &str, mut items: Vec<Replaced<T>>, now: i64) -> DbResult<()> {
+    while !items.is_empty() {
+        let is_lowest = |it: &Replaced<T>| !items.iter().any(|other| other.is_below(&it.item));
+        let lowest = items.iter().position(is_lowest);
+        let it = items.remove(lowest.unwrap_or_default());
+        match change_below(tx, &it, Some(op))? {
+            Some(other) => {
+                let mut stmt = tx.prepare_cached(
+                    "UPDATE replaced_items SET operation_id = ?2, own = 0 WHERE id = ?1",
+                )?;
+                stmt.execute(params![it.id, other])?;
+            }
+            None => over(tx, it, (true, false), now)?,
+        }
+    }
+    Ok(())
+}
+
+/// The change, other than `but`, that creates what takes the place of something below `it`,
+/// or to which such a thing was left.
+fn change_below<T: Waits>(
+    c: &Connection,
+    it: &Replaced<T>,
+    but: Option<&str>,
+) -> DbResult<Option<String>> {
+    // A task may stand below one of another list.
+    let sql = format!(
+        "SELECT {COLUMNS}, o.id
+           FROM replaced_items r JOIN write_operations o ON o.id = r.operation_id
+          WHERE r.account_id = ?1 AND o.id IS NOT ?2 AND {}
+          ORDER BY o.seq DESC",
+        journal::of::<Change<T>>()
+    );
+    let mut stmt = c.prepare_cached(&sql)?;
+    let place = params![it.account, but];
+    let rows = stmt.query_map(place, |r| Ok((read::<T>(r)?, r.get(7)?)))?;
+    for row in rows {
+        let (other, op) = row?;
+        if other.is_below(&it.item) {
+            return Ok(Some(op));
+        }
+    }
+    Ok(None)
+}
+
+/// `it`, whose copy stands elsewhere by now, is to be deleted. Where something below it is
+/// still to be created there, it is left to the change that does that, and `true`.
+pub(super) fn is_left_to_one_below<T: Waits>(
+    tx: &Connection,
+    it: &Replaces<'_, T>,
+    made_for: Option<String>,
+) -> DbResult<bool> {
+    let it = Replaced {
+        id: 0,
+        own: false,
+        account: it.account.to_owned(),
+        list: it.list.to_owned(),
+        item: T::key(tx, (it.account, it.list), it.item.id())?,
+        made_for,
+        seen: Some(it.item.clone()),
+    };
+    let Some(op) = change_below(tx, &it, None)? else {
         return Ok(false);
     };
-    delete(tx, it, (true, false), now)?;
+    tx.execute(
+        "INSERT INTO replaced_items
+            (operation_id, own, account_id, list_id, item_id, made_for, item_json)
+         VALUES (?1, 0, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            op,
+            it.account,
+            it.list,
+            it.item,
+            it.made_for,
+            journal::json(&it.seen)?
+        ],
+    )?;
     Ok(true)
+}
+
+/// `it` is to be deleted now, and is kept here no longer. What stands on this device is
+/// deleted once that is written down ([`due_here`]). It stays where it was changed since its
+/// new one went out, which does not have that: it was shown again meanwhile, or another device
+/// changed it.
+fn over<T: Waits>(tx: &Connection, it: Replaced<T>, how: (bool, bool), now: i64) -> DbResult<()> {
+    if it.account == LOCAL_ID {
+        let (by_itself, _) = how;
+        if by_itself && is_changed_here(tx, &it)? {
+            tracing::info!("a moved item of this device was changed since, so it stays");
+            return is_over(tx, it.id);
+        }
+        let mut stmt =
+            tx.prepare_cached("UPDATE replaced_items SET operation_id = NULL WHERE id = ?1")?;
+        stmt.execute([it.id])?;
+        return Ok(());
+    }
+    is_over(tx, it.id)?;
+    delete(tx, it, how, now)
+}
+
+/// Whether `it`, of this device, is another one by now than its new one was made of.
+fn is_changed_here<T: Waits>(tx: &Connection, it: &Replaced<T>) -> DbResult<bool> {
+    let now = T::original_now(tx, (&it.account, &it.list), &it.item)?;
+    let both = it.seen.as_ref().zip(now);
+    Ok(both.is_some_and(|(seen, now)| !changed(&now, seen).is_empty()))
+}
+
+/// What is kept as `id` is kept no longer.
+pub(super) fn is_over(tx: &Connection, id: i64) -> DbResult<()> {
+    let mut stmt = tx.prepare_cached("DELETE FROM replaced_items WHERE id = ?1")?;
+    stmt.execute([id])?;
+    Ok(())
+}
+
+/// The items of this device whose copy stands elsewhere, so that they are to be deleted:
+/// what they are kept as, their list and their id. What is below another one comes first.
+pub(super) fn due_here(c: &Connection) -> DbResult<Vec<(i64, String, String)>> {
+    let mut stmt = c.prepare_cached(
+        "SELECT id, list_id, item_id FROM replaced_items
+          WHERE operation_id IS NULL AND account_id = ?1
+          ORDER BY id DESC",
+    )?;
+    let rows = stmt.query_map([LOCAL_ID], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// The new item of the change `op` stands, and whoever created it deletes what it takes the
@@ -228,9 +470,12 @@ pub(super) fn goes_at_once<T: Waits>(
     holder: &str,
     now: i64,
 ) -> DbResult<Option<Operation<Change<T>>>> {
-    let Some(it) = take::<T>(tx, op)? else {
+    let (own, left): (Vec<_>, Vec<_>) = of_change::<T>(tx, op)?.into_iter().partition(|it| it.own);
+    go(tx, op, left, now)?;
+    let Some(it) = own.into_iter().next() else {
         return Ok(None);
     };
+    is_over(tx, it.id)?;
     let ops = journal::of_item::<Change<T>>(tx, &it.account, &it.list, &it.item)?;
     let is_alone = !ops.iter().any(|op| op.state.is_open());
     match it.seen.clone().filter(|_| is_alone) {
@@ -260,20 +505,30 @@ fn deletion<T: Waits>(
 }
 
 /// You deleted the new item of the change `op` before it was created: what it takes the
-/// place of is what you deleted. `tells` says whether its guests hear of that.
+/// place of is what you deleted. `tells` says whether its guests hear of that. What is
+/// below that goes with it, as it would have in the other list. What was left to the
+/// change stands elsewhere, and has nothing more to wait for here.
 pub(super) fn goes_too<T: Waits>(tx: &Connection, op: &str, tells: bool, now: i64) -> DbResult<()> {
-    match take::<T>(tx, op)? {
-        Some(it) => delete(tx, it, (false, tells), now),
-        None => Ok(()),
-    }
+    let (own, left): (Vec<_>, Vec<_>) = of_change::<T>(tx, op)?.into_iter().partition(|it| it.own);
+    own.into_iter()
+        .try_for_each(|it| over(tx, it, (false, tells), now))?;
+    go(tx, op, left, now)
 }
 
-/// What the new item of `op` takes the place of, which is not kept any longer.
-fn take<T: Waits>(tx: &Connection, op: &str) -> DbResult<Option<Replaced<T>>> {
-    let sql = format!("SELECT {COLUMNS} FROM replaced_items r WHERE r.operation_id = ?1");
-    let it = tx.query_row(&sql, [op], read).optional()?;
-    tx.execute("DELETE FROM replaced_items WHERE operation_id = ?1", [op])?;
-    Ok(it)
+/// What the new item of `op` takes the place of, and what was left to that change.
+fn of_change<T: Waits>(c: &Connection, op: &str) -> DbResult<Vec<Replaced<T>>> {
+    let sql =
+        format!("SELECT {COLUMNS} FROM replaced_items r WHERE r.operation_id = ?1 ORDER BY r.id");
+    let mut stmt = c.prepare_cached(&sql)?;
+    let rows = stmt.query_map([op], read)?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+impl<T: Waits> Replaced<T> {
+    /// Whether it is right below the item kept as `item`.
+    fn is_below(&self, item: &str) -> bool {
+        self.seen.as_ref().is_some_and(|seen| seen.is_below(item))
+    }
 }
 
 /// Keep the deletion of `it`, with the changes of it that wait.

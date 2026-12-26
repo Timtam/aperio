@@ -38,6 +38,7 @@ mod tasks;
 pub use mirror::LocalFsSyncAdapter;
 pub use search::{prepare_fts_query, EventTypeFilter, SearchFilters, SearchKind, SearchResults};
 pub use sync_snapshot::{SnapshotApplyReport, SnapshotDump};
+pub use tasks::task_by_id;
 
 use std::sync::{Arc, Mutex};
 

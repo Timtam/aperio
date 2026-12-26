@@ -528,7 +528,7 @@ impl Operations {
             }
             self.run(Run::Operation(op.id.clone())).await;
             let now: DbResult<_> = self.db.with_read_conn(|c| {
-                let takes = replaced::place_of(c, &op.id)?.is_some();
+                let takes = !replaced::places_of(c, &op.id)?.is_empty();
                 Ok(journal::get::<Change<T>>(c, &op.id)?.filter(|_| takes))
             });
             let now = now.map_err(|err| Error::Internal(format!("what became of it: {err}")))?;

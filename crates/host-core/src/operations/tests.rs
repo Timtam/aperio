@@ -545,14 +545,8 @@ fn running(
     board: &Arc<Board>,
     told: &Arc<Told>,
 ) -> Arc<Operations> {
-    let plugins = plugin_core::PluginManager::new("0.1.0");
-    let google = plugin_core::PluginManifest::from_bytes(adapter_google_plugin::MANIFEST).unwrap();
-    let descriptor = unsafe { adapter_google_plugin::build_descriptor() };
-    plugins
-        .register_static(google, descriptor, adapter_google_plugin::DESTROY_FN)
-        .unwrap();
     let registry = AdapterRegistry::new(
-        Arc::new(plugins),
+        Arc::new(crate::write_fixture::with_google()),
         Arc::new(sync_engine::test_support::FakeSecrets::default()),
     );
     registry.register_host_adapter(ACC, None, Some(Arc::clone(board) as Arc<dyn TasksFeature>));

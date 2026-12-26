@@ -60,6 +60,7 @@ export interface PendingWords {
   scale: PriorityScale;
   /** The names of what a task belongs to, where the surface knows them. */
   names?: {
+    list?(id: string): string | undefined;
     section?(id: string): string | undefined;
     colour?(id: string): string | undefined;
   };
@@ -116,7 +117,8 @@ function originalWord(change: PendingChange): 'originalTask' | 'original' | 'det
 
 /** What `change` does. */
 export function pendingKind(change: PendingChange, t: Translate): string {
-  return t(`pendingChanges.kind.${change.of_a_move ? originalWord(change) : change.kind}`);
+  const kind = madeWord(change) ?? change.kind;
+  return t(`pendingChanges.kind.${change.of_a_move ? originalWord(change) : kind}`);
 }
 
 type Kinded = Pick<PendingChange, 'kind'>;
@@ -127,6 +129,18 @@ const wordOf = ({ kind }: Kinded) => KINDS[kind].word;
 const deletes = (change: Kinded): boolean => wordOf(change) === 'delete';
 const answers = (change: Kinded): boolean => wordOf(change) === 'answer';
 const isNew = (change: Kinded): boolean => wordOf(change) === 'create';
+/** For you, what is created in place of something else is not new: you moved it, or made
+ *  one occurrence of a series an event of its own. `null` where nothing else was there. */
+const newWord = (change: Pick<PendingChange, 'kind' | 'origin'>): 'move' | 'detach' | null => {
+  if (!isNew(change) || change.origin == null) return null;
+  return change.origin.of_series ? 'detach' : 'move';
+};
+/** [`newWord`], and of a move what was moved. */
+const madeWord = (change: Pick<PendingChange, 'kind' | 'origin'>) => {
+  const word = newWord(change);
+  if (word !== 'move') return word;
+  return pendingSubject(change) === 'task' ? 'move_task' : 'move_event';
+};
 /** It creates a task beside the one that was completed. */
 const isOfATurn = (change: Kinded): boolean =>
   wordOf(change) === 'next_turn' || wordOf(change) === 'turn_record';
@@ -806,7 +820,8 @@ const timeText = (at: Date, language: string): string =>
  * what, and for one you decide about also what the provider has now. Of a
  * deletion or an answer you decide about: what somebody else changed there. Where
  * the account changed, all that is different there comes first: it says whether that
- * is your item at all. Of a task to be created: its days.
+ * is your item at all. Of a task to be created: its days, and of one you moved before
+ * that from which list to which.
  */
 export function pendingParts(change: PendingChange, words: PendingWords): string[] {
   const { what } = change;
@@ -815,7 +830,15 @@ export function pendingParts(change: PendingChange, words: PendingWords): string
   if (what.of === 'event') return partsOf(change, what, EVENTS, words);
   if (what.of === 'meeting') return partsOf(change, what, MEETINGS, words);
   const creates = isNew(change) || isOfATurn(change);
-  return creates ? daysOf(what, words) : partsOf(change, what, TASKS, words);
+  if (!creates) return partsOf(change, what, TASKS, words);
+  return [...wayOf(change, words), ...daysOf(what, words)];
+}
+
+/** From which list to which `change` moves its task, where both have a name here. */
+function wayOf({ origin, list_id }: PendingChange, { names, t }: PendingWords): string[] {
+  const from = origin && names?.list?.(origin.list_id);
+  const to = names?.list?.(list_id);
+  return from && to ? [t('pendingChanges.changed.moved', { from, to })] : [];
 }
 
 function partsOf<T, F, P>(
@@ -971,7 +994,7 @@ export function pendingNewsSentence(
     const below = refused[0]?.refusal === 'subtasks-below';
     const kind =
       why === 'not_found' ? 'gone.' : below ? 'below.' : outdated ? 'outdated.' : '';
-    const word = partly ? 'partly' : `${kind}${wordOf(first)}`;
+    const word = partly ? 'partly' : `${kind}${newWord(first) ?? wordOf(first)}`;
     return [t(`${key}.${word}`, { title: pendingTitle(first, words) })];
   });
   if (bare.length > 0) {
@@ -1064,7 +1087,8 @@ export function pendingDiscardMessage(change: PendingChange, words: PendingWords
     const part = arrivedInPart(change.reason) ? 'discardPartlyMessage' : 'discardRefusedMessage';
     return t(`pendingChanges.${part}`, { title });
   }
-  const word = change.kind === 'edit_meeting' ? change.kind : wordOf(change);
+  const word =
+    change.kind === 'edit_meeting' ? change.kind : (madeWord(change) ?? wordOf(change));
   const costs = t(`pendingChanges.discardMessage.${word}`, { title });
   return change.unsure ? `${costs} ${t('pendingChanges.discardUnsure')}` : costs;
 }

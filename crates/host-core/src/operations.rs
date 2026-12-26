@@ -17,6 +17,7 @@ use std::ops::ControlFlow;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use adapter_local::LocalAdapter;
 use cal_core::account_gate::{self, Family, GateScope};
 use cal_core::attendee::MailTo;
 use cal_core::contact_diff::ContactField;
@@ -32,10 +33,10 @@ use cal_core::{
 };
 use plugin_core::TaskCapabilities;
 use rusqlite::Connection;
+use sync_core::{EventPayload, IdPayload, SyncEvent};
 use tokio::sync::{Notify, OwnedMutexGuard};
 
 use crate::account_gate::now_ms;
-use crate::accounts::AccountsRepo;
 use crate::builtin_adapters::task_capabilities_for_account;
 use crate::cache::{
     contact_row, contact_rows, drop_contact, drop_task, event_key, family_of, native_id,
@@ -44,7 +45,7 @@ use crate::cache::{
 };
 use crate::db::{DbError, DbHandle, DbResult};
 use crate::event_log::EventLogWriter;
-use crate::registry::AdapterRegistry;
+use crate::registry::{AdapterRegistry, LOCAL_ID};
 
 mod days;
 mod events;
@@ -64,10 +65,11 @@ pub(crate) use items::{ItemBegun, ItemSent, Meant, Shown};
 pub(crate) use journal::{clear_lane, give_up_account};
 pub use leave::Left;
 pub use list::{
-    PendingAccount, PendingChange, PendingChanges, PendingEdit, PendingNews, PendingWhat,
+    PendingAccount, PendingChange, PendingChanges, PendingEdit, PendingNews, PendingOrigin,
+    PendingWhat,
 };
 pub(crate) use new_items::{still_to_come, Along};
-pub(crate) use replaced::Replaces;
+pub(crate) use replaced::{gives_way, Replaces};
 pub use runner::Run;
 pub(crate) use turns::NextTurn;
 
@@ -160,6 +162,9 @@ pub(crate) trait Waits: KeptItem {
     /// Any other is found among the rows of its container, by what it holds.
     const HAS_KEY: bool = false;
 
+    /// What it says that means something in its own container only.
+    const OF_ITS_LIST: &'static [Self::Field] = &[];
+
     /// The key the changes of the item `id` are kept under.
     fn key(_c: &Connection, _place: (&str, &str), id: &str) -> DbResult<String> {
         Ok(key_of(Self::SUBJECT, id))
@@ -173,6 +178,18 @@ pub(crate) trait Waits: KeptItem {
     /// The provider's copy in the store; of one no provider has yet, as it is to be
     /// created.
     fn row(c: &Connection, account: &str, list: &str, id: &str) -> DbResult<Option<Self>>;
+
+    /// The item `id` of the container `place` (account and list), which this new one takes the
+    /// place of, as it is by now: what somebody else changed of it goes along. `None` where
+    /// that is not looked for.
+    fn original_now(_c: &Connection, _place: (&str, &str), _id: &str) -> DbResult<Option<Self>> {
+        Ok(None)
+    }
+
+    /// The item as the account gives it back once it is kept there.
+    fn kept_by(self, _: &Operations, _c: &Connection, _account: &str) -> DbResult<Self> {
+        Ok(self)
+    }
 
     /// The provider's copies in the store that may be the new item `item` of the container
     /// `place` (account and list), and more.
@@ -205,6 +222,12 @@ pub(crate) trait Waits: KeptItem {
     /// The name of the new item this one waits for, as it is a part of that.
     fn waits_for(&self) -> Option<&str> {
         None
+    }
+
+    /// Whether it is right below the item kept as `item`, whose deletion would take it
+    /// along.
+    fn is_below(&self, _item: &str) -> bool {
+        false
     }
 
     /// The item as a part of what it is one of by now, in the container `place` (account
@@ -469,11 +492,31 @@ pub(crate) trait Waits: KeptItem {
 }
 
 impl Waits for Task {
+    const OF_ITS_LIST: &'static [TaskField] = &operation::OF_THE_LIST;
+
     fn row(c: &Connection, account: &str, list: &str, id: &str) -> DbResult<Option<Self>> {
         match is_own_name(id) {
             true => new_items::not_yet_there(c, account, list, id),
             false => task_row(c, account, list, id),
         }
+    }
+
+    fn original_now(
+        c: &Connection,
+        (account, list): (&str, &str),
+        id: &str,
+    ) -> DbResult<Option<Self>> {
+        match account {
+            LOCAL_ID => {
+                adapter_local::task_by_id(c, id).map_err(|err| DbError::Invariant(err.to_string()))
+            }
+            _ => Self::row(c, account, list, id),
+        }
+    }
+
+    fn kept_by(self, operations: &Operations, c: &Connection, account: &str) -> DbResult<Self> {
+        let keeps = operations.keeps_of_a_task(c, account)?;
+        Ok(given_back(self, keeps.one_task_date))
     }
 
     fn rows_like(
@@ -491,6 +534,11 @@ impl Waits for Task {
 
     fn waits_for(&self) -> Option<&str> {
         hangs_on(self)
+    }
+
+    fn is_below(&self, item: &str) -> bool {
+        let parent = self.parent_id.as_deref();
+        parent.is_some_and(|parent| native_id(parent) == item)
     }
 
     fn hangs_now(
@@ -1368,15 +1416,23 @@ impl Operations {
 
     /// What the account can hold of a task.
     pub(crate) fn task_capabilities(&self, account: &str) -> TaskCapabilities {
-        let kinds = match AccountsRepo::new(&self.db.shared()).get(account) {
-            Ok(found) => found.map(|found| (found.id, found.adapter_kind)),
-            Err(err) => {
-                tracing::warn!(account, %err, "what the account keeps of a task is unknown");
-                None
-            }
-        };
+        let keeps = |c: &Connection| self.keeps_of_a_task(c, account);
+        self.db.with_read_conn(keeps).unwrap_or_else(|err| {
+            tracing::warn!(account, %err, "what the account keeps of a task is unknown");
+            task_capabilities_for_account(self.registry.plugins(), account, &HashMap::new())
+        })
+    }
+
+    /// [`Self::task_capabilities`] for one that has the store `c` already.
+    fn keeps_of_a_task(&self, c: &Connection, account: &str) -> DbResult<TaskCapabilities> {
+        let kind = journal::account_kind(c, account)?;
+        let kinds = kind.map(|kind| (account.to_owned(), kind));
         let kinds = kinds.into_iter().collect();
-        task_capabilities_for_account(self.registry.plugins(), account, &kinds)
+        Ok(task_capabilities_for_account(
+            self.registry.plugins(),
+            account,
+            &kinds,
+        ))
     }
 
     /// What the account is now ([`journal::account_state`]).
@@ -1988,23 +2044,111 @@ impl Operations {
         self.tell(subject, account, list);
     }
 
-    /// The container (account and list) of what the new item of the change `op` is to take
-    /// the place of. Asked for before a step of that change, which may end it.
-    fn place_it_takes(&self, op: &str) -> Option<(String, String)> {
-        let place = self.db.with_read_conn(|c| replaced::place_of(c, op));
-        place.unwrap_or_else(|err| {
+    /// The containers (account and list) of what is not shown because of the change `op`
+    /// ([`replaced::places_of`]). Asked for before a step of that change, which may end it.
+    fn places_it_takes(&self, op: &str) -> Vec<(String, String)> {
+        let places = self.db.with_read_conn(|c| replaced::places_of(c, op));
+        places.unwrap_or_else(|err| {
             tracing::warn!(%err, "what a new item replaces could not be read");
+            Vec::new()
+        })
+    }
+
+    /// Something was done with a new item: what it takes the place of, in the containers
+    /// `places` ([`Self::places_it_takes`]), is another one now, or its deletion waits.
+    fn changed_there(&self, subject: Subject, places: Vec<(String, String)>) {
+        if places.is_empty() {
+            return;
+        }
+        self.originals_here_go();
+        for (account, list) in places {
+            self.changed(subject, &account, &list);
+        }
+        self.wake.notify_one();
+    }
+
+    /// Delete the tasks of this device whose copy stands in another account by now. Aperio
+    /// may end between the two, so they are looked for at each start as well.
+    pub(crate) fn originals_here_go(&self) {
+        let due = match self.db.with_read_conn(replaced::due_here) {
+            Ok(due) => due,
+            Err(err) => {
+                tracing::warn!(%err, "moved tasks of this device could not be looked for");
+                return;
+            }
+        };
+        let local = LocalAdapter::new(self.db.shared());
+        for (kept, list, id) in due {
+            match delete_original_here(&local, &self.event_log, &id) {
+                Ok(()) => {}
+                // Aperio may have ended before it told the other devices.
+                Err(Error::NotFound(_)) => {
+                    self.event_log
+                        .append(SyncEvent::TaskDeleted(IdPayload { id }));
+                }
+                Err(err) => {
+                    tracing::warn!(%err, "a moved task of this device could not be deleted");
+                    continue;
+                }
+            }
+            let over = self.db.with_immediate_tx(|tx| replaced::is_over(tx, kept));
+            if let Err(err) = over {
+                tracing::warn!(%err, "a moved task of this device is looked for once more");
+            }
+            self.changed(Subject::Task, LOCAL_ID, &list);
+        }
+    }
+
+    /// The task `id` of the container `place` (account and list), which is about to be moved,
+    /// as its store has it.
+    pub(crate) fn original(&self, place: (&str, &str), id: &str) -> Option<Task> {
+        let row = self.db.with_read_conn(|c| Task::original_now(c, place, id));
+        row.unwrap_or_else(|err| {
+            tracing::warn!(%err, "a task that is moved could not be read");
             None
         })
     }
 
-    /// Something was done with a new item: what it takes the place of, in the container
-    /// `place` ([`Self::place_it_takes`]), is another one now, or its deletion waits.
-    fn changed_there(&self, subject: Subject, place: Option<(String, String)>) {
-        if let Some((account, list)) = place {
-            self.changed(subject, &account, &list);
-            self.wake.notify_one();
+    /// The copy of `it` stands elsewhere. Whether `it` is deleted later, with what is below it
+    /// and still to be created there.
+    pub(crate) fn goes_with_one_below<T: Waits>(&self, it: &Replaces<'_, T>) -> bool {
+        let left = self.db.with_immediate_tx(|tx| {
+            let made_for = self.account_state(tx, it.account)?;
+            replaced::is_left_to_one_below(tx, it, made_for)
+        });
+        let left = left.unwrap_or_else(|err| {
+            tracing::warn!(%err, "what is below a moved item is unknown");
+            false
+        });
+        if left {
+            self.changed(T::SUBJECT, it.account, it.list);
         }
+        left
+    }
+
+    /// Whether the item `id` of the container is not shown there any more: one that waits
+    /// elsewhere takes its place.
+    pub(crate) fn is_moved_away<T: Waits>(&self, account: &str, list: &str, id: &str) -> bool {
+        self.moves::<T>((account, list), id, replaced::gives_way)
+    }
+
+    /// Whether what takes the place of the item `id` of the container is on its way right now,
+    /// for somebody who waits for the answer.
+    pub(crate) fn is_being_moved<T: Waits>(&self, account: &str, list: &str, id: &str) -> bool {
+        self.moves::<T>((account, list), id, replaced::is_being_moved)
+    }
+
+    fn moves<T: Waits>(
+        &self,
+        place: (&str, &str),
+        id: &str,
+        asked: impl FnOnce(&Connection, (&str, &str), &str) -> DbResult<bool>,
+    ) -> bool {
+        let asked = |c: &Connection| asked(c, place, &T::key(c, place, id)?);
+        self.db.with_read_conn(asked).unwrap_or_else(|err| {
+            tracing::warn!(account = place.0, %err, "whether an item was moved away is unknown");
+            false
+        })
     }
 
     /// Whether nothing of the change `id` is left to send: it arrived.
@@ -2559,8 +2703,19 @@ impl<T: Waits> WaitingChanges<T> {
             return rows;
         }
         let new = new_items::shown_beside(self.changes.values(), &rows);
-        let rows = rows.into_iter().map(|row| self.laid_over_one(row));
+        let rows = rows.into_iter().filter(|row| !self.gives_way(row.id()));
+        let rows = rows.map(|row| self.laid_over_one(row));
         rows.chain(new).collect()
+    }
+
+    /// Whether a new item that waits takes the place of the item `id`, which its provider
+    /// still has.
+    pub(crate) fn gives_way(&self, id: &str) -> bool {
+        let key = key_of(T::SUBJECT, id);
+        let is_seen = |seen: &T| seen.is_named(id);
+        self.replaced
+            .iter()
+            .any(|one| one.item == key || one.seen.as_ref().is_some_and(is_seen))
     }
 
     /// [`Self::laid_over`] for one of them.
@@ -2696,6 +2851,25 @@ fn shown<T: Waits>(row: T, ops: &[Operation<Change<T>>]) -> T {
         Some(name) => row.that_was(&name),
         None => row,
     }
+}
+
+/// Delete the task `id` of this device, whose copy stands in another account. What stands
+/// below it still came there since its subtasks were copied, or is left there: it stays, as
+/// tasks of its own.
+pub(crate) fn delete_original_here(
+    local: &LocalAdapter,
+    event_log: &EventLogWriter,
+    id: &str,
+) -> cal_core::Result<()> {
+    for left in local.delete_moved_task_sync(id)? {
+        if let Ok(fields) = serde_json::to_value(&left) {
+            let id = left.id;
+            event_log.append(SyncEvent::TaskUpdated(EventPayload { id, fields }));
+        }
+    }
+    let id = id.to_owned();
+    event_log.append(SyncEvent::TaskDeleted(IdPayload { id }));
+    Ok(())
 }
 
 impl Operation {

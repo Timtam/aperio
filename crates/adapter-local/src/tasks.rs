@@ -6,7 +6,7 @@ use cal_core::{
     TaskList, TaskPriority, TaskRecurrence, TaskStatus, TasksFeature,
 };
 use chrono::{NaiveTime, Utc};
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension};
 use uuid::Uuid;
 
 use crate::mapping::{
@@ -620,26 +620,7 @@ impl LocalAdapter {
     /// Fetch a single task by id. Returns `Ok(None)` when missing.
     /// Counterpart to `get_event_by_id` for the reminders overview.
     pub fn get_task_by_id(&self, id: &str) -> cal_core::Result<Option<Task>> {
-        let conn = self.db().lock().expect("db mutex poisoned");
-        let mut stmt = conn
-            .prepare(
-                "SELECT id, list_id, parent_id, title, description, status,
-                        priority, scheduled_date, scheduled_time, deadline_date,
-                        deadline_time, recurrence, color_label_id, reminders, sound,
-                        created_at, updated_at, completed_at, etag, section_id,
-                        resurface_date, series_id, effort, deadline_reminder_days,
-                        scheduled_end_time
-                   FROM tasks WHERE id = ?",
-            )
-            .map_err(map_sql_err)?;
-        let row = stmt
-            .query_row(params![id], |r| Ok(row_to_task(r)))
-            .optional()
-            .map_err(map_sql_err)?;
-        match row {
-            None => Ok(None),
-            Some(res) => res.map(Some),
-        }
+        task_by_id(&self.db().lock().expect("db mutex poisoned"), id)
     }
 
     // ── Sections (Vikunja-bucket / Todoist-section equivalent) ──────────
@@ -821,6 +802,24 @@ pub(crate) fn row_to_section(row: &rusqlite::Row<'_>) -> cal_core::Result<Sectio
     })
 }
 
+/// [`LocalAdapter::get_task_by_id`] for whoever holds the store already.
+pub fn task_by_id(conn: &Connection, id: &str) -> cal_core::Result<Option<Task>> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, list_id, parent_id, title, description, status,
+                    priority, scheduled_date, scheduled_time, deadline_date,
+                    deadline_time, recurrence, color_label_id, reminders, sound,
+                    created_at, updated_at, completed_at, etag, section_id,
+                    resurface_date, series_id, effort, deadline_reminder_days,
+                    scheduled_end_time
+               FROM tasks WHERE id = ?",
+        )
+        .map_err(map_sql_err)?;
+    let row = stmt.query_row(params![id], |r| Ok(row_to_task(r)));
+    row.optional().map_err(map_sql_err)?.transpose()
+}
+
+/// One that waits to stand in another account is shown there.
 const TASK_SELECT: &str = "SELECT id, list_id, parent_id, title, description, status,
             priority, scheduled_date, scheduled_time, deadline_date,
             deadline_time, recurrence, color_label_id, reminders, sound,
@@ -829,6 +828,7 @@ const TASK_SELECT: &str = "SELECT id, list_id, parent_id, title, description, st
                         scheduled_end_time
        FROM tasks
       WHERE list_id = ?
+        AND id NOT IN (SELECT item_id FROM moved_away WHERE account_id = 'local')
       ORDER BY COALESCE(scheduled_date, deadline_date, ''), created_at";
 
 /// Assign a stable `series_id` to a recurring task that doesn't have one,

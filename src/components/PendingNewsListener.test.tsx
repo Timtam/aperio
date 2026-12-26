@@ -41,6 +41,7 @@ const news = (state: PendingNews['state'], title: string): PendingNews => ({
   account_name: null,
   kind: 'edit_task',
   of_a_move: false,
+  origin: null,
   state,
   title,
   occurrence: null,

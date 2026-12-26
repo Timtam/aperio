@@ -69,7 +69,7 @@ describe('originalKeptSentence', () => {
         de,
       );
     expect(says('waits')).toBe(
-      '„Standup“ wurde verschoben. Das Original in „Haushalt“ ist noch da; Aperio löscht es, sobald das möglich ist. Verschiebe es nicht noch einmal.',
+      '„Standup“ wurde verschoben. Das Original in „Haushalt“ löscht Aperio, sobald das möglich ist. Verschiebe es nicht noch einmal.',
     );
     expect(says('refused')).toBe(
       '„Standup“ wurde verschoben, aber der Anbieter hat das Löschen des Originals in „Haushalt“ abgelehnt. Unter „Ausstehende Änderungen“ steht, warum, und du kannst es dort noch einmal versuchen. Verschiebe es nicht noch einmal.',
@@ -98,7 +98,7 @@ describe('originalKeptSentence', () => {
     const several = (deletion: OriginalDeletion) =>
       originalKeptSentence([row('Brot', 'L1', deletion), row('Käse', 'L1', deletion)], nameOf, de);
     expect(several('waits')).toBe(
-      'Verschoben, aber diese Originale in „Haushalt“ sind noch da: „Brot“ und „Käse“. Aperio löscht sie, sobald das möglich ist. Verschiebe sie nicht noch einmal.',
+      'Verschoben. Diese Originale in „Haushalt“ löscht Aperio, sobald das möglich ist: „Brot“ und „Käse“. Verschiebe sie nicht noch einmal.',
     );
     for (const deletion of ['kept', 'refused', 'failed'] as const) {
       expect(several(deletion)).toMatch(/„Brot“ und „Käse“.*Verschiebe sie nicht|verschiebe sie/);
@@ -408,7 +408,7 @@ describe('moveStoppedSentence', () => {
     });
     const said = says(stop(busy), [task, waits('Brot'), waits('Käse')]);
     expect(said).toContain(
-      'Verschiebe es nicht noch einmal. Verschoben, aber diese Originale in „Haushalt“ sind noch da: „Brot“ und „Käse“. Aperio löscht sie, sobald das möglich ist. Verschiebe sie nicht noch einmal. Öffne später',
+      'Verschiebe es nicht noch einmal. Verschoben. Diese Originale in „Haushalt“ löscht Aperio, sobald das möglich ist: „Brot“ und „Käse“. Verschiebe sie nicht noch einmal. Öffne später',
     );
   });
 
