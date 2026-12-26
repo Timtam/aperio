@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { Fragment, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { eventWriteLeftover, isToBeCreated, meetingFailureSentence, removeMeetingQuestion } from '@aperio/shared';
 
@@ -9,12 +9,15 @@ import {
   adoptMeeting,
   attachMeeting,
   detachMeeting,
+  getEventById,
   inspectEventMeeting,
   listAccounts,
   type EventMeetingInspection,
 } from '../api/client';
 import type { Account, CalendarEvent } from '../api/types';
 import { SUPPORTED_LANGUAGES } from '../i18n';
+import { ToastContext } from '../state/toastContext';
+import { withWaiting } from '../state/waitingWords';
 
 /**
  * Creating and removing the meeting for an event.
@@ -42,6 +45,11 @@ export function MeetingControls({
   const announce = useAnnouncer();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [found, setFound] = useState<EventMeetingInspection | null>(null);
+  // Whether it is known what the event has. Until then no meeting is made for it: a
+  // second one would stand beside the first, whose link this may be.
+  const [looked, setLooked] = useState(false);
+  const lookingId = useId();
+  const controlsRef = useRef<HTMLDivElement>(null);
   const [accountId, setAccountId] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -76,17 +84,35 @@ export function MeetingControls({
       return;
     }
     let cancelled = false;
+    setLooked(false);
     inspectEventMeeting({ event_id: eventId, calendar_id: calendarId })
       .then((result) => {
-        if (!cancelled) setFound(result);
+        if (cancelled) return;
+        // What the focus is on may go with this answer.
+        if (controlsRef.current?.contains(document.activeElement)) setRefocus(true);
+        setFound(result);
       })
       .catch((err) => {
         console.warn('inspect_event_meeting failed', err);
+      })
+      .finally(() => {
+        if (!cancelled) setLooked(true);
       });
     return () => {
       cancelled = true;
     };
   }, [eventId, calendarId]);
+
+  // The event shown now. A provider takes its time, and the editor may be
+  // closed or show another event before it answers: what came back is then
+  // said, never written into an editor it does not belong to.
+  const shownRef = useRef<string | null>(null);
+  useEffect(() => {
+    shownRef.current = eventId;
+    return () => {
+      shownRef.current = null;
+    };
+  }, [eventId]);
 
   // Which language the join details are written in. Defaults to the app's,
   // because that is the best guess about who the organizer is inviting — but it
@@ -104,14 +130,14 @@ export function MeetingControls({
   });
   const langFieldId = useId();
 
-  // The button of what the event has now: it makes a meeting or removes it. Where the
-  // pressed one goes with its meeting, the focus moves here rather than to the page.
+  // The button of what the event has now: it makes a meeting, takes one over or removes
+  // it. Where the focused one goes, the focus moves here rather than to the page.
   const actionRef = useRef<HTMLButtonElement>(null);
   const [refocus, setRefocus] = useState(false);
   useEffect(() => {
     if (!refocus) return;
     setRefocus(false);
-    // Only where the focus was lost with the pressed button: a person who
+    // Only where the focus was lost with its button: a person who
     // moved on while the provider answered keeps their place (review
     // round 3).
     const active = document.activeElement;
@@ -119,9 +145,23 @@ export function MeetingControls({
     actionRef.current?.focus();
   }, [refocus, found]);
 
+  /** Say why it did not work: beside the buttons, or once the editor is gone, where the
+   *  app is. A meeting that may stand at the provider is nobody's to miss. */
+  const toasts = useContext(ToastContext);
+  const failed = useCallback(
+    (err: unknown, of: CalendarEvent) => {
+      const sentence = meetingFailureSentence(err, t);
+      announce(sentence);
+      if (shownRef.current === of.id) setError(sentence);
+      else toasts?.showToast({ message: sentence, announced: true, durationMs: 0 });
+    },
+    [announce, t, toasts],
+  );
+
   const create = useCallback(
     async (usePersonalRoom: boolean) => {
-    if (!event || !accountId) return;
+    if (busy || !looked || !event || !accountId) return;
+    const still = () => shownRef.current === event.id;
     setBusy(true);
     setError(null);
     try {
@@ -132,6 +172,8 @@ export function MeetingControls({
         use_personal_room: usePersonalRoom,
         invitation_lang: lang,
       });
+      announce(t('conferencing.meetingCreated'));
+      if (!still()) return;
       setFound({
         binding: {
           event_id: event.id,
@@ -145,26 +187,23 @@ export function MeetingControls({
       });
       setRefocus(true);
       onEventChanged(attached.event);
-      announce(t('conferencing.meetingCreated'));
     } catch (err) {
       // Made in part: the meeting stands and is the event's own, so it is
       // offered to be removed.
       if (eventWriteLeftover(err)) {
         const at = { event_id: event.id, calendar_id: event.calendar_id };
         const now = await inspectEventMeeting(at).catch(() => null);
-        if (now) {
+        if (now && still()) {
           setFound(now);
           setRefocus(true);
         }
       }
-      const sentence = meetingFailureSentence(err, t);
-      setError(sentence);
-      announce(sentence);
+      failed(err, event);
     } finally {
       setBusy(false);
     }
     },
-    [accountId, announce, event, lang, onEventChanged, t],
+    [accountId, announce, busy, event, failed, lang, looked, onEventChanged, t],
   );
 
   // Removing deletes the meeting at the provider too: asked first, as a
@@ -175,6 +214,7 @@ export function MeetingControls({
   } | null>(null);
   const remove = useCallback(async () => {
     if (!event) return;
+    const still = () => shownRef.current === event.id;
     setBusy(true);
     setError(null);
     try {
@@ -182,30 +222,37 @@ export function MeetingControls({
         event_id: event.id,
         calendar_id: event.calendar_id,
       });
-      setFound(null);
-      setRefocus(true);
-      if (saved) onEventChanged(saved);
-      announce(t('conferencing.meetingRemoved'));
-    } catch (err) {
-      // Removed in part: the meeting is gone, the event still carries its
-      // link (decision 277). Removing it again would say it was removed and
-      // leave the link, so it is no longer offered — and its button goes, so
-      // the focus moves to the create button as after a full removal.
-      if (eventWriteLeftover(err)) {
+      if (still()) {
         setFound(null);
         setRefocus(true);
+        if (saved[0]) onEventChanged(saved[0]);
       }
-      const sentence = meetingFailureSentence(err, t);
-      setError(sentence);
-      announce(sentence);
+      // The meeting is gone; the event, or a copy, may still wait to lose its link.
+      announce(await withWaiting(t('conferencing.meetingRemoved'), saved, t));
+    } catch (err) {
+      // Removed in part: the meeting is gone, but an event still carries its
+      // link (decision 277). Removing it again would say it was removed and
+      // leave the link, so it is no longer offered — and its button goes, so
+      // the focus moves to the create button as after a full removal. That
+      // event may be another one: this one is read as it stands now.
+      if (eventWriteLeftover(err)) {
+        const now = await getEventById(event.id, event.calendar_id).catch(() => null);
+        if (still()) {
+          setFound(null);
+          setRefocus(true);
+          if (now) onEventChanged(now);
+        }
+      }
+      failed(err, event);
     } finally {
       setBusy(false);
     }
-  }, [announce, event, onEventChanged, t]);
+  }, [announce, event, failed, onEventChanged, t]);
 
   /** Take over a meeting that is already on the event but not yet ours. */
   const adopt = useCallback(async () => {
-    if (!event || !found?.meeting || !found.account_id) return;
+    if (busy || !event || !found?.meeting || !found.account_id) return;
+    const still = () => shownRef.current === event.id;
     setBusy(true);
     setError(null);
     try {
@@ -216,17 +263,17 @@ export function MeetingControls({
         meeting_id: found.meeting.id,
         join_url: found.meeting.join_url,
       });
-      setFound({ ...found, binding });
-      setRefocus(true);
+      if (still()) {
+        setFound({ ...found, binding });
+        setRefocus(true);
+      }
       announce(t('conferencing.meetingAdopted'));
     } catch (err) {
-      const sentence = meetingFailureSentence(err, t);
-      setError(sentence);
-      announce(sentence);
+      failed(err, event);
     } finally {
       setBusy(false);
     }
-  }, [announce, event, found, t]);
+  }, [announce, busy, event, failed, found, t]);
 
   // No videoconference account, nothing to offer. Silent rather than a
   // disabled control explaining an absence — Settings is where accounts are
@@ -250,7 +297,7 @@ export function MeetingControls({
   }
 
   return (
-    <div className="form__field">
+    <div className="form__field" ref={controlsRef}>
       {/* Who the PROVIDER says is invited. Kept apart from the event's own
           attendee list rather than merged into it: an event auto-created from
           an invitation mail often lists only the recipient and the provider's
@@ -277,8 +324,9 @@ export function MeetingControls({
         </>
       )}
 
+      {/* Keys: a focused button never turns into one that does something else. */}
       {found?.binding ? (
-        <>
+        <Fragment key="own">
           <FocusableNote className="form__hint">
             {t('conferencing.meetingOwned')}
           </FocusableNote>
@@ -313,15 +361,16 @@ export function MeetingControls({
               confirmLabel={t('conferencing.removeMeetingYes')}
             />
           )}
-        </>
+        </Fragment>
       ) : found?.meeting ? (
-        <>
+        <Fragment key="other">
           {/* The event already has a meeting. Offering "create" here would mint
               a SECOND one and write its link in alongside the first. */}
           <FocusableNote className="form__hint">
             {t('conferencing.meetingNotOwned')}
           </FocusableNote>
           <button
+            ref={actionRef}
             type="button"
             className="form__action"
             onClick={() => void adopt()}
@@ -329,9 +378,9 @@ export function MeetingControls({
           >
             {t('conferencing.adoptMeeting')}
           </button>
-        </>
+        </Fragment>
       ) : (
-        <>
+        <Fragment key="none">
           {accounts.length > 1 && (
             <label className="form__field">
               <span className="form__label">
@@ -349,6 +398,11 @@ export function MeetingControls({
               </select>
             </label>
           )}
+          {!looked && (
+            <p className="form__hint" id={lookingId}>
+              {t('conferencing.lookingForMeeting')}
+            </p>
+          )}
           {/* Two buttons rather than one button and a dialog. Which kind of
               meeting this should be is a real choice, but it is a choice
               between two named things — so naming them IS the control, and it
@@ -358,7 +412,8 @@ export function MeetingControls({
             type="button"
             className="form__action"
             onClick={() => void create(false)}
-            aria-disabled={busy || !accountId || undefined}
+            aria-disabled={busy || !looked || !accountId || undefined}
+            aria-describedby={looked ? undefined : lookingId}
           >
             {t('conferencing.createMeeting')}
           </button>
@@ -366,7 +421,8 @@ export function MeetingControls({
             type="button"
             className="form__action"
             onClick={() => void create(true)}
-            aria-disabled={busy || !accountId || undefined}
+            aria-disabled={busy || !looked || !accountId || undefined}
+            aria-describedby={looked ? undefined : lookingId}
           >
             {t('conferencing.usePersonalRoom')}
           </button>
@@ -394,7 +450,7 @@ export function MeetingControls({
           <FocusableNote className="form__hint" id={`${langFieldId}-hint`}>
             {t('conferencing.invitationLanguageHint')}
           </FocusableNote>
-        </>
+        </Fragment>
       )}
       {error && (
         <FocusableNote className="form__error">{error}</FocusableNote>

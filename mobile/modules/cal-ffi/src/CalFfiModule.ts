@@ -958,9 +958,10 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
    *  the binding — one call. `requestJson` carries `{event_id, calendar_id,
    *  account_id}`; returns `{event, meeting}` as JSON. */
   attachMeetingJson(requestJson: string): Promise<string>;
-  /** Delete the meeting Aperio created for an event and take its link back
-   *  out. Returns the saved event as JSON, or the literal `null` when the event
-   *  had no meeting of ours — someone else's link is not ours to delete. */
+  /** Delete the meeting Aperio created for an event and take its link back out
+   *  of it and its copies. Returns those events as a JSON array, the opened one
+   *  first; empty when the event had no meeting of ours — someone else's link
+   *  is not ours to delete. */
   detachMeetingJson(requestJson: string): Promise<string>;
   /** Everything known about the meeting on an event — ours or not, what the
    *  provider says, and who it says is invited. `requestJson` carries

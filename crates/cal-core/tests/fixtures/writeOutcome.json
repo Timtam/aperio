@@ -63,6 +63,19 @@
       "code": "network"
     },
     {
+      "log": "meeting-may-stand: network: reset",
+      "error": {
+        "class": "network",
+        "leftover": "meeting-may-stand",
+        "cause": {
+          "class": "network",
+          "detail": "reset"
+        }
+      },
+      "wire": "{\"class\":\"network\",\"leftover\":\"meeting-may-stand\",\"cause\":{\"class\":\"network\",\"detail\":\"reset\"}}",
+      "code": "network"
+    },
+    {
       "log": "created-may-stand-elsewhere: invited x",
       "error": {
         "class": "network",

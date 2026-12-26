@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { eventWriteLeftover, isToBeCreated, meetingFailureSentence, removeMeetingQuestion } from '@aperio/shared';
 import { AccessibilityInfo, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { listAccounts, type Account } from '../api/accounts';
-import type { CalendarEvent } from '../api/calendar';
+import { getEventById, type CalendarEvent } from '../api/calendar';
 import {
   adoptMeeting,
   attachMeeting,
@@ -13,6 +13,7 @@ import {
   type EventMeetingInspection,
 } from '../api/meetings';
 import { SUPPORTED_LANGUAGES, type SupportedLanguage } from '../../i18n';
+import { withWaiting } from '../state/waitingWords';
 import { useThemedStyles, type ThemeColors } from '../theme';
 
 /**
@@ -37,6 +38,9 @@ export function MeetingControls({
   const styles = useThemedStyles(makeStyles);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [found, setFound] = useState<EventMeetingInspection | null>(null);
+  // Whether it is known what the event has. Until then no meeting is made for it: a
+  // second one would stand beside the first, whose link this may be.
+  const [looked, setLooked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -64,6 +68,7 @@ export function MeetingControls({
       return;
     }
     let cancelled = false;
+    setLooked(false);
     inspectEventMeeting({ event_id: eventId, calendar_id: calendarId })
       .then((result) => {
         if (!cancelled) setFound(result);
@@ -71,11 +76,25 @@ export function MeetingControls({
       .catch(() => {
         // Treated as "nothing known", which offers Create — the same thing the
         // editor did before any of this existed.
+      })
+      .finally(() => {
+        if (!cancelled) setLooked(true);
       });
     return () => {
       cancelled = true;
     };
   }, [eventId, calendarId]);
+
+  // The event shown now. A provider takes its time, and the editor may be
+  // closed or show another event before it answers: what came back is then
+  // said, never written into an editor it does not belong to.
+  const shownRef = useRef<string | null>(null);
+  useEffect(() => {
+    shownRef.current = eventId;
+    return () => {
+      shownRef.current = null;
+    };
+  }, [eventId]);
 
   const announce = (message: string) =>
     AccessibilityInfo.announceForAccessibility(message);
@@ -89,10 +108,26 @@ export function MeetingControls({
     return SUPPORTED_LANGUAGES.find((code: SupportedLanguage) => code === base) ?? 'en';
   });
 
+  /** Say why it did not work: beside the buttons, or once the editor is gone, in an
+   *  alert. A meeting that may stand at the provider is nobody's to miss. */
+  const failed = useCallback(
+    (err: unknown, of: CalendarEvent) => {
+      const sentence = meetingFailureSentence(err, t);
+      if (shownRef.current !== of.id) {
+        Alert.alert(of.title, sentence);
+        return;
+      }
+      setError(sentence);
+      announce(sentence);
+    },
+    [t],
+  );
+
   const create = useCallback(
     async (usePersonalRoom: boolean) => {
     const account = accounts[0];
     if (!event || !account) return;
+    const still = () => shownRef.current === event.id;
     setBusy(true);
     setError(null);
     try {
@@ -103,6 +138,8 @@ export function MeetingControls({
         use_personal_room: usePersonalRoom,
         invitation_lang: lang,
       });
+      announce(t('conferencing.meetingCreated'));
+      if (!still()) return;
       setFound({
         binding: {
           event_id: event.id,
@@ -115,27 +152,25 @@ export function MeetingControls({
         account_id: account.id,
       });
       onEventChanged(attached.event);
-      announce(t('conferencing.meetingCreated'));
     } catch (err) {
       // Made in part: the meeting stands and is the event's own, so it is
       // offered to be removed.
       if (eventWriteLeftover(err)) {
         const at = { event_id: event.id, calendar_id: event.calendar_id };
         const now = await inspectEventMeeting(at).catch(() => null);
-        if (now) setFound(now);
+        if (now && still()) setFound(now);
       }
-      const sentence = meetingFailureSentence(err, t);
-      setError(sentence);
-      announce(sentence);
+      failed(err, event);
     } finally {
       setBusy(false);
     }
     },
-    [accounts, event, lang, onEventChanged, t],
+    [accounts, event, failed, lang, onEventChanged, t],
   );
 
   const remove = useCallback(async () => {
     if (!event) return;
+    const still = () => shownRef.current === event.id;
     setBusy(true);
     setError(null);
     try {
@@ -143,21 +178,29 @@ export function MeetingControls({
         event_id: event.id,
         calendar_id: event.calendar_id,
       });
-      setFound(null);
-      if (saved) onEventChanged(saved);
-      announce(t('conferencing.meetingRemoved'));
+      if (still()) {
+        setFound(null);
+        if (saved[0]) onEventChanged(saved[0]);
+      }
+      // The meeting is gone; the event, or a copy, may still wait to lose its link.
+      announce(await withWaiting(t('conferencing.meetingRemoved'), saved, t));
     } catch (err) {
-      // Removed in part: the meeting is gone, the event still carries its
+      // Removed in part: the meeting is gone, but an event still carries its
       // link (decision 277). Removing it again would say it was removed and
-      // leave the link, so it is no longer offered.
-      if (eventWriteLeftover(err)) setFound(null);
-      const sentence = meetingFailureSentence(err, t);
-      setError(sentence);
-      announce(sentence);
+      // leave the link, so it is no longer offered. That event may be another
+      // one: this one is read as it stands now.
+      if (eventWriteLeftover(err)) {
+        const now = await getEventById(event.id, event.calendar_id).catch(() => null);
+        if (still()) {
+          setFound(null);
+          if (now) onEventChanged(now);
+        }
+      }
+      failed(err, event);
     } finally {
       setBusy(false);
     }
-  }, [event, onEventChanged, t]);
+  }, [event, failed, onEventChanged, t]);
 
   // Removing deletes the meeting at the provider too: asked first in a
   // native alert (Toni, 2026-11-30: "Meeting entfernen"). Mirrors the
@@ -182,6 +225,7 @@ export function MeetingControls({
   /** Take over a meeting that is on the event but not yet ours. */
   const adopt = useCallback(async () => {
     if (!event || !found?.meeting || !found.account_id) return;
+    const still = () => shownRef.current === event.id;
     setBusy(true);
     setError(null);
     try {
@@ -192,16 +236,14 @@ export function MeetingControls({
         meeting_id: found.meeting.id,
         join_url: found.meeting.join_url,
       });
-      setFound({ ...found, binding });
+      if (still()) setFound({ ...found, binding });
       announce(t('conferencing.meetingAdopted'));
     } catch (err) {
-      const sentence = meetingFailureSentence(err, t);
-      setError(sentence);
-      announce(sentence);
+      failed(err, event);
     } finally {
       setBusy(false);
     }
-  }, [event, found, t]);
+  }, [event, failed, found, t]);
 
   // No videoconference account, nothing to offer — and a disabled button
   // explaining an absence teaches nothing that Settings does not.
@@ -231,6 +273,9 @@ export function MeetingControls({
       ? t('conferencing.meetingNotOwned')
       : null;
   const invitees = found?.meeting?.invitees ?? [];
+  const unknown = !looked && !owned && !adoptable;
+  const waits = busy || unknown;
+  const why = unknown ? t('conferencing.lookingForMeeting') : undefined;
 
   return (
     <View style={styles.group}>
@@ -258,15 +303,16 @@ export function MeetingControls({
           })}
         </>
       )}
-      {note != null && <Text style={styles.hint}>{note}</Text>}
+      {(why ?? note) != null && <Text style={styles.hint}>{why ?? note}</Text>}
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={label}
-        accessibilityState={{ disabled: busy }}
+        accessibilityHint={why}
+        accessibilityState={{ disabled: waits }}
         onPress={() =>
           void (owned ? askRemove() : adoptable ? adopt() : create(false))
         }
-        disabled={busy}
+        disabled={waits}
         style={({ pressed }) => [styles.button, pressed && styles.pressed]}
       >
         <Text style={styles.buttonText}>{label}</Text>
@@ -278,9 +324,10 @@ export function MeetingControls({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t('conferencing.usePersonalRoom')}
-            accessibilityState={{ disabled: busy }}
+            accessibilityHint={why}
+            accessibilityState={{ disabled: waits }}
             onPress={() => void create(true)}
-            disabled={busy}
+            disabled={waits}
             style={({ pressed }) => [styles.button, pressed && styles.pressed]}
           >
             <Text style={styles.buttonText}>

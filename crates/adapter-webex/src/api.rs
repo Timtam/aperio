@@ -206,7 +206,7 @@ impl ApiState {
         path: &str,
         body: Option<&B>,
     ) -> VcResult<(reqwest::StatusCode, String, Option<String>)> {
-        let refreshed = self.refresh_if_needed().await?;
+        let refreshed = self.refresh_if_needed().await.map_err(never_sent)?;
         // A cursor from the Link header is already absolute; a caller-built
         // path is relative to the API base.
         let url = if path.starts_with("http://") || path.starts_with("https://") {
@@ -229,7 +229,8 @@ impl ApiState {
                 .clone();
             if let Some(refresh_token) = refresh_token {
                 debug!("Webex answered 401; refreshing once and retrying");
-                self.force_refresh(&refresh_token).await?;
+                let renewed = self.force_refresh(&refresh_token).await;
+                renewed.map_err(never_sent)?;
                 return self.send_once(&method, &url, body).await;
             }
         }
@@ -255,10 +256,14 @@ impl ApiState {
         if let Some(body) = body {
             req = req.json(body);
         }
-        let response = req
-            .send()
-            .await
-            .map_err(|e| VcError::Network(e.to_string()))?;
+        let response = req.send().await.map_err(|e| {
+            let lost = VcError::Network(e.to_string());
+            if e.is_connect() {
+                never_sent(lost)
+            } else {
+                lost
+            }
+        })?;
         let status = response.status();
 
         // Webex returns 200 with a `Warning` header on "converged sites" where
@@ -354,6 +359,18 @@ impl ApiState {
     }
 }
 
+/// A failure from before the request itself: there was no connection for it, or what it
+/// needs first (a new token, the site) could not be had. It changed nothing, and the host
+/// must not take it for a lost answer, which may have left a meeting behind.
+pub(crate) fn never_sent(err: VcError) -> VcError {
+    match err {
+        VcError::Network(text) | VcError::Protocol(text) | VcError::Internal(text) => {
+            VcError::Provider(cal_core::Error::unreached(text))
+        }
+        err => err,
+    }
+}
+
 fn decode<T: DeserializeOwned>(text: &str, path: &str) -> VcResult<T> {
     serde_json::from_str(text).map_err(|e| {
         // Carry a bounded excerpt. On a CREATE this is the difference between
@@ -364,7 +381,7 @@ fn decode<T: DeserializeOwned>(text: &str, path: &str) -> VcResult<T> {
         let excerpt: String = text.trim().chars().take(300).collect();
         warn!(path, error = %e, "could not decode a Webex response");
         VcError::Protocol(format!(
-            "Webex answered with something Aperio could not read. {e} (response began:              {excerpt})"
+            "Webex answered with something Aperio could not read. {e} (response began: {excerpt})"
         ))
     })
 }
@@ -392,13 +409,16 @@ fn map_status(status: reqwest::StatusCode, body: &str, path: &str) -> VcError {
         // reader spells out character by character, and neither tells the user
         // anything they can act on.
         404 => VcError::NotFound(format!(
-            "Webex could not find what this request asked for; it may already have been              deleted on Webex's side. {detail}"
+            "Webex could not find what this request asked for; it may already have been \
+             deleted on Webex's side. {detail}"
         )),
-        409 => VcError::Protocol(format!("Webex reported a conflict: {detail}")),
         // Transient. `Network` is the variant the UI offers a retry for.
         408 | 500..=599 => VcError::Network(format!(
             "Webex is not responding just now — this usually passes. {detail}"
         )),
+        // Turned away with an answer, so nothing was made or changed: a conflict, a
+        // resource that is gone for good, a meeting that is running.
+        refused @ 402..=499 => VcError::Provider(cal_core::Error::server_refused(refused, &detail)),
         _ => VcError::Protocol(format!(
             "Webex answered in a way Aperio did not expect. {detail}"
         )),
@@ -598,7 +618,7 @@ mod tests {
     }
 
     #[test]
-    fn user_facing_messages_carry_no_path_status_code_or_meeting_id() {
+    fn user_facing_messages_carry_no_path_and_no_meeting_id() {
         // These strings are read aloud verbatim. A percent-encoded API route
         // and an opaque base64-ish meeting id are spelled out character by
         // character and tell the user nothing they can act on; both belong in
@@ -621,6 +641,82 @@ mod tests {
             // the only handle Cisco support accepts — and it sits at the end.
             assert!(text.contains("ROUTERGW_x"), "tracking id lost: {text}");
         }
+    }
+
+    /// What a failure says about the meeting (DESIGN-write-operations.md §9.4): an answer
+    /// that turns the request away made nothing, a broken one leaves it open.
+    #[test]
+    fn a_status_says_whether_the_meeting_may_stand() {
+        use cal_core::Landed;
+        let landed = |status: u16| {
+            let status = reqwest::StatusCode::from_u16(status).expect("a status");
+            map_status(status, r#"{"message":"m"}"#, "/meetings")
+                .into_core()
+                .landed()
+        };
+        for status in [400, 401, 403, 404, 409, 410, 423] {
+            assert_eq!(landed(status), Landed::Never, "{status}");
+        }
+        for status in [408, 500, 502, 503] {
+            assert_eq!(landed(status), Landed::Maybe, "{status}");
+        }
+        assert!(matches!(
+            map_status(reqwest::StatusCode::CONFLICT, r#"{"message":"m"}"#, "/meetings"),
+            VcError::Provider(core) if core.message().contains("HTTP 409: m")
+        ));
+    }
+
+    /// Nothing went out where there was no connection, and where the token it needs could
+    /// not be renewed: no meeting to look for. A request that broke off on its way may have
+    /// arrived.
+    #[tokio::test]
+    async fn what_never_went_out_is_told_from_a_lost_answer() {
+        use cal_core::Landed;
+        let body = serde_json::json!({"title": "Standup"});
+        let port = {
+            let free = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+            free.local_addr().expect("its address").port()
+        };
+        let closed = state(&format!("http://127.0.0.1:{port}"), 100_000);
+        let err = closed
+            .post_json::<_, serde_json::Value>("/meetings", &body)
+            .await
+            .expect_err("nobody listens there")
+            .into_core();
+        assert_eq!(err.landed(), Landed::Never, "got {err}");
+        assert_eq!(err.class().code(), "network", "got {err}");
+
+        let mut server = mockito::Server::new_async().await;
+        let made = server
+            .mock("POST", "/meetings")
+            .expect(0)
+            .create_async()
+            .await;
+        let _token = server
+            .mock("POST", "/access_token")
+            .with_status(503)
+            .create_async()
+            .await;
+        let err = state(&server.url(), 0)
+            .post_json::<_, serde_json::Value>("/meetings", &body)
+            .await
+            .expect_err("no token")
+            .into_core();
+        assert_eq!(err.landed(), Landed::Never, "got {err}");
+        made.assert_async().await;
+
+        let _broken = server
+            .mock("POST", "/meetings")
+            .with_status(200)
+            .with_body(r#"{"id":"m-1","webLink":<broken>}"#)
+            .create_async()
+            .await;
+        let err = state(&server.url(), 100_000)
+            .post_json::<_, serde_json::Value>("/meetings", &body)
+            .await
+            .expect_err("not to be read")
+            .into_core();
+        assert_eq!(err.landed(), Landed::Maybe, "got {err}");
     }
 
     #[test]

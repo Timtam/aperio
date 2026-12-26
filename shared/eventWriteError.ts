@@ -74,12 +74,14 @@ const REFUSAL_REASON_KEYS: Record<WriteRefusal, string> = {
  *  was written and may still stand. Typed by the generated union, as above. */
 const LEFTOVER_KEYS: Record<WriteLeftover, string> = {
   'created-may-stand': 'dialogs.event.writeError.createdMayStand',
+  'meeting-may-stand': 'dialogs.event.writeError.meetingMayStand',
   'partly-saved': 'dialogs.event.writeError.partlySaved',
 };
 
 /** The same leftovers as a reason alone. */
 const LEFTOVER_REASON_KEYS: Record<WriteLeftover, string> = {
   'created-may-stand': 'dialogs.event.writeError.reason.createdMayStand',
+  'meeting-may-stand': 'dialogs.event.writeError.reason.meetingMayStand',
   'partly-saved': 'dialogs.event.writeError.reason.partlySaved',
 };
 
@@ -327,7 +329,8 @@ export function readRefusal(
 /**
  * What a failed write may have left behind, whatever error carried it: a new
  * series that could neither be completed nor removed again (decisions 203,
- * 210), or a save that stands in part (277). It always travels as a network
+ * 210), an online meeting whose create answer was lost, or a save that stands
+ * in part (277). It always travels as a network
  * error, never as a refusal — a caller that read it as "nothing landed" would
  * undo the rest of a write whose new part stands.
  */
@@ -335,32 +338,34 @@ export function eventWriteLeftover(err: unknown): {
   leftover: WriteLeftover;
   key: string;
   /** Whether a series that may stand may stand in its invitees' calendars
-   *  (228); a save made in part never says so. */
+   *  (228); no other leftover says so. */
   invited: boolean;
   /** A step-wise run's reason, a machine word; `''` where it names none. */
   why: string;
   /** A save made in part: the step that failed (`cal_core::Error::partly_saved_step`). */
   step: string;
   /** A save made in part: why that step failed, as its own error object
-   *  (`Error::after_landed`); a busy provider's too ({@link reasonCause}). */
+   *  (`Error::after_landed`); a busy provider's too ({@link reasonCause}). A
+   *  meeting that may stand: why nobody knows (`Error::meeting_may_stand`). */
   cause: WriteError | null;
 } | null {
   const facts = writeErrorOf(err);
   const leftover = facts?.leftover;
   if (facts == null || leftover == null) return null;
   const partly = leftover === 'partly-saved';
+  const series = leftover === 'created-may-stand';
   return {
     leftover,
     key: LEFTOVER_KEYS[leftover],
-    invited: !partly && facts.invited === true,
+    invited: series && facts.invited === true,
     why: facts.why ?? '',
     step: partly ? (facts.step ?? '') : '',
-    cause: partly ? (facts.cause ?? null) : null,
+    cause: series ? null : (facts.cause ?? null),
   };
 }
 
 /**
- * The cause a save made in part is said with, in words: any but a busy
+ * The cause a leftover is said with, in words: any but a busy
  * provider, whose sentences say "try the rest later" themselves — and a save
  * whose cause is missing reads the same way, as the core's log text does.
  */
@@ -745,7 +750,7 @@ export function eventWriteFailureReason(err: unknown, t: Translate): string {
   }
   const leftover = eventWriteLeftover(err);
   const cause = leftover ? reasonCause(leftover) : null;
-  if (cause) {
+  if (cause && leftover?.leftover === 'partly-saved') {
     return t('dialogs.event.writeError.reason.partlySavedBecause', {
       reason: eventWriteFailureReason(cause, t),
     });
@@ -925,6 +930,20 @@ function partlySavedSentence(
     : t(leftover.key);
 }
 
+/** The sentence of a meeting whose create answer was lost: what is unknown, why,
+ *  and where to look before making another. */
+function meetingMayStandSentence(
+  leftover: NonNullable<ReturnType<typeof eventWriteLeftover>>,
+  t: Translate,
+): string {
+  const cause = reasonCause(leftover);
+  return cause
+    ? t('dialogs.event.writeError.meetingMayStandBecause', {
+        reason: eventWriteFailureReason(cause, t),
+      })
+    : t(leftover.key);
+}
+
 /** A leftover's sentence, and where the invitees may have heard of the write,
  *  that they may hold an invitation (228). */
 function leftoverSentence(
@@ -932,7 +951,11 @@ function leftoverSentence(
   t: Translate,
 ): string {
   const sentence =
-    leftover.leftover === 'partly-saved' ? partlySavedSentence(leftover, t) : t(leftover.key);
+    leftover.leftover === 'partly-saved'
+      ? partlySavedSentence(leftover, t)
+      : leftover.leftover === 'meeting-may-stand'
+        ? meetingMayStandSentence(leftover, t)
+        : t(leftover.key);
   return leftover.invited
     ? `${sentence} ${t('dialogs.event.writeError.invitationsMayHaveGone')}`
     : sentence;

@@ -98,10 +98,10 @@ object (since ABI 6):
 
   Where the two disagree, the class wins and the host says so in its log.
   `unreached` is a request that never left: no connection could be made.
-  It shares `network`'s status, and until a later stage decides what becomes
-  of a change never sent, the host reads it as a network error (the user
-  hears it may have landed). A request that could not be built is no
-  unreached one: it would fail again, so send `network`.
+  It shares `network`'s status, but the host knows from it that nothing was
+  changed, and a change that can wait is sent again later. A request that
+  could not be built is no unreached one: it would fail again, so send
+  `network`.
   `io` is a sync backend's local storage failing; a calendar, tasks or
   contacts plugin that sends it is read as an internal error.
 - **`detail`** is the text that goes with it, UTF-8, the words a user may
@@ -141,7 +141,13 @@ object (since ABI 6):
     while the wait runs. It never makes the failure a busy answer, and the
     host drops it without `wait_ms`. Left out, the wait holds only the kind
     of data of the call.
-  - **`leftover`**: what a failed write left behind (`created-may-stand`).
+  - **`leftover`**: what a failed write left behind (`created-may-stand`,
+    `partly-saved`). A third word, `meeting-may-stand`, is the host's own: a
+    failed `create_meeting` whose answer was lost becomes it, so a
+    videoconferencing plugin only has to tell the kinds apart. A request that
+    never left is `unreached`, one the provider turned down `forbidden` or
+    `invalid_input`; `network`, `protocol` and `internal` read as "the meeting
+    may stand".
   - **`why`** and **`invited`**: the reason of a series written step by step
     that was taken back (`refusal` `deletions-not-kept`) or may stand
     (`leftover` `created-may-stand`), and whether its invitees may have heard

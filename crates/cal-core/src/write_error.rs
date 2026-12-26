@@ -124,7 +124,7 @@ pub enum Landed {
     /// open to save again.
     Never,
     /// It may have: a lost or unreadable answer, an internal failure, a
-    /// series that may stand.
+    /// series or a meeting that may stand.
     Maybe,
     /// An earlier request of the save landed and a later one did not: the
     /// change stands in part ([`WriteLeftover::PartlySaved`]), never sent
@@ -210,8 +210,10 @@ pub struct WriteError {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub read_refusal: Option<ReadRefusal>,
     /// What a write left behind that it could not take back: a series that
-    /// may stand ([`WriteLeftover::CreatedMayStand`]), or a save that stands
-    /// in part ([`WriteLeftover::PartlySaved`]) with its `step` and `cause`.
+    /// may stand ([`WriteLeftover::CreatedMayStand`]), an online meeting that
+    /// may ([`WriteLeftover::MeetingMayStand`]) with its `cause`, or a save
+    /// that stands in part ([`WriteLeftover::PartlySaved`]) with its `step`
+    /// and `cause`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub leftover: Option<WriteLeftover>,
     /// The request of a save that stands in part which did not land, one
@@ -219,8 +221,9 @@ pub struct WriteError {
     /// or one for the log. Only with [`WriteLeftover::PartlySaved`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step: Option<String>,
-    /// Why that request did not land, as its own error object. Only with
-    /// [`WriteLeftover::PartlySaved`]; a busy provider's answer comes without
+    /// Why that request did not land, or why nobody knows whether it did, as
+    /// its own error object. Only with [`WriteLeftover::PartlySaved`] and
+    /// [`WriteLeftover::MeetingMayStand`]; a busy provider's answer comes without
     /// its wait, as nothing waits once part of a change stands (stage 1b-1a).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cause: Option<Box<WriteError>>,
@@ -398,11 +401,12 @@ impl WriteError {
             self.why = None;
             self.invited = false;
         }
-        if self.leftover == Some(WriteLeftover::PartlySaved) {
+        if self.leftover.is_some_and(WriteLeftover::has_cause) {
             self.detail.clear();
             // A step is one word, as the log text writes it.
             self.step = self
                 .step
+                .filter(|_| self.leftover == Some(WriteLeftover::PartlySaved))
                 .and_then(|step| step.split_whitespace().next().map(str::to_owned));
             self.cause = self
                 .cause
@@ -432,20 +436,22 @@ impl WriteError {
     pub fn landed(&self) -> Landed {
         match self.leftover {
             Some(WriteLeftover::PartlySaved) => Landed::Partly,
-            Some(WriteLeftover::CreatedMayStand) => Landed::Maybe,
+            Some(WriteLeftover::CreatedMayStand | WriteLeftover::MeetingMayStand) => Landed::Maybe,
             None if self.refusal.is_some() || self.busy.is_some() => Landed::Never,
             None => self.class.landed(),
         }
     }
 
-    /// The words behind a save that stands in part: its step, then, for any
-    /// cause but a busy provider, the cause's code and its log text
-    /// (`assignees auth: token refused`), the code alone where it has none.
-    fn partly_words(&self) -> String {
+    /// The words behind a leftover with a cause: its step where it has one,
+    /// then, for any cause but a busy provider, the cause's code and its log
+    /// text (`assignees auth: token refused`), the code alone where it has
+    /// none.
+    fn cause_words(&self) -> String {
         let step = self.step.as_deref().unwrap_or_default();
         match self.cause.as_deref() {
             Some(cause) if cause.refusal != Some(WriteRefusal::ProviderBusy) => {
-                marked(&format!("{step} {}", cause.class.code()), &cause.text())
+                let to = format!("{step} {}", cause.class.code());
+                marked(to.trim_start(), &cause.text())
             }
             _ => step.to_owned(),
         }
@@ -493,7 +499,9 @@ impl WriteError {
         if let Some(leftover) = self.leftover {
             return match leftover {
                 WriteLeftover::CreatedMayStand => marked(leftover.token(), &step_words()),
-                WriteLeftover::PartlySaved => marked(leftover.token(), self.partly_words().trim()),
+                WriteLeftover::PartlySaved | WriteLeftover::MeetingMayStand => {
+                    marked(leftover.token(), &self.cause_words())
+                }
             };
         }
         match self.refusal {
@@ -1154,6 +1162,45 @@ mod tests {
         // Normalizing twice changes nothing more.
         assert_eq!(forced.clone().normalized(), forced);
         assert_eq!(stands.clone().normalized(), stands);
+    }
+
+    /// A meeting whose create answer was lost says why, and nothing of a save in part.
+    #[test]
+    fn a_meeting_that_may_stand_keeps_its_cause() {
+        let lost = crate::Error::Network("reset".into()).meeting_may_stand();
+        assert_eq!(
+            (lost.code(), lost.message(), lost.landed()),
+            (
+                "network",
+                "meeting-may-stand: network: reset",
+                Landed::Maybe
+            )
+        );
+        let facts = lost.to_write_error();
+        assert_eq!(facts.leftover, Some(WriteLeftover::MeetingMayStand));
+        assert_eq!(facts.step, None);
+        let odd = WriteError {
+            step: Some("status".into()),
+            why: Some("time".into()),
+            invited: true,
+            ..facts.clone()
+        };
+        assert_eq!(odd.normalized(), facts);
+        assert!(!lost.status_landed());
+        // What already says something stands stays as it is.
+        let partly = || crate::Error::Network("x".into()).after_landed("members");
+        assert_eq!(
+            partly().meeting_may_stand().to_write_error(),
+            partly().to_write_error()
+        );
+        assert_eq!(
+            crate::Error::Network("x".into())
+                .meeting_may_stand()
+                .after_landed("members")
+                .to_write_error()
+                .leftover,
+            Some(WriteLeftover::MeetingMayStand)
+        );
     }
 
     /// A save that stands in part, as a plugin may send it, holds together

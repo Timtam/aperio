@@ -47,7 +47,11 @@ const LATER = {
 } as unknown as CalendarEvent;
 
 const { invokeMock, stored } = vi.hoisted(() => {
-  const stored: { event: object; linked: object } = { event: {}, linked: {} };
+  const stored: { event: object; linked: object; held: null | Promise<void> } = {
+    event: {},
+    linked: {},
+    held: null,
+  };
   const invokeMock = vi.fn((command: string, payload?: unknown): Promise<unknown> => {
     if (command === 'list_accounts') {
       return Promise.resolve([
@@ -59,7 +63,8 @@ const { invokeMock, stored } = vi.hoisted(() => {
     }
     if (command === 'attach_meeting') {
       const event = { ...stored.event, ...stored.linked };
-      return Promise.resolve({ event, meeting: { id: 'm-1', join_url: 'https://x' } });
+      const made = { event, meeting: { id: 'm-1', join_url: 'https://x' } };
+      return (stored.held ?? Promise.resolve()).then(() => made);
     }
     if (command === 'update_event') return Promise.resolve((payload as { event: unknown }).event);
     if (command === 'split_series') return Promise.resolve(splitDone(payload, 'ev-2'));
@@ -107,6 +112,7 @@ vi.mock('../state/useTitleSuggestions', async () => {
 const calls = (command: string) => invokeMock.mock.calls.filter((call) => call[0] === command);
 
 afterEach(() => {
+  stored.held = null;
   invokeMock.mockClear();
 });
 
@@ -136,6 +142,28 @@ it('says that a save after "Meeting erzeugen" was made from the texts with the l
   fireEvent.change(place, { target: { value: '' } });
   const { event, before } = await saved();
   expect(event.location).toBeNull();
+  expect(before).toEqual({ ...EVENT, ...TEXTS });
+});
+
+it('keeps what was typed while the meeting was being made', async () => {
+  let answer = () => {};
+  stored.held = new Promise((resolve) => (answer = resolve));
+  Object.assign(stored, { event: EVENT, linked: TEXTS });
+  render(<EventDialog isOpen onClose={() => {}} event={EVENT} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Meeting erzeugen' }));
+  const place = screen.getByLabelText<HTMLInputElement>('Ort');
+  const text = screen.getByLabelText<HTMLTextAreaElement>('Beschreibung');
+  fireEvent.change(place, { target: { value: 'Raum 4' } });
+  text.focus();
+  fireEvent.change(text, { target: { value: 'Agenda\nZweiter Punkt' } });
+  text.setSelectionRange(10, 14);
+  answer();
+  await waitFor(() => expect(text.value).toBe(`Agenda\nZweiter Punkt\n\n${LINK}`));
+  // The next letter goes where the person was typing, not behind the link.
+  expect([text.selectionStart, text.selectionEnd]).toEqual([10, 14]);
+  expect(place.value).toBe('Raum 4');
+  const { event, before } = await saved();
+  expect(event).toMatchObject({ location: 'Raum 4', description: text.value });
   expect(before).toEqual({ ...EVENT, ...TEXTS });
 });
 

@@ -59,8 +59,10 @@ zone?: string | null,
 read_refusal?: ReadRefusal | null, 
 /**
  * What a write left behind that it could not take back: a series that
- * may stand ([`WriteLeftover::CreatedMayStand`]), or a save that stands
- * in part ([`WriteLeftover::PartlySaved`]) with its `step` and `cause`.
+ * may stand ([`WriteLeftover::CreatedMayStand`]), an online meeting that
+ * may ([`WriteLeftover::MeetingMayStand`]) with its `cause`, or a save
+ * that stands in part ([`WriteLeftover::PartlySaved`]) with its `step`
+ * and `cause`.
  */
 leftover?: WriteLeftover | null, 
 /**
@@ -70,8 +72,9 @@ leftover?: WriteLeftover | null,
  */
 step?: string | null, 
 /**
- * Why that request did not land, as its own error object. Only with
- * [`WriteLeftover::PartlySaved`]; a busy provider's answer comes without
+ * Why that request did not land, or why nobody knows whether it did, as
+ * its own error object. Only with [`WriteLeftover::PartlySaved`] and
+ * [`WriteLeftover::MeetingMayStand`]; a busy provider's answer comes without
  * its wait, as nothing waits once part of a change stands (stage 1b-1a).
  */
 cause?: WriteError | null, 

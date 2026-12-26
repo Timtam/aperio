@@ -517,8 +517,11 @@ starts with a token or names a wait; text built from pieces it cannot see.
   and is sent again: say it only where the provider carried nothing out, and
   after an earlier request of the same save through `Error::after_landed` like
   any other failure. A request that could not be built never left either, but
-  would fail the same way again: a plain network error. Exchange, Google and Microsoft 365 tell the
-  two apart (`Unreached`, `NotBuilt`); a step run reads both as nothing sent.
+  would fail the same way again: a plain network error. Exchange, Google and
+  Microsoft 365 tell the two apart (`Unreached`, `NotBuilt`); a step run reads
+  both as nothing sent. A meeting provider says unreached for a new meeting
+  whose request never left; any other lost answer makes the host say that the
+  meeting may exist and where to look (`Error::meeting_may_stand`).
   Google and Microsoft 365 also say unreached for a write they answered 401,
   when the sign-in could not be renewed for any reason but a refusal or a
   throttled token endpoint (`not_renewed`), or when the retry could not

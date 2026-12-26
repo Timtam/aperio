@@ -456,6 +456,19 @@ impl Error {
     /// shells. An adapter wraps the later request's error with it before any
     /// refusal mapping.
     pub fn after_landed(self, step: &str) -> Self {
+        self.leaving(crate::WriteLeftover::PartlySaved, Some(step))
+    }
+
+    /// What the lost answer to a request for an online meeting becomes: it may
+    /// stand at its provider ([`crate::WriteLeftover::MeetingMayStand`]), and
+    /// this error is why nobody knows.
+    pub fn meeting_may_stand(self) -> Self {
+        self.leaving(crate::WriteLeftover::MeetingMayStand, None)
+    }
+
+    /// `leftover` with this error as its cause. What already says something
+    /// stands stays as it is, as a network error.
+    fn leaving(self, leftover: crate::WriteLeftover, step: Option<&str>) -> Self {
         if let Some(facts) = self.facts().filter(|facts| facts.leftover.is_some()) {
             return Self::from(crate::WriteError {
                 class: crate::ErrorClass::Network,
@@ -463,8 +476,8 @@ impl Error {
             });
         }
         Self::from(crate::WriteError {
-            leftover: Some(crate::WriteLeftover::PartlySaved),
-            step: Some(step.to_owned()),
+            leftover: Some(leftover),
+            step: step.map(str::to_owned),
             cause: Some(Box::new(self.to_write_error())),
             ..crate::WriteError::new(crate::ErrorClass::Network, "")
         })

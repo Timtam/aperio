@@ -42,6 +42,6 @@ pub fn adopt_meeting(app: AppHandle, request: AdoptMeetingRequest) -> CommandRes
 }
 
 #[tauri::command]
-pub async fn detach_meeting(app: AppHandle, request: MeetingEvent) -> CommandResult<Option<Event>> {
+pub async fn detach_meeting(app: AppHandle, request: MeetingEvent) -> CommandResult<Vec<Event>> {
     Ok(meetings(&app).detach(request).await?)
 }

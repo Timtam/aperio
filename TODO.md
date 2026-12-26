@@ -375,7 +375,11 @@ Siehe DESIGN §4.2.
         am 2026-12-25 alles entschieden (DESIGN §10, S1 bis S4, S9, S10).
       - [~] Stufe 9: Schrittläufe der Plugins, gebaut bis 9-5.
       - [~] Stufe 10: Meetings (S5 bis S8) und Markierungen. Gebaut: Erzeugen,
-        Entfernen, Übernehmen und Nachsehen liegen im Kern (10-1).
+        Entfernen, Übernehmen und Nachsehen liegen im Kern (10-1); getippte
+        Texte bleiben, eine verlorene Antwort wird gesagt, und der Link eines
+        entfernten Meetings wartet (10-2). Zu messen: ob Webex
+        `integrationTags` annimmt und danach suchen lässt; dann fände Aperio
+        ein verlorenes Meeting selbst wieder.
       - [ ] Kleinere Punkte aus Tonis Antworten vom 2026-12-25 (DESIGN §10):
         Unteraufgaben gehen in einen anderen Abschnitt mit (S11), Termine am
         Handy duplizieren (S13), Rückfrage beim Verwerfen einer halb

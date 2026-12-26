@@ -11,13 +11,14 @@
 //! ```
 //!
 //! Each is a fact of its error ([`crate::WriteError`]'s `leftover`): a series
-//! that may stand ([`crate::Error::created_may_stand`]), and a save that
+//! that may stand ([`crate::Error::created_may_stand`]), a save that
 //! stands in part ([`crate::Error::after_landed`]) with the step that did not
-//! land and why. The core writes the token, and reads only the facts. Both
-//! are network errors, the one kind that says "this may have landed". Never
-//! as a refusing
-//! error: a surface that reads a write as never landed undoes the rest of it —
-//! a split deletes its new part —, and that is wrong where the new part stands.
+//! land and why, and an online meeting that may stand
+//! ([`crate::Error::meeting_may_stand`]) and why that is unknown. The core
+//! writes the token, and reads only the facts. All are network errors, the one
+//! kind that says "this may have landed". Never as a refusing error: a surface
+//! that reads a write as never landed undoes the rest of it — a split deletes
+//! its new part —, and that is wrong where the new part stands.
 
 use serde::{Deserialize, Serialize};
 
@@ -47,18 +48,34 @@ pub enum WriteLeftover {
     /// [`crate::Error::status_landed`] reads as a status that did not land;
     /// any other step means the status went out with the fields.
     PartlySaved,
+    /// An online meeting was asked for, and nobody knows whether it was made:
+    /// the answer was lost. Aperio cannot look for it, so the surfaces say to
+    /// look at its provider before asking for another. It carries why, as
+    /// `cause`, and its text says it (`meeting-may-stand: network: …`).
+    MeetingMayStand,
 }
 
 impl WriteLeftover {
     /// Every leftover, once.
-    pub const ALL: [Self; 2] = [Self::CreatedMayStand, Self::PartlySaved];
+    pub const ALL: [Self; 3] = [
+        Self::CreatedMayStand,
+        Self::PartlySaved,
+        Self::MeetingMayStand,
+    ];
 
     /// The token that starts the message.
     pub const fn token(self) -> &'static str {
         match self {
             Self::CreatedMayStand => "created-may-stand",
             Self::PartlySaved => "partly-saved",
+            Self::MeetingMayStand => "meeting-may-stand",
         }
+    }
+
+    /// Whether the error behind it is one of its facts
+    /// ([`crate::WriteError`]'s `cause`).
+    pub(crate) const fn has_cause(self) -> bool {
+        matches!(self, Self::PartlySaved | Self::MeetingMayStand)
     }
 }
 
@@ -76,13 +93,18 @@ mod tests {
         }
         assert_eq!(WriteLeftover::PartlySaved.token(), "partly-saved");
         assert_eq!(WriteLeftover::CreatedMayStand.token(), "created-may-stand");
+        assert_eq!(WriteLeftover::MeetingMayStand.token(), "meeting-may-stand");
     }
 
     /// A text that merely spells a leftover says none: the core reads the
     /// fact only.
     #[test]
     fn a_spelled_leftover_is_no_leftover() {
-        for text in ["partly-saved: members", "created-may-stand: time"] {
+        for text in [
+            "partly-saved: members",
+            "created-may-stand: time",
+            "meeting-may-stand: network",
+        ] {
             for err in [
                 crate::Error::Network(text.into()),
                 crate::Error::Forbidden(text.into()),

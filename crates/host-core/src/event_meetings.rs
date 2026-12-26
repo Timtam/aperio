@@ -95,7 +95,11 @@ impl EventMeetings<'_> {
     /// meeting is taken down again. Where nobody knows what became of the save, or where
     /// the meeting cannot be taken down, it stays the event's own: it can still be
     /// removed, and the error says that part of this stands.
+    ///
+    /// One at a time: an editor opened anew while a meeting is being made for its event
+    /// would make a second one.
     pub async fn attach(&self, request: AttachMeetingRequest) -> cal_core::Result<AttachedMeeting> {
+        let _alone = self.writes.operations.meetings.lock().await;
         let vc = self.account(&request.account_id)?;
         let MeetingEvent {
             event_id,
@@ -123,7 +127,13 @@ impl EventMeetings<'_> {
             attendees: guests.clone(),
             notify_attendees: notify,
         });
-        let meeting = made.await.map_err(vc_core::VcError::into_core)?;
+        // A room is only looked up, so nothing can be left of it.
+        let meeting = made.await.map_err(|err| match err.into_core() {
+            err if err.landed() == Landed::Maybe && !request.use_personal_room => {
+                err.meeting_may_stand()
+            }
+            err => err,
+        })?;
         // Whoever was told of the meeting is told that it is off.
         let removal = || MeetingRemoval::new(meeting.id.clone(), notify);
 
@@ -150,7 +160,9 @@ impl EventMeetings<'_> {
             send_invitations: calendar_tells,
             ..with_link(event.clone(), &meeting.join_url, &meeting_block(&lines))
         };
-        let err = match self.save(linked).await {
+        // The link never waits: guests are not to be told later of a meeting that may be
+        // gone by then.
+        let err = match self.save(linked, event.clone(), false).await {
             Ok(event) => return Ok(AttachedMeeting { event, meeting }),
             Err(err) => err,
         };
@@ -168,7 +180,10 @@ impl EventMeetings<'_> {
     /// One of the event's own, or of a copy of it, is asked for by its id. Any other is
     /// looked up by its link, the only thing about a meeting that reaches a calendar:
     /// every account is asked in turn, and the first that knows it answers.
+    ///
+    /// A meeting that is just being made or removed is waited for.
     pub async fn inspect(&self, at: MeetingEvent) -> cal_core::Result<EventMeetingInspection> {
+        drop(self.writes.operations.meetings.lock().await);
         let binding = self.binding(&at)?;
         if let Some(own) = &binding {
             if let Some(vc) = self.reads.registry.vc_adapter(&own.account_id) {
@@ -215,14 +230,16 @@ impl EventMeetings<'_> {
     }
 
     /// Remove the event's own meeting, or that of a copy of it, and take its link out of
-    /// every copy. Answers the event without the link, or none where it has no meeting of
-    /// its own: another's link stays, and joining goes on working.
+    /// every copy. Answers the event without the link, then the copies as they were
+    /// saved; nothing where it has no meeting of its own: another's link stays, and
+    /// joining goes on working.
     ///
     /// The meeting goes first. Where that fails nothing is changed, and it stays the
     /// event's own.
-    pub async fn detach(&self, at: MeetingEvent) -> cal_core::Result<Option<Event>> {
+    pub async fn detach(&self, at: MeetingEvent) -> cal_core::Result<Vec<Event>> {
+        let _alone = self.writes.operations.meetings.lock().await;
         let Some(own) = self.binding(&at)? else {
-            return Ok(None);
+            return Ok(Vec::new());
         };
         let vc = self.account(&own.account_id)?;
         let link = own.join_url.as_str();
@@ -244,14 +261,14 @@ impl EventMeetings<'_> {
             // Nothing to save: it has no link, or loses it by its calendar's own doing.
             None => self.reads.event(&at.event_id, Some(&at.calendar_id)),
         };
+        let mut rows = vec![stands.and_then(|event| Ok(unlinked(event.ok_or_else(gone)?, link)))];
         // Every copy is cleared, also where another could not be.
-        let mut cleared = Ok(());
         for copy in copies {
-            cleared = cleared.and(self.without_link(copy, link).await.map(drop));
+            let saved = self.without_link(copy, link).await;
+            rows.extend(saved.transpose());
         }
-        let stands = stands.and_then(|event| cleared.and(event.ok_or_else(gone)));
-        let stands = stands.map(|event| Some(unlinked(event, link)));
-        stands.map_err(|err| err.after_landed("event"))
+        let rows: cal_core::Result<_> = rows.into_iter().collect();
+        rows.map_err(|err| err.after_landed("event"))
     }
 
     /// The events to take the link out of: `opened`, the one the meeting was made for, the
@@ -321,7 +338,8 @@ impl EventMeetings<'_> {
     }
 
     /// The event with the link taken out of it, saved only where it still carries it. It is
-    /// read again: the meeting's provider may have taken its time. None where it is gone.
+    /// read again: the meeting's provider may have taken its time. The meeting is gone, so
+    /// the link goes when it can. None where the event is gone.
     async fn without_link(&self, event: &Event, link: &str) -> cal_core::Result<Option<Event>> {
         let Some(event) = self.reads.event(&event.id, Some(&event.calendar_id))? else {
             return Ok(None);
@@ -331,9 +349,9 @@ impl EventMeetings<'_> {
         }
         let cleared = Event {
             send_invitations: self.mails(&event),
-            ..unlinked(event, link)
+            ..unlinked(event.clone(), link)
         };
-        match self.save(cleared).await {
+        match self.save(cleared, event, true).await {
             Err(err) if err.class() == ErrorClass::NotFound => Ok(None),
             saved => saved.map(Some),
         }
@@ -374,14 +392,14 @@ impl EventMeetings<'_> {
         found.map_err(unread)
     }
 
-    /// Save the event where it lies. It never waits: the meeting stands, or is gone, now.
-    async fn save(&self, event: Event) -> cal_core::Result<Event> {
+    /// Save what became of the event as it was read, where it lies.
+    async fn save(&self, event: Event, before: Event, may_wait: bool) -> cal_core::Result<Event> {
         let save = EventSave {
             event,
             previous_calendar_id: None,
-            before: None,
+            before: Some(before),
             changed_occurrences: Vec::new(),
-            may_wait: false,
+            may_wait,
         };
         update_event(&self.writes, save).await
     }

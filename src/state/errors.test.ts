@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   errorMessage,
+  eventWriteFailureReason,
   failureOfWrites,
   meetingFailureSentence,
   readErrorMessage,
@@ -162,6 +163,25 @@ describe('meetingFailureSentence', () => {
         'Die Änderung ist nur zum Teil gespeichert, weil der Anbieter gerade ausgelastet ist. Prüfe sie und versuche den Rest später noch einmal.',
       );
     }
+  });
+
+  it('says a meeting whose create answer was lost, why, and where to look', () => {
+    const lost = { class: 'network', detail: 'connection reset' } as WriteError;
+    for (const err of coreCarriers(Facts.meetingMayStand(lost))) {
+      expect(meetingFailureSentence(err, t)).toBe(
+        'Bitte sieh beim Anbieter nach, bevor du noch ein Meeting erzeugst: Ob dieses ' +
+          'angelegt wurde, ist unklar, denn die Verbindung zum Anbieter ist gescheitert ' +
+          '(connection reset).',
+      );
+      expect(eventWriteFailureReason(err, t)).toBe(
+        'ob das Meeting beim Anbieter angelegt wurde, ist unklar',
+      );
+    }
+    const { cause: _, ...bare } = Facts.meetingMayStand(lost);
+    expect(meetingFailureSentence(coreError(bare as WriteError), t)).toBe(
+      'Ob das Meeting beim Anbieter angelegt wurde, ist unklar. Bitte sieh dort nach, bevor ' +
+        'du noch eines erzeugst.',
+    );
   });
 
   it("keeps the provider's explanation of what it cannot do", () => {
