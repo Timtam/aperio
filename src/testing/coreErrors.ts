@@ -101,6 +101,12 @@ export const Facts = {
     return { class: 'network', leftover: 'partly-saved', step, cause: kept };
   },
 
+  /** An online meeting whose create answer was lost, for `cause`
+   *  (`Error::meeting_may_stand`). */
+  meetingMayStand(cause: WriteError): WriteError {
+    return { class: 'network', leftover: 'meeting-may-stand', cause };
+  },
+
   /** A new series whose deletions could not all be kept, taken back
    *  (`Error::deletions_not_kept`). */
   deletionsNotKept(why: string, more: StepWise = {}): WriteError {

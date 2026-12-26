@@ -247,6 +247,7 @@ import {
   type LinkedTexts,
   occurrenceWrite,
   openedWithLink,
+  placeWithLink,
   planCarry,
   groupHolding,
   pendingEditorNote,
@@ -259,6 +260,7 @@ import {
   carryTargetKey,
   seriesZoneChanged,
   tailZoneMove,
+  textWithLink,
   zoneMoveOf,
   carryZonesNamed,
   zoneOffer,
@@ -302,6 +304,7 @@ import { useSoundPref } from '../state/useSoundPref';
 import { withWaiting } from '../state/waitingWords';
 import { useTheme, useThemedStyles, type ThemeColors } from '../theme';
 import { showSaid } from '../a11y/said';
+import { useKeptCaret } from '../a11y/useKeptCaret';
 import {
   afterEndLines,
   bothOnClocks,
@@ -1030,6 +1033,7 @@ export default function EventEditorModal({
     }
   }, [editing, prefillFrom, loading, targetPinned, applyEventPrefill]);
   const [description, setDescription] = useState('');
+  const descriptionCaret = useKeptCaret(description, setDescription);
 
   const { signatures } = useSignatures();
   const autoSignature = useRef<string | null>(null);
@@ -4551,8 +4555,10 @@ export default function EventEditorModal({
           <Text style={styles.label} aria-hidden>{t('dialogs.event.fields.description')}</Text>
           <TextInput
             style={[styles.input, styles.multiline]}
+            ref={descriptionCaret.field}
             value={description}
             onChangeText={setDescription}
+            onSelectionChange={descriptionCaret.onSelectionChange}
             accessibilityLabel={t('dialogs.event.fields.description')}
             multiline
           />
@@ -4579,9 +4585,12 @@ export default function EventEditorModal({
         <MeetingControls
           event={original}
           onEventChanged={(saved) => {
+            const before = linkedRef.current ?? original;
             linkedRef.current = saved;
-            setLocation(saved.location ?? '');
-            setDescription(saved.description ?? '');
+            setLocation((typed) => placeWithLink(typed, before?.location ?? null, saved.location));
+            descriptionCaret.change((typed) =>
+              textWithLink(typed, before?.description ?? null, saved.description),
+            );
           }}
         />
       )}

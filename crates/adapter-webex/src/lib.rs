@@ -226,10 +226,12 @@ impl WebexAdapter {
 #[async_trait]
 impl VcAdapter for WebexAdapter {
     async fn create_meeting(&self, spec: NewMeeting) -> VcResult<Meeting> {
+        // Neither the room nor the site makes anything: where it cannot be had, there is
+        // no meeting to look for.
         if self.config.use_personal_room {
-            return self.personal_room().await;
+            return self.personal_room().await.map_err(api::never_sent);
         }
-        let site = self.site_url().await?;
+        let site = self.site_url().await.map_err(api::never_sent)?;
         let state = self.state().await?;
         meetings::create_meeting(
             state,

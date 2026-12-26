@@ -1037,14 +1037,15 @@ export const attachMeeting = async (request: {
 };
 
 /** Delete the meeting Aperio created for an event and take its link back out.
- *  `null` when the event had no meeting of ours. */
+ *  What was saved: the event first, then its copies. Nothing when the event had
+ *  no meeting of ours. */
 export const detachMeeting = async (request: {
   event_id: string;
   calendar_id: string;
-}): Promise<CalendarEvent | null> => {
-  const saved = await invoke<CalendarEvent | null>('detach_meeting', { request });
+}): Promise<CalendarEvent[]> => {
+  const saved = await invoke<CalendarEvent[]>('detach_meeting', { request });
   // Taking the link out is a save too; see `attachMeeting`.
-  noteSavedEvent({ id: request.event_id, calendar_id: request.calendar_id }, saved);
+  noteSavedEvent({ id: request.event_id, calendar_id: request.calendar_id }, saved[0]);
   return saved;
 };
 

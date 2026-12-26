@@ -6745,8 +6745,8 @@ impl Host {
         to_json(&made.map_err(map_store_err)?)
     }
 
-    /// Remove an event's own meeting and take its link out. Returns the event
-    /// as JSON, or `null` where it has no meeting of its own.
+    /// Remove an event's own meeting and take its link out. Returns the event and
+    /// its copies as saved, a JSON array, empty where it has no meeting of its own.
     pub fn detach_meeting_json(&self, request_json: String) -> Result<String, StoreError> {
         let request = from_json("detach meeting", &request_json)?;
         let left = self.runtime.block_on(self.meetings().detach(request));

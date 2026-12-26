@@ -69,24 +69,6 @@ export function openedCopy<E extends RecurringEventLike>(row: E): E {
   return row.was == null ? series : { ...series, was: row.was.slice(0, row.was.length - slot) };
 }
 
-/** The texts of an event a meeting's link was put into, or taken out of. */
-export interface LinkedTexts {
-  location: string | null;
-  description: string | null;
-}
-
-/**
- * `opened`, the copy an open editor's save is made from, where a meeting's link was
- * written into that very event since, by a save of its own: `linked` are its texts from
- * then on, which the editor's fields show too. Measured from the texts before it, the
- * link would pass for another device's change, and one the user takes out for a field
- * left alone.
- */
-export function openedWithLink<E extends LinkedTexts>(opened: E, linked: LinkedTexts | null): E {
-  if (!linked) return opened;
-  return { ...opened, location: linked.location, description: linked.description };
-}
-
 /**
  * Which of the three a surface is about to do.
  *

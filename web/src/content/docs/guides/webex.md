@@ -140,6 +140,15 @@ If the event cannot be saved with its new link, Aperio deletes the meeting
 again at once. Should that fail too, it says that the change is only partly
 saved and offers you **Remove the meeting**.
 
+What you write in the editor while Webex is still answering stays. If the
+connection breaks before Webex has answered, Aperio cannot know whether the
+meeting was created. It tells you so; look in Webex before you create another
+one.
+
+If the calendar cannot be reached while you remove a meeting, Aperio still
+deletes the meeting at Webex at once. The link leaves the event as soon as the
+calendar answers again; until then this stands under **Pending changes**.
+
 You will see the remove button only for meetings **Aperio created** or you
 [took over](#things-worth-knowing). An event carrying a colleague's
 Webex link gets a Join button and nothing else — that meeting is not yours to

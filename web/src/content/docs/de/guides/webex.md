@@ -146,6 +146,16 @@ Lässt sich der Termin mit dem neuen Link nicht speichern, löscht Aperio das
 Meeting gleich wieder. Gelingt auch das nicht, sagt Aperio, dass die Änderung
 nur zum Teil gespeichert ist, und bietet dir **Meeting entfernen** an.
 
+Was du im Editor schreibst, während Webex noch antwortet, bleibt stehen. Bricht
+die Verbindung ab, bevor Webex geantwortet hat, weiß Aperio nicht, ob das
+Meeting angelegt wurde. Aperio sagt dir das dann; sieh in Webex nach, bevor du
+noch eines erzeugst.
+
+Ist der Kalender beim Entfernen gerade nicht zu erreichen, löscht Aperio das
+Meeting bei Webex trotzdem gleich. Der Link verschwindet aus dem Termin, sobald
+der Kalender wieder antwortet; bis dahin steht das unter
+**Ausstehende Änderungen**.
+
 Den Entfernen-Knopf siehst du nur bei Meetings, die **Aperio angelegt hat** oder
 die du [übernommen hast](#was-du-wissen-solltest). Ein Termin mit
 dem Webex-Link eines Kollegen bekommt einen Beitreten-Knopf und sonst nichts —

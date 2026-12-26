@@ -34,9 +34,10 @@ describe('meeting saves report a new id', () => {
   });
 
   it('reports the id the detach came back with, and nothing without a row', async () => {
-    invokeMock.mockResolvedValueOnce({ id: 'S:A|ck3', calendar_id: 'work' });
+    const copy = { id: 'copy', calendar_id: 'home' };
+    invokeMock.mockResolvedValueOnce([{ id: 'S:A|ck3', calendar_id: 'work' }, copy]);
     await detachMeeting({ event_id: 'S:A|ck2', calendar_id: 'work' });
-    invokeMock.mockResolvedValueOnce(null);
+    invokeMock.mockResolvedValueOnce([]);
     await detachMeeting({ event_id: 'S:A|ck3', calendar_id: 'work' });
     expect(heard).toEqual([
       { fromCalendar: 'work', from: 'S:A|ck2', toCalendar: 'work', to: 'S:A|ck3' },

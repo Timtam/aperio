@@ -45,6 +45,7 @@ import { useInvitationWay } from '../state/useInvitationWay';
 import { GuestAnswers } from './GuestAnswers';
 import { deleteEventByUser, skipOccurrenceByUser } from '../state/invitationSendOffers';
 import { FocusableNote } from '../a11y/FocusableNote';
+import { keepingCaret } from '../a11y/keepingCaret';
 import { DescriptionLinks } from './DescriptionLinks';
 import { SignatureButton } from './SignatureButton';
 import {
@@ -273,6 +274,7 @@ import {
   openedCopy,
   openedWithLink,
   ownRuleScope,
+  placeWithLink,
   planSeriesSplit,
   readSeriesRows,
   ruleFramesOf,
@@ -287,6 +289,7 @@ import {
   seriesZoneOf,
   tailSeriesFor,
   TailShiftRefusedError,
+  textWithLink,
   wireInstant,
   splitSaid,
 } from '@aperio/shared';
@@ -5238,9 +5241,19 @@ export function EventDialog({
           <MeetingControls
             event={event ? openedCopy(event) : null}
             onEventChanged={(saved) => {
+              const before = linkedRef.current ?? event;
               linkedRef.current = saved;
-              update('location', saved.location ?? '');
-              update('description', saved.description ?? '');
+              keepingCaret(() =>
+                setForm((form) => ({
+                  ...form,
+                  location: placeWithLink(form.location, before?.location ?? null, saved.location),
+                  description: textWithLink(
+                    form.description,
+                    before?.description ?? null,
+                    saved.description,
+                  ),
+                })),
+              );
             }}
           />
         )}

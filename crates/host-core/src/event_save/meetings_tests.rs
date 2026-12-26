@@ -16,11 +16,13 @@ use crate::write_fixture::NoViews;
 
 const LINK: &str = "https://acme.webex.com/acme/j.php?MTID=m9";
 
-/// A meeting provider that says what it was asked. It takes no meeting down where `keeps`
-/// names the error it answers with. `meanwhile` happens while it takes one down.
+/// A meeting provider that says what it was asked. It makes no meeting where `makes` names
+/// the error it answers with, and takes none down where `keeps` does. `meanwhile` happens
+/// while it takes one down.
 #[derive(Default)]
 struct Rooms {
     asked: Mutex<Vec<String>>,
+    makes: Option<fn(String) -> VcError>,
     keeps: Option<fn(String) -> VcError>,
     meanwhile: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
@@ -53,7 +55,11 @@ impl VcAdapter for Rooms {
     async fn create_meeting(&self, new: NewMeeting) -> VcResult<Meeting> {
         let (guests, tell) = (new.attendees.join(" "), telling(new.notify_attendees));
         self.ask(format!("make {} [{guests}]{tell}", new.title));
-        Ok(meeting())
+        tokio::task::yield_now().await;
+        match self.makes {
+            Some(error) => Err(error("no".into())),
+            None => Ok(meeting()),
+        }
     }
     async fn get_meeting(&self, id: &MeetingId) -> VcResult<Option<Meeting>> {
         self.ask(format!("read {id}"));
@@ -124,8 +130,10 @@ impl Office {
         Ok(self.meetings().attach(request).await?.event)
     }
 
+    /// The event the meeting was removed from.
     async fn detach(&self, id: &str, calendar: &str) -> cal_core::Result<Option<Event>> {
-        self.meetings().detach(at(id, calendar)).await
+        let rows = self.meetings().detach(at(id, calendar)).await?;
+        Ok(rows.into_iter().next())
     }
 
     fn own(&self) -> Vec<EventMeeting> {
@@ -306,6 +314,69 @@ async fn a_meeting_whose_event_was_not_saved_is_never_out_of_reach() {
     }
 }
 
+/// No answer came to the request for a meeting: it may stand at its provider, and the error
+/// says so. One that was turned away or never went out made none, and neither did looking
+/// up a room.
+#[tokio::test]
+async fn a_lost_answer_says_that_the_meeting_may_stand() {
+    let unreached: fn(String) -> VcError = |text| VcError::Provider(Error::unreached(text));
+    let cases: [(fn(String) -> VcError, bool, bool); 5] = [
+        (VcError::Network, false, true),
+        (VcError::Protocol, false, true),
+        (VcError::Network, true, false),
+        (VcError::Forbidden, false, false),
+        (unreached, false, false),
+    ];
+    for (makes, use_personal_room, may_stand) in cases {
+        let rooms = Rooms {
+            makes: Some(makes),
+            ..Rooms::default()
+        };
+        let office = Office::new(Provider::default(), rooms);
+        let request = AttachMeetingRequest {
+            at: at("ev-1", "cal-a"),
+            account_id: "webex".into(),
+            use_personal_room,
+            invitation_lang: None,
+        };
+        let err = office.meetings().attach(request).await.unwrap_err();
+        let said = err.to_write_error();
+        let stands = Some(WriteLeftover::MeetingMayStand);
+        assert_eq!(said.leftover == stands, may_stand, "{err:?}");
+        assert_eq!(said.cause.is_some(), may_stand, "{err:?}");
+        assert!(office.bound().is_empty());
+        assert!(office.provider.asked().is_empty());
+    }
+}
+
+/// The meeting is gone, and the calendar cannot be reached: its link goes from the event
+/// as soon as it can.
+#[tokio::test]
+async fn the_link_of_a_meeting_that_is_gone_waits_to_be_removed() {
+    let unreached = Provider {
+        unreached: &["update"],
+        ..Provider::default()
+    };
+    let office = Office::new(unreached, Rooms::default());
+    office.with_copies();
+    let left = office.meetings().detach(at("ev-1", "cal-a")).await.unwrap();
+    let ids: Vec<_> = left.iter().map(|event| event.id.as_str()).collect();
+    assert_eq!(ids, ["ev-1", "copy", "third"]);
+    for event in &left {
+        assert!(event.pending.is_some(), "{}", event.id);
+        assert_eq!(event.location, None, "{}", event.id);
+    }
+    assert_eq!(office.rooms.asked(), ["drop m-9, telling"]);
+    assert!(office.bound().is_empty());
+    let shown = |id: &str, calendar: &str| {
+        let event = office.meetings().reads.event(id, Some(calendar));
+        event.unwrap().unwrap().location
+    };
+    for (id, calendar) in [("ev-1", "cal-a"), ("copy", "cal-b"), ("third", "cal-b")] {
+        assert_eq!(shown(id, calendar), None, "{id}");
+    }
+}
+
 #[tokio::test]
 async fn an_event_gets_no_second_meeting() {
     let office = Office::new(Provider::default(), Rooms::default());
@@ -315,6 +386,22 @@ async fn an_event_gets_no_second_meeting() {
         assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
     }
     assert!(office.rooms.asked().is_empty());
+}
+
+/// An editor opened anew asks what its event has, and may be asked for a meeting again.
+#[tokio::test]
+async fn a_meeting_that_is_being_made_is_waited_for() {
+    let office = Office::new(Provider::default(), Rooms::default());
+    let meetings = office.meetings();
+    let (first, second, seen) = tokio::join!(
+        office.attach("ev-1", "cal-a"),
+        office.attach("ev-1", "cal-a"),
+        meetings.inspect(at("ev-1", "cal-a")),
+    );
+    assert!(first.is_ok(), "{first:?}");
+    assert!(matches!(second, Err(Error::InvalidInput(_))), "{second:?}");
+    assert!(seen.unwrap().binding.is_some());
+    assert_eq!(office.rooms.asked(), ["make Standup []", "read m-9"]);
 }
 
 /// A meeting that is gone, or can never go, does not keep its link in the event. Any other

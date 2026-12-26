@@ -1523,8 +1523,9 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     damit eine gespeicherte Kalenderliste ohne das Merkmal
     `invitations_reply_only` neu gelesen wird.
   - Das Gegenteil einer Ablehnung ist ein Rest (`cal_core::WriteLeftover`:
-    `created-may-stand:`, `partly-saved:`): Es wurde etwas geschrieben, das sich nicht
-    zurücknehmen ließ, und steht möglicherweise. Er reist immer als
+    `created-may-stand:`, `partly-saved:`, `meeting-may-stand:`): Es wurde etwas
+    geschrieben, das sich nicht zurücknehmen ließ, und steht möglicherweise. Er
+    reist immer als
     `network`, nie als ablehnender Code, und `writeNeverLanded` ist für ihn
     falsch, welcher Code ihn auch trägt: Ein Teilen nähme sonst seinen neuen
     Teil zurück, der steht. Die Oberflächen sagen ihn mit einem Hinweis, der
@@ -2497,7 +2498,8 @@ Ohne Rückfrage festgelegt:
   seitdem reist der ganze Fehler als sein Objekt, und der Kern liest die
   Art daraus. Ohne Ursache heißt wie seit 277: ausgelastet.
   Ein Fehler, der schon sagt, dass etwas steht (`created-may-stand`,
-  `partly-saved`), bleibt, wie er ist, auch wenn ihn ein anderer Code trug.
+  `partly-saved`, `meeting-may-stand`), bleibt, wie er ist, auch wenn ihn ein
+  anderer Code trug.
   Die Ursache ist der Fehler, wie er ist: Eine Ablehnung des
   Betriebssystems bleibt eine (`access-not-granted`); ein eigener Fehler
   einer Oberfläche ist eine Ursache seiner Art, einer ohne Code (oder mit

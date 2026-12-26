@@ -811,6 +811,9 @@ pub struct Operations {
     unsettled: Mutex<HashMap<(String, String), u64>>,
     /// What saves from here did to the turns of a task, by account and task.
     done: Mutex<HashMap<(String, String), Turns>>,
+    /// Held while the meeting of an event is made or removed
+    /// ([`crate::event_meetings`]).
+    pub(crate) meetings: tokio::sync::Mutex<()>,
 }
 
 /// Ids of changes that are noted down for as long as something goes on with them,
@@ -1190,6 +1193,7 @@ impl Operations {
             given_up: Mutex::default(),
             unsettled: Mutex::default(),
             done: Mutex::default(),
+            meetings: tokio::sync::Mutex::default(),
         }
     }
 
