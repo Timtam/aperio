@@ -14,6 +14,9 @@ use crate::meetings::EventMeeting;
 use crate::reads::ReadHost;
 use crate::write_fixture::NoViews;
 
+#[path = "meeting_deletion_tests.rs"]
+mod deletion;
+
 const LINK: &str = "https://acme.webex.com/acme/j.php?MTID=m9";
 
 /// A meeting provider that says what it was asked. It makes no meeting where `makes` names
@@ -94,6 +97,7 @@ impl Office {
     fn new(provider: Provider, rooms: Rooms) -> Self {
         let (store, provider) = served_by(provider);
         let rooms = Arc::new(rooms);
+        store.account_row("webex", "webex");
         store.registry.place_vc_for_tests("webex", rooms.clone());
         caches(&store, &[event("ev-1", "cal-a")]);
         Self {

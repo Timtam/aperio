@@ -24,6 +24,7 @@ use super::{
 };
 use crate::account_gate::now_ms;
 use crate::db::DbResult;
+use crate::meetings;
 
 /// What a save does that no other change of its item waits before.
 #[derive(Debug)]
@@ -112,13 +113,14 @@ pub(super) fn laid<T: Waits>(row: &T, ops: &[&Operation<Change<T>>]) -> T {
 }
 
 /// You save the item after its deletion: where that is what waits of it, it does not go
-/// out any more. Whether there was one.
+/// out any more, and its meeting stays with it. Whether there was one.
 fn call_off<T: Waits>(tx: &Connection, account: &str, list: &str, item: &str) -> DbResult<bool> {
     let ops: Vec<Operation<Change<T>>> = journal::of_item(tx, account, list, item)?;
     let open: Vec<_> = ops.iter().filter(|op| op.state.is_open()).collect();
     let Some(last) = open.last().filter(|op| op.is_deletion()) else {
         return Ok(false);
     };
+    meetings::stays(tx, (list, item))?;
     match last.unsure || last.state == OperationState::Sending {
         true => take_back(tx, &open, now_ms())?,
         false => journal::remove(tx, &last.id)?,
@@ -187,6 +189,10 @@ pub(super) fn keep_behind<T: Waits>(
     }
     let mut last = Operation::clone(last);
     let keeps = !matches!(next, Next::Delete);
+    if keeps {
+        // Whatever becomes of a deletion before it, you want the event, and so its meeting.
+        meetings::stays(tx, (&last.list, &last.item))?;
+    }
     let joins_it = |change: &Change<T>| change.takes_in(&next);
     let apart = joins.apart || !last.change.as_ref().is_none_or(joins_it);
     if last.state == OperationState::Sending || joins.carried || last.unsure || apart {

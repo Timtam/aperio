@@ -278,6 +278,7 @@ impl PendingWhat {
             Self::Task(edit) => *edit,
             Self::Contact(edit) => panic!("a contact: {edit:?}"),
             Self::Event(edit) => panic!("an event: {edit:?}"),
+            Self::Meeting(edit) => panic!("a meeting: {edit:?}"),
         }
     }
 }

@@ -1,6 +1,7 @@
 import {
   type FollowingDeleted,
   goneFields,
+  type MeetingQuestion,
   planSeriesSplit,
   readGoneOccurrences,
   readSeriesRows,
@@ -16,6 +17,42 @@ import {
 } from '../api/calendar';
 import { logLine } from '../api/logs';
 import { deleteEventByUser, offerInvitationSend } from './invitationSendOffers';
+import { meetingToo } from './meetingToo';
+
+/**
+ * The meeting that goes with the deletion of `occurrenceIso` and all after it: only
+ * where that takes the whole series, as one it leaves standing keeps its meeting.
+ * `null` where that cannot be read: the deletion says itself what is wrong. Mirrors the desktop.
+ */
+export async function meetingOfFollowing(
+  ev: CalendarEvent,
+  occurrenceIso: string,
+): Promise<MeetingQuestion | null> {
+  const meeting = await meetingToo(ev);
+  if (meeting == null) return null;
+  try {
+    const master = await getEventById(seriesIdOf(ev), ev.calendar_id);
+    if (master == null) return null;
+    return (await wholeSeriesGoes(master, occurrenceIso)) ? meeting : null;
+  } catch (err) {
+    void logLine(
+      'warn',
+      `reading whether a cut takes the whole series failed: ${String(err)}`,
+    );
+    return null;
+  }
+}
+
+/** Where the whole series is to be deleted already, a cut would keep its start. One
+ *  whose deletion you are asked about is not decided here: the host refuses the cut. */
+const goesAnyway = (master: CalendarEvent) =>
+  !master.recurrence?.rrule || master.pending === 'deleting';
+
+async function wholeSeriesGoes(master: CalendarEvent, occurrenceIso: string): Promise<boolean> {
+  if (goesAnyway(master)) return true;
+  const { rows } = await readSeriesRows(master, getSeriesRows);
+  return planSeriesSplit(master, occurrenceIso, rows)?.kind === 'whole';
+}
 
 /**
  * "Delete this and all following occurrences": truncate the master series so it
@@ -33,8 +70,9 @@ import { deleteEventByUser, offerInvitationSend } from './invitationSendOffers';
  * provider keeps as rows of their own (125) — the series is DELETED instead
  * (decision 118): a truncation there wrote a rule that ends before it starts,
  * which the views hide and the reminders fall back from, ringing on at the
- * series start. Which of the two happened is returned, so the caller can say
- * it.
+ * series start. With `withMeeting` its meeting goes too ({@link
+ * meetingOfFollowing}). Which of the two happened is returned, so the caller can
+ * say it.
  *
  * A master with genuinely no recurrence degrades to a plain delete, but a master
  * we could NOT load (null) is a HARD ERROR: conflating "couldn't fetch" with "no
@@ -53,6 +91,7 @@ export async function deleteThisAndFuture(
   ev: CalendarEvent,
   occurrenceIso: string,
   sendCancellations: boolean,
+  withMeeting = false,
 ): Promise<FollowingDeleted<CalendarEvent>> {
   const seriesId = seriesIdOf(ev);
   const master = await getEventById(seriesId, ev.calendar_id);
@@ -66,11 +105,10 @@ export async function deleteThisAndFuture(
     outcome: 'deleted',
     shown: await deleteEventByUser(seriesId, ev.calendar_id, sendCancellations, {
       mayWait: true,
+      withMeeting,
     }),
   });
-  // Where the whole series is to be deleted already, a cut would keep its start. One
-  // whose deletion you are asked about is not decided here: the host refuses the cut.
-  if (!master.recurrence?.rrule || master.pending === 'deleting') return deleteWhole();
+  if (goesAnyway(master) || master.recurrence == null) return deleteWhole();
   // With the rows the provider keeps for single occurrences (decision 125).
   // Mirrors the desktop.
   const { rows } = await readSeriesRows(master, getSeriesRows);

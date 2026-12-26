@@ -129,7 +129,7 @@ pub async fn split_series(
         return Ok(SeriesSplitOutcome::Unsure { tail, failure });
     }
     let place = Some(tail.calendar_id.as_str());
-    match delete_event(host, &tail.id, place, invites, false).await {
+    match delete_event(host, &tail.id, place, invites, false, None).await {
         Ok(_) => {
             host.forget_colour(&tail.id);
             Ok(SeriesSplitOutcome::TakenBack { failure })

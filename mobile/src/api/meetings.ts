@@ -1,12 +1,13 @@
 // The meetings on an event — the mobile twin of the desktop `attach_meeting` /
-// `detach_meeting` / `inspect_event_meeting` / `adopt_meeting` commands.
+// `detach_meeting` / `inspect_event_meeting` / `adopt_meeting` /
+// `meeting_before_deletion` commands.
 // Attach and detach create or remove the meeting bound to the event (one Aperio
 // made or adopted); inspect finds a meeting by the event's join link, and adopt
 // records such a meeting as the event's own so detach can remove it.
 //
 // Joining works for ANY meeting through the shared conference detection.
 
-import { noteSavedEvent } from '@aperio/shared';
+import { noteSavedEvent, type MeetingToo } from '@aperio/shared';
 
 import CalFfi from '../../modules/cal-ffi';
 
@@ -112,3 +113,13 @@ export const adoptMeeting = async (request: {
   JSON.parse(
     await CalFfi.adoptMeetingJson(JSON.stringify(request)),
   ) as EventMeetingBinding;
+
+/** The meeting that could be deleted together with its event, `null` where there is
+ *  none. `event_id` is the series' own. Asks no provider. */
+export const meetingBeforeDeletion = async (request: {
+  event_id: string;
+  calendar_id: string;
+}): Promise<MeetingToo | null> =>
+  JSON.parse(
+    await CalFfi.meetingBeforeDeletionJson(JSON.stringify(request)),
+  ) as MeetingToo | null;

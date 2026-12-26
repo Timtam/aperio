@@ -78,14 +78,20 @@ const KINDS = {
   edit_event: { of: 'event', word: 'edit' },
   delete_event: { of: 'event', word: 'delete' },
   answer_event: { of: 'event', word: 'answer' },
+  delete_meeting: { of: 'meeting', word: 'delete' },
 } as const satisfies Record<OperationKind, { of: PendingSubject; word: string }>;
 
 /** What the item of `change` is called: of one occurrence of a series with its day,
- *  since its siblings have the same name, as the original of something moved has. */
+ *  since its siblings have the same name, as the original of something moved has. A
+ *  meeting has the name of its event, so it says that it is the meeting. */
 export function pendingTitle(
-  { title, occurrence, of_a_move }: Pick<PendingChange, 'title' | 'occurrence' | 'of_a_move'>,
+  change: Pick<PendingChange, 'title' | 'occurrence' | 'of_a_move' | 'kind'>,
   { t, day }: Pick<PendingWords, 't' | 'day'>,
 ): string {
+  const { title, occurrence, of_a_move } = change;
+  if (pendingSubject(change) === 'meeting') {
+    return title ? t('pendingChanges.meetingOf', { title }) : t('pendingChanges.meeting');
+  }
   const named =
     occurrence == null
       ? title
@@ -320,7 +326,9 @@ const mailOf = (change: PendingChange): string | null => {
 /** That Aperio asks you before `change` goes out, and why; `null` where it does not. */
 export function pendingMailNote(change: PendingChange, t: Translate): string | null {
   const mail = mailOf(change);
-  return mail && t(`pendingChanges.mail.before.${mail}`);
+  if (mail == null) return null;
+  const meeting = pendingSubject(change) === 'meeting';
+  return t(`pendingChanges.mail.before.${meeting ? 'delete_meeting' : mail}`);
 }
 
 /** What the change asks you, and who gets mail where yours counts. */
@@ -742,6 +750,8 @@ export function pendingParts(change: PendingChange, words: PendingWords): string
   if (what == null) return [];
   if (what.of === 'contact') return partsOf(change, what, CONTACTS, words);
   if (what.of === 'event') return partsOf(change, what, EVENTS, words);
+  // It is only ever deleted, whatever it has become.
+  if (what.of === 'meeting') return [];
   const creates = isNew(change) || isOfATurn(change);
   return creates ? daysOf(what, words) : partsOf(change, what, TASKS, words);
 }
@@ -949,6 +959,8 @@ export function pendingActions(change: PendingChange): PendingActions {
     remove: change.state === 'given_up',
     open:
       change.item_id != null &&
+      // Its event is gone, and Aperio has no view of a meeting.
+      pendingSubject(change) !== 'meeting' &&
       // The task it knows is the one that was completed.
       !isOfATurn(change) &&
       change.state !== 'given_up' &&

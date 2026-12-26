@@ -510,6 +510,8 @@
     "optionLabel": "{{account}} › {{name}}, {{summary}}",
     "occurrence": "{{title}} on {{day}}",
     "original": "{{title}} (original)",
+    "meetingOf": "meeting for {{title}}",
+    "meeting": "meeting",
     "mark": {
       "not_sent": "not sent yet",
       "unconfirmed": "not confirmed yet",
@@ -559,7 +561,8 @@
       "detached": "delete the occurrence of a series that is now an event of its own",
       "answer_event": "answer invitation",
       "next_turn": "create next due date",
-      "turn_record": "create completed entry"
+      "turn_record": "create completed entry",
+      "delete_meeting": "delete meeting"
     },
     "short": {
       "waiting": "not sent yet",
@@ -703,7 +706,8 @@
         "delete": "Aperio asks you before it deletes the event at the provider, because the attendees then get a cancellation.",
         "decline": "Aperio asks you before it deletes the event at the provider, because the organizer then hears that you decline.",
         "answer": "Aperio asks you before it sends your response, because it goes to the organizer.",
-        "many": "Where attendees get mail about it, Aperio asks you first."
+        "many": "Where attendees get mail about it, Aperio asks you first.",
+        "delete_meeting": "Aperio asks you before it deletes the meeting at the provider, because the attendees then get a cancellation."
       },
       "question": {
         "edit": "The attendees of “{{title}}” get mail when your change goes out. Should Aperio send it now?",
@@ -2115,6 +2119,16 @@
       "organizerGetsDecline": "The organizer gets a decline.",
       "organizerNotTold": "The organizer is not told.",
       "attendeesNotTold": "The attendees are not told about the cancellation."
+    },
+    "meetingToo": {
+      "title": "Delete the meeting too?",
+      "label": "Also delete the {{service}} meeting",
+      "labelSeries": "Also delete the {{service}} meeting if the whole series is deleted",
+      "tellsGuests": "{{service}} then sends the attendees a cancellation itself.",
+      "made": "Aperio created a {{service}} meeting for \"{{title}}\". Should it be deleted too?",
+      "linked": "\"{{title}}\" has a {{service}} meeting. Should it be deleted too?",
+      "keep": "Keep the meeting",
+      "delete": "Delete the meeting too"
     },
     "moveScope": {
       "title": "Move recurring event",

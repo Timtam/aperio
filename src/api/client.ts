@@ -17,6 +17,7 @@ import {
   type MailOccurrence,
   type MailPlan,
   type MailRecipient,
+  type MeetingToo,
   type OccurrenceCancel,
   type ReplyOutcome,
   type SeriesRows,
@@ -238,12 +239,13 @@ export const deleteEventById = async (
   id: string,
   calendarId?: string,
   sendCancellations?: boolean,
-  { mayWait }: { mayWait?: boolean } = {},
+  { mayWait, withMeeting }: { mayWait?: boolean; withMeeting?: boolean } = {},
 ): Promise<CalendarEvent | null> => {
   const shown = await invoke<CalendarEvent | null>('delete_event', {
     id,
     calendarId: calendarId ?? null,
     sendCancellations: sendCancellations ?? null,
+    ...(withMeeting ? { withMeeting } : {}),
     ...(mayWait ? { mayWait } : {}),
   });
   return shown ?? null;
@@ -1188,6 +1190,11 @@ export const adoptMeeting = (request: {
   meeting_id: string;
   join_url: string;
 }) => invoke<EventMeetingBinding>('adopt_meeting', { request });
+
+/** The meeting that could be deleted together with its event, `null` where there is
+ *  none. `event_id` is the series' own. Asks no provider. */
+export const meetingBeforeDeletion = (request: { event_id: string; calendar_id: string }) =>
+  invoke<MeetingToo | null>('meeting_before_deletion', { request });
 
 /** Which container namespace an override applies to. Calendars and
  *  task lists have disjoint ids today but the backend keeps them

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 
 import type { Calendar, CalendarEvent } from '../api/types';
 import { DeleteEventScopeDialog } from './DeleteEventScopeDialog';
@@ -31,6 +31,10 @@ const CALENDARS: Calendar[] = [
 ];
 const STORE = { calendars: CALENDARS };
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
+const { meetingToo } = vi.hoisted(() => ({
+  meetingToo: vi.fn((_event: unknown): Promise<unknown> => Promise.resolve(null)),
+}));
+vi.mock('../state/meetingToo', () => ({ meetingToo }));
 
 const occurrence = (calendarId: string, organizedElsewhere: boolean) =>
   ({
@@ -45,20 +49,23 @@ const occurrence = (calendarId: string, organizedElsewhere: boolean) =>
 
 afterEach(() => {
   document.body.innerHTML = '';
+  meetingToo.mockReset().mockResolvedValue(null);
 });
 
-function open(event: CalendarEvent) {
+async function open(event: CalendarEvent, tellGuests?: boolean) {
+  const on = { onOccurrence: vi.fn(), onThisAndFuture: vi.fn(), onSeries: vi.fn() };
   render(
     <DeleteEventScopeDialog
       isOpen
       onClose={() => {}}
       title={event.title}
       event={event}
-      onOccurrence={() => {}}
-      onThisAndFuture={() => {}}
-      onSeries={() => {}}
+      tellGuests={tellGuests}
+      {...on}
     />,
   );
+  await screen.findByRole('dialog');
+  return on;
 }
 
 const thisAndFuture = () =>
@@ -67,19 +74,55 @@ const thisAndFuture = () =>
   });
 
 describe('DeleteEventScopeDialog', () => {
-  it('says the organizer gets a decline, and offers no truncation (77a, 83b)', () => {
-    open(occurrence('cal-icloud', true));
+  it('says the organizer gets a decline, and offers no truncation (77a, 83b)', async () => {
+    await open(occurrence('cal-icloud', true));
     expect(
       screen.getByText(/Organisator bekommt eine Absage|organizer gets a decline/i),
     ).toBeInTheDocument();
     expect(thisAndFuture()).toBeNull();
   });
 
-  it('keeps the full choice for a meeting the account organizes', () => {
-    open(occurrence('cal-exchange', false));
+  it('keeps the full choice for a meeting the account organizes', async () => {
+    await open(occurrence('cal-exchange', false));
     expect(
       screen.queryByText(/Organisator bekommt eine Absage|organizer gets a decline/i),
     ).toBeNull();
     expect(thisAndFuture()).not.toBeNull();
+  });
+
+  it('asks whether the meeting goes with the whole series, preset where Aperio made it (S5)', async () => {
+    meetingToo.mockResolvedValue({ service: 'Webex', preselected: true, tellsGuests: false });
+    const on = await open({ ...occurrence('cal-exchange', false), attendees: [] } as CalendarEvent);
+    const too = screen.getByRole('checkbox', {
+      name: 'Webex-Meeting auch löschen, wenn die ganze Serie gelöscht wird',
+    });
+    expect(too).toBeChecked();
+    expect(too).toHaveFocus();
+    const press = (name: RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+    press(/ganze serie/i);
+    expect(on.onSeries).toHaveBeenLastCalledWith(false, true);
+    fireEvent.click(too);
+    press(/ganze serie/i);
+    expect(on.onSeries).toHaveBeenLastCalledWith(false, false);
+    press(/diesen und alle folgenden/i);
+    expect(on.onThisAndFuture).toHaveBeenLastCalledWith(false, false);
+    press(/nur diese/i);
+    expect(on.onOccurrence).toHaveBeenLastCalledWith(false);
+  });
+
+  it('asks whether to notify first, and then about the meeting', async () => {
+    meetingToo.mockResolvedValue({ service: 'Webex', preselected: false, tellsGuests: false });
+    await open(occurrence('cal-exchange', false));
+    expect(screen.getAllByRole('radio')[0]).toHaveFocus();
+    expect(screen.getByRole('checkbox')).not.toBeChecked();
+  });
+
+  it('starts from what the menu entry said of the attendees', async () => {
+    const on = await open(occurrence('cal-exchange', false), false);
+    const silent = screen.getAllByRole('radio')[1];
+    expect(silent).toBeChecked();
+    expect(silent).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: /ganze serie/i }));
+    expect(on.onSeries).toHaveBeenLastCalledWith(false, false);
   });
 });

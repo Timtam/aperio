@@ -461,13 +461,15 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
     previousCalendarId: string | null,
   ): Promise<string>;
   /** Delete an event. `calendarId` is routing-only (null → local);
-   *  `sendCancellations` (external only) defaults to false. With `mayWait` a
-   *  deletion its provider cannot take now is kept: then the event as it is
-   *  shown until it arrived, as JSON, and `null` where it is gone. */
+   *  `sendCancellations` (external only) defaults to false; `withMeeting`: the
+   *  event's meeting goes with it. With `mayWait` a deletion its provider cannot
+   *  take now is kept: then the event as it is shown until it arrived, as JSON,
+   *  and `null` where it is gone. */
   deleteEventJson(
     id: string,
     calendarId: string | null,
     sendCancellations: boolean | null,
+    withMeeting: boolean,
     mayWait: boolean,
   ): Promise<string | null>;
   /** Exclude ONE occurrence of a recurring event (append its RFC-3339 instant to
@@ -970,6 +972,10 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
   /** Take responsibility for a meeting Aperio did not create. `requestJson`
    *  carries `{event_id, account_id, meeting_id, join_url}`. */
   adoptMeetingJson(requestJson: string): Promise<string>;
+  /** Whether to ask about the meeting before its event is deleted: a
+   *  `MeetingToo` as JSON, `null` where there is nothing to ask. `requestJson`
+   *  carries `{event_id, calendar_id}`. */
+  meetingBeforeDeletionJson(requestJson: string): Promise<string>;
 
   // ── Schema-driven accounts ───────────────────────────────────────────────
   /** Every adapter this build can connect an account for, as JSON — assembled

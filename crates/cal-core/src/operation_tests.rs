@@ -104,6 +104,26 @@ fn a_contact_waits_as_a_task_does() {
     }
 }
 
+/// The meeting of an event waits only to be deleted, as a contact is.
+#[test]
+fn a_meeting_is_deleted_as_a_contact_is() {
+    use OperationKind::{DeleteContact, DeleteMeeting};
+    assert_eq!(DeleteMeeting.subject(), Subject::Meeting);
+    for state in OperationState::ALL {
+        for (taken_back, unsure) in [(false, false), (false, true), (true, true)] {
+            let mark = |kind| pending_mark(kind, taken_back, state, unsure);
+            assert_eq!(mark(DeleteMeeting), mark(DeleteContact));
+        }
+    }
+    let gone = Error::NotFound("gone".into());
+    assert_eq!(step_outcome(DeleteMeeting, Err(&gone)), StepOutcome::Landed);
+    let asked = Error::server_refused(403, "not yours");
+    assert_eq!(
+        step_outcome(DeleteMeeting, Err(&asked)),
+        StepOutcome::Refused
+    );
+}
+
 #[test]
 fn an_answer_says_what_becomes_of_the_change() {
     use OperationKind::{DeleteTask, EditTask};

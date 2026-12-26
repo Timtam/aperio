@@ -91,7 +91,7 @@ export async function deleteEventByUser(
   id: string,
   calendarId: string,
   sendCancellations?: boolean,
-  options: { mayWait?: boolean } = {},
+  options: { mayWait?: boolean; withMeeting?: boolean } = {},
 ): Promise<CalendarEvent | null> {
   const meeting = await byFileMeeting(id, calendarId);
   const gone = meeting ? await changedOccurrences(meeting) : null;

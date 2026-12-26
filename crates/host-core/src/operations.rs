@@ -53,6 +53,7 @@ mod journal;
 mod leave;
 pub(crate) mod links;
 mod list;
+mod meetings;
 mod new_items;
 mod replaced;
 mod runner;
@@ -85,7 +86,7 @@ pub(crate) const fn scope_of(subject: Subject) -> SyncScope {
     match subject {
         Subject::Task => SyncScope::Tasks,
         Subject::Contact => SyncScope::Contacts,
-        Subject::Event => SyncScope::Events,
+        Subject::Event | Subject::Meeting => SyncScope::Events,
     }
 }
 
@@ -96,6 +97,7 @@ fn key_of(subject: Subject, id: &str) -> String {
         Subject::Task | Subject::Contact => native_id(id).to_owned(),
         // An occurrence with a row of its own is another item than its series.
         Subject::Event => event_key(id),
+        Subject::Meeting => id.to_owned(),
     }
 }
 
@@ -104,7 +106,7 @@ fn key_of(subject: Subject, id: &str) -> String {
 /// stands on its own.
 fn whole_of(subject: Subject, item: &str) -> Option<&str> {
     match subject {
-        Subject::Task | Subject::Contact => None,
+        Subject::Task | Subject::Contact | Subject::Meeting => None,
         Subject::Event => series_of(item),
     }
 }
@@ -146,6 +148,7 @@ macro_rules! whatever {
             $crate::operations::journal::Apart::Task($one) => $does,
             $crate::operations::journal::Apart::Contact($one) => $does,
             $crate::operations::journal::Apart::Event($one) => $does,
+            $crate::operations::journal::Apart::Meeting($one) => $does,
         }
     };
 }
@@ -2015,6 +2018,7 @@ impl Operations {
     /// The list of the pending changes shows something else now.
     fn list_changed(&self) {
         links::follow(&self.db, &self.event_log);
+        self.meetings_follow();
         if let Some(holds) = self.holds() {
             *self.told.lock().expect("told accounts poison") = Some(holds);
         }

@@ -14,6 +14,8 @@ import i18n from '../i18n';
  * failure, and the grid kept showing what may be gone.
  */
 
+/** The meeting that could go with the event. */
+const { meeting } = vi.hoisted(() => ({ meeting: { current: null as unknown } }));
 const { invokeMock, invalidateData, announced, menuPick, writeFails, waits, series } = vi.hoisted(() => {
   const announced: string[] = [];
   /** The entry the native menu answers with. */
@@ -28,7 +30,10 @@ const { invokeMock, invalidateData, announced, menuPick, writeFails, waits, seri
     if (command === 'show_context_menu') return Promise.resolve(menuPick.current);
     if (command === 'event_groups_for_events') return Promise.resolve([]);
     if (command === 'pending_changes') return Promise.resolve({ accounts: [], changes: [] });
-    if (command === 'list_accounts') return Promise.resolve([]);
+    if (command === 'list_accounts') {
+      return Promise.resolve([{ id: 'webex', kind_short_name: 'Webex' }]);
+    }
+    if (command === 'meeting_before_deletion') return Promise.resolve(meeting.current);
     if (['delete_event', 'set_event_color', 'update_event', 'delete_task'].includes(command)) {
       if (writeFails.current) return Promise.reject(writeFails.current);
       if (waits.current && (args as { mayWait?: boolean }).mayWait) {
@@ -129,6 +134,7 @@ afterEach(() => {
   writeFails.current = null;
   waits.current = false;
   series.current = null;
+  meeting.current = null;
 });
 
 const LOST = { code: 'network', message: 'connection reset' };
@@ -295,6 +301,30 @@ describe('the context menu and a deletion that waits', () => {
     });
     expect(announced).toEqual([expect.stringMatching(/^„Planung“ wird gelöscht, sobald /)]);
     expect(invalidateData).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the context menu on an event with a meeting (S5)', () => {
+  it('lets the view ask before it deletes', async () => {
+    menuPick.current = 'delete';
+    const requestDelete = vi.fn();
+    const { result } = renderHook(() => useChipContextMenu({ requestDelete }));
+    const pick = () => act(async () => void (await result.current.openForEvent(EVENT)));
+    const deleted = () => invokeMock.mock.calls.filter((call) => call[0] === 'delete_event');
+    meeting.current = { account_id: 'webex', preselected: false, tells_guests: false };
+    await pick();
+    expect(requestDelete).toHaveBeenCalledWith(EVENT, undefined);
+    // The entry said already whether the guests are told.
+    for (const [entry, tells] of [['cancel-silent', false], ['cancel-notify', true]] as const) {
+      menuPick.current = entry;
+      await pick();
+      expect(requestDelete).toHaveBeenLastCalledWith(EVENT, tells);
+    }
+    expect(deleted()).toHaveLength(0);
+    meeting.current = null;
+    await pick();
+    expect(requestDelete).toHaveBeenCalledTimes(3);
+    expect(deleted()).toHaveLength(1);
   });
 });
 

@@ -494,6 +494,9 @@ impl Waits for Event {
         let links = EventLinks::new(&operations.db, &operations.event_log);
         let Some(saved) = row else {
             links.forget(list, id);
+            if kind == OperationKind::DeleteEvent {
+                operations.meeting_follows(list, id);
+            }
             return;
         };
         links.saved(list, id, None, saved);

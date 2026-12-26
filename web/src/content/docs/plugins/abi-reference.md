@@ -362,7 +362,9 @@ one plugin may fill several.
 
 Two points of the videoconference table are easy to miss. `delete_meeting`
 takes an object, `{id, notify_attendees}`, not a bare meeting id: taking a
-meeting down is also a question about the people who were invited.
+meeting down is also a question about the people who were invited. It may come
+long after the event is gone; "not found" and "unsupported" both let the
+meeting go.
 `resolve_meeting` (by join link) and `list_meetings` (by time range) may be
 `NULL`; the host then leaves out what needs them instead of failing. The slot
 shapes are spelled out in `aperio_plugin_vtables.h` and in the `vc-core`

@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::time::Duration;
 
 use cal_core::account_gate::{Family, GateEntry, GateScope};
+use cal_core::booked_meeting::BookedMeeting;
 use cal_core::event_change::EventChange;
 use cal_core::operation::{
     hold, Change, ContactChange, Hold, Item, MailConsent, OperationKind, OperationState, Subject,
@@ -95,6 +96,10 @@ impl KeptItem for Contact {
     const SUBJECT: Subject = Subject::Contact;
 }
 
+impl KeptItem for BookedMeeting {
+    const SUBJECT: Subject = Subject::Meeting;
+}
+
 impl KeptItem for Event {
     const SUBJECT: Subject = Subject::Event;
 
@@ -164,6 +169,7 @@ pub enum AnyChange {
     Task(TaskChange),
     Contact(ContactChange),
     Event(Box<EventChange>),
+    Meeting(Change<BookedMeeting>),
 }
 
 impl AnyChange {
@@ -187,7 +193,7 @@ impl AnyChange {
     pub(super) fn hangs_on(&self) -> Option<&str> {
         match self {
             Self::Task(change) => super::hangs_on(change.target.as_ref()?),
-            Self::Contact(_) | Self::Event(_) => None,
+            Self::Contact(_) | Self::Event(_) | Self::Meeting(_) => None,
         }
     }
 }
@@ -199,6 +205,7 @@ impl Kept for AnyChange {
         match self {
             Self::Task(change) => change.kind(),
             Self::Contact(change) => change.kind(),
+            Self::Meeting(change) => change.kind(),
             Self::Event(change) => change.kind(),
         }
     }
@@ -207,6 +214,7 @@ impl Kept for AnyChange {
         match self {
             Self::Task(change) => Kept::title(change),
             Self::Contact(change) => Kept::title(change),
+            Self::Meeting(change) => Kept::title(change),
             Self::Event(change) => Kept::title(change.as_ref()),
         }
     }
@@ -215,6 +223,7 @@ impl Kept for AnyChange {
         match self {
             Self::Task(change) => change.occurrence(),
             Self::Contact(change) => change.occurrence(),
+            Self::Meeting(change) => change.occurrence(),
             Self::Event(change) => change.occurrence(),
         }
     }
@@ -223,6 +232,7 @@ impl Kept for AnyChange {
         match self {
             Self::Task(change) => change.back(),
             Self::Contact(change) => change.back(),
+            Self::Meeting(change) => change.back(),
             Self::Event(change) => change.back(),
         }
     }
@@ -231,6 +241,7 @@ impl Kept for AnyChange {
         match self {
             Self::Task(change) => change.written(),
             Self::Contact(change) => change.written(),
+            Self::Meeting(change) => change.written(),
             Self::Event(change) => change.written(),
         }
     }
@@ -239,6 +250,7 @@ impl Kept for AnyChange {
         match kind.subject() {
             Subject::Task => Kept::read(kind, row).map(Self::Task),
             Subject::Contact => Kept::read(kind, row).map(Self::Contact),
+            Subject::Meeting => Kept::read(kind, row).map(Self::Meeting),
             Subject::Event => Kept::read(kind, row).map(|change| Self::Event(Box::new(change))),
         }
     }
@@ -252,6 +264,7 @@ pub(super) enum Apart {
     Task(Box<Operation>),
     Contact(Box<Operation<ContactChange>>),
     Event(Box<Operation<EventChange>>),
+    Meeting(Box<Operation<Change<BookedMeeting>>>),
 }
 
 /// A change that waits, is on its way, or is over and still in the list.
@@ -419,7 +432,7 @@ impl<C> Operation<C> {
     pub(super) fn read_with(&self) -> Container {
         let subject = self.kind.subject();
         let only = match subject {
-            Subject::Task | Subject::Contact => None,
+            Subject::Task | Subject::Contact | Subject::Meeting => None,
             Subject::Event => {
                 let whole = super::whole_of(subject, &self.item);
                 Some(whole.unwrap_or(&self.item).to_owned())
@@ -457,6 +470,10 @@ impl AnyOperation {
                 AnyChange::Contact(change) => Some(change),
                 _ => None,
             }))),
+            Subject::Meeting => Apart::Meeting(Box::new(self.map(|change| match change {
+                AnyChange::Meeting(change) => Some(change),
+                _ => None,
+            }))),
             Subject::Event => Apart::Event(Box::new(self.map(|change| match change {
                 AnyChange::Event(change) => Some(*change),
                 _ => None,
@@ -468,7 +485,7 @@ impl AnyOperation {
     pub(super) fn of_a_task(self) -> Option<Operation> {
         match self.apart() {
             Apart::Task(op) => Some(*op),
-            Apart::Contact(_) | Apart::Event(_) => None,
+            Apart::Contact(_) | Apart::Event(_) | Apart::Meeting(_) => None,
         }
     }
 }
@@ -1236,6 +1253,11 @@ pub(crate) fn give_up_account(c: &Connection, account: &str) -> rusqlite::Result
     // What another account is still to create takes the place of nothing any more.
     c.execute(
         "DELETE FROM replaced_items WHERE account_id = ?1",
+        [account],
+    )?;
+    // Its meetings can only be joined from now on, by the links in their events.
+    c.execute(
+        "DELETE FROM event_meetings WHERE account_id = ?1",
         [account],
     )?;
     Ok(())

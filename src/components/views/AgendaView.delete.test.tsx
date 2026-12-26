@@ -199,6 +199,30 @@ describe('AgendaView → the Delete key on a meeting the provider always cancels
     expect(del?.[1]).toMatchObject({ id: 'ev-1', sendCancellations: true });
   });
 
+  it('takes its meeting along where you leave that checked (S5)', async () => {
+    invokeMock.mockImplementation((command: string) =>
+      Promise.resolve(
+        command === 'meeting_before_deletion'
+          ? { account_id: 'w', preselected: true, tells_guests: false }
+          : command === 'list_accounts'
+            ? [{ id: 'w', adapter_kind: 'webex', kind_short_name: 'Webex' }]
+            : ([] as unknown),
+      ),
+    );
+    const { AgendaView } = await import('./AgendaView');
+    render(<AgendaView />);
+    const list = await screen.findByRole('listbox');
+    await screen.findByText(/Planung/);
+    fireEvent.keyDown(list, { key: 'Delete' });
+    expect(await screen.findByRole('checkbox', { name: 'Webex-Meeting auch löschen' })).toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: /absagen & teilnehmer benachrichtigen/i }));
+    await waitFor(() =>
+      expect(invokeMock.mock.calls.some((call) => call[0] === 'delete_event')).toBe(true),
+    );
+    const del = invokeMock.mock.calls.find((call) => call[0] === 'delete_event');
+    expect(del?.[1]).toMatchObject({ id: 'ev-1', withMeeting: true });
+  });
+
   it('says a refused delete in words, as the editors do, not as its token', async () => {
     invokeMock.mockImplementation((command: string) =>
       command === 'delete_event'

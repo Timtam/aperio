@@ -41,6 +41,10 @@ const CALENDARS: Calendar[] = [
 ];
 const STORE = { calendars: CALENDARS };
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
+const { meetingToo } = vi.hoisted(() => ({
+  meetingToo: vi.fn((_event: unknown): Promise<unknown> => Promise.resolve(null)),
+}));
+vi.mock('../state/meetingToo', () => ({ meetingToo }));
 
 const meeting = (calendarId: string, organizedElsewhere = false) =>
   ({
@@ -58,11 +62,20 @@ const meeting = (calendarId: string, organizedElsewhere = false) =>
 
 afterEach(() => {
   document.body.innerHTML = '';
+  meetingToo.mockReset().mockResolvedValue(null);
 });
 
-function open(event: CalendarEvent) {
+async function open(event: CalendarEvent, tellGuests?: boolean) {
   const onDelete = vi.fn();
-  render(<DeleteEventConfirm event={event} onClose={() => {}} onDelete={onDelete} />);
+  render(
+    <DeleteEventConfirm
+      event={event}
+      tellGuests={tellGuests}
+      onClose={() => {}}
+      onDelete={onDelete}
+    />,
+  );
+  await screen.findByRole('dialog');
   return onDelete;
 }
 
@@ -70,29 +83,39 @@ const cancelButton = /absagen & teilnehmer benachrichtigen|cancel & notify atten
 const silentButton = /ohne benachrichtigung entfernen|remove without notifying/i;
 
 describe('DeleteEventConfirm', () => {
-  it('confirms a plain delete of an event without guests to tell', () => {
-    const onDelete = open({ ...meeting('cal-plain'), attendees: [] } as CalendarEvent);
+  it('confirms a plain delete of an event without guests to tell', async () => {
+    const onDelete = await open({ ...meeting('cal-plain'), attendees: [] } as CalendarEvent);
     expect(screen.getByText(/Planung/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: cancelButton })).toBeNull();
     expect(screen.queryByRole('button', { name: silentButton })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /^(löschen|delete|bestätigen|confirm)$/i }));
-    expect(onDelete).toHaveBeenCalledWith(expect.objectContaining({ id: 'ev-1' }), false);
+    expect(onDelete).toHaveBeenCalledWith(expect.objectContaining({ id: 'ev-1' }), false, false);
   });
 
-  it("asks nothing about someone else's meeting (70a)", () => {
-    const onDelete = open(meeting('cal-icloud', true));
+  it("asks nothing about someone else's meeting (70a)", async () => {
+    const onDelete = await open(meeting('cal-icloud', true));
     expect(screen.queryByText(/iCloud informiert|iCloud informs/i)).toBeNull();
     expect(screen.queryByRole('button', { name: cancelButton })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /^(löschen|delete|bestätigen|confirm)$/i }));
-    expect(onDelete).toHaveBeenCalledWith(expect.anything(), false);
+    expect(onDelete).toHaveBeenCalledWith(expect.anything(), false, false);
   });
 
-  it('offers to notify or not where the provider can delete silently', () => {
-    const onDelete = open(meeting('cal-exchange'));
+  it('offers to notify or not where the provider can delete silently', async () => {
+    const onDelete = await open(meeting('cal-exchange'));
     fireEvent.click(screen.getByRole('button', { name: silentButton }));
-    expect(onDelete).toHaveBeenLastCalledWith(expect.anything(), false);
+    expect(onDelete).toHaveBeenLastCalledWith(expect.anything(), false, false);
     fireEvent.click(screen.getByRole('button', { name: cancelButton }));
-    expect(onDelete).toHaveBeenLastCalledWith(expect.anything(), true);
+    expect(onDelete).toHaveBeenLastCalledWith(expect.anything(), true, false);
+  });
+
+  it.each([
+    [true, cancelButton, silentButton],
+    [false, silentButton, cancelButton],
+  ])('offers only what the menu entry said: told %s', async (tells, offered, other) => {
+    const onDelete = await open(meeting('cal-exchange'), tells);
+    expect(screen.queryByRole('button', { name: other })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: offered }));
+    expect(onDelete).toHaveBeenLastCalledWith(expect.anything(), tells, false);
   });
 
   /**
@@ -101,8 +124,8 @@ describe('DeleteEventConfirm', () => {
    * nobody. The calendar still says "iCloud informs them" — the event says
    * otherwise, and the dialog says what is true.
    */
-  it('says nobody is told where the event keeps the server out (98)', () => {
-    const onDelete = open({
+  it('says nobody is told where the event keeps the server out (98)', async () => {
+    const onDelete = await open({
       ...meeting('cal-icloud'),
       scheduling_silenced: true,
     } as CalendarEvent);
@@ -116,18 +139,18 @@ describe('DeleteEventConfirm', () => {
     expect(screen.queryByRole('button', { name: cancelButton })).toBeNull();
     expect(screen.queryByRole('button', { name: silentButton })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /^(löschen|delete|bestätigen|confirm)$/i }));
-    expect(onDelete).toHaveBeenCalledWith(expect.anything(), false);
+    expect(onDelete).toHaveBeenCalledWith(expect.anything(), false, false);
   });
 
-  it('says the organizer gets a decline for an invitation (83b)', () => {
-    open(meeting('cal-icloud-invite', true));
+  it('says the organizer gets a decline for an invitation (83b)', async () => {
+    await open(meeting('cal-icloud-invite', true));
     expect(
       screen.getByText(/Der Organisator bekommt eine Absage|organizer gets a decline/i),
     ).toBeInTheDocument();
   });
 
-  it('says the organizer hears nothing when the event keeps the server out (98)', () => {
-    open({
+  it('says the organizer hears nothing when the event keeps the server out (98)', async () => {
+    await open({
       ...meeting('cal-icloud-invite', true),
       scheduling_silenced: true,
     } as CalendarEvent);
@@ -139,12 +162,12 @@ describe('DeleteEventConfirm', () => {
     ).toBeNull();
   });
 
-  it('says nothing about telling anyone on a calendar that never tells (98)', () => {
+  it('says nothing about telling anyone on a calendar that never tells (98)', async () => {
     // The marker is about a SERVER that would otherwise send. On a calendar
     // that schedules nothing, nobody was ever going to be told, and saying so
     // would be noise — the shared rule answers `'none'` there, and the dialog
     // follows the rule rather than the raw flag.
-    const onDelete = open({
+    const onDelete = await open({
       ...meeting('cal-plain'),
       scheduling_silenced: true,
     } as CalendarEvent);
@@ -154,11 +177,11 @@ describe('DeleteEventConfirm', () => {
       ),
     ).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /^(löschen|delete|bestätigen|confirm)$/i }));
-    expect(onDelete).toHaveBeenCalledWith(expect.anything(), false);
+    expect(onDelete).toHaveBeenCalledWith(expect.anything(), false, false);
   });
 
-  it('says who informs the attendees where the provider always does, and cancels', () => {
-    const onDelete = open(meeting('cal-icloud'));
+  it('says who informs the attendees where the provider always does, and cancels', async () => {
+    const onDelete = await open(meeting('cal-icloud'));
     const sentence = /iCloud informiert die Teilnehmer über die Absage|iCloud informs the attendees of the cancellation/i;
     expect(screen.getByText(sentence)).toBeInTheDocument();
     // The message describes the buttons, so the sentence is heard on open.
@@ -166,6 +189,44 @@ describe('DeleteEventConfirm', () => {
     expect(document.getElementById(describedBy!.split(' ')[0])?.textContent).toMatch(sentence);
     expect(screen.queryByRole('button', { name: silentButton })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: cancelButton }));
-    expect(onDelete).toHaveBeenCalledWith(expect.anything(), true);
+    expect(onDelete).toHaveBeenCalledWith(expect.anything(), true, false);
+  });
+
+  it('asks whether its meeting goes too, preset where Aperio made it (S5)', async () => {
+    meetingToo.mockResolvedValue({ service: 'Webex', preselected: true, tellsGuests: true });
+    const onDelete = await open({ ...meeting('cal-plain'), attendees: [] } as CalendarEvent);
+    const too = screen.getByRole('checkbox', { name: 'Webex-Meeting auch löschen' });
+    expect(too).toBeChecked();
+    // Heard first, with the question it belongs to and what it brings.
+    expect(too).toHaveFocus();
+    expect(too).toHaveAccessibleDescription(
+      /Planung.*Webex schickt den Teilnehmern dann selbst eine Absage\./,
+    );
+    const remove = () => fireEvent.click(screen.getByRole('button', { name: 'Löschen' }));
+    remove();
+    expect(onDelete).toHaveBeenLastCalledWith(expect.anything(), false, true);
+    fireEvent.click(too);
+    remove();
+    expect(onDelete).toHaveBeenLastCalledWith(expect.anything(), false, false);
+  });
+
+  it('leaves a meeting that was only linked, unless you say so', async () => {
+    meetingToo.mockResolvedValue({ service: 'Webex', preselected: false, tellsGuests: false });
+    const onDelete = await open(meeting('cal-exchange'));
+    const too = screen.getByRole('checkbox', { name: 'Webex-Meeting auch löschen' });
+    expect(too).not.toBeChecked();
+    fireEvent.click(too);
+    fireEvent.click(screen.getByRole('button', { name: silentButton }));
+    expect(onDelete).toHaveBeenLastCalledWith(expect.anything(), false, true);
+  });
+
+  it('opens with what it asks, not before', async () => {
+    let answer = (_meeting: unknown) => {};
+    meetingToo.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    render(<DeleteEventConfirm event={meeting('cal-plain')} onClose={() => {}} onDelete={vi.fn()} />);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    answer(null);
+    await screen.findByRole('dialog');
+    expect(screen.queryByRole('checkbox')).toBeNull();
   });
 });

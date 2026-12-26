@@ -44,6 +44,8 @@ struct Provider {
     mints: bool,
     /// The event as it stands there, where saves are held against its version.
     stands: Option<Event>,
+    /// Whether it says that the event is gone.
+    gone: bool,
     /// The deleted occurrences a save brings back and leaves there.
     leaves_back: Vec<DateTime<Utc>>,
 }
@@ -93,7 +95,18 @@ impl CalendarFeature for Provider {
             ..event("made", calendar)
         })
     }
+    /// What it was given to create without an answer never arrived.
+    async fn created_event_id(
+        &self,
+        _calendar: &str,
+        _new: &NewEvent,
+    ) -> cal_core::Result<Option<String>> {
+        Ok(None)
+    }
     async fn get_series_rows(&self, _: &Event) -> cal_core::Result<Vec<Event>> {
+        if self.gone {
+            return Err(Error::NotFound("the event is gone".into()));
+        }
         let stands = self.stands.clone();
         let rows = stands.map(|event| vec![event]);
         rows.ok_or_else(|| Error::Unsupported("reads no single event".into()))
@@ -461,7 +474,7 @@ async fn a_failed_write_reads_the_calendar_again() {
         let host = host(&store);
         let failed = match *write {
             "update" => save(&store, event("ev-1", "cal-a"), None).await.map(drop),
-            "delete" => delete_event(&host, "ev-1", Some("cal-a"), false, false)
+            "delete" => delete_event(&host, "ev-1", Some("cal-a"), false, false, None)
                 .await
                 .map(drop),
             _ => skip_occurrence(&host, "ev-1", at, "cal-a", false, false)
@@ -481,7 +494,7 @@ async fn a_failed_write_reads_the_calendar_again() {
         save(&store, event("ev-1", "cal-gone"), None)
             .await
             .map(drop),
-        delete_event(&host, "ev-1", Some("cal-gone"), false, false)
+        delete_event(&host, "ev-1", Some("cal-gone"), false, false, None)
             .await
             .map(drop),
         skip_occurrence(&host, "ev-1", at, "cal-gone", false, false)
@@ -666,7 +679,7 @@ async fn a_move_across_creates_first_and_then_deletes() {
         assert_eq!(*provider.tied_then.lock().unwrap(), both("cal-b made"));
         let heard = ["written cal-b", "written cal-a", "changed"];
         assert_eq!(store.heard.take(), heard);
-        delete_event(&host(&store), "made", Some("cal-b"), false, false)
+        delete_event(&host(&store), "made", Some("cal-b"), false, false, None)
             .await
             .unwrap();
         provider.asked();
@@ -1245,7 +1258,7 @@ async fn a_deletion_ends_what_hangs_on_the_event() {
     }
     assert_eq!(tied(&store), both("cal-a ev-1"));
     for id in ["ev-1", "ev-2"] {
-        let deleted = delete_event(&host, id, Some("cal-a"), true, false).await;
+        let deleted = delete_event(&host, id, Some("cal-a"), true, false, None).await;
         deleted.unwrap();
         assert_eq!(store.heard.take(), ["written cal-a", "changed"]);
     }
@@ -1280,7 +1293,9 @@ async fn a_local_deletion_and_a_skip_are_told() {
     assert_eq!(skipped.unwrap(), None, "a local calendar takes it at once");
     let there = store.local.get_event_by_id(&id).unwrap().unwrap();
     assert_eq!(there.recurrence.unwrap().exceptions, [at]);
-    delete_event(&host, &id, None, false, false).await.unwrap();
+    delete_event(&host, &id, None, false, false, None)
+        .await
+        .unwrap();
     assert!(store.local.get_event_by_id(&id).unwrap().is_none());
     let told = [format!("event.updated {id}"), format!("event.deleted {id}")];
     assert_eq!(store.told().await, told);
@@ -1289,7 +1304,7 @@ async fn a_local_deletion_and_a_skip_are_told() {
     assert!(text.contains("2026-08-10"), "the skipped day is told");
 
     // Nothing was written, so nobody hears of it.
-    let gone = delete_event(&host, &id, None, false, false).await;
+    let gone = delete_event(&host, &id, None, false, false, None).await;
     assert!(matches!(gone, Err(Error::NotFound(_))), "{gone:?}");
     assert_eq!(store.heard.take(), [] as [String; 0]);
 }

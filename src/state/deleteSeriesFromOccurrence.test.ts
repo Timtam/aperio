@@ -21,10 +21,16 @@ const { invokeMock, onFile } = vi.hoisted(() => {
     /** What the provider holds, where the cache does not (a window). */
     provider?: unknown[];
     providerFails?: boolean;
+    /** The meeting that could go with the series. */
+    meeting?: unknown;
   } = { master: null, rows: [] };
   const invokeMock = vi.fn((command: string, _payload?: unknown) => {
     void _payload;
     if (command === 'get_event_by_id') return Promise.resolve(onFile.master);
+    if (command === 'meeting_before_deletion') return Promise.resolve(onFile.meeting ?? null);
+    if (command === 'list_accounts') {
+      return Promise.resolve([{ id: 'w', adapter_kind: 'webex', kind_short_name: 'Webex' }]);
+    }
     if (command === 'get_series_rows') {
       return Promise.resolve({ rows: onFile.rows, reach: { kind: 'complete' } });
     }
@@ -78,6 +84,7 @@ afterEach(() => {
   onFile.deleted = undefined;
   onFile.provider = undefined;
   onFile.providerFails = undefined;
+  onFile.meeting = undefined;
 });
 
 describe('deleteThisAndFuture', () => {
@@ -205,6 +212,32 @@ describe('deleteThisAndFuture', () => {
     ).rejects.toThrow();
     expect(calls('update_event')).toHaveLength(0);
     expect(calls('delete_event')).toHaveLength(0);
+  });
+});
+
+describe('the meeting of a series that is ended (S5)', () => {
+  const MEETING = { account_id: 'w', preselected: true, tells_guests: false };
+
+  it('can go where nothing of the series stays, and goes with it', async () => {
+    onFile.master = MASTER;
+    onFile.meeting = MEETING;
+    const { deleteThisAndFuture, meetingOfFollowing } = await import(
+      './deleteSeriesFromOccurrence'
+    );
+    const first = occurrenceAt(MASTER.start);
+    expect(await meetingOfFollowing(first, MASTER.start)).toMatchObject({ service: 'Webex' });
+    await deleteThisAndFuture(first, MASTER.start, false, true);
+    expect(calls('delete_event')[0][1]).toMatchObject({ withMeeting: true });
+  });
+
+  it('stays with a series that keeps its start, and where that cannot be read', async () => {
+    onFile.master = MASTER;
+    onFile.meeting = MEETING;
+    const { meetingOfFollowing } = await import('./deleteSeriesFromOccurrence');
+    const cut = '2026-08-24T09:00:00.000Z';
+    expect(await meetingOfFollowing(occurrenceAt(cut), cut)).toBeNull();
+    onFile.master = null;
+    expect(await meetingOfFollowing(occurrenceAt(MASTER.start), MASTER.start)).toBeNull();
   });
 });
 

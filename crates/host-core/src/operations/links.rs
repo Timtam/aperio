@@ -97,6 +97,26 @@ fn tied_to_own_names(c: &Connection) -> DbResult<Vec<(String, String)>> {
     Ok(found.collect::<Result<_, _>>()?)
 }
 
+/// The events by a name of Aperio's own that are not to come any more, as you deleted
+/// them, and whose meeting goes too ([`MeetingsRepo::goes_along`]): each with its calendar.
+///
+/// [`MeetingsRepo::goes_along`]: crate::meetings::MeetingsRepo::goes_along
+pub(super) fn gone_with_their_meeting(c: &Connection) -> DbResult<Vec<(String, String)>> {
+    let mut stmt = c.prepare_cached(
+        "SELECT calendar_id, event_id FROM event_meetings
+          WHERE goes IS NOT NULL AND event_id GLOB ?1",
+    )?;
+    let found = stmt.query_map([own_name("*")], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    let mut gone = Vec::new();
+    for found in found {
+        let (calendar, name): (String, String) = found?;
+        if what_became_of(c, &name)? == Became::Nothing {
+            gone.push((calendar, name));
+        }
+    }
+    Ok(gone)
+}
+
 /// What is tied to an event under the name Aperio gave it goes along to the id it has at
 /// its provider, once the store has it there, and goes with an event that is not to come
 /// any more.

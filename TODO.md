@@ -377,7 +377,8 @@ Siehe DESIGN §4.2.
       - [~] Stufe 10: Meetings (S5 bis S8) und Markierungen. Gebaut: Erzeugen,
         Entfernen, Übernehmen und Nachsehen liegen im Kern (10-1); getippte
         Texte bleiben, eine verlorene Antwort wird gesagt, und der Link eines
-        entfernten Meetings wartet (10-2). Zu messen: ob Webex
+        entfernten Meetings wartet (10-2); beim Löschen eines Termins geht
+        sein Meeting auf Wunsch mit (10-3, S5). Zu messen: ob Webex
         `integrationTags` annimmt und danach suchen lässt; dann fände Aperio
         ein verlorenes Meeting selbst wieder.
       - [ ] Kleinere Punkte aus Tonis Antworten vom 2026-12-25 (DESIGN §10):
@@ -1730,9 +1731,10 @@ Graph und Apples Gerätekalender haben keine Schnittstelle dafür.
 - [ ] **Nach „diesen und alle folgenden“ teilen sich zwei Serien ein Meeting.**
       Der Link steht in beiden, gemerkt ist das Meeting nur bei der alten.
       Entfernst du es dort, behält die neue einen toten Link, und nichts sagt
-      es. Dasselbe beim Herauslösen eines Termins. Vor dem Löschen beim
-      Anbieter nachsehen, wer das Meeting noch nutzt. Gehört zu Stufe 10 des
-      Warteschlangen-Bogens (O12), wie der Punkt „verwerfen Getipptes“.
+      es. Dasselbe beim Herauslösen eines Termins. Beim Löschen eines Termins
+      sieht Aperio nach, ob der Link noch woanders steht; „Meeting entfernen“
+      kennt nur die Kopien aus der Gruppe. Gehört zu Stufe 10 des
+      Warteschlangen-Bogens (S7, S8).
 - [ ] **Entwickler-Doku zu CalDAV richtigstellen.**
       `web/src/content/docs/developers/adapters/caldav.md` (um Zeile 157)
       sagt, der Kopf einer Serie werde beim Überspringen eines Termins aus
@@ -1745,11 +1747,6 @@ Graph und Apples Gerätekalender haben keine Schnittstelle dafür.
       Gäste zurück (`write_in_two_steps`). Der Termin hat danach einen neuen
       ETag, der offene Editor den alten: Erneut speichern endet als „wurde
       anderswo geändert“. Nebenfund der Prüfrunde zu Stufe 4-1.
-- [ ] **„Meeting erzeugen“ und „Meeting entfernen“ verwerfen Getipptes.** Beide
-      Editoren setzen danach Ort und Beschreibung auf die gespeicherten Texte
-      mit dem Link (`onEventChanged`). Was du dort getippt und noch nicht
-      gespeichert hast, ist weg. Den Link stattdessen in das Getippte setzen
-      und dort herausnehmen. Nebenfund der Prüfrunde 6 zu Stufe 6-2b.
 
 ### B16 · Aufräumrunde: alte Zöpfe abschneiden `[~]`
 

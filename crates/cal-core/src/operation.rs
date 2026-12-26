@@ -7,8 +7,9 @@
 //! These are the rules; they read no clock and keep nothing. The host stores
 //! the changes, one journal per device, and carries them out
 //! (`host_core::operations`). What waits so far is the edit and the deletion of
-//! a task, a contact or an event ([`crate::event_change`]), a new task or contact, and
-//! what a completed turn of a repeating task leaves to create. What of a change is the
+//! a task, a contact or an event ([`crate::event_change`]), a new task or contact, what
+//! a completed turn of a repeating task leaves to create, and the deletion of a meeting
+//! whose event is gone ([`crate::booked_meeting`]). What of a change is the
 //! same for all is [`crate::change`]'s; here stands what only a task knows, above all
 //! its turns.
 
@@ -54,6 +55,8 @@ pub enum OperationKind {
     DeleteEvent,
     /// Your answer to an invitation.
     AnswerEvent,
+    /// The meeting of an event you deleted goes along.
+    DeleteMeeting,
 }
 
 /// What a change is made to.
@@ -62,15 +65,17 @@ pub enum Subject {
     Task,
     Contact,
     Event,
+    /// A meeting at a videoconference service.
+    Meeting,
 }
 
 impl Subject {
-    pub const ALL: [Self; 3] = [Self::Task, Self::Contact, Self::Event];
+    pub const ALL: [Self; 4] = [Self::Task, Self::Contact, Self::Event, Self::Meeting];
 }
 
 impl OperationKind {
     /// Every kind.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::CreateTask,
         Self::EditTask,
         Self::DeleteTask,
@@ -83,6 +88,7 @@ impl OperationKind {
         Self::EditEvent,
         Self::DeleteEvent,
         Self::AnswerEvent,
+        Self::DeleteMeeting,
     ];
 
     /// The word the journal names it by.
@@ -100,6 +106,7 @@ impl OperationKind {
             Self::EditEvent => "event.edit",
             Self::DeleteEvent => "event.delete",
             Self::AnswerEvent => "event.answer",
+            Self::DeleteMeeting => "meeting.delete",
         }
     }
 
@@ -115,13 +122,14 @@ impl OperationKind {
             Self::CreateEvent | Self::EditEvent | Self::DeleteEvent | Self::AnswerEvent => {
                 Subject::Event
             }
+            Self::DeleteMeeting => Subject::Meeting,
         }
     }
 
     pub const fn is_deletion(self) -> bool {
         matches!(
             self,
-            Self::DeleteTask | Self::DeleteContact | Self::DeleteEvent
+            Self::DeleteTask | Self::DeleteContact | Self::DeleteEvent | Self::DeleteMeeting
         )
     }
 
@@ -286,7 +294,7 @@ pub enum PendingMark {
     NotSaved,
 }
 
-/// Whether a task with this mark is on its way out: Aperio leaves it alone and
+/// Whether an item with this mark is on its way out: Aperio leaves it alone and
 /// counts it no more. Saving it yourself takes the deletion back, so nothing that
 /// writes several tasks at once may write it.
 pub fn is_leaving(mark: Option<PendingMark>) -> bool {

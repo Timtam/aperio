@@ -68,6 +68,9 @@ export type { PendingMark } from './generated/PendingMark';
 export type { PendingNews } from './generated/PendingNews';
 export type { PendingWhat } from './generated/PendingWhat';
 export type { TaskField } from './generated/TaskField';
+export type { BookedMeeting } from './generated/BookedMeeting';
+export type { MeetingField } from './generated/MeetingField';
+export type { MeetingToo } from './generated/MeetingToo';
 
 // Contacts
 export type { Contact } from './generated/Contact';

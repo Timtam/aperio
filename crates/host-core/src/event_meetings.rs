@@ -11,22 +11,27 @@
 use std::collections::{HashSet, VecDeque};
 use std::sync::Arc;
 
+use adapter_local::{SearchFilters, SearchKind};
 use cal_core::conferencing::{detect_conference, meeting_block, without_meeting_block};
 use cal_core::conferencing::{ConferenceLink, ConferenceSources};
-use cal_core::{Error, ErrorClass, Event, Landed};
+use cal_core::operation::is_leaving;
+use cal_core::{series_master_id, Error, ErrorClass, Event, Landed};
 use plugin_core::{StringCatalogue, FALLBACK_LANG};
 use serde::{Deserialize, Serialize};
 use vc_core::{Meeting, MeetingId, MeetingRemoval, NewMeeting, VcAdapter};
 
 use crate::accounts::AccountsRepo;
+use crate::cache::event_key;
 use crate::calendar_facts::{can_invite, is_locked, tells_guests};
 use crate::event_groups::EventGroupsRepo;
-use crate::event_save::{update_event, EventSave, EventWriteHost};
+use crate::event_save::{self, update_event, EventSave, EventWriteHost};
 use crate::meetings::{
     block_lines, meeting_guests, should_provider_notify, EventMeeting, MeetingsError, MeetingsRepo,
+    Origin,
 };
 use crate::reads::ReadHost;
 use crate::registry::meeting_account_not_routable;
+use crate::vc_calendar::account_for_calendar;
 
 /// The event a meeting is asked about.
 #[derive(Debug, Deserialize)]
@@ -79,6 +84,18 @@ pub struct EventMeetingInspection {
     pub meeting: Option<Meeting>,
     /// The account that answered.
     pub account_id: Option<String>,
+}
+
+/// The question whether an event's meeting is deleted with it.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct MeetingToo {
+    /// The account the meeting is at.
+    pub account_id: String,
+    /// Aperio made it for this event, so the answer is most likely yes.
+    pub preselected: bool,
+    /// Its service mails the guests that it is off: their calendar cannot.
+    pub tells_guests: bool,
 }
 
 /// What the meetings of events are read and written with.
@@ -137,7 +154,13 @@ impl EventMeetings<'_> {
         // Whoever was told of the meeting is told that it is off.
         let removal = || MeetingRemoval::new(meeting.id.clone(), notify);
 
-        let bound = meetings.bind_to(&event, &request.account_id, &meeting.id, &meeting.join_url);
+        let origin = if request.use_personal_room {
+            Origin::Room
+        } else {
+            Origin::Made
+        };
+        let it = (request.account_id.as_str(), meeting.id.as_str());
+        let bound = meetings.bind_to(&event, it, &meeting.join_url, origin);
         let own = match bound {
             Ok(own) => own,
             Err(err) => {
@@ -225,7 +248,8 @@ impl EventMeetings<'_> {
         let event = self.reads.event(&at.event_id, Some(&at.calendar_id))?;
         let event = event.ok_or_else(gone)?;
         let shared = self.writes.db.shared();
-        let bound = MeetingsRepo::new(&shared).bind_to(&event, &account_id, &meeting_id, &join_url);
+        let it = (account_id.as_str(), meeting_id.as_str());
+        let bound = MeetingsRepo::new(&shared).bind_to(&event, it, &join_url, Origin::Adopted);
         bound.map_err(unread)
     }
 
@@ -257,18 +281,121 @@ impl EventMeetings<'_> {
             |event: &&Event| opened.as_ref().is_some_and(|it| place(it) == place(event));
         let (opened, copies): (Vec<_>, Vec<_>) = linked.iter().partition(is_opened);
         let stands = match opened.first() {
-            Some(event) => self.without_link(event, link).await,
+            Some(event) => self.without_link(event, link, true).await,
             // Nothing to save: it has no link, or loses it by its calendar's own doing.
             None => self.reads.event(&at.event_id, Some(&at.calendar_id)),
         };
         let mut rows = vec![stands.and_then(|event| Ok(unlinked(event.ok_or_else(gone)?, link)))];
         // Every copy is cleared, also where another could not be.
         for copy in copies {
-            let saved = self.without_link(copy, link).await;
+            let saved = self.without_link(copy, link, false).await;
             rows.extend(saved.transpose());
         }
         let rows: cal_core::Result<_> = rows.into_iter().collect();
         rows.map_err(|err| err.after_landed("event"))
+    }
+
+    /// What to ask before a whole event or series is deleted: whether its meeting goes too.
+    ///
+    /// Nothing where there is none to delete: it belongs to somebody else, its account is
+    /// not connected, or it is the account's own room, which stays. And nothing where
+    /// another event leads to the meeting still. That one can remove it later.
+    pub fn before_deletion(&self, at: &MeetingEvent) -> cal_core::Result<Option<MeetingToo>> {
+        let event = self.reads.event(&at.event_id, Some(&at.calendar_id))?;
+        let Some(event) = event.filter(|event| !event.organized_elsewhere) else {
+            return Ok(None);
+        };
+        let Some(own) = self.binding(at)? else {
+            return Ok(None);
+        };
+        let is_served = self.reads.registry.vc_adapter(&own.account_id).is_some();
+        let is_room = own.origin == Some(Origin::Room);
+        if !is_served || is_room || self.is_elsewhere(&own.join_url, &event)? {
+            return Ok(None);
+        }
+        Ok(Some(MeetingToo {
+            tells_guests: self.service_tells(&event),
+            preselected: own.origin == Some(Origin::Made),
+            account_id: own.account_id,
+        }))
+    }
+
+    /// Delete an event, or one occurrence of a series its provider holds as a row of its
+    /// own. `calendar` says whose it is; without one it is the local store's.
+    /// `send_cancellations`: the organizer asked the provider to tell the guests.
+    /// `with_meeting`: its meeting goes too, once the event is gone
+    /// ([`Self::before_deletion`]).
+    ///
+    /// `Some`, the event as it is shown, where the deletion waits: it stays in sight until
+    /// it arrived ([`EventSave::may_wait`]).
+    pub async fn delete_event(
+        &self,
+        id: &str,
+        calendar: Option<&str>,
+        send_cancellations: bool,
+        with_meeting: bool,
+        may_wait: bool,
+    ) -> cal_core::Result<Option<Event>> {
+        let meeting = match calendar.filter(|_| with_meeting) {
+            Some(calendar) => self.goes_along(calendar, id)?,
+            None => None,
+        };
+        let (host, tells) = (&self.writes, send_cancellations);
+        event_save::delete_event(host, id, calendar, tells, may_wait, meeting).await
+    }
+
+    /// The meeting of the event is its own from here on, where it was that of a copy or of
+    /// an event that is gone. Whether its service tells the guests that it is off, `None`
+    /// where the event has no meeting.
+    fn goes_along(&self, calendar: &str, id: &str) -> cal_core::Result<Option<bool>> {
+        let at = MeetingEvent {
+            event_id: id.to_owned(),
+            calendar_id: calendar.to_owned(),
+        };
+        let Some(own) = self.binding(&at)? else {
+            return Ok(None);
+        };
+        let Some(event) = self.reads.event(id, Some(calendar))? else {
+            return Ok(None);
+        };
+        let made_for = (own.calendar_id.as_str(), own.event_id.as_str());
+        let shared = self.writes.db.shared();
+        let meetings = MeetingsRepo::new(&shared);
+        meetings.moved(made_for, place(&event)).map_err(unread)?;
+        // The list of what waits names the meeting as its event was named last.
+        let (title, start) = (event.title.as_str(), event.start.to_rfc3339());
+        let named = meetings.refresh_signature(&event.id, &event.calendar_id, title, &start);
+        named.map_err(unread)?;
+        Ok(Some(self.service_tells(&event)))
+    }
+
+    /// Whether the meeting's service is to tell the guests that it is off: only where no
+    /// calendar can. One that can was asked to, or was not on purpose.
+    fn service_tells(&self, event: &Event) -> bool {
+        should_provider_notify(&meeting_guests(event), self.mails(event))
+    }
+
+    /// Whether an event of yours other than `event` and its occurrences names the link, and
+    /// is to stay.
+    fn is_elsewhere(&self, link: &str, event: &Event) -> cal_core::Result<bool> {
+        let words = link.split(|c: char| !c.is_alphanumeric());
+        let words: Vec<_> = words.filter(|word| !word.is_empty()).collect();
+        let filters = SearchFilters {
+            kind: SearchKind::Events,
+            ..Default::default()
+        };
+        let found = self.reads.search(&words.join(" "), &filters)?;
+        let whole = |event: &Event| {
+            let series = event_key(series_master_id(&event.id)).to_owned();
+            (event.calendar_id.clone(), series)
+        };
+        Ok(found.events.iter().any(|other| {
+            carries(other, link)
+                && !other.organized_elsewhere
+                && !is_leaving(other.pending)
+                && whole(other) != whole(event)
+                && account_for_calendar(&other.calendar_id).is_none()
+        }))
     }
 
     /// The events to take the link out of: `opened`, the one the meeting was made for, the
@@ -285,7 +412,7 @@ impl EventMeetings<'_> {
     ) -> cal_core::Result<Vec<Event>> {
         let opened = opened.map(|event| (event.calendar_id.clone(), event.id.clone()));
         let made_for = (own.calendar_id.clone(), own.event_id.clone());
-        let mut places: VecDeque<_> = opened.into_iter().chain([made_for]).collect();
+        let mut places: VecDeque<_> = opened.iter().cloned().chain([made_for]).collect();
         let shared = self.writes.db.shared();
         let groups = EventGroupsRepo::new(&shared);
         let mut seen = HashSet::new();
@@ -339,9 +466,16 @@ impl EventMeetings<'_> {
 
     /// The event with the link taken out of it, saved only where it still carries it. It is
     /// read again: the meeting's provider may have taken its time. The meeting is gone, so
-    /// the link goes when it can. None where the event is gone.
-    async fn without_link(&self, event: &Event, link: &str) -> cal_core::Result<Option<Event>> {
-        let Some(event) = self.reads.event(&event.id, Some(&event.calendar_id))? else {
+    /// the link goes when it can. None where the event is gone, or is on its way out: saved
+    /// once more it would stay, which only the one you `opened` is to.
+    async fn without_link(
+        &self,
+        event: &Event,
+        link: &str,
+        opened: bool,
+    ) -> cal_core::Result<Option<Event>> {
+        let event = self.reads.event(&event.id, Some(&event.calendar_id))?;
+        let Some(event) = event.filter(|event| opened || !is_leaving(event.pending)) else {
             return Ok(None);
         };
         if !carries(&event, link) {
@@ -384,12 +518,28 @@ impl EventMeetings<'_> {
 
     /// The meeting of the event's own, or of a copy of it. It is looked up by the id the
     /// event has now: an editor may have been open since before a save gave it another.
+    /// Where neither has one, that of an event that is gone or on its way out, whose link
+    /// this one carries.
     fn binding(&self, at: &MeetingEvent) -> cal_core::Result<Option<EventMeeting>> {
         let event = self.reads.event(&at.event_id, Some(&at.calendar_id))?;
         let id = event.as_ref().map_or(&at.event_id, |event| &event.id);
         let shared = self.writes.db.shared();
-        let found = MeetingsRepo::new(&shared).get_including_copies(&at.calendar_id, id);
-        found.map_err(unread)
+        let meetings = MeetingsRepo::new(&shared);
+        let found = meetings.get_including_copies(&at.calendar_id, id);
+        let found = found.map_err(unread)?;
+        let Some(event) = event.filter(|_| found.is_none()) else {
+            return Ok(found);
+        };
+        for own in meetings.list().map_err(unread)? {
+            if own.calendar_id.is_empty() || !carries(&event, &own.join_url) {
+                continue;
+            }
+            let made_for = self.reads.event(&own.event_id, Some(&own.calendar_id))?;
+            if made_for.is_none_or(|made_for| is_leaving(made_for.pending)) {
+                return Ok(Some(own));
+            }
+        }
+        Ok(None)
     }
 
     /// Save what became of the event as it was read, where it lies.
@@ -424,7 +574,7 @@ impl EventMeetings<'_> {
 /// Take a meeting down at its provider. One that is gone already needs nothing, and
 /// neither does a permanent room: it belongs to the account, so for the event it is only
 /// a link to be taken out.
-async fn take_down(vc: &dyn VcAdapter, removal: MeetingRemoval) -> cal_core::Result<()> {
+pub(crate) async fn take_down(vc: &dyn VcAdapter, removal: MeetingRemoval) -> cal_core::Result<()> {
     let Err(err) = vc.delete_meeting(removal).await else {
         return Ok(());
     };

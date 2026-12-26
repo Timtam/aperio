@@ -16,7 +16,7 @@ use thiserror::Error;
 
 /// The schema version the current code expects. [`run`] applies every
 /// migration up to and including this one.
-pub const CURRENT_SCHEMA_VERSION: u32 = 67;
+pub const CURRENT_SCHEMA_VERSION: u32 = 68;
 
 #[derive(Debug, Error)]
 pub enum MigrationError {
@@ -299,6 +299,10 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         target: 67,
         sql: include_str!("sql/0067_series_parts.sql"),
+    },
+    Migration {
+        target: 68,
+        sql: include_str!("sql/0068_meeting_goes_along.sql"),
     },
 ];
 
@@ -750,6 +754,34 @@ mod tests {
                 "M:D+00:00 red".to_owned(),
             ]
         );
+    }
+
+    /// A meeting whose account is gone can only be joined, and its link stands in the
+    /// event. Of the others nobody knows where they came from.
+    #[test]
+    fn migration_0068_lets_go_of_meetings_nobody_can_remove() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        let tx = conn.transaction().unwrap();
+        for migration in MIGRATIONS.iter().filter(|m| m.target < 68) {
+            tx.execute_batch(migration.sql).unwrap();
+        }
+        tx.commit().unwrap();
+        conn.execute_batch(
+            "INSERT INTO accounts (id, adapter_kind, display_name, created_at, updated_at)
+               VALUES ('w', 'webex', 'Webex', 'now', 'now');
+             INSERT INTO event_meetings (event_id, account_id, meeting_id, join_url, created_at)
+               VALUES ('kept', 'w', 'm1', 'https://a', 'now'),
+                      ('left', 'gone', 'm2', 'https://b', 'now');",
+        )
+        .unwrap();
+        conn.execute_batch(include_str!("sql/0068_meeting_goes_along.sql"))
+            .unwrap();
+        let sql = "SELECT event_id, origin, goes FROM event_meetings";
+        let mut read = conn.prepare(sql).unwrap();
+        let rows = read.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)));
+        let rows: Vec<(String, Option<String>, Option<i64>)> =
+            rows.unwrap().map(Result::unwrap).collect();
+        assert_eq!(rows, [("kept".to_owned(), None, None)]);
     }
 
     /// What waited before 0062 changes what stands: it was never created by Aperio, and

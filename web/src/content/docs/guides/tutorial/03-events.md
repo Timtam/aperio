@@ -204,7 +204,8 @@ In the event dialog you can also set:
   offers to move just this occurrence. See also **Single changed or deleted
   occurrences** below.
 - **Delete:** Select the event and choose **Delete** (default: `Delete`).
-  You are asked to confirm before deletion.
+  You are asked to confirm before deletion. If the event has a
+  [Webex meeting](/guides/webex/), Aperio also asks whether that should go.
 
 If somebody else has changed the event meanwhile, or you have on another
 device, both changes stay: your new title and the new location from there. Only
