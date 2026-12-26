@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import type { Calendar, CalendarEvent } from '../api/types';
 import { DeleteEventScopeDialog } from './DeleteEventScopeDialog';
@@ -99,7 +99,7 @@ describe('DeleteEventScopeDialog', () => {
       name: 'Webex-Meeting auch löschen, wenn die ganze Serie gelöscht wird',
     });
     expect(too).toBeChecked();
-    expect(too).toHaveFocus();
+    await waitFor(() => expect(too).toHaveFocus());
     const press = (name: RegExp) => fireEvent.click(screen.getByRole('button', { name }));
     press(/ganze serie/i);
     expect(on.onSeries).toHaveBeenLastCalledWith(false, true);
@@ -134,7 +134,7 @@ describe('DeleteEventScopeDialog', () => {
   it('asks whether to notify first, and then about the meeting', async () => {
     meetingToo.mockResolvedValue({ ...WEBEX, goesWith: 'series' });
     await open(occurrence('cal-exchange', false));
-    expect(screen.getAllByRole('radio')[0]).toHaveFocus();
+    await waitFor(() => expect(screen.getAllByRole('radio')[0]).toHaveFocus());
     expect(screen.getByRole('checkbox')).not.toBeChecked();
   });
 
@@ -142,7 +142,7 @@ describe('DeleteEventScopeDialog', () => {
     const on = await open(occurrence('cal-exchange', false), false);
     const silent = screen.getAllByRole('radio')[1];
     expect(silent).toBeChecked();
-    expect(silent).toHaveFocus();
+    await waitFor(() => expect(silent).toHaveFocus());
     fireEvent.click(screen.getByRole('button', { name: /ganze serie/i }));
     expect(on.onSeries).toHaveBeenLastCalledWith(false, false);
   });

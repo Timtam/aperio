@@ -66,6 +66,8 @@ import { hapticLoadBegin, hapticLoadEnd } from '../state/haptics';
 import { useCalendarVisibility } from '../state/calendarVisibility';
 import { confirmDeleteEvent } from '../state/eventDeleteScope';
 import { editEventWithScope } from '../state/eventEditScope';
+import { useAfterWrite } from '../state/afterWrite';
+import { useDuplicateEvent } from '../state/useDuplicateEvent';
 import type { RootStackScreenProps } from '../navigation/types';
 import { peekWeekNumbers, readWeekNumbers } from '../settings/weekNumbers';
 import { peekWeekStart, readWeekStart, type WeekStart } from '../settings/weekStart';
@@ -126,9 +128,9 @@ export default function AgendaScreen({
   const showLoading = useDeferredLoading(loading);
   const [error, setError] = useState<string | null>(null);
   // A failed write's line, apart from a load's: a load clears only its own,
-  // so a refresh after the write leaves it. It goes with the next delete,
-  // another window, or the screen's return from elsewhere (the editor), where
-  // the person acted again. Mirrors CalendarDayList.
+  // so a refresh after the write leaves it. It goes with the next write that
+  // succeeds, another window, or the screen's return from elsewhere (the
+  // editor), where the person acted again. Mirrors CalendarDayList.
   const [writeError, setWriteError] = useState<string | null>(null);
   // First load blanks; later reloads (focus return, delete/edit, cache refresh)
   // keep the current list on screen and refresh in place — the view stays open
@@ -480,6 +482,25 @@ export default function AgendaScreen({
     [navigation],
   );
 
+  // What a write out of this list says, once it has landed or failed. The
+  // failure's line is a write's: neither the re-read nor a refresh it starts
+  // clears it.
+  const written = useCallback(
+    (message: string) => {
+      setWriteError(null);
+      announce(message);
+    },
+    [announce],
+  );
+  const failed = useCallback(
+    (message: string) => {
+      setWriteError(message);
+      announce(t('mobile.error', { message }));
+    },
+    [announce, t],
+  );
+  const after = useAfterWrite({ reload: load, written, failed });
+
   // Delete with recurrence scope: an occurrence offers "this occurrence" (exdate)
   // vs "whole series"; a single event a plain delete (shared helper).
   const removeEvent = useCallback(
@@ -488,26 +509,24 @@ export default function AgendaScreen({
         ev,
         t,
         (message) => {
-          setWriteError(null);
-          announce(message);
-          void load();
+          after.written(message);
+          after.reload();
         },
         (message) => {
           // A delete that failed may have landed in part — a series cut
           // short — so the list reads again, as the desktop grid does (277).
-          // Its line is a write's: neither this re-read nor a refresh it
-          // starts clears it.
-          setWriteError(message);
-          void load();
-          announce(t('mobile.error', { message }));
+          after.failed(message);
+          after.reload();
         },
         {
           calendar: calendars.find((c) => c.id === ev.calendar_id),
           language: i18n.language,
         },
       ),
-    [announce, calendars, load, t, i18n.language],
+    [after, calendars, t, i18n.language],
   );
+
+  const duplicateEvent = useDuplicateEvent(calendars, after);
 
   const rowLabel = useCallback(
     (ev: CalendarEvent, day: Date, span: MultiDayInfo | null): string => {
@@ -834,6 +853,7 @@ export default function AgendaScreen({
       ...(join ? [join.action] : []),
       { name: 'activate', label: t('dialogs.event.editTitle') },
       { name: 'moveCopy', label: t('mobile.moveCopy') },
+      { name: 'duplicate', label: t('mobile.duplicate') },
       // The agenda is the screen where the same appointment showing up four
       // times is most obvious, so leaving the entry point out of it would be
       // leaving it out of the view that needs it most. Named by state — see
@@ -853,6 +873,7 @@ export default function AgendaScreen({
       if (name === 'join' && join) void openConference(join.conference, t);
       else if (name === 'delete') removeEvent(ev);
       else if (name === 'moveCopy') moveCopyEvent(ev);
+      else if (name === 'duplicate') duplicateEvent(ev);
       else if (name === 'group') groupEvent(ev);
       else if (name === 'sendInvitation') sendInvitationFor(ev);
       else editEvent(ev);

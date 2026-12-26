@@ -43,6 +43,7 @@ export * from './intlNames';
 export * from './eventDetach';
 export * from './eventSplit';
 export * from './eventWriteError';
+export * from './eventDuplicate';
 export * from './currentUserMemo';
 export * from './stepWrite';
 export * from './exceptionsLoss';
