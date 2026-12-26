@@ -378,9 +378,11 @@ Siehe DESIGN §4.2.
         Entfernen, Übernehmen und Nachsehen liegen im Kern (10-1); getippte
         Texte bleiben, eine verlorene Antwort wird gesagt, und der Link eines
         entfernten Meetings wartet (10-2); beim Löschen eines Termins geht
-        sein Meeting auf Wunsch mit (10-3, S5). Zu messen: ob Webex
-        `integrationTags` annimmt und danach suchen lässt; dann fände Aperio
-        ein verlorenes Meeting selbst wieder.
+        sein Meeting auf Wunsch mit (10-3, S5); Titel und Zeit eines
+        geänderten Termins übernimmt sein Meeting (10-4, S6). Offen: echte
+        Serien bei Webex und ein Meeting nur an einem Termin (S7, S8). Zu
+        messen: ob Webex `integrationTags` annimmt und danach suchen lässt;
+        dann fände Aperio ein verlorenes Meeting selbst wieder.
       - [ ] Kleinere Punkte aus Tonis Antworten vom 2026-12-25 (DESIGN §10):
         Unteraufgaben gehen in einen anderen Abschnitt mit (S11), Termine am
         Handy duplizieren (S13), Rückfrage beim Verwerfen einer halb
@@ -1402,10 +1404,10 @@ Vorschläge sind nicht aufgenommen.
       Termin mit Gästen geht ohne die Fragen des Editors hinaus: Gäste bei
       Google und Exchange hören nichts, bei iCloud und Microsoft 365 bekommen
       sie Post (`src/state/moveActions.ts`). Fund der Kartierung zu Stufe 3.
-- [ ] **Webex-Besprechungen gehen in UTC hinaus,** und ein verschobener
-      Termin ändert seine Besprechung nicht (`crates/adapter-webex/src/meetings.rs`
-      schreibt `timezone: "UTC"`; `vc-core` kennt kein Ändern). Fund der
-      Kartierung zu Stufe 3.
+- [ ] **Webex-Besprechungen gehen in UTC hinaus**
+      (`crates/adapter-webex/src/meetings.rs` schreibt `timezone: "UTC"`).
+      Kommt mit den echten Serien (S7), denn eine Serie braucht ihre Zone.
+      Fund der Kartierung zu Stufe 3.
 - [ ] **`DESIGN.md` beschreibt „Unterkante ziehen“** (das Ende eines Termins
       in der Ansicht ziehen), das nicht gebaut ist: bauen oder aus DESIGN
       streichen. Fund der Kartierung zu Stufe 3.

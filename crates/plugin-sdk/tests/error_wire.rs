@@ -83,6 +83,7 @@ static VC_VTABLE: VcVtable = VcVtable {
     create_meeting: Some(vc_fails),
     get_meeting: Some(vc_fails),
     delete_meeting: Some(vc_fails),
+    update_meeting: Some(vc_fails),
     ..VcVtable::empty()
 };
 

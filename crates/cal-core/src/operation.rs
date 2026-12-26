@@ -55,6 +55,8 @@ pub enum OperationKind {
     DeleteEvent,
     /// Your answer to an invitation.
     AnswerEvent,
+    /// The meeting of an event you changed takes its title and its time.
+    EditMeeting,
     /// The meeting of an event you deleted goes along.
     DeleteMeeting,
 }
@@ -75,7 +77,7 @@ impl Subject {
 
 impl OperationKind {
     /// Every kind.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::CreateTask,
         Self::EditTask,
         Self::DeleteTask,
@@ -88,6 +90,7 @@ impl OperationKind {
         Self::EditEvent,
         Self::DeleteEvent,
         Self::AnswerEvent,
+        Self::EditMeeting,
         Self::DeleteMeeting,
     ];
 
@@ -106,6 +109,7 @@ impl OperationKind {
             Self::EditEvent => "event.edit",
             Self::DeleteEvent => "event.delete",
             Self::AnswerEvent => "event.answer",
+            Self::EditMeeting => "meeting.edit",
             Self::DeleteMeeting => "meeting.delete",
         }
     }
@@ -122,7 +126,7 @@ impl OperationKind {
             Self::CreateEvent | Self::EditEvent | Self::DeleteEvent | Self::AnswerEvent => {
                 Subject::Event
             }
-            Self::DeleteMeeting => Subject::Meeting,
+            Self::EditMeeting | Self::DeleteMeeting => Subject::Meeting,
         }
     }
 

@@ -360,11 +360,18 @@ JSON-over-FFI mechanics and the same outer vtable — they fill `sync` or
 `videoconference` instead of `calendar`. The patterns above generalise, and
 one plugin may fill several.
 
-Two points of the videoconference table are easy to miss. `delete_meeting`
+Three points of the videoconference table are easy to miss. `delete_meeting`
 takes an object, `{id, notify_attendees}`, not a bare meeting id: taking a
 meeting down is also a question about the people who were invited. It may come
 long after the event is gone; "not found" and "unsupported" both let the
 meeting go.
+`update_meeting` gives a meeting the title and time its event has now, once
+the event is saved: `{id, title?, window?, notify_attendees}`, with
+`window` as `{start_time, end_time}`. A key that is absent means "leave that as
+it is", so do not fill it with a value of your own. A meeting without a title and
+time of its own, such as a permanent room, has nothing to change: answer OK. The
+slot may be `NULL`; the meeting then keeps the title and time it was made with,
+and the host tells the user so whenever the event gets others.
 `resolve_meeting` (by join link) and `list_meetings` (by time range) may be
 `NULL`; the host then leaves out what needs them instead of failing. The slot
 shapes are spelled out in `aperio_plugin_vtables.h` and in the `vc-core`

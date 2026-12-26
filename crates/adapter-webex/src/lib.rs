@@ -31,7 +31,9 @@ pub mod oauth;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use tokio::sync::OnceCell;
-use vc_core::{Meeting, MeetingId, MeetingRemoval, NewMeeting, VcAdapter, VcError, VcResult};
+use vc_core::{
+    Meeting, MeetingChange, MeetingId, MeetingRemoval, NewMeeting, VcAdapter, VcError, VcResult,
+};
 
 use crate::api::ApiState;
 use crate::oauth::TokenSet;
@@ -281,6 +283,17 @@ impl VcAdapter for WebexAdapter {
         .await
     }
 
+    async fn update_meeting(&self, change: MeetingChange) -> VcResult<()> {
+        // The room keeps its name and has no time: nothing of it follows an event.
+        if meetings::is_personal_room(&change.id) {
+            return Ok(());
+        }
+        let state = self.state().await?;
+        // Same ceiling as on create and on delete.
+        let mails = self.config.send_webex_emails || change.notify_attendees;
+        meetings::update_meeting(state, &change, mails, chrono::Utc::now()).await
+    }
+
     fn can_list_meetings(&self) -> bool {
         true
     }
@@ -351,6 +364,31 @@ mod tests {
         .await
         .expect_err("must refuse");
         assert!(matches!(err, VcError::Unsupported(_)), "got {err:?}");
+    }
+
+    #[tokio::test]
+    async fn the_personal_room_is_not_renamed_after_an_event() {
+        // Renaming it would rename the room of every other event too. It is left alone,
+        // and that is no failure anybody has to hear of.
+        adapter(
+            WebexAccountConfig {
+                client_id: "c".into(),
+                use_personal_room: true,
+                ..Default::default()
+            },
+            "RT",
+        )
+        .update_meeting(MeetingChange {
+            id: format!(
+                "{}https://x.webex.com/meet/toni",
+                meetings::PERSONAL_ROOM_ID_PREFIX
+            ),
+            title: Some("Weekly".into()),
+            window: None,
+            notify_attendees: false,
+        })
+        .await
+        .expect("nothing to change");
     }
 
     #[test]

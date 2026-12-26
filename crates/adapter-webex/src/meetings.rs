@@ -19,7 +19,8 @@ use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 use vc_core::{
-    JoinDetail, JoinDetailKind, Meeting, MeetingId, MeetingInvitee, NewMeeting, VcError, VcResult,
+    JoinDetail, JoinDetailKind, Meeting, MeetingChange, MeetingId, MeetingInvitee, NewMeeting,
+    VcError, VcResult,
 };
 
 use crate::api::{wire_time, ApiState};
@@ -80,6 +81,27 @@ struct CreateMeetingBody<'a> {
     /// no attendees, so a solo meeting sends no address anywhere.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     invitees: Vec<InviteeBody<'a>>,
+}
+
+/// What a `PATCH` sends. Everything it leaves out stays at Webex as it is.
+#[derive(Debug, Serialize)]
+struct UpdateMeetingBody {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    title: Option<String>,
+    #[serde(flatten)]
+    window: Option<WindowBody>,
+    /// Always said, for the reason [`CreateMeetingBody::send_email`] is: Webex mails
+    /// everybody when it is left out.
+    #[serde(rename = "sendEmail")]
+    send_email: bool,
+}
+
+/// Both ends and their zone, which go together or not at all.
+#[derive(Debug, Serialize)]
+struct WindowBody {
+    start: String,
+    end: String,
+    timezone: &'static str,
 }
 
 #[derive(Debug, Deserialize)]
@@ -406,6 +428,43 @@ const MAX_PER_PAGE: u32 = 100;
 /// real calendar window; beyond it something is wrong with the cursor.
 const MAX_PAGES: usize = 100;
 
+/// Give a meeting the title and time its event has now. Only what differs goes out: when
+/// the time of a series changes, Webex drops what was changed about its single meetings.
+pub async fn update_meeting(
+    state: &ApiState,
+    change: &MeetingChange,
+    send_webex_emails: bool,
+    now: DateTime<Utc>,
+) -> VcResult<()> {
+    let title = match change.title.as_deref().map(str::trim) {
+        Some("") => {
+            return Err(VcError::InvalidInput(
+                "a Webex meeting needs a title".into(),
+            ))
+        }
+        title => title.map(|title| clamp(title, MAX_TITLE, "title")),
+    };
+    let window = change.window.map(|window| {
+        let (start, end) = fit(window.start_time, window.end_time, now);
+        WindowBody {
+            start: wire_time(start),
+            end: wire_time(end),
+            timezone: "UTC",
+        }
+    });
+    if title.is_none() && window.is_none() {
+        return Ok(());
+    }
+    let body = UpdateMeetingBody {
+        title,
+        window,
+        send_email: send_webex_emails,
+    };
+    state
+        .patch_json(&format!("/meetings/{}", urlencode(&change.id)), &body)
+        .await
+}
+
 /// Drop a meeting on Webex's side.
 ///
 /// `sendEmail` is threaded through for the same reason as on create: Webex's
@@ -504,7 +563,15 @@ pub fn is_personal_room(id: &str) -> bool {
 fn window_for(spec: &NewMeeting, now: DateTime<Utc>) -> (DateTime<Utc>, DateTime<Utc>) {
     let requested_start = spec.start_time.unwrap_or(now);
     let requested_end = spec.end_time.unwrap_or(requested_start + DEFAULT_DURATION);
+    fit(requested_start, requested_end, now)
+}
 
+/// The nearest window to the one asked for that Webex takes; see [`window_for`].
+fn fit(
+    requested_start: DateTime<Utc>,
+    requested_end: DateTime<Utc>,
+    now: DateTime<Utc>,
+) -> (DateTime<Utc>, DateTime<Utc>) {
     // Webex refuses a start that has already passed, which an event routinely
     // has by the time somebody asks it for a link. Move the WHOLE window
     // forward rather than only the start, so the duration the user asked for
@@ -1253,6 +1320,92 @@ mod tests {
             .await
             .unwrap()
             .is_none());
+    }
+
+    /// What `change` sends to `/meetings/m1`, read back from the request itself.
+    async fn sent(change: MeetingChange, mails: bool) -> serde_json::Value {
+        let mut server = mockito::Server::new_async().await;
+        let body = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let kept = std::sync::Arc::clone(&body);
+        let m = server
+            .mock("PATCH", "/meetings/m1")
+            .with_status(200)
+            .with_body_from_request(move |request| {
+                *kept.lock().unwrap() = Some(request.body().unwrap().clone());
+                br#"{"id":"m1"}"#.to_vec()
+            })
+            .create_async()
+            .await;
+        let state = crate::api::tests_support::state(&server.url());
+        update_meeting(&state, &change, mails, early())
+            .await
+            .expect("update");
+        m.assert_async().await;
+        let body = body.lock().unwrap().take().expect("a body");
+        serde_json::from_slice(&body).unwrap()
+    }
+
+    fn change(
+        title: Option<&str>,
+        window: Option<(DateTime<Utc>, DateTime<Utc>)>,
+    ) -> MeetingChange {
+        MeetingChange {
+            id: "m1".into(),
+            title: title.map(str::to_owned),
+            window: window.map(|(start_time, end_time)| vc_core::MeetingWindow {
+                start_time,
+                end_time,
+            }),
+            notify_attendees: false,
+        }
+    }
+
+    /// A new title says nothing about the time, and the other way round.
+    #[tokio::test]
+    async fn a_change_sends_only_what_differs_and_always_says_who_mails() {
+        assert_eq!(
+            sent(change(Some(" Weekly "), None), false).await,
+            serde_json::json!({ "title": "Weekly", "sendEmail": false })
+        );
+        assert_eq!(
+            sent(change(None, Some((at(9, 0), at(10, 0)))), true).await,
+            serde_json::json!({
+                "start": wire_time(at(9, 0)),
+                "end": wire_time(at(10, 0)),
+                "timezone": "UTC",
+                "sendEmail": true,
+            })
+        );
+    }
+
+    /// The limits of a new meeting hold for a changed one too.
+    #[tokio::test]
+    async fn a_change_keeps_to_the_limits_of_webex() {
+        let long = "x".repeat(200);
+        let short = Some((at(9, 0), at(9, 5)));
+        let body = sent(change(Some(&long), short), false).await;
+        assert_eq!(body["title"].as_str().unwrap().len(), MAX_TITLE);
+        assert_eq!(body["end"], wire_time(at(9, 10)));
+    }
+
+    #[tokio::test]
+    async fn a_change_of_a_meeting_that_is_gone_says_so() {
+        let mut server = mockito::Server::new_async().await;
+        let _m = server
+            .mock("PATCH", "/meetings/m1")
+            .with_status(404)
+            .with_body(r#"{"message":"gone"}"#)
+            .create_async()
+            .await;
+        let state = crate::api::tests_support::state(&server.url());
+        let err = update_meeting(&state, &change(Some("Weekly"), None), false, early())
+            .await
+            .expect_err("gone");
+        assert!(matches!(err, VcError::NotFound(_)), "got {err:?}");
+        // Without a title or a time there is nothing to ask Webex for.
+        update_meeting(&state, &change(None, None), false, early())
+            .await
+            .expect("nothing to do");
     }
 
     #[tokio::test]

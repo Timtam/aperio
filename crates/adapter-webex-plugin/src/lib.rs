@@ -40,7 +40,7 @@ use adapter_webex::{oauth, WebexAccountConfig, WebexAdapter};
 use plugin_sdk::plugin_core::abi::OpenInstanceResult;
 use plugin_sdk::plugin_core::ffi::PluginCallResult;
 use plugin_sdk::plugin_core::vtables::{AdapterVtable, VcVtable};
-use plugin_sdk::vc_core::{MeetingId, MeetingRemoval, NewMeeting, VcAdapter};
+use plugin_sdk::vc_core::{MeetingChange, MeetingId, MeetingRemoval, NewMeeting, VcAdapter};
 use plugin_sdk::{decode_args, open_instance_with, PluginInstance};
 use serde::Deserialize;
 
@@ -151,6 +151,18 @@ unsafe extern "C" fn ffi_delete_meeting(
     dispatch_unit(h, move |p| async move { p.delete_meeting(removal).await })
 }
 
+unsafe extern "C" fn ffi_update_meeting(
+    h: *mut c_void,
+    a: *const u8,
+    l: usize,
+) -> PluginCallResult {
+    let change: MeetingChange = match decode_args(a, l) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    dispatch_unit(h, move |p| async move { p.update_meeting(change).await })
+}
+
 unsafe extern "C" fn ffi_resolve_meeting(
     h: *mut c_void,
     a: *const u8,
@@ -196,6 +208,7 @@ pub static VC_VTABLE: VcVtable = VcVtable {
     // not create, and the listing that surfaces meetings with no calendar entry.
     resolve_meeting: Some(ffi_resolve_meeting),
     list_meetings: Some(ffi_list_meetings),
+    update_meeting: Some(ffi_update_meeting),
     ..VcVtable::empty()
 };
 

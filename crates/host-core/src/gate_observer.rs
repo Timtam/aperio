@@ -46,7 +46,9 @@ use cal_core::{
     NewEvent, NewTask, Result, Section, Task, TaskList, TaskListShare, TaskUser, TasksFeature,
 };
 use chrono::{DateTime, Utc};
-use vc_core::{Meeting, MeetingId, MeetingRemoval, NewMeeting, VcAdapter, VcError, VcResult};
+use vc_core::{
+    Meeting, MeetingChange, MeetingId, MeetingRemoval, NewMeeting, VcAdapter, VcError, VcResult,
+};
 
 use crate::account_gate::{now_ms, AccountGates};
 use crate::account_traffic::{AccountTraffic, Rank, Turn};
@@ -652,6 +654,11 @@ impl VcAdapter for ObservedVc {
         self.watch.ask_vc(Answer::Write, call).await
     }
 
+    async fn update_meeting(&self, change: MeetingChange) -> VcResult<()> {
+        let call = self.inner.update_meeting(change);
+        self.watch.ask_vc(Answer::Write, call).await
+    }
+
     async fn resolve_meeting(&self, join_url: &str) -> VcResult<Option<Meeting>> {
         let call = self.inner.resolve_meeting(join_url);
         self.watch.ask_vc(Answer::Maybe, call).await
@@ -846,6 +853,9 @@ mod tests {
         }
         async fn delete_meeting(&self, _: MeetingRemoval) -> VcResult<()> {
             self.answer("delete_meeting").map_err(VcError::from_core)
+        }
+        async fn update_meeting(&self, _: MeetingChange) -> VcResult<()> {
+            self.answer("update_meeting").map_err(VcError::from_core)
         }
         async fn resolve_meeting(&self, _: &str) -> VcResult<Option<Meeting>> {
             self.answer("resolve_meeting").map_err(VcError::from_core)

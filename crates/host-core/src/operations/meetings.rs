@@ -1,25 +1,33 @@
-//! The meeting of an event that is gone goes too, where that was asked for as the event was
-//! deleted ([`crate::meetings::MeetingsRepo::goes_along`]). Only then, so a deletion that is
-//! turned away leaves the event with its meeting. What cannot arrive at once waits like any
-//! other change: a meeting nobody takes down stands in the calendars of its guests.
+//! The meeting of an event goes where its event goes. It takes the title and the time the
+//! event was saved with ([`follows`]), and it goes too where that was asked for as the event
+//! was deleted ([`crate::meetings::MeetingsRepo::goes_along`]). Only once the event has
+//! arrived, so a change that is turned away leaves the meeting as it is. What cannot arrive at
+//! once waits like any other change: a meeting nobody moves or takes down stands in the
+//! calendars of its guests.
 
+use std::ops::ControlFlow;
 use std::sync::Arc;
 
 use cal_core::attendee::MailTo;
 use cal_core::booked_meeting::{BookedMeeting, MeetingField};
-use cal_core::operation::{Change, OperationKind, OperationState, PendingMark, Subject};
+use cal_core::change::Item;
+use cal_core::operation::{Change, Next, OperationKind, OperationState, PendingMark, Subject};
+use cal_core::Event;
+use chrono::{DateTime, Utc};
 use rusqlite::Connection;
-use vc_core::MeetingRemoval;
+use vc_core::{MeetingChange, MeetingRemoval, MeetingWindow, VcError};
 
 use super::journal::{self, Operation};
 use super::list::{PendingEdit, PendingWhat};
-use super::runner::{Adapters, Sending};
-use super::{links, Note, Operations, Run, Waits};
+use super::runner::{Adapters, Ready, Sending};
+use super::{go_on_without, keep_behind, laid, links, Joins, Note, Operations, Run, Waits};
 use crate::account_gate::now_ms;
 use crate::cache::{CacheStore, SyncScope};
 use crate::db::DbResult;
 use crate::event_meetings::take_down;
-use crate::meetings::{booked, takes_along, unbooked};
+use crate::meetings::{
+    booked, came, follows, said, service_tells, takes_along, unbooked, went_along,
+};
 use crate::vc_calendar;
 
 impl Waits for BookedMeeting {
@@ -41,9 +49,8 @@ impl Waits for BookedMeeting {
         Ok(None)
     }
 
-    /// It is written down until it is gone.
-    fn put_row(&self, _c: &Connection, _account: &str, _list: &str, _id: &str) -> DbResult<()> {
-        Ok(())
+    fn put_row(&self, c: &Connection, account: &str, _list: &str, _id: &str) -> DbResult<()> {
+        said(c, account, self)
     }
 
     fn drop_row(c: &Connection, account: &str, _list: &str, id: &str) -> DbResult<()> {
@@ -65,9 +72,72 @@ impl Waits for BookedMeeting {
         _account: &str,
         sending: Sending<Self>,
     ) -> cal_core::Result<Option<Self>> {
-        let removal = MeetingRemoval::new(sending.item.id, sending.tells);
-        take_down(adapters.meetings()?, removal).await?;
-        Ok(None)
+        let service = adapters.meetings()?;
+        if sending.kind.is_deletion() {
+            let removal = MeetingRemoval::new(sending.item.id, sending.tells);
+            take_down(service, removal).await?;
+            return Ok(None);
+        }
+        // What nobody wrote down is told anew.
+        let had = sending.over.filter(|had| had.end.is_some());
+        let now = sending.item;
+        let is_new = |field| had.as_ref().is_none_or(|had| !Self::same(field, had, &now));
+        let times = now.start.zip(now.end);
+        let moved = is_new(MeetingField::Start) || is_new(MeetingField::End);
+        let change = MeetingChange {
+            id: now.id.clone(),
+            title: is_new(MeetingField::Title).then(|| now.title.clone()),
+            window: times
+                .filter(|_| moved)
+                .map(|(start_time, end_time)| MeetingWindow {
+                    start_time,
+                    end_time,
+                }),
+            notify_attendees: sending.tells,
+        };
+        let done = service.update_meeting(change).await;
+        done.map_err(VcError::into_core)?;
+        Ok(Some(now))
+    }
+
+    /// It takes what its event has, whatever its service was told since. Taken out of the
+    /// event meanwhile, or told that already, it has nothing to take; nor has it where the
+    /// event has begun while this waited ([`has_begun`]).
+    fn prepared(
+        _operations: &Operations,
+        tx: &Connection,
+        mut op: Operation<Change<Self>>,
+        row: Option<&Self>,
+        now: i64,
+    ) -> DbResult<ControlFlow<Ready<Self>, Operation<Change<Self>>>> {
+        if op.is_deletion() {
+            return Ok(ControlFlow::Continue(op));
+        }
+        let wanted = op.change.as_ref().and_then(|change| change.target.clone());
+        let is_to_come = |wanted: &Self| !wanted.start.is_some_and(|start| has_begun(start, now));
+        let change = row.cloned().zip(wanted.filter(is_to_come));
+        let Some(change) = change.and_then(|(row, wanted)| Change::edit(row, wanted)) else {
+            withdraw(tx, &op, row)?;
+            return Ok(ControlFlow::Break(Ready::Settled));
+        };
+        op.set_change(change);
+        Ok(ControlFlow::Continue(op))
+    }
+
+    /// The meeting keeps what it has, and is not told the same at the next save of its
+    /// event: that is as good as said.
+    fn stays_when_dropped(
+        tx: &Connection,
+        op: &Operation<Change<Self>>,
+        _now: i64,
+    ) -> DbResult<bool> {
+        let ops = journal::of_item::<Change<Self>>(tx, &op.account, &op.list, &op.item)?;
+        let is_last = ops.last().is_some_and(|last| last.id == op.id);
+        let row = Self::row(tx, &op.account, &op.list, &op.item)?;
+        if let (true, false, Some(row)) = (is_last, op.is_deletion(), row) {
+            said(tx, &op.account, &laid(&row, &[op]))?;
+        }
+        Ok(false)
     }
 
     /// Its service mails the guests where nobody else tells them.
@@ -107,25 +177,75 @@ impl Waits for BookedMeeting {
     }
 }
 
-/// The deletion of a meeting, as it was put into the queue.
+/// Whether an event that starts at `start` has begun: its meeting stays as it is then. The
+/// guests are on their way or there, and no service lets a meeting start in the past.
+fn has_begun(start: DateTime<Utc>, now: i64) -> bool {
+    start.timestamp_millis() <= now
+}
+
+/// The change `op` of a meeting that its service has like `row` is not to go out any more.
+/// Where its answer was lost, nobody knows whether the service has it, so the meeting is
+/// told everything with the next change.
+fn withdraw(
+    tx: &Connection,
+    op: &Operation<Change<BookedMeeting>>,
+    row: Option<&BookedMeeting>,
+) -> DbResult<()> {
+    if let Some(row) = row.filter(|_| op.unsure) {
+        let unknown = BookedMeeting {
+            end: None,
+            ..row.clone()
+        };
+        said(tx, &op.account, &unknown)?;
+    }
+    tracing::info!("a change of a meeting is not sent any more");
+    go_on_without(tx, op)?;
+    journal::remove(tx, &op.id)
+}
+
+/// A change of a meeting, as it was put into the queue.
 struct Kept {
     account: String,
-    op: String,
+    /// `None` where nothing is left to send: it took back what waited.
+    op: Option<String>,
+}
+
+/// What becomes of a meeting of `account`.
+struct Meant {
+    account: String,
+    /// As its service was told of it.
+    meeting: BookedMeeting,
+    next: Next<BookedMeeting>,
+    /// Whether its service tells the guests.
+    tells: bool,
 }
 
 impl Operations {
     /// The event `id` of `calendar` was deleted at once, as you asked. Its meeting goes at
     /// once too, where nothing holds its account; the event is gone either way.
     pub(crate) async fn meeting_goes(self: &Arc<Self>, calendar: &str, id: &str) {
-        let Some(kept) = self.keep_meeting(calendar, id) else {
-            return;
-        };
-        if self.goes_at_once(&kept.account) {
-            // With the deletion you agreed to the mail, and it is said here what became of it.
-            let _asked = Note::take(&self.asked, vec![kept.op.clone()]);
-            let _agreed = Note::take(&self.agreed, vec![kept.op.clone()]);
-            self.run(Run::Operation(kept.op.clone())).await;
-            self.meeting_went(&kept.op);
+        if let Some(kept) = self.keep_meeting(calendar, id) {
+            self.meeting_at_once(kept).await;
+        }
+    }
+
+    /// The event stands as `event` now, at once. So does its meeting, where nothing holds
+    /// its account.
+    pub(crate) async fn meeting_moves(self: &Arc<Self>, event: &Event) {
+        if let Some(kept) = self.kept_move(event) {
+            self.meeting_at_once(kept).await;
+        }
+    }
+
+    /// Send the change `kept`, or let it wait where something holds its account.
+    async fn meeting_at_once(self: &Arc<Self>, kept: Kept) {
+        let goes = self.goes_at_once(&kept.account);
+        if let Some(op) = kept.op.filter(|_| goes) {
+            // What you do now goes out with its mail, and it is said here what became of it.
+            let _asked = Note::take(&self.asked, vec![op.clone()]);
+            let _agreed = Note::take(&self.agreed, vec![op.clone()]);
+            self.run(Run::Operation(op.clone())).await;
+            self.meeting_went(&op);
         }
         self.list_changed();
         self.wake.notify_one();
@@ -139,45 +259,207 @@ impl Operations {
         }
     }
 
-    /// New events you deleted are not to come any more, though something of them had gone out
-    /// already. So their meetings go now.
-    pub(super) fn meetings_follow(&self) {
-        let gone = self.db.with_read_conn(links::gone_with_their_meeting);
-        let gone = gone.unwrap_or_else(|err| {
-            tracing::warn!(%err, "whether a meeting goes with its event is unknown");
-            Vec::new()
-        });
-        for (calendar, name) in gone {
-            if self.keep_meeting(&calendar, &name).is_some() {
-                self.wake.notify_one();
+    /// The save of an event waited and arrived now, as `event`.
+    pub(super) fn meeting_moves_too(&self, event: &Event) {
+        if self.kept_move(event).is_some() {
+            self.list_changed();
+            self.wake.notify_one();
+        }
+    }
+
+    /// The new event `id` of `calendar` stands now. It may have been changed after its
+    /// meeting was made. Whether there is something to tell that; `None` where the event is
+    /// not at hand, so that it is looked at another time.
+    fn meeting_of_new_event(&self, calendar: &str, id: &str) -> DbResult<Option<bool>> {
+        let Some(account) = self.registry.account_for_calendar(calendar) else {
+            return Ok(None);
+        };
+        let row = self
+            .db
+            .with_read_conn(|c| Event::row(c, &account, calendar, id))?;
+        let moves = |event: Event| Ok(self.keep_move(&event)?.is_some());
+        row.map(moves).transpose()
+    }
+
+    /// The meetings of new events of which it is known by now what became of them: those that
+    /// stand take their meeting along, and those you deleted are not to come any more, though
+    /// something of them had gone out already, so their meetings go. Whether something is to
+    /// be sent for that.
+    pub(super) fn meetings_follow(&self) -> bool {
+        let found = self
+            .db
+            .with_read_conn(|c| DbResult::Ok((came(c)?, links::gone_with_their_meeting(c)?)));
+        let (stand, gone) = match found {
+            Ok(found) => found,
+            Err(err) => {
+                tracing::warn!(%err, "whether a meeting goes with its event is unknown");
+                return false;
+            }
+        };
+        let mut follows = false;
+        for (calendar, id) in stand {
+            match self.meeting_of_new_event(&calendar, &id) {
+                Ok(Some(moves)) => follows |= moves,
+                Ok(None) => continue,
+                Err(err) => {
+                    tracing::warn!(%err, "the meeting of a new event could not be told of it");
+                    continue;
+                }
+            }
+            if let Err(err) = self.db.with_conn(|c| went_along(c, &id)) {
+                tracing::warn!(%err, "that a meeting follows its new event was not kept");
             }
         }
+        for (calendar, name) in gone {
+            follows |= self.keep_meeting(&calendar, &name).is_some();
+        }
+        if follows {
+            self.wake.notify_one();
+        }
+        follows
     }
 
     /// Put the deletion of the meeting the event `id` of `calendar` had into the queue,
     /// where it goes with the event.
     fn keep_meeting(&self, calendar: &str, id: &str) -> Option<Kept> {
-        let now = now_ms();
         let kept = self.db.with_immediate_tx(|tx| {
             let Some((account, meeting, tells)) = takes_along(tx, (calendar, id))? else {
                 return Ok(None);
             };
-            let list = vc_calendar::calendar_id_for(&account);
-            let key = BookedMeeting::key(tx, (&account, &list), &meeting.id)?;
-            let waiting = journal::of_item::<Change<BookedMeeting>>(tx, &account, &list, &key)?;
-            if waiting.iter().any(|op| op.state.is_open()) {
-                return Ok(None);
-            }
-            let mut op = Operation::new(&account, &list, &key, Change::deletion(meeting), now);
-            op.made_for = self.account_state(tx, &account)?;
-            op.tells = tells;
-            journal::put(tx, &op)?;
-            Ok(Some(Kept { account, op: op.id }))
+            let next = Next::Delete;
+            let meant = Meant {
+                account,
+                meeting,
+                next,
+                tells,
+            };
+            let op = self.keep_meant(tx, &meant)?;
+            let account = meant.account;
+            Ok(op.map(|op| Kept {
+                account,
+                op: Some(op),
+            }))
         });
         kept.unwrap_or_else(|err| {
             tracing::warn!(%err, "the meeting of a deleted event could not be put into the queue");
             None
         })
+    }
+
+    /// [`Self::keep_move`] for an event that stands either way.
+    fn kept_move(&self, event: &Event) -> Option<Kept> {
+        self.keep_move(event).unwrap_or_else(|err| {
+            tracing::warn!(%err, "the meeting of an event could not be told what that became");
+            None
+        })
+    }
+
+    /// Put into the queue what the meeting of `event` is to take of that: nothing where it
+    /// is told already, or was turned away, or where somebody else organizes the event. Once
+    /// the event has begun, what waited for its meeting comes too late as well.
+    fn keep_move(&self, event: &Event) -> DbResult<Option<Kept>> {
+        if event.organized_elsewhere {
+            return Ok(None);
+        }
+        let place = (event.calendar_id.as_str(), event.id.as_str());
+        let Some((account, id)) = self.db.with_read_conn(|c| follows(c, place))? else {
+            return Ok(None);
+        };
+        let tells = service_tells(&self.registry, &self.cache, event);
+        self.db.with_immediate_tx(|tx| {
+            let Some(meeting) = booked(tx, &account, &id)? else {
+                return Ok(None);
+            };
+            let list = vc_calendar::calendar_id_for(&account);
+            let key = BookedMeeting::key(tx, (&account, &list), &meeting.id)?;
+            let mut left = journal::of_item::<Change<BookedMeeting>>(tx, &account, &list, &key)?;
+            left.retain(|op| op.state != OperationState::Landed && !op.is_deletion());
+            if has_begun(event.start, now_ms()) {
+                left.retain(|op| op.state != OperationState::Sending);
+                for op in &left {
+                    withdraw(tx, op, Some(&meeting))?;
+                }
+                return Ok((!left.is_empty()).then_some(Kept { account, op: None }));
+            }
+            let wanted = BookedMeeting {
+                id,
+                title: event.title.clone(),
+                start: Some(event.start),
+                end: Some(event.end),
+            };
+            let is_wanted =
+                |meeting: BookedMeeting| Change::edit(meeting, wanted.clone()).is_none();
+            let left: Vec<_> = left.iter().collect();
+            if is_wanted(laid(&meeting, &left)) {
+                return Ok(None);
+            }
+            // What was turned away is not to come any more: this says all there is to say
+            // of the meeting, and tried again the other would take it from its event.
+            for op in left.iter().filter(|op| !op.state.is_open()) {
+                journal::remove(tx, &op.id)?;
+            }
+            // Nobody is told of a meeting that only its service hears of anew.
+            let is_known = meeting.end.is_some();
+            let is_moved = meeting.title != wanted.title || meeting.start != wanted.start;
+            let next = Next::Edit(Box::new(wanted));
+            let meant = Meant {
+                account,
+                meeting,
+                next,
+                tells: tells && (is_known || is_moved),
+            };
+            let op = self.keep_meant(tx, &meant)?;
+            let account = meant.account;
+            Ok(Some(Kept { account, op }))
+        })
+    }
+
+    /// Put what is `meant` for a meeting into the queue: one with what waits of it already,
+    /// or behind that. Nothing where it is deleted already, or nothing of it is left to send.
+    /// Where what waits was made for other settings of the account, that stays so: it asks
+    /// before it goes out, and there is nobody to turn this away for.
+    fn keep_meant(&self, tx: &Connection, meant: &Meant) -> DbResult<Option<String>> {
+        let (account, meeting) = (&meant.account, meant.meeting.clone());
+        let (next, tells) = (meant.next.clone(), meant.tells);
+        let now = now_ms();
+        let made_for = self.account_state(tx, account)?;
+        let list = vc_calendar::calendar_id_for(account);
+        let key = BookedMeeting::key(tx, (account, &list), &meeting.id)?;
+        let ops = journal::of_item::<Change<BookedMeeting>>(tx, account, &list, &key)?;
+        let open: Vec<_> = ops.iter().filter(|op| op.state.is_open()).collect();
+        let stands = |op: &&Operation<Change<BookedMeeting>>| {
+            // Or a newer version of Aperio wrote it.
+            op.is_deletion() || op.change.is_none()
+        };
+        if open.iter().any(stands) {
+            return Ok(None);
+        }
+        let op = if open.is_empty() {
+            let change = match next {
+                Next::Edit(wanted) => Change::edit(meeting, *wanted),
+                Next::Own(own) => Some(*own),
+                Next::Delete => Some(Change::deletion(meeting)),
+            };
+            let Some(change) = change else {
+                return Ok(None);
+            };
+            let mut op = Operation::new(account, &list, &key, change, now);
+            op.made_for = made_for;
+            op.tells = tells;
+            journal::put(tx, &op)?;
+            Some(op.id)
+        } else {
+            let joins = Joins {
+                made_for,
+                by_itself: false,
+                tells,
+                carried: false,
+                apart: false,
+                again: None,
+            };
+            keep_behind(tx, &meeting, &open, next, joins, now)?
+        };
+        Ok(op)
     }
 
     /// Whether nothing holds what is made to the meetings of `account`.
@@ -188,7 +470,7 @@ impl Operations {
             && lane.is_ok_and(|lane| !lane.keeps_saves(now))
     }
 
-    /// The deletion `op` went out with that of its event: nobody saw it wait, so it is
+    /// The change `op` went out with that of its event: nobody saw it wait, so it is
     /// no news that it arrived.
     fn meeting_went(&self, op: &str) {
         let done = self.db.with_immediate_tx(|tx| {
@@ -199,7 +481,7 @@ impl Operations {
             Ok(())
         });
         if let Err(err) = done {
-            tracing::warn!(%err, "the deletion of a meeting stays in the list");
+            tracing::warn!(%err, "a change of a meeting stays in the list");
         }
     }
 }

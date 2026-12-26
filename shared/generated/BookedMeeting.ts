@@ -12,4 +12,8 @@ title: string,
 /**
  * When its event began, where that is known.
  */
-start: string | null, };
+start: string | null, 
+/**
+ * When its event ended. `None` where nobody wrote down what the service was told.
+ */
+end: string | null, };

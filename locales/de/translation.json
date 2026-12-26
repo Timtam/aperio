@@ -562,6 +562,7 @@
       "answer_event": "Einladung beantworten",
       "next_turn": "nächste Fälligkeit anlegen",
       "turn_record": "Erledigt-Eintrag anlegen",
+      "edit_meeting": "Meeting ändern",
       "delete_meeting": "Meeting löschen"
     },
     "short": {
@@ -588,6 +589,7 @@
       "offline": "Noch nicht gesendet, weil der Anbieter nicht erreichbar ist.",
       "sign_in": "Noch nicht gesendet, weil der Anbieter eine neue Anmeldung verlangt.",
       "unsure": "Ob die letzte Anfrage angekommen ist, ist unklar. Bevor Aperio die Änderung noch einmal schickt, sieht es nach.",
+      "unsure_meeting": "Ob die letzte Anfrage angekommen ist, ist unklar. Deshalb schickt Aperio sie noch einmal.",
       "partly": "Bisher ist nur ein Teil gespeichert. Aperio sieht nach, was noch fehlt, und schickt den Rest.",
       "takenBack": "Du hast „{{title}}“ danach wieder gespeichert. Aperio sieht nach, ob die Löschung schon angekommen ist, und schickt sie nicht noch einmal.",
       "because": "Noch nicht gesendet, denn {{reason}}.",
@@ -707,6 +709,7 @@
         "decline": "Bevor Aperio den Termin beim Anbieter löscht, fragt es dich, denn der Organisator bekommt dann deine Absage.",
         "answer": "Bevor Aperio deine Antwort sendet, fragt es dich, denn sie geht an den Organisator.",
         "many": "Wo Teilnehmer dazu Post bekommen, fragt Aperio dich vorher.",
+        "edit_meeting": "Bevor Aperio das Meeting beim Anbieter ändert, fragt es dich, denn die Teilnehmer bekommen dazu Post.",
         "delete_meeting": "Bevor Aperio das Meeting beim Anbieter löscht, fragt es dich, denn die Teilnehmer bekommen dann eine Absage."
       },
       "question": {
@@ -822,6 +825,7 @@
     "discardTitle": "Änderung verwerfen",
     "discardMessage": {
       "edit": "Deine Änderung an „{{title}}“ wird nicht mehr gesendet. Aperio zeigt dann wieder den Stand des Anbieters.",
+      "edit_meeting": "„{{title}}“ wird beim Anbieter nicht mehr geändert. Dein Termin bleibt, wie du ihn gespeichert hast.",
       "delete": "„{{title}}“ wird nicht mehr gelöscht.",
       "create": "„{{title}}“ wird nicht angelegt, und auf diesem Gerät geht es verloren.",
       "answer": "Deine Antwort auf die Einladung „{{title}}“ wird nicht mehr gesendet. Aperio zeigt dann wieder die Antwort, die der Anbieter hat.",

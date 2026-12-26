@@ -3,4 +3,4 @@
 /**
  * What of a meeting changes as one thing.
  */
-export type MeetingField = "title" | "start";
+export type MeetingField = "title" | "start" | "end";

@@ -334,6 +334,17 @@ typedef struct AperioVcVtable {
      * the corresponding affordance rather than failing. */
     AperioVtableMethodFn resolve_meeting;
     AperioVtableMethodFn list_meetings;
+
+    /* Appended without a new ABI version.
+     *
+     * update_meeting: {id,title?,window?:{start_time,end_time},
+     * notify_attendees} -> (). Gives the meeting the title and time its
+     * event has now, once the event is saved. What is absent stays as it
+     * is; the join link never changes. A meeting with neither title nor
+     * time of its own, such as a permanent room, has nothing to change:
+     * answer OK. NULL when the provider cannot change a meeting: it then
+     * keeps what it was made with, and the host tells the user so. */
+    AperioVtableMethodFn update_meeting;
 } AperioVcVtable;
 
 /*

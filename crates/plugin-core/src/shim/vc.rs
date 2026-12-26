@@ -13,7 +13,9 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use serde::Serialize;
 use tracing::warn;
-use vc_core::{Meeting, MeetingId, MeetingRemoval, NewMeeting, VcAdapter, VcError, VcResult};
+use vc_core::{
+    Meeting, MeetingChange, MeetingId, MeetingRemoval, NewMeeting, VcAdapter, VcError, VcResult,
+};
 
 use crate::manager::{InFlightGuard, LoadedInstance};
 use crate::vtables::VcVtable;
@@ -40,6 +42,7 @@ struct VtableSnapshot {
     delete_meeting: Option<crate::vtables::VtableMethodFn>,
     resolve_meeting: Option<crate::vtables::VtableMethodFn>,
     list_meetings: Option<crate::vtables::VtableMethodFn>,
+    update_meeting: Option<crate::vtables::VtableMethodFn>,
 }
 
 impl FfiVcAdapter {
@@ -105,6 +108,7 @@ impl FfiVcAdapter {
             delete_meeting: vtable_ref.delete_meeting,
             resolve_meeting: vtable_ref.resolve_meeting,
             list_meetings: vtable_ref.list_meetings,
+            update_meeting: vtable_ref.update_meeting,
         };
         let handle_addr = instance.handle() as usize;
         let in_flight = Arc::clone(plugin.in_flight_handle());
@@ -188,6 +192,11 @@ impl VcAdapter for FfiVcAdapter {
     async fn delete_meeting(&self, removal: MeetingRemoval) -> VcResult<()> {
         let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
         call_for_unit(self.vtable.delete_meeting, self.handle_addr, &removal).await
+    }
+
+    async fn update_meeting(&self, change: MeetingChange) -> VcResult<()> {
+        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
+        call_for_unit(self.vtable.update_meeting, self.handle_addr, &change).await
     }
 
     fn can_list_meetings(&self) -> bool {

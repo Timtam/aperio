@@ -40,6 +40,8 @@ import {
   aChange,
   aContact,
   aContactEdit,
+  aMeeting,
+  aMeetingEdit,
   anAnswer,
   anEdit,
   anEvent,
@@ -63,6 +65,7 @@ const KINDS = [
   'edit_event',
   'delete_event',
   'answer_event',
+  'edit_meeting',
   'delete_meeting',
 ] as const;
 const NEWS = ['landed', 'question', 'refused', 'given_up'] as const;
@@ -516,6 +519,44 @@ describe('where a change stands', () => {
     expect(pendingStateText(asks, google(), words)).toBe(
       'Die Teilnehmer von „Meeting zu Planung“ bekommen eine Absage, wenn du es löschst. ' +
         'Soll Aperio es jetzt löschen?',
+    );
+  });
+
+  it('says of a meeting that follows its event what it takes over', () => {
+    const follows = aChange({ kind: 'edit_meeting' });
+    const parts = (what?: Parameters<typeof aMeetingEdit>[0]) =>
+      pendingParts({ ...follows, what: aMeetingEdit(what) }, words);
+    expect(pendingTitle(follows, words)).toBe('Meeting zu Planung');
+    expect(pendingSummary(follows, google(), words)).toBe('Meeting ändern, noch nicht gesendet');
+    expect(parts()).toEqual(['Titel: vorher „Planung“, neu „Planung Herbst“.']);
+    // Its beginning and its end are one, on this device's clock.
+    const at = (day: number, hour: number) => new Date(2026, 11, day, hour).toISOString();
+    const [before, after] = [
+      aMeeting({ start: at(1, 9), end: at(1, 10) }),
+      aMeeting({ start: at(2, 23), end: at(3, 1) }),
+    ];
+    const [time, ...others] = parts({ before, after, fields: ['start', 'end'] });
+    expect(time).toMatch(/^Zeit: vorher .*, 09:00 bis 10:00, neu .*, 23:00 bis .*, 01:00\.$/);
+    expect(others).toEqual([]);
+    // What it was told before is not known of every meeting.
+    const unknown = aMeeting({ title: '' });
+    expect(parts({ before: unknown, after, fields: ['title', 'start', 'end'] })).toEqual([
+      'Titel: geändert.',
+      'Zeit: geändert.',
+    ]);
+    expect(pendingActions(follows)).toMatchObject({ retry: true, discard: true, open: false });
+    expect(pendingStateText({ ...follows, mails: 'guests' }, google(), words)).toContain(
+      'Bevor Aperio das Meeting beim Anbieter ändert, fragt es dich, ' +
+        'denn die Teilnehmer bekommen dazu Post.',
+    );
+    // Its event is saved, whatever becomes of the meeting.
+    expect(pendingDiscardMessage(follows, words)).toBe(
+      '„Meeting zu Planung“ wird beim Anbieter nicht mehr geändert. ' +
+        'Dein Termin bleibt, wie du ihn gespeichert hast.',
+    );
+    expect(pendingStateText({ ...follows, unsure: true }, google(), words)).toBe(
+      'Ob die letzte Anfrage angekommen ist, ist unklar. ' +
+        'Deshalb schickt Aperio sie noch einmal.',
     );
   });
 

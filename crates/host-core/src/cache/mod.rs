@@ -38,7 +38,7 @@ use tracing::{debug, info};
 
 use crate::account_gate::AccountGates;
 use crate::db::{DbError, DbHandle, DbResult};
-use crate::operations::{changed_items, WaitingChanges};
+use crate::operations::{changed_items, Operations, WaitingChanges};
 use cal_core::account_gate::{Family, GateEntry, GateScope};
 
 mod event_rows;
@@ -620,6 +620,9 @@ pub struct Delta<T> {
 pub struct RefreshCoordinator {
     /// Key → the container's refresh generation when the claim was taken.
     in_flight: std::sync::Mutex<std::collections::HashMap<String, u64>>,
+    /// The changes that wait for the accounts that are read
+    /// ([`refresh::CacheRefresher::set_operations`]).
+    operations: std::sync::Mutex<Option<std::sync::Arc<Operations>>>,
 }
 
 impl RefreshCoordinator {
@@ -661,6 +664,26 @@ impl RefreshCoordinator {
             .lock()
             .expect("refresh coordinator poisoned")
             .remove(key);
+    }
+
+    pub(crate) fn set_operations(&self, operations: std::sync::Arc<Operations>) {
+        *self
+            .operations
+            .lock()
+            .expect("refresh coordinator poisoned") = Some(operations);
+    }
+
+    /// The changes that wait. `None` until the host has installed them.
+    pub(crate) fn operations(&self) -> Option<std::sync::Arc<Operations>> {
+        let installed = self.operations.lock();
+        installed.expect("refresh coordinator poisoned").clone()
+    }
+
+    /// What was read may let something go that waits.
+    pub(crate) fn look_at_what_waits(&self) {
+        if let Some(operations) = self.operations() {
+            operations.look_again();
+        }
     }
 }
 

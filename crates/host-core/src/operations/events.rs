@@ -500,6 +500,7 @@ impl Waits for Event {
             return;
         };
         links.saved(list, id, None, saved);
+        operations.meeting_moves_too(saved);
     }
 
     fn of_parts(

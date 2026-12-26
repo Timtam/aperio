@@ -348,6 +348,18 @@ impl ApiState {
         decode(&text, path)
     }
 
+    /// Change something and leave the rest of it as it is. The answer is not read: what
+    /// Webex says about the meeting then is nothing Aperio did not just send.
+    pub async fn patch_json<B: Serialize>(&self, path: &str, body: &B) -> VcResult<()> {
+        let (status, text) = self
+            .request(reqwest::Method::PATCH, path, Some(body))
+            .await?;
+        if status.is_success() {
+            return Ok(());
+        }
+        Err(map_status(status, &text, path))
+    }
+
     pub async fn delete(&self, path: &str) -> VcResult<()> {
         let (status, text) = self
             .request::<()>(reqwest::Method::DELETE, path, None)

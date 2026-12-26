@@ -17,91 +17,14 @@ impl Office {
         deleted.await.map(drop)
     }
 
+    /// The deletions of meetings in the list.
+    fn waiting(&self) -> Vec<PendingChange> {
+        self.listed(OperationKind::DeleteMeeting)
+    }
+
     /// What the question before deleting the event offers.
     fn offers(&self, id: &str, calendar: &str) -> Option<MeetingToo> {
         self.meetings().before_deletion(&at(id, calendar)).unwrap()
-    }
-
-    /// The meeting came to the event that way.
-    fn bind_as(&self, event: &Event, origin: Origin) {
-        let shared = self.store.db.shared();
-        let bound = MeetingsRepo::new(&shared).bind_to(event, ("webex", "m-9"), LINK, origin);
-        bound.unwrap();
-    }
-
-    /// The account and its calendars answer from here on as `provider` does.
-    fn answers(&mut self, provider: Provider) {
-        self.provider = Arc::new(provider);
-        let calendars = Some(self.provider.clone() as Arc<dyn CalendarFeature>);
-        let registry = &self.store.registry;
-        registry.register_host_adapter(ACC, calendars, None);
-    }
-
-    /// The meetings' service answers from here on as `rooms` does.
-    fn meets(&mut self, rooms: Rooms) {
-        self.rooms = Arc::new(rooms);
-        let registry = &self.store.registry;
-        registry.place_vc_for_tests("webex", self.rooms.clone());
-    }
-
-    /// A new event of cal-a that waits, with the meeting made for it.
-    async fn new_that_waits(&self) -> Event {
-        let create = EventCreate {
-            calendar_id: "cal-a".into(),
-            event: event_write::event_at_target(&linked(event("", "")), Vec::new(), true),
-            use_calendar_defaults: false,
-            may_wait: true,
-            asked: Asked::default(),
-        };
-        let row = create_event(&host(&self.store), create).await.unwrap();
-        assert!(row.pending.is_some());
-        self.bind_as(&row, Origin::Made);
-        row
-    }
-
-    /// Discard the change of this kind that waits.
-    fn discard(&self, kind: OperationKind) {
-        let mut listed = self.store.operations.list().unwrap().changes.into_iter();
-        let found = listed.find(|change| change.kind == kind).unwrap();
-        assert!(self.store.operations.discard(&found.id).unwrap());
-    }
-
-    /// Send what waits, once every pause is over.
-    async fn later(&self) {
-        for table in ["write_lanes", "write_operations"] {
-            let sql = format!("UPDATE {table} SET not_before_ms = anchored_at_ms");
-            self.store.db.with_conn(|c| c.execute(&sql, [])).unwrap();
-        }
-        self.store.operations.run(Run::Due).await;
-    }
-
-    /// The deletions of meetings in the list.
-    fn waiting(&self) -> Vec<PendingChange> {
-        let listed = self.store.operations.list().unwrap().changes.into_iter();
-        listed
-            .filter(|change| change.kind == OperationKind::DeleteMeeting)
-            .collect()
-    }
-
-    fn news(&self) -> Vec<(OperationKind, OperationState)> {
-        let news = self.store.operations.news().unwrap().into_iter();
-        news.map(|news| (news.kind, news.state)).collect()
-    }
-}
-
-/// An event with a guest and the link of a meeting that was made for it.
-fn invited(id: &str, calendar: &str) -> Event {
-    Event {
-        attendees: vec!["ada@example.com".into()],
-        ..linked(event(id, calendar))
-    }
-}
-
-/// A calendar that can be reached, where `event` still stands.
-fn standing(event: &Event) -> Provider {
-    Provider {
-        stands: Some(event.clone()),
-        ..Provider::default()
     }
 }
 
@@ -256,7 +179,7 @@ async fn a_meeting_goes_with_an_event_that_never_went_out() {
     for with_meeting in [true, false] {
         let office = Office::new(Provider::default(), Rooms::default());
         office.store.operations.pause(ACC, true).unwrap();
-        let row = office.new_that_waits().await;
+        let row = office.new_that_waits(linked(event("", ""))).await;
         office.delete(&row.id, "cal-a", with_meeting).await.unwrap();
         assert!(office.provider.asked().is_empty());
         let dropped: &[&str] = if with_meeting { &["drop m-9"] } else { &[] };
@@ -291,7 +214,7 @@ async fn office_with_a_lost_event(with_meeting: bool) -> (Office, Event) {
         ..Provider::default()
     };
     let mut office = Office::new(lost, Rooms::default());
-    let row = office.new_that_waits().await;
+    let row = office.new_that_waits(linked(event("", ""))).await;
     office.delete(&row.id, "cal-a", with_meeting).await.unwrap();
     assert!(office.rooms.asked().is_empty());
     assert_eq!(office.bound(), [row.id.as_str()]);

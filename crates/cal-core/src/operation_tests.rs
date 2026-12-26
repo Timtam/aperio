@@ -104,24 +104,29 @@ fn a_contact_waits_as_a_task_does() {
     }
 }
 
-/// The meeting of an event waits only to be deleted, as a contact is.
+/// A change of a meeting, and its deletion, wait as those of a contact do.
 #[test]
-fn a_meeting_is_deleted_as_a_contact_is() {
-    use OperationKind::{DeleteContact, DeleteMeeting};
-    assert_eq!(DeleteMeeting.subject(), Subject::Meeting);
-    for state in OperationState::ALL {
-        for (taken_back, unsure) in [(false, false), (false, true), (true, true)] {
-            let mark = |kind| pending_mark(kind, taken_back, state, unsure);
-            assert_eq!(mark(DeleteMeeting), mark(DeleteContact));
+fn a_meeting_waits_as_a_contact_does() {
+    use OperationKind::{DeleteContact, DeleteMeeting, EditContact, EditMeeting};
+    let gone = Error::NotFound("gone".into());
+    let not_yours = Error::server_refused(403, "not yours");
+    for (meeting, contact) in [(EditMeeting, EditContact), (DeleteMeeting, DeleteContact)] {
+        assert_eq!(meeting.subject(), Subject::Meeting);
+        assert_eq!(meeting.is_deletion(), contact.is_deletion());
+        for state in OperationState::ALL {
+            for (taken_back, unsure) in [(false, false), (false, true), (true, true)] {
+                let mark = |kind| pending_mark(kind, taken_back, state, unsure);
+                assert_eq!(mark(meeting), mark(contact));
+            }
+        }
+        for err in [&gone, &not_yours] {
+            let outcome = |kind| step_outcome(kind, Err(err));
+            assert_eq!(outcome(meeting), outcome(contact));
         }
     }
-    let gone = Error::NotFound("gone".into());
-    assert_eq!(step_outcome(DeleteMeeting, Err(&gone)), StepOutcome::Landed);
-    let asked = Error::server_refused(403, "not yours");
-    assert_eq!(
-        step_outcome(DeleteMeeting, Err(&asked)),
-        StepOutcome::Refused
-    );
+    let outcome = |kind| step_outcome(kind, Err(&gone));
+    assert_eq!(outcome(EditMeeting), StepOutcome::Refused);
+    assert_eq!(outcome(DeleteMeeting), StepOutcome::Landed);
 }
 
 #[test]

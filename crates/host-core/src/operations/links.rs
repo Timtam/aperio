@@ -15,6 +15,7 @@ use super::{journal, Waits};
 use crate::db::{DbHandle, DbResult};
 use crate::event_links::EventLinks;
 use crate::event_log::EventLogWriter;
+use crate::meetings::comes;
 
 /// What became of an event Aperio named itself.
 #[derive(Debug, PartialEq, Eq)]
@@ -119,11 +120,12 @@ pub(super) fn gone_with_their_meeting(c: &Connection) -> DbResult<Vec<(String, S
 
 /// What is tied to an event under the name Aperio gave it goes along to the id it has at
 /// its provider, once the store has it there, and goes with an event that is not to come
-/// any more.
+/// any more. Whether one stands now: its meeting is still to take what became of it
+/// ([`crate::meetings::came`]).
 ///
 /// Asked wherever a waiting change moved and wherever a calendar is read, so that whoever
 /// shows the event under its real id finds it all there.
-pub(crate) fn follow(db: &DbHandle, event_log: &EventLogWriter) {
+pub(crate) fn follow(db: &DbHandle, event_log: &EventLogWriter) -> bool {
     let became = db.with_read_conn(|c| {
         let tied = tied_to_own_names(c)?.into_iter();
         let became = tied.map(|(calendar, name)| {
@@ -137,11 +139,19 @@ pub(crate) fn follow(db: &DbHandle, event_log: &EventLogWriter) {
         Vec::new()
     });
     let links = EventLinks::new(db, event_log);
+    let mut one_stands = false;
     for (from, name, became) in became {
         match became {
-            Became::Stands { calendar, id } => links.goes_by((&from, &name), (&calendar, &id)),
+            Became::Stands { calendar, id } => {
+                if let Err(err) = db.with_conn(|c| comes(c, &name)) {
+                    tracing::warn!(%err, "a meeting could not be told that its event stands");
+                }
+                links.goes_by((&from, &name), (&calendar, &id));
+                one_stands = true;
+            }
             Became::ToCome => {}
             Became::Nothing => links.never_came(&from, &name),
         }
     }
+    one_stands
 }
