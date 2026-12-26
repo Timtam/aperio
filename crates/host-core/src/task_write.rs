@@ -24,7 +24,9 @@ use crate::cache::{CacheStore, SyncScope};
 use crate::db::DbHandle;
 use crate::event_log::EventLogWriter;
 use crate::moves::original_left;
-use crate::operations::{Along, Begun, ItemBegun, Meant, Operations, Stopped, Turn};
+use crate::operations::{
+    delete_original_here, Along, Begun, ItemBegun, Meant, Operations, Replaces, Stopped, Turn,
+};
 use crate::registry::{AdapterRegistry, LOCAL_ID};
 use crate::write_notice::WriteNotice;
 
@@ -126,6 +128,30 @@ impl TaskWriteHost<'_> {
         now.or_else(|| before.cloned())
     }
 
+    /// The task `id` is not shown in `list` any more where one that waits takes its place.
+    fn still_here(&self, account: &str, list: &str, id: &str) -> cal_core::Result<()> {
+        match self.operations.is_moved_away::<Task>(account, list, id) {
+            true => Err(moved_away()),
+            false => Ok(()),
+        }
+    }
+
+    /// [`Self::still_here`], once a move of it that is on its way right now is over.
+    async fn moves_first(&self, account: &str, list: &str, id: &str) -> cal_core::Result<()> {
+        let then = self.operations.done_to(account, id);
+        if self.operations.is_being_moved::<Task>(account, list, id) {
+            drop(self.operations.turn(account, id).await);
+            let done = self.operations.done_to(account, id);
+            if done.left_since(&then) {
+                return Err(moved_away());
+            }
+            if done.lost_since(&then) {
+                return Err(move_unknown());
+            }
+        }
+        self.still_here(account, list, id)
+    }
+
     /// A save of a task of `list_id` waits: the task shows it from here on, so
     /// its reminders are planned anew.
     fn waits(&self, list_id: &str) {
@@ -146,6 +172,12 @@ fn name_the_series(series_id: &mut Option<String>, repeat: Option<&TaskRecurrenc
 /// Whether `task` is a subtask of one that no provider has yet.
 fn is_of_a_new(task: &Task) -> bool {
     task.parent_id.as_deref().is_some_and(is_own_name)
+}
+
+/// Why a subtask of such a one cannot go out.
+fn parent_to_come() -> Error {
+    let (class, why) = (ErrorClass::Conflict, WriteRefusal::EarlierChangeWaits);
+    Error::refused(class, why, "its parent is not created yet")
 }
 
 /// Create a task in the list `list_id`.
@@ -198,8 +230,7 @@ pub async fn create_task(
             }
             // It would name a task that nobody but Aperio knows.
             ItemBegun::Goes { sent, .. } if has_to && !sent.is_kept() => {
-                let (class, why) = (ErrorClass::Conflict, WriteRefusal::EarlierChangeWaits);
-                return Err(Error::refused(class, why, "its parent is not created yet"));
+                return Err(parent_to_come());
             }
             ItemBegun::Goes { sent: goes, .. } => sent = Some(goes),
         }
@@ -250,8 +281,9 @@ pub struct TaskSave {
 /// - An edit on an external list goes to the provider, then Aperio's own
 ///   recurrence step, then the cache (`update_external`). Where it may wait it
 ///   is kept and sent later where the provider cannot take it now; the task
-///   returned then says so (`pending`). A move never waits, but for one of a task no
-///   provider has yet: that is created in the other list instead (`create_elsewhere`).
+///   returned then says so (`pending`). So does a move whose copy a provider cannot take
+///   now. One of a task no provider has yet is created in the other list instead
+///   (`create_elsewhere`).
 pub async fn update_task(host: &TaskWriteHost<'_>, save: TaskSave) -> cal_core::Result<Task> {
     let (mut saved, original) = save_and_leave(host, save).await?;
     if let Some(original) = original {
@@ -298,6 +330,7 @@ async fn save_task(
     // They may have been new when the surface read them, and stand since.
     task.id = host.operations.named_now::<Task>(&source, &list, &task.id);
     before.id.clone_from(&task.id);
+    host.moves_first(&source, &list, &task.id).await?;
     before.parent_id = host.parent_now(&list, before.parent_id.take(), None);
     let was = before.parent_id.as_ref().filter(|_| previous.is_none());
     task.parent_id = host.parent_now(&task.list_id, task.parent_id.take(), was);
@@ -317,13 +350,16 @@ async fn save_task(
             (task.id, before.id) = (now.clone(), now);
         }
         if source != LOCAL_ID || target != LOCAL_ID {
-            return move_across(host, task, &before, previous, &source, &target).await;
+            let places = (&*source, &*target);
+            let how = (may_wait, by);
+            return move_across(host, task, &before, previous, places, how).await;
         }
     }
     let saved = if target == LOCAL_ID {
         // Where it is just being moved to a provider, the save would go with the
         // original.
         let _turn = host.operations.turn(LOCAL_ID, &task.id).await;
+        host.still_here(LOCAL_ID, &list, &task.id)?;
         update_local(host, task)?
     } else {
         update_external(host, task, &before, &target, (may_wait, by)).await?
@@ -331,9 +367,19 @@ async fn save_task(
     Ok((saved, None))
 }
 
-/// Delete the task `id` of the list `list_id`. With `may_wait` a deletion on an external list is kept
-/// and sent later where the provider cannot take it now: `Some`, the task as it
-/// is shown until then (F1).
+/// Its copy may still be on its way there.
+fn moved_away() -> Error {
+    Error::NotFound("the task was moved to another list".into())
+}
+
+/// It may stand in both lists.
+fn move_unknown() -> Error {
+    Error::Conflict("what became of the move before this one is unknown".into())
+}
+
+/// Delete the task `id` of `list`. With `may_wait` a deletion on an external list is kept and
+/// sent later where the provider cannot take it now: `Some`, the task as it is shown until
+/// then (F1).
 pub async fn delete_task(
     host: &TaskWriteHost<'_>,
     id: String,
@@ -342,9 +388,11 @@ pub async fn delete_task(
 ) -> cal_core::Result<Option<Task>> {
     let account = host.account_of(&list);
     let id = host.operations.named_now::<Task>(&account, &list, &id);
+    host.moves_first(&account, &list, &id).await?;
     let then = host.operations.done_to(&account, &id);
     if account == LOCAL_ID {
         let _turn = host.operations.turn(LOCAL_ID, &id).await;
+        host.still_here(LOCAL_ID, &list, &id)?;
         host.local.delete_task_sync(&id)?;
         host.log(SyncEvent::TaskDeleted(IdPayload { id }));
         host.notice.changed();
@@ -376,19 +424,19 @@ pub async fn delete_task(
         return Ok(Some(shown));
     }
     let done = host.operations.done_to(&account, &id);
-    let moved = || Error::NotFound("the task was moved to another list".into());
-    let answer = match done.left_since(&then) {
-        true => Err(moved()),
+    let left = done.left_since(&then) || host.still_here(&account, &list, &id).is_err();
+    let answer = match left {
+        true => Err(moved_away()),
         false => ext.delete_task(&id).await,
     };
     match answer {
         // Aperio itself took it to another list. There it stands, and nobody asked
         // for its end.
-        Err(Error::NotFound(_)) if done.moved_elsewhere() => {
-            host.operations.failed(sent, &moved());
+        Err(Error::NotFound(_)) if left || done.moved_elsewhere() => {
+            host.operations.failed(sent, &moved_away());
             host.read_again(&account, &list);
             host.notice.changed();
-            Err(moved())
+            Err(moved_away())
         }
         // What is gone already is what you wanted.
         Ok(()) | Err(Error::NotFound(_)) => {
@@ -487,16 +535,23 @@ async fn create_elsewhere(
 /// is shown, once no other change of the original is on its way. Where the
 /// original is gone by then, nothing is copied, nor where a move before this one
 /// may have copied it.
+///
+/// With `may_wait` a copy the target cannot take now is kept and created later, and the
+/// original is not shown until then: Aperio deletes that once the copy stands, so nothing is
+/// left to the caller. What waits for the original goes out before it. Nothing waits for a
+/// reminder list of the phone, on either side.
 async fn move_across(
     host: &TaskWriteHost<'_>,
     mut task: Task,
     before: &Task,
     previous: String,
-    source: &str,
-    target: &str,
+    (source, target): (&str, &str),
+    (may_wait, by): (bool, SavedBy),
 ) -> cal_core::Result<(Task, Option<Original>)> {
     let operations = host.operations;
-    let parent = task.parent_id.as_deref();
+    let at_once = |account: &str| account == LOCAL_ID || operations.is_device_account(account);
+    let waits = may_wait && !at_once(target) && !operations.is_device_account(source);
+    let parent = task.parent_id.as_deref().filter(|_| !waits);
     let parent = parent.and_then(|id| host.not_there_yet(target, &task.list_id, id));
     if let Some(err) = parent {
         return Err(err);
@@ -513,9 +568,14 @@ async fn move_across(
             return Err(Error::NotFound("the task to move is gone".into()));
         }
         if done.lost_since(&then) {
-            let lost = "what became of the move before this one is unknown";
-            return Err(Error::Conflict(lost.into()));
+            return Err(move_unknown());
         }
+    }
+    if let Err(err) = host.still_here(source, &previous, &task.id) {
+        if let Some(sent) = moving {
+            operations.failed(sent, &err);
+        }
+        return Err(err);
     }
     if let Some(mut sent) = moving {
         task = match operations.brought_up(task, &mut sent) {
@@ -525,6 +585,8 @@ async fn move_across(
         };
         taken = Some(sent);
     }
+    let seen = operations.original((source, &previous), &task.id);
+    let seen = seen.unwrap_or_else(|| before.clone());
     let payload = crate::moves::moved_task(&task);
     let created = if target == LOCAL_ID {
         let created = host.local.create_task_sync(&task.list_id, payload)?;
@@ -533,7 +595,45 @@ async fn move_across(
         created
     } else {
         let ext = host.external(target, &task.list_id)?;
-        let created = ext.create_task(&task.list_id, payload).await;
+        let mut sent = None;
+        if waits {
+            let copy = operations.new_task(target, &task.list_id, payload.clone(), None);
+            let along = Along {
+                replaces: Some(Replaces {
+                    account: source,
+                    list: &previous,
+                    item: &seen,
+                }),
+                ..Along::default()
+            };
+            let meant = Meant { by, tells: false };
+            sent = match operations.begin_new(target, &task.list_id, copy, along, meant) {
+                ItemBegun::Waits((shown, _)) => {
+                    host.waits(&task.list_id);
+                    return Ok((*shown, None));
+                }
+                // It would name a task that nobody but Aperio knows.
+                ItemBegun::Goes { sent, .. } if is_of_a_new(&task) && !sent.is_kept() => {
+                    return Err(parent_to_come());
+                }
+                ItemBegun::Goes { sent, .. } => Some(sent),
+            };
+        }
+        let mut created = ext.create_task(&task.list_id, payload).await;
+        match (&mut created, &sent) {
+            (Ok(created), Some(sent)) => {
+                operations.copy_saved(sent, created);
+                created.was = sent.own_name();
+            }
+            (Err(err), Some(sent)) => {
+                if let Some(shown) = operations.item_failed::<Task>(sent, err) {
+                    host.waits(&task.list_id);
+                    host.waits(&previous);
+                    return Ok((shown, None));
+                }
+            }
+            (_, None) => {}
+        }
         if let Err(err) = &created {
             if let Some(taken) = taken.take() {
                 operations.failed(taken, err);
@@ -558,6 +658,7 @@ async fn move_across(
         account: source.to_owned(),
         list: previous,
         id: task.id,
+        seen,
         _turn: turn,
     };
     Ok((created, Some(original)))
@@ -573,6 +674,8 @@ pub(crate) struct Original {
     account: String,
     list: String,
     id: String,
+    /// How it was when it was copied.
+    seen: Task,
     _turn: Turn,
 }
 
@@ -583,9 +686,18 @@ impl Original {
     /// stand beside the task. Sent only later, it does: you may have changed the original by
     /// then because you want it.
     pub(crate) async fn delete(self, host: &TaskWriteHost<'_>) -> Option<OriginalLeft> {
-        let left = match self.account.as_str() {
-            LOCAL_ID => self.delete_here(host),
-            _ => self.delete_there(host).await,
+        let it = Replaces {
+            account: &self.account,
+            list: &self.list,
+            item: &self.seen,
+        };
+        let left = if host.operations.goes_with_one_below(&it) {
+            Some(self.left(OriginalDeletion::Waits))
+        } else {
+            match self.account.as_str() {
+                LOCAL_ID => self.delete_here(host),
+                _ => self.delete_there(host).await,
+            }
         };
         let became = match &left {
             Some(_) => Turns::lost,
@@ -604,17 +716,10 @@ impl Original {
     }
 
     fn delete_here(&self, host: &TaskWriteHost<'_>) -> Option<OriginalLeft> {
-        // What stands below it still came there since its subtasks were copied, or is left
-        // there: it stays, as tasks of its own.
-        let left_behind = match host.local.delete_moved_task_sync(&self.id) {
-            Ok(left_behind) => left_behind,
-            Err(Error::NotFound(_)) => return None,
-            Err(err) => return Some(self.still_there(&err)),
-        };
-        left_behind.iter().for_each(|left| host.log_updated(left));
-        let id = self.id.clone();
-        host.log(SyncEvent::TaskDeleted(IdPayload { id }));
-        None
+        match delete_original_here(host.local, host.event_log, &self.id) {
+            Ok(()) | Err(Error::NotFound(_)) => None,
+            Err(err) => Some(self.still_there(&err)),
+        }
     }
 
     async fn delete_there(&self, host: &TaskWriteHost<'_>) -> Option<OriginalLeft> {
@@ -730,6 +835,10 @@ async fn update_external(
         return Err(err);
     }
     let _turn = host.operations.turn(account, &task.id).await;
+    if let Err(err) = host.still_here(account, list, &task.id) {
+        host.operations.failed(sent, &err);
+        return Err(err);
+    }
     let task = match host.operations.brought_up(task, &mut sent) {
         Ok(task) => task,
         Err(Stopped::Done(shown)) => {

@@ -225,7 +225,7 @@ impl Goes {
                 let save = TaskSave {
                     task: there,
                     before: task,
-                    may_wait: false,
+                    may_wait: true,
                     by: SavedBy::You,
                 };
                 save_and_leave(host, save).await
@@ -325,3 +325,7 @@ fn went<'a>(rows: &'a [FamilyRow], task: &Task) -> Option<&'a FamilyRow> {
 #[cfg(test)]
 #[path = "task_family_tests.rs"]
 pub(crate) mod tests;
+
+#[cfg(test)]
+#[path = "waiting_move_tests.rs"]
+mod waiting_move_tests;

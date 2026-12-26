@@ -22,10 +22,10 @@ pub(crate) struct Provider {
     pub(crate) updated: Mutex<Vec<Task>>,
     pub(crate) deleted: Mutex<Vec<String>>,
     /// What it has when it is read.
-    has: Mutex<Vec<Task>>,
+    pub(crate) has: Mutex<Vec<Task>>,
     /// Writes nothing for a task of such a title, deletes none for the empty one and not
     /// the one that `delete <id>` names.
-    fails_at: Mutex<Vec<(&'static str, fn() -> Error)>>,
+    pub(crate) fails_at: Mutex<Vec<(&'static str, fn() -> Error)>>,
     pub(crate) offline: Mutex<bool>,
     /// Who you are there, and how often it was asked.
     pub(crate) me: Mutex<(Option<TaskUser>, usize)>,
@@ -36,6 +36,10 @@ impl Provider {
         if *self.offline.lock().unwrap() {
             return Err(Error::unreached("no route"));
         }
+        self.lets(title)
+    }
+
+    fn lets(&self, title: &str) -> cal_core::Result<()> {
         let fails_at = self.fails_at.lock().unwrap();
         match fails_at.iter().find(|(at, _)| *at == title) {
             Some((_, err)) => Err(err()),
@@ -54,6 +58,7 @@ impl TasksFeature for Provider {
         Ok(Vec::new())
     }
     async fn get_tasks(&self, list_id: &str) -> cal_core::Result<Vec<Task>> {
+        self.lets(&format!("read {list_id}"))?;
         let mut has = self.has.lock().unwrap().clone();
         has.retain(|task| task.list_id == list_id);
         Ok(has)
@@ -130,7 +135,7 @@ impl Fixture {
 
     /// `Trip` with `Pack` and `Book` below it, and `Shoes` below `Pack`, in a list of this
     /// device.
-    fn local_trip(&self) -> (String, Task) {
+    pub(crate) fn local_trip(&self) -> (String, Task) {
         let list = self.local_list("Home");
         let trip = self.keeps(&list, "Trip", None);
         let pack = self.keeps(&list, "Pack", Some(&trip));
@@ -145,12 +150,12 @@ impl Fixture {
     }
 
     /// The titles of what a list of this device has.
-    async fn left(&self, list: &str) -> Vec<String> {
+    pub(crate) async fn left(&self, list: &str) -> Vec<String> {
         let rows = self.store.local.get_tasks(list).await.unwrap();
         rows.into_iter().map(|task| task.title).collect()
     }
 
-    async fn moves(&self, task: &Task, to: &str) -> cal_core::Result<FamilyThere> {
+    pub(crate) async fn moves(&self, task: &Task, to: &str) -> cal_core::Result<FamilyThere> {
         let (task, target, edited) = (task.clone(), target(to), None);
         let family = FamilyMove {
             task,
@@ -166,7 +171,7 @@ impl Fixture {
     }
 }
 
-fn target(list: &str) -> FamilyTarget {
+pub(crate) fn target(list: &str) -> FamilyTarget {
     FamilyTarget {
         list_id: list.into(),
         section_id: Some("s-new".into()),
@@ -191,7 +196,7 @@ pub(crate) fn task(id: &str, list: &str, parent: Option<&str>) -> Task {
 }
 
 /// `title` with what it is below, `-` for nothing.
-fn placed(tasks: &[Task]) -> Vec<String> {
+pub(crate) fn placed(tasks: &[Task]) -> Vec<String> {
     let said = |task: &Task| {
         let parent = task.parent_id.as_deref().unwrap_or("-");
         format!("{} {parent}", task.title)
@@ -199,12 +204,12 @@ fn placed(tasks: &[Task]) -> Vec<String> {
     tasks.iter().map(said).collect()
 }
 
-fn stands(there: &FamilyThere) -> Vec<Task> {
+pub(crate) fn stands(there: &FamilyThere) -> Vec<Task> {
     there.rows.iter().map(|row| row.task.clone()).collect()
 }
 
 /// Which originals are still there, and why.
-fn left_behind(there: &FamilyThere) -> Vec<(&str, OriginalDeletion)> {
+pub(crate) fn left_behind(there: &FamilyThere) -> Vec<(&str, OriginalDeletion)> {
     let left = |row: &FamilyRow| Some(row.task.original_left_in.as_ref()?.deletion);
     let rows = there.rows.iter();
     rows.filter_map(|row| Some((&*row.from, left(row)?)))
@@ -526,7 +531,7 @@ impl Fixture {
     }
 
     /// The change that waits of the task `title`.
-    fn waits_of(&self, title: &str) -> String {
+    pub(crate) fn waits_of(&self, title: &str) -> String {
         let listed = self.store.operations.list().unwrap().changes;
         let mut of = listed.into_iter().filter(|change| change.title == title);
         of.next().unwrap().id

@@ -227,16 +227,34 @@ fn never_sent_below<T: Waits>(
     Ok(below)
 }
 
-/// [`drop_new`] as you deleted it, with all that is still to be created below it. What it
+/// What is still to be moved below the item that `op` moves, and never went out.
+pub(super) fn moves_below<T: Waits>(
+    tx: &Connection,
+    op: &Operation<Change<T>>,
+) -> DbResult<Vec<Operation<Change<T>>>> {
+    let mut moved = Vec::new();
+    if replaced::original_of(tx, &op.id)?.is_some() {
+        for one in never_sent_below(tx, op)? {
+            if replaced::original_of(tx, &one.id)?.is_some() {
+                moved.push(one);
+            }
+        }
+    }
+    Ok(moved)
+}
+
+/// [`drop_new`] as you deleted it, after all that is still to be created below it. What it
 /// was to take the place of goes as well (`tells`: its guests hear of that).
 fn drop_all_of<T: Waits>(tx: &Connection, op: &Operation<Change<T>>, tells: bool) -> DbResult<()> {
     let below = never_sent_below(tx, op)?;
+    below
+        .iter()
+        .try_for_each(|one| drop_all_of(tx, one, tells))?;
     // One that was turned away left the other in its place.
     if op.state.is_open() {
         replaced::goes_too::<T>(tx, &op.id, tells, now_ms())?;
     }
-    drop_new(tx, op)?;
-    below.iter().try_for_each(|one| drop_all_of(tx, one, tells))
+    drop_new(tx, op)
 }
 
 /// Your deletion of the new item `op`, where you deleted it since.
@@ -263,6 +281,15 @@ pub(super) fn drop_new_if_over<T: Waits>(
         drop_all_of(tx, op, deletion.tells)?;
     }
     Ok(deletion.is_some())
+}
+
+/// `item`, which the change `op` creates, with what you saved over it since and what waits
+/// for it to stand.
+fn with_the_rest<T: Waits>(tx: &Connection, op: &Operation<Change<T>>, item: &T) -> DbResult<T> {
+    let later = journal::of_item::<Change<T>>(tx, &op.account, &op.list, &op.item)?;
+    let later = later.into_iter().filter(|later| later.id != op.id);
+    let later = later.filter_map(|later| later.change);
+    Ok(later.fold(item.clone(), |item, change| change.over(&item)))
 }
 
 /// The new item `op` is turned away: what you saved over it since becomes part of it, so
@@ -603,6 +630,20 @@ impl Operations {
     /// The new item `sent` stands at its provider as `row`. What comes back is the deletion
     /// of what it takes the place of, where the caller is to send that now.
     pub(crate) fn new_saved<T: Waits>(&self, sent: &ItemSent, row: &T) -> Option<ItemSent> {
+        self.stands_there(sent, row, false)
+    }
+
+    /// [`Self::new_saved`] for a copy whose original the caller deletes by itself.
+    pub(crate) fn copy_saved<T: Waits>(&self, sent: &ItemSent, row: &T) {
+        self.stands_there(sent, row, true);
+    }
+
+    fn stands_there<T: Waits>(
+        &self,
+        sent: &ItemSent,
+        row: &T,
+        by_caller: bool,
+    ) -> Option<ItemSent> {
         let now = now_ms();
         let account = sent.account.as_str();
         let done = self.db.with_immediate_tx(|tx| {
@@ -614,6 +655,9 @@ impl Operations {
             let Some(op) = op.filter(|op| op.state.is_open()) else {
                 return Ok((false, None));
             };
+            if by_caller {
+                replaced::is_left_to_caller(tx, &op.id)?;
+            }
             let ops = journal::of_item::<Change<T>>(tx, &op.account, &op.list, &op.item)?;
             if ops.len() == 1 && op.is_sent_by(&self.holder) {
                 others_know(tx, &op, row.id())?;
@@ -658,7 +702,7 @@ impl Operations {
         mut op: Operation<Change<T>>,
         now: i64,
     ) -> DbResult<Ready<T>> {
-        let Some(change) = op.change.clone() else {
+        let Some(mut change) = op.change.clone() else {
             return Ok(Ready::Left);
         };
         if let Some(id) = &op.stands_as {
@@ -679,7 +723,7 @@ impl Operations {
                 op.was_seen = true;
             }
         }
-        let of_its_name = op.of_its_name(tx)?;
+        let mut of_its_name = op.of_its_name(tx)?;
         if op.is_lost() {
             // Its provider was asked for its key: it is none of those.
             let may_be = |row: &&T| !T::HAS_KEY && op.may_have_become(row);
@@ -704,6 +748,16 @@ impl Operations {
                 }
                 Found::No => {}
             }
+        }
+        let kept_by = |item: T| item.kept_by(self, tx, &op.account);
+        let wanted = with_the_rest(tx, &op, &change.base)?;
+        if let Some(copy) = replaced::caught_up(tx, &op.id, (&change.base, &wanted), kept_by)? {
+            // What is looked for later on, should the answer get lost, is what goes out now.
+            change = Change::new_item(copy);
+            op.set_change(change.clone());
+            // It may go by another title now. What has that one already is not taken for it
+            // later on.
+            of_its_name = op.of_its_name(tx)?;
         }
         let mail = op.mailed(tx, &change.base, op.tells)?;
         if mail.is_some() && !self.has_word(&op) {
@@ -791,20 +845,20 @@ impl Operations {
         }
         let dropped = self.db.with_immediate_tx(|tx| {
             let ops = journal::of_item::<Change<T>>(tx, account, list, id)?;
-            let place = match creation(&ops) {
-                Some(op) => replaced::place_of(tx, &op.id)?,
-                None => None,
+            let places = match creation(&ops) {
+                Some(op) => replaced::places_of(tx, &op.id)?,
+                None => Vec::new(),
             };
-            Ok(deleted_here(tx, &ops, tells)?.then_some(place))
+            Ok(deleted_here(tx, &ops, tells)?.then_some(places))
         });
         let dropped = dropped.unwrap_or_else(|err: DbError| {
             tracing::warn!(account, %err, "a new item could not be dropped");
             None
         });
         let is_over = dropped.is_some();
-        if let Some(place) = dropped {
+        if let Some(places) = dropped {
             self.list_changed();
-            self.changed_there(T::SUBJECT, place);
+            self.changed_there(T::SUBJECT, places);
         }
         is_over
     }
@@ -1086,26 +1140,24 @@ impl Operations {
         let dropped = self.db.with_immediate_tx(|tx| {
             let ops = journal::of_item::<Change<T>>(tx, account, list, id)?;
             let Some(op) = creation(&ops) else {
-                return Ok(None);
+                return Ok(Vec::new());
             };
-            let place = replaced::place_of(tx, &op.id)?;
+            let places = replaced::places_of(tx, &op.id)?;
             let there = journal::of_item::<Change<T>>(tx, to.0, to.1, to.2)?;
             // One that was turned away there meanwhile takes the place of nothing yet.
             match creation(&there).filter(|new| new.state != OperationState::Landed) {
                 Some(new) => replaced::goes_with(tx, &op.id, &new.id)?,
-                None => {
-                    replaced::goes_on::<T>(tx, &op.id, now_ms())?;
-                }
+                None => replaced::goes_on::<T>(tx, &op.id, now_ms())?,
             }
             drop_new(tx, op)?;
-            Ok(place)
+            Ok(places)
         });
-        let place = dropped.unwrap_or_else(|err: DbError| {
+        let places = dropped.unwrap_or_else(|err: DbError| {
             tracing::warn!(account, %err, "a new item that was moved is still to be created");
-            None
+            Vec::new()
         });
         self.changed(T::SUBJECT, account, list);
-        self.changed_there(T::SUBJECT, place);
+        self.changed_there(T::SUBJECT, places);
     }
 }
 

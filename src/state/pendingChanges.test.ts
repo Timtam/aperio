@@ -81,6 +81,7 @@ const words: PendingWords = {
   names: {
     section: (id) => (id === 's1' ? 'Einkauf' : undefined),
     colour: (id) => (id === 'c1' ? 'Rot' : undefined),
+    list: (id) => ({ 'list-1': 'Privat', 'list-2': 'Arbeit' })[id],
   },
 };
 const google = (over: Partial<PendingAccount> = {}): PendingAccount => ({
@@ -135,6 +136,7 @@ describe('the news of the changes that waited', () => {
     account_name: null,
     kind,
     of_a_move: false,
+    origin: null as PendingNews['origin'],
     state,
     title: 'Milch',
     occurrence: null as PendingNews['occurrence'],
@@ -267,12 +269,40 @@ describe('the news of the changes that waited', () => {
     );
   });
 
+  it('tells of what you moved, and of an occurrence that is to be an event of its own', () => {
+    const moved = (state: (typeof NEWS)[number], reason: PendingNews['reason'] = null) =>
+      said({
+        ...news(state, 'create_task', reason),
+        origin: { list_id: 'list-2', of_series: false },
+      })?.text;
+    expect(moved('landed')).toBe('„Milch“ ist jetzt auch beim Anbieter verschoben.');
+    expect(moved('refused')).toBe(
+      `„Milch“ ist nicht verschoben, weil der Anbieter es abgelehnt hat. ${WHERE}`,
+    );
+    expect(moved('refused', { class: 'not_found' })).toBe(
+      '„Milch“ ist nicht verschoben, weil Aperio beim Anbieter nicht mehr findet, wohin es ' +
+        `soll. ${WHERE}`,
+    );
+    const own = (state: (typeof NEWS)[number]) =>
+      said({ ...news(state, 'create_event'), origin: { list_id: 'c', of_series: true } })?.text;
+    expect(own('landed')).toBe('„Milch“ ist jetzt auch beim Anbieter ein eigener Termin.');
+    expect(own('refused')).toBe(
+      `„Milch“ ist kein eigener Termin geworden, weil der Anbieter es abgelehnt hat. ${WHERE}`,
+    );
+  });
+
   it('has words for every state and kind in both languages', () => {
+    const from = (of_series: boolean) => ({ list_id: 'list-2', of_series });
+    const changes = [
+      ...KINDS.map((kind) => aChange({ kind })),
+      aChange({ kind: 'create_task', origin: from(false) }),
+      aChange({ kind: 'create_event', origin: from(false) }),
+      aChange({ kind: 'create_event', origin: from(true) }),
+    ];
     for (const language of ['de', 'en']) {
       const say = i18n.getFixedT(language) as PendingWords['t'];
       const inIt = { ...words, t: say, language };
-      for (const kind of KINDS) {
-        const change = aChange({ kind });
+      for (const change of changes) {
         const { mine, theirs } = pendingChoices(change, say);
         const news = NEWS.flatMap((state) =>
           [null, { class: 'not_found' } as const].map((reason) => {
@@ -1083,6 +1113,21 @@ describe('what a change changes', () => {
     ]);
   });
 
+  it('of a task you moved says from which list to which', () => {
+    const what = anEdit({ after: aTask({ scheduled_date: '2026-12-24' }), fields: [] });
+    const moved = (list_id: string) =>
+      pendingParts(
+        aChange({ kind: 'create_task', what, origin: { list_id, of_series: false } }),
+        words,
+      );
+    expect(moved('list-2')).toEqual([
+      'Von der Liste „Arbeit“ in die Liste „Privat“.',
+      'Geplant für: Tag 2026-12-24.',
+    ]);
+    // Its list is gone here.
+    expect(moved('list-3')).toEqual(['Geplant für: Tag 2026-12-24.']);
+  });
+
   it('of a task to be created says its days', () => {
     const creates = (over: Partial<Task>) => {
       const what = anEdit({ after: aTask(over), fields: [] });
@@ -1123,6 +1168,27 @@ describe('what the buttons say', () => {
       );
       expect(costs({ kind: 'create_task', state })).toBe(
         '„Milch kaufen“ wird nicht angelegt, und auf diesem Gerät geht es verloren.',
+      );
+    }
+  });
+
+  it('says where something you moved is again once you give that up', () => {
+    const costs = (over: Partial<PendingChange>) => pendingDiscardMessage(aChange(over), words);
+    for (const state of ['waiting', 'refused'] as const) {
+      const from = { list_id: 'list-2', of_series: false };
+      expect(costs({ kind: 'create_task', state, origin: from })).toBe(
+        '„Milch kaufen“ wird nicht verschoben und bleibt, wo es war. ' +
+          'Unteraufgaben, die noch mit umziehen sollten, bleiben ebenfalls dort. ' +
+          'Was du seitdem daran geändert hast, geht verloren.',
+      );
+      expect(costs({ kind: 'create_event', state, origin: from })).toBe(
+        '„Zahnarzt“ wird nicht verschoben und bleibt, wo es war. ' +
+          'Was du seitdem daran geändert hast, geht verloren.',
+      );
+      const origin = { ...from, of_series: true };
+      expect(costs({ kind: 'create_event', state, origin })).toBe(
+        '„Zahnarzt“ wird kein eigener Termin und steht wieder in der Serie, wie es war. ' +
+          'Was du seitdem daran geändert hast, geht verloren.',
       );
     }
   });

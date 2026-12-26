@@ -3,6 +3,7 @@ import type { Hold } from "./Hold";
 import type { MailTo } from "./MailTo";
 import type { OperationKind } from "./OperationKind";
 import type { OperationState } from "./OperationState";
+import type { PendingOrigin } from "./PendingOrigin";
 import type { PendingWhat } from "./PendingWhat";
 import type { WriteError } from "./WriteError";
 
@@ -23,7 +24,11 @@ item_id: string | null, kind: OperationKind,
  * A deletion Aperio makes itself: the event or task was moved, and this is its
  * original.
  */
-of_a_move: boolean, state: OperationState, title: string, 
+of_a_move: boolean, 
+/**
+ * Of something new that takes the place of something else: where that was.
+ */
+origin: PendingOrigin | null, state: OperationState, title: string, 
 /**
  * Of one occurrence of a series: when it took place as you changed it, which
  * tells it from its siblings of the same name.

@@ -19,7 +19,9 @@ use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 
+use super::list::PendingOrigin;
 use crate::account_setup::{declared_schema, settings_digest};
+use crate::accounts::AdapterKind;
 use crate::cache::{native_id, prefix_end};
 use crate::db::{DbError, DbResult};
 
@@ -318,6 +320,9 @@ pub struct Operation<C = TaskChange> {
     pub was_seen: bool,
     /// Of a new series: its occurrences that differ from it, which are created with it.
     pub occurrences: Vec<Event>,
+    /// Of something new that takes the place of something else: where that was. Kept with
+    /// the change by [`super::replaced`], so [`put`] does not write it.
+    pub origin: Option<PendingOrigin>,
     /// The change of the same item that has to arrive first.
     pub after: Option<String>,
     /// Failures in a row that were this change's own.
@@ -364,6 +369,7 @@ impl<C: Kept> Operation<C> {
             key: None,
             was_seen: false,
             occurrences: Vec::new(),
+            origin: None,
             after: None,
             failures: 0,
             pause: None,
@@ -413,6 +419,7 @@ impl<C> Operation<C> {
             key: self.key,
             was_seen: self.was_seen,
             occurrences: self.occurrences,
+            origin: self.origin,
             after: self.after,
             failures: self.failures,
             pause: self.pause,
@@ -548,7 +555,7 @@ const COLUMNS: &str = "id, account_id, list_id, item_id, kind, state, title, ver
     target_json, fields_json, queued, unsure, outdated, after_id, failures, not_before_ms,
     anchored_at_ms, sent_by, last_error, made_for, account_name, announced, created_at_ms,
     changed_at_ms, taken_back, by_itself, tells, mail, stands_as, known, looked,
-    unfinished, creation_key, was_seen, occurrences_json";
+    unfinished, creation_key, was_seen, occurrences_json, origin_list, origin_item";
 
 /// The changes that match `filter`, the oldest first. One made to something else
 /// than `C` is for is left out by the filter ([`of`]).
@@ -774,6 +781,13 @@ pub(super) fn account_state(
         let schema = declared_schema(plugins, &kind);
         settings_digest(schema.as_ref(), &config)
     }))
+}
+
+/// The kind of the account; `None` for one without a row.
+pub(super) fn account_kind(c: &Connection, account: &str) -> DbResult<Option<AdapterKind>> {
+    let sql = "SELECT adapter_kind FROM accounts WHERE id = ?1";
+    let kind: Option<String> = c.query_row(sql, [account], |r| r.get(0)).optional()?;
+    Ok(kind.map(AdapterKind::from))
 }
 
 /// The accounts with a change that waits to be sent.
@@ -1331,7 +1345,16 @@ fn read<C: Kept>(r: &Row<'_>) -> rusqlite::Result<Operation<C>> {
         key: r.get(33)?,
         was_seen: r.get(34)?,
         occurrences: occurrences.unwrap_or_default(),
+        origin: origin_of(r, 36, 37)?,
     })
+}
+
+fn origin_of(r: &Row<'_>, list: usize, item: usize) -> rusqlite::Result<Option<PendingOrigin>> {
+    let (list, item): (Option<String>, Option<String>) = (r.get(list)?, r.get(item)?);
+    Ok(list.zip(item).map(|(list_id, item)| PendingOrigin {
+        list_id,
+        of_series: item.contains(cal_core::OVERRIDE_ID_MARKER),
+    }))
 }
 
 fn pause_of(r: &Row<'_>, ends: usize, anchor: usize) -> rusqlite::Result<Option<GateEntry>> {

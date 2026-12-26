@@ -543,12 +543,10 @@ ihre Zeile sagt, wie es um sie steht:
 - **Speichern fehlgeschlagen** – der Anbieter hat die Änderung abgelehnt, ganz
   oder zum Teil. Die Aufgabe zeigt wieder, was dort steht.
 
-So warten kann das Anlegen, Duplizieren, Kopieren, Bearbeiten, Abhaken,
-Umplanen und Löschen einer Aufgabe, auch im Tagesstart und bei mehreren auf
-einmal. Nicht warten kann das Verschieben in eine andere Liste; dort sagt
-Aperio, dass es nicht ging, und du versuchst es später noch einmal. Genauso
-warten das Anlegen, Bearbeiten und Löschen eines Termins
-([Kapitel 03](/de/guides/tutorial/03-events/)) oder Kontakts
+So warten kann das Anlegen, Duplizieren, Kopieren, Verschieben, Bearbeiten,
+Abhaken, Umplanen und Löschen einer Aufgabe, auch im Tagesstart und bei
+mehreren auf einmal. Genauso warten das Anlegen, Bearbeiten und Löschen eines
+Termins ([Kapitel 03](/de/guides/tutorial/03-events/)) oder Kontakts
 ([Kapitel 05](/de/guides/tutorial/05-contacts/)); was dort nicht warten kann,
 steht im jeweiligen Kapitel.
 
@@ -562,6 +560,18 @@ Findet es nur eine mit demselben Titel und anderem Inhalt, fragt es dich.
 Lehnt der Anbieter sie ab, steht sie nur noch in der Liste der ausstehenden
 Änderungen. Einen eigenen Benachrichtigungston bekommt sie erst, wenn sie
 angekommen ist.
+
+Eine Aufgabe, deren **Verschieben in eine andere Liste** wartet, steht mit ihren
+Unteraufgaben sofort in der neuen Liste. In der alten blendet Aperio sie auf
+diesem Gerät aus; andere Geräte zeigen sie dort, bis das Verschieben angekommen
+ist. Jede Aufgabe hat dabei ihren eigenen Eintrag in der Liste der ausstehenden
+Änderungen. Verwirfst du einen, steht seine Aufgabe wieder in der alten Liste,
+und die Aufgaben über ihr bleiben auch dort stehen, ebenso ihre Unteraufgaben,
+die noch auf das Verschieben warten. Lehnt der Anbieter eine Aufgabe ab, bleibt
+auch sie mit den Aufgaben über ihr in der alten Liste. Ändert inzwischen jemand
+anderes die Aufgabe in der alten Liste, kommt diese Änderung mit. Habt ihr beide
+dasselbe Feld geändert, gilt in der neuen Liste deine Fassung, und Aperio fragt
+dich, bevor es die Aufgabe in der alten Liste löscht.
 
 Wartet das Abhaken einer **wiederkehrenden Aufgabe**, steht sie als erledigt da.
 Die nächste Fälligkeit erscheint, sobald das Abhaken angekommen ist. Öffnest du

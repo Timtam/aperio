@@ -48,6 +48,28 @@ impl WriteNotice for Heard {
     }
 }
 
+/// Which containers the views were told to show anew.
+#[derive(Default)]
+pub struct Views(Mutex<Vec<String>>);
+
+impl Views {
+    /// What they were told since they were asked last, each once.
+    pub fn take(&self) -> Vec<String> {
+        let mut told = std::mem::take(&mut *self.0.lock().unwrap());
+        told.sort();
+        told.dedup();
+        told
+    }
+}
+
+impl CacheObserver for Views {
+    fn cache_updated(&self, update: &CacheUpdatedPayload) {
+        self.0.lock().unwrap().push(update.container_id.clone());
+    }
+    fn refresh_status(&self, _: &CacheRefreshStatus) {}
+    fn pending_changed(&self) {}
+}
+
 /// Nobody shows anything here.
 pub struct NoViews;
 
@@ -72,6 +94,17 @@ pub fn knows_caldav() -> &'static PluginManager {
     &PLUGINS
 }
 
+/// A manager that knows Google, whose manifest says what its lists keep of a task.
+pub fn with_google() -> PluginManager {
+    let plugins = PluginManager::new("0.1.0");
+    let manifest = PluginManifest::from_bytes(adapter_google_plugin::MANIFEST);
+    let descriptor = unsafe { adapter_google_plugin::build_descriptor() };
+    let destroy = adapter_google_plugin::DESTROY_FN;
+    let registered = plugins.register_static(manifest.unwrap(), descriptor, destroy);
+    registered.unwrap();
+    plugins
+}
+
 /// Siri asks for something, under the id its request has.
 pub fn spoken() -> Asked {
     Asked {
@@ -92,8 +125,10 @@ pub struct Store {
     pub registry: Arc<AdapterRegistry>,
     pub cache: Arc<CacheStore>,
     pub log: Arc<EventLogWriter>,
-    /// The changes that wait, where no view hears of them.
+    /// The changes that wait.
     pub operations: Arc<Operations>,
+    /// Those that hear of them.
+    pub views: Arc<Views>,
     pub heard: Heard,
 }
 
@@ -104,16 +139,17 @@ impl Store {
         let db = DbHandle::open(tmp.path().join("test.sqlite")).unwrap();
         let log = event_log(tmp.path());
         let registry = Arc::new(AdapterRegistry::new(
-            Arc::new(PluginManager::new("0.1.0")),
+            Arc::new(with_google()),
             Arc::new(sync_engine::test_support::FakeSecrets::default()),
         ));
         let cache = Arc::new(CacheStore::new(db.clone()));
+        let views = Arc::new(Views::default());
         let operations = Arc::new(Operations::new(
             registry.clone(),
             cache.clone(),
             db.clone(),
             log.clone(),
-            Arc::new(NoViews),
+            views.clone(),
         ));
         Self {
             local: LocalAdapter::new(db.shared()),
@@ -124,6 +160,7 @@ impl Store {
             cache,
             log,
             operations,
+            views,
         }
     }
 

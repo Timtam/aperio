@@ -104,7 +104,7 @@ export default function PendingChangesScreen({
 }: RootStackScreenProps<'PendingChanges' | 'PendingChangesSheet'>) {
   const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
-  const { colorLabels, sectionsByList } = useTaskStore();
+  const { colorLabels, sectionsByList, taskLists } = useTaskStore();
   const { list, error } = usePendingChanges();
   /** `null` until they are read: the groups are named by them. */
   const [accounts, setAccounts] = useState<Account[] | null>(null);
@@ -153,6 +153,7 @@ export default function PendingChangesScreen({
       },
       scale,
       names: {
+        list: (id) => taskLists.find((list) => list.id === id)?.name,
         section: (id) =>
           Object.values(sectionsByList)
             .flat()
@@ -160,7 +161,7 @@ export default function PendingChangesScreen({
         colour: (id) => colorLabels.find((label) => label.id === id)?.name,
       },
     }),
-    [colorLabels, i18n.language, scale, sectionsByList, t],
+    [colorLabels, i18n.language, scale, sectionsByList, t, taskLists],
   );
 
   const groups = useMemo(

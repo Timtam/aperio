@@ -84,6 +84,11 @@ async fn a_detached_occurrence_waits() {
         assert_eq!(f.left_empty(), [at("10T08:00")]);
         assert_eq!(f.states(), [OperationState::Waiting]);
         assert_eq!(f.listed()[0].title, "Retro");
+        let of_series = crate::operations::PendingOrigin {
+            list_id: CAL.into(),
+            of_series: true,
+        };
+        assert_eq!(f.listed()[0].origin, Some(of_series));
 
         let asked = f.later().await;
         let sent = [

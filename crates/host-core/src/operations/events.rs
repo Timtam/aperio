@@ -104,14 +104,6 @@ impl WaitingChanges<Event> {
         self.gives_way(id) || self.is_cut_off(id) || self.is_half_made(id)
     }
 
-    /// Whether a new event that waits takes the place of the event `id`.
-    fn gives_way(&self, id: &str) -> bool {
-        let is_seen = |seen: &Event| seen.is_named(id);
-        self.replaced
-            .iter()
-            .any(|one| one.item == id || one.seen.as_ref().is_some_and(is_seen))
-    }
-
     /// Whether the event `id` is an occurrence whose series ends before it, once a change
     /// of that which waits arrived.
     fn is_cut_off(&self, id: &str) -> bool {

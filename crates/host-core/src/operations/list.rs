@@ -21,7 +21,7 @@ use rusqlite::Connection;
 use serde::Serialize;
 
 use super::journal::{self, AnyOperation, Kept, Lane, Operation};
-use super::new_items::drop_new;
+use super::new_items::{drop_new, moves_below};
 use super::runner::is_put_off;
 use super::{go_beside, go_on_without, replaced, scope_of, whatever, Note, Operations, Run, Waits};
 use crate::account_gate::now_ms;
@@ -70,6 +70,8 @@ pub struct PendingChange {
     /// A deletion Aperio makes itself: the event or task was moved, and this is its
     /// original.
     pub of_a_move: bool,
+    /// Of something new that takes the place of something else: where that was.
+    pub origin: Option<PendingOrigin>,
     pub state: OperationState,
     pub title: String,
     /// Of one occurrence of a series: when it took place as you changed it, which
@@ -114,6 +116,16 @@ impl PendingChange {
     }
 }
 
+/// Where something was before it was moved, or became an event of its own.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct PendingOrigin {
+    /// Its list or calendar.
+    pub list_id: String,
+    /// It was one occurrence of a series.
+    pub of_series: bool,
+}
+
 /// What a change does, by what it is made to.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "of", rename_all = "snake_case")]
@@ -155,6 +167,8 @@ pub struct PendingNews {
     pub kind: OperationKind,
     /// As [`PendingChange::of_a_move`].
     pub of_a_move: bool,
+    /// As [`PendingChange::origin`].
+    pub origin: Option<PendingOrigin>,
     pub state: OperationState,
     pub title: String,
     /// As [`PendingChange::occurrence`].
@@ -331,7 +345,7 @@ impl Operations {
         drop(turn);
         if let Some(op) = anew {
             self.changed(T::SUBJECT, &op.account, &op.list);
-            self.changed_there(T::SUBJECT, self.place_it_takes(&op.id));
+            self.changed_there(T::SUBJECT, self.places_it_takes(&op.id));
         }
         Ok(())
     }
@@ -431,6 +445,7 @@ impl Operations {
                 journal::told(tx, &op.id)?;
                 news.push(PendingNews {
                     of_a_move: op.is_of_a_move(),
+                    origin: op.origin,
                     id: op.id,
                     account_id: op.account,
                     account_name: op.account_name,
@@ -471,11 +486,10 @@ impl Operations {
             let Some(op) = journal::get(tx, id)?.filter(may) else {
                 return Ok(None);
             };
-            let place = replaced::place_of(tx, id)?;
-            whatever!(op.clone(), op => drop_one(tx, &op, now))?;
-            Ok(Some((op, place)))
+            let places = whatever!(op.clone(), op => drop_one(tx, &op, now))?;
+            Ok(Some((op, places)))
         })?;
-        let Some((op, place)) = dropped else {
+        let Some((op, places)) = dropped else {
             return Ok(false);
         };
         let subject = op.kind.subject();
@@ -487,7 +501,7 @@ impl Operations {
             }
         }
         self.changed(subject, &op.account, &op.list);
-        self.changed_there(subject, place);
+        self.changed_there(subject, places);
         self.look_again();
         Ok(true)
     }
@@ -529,6 +543,7 @@ impl Operations {
         let (hold, wants_sign_in) = (op.hold(), op.wants_sign_in());
         let mut change = PendingChange {
             of_a_move: op.is_of_a_move(),
+            origin: op.origin,
             id: op.id,
             account_id: op.account,
             account_name: op.account_name,
@@ -591,19 +606,30 @@ fn stays_of_a_move<C>(op: &Operation<C>) -> bool {
 }
 
 /// You drop `op`, and the one after it goes on without it. The meeting of an event you do
-/// not create after all, or do not delete, stays.
-fn drop_one<T: Waits>(tx: &Connection, op: &Operation<Change<T>>, now: i64) -> DbResult<()> {
+/// not create after all, or do not delete, stays. What was to move below one that stays where
+/// it is stays there as well. Says which containers show again what was not shown there.
+fn drop_one<T: Waits>(
+    tx: &Connection,
+    op: &Operation<Change<T>>,
+    now: i64,
+) -> DbResult<Vec<(String, String)>> {
+    let mut places = replaced::places_of(tx, &op.id)?;
     if op.kind.is_new() || op.is_deletion() {
         meetings::stays(tx, (&op.list, &op.item))?;
     }
     if op.kind.is_new() {
-        return drop_new(tx, op);
+        let below = moves_below(tx, op)?;
+        drop_new(tx, op)?;
+        for one in &below {
+            places.extend(drop_one(tx, one, now)?);
+        }
+        return Ok(places);
     }
-    if T::stays_when_dropped(tx, op, now)? {
-        return Ok(());
+    if !T::stays_when_dropped(tx, op, now)? {
+        go_on_without(tx, op)?;
+        journal::remove(tx, &op.id)?;
     }
-    go_on_without(tx, op)?;
-    journal::remove(tx, &op.id)
+    Ok(places)
 }
 
 /// Whether the change `op`, which was turned away, can wait beside those of its item that

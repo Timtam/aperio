@@ -27,8 +27,8 @@ use super::items::drop_if_over;
 use super::journal::{AnyChange, AnyOperation, Container};
 use super::new_items::{arrived, others_know};
 use super::{
-    clear_lane, days, family, hold_lane, is_busy_with, landed, put_or_drop, refuse, scope_of,
-    taken_back, turn_ended, whatever, whole_of, Operation, Operations, Waits,
+    clear_lane, days, family, hold_lane, is_busy_with, landed, put_or_drop, refuse, replaced,
+    scope_of, taken_back, turn_ended, whatever, whole_of, Operation, Operations, Waits,
 };
 use crate::account_gate::now_ms;
 use crate::account_traffic::for_the_queue;
@@ -271,6 +271,7 @@ impl Operations {
     /// Send what waits, for as long as the app runs: when something new waits,
     /// and when a pause is over. No account waits for the others to be done.
     pub async fn keep_running(self: Arc<Self>) {
+        self.originals_here_go();
         let mut lanes = Lanes::default();
         // To be looked at once more, as something came while they were sent.
         let mut looked = (now_ms(), Instant::now());
@@ -526,7 +527,7 @@ impl Operations {
         if self.waits_as_told(account, T::SUBJECT, run) {
             return true;
         }
-        let place = self.place_it_takes(&op.id);
+        let places = self.places_it_takes(&op.id);
         // One that failed after the list was read is looked up anew, and so is
         // every one where a save by hand may have landed since.
         let unsettled = self.unsettled(account, list);
@@ -586,13 +587,13 @@ impl Operations {
                     T::is_over(self, kind, (account, list), &sent, row.as_ref());
                 }
                 self.changed(T::SUBJECT, account, list);
-                self.changed_there(T::SUBJECT, place);
+                self.changed_there(T::SUBJECT, places);
                 return !ends;
             }
             Ok(Ready::Settled) => {
                 self.is_settled(&op);
                 self.changed(T::SUBJECT, account, list);
-                self.changed_there(T::SUBJECT, place);
+                self.changed_there(T::SUBJECT, places);
             }
             // Not sent, and not to be asked for again in this run.
             Ok(Ready::Left) => {
@@ -775,8 +776,10 @@ impl Operations {
         // the same.
         let gone = matches!(err.class(), ErrorClass::NotFound | ErrorClass::Unsupported);
         let kept = self.db.with_immediate_tx(|tx| {
+            let mut shown_again = Vec::new();
             if all {
-                return hold_lane(tx, account, T::SUBJECT, err, now);
+                hold_lane(tx, account, T::SUBJECT, err, now)?;
+                return Ok(shown_again);
             }
             for op in journal::open_of(tx, account)? {
                 if op.read_with() != unread {
@@ -808,13 +811,22 @@ impl Operations {
                     op.stand_back(now);
                 }
                 journal::put(tx, &op)?;
+                if !op.state.is_open() {
+                    shown_again.extend(replaced::places_of(tx, &op.id)?);
+                }
             }
-            Ok(())
+            Ok(shown_again)
         });
-        if let Err(err) = &kept {
-            tracing::warn!(account, %err, "why changes wait could not be kept");
+        match kept {
+            Ok(places) => {
+                self.changed_there(T::SUBJECT, places);
+                ends
+            }
+            Err(err) => {
+                tracing::warn!(account, %err, "why changes wait could not be kept");
+                true
+            }
         }
-        ends || kept.is_err()
     }
 
     /// Ask about the change `seen` where its account became another: the list it
