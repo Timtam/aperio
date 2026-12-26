@@ -14,7 +14,7 @@ import { aChange, anEvent } from '../testing/pendingChanges';
  */
 
 const { alert, platform, sends, facts } = vi.hoisted(() => ({
-  facts: { changes: [] as unknown[], meeting: null as unknown },
+  facts: { changes: [] as unknown[], meeting: null as unknown, ofDate: null as unknown },
   alert: vi.fn(),
   platform: { OS: 'ios' as 'ios' | 'android' },
   sends: {
@@ -40,7 +40,8 @@ vi.mock('../../mobile/src/state/deleteSeriesFromOccurrence', () => ({
   meetingOfFollowing: () => Promise.resolve(facts.meeting),
 }));
 vi.mock('../../mobile/src/state/meetingToo', () => ({
-  meetingToo: () => Promise.resolve(facts.meeting),
+  meetingToo: (_event: unknown, reach?: string) =>
+    Promise.resolve(reach === 'occurrence' ? facts.ofDate : facts.meeting),
 }));
 
 /** The phone's modules, through paths the type checker does not follow (see
@@ -103,6 +104,7 @@ beforeEach(() => {
   Object.values(sends).forEach((fn) => fn.mockClear());
   facts.changes = [];
   facts.meeting = null;
+  facts.ofDate = null;
 });
 
 describe('the scope question', () => {
@@ -175,7 +177,7 @@ describe('deleting an event', () => {
 });
 
 describe('deleting an event with a meeting (S5)', () => {
-  const MEETING = { service: 'Webex', preselected: true, tellsGuests: false };
+  const MEETING = { service: 'Webex', preselected: true, tellsGuests: false, more: 0 };
 
   it('asks last whether the meeting goes too, and a cancel deletes nothing', async () => {
     facts.meeting = MEETING;
@@ -202,7 +204,7 @@ describe('deleting an event with a meeting (S5)', () => {
     ]);
   });
 
-  it('asks it of this and all following, and not of a single occurrence', async () => {
+  it('asks it of this and all following, and of one date only for its own meeting', async () => {
     facts.meeting = MEETING;
     const { confirmDeleteEvent } = (await import(/* @vite-ignore */ DELETE)) as DeleteModule;
     const plain = { ...OCCURRENCE, attendees: [] };
@@ -215,6 +217,14 @@ describe('deleting an event with a meeting (S5)', () => {
     press(0, 'Nur diesen Termin');
     await vi.waitFor(() => expect(sends.skipOccurrenceByUser).toHaveBeenCalledTimes(1));
     expect(alert).toHaveBeenCalledTimes(2);
+    facts.ofDate = MEETING;
+    press(0, 'Nur diesen Termin');
+    await vi.waitFor(() => expect(alert).toHaveBeenCalledTimes(3));
+    press(2, 'Meeting auch löschen');
+    expect(sends.skipOccurrenceByUser.mock.calls.map((call) => call[5])).toEqual([
+      { mayWait: true, withMeeting: false },
+      { mayWait: true, withMeeting: true },
+    ]);
   });
 });
 
@@ -229,7 +239,10 @@ describe('deleting an occurrence', () => {
     confirmDeleteEvent(plain, de, said, vi.fn(), { calendar: PLAIN, language: 'de' });
     press(0, 'Nur diesen Termin');
     await vi.waitFor(() => expect(said).toHaveBeenCalledTimes(1));
-    expect(sends.skipOccurrenceByUser.mock.calls[0][5]).toEqual({ mayWait: true });
+    expect(sends.skipOccurrenceByUser.mock.calls[0][5]).toEqual({
+      mayWait: true,
+      withMeeting: false,
+    });
     expect(said).toHaveBeenCalledWith(
       'Dieser Einzeltermin von „Zahnarzt“ wird gelöscht, sobald Google antwortet.',
     );

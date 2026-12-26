@@ -14,7 +14,7 @@ use chrono::{DateTime, Duration, Utc};
 use rrule::Tz as RruleTz;
 use vc_core::{MeetingChange, MeetingWindow, Repeats};
 
-use crate::cache::{SeriesReach, SeriesRows};
+use crate::cache::SeriesRows;
 use crate::reminders::{device_clock, expand_occurrences, same_slot};
 
 /// How far a rule is read at once. One that has a date every day stays below what the
@@ -118,6 +118,15 @@ fn repeat_of(event: &Event) -> Option<MeetingRepeat> {
     MeetingRepeat::of(event, device)
 }
 
+/// Whether the series `event` has a date at `slot` by its rule.
+pub(crate) fn has_date(event: &Event, slot: DateTime<Utc>) -> bool {
+    let half_a_day = Duration::hours(12);
+    let around = (slot - half_a_day, slot + half_a_day);
+    let dates = |repeat| slots_of_all(event.start, &repeat, around.0, around.1);
+    let is_it = |at: &DateTime<Utc>| same_slot(*at, slot, event.all_day);
+    repeat_of(event).is_some_and(|repeat| dates(repeat).iter().any(is_it))
+}
+
 /// The meeting `id` of `event`, every date of a series as its rule has it.
 pub(crate) fn by_its_rule(id: &str, event: &Event) -> BookedMeeting {
     BookedMeeting {
@@ -185,14 +194,9 @@ pub(crate) fn wanted(
             add(slot, named.held);
         }
     }
-    let is_unseen = |apart: &OccurrenceApart| match &rows.reach {
-        SeriesReach::Complete => false,
-        SeriesReach::Unknown => true,
-        SeriesReach::Window { start, end } => {
-            let shown = apart.held.as_ref().map_or(apart.slot, |held| held.start);
-            let is_inside = |at: DateTime<Utc>| (*start..*end).contains(&at);
-            !(is_inside(apart.slot) && is_inside(shown))
-        }
+    let is_unseen = |apart: &OccurrenceApart| {
+        let shown = apart.held.as_ref().map_or(apart.slot, |held| held.start);
+        !(rows.reach.holds(apart.slot) && rows.reach.holds(shown))
     };
     for unseen in had.iter().filter(|apart| is_unseen(apart)) {
         if let Some(slot) = on_rule(unseen.slot, false) {

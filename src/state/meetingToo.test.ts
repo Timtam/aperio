@@ -18,7 +18,12 @@ const de = i18n.getFixedT('de') as unknown as (
 ) => string;
 
 beforeEach(() => {
-  ask.mockReset().mockResolvedValue({ account_id: 'w', preselected: true, tells_guests: false });
+  ask.mockReset().mockResolvedValue({
+    account_id: 'w',
+    preselected: true,
+    tells_guests: false,
+    more: 0,
+  });
   accounts
     .mockReset()
     .mockResolvedValue([{ id: 'w', adapter_kind: 'webex', kind_short_name: 'Webex' }]);
@@ -32,6 +37,7 @@ describe('the meeting that can go with its event', () => {
       service: 'Webex',
       preselected: true,
       tellsGuests: false,
+      more: 0,
     });
     const override = anEvent({ id: 'event-1::rid::2026-12-24T08:30:00Z' });
     await read(override);
@@ -57,13 +63,13 @@ describe('the meeting that can go with its event', () => {
   });
 
   it('is asked about in words, with who tells the guests', () => {
-    const made = { service: 'Webex', preselected: true, tellsGuests: false };
-    expect(meetingTooChoice(made, {}, de)).toEqual({ label: 'Webex-Meeting auch löschen' });
+    const made = { service: 'Webex', preselected: true, tellsGuests: false, more: 0 };
+    expect(meetingTooChoice(made, de)).toEqual({ label: 'Webex-Meeting auch löschen' });
     expect(meetingTooMessage(made, 'Planung', de)).toBe(
       'Aperio hat für „Planung" ein Webex-Meeting erzeugt. Soll es mit gelöscht werden?',
     );
-    const linked = { service: 'Webex', preselected: false, tellsGuests: true };
-    expect(meetingTooChoice(linked, { series: true }, de)).toEqual({
+    const linked = { service: 'Webex', preselected: false, tellsGuests: true, more: 0 };
+    expect(meetingTooChoice({ ...linked, goesWith: 'series' }, de)).toEqual({
       label: 'Webex-Meeting auch löschen, wenn die ganze Serie gelöscht wird',
       note: 'Webex schickt den Teilnehmern dann selbst eine Absage.',
     });
@@ -71,5 +77,42 @@ describe('the meeting that can go with its event', () => {
       'Zu „Planung" gehört ein Webex-Meeting. Soll es mit gelöscht werden? ' +
         'Webex schickt den Teilnehmern dann selbst eine Absage.',
     );
+  });
+
+  it('of one date is its own alone', async () => {
+    const slot = '2026-12-24T08:30:00.000Z';
+    const own = { event_id: 'event-1::rid::2026-12-24T08:30:00Z', calendar_id: 'cal-1' };
+    const occurrence = {
+      ...anEvent({ id: 'event-1' }),
+      series_id: 'event-1',
+      occurrence_start: slot,
+    };
+    await read(occurrence, 'occurrence');
+    await read(anEvent({ id: own.event_id }), 'occurrence');
+    expect(ask.mock.calls).toEqual([[own], [own]]);
+  });
+
+  it('is read for both where the deletion still asks how far it reaches', async () => {
+    const date = anEvent({ id: 'event-1::rid::2026-12-24T08:30:00Z' });
+    const series = { event_id: 'event-1', calendar_id: 'cal-1' };
+    const own = { event_id: date.id, calendar_id: 'cal-1' };
+    // The date has one of its own: it goes with the date and with the series.
+    expect(await read(date, 'asked')).toMatchObject({ goesWith: 'date_or_series' });
+    expect(ask.mock.calls).toEqual(expect.arrayContaining([[series], [own]]));
+    // Only the series has one.
+    ask.mockImplementation((at: { event_id: string }) =>
+      Promise.resolve(
+        at.event_id === 'event-1'
+          ? { account_id: 'w', preselected: true, tells_guests: false, more: 0 }
+          : null,
+      ),
+    );
+    expect(await read(date, 'asked')).toMatchObject({ goesWith: 'series' });
+  });
+
+  it('says how many more go with it', () => {
+    const made = { service: 'Webex', preselected: true, tellsGuests: false, more: 2 };
+    expect(meetingTooChoice(made, de).note).toMatch(/2/);
+    expect(meetingTooMessage(made, 'Planung', de)).toMatch(/2/);
   });
 });

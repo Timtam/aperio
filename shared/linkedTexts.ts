@@ -1,3 +1,5 @@
+import { isProviderOverride, type RecurringEventLike } from './recurrence';
+
 /**
  * What an open editor makes of a meeting written into its event beside it.
  *
@@ -10,6 +12,60 @@
 export interface LinkedTexts {
   location: string | null;
   description: string | null;
+}
+
+/** The texts since a meeting made or removed beside the open editor was saved; `null`:
+ *  those it was opened with. */
+export interface LinkedSince {
+  /** Of what the editor shows. */
+  shown: LinkedTexts | null;
+  /** Of the series, where it shows one date of it. */
+  series: LinkedTexts | null;
+}
+
+export const NOT_LINKED: LinkedSince = { shown: null, series: null };
+
+/**
+ * The texts once `saved` came back from making or removing a meeting: the event the editor
+ * was `opened` on, its series or the one date shown. `ofSeries`: the meeting was that of
+ * the whole series, whichever of them came back. A date that has texts of its own keeps
+ * them when its series is saved.
+ */
+export function linkedSince(
+  before: LinkedSince,
+  saved: RecurringEventLike & LinkedTexts,
+  opened: RecurringEventLike,
+  ofSeries: boolean,
+): LinkedSince {
+  const isDate = isProviderOverride(saved);
+  const isApart = isProviderOverride(opened) || before.shown !== before.series;
+  return {
+    shown: isDate || !isApart ? saved : before.shown,
+    series: !isDate || (ofSeries && !isApart) ? saved : before.series,
+  };
+}
+
+/** The two fields of an editor. */
+interface TypedTexts {
+  location: string;
+  description: string;
+}
+
+/**
+ * The texts of an editor opened on one occurrence, for a save that reaches its series: a
+ * link put into this date alone is not the series', nor is it gone from there with it.
+ */
+export function typedForSeries(
+  typed: TypedTexts,
+  opened: LinkedTexts,
+  linked: LinkedSince,
+): TypedTexts {
+  const from = linked.shown ?? opened;
+  const to = linked.series ?? opened;
+  return {
+    location: placeWithLink(typed.location, from.location, to.location),
+    description: textWithLink(typed.description, from.description, to.description),
+  };
 }
 
 /**

@@ -381,9 +381,10 @@ Siehe DESIGN §4.2.
         sein Meeting auf Wunsch mit (10-3, S5); Titel und Zeit eines
         geänderten Termins übernimmt sein Meeting (10-4, S6); eine Serie ist
         auch bei Webex eine, und nach „diesen und alle folgenden“ geht ihr
-        Meeting an den neuen Teil über (10-5, S7). Offen: ein Meeting nur an
-        einem Termin (S8). Zu messen: wie Webex Serien wirklich ändert, und
-        ob es `integrationTags` annimmt und danach suchen lässt;
+        Meeting an den neuen Teil über (10-5, S7); ein einzelner Termin einer
+        Serie kann ein eigenes Meeting haben (10-6, S8). Offen: Markierungen
+        für Aufgaben und Kontakte. Zu messen: wie Webex Serien wirklich
+        ändert, und ob es `integrationTags` annimmt und danach suchen lässt;
         dann fände Aperio ein verlorenes Meeting selbst wieder.
       - [ ] Kleinere Punkte aus Tonis Antworten vom 2026-12-25 (DESIGN §10):
         Unteraufgaben gehen in einen anderen Abschnitt mit (S11), Termine am
@@ -1728,12 +1729,6 @@ Graph und Apples Gerätekalender haben keine Schnittstelle dafür.
   - Hilfe (Tutorial Termine, de und en): Sie schickt heute in die App des
     Anbieters (`web/src/content/docs/de/guides/tutorial/03-events.md` um
     Zeile 313).
-- [ ] **„Meeting entfernen“ kennt nur die Kopien aus der Gruppe.** Nach
-      „diesen und alle folgenden“ steht der Link in beiden Serien, gemerkt ist
-      das Meeting nur bei der alten (bei der neuen erst, wenn die alte vorbei
-      ist). Entfernst du es dort, behält die neue einen toten Link, und nichts
-      sagt es. Dasselbe beim Herauslösen eines Termins. Gehört zu Stufe 10 des
-      Warteschlangen-Bogens (S8).
 - [ ] **Entwickler-Doku zu CalDAV richtigstellen.**
       `web/src/content/docs/developers/adapters/caldav.md` (um Zeile 157)
       sagt, der Kopf einer Serie werde beim Überspringen eines Termins aus

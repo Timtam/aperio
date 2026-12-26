@@ -80,6 +80,16 @@ pub(super) fn place_of(c: &Connection, op: &str) -> DbResult<Option<(String, Str
     Ok(found.optional()?)
 }
 
+/// What the new item of `op` was to take the place of: its container, and the item.
+pub(super) fn original_of(c: &Connection, op: &str) -> DbResult<Option<(String, String)>> {
+    let found = c.query_row(
+        "SELECT list_id, item_id FROM replaced_items WHERE operation_id = ?1",
+        [op],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    );
+    Ok(found.optional()?)
+}
+
 /// The change `op` creates the new item no more; `other` does.
 pub(super) fn goes_with(tx: &Connection, op: &str, other: &str) -> DbResult<()> {
     tx.execute(

@@ -10,7 +10,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use crate::cache::event_key;
 use crate::db::DbResult;
 use crate::event_meetings::carries;
-use crate::meetings::{bound_to, follows, goes_too};
+use crate::meetings::{bound_to, follows};
 use crate::operations::links::id_by_now;
 
 /// An event that takes over a meeting later.
@@ -178,14 +178,10 @@ fn forgets(c: &Connection, next: &Successor) -> DbResult<()> {
     Ok(())
 }
 
-/// The event at `place` was deleted. The next one has its meeting now, unless that goes
-/// with it.
+/// The event at `place` was deleted. The next one has its meeting now.
 pub(crate) fn gone(c: &Connection, place: (&str, &str)) -> DbResult<()> {
     if let Some(next) = successor(c, place)? {
         falls_out(c, &next)?;
-    }
-    if goes_too(c, place)?.is_some() {
-        return Ok(());
     }
     let Some(bound) = bound_to(c, place)? else {
         return Ok(());

@@ -47,7 +47,7 @@ impl Fixture {
 
     pub(super) async fn skips(&self, slot: &str) -> Option<Event> {
         let host = self.host();
-        let skipped = skip_occurrence(&host, "Standup", at(slot), CAL, false, true);
+        let skipped = skip_occurrence(&host, "Standup", at(slot), CAL, false, true, None);
         skipped.await.unwrap()
     }
 
@@ -795,7 +795,7 @@ impl Fixture {
 
     async fn skips_day(&self, day: DateTime<Utc>) -> Option<Event> {
         let host = self.host();
-        let skipped = skip_occurrence(&host, "Days", day, CAL, false, true);
+        let skipped = skip_occurrence(&host, "Days", day, CAL, false, true, None);
         skipped.await.unwrap()
     }
 }

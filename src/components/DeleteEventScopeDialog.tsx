@@ -21,7 +21,8 @@ import { Modal } from './Modal';
  * copies / non-meetings / local events show the scope buttons alone (silent).
  *
  * A series with a meeting Aperio can delete gets a checkbox after that, whether the
- * meeting goes too; it counts only where the whole series is deleted (`useMeetingToo`).
+ * meeting goes too, and names the scopes it counts for: a date takes only a meeting of
+ * its own (`useMeetingToo`).
  *
  * The first of these choices takes the initial focus: it does no harm, and is heard
  * before the scope buttons. Without one, Cancel does.
@@ -35,8 +36,9 @@ export interface DeleteEventScopeDialogProps {
   event: CalendarEvent | null;
   /** What the menu entry already said of the attendees: the choice starts there. */
   tellGuests?: boolean;
-  /** Drop just this occurrence; `sendCancellations` emails attendees. */
-  onOccurrence: (sendCancellations: boolean) => void;
+  /** Drop just this occurrence; `sendCancellations` emails attendees, `withMeeting`
+   *  deletes a meeting of its own too. */
+  onOccurrence: (sendCancellations: boolean, withMeeting: boolean) => void;
   /** Drop this occurrence and every later one (truncate the series);
    *  `sendCancellations` emails attendees. `withMeeting` counts where that leaves
    *  nothing of the series. */
@@ -59,7 +61,7 @@ export function DeleteEventScopeDialog({
   const { t } = useTranslation();
   const { offersChoice, alwaysNotifies, silent, declines, sentence } =
     useCancellationChoice(event);
-  const meeting = useMeetingToo(wanted ? event : null, { series: true });
+  const meeting = useMeetingToo(wanted ? event : null, 'asked');
   const isOpen = wanted && (event === null || meeting.asked);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const notifyRef = useRef<HTMLInputElement>(null);
@@ -158,7 +160,7 @@ export function DeleteEventScopeDialog({
         </button>
         <button
           type="button"
-          onClick={() => run((send) => onOccurrence(send))}
+          onClick={() => run(onOccurrence)}
           className="form__action form__action--danger"
         >
           {t('dialogs.deleteScope.occurrence')}

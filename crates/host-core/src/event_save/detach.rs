@@ -34,8 +34,8 @@ pub struct Detach {
 /// Where the event cannot be created now it waits, and so does the slot: the occurrence is
 /// not shown any more, and goes once the event stands ([`Replaces`]).
 ///
-/// The private reminders and the colour only this device has are the event's as well. Its
-/// group and its meeting stay the series'.
+/// The private reminders and the colour only this device has are the event's as well, and so
+/// is a meeting of the occurrence's own. Its group and its meeting stay the series'.
 pub async fn detach_occurrence(
     host: &EventWriteHost<'_>,
     detach: Detach,
@@ -67,6 +67,8 @@ pub async fn detach_occurrence(
     let of_series = || host.private_of(&calendar, [&named, &series]);
     let reminders = private_reminders.unwrap_or_else(of_series);
     host.keep_beside(&created, &reminders);
+    let slot = cal_core::override_id(&named, occurrence);
+    host.meeting_moved((&calendar, &slot), &created);
 
     if created.pending.is_some() {
         host.kept(&calendar);
@@ -92,13 +94,14 @@ pub async fn detach_occurrence(
     };
     drop(turn);
     host.notice.changed();
-    // The new event has no meeting of its own, and the old one's leaves the date out.
+    // The meeting of the series leaves the date out, and that of the new event follows it.
     if account == LOCAL_ID {
         host.meeting_of_local(&named).await;
     } else if created.original_left_in.is_none() {
         let slot = cal_core::override_id(&named, occurrence);
         host.operations.meeting_skips(&calendar, &slot).await;
     }
+    host.operations.meeting_moves(&created).await;
     Ok(created)
 }
 

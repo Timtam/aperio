@@ -231,7 +231,7 @@ export function AgendaView() {
             ev.calendar_id,
             sendCancellations,
             ev,
-            { mayWait: true },
+            { mayWait: true, withMeeting },
           );
           const said = t(
             sendCancellations
@@ -465,8 +465,8 @@ export function AgendaView() {
         title={scopeTarget?.title ?? ''}
         event={scopeTarget}
         tellGuests={tellGuests}
-        onOccurrence={(send) => {
-          if (scopeTarget) void performDelete(scopeTarget, 'occurrence', send);
+        onOccurrence={(send, withMeeting) => {
+          if (scopeTarget) void performDelete(scopeTarget, 'occurrence', send, withMeeting);
         }}
         onThisAndFuture={(send, withMeeting) => {
           if (scopeTarget)

@@ -17,11 +17,11 @@
 
 use cal_core::booked_meeting::{BookedMeeting, MeetingRepeat};
 use cal_core::operation::own_name;
-use cal_core::Event;
+use cal_core::{override_id, series_master_id, split_override_id, Event};
 use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 
-use crate::cache::{event_key, CacheStore};
+use crate::cache::{event_key, series_of, CacheStore};
 use crate::calendar_facts::tells_guests;
 use crate::db::{DbResult, SharedConn};
 use crate::meeting_plan::by_its_rule;
@@ -58,8 +58,8 @@ impl Origin {
 /// The meeting Aperio created for an event.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct EventMeeting {
-    /// Series master id: one meeting serves a whole recurring series, and repeats as it
-    /// does.
+    /// That of a series names the meeting of all its dates, which repeats as it does; that of
+    /// one date the one of its own, which the series' leaves out.
     pub event_id: String,
     /// The videoconference account that minted it. Routes the later lookup or
     /// delete back to the same adapter.
@@ -211,7 +211,7 @@ pub(crate) fn takes_along(
     let Some((bound, tells)) = bound_to(c, place)?.zip(goes_too(c, place)?) else {
         return Ok(None);
     };
-    stays(c, place)?;
+    set_goes(c, &bound, None)?;
     let booked = booked(c, &bound.account_id, &bound.meeting_id)?;
     Ok(booked.map(|meeting| (bound.account_id, meeting, tells)))
 }
@@ -219,7 +219,7 @@ pub(crate) fn takes_along(
 /// Whether the meeting of the event at `place` goes with that
 /// ([`MeetingsRepo::goes_along`]), its service telling the guests or not; `None` where it
 /// stays.
-pub(crate) fn goes_too(c: &Connection, place: (&str, &str)) -> DbResult<Option<bool>> {
+fn goes_too(c: &Connection, place: (&str, &str)) -> DbResult<Option<bool>> {
     let Some(bound) = bound_to(c, place)? else {
         return Ok(None);
     };
@@ -228,9 +228,13 @@ pub(crate) fn goes_too(c: &Connection, place: (&str, &str)) -> DbResult<Option<b
 }
 
 /// The meeting of the event `event_id` of `calendar_id` stays, whatever becomes of that
-/// ([`MeetingsRepo::goes_along`]).
+/// ([`MeetingsRepo::goes_along`]), and with that of a series those of its dates.
 pub(crate) fn stays(c: &Connection, place: (&str, &str)) -> DbResult<()> {
-    set_goes(c, place, None)
+    let own = bound_to(c, place)?;
+    for bound in own.into_iter().chain(bound_dates(c, place)?) {
+        set_goes(c, &bound, None)?;
+    }
+    Ok(())
 }
 
 /// The event Aperio named `name` itself stands at its provider now. Its meeting is to take
@@ -250,13 +254,39 @@ pub(crate) fn comes_again(c: &Connection, place: (&str, &str)) -> DbResult<()> {
     bound.map_or(Ok(()), |bound| comes(c, &bound.event_id))
 }
 
+/// The event at `from`, which took the meeting of the one at `to` along, is not to come after
+/// all: the meeting is that one's again, and stays there. It is described anew, and the meeting
+/// of its series, if it is a date, leaves it out as before.
+pub(crate) fn goes_back(c: &Connection, from: (&str, &str), to: (&str, &str)) -> DbResult<()> {
+    let Some(bound) = bound_to(c, from)? else {
+        return Ok(());
+    };
+    c.execute(
+        "UPDATE OR IGNORE event_meetings
+            SET event_id = ?1, calendar_id = ?2, came = 1, goes = NULL
+          WHERE event_id = ?3",
+        [to.1, to.0, &bound.event_id],
+    )?;
+    // Unless that has the meeting already: it was found there by its link.
+    c.execute(
+        "DELETE FROM event_meetings
+          WHERE event_id = ?1
+            AND (account_id, meeting_id) IN
+                (SELECT account_id, meeting_id FROM event_meetings WHERE event_id = ?2)",
+        [&bound.event_id, to.1],
+    )?;
+    comes_again(c, (to.0, series_master_id(to.1)))
+}
+
 /// The events whose meetings did not take yet all that became of them ([`seen`]): new
 /// ones that stand now, series whose dates were not read since, and those that took over the
-/// meeting of another one ([`crate::meeting_successors`]). Each with its calendar.
+/// meeting of another one ([`crate::meeting_successors`]). Each with its calendar, the dates
+/// of a series before that: it is told which of them have meetings of their own.
 pub(crate) fn came(c: &Connection) -> DbResult<Vec<(String, String)>> {
     let mut stmt = c.prepare_cached(
         "SELECT calendar_id, event_id FROM event_meetings
-          WHERE came IS NOT NULL AND event_id NOT GLOB ?1",
+          WHERE came IS NOT NULL AND event_id NOT GLOB ?1
+          ORDER BY instr(event_id, '::rid::') = 0",
     )?;
     let found = stmt.query_map([own_name("*")], |r| Ok((r.get(0)?, r.get(1)?)))?;
     Ok(found.collect::<Result<_, _>>()?)
@@ -267,10 +297,7 @@ pub(crate) fn came(c: &Connection) -> DbResult<Vec<(String, String)>> {
 /// its id may have changed since ([`heal_event_meeting_anchors`] finds none without a title).
 pub(crate) fn seen(c: &Connection, id: &str, event: &Event, is_all: bool) -> DbResult<()> {
     if is_all {
-        c.execute(
-            "UPDATE event_meetings SET came = NULL WHERE event_id = ?1",
-            [id],
-        )?;
+        settled(c, id)?;
     }
     c.execute(
         "UPDATE OR IGNORE event_meetings SET event_id = ?, title = ?, starts_at = ?
@@ -280,13 +307,20 @@ pub(crate) fn seen(c: &Connection, id: &str, event: &Event, is_all: bool) -> DbR
     Ok(())
 }
 
-fn set_goes(c: &Connection, place: (&str, &str), tells: Option<bool>) -> DbResult<()> {
-    if let Some(bound) = bound_to(c, place)? {
-        c.execute(
-            "UPDATE event_meetings SET goes = ? WHERE event_id = ?",
-            params![tells, bound.event_id],
-        )?;
-    }
+/// There is nothing more for the meeting of the event `id` to take.
+pub(crate) fn settled(c: &Connection, id: &str) -> DbResult<()> {
+    c.execute(
+        "UPDATE event_meetings SET came = NULL WHERE event_id = ?1",
+        [id],
+    )?;
+    Ok(())
+}
+
+fn set_goes(c: &Connection, bound: &EventMeeting, tells: Option<bool>) -> DbResult<()> {
+    c.execute(
+        "UPDATE event_meetings SET goes = ? WHERE event_id = ?",
+        params![tells, bound.event_id],
+    )?;
     Ok(())
 }
 
@@ -309,6 +343,34 @@ pub(crate) fn bound_to(
         }
     }
     Ok(None)
+}
+
+/// What is written down for dates of the series `series_id` of `calendar_id`: the meetings of
+/// their own.
+pub(crate) fn bound_dates(
+    c: &Connection,
+    (calendar_id, series_id): (&str, &str),
+) -> DbResult<Vec<EventMeeting>> {
+    let by_now = id_by_now(c, series_id);
+    Ok(dates_in(c, calendar_id, &event_key(&by_now))?)
+}
+
+fn dates_in(c: &Connection, calendar_id: &str, key: &str) -> rusqlite::Result<Vec<EventMeeting>> {
+    let sql = format!("SELECT {} FROM event_meetings", EventMeeting::COLUMNS);
+    let mut stmt = c.prepare_cached(&sql)?;
+    let rows = stmt.query_map([], EventMeeting::of_row)?;
+    let mut rows = rows.collect::<Result<Vec<_>, _>>()?;
+    rows.retain(|row| row.calendar_id == calendar_id && series_of(&row.event_id) == Some(key));
+    Ok(rows)
+}
+
+/// The series at `place` was saved. Which of its dates stand, and when, is known once its
+/// calendar is read again.
+pub(crate) fn dates_come(c: &Connection, place: (&str, &str)) -> DbResult<()> {
+    for bound in bound_dates(c, place)? {
+        comes(c, &bound.event_id)?;
+    }
+    Ok(())
 }
 
 /// The bare email addresses in an event's attendee list.
@@ -529,11 +591,17 @@ impl<'a> MeetingsRepo<'a> {
         })
     }
 
-    /// Whether the meeting of the event at `place` (its calendar and its id) goes once the
-    /// event is gone, its service telling the guests or not (`Some`), or stays (`None`).
-    pub fn goes_along(&self, place: (&str, &str), tells: Option<bool>) -> DbResult<()> {
+    /// The meeting of the event at `place` (its calendar and its id) goes once the event is
+    /// gone, its service telling the guests or not.
+    pub fn goes_along(&self, place: (&str, &str), tells: bool) -> DbResult<()> {
         let conn = self.db.lock().expect("db mutex poisoned");
-        set_goes(&conn, place, tells)
+        let bound = bound_to(&conn, place)?;
+        bound.map_or(Ok(()), |bound| set_goes(&conn, &bound, Some(tells)))
+    }
+
+    /// Neither the meeting of the event at `place` goes with that, nor one of its dates'.
+    pub fn stays(&self, place: (&str, &str)) -> DbResult<()> {
+        stays(&self.db.lock().expect("db mutex poisoned"), place)
     }
 
     /// The meeting bound to `event_id`, if Aperio created one.
@@ -677,6 +745,34 @@ impl<'a> MeetingsRepo<'a> {
             true => self.refresh_signature(to.1, to.0, "", ""),
             false => Ok(()),
         }
+    }
+
+    /// The dates of the series at `from` that have meetings of their own are dates of the one
+    /// at `to` now, and so are these ([`Self::moved`]).
+    pub fn dates_moved(&self, from: (&str, &str), to: (&str, &str)) -> Result<(), MeetingsError> {
+        if from == to {
+            return Ok(());
+        }
+        let conn = self.db.lock().expect("db mutex poisoned");
+        for bound in dates_in(&conn, from.0, &event_key(from.1))? {
+            let Ok(Some((_, slot))) = split_override_id(&bound.event_id) else {
+                continue;
+            };
+            conn.execute(
+                "UPDATE OR IGNORE event_meetings
+                    SET event_id = ?1, calendar_id = ?2,
+                        title = CASE WHEN ?3 THEN '' ELSE title END,
+                        starts_at = CASE WHEN ?3 THEN '' ELSE starts_at END
+                  WHERE event_id = ?4",
+                params![
+                    override_id(to.1, slot),
+                    to.0,
+                    from.0 != to.0,
+                    bound.event_id
+                ],
+            )?;
+        }
+        Ok(())
     }
 
     /// Forget the binding. Returns what was there.
@@ -944,7 +1040,7 @@ mod tests {
         bind().unwrap();
         assert_eq!(goes(here), None);
         for tells in [true, false] {
-            repo.goes_along(here, Some(tells)).unwrap();
+            repo.goes_along(here, tells).unwrap();
             // Another event may have the same id elsewhere.
             assert_eq!(goes(("cal-b", "S:ev-1|b")), None);
             let meeting = BookedMeeting {
@@ -957,10 +1053,10 @@ mod tests {
             assert_eq!(goes(here), Some(("webex".into(), meeting, tells)));
             assert_eq!(goes(here), None);
         }
-        repo.goes_along(here, Some(true)).unwrap();
-        repo.goes_along(here, None).unwrap();
+        repo.goes_along(here, true).unwrap();
+        repo.stays(here).unwrap();
         assert_eq!(goes(here), None);
-        repo.goes_along(here, Some(true)).unwrap();
+        repo.goes_along(here, true).unwrap();
         bind().unwrap();
         assert_eq!(goes(here), None);
         assert!(repo.get("S:ev-1|a").unwrap().is_some());
@@ -969,6 +1065,33 @@ mod tests {
         assert!(repo.get("S:ev-1|a").unwrap().is_some());
         db.with_conn(|c| unbooked(c, "webex", "m-9")).unwrap();
         assert!(repo.get("S:ev-1|a").unwrap().is_none());
+    }
+
+    /// A date whose event does not come has its meeting again: it is described as the date is
+    /// now, also where the series has no meeting, and the wish for that event is not one for it.
+    #[test]
+    fn a_meeting_that_goes_back_stays_and_is_described_anew() {
+        let (_tmp, db) = fresh();
+        let shared = db.shared();
+        let repo = MeetingsRepo::new(&shared);
+        let name = cal_core::operation::own_name("n-1");
+        let event = cal_core::Event {
+            calendar_id: "cal-b".into(),
+            ..meeting_event(&name, "Standup", "2026-08-03T08:00:00Z".parse().unwrap())
+        };
+        repo.bind_to(&event, ("webex", "m-9"), "link", Origin::Made)
+            .unwrap();
+        repo.goes_along(("cal-b", &name), true).unwrap();
+        let date = ("cal-a", "ev-1::rid::2026-08-03T08:00:00Z");
+        db.with_conn(|c| goes_back(c, ("cal-b", &name), date))
+            .unwrap();
+        assert_eq!(
+            db.with_conn(came).unwrap(),
+            [(date.0.into(), date.1.into())]
+        );
+        assert_eq!(db.with_conn(|c| takes_along(c, date)).unwrap(), None);
+        assert!(repo.get(date.1).unwrap().is_some());
+        assert!(repo.get(&name).unwrap().is_none());
     }
 
     #[test]

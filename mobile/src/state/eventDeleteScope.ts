@@ -95,8 +95,8 @@ export function confirmDeleteEvent(
     })();
   };
 
-  // The last question of a deletion that takes the whole event/series, where it has a
-  // meeting: once that is answered, `go` deletes. A cancel deletes nothing.
+  // The last question of a deletion that can take a meeting along: once that is
+  // answered, `go` deletes. A cancel deletes nothing.
   const withItsMeeting = async (
     found: Promise<MeetingQuestion | null>,
     go: (withMeeting: boolean) => void,
@@ -146,19 +146,22 @@ export function confirmDeleteEvent(
   // Remove just this occurrence: silent local skip, or (organizer) a per-
   // occurrence cancellation that emails the attendees.
   const removeOccurrence = (sendCancellations: boolean) =>
-    run(
-      () =>
-        skipOccurrenceByUser(series, occurrence!, ev.calendar_id, sendCancellations, ev, {
-          mayWait: true,
-        }),
-      (kept) =>
-        deletedOrWaiting(
-          sendCancellations
-            ? t('dialogs.event.occurrenceCancelled', { title: ev.title })
-            : t('dialogs.event.occurrenceDeleted', { title: ev.title }),
-          kept,
-          t,
-        ),
+    void withItsMeeting(meetingToo(ev, 'occurrence'), (withMeeting) =>
+      run(
+        () =>
+          skipOccurrenceByUser(series, occurrence!, ev.calendar_id, sendCancellations, ev, {
+            mayWait: true,
+            withMeeting,
+          }),
+        (kept) =>
+          deletedOrWaiting(
+            sendCancellations
+              ? t('dialogs.event.occurrenceCancelled', { title: ev.title })
+              : t('dialogs.event.occurrenceDeleted', { title: ev.title }),
+            kept,
+            t,
+          ),
+      ),
     );
 
   // Remove this occurrence AND all following ones: truncate the series, or

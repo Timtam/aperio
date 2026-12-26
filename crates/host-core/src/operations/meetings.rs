@@ -15,6 +15,7 @@ use adapter_local::LocalAdapter;
 use cal_core::attendee::MailTo;
 use cal_core::booked_meeting::{BookedMeeting, MeetingField};
 use cal_core::operation::{Change, Next, OperationKind, OperationState, PendingMark, Subject};
+use cal_core::{occurrence_of, override_id, series_master_id, split_override_id};
 use cal_core::{Event, WriteRefusal};
 use chrono::{DateTime, Utc};
 use rusqlite::Connection;
@@ -25,15 +26,17 @@ use super::list::{PendingEdit, PendingWhat};
 use super::runner::{Adapters, Ready, Sending};
 use super::{go_on_without, keep_behind, laid, links, Joins, Note, Operations, Run, Waits};
 use crate::account_gate::now_ms;
-use crate::cache::{event_key, kept_series_rows, CacheStore, SeriesReach, SeriesRows, SyncScope};
+use crate::cache::{event_key, kept_series_rows, names_the_same};
+use crate::cache::{CacheStore, SeriesReach, SeriesRows, SyncScope};
 use crate::db::{DbError, DbResult};
 use crate::event_meetings::{carries, take_down};
-use crate::meeting_plan::{is_to_come, told, until_it_passes, wanted};
+use crate::meeting_plan::{has_date, is_to_come, told, until_it_passes, wanted};
 use crate::meeting_successors::{
     falls_out, goes_on_as, next_of, next_of_each, passes_on, successor, Successor,
 };
 use crate::meetings::{
-    booked, came, comes_again, follows, said, seen, service_tells, takes_along, unbooked,
+    booked, bound_dates, bound_to, came, comes_again, dates_come, follows, said, seen,
+    service_tells, settled, takes_along, unbooked, EventMeeting, MeetingsRepo,
 };
 use crate::vc_calendar;
 
@@ -232,7 +235,7 @@ impl Operations {
     /// The event `id` of `calendar` was deleted at once, as you asked. Its meeting goes at
     /// once too, where nothing holds its account; the event is gone either way.
     pub(crate) async fn meeting_goes(self: &Arc<Self>, calendar: &str, id: &str) {
-        if let Some(kept) = self.keep_meeting(calendar, id) {
+        for kept in self.keep_meetings(calendar, id) {
             self.meeting_at_once(kept).await;
         }
     }
@@ -240,7 +243,7 @@ impl Operations {
     /// The event stands as `event` now, at once. So does its meeting, where nothing holds
     /// its account.
     pub(crate) async fn meeting_moves(self: &Arc<Self>, event: &Event) {
-        if let Some(kept) = self.kept_move(event) {
+        for kept in self.kept_moves(event) {
             self.meeting_at_once(kept).await;
         }
     }
@@ -276,6 +279,36 @@ impl Operations {
         if let Err(err) = kept {
             tracing::warn!(%err, "the meeting of a series stays with its old part");
         }
+    }
+
+    /// A series was split: it ends as `head`, and goes on as `tail`. The dates that are of the
+    /// new part now take the meetings of their own along.
+    pub(crate) fn dates_go_on(&self, head: &Event, tail: &Event) {
+        let from = (head.calendar_id.as_str(), head.id.as_str());
+        let moved = self
+            .db
+            .with_read_conn(|c| bound_dates(c, from))
+            .and_then(|dates| {
+                for bound in dates {
+                    let slot = split_override_id(&bound.event_id).ok().flatten();
+                    let Some((_, slot)) = slot.filter(|(_, slot)| !has_date(head, *slot)) else {
+                        continue;
+                    };
+                    let id = override_id(&tail.id, slot);
+                    self.is_now((from.0, &bound.event_id), (&tail.calendar_id, &id))?;
+                }
+                Ok(())
+            });
+        if let Err(err) = moved {
+            tracing::warn!(%err, "the meetings of some dates stay with the old part of a series");
+        }
+    }
+
+    /// The meeting of the event at `from` (its calendar and its id) is that of the one at `to`
+    /// now.
+    fn is_now(&self, from: (&str, &str), to: (&str, &str)) -> DbResult<()> {
+        let moved = MeetingsRepo::new(&self.db.shared()).moved(from, to);
+        moved.map_err(|err| DbError::Invariant(err.to_string()))
     }
 
     /// A series was split at once: it ends as `head`, and goes on as `tail`. Where the old
@@ -346,8 +379,8 @@ impl Operations {
 
     /// The deletion of the event `id` of `calendar` waited, and arrived now.
     pub(super) fn meeting_follows(&self, calendar: &str, id: &str) {
-        let kept = self.keep_meeting(calendar, id);
-        if kept.or_else(|| self.kept_skip(calendar, id)).is_some() {
+        let gone = !self.keep_meetings(calendar, id).is_empty();
+        if gone || self.kept_skip(calendar, id).is_some() {
             self.list_changed();
             self.wake.notify_one();
         }
@@ -355,7 +388,7 @@ impl Operations {
 
     /// The save of an event waited and arrived now, as `event`.
     pub(super) fn meeting_moves_too(&self, event: &Event) {
-        if self.kept_move(event).is_some() {
+        if !self.kept_moves(event).is_empty() {
             self.list_changed();
             self.wake.notify_one();
         }
@@ -365,6 +398,9 @@ impl Operations {
     /// ([`came`]). Whether there is something to tell it; nothing where the event is not at
     /// hand, so that it is looked at another time.
     fn meeting_comes(&self, calendar: &str, id: &str) -> DbResult<bool> {
+        if series_master_id(id) != id {
+            return self.date_comes(calendar, id);
+        }
         let Some(event) = self.at_hand(calendar, id)? else {
             return Ok(false);
         };
@@ -375,8 +411,90 @@ impl Operations {
         Ok(moves)
     }
 
-    /// The dates of the series `event` that are different, as far as they are known.
+    /// [`Self::meeting_comes`] for a date with a meeting of its own. Its series was saved
+    /// since, so it may be another date by now: then it is found by its link.
+    fn date_comes(&self, calendar: &str, id: &str) -> DbResult<bool> {
+        let Some(series) = self.at_hand(calendar, series_master_id(id))? else {
+            return Ok(false);
+        };
+        let rows = self.rows_of(&series);
+        let bound = self.db.with_read_conn(|c| bound_to(c, (calendar, id)))?;
+        let Some(bound) = bound.filter(|_| is_read(&rows)) else {
+            return Ok(false);
+        };
+        let place = (calendar, series.id.as_str());
+        let mut others = self.db.with_read_conn(|c| bound_dates(c, place))?;
+        others.retain(|other| other.event_id != bound.event_id);
+        let is_others = |row: &Event| {
+            let is_it = |id: &str| names_the_same(&row.id, id, series.all_day);
+            others.iter().any(|other| is_it(&other.event_id))
+        };
+        let names_it = |row: &&Event| names_the_same(&row.id, id, series.all_day);
+        let leads_there = |row: &&Event| carries(row, &bound.join_url);
+        let held = || rows.rows.iter().filter(|row| !row.cancelled);
+        // Where several lead there, none of them is known to be it.
+        let only = || {
+            let mut led = held().filter(|row| leads_there(row) && !is_others(row));
+            led.next().filter(|_| led.next().is_none())
+        };
+        let row = held()
+            .find(|row| names_it(row) && leads_there(row))
+            .or_else(only)
+            .or_else(|| held().find(names_it));
+        let Some(row) = row else {
+            let slot = split_override_id(&bound.event_id).ok().flatten();
+            // One further ahead than the calendar was read is found another time.
+            if slot.is_some_and(|(_, slot)| rows.reach.holds(slot)) {
+                self.db
+                    .with_immediate_tx(|tx| settled(tx, &bound.event_id))?;
+            }
+            return Ok(false);
+        };
+        self.is_now((calendar, &bound.event_id), (&row.calendar_id, &row.id))?;
+        let moves = !self.kept_moves(row).is_empty();
+        self.db
+            .with_immediate_tx(|tx| seen(tx, &row.id, row, true))?;
+        Ok(moves)
+    }
+
+    /// [`Self::rows_of`] as the meeting of the series is to have them: a date with a meeting of
+    /// its own is none of that.
     fn dates_of(&self, event: &Event) -> SeriesRows {
+        if event.recurrence.is_none() {
+            return SeriesRows {
+                rows: Vec::new(),
+                reach: SeriesReach::Complete,
+            };
+        }
+        let mut found = self.rows_of(event);
+        let place = (event.calendar_id.as_str(), event.id.as_str());
+        let bound = self
+            .db
+            .with_read_conn(|c| DbResult::Ok((bound_to(c, place)?, bound_dates(c, place)?)));
+        let (own, dates) = bound.unwrap_or_else(|err| {
+            tracing::warn!(%err, "which dates of a series have meetings of their own is unknown");
+            (None, Vec::new())
+        });
+        let meeting = |bound: &EventMeeting| (bound.account_id.clone(), bound.meeting_id.clone());
+        let own = own.as_ref().map(meeting);
+        for date in dates.iter().filter(|date| own != Some(meeting(date))) {
+            let Ok(Some((_, slot))) = split_override_id(&date.event_id) else {
+                continue;
+            };
+            let is_it = |row: &&mut Event| names_the_same(&row.id, &date.event_id, event.all_day);
+            match found.rows.iter_mut().find(is_it) {
+                Some(row) => row.cancelled = true,
+                None => found.rows.push(Event {
+                    cancelled: true,
+                    ..occurrence_of(event, slot)
+                }),
+            }
+        }
+        found
+    }
+
+    /// The dates of the series `event` that are different, as far as they are known.
+    pub(crate) fn rows_of(&self, event: &Event) -> SeriesRows {
         let place = (&event.calendar_id, &event.id);
         let rows = kept_series_rows(&self.registry, &self.cache, place.0, place.1);
         rows.unwrap_or_else(|err| {
@@ -423,12 +541,26 @@ impl Operations {
             }
         }
         for (calendar, name) in gone {
-            follows |= self.keep_meeting(&calendar, &name).is_some();
+            follows |= !self.keep_meetings(&calendar, &name).is_empty();
         }
         if follows {
             self.wake.notify_one();
         }
         follows
+    }
+
+    /// [`Self::keep_meeting`] for the event `id` of `calendar`, and where that is a series for
+    /// each of its dates.
+    fn keep_meetings(&self, calendar: &str, id: &str) -> Vec<Kept> {
+        let dates = self.db.with_read_conn(|c| bound_dates(c, (calendar, id)));
+        let dates = dates.unwrap_or_else(|err| {
+            tracing::warn!(%err, "the meetings of the dates of a deleted series are unknown");
+            Vec::new()
+        });
+        let dates = dates.iter().map(|bound| bound.event_id.as_str());
+        let of = std::iter::once(id).chain(dates);
+        of.filter_map(|id| self.keep_meeting(calendar, id))
+            .collect()
     }
 
     /// Put the deletion of the meeting the event `id` of `calendar` had into the queue,
@@ -461,7 +593,7 @@ impl Operations {
     /// [`Self::kept_move`] for the series of the occurrence `id` of `calendar`, which is
     /// gone. Nothing for an event that is no occurrence.
     fn kept_skip(&self, calendar: &str, id: &str) -> Option<Kept> {
-        let series = cal_core::series_master_id(id);
+        let series = series_master_id(id);
         if series == id {
             return None;
         }
@@ -470,6 +602,27 @@ impl Operations {
             None
         });
         self.kept_move(&series?)
+    }
+
+    /// [`Self::kept_move`], and for a date with a meeting of its own also for its series, whose
+    /// meeting leaves it out.
+    fn kept_moves(&self, event: &Event) -> Vec<Kept> {
+        let own = self.kept_move(event);
+        let of_series = match self.has_its_own(event) {
+            Ok(true) => self.kept_skip(&event.calendar_id, &event.id),
+            _ => None,
+        };
+        own.into_iter().chain(of_series).collect()
+    }
+
+    /// Whether `event` is a date of a series with a meeting of its own.
+    fn has_its_own(&self, event: &Event) -> DbResult<bool> {
+        let place = (event.calendar_id.as_str(), event.id.as_str());
+        let bound = match series_master_id(place.1) == place.1 {
+            true => None,
+            false => self.db.with_read_conn(|c| bound_to(c, place))?,
+        };
+        Ok(bound.is_some())
     }
 
     /// [`Self::keep_move`] for an event that stands either way.
@@ -483,26 +636,31 @@ impl Operations {
     /// Put into the queue what the meeting of `event` is to take of that: nothing where it
     /// is told already, or was turned away, or where somebody else organizes the event. Once
     /// the event has begun, what waited for its meeting comes too late as well. An
-    /// occurrence has the meeting of its series, and is a date of that which is different.
+    /// occurrence without a meeting of its own has that of its series, and is a date of that
+    /// which is different.
     fn keep_move(&self, event: &Event) -> DbResult<Option<Kept>> {
         if event.organized_elsewhere {
             return Ok(None);
         }
-        let series = cal_core::series_master_id(&event.id);
-        if series != event.id {
+        let series = series_master_id(&event.id);
+        if series != event.id && !self.has_its_own(event)? {
             let series = self.at_hand(&event.calendar_id, series)?;
             return series.map_or(Ok(None), |series| self.keep_move(&series));
         }
         let place = (event.calendar_id.as_str(), event.id.as_str());
         self.stays_out(event)?;
+        let rows = self.dates_of(event);
+        let is_unread = !is_read(&rows);
+        if is_unread {
+            self.db.with_immediate_tx(|tx| dates_come(tx, place))?;
+        }
         let Some((account, id)) = self.db.with_read_conn(|c| follows(c, place))? else {
             return Ok(None);
         };
         let tells = service_tells(&self.registry, &self.cache, event);
-        let rows = self.dates_of(event);
         let now = instant(now_ms());
         self.db.with_immediate_tx(|tx| {
-            if event.recurrence.is_some() && !is_read(&rows) {
+            if is_unread {
                 comes_again(tx, place)?;
             }
             let Some(mut meeting) = booked(tx, &account, &id)? else {

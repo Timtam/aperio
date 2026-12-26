@@ -351,6 +351,12 @@ fn what_a_calendar_does_not_show_stays_as_it_was_told() {
         end: at("2027-04-01T00:00:00Z"),
     };
     assert_eq!(known(march), had[1..2]);
+    // Moved on once more, the date would not be seen here either.
+    let april = SeriesReach::Window {
+        start: at("2027-04-06T00:00:00Z"),
+        end: at("2027-05-01T00:00:00Z"),
+    };
+    assert_eq!(known(april), had[..2]);
 }
 
 #[test]
@@ -434,4 +440,23 @@ fn a_single_meeting_of_both_parts_does_not_repeat() {
         vec![row("2027-03-08T08:00:00Z", "2027-03-09T08:00:00Z")],
     );
     assert_eq!(until_it_passes(part, &had), had);
+}
+
+/// A date is found by the rule alone: before the series begins and after it ends there is none.
+#[test]
+fn a_series_has_the_dates_of_its_rule() {
+    let series = mondays(";UNTIL=20270405T215959Z");
+    let has = |slot| has_date(&series, at(slot));
+    assert!(has("2027-03-01T08:00:00Z"));
+    // By the clock of its zone, which went forward meanwhile.
+    assert!(has("2027-04-05T07:00:00Z"));
+    assert!(!has("2027-04-05T08:00:00Z"));
+    assert!(!has("2027-02-22T08:00:00Z"));
+    assert!(!has("2027-03-02T08:00:00Z"));
+    assert!(!has("2027-04-12T07:00:00Z"));
+    let once = Event {
+        recurrence: None,
+        ..series.clone()
+    };
+    assert!(!has_date(&once, once.start));
 }

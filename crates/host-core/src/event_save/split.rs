@@ -61,7 +61,8 @@ pub enum SeriesSplitOutcome {
 ///
 /// The private reminders and the colour only this device has are the new series' as well.
 /// Its group stays the old one's, and so does its meeting while that has dates to come: the
-/// new series takes it over then ([`crate::meeting_successors`]).
+/// new series takes it over then ([`crate::meeting_successors`]). A date with a meeting of
+/// its own keeps that.
 pub async fn split_series(
     host: &EventWriteHost<'_>,
     split: SeriesSplit,
@@ -122,6 +123,7 @@ pub async fn split_series(
     };
     let err = match update_event(host, cut).await {
         Ok(head) => {
+            operations.dates_go_on(&head, &tail);
             operations.meeting_passes(&head, &tail).await;
             let head = Box::new(head);
             return Ok(SeriesSplitOutcome::Done { head, tail });

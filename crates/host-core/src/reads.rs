@@ -327,12 +327,34 @@ impl ReadHost<'_> {
         Ok(self.cache.pick_event(&account, calendar, id, events))
     }
 
-    /// The event a meeting is created for, or removed from ([`Self::event`]).
+    /// [`Self::event`], and also a date of a series that has no row of its own, as its
+    /// series gives it. `None` for one the series leaves out.
+    pub(crate) fn event_or_date(
+        &self,
+        id: &str,
+        calendar: &str,
+    ) -> cal_core::Result<Option<Event>> {
+        if let Some(event) = self.event(id, Some(calendar))? {
+            return Ok(Some(event));
+        }
+        let account = owner(self.registry.account_for_calendar(calendar));
+        let is_date = matches!(split_override_id(id), Ok(Some(_)));
+        if !is_date {
+            return Ok(None);
+        }
+        let found = self.cache.held_and_shown(&account, calendar, id);
+        let found = found.map_err(|err| cal_core::Error::Internal(err.to_string()))?;
+        let mut shown: Vec<_> = found.into_iter().map(|(_, shown)| shown).collect();
+        self.colour(&OverridesRepo::new(&self.db.shared()), &mut shown);
+        Ok(shown.pop())
+    }
+
+    /// The event a meeting is created for, or removed from ([`Self::event_or_date`]).
     ///
     /// One that is still to be created is refused: the meeting's provider would act right
     /// away, and tell the guests, while there is no event yet to write the link into.
     pub fn event_for_meeting(&self, id: &str, calendar: &str) -> cal_core::Result<Option<Event>> {
-        let event = self.event(id, Some(calendar))?;
+        let event = self.event_or_date(id, calendar)?;
         match event.as_ref().is_some_and(|event| is_own_name(&event.id)) {
             true => Err(still_to_come()),
             false => Ok(event),

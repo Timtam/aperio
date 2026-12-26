@@ -394,13 +394,14 @@ export const getTaskById = (id: string) =>
  *  stays intact and the expansion engine simply skips that date.
  *  `calendarId` lets the backend route the update to the right
  *  adapter (CalDAV / iCloud / local). With `mayWait` the occurrence comes
- *  back where its deletion waits, as an event does from `deleteEventById`. */
+ *  back where its deletion waits, as an event does from `deleteEventById`;
+ *  `withMeeting` deletes a meeting of its own with it. */
 export const addEventExdate = async (
   id: string,
   occurrence: string,
   calendarId: string,
   sendCancellations?: boolean,
-  { mayWait }: { mayWait?: boolean } = {},
+  { mayWait, withMeeting }: { mayWait?: boolean; withMeeting?: boolean } = {},
 ): Promise<CalendarEvent | null> => {
   const shown = await invoke<CalendarEvent | null>('add_event_exdate', {
     id,
@@ -409,6 +410,7 @@ export const addEventExdate = async (
     // Only the organizer's "cancel this occurrence + notify attendees" choice
     // passes true; the plain "delete only this occurrence" omits it.
     sendCancellations: sendCancellations ?? null,
+    ...(withMeeting ? { withMeeting } : {}),
     ...(mayWait ? { mayWait } : {}),
   });
   return shown ?? null;
@@ -1166,6 +1168,8 @@ export interface MeetingInvitee {
 export interface EventMeetingInspection {
   /** Set when Aperio created it and can therefore remove it. */
   binding: EventMeetingBinding | null;
+  /** It is the meeting of the series this date belongs to. */
+  of_series: boolean;
   /** The meeting as the provider currently describes it, including who IT says
    *  is invited — which is often not what the calendar event says. */
   meeting: (Meeting & { invitees?: MeetingInvitee[] }) | null;
@@ -1192,7 +1196,7 @@ export const adoptMeeting = (request: {
 }) => invoke<EventMeetingBinding>('adopt_meeting', { request });
 
 /** The meeting that could be deleted together with its event, `null` where there is
- *  none. `event_id` is the series' own. Asks no provider. */
+ *  none. `event_id` is the series' own, or one date's. Asks no provider. */
 export const meetingBeforeDeletion = (request: { event_id: string; calendar_id: string }) =>
   invoke<MeetingToo | null>('meeting_before_deletion', { request });
 

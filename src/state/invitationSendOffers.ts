@@ -120,7 +120,7 @@ export async function skipOccurrenceByUser(
   calendarId: string,
   sendCancellations: boolean | undefined,
   row: CalendarEvent | undefined,
-  options: { mayWait?: boolean } = {},
+  options: { mayWait?: boolean; withMeeting?: boolean } = {},
 ): Promise<CalendarEvent | null> {
   const meeting = await byFileMeeting(seriesId, calendarId);
   const shown = await addEventExdate(

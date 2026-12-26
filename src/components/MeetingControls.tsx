@@ -1,6 +1,16 @@
 import { Fragment, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { eventWriteLeftover, isToBeCreated, meetingFailureSentence, removeMeetingQuestion } from '@aperio/shared';
+import {
+  eventWriteLeftover,
+  isMeetingOfSeries,
+  RECURRENCE_ID_MARKER,
+  isToBeCreated,
+  meetingFailureSentence,
+  meetingNoteKey,
+  removeMeetingQuestion,
+  seriesIdOf,
+  type MeetingPlace,
+} from '@aperio/shared';
 
 import { FocusableNote } from '../a11y/FocusableNote';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -33,14 +43,17 @@ import { withWaiting } from '../state/waitingWords';
  * button waits until there is something to attach it to.
  */
 export function MeetingControls({
-  event,
+  place,
   onEventChanged,
 }: {
-  /** The saved event, or `null` while it is still being composed. */
-  event: CalendarEvent | null;
-  /** Called with the event as saved once a meeting is attached or removed. */
-  onEventChanged: (event: CalendarEvent) => void;
+  /** The saved event, series or date the meeting is for, or `null` while the event is
+   *  still being composed. */
+  place: MeetingPlace<CalendarEvent> | null;
+  /** Called with the event as saved once a meeting is attached or removed, and whether
+   *  the meeting was that of the whole series. */
+  onEventChanged: (event: CalendarEvent, ofSeries: boolean) => void;
 }) {
+  const event = place?.event ?? null;
   const { t, i18n } = useTranslation();
   const announce = useAnnouncer();
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -76,13 +89,15 @@ export function MeetingControls({
     };
   }, []);
 
+  const session = place?.session ?? null;
   const eventId = event?.id ?? null;
   const calendarId = event?.calendar_id ?? null;
+  useEffect(() => setError(null), [session, eventId]);
+  // Counts up where something came of the editor's event while another scope showed.
+  const [changes, setChanges] = useState(0);
   useEffect(() => {
-    if (!eventId || !calendarId) {
-      setFound(null);
-      return;
-    }
+    setFound(null);
+    if (!eventId || !calendarId) return;
     let cancelled = false;
     setLooked(false);
     inspectEventMeeting({ event_id: eventId, calendar_id: calendarId })
@@ -101,18 +116,18 @@ export function MeetingControls({
     return () => {
       cancelled = true;
     };
-  }, [eventId, calendarId]);
+  }, [eventId, calendarId, changes]);
 
-  // The event shown now. A provider takes its time, and the editor may be
-  // closed or show another event before it answers: what came back is then
-  // said, never written into an editor it does not belong to.
-  const shownRef = useRef<string | null>(null);
+  // The event shown now, and the editor it is shown in. A provider takes its time, and
+  // the editor may be closed or show another event before it answers: what came back is
+  // then said, never written into an editor it does not belong to.
+  const shownRef = useRef<{ session: string | null; eventId: string | null } | null>(null);
   useEffect(() => {
-    shownRef.current = eventId;
+    shownRef.current = { session, eventId };
     return () => {
       shownRef.current = null;
     };
-  }, [eventId]);
+  }, [session, eventId]);
 
   // Which language the join details are written in. Defaults to the app's,
   // because that is the best guess about who the organizer is inviting — but it
@@ -133,6 +148,7 @@ export function MeetingControls({
   // The button of what the event has now: it makes a meeting, takes one over or removes
   // it. Where the focused one goes, the focus moves here rather than to the page.
   const actionRef = useRef<HTMLButtonElement>(null);
+  const noteRef = useRef<HTMLParagraphElement>(null);
   const [refocus, setRefocus] = useState(false);
   useEffect(() => {
     if (!refocus) return;
@@ -142,26 +158,44 @@ export function MeetingControls({
     // round 3).
     const active = document.activeElement;
     if (active !== null && active !== document.body && active.isConnected) return;
-    actionRef.current?.focus();
+    (actionRef.current ?? noteRef.current)?.focus();
   }, [refocus, found]);
+
+  const isOpen = useCallback(
+    (of: MeetingPlace<CalendarEvent>) => shownRef.current?.session === of.session,
+    [],
+  );
+  /** Show what there is of the event asked about. Where the editor is on another part of
+   *  the series by now, that one is looked at again. */
+  const show = useCallback(
+    (of: MeetingPlace<CalendarEvent>, now: EventMeetingInspection | null) => {
+      if (shownRef.current?.eventId !== of.event.id) {
+        setChanges((count) => count + 1);
+        return;
+      }
+      setFound(now);
+      setRefocus(true);
+    },
+    [],
+  );
 
   /** Say why it did not work: beside the buttons, or once the editor is gone, where the
    *  app is. A meeting that may stand at the provider is nobody's to miss. */
   const toasts = useContext(ToastContext);
   const failed = useCallback(
-    (err: unknown, of: CalendarEvent) => {
+    (err: unknown, of: MeetingPlace<CalendarEvent>) => {
       const sentence = meetingFailureSentence(err, t);
       announce(sentence);
-      if (shownRef.current === of.id) setError(sentence);
+      if (isOpen(of)) setError(sentence);
       else toasts?.showToast({ message: sentence, announced: true, durationMs: 0 });
     },
-    [announce, t, toasts],
+    [announce, isOpen, t, toasts],
   );
 
   const create = useCallback(
     async (usePersonalRoom: boolean) => {
-    if (busy || !looked || !event || !accountId) return;
-    const still = () => shownRef.current === event.id;
+    if (busy || !looked || !place || !accountId) return;
+    const { event } = place;
     setBusy(true);
     setError(null);
     try {
@@ -173,8 +207,8 @@ export function MeetingControls({
         invitation_lang: lang,
       });
       announce(t('conferencing.meetingCreated'));
-      if (!still()) return;
-      setFound({
+      if (!isOpen(place)) return;
+      show(place, {
         binding: {
           event_id: event.id,
           account_id: accountId,
@@ -182,28 +216,25 @@ export function MeetingControls({
           join_url: attached.meeting.join_url,
           created_at: new Date().toISOString(),
         },
+        of_series: false,
         meeting: attached.meeting,
         account_id: accountId,
       });
-      setRefocus(true);
-      onEventChanged(attached.event);
+      onEventChanged(attached.event, false);
     } catch (err) {
       // Made in part: the meeting stands and is the event's own, so it is
       // offered to be removed.
       if (eventWriteLeftover(err)) {
         const at = { event_id: event.id, calendar_id: event.calendar_id };
         const now = await inspectEventMeeting(at).catch(() => null);
-        if (now && still()) {
-          setFound(now);
-          setRefocus(true);
-        }
+        if (now && isOpen(place)) show(place, now);
       }
-      failed(err, event);
+      failed(err, place);
     } finally {
       setBusy(false);
     }
     },
-    [accountId, announce, busy, event, failed, lang, looked, onEventChanged, t],
+    [accountId, announce, busy, failed, isOpen, lang, looked, onEventChanged, place, show, t],
   );
 
   // Removing deletes the meeting at the provider too: asked first, as a
@@ -212,9 +243,10 @@ export function MeetingControls({
     key: string;
     values: Record<string, string>;
   } | null>(null);
+  const ofSeries = place !== null && isMeetingOfSeries(place, found);
   const remove = useCallback(async () => {
-    if (!event) return;
-    const still = () => shownRef.current === event.id;
+    if (!place) return;
+    const { event } = place;
     setBusy(true);
     setError(null);
     try {
@@ -222,10 +254,9 @@ export function MeetingControls({
         event_id: event.id,
         calendar_id: event.calendar_id,
       });
-      if (still()) {
-        setFound(null);
-        setRefocus(true);
-        if (saved[0]) onEventChanged(saved[0]);
+      if (isOpen(place)) {
+        show(place, null);
+        if (saved[0]) onEventChanged(saved[0], ofSeries);
       }
       // The meeting is gone; the event, or a copy, may still wait to lose its link.
       announce(await withWaiting(t('conferencing.meetingRemoved'), saved, t));
@@ -234,25 +265,26 @@ export function MeetingControls({
       // link (decision 277). Removing it again would say it was removed and
       // leave the link, so it is no longer offered — and its button goes, so
       // the focus moves to the create button as after a full removal. That
-      // event may be another one: this one is read as it stands now.
+      // event may be another one: this one is read as it stands now, a date
+      // nobody changed as its series.
       if (eventWriteLeftover(err)) {
-        const now = await getEventById(event.id, event.calendar_id).catch(() => null);
-        if (still()) {
-          setFound(null);
-          setRefocus(true);
-          if (now) onEventChanged(now);
+        const read = (id: string) => getEventById(id, event.calendar_id).catch(() => null);
+        const now = (await read(event.id)) ?? (await read(seriesIdOf(event)));
+        if (isOpen(place)) {
+          show(place, null);
+          if (now) onEventChanged(now, ofSeries);
         }
       }
-      failed(err, event);
+      failed(err, place);
     } finally {
       setBusy(false);
     }
-  }, [announce, event, failed, onEventChanged, t]);
+  }, [announce, failed, isOpen, ofSeries, onEventChanged, place, show, t]);
 
   /** Take over a meeting that is already on the event but not yet ours. */
   const adopt = useCallback(async () => {
-    if (busy || !event || !found?.meeting || !found.account_id) return;
-    const still = () => shownRef.current === event.id;
+    if (busy || !place || !found?.meeting || !found.account_id) return;
+    const { event } = place;
     setBusy(true);
     setError(null);
     try {
@@ -263,24 +295,23 @@ export function MeetingControls({
         meeting_id: found.meeting.id,
         join_url: found.meeting.join_url,
       });
-      if (still()) {
-        setFound({ ...found, binding });
-        setRefocus(true);
-      }
+      // Taken over from one date, it may be that of its series.
+      const of_series = place.kind === 'date' && !binding.event_id.includes(RECURRENCE_ID_MARKER);
+      if (isOpen(place)) show(place, { ...found, binding, of_series });
       announce(t('conferencing.meetingAdopted'));
     } catch (err) {
-      failed(err, event);
+      failed(err, place);
     } finally {
       setBusy(false);
     }
-  }, [announce, busy, event, failed, found, t]);
+  }, [announce, busy, failed, found, isOpen, place, show, t]);
 
   // No videoconference account, nothing to offer. Silent rather than a
   // disabled control explaining an absence — Settings is where accounts are
   // added, and a dead button in the editor teaches nothing.
   if (accounts.length === 0) return null;
 
-  if (!event) {
+  if (!place || !event) {
     return (
       <FocusableNote className="form__hint">
         {t('conferencing.saveEventFirst')}
@@ -295,6 +326,13 @@ export function MeetingControls({
       </FocusableNote>
     );
   }
+
+  const noteKey = meetingNoteKey(place, found);
+  const note = noteKey !== null && (found || looked) && (
+    <FocusableNote ref={noteRef} className="form__hint">
+      {t(noteKey)}
+    </FocusableNote>
+  );
 
   return (
     <div className="form__field" ref={controlsRef}>
@@ -327,9 +365,7 @@ export function MeetingControls({
       {/* Keys: a focused button never turns into one that does something else. */}
       {found?.binding ? (
         <Fragment key="own">
-          <FocusableNote className="form__hint">
-            {t('conferencing.meetingOwned')}
-          </FocusableNote>
+          {note}
           <button
             ref={actionRef}
             type="button"
@@ -339,6 +375,7 @@ export function MeetingControls({
               setAskRemove(
                 removeMeetingQuestion({
                   owned: true,
+                  ofSeries,
                   service: accounts.find((a) => a.id === found.binding?.account_id)
                     ?.kind_short_name,
                 }),
@@ -366,9 +403,7 @@ export function MeetingControls({
         <Fragment key="other">
           {/* The event already has a meeting. Offering "create" here would mint
               a SECOND one and write its link in alongside the first. */}
-          <FocusableNote className="form__hint">
-            {t('conferencing.meetingNotOwned')}
-          </FocusableNote>
+          {note}
           <button
             ref={actionRef}
             type="button"
@@ -379,8 +414,11 @@ export function MeetingControls({
             {t('conferencing.adoptMeeting')}
           </button>
         </Fragment>
+      ) : place.ownFirst && looked ? (
+        note
       ) : (
         <Fragment key="none">
+          {note}
           {accounts.length > 1 && (
             <label className="form__field">
               <span className="form__label">

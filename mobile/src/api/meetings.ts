@@ -87,6 +87,8 @@ export interface MeetingInvitee {
 /** Everything known about an event's meeting, in one answer. */
 export interface EventMeetingInspection {
   binding: EventMeetingBinding | null;
+  /** It is the meeting of the series this date belongs to. */
+  of_series: boolean;
   meeting: (Meeting & { invitees?: MeetingInvitee[] }) | null;
   account_id: string | null;
 }
@@ -115,7 +117,7 @@ export const adoptMeeting = async (request: {
   ) as EventMeetingBinding;
 
 /** The meeting that could be deleted together with its event, `null` where there is
- *  none. `event_id` is the series' own. Asks no provider. */
+ *  none. `event_id` is the series' own, or one date's. Asks no provider. */
 export const meetingBeforeDeletion = async (request: {
   event_id: string;
   calendar_id: string;

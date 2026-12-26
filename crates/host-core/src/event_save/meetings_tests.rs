@@ -25,13 +25,16 @@ mod deletion;
 mod follows;
 
 const LINK: &str = "https://acme.webex.com/acme/j.php?MTID=m9";
+/// The link of m-10, the meeting [`Rooms::again`] makes.
+const OTHER: &str = "https://acme.webex.com/acme/j.php?MTID=m10";
 
 /// A meeting provider that says what it was asked. It makes no meeting where `makes` names
 /// the error it answers with, and neither changes one nor takes one down where `keeps` does.
-/// `meanwhile` happens while it takes one down.
+/// `meanwhile` happens while it takes one down. Where it made one `again`, that is another.
 #[derive(Default)]
 struct Rooms {
     asked: Mutex<Vec<String>>,
+    again: bool,
     makes: Option<fn(String) -> VcError>,
     keeps: Option<fn(String) -> VcError>,
     meanwhile: Mutex<Option<Box<dyn FnOnce() + Send>>>,
@@ -70,6 +73,11 @@ impl VcAdapter for Rooms {
         tokio::task::yield_now().await;
         match self.makes {
             Some(error) => Err(error("no".into())),
+            None if self.again => Ok(Meeting {
+                id: "m-10".into(),
+                join_url: OTHER.into(),
+                ..meeting()
+            }),
             None => Ok(meeting()),
         }
     }

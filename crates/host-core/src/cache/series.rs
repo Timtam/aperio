@@ -53,6 +53,17 @@ pub enum SeriesReach {
     Unknown,
 }
 
+impl SeriesReach {
+    /// Whether a row that is shown at `at` would be here.
+    pub(crate) fn holds(&self, at: chrono::DateTime<chrono::Utc>) -> bool {
+        match self {
+            Self::Complete => true,
+            Self::Window { start, end } => (*start..*end).contains(&at),
+            Self::Unknown => false,
+        }
+    }
+}
+
 /// The rows of one series besides its master, and how far they reach.
 ///
 /// Only serialized: the frontends declare it themselves (`shared/`), generic
