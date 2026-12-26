@@ -91,8 +91,9 @@ Antwort kennst. In beiden Fällen
   vollständigen Einwahlblock an die Beschreibung,
 - und merkt sich, dass dieses Meeting zu diesem Termin gehört.
 
-Öffnest du einen Termin einer Serie, gehört das Meeting zur ganzen Serie: Der
-Link steht danach in allen ihren Terminen, außer in denen, die du schon einzeln
+Öffnest du einen Termin einer Serie, gehört das Meeting zur ganzen Serie: Es
+wiederholt sich bei Webex [wie dein Termin](#eine-serie-bei-webex), und der Link
+steht danach in allen ihren Terminen, außer in denen, die du schon einzeln
 geändert hast. Für einen solchen Termin legst du ein eigenes Meeting an.
 
 Ist ein neuer Termin noch nicht bei seinem Anbieter angekommen, zum Beispiel
@@ -180,6 +181,34 @@ die du [übernommen hast](#was-du-wissen-solltest). Ein Termin mit
 dem Webex-Link eines Kollegen bekommt einen Beitreten-Knopf und sonst nichts —
 dieses Meeting zu löschen steht dir nicht zu.
 
+## Eine Serie bei Webex
+
+Erzeugst du für eine Serie ein Meeting, legt Aperio auch bei Webex eine Serie
+an. Alle ihre Termine haben denselben Beitrittslink.
+
+- Was du an einzelnen Terminen änderst, übernimmt Webex: Ein gelöschter Termin
+  fällt dort aus, ein verschobener oder umbenannter wird es dort auch.
+- Gibst du der ganzen Serie eine andere Zeit oder eine andere Wiederholung,
+  vergisst Webex, was an einzelnen Terminen anders war. Aperio sagt es Webex
+  danach noch einmal. Stehen die Termine bei einem Anbieter, kann das bis zum
+  nächsten Abgleich des Kalenders dauern.
+- Webex erfährt nur, was noch kommt. Vergangene Termine bleiben dort, wie sie
+  waren.
+- Webex plant höchstens fünf Jahre voraus. Endet deine Serie später, hat ihr
+  Meeting bei Webex kein Ende.
+- Einige Wiederholungen kennt Webex nicht, zum Beispiel mehrere Tage im Monat
+  oder den letzten Tag jedes Monats. Aperio sagt dir das, wenn du das Meeting
+  erzeugst. Bekommt eine Serie mit Meeting später eine solche Wiederholung,
+  behält das Meeting seine alte, und der Grund steht unter **Ausstehende
+  Änderungen**. Solange die Änderung dort steht, erfährt Webex auch von einem
+  neuen Titel, einer neuen Zeit und geänderten Terminen nichts.
+- Hat die Serie keinen kommenden Termin mehr, lässt Aperio ihr Meeting bei Webex
+  stehen, bis du es entfernst.
+
+Ältere Aperio-Versionen haben für eine Serie nur ein einzelnes Meeting angelegt,
+zur Zeit ihres ersten Termins. Ein solches Meeting wird zur Serie, sobald du den
+Termin das nächste Mal speicherst.
+
 ## Meetings ohne Kalendereintrag
 
 Ein Meeting, das du direkt in Webex' eigener Weboberfläche anlegst, existiert
@@ -256,9 +285,6 @@ tatsächlich kommt. Wenn Webex die Auskunft verweigert — die Eingeladenen eine
 Meetings zu lesen, an dem man nur teilnimmt, ist nicht immer erlaubt —, fehlt
 der Abschnitt einfach.
 
-**Ein Meeting pro Termin, auch bei Wiederholungen.** Eine Serie teilt sich ein
-Meeting, genau wie ein wiederkehrendes Meeting in Webex selbst.
-
 **Entfernen geht von dem Gerät, das es angelegt hat.** Der Vermerk, welches
 Meeting zu welchem Termin gehört, bleibt auf dem Rechner, der es erzeugt hat —
 er wird nicht synchronisiert, weil er Buchhaltung über ein Webex-Objekt ist und
@@ -283,8 +309,8 @@ Zeit.
 - Das Meeting folgt nur auf dem Gerät, das von ihm weiß (siehe oben). Änderst du
   den Termin auf einem anderen Gerät oder in einer anderen App, ändere das
   Meeting in Webex selbst.
-- Ein Termin, der schon begonnen hat, lässt sein Meeting, wie es ist. Vorerst
-  gilt das auch für eine Serie, deren erster Termin vorbei ist.
+- Ein Termin, der schon begonnen hat, lässt sein Meeting, wie es ist. Was bei
+  einer Serie gilt, steht unter [Eine Serie bei Webex](#eine-serie-bei-webex).
 - Haben mehrere deiner Termine dasselbe Meeting, folgt es dem, für den Aperio es
   angelegt hat. Hat Aperio es nicht selbst angelegt, folgt es keinem davon.
 - Ein persönlicher Raum behält seinen Namen, und eine Zeit hat er nicht.

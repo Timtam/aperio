@@ -25,8 +25,10 @@ import {
   retriedSentence,
   settingsBadge,
   standsNowSentence,
+  type BookedMeeting,
   type CalendarEvent,
   type EventPart,
+  type MeetingField,
   type PendingAccount,
   type PendingChange,
   type PendingChanges,
@@ -558,6 +560,45 @@ describe('where a change stands', () => {
       'Ob die letzte Anfrage angekommen ist, ist unklar. ' +
         'Deshalb schickt Aperio sie noch einmal.',
     );
+  });
+
+  it('says how the meeting of a series repeats, and which of its dates are different', () => {
+    const follows = aChange({ kind: 'edit_meeting' });
+    const at = (day: number, hour: number) => new Date(2026, 11, day, hour).toISOString();
+    const times = { start: at(7, 9), end: at(7, 10) };
+    const timezone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const series = {
+      ...times,
+      repeat: { rrule: 'FREQ=WEEKLY;INTERVAL=1;BYDAY=MO', timezone },
+    };
+    const parts = (
+      before: Partial<BookedMeeting>,
+      after: Partial<BookedMeeting>,
+      fields: MeetingField[],
+    ) => {
+      const what = aMeetingEdit({ before: aMeeting(before), after: aMeeting(after), fields });
+      return pendingParts({ ...follows, what }, words);
+    };
+    expect(parts(times, series, ['repeat'])).toEqual([
+      'Wiederholung: vorher nichts, neu jeden Montag.',
+    ]);
+    const review = { title: 'Review', start: at(22, 9), end: at(22, 10) };
+    const later = { title: 'Planung', start: at(28, 11), end: at(28, 12) };
+    const apart = [
+      { slot: at(14, 9), held: null },
+      { slot: at(21, 9), held: review },
+      { slot: at(28, 9), held: later },
+    ];
+    expect(parts(series, { ...series, apart }, ['occurrences'])).toEqual([
+      'Einzelne Termine: vorher nichts, neu Tag 2026-12-14 entfällt; ' +
+        'Tag 2026-12-21 wird zu „Review“, Tag 2026-12-22, 09:00 bis 10:00; ' +
+        'Tag 2026-12-28 wird zu Tag 2026-12-28, 11:00 bis 12:00.',
+    ]);
+    // More than anybody wants to hear one by one.
+    const many = [1, 2, 3, 4, 5, 6].map((day) => ({ slot: at(day, 9), held: null }));
+    expect(parts(series, { ...series, apart: many }, ['occurrences'])).toEqual([
+      'Einzelne Termine: geändert.',
+    ]);
   });
 
   it('says of your answer to an invitation where it goes, and why it asks', () => {

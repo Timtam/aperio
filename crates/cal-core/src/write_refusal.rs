@@ -157,6 +157,10 @@ pub enum WriteRefusal {
     /// many a provider deletes that with it: Aperio does not do so by itself. Its own
     /// word, no provider's. The detail is a word for the log.
     SubtasksBelow,
+    /// The service of a meeting cannot plan it as often as its event repeats: it would
+    /// take the nearest rule it knows, and hold the meeting on other days. The detail is
+    /// the rule, or the part of it the service has none for, for the log.
+    MeetingRuleNotStorable,
 }
 
 /// What a provider answered when it turned a request away for throttling, as
@@ -284,7 +288,7 @@ impl std::fmt::Display for SeriesLoss {
 
 impl WriteRefusal {
     /// Every refusal.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::ReplyOnlyInvitation,
         Self::ServerRefused,
         Self::IdentityUnknown,
@@ -303,6 +307,7 @@ impl WriteRefusal {
         Self::RuleNotStorable,
         Self::EarlierChangeWaits,
         Self::SubtasksBelow,
+        Self::MeetingRuleNotStorable,
     ];
 
     /// The token that starts the message.
@@ -326,6 +331,7 @@ impl WriteRefusal {
             Self::RuleNotStorable => "rule-not-storable",
             Self::EarlierChangeWaits => "earlier-change-waits",
             Self::SubtasksBelow => "subtasks-below",
+            Self::MeetingRuleNotStorable => "meeting-rule-not-storable",
         }
     }
 

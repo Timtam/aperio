@@ -598,6 +598,17 @@
       "landed": "never"
     },
     {
+      "log": "meeting-rule-not-storable: BYMONTHDAY=1,15",
+      "error": {
+        "class": "unsupported",
+        "refusal": "meeting-rule-not-storable",
+        "detail": "BYMONTHDAY=1,15"
+      },
+      "wire": "{\"class\":\"unsupported\",\"detail\":\"BYMONTHDAY=1,15\",\"refusal\":\"meeting-rule-not-storable\"}",
+      "code": "unsupported",
+      "landed": "never"
+    },
+    {
       "log": "identity-unknown: you",
       "error": {
         "class": "network",

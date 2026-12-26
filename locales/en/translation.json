@@ -761,7 +761,8 @@
       "sound": "Sound",
       "assignees": "Assigned to",
       "name": "Name",
-      "time": "Time"
+      "time": "Time",
+      "occurrences": "Single dates"
     },
     "value": {
       "none": "nothing",
@@ -772,7 +773,9 @@
       "quoted": "“{{text}}”",
       "labelled": "{{value}} ({{label}})",
       "yes": "yes",
-      "no": "no"
+      "no": "no",
+      "leftOut": "{{day}} is left out",
+      "instead": "{{day}} becomes {{value}}"
     },
     "changed": {
       "here": "{{label}}: changed.",
@@ -2571,6 +2574,7 @@
         "ruleNotStorable": "This calendar cannot store this repeat. Nothing was changed. Choose another repeat or another calendar.",
         "earlierChangeWaits": "An earlier change to it has not reached the provider yet, and this one cannot wait behind it. Nothing was changed. What the earlier one is waiting for is in the settings under “Pending changes”.",
         "subtasksBelow": "There is still a subtask under this task, and some providers delete it along with the task. That is why Aperio does not delete the task by itself.",
+        "meetingRuleNotStorable": "The provider of the meeting cannot plan this repeat. Choose another repeat, or link your personal room.",
         "invitationsCancelledToo": "If invitations were sent, the invitees also received its cancellation.",
         "createdMayStand": "A new series was created in the calendar but could not be completed, and Aperio could not remove all of it again. It or single events from it may now stand there as well. Please check the calendar.",
         "meetingMayStand": "It is not known whether the meeting was created at the provider. Please look there before you create another one.",
@@ -2619,6 +2623,7 @@
           "ruleNotStorable": "this calendar cannot store this repeat",
           "earlierChangeWaits": "another change to it has not arrived yet",
           "subtasksBelow": "there is still a subtask under it, and some providers delete that along with it",
+          "meetingRuleNotStorable": "the provider of the meeting cannot plan this repeat",
           "createdMayStand": "a new series was created but could neither be completed nor fully removed again",
           "meetingMayStand": "it is not known whether the meeting was created at the provider",
           "providerBusy": "the provider is busy right now",

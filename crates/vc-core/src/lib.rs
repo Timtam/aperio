@@ -40,6 +40,8 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+pub use cal_core::booked_meeting::{MeetingRepeat, OccurrenceApart, OccurrenceHeld};
+
 /// Per-provider identifier for a created meeting. The string
 /// is opaque to the host — each provider uses its own format
 /// (Zoom's numeric meeting id, Teams's GUID, Meet's URL-safe
@@ -201,6 +203,13 @@ pub struct NewMeeting {
     /// provider supports it; otherwise the provider picks a
     /// default duration.
     pub end_time: Option<DateTime<Utc>>,
+    /// How the meeting repeats, where its event does: the two times above are then those
+    /// of its first date to come. `None` for a single one. A provider that cannot plan
+    /// the rule refuses the meeting (`WriteRefusal::MeetingRuleNotStorable`) rather than
+    /// holding it on other days. The dates of the series that are different follow as a
+    /// change ([`MeetingChange::occurrences`]).
+    #[serde(default)]
+    pub repeat: Option<MeetingRepeat>,
     /// Optional richer description the provider can attach to
     /// the meeting metadata. Most providers surface this in
     /// their calendar invite alongside the join URL.
@@ -298,10 +307,32 @@ impl MeetingRemoval {
 
 /// When a meeting takes place. Both ends, because a provider that takes only one keeps
 /// the other where it stood, and that can lie before the new start.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MeetingWindow {
+    /// The first date to come, where the meeting repeats.
     pub start_time: DateTime<Utc>,
     pub end_time: DateTime<Utc>,
+    #[serde(default, skip_serializing_if = "Repeats::is_once")]
+    pub repeat: Repeats,
+}
+
+/// How a meeting repeats whose time changes.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Repeats {
+    /// It takes place once, and did before.
+    #[default]
+    Once,
+    /// It was a series, and takes place once now.
+    NoLonger,
+    /// It is a series, whether it was one before or not.
+    By(MeetingRepeat),
+}
+
+impl Repeats {
+    fn is_once(&self) -> bool {
+        *self == Self::Once
+    }
 }
 
 /// Inputs the host hands to [`VcAdapter::update_meeting`]: what of a meeting is different
@@ -318,6 +349,13 @@ pub struct MeetingChange {
     /// The new time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window: Option<MeetingWindow>,
+
+    /// Dates of the series that are different from the rest now. They come after what
+    /// [`Self::title`] and [`Self::window`] say of the series, which a provider may drop
+    /// its different dates for: those that stay different are then named again. A date
+    /// that is like the rest again is held at its slot, with the title of the series.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub occurrences: Vec<OccurrenceApart>,
 
     /// Whether the provider should tell the attendees, answered as for
     /// [`NewMeeting::notify_attendees`] and [`MeetingRemoval::notify_attendees`].

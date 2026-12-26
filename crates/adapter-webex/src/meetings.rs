@@ -15,15 +15,17 @@
 //! Both produce a [`Meeting`]; the personal room simply has no start or end,
 //! the case `vc_core` already describes as "instant / always-on".
 
+use cal_core::WriteRefusal;
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 use vc_core::{
     JoinDetail, JoinDetailKind, Meeting, MeetingChange, MeetingId, MeetingInvitee, NewMeeting,
-    VcError, VcResult,
+    OccurrenceApart, Repeats, VcError, VcResult,
 };
 
 use crate::api::{wire_time, ApiState};
+use crate::recurrence;
 
 /// Webex refuses a meeting shorter than this.
 const MIN_DURATION: Duration = Duration::minutes(10);
@@ -59,8 +61,11 @@ struct CreateMeetingBody<'a> {
     start: String,
     end: String,
     /// Webex wants a zone name alongside the instants. Everything Aperio holds
-    /// is UTC, so it says so rather than guessing the user's.
+    /// is UTC, so it says so rather than guessing the user's. A series names the zone
+    /// it repeats on: on the clock of UTC it would move with every change to summer time.
     timezone: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recurrence: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     agenda: Option<&'a str>,
     #[serde(rename = "siteUrl", skip_serializing_if = "Option::is_none")]
@@ -101,7 +106,10 @@ struct UpdateMeetingBody {
 struct WindowBody {
     start: String,
     end: String,
-    timezone: &'static str,
+    timezone: String,
+    /// `null` makes a series a single meeting.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recurrence: Option<Option<String>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -283,13 +291,22 @@ pub async fn create_meeting(
         .map(str::trim)
         .filter(|d| !d.is_empty())
         .map(|d| clamp(d, MAX_AGENDA, "agenda"));
-    let (start, end) = window_for(spec, Utc::now());
+    let now = Utc::now();
+    let (recurrence, (start, end)) = match &spec.repeat {
+        // A first date that has begun is not moved: the others would move with it.
+        Some(repeat) => (
+            Some(recurrence::told(repeat, asked_window(spec, now).0, now)?),
+            fit_length(asked_window(spec, now)),
+        ),
+        None => (None, window_for(spec, now)),
+    };
 
     let body = CreateMeetingBody {
         title: &title,
         start: wire_time(start),
         end: wire_time(end),
-        timezone: "UTC",
+        timezone: spec.repeat.as_ref().map_or("UTC", |it| &it.timezone),
+        recurrence,
         agenda: agenda.as_deref(),
         site_url,
         // The account setting is a ceiling, not a command: it can switch the
@@ -430,6 +447,7 @@ const MAX_PAGES: usize = 100;
 
 /// Give a meeting the title and time its event has now. Only what differs goes out: when
 /// the time of a series changes, Webex drops what was changed about its single meetings.
+/// These follow one by one.
 pub async fn update_meeting(
     state: &ApiState,
     change: &MeetingChange,
@@ -444,24 +462,95 @@ pub async fn update_meeting(
         }
         title => title.map(|title| clamp(title, MAX_TITLE, "title")),
     };
-    let window = change.window.map(|window| {
-        let (start, end) = fit(window.start_time, window.end_time, now);
-        WindowBody {
+    let window = match &change.window {
+        None => None,
+        Some(window) => {
+            let asked = (window.start_time, window.end_time);
+            let (zone, recurrence, (start, end)) = match &window.repeat {
+                Repeats::Once => ("UTC", None, fit(asked.0, asked.1, now)),
+                Repeats::NoLonger => ("UTC", Some(None), fit(asked.0, asked.1, now)),
+                Repeats::By(repeat) => {
+                    let rule = recurrence::told(repeat, window.start_time, now)?;
+                    (
+                        repeat.timezone.as_str(),
+                        Some(Some(rule)),
+                        fit_length(asked),
+                    )
+                }
+            };
+            Some(WindowBody {
+                start: wire_time(start),
+                end: wire_time(end),
+                timezone: zone.to_owned(),
+                recurrence,
+            })
+        }
+    };
+    if title.is_some() || window.is_some() {
+        let body = UpdateMeetingBody {
+            title,
+            window,
+            send_email: send_webex_emails,
+        };
+        state
+            .patch_json(&format!("/meetings/{}", urlencode(&change.id)), &body)
+            .await?;
+    }
+
+    let mut refused = None;
+    for apart in &change.occurrences {
+        match tell_occurrence(state, &change.id, apart, send_webex_emails).await {
+            Ok(()) => {}
+            // Webex does not know this date, or the user deleted it there.
+            Err(VcError::NotFound(why)) => {
+                info!(%why, "a single date of a Webex series is not there");
+            }
+            // One date Webex does not take keeps none of the others from it.
+            Err(err) if is_refusal(&err) => {
+                refused.get_or_insert(err);
+            }
+            Err(err) => return Err(err),
+        }
+    }
+    refused.map_or(Ok(()), Err)
+}
+
+/// Whether Webex read the request and turned it down for what it says.
+fn is_refusal(err: &VcError) -> bool {
+    match err {
+        VcError::InvalidInput(_) | VcError::Forbidden(_) => true,
+        VcError::Provider(err) => err.refusal() == Some(WriteRefusal::ServerRefused),
+        _ => false,
+    }
+}
+
+/// Tell Webex of one date of a series that is different. A date has an id of its own: that
+/// of the series, and when the rule has it begin.
+async fn tell_occurrence(
+    state: &ApiState,
+    series: &str,
+    apart: &OccurrenceApart,
+    send_webex_emails: bool,
+) -> VcResult<()> {
+    let id = format!("{series}_{}", apart.slot.format("%Y%m%dT%H%M%SZ"));
+    let Some(held) = &apart.held else {
+        return delete_meeting(state, &id, send_webex_emails).await;
+    };
+    let (start, end) = fit_length((held.start, held.end));
+    // A date without a title keeps the one of its series.
+    let title = Some(held.title.trim()).filter(|title| !title.is_empty());
+    let body = UpdateMeetingBody {
+        title: title.map(|title| clamp(title, MAX_TITLE, "title")),
+        window: Some(WindowBody {
             start: wire_time(start),
             end: wire_time(end),
-            timezone: "UTC",
-        }
-    });
-    if title.is_none() && window.is_none() {
-        return Ok(());
-    }
-    let body = UpdateMeetingBody {
-        title,
-        window,
+            timezone: "UTC".to_owned(),
+            recurrence: None,
+        }),
         send_email: send_webex_emails,
     };
     state
-        .patch_json(&format!("/meetings/{}", urlencode(&change.id)), &body)
+        .patch_json(&format!("/meetings/{}", urlencode(&id)), &body)
         .await
 }
 
@@ -561,9 +650,14 @@ pub fn is_personal_room(id: &str) -> bool {
 /// wanted, and the times on the Webex side are advisory — the room does not
 /// lock. So the window is clamped, and any adjustment is logged.
 fn window_for(spec: &NewMeeting, now: DateTime<Utc>) -> (DateTime<Utc>, DateTime<Utc>) {
-    let requested_start = spec.start_time.unwrap_or(now);
-    let requested_end = spec.end_time.unwrap_or(requested_start + DEFAULT_DURATION);
-    fit(requested_start, requested_end, now)
+    let (start, end) = asked_window(spec, now);
+    fit(start, end, now)
+}
+
+/// The window the caller asks for, with what it left out.
+fn asked_window(spec: &NewMeeting, now: DateTime<Utc>) -> (DateTime<Utc>, DateTime<Utc>) {
+    let start = spec.start_time.unwrap_or(now);
+    (start, spec.end_time.unwrap_or(start + DEFAULT_DURATION))
 }
 
 /// The nearest window to the one asked for that Webex takes; see [`window_for`].
@@ -589,8 +683,11 @@ fn fit(
             "the event has already started and Webex refuses a meeting that starts in the              past; the meeting window is moved forward at both ends (the event itself is              unchanged)"
         );
     }
-    let start = requested_start + shift;
-    let end = requested_end + shift;
+    fit_length((requested_start + shift, requested_end + shift))
+}
+
+/// The window with a length Webex takes; see [`window_for`].
+fn fit_length((start, end): (DateTime<Utc>, DateTime<Utc>)) -> (DateTime<Utc>, DateTime<Utc>) {
     let requested = end - start;
 
     if requested < MIN_DURATION {
@@ -841,6 +938,7 @@ mod tests {
             title: "Weekly".into(),
             start_time: start,
             end_time: end,
+            repeat: None,
             description: None,
             use_personal_room: false,
             attendees: Vec::new(),
@@ -1355,9 +1453,169 @@ mod tests {
             window: window.map(|(start_time, end_time)| vc_core::MeetingWindow {
                 start_time,
                 end_time,
+                repeat: Repeats::Once,
             }),
+            occurrences: Vec::new(),
             notify_attendees: false,
         }
+    }
+
+    fn every_tuesday() -> vc_core::MeetingRepeat {
+        vc_core::MeetingRepeat {
+            rrule: "FREQ=WEEKLY;INTERVAL=1;BYDAY=TU".into(),
+            timezone: "Europe/Berlin".into(),
+        }
+    }
+
+    /// On the clock of UTC the meeting would be an hour off in winter.
+    #[tokio::test]
+    async fn a_series_is_made_on_the_clock_it_repeats_on() {
+        let mut server = mockito::Server::new_async().await;
+        let m = server
+            .mock("POST", "/meetings")
+            .match_body(mockito::Matcher::PartialJson(serde_json::json!({
+                "start": wire_time(at(9, 0)),
+                "end": wire_time(at(9, 10)),
+                "timezone": "Europe/Berlin",
+                "recurrence": "FREQ=WEEKLY;INTERVAL=1;BYDAY=TU",
+            })))
+            .with_status(200)
+            .with_body(r#"{"id":"m1","webLink":"https://x.webex.com/j/1"}"#)
+            .expect(1)
+            .create_async()
+            .await;
+        let state = crate::api::tests_support::state(&server.url());
+        let mut series = NewMeeting {
+            repeat: Some(every_tuesday()),
+            ..spec(Some(at(9, 0)), Some(at(9, 5)))
+        };
+        create_meeting(&state, &series, None, false, false, None)
+            .await
+            .expect("made");
+        // What Webex cannot repeat is not made at all.
+        series.repeat.as_mut().unwrap().rrule = "FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=1,15".into();
+        let err = create_meeting(&state, &series, None, false, false, None)
+            .await
+            .expect_err("refused");
+        let word = err.into_core().refusal();
+        assert_eq!(word, Some(WriteRefusal::MeetingRuleNotStorable));
+        m.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn a_new_time_says_how_the_meeting_repeats() {
+        let window = |repeat| {
+            let mut change = change(None, Some((at(7, 0), at(8, 0))));
+            change.window.as_mut().unwrap().repeat = repeat;
+            sent(change, false)
+        };
+        // It began an hour before `early`, and keeps that: the other dates go by it.
+        let series = window(Repeats::By(every_tuesday())).await;
+        assert_eq!(
+            series,
+            serde_json::json!({
+                "start": wire_time(at(7, 0)),
+                "end": wire_time(at(8, 0)),
+                "timezone": "Europe/Berlin",
+                "recurrence": "FREQ=WEEKLY;INTERVAL=1;BYDAY=TU",
+                "sendEmail": false,
+            })
+        );
+        let single = window(Repeats::NoLonger).await;
+        assert_eq!(single["recurrence"], serde_json::Value::Null);
+        assert_eq!(single["timezone"], "UTC");
+        assert!(single.as_object().unwrap().contains_key("recurrence"));
+        let still = window(Repeats::Once).await;
+        assert!(!still.as_object().unwrap().contains_key("recurrence"));
+    }
+
+    fn apart(day: u32, held: Option<&str>) -> OccurrenceApart {
+        let slot = Utc.with_ymd_and_hms(2026, 8, day, 9, 0, 0).unwrap();
+        OccurrenceApart {
+            slot,
+            held: held.map(|title| vc_core::OccurrenceHeld {
+                title: title.into(),
+                start: slot + Duration::hours(2),
+                end: slot + Duration::hours(3),
+            }),
+        }
+    }
+
+    /// The dates come after the series: a new time of that drops them.
+    #[tokio::test]
+    async fn the_different_dates_follow_the_series_one_by_one() {
+        let mut server = mockito::Server::new_async().await;
+        let order = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut mocks = Vec::new();
+        for (method, path, status) in [
+            ("PATCH", "/meetings/m1", 200),
+            (
+                "DELETE",
+                "/meetings/m1_20260804T090000Z?sendEmail=false",
+                404,
+            ),
+            ("PATCH", "/meetings/m1_20260811T090000Z", 400),
+            ("PATCH", "/meetings/m1_20260818T090000Z", 200),
+        ] {
+            let asked = std::sync::Arc::clone(&order);
+            let mock = server
+                .mock(method, path)
+                .with_status(status)
+                .with_body_from_request(move |request| {
+                    let body = request.body().unwrap().clone();
+                    asked.lock().unwrap().push(body);
+                    br#"{"message":"m"}"#.to_vec()
+                })
+                .expect(1)
+                .create_async()
+                .await;
+            mocks.push(mock);
+        }
+        let state = crate::api::tests_support::state(&server.url());
+        let mut change = change(Some("Weekly"), None);
+        change.occurrences = vec![
+            apart(4, None),
+            apart(11, Some("Elsewhere")),
+            apart(18, Some(" ")),
+        ];
+        let err = update_meeting(&state, &change, false, early())
+            .await
+            .expect_err("one date is refused");
+        assert!(matches!(err, VcError::InvalidInput(_)), "got {err:?}");
+        for mock in mocks {
+            mock.assert_async().await;
+        }
+        let bodies = order.lock().unwrap();
+        let last: serde_json::Value = serde_json::from_slice(&bodies[3]).unwrap();
+        assert_eq!(
+            last,
+            serde_json::json!({
+                "start": "2026-08-18T11:00:00Z",
+                "end": "2026-08-18T12:00:00Z",
+                "timezone": "UTC",
+                "sendEmail": false,
+            })
+        );
+    }
+
+    /// Where Webex does not answer, nobody knows what it holds: all of it goes out again.
+    #[tokio::test]
+    async fn a_date_without_an_answer_ends_the_change() {
+        let mut server = mockito::Server::new_async().await;
+        let lost = server
+            .mock("PATCH", "/meetings/m1_20260804T090000Z")
+            .with_status(503)
+            .expect_at_least(1)
+            .create_async()
+            .await;
+        let state = crate::api::tests_support::state(&server.url());
+        let mut change = change(None, None);
+        change.occurrences = vec![apart(4, Some("Elsewhere")), apart(11, None)];
+        let err = update_meeting(&state, &change, false, early())
+            .await
+            .expect_err("no answer");
+        assert!(matches!(err, VcError::Network(_)), "got {err:?}");
+        lost.assert_async().await;
     }
 
     /// A new title says nothing about the time, and the other way round.

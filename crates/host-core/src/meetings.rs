@@ -15,7 +15,7 @@
 //! Nothing here knows a provider. The account id routes to whatever
 //! videoconference adapter is registered for it, and the meeting id is opaque.
 
-use cal_core::booked_meeting::BookedMeeting;
+use cal_core::booked_meeting::{BookedMeeting, MeetingRepeat};
 use cal_core::operation::own_name;
 use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection, OptionalExtension, Row};
@@ -23,6 +23,7 @@ use rusqlite::{params, Connection, OptionalExtension, Row};
 use crate::cache::{event_key, CacheStore};
 use crate::calendar_facts::tells_guests;
 use crate::db::{DbResult, SharedConn};
+use crate::meeting_plan::by_its_rule;
 use crate::operations::links::id_by_now;
 use crate::registry::AdapterRegistry;
 
@@ -56,8 +57,8 @@ impl Origin {
 /// The meeting Aperio created for an event.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct EventMeeting {
-    /// Series master id: one meeting serves a whole recurring series. At the
-    /// provider it is a single meeting at the time of the first occurrence.
+    /// Series master id: one meeting serves a whole recurring series, and repeats as it
+    /// does.
     pub event_id: String,
     /// The videoconference account that minted it. Routes the later lookup or
     /// delete back to the same adapter.
@@ -106,12 +107,16 @@ impl EventMeeting {
 /// down, as its event is now, and with no end.
 pub(crate) fn booked(c: &Connection, account: &str, id: &str) -> DbResult<Option<BookedMeeting>> {
     let mut stmt = c.prepare_cached(
-        "SELECT COALESCE(said_title, title), COALESCE(said_start, starts_at), said_end
+        "SELECT COALESCE(said_title, title), COALESCE(said_start, starts_at), said_end,
+                said_rule, said_zone, said_apart
            FROM event_meetings WHERE account_id = ?1 AND meeting_id = ?2
           ORDER BY origin IS 'made' DESC LIMIT 1",
     )?;
     let time = |at: String| DateTime::parse_from_rfc3339(&at).ok();
     let row = stmt.query_row([account, id], |row| {
+        let rule: Option<String> = row.get(3)?;
+        let repeat = rule.zip(row.get(4)?);
+        let apart: Option<String> = row.get(5)?;
         Ok(BookedMeeting {
             id: id.to_owned(),
             title: row.get(0)?,
@@ -120,6 +125,10 @@ pub(crate) fn booked(c: &Connection, account: &str, id: &str) -> DbResult<Option
                 .get::<_, Option<String>>(2)?
                 .and_then(time)
                 .map(|end| end.to_utc()),
+            repeat: repeat.map(|(rrule, timezone)| MeetingRepeat { rrule, timezone }),
+            apart: apart
+                .and_then(|apart| serde_json::from_str(&apart).ok())
+                .unwrap_or_default(),
         })
     });
     Ok(row.optional()?)
@@ -127,16 +136,36 @@ pub(crate) fn booked(c: &Connection, account: &str, id: &str) -> DbResult<Option
 
 /// The service of `meeting`, one of `account`, has it like that now.
 pub(crate) fn said(c: &Connection, account: &str, meeting: &BookedMeeting) -> DbResult<()> {
+    let of_meeting = "account_id = ? AND meeting_id = ?";
+    write_said(c, (of_meeting, [account, &meeting.id]), meeting)?;
+    Ok(())
+}
+
+/// Write down for the bindings `of` that the service has `meeting` like that.
+fn write_said(
+    c: &Connection,
+    (of, named): (&str, [&str; 2]),
+    meeting: &BookedMeeting,
+) -> rusqlite::Result<()> {
     let time = |at: Option<DateTime<Utc>>| at.map(|at| at.to_rfc3339());
+    let repeat = meeting.repeat.as_ref();
+    let apart = Some(&meeting.apart).filter(|apart| !apart.is_empty());
+    let apart = apart.map(serde_json::to_string).transpose();
     c.execute(
-        "UPDATE event_meetings SET said_title = ?, said_start = ?, said_end = ?
-          WHERE account_id = ? AND meeting_id = ?",
+        &format!(
+            "UPDATE event_meetings SET said_title = ?, said_start = ?, said_end = ?,
+                    said_rule = ?, said_zone = ?, said_apart = ?
+              WHERE {of}"
+        ),
         params![
             meeting.title,
             time(meeting.start),
             time(meeting.end),
-            account,
-            meeting.id
+            repeat.map(|repeat| &repeat.rrule),
+            repeat.map(|repeat| &repeat.timezone),
+            apart.map_err(|err| rusqlite::Error::ToSqlConversionFailure(err.into()))?,
+            named[0],
+            named[1]
         ],
     )?;
     Ok(())
@@ -206,8 +235,15 @@ pub(crate) fn comes(c: &Connection, name: &str) -> DbResult<()> {
     Ok(())
 }
 
-/// The new events that stand now and whose meetings did not take yet what became of them
-/// ([`went_along`]): each with its calendar.
+/// The series `event_id` of `calendar_id` was saved, and which of its dates are different
+/// now is only known once its calendar is read again. Its meeting takes them then ([`came`]).
+pub(crate) fn comes_again(c: &Connection, place: (&str, &str)) -> DbResult<()> {
+    let bound = bound_to(c, place)?;
+    bound.map_or(Ok(()), |bound| comes(c, &bound.event_id))
+}
+
+/// The events whose meetings did not take yet all that became of them ([`went_along`]): new
+/// ones that stand now, and series whose dates were not read since. Each with its calendar.
 pub(crate) fn came(c: &Connection) -> DbResult<Vec<(String, String)>> {
     let mut stmt = c.prepare_cached(
         "SELECT calendar_id, event_id FROM event_meetings
@@ -217,7 +253,7 @@ pub(crate) fn came(c: &Connection) -> DbResult<Vec<(String, String)>> {
     Ok(found.collect::<Result<_, _>>()?)
 }
 
-/// The meeting of the new event `id` took what became of that.
+/// The meeting of the event `id` took what became of that.
 pub(crate) fn went_along(c: &Connection, id: &str) -> DbResult<()> {
     c.execute(
         "UPDATE event_meetings SET came = NULL WHERE event_id = ?1",
@@ -415,6 +451,9 @@ impl<'a> MeetingsRepo<'a> {
                 said_title = NULL,
                 said_start = NULL,
                 said_end   = NULL,
+                said_rule  = NULL,
+                said_zone  = NULL,
+                said_apart = NULL,
                 came       = NULL",
             params![event_id, account_id, meeting_id, join_url, created_at],
         )?;
@@ -437,7 +476,7 @@ impl<'a> MeetingsRepo<'a> {
     /// [`Self::bind`] for an event in hand, described as it stands: it is found
     /// again even where its provider gives it another id before any view has
     /// shown it. `origin`: how the meeting came to it. From here on its service is told
-    /// what of the title and the time becomes different.
+    /// what of the title and the time becomes different, and which dates of a series are.
     pub fn bind_to(
         &self,
         event: &cal_core::Event,
@@ -455,16 +494,14 @@ impl<'a> MeetingsRepo<'a> {
         )?;
         let conn = self.db.lock().expect("db mutex poisoned");
         conn.execute(
-            "UPDATE event_meetings SET origin = ?, said_title = ?, said_start = ?, said_end = ?
-              WHERE event_id = ?",
-            params![
-                origin.word(),
-                event.title,
-                starts_at,
-                event.end.to_rfc3339(),
-                bound.event_id
-            ],
+            "UPDATE event_meetings SET origin = ? WHERE event_id = ?",
+            params![origin.word(), bound.event_id],
         )?;
+        let of_event = (
+            "event_id = ? AND meeting_id = ?",
+            [&*bound.event_id, meeting_id],
+        );
+        write_said(&conn, of_event, &by_its_rule(meeting_id, event))?;
         Ok(EventMeeting {
             title: event.title.clone(),
             starts_at,
@@ -897,6 +934,7 @@ mod tests {
                 title: "Standup".into(),
                 start: Some(start),
                 end: Some(event.end),
+                ..Default::default()
             };
             assert_eq!(goes(here), Some(("webex".into(), meeting, tells)));
             assert_eq!(goes(here), None);

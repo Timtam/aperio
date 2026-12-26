@@ -144,6 +144,17 @@ impl<'a> EventWriteHost<'a> {
         Ok(())
     }
 
+    /// The series `id` on this device has an occurrence less, and so has its meeting.
+    async fn meeting_of_local(&self, id: &str) {
+        match self.local.get_event_by_id(id) {
+            Ok(Some(series)) => self.operations.meeting_moves(&series).await,
+            Ok(None) => {}
+            Err(err) => {
+                tracing::warn!(%err, "the meeting of a series still has all its dates");
+            }
+        }
+    }
+
     fn log_deleted(&self, id: &str) {
         self.event_log
             .append(SyncEvent::EventDeleted(IdPayload { id: id.to_string() }));
@@ -1233,7 +1244,8 @@ async fn copy_and_delete(
 /// Once the event is gone its meeting goes too, where `meeting` says so: whether its
 /// service tells the guests. That one also goes whose event never came to stand there. A
 /// deletion that is turned away leaves the event its meeting, and what becomes of the
-/// meeting is no failure of the event's.
+/// meeting is no failure of the event's. One occurrence leaves the meeting of its series
+/// without that date, whatever `meeting` says.
 pub(crate) async fn delete_event(
     host: &EventWriteHost<'_>,
     id: &str,
@@ -1268,6 +1280,9 @@ pub(crate) async fn delete_event(
     if let Some(calendar) = calendar_id.filter(|_| meeting.is_some()) {
         host.meeting_goes_along((calendar, &gone), meeting);
         host.operations.meeting_goes(calendar, &gone).await;
+    }
+    if let Some(calendar) = calendar_id {
+        host.operations.meeting_skips(calendar, &gone).await;
     }
     Ok(None)
 }
@@ -1437,6 +1452,7 @@ pub async fn skip_occurrence(
     }
     host.skip_locally(id, occurrence)?;
     host.notice.changed();
+    host.meeting_of_local(id).await;
     Ok(None)
 }
 

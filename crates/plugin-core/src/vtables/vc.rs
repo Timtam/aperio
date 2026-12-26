@@ -153,6 +153,7 @@ mod tests {
             id: "m1".into(),
             title: Some("Weekly".into()),
             window: None,
+            occurrences: Vec::new(),
             notify_attendees: false,
         };
         assert_eq!(

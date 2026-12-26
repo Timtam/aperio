@@ -2094,7 +2094,7 @@ fn occurrence_triggers(
 /// `Local`, which is the same clock read another way — the rule engine judges a
 /// rule's parts slightly differently on the two, so the named one is preferred
 /// and is what the tests pin.
-fn device_clock() -> RruleTz {
+pub(crate) fn device_clock() -> RruleTz {
     iana_time_zone::get_timezone()
         .ok()
         .and_then(|name| cal_core::zone_of(&name))
@@ -2144,7 +2144,7 @@ pub(crate) fn occurrence_at(series: &Event, slot: DateTime<Utc>) -> Option<Event
 ///     and near midnight a whole day. `cal_core::EventRecurrence::tzid`
 ///     documents exactly that, and this function used to ignore it.
 #[allow(clippy::too_many_arguments)]
-fn expand_occurrences(
+pub(crate) fn expand_occurrences(
     dt_start_utc: DateTime<Utc>,
     rrule_body: &str,
     exceptions: &[DateTime<Utc>],

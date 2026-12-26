@@ -27,6 +27,7 @@
 pub mod api;
 pub mod meetings;
 pub mod oauth;
+mod recurrence;
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
@@ -211,6 +212,7 @@ impl WebexAdapter {
                 title: String::new(),
                 start_time: None,
                 end_time: None,
+                repeat: None,
                 description: None,
                 use_personal_room: true,
                 attendees: Vec::new(),
@@ -385,6 +387,7 @@ mod tests {
             ),
             title: Some("Weekly".into()),
             window: None,
+            occurrences: Vec::new(),
             notify_attendees: false,
         })
         .await
