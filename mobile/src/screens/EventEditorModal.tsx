@@ -244,7 +244,10 @@ import { listColorLabels } from '../api/colorLabels';
 import { setEventColor } from '../api/containerColor';
 import {
   isProviderOverride,
-  type LinkedTexts,
+  linkedSince,
+  type LinkedSince,
+  meetingPlace,
+  NOT_LINKED,
   occurrenceWrite,
   openedWithLink,
   placeWithLink,
@@ -261,6 +264,7 @@ import {
   seriesZoneChanged,
   tailZoneMove,
   textWithLink,
+  typedForSeries,
   zoneMoveOf,
   carryZonesNamed,
   zoneOffer,
@@ -566,7 +570,7 @@ export default function EventEditorModal({
   const [colorLabels, setColorLabels] = useState<ColorLabel[]>([]);
   const [original, setOriginal] = useState<CalendarEvent | null>(null);
   /** Its texts since a meeting's link was put into it or taken out. */
-  const linkedRef = useRef<LinkedTexts | null>(null);
+  const linkedRef = useRef<LinkedSince>(NOT_LINKED);
 
   const [title, setTitle] = useState('');
   const [calId, setCalId] = useState(calendarId);
@@ -2349,6 +2353,12 @@ export default function EventEditorModal({
       showSaid(setError, t('dialogs.event.titleRequired'));
       return;
     }
+    const texts =
+      original && isOccurrence && editScope !== 'occurrence'
+        ? typedForSeries({ location, description }, original, linkedRef.current)
+        : { location, description };
+    const typedLocation = texts.location.trim() || null;
+    const typedDescription = texts.description.trim() || null;
     if (calId.trim().length === 0) {
       showSaid(setError, t('dialogs.event.calendarRequired'));
       return;
@@ -2674,8 +2684,8 @@ export default function EventEditorModal({
           start,
           end,
           all_day: allDay,
-          location: location.trim() || null,
-          description: description.trim() || null,
+          location: typedLocation,
+          description: typedDescription,
           // An override is one instance and owns no rule. Its zones are the
           // core's (`SavedZones`): the row's as read while untouched, the
           // series' on an expanded slot (`original` is the series then) and
@@ -2696,7 +2706,7 @@ export default function EventEditorModal({
         // series' own row. It can wait for its provider as a whole event does.
         // Mirrors the desktop EventDialog.
         const updated = await updateEvent(overrideRow, original.calendar_id, {
-          before: openedWithLink(original, linkedRef.current),
+          before: openedWithLink(original, linkedRef.current.shown),
           mayWait: true,
         });
         // The occurrence stays in its series: the series keeps its key.
@@ -2752,8 +2762,8 @@ export default function EventEditorModal({
           event: {
             calendar_id: calId,
             title: trimmedTitle,
-            description: description.trim() || null,
-            location: location.trim() || null,
+            description: typedDescription,
+            location: typedLocation,
             start,
             end,
             all_day: allDay,
@@ -3047,7 +3057,7 @@ export default function EventEditorModal({
               splitSeries({
                 // What the old part stays, and what it is made from: with the
                 // link of a meeting made here.
-                opened: openedWithLink(original, linkedRef.current),
+                opened: openedWithLink(original, linkedRef.current.series),
                 head_rule: headRule,
                 // The guests of the old part hear that it ends early as its way
                 // tells them, or they keep the old occurrences AND get the new
@@ -3064,8 +3074,8 @@ export default function EventEditorModal({
                 tail: {
                   calendar_id: calId,
                   title: trimmedTitle,
-                  description: description.trim() || null,
-                  location: location.trim() || null,
+                  description: typedDescription,
+                  location: typedLocation,
                   start,
                   end,
                   all_day: allDay,
@@ -3392,8 +3402,8 @@ export default function EventEditorModal({
           all_day: allDay,
           start: times.start,
           end: times.end,
-          location: location.trim() || null,
-          description: description.trim() || null,
+          location: typedLocation,
+          description: typedDescription,
           ...colourSent(base, colorToSend),
           reminders: remindersForWire,
           ...seriesWrite,
@@ -3450,7 +3460,7 @@ export default function EventEditorModal({
               original.calendar_id,
               {
                 changed: moved?.changed,
-                before: openedWithLink(original, linkedRef.current),
+                before: openedWithLink(original, linkedRef.current.series),
                 mayWait,
               },
             ),
@@ -3550,8 +3560,8 @@ export default function EventEditorModal({
         const request = {
           calendar_id: calId,
           title: trimmedTitle,
-          description: description.trim() || null,
-          location: location.trim() || null,
+          description: typedDescription,
+          location: typedLocation,
           start,
           end,
           all_day: allDay,
@@ -4583,13 +4593,20 @@ export default function EventEditorModal({
           Remove here. */}
       {!fieldsLocked && (
         <MeetingControls
-          event={original}
-          onEventChanged={(saved) => {
-            const before = linkedRef.current ?? original;
-            linkedRef.current = saved;
-            setLocation((typed) => placeWithLink(typed, before?.location ?? null, saved.location));
+          place={meetingPlace({
+            row: original,
+            occurrence,
+            calendar: calendars.find((c) => c.id === original?.calendar_id),
+            scope: isOccurrence ? editScope : 'series',
+          })}
+          onEventChanged={(saved, ofSeries) => {
+            if (!original) return;
+            const before = linkedRef.current.shown ?? original;
+            linkedRef.current = linkedSince(linkedRef.current, saved, original, ofSeries);
+            const now = linkedRef.current.shown ?? original;
+            setLocation((typed) => placeWithLink(typed, before.location, now.location));
             descriptionCaret.change((typed) =>
-              textWithLink(typed, before?.description ?? null, saved.description),
+              textWithLink(typed, before.description, now.description),
             );
           }}
         />

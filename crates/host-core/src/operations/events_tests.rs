@@ -840,7 +840,7 @@ async fn nothing_overtakes_what_waits() {
                 gone.await.map(drop)
             }
             _ => {
-                let gone = skip_occurrence(&host, "Standup", slot, CAL, false, false);
+                let gone = skip_occurrence(&host, "Standup", slot, CAL, false, false, None);
                 gone.await.map(drop)
             }
         };
@@ -890,7 +890,7 @@ async fn an_occurrence_goes_with_its_deleted_series() {
         f.diary.asked();
         let host = f.host();
         let gone = if skips {
-            skip_occurrence(&host, "Standup", at("17T08:00"), CAL, false, false).await
+            skip_occurrence(&host, "Standup", at("17T08:00"), CAL, false, false, None).await
         } else {
             let id = moved_occurrence().id;
             delete_event(&host, &id, Some(CAL), false, false, None).await
@@ -926,7 +926,7 @@ async fn an_occurrence_goes_out_after_its_series() {
     f.diary.asked();
     let slot = at("11T10:00");
     let host = f.host();
-    let skipped = skip_occurrence(&host, "Standup", slot, CAL, false, false).await;
+    let skipped = skip_occurrence(&host, "Standup", slot, CAL, false, false, None).await;
     assert_eq!(skipped.unwrap(), None);
     let asked = ["read Standup", "save Standup", "skip Standup on 2026-08-11"];
     assert_eq!(f.diary.asked(), asked);
@@ -937,7 +937,7 @@ async fn an_occurrence_goes_out_after_its_series() {
     f.diary.elsewhere("Standup", from("05T10:00"));
     f.diary.asked();
     let (host, slot) = (f.host(), at("10T08:00"));
-    let failed = skip_occurrence(&host, "Standup", slot, CAL, false, false).await;
+    let failed = skip_occurrence(&host, "Standup", slot, CAL, false, false, None).await;
     assert!(matches!(failed, Err(Error::Conflict(_))), "{failed:?}");
     assert_eq!(f.diary.asked(), ["read Standup", "save Daily"]);
 
@@ -948,7 +948,7 @@ async fn an_occurrence_goes_out_after_its_series() {
     let deleted = weekly(&["10T08:00"]);
     f.diary.elsewhere("Standup", |row| row.recurrence = deleted);
     let (host, slot) = (f.host(), at("17T08:00"));
-    let skipped = skip_occurrence(&host, "Standup", slot, CAL, false, false).await;
+    let skipped = skip_occurrence(&host, "Standup", slot, CAL, false, false, None).await;
     skipped.unwrap();
     let row = f.diary.row("Standup").unwrap();
     assert_eq!(row.recurrence, weekly(&["10T08:00", "17T08:00"]));

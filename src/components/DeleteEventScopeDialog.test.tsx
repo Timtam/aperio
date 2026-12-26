@@ -32,9 +32,11 @@ const CALENDARS: Calendar[] = [
 const STORE = { calendars: CALENDARS };
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
 const { meetingToo } = vi.hoisted(() => ({
-  meetingToo: vi.fn((_event: unknown): Promise<unknown> => Promise.resolve(null)),
+  meetingToo: vi.fn((_event: unknown, _reach: unknown): Promise<unknown> => Promise.resolve(null)),
 }));
 vi.mock('../state/meetingToo', () => ({ meetingToo }));
+
+const WEBEX = { service: 'Webex', preselected: false, tellsGuests: false, more: 0 };
 
 const occurrence = (calendarId: string, organizedElsewhere: boolean) =>
   ({
@@ -91,7 +93,7 @@ describe('DeleteEventScopeDialog', () => {
   });
 
   it('asks whether the meeting goes with the whole series, preset where Aperio made it (S5)', async () => {
-    meetingToo.mockResolvedValue({ service: 'Webex', preselected: true, tellsGuests: false });
+    meetingToo.mockResolvedValue({ ...WEBEX, preselected: true, goesWith: 'series' });
     const on = await open({ ...occurrence('cal-exchange', false), attendees: [] } as CalendarEvent);
     const too = screen.getByRole('checkbox', {
       name: 'Webex-Meeting auch löschen, wenn die ganze Serie gelöscht wird',
@@ -107,11 +109,30 @@ describe('DeleteEventScopeDialog', () => {
     press(/diesen und alle folgenden/i);
     expect(on.onThisAndFuture).toHaveBeenLastCalledWith(false, false);
     press(/nur diese/i);
-    expect(on.onOccurrence).toHaveBeenLastCalledWith(false);
+    expect(on.onOccurrence).toHaveBeenLastCalledWith(false, false);
+  });
+
+  it("asks of one date's own meeting too, and takes it along with that date", async () => {
+    meetingToo.mockResolvedValue({
+      ...WEBEX,
+      preselected: true,
+      more: 2,
+      goesWith: 'date_or_series',
+    });
+    const row = { ...occurrence('cal-exchange', false), attendees: [] } as CalendarEvent;
+    const on = await open(row);
+    expect(meetingToo).toHaveBeenLastCalledWith(row, 'asked');
+    expect(
+      screen.getByRole('checkbox', {
+        name: 'Webex-Meeting auch löschen, wenn nur dieser Termin oder die ganze Serie gelöscht wird',
+      }),
+    ).toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: /nur diese/i }));
+    expect(on.onOccurrence).toHaveBeenLastCalledWith(false, true);
   });
 
   it('asks whether to notify first, and then about the meeting', async () => {
-    meetingToo.mockResolvedValue({ service: 'Webex', preselected: false, tellsGuests: false });
+    meetingToo.mockResolvedValue({ ...WEBEX, goesWith: 'series' });
     await open(occurrence('cal-exchange', false));
     expect(screen.getAllByRole('radio')[0]).toHaveFocus();
     expect(screen.getByRole('checkbox')).not.toBeChecked();

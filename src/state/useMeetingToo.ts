@@ -1,20 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { meetingTooChoice, type MeetingQuestion } from '@aperio/shared';
+import { meetingTooChoice, type MeetingQuestion, type MeetingReach } from '@aperio/shared';
 
 import type { CalendarEvent } from '../api/types';
 import type { Choice } from '../components/ChoiceField';
 import { meetingToo } from './meetingToo';
 
 /**
- * Whether the meeting of `event` goes too as it is deleted. `asked` once that is known:
+ * Whether the meeting of `event` goes too as `reach` of it is deleted. `asked` once that is known:
  * a delete question opens only then, so that nothing appears in it later. `choice` is
  * its checkbox, where there is a meeting; `also` is what it says.
  */
 export function useMeetingToo(
   event: CalendarEvent | null,
-  { series = false }: { series?: boolean } = {},
+  reach: MeetingReach = 'series',
 ): { asked: boolean; also: boolean; choice?: Choice } {
   const { t } = useTranslation();
   const [state, setState] = useState<{
@@ -30,14 +30,14 @@ export function useMeetingToo(
     const event = eventRef.current;
     if (key == null || event == null) return;
     let open = true;
-    void meetingToo(event).then((meeting) => {
+    void meetingToo(event, reach).then((meeting) => {
       if (open) setState({ key, meeting, also: meeting?.preselected ?? false });
     });
     return () => {
       open = false;
       setState(null);
     };
-  }, [key]);
+  }, [key, reach]);
 
   const read = key != null && state?.key === key ? state : null;
   if (!read?.meeting) return { asked: read != null, also: false };
@@ -45,7 +45,7 @@ export function useMeetingToo(
     asked: true,
     also: read.also,
     choice: {
-      ...meetingTooChoice(read.meeting, { series }, t),
+      ...meetingTooChoice(read.meeting, t),
       checked: read.also,
       onChange: (also) => setState({ ...read, also }),
     },

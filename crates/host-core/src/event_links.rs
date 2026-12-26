@@ -201,7 +201,9 @@ impl<'a> EventLinks<'a> {
         if let Err(err) = OverridesRepo::new(&shared).event_color_moved(from, to) {
             tracing::warn!(?err, "an event's colour on this device is lost");
         }
-        if let Err(err) = MeetingsRepo::new(&shared).moved(from, to) {
+        let meetings = MeetingsRepo::new(&shared);
+        let kept = meetings.moved(from, to);
+        if let Err(err) = kept.and_then(|()| meetings.dates_moved(from, to)) {
             tracing::warn!(?err, "an event's meeting is not known by it any more");
         }
         let next = self.db.with_immediate_tx(|tx| moved(tx, from, to));

@@ -247,19 +247,20 @@ export const deleteEvent = async (
  *  it (the "delete / edit this occurrence only" flow). `calendarId` routes (a
  *  calendar no account claims is local). A local change syncs (EventUpdated).
  *  With `mayWait` the occurrence comes back where its deletion waits, as an event
- *  does from `deleteEvent`. */
+ *  does from `deleteEvent`; `withMeeting` deletes a meeting of its own with it. */
 export const addEventExdate = async (
   id: string,
   occurrence: string,
   calendarId: string,
   sendCancellations = false,
-  { mayWait = false }: { mayWait?: boolean } = {},
+  { mayWait = false, withMeeting = false }: { mayWait?: boolean; withMeeting?: boolean } = {},
 ): Promise<CalendarEvent | null> => {
   const shown = await CalFfi.addEventExdateJson(
     id,
     occurrence,
     calendarId,
     sendCancellations,
+    withMeeting,
     mayWait,
   );
   scheduleBackgroundPush();

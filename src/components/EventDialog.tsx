@@ -266,7 +266,10 @@ import {
   formInstants,
   isProviderOverride,
   isSeriesOccurrence,
-  type LinkedTexts,
+  linkedSince,
+  type LinkedSince,
+  meetingPlace,
+  NOT_LINKED,
   movedTailRule,
   notedRuleStart,
   occurrenceIsoOf,
@@ -291,6 +294,7 @@ import {
   tailSeriesFor,
   TailShiftRefusedError,
   textWithLink,
+  typedForSeries,
   wireInstant,
   splitSaid,
   type MeetingQuestion,
@@ -1517,9 +1521,9 @@ export function EventDialog({
     };
   }, [isOpen, event, isOccurrence, fieldsLocked, readOpenedSeries]);
   /** The opened event's texts since a meeting's link was put into it or taken out. */
-  const linkedRef = useRef<LinkedTexts | null>(null);
+  const linkedRef = useRef<LinkedSince>(NOT_LINKED);
   useEffect(() => {
-    linkedRef.current = null;
+    linkedRef.current = NOT_LINKED;
   }, [isOpen, event]);
   /** Whether a save already waits for the series' load. */
   const saveAfterLoadRef = useRef(false);
@@ -3094,6 +3098,12 @@ export function EventDialog({
         setError(t('dialogs.event.titleRequired'));
         return;
       }
+      const texts =
+        event && isOccurrence && editScope !== 'occurrence'
+          ? typedForSeries(form, event, linkedRef.current)
+          : form;
+      const typedLocation = texts.location.trim() || null;
+      const typedDescription = texts.description.trim() || null;
       if (!form.calendarId) {
         setError(t('dialogs.event.calendarRequired'));
         return;
@@ -3403,8 +3413,8 @@ export function EventDialog({
               start,
               end,
               all_day: form.allDay,
-              location: form.location.trim() || null,
-              description: form.description.trim() || null,
+              location: typedLocation,
+              description: typedDescription,
               // An override is one instance and owns no rule. Its zones are
               // the core's (`SavedZones`): the row's as read while untouched,
               // the series' on an expanded occurrence and its own on an
@@ -3424,7 +3434,7 @@ export function EventDialog({
             // where an override's belong.
             // It can wait for its provider as a whole event does.
             const landed = await apiUpdateEvent(overrideRow, event.calendar_id, {
-              before: openedWithLink(openedCopy(event), linkedRef.current),
+              before: openedWithLink(openedCopy(event), linkedRef.current.shown),
               mayWait: true,
             });
             // The occurrence stays in its series: the series keeps its key.
@@ -3465,8 +3475,8 @@ export function EventDialog({
               event: {
                 calendar_id: form.calendarId,
                 title: trimmedTitle,
-                description: form.description.trim() || null,
-                location: form.location.trim() || null,
+                description: typedDescription,
+                location: typedLocation,
                 start,
                 end,
                 all_day: form.allDay,
@@ -3631,9 +3641,8 @@ export function EventDialog({
             }
           };
 
-          // The link of a meeting made here, or taken out, is in the opened event: for an
-          // occurrence without a row of its own that is its series.
-          const seriesLink = isProviderOverride(event) ? null : linkedRef.current;
+          // The link of a meeting made here for the series, or taken out of it.
+          const seriesLink = linkedRef.current.series;
 
           // No `event.recurrence` precondition: this branch reads the rule
           // off the MASTER it loads below, and an override — which is exactly
@@ -3812,8 +3821,8 @@ export function EventDialog({
                     tail: {
                       calendar_id: form.calendarId,
                       title: trimmedTitle,
-                      description: form.description.trim() || null,
-                      location: form.location.trim() || null,
+                      description: typedDescription,
+                      location: typedLocation,
                       start,
                       end,
                       all_day: form.allDay,
@@ -4040,8 +4049,8 @@ export function EventDialog({
               : seriesWrite.recurrence;
           const typed: EventContent = {
             title: trimmedTitle,
-            location: form.location.trim() || null,
-            description: form.description.trim() || null,
+            location: typedLocation,
+            description: typedDescription,
             reminders: remindersForWire,
             attendees: form.attendees,
           };
@@ -4359,8 +4368,8 @@ export function EventDialog({
           const request = {
             calendar_id: form.calendarId,
             title: trimmedTitle,
-            description: form.description.trim() || null,
-            location: form.location.trim() || null,
+            description: typedDescription,
+            location: typedLocation,
             start,
             end,
             all_day: form.allDay,
@@ -4595,7 +4604,7 @@ export function EventDialog({
   // is true (organizer chose "cancel + notify") the provider emails attendees a
   // cancellation for just this occurrence; otherwise it's a silent local skip.
   const performOccurrenceDelete = useCallback(
-    async (sendCancellations: boolean) => {
+    async (sendCancellations: boolean, withMeeting = false) => {
       if (!event) return;
       const occIso = occurrenceIsoOf(event);
       if (!occIso) return;
@@ -4608,7 +4617,7 @@ export function EventDialog({
           event.calendar_id,
           sendCancellations,
           event,
-          { mayWait: true },
+          { mayWait: true, withMeeting },
         );
         const said = sendCancellations
           ? t('dialogs.event.occurrenceCancelled', { title: event.title })
@@ -4706,36 +4715,26 @@ export function EventDialog({
       setDeclineOpen(true);
       return;
     }
-    // Removing a single occurrence of a recurring event. One with a row of its own
-    // names no rule, and is one all the same.
-    if (isOccurrence && editScope === 'occurrence') {
-      // Organizer with attendees → offer "cancel this occurrence + notify" vs
-      // silent local skip; otherwise a plain EXDATE (no attendee notification).
-      if (asksBeforeCancelling) {
-        setGoesAlong(null);
-        setCancelChoiceScope('occurrence');
-        setCancelChoiceOpen(true);
-        return;
-      }
-      await performOccurrenceDelete(false);
-      return;
-    }
-    // Removing this occurrence and all following ones (truncate the series), or the
-    // whole event/series. An organizer with attendees is asked whether to notify, and
-    // where a meeting could go too, that is asked as well.
-    const following = isOccurrence && editScope === 'this_and_future';
-    const from = following ? occurrenceIsoOf(event) : null;
-    if (following && !from) return;
+    // Removing one occurrence of a recurring event, this one and all following ones
+    // (truncate the series), or the whole event/series. An organizer with attendees is
+    // asked whether to notify, and where a meeting could go too, that is asked as well.
+    // An occurrence with a row of its own names no rule, and is one all the same.
+    const scope = isOccurrence ? editScope : 'series';
+    const from = scope === 'this_and_future' ? occurrenceIsoOf(event) : null;
+    if (scope === 'this_and_future' && !from) return;
     setSubmitting(true);
-    const meeting = await (from ? meetingOfFollowing(event, from) : meetingToo(event));
+    const meeting = await (from
+      ? meetingOfFollowing(event, from)
+      : meetingToo(event, scope === 'occurrence' ? 'occurrence' : 'series'));
     setSubmitting(false);
     if (asksBeforeCancelling || meeting) {
       setGoesAlong(meeting && { meeting, also: meeting.preselected });
-      setCancelChoiceScope(from ? 'this_and_future' : 'series');
+      setCancelChoiceScope(scope);
       setCancelChoiceOpen(true);
       return;
     }
-    await (from ? performThisAndFutureDelete(false) : performDelete(false));
+    if (scope === 'occurrence') await performOccurrenceDelete(false);
+    else await (from ? performThisAndFutureDelete(false) : performDelete(false));
   }, [
     event,
     submitting,
@@ -4753,7 +4752,7 @@ export function EventDialog({
   const deletesPlainly = cancellationIsSilent || !asksBeforeCancelling;
   const deleteAsAsked = (send: boolean) => {
     const withMeeting = goesAlong?.also ?? false;
-    if (cancelChoiceScope === 'occurrence') void performOccurrenceDelete(send);
+    if (cancelChoiceScope === 'occurrence') void performOccurrenceDelete(send, withMeeting);
     else if (cancelChoiceScope === 'this_and_future') {
       void performThisAndFutureDelete(send, withMeeting);
     } else void performDelete(send, withMeeting);
@@ -5259,19 +5258,21 @@ export function EventDialog({
             account does not organize. */}
         {!fieldsLocked && (
           <MeetingControls
-            event={event ? openedCopy(event) : null}
-            onEventChanged={(saved) => {
-              const before = linkedRef.current ?? event;
-              linkedRef.current = saved;
+            place={meetingPlace({
+              row: event ?? null,
+              calendar: calendars.find((c) => c.id === event?.calendar_id),
+              scope: isOccurrence ? editScope : 'series',
+            })}
+            onEventChanged={(saved, ofSeries) => {
+              if (!event) return;
+              const before = linkedRef.current.shown ?? event;
+              linkedRef.current = linkedSince(linkedRef.current, saved, event, ofSeries);
+              const now = linkedRef.current.shown ?? event;
               keepingCaret(() =>
                 setForm((form) => ({
                   ...form,
-                  location: placeWithLink(form.location, before?.location ?? null, saved.location),
-                  description: textWithLink(
-                    form.description,
-                    before?.description ?? null,
-                    saved.description,
-                  ),
+                  location: placeWithLink(form.location, before.location, now.location),
+                  description: textWithLink(form.description, before.description, now.description),
                 })),
               );
             }}
@@ -5936,7 +5937,7 @@ export function EventDialog({
         choice={
           goesAlong
             ? {
-                ...meetingTooChoice(goesAlong.meeting, {}, t),
+                ...meetingTooChoice(goesAlong.meeting, t),
                 checked: goesAlong.also,
                 onChange: (also) => setGoesAlong({ ...goesAlong, also }),
               }

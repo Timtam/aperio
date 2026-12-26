@@ -46,6 +46,14 @@ const LATER = {
   end: '2026-12-28T10:00:00.000Z',
 } as unknown as CalendarEvent;
 
+/** That occurrence once it has a row of its own. */
+const ONE_DATE = {
+  id: `${SERIES.id}::rid::2026-12-28T09:00:00Z`,
+  start: slot,
+  end: '2026-12-28T10:00:00.000Z',
+  recurrence: null,
+};
+
 const { invokeMock, stored } = vi.hoisted(() => {
   const stored: { event: object; linked: object; held: null | Promise<void> } = {
     event: {},
@@ -59,7 +67,7 @@ const { invokeMock, stored } = vi.hoisted(() => {
       ]);
     }
     if (command === 'inspect_event_meeting') {
-      return Promise.resolve({ binding: null, meeting: null, account_id: null });
+      return Promise.resolve({ binding: null, of_series: false, meeting: null, account_id: null });
     }
     if (command === 'attach_meeting') {
       const event = { ...stored.event, ...stored.linked };
@@ -86,10 +94,13 @@ vi.mock('@tauri-apps/api/event', () => ({
 }));
 
 const STORE = {
-  calendars: [{ id: 'local', name: 'Privat', read_only: false, account_id: 'local' }] as unknown as
-    Calendar[],
+  calendars: [
+    { id: 'local', name: 'Privat', read_only: false, account_id: 'local' },
+    // Keeps a changed occurrence as a row of its own.
+    { id: 'cloud', name: 'Arbeit', account_id: 'cloud', stores_occurrence_exceptions: true },
+  ] as unknown as Calendar[],
   colorLabels: [],
-  selectedCalendarIds: new Set(['local']),
+  selectedCalendarIds: new Set(['local', 'cloud']),
 };
 const VIEW_STATE = { showHiddenCalendarTargets: false, anchor: new Date() };
 const DIALOG_STATE = { openEventGroupCarry: () => {} };
@@ -120,9 +131,10 @@ afterEach(() => {
 async function withMeeting(
   event: CalendarEvent,
   row: CalendarEvent,
-  scope?: 'series' | 'this_and_future',
+  scope?: 'series' | 'this_and_future' | 'occurrence',
 ) {
-  Object.assign(stored, { event: row, linked: TEXTS });
+  const linked = scope === 'occurrence' ? { ...TEXTS, ...ONE_DATE } : TEXTS;
+  Object.assign(stored, { event: row, linked });
   render(<EventDialog isOpen onClose={() => {}} event={event} initialScope={scope} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Meeting erzeugen' }));
   const place = screen.getByLabelText<HTMLInputElement>('Ort');
@@ -175,6 +187,16 @@ it('puts the link of an occurrence into its series, and takes it out of there', 
   const { event, before } = await saved();
   expect(event).toMatchObject({ id: SERIES.id, location: null, description: TEXTS.description });
   expect(before).toMatchObject({ id: SERIES.id, ...TEXTS });
+});
+
+it('puts the link of one date into that date alone', async () => {
+  const cloud = { calendar_id: 'cloud' };
+  await withMeeting({ ...LATER, ...cloud }, { ...SERIES, ...cloud }, 'occurrence');
+  const request = { event_id: ONE_DATE.id, calendar_id: 'cloud' };
+  expect(calls('attach_meeting')[0][1]).toMatchObject({ request });
+  const { event, before } = await saved();
+  expect(event).toMatchObject({ id: ONE_DATE.id, ...TEXTS });
+  expect(before).toMatchObject(TEXTS);
 });
 
 it('leaves the link in the old part of a series that is split', async () => {

@@ -319,9 +319,10 @@ pub async fn get_event_by_id(
     Ok(read_host(&app).event(&id, calendar_id.as_deref())?)
 }
 
-/// "Delete only this occurrence" (`host_core::event_save::skip_occurrence`, the
-/// phone's `add_event_exdate_json`). Only the organizer's cancel-this-occurrence
-/// choice passes `send_cancellations`.
+/// "Delete only this occurrence" (`host_core::event_meetings::EventMeetings::skip_occurrence`,
+/// the phone's `add_event_exdate_json`). Only the organizer's cancel-this-occurrence
+/// choice passes `send_cancellations`; `with_meeting` and what comes back as for
+/// [`delete_event`].
 #[tauri::command]
 pub async fn add_event_exdate(
     app: AppHandle,
@@ -329,12 +330,14 @@ pub async fn add_event_exdate(
     occurrence: DateTime<Utc>,
     calendar_id: String,
     send_cancellations: Option<bool>,
+    with_meeting: Option<bool>,
     may_wait: Option<bool>,
 ) -> CommandResult<Option<Event>> {
-    let (host, tell) = (event_writes(&app), send_cancellations.unwrap_or(false));
-    let waits = may_wait.unwrap_or(false);
-    let skipped = event_save::skip_occurrence(&host, &id, occurrence, &calendar_id, tell, waits);
-    Ok(skipped.await?)
+    let [tell, with_meeting, may_wait] =
+        [send_cancellations, with_meeting, may_wait].map(|asked| asked.unwrap_or(false));
+    let (calendar, meetings) = (calendar_id.as_str(), meetings(&app));
+    let shown = meetings.skip_occurrence(&id, occurrence, calendar, tell, with_meeting, may_wait);
+    Ok(shown.await?)
 }
 
 /// One occurrence of a series becomes an event of its own

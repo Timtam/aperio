@@ -6,6 +6,8 @@ use cal_core::{ErrorClass, EventRecurrence, WriteRefusal};
 use super::*;
 use crate::event_save::detach::{detach_occurrence, Detach};
 
+#[path = "meeting_date_tests.rs"]
+mod dates;
 #[path = "meeting_split_tests.rs"]
 mod split;
 
@@ -47,20 +49,24 @@ impl Office {
     /// Delete one date of the series as you do in the app.
     async fn skips(&self, day: u32) -> Vec<String> {
         let host = host(&self.store);
-        let skipped = skip_occurrence(&host, "ev-1", date(day), "cal-a", false, true).await;
+        let skipped = skip_occurrence(&host, "ev-1", date(day), "cal-a", false, true, None).await;
         skipped.unwrap();
         self.rooms.asked()
     }
 
     /// The date of 10 August becomes an event of its own.
     async fn detaches(&self, calendar: &str, series: &str) {
+        self.detaches_as(new_event("Mine"), calendar, series).await;
+    }
+
+    async fn detaches_as(&self, event: NewEvent, calendar: &str, series: &str) {
         let detach = Detach {
             calendar_id: calendar.into(),
             series: series.into(),
             occurrence: date(10),
             event: EventCreate {
                 calendar_id: "cal-b".into(),
-                event: new_event("Mine"),
+                event,
                 use_calendar_defaults: false,
                 may_wait: true,
                 asked: Asked::default(),
@@ -208,7 +214,7 @@ async fn the_meeting_of_a_series_on_this_device_leaves_dates_out() {
         .unwrap();
     office.bind_as(&series, Origin::Made);
     let host = host(&office.store);
-    let skipped = skip_occurrence(&host, &made.id, date(17), &home, false, true).await;
+    let skipped = skip_occurrence(&host, &made.id, date(17), &home, false, true, None).await;
     skipped.unwrap();
     assert_eq!(office.rooms.asked(), ["change m-9, not on 08-17"]);
     office.detaches(&home, &made.id).await;

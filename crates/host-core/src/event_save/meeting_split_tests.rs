@@ -9,11 +9,11 @@ use crate::event_save::split::{split_series, SeriesSplit, SeriesSplitOutcome};
 use crate::meeting_successors::{falls_out, next_of_each, passes_on};
 
 /// What [`mondays`] repeats by once it is split ahead of 17 August.
-const TWICE: &str = "FREQ=WEEKLY;UNTIL=20990816T235959Z";
+pub(super) const TWICE: &str = "FREQ=WEEKLY;UNTIL=20990816T235959Z";
 const ENDED: &str = "FREQ=WEEKLY;INTERVAL=1;BYDAY=MO;UNTIL=20990816T235959Z";
 
 /// The new part of `series`, from `start` on and for two hours each time.
-fn goes_on(series: &Event, start: DateTime<Utc>) -> NewEvent {
+pub(super) fn goes_on(series: &Event, start: DateTime<Utc>) -> NewEvent {
     NewEvent {
         start,
         end: start + Duration::hours(2),
@@ -360,18 +360,19 @@ async fn what_was_settled_meanwhile_is_not_settled_again() {
     assert_eq!(office.bound(), [tail.id.as_str()]);
 }
 
-/// The old part is deleted with its meeting, which is nobody's then.
+/// The new part waits for the meeting, so it stays, whatever was asked for before the series
+/// was split.
 #[tokio::test]
-async fn a_meeting_that_goes_with_the_old_part_does_not_go_over() {
+async fn a_meeting_the_new_part_waits_for_does_not_go_with_the_old_one() {
     let office = Office::new(Provider::default(), Rooms::default());
     let series = at_home(&office, mondays()).await;
-    let (head, _) = office.splits(&series, TWICE, date(17)).await;
+    let (head, tail) = office.splits(&series, TWICE, date(17)).await;
     let calendar = Some(head.calendar_id.as_str());
     let meetings = office.meetings();
     let gone = meetings.delete_event(&head.id, calendar, false, true, true);
     gone.await.unwrap();
-    assert_eq!(office.rooms.asked(), ["drop m-9"]);
-    assert!(office.bound().is_empty());
+    assert!(office.rooms.asked().is_empty());
+    assert_eq!(office.bound(), [tail.id.as_str()]);
 }
 
 /// The calendar of the new part gave it another id since the series was split, as Exchange

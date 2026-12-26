@@ -91,10 +91,13 @@ Antwort kennst. In beiden Fällen
   vollständigen Einwahlblock an die Beschreibung,
 - und merkt sich, dass dieses Meeting zu diesem Termin gehört.
 
-Öffnest du einen Termin einer Serie, gehört das Meeting zur ganzen Serie: Es
-wiederholt sich bei Webex [wie dein Termin](#eine-serie-bei-webex), und der Link
-steht danach in allen ihren Terminen, außer in denen, die du schon einzeln
-geändert hast. Für einen solchen Termin legst du ein eigenes Meeting an.
+Gehört der Termin zu einer Serie, zählt, was du beim Öffnen gewählt hast. Bei
+**Nur diesen Termin** bekommt nur dieser eine Termin das Meeting, siehe
+[Ein Meeting nur für einen Termin](#ein-meeting-nur-für-einen-termin). Sonst
+gehört das Meeting zur ganzen Serie: Es wiederholt sich bei Webex
+[wie dein Termin](#eine-serie-bei-webex), und der Link steht danach in allen
+ihren Terminen, außer in denen, die du schon einzeln geändert hast. Neben den
+Knöpfen steht, was von beidem gilt.
 
 Ist ein neuer Termin noch nicht bei seinem Anbieter angekommen, zum Beispiel
 weil du ohne Verbindung bist, steht statt der Knöpfe ein Hinweis. Sobald er
@@ -140,8 +143,10 @@ Kalender-App er benutzt.
 **Meeting entfernen** erscheint, sobald ein Termin eines hat. Es fragt zuerst
 („Meeting entfernen?“), löscht dann das Meeting bei Webex und nimmt den Link
 wieder aus dem Termin. Steht der Termin als Gruppe in mehreren Kalendern, geht
-der Link aus allen. Gibt es das Meeting bei Webex schon nicht mehr, nimmt Aperio
-nur noch den Link heraus.
+der Link aus allen. Hat Aperio das Meeting angelegt, geht er auch aus deinen
+anderen Terminen, die ihn tragen und noch nicht vorbei sind, etwa aus dem
+zweiten Teil einer geteilten Serie. Gibt es das Meeting bei Webex schon nicht
+mehr, nimmt Aperio nur noch den Link heraus.
 
 Lässt sich der Termin mit dem neuen Link nicht speichern, löscht Aperio das
 Meeting gleich wieder. Gelingt auch das nicht, sagt Aperio, dass die Änderung
@@ -171,6 +176,10 @@ weil dein Kalender das nicht kann, steht das dabei.
 - Bei einer Serie geht es um die ganze Serie. Löschst du nur einen Termin
   daraus, bleibt das Meeting, denn die anderen brauchen es. Bei **Diesen und
   alle folgenden** geht es nur mit, wenn von der Serie nichts übrig bleibt.
+- Hat ein einzelner Termin der Serie
+  [ein eigenes Meeting](#ein-meeting-nur-für-einen-termin), geht es auf Wunsch
+  mit diesem Termin und mit der ganzen Serie. Bei **Diesen und alle folgenden**
+  bleibt es bei Webex stehen.
 - Steht der Link auch in einem anderen Termin, etwa in einer Kopie in einem
   anderen Kalender, fragt Aperio nicht, und das Meeting bleibt. Du kannst es mit
   jenem Termin löschen. Hast du eine Serie geteilt, fragt Aperio erst beim neuen
@@ -213,6 +222,23 @@ an. Alle ihre Termine haben denselben Beitrittslink.
 Ältere Aperio-Versionen haben für eine Serie nur ein einzelnes Meeting angelegt,
 zur Zeit ihres ersten Termins. Ein solches Meeting wird zur Serie, sobald du den
 Termin das nächste Mal speicherst.
+
+### Ein Meeting nur für einen Termin
+
+Öffnest du aus einer Serie **Nur diesen Termin**, bekommt nur er das Meeting,
+und nur in ihm steht der Link. Die übrigen Termine bleiben, wie sie sind.
+
+- Hat die ganze Serie schon ein Meeting, hat dieser Termin es auch. Soll er ein
+  eigenes bekommen, nimm den Link aus Ort und Beschreibung dieses Termins,
+  speichere ihn und öffne ihn noch einmal. Danach bietet Aperio **Meeting
+  erzeugen** an. Im Meeting der Serie fällt dieser Termin dann aus.
+- Entfernst du das eigene Meeting wieder, steht der Termin im Meeting der Serie
+  wieder mit drin. Den Link trägst du bei Bedarf selbst ein.
+- Entfernst du aus einem einzelnen Termin das Meeting der Serie, fragt Aperio
+  vorher nach, denn es geht dann für die ganze Serie.
+- In Kalendern auf diesem Gerät und in denen von Exchange und Microsoft 365 wird
+  ein einzelner Termin beim Speichern ein eigener Termin. Speichere ihn zuerst,
+  dann kannst du ihn öffnen und ein Meeting für ihn erzeugen.
 
 ## Meetings ohne Kalendereintrag
 

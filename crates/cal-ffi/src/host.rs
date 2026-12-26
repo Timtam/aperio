@@ -2883,15 +2883,16 @@ impl Host {
     /// expansion engine skips it — the "delete / edit THIS occurrence only" flow
     /// (the master row's start/title/… are untouched). `occurrence` is the
     /// occurrence's RFC-3339 instant; `calendar_id` routes (a calendar no
-    /// account claims is local). `may_wait` and what comes back as for
-    /// [`Self::delete_event_json`]. The desktop's `add_event_exdate`; both go
-    /// through `host_core::event_save::skip_occurrence`.
+    /// account claims is local). `with_meeting`, `may_wait` and what comes back as
+    /// for [`Self::delete_event_json`]. The desktop's `add_event_exdate`; both go
+    /// through `host_core::event_meetings::EventMeetings::skip_occurrence`.
     pub fn add_event_exdate_json(
         &self,
         id: String,
         occurrence: String,
         calendar_id: String,
         send_cancellations: bool,
+        with_meeting: bool,
         may_wait: bool,
     ) -> Result<Option<String>, StoreError> {
         let occ = chrono::DateTime::parse_from_rfc3339(occurrence.trim())
@@ -2900,12 +2901,12 @@ impl Host {
                 detail: format!("not an RFC-3339 instant: {e}"),
             })?
             .with_timezone(&chrono::Utc);
-        let skipped = self.runtime.block_on(event_save::skip_occurrence(
-            &self.event_writes(),
+        let skipped = self.runtime.block_on(self.meetings().skip_occurrence(
             &id,
             occ,
             &calendar_id,
             send_cancellations,
+            with_meeting,
             may_wait,
         ));
         let shown = skipped.map_err(map_store_err)?;
@@ -8551,6 +8552,7 @@ mod tests {
             cal_id.clone(),
             false,
             false,
+            false,
         )
         .unwrap();
 
@@ -8567,7 +8569,7 @@ mod tests {
 
         // A non-RFC-3339 occurrence is rejected.
         assert!(matches!(
-            host.add_event_exdate_json("x".to_string(), "nope".to_string(), cal_id, false, false)
+            host.add_event_exdate_json("x".to_string(), "nope".to_string(), cal_id, false, false, false)
                 .unwrap_err(),
             StoreError::InvalidField { ref field, .. } if field == "occurrence"
         ));
@@ -9567,6 +9569,7 @@ mod tests {
                 "ev-1".into(),
                 "2026-06-15T08:00:00Z".into(),
                 "cal-x".into(),
+                false,
                 false,
                 false,
             )

@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { caretAfter, placeWithLink, textWithLink } from '@aperio/shared';
+import {
+  caretAfter,
+  linkedSince,
+  NOT_LINKED,
+  placeWithLink,
+  textWithLink,
+  typedForSeries,
+} from '@aperio/shared';
 
 /**
  * A meeting is made or removed by a save of its own while the event's editor stands
@@ -78,5 +85,67 @@ describe('caretAfter', () => {
 
   it('goes to the end of the text when it stood in lines that went', () => {
     expect(caretAfter(`Agenda\n\n${BLOCK}`, 'Agenda', 20)).toBe(6);
+  });
+});
+
+describe('linkedSince', () => {
+  const series = {
+    id: 'ev-1',
+    start: '2026-12-14T09:00:00Z',
+    end: '2026-12-14T10:00:00Z',
+    recurrence: null,
+    location: null,
+    description: 'Agenda',
+  };
+  const shown = { ...series, series_id: 'ev-1', occurrence_start: '2026-12-21T09:00:00Z' };
+  const date = { ...series, id: 'ev-1::rid::2026-12-21T09:00:00Z', description: 'Nur heute' };
+  const linked = <E extends object>(event: E) => ({ ...event, location: LINK });
+
+  it('shows the link of the series in a date without texts of its own', () => {
+    const now = linked(series);
+    expect(linkedSince(NOT_LINKED, now, shown, false)).toEqual({ shown: now, series: now });
+    expect(linkedSince(NOT_LINKED, now, series, false)).toEqual({ shown: now, series: now });
+  });
+
+  it('keeps the link of one date out of its series', () => {
+    const now = linked({ ...series, id: date.id });
+    expect(linkedSince(NOT_LINKED, now, shown, false)).toEqual({ shown: now, series: null });
+    expect(linkedSince(NOT_LINKED, linked(date), date, false)).toEqual({
+      shown: linked(date),
+      series: null,
+    });
+  });
+
+  it('takes the link of the series out of both, whichever of them came back', () => {
+    const cleared = { ...series, id: date.id };
+    expect(linkedSince(NOT_LINKED, cleared, shown, true)).toEqual({
+      shown: cleared,
+      series: cleared,
+    });
+  });
+
+  it('leaves a date its own texts when its series is saved', () => {
+    const own = linkedSince(NOT_LINKED, linked({ ...series, id: date.id }), shown, false);
+    const now = linked(series);
+    expect(linkedSince(own, now, shown, false)).toEqual({ shown: own.shown, series: now });
+    expect(linkedSince(NOT_LINKED, now, date, false)).toEqual({ shown: null, series: now });
+  });
+});
+
+describe('typedForSeries', () => {
+  const opened = { location: null, description: 'Agenda' };
+  const own = { location: LINK, description: `Agenda\n\n${BLOCK}` };
+  const typed = { location: LINK, description: `Agenda\nPunkt 1\n\n${BLOCK}` };
+
+  it("leaves one date's link out, and what was typed in", () => {
+    expect(typedForSeries(typed, opened, { shown: own, series: null })).toEqual({
+      location: '',
+      description: 'Agenda\nPunkt 1',
+    });
+  });
+
+  it('is what was typed where the series has the link', () => {
+    expect(typedForSeries(typed, opened, { shown: own, series: own })).toEqual(typed);
+    expect(typedForSeries(typed, opened, NOT_LINKED)).toEqual(typed);
   });
 });

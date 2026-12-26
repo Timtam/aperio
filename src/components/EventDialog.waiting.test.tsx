@@ -13,8 +13,8 @@ const h = vi.hoisted(() => ({
   announced: [] as string[],
   changes: [] as unknown[],
   groups: [] as unknown[],
-  /** The meeting that could go with the event. */
-  meeting: null as unknown,
+  /** The meetings that could go with an event, by its id. */
+  meetings: {} as Record<string, unknown>,
 }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: h.invoke }));
 vi.mock('@tauri-apps/api/event', () => ({
@@ -50,7 +50,7 @@ beforeEach(() => {
   h.announced = [];
   h.changes = [];
   h.groups = [];
-  h.meeting = null;
+  h.meetings = {};
   DIALOG_STATE.openEventGroupCarry.mockClear();
   h.invoke.mockReset().mockImplementation((command: string, args?: Record<string, unknown>) => {
     switch (command) {
@@ -62,7 +62,9 @@ beforeEach(() => {
           { id: 'webex', display_name: 'Webex', kind_short_name: 'Webex' },
         ]);
       case 'meeting_before_deletion':
-        return Promise.resolve(h.meeting);
+        return Promise.resolve(
+          h.meetings[(args?.request as { event_id: string }).event_id] ?? null,
+        );
       case 'event_groups_for_events':
         return Promise.resolve(h.groups);
       case 'get_series_rows':
@@ -237,8 +239,9 @@ describe('an event with a pending change in its editor', () => {
     ]);
   });
 
-  it('asks whether the meeting of the event goes too, not for one occurrence (S5)', async () => {
-    h.meeting = { account_id: 'webex', preselected: true, tells_guests: false };
+  it('asks whether the meeting of the event goes too, for one date only its own (S5)', async () => {
+    const webex = { account_id: 'webex', preselected: true, tells_guests: false, more: 0 };
+    h.meetings = { 'event-1': webex };
     const deleted = () => h.invoke.mock.calls.filter(([command]) => command === 'delete_event');
     const press = () => fireEvent.click(screen.getByRole('button', { name: /^löschen$/i }));
     const onClose = await open(anEvent());
@@ -259,6 +262,18 @@ describe('an event with a pending change in its editor', () => {
     fireEvent.click(screen.getByRole('button', { name: /löschen$/i }));
     await waitFor(() => expect(closed).toHaveBeenCalledTimes(1));
     expect(deleted()).toHaveLength(1);
+    const skipped = () => h.invoke.mock.calls.filter(([command]) => command === 'add_event_exdate');
+    expect(skipped()).toHaveLength(1);
+
+    cleanup();
+    h.meetings = { [occurrence().id]: webex };
+    const last = await open(occurrence());
+    fireEvent.click(screen.getByRole('button', { name: /löschen$/i }));
+    const own = await screen.findByRole('checkbox', { name: 'Webex-Meeting auch löschen' });
+    const both = within(own.closest('[role="dialog"], [role="alertdialog"]') as HTMLElement);
+    fireEvent.click(both.getByRole('button', { name: /löschen$/i }));
+    await waitFor(() => expect(last).toHaveBeenCalledTimes(1));
+    expect(skipped()[1][1]).toMatchObject({ withMeeting: true });
   });
 
   it('says of a deletion that waits when it goes', async () => {

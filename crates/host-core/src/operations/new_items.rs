@@ -35,6 +35,7 @@ use super::{
 use crate::account_gate::now_ms;
 use crate::cache::{native_id, task_row};
 use crate::db::{DbError, DbResult};
+use crate::meetings;
 
 /// Why nothing can go out about an item that is still to be created at its provider.
 pub(crate) fn still_to_come() -> Error {
@@ -199,9 +200,12 @@ pub(super) fn others_know<T: Waits>(
 }
 
 /// `op` is not to be created any more, and nothing you saved over it counts. What hangs
-/// on it stands on its own.
+/// on it stands on its own. What it was still to take the place of has its meeting again.
 pub(super) fn drop_new<T: Waits>(tx: &Connection, op: &Operation<Change<T>>) -> DbResult<()> {
     let place = (op.account.as_str(), op.list.as_str());
+    if let Some((list, item)) = replaced::original_of(tx, &op.id)? {
+        meetings::goes_back(tx, (&op.list, &op.item), (&list, &item))?;
+    }
     for one in journal::of_item::<Change<T>>(tx, place.0, place.1, &op.item)? {
         journal::remove(tx, &one.id)?;
     }

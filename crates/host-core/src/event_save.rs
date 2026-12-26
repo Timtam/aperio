@@ -39,7 +39,7 @@ use crate::event_reminders::EventRemindersRepo;
 use crate::event_versions;
 use crate::event_write::{self, EventWriteTicket};
 use crate::invitation_mail::provider_may_cancel;
-use crate::meetings::MeetingsRepo;
+use crate::meetings::{bound_to, MeetingsRepo};
 use crate::moves::original_left;
 use crate::operations::{
     still_in, still_to_come, Along, ItemBegun, ItemSent, Meant, Operations, Replaces, Shown, Turn,
@@ -374,12 +374,37 @@ impl<'a> EventWriteHost<'a> {
         Ok((shown, copies()?.0))
     }
 
-    /// Write down whether the meeting of the event at `place` (its calendar and its id)
-    /// goes once that is gone ([`MeetingsRepo::goes_along`]).
-    fn meeting_goes_along(&self, place: (&str, &str), meeting: Option<bool>) {
+    /// Write down which meetings go once the event at `place` (its calendar and its id) is
+    /// gone; `None`: neither its own nor those of its dates ([`MeetingsRepo::goes_along`]).
+    fn meetings_go_along(&self, place: (&str, &str), meetings: Option<&LeavingMeetings>) {
         let shared = self.db.shared();
-        if let Err(err) = MeetingsRepo::new(&shared).goes_along(place, meeting) {
+        let repo = MeetingsRepo::new(&shared);
+        let kept = match meetings {
+            None => repo.stays(place),
+            Some(too) => too
+                .of
+                .iter()
+                .try_for_each(|id| repo.goes_along((place.0, id), too.tells)),
+        };
+        if let Err(err) = kept {
             tracing::warn!(%err, "whether a meeting goes with its event was not written down");
+        }
+    }
+
+    /// The meeting of the event at `from` (its calendar and its id) is that of `event` now,
+    /// which takes its place.
+    fn meeting_moved(&self, from: (&str, &str), event: &Event) {
+        let to = (event.calendar_id.as_str(), event.id.as_str());
+        let bound = self.db.with_read_conn(|c| bound_to(c, from));
+        let moved = match bound {
+            Ok(Some(bound)) => MeetingsRepo::new(&self.db.shared())
+                .moved((from.0, &bound.event_id), to)
+                .map_err(|err| err.to_string()),
+            Ok(None) => Ok(()),
+            Err(err) => Err(err.to_string()),
+        };
+        if let Err(err) = moved {
+            tracing::warn!(%err, "a meeting stays with the event that another one replaces");
         }
     }
 
@@ -1241,18 +1266,18 @@ async fn copy_and_delete(
 /// `Some`, the event as it is shown, where the deletion waits ([`EventSave::may_wait`]):
 /// it stays in sight until it arrived.
 ///
-/// Once the event is gone its meeting goes too, where `meeting` says so: whether its
-/// service tells the guests. That one also goes whose event never came to stand there. A
+/// Once the event is gone the `meetings` go too. That one also goes whose event never came
+/// to stand there. A
 /// deletion that is turned away leaves the event its meeting, and what becomes of the
 /// meeting is no failure of the event's. One occurrence leaves the meeting of its series
-/// without that date, whatever `meeting` says.
+/// without that date, whatever `meetings` says.
 pub(crate) async fn delete_event(
     host: &EventWriteHost<'_>,
     id: &str,
     calendar_id: Option<&str>,
     send_cancellations: bool,
     may_wait: bool,
-    meeting: Option<bool>,
+    meetings: Option<&LeavingMeetings>,
 ) -> cal_core::Result<Option<Event>> {
     let account = calendar_id.map_or_else(|| LOCAL_ID.to_string(), |c| host.account_of(c));
     let gone = match calendar_id.filter(|_| account != LOCAL_ID) {
@@ -1263,30 +1288,39 @@ pub(crate) async fn delete_event(
             host.log_deleted(id);
             if let Some(calendar) = calendar_id {
                 // One that goes too does not go over to the series this one goes on as.
-                host.meeting_goes_along((calendar, id), meeting);
+                host.meetings_go_along((calendar, id), meetings);
                 host.links().forget(calendar, id);
             }
             id.to_owned()
         }
         Some(calendar) => {
             // A deletion that was turned away may have left its own wish.
-            host.meeting_goes_along((calendar, id), None);
+            host.meetings_go_along((calendar, id), None);
             let tells = send_cancellations;
-            match delete_there(host, (&account, calendar, id), tells, may_wait, meeting).await? {
+            match delete_there(host, (&account, calendar, id), tells, may_wait, meetings).await? {
                 Deleted::Waits(shown) => return Ok(shown.map(|event| *event)),
                 Deleted::Gone(id) => id,
             }
         }
     };
     host.notice.changed();
-    if let Some(calendar) = calendar_id.filter(|_| meeting.is_some()) {
-        host.meeting_goes_along((calendar, &gone), meeting);
+    if let Some(calendar) = calendar_id.filter(|_| meetings.is_some()) {
+        host.meetings_go_along((calendar, &gone), meetings);
         host.operations.meeting_goes(calendar, &gone).await;
     }
     if let Some(calendar) = calendar_id {
         host.operations.meeting_skips(calendar, &gone).await;
     }
     Ok(None)
+}
+
+/// The meetings that go once an event is gone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LeavingMeetings {
+    /// Whom each was made for: the event itself, or dates of it.
+    pub(crate) of: Vec<String>,
+    /// Their service tells the guests.
+    pub(crate) tells: bool,
 }
 
 /// What became of an event you deleted at its provider.
@@ -1304,7 +1338,7 @@ async fn delete_there(
     (account, calendar, id): (&str, &str, &str),
     tells: bool,
     may_wait: bool,
-    meeting: Option<bool>,
+    meetings: Option<&LeavingMeetings>,
 ) -> cal_core::Result<Deleted> {
     let ext = host.external(account, calendar)?;
     let (named, mut turn) = host.turn_now(account, (calendar, id)).await;
@@ -1315,7 +1349,7 @@ async fn delete_there(
         return Ok(Deleted::Gone(named));
     }
     // From here on the deletion may wait, and arrive when nobody watches.
-    host.meeting_goes_along((calendar, id), meeting);
+    host.meetings_go_along((calendar, id), meetings);
     let how = Meant {
         tells,
         ..Meant::default()
@@ -1334,7 +1368,7 @@ async fn delete_there(
         if now != id {
             drop(turn);
             let it = (account, calendar, now.as_str());
-            return Box::pin(delete_there(host, it, tells, may_wait, meeting)).await;
+            return Box::pin(delete_there(host, it, tells, may_wait, meetings)).await;
         }
         return match err {
             // Gone already is what you wanted.
@@ -1437,8 +1471,9 @@ pub async fn settle_event(
 
 /// Take one occurrence out of a series ("only this one"): its slot joins the
 /// series' exceptions, the series itself stays as it is. `send_cancellations`,
-/// `may_wait` and what comes back as for [`delete_event`]. It names no version: nothing
-/// of what somebody else changed goes with it.
+/// `may_wait`, `meetings` (one of the date's own) and what comes back as for
+/// [`delete_event`]. It names no version: nothing of what somebody else changed goes with
+/// it.
 pub async fn skip_occurrence(
     host: &EventWriteHost<'_>,
     id: &str,
@@ -1446,11 +1481,12 @@ pub async fn skip_occurrence(
     calendar_id: &str,
     send_cancellations: bool,
     may_wait: bool,
+    meetings: Option<&LeavingMeetings>,
 ) -> cal_core::Result<Option<Event>> {
     if host.account_of(calendar_id) != LOCAL_ID {
         let id = cal_core::override_id(id, occurrence);
         let calendar = Some(calendar_id);
-        return delete_event(host, &id, calendar, send_cancellations, may_wait, None).await;
+        return delete_event(host, &id, calendar, send_cancellations, may_wait, meetings).await;
     }
     host.skip_locally(id, occurrence)?;
     host.notice.changed();

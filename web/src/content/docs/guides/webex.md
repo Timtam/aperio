@@ -88,10 +88,13 @@ answer. Either way, Aperio:
   the full join block to the description,
 - and records that this meeting belongs to this event.
 
-If you open one event of a series, the meeting belongs to the whole series: it
-repeats at Webex [as your event does](#a-series-at-webex), and the link is in
-all of its events afterwards, except those you have already changed on their own.
-For such an event you create a meeting of its own.
+If the event belongs to a series, what counts is what you chose when opening it.
+With **This occurrence only** just that one event gets the meeting, see
+[A meeting for one event only](#a-meeting-for-one-event-only). Otherwise the
+meeting belongs to the whole series: it repeats at Webex
+[as your event does](#a-series-at-webex), and the link is in all of its events
+afterwards, except those you have already changed on their own. Beside the
+buttons Aperio says which of the two it is.
 
 If a new event has not reached its provider yet, for example because you are
 without a connection, a note stands in place of the buttons. Once the event is
@@ -134,7 +137,9 @@ app they use.
 **Remove the meeting** appears once an event has one. It asks first
 ("Remove the meeting?"), then deletes the meeting at Webex and takes the link
 back out of the event. Where the event stands in several calendars as a group,
-the link goes from all of them. Where the meeting is already gone at Webex,
+the link goes from all of them. If Aperio created the meeting, the link also
+goes from your other events that carry it and aren't over yet, such as the
+second part of a series you split. Where the meeting is already gone at Webex,
 Aperio only takes the link out.
 
 If the event cannot be saved with its new link, Aperio deletes the meeting
@@ -164,6 +169,10 @@ calendar cannot, Aperio says so there.
 - For a series the question is about the whole series. If you delete a single
   occurrence, the meeting stays, for the others need it. With **This and all
   following** it goes only where nothing of the series is left.
+- If a single event of the series has
+  [a meeting of its own](#a-meeting-for-one-event-only), that goes with this
+  event and with the whole series, if you like. With **This and all following**
+  it stays at Webex.
 - If the link stands in another event as well, such as a copy in another
   calendar, Aperio doesn't ask and the meeting stays. You can remove it with
   that event. If you split a series, Aperio asks with the new part, as soon as
@@ -204,6 +213,23 @@ All of its events have the same join link.
 Older versions of Aperio made only a single meeting for a series, at the time of
 its first event. Such a meeting becomes a series the next time you save the
 event.
+
+### A meeting for one event only
+
+If you open **This occurrence only** from a series, just that event gets the
+meeting, and the link stands in it alone. The other events stay as they are.
+
+- If the whole series has a meeting already, this event has it too. To give it
+  one of its own, take the link out of this event's location and description,
+  save it and open it again. Aperio then offers **Create a meeting**. The
+  meeting of the series leaves this event out from then on.
+- If you remove that meeting again, the event is back in the meeting of the
+  series. Put the link in yourself if you need it.
+- If you remove the meeting of the series from a single event, Aperio asks you
+  first, for it goes for the whole series.
+- In calendars on this device, and in those of Exchange and Microsoft 365, a
+  single event becomes an event of its own when you save it. Save it first, then
+  you can open it and create a meeting for it.
 
 ## Meetings that have no calendar entry
 

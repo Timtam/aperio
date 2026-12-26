@@ -18,6 +18,7 @@ export * from './taskRecurrence';
 export * from './expandTaskOccurrences';
 export * from './recurrence';
 export * from './linkedTexts';
+export * from './meetingPlace';
 export * from './occurrenceWrite';
 export * from './rrule';
 export * from './reminderNotification';

@@ -886,12 +886,12 @@ public class CalFfiModule: Module {
       }
     }.runOnQueue(writeQueue)
 
-    AsyncFunction("addEventExdateJson") { (id: String, occurrence: String, calendarId: String, sendCancellations: Bool, mayWait: Bool) -> String? in
+    AsyncFunction("addEventExdateJson") { (id: String, occurrence: String, calendarId: String, sendCancellations: Bool, withMeeting: Bool, mayWait: Bool) -> String? in
       try self.inBackgroundTask("aperio.skipOccurrence") {
         try self.hostCoded {
           try self.host.addEventExdateJson(
             id: id, occurrence: occurrence, calendarId: calendarId,
-            sendCancellations: sendCancellations, mayWait: mayWait)
+            sendCancellations: sendCancellations, withMeeting: withMeeting, mayWait: mayWait)
         }
       }
     }.runOnQueue(writeQueue)
