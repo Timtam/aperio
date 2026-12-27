@@ -573,7 +573,9 @@
       "next_turn": "create next due date",
       "turn_record": "create completed entry",
       "edit_meeting": "edit meeting",
-      "delete_meeting": "delete meeting"
+      "delete_meeting": "delete meeting",
+      "split": "split series",
+      "cut": "end the old part of a series"
     },
     "short": {
       "waiting": "not sent yet",
@@ -611,7 +613,10 @@
       "old_offline": "Not sent yet, because the provider of the old calendar cannot be reached.",
       "old_sign_in": "Not sent yet, because the provider of the old calendar wants you to sign in again.",
       "old_because": "Not sent yet, because Aperio could not read the series in its old calendar so far: {{reason}}.",
-      "old_none": "Not sent yet, because Aperio has to read the series in its old calendar once more first."
+      "old_none": "Not sent yet, because Aperio has to read the series in its old calendar once more first.",
+      "split_because": "Not sent yet, because Aperio could not read the series so far: {{reason}}.",
+      "split_none": "Not sent yet, because Aperio has to read the series once more first.",
+      "split_paused": "Not sent yet, because you paused the account of the old series."
     },
     "until": {
       "answers": "as soon as {{account}} answers",
@@ -621,7 +626,8 @@
       "mixed": "as soon as it can. What they are waiting for is in the settings under “Pending changes”",
       "question": "as soon as you have decided under “Pending changes”",
       "unknown": "as soon as the provider answers",
-      "oldCalendar": "as soon as the series can be read in its old calendar"
+      "oldCalendar": "as soon as the series can be read in its old calendar",
+      "series": "as soon as the series can be read"
     },
     "saved": {
       "one": "Saved on this device. Aperio sends it on {{until}}.",
@@ -648,7 +654,9 @@
         "turn_record": "The completed entry of “{{title}}” has been created at the provider.",
         "withoutPhoto_one": "{{names}} has now been created at the provider too, but without the photo.",
         "withoutPhoto_other": "{{names}} have now been created at the provider too, but without their photos.",
-        "many": "{{count}} changes have reached the provider."
+        "many": "{{count}} changes have reached the provider.",
+        "split": "The new part of the series “{{title}}” has now been created at the provider too.",
+        "cut": "The old part of the series “{{title}}” now ends at the provider too."
       },
       "question": {
         "edit": "Your change to “{{title}}” is waiting for your decision.",
@@ -659,7 +667,9 @@
         "answer": "Your response to the invitation “{{title}}” is waiting for your decision.",
         "next_turn": "The next due date of “{{title}}” is waiting for your decision.",
         "turn_record": "The completed entry of “{{title}}” is waiting for your decision.",
-        "many": "{{count}} changes are waiting for your decision."
+        "many": "{{count}} changes are waiting for your decision.",
+        "split": "The series “{{title}}” has not been split at the provider yet and is waiting for your decision.",
+        "cut": "The old part of the series “{{title}}” has not been ended at the provider and is waiting for your decision."
       },
       "refused": {
         "edit": "Your change to “{{title}}” is not saved because the provider turned it down.",
@@ -678,18 +688,25 @@
           "detach": "“{{title}}” did not become an event of its own because Aperio no longer finds the place it belongs to at the provider.",
           "answer": "Your response to the invitation “{{title}}” did not arrive because the event, or your invitation to it, can no longer be found at the provider.",
           "next_turn": "The next due date of “{{title}}” has not been created because Aperio no longer finds the list at the provider.",
-          "turn_record": "The completed entry of “{{title}}” has not been created because Aperio no longer finds the list at the provider."
+          "turn_record": "The completed entry of “{{title}}” has not been created because Aperio no longer finds the list at the provider.",
+          "split": "The series “{{title}}” has not been split because Aperio no longer finds the place the new part was to go to at the provider.",
+          "cut": "Aperio no longer finds the old part of the series “{{title}}” at the provider, so it does not end it there. The new part stays."
         },
         "outdated": {
           "edit": "Your change to “{{title}}” is not saved because it was changed at the provider in the meantime.",
-          "answer": "Your response to the invitation “{{title}}” did not arrive because the event was changed at the provider in the meantime."
+          "answer": "Your response to the invitation “{{title}}” did not arrive because the event was changed at the provider in the meantime.",
+          "cut": "The series “{{title}}” has not been split because it has been changed at the provider in the meantime. Aperio deletes the new part there again.",
+          "cutAlone": "The series “{{title}}” has not been split because it has been changed at the provider in the meantime. The new part stays beside it."
         },
         "below": {
           "delete": "“{{title}}” is not deleted because there is still a subtask under it."
         },
         "partly": "Your change to “{{title}}” is only saved in part.",
         "many": "{{count}} changes are not saved.",
-        "manyPartly": "{{count}} changes are not saved, or only in part."
+        "manyPartly": "{{count}} changes are not saved, or only in part.",
+        "split": "The series “{{title}}” has not been split because the provider turned it down.",
+        "cut": "The series “{{title}}” has not been split because the provider turned it down. Aperio deletes the new part there again.",
+        "cutAlone": "The series “{{title}}” has not been split because the provider turned it down. The new part stays beside it."
       },
       "given_up": {
         "edit": "Your change to “{{title}}” will not be sent any more because the account was removed.",
@@ -700,7 +717,9 @@
         "answer": "Your response to the invitation “{{title}}” will not be sent any more because the account was removed.",
         "next_turn": "The next due date of “{{title}}” will not be created any more because the account was removed.",
         "turn_record": "The completed entry of “{{title}}” will not be created any more because the account was removed.",
-        "many": "{{count}} changes will not be sent any more because the account was removed."
+        "many": "{{count}} changes will not be sent any more because the account was removed.",
+        "split": "The series “{{title}}” will not be split any more because the account was removed.",
+        "cut": "The old part of the series “{{title}}” will not be ended any more because the account was removed."
       },
       "where": "More about it in the settings under “Pending changes”."
     },
@@ -734,7 +753,17 @@
       "answerCancelled": "The event was cancelled since you answered the invitation “{{title}}”. Should Aperio send your response anyway?",
       "accountChanged": "The settings of the account were changed since you saved. Does this change still belong there?",
       "missing": "Aperio does not find “{{title}}” at the provider: it was deleted there, or Aperio has not read it again yet. So your change cannot be sent at the moment.",
-      "unreadable": "Another version of Aperio saved this change. This one cannot read it, and so cannot send it."
+      "unreadable": "Another version of Aperio saved this change. This one cannot read it, and so cannot send it.",
+      "splitGone": "Since you split the series “{{title}}”, it has disappeared from its calendar. Should Aperio create the new part anyway?",
+      "splitCancelled": "The series “{{title}}” was cancelled after you split it. Should Aperio split it anyway?",
+      "splitTimes": "Since you split the series “{{title}}”, its times or its repetition were changed at the provider. Aperio cannot take that along into the new part, nor what was changed about single dates there since. Should Aperio still split it the way you saved it?",
+      "splitDates_one": "Since you split the series “{{title}}”, one of the dates that now belong to the new part was changed or deleted at the provider. Aperio cannot take that along. Should Aperio split the series anyway?",
+      "splitDates_other": "Since you split the series “{{title}}”, {{count}} of the dates that now belong to the new part were changed or deleted at the provider. Aperio cannot take that along. Should Aperio split the series anyway?",
+      "splitUncut": "The new part of the series “{{title}}” has already been created, but the old one has not been ended at the provider. Should Aperio delete the new part again, or should both stay?",
+      "splitUncutTold": "The new part of the series “{{title}}” has already been created, and its guests know of it, but the old one has not been ended at the provider. If Aperio deletes the new part again, the guests get a cancellation. Should it delete the new part, or should both stay?",
+      "cutTimes": "The new part of the series “{{title}}” has already been created. Since then the times or the repetition of the old part were changed at the provider, and the new part does not have that. Should Aperio end the old part anyway?",
+      "cutDates_one": "The new part of the series “{{title}}” has already been created. Since then one of the dates that now belong to the new part was changed or deleted at the provider, and the new part does not have that. Should Aperio end the old part anyway?",
+      "cutDates_other": "The new part of the series “{{title}}” has already been created. Since then {{count}} of the dates that now belong to the new part were changed or deleted at the provider, and the new part does not have that. Should Aperio end the old part anyway?"
     },
     "mail": {
       "before": {
@@ -840,7 +869,10 @@
         "move": "Move anyway",
         "answer": "Send anyway",
         "next_turn": "Create anyway",
-        "turn_record": "Create anyway"
+        "turn_record": "Create anyway",
+        "split": "Split anyway",
+        "cut": "Keep both",
+        "end": "End the old part anyway"
       },
       "withMail": {
         "edit": "Send now",
@@ -854,7 +886,10 @@
         "move": "Do not move",
         "answer": "Do not send",
         "next_turn": "Do not create",
-        "turn_record": "Do not create"
+        "turn_record": "Do not create",
+        "split": "Do not split",
+        "cut": "Delete the new part",
+        "end": "Do not end the old part"
       }
     },
     "removeAccount_one": "1 change has not arrived there yet. Aperio will then not send it any more; you can still read it under “Pending changes”.",
@@ -874,7 +909,9 @@
       "detach": "“{{title}}” will not become an event of its own and is back in the series as it was. What you have changed in it since is lost.",
       "answer": "Your response to the invitation “{{title}}” will not be sent any more. Aperio then shows the response the provider has again.",
       "next_turn": "The next due date of “{{title}}” will not be created.",
-      "turn_record": "The completed entry of “{{title}}” will not be created."
+      "turn_record": "The completed entry of “{{title}}” will not be created.",
+      "split": "The series “{{title}}” will not be split and stays as it was. What you changed in the new part is lost.",
+      "cut": "The old part of the series “{{title}}” will not be ended at the provider. Aperio then asks you whether the new part should be deleted there again."
     },
     "discardRefusedMessage": "Your change to “{{title}}” will be lost. The provider refused it.",
     "discardPartlyMessage": "What the provider turned away of your change to “{{title}}” is lost. What is saved already stays.",
@@ -883,6 +920,10 @@
     "removed": "Removed from the list.",
     "decidedMine": "Your change is being sent.",
     "decidedTheirs": "The provider's version stays.",
+    "decidedSplit": {
+      "both": "Both parts stay.",
+      "newPartGoes": "The new part is being deleted again."
+    },
     "itemGone": "Aperio does not find “{{title}}”. It may have been deleted, or its account is not available at the moment.",
     "gone": "This change is not pending any more.",
     "failed": "That did not work: {{reason}}",

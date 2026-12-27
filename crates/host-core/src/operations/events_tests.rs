@@ -263,7 +263,8 @@ impl CalendarFeature for Diary {
                 rows[at].reminders.truncate(1);
             }
             if event.truncate_tail_overrides {
-                rows.retain(|row| !ends_before(&event, &row.id));
+                let of_it = |row: &Event| cal_core::series_master_id(&row.id) == event.id;
+                rows.retain(|row| !of_it(row) || !ends_before(&event, &row.id));
             }
             saved.deletions_not_restored.clone_from(&self.brings_back);
             saved.deletions_left.clone_from(&self.leaves_back);
@@ -536,13 +537,18 @@ impl Fixture {
         self.diary.writes.lock().unwrap().push_back(answer);
     }
 
-    /// Send what waits, once every pause is over. What the provider was asked for that.
-    async fn later(&self) -> Vec<String> {
-        self.diary.asked();
+    /// Every pause is over.
+    fn no_pause(&self) {
         for table in ["write_lanes", "write_operations"] {
             let sql = format!("UPDATE {table} SET not_before_ms = anchored_at_ms");
             self.store.db.with_conn(|c| c.execute(&sql, [])).unwrap();
         }
+    }
+
+    /// Send what waits, once every pause is over. What the provider was asked for that.
+    async fn later(&self) -> Vec<String> {
+        self.diary.asked();
+        self.no_pause();
         self.operations.run(Run::Due).await;
         self.diary.asked()
     }
@@ -1374,3 +1380,6 @@ mod new_events;
 
 #[path = "occurrences_tests.rs"]
 mod occurrences;
+
+#[path = "splits_tests.rs"]
+mod splits;

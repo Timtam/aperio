@@ -1,11 +1,21 @@
 //! "This and all following": a series ends ahead of an occurrence, and a new one goes on
 //! from there.
 
-use cal_core::{Error, ErrorClass, Event, Reminder, WriteError};
+use cal_core::event_change::{can_wait, EventPart};
+use cal_core::event_diff::is_as_seen;
+use cal_core::operation::{self, Asked, OperationKind, Subject};
+use cal_core::{Error, ErrorClass, Event, Reminder, WriteError, WriteRefusal};
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use super::{create_event, delete_event, has_all_it_shows, settle_event, update_event};
+use super::{
+    a_move_can_wait, as_kept, create_event, create_in_place_of, delete_event, has_all_it_shows,
+    settle_event, unread, update_event, Of,
+};
 use super::{EventCreate, EventSave, EventWriteHost};
+use crate::cache::kept_series_rows;
+use crate::operations::{still_to_come, Cut, NewPart};
+use crate::series_read::of_series_named;
 
 /// A series to split, as both shells hand it in.
 #[derive(Debug, Deserialize)]
@@ -15,6 +25,8 @@ pub struct SeriesSplit {
     pub opened: Event,
     /// What it repeats by from now on: as before, and it ends ahead of the cut.
     pub head_rule: String,
+    /// The occurrence the new series begins with, as the old one has it.
+    pub cut_at: DateTime<Utc>,
     /// Whether its guests are to be told that it ends early.
     #[serde(default)]
     pub tells: bool,
@@ -63,6 +75,9 @@ pub enum SeriesSplitOutcome {
 /// Its group stays the old one's, and so does its meeting while that has dates to come: the
 /// new series takes it over then ([`crate::meeting_successors`]). A date with a meeting of
 /// its own keeps that.
+///
+/// Where a provider cannot take it now, before anything was written, both wait
+/// ([`split_later`]). Where that is only so for the cut, that waits.
 pub async fn split_series(
     host: &EventWriteHost<'_>,
     split: SeriesSplit,
@@ -70,17 +85,48 @@ pub async fn split_series(
     let SeriesSplit {
         opened,
         head_rule,
+        cut_at,
         tells,
-        mut tail,
+        tail,
         private_reminders,
     } = split;
     let Some(mut repeat) = opened.recurrence.clone() else {
         return Err(Error::InvalidInput("the event does not repeat".into()));
     };
     repeat.rrule = head_rule;
+    let head = Event {
+        recurrence: Some(repeat),
+        send_invitations: tells,
+        // Changed occurrences behind the cut go with it, or they would stand beside the
+        // new series.
+        truncate_tail_overrides: true,
+        ..opened.clone()
+    };
     let calendar = opened.calendar_id.clone();
     let account = host.account_of(&calendar);
-    settle_event(host, &opened.id, &calendar, Some(opened.clone())).await?;
+    let later = Later {
+        opened: &opened,
+        head: &head,
+        cut_at,
+        tail: &tail,
+        private_reminders: private_reminders.as_ref(),
+    };
+    let operations = host.operations;
+    operations.is_whole(&account, &calendar, &opened.id)?;
+    operations.is_no_new_part(&account, &calendar, &opened.id)?;
+    let target = host.account_of(&tail.calendar_id);
+    let sends = |account: &String| operations.sends_at_once(Subject::Event, account);
+    let sends = [&account, &target].into_iter().all(sends);
+    if !sends {
+        // The new part would go out at once, and the cut wait.
+        if let Some(done) = split_later(host, &later).await? {
+            return Ok(done);
+        }
+    }
+    let settled = settle_event(host, &opened.id, &calendar, Some(opened.clone())).await;
+    if let Err(err) = settled {
+        return or_later(host, &later, OperationKind::EditEvent, err).await;
+    }
     let named = host.named_now(&account, &calendar, &opened.id);
     let as_named = Event {
         id: named.clone(),
@@ -90,11 +136,18 @@ pub async fn split_series(
     has_all_it_shows(host, (&account, &calendar), &as_named, anew)?;
 
     // The cut is made right after it.
-    tail.may_wait = false;
-    let invites = tail.event.send_invitations;
-    let tail = match create_event(host, tail).await {
+    let now = EventCreate {
+        may_wait: false,
+        ..tail.clone()
+    };
+    // Where the split cannot wait, neither does half of it.
+    let (invites, may_wait) = (tail.event.send_invitations, tail.may_wait && sends);
+    let apart = tail.event.changed_occurrences.clone();
+    let tail = match create_event(host, now).await {
         Ok(tail) => Box::new(tail),
-        Err(err) if err.never_landed() => return Err(err),
+        Err(err) if err.never_landed() => {
+            return or_later(host, &later, OperationKind::CreateEvent, err).await;
+        }
         Err(err) => {
             let failure = said(&err);
             return Ok(SeriesSplitOutcome::TailUnsure { failure });
@@ -103,26 +156,23 @@ pub async fn split_series(
     let of_series = || host.private_of(&calendar, [&named, &opened.id]);
     let reminders = private_reminders.unwrap_or_else(of_series);
     host.keep_beside(&tail, &reminders);
-    let operations = host.operations;
     operations.meeting_goes_on_as((&calendar, &named), &tail);
 
-    let head = Event {
-        recurrence: Some(repeat),
-        send_invitations: tells,
-        // Changed occurrences behind the cut go with it, or they would stand beside the
-        // new series.
-        truncate_tail_overrides: true,
-        ..opened.clone()
-    };
     let cut = EventSave {
-        event: head,
+        event: head.clone(),
         previous_calendar_id: None,
         before: Some(opened),
         changed_occurrences: Vec::new(),
-        may_wait: false,
+        may_wait,
         as_kept: false,
     };
     let err = match update_event(host, cut).await {
+        Ok(head) if head.pending.is_some() => {
+            let place = (account.as_str(), calendar.as_str());
+            cut_waits(host, place, (&head, cut_at), (&tail, apart, invites));
+            let head = Box::new(head);
+            return Ok(SeriesSplitOutcome::Done { head, tail });
+        }
         Ok(head) => {
             operations.dates_go_on(&head, &tail);
             operations.meeting_passes(&head, &tail).await;
@@ -149,6 +199,151 @@ pub async fn split_series(
             Ok(SeriesSplitOutcome::Twice { failure })
         }
     }
+}
+
+/// The new part `tail` stands, and the cut of the series, which is shown as `head`, waits.
+/// Turned away, it takes the new part back.
+fn cut_waits(
+    host: &EventWriteHost<'_>,
+    (account, calendar): (&str, &str),
+    (head, slot): (&Event, DateTime<Utc>),
+    (tail, apart, invites): (&Event, Vec<Event>, bool),
+) {
+    let held = host.cache.held_and_shown(account, calendar, &head.id);
+    let rows = kept_series_rows(host.registry, host.cache, calendar, &head.id);
+    let (Ok(Some((held, _))), Ok(kept)) = (held, rows) else {
+        tracing::warn!("a series that waits to be cut is not known any more");
+        return;
+    };
+    let new_part = NewPart {
+        account: host.account_of(&tail.calendar_id),
+        event: Event {
+            etag: None,
+            ..as_kept(tail.clone())
+        },
+        made_for: None,
+        apart: of_series_named(apart, &tail.id),
+        told: invites && !tail.attendees.is_empty(),
+        added: Vec::new(),
+    };
+    let series = (account, calendar, head.id.as_str());
+    let as_seen = (&held, kept.rows.as_slice());
+    host.operations.cut_waits(series, as_seen, slot, new_part);
+}
+
+/// Whether `err`, before anything was written, is one that a split can wait out: its provider
+/// cannot be asked now, or an earlier change of the series is still to go.
+fn goes_later(kind: OperationKind, err: &Error) -> bool {
+    err.refusal() == Some(WriteRefusal::EarlierChangeWaits) || operation::can_wait(kind, err)
+}
+
+/// [`split_later`] where `err`, before anything was written, can be waited out. That error
+/// where it cannot, or the split cannot wait.
+async fn or_later(
+    host: &EventWriteHost<'_>,
+    later: &Later<'_>,
+    kind: OperationKind,
+    err: Error,
+) -> cal_core::Result<SeriesSplitOutcome> {
+    match goes_later(kind, &err) {
+        true => split_later(host, later).await?.ok_or(err),
+        false => Err(err),
+    }
+}
+
+/// A split that may have to wait.
+struct Later<'a> {
+    opened: &'a Event,
+    head: &'a Event,
+    cut_at: DateTime<Utc>,
+    tail: &'a EventCreate,
+    private_reminders: Option<&'a Vec<Reminder>>,
+}
+
+/// Keep both parts of the split `it`, to go out once their providers can take them. The new one
+/// goes first, once the series was read again. `None` where one of them cannot wait: in a
+/// calendar of this device, or invited by file. An error where something else of the series
+/// still waits that both would have to be made of.
+async fn split_later(
+    host: &EventWriteHost<'_>,
+    it: &Later<'_>,
+) -> cal_core::Result<Option<SeriesSplitOutcome>> {
+    let Later {
+        opened,
+        head,
+        cut_at,
+        tail,
+        private_reminders,
+    } = *it;
+    let calendar = opened.calendar_id.as_str();
+    let (account, target) = (
+        host.account_of(calendar),
+        host.account_of(&tail.calendar_id),
+    );
+    let named = host.named_now(&account, calendar, &opened.id);
+    if host.not_there_yet(&account, (calendar, &named)).is_some() {
+        return Err(still_to_come());
+    }
+    let waits = tail.may_wait && account != crate::registry::LOCAL_ID;
+    if !waits || !a_move_can_wait(host.db, &account, &target) || !tail.event.can_wait_to_be_made() {
+        return Ok(None);
+    }
+    let found = host.cache.held_and_shown(&account, calendar, &named);
+    let Some((held, shown)) = found.map_err(unread)? else {
+        return Ok(None);
+    };
+    // The series is shown without an occurrence that is to be an event of its own. Turned away,
+    // it would be in neither part.
+    let place = (account.as_str(), calendar);
+    host.operations.no_part_waits::<Event>(place, &named)?;
+    host.operations.asks_nothing(place, &named, cut_at)?;
+    let as_named = |event: &Event| Event {
+        id: named.clone(),
+        ..event.clone()
+    };
+    let (opened, head) = (as_named(opened), as_named(head));
+    host.operations.keeps_its_times(place, &named, &head)?;
+    if !is_as_seen(&as_kept(shown), &opened) {
+        return Err(Error::Conflict(
+            "the series was changed since it was opened".into(),
+        ));
+    }
+    let anew = tail.event.recurrence.as_ref();
+    has_all_it_shows(host, (&account, calendar), &opened, anew)?;
+    let apart = kept_series_rows(host.registry, host.cache, calendar, &named)?.rows;
+    if !can_wait(
+        &held,
+        Some((&head, &[EventPart::Repeat])),
+        !apart.is_empty(),
+    ) {
+        return Ok(None);
+    }
+    let create = EventCreate {
+        asked: Asked::default(),
+        ..tail.clone()
+    };
+    let cut = Cut {
+        account: &account,
+        calendar,
+        opened: &opened,
+        held: &held,
+        apart: &apart,
+        head: &head,
+        slot: cut_at,
+    };
+    let (tail, _) = create_in_place_of(host, create, Of::Cut(cut)).await?;
+    let of_series = || host.private_of(calendar, [&named, &opened.id]);
+    let reminders = private_reminders.cloned().unwrap_or_else(of_series);
+    host.keep_beside(&tail, &reminders);
+    host.operations
+        .meeting_goes_on_as((calendar, &named), &tail);
+    host.kept(calendar);
+    let shown = host.cache.held_and_shown(&account, calendar, &named);
+    let head = shown.map_err(unread)?.map_or(head, |(_, shown)| shown);
+    Ok(Some(SeriesSplitOutcome::Done {
+        head: Box::new(head),
+        tail: Box::new(tail),
+    }))
 }
 
 /// What went wrong, for the surfaces to say.

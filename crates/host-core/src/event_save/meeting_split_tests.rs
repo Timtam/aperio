@@ -28,6 +28,7 @@ fn split(opened: &Event, head_rule: &str, tail: NewEvent) -> SeriesSplit {
     SeriesSplit {
         opened: opened.clone(),
         head_rule: head_rule.into(),
+        cut_at: tail.start,
         tells: false,
         tail: EventCreate {
             calendar_id: opened.calendar_id.clone(),

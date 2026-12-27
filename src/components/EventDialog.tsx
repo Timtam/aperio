@@ -3801,6 +3801,7 @@ export function EventDialog({
                     // What the old part stays, and what it is made from.
                     opened: openedWithLink(master, seriesLink),
                     head_rule: headRule,
+                    cut_at: occIso,
                     // The guests of the old part hear that it ends early as
                     // its way tells them, or they keep the old occurrences AND
                     // get the new invitation: by the switch the editor shows,
@@ -3819,6 +3820,7 @@ export function EventDialog({
                         : notifyAttendees,
                     ),
                     tail: {
+                      may_wait: true,
                       calendar_id: form.calendarId,
                       title: trimmedTitle,
                       description: typedDescription,
@@ -3902,9 +3904,8 @@ export function EventDialog({
                 setSplitNotice({ sentence, proceed: goOn });
                 return;
               }
-              announce(
-                t('dialogs.event.thisAndFutureUpdated', { title: trimmedTitle }),
-              );
+              const updated = t('dialogs.event.thisAndFutureUpdated', { title: trimmedTitle });
+              announce(await withWaiting(updated, [said.saved], t));
               await goOn();
               return;
             }

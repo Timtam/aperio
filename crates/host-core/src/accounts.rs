@@ -209,6 +209,9 @@ pub fn travels_between_devices(manager: &plugin_core::PluginManager, adapter_kin
 pub enum AccountsError {
     #[error("sqlite error: {0}")]
     Sqlite(#[from] rusqlite::Error),
+    /// What still waited for the account could not be given up.
+    #[error(transparent)]
+    Waiting(#[from] crate::db::DbError),
     #[error("account '{0}' not found")]
     NotFound(String),
     #[error("cannot delete the implicit local account")]

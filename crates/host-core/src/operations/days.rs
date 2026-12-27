@@ -14,7 +14,7 @@ use chrono::{DateTime, Duration, Local, NaiveTime, Offset, TimeZone, Utc};
 use ical_mapping::zone_definitions::device_zone;
 use rusqlite::{params, Connection, OptionalExtension};
 
-use super::{journal, replaced};
+use super::{journal, replaced, split};
 use crate::cache::{event_row, respell_events, series_of};
 use crate::db::DbResult;
 use crate::reminders::device_clock;
@@ -86,6 +86,24 @@ pub(super) fn settle<D: TimeZone>(
             }
         }
         Ok(())
+    })?;
+    // So is a series that is to be split.
+    split::respell(c, |kept| {
+        let of_days = Some(kept.seen.all_day);
+        if kept.seen.all_day {
+            kept.slot = days.day_here(kept.slot);
+        }
+        kept.seen = days.settled(&kept.seen, None);
+        for row in &mut kept.apart {
+            *row = days.settled(row, of_days);
+        }
+        if let Some(part) = &mut kept.new_part {
+            let of_days = Some(part.event.all_day);
+            part.event = days.settled(&part.event, None);
+            for row in &mut part.apart {
+                *row = days.settled(row, of_days);
+            }
+        }
     })?;
     c.execute(
         "INSERT INTO day_zone (one, zone) VALUES (1, ?1)

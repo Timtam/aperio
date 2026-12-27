@@ -49,6 +49,8 @@ describe('what an action says of a save that waits', () => {
       `${kept}sobald du Google fortsetzt.`,
     );
     // It is another account's calendar that a moved series is read in first.
+    const split = [change({ since: 'unread', hold: 'sign_in', of_split: true })];
+    expect(await said({ changes: split })).toContain('sobald sich die Serie lesen lässt.');
     const unread = [change({ since: 'unread', hold: 'sign_in' })];
     expect(await said({ changes: unread })).toBe(
       `${kept}sobald sich die Serie im alten Kalender lesen lässt.`,

@@ -25,7 +25,7 @@ use sync_engine::{NewConflict, RowClock, RowWrite, SnapshotAccount, StoreError, 
 use crate::account_setup::declared_schema;
 use crate::accounts::forget_another;
 use crate::conflicts::ConflictsRepo;
-use crate::db::SharedConn;
+use crate::db::{DbResult, SharedConn};
 use crate::operations::give_up_account;
 use crate::remote_plugins::RemotePluginsRepo;
 use crate::user_prefs::UserPrefsRepo;
@@ -458,11 +458,11 @@ impl SyncStore for DesktopSyncStore {
             return Ok(());
         }
         let conn = self.db.lock().expect("db mutex poisoned");
-        let gone = || -> rusqlite::Result<()> {
+        let gone = || -> DbResult<()> {
             let tx = conn.unchecked_transaction()?;
             give_up_account(&tx, id)?;
             tx.execute("DELETE FROM accounts WHERE id = ?", params![id])?;
-            tx.commit()
+            Ok(tx.commit()?)
         };
         gone().map_err(|err| StoreError::Backend(format!("delete_account: {err}")))
     }

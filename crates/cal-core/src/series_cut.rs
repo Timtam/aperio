@@ -74,7 +74,7 @@ pub fn has_been_cut(row: &Event, cut: &Event) -> bool {
 /// The rule of `cut` for its series `row`, which takes place at another time by now: what
 /// takes place there from the day on that you chose is gone, at whatever hour. `None` for
 /// one with several times a day, which ends where you ended it.
-pub(crate) fn end_for(cut: &Event, row: &Event) -> Option<String> {
+pub fn end_for(cut: &Event, row: &Event) -> Option<String> {
     let rrule = &cut.recurrence.as_ref()?.rrule;
     if !at_most_once_a_day(rrule) {
         return None;

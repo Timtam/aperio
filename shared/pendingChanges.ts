@@ -130,14 +130,18 @@ const wordOf = ({ kind }: Kinded) => KINDS[kind].word;
 const deletes = (change: Kinded): boolean => wordOf(change) === 'delete';
 const answers = (change: Kinded): boolean => wordOf(change) === 'answer';
 const isNew = (change: Kinded): boolean => wordOf(change) === 'create';
+type Made = Pick<PendingChange, 'kind' | 'origin' | 'of_split'>;
 /** For you, what is created in place of something else is not new: you moved it, or made
- *  one occurrence of a series an event of its own. `null` where nothing else was there. */
-const newWord = (change: Pick<PendingChange, 'kind' | 'origin'>): 'move' | 'detach' | null => {
+ *  one occurrence of a series an event of its own. Nor is the new part of a series that is
+ *  split, and the end of its old one is no edit of yours. `null` where it is just what its
+ *  kind says. */
+const newWord = (change: Made): 'move' | 'detach' | 'split' | 'cut' | null => {
+  if (change.of_split) return isNew(change) ? 'split' : 'cut';
   if (!isNew(change) || change.origin == null) return null;
   return change.origin.of_series ? 'detach' : 'move';
 };
 /** [`newWord`], and of a move what was moved. */
-const madeWord = (change: Pick<PendingChange, 'kind' | 'origin'>) => {
+const madeWord = (change: Made) => {
   const word = newWord(change);
   if (word !== 'move') return word;
   return pendingSubject(change) === 'task' ? 'move_task' : 'move_event';
@@ -370,6 +374,8 @@ function questionText(change: PendingChange, words: PendingWords): string {
     guests: joinNames(guests, t),
     count: datesSince(change),
   });
+  // Neither answer sends the change.
+  if (asksAboutBothParts(change)) return question;
   // One answer is for the account and for what became of the series meanwhile.
   const series = change.account_changed ? seriesWord(change) : null;
   if (series != null) {
@@ -385,7 +391,8 @@ function questionText(change: PendingChange, words: PendingWords): string {
 function waitingText(change: PendingChange, paused: boolean, words: PendingWords): string {
   const { t } = words;
   // Its old calendar is what it waits for then, which may be another account's.
-  const old = change.since === 'unread' ? 'old_' : '';
+  const unread = change.since === 'unread';
+  const old = unread && !change.of_split ? 'old_' : '';
   if (change.behind_another) {
     // The original of a moved task also waits for those of its subtasks.
     const ofTasks = change.of_a_move && change.kind === 'delete_task';
@@ -404,9 +411,11 @@ function waitingText(change: PendingChange, paused: boolean, words: PendingWords
   }
   if (paused) return t('pendingChanges.state.paused');
   if (change.hold) return t(`pendingChanges.waiting.${old}${change.hold}`);
-  if (change.reason == null) return t(`pendingChanges.waiting.${old}none`);
+  const series = unread && change.of_split ? 'split_' : old;
+  if (unread && change.old_series?.paused) return t('pendingChanges.waiting.split_paused');
+  if (change.reason == null) return t(`pendingChanges.waiting.${series}none`);
   const reason = pendingReason(change.reason, t);
-  return t(`pendingChanges.waiting.${old}because`, { reason });
+  return t(`pendingChanges.waiting.${series}because`, { reason });
 }
 
 /** How many dates of a series that waits to be moved were changed or deleted in its
@@ -415,19 +424,36 @@ function datesSince({ since }: PendingChange): number | undefined {
   return since != null && typeof since === 'object' ? since.dates : undefined;
 }
 
-/** What became of the series that something new takes the place of, where it asks
- *  about that. */
-function seriesWord({ since }: PendingChange): string | null {
+/** What became of the series that something new takes the place of, or goes on, where it
+ *  asks about that. */
+function seriesWord({ since, of_split }: PendingChange): string | null {
   // Not read yet, it is nothing to ask about.
   if (since == null || since === 'unread') return null;
-  if (typeof since === 'object') return 'seriesDates';
-  if (since === 'cancelled') return 'seriesCancelled';
-  return since === 'gone' ? 'seriesGone' : 'seriesTimes';
+  const became = {
+    gone: 'Gone',
+    cancelled: 'Cancelled',
+    times: 'Times',
+    dates: 'Dates',
+    uncut: 'Uncut',
+    uncut_told: 'UncutTold',
+  } as const;
+  const word = became[typeof since === 'object' ? 'dates' : since];
+  return `${of_split ? 'split' : 'series'}${word}`;
 }
+
+/** Whether it asks if both parts of a series stay, of which the old one could not be
+ *  ended. */
+const asksAboutBothParts = ({ since }: PendingChange): boolean =>
+  since === 'uncut' || since === 'uncut_told';
+
+/** Whether it ends the old part of a series, whose new one stands already. */
+const endsOldPart = (change: PendingChange): boolean => newWord(change) === 'cut';
 
 /** What the change asks you. */
 function questionOf(change: PendingChange): string {
   if (change.what == null) return 'unreadable';
+  if (change.since === 'uncut') return 'splitUncut';
+  if (change.since === 'uncut_told') return 'splitUncutTold';
   // Nobody else has a hand in what is to be created.
   if (change.account_changed || isOfATurn(change)) return 'accountChanged';
   if (isNew(change)) {
@@ -435,6 +461,9 @@ function questionOf(change: PendingChange): string {
     return seriesWord(change) ?? unclear;
   }
   if (change.what.theirs == null) return 'missing';
+  if (endsOldPart(change) && change.since != null) {
+    return change.since === 'times' ? 'cutTimes' : 'cutDates';
+  }
   if (change.of_a_move) return originalWord(change);
   if (deletes(change)) return 'delete';
   if (answers(change)) return cancelledSince(change) ? 'answerCancelled' : 'answer';
@@ -1033,7 +1062,10 @@ export function pendingNewsSentence(
     const below = refused[0]?.refusal === 'subtasks-below';
     const kind =
       why === 'not_found' ? 'gone.' : below ? 'below.' : outdated ? 'outdated.' : '';
-    const word = partly ? 'partly' : `${kind}${newWord(first) ?? wordOf(first)}`;
+    // Nothing is deleted there again: the new part stays as it is.
+    const stays = state === 'refused' && first.new_part_stays && kind !== 'gone.';
+    const made = stays ? 'cutAlone' : (newWord(first) ?? wordOf(first));
+    const word = partly ? 'partly' : `${kind}${made}`;
     return [t(`${key}.${word}`, { title: pendingTitle(first, words) })];
   });
   if (bare.length > 0) {
@@ -1077,7 +1109,8 @@ export function pendingActions(change: PendingChange): PendingActions {
   return {
     retry: change.state === 'waiting' || (change.state === 'refused' && change.what != null),
     discard:
-      change.state === 'waiting' ||
+      // The old part may have ended already: without the new one, all its later dates would go.
+      (change.state === 'waiting' && !(change.unsure && endsOldPart(change))) ||
       change.state === 'refused' ||
       (change.state === 'question' && !decide),
     remove: change.state === 'given_up',
@@ -1102,9 +1135,10 @@ export function accountRemovalMessage(
   t: Translate,
 ): string {
   const question = t('dialogs.accounts.deleteMessage', { name: account.display_name });
+  // The end of an old series goes with its new part, which may be another account's.
   const open = list?.changes.filter(
-    ({ account_id, state }) =>
-      account_id === account.id &&
+    ({ account_id, old_series, state }) =>
+      (account_id === account.id || old_series?.account_id === account.id) &&
       (state === 'waiting' || state === 'sending' || state === 'question'),
   );
   if (!open?.length) return question;
@@ -1113,9 +1147,10 @@ export function accountRemovalMessage(
 
 /** The two answers to a change that asks: yours or theirs. */
 export function pendingChoices(change: PendingChange, t: Translate): { mine: string; theirs: string } {
-  // A series that is gone from its old calendar is created, and not moved any more.
-  const series = seriesWord(change);
-  const word = series == null || series === 'seriesGone' ? wordOf(change) : 'move';
+  // A series that is gone is created, and neither moved nor split any more.
+  const isOfSeries = seriesWord(change) != null && change.since !== 'gone';
+  const made = isOfSeries ? (newWord(change) ?? 'move') : wordOf(change);
+  const word = made === 'cut' && !asksAboutBothParts(change) ? 'end' : made;
   const choice = (whose: string) => t(`pendingChanges.keep.${whose}.${word}`);
   const mine = change.asks_for_mail ? 'withMail' : 'mine';
   return { mine: choice(mine), theirs: choice('theirs') };
@@ -1156,9 +1191,41 @@ export function standsNowSentence(
   return pendingStateText(change, accountOfChange(list, change), words);
 }
 
-/** What deciding for yours says: that it goes out, unless something holds it in
- *  `list`, as read afterwards. */
-export function decidedMineSentence(
+/** What discarding `change` says. Where the end of an old series was given up, the entry asks
+ *  whether both parts are to stay, and nothing is discarded yet. */
+export function discardedSentence(
+  change: PendingChange,
+  list: PendingChanges | null,
+  words: PendingWords,
+): string {
+  return asksNext(change, list)
+    ? standsNowSentence(change.id, list, words)
+    : words.t('pendingChanges.discarded');
+}
+
+/** Whether `change`, which you gave up, asks you something in `list`, as read afterwards. */
+const asksNext = (change: PendingChange, list: PendingChanges | null): boolean =>
+  list?.changes.find((one) => one.id === change.id)?.state === 'question';
+
+/** What your answer to the question of `change` says: for yours (`mine`) that it goes out,
+ *  unless something holds it in `list`, as read afterwards. */
+export function decidedSentence(
+  change: PendingChange,
+  mine: boolean,
+  list: PendingChanges | null,
+  words: PendingWords,
+): string {
+  if (asksAboutBothParts(change)) {
+    return words.t(`pendingChanges.decidedSplit.${mine ? 'both' : 'newPartGoes'}`);
+  }
+  if (mine) return decidedMineSentence(change.id, list, words);
+  // Where the old part of a series is not ended, it asks about the new one next.
+  return asksNext(change, list)
+    ? standsNowSentence(change.id, list, words)
+    : words.t('pendingChanges.decidedTheirs');
+}
+
+function decidedMineSentence(
   id: string,
   list: PendingChanges | null,
   words: PendingWords,

@@ -11,7 +11,7 @@ use std::time::Duration;
 use cal_core::change::Item;
 use cal_core::event_change::{EventChange, EventPart};
 use cal_core::event_diff::takes_place_alike;
-use cal_core::operation::{changed, hold, Hold, OperationState, Subject};
+use cal_core::operation::{changed, hold, Hold, Subject};
 use cal_core::{override_id, series_master_id, split_override_id, Error, Event, WriteError};
 use chrono::{DateTime, Utc};
 use rusqlite::Connection;
@@ -22,7 +22,7 @@ use super::list::SeriesSince;
 use super::new_items::creation;
 use super::replaced::{self, Replaced};
 use super::runner::{Run, READS};
-use super::{hold_lane, pause_until, Operations, Waits};
+use super::{hold_lane, pause_until, split, Operations, Waits};
 use crate::account_gate::now_ms;
 use crate::builtin_adapters::recurrence_capabilities_for_account;
 use crate::cache::{series_of, tell_refreshed, SyncScope};
@@ -52,7 +52,8 @@ pub(crate) struct Original {
 }
 
 impl Operations {
-    /// The series that the new event `id` of the calendar is to take the place of.
+    /// The series that the new event `id` of the calendar is to take the place of. Not one
+    /// it is the new part of: that stays.
     pub(crate) fn series_it_replaces(
         &self,
         (account, calendar): (&str, &str),
@@ -63,40 +64,83 @@ impl Operations {
             let Some(op) = creation(&ops) else {
                 return Ok(None);
             };
-            let original = original(self, c, &op.id)?;
-            Ok(original.map(|(it, seen, apart)| Original {
-                account: it.account,
-                calendar: it.list,
-                seen,
-                apart,
+            let original = original(self, c, &op.id)?.filter(|it| it.cut.is_none());
+            Ok(original.map(|it| Original {
+                account: it.place.account,
+                calendar: it.place.list,
+                seen: it.seen,
+                apart: it.apart,
             }))
         })
     }
 }
 
-/// The series at a provider that the event `op` creates takes the place of, with how it was
-/// and what stood apart of it. `None` where its account is another one by now.
-fn original(
-    ops: &Operations,
-    c: &Connection,
-    op: &str,
-) -> DbResult<Option<(Replaced<Event>, Event, Vec<Event>)>> {
-    let Some((mut it, apart)) = replaced::own_of::<Event>(c, op)? else {
+/// What a new event was made of: what it takes the place of, or the series it is the new
+/// part of.
+pub(super) struct Source {
+    pub place: Replaced<Event>,
+    /// How it was, and what stood apart of it.
+    pub seen: Event,
+    pub apart: Vec<Event>,
+    /// Of a series that is split: the change that cuts it, and the occurrence the new part
+    /// begins with.
+    pub cut: Option<(String, DateTime<Utc>)>,
+}
+
+impl Source {
+    fn of(c: &Connection, op: &str) -> DbResult<Option<Self>> {
+        if let Some(split) = split::source_of(c, op)? {
+            return Ok(Some(split));
+        }
+        let Some((mut place, apart)) = replaced::own_of::<Event>(c, op)? else {
+            return Ok(None);
+        };
+        Ok(place.seen.take().map(|seen| Self {
+            place,
+            seen,
+            apart,
+            cut: None,
+        }))
+    }
+
+    /// It was found as `seen`, with `apart`, and the new event says so.
+    fn is_seen_with(&self, tx: &Connection, seen: &Event, apart: &[Event]) -> DbResult<()> {
+        match &self.cut {
+            Some((cut, _)) => split::is_seen_with(tx, cut, seen, apart),
+            None => replaced::is_seen_with(tx, &self.place, seen, apart),
+        }
+    }
+}
+
+/// The series at a provider that the event `op` creates was made of. `None` where its account
+/// is another one by now.
+fn original(ops: &Operations, c: &Connection, op: &str) -> DbResult<Option<Source>> {
+    let Some(it) = Source::of(c, op)? else {
         return Ok(None);
     };
-    let now = ops.account_state(c, &it.account)?;
-    let is_same = it.account != LOCAL_ID && it.is_made_for(now.as_deref());
-    let is_series = |seen: &Event| seen.recurrence.is_some() && series_of(&seen.id).is_none();
-    let seen = it.seen.take().filter(|seen| is_same && is_series(seen));
-    Ok(seen.map(|seen| (it, seen, apart)))
+    let now = ops.account_state(c, &it.place.account)?;
+    let is_same = it.place.account != LOCAL_ID && it.place.is_made_for(now.as_deref());
+    let is_series = it.seen.recurrence.is_some() && series_of(&it.seen.id).is_none();
+    Ok((is_same && is_series).then_some(it))
 }
 
 async fn catch_up(ops: &Operations, op: &Operation<EventChange>, run: &Run) -> DbResult<bool> {
     let series = ops.db.with_read_conn(|c| original(ops, c, &op.id))?;
-    let Some((it, seen, _)) = series else {
+    let Some(Source {
+        place: it,
+        seen,
+        cut,
+        ..
+    }) = series
+    else {
         return ops.db.with_immediate_tx(|tx| still_takes_place(tx, op));
     };
-    if let Some(left) = is_left_alone(ops, &it.account, run)? {
+    // As an account you stopped, however you ask for all of it.
+    let stopped = match cut.is_some() && !matches!(run, Run::Operation(_)) {
+        true => is_stopped(ops, &it.account)?,
+        false => None,
+    };
+    if let Some(left) = stopped.max(is_left_alone(ops, &it.account, run)?) {
         not_read(ops, op, &it, Unread::Unasked(left))?;
         return Ok(false);
     }
@@ -115,35 +159,33 @@ fn still_takes_place(tx: &Connection, seen: &Operation<EventChange>) -> DbResult
     let Some(op) = still_to_go(tx, seen)? else {
         return Ok(true);
     };
-    let Some((it, stood)) = replaced::own_of::<Event>(tx, &op.id)? else {
+    let Some(it) = Source::of(tx, &op.id)? else {
         return Ok(true);
     };
-    let Some(was) = &it.seen else {
-        return Ok(true);
-    };
-    match Event::original_now(tx, (&it.account, &it.list), &was.id)? {
-        Some(now) => is_not_called_off(tx, op, (&it, was, &stood), &now),
+    let place = (it.place.account.as_str(), it.place.list.as_str());
+    match Event::original_now(tx, place, &it.seen.id)? {
+        Some(now) => is_not_called_off(tx, op, &it, &now),
         None => Ok(true),
     }
 }
 
-/// `was`, whose place the copy `op` takes, is `now`. Where it was called off since, `op`
+/// `it`, which the new event `op` was made of, is `now`. Where it was called off since, `op`
 /// asks you, and `false`. Where it takes place again, that is no news later. Anything else is
 /// compared once you said that it goes on.
 fn is_not_called_off(
     tx: &Connection,
     mut op: Operation<EventChange>,
-    (it, was, stood): (&Replaced<Event>, &Event, &[Event]),
+    it: &Source,
     now: &Event,
 ) -> DbResult<bool> {
-    if now.cancelled == was.cancelled {
+    if now.cancelled == it.seen.cancelled {
         return Ok(true);
     }
     let known = Event {
         cancelled: now.cancelled,
-        ..was.clone()
+        ..it.seen.clone()
     };
-    replaced::is_seen_with(tx, it, &known, stood)?;
+    it.is_seen_with(tx, &known, &it.apart)?;
     if !now.cancelled {
         return Ok(true);
     }
@@ -151,6 +193,14 @@ fn is_not_called_off(
     op.since = Some(SeriesSince::Cancelled);
     journal::put(tx, &op)?;
     Ok(false)
+}
+
+/// How long a new part waits where you stopped `account`, whose series it goes on: that could
+/// not be cut, and both would go on beside each other. Once you let it go on, this is over
+/// ([`split::goes_on`]).
+fn is_stopped(ops: &Operations, account: &str) -> DbResult<Option<Duration>> {
+    let lane = ops.db.with_read_conn(|c| journal::lane(c, account))?;
+    Ok(lane.paused.then_some(WHILE_STOPPED))
 }
 
 /// How long the provider of `account` is not asked, since it said that it is busy.
@@ -165,6 +215,9 @@ fn is_left_alone(ops: &Operations, account: &str, run: &Run) -> DbResult<Option<
     let all = pause.and_then(|pause| pause.at(now).left(now));
     Ok(all.max(ops.told_to_wait(account, Subject::Event, now)))
 }
+
+/// When it is looked at again whether an account is still stopped, at the latest.
+const WHILE_STOPPED: Duration = Duration::from_secs(60 * 60);
 
 /// Why it is not known what became of a series.
 enum Unread<'e> {
@@ -260,12 +313,7 @@ fn still_to_go(
     seen: &Operation<EventChange>,
 ) -> DbResult<Option<Operation<EventChange>>> {
     let op = journal::get::<EventChange>(tx, &seen.id)?;
-    Ok(op.filter(|op| {
-        op.state == OperationState::Waiting
-            && op.after.is_none()
-            && op.stands_as.is_none()
-            && op.is_where(seen)
-    }))
+    Ok(op.filter(|op| op.is_next() && op.stands_as.is_none() && op.is_where(seen)))
 }
 
 /// Make the copy of `seen` say what `rows`, the series now, says; or ask you.
@@ -279,12 +327,10 @@ fn decide(
     let Some(mut op) = still_to_go(tx, seen)? else {
         return Ok(true);
     };
-    let Some((it, stood)) = replaced::own_of::<Event>(tx, &op.id)? else {
+    let (Some(it), Some(change)) = (Source::of(tx, &op.id)?, &op.change) else {
         return Ok(true);
     };
-    let (Some(was), Some(change)) = (&it.seen, &op.change) else {
-        return Ok(true);
-    };
+    let (was, stood) = (&it.seen, &it.apart);
     let now = now_ms();
     let is_apart = |row: &&Event| series_of(&row.id).is_some();
     let Some(master) = rows.iter().find(|row| !is_apart(row)) else {
@@ -294,34 +340,42 @@ fn decide(
         journal::put(tx, &op)?;
         return Ok(false);
     };
-    if !is_not_called_off(tx, op.clone(), (&it, was, &stood), master)? {
+    if !is_not_called_off(tx, op.clone(), &it, master)? {
         return Ok(false);
     }
     let rows: Vec<Event> = rows.iter().filter(is_apart).cloned().collect();
-    // When it takes place is judged here, and is no news for what comes after.
-    let photo = Event {
-        start: master.start,
-        end: master.end,
-        all_day: master.all_day,
-        tzid: master.tzid.clone(),
-        end_tzid: master.end_tzid.clone(),
-        recurrence: master.recurrence.clone(),
-        cancelled: master.cancelled,
-        ..was.clone()
+    // When it takes place is judged here, and is no news for what comes after. What else is
+    // new in it is judged where it is deleted, and one that is cut stays.
+    let photo = match &it.cut {
+        Some(_) => master.clone(),
+        None => Event {
+            start: master.start,
+            end: master.end,
+            all_day: master.all_day,
+            tzid: master.tzid.clone(),
+            end_tzid: master.end_tzid.clone(),
+            recurrence: master.recurrence.clone(),
+            cancelled: master.cancelled,
+            ..was.clone()
+        },
     };
     let mut copy = Copy {
         series: change.base.clone(),
         apart: op.occurrences.clone(),
+        begins: it.cut.as_ref().map_or(was.start, |(_, slot)| *slot),
     };
+    if it.cut.is_some() {
+        copy.goes_on_as(was, master);
+    }
     let since = match takes_place_alike(master, was) {
         false => Some(SeriesSince::Times),
         true => {
             let keeps = ops.keeps_of_a_series(tx, &op.account)?;
-            let lost = taken_along((was, &stood), (&photo, &rows), &mut copy, &keeps);
+            let lost = taken_along((was, stood), (&photo, &rows), &mut copy, &keeps);
             (lost > 0).then_some(SeriesSince::Dates(lost))
         }
     };
-    replaced::is_seen_with(tx, &it, &photo, &rows)?;
+    it.is_seen_with(tx, &photo, &rows)?;
     op.set_change(EventChange::new_item(copy.series));
     op.occurrences = copy.apart;
     if since.is_some() {
@@ -362,6 +416,8 @@ struct Copy {
     series: Event,
     /// Its occurrences that differ from it.
     apart: Vec<Event>,
+    /// The occurrence of the original it begins with. What was before that stays there.
+    begins: DateTime<Utc>,
 }
 
 impl Copy {
@@ -371,6 +427,28 @@ impl Copy {
             true => day_of_this_device(slot),
             false => slot,
         }
+    }
+
+    /// Whether `slot` of the original is one of those it goes on with.
+    fn goes_on_with(&self, slot: DateTime<Utc>) -> bool {
+        slot >= self.begins || same_slot(slot, self.begins, self.series.all_day)
+    }
+
+    /// Whether it takes place at other times than `seen`, which it was made of: no slot of it
+    /// is one of that then.
+    fn was_moved(&self, seen: &Event) -> bool {
+        !same_slot(self.series.start, self.begins, seen.all_day)
+            || self.series.all_day != seen.all_day
+            || self.series.tzid != seen.tzid
+    }
+
+    /// What it goes on with was `was`, and is `now`. It says so as well, but for what you
+    /// changed in it.
+    fn goes_on_as(&mut self, was: &Event, now: &Event) {
+        let mut theirs = differs(now, was);
+        theirs.retain(|part| *part != EventPart::Time);
+        theirs.retain(|part| Event::same(*part, &self.series, was));
+        self.series = Event::with(&self.series, now, &theirs);
     }
 
     fn place(&self, slot: DateTime<Utc>) -> Option<usize> {
@@ -448,7 +526,7 @@ fn at_slot(rows: &[Event], slot: DateTime<Utc>, by_day: bool) -> Option<&Event> 
 
 /// The slots of `series` that are deleted. Some providers name a changed one among the
 /// exceptions as well, and some keep a deleted one as a row that is cancelled.
-fn deleted(series: &Event, rows: &[Event]) -> Vec<DateTime<Utc>> {
+pub(super) fn deleted(series: &Event, rows: &[Event]) -> Vec<DateTime<Utc>> {
     let live = |slot| at_slot(rows, slot, series.all_day).is_some_and(|row| !row.cancelled);
     let named = series.recurrence.iter().flat_map(|it| &it.exceptions);
     let mut slots: Vec<_> = named.copied().filter(|slot| !live(*slot)).collect();
@@ -499,6 +577,48 @@ fn is_yours(mine: &Event, before: Option<&Event>) -> bool {
     before.is_none_or(|it| !differs(mine, &as_copied(it, mine, before)).is_empty())
 }
 
+/// How many occurrences of a series from `begins` on somebody changed, deleted or set back
+/// since it was `seen`, with `stood` apart of it, that `made`, its new part with its own, does
+/// not have so. The series is `now`, with `rows`, and takes place as it did.
+pub(super) fn missed(
+    seen: (&Event, &[Event]),
+    now: (&Event, &[Event]),
+    (series, apart): (Event, Vec<Event>),
+    begins: DateTime<Utc>,
+) -> u32 {
+    let mut copy = Copy {
+        series,
+        apart,
+        begins,
+    };
+    // It stands, so nothing of them goes along any more.
+    let keeps = Keeps {
+        changed: false,
+        in_steps: false,
+        now: begins,
+    };
+    let of = |copy: &Copy| {
+        let apart = copy.apart.iter().filter_map(slot_of);
+        let skipped = copy.series.recurrence.iter().flat_map(|it| &it.exceptions);
+        apart.chain(skipped.copied()).collect::<Vec<_>>()
+    };
+    let made = Copy {
+        series: copy.series.clone(),
+        apart: copy.apart.clone(),
+        begins,
+    };
+    let lost = taken_along(seen, now, &mut copy, &keeps);
+    let mut others: Vec<DateTime<Utc>> = Vec::new();
+    for slot in of(&made).into_iter().chain(of(&copy)) {
+        let is = |copy: &Copy| (copy.skips(slot), copy.place(slot).is_some());
+        let by_day = copy.series.all_day;
+        if is(&made) != is(&copy) && !others.iter().any(|at| same_slot(*at, slot, by_day)) {
+            others.push(slot);
+        }
+    }
+    lost + u32::try_from(others.len()).unwrap_or(u32::MAX)
+}
+
 /// Make `copy`, which was made of the series `seen` with the rows `stood`, say what became
 /// of the occurrences since: it is `now` with `rows`, and takes place as it did. How many
 /// of them cannot go along.
@@ -510,12 +630,13 @@ fn taken_along(
 ) -> u32 {
     let by_day = seen.all_day;
     let has = |slots: &[DateTime<Utc>], slot| slots.iter().any(|at| same_slot(*at, slot, by_day));
-    let (gone_before, gone) = (deleted(seen, stood), deleted(now, rows));
+    let of_copy = |mut slots: Vec<_>| {
+        slots.retain(|slot| copy.goes_on_with(*slot));
+        slots
+    };
+    let (gone_before, gone) = (of_copy(deleted(seen, stood)), of_copy(deleted(now, rows)));
     let stood_live = |slot| at_slot(stood, slot, by_day).filter(|row| !row.cancelled);
-    // Where you moved the copy to another time, no slot of it is one of the original.
-    let was_moved = copy.series.start != seen.start
-        || copy.series.all_day != seen.all_day
-        || copy.series.tzid != seen.tzid;
+    let was_moved = copy.was_moved(seen);
     let mut lost = 0;
     for slot in gone
         .iter()
@@ -538,7 +659,7 @@ fn taken_along(
         }
     }
     for row in rows.iter().filter(|row| !row.cancelled) {
-        let Some(slot) = slot_of(row) else {
+        let Some(slot) = slot_of(row).filter(|slot| copy.goes_on_with(*slot)) else {
             continue;
         };
         let before = stood_live(slot);

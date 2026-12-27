@@ -164,7 +164,7 @@ async fn a_slot_is_taken_out_though_aperio_ended() {
         unread: false,
     };
     let create = leaving(("cal-a", "ev-1"), "cal-b").event;
-    let made = create_in_place_of(&host(&store), create, Some(replaces)).await;
+    let made = create_in_place_of(&host(&store), create, Of::Original(replaces)).await;
     let (made, deletion) = made.unwrap();
     assert_eq!((made.pending, deletion.is_some()), (None, true));
     drop(deletion);

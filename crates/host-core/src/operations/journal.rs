@@ -20,6 +20,8 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 
 use super::list::{PendingOrigin, SeriesSince};
+use super::split::{self, SplitPart};
+use crate::account_gate::now_ms;
 use crate::account_setup::{declared_schema, settings_digest};
 use crate::accounts::AdapterKind;
 use crate::cache::{native_id, prefix_end};
@@ -328,6 +330,9 @@ pub struct Operation<C = TaskChange> {
     pub since: Option<SeriesSince>,
     /// The change of the same item that has to arrive first.
     pub after: Option<String>,
+    /// What it has to do with a series that is split. Kept by [`super::split`], so [`put`]
+    /// does not write it.
+    pub split: Option<SplitPart>,
     /// Failures in a row that were this change's own.
     pub failures: u32,
     /// Aperio's own pause after the last of them.
@@ -375,6 +380,7 @@ impl<C: Kept> Operation<C> {
             origin: None,
             since: None,
             after: None,
+            split: None,
             failures: 0,
             pause: None,
             sent_by: None,
@@ -426,6 +432,7 @@ impl<C> Operation<C> {
             origin: self.origin,
             since: self.since,
             after: self.after,
+            split: self.split,
             failures: self.failures,
             pause: self.pause,
             sent_by: self.sent_by,
@@ -560,7 +567,13 @@ const COLUMNS: &str = "id, account_id, list_id, item_id, kind, state, title, ver
     target_json, fields_json, queued, unsure, outdated, after_id, failures, not_before_ms,
     anchored_at_ms, sent_by, last_error, made_for, account_name, announced, created_at_ms,
     changed_at_ms, taken_back, by_itself, tells, mail, stands_as, known, looked,
-    unfinished, creation_key, was_seen, occurrences_json, origin_list, origin_item, since_json";
+    unfinished, creation_key, was_seen, occurrences_json, origin_list, origin_item, since_json,
+    (SELECT CASE WHEN s.cut_id <> write_operations.id THEN 0
+                 WHEN s.stands = 0 AND s.tail_id = '' THEN 3
+                 ELSE 1 + s.stands END
+       FROM series_splits s
+      WHERE s.cut_id = write_operations.id
+         OR (s.tail_id = write_operations.id AND s.stands = 0))";
 
 /// The changes that match `filter`, the oldest first. One made to something else
 /// than `C` is for is left out by the filter ([`of`]).
@@ -999,7 +1012,13 @@ pub(super) fn name_became(
     now: i64,
 ) -> DbResult<()> {
     let old = now.saturating_sub(i64::try_from(NAMES_KEPT.as_millis()).unwrap_or(i64::MAX));
-    c.execute("DELETE FROM own_names WHERE named_at_ms < ?1", [old])?;
+    // By its name the new part of a split series is found until the old one is cut.
+    c.execute(
+        "DELETE FROM own_names WHERE named_at_ms < ?1 AND name NOT IN (
+            SELECT json_extract(tail_json, '$.event.id') FROM series_splits
+             WHERE tail_json IS NOT NULL)",
+        [old],
+    )?;
     c.execute(
         "INSERT OR REPLACE INTO own_names (name, account_id, list_id, item_id, named_at_ms)
          VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -1252,7 +1271,7 @@ pub(super) fn end_lease(c: &Connection, holder: &str) -> DbResult<()> {
 /// The account goes: what has not arrived never will, and stays readable (E9),
 /// with the account's name. Asked before the account's row goes, and once more
 /// where another device deleted the account too.
-pub(crate) fn give_up_account(c: &Connection, account: &str) -> rusqlite::Result<()> {
+pub(crate) fn give_up_account(c: &Connection, account: &str) -> DbResult<()> {
     // A save still waiting for its first answer says itself how it ended.
     c.execute(
         "DELETE FROM write_operations WHERE account_id = ?1 AND queued = 0",
@@ -1269,6 +1288,15 @@ pub(crate) fn give_up_account(c: &Connection, account: &str) -> rusqlite::Result
         shown = shown_states()
     );
     c.execute(&sql, params![account, OperationState::GivenUp.word()])?;
+    // A series of another account whose new part was to come here stays whole.
+    let mut stmt = c.prepare(
+        "SELECT s.tail_id FROM series_splits s JOIN write_operations o ON o.id = s.tail_id
+          WHERE s.stands = 0 AND o.account_id = ?1",
+    )?;
+    let new_parts = stmt.query_map([account], |r| r.get::<_, String>(0))?;
+    for new_part in new_parts.collect::<Result<Vec<_>, _>>()? {
+        split::new_part_refused(c, &new_part, now_ms())?;
+    }
     c.execute(
         "UPDATE write_operations
             SET account_name = COALESCE(
@@ -1361,6 +1389,12 @@ fn read<C: Kept>(r: &Row<'_>) -> rusqlite::Result<Operation<C>> {
         occurrences: occurrences.unwrap_or_default(),
         origin: origin_of(r, 36, 37)?,
         since: since.and_then(|since| serde_json::from_str(&since).ok()),
+        split: r.get::<_, Option<u8>>(39)?.map(|part| match part {
+            0 => SplitPart::New,
+            1 => SplitPart::Waits,
+            2 => SplitPart::Cut,
+            _ => SplitPart::TakenBack,
+        }),
     })
 }
 

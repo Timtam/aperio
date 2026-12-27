@@ -573,7 +573,9 @@
       "next_turn": "nächste Fälligkeit anlegen",
       "turn_record": "Erledigt-Eintrag anlegen",
       "edit_meeting": "Meeting ändern",
-      "delete_meeting": "Meeting löschen"
+      "delete_meeting": "Meeting löschen",
+      "split": "Serie teilen",
+      "cut": "Alten Teil einer Serie beenden"
     },
     "short": {
       "waiting": "noch nicht gesendet",
@@ -611,7 +613,10 @@
       "old_offline": "Noch nicht gesendet, weil der Anbieter des alten Kalenders nicht erreichbar ist.",
       "old_sign_in": "Noch nicht gesendet, weil der Anbieter des alten Kalenders eine neue Anmeldung verlangt.",
       "old_because": "Noch nicht gesendet, denn Aperio konnte die Serie im alten Kalender noch nicht lesen: {{reason}}.",
-      "old_none": "Noch nicht gesendet, weil Aperio die Serie vorher noch einmal im alten Kalender lesen muss."
+      "old_none": "Noch nicht gesendet, weil Aperio die Serie vorher noch einmal im alten Kalender lesen muss.",
+      "split_because": "Noch nicht gesendet, denn Aperio konnte die Serie noch nicht lesen: {{reason}}.",
+      "split_none": "Noch nicht gesendet, weil Aperio die Serie vorher noch einmal lesen muss.",
+      "split_paused": "Noch nicht gesendet, weil du das Konto der alten Serie pausiert hast."
     },
     "until": {
       "answers": "sobald {{account}} antwortet",
@@ -621,7 +626,8 @@
       "mixed": "sobald es geht. Worauf sie warten, steht in den Einstellungen unter „Ausstehende Änderungen“",
       "question": "sobald du unter „Ausstehende Änderungen“ entschieden hast",
       "unknown": "sobald der Anbieter antwortet",
-      "oldCalendar": "sobald sich die Serie im alten Kalender lesen lässt"
+      "oldCalendar": "sobald sich die Serie im alten Kalender lesen lässt",
+      "series": "sobald sich die Serie lesen lässt"
     },
     "saved": {
       "one": "Auf diesem Gerät gespeichert. Aperio schickt es weiter, {{until}}.",
@@ -648,7 +654,9 @@
         "turn_record": "Der Erledigt-Eintrag von „{{title}}“ ist beim Anbieter angelegt.",
         "withoutPhoto_one": "{{names}} wurde nun auch beim Anbieter angelegt, aber ohne das Foto.",
         "withoutPhoto_other": "{{names}} wurden nun auch beim Anbieter angelegt, aber ohne ihre Fotos.",
-        "many": "{{count}} Änderungen sind beim Anbieter angekommen."
+        "many": "{{count}} Änderungen sind beim Anbieter angekommen.",
+        "split": "Der neue Teil der Serie „{{title}}“ ist jetzt auch beim Anbieter angelegt.",
+        "cut": "Der alte Teil der Serie „{{title}}“ endet jetzt auch beim Anbieter."
       },
       "question": {
         "edit": "Deine Änderung an „{{title}}“ wartet auf deine Entscheidung.",
@@ -659,7 +667,9 @@
         "answer": "Deine Antwort auf die Einladung „{{title}}“ wartet auf deine Entscheidung.",
         "next_turn": "Die nächste Fälligkeit von „{{title}}“ wartet auf deine Entscheidung.",
         "turn_record": "Der Erledigt-Eintrag von „{{title}}“ wartet auf deine Entscheidung.",
-        "many": "{{count}} Änderungen warten auf deine Entscheidung."
+        "many": "{{count}} Änderungen warten auf deine Entscheidung.",
+        "split": "Die Serie „{{title}}“ ist beim Anbieter noch nicht geteilt und wartet auf deine Entscheidung.",
+        "cut": "Der alte Teil der Serie „{{title}}“ ist beim Anbieter nicht beendet und wartet auf deine Entscheidung."
       },
       "refused": {
         "edit": "Deine Änderung an „{{title}}“ ist nicht gespeichert, weil der Anbieter sie abgelehnt hat.",
@@ -678,18 +688,25 @@
           "detach": "„{{title}}“ ist kein eigener Termin geworden, weil Aperio beim Anbieter nicht mehr findet, wohin es gehört.",
           "answer": "Deine Antwort auf die Einladung „{{title}}“ ist nicht angekommen, weil der Termin oder deine Einladung dazu beim Anbieter nicht mehr zu finden ist.",
           "next_turn": "Die nächste Fälligkeit von „{{title}}“ ist nicht angelegt, weil Aperio die Liste beim Anbieter nicht mehr findet.",
-          "turn_record": "Der Erledigt-Eintrag von „{{title}}“ ist nicht angelegt, weil Aperio die Liste beim Anbieter nicht mehr findet."
+          "turn_record": "Der Erledigt-Eintrag von „{{title}}“ ist nicht angelegt, weil Aperio die Liste beim Anbieter nicht mehr findet.",
+          "split": "Die Serie „{{title}}“ ist nicht geteilt, weil Aperio beim Anbieter nicht mehr findet, wohin der neue Teil soll.",
+          "cut": "Den alten Teil der Serie „{{title}}“ findet Aperio beim Anbieter nicht mehr und beendet ihn dort deshalb nicht. Der neue Teil bleibt stehen."
         },
         "outdated": {
           "edit": "Deine Änderung an „{{title}}“ ist nicht gespeichert, weil es beim Anbieter inzwischen geändert wurde.",
-          "answer": "Deine Antwort auf die Einladung „{{title}}“ ist nicht angekommen, weil der Termin beim Anbieter inzwischen geändert wurde."
+          "answer": "Deine Antwort auf die Einladung „{{title}}“ ist nicht angekommen, weil der Termin beim Anbieter inzwischen geändert wurde.",
+          "cut": "Die Serie „{{title}}“ ist nicht geteilt, weil sie beim Anbieter inzwischen geändert wurde. Aperio löscht den neuen Teil dort wieder.",
+          "cutAlone": "Die Serie „{{title}}“ ist nicht geteilt, weil sie beim Anbieter inzwischen geändert wurde. Der neue Teil bleibt neben ihr stehen."
         },
         "below": {
           "delete": "„{{title}}“ ist nicht gelöscht, weil darunter noch eine Unteraufgabe steht."
         },
         "partly": "Deine Änderung an „{{title}}“ ist nur zum Teil gespeichert.",
         "many": "{{count}} Änderungen sind nicht gespeichert.",
-        "manyPartly": "{{count}} Änderungen sind nicht oder nur zum Teil gespeichert."
+        "manyPartly": "{{count}} Änderungen sind nicht oder nur zum Teil gespeichert.",
+        "split": "Die Serie „{{title}}“ ist nicht geteilt, weil der Anbieter es abgelehnt hat.",
+        "cut": "Die Serie „{{title}}“ ist nicht geteilt, weil der Anbieter es abgelehnt hat. Aperio löscht den neuen Teil dort wieder.",
+        "cutAlone": "Die Serie „{{title}}“ ist nicht geteilt, weil der Anbieter es abgelehnt hat. Der neue Teil bleibt neben ihr stehen."
       },
       "given_up": {
         "edit": "Deine Änderung an „{{title}}“ wird nicht mehr gesendet, weil das Konto entfernt wurde.",
@@ -700,7 +717,9 @@
         "answer": "Deine Antwort auf die Einladung „{{title}}“ wird nicht mehr gesendet, weil das Konto entfernt wurde.",
         "next_turn": "Die nächste Fälligkeit von „{{title}}“ wird nicht mehr angelegt, weil das Konto entfernt wurde.",
         "turn_record": "Der Erledigt-Eintrag von „{{title}}“ wird nicht mehr angelegt, weil das Konto entfernt wurde.",
-        "many": "{{count}} Änderungen werden nicht mehr gesendet, weil das Konto entfernt wurde."
+        "many": "{{count}} Änderungen werden nicht mehr gesendet, weil das Konto entfernt wurde.",
+        "split": "Die Serie „{{title}}“ wird nicht mehr geteilt, weil das Konto entfernt wurde.",
+        "cut": "Der alte Teil der Serie „{{title}}“ wird nicht mehr beendet, weil das Konto entfernt wurde."
       },
       "where": "Mehr dazu in den Einstellungen unter „Ausstehende Änderungen“."
     },
@@ -734,7 +753,17 @@
       "answerCancelled": "Seit du die Einladung „{{title}}“ beantwortet hast, wurde der Termin abgesagt. Soll Aperio deine Antwort trotzdem senden?",
       "accountChanged": "Die Einstellungen des Kontos wurden geändert, seit du gespeichert hast. Gehört diese Änderung noch dorthin?",
       "missing": "Aperio findet „{{title}}“ beim Anbieter nicht: Dort ist es gelöscht, oder Aperio hat es noch nicht wieder gelesen. Deine Änderung kann deshalb gerade nicht gesendet werden.",
-      "unreadable": "Diese Änderung hat eine andere Version von Aperio gespeichert. Diese hier kann sie nicht lesen und deshalb nicht senden."
+      "unreadable": "Diese Änderung hat eine andere Version von Aperio gespeichert. Diese hier kann sie nicht lesen und deshalb nicht senden.",
+      "splitGone": "Seit du die Serie „{{title}}“ geteilt hast, ist sie aus ihrem Kalender verschwunden. Soll Aperio den neuen Teil trotzdem anlegen?",
+      "splitCancelled": "Die Serie „{{title}}“ wurde abgesagt, nachdem du sie geteilt hast. Soll Aperio sie trotzdem teilen?",
+      "splitTimes": "Seit du die Serie „{{title}}“ geteilt hast, wurden beim Anbieter ihre Zeiten oder ihre Wiederholung geändert. Das kann Aperio nicht in den neuen Teil mitnehmen, und auch nicht, was dort seitdem an einzelnen Terminen geändert wurde. Soll Aperio sie trotzdem so teilen, wie du es gespeichert hast?",
+      "splitDates_one": "Seit du die Serie „{{title}}“ geteilt hast, wurde beim Anbieter einer der Termine geändert oder gelöscht, die jetzt zum neuen Teil gehören. Das kann Aperio nicht mitnehmen. Soll Aperio die Serie trotzdem teilen?",
+      "splitDates_other": "Seit du die Serie „{{title}}“ geteilt hast, wurden beim Anbieter {{count}} der Termine geändert oder gelöscht, die jetzt zum neuen Teil gehören. Das kann Aperio nicht mitnehmen. Soll Aperio die Serie trotzdem teilen?",
+      "splitUncut": "Der neue Teil der Serie „{{title}}“ ist schon angelegt, aber der alte ist beim Anbieter nicht beendet. Soll Aperio den neuen Teil wieder löschen, oder sollen beide stehen bleiben?",
+      "splitUncutTold": "Der neue Teil der Serie „{{title}}“ ist schon angelegt, und seine Gäste wissen davon. Der alte Teil ist beim Anbieter aber nicht beendet. Löscht Aperio den neuen Teil wieder, bekommen die Gäste eine Absage. Soll es ihn löschen, oder sollen beide stehen bleiben?",
+      "cutTimes": "Der neue Teil der Serie „{{title}}“ ist schon angelegt. Seitdem wurden beim Anbieter die Zeiten oder die Wiederholung des alten Teils geändert, und im neuen Teil fehlt das. Soll Aperio den alten Teil trotzdem beenden?",
+      "cutDates_one": "Der neue Teil der Serie „{{title}}“ ist schon angelegt. Seitdem wurde beim Anbieter einer der Termine geändert oder gelöscht, die jetzt zum neuen Teil gehören, und im neuen Teil fehlt das. Soll Aperio den alten Teil trotzdem beenden?",
+      "cutDates_other": "Der neue Teil der Serie „{{title}}“ ist schon angelegt. Seitdem wurden beim Anbieter {{count}} der Termine geändert oder gelöscht, die jetzt zum neuen Teil gehören, und im neuen Teil fehlt das. Soll Aperio den alten Teil trotzdem beenden?"
     },
     "mail": {
       "before": {
@@ -840,7 +869,10 @@
         "move": "Trotzdem verschieben",
         "answer": "Trotzdem senden",
         "next_turn": "Trotzdem anlegen",
-        "turn_record": "Trotzdem anlegen"
+        "turn_record": "Trotzdem anlegen",
+        "split": "Trotzdem teilen",
+        "cut": "Beide stehen lassen",
+        "end": "Alten Teil trotzdem beenden"
       },
       "withMail": {
         "edit": "Jetzt senden",
@@ -854,7 +886,10 @@
         "move": "Nicht verschieben",
         "answer": "Nicht senden",
         "next_turn": "Nicht anlegen",
-        "turn_record": "Nicht anlegen"
+        "turn_record": "Nicht anlegen",
+        "split": "Nicht teilen",
+        "cut": "Neuen Teil löschen",
+        "end": "Alten Teil nicht beenden"
       }
     },
     "removeAccount_one": "Dort ist noch 1 Änderung nicht angekommen. Aperio sendet sie dann nicht mehr; unter „Ausstehende Änderungen“ kannst du sie weiter nachlesen.",
@@ -874,7 +909,9 @@
       "detach": "„{{title}}“ wird kein eigener Termin und steht wieder in der Serie, wie es war. Was du seitdem daran geändert hast, geht verloren.",
       "answer": "Deine Antwort auf die Einladung „{{title}}“ wird nicht mehr gesendet. Aperio zeigt dann wieder die Antwort, die der Anbieter hat.",
       "next_turn": "Die nächste Fälligkeit von „{{title}}“ wird nicht angelegt.",
-      "turn_record": "Der Erledigt-Eintrag von „{{title}}“ wird nicht angelegt."
+      "turn_record": "Der Erledigt-Eintrag von „{{title}}“ wird nicht angelegt.",
+      "split": "Die Serie „{{title}}“ wird nicht geteilt und bleibt, wie sie war. Was du am neuen Teil geändert hast, geht verloren.",
+      "cut": "Der alte Teil der Serie „{{title}}“ wird beim Anbieter nicht beendet. Aperio fragt dich dann, ob der neue Teil dort wieder gelöscht werden soll."
     },
     "discardRefusedMessage": "Deine Änderung an „{{title}}“ geht verloren. Der Anbieter hat sie abgelehnt.",
     "discardPartlyMessage": "Was der Anbieter von deiner Änderung an „{{title}}“ abgelehnt hat, geht verloren. Was schon gespeichert ist, bleibt.",
@@ -883,6 +920,10 @@
     "removed": "Aus der Liste entfernt.",
     "decidedMine": "Deine Änderung wird gesendet.",
     "decidedTheirs": "Der Stand des Anbieters bleibt.",
+    "decidedSplit": {
+      "both": "Beide Teile bleiben stehen.",
+      "newPartGoes": "Der neue Teil wird wieder gelöscht."
+    },
     "itemGone": "Aperio findet „{{title}}“ nicht. Vielleicht ist es gelöscht, oder das Konto ist gerade nicht verfügbar.",
     "gone": "Diese Änderung steht nicht mehr aus.",
     "failed": "Das hat nicht geklappt: {{reason}}",

@@ -17,10 +17,11 @@ use cal_core::{Error, ErrorClass, Landed, WriteError, WriteRefusal};
 use rusqlite::Connection;
 
 use super::journal::{self, Operation};
-use super::new_items::{arrived_after_all, tried_anew};
+use super::new_items::{arrived_after_all, still_to_come, tried_anew};
+use super::split::SplitPart;
 use super::{
     clear_lane, family, go_on_without, key_of, landed, put_or_drop, replaced, scope_of, shown,
-    subtasks_below, take_back, whole_of, Flight, Note, Operations, Run, Waits,
+    split, subtasks_below, take_back, whole_of, Flight, Note, Operations, Run, Waits,
 };
 use crate::account_gate::now_ms;
 use crate::db::DbResult;
@@ -93,6 +94,8 @@ pub(crate) struct ItemSent {
     pub(super) item: String,
     /// `None` for one that cannot wait.
     pub(super) kept: Option<Box<Flight>>,
+    /// The guests of an event are to be told.
+    pub(super) tells: bool,
 }
 
 impl ItemSent {
@@ -114,7 +117,12 @@ pub(super) fn laid<T: Waits>(row: &T, ops: &[&Operation<Change<T>>]) -> T {
 
 /// You save the item after its deletion: where that is what waits of it, it does not go
 /// out any more, and its meeting stays with it. Whether there was one.
-fn call_off<T: Waits>(tx: &Connection, account: &str, list: &str, item: &str) -> DbResult<bool> {
+pub(super) fn call_off<T: Waits>(
+    tx: &Connection,
+    account: &str,
+    list: &str,
+    item: &str,
+) -> DbResult<bool> {
     let ops: Vec<Operation<Change<T>>> = journal::of_item(tx, account, list, item)?;
     let open: Vec<_> = ops.iter().filter(|op| op.state.is_open()).collect();
     let Some(last) = open.last().filter(|op| op.is_deletion()) else {
@@ -139,14 +147,22 @@ fn is_over_with(of: OperationKind, later: OperationKind) -> bool {
     }
 }
 
+/// Whether `op` cuts a series that is split, and that is not done. Where the new part is
+/// still to come, nobody knows what of the series was meant by what came later. Where that
+/// stands, both would go on beside each other if a deletion of this one did not arrive.
+fn is_halfway<T: Waits>(op: &Operation<Change<T>>) -> bool {
+    matches!(op.split, Some(SplitPart::Waits | SplitPart::Cut))
+}
+
 /// Drop `op`, which did not arrive, where something you said later is all that counts by
 /// now. Whether it was.
 pub(super) fn drop_if_over<T: Waits>(tx: &Connection, op: &Operation<Change<T>>) -> DbResult<bool> {
     let ops: Vec<Operation<Change<T>>> = journal::of_item(tx, &op.account, &op.list, &op.item)?;
     let mut later = ops.iter().skip_while(|one| one.id != op.id).skip(1);
-    let is_over = later.any(|later| {
-        later.state.is_open() && !later.taken_back && is_over_with(op.kind, later.kind)
-    });
+    let is_over = !is_halfway(op)
+        && later.any(|later| {
+            later.state.is_open() && !later.taken_back && is_over_with(op.kind, later.kind)
+        });
     if is_over {
         go_on_without(tx, op)?;
         journal::remove(tx, &op.id)?;
@@ -177,7 +193,7 @@ pub(super) fn keep_behind<T: Waits>(
     // One that was sent may have arrived ([`drop_if_over`]).
     let is_over = |op: &&&Operation<Change<T>>| {
         let was_sent = op.state == OperationState::Sending || op.unsure;
-        !was_sent && kind.is_some_and(|kind| is_over_with(op.kind, kind))
+        !was_sent && !is_halfway(op) && kind.is_some_and(|kind| is_over_with(op.kind, kind))
     };
     if let Some(over) = earlier.iter().find(is_over) {
         go_on_without(tx, over)?;
@@ -194,7 +210,9 @@ pub(super) fn keep_behind<T: Waits>(
         meetings::stays(tx, (&last.list, &last.item))?;
     }
     let joins_it = |change: &Change<T>| change.takes_in(&next);
-    let apart = joins.apart || !last.change.as_ref().is_none_or(joins_it);
+    // Nor does a cut take anything in: it may be dropped alone.
+    let apart = joins.apart || last.split.is_some_and(|part| part != SplitPart::New);
+    let apart = apart || !last.change.as_ref().is_none_or(joins_it);
     if last.state == OperationState::Sending || joins.carried || last.unsure || apart {
         if last.is_deletion() && !keeps && !joins.carried {
             // One deletion is enough. The save on its way that may take this
@@ -272,6 +290,14 @@ pub(super) fn keep_behind<T: Waits>(
 }
 
 impl Operations {
+    /// Whether nothing holds what is saved of `subject` in `account` just now.
+    pub(crate) fn sends_at_once(&self, subject: Subject, account: &str) -> bool {
+        let now = now_ms();
+        let lane = self.db.with_read_conn(|c| journal::lane(c, account));
+        self.told_to_wait(account, subject, now).is_none()
+            && lane.is_ok_and(|lane| !lane.keeps_saves(now))
+    }
+
     /// Keep the save `next` of an item, `row` at its provider, that has no change
     /// waiting. `None` where there is nothing to keep, as it changes nothing.
     pub(super) fn keep_first<T: Waits>(
@@ -335,6 +361,7 @@ impl Operations {
     ) -> Result<ItemBegun<T>, Error> {
         let gated = self.told_to_wait(account, T::SUBJECT, now_ms()).is_some();
         let asks = matches!(next, Next::Delete) && how.by == SavedBy::Aperio;
+        let tells = how.tells;
         let begun = self.db.with_immediate_tx(|tx| {
             let place = (account, list);
             let below = asks && T::has_below(tx, place, &T::key(tx, place, id)?)?;
@@ -358,18 +385,26 @@ impl Operations {
             self.wake.notify_one();
         }
         Ok(begun.unwrap_or_else(|| ItemBegun::Goes {
-            sent: self.item_outside::<T>(account, list, id),
+            sent: self.item_outside::<T>(account, list, id, tells),
             edit: None,
         }))
     }
 
-    /// A save of the item `id` that goes out as ever, as it cannot wait.
-    pub(crate) fn item_outside<T: Waits>(&self, account: &str, list: &str, id: &str) -> ItemSent {
+    /// A save of the item `id` that goes out as ever, as it cannot wait. `tells`: the guests
+    /// of an event are to be told.
+    pub(crate) fn item_outside<T: Waits>(
+        &self,
+        account: &str,
+        list: &str,
+        id: &str,
+        tells: bool,
+    ) -> ItemSent {
         ItemSent {
             account: account.to_owned(),
             list: list.to_owned(),
             item: key_of(T::SUBJECT, id),
             kept: None,
+            tells,
         }
     }
 
@@ -600,12 +635,23 @@ impl Operations {
         tells: bool,
     ) -> DbResult<bool> {
         let now = now_ms();
-        if self.told_to_wait(account, T::SUBJECT, now).is_some() {
+        // The new part of a series goes out only where the old one can be cut next.
+        let old = self.db.with_read_conn(|c| {
+            let op: Option<Operation<Change<T>>> = journal::get(c, op)?;
+            let old = op.map(|op| split::old_series(c, &op)).transpose()?;
+            DbResult::Ok(old.flatten())
+        })?;
+        let old = old.as_ref().map(|old| old.account_id.as_str());
+        let accounts: Vec<_> = std::iter::once(account).chain(old).collect();
+        let is_held = |it: &&str| self.told_to_wait(it, T::SUBJECT, now).is_some();
+        if accounts.iter().any(is_held) {
             return Ok(false);
         }
         self.db.with_read_conn(|c| {
-            if journal::lane(c, account)?.keeps_saves(now) {
-                return Ok(false);
+            for account in &accounts {
+                if journal::lane(c, account)?.keeps_saves(now) {
+                    return Ok(false);
+                }
             }
             let goes =
                 |op: &Operation<Change<T>>| op.state == OperationState::Waiting && !op.taken_back;
@@ -788,6 +834,7 @@ impl Operations {
                         list: list.to_owned(),
                         item: item.to_owned(),
                         kept: Some(flight),
+                        tells: how.tells,
                     },
                     edit,
                 },
@@ -802,7 +849,11 @@ impl Operations {
             again: None,
         };
         if let Some(op) = &anew {
+            if split::is_kept_by(tx, &op.id)?.is_some() {
+                return Ok(Err(still_to_come()));
+            }
             journal::put(tx, op)?;
+            split::tried_again(tx, &op.id, now_ms())?;
         }
         let change = keep_behind(tx, &row, &open, next, joins, now_ms())?;
         let ops = journal::of_item(tx, account, list, item)?;
@@ -835,6 +886,9 @@ impl Operations {
             if !another {
                 let place = (account.as_str(), list.as_str(), sent.item.as_str());
                 created = arrived_after_all::<T>(tx, place, row.is_none(), now)?;
+                if let (None, Some(row)) = (&sent.kept, row) {
+                    T::is_saved(tx, place, row, sent.tells)?;
+                }
                 put_or_drop(tx, account, list, &sent.item, row)?;
                 created |= self.keep_undone(tx, (account, list), row, now)?;
                 clear_lane(tx, account, Some(family(T::SUBJECT)))?;
@@ -848,6 +902,7 @@ impl Operations {
                 landed(tx, op, row, now)?;
             } else if row.is_none() && !another {
                 // Nothing is left to change.
+                T::is_gone(tx, (account, list, &sent.item), now)?;
                 self.end_all::<T>(tx, account, list, &sent.item)?;
             }
             Ok(created || waited || is_listed(tx)?)

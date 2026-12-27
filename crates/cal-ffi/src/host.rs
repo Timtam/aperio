@@ -7612,6 +7612,9 @@ fn acc_err(e: host_core::accounts::AccountsError) -> StoreError {
         AccountsError::Sqlite(e) => StoreError::Storage {
             detail: e.to_string(),
         },
+        AccountsError::Waiting(e) => StoreError::Storage {
+            detail: e.to_string(),
+        },
         // The account screen leads to the existing account before it gets
         // here; this is the backstop, and a retry would not change it.
         e @ AccountsError::KindTaken { .. } => StoreError::Conflict {

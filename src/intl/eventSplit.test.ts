@@ -30,7 +30,14 @@ const said = (outcome: SeriesSplitOutcome, invited = false) =>
 
 describe('splitSaid', () => {
   it('has nothing to say where both parts are written', () => {
-    expect(said(done())).toEqual({ kind: 'written', tail, notice: null });
+    expect(said(done())).toEqual({ kind: 'written', tail, saved: tail, notice: null });
+  });
+
+  it('names the part that waits, the new one first', () => {
+    const pending = 'not_sent' as const;
+    expect(said(done({ head: { pending } }))).toMatchObject({ saved: { id: 'head', pending } });
+    const both = done({ head: { pending }, tail: { pending } });
+    expect(said(both)).toMatchObject({ saved: { id: 'tail', pending } });
   });
 
   it('names what the provider brought back with the cut, and a missed last look (253)', () => {

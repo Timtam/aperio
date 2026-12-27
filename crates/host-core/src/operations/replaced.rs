@@ -11,14 +11,15 @@
 //! the last of those stands in the other list: until then it is left to the change that
 //! creates that one (migration 0072), and stays for good where you take that back.
 
-use cal_core::operation::{changed, Change, Next, OperationState, Subject};
+use cal_core::event_change::EventChange;
+use cal_core::operation::{changed, Change, MailConsent, Next, OperationState, Subject};
 use cal_core::Event;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 
 use super::items::{keep_behind, Joins};
 use super::journal::{self, Operation};
 use super::list::SeriesSince;
-use super::Waits;
+use super::{split, Waits};
 use crate::cache::prefix_end;
 use crate::db::DbResult;
 use crate::registry::LOCAL_ID;
@@ -48,6 +49,21 @@ pub(super) struct Replaced<T> {
     made_for: Option<String>,
     /// How it was when the new one was made of it; `None` where this build cannot read that.
     pub seen: Option<T>,
+}
+
+impl Replaced<Event> {
+    /// The series the change `op` is made to.
+    pub(super) fn of_series(op: &Operation<EventChange>) -> Self {
+        Self {
+            id: 0,
+            own: false,
+            account: op.account.clone(),
+            list: op.list.clone(),
+            item: op.item.clone(),
+            made_for: op.made_for.clone(),
+            seen: None,
+        }
+    }
 }
 
 impl<T> Replaced<T> {
@@ -474,6 +490,7 @@ fn is_seen<T: Waits>(tx: &Connection, id: i64, seen: &T) -> DbResult<()> {
 /// so is what was left to it. Aperio does that by itself, and it is no cancellation, so
 /// nobody is told.
 pub(super) fn goes_on<T: Waits>(tx: &Connection, op: &str, now: i64) -> DbResult<()> {
+    split::new_part_stands(tx, op, now)?;
     let items = of_change::<T>(tx, op)?;
     go(tx, op, items, now)
 }
@@ -684,6 +701,52 @@ pub(super) fn goes_too<T: Waits>(tx: &Connection, op: &str, tells: bool, now: i6
     own.into_iter()
         .try_for_each(|it| over(tx, it, (false, tells), now))?;
     go(tx, op, left, now)
+}
+
+/// `item` of `place`, which Aperio created a moment ago for the account that was `made_for`,
+/// is to go again. `tells` says whether its guests hear of that, as you agreed to. One of this
+/// device waits for nobody ([`due_here`]).
+pub(super) fn deleted_again<T: Waits>(
+    tx: &Connection,
+    (account, list): (&str, &str),
+    made_for: Option<String>,
+    item: T,
+    tells: bool,
+    now: i64,
+) -> DbResult<()> {
+    let it = Replaced {
+        id: 0,
+        own: false,
+        account: account.to_owned(),
+        list: list.to_owned(),
+        item: T::key(tx, (account, list), item.id())?,
+        made_for,
+        seen: Some(item),
+    };
+    if account == LOCAL_ID {
+        tx.execute(
+            "INSERT INTO replaced_items
+                (operation_id, own, subject, account_id, list_id, item_id, made_for, item_json)
+             VALUES (NULL, 0, ?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                T::SUBJECT.word(),
+                it.account,
+                it.list,
+                it.item,
+                it.made_for,
+                journal::json(&it.seen)?
+            ],
+        )?;
+        return Ok(());
+    }
+    let key = it.item.clone();
+    delete(tx, it, (true, tells), now)?;
+    let last = journal::of_item::<Change<T>>(tx, account, list, &key)?.pop();
+    if let Some(mut op) = last.filter(|op| tells && op.is_deletion() && op.state.is_open()) {
+        op.mail = Some(MailConsent::Given);
+        journal::put(tx, &op)?;
+    }
+    Ok(())
 }
 
 /// What the new item of `op` takes the place of, and what was left to that change.

@@ -29,6 +29,7 @@ use super::journal::{self, Operation};
 use super::links;
 use super::replaced::{self, Replaces};
 use super::runner::{Ready, Sending};
+use super::split::{self, Cut};
 use super::{
     are_shown, clear_lane, family, given_back, go_on_without, hangs_on, key_of, landed, shown,
     Begun, ItemBegun, ItemSent, Operations, Waits,
@@ -51,6 +52,8 @@ pub(crate) struct Along<'a, T> {
     pub replaces: Option<Replaces<'a, T>>,
     /// The occurrences of a new series that differ from it.
     pub occurrences: Vec<Event>,
+    /// Of a new series that goes on where another one is to end: how that ends.
+    pub cut: Option<Cut<'a>>,
 }
 
 impl<T> Default for Along<'_, T> {
@@ -59,6 +62,7 @@ impl<T> Default for Along<'_, T> {
             photo: None,
             replaces: None,
             occurrences: Vec::new(),
+            cut: None,
         }
     }
 }
@@ -207,6 +211,7 @@ pub(super) fn drop_new<T: Waits>(tx: &Connection, op: &Operation<Change<T>>) -> 
     if let Some((list, item)) = replaced::original_by_now::<T>(tx, &op.id)? {
         links::go_back(tx, (&op.list, &op.item), (&list, &item))?;
     }
+    split::new_part_dropped(tx, &op.id)?;
     for one in journal::of_item::<Change<T>>(tx, place.0, place.1, &op.item)? {
         journal::remove(tx, &one.id)?;
     }
@@ -254,6 +259,7 @@ fn drop_all_of<T: Waits>(tx: &Connection, op: &Operation<Change<T>>, tells: bool
     // One that was turned away left the other in its place.
     if op.state.is_open() {
         replaced::goes_too::<T>(tx, &op.id, tells, now_ms())?;
+        split::ends_there(tx, &op.id)?;
     }
     drop_new(tx, op)
 }
@@ -473,11 +479,12 @@ fn went_again<T: Waits>(tx: &Connection, mut op: Operation<Change<T>>, now: i64)
     T::hangs_on_now(tx, place, &op.item, None)?;
     op.known.clear();
     op.unsure = false;
+    split::ends_there(tx, &op.id)?;
     landed(tx, op, None, now)
 }
 
 /// The name of a new item: the same one however often the same `request` asks for it.
-fn name_for(request: Option<&str>) -> String {
+pub(super) fn name_for(request: Option<&str>) -> String {
     let asked = request.and_then(|id| uuid::Uuid::parse_str(id).ok());
     own_name(&asked.unwrap_or_else(uuid::Uuid::new_v4).to_string())
 }
@@ -568,9 +575,10 @@ impl Operations {
             photo,
             replaces,
             occurrences,
+            cut,
         } = along;
         let told = self.told_to_wait(account, T::SUBJECT, now_ms());
-        let is_unread = replaces.as_ref().is_some_and(|it| it.unread);
+        let is_unread = cut.is_some() || replaces.as_ref().is_some_and(|it| it.unread);
         let gated = told.is_some() || item.waits_for().is_some() || is_unread;
         let id = item.id().to_owned();
         let begun = self.db.with_immediate_tx(|tx| {
@@ -595,6 +603,9 @@ impl Operations {
                 let made_for = self.account_state(tx, it.account)?;
                 replaced::keep(tx, op, it, made_for)?;
             }
+            if let Some((op, cut)) = op.zip(cut.as_ref()) {
+                split::keep(self, tx, op, cut)?;
+            }
             if let Some(First::Goes(flight)) = &first {
                 if let Some(mut op) = journal::get::<Change<T>>(tx, &flight.id)? {
                     let of_its_name = op.of_its_name(tx)?;
@@ -610,6 +621,9 @@ impl Operations {
                 // It is not shown there any more.
                 if let Some(it) = replaces {
                     self.changed(T::SUBJECT, it.account, it.list);
+                }
+                if let Some(it) = cut {
+                    self.changed(T::SUBJECT, it.account, it.calendar);
                 }
                 self.wake.notify_one();
                 return Ok(ItemBegun::Waits(shown));
@@ -628,7 +642,7 @@ impl Operations {
         }
         let sent = ItemSent {
             kept,
-            ..self.item_outside::<T>(account, list, &id)
+            ..self.item_outside::<T>(account, list, &id, false)
         };
         Ok(ItemBegun::Goes { sent, edit: None })
     }
@@ -681,6 +695,7 @@ impl Operations {
                         list: next.list,
                         item: next.item,
                         kept: Some(Box::new(flight)),
+                        tells: next.tells,
                     }
                 });
                 return Ok((false, next));
@@ -770,6 +785,9 @@ impl Operations {
             op.ask_for_mail(now);
             journal::put(tx, &op)?;
             return Ok(Ready::Settled);
+        }
+        if mail.is_some() {
+            split::cut_may_mail(tx, &op.id)?;
         }
         op.note_known(tx, &of_its_name)?;
         let in_steps = T::is_made_in_steps(&op);

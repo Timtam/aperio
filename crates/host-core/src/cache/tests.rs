@@ -5246,7 +5246,7 @@ fn the_noted_identity_outlives_a_restart_not_an_edit() {
 /// never over what a write is compared with, written from or stored again
 /// (DESIGN-write-operations.md §9.5): a new reader says here which of them it
 /// is.
-const READS_ROWS: [(&str, &str); 26] = [
+const READS_ROWS: [(&str, &str); 27] = [
     ("reads.rs", "shows them"),
     ("birthdays.rs", "shows them"),
     (
@@ -5280,6 +5280,10 @@ const READS_ROWS: [(&str, &str); 26] = [
     (
         "event_save.rs",
         "compares an edit with what the provider has",
+    ),
+    (
+        "event_save/split.rs",
+        "holds a split that waits against what the provider has",
     ),
     ("invitation_mail.rs", "asks whether the provider may cancel"),
     ("invitation_reply.rs", "finds the meeting a reply is for"),

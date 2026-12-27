@@ -12,7 +12,8 @@ import {
 
 import {
   accountOfChange,
-  decidedMineSentence,
+  decidedSentence,
+  discardedSentence,
   parseDayKey,
   pendingAccountState,
   pendingActions,
@@ -294,8 +295,12 @@ export default function PendingChangesScreen({
   const drop = (change: PendingChange, action: 'discard' | 'remove') =>
     act(change, action, async () => {
       const dropped = await discardPendingChange(change.id);
-      const said = action === 'discard' ? 'pendingChanges.discarded' : 'pendingChanges.removed';
-      return (now) => (dropped ? t(said) : standsNowSentence(change.id, now, words));
+      return (now) => {
+        if (!dropped) return standsNowSentence(change.id, now, words);
+        return action === 'remove'
+          ? t('pendingChanges.removed')
+          : discardedSentence(change, now, words);
+      };
     });
   const discard = async (change: PendingChange) => {
     const question = {
@@ -308,12 +313,10 @@ export default function PendingChangesScreen({
   const decide = (change: PendingChange, mine: boolean) =>
     void act(change, 'decide', async () => {
       const decided = await decidePendingChange(change.id, mine);
-      return (now) => {
-        if (!decided) return standsNowSentence(change.id, now, words);
-        return mine
-          ? decidedMineSentence(change.id, now, words)
-          : t('pendingChanges.decidedTheirs');
-      };
+      return (now) =>
+        decided
+          ? decidedSentence(change, mine, now, words)
+          : standsNowSentence(change.id, now, words);
     });
   const open = (change: PendingChange) => {
     const { item_id: id, list_id: listId } = change;

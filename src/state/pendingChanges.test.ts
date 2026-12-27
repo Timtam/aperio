@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   accountRemovalMessage,
-  decidedMineSentence,
+  decidedSentence,
+  discardedSentence,
   pendingAccountState,
   pendingActions,
   pendingButtonName,
@@ -138,6 +139,8 @@ describe('the news of the changes that waited', () => {
     account_name: null,
     kind,
     of_a_move: false,
+    of_split: false,
+    new_part_stays: false,
     origin: null as PendingNews['origin'],
     state,
     title: 'Milch',
@@ -300,9 +303,19 @@ describe('the news of the changes that waited', () => {
       aChange({ kind: 'create_task', origin: from(false) }),
       aChange({ kind: 'create_event', origin: from(false) }),
       aChange({ kind: 'create_event', origin: from(true) }),
-      ...(['gone', 'cancelled', 'times', { dates: 1 }, { dates: 2 }, 'unread'] as const).map((since) =>
-        aChange({ kind: 'create_event', origin: from(false), since }),
+      ...(['gone', 'cancelled', 'times', { dates: 1 }, { dates: 2 }, 'unread'] as const).flatMap(
+        (since) => [
+          aChange({ kind: 'create_event', origin: from(false), since }),
+          aChange({ kind: 'create_event', of_split: true, since }),
+        ],
       ),
+      aChange({ kind: 'create_event', of_split: true }),
+      aChange({ kind: 'edit_event', of_split: true }),
+      aChange({ kind: 'edit_event', of_split: true, since: 'uncut' }),
+      aChange({ kind: 'edit_event', of_split: true, since: 'uncut_told' }),
+      aChange({ kind: 'edit_event', of_split: true, since: 'times' }),
+      aChange({ kind: 'edit_event', of_split: true, since: { dates: 1 } }),
+      aChange({ kind: 'edit_event', of_split: true, since: { dates: 2 } }),
     ];
     for (const language of ['de', 'en']) {
       const say = i18n.getFixedT(language) as PendingWords['t'];
@@ -310,8 +323,10 @@ describe('the news of the changes that waited', () => {
       for (const change of changes) {
         const { mine, theirs } = pendingChoices(change, say);
         const news = NEWS.flatMap((state) =>
-          [null, { class: 'not_found' } as const].map((reason) => {
-            const one = { ...change, item: change.id, state, reason, back: [] };
+          [null, { class: 'not_found' }, { class: 'conflict' }].map((why) => {
+            const reason = why as PendingChange['reason'];
+            const news = { state, reason, back: [], new_part_stays: false };
+            const one = { ...change, ...news, item: change.id };
             const [single, several] = [[one], [one, one]].map((of) => pendingNewsSentence(of, inIt));
             return `${single?.text} ${several?.text}`;
           }),
@@ -325,6 +340,22 @@ describe('the news of the changes that waited', () => {
         expect(said.filter((text) => /pendingChanges\.|undefined/.test(text))).toEqual([]);
       }
     }
+  });
+
+  it('says of a cut that was turned away whether the new part stays', () => {
+    const cut = (new_part_stays: boolean, reason: PendingNews['reason'] = null) => ({
+      ...news('refused', 'edit_event', reason),
+      of_split: true,
+      new_part_stays,
+    });
+    const goes = 'Aperio löscht den neuen Teil dort wieder.';
+    const stays = 'Der neue Teil bleibt neben ihr stehen.';
+    for (const reason of [null, { class: 'conflict' }] as const) {
+      expect(said(cut(false, reason))?.text).toContain(goes);
+      expect(said(cut(true, reason))?.text).toContain(stays);
+    }
+    const gone = said(cut(true, { class: 'not_found' }))?.text;
+    expect(gone).toContain('Der neue Teil bleibt stehen.');
   });
 
   it('tells of a task that was to be created beside the one you completed', () => {
@@ -357,6 +388,11 @@ describe('an account that is removed', () => {
     expect(asked(aChange({ state: 'question' }), aChange({ state: 'sending' }))).toContain(
       'Dort sind noch 2 Änderungen nicht angekommen.',
     );
+    // The end of an old series goes with its new part, wherever that is.
+    const old = (account_id: string) => ({ old_series: { account_id, paused: false } });
+    const split = { kind: 'create_event', of_split: true, account_id: 'other' } as const;
+    expect(asked(aChange({ ...split, ...old(account.id) }))).toBe(asked(aChange()));
+    expect(asked(aChange({ ...split, ...old('third') }))).toBe(plain);
   });
 });
 
@@ -540,6 +576,68 @@ describe('where a change stands', () => {
     expect(answers('gone')).toEqual(answers(null));
     expect(answers('gone')).toEqual({ mine: 'Trotzdem anlegen', theirs: 'Nicht anlegen' });
     expect(answers('unread')).toEqual(answers(null));
+  });
+
+  it('asks about what became of a series that waits to be split', () => {
+    const of = { kind: 'create_event', of_split: true, what: anEventEdit() } as const;
+    const asked = (since: PendingChange['since'], over: Partial<PendingChange> = {}) =>
+      pendingStateText(aChange({ ...of, state: 'question', since, ...over }), google(), words);
+    const split = 'Seit du die Serie „Zahnarzt“ geteilt hast, ';
+    expect(asked('gone')).toBe(
+      `${split}ist sie aus ihrem Kalender verschwunden. Soll Aperio den neuen Teil trotzdem anlegen?`,
+    );
+    expect(asked({ dates: 3 })).toBe(
+      `${split}wurden beim Anbieter 3 der Termine geändert oder gelöscht, die jetzt zum neuen ` +
+        'Teil gehören. Das kann Aperio nicht mitnehmen. Soll Aperio die Serie trotzdem teilen?',
+    );
+    const answers = (over: Partial<PendingChange>) => pendingChoices(aChange({ ...of, ...over }), t);
+    const both = { mine: 'Trotzdem teilen', theirs: 'Nicht teilen' };
+    expect(answers({ since: 'times' })).toEqual(both);
+    expect(answers({ since: 'gone' })).toEqual({ mine: 'Trotzdem anlegen', theirs: 'Nicht anlegen' });
+
+    // The new part stands, and the old one was not cut.
+    const uncut = { kind: 'edit_event', since: 'uncut' } as const;
+    expect(asked('uncut', uncut)).toBe(
+      'Der neue Teil der Serie „Zahnarzt“ ist schon angelegt, aber der alte ist beim Anbieter ' +
+        'nicht beendet. Soll Aperio den neuen Teil wieder löschen, oder sollen beide stehen bleiben?',
+    );
+    const told = { ...uncut, since: 'uncut_told' } as const;
+    expect(asked('uncut_told', told)).toContain('bekommen die Gäste eine Absage');
+    for (const since of [uncut, told]) {
+      expect(answers(since)).toEqual({ mine: 'Beide stehen lassen', theirs: 'Neuen Teil löschen' });
+      // Neither answer sends the change, so nobody gets mail for that.
+      const mails = { ...since, mails: 'guests' } as const;
+      expect(asked(since.since, mails)).toBe(asked(since.since, since));
+    }
+
+    // It is about to be cut, and something of the old one changed since.
+    const cut = { kind: 'edit_event' } as const;
+    const there = { ...cut, what: anEventEdit({ theirs: anEvent() }) } as const;
+    expect(asked({ dates: 1 }, there)).toContain('wurde beim Anbieter einer der Termine geändert');
+    expect(asked({ dates: 3 }, there)).toContain('wurden beim Anbieter 3 der Termine geändert');
+    expect(asked('times', there)).toContain('die Zeiten oder die Wiederholung des alten Teils');
+    expect(answers({ ...cut, since: { dates: 1 } })).toEqual({
+      mine: 'Alten Teil trotzdem beenden',
+      theirs: 'Alten Teil nicht beenden',
+    });
+  });
+
+  it('names no old calendar where a series that is split cannot be read', () => {
+    const said = (over: Partial<PendingChange>) =>
+      pendingStateText(
+        aChange({ kind: 'create_event', of_split: true, since: 'unread', ...over }),
+        google(),
+        words,
+      );
+    expect(said({ hold: 'offline' })).toBe(
+      'Noch nicht gesendet, weil der Anbieter nicht erreichbar ist.',
+    );
+    expect(said({})).toBe(
+      'Noch nicht gesendet, weil Aperio die Serie vorher noch einmal lesen muss.',
+    );
+    expect(said({ reason: { class: 'network' } as never })).toMatch(
+      /konnte die Serie noch nicht lesen: die Verbindung zum Anbieter ist gescheitert\.$/,
+    );
   });
 
   it('names the old calendar where a series cannot be read there', () => {
@@ -1322,7 +1420,7 @@ describe('what the buttons say', () => {
   it('says that yours goes out only where it does', () => {
     const said = (over: Partial<PendingChange>, paused = false) => {
       const list = { accounts: [google({ paused })], changes: [aChange(over)] };
-      return decidedMineSentence('change-1', list, words);
+      return decidedSentence(aChange(over), true, list, words);
     };
     const goes = 'Deine Änderung wird gesendet.';
     expect(said({})).toBe(goes);
@@ -1334,6 +1432,51 @@ describe('what the buttons say', () => {
     expect(said({ behind_another: true })).toMatch(/^Wartet, bis/);
     expect(said({ state: 'question' })).toContain('gelesen');
     expect(said({ state: 'refused' })).toMatch(/^Nicht gespeichert/);
+  });
+
+  it('says what becomes of both parts of a series that could not be split', () => {
+    const cut = { kind: 'edit_event', of_split: true, what: anEventEdit() } as const;
+    const list = (over: Partial<PendingChange>) => ({
+      accounts: [google()],
+      changes: [aChange({ ...cut, ...over })],
+    });
+    const none = { accounts: [google()], changes: [] };
+    for (const since of ['uncut', 'uncut_told'] as const) {
+      const said = (mine: boolean) =>
+        decidedSentence(aChange({ ...cut, state: 'question', since }), mine, none, words);
+      expect(said(true)).toBe('Beide Teile bleiben stehen.');
+      expect(said(false)).toBe('Der neue Teil wird wieder gelöscht.');
+    }
+    // The old part is not ended, and what becomes of the new one is asked next.
+    const dates = aChange({ ...cut, state: 'question', since: { dates: 2 } });
+    const next = list({ state: 'question', since: 'uncut' });
+    expect(decidedSentence(dates, false, next, words)).toMatch(/oder sollen beide stehen bleiben\?$/);
+    expect(decidedSentence(dates, false, none, words)).toBe('Der Stand des Anbieters bleibt.');
+    expect(decidedSentence(dates, true, none, words)).toBe('Deine Änderung wird gesendet.');
+    // Nor is anything discarded where the end of the old part is given up.
+    const dropped = aChange({ ...cut, state: 'waiting' });
+    expect(discardedSentence(dropped, next, words)).toBe(decidedSentence(dates, false, next, words));
+    expect(discardedSentence(dropped, none, words)).toBe('Änderung verworfen.');
+  });
+
+  it('says that a new part waits for the account of its old series', () => {
+    const split = { kind: 'create_event', of_split: true, what: anEventEdit() } as const;
+    const said = (paused: boolean) => {
+      const old_series = { account_id: 'other', paused };
+      return pendingStateText(aChange({ ...split, since: 'unread', old_series }), google(), words);
+    };
+    expect(said(true)).toBe('Noch nicht gesendet, weil du das Konto der alten Serie pausiert hast.');
+    expect(said(false)).toMatch(/weil Aperio die Serie vorher noch einmal lesen muss\.$/);
+  });
+
+  it('drops no end of a series that may have arrived', () => {
+    const cut = { kind: 'edit_event', of_split: true, what: anEventEdit() } as const;
+    const canDrop = (over: Partial<PendingChange>) =>
+      pendingActions(aChange({ ...cut, state: 'waiting', ...over })).discard;
+    expect(canDrop({})).toBe(true);
+    expect(canDrop({ unsure: true })).toBe(false);
+    expect(canDrop({ unsure: true, of_split: false })).toBe(true);
+    expect(canDrop({ unsure: true, kind: 'create_event' })).toBe(true);
   });
 
   it('says what holds an account, and nothing where nothing does', () => {

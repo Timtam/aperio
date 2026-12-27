@@ -258,7 +258,7 @@ pub(crate) fn comes_again(c: &Connection, place: (&str, &str)) -> DbResult<()> {
 /// all: the meeting is that one's again, and stays there. It is described anew, and the meeting
 /// of its series, if it is a date, leaves it out as before. Those of its own dates go back too.
 pub(crate) fn goes_back(c: &Connection, from: (&str, &str), to: (&str, &str)) -> DbResult<()> {
-    dates_go(c, from, to)?;
+    dates_go(c, from, to, None)?;
     let Some(bound) = bound_to(c, from)? else {
         return Ok(());
     };
@@ -366,8 +366,13 @@ fn dates_in(c: &Connection, calendar_id: &str, key: &str) -> rusqlite::Result<Ve
 }
 
 /// The dates of the series at `from` that have meetings of their own are dates of the one at
-/// `to` now.
-fn dates_go(c: &Connection, from: (&str, &str), to: (&str, &str)) -> rusqlite::Result<()> {
+/// `to` now: those from `since` on, where it was split there.
+pub(crate) fn dates_go(
+    c: &Connection,
+    from: (&str, &str),
+    to: (&str, &str),
+    since: Option<DateTime<Utc>>,
+) -> rusqlite::Result<()> {
     if from == to {
         return Ok(());
     }
@@ -375,6 +380,9 @@ fn dates_go(c: &Connection, from: (&str, &str), to: (&str, &str)) -> rusqlite::R
         let Ok(Some((_, slot))) = split_override_id(&bound.event_id) else {
             continue;
         };
+        if since.is_some_and(|since| slot < since) {
+            continue;
+        }
         c.execute(
             "UPDATE OR IGNORE event_meetings
                 SET event_id = ?1, calendar_id = ?2,
@@ -779,7 +787,7 @@ impl<'a> MeetingsRepo<'a> {
     /// at `to` now, and so are these ([`Self::moved`]).
     pub fn dates_moved(&self, from: (&str, &str), to: (&str, &str)) -> Result<(), MeetingsError> {
         let conn = self.db.lock().expect("db mutex poisoned");
-        Ok(dates_go(&conn, from, to)?)
+        Ok(dates_go(&conn, from, to, None)?)
     }
 
     /// Forget the binding. Returns what was there.

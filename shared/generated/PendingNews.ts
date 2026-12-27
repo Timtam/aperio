@@ -23,7 +23,16 @@ of_a_move: boolean,
 /**
  * As [`PendingChange::origin`].
  */
-origin: PendingOrigin | null, state: OperationState, title: string, 
+origin: PendingOrigin | null, 
+/**
+ * As [`PendingChange::of_split`].
+ */
+of_split: boolean, 
+/**
+ * The cut of a series was turned away, and its new part is not deleted for that: it
+ * cannot be, or stands alone.
+ */
+new_part_stays: boolean, state: OperationState, title: string, 
 /**
  * As [`PendingChange::occurrence`].
  */

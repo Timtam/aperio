@@ -1124,6 +1124,41 @@ zuerst das Löschen los und speichert danach. Geht das gerade nicht, ändert
 sich nichts, und Aperio sagt es dir. Genauso ist es, wenn eine neue Zeit oder
 Wiederholung aussteht und du dann diesen und alle folgenden löschst.
 
+**Änderst du bei einer Serie diesen und alle folgenden**, stehen beide Teile
+sofort im Kalender: die alte Serie bis zu diesem Termin und die neue ab ihm. In
+der Liste ist das ein Eintrag. Aperio legt zuerst die neue Serie an und beendet
+dann die alte. So fehlt nie etwas, auch wenn die Verbindung dazwischen abreißt.
+Verwirfst du den Eintrag, bevor er hinausgegangen ist, oder lehnt der Anbieter
+die neue Serie ab, ist die alte wieder ganz da.
+
+Lässt sich die alte Serie nicht beenden, löscht Aperio die neue wieder und sagt
+dir den Grund. Haben Teilnehmer schon von ihr erfahren, fragt es dich vorher, ob
+beide Serien bleiben sollen. Das fragt es auch, wenn du den Eintrag verwirfst,
+nachdem die neue Serie angekommen ist, und immer, wenn sie in einem Kalender auf
+diesem Gerät liegt. Ist die alte Serie beim Anbieter inzwischen verschwunden,
+bleibt die neue einfach stehen. Solange unklar ist, ob das Ende der alten Serie
+schon angekommen ist, kannst du den Eintrag nicht verwerfen: Aperio sieht erst
+beim Anbieter nach.
+
+Hat jemand anderes inzwischen einzelne Termine der Serie geändert oder gelöscht,
+nimmt die neue Serie das mit. Kann ihr Kalender keine geänderten Termine in
+einer Serie halten, fragt Aperio dich vorher und nennt die Anzahl. Es fragt
+auch, wenn die neue Serie schon angelegt ist und nur noch das Ende der alten
+fehlt, wenn jemand die Zeit oder Wiederholung der ganzen Serie geändert hat oder
+wenn sie verschwunden ist.
+
+Bis zum Teilen nimmt die alte Serie keine andere Zeit oder Wiederholung an.
+Verschieben oder noch einmal teilen kannst du beide Serien erst danach. Alles
+andere kannst du an beiden ändern. Löschst du die alte Serie, bevor die neue
+angekommen ist, wartet auch das; lehnt der Anbieter die neue ab, bleibt die alte
+ganz stehen. Löschst du dagegen die neue, endet die alte trotzdem dort, wo du
+sie geteilt hast. Teilen lässt sich eine Serie nicht, solange noch eine neue
+Zeit oder Wiederholung von ihr aussteht oder ein Termin, den du aus ihr
+herausgelöst hast.
+
+Hast du das Konto der alten oder der neuen Serie pausiert, warten beide, bis du
+es fortsetzt.
+
 **Eine neue Serie, aus der einzelne Termine gelöscht oder geändert sind**, etwa
 eine, die du dupliziert hast, wartet mit diesen Terminen zusammen. Exchange,
 Google und Microsoft 365 legen sie zuerst ganz an. Danach löscht Aperio die
@@ -1145,7 +1180,6 @@ Das hier wartet nicht, sondern sagt gleich, dass es nicht ging:
 
 - eine Einladung oder ein Termin aus einer Datei;
 - ein Termin, zu dem du die Einladungen selbst verschickst;
-- eine Änderung für **Diesen und alle folgenden** bei einer Serie;
 - eine andere Zeit oder Wiederholung für eine Serie, aus der einzelne Termine
   geändert oder gelöscht sind;
 - einen Termin aus einem der eigenen Kalender deines Handys zu verschieben;
@@ -1156,6 +1190,9 @@ Das hier wartet nicht, sondern sagt gleich, dass es nicht ging:
   letztes Verschieben noch aussteht;
 - einen Termin aus einer Serie, die nur auf diesem Gerät steht, in den Kalender
   eines Anbieters zu verschieben;
+- „Diesen und alle folgenden“ bei einer Serie, die nur auf diesem Gerät oder in
+  einem der eigenen Kalender deines Handys steht, wenn der neue Teil in den
+  Kalender eines Anbieters soll;
 - das Kopieren einer Serie, die Aperio nicht vollständig hat, meist einer von
   Google, solange ihr Anbieter nicht erreichbar ist.
 
