@@ -12,12 +12,15 @@
 //! creates that one (migration 0072), and stays for good where you take that back.
 
 use cal_core::event_change::EventChange;
-use cal_core::operation::{changed, Change, MailConsent, Next, OperationState, Subject};
+use cal_core::operation::{
+    changed, Change, MailConsent, Next, OperationState, Subject, TaskChange,
+};
 use cal_core::Event;
 use rusqlite::{params, Connection, OptionalExtension, Row};
+use std::collections::HashSet;
 
 use super::items::{keep_behind, Joins};
-use super::journal::{self, Operation};
+use super::journal::{self, AnyOperation, Operation};
 use super::list::SeriesSince;
 use super::{split, whole_of, Waits};
 use crate::cache::prefix_end;
@@ -138,7 +141,8 @@ pub(super) fn keep<T: Waits>(
 }
 
 /// `it`, kept as `key`, as you see it where something you changed of it is still to arrive. A
-/// copy that is made now has that.
+/// copy that is made now has that, but for a turn that is still to be completed: it is created
+/// open.
 fn as_you_see<T: Waits>(c: &Connection, it: &Replaces<'_, T>, key: &str) -> DbResult<Vec<T>> {
     let ops = journal::of_item::<Change<T>>(c, it.account, it.list, key)?;
     let is_edit = |op: &&Operation<Change<T>>| op.state.is_open() && !op.is_deletion();
@@ -146,7 +150,10 @@ fn as_you_see<T: Waits>(c: &Connection, it: &Replaces<'_, T>, key: &str) -> DbRe
     if edits.peek().is_none() {
         return Ok(Vec::new());
     }
-    let seen = edits.fold(it.item.clone(), |row, op| T::laid(op, row));
+    let seen = edits.fold(it.item.clone(), |row, op| {
+        let by_itself = op.change.as_ref().map_or(&[][..], T::goes_on_by_itself);
+        T::with(&T::laid(op, row.clone()), &row, by_itself)
+    });
     Ok(vec![seen])
 }
 
@@ -377,6 +384,48 @@ pub(super) fn is_being_moved(
     Ok(stmt.query_row([account, list, item], |r| r.get(0))?)
 }
 
+/// `ops` without those that complete a turn of a task while a new one is still to take its
+/// place, or what is below it is still to follow: the turn is the new one's to complete, and
+/// here it would be over before that was made. They go out where nothing comes of it, and are
+/// gone with the task otherwise. One that may have arrived is looked up all the same.
+pub(super) fn without_moved_turns(
+    c: &Connection,
+    mut ops: Vec<AnyOperation>,
+) -> DbResult<Vec<AnyOperation>> {
+    let sql = format!(
+        "SELECT r.account_id, r.list_id, r.item_id
+           FROM replaced_items r JOIN write_operations o ON o.id = r.operation_id
+          WHERE o.state IN {} AND {}",
+        journal::words(OperationState::is_open),
+        journal::of::<TaskChange>()
+    );
+    let mut stmt = c.prepare_cached(&sql)?;
+    let moved = stmt.query_map([], |r| Ok([r.get(0)?, r.get(1)?, r.get(2)?]))?;
+    let moved: HashSet<[String; 3]> = moved.collect::<Result<_, _>>()?;
+    ops.retain(|op| {
+        let place = [op.account.clone(), op.list.clone(), op.item.clone()];
+        let may_go = op.unsure || op.state != OperationState::Waiting || !moved.contains(&place);
+        let change = || op.clone().of_a_task()?.change;
+        may_go || !change().is_some_and(|change| change.completes_a_turn())
+    });
+    Ok(ops)
+}
+
+/// What the new item of `op` is to take the place of, as its store has it now, with its account.
+pub(super) fn original_as_it_is<T: Waits>(
+    c: &Connection,
+    op: &str,
+) -> DbResult<Option<(String, T)>> {
+    let Some(it) = of_change::<T>(c, op)?.into_iter().find(|it| it.own) else {
+        return Ok(None);
+    };
+    let Some(seen) = &it.seen else {
+        return Ok(None);
+    };
+    let now = T::original_now(c, (&it.account, &it.list), seen.id())?;
+    Ok(now.map(|now| (it.account, now)))
+}
+
 /// The parts of the item `whole` whose place a new one was to take: those whose new one may
 /// still be created (`comes`), or those whose new one was turned away, so that they are parts
 /// again.
@@ -592,7 +641,12 @@ pub(super) fn caught_up<T: Waits>(
         }
         is_seen(tx, it.id, &known)?;
     }
-    let along: Vec<_> = others.into_iter().filter(|it| !of_its_list(it)).collect();
+    // What you saved over it is still to be done to it: a task created completed would never
+    // come to its next turn.
+    let is_to_come = |field: &T::Field| !T::same(*field, copy, wanted);
+    let along = others.into_iter();
+    let along = along.filter(|it| !of_its_list(it) && !is_to_come(it));
+    let along: Vec<_> = along.collect();
     Ok((!along.is_empty()).then(|| T::with(copy, &there, &along)))
 }
 

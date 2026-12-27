@@ -11,7 +11,7 @@ use tokio::time::Instant;
 
 use super::journal::{self, AnyOperation, Lane};
 use super::runner::{is_put_off, put_off_by};
-use super::Operations;
+use super::{replaced, Operations};
 use crate::account_gate::now_ms;
 use crate::db::DbResult;
 
@@ -90,7 +90,7 @@ impl Operations {
             // One view of all: a save by hand that fails between two reads would be
             // in neither.
             let tx = c.unchecked_transaction()?;
-            let ops = journal::every(&tx)?;
+            let ops = replaced::without_moved_turns(&tx, journal::every(&tx)?)?;
             let hidden = (journal::by_hand(&tx)?, journal::dropped(&tx)?);
             Ok((journal::lanes(&tx)?, ops, hidden, self.untold(&tx)?))
         });

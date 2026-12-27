@@ -23,8 +23,9 @@ pub(crate) struct Provider {
     pub(crate) deleted: Mutex<Vec<String>>,
     /// What it answers the next update with.
     pub(crate) comes_back: Mutex<Option<Task>>,
-    /// What it has when it is read.
+    /// What it has when it is read, with what it created where it `lists_new`.
     pub(crate) has: Mutex<Vec<Task>>,
+    pub(crate) lists_new: Mutex<bool>,
     /// Writes nothing for a task of such a title, deletes none for the empty one and not
     /// the one that `delete <id>` names, and puts that of `file <title>` in no section.
     pub(crate) fails_at: Mutex<Vec<(&'static str, fn() -> Error)>>,
@@ -71,6 +72,9 @@ impl TasksFeature for Provider {
         let mut task = new.not_yet_created(list_id, chrono::Utc::now());
         task.id = format!("new-{}", task.title);
         created.push(task.clone());
+        if *self.lists_new.lock().unwrap() {
+            self.has.lock().unwrap().push(task.clone());
+        }
         Ok(task)
     }
     async fn update_task(&self, task: Task) -> cal_core::Result<Task> {

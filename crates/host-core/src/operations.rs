@@ -508,6 +508,16 @@ pub(crate) trait Waits: KeptItem {
         Ok(())
     }
 
+    /// The new item of `op` is about to be created: what you did to it since is looked through
+    /// once more, as what it takes the place of may have gone on.
+    fn starts(
+        _operations: &Operations,
+        _tx: &Connection,
+        _op: &Operation<Change<Self>>,
+    ) -> DbResult<()> {
+        Ok(())
+    }
+
     /// The provider answered `op` with `row`. Whether that takes the place of the
     /// store's copy.
     fn answered(
@@ -754,6 +764,10 @@ impl Waits for Task {
             op.set_change(left);
         }
         Ok(())
+    }
+
+    fn starts(operations: &Operations, tx: &Connection, op: &Operation) -> DbResult<()> {
+        operations.drop_turns_over_there(tx, op)
     }
 
     /// What was created stands beside its task, which stays as it is. The list is
@@ -1888,6 +1902,7 @@ impl Operations {
         };
         let completed = completed.filter(|_| !self.is_device_account(account));
         let held = self.told_to_wait(account, Subject::Task, now).is_some();
+        let mut is_known = true;
         let done = self.cache.changing_tasks(account, list, |tx| {
             let mut created = false;
             // Whoever took it for lost meanwhile need not look any more.
@@ -1915,7 +1930,17 @@ impl Operations {
                     self.did(account, id, |done| done.arrived(change, row));
                 }
                 created = created_after_all(tx, (account, list, id), row.is_none(), now)?;
-                put_or_drop(tx, account, list, id, row)?;
+                // One that was only just created may go by another id once its list was read, and
+                // a row kept under this one would stay beside it.
+                is_known = match &sent {
+                    OnItsWay::Outside(sent) if !sent.known && !sent.unread => {
+                        task_row(tx, account, list, id)?.is_some()
+                    }
+                    _ => true,
+                };
+                if is_known || row.is_none() {
+                    put_or_drop(tx, account, list, id, row)?;
+                }
                 clear_lane(tx, account, Some(Family::Tasks))?;
             }
             let is_listed = |tx: &Connection| -> DbResult<bool> {
@@ -1951,6 +1976,9 @@ impl Operations {
             Ok((waited, next)) => {
                 if waited {
                     self.list_changed();
+                }
+                if !is_known {
+                    let _ = self.cache.invalidate(account, SyncScope::Tasks, list);
                 }
                 next
             }

@@ -481,6 +481,607 @@ async fn a_turn_done_after_the_move_was_turned_away_is_done() {
     assert_eq!(f.gone(), ["bins"]);
 }
 
+/// The day of September `day` in a year nothing is due yet.
+fn september(day: u32) -> Option<NaiveDate> {
+    NaiveDate::from_ymd_opt(2099, 9, day)
+}
+
+/// "bins" of `L1`, each week, on the 7th.
+fn weekly_bins() -> Task {
+    Task {
+        scheduled_date: september(7),
+        recurrence: cal_core::recurrence::rrule_to_task_recurrence("FREQ=WEEKLY"),
+        ..task("bins", "L1", None)
+    }
+}
+
+impl Fixture {
+    /// `L1` has `bins`, and another account the list `M1`, whose provider that is.
+    fn has_bins_beside(&self, bins: &Task) -> Arc<Provider> {
+        self.has("L1", std::slice::from_ref(bins));
+        *self.provider.has.lock().unwrap() = vec![bins.clone()];
+        let there = Arc::new(Provider::default());
+        *there.lists_new.lock().unwrap() = true;
+        self.store
+            .task_account("acc-b", "caldav", there.clone(), &["M1"]);
+        let lists = [task_list("M1")];
+        self.store
+            .cache
+            .replace_task_lists("acc-b", &lists)
+            .unwrap();
+        there
+    }
+
+    /// Change `before` as an editor does.
+    async fn edits(&self, before: &Task, change: impl FnOnce(&mut Task)) -> Task {
+        let mut task = before.clone();
+        change(&mut task);
+        let save = TaskSave {
+            task,
+            before: before.clone(),
+            may_wait: true,
+            by: SavedBy::You,
+        };
+        update_task(&self.host(), save).await.unwrap()
+    }
+}
+
+/// Each on which day it was created, and how.
+fn turns(provider: &Provider) -> Vec<(TaskStatus, Option<NaiveDate>)> {
+    let created = provider.created.lock().unwrap();
+    created
+        .iter()
+        .map(|row| (row.status, row.scheduled_date))
+        .collect()
+}
+
+/// The turns of `bins`, as `rows` have them, by their day.
+fn turns_of(rows: &[Task]) -> Vec<(TaskStatus, Option<NaiveDate>)> {
+    let bins = rows.iter().filter(|row| row.title == "bins");
+    let mut turns: Vec<_> = bins.map(|row| (row.status, row.scheduled_date)).collect();
+    turns.sort_by_key(|(_, day)| *day);
+    turns
+}
+
+const DONE: fn(&mut Task) = |task| task.status = TaskStatus::Completed;
+
+/// "bins" of `L1`, on the 7th and the 14th: a rule Aperio itself goes on with.
+fn bins_on_two_days() -> Task {
+    let weekly = weekly_bins();
+    let days = [7, 14].map(|day| cal_core::MonthDay { month: 9, day });
+    Task {
+        recurrence: weekly
+            .recurrence
+            .clone()
+            .map(|rule| cal_core::TaskRecurrence {
+                fixed_dates: Some(days.into()),
+                ..rule
+            }),
+        ..weekly
+    }
+}
+
+/// A turn completed with the move is completed where the task goes, and the next one comes there:
+/// created completed, it would never come. So it is where no provider answers, and where the
+/// check-off still waited when the surface that moves it was opened before that.
+#[tokio::test]
+async fn a_turn_completed_with_the_move_goes_on_there() {
+    for (is_offline, was_open) in [(false, false), (true, false), (false, true)] {
+        let f = Fixture::new();
+        let bins = weekly_bins();
+        let there = f.has_bins_beside(&bins);
+        let cache = &f.store.cache;
+        let other = [task("other", "M1", None)];
+        cache.replace_list_tasks("acc-b", "M1", &other).unwrap();
+        there.has.lock().unwrap().extend(other);
+        *there.offline.lock().unwrap() = is_offline;
+        if was_open {
+            f.store.operations.pause(ACC, true).unwrap();
+            f.edits(&bins, DONE).await;
+            f.moves(&bins, "M1").await.unwrap();
+        } else {
+            let done = |task: &mut Task| {
+                DONE(task);
+                task.list_id = "M1".into();
+            };
+            assert_eq!(f.edits(&bins, done).await.list_id, "M1");
+        }
+        // Its provider may name it otherwise when the list is read, so no row stands for it
+        // until then.
+        let kept = cache.read_tasks("acc-b", "M1").unwrap();
+        assert_eq!(kept.len(), 1, "{kept:?}");
+        *there.offline.lock().unwrap() = false;
+        f.store.operations.pause(ACC, false).unwrap();
+        for _ in 0..3 {
+            f.runs().await;
+        }
+        assert_eq!(turns(&there)[0], (TaskStatus::Open, september(7)));
+        let sent = there.updated.lock().unwrap().clone();
+        let sent: Vec<_> = sent.iter().map(|row| (&*row.id, row.status)).collect();
+        assert_eq!(sent, [("new-bins", TaskStatus::Completed)]);
+        assert_eq!(f.gone(), ["bins"]);
+    }
+
+    // Completed before, with that still waiting, and moved to a list of this device.
+    let f = Fixture::new();
+    f.has_bins_beside(&weekly_bins());
+    let home = f.local_list("Home");
+    f.is_offline(true);
+    let done = f.edits(&weekly_bins(), DONE).await;
+    f.edits(&done, |task| task.list_id.clone_from(&home)).await;
+    let rows = f.store.local.get_tasks(&home).await.unwrap();
+    let next = (TaskStatus::Open, september(14));
+    assert_eq!(
+        turns_of(&rows),
+        [(TaskStatus::Completed, september(7)), next]
+    );
+}
+
+/// A turn completed before the move, and not yet sent, is left to the new list as well: it is
+/// completed there, and the task goes on there. Nobody is asked about that, nor where a subtask
+/// is still to follow.
+#[tokio::test]
+async fn a_task_completed_before_its_move_goes_on_there() {
+    for has_subtask in [false, true] {
+        let f = Fixture::new();
+        let bins = weekly_bins();
+        let mut family = vec![bins.clone()];
+        family.extend(has_subtask.then(|| task("bags", "L1", Some("bins"))));
+        f.has("L1", &family);
+        *f.provider.has.lock().unwrap() = family.clone();
+        *f.provider.lists_new.lock().unwrap() = true;
+        f.is_offline(true);
+        let done = f.edits(&bins, DONE).await;
+        assert_eq!(done.pending, Some(PendingMark::NotSent));
+        let moved = f.moves(&done, "L2").await.unwrap();
+        assert_eq!(moved.rows[0].task.status, TaskStatus::Completed);
+        *f.provider.comes_back.lock().unwrap() = Some(Task {
+            id: "new-bins".into(),
+            list_id: "L2".into(),
+            scheduled_date: september(14),
+            etag: Some("2".into()),
+            ..bins
+        });
+        f.is_offline(false);
+        for _ in 0..3 {
+            f.runs().await;
+        }
+        // Created open, and the record of the turn beside it.
+        let created = f.provider.created.lock().unwrap().clone();
+        assert!(created.iter().all(|row| row.list_id == "L2"));
+        let seventh = september(7);
+        let (open, done) = (
+            (TaskStatus::Open, seventh),
+            (TaskStatus::Completed, seventh),
+        );
+        assert_eq!(turns_of(&created), [open, done]);
+        let sent = f.provider.updated.lock().unwrap().clone();
+        let sent: Vec<_> = sent.iter().map(|row| (&*row.id, row.status)).collect();
+        assert_eq!(sent, [("new-bins", TaskStatus::Completed)]);
+        assert!(f.asks_about().is_empty());
+        let mut left: Vec<_> = family.iter().map(|task| task.id.clone()).collect();
+        left.sort();
+        let mut gone = f.gone();
+        gone.sort();
+        assert_eq!(gone, left);
+    }
+}
+
+/// What you did to it with the move, or to the copy since, is done to the copy: a new rule stays,
+/// and a turn you opened again is not completed anywhere.
+#[tokio::test]
+async fn a_completed_task_is_moved_as_you_changed_it() {
+    let monthly = cal_core::recurrence::rrule_to_task_recurrence("FREQ=MONTHLY");
+    for (reopens, since) in [(true, false), (true, true), (false, false), (false, true)] {
+        let f = Fixture::new();
+        let bins = weekly_bins();
+        let there = f.has_bins_beside(&bins);
+        f.store.operations.pause(ACC, true).unwrap();
+        *there.offline.lock().unwrap() = true;
+        let done = f.edits(&bins, DONE).await;
+        let change = |task: &mut Task| match reopens {
+            true => task.status = TaskStatus::Open,
+            false => task.recurrence.clone_from(&monthly),
+        };
+        if since {
+            f.moves(&done, "M1").await.unwrap();
+            let copy = f.store.cache.shown_over("acc-b", "M1", Vec::new());
+            f.edits(&copy[0], change).await;
+        } else {
+            f.edits(&done, |task| {
+                change(task);
+                task.list_id = "M1".into();
+            })
+            .await;
+        }
+        *there.offline.lock().unwrap() = false;
+        f.store.operations.pause(ACC, false).unwrap();
+        for _ in 0..3 {
+            f.runs().await;
+        }
+        assert!(f.provider.updated.lock().unwrap().is_empty());
+        let first = there.created.lock().unwrap()[0].clone();
+        assert_eq!(
+            (first.status, first.scheduled_date),
+            (TaskStatus::Open, september(7))
+        );
+        let sent = there.updated.lock().unwrap().clone();
+        let last = sent.last().unwrap_or(&first);
+        let is_done = last.status == TaskStatus::Completed;
+        assert_eq!(is_done, !reopens, "{reopens} {since}");
+        if !reopens {
+            assert_eq!(last.recurrence, monthly);
+        }
+        assert!(f.asks_about().is_empty());
+        assert_eq!(f.gone(), ["bins"]);
+    }
+}
+
+/// Moved on to a list of this device before it stood anywhere else, it is completed there.
+#[tokio::test]
+async fn a_completed_task_moved_twice_goes_on_there() {
+    let f = Fixture::new();
+    let bins = weekly_bins();
+    f.has_bins_beside(&bins);
+    let home = f.local_list("Home");
+    f.is_offline(true);
+    let done = f.edits(&bins, DONE).await;
+    f.moves(&done, "L2").await.unwrap();
+    f.edits(&f.copy_in("L2", "bins"), |task| {
+        task.list_id.clone_from(&home);
+        task.section_id = None;
+    })
+    .await;
+    let rows = f.store.local.get_tasks(&home).await.unwrap();
+    let next = (TaskStatus::Open, september(14));
+    assert_eq!(
+        turns_of(&rows),
+        [(TaskStatus::Completed, september(7)), next]
+    );
+}
+
+/// While the copy is to come, the check-off is the copy's: its old provider hears nothing of it,
+/// and neither the list nor the end of Aperio knows of a second one. Where the copy is turned
+/// away, it goes out as if nothing had been moved. Tried again, the copy is on the turn that
+/// came since.
+#[tokio::test]
+async fn a_check_off_goes_out_where_nothing_comes_of_the_copy() {
+    let f = Fixture::new();
+    let bins = weekly_bins();
+    let there = f.has_bins_beside(&bins);
+    f.store.operations.pause(ACC, true).unwrap();
+    let done = f.edits(&bins, DONE).await;
+    *there.offline.lock().unwrap() = true;
+    f.moves(&done, "M1").await.unwrap();
+    f.store.operations.pause(ACC, false).unwrap();
+    f.runs().await;
+    assert!(f.provider.updated.lock().unwrap().is_empty());
+    let listed = f.store.operations.list().unwrap().changes;
+    assert!(listed.iter().all(|change| change.account_id == "acc-b"));
+    assert_eq!(
+        f.store.operations.left().unwrap().waiting.len(),
+        listed.len()
+    );
+    let next = Task {
+        scheduled_date: september(14),
+        ..bins
+    };
+    *f.provider.comes_back.lock().unwrap() = Some(next.clone());
+    *there.offline.lock().unwrap() = false;
+    there.stops_at("bins", || Error::Forbidden("no".into()));
+    for _ in 0..2 {
+        f.runs().await;
+    }
+    assert_eq!(f.provider.updated.lock().unwrap().len(), 1);
+    there.fails_at.lock().unwrap().clear();
+    f.is_now(next);
+    let listed = f.store.operations.list().unwrap().changes;
+    let refused = listed.iter().find(|it| it.state == OperationState::Refused);
+    f.store
+        .operations
+        .retry(&refused.unwrap().id)
+        .await
+        .unwrap();
+    for _ in 0..2 {
+        f.runs().await;
+    }
+    assert_eq!(turns(&there), [(TaskStatus::Open, september(14))]);
+    assert!(there.updated.lock().unwrap().is_empty());
+    assert!(f.asks_about().is_empty());
+    assert_eq!(f.gone(), ["bins"]);
+}
+
+/// The turn you completed with the move is over by the time the copy goes out: somebody else
+/// completed it where it was. The next one is not completed with it.
+#[tokio::test]
+async fn a_turn_over_at_the_original_is_not_completed_twice() {
+    // Its provider goes on with this rule, and Aperio itself with the other one.
+    let (weekly, on_two_days) = (weekly_bins(), bins_on_two_days());
+    let on = |bins: &Task, day| Task {
+        scheduled_date: september(day),
+        ..bins.clone()
+    };
+    let done = |bins: &Task| Task {
+        status: TaskStatus::Completed,
+        ..bins.clone()
+    };
+    let next = cal_core::follows_completion(&done(&on_two_days), september(7).unwrap());
+    let next = next.unwrap().not_yet_created("L1", chrono::Utc::now());
+    let (open, over) = (TaskStatus::Open, TaskStatus::Completed);
+    for (bins, by_then, first, describes, sent) in [
+        (
+            &weekly,
+            vec![on(&weekly, 14)],
+            (open, september(14)),
+            false,
+            vec![],
+        ),
+        // What else you changed in it arrives all the same.
+        (
+            &weekly,
+            vec![on(&weekly, 21)],
+            (open, september(21)),
+            true,
+            vec![open],
+        ),
+        (
+            &on_two_days,
+            vec![done(&on_two_days), next],
+            (over, september(7)),
+            false,
+            vec![],
+        ),
+        // Nobody made the next turn there: the copy comes to it.
+        (
+            &on_two_days,
+            vec![done(&on_two_days)],
+            (open, september(7)),
+            false,
+            vec![over],
+        ),
+    ] {
+        let f = Fixture::new();
+        let there = f.has_bins_beside(bins);
+        *there.offline.lock().unwrap() = true;
+        let moved = f.edits(bins, |task| {
+            DONE(task);
+            task.list_id = "M1".into();
+        });
+        let copy = moved.await;
+        assert_eq!(copy.status, TaskStatus::Completed);
+        if describes {
+            f.edits(&copy, |task| task.description = Some("In May".into()))
+                .await;
+        }
+        by_then.into_iter().for_each(|row| f.is_now(row));
+        *there.offline.lock().unwrap() = false;
+        for _ in 0..3 {
+            f.runs().await;
+        }
+        assert_eq!(turns(&there)[0], first);
+        let updated = there.updated.lock().unwrap().clone();
+        let updated: Vec<_> = updated.iter().map(|row| row.status).collect();
+        assert_eq!(updated, sent, "{first:?}");
+        assert!(f.asks_about().is_empty());
+        assert_eq!(f.gone(), ["bins"]);
+    }
+}
+
+/// The next turn was turned away where the task was: it comes in the new list.
+#[tokio::test]
+async fn a_next_turn_that_was_turned_away_comes_with_the_copy() {
+    let f = Fixture::new();
+    let bins = bins_on_two_days();
+    let there = f.has_bins_beside(&bins);
+    f.provider.stops_at("bins", unanswered);
+    let checked_off = f.edits(&bins, DONE).await;
+    *there.offline.lock().unwrap() = true;
+    f.moves(&checked_off, "M1").await.unwrap();
+    f.provider.fails_at.lock().unwrap().clear();
+    f.is_now(Task {
+        status: TaskStatus::Completed,
+        ..bins.clone()
+    });
+    f.provider
+        .stops_at("bins", || Error::server_refused(403, "read only"));
+    f.runs().await;
+    assert_eq!(*f.provider.created.lock().unwrap(), []);
+    *there.offline.lock().unwrap() = false;
+    for _ in 0..3 {
+        f.runs().await;
+    }
+    let (seventh, next) = (september(7), (TaskStatus::Open, september(14)));
+    assert_eq!(turns(&there), [(TaskStatus::Open, seventh), next]);
+    let sent = there.updated.lock().unwrap().clone();
+    let sent: Vec<_> = sent.iter().map(|row| row.status).collect();
+    assert_eq!(sent, [TaskStatus::Completed]);
+}
+
+/// The check-off was sent before the move, and nobody knows whether it arrived. That is found out
+/// first, or it is sent again: the turn is over where the task was, and what follows from that is
+/// made there. The copy is on the turn the task is on by then, and none is completed twice.
+#[tokio::test]
+async fn a_check_off_that_may_have_arrived_goes_before_the_copy() {
+    let (seventh, fourteenth) = (september(7), september(14));
+    let (open, over) = (TaskStatus::Open, TaskStatus::Completed);
+    let (weekly, on_two_days) = (weekly_bins(), bins_on_two_days());
+    let next = Task {
+        scheduled_date: fourteenth,
+        ..weekly.clone()
+    };
+    let done = Task {
+        status: over,
+        ..on_two_days.clone()
+    };
+    for (bins, by_then, has_arrived, here, there) in [
+        (&weekly, &next, true, (over, seventh), (open, fourteenth)),
+        (&weekly, &next, false, (over, seventh), (open, fourteenth)),
+        (
+            &on_two_days,
+            &done,
+            true,
+            (open, fourteenth),
+            (over, seventh),
+        ),
+        (
+            &on_two_days,
+            &done,
+            false,
+            (open, fourteenth),
+            (over, seventh),
+        ),
+    ] {
+        let f = Fixture::new();
+        f.has_bins_beside(bins);
+        f.provider.stops_at("bins", unanswered);
+        let checked_off = f.edits(bins, DONE).await;
+        f.is_offline(true);
+        f.moves(&checked_off, "L2").await.unwrap();
+        f.provider.fails_at.lock().unwrap().clear();
+        if has_arrived {
+            f.is_now(by_then.clone());
+        } else {
+            *f.provider.comes_back.lock().unwrap() = Some(by_then.clone());
+        }
+        f.is_offline(false);
+        for _ in 0..3 {
+            f.runs().await;
+        }
+        let created = f.provider.created.lock().unwrap().clone();
+        let mut created: Vec<_> = created
+            .iter()
+            .map(|row| (&*row.list_id, (row.status, row.scheduled_date)))
+            .collect();
+        created.sort_by_key(|(list, _)| *list);
+        assert_eq!(created, [("L1", here), ("L2", there)], "{has_arrived}");
+        assert!(f.asks_about().is_empty());
+        assert_eq!(f.gone(), ["bins"]);
+    }
+}
+
+/// Any other change made before the move goes out where the task still is, though nobody can be
+/// reached where it goes.
+#[tokio::test]
+async fn an_edit_from_before_the_move_does_not_wait_for_it() {
+    let f = Fixture::new();
+    let bins = weekly_bins();
+    let there = f.has_bins_beside(&bins);
+    f.store.operations.pause(ACC, true).unwrap();
+    let edited = f.describes(bins).await;
+    *there.offline.lock().unwrap() = true;
+    f.moves(&edited, "M1").await.unwrap();
+    f.store.operations.pause(ACC, false).unwrap();
+    f.runs().await;
+    let sent = f.provider.updated.lock().unwrap().clone();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].description, edited.description);
+}
+
+/// An editor that was open since before the check-off arrived moves the task as it is by now, with
+/// what you changed in it.
+#[tokio::test]
+async fn a_task_moved_from_an_old_editor_is_on_its_turn() {
+    let f = Fixture::new();
+    let bins = weekly_bins();
+    let there = f.has_bins_beside(&bins);
+    let next = Task {
+        scheduled_date: september(14),
+        ..bins.clone()
+    };
+    *f.provider.comes_back.lock().unwrap() = Some(next.clone());
+    let done = f.edits(&bins, DONE).await;
+    let old = Task {
+        status: TaskStatus::Completed,
+        completed_at: done.completed_at,
+        ..bins
+    };
+    f.is_now(next);
+    f.edits(&old, |task| {
+        task.title = "The bins".into();
+        task.list_id = "M1".into();
+    })
+    .await;
+    f.runs().await;
+    assert_eq!(turns(&there), [(TaskStatus::Open, september(14))]);
+    assert_eq!(there.created.lock().unwrap()[0].title, "The bins");
+    assert!(there.updated.lock().unwrap().is_empty());
+}
+
+/// Completed on another device while it waits to leave a list of this one: its next turn is here,
+/// so the copy does not come to one.
+#[tokio::test]
+async fn a_local_task_completed_elsewhere_is_done_there() {
+    let f = Fixture::new();
+    f.has("L2", &[]);
+    let home = f.local_list("Home");
+    let new = NewTask::copy_of(&Task {
+        list_id: home.clone(),
+        ..weekly_bins()
+    });
+    let bins = f.store.local.create_task_sync(&home, new).unwrap();
+    f.is_offline(true);
+    f.edits(&bins, |task| {
+        DONE(task);
+        task.list_id = "L2".into();
+    })
+    .await;
+    let mut theirs = bins;
+    DONE(&mut theirs);
+    f.store.local.update_task_with_spawn(theirs).unwrap();
+    f.is_offline(false);
+    for _ in 0..2 {
+        f.runs().await;
+    }
+    let done = (TaskStatus::Completed, september(7));
+    assert_eq!(turns(&f.provider), [done]);
+    assert!(f.provider.updated.lock().unwrap().is_empty());
+    let rows = f.store.local.get_tasks(&home).await.unwrap();
+    assert_eq!(turns_of(&rows), [(TaskStatus::Open, september(14))]);
+}
+
+/// Turned away, it is back in its old list and goes on there, for two turns and by another
+/// rule. Tried again, it goes as it is by then, though the last check-off still waited.
+#[tokio::test]
+async fn a_copy_tried_again_goes_as_its_original_went_on() {
+    let f = Fixture::new();
+    let bins = weekly_bins();
+    f.has("L1", std::slice::from_ref(&bins));
+    *f.provider.has.lock().unwrap() = vec![bins.clone()];
+    let refused = f.is_turned_away(&bins).await;
+    let rule = cal_core::recurrence::rrule_to_task_recurrence("FREQ=WEEKLY;INTERVAL=2");
+    let mut now = f
+        .edits(&bins, |task| task.recurrence.clone_from(&rule))
+        .await;
+    for day in [14, 21] {
+        let next = Task {
+            scheduled_date: september(day),
+            pending: None,
+            ..now.clone()
+        };
+        *f.provider.comes_back.lock().unwrap() = Some(next.clone());
+        f.is_offline(day == 21);
+        f.edits(&now, DONE).await;
+        if day == 14 {
+            f.is_now(next.clone());
+        }
+        now = next;
+    }
+    f.is_offline(false);
+    f.provider.created.lock().unwrap().clear();
+    f.store.operations.retry(&refused).await.unwrap();
+    f.runs().await;
+    let created = f.provider.created.lock().unwrap().clone();
+    let copies: Vec<_> = created.iter().filter(|row| row.list_id == "L2").collect();
+    let [copy] = copies[..] else {
+        panic!("{copies:?}")
+    };
+    let turn = (copy.status, copy.scheduled_date);
+    assert_eq!(turn, (TaskStatus::Open, september(21)));
+    assert_eq!(copy.recurrence, rule);
+    assert!(f.asks_about().is_empty());
+    assert_eq!(f.gone(), ["bins"]);
+}
+
 /// The task above one that was turned away is shown again too. What you change of it is not
 /// lost with it, though it still waits when you try the other one again.
 #[tokio::test]

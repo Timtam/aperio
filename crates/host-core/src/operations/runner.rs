@@ -667,7 +667,7 @@ impl Operations {
                 Run::Operation(id) => Some(id),
                 _ => None,
             };
-            let ops = journal::open_of(c, account)?;
+            let ops = replaced::without_moved_turns(c, journal::open_of(c, account)?)?;
             let first = one.map(|id| first_before(&ops, id).to_owned());
             let due = ops.iter().find(|op| {
                 let subject = op.kind.subject();

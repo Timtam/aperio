@@ -252,7 +252,7 @@ impl Operations {
         let now = now_ms();
         let (accounts, mut changes) = self.db.with_read_conn(|c| -> DbResult<_> {
             let tx = c.unchecked_transaction()?;
-            let ops = journal::every(&tx)?;
+            let ops = replaced::without_moved_turns(&tx, journal::every(&tx)?)?;
             let listed = |op: &AnyOperation| {
                 let before: Option<AnyOperation> = match &op.after {
                     Some(before) => journal::get(&tx, before)?,
