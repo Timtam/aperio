@@ -175,13 +175,31 @@ describe('leftOutSentence', () => {
     expect(leftOutSentence([{ title: 'Einkaufen', left_out: [] }], de)).toBeNull();
   });
 
+  it('says that people stayed with the old list, without advice to set them again', () => {
+    const stayed: LeftOut = { part: 'assignees' };
+    expect(leftOutSentence([{ title: 'Einkaufen', left_out: [stayed] }], de)).toBe(
+      '„Einkaufen“ wurde verschoben, aber ohne die zugewiesenen Personen.',
+    );
+    const rows = [
+      { title: 'Einkaufen', left_out: [stayed] },
+      { title: 'Milch', left_out: [stayed] },
+    ];
+    expect(leftOutSentence(rows, en)).toBe(
+      'Moved, but not completely: "Einkaufen" without the people assigned to it and "Milch" without the people assigned to it.',
+    );
+    // The section can be set again all the same.
+    expect(leftOutSentence([{ title: 'Einkaufen', left_out: [stayed, section] }], de)).toBe(
+      '„Einkaufen“ wurde verschoben, aber ohne die zugewiesenen Personen und den Abschnitt. Grund: der Anbieter ist gerade ausgelastet. Setze das später im Editor erneut.',
+    );
+  });
+
   it('names the parts one copy is without, why, and to set them again later', () => {
     const rows = [{ title: 'Einkaufen', left_out: [people, section] }, { title: 'Milch' }];
     expect(leftOutSentence(rows, de)).toBe(
-      '„Einkaufen“ wurde verschoben, aber ohne die Personen und den Abschnitt. Grund: der Anbieter ist gerade ausgelastet. Setze das später im Editor erneut.',
+      '„Einkaufen“ wurde verschoben, aber ohne die zugewiesenen Personen und den Abschnitt. Grund: der Anbieter ist gerade ausgelastet. Setze das später im Editor erneut.',
     );
     expect(leftOutSentence(rows, en)).toBe(
-      '"Einkaufen" was moved, but without its people and its section. Reason: the provider is busy right now. Set that again in the editor later.',
+      '"Einkaufen" was moved, but without the people assigned to it and its section. Reason: the provider is busy right now. Set that again in the editor later.',
     );
   });
 
@@ -191,7 +209,7 @@ describe('leftOutSentence', () => {
       { title: 'Milch', left_out: [{ part: 'parent' as const, cause: busy }] },
     ];
     expect(leftOutSentence(rows, de)).toBe(
-      'Verschoben, aber nicht vollständig: „Einkaufen“ ohne die Personen und „Milch“ ohne die übergeordnete Aufgabe. Grund: der Anbieter ist gerade ausgelastet. Setze das später im Editor erneut. „Milch“ steht jetzt als eigene Aufgabe in der Liste.',
+      'Verschoben, aber nicht vollständig: „Einkaufen“ ohne die zugewiesenen Personen und „Milch“ ohne die übergeordnete Aufgabe. Grund: der Anbieter ist gerade ausgelastet. Setze das später im Editor erneut. „Milch“ steht jetzt als eigene Aufgabe in der Liste.',
     );
   });
 
@@ -253,7 +271,7 @@ describe('leftOutSentence', () => {
       },
     ];
     expect(leftOutSentence(rows, de)).toBe(
-      '„Einkaufen“ wurde verschoben, aber ohne die Personen und den Abschnitt. Grund: der Abschnitt ist voll, der Anbieter lässt dort keine weitere Aufgabe zu. Schaffe im Abschnitt zuerst Platz, dann setze das später im Editor erneut.',
+      '„Einkaufen“ wurde verschoben, aber ohne die zugewiesenen Personen und den Abschnitt. Grund: der Abschnitt ist voll, der Anbieter lässt dort keine weitere Aufgabe zu. Schaffe im Abschnitt zuerst Platz, dann setze das später im Editor erneut.',
     );
     // Said even where the busy provider was said already.
     expect(leftOutSentence(rows, de, [], { busySaid: true })).toContain('Grund: der Abschnitt ist voll');
@@ -276,14 +294,14 @@ describe('movedSentence', () => {
   it('says a copy short of a part after its kept original, without saying the busy provider twice', () => {
     const rows = [{ title: 'Einkaufen', original_left_in: busyIn('L1'), left_out: [people] }];
     expect(movedSentence(rows, nameOf, de)).toBe(
-      `${originalKeptSentence(rows, nameOf, de)} Die Kopie steht außerdem ohne die Personen. Setze das später im Editor erneut.`,
+      `${originalKeptSentence(rows, nameOf, de)} Die Kopie steht außerdem ohne die zugewiesenen Personen. Setze das später im Editor erneut.`,
     );
   });
 
   it('says the busy provider of a copy short of a part beside an original that waits', () => {
     const waits = { title: 'Einkaufen', original_left_in: leftIn('L1', 'waits') };
     const said = movedSentence([{ ...waits, left_out: [people] }], nameOf, de);
-    expect(said).toContain('ohne die Personen. Grund: der Anbieter ist gerade ausgelastet.');
+    expect(said).toContain('ohne die zugewiesenen Personen. Grund: der Anbieter ist gerade ausgelastet.');
   });
 
   it('names a subtask short of a part after its parent’s kept original', () => {
@@ -292,7 +310,7 @@ describe('movedSentence', () => {
       { title: 'Milch', left_out: [people] },
     ];
     expect(movedSentence(rows, nameOf, de)).toContain(
-      'Lösche es dort selbst; verschiebe es nicht noch einmal. „Milch“ wurde verschoben, aber ohne die Personen. Setze das später',
+      'Lösche es dort selbst; verschiebe es nicht noch einmal. „Milch“ wurde verschoben, aber ohne die zugewiesenen Personen. Setze das später',
     );
   });
 
@@ -302,10 +320,10 @@ describe('movedSentence', () => {
       { title: 'Milch', left_out: [people] },
     ];
     expect(movedSentence(rows, nameOf, de)).toBe(
-      `${originalKeptSentence(rows, nameOf, de)} Außerdem nicht vollständig: „Einkaufen“ ohne die Personen und „Milch“ ohne die Personen. Setze das später im Editor erneut.`,
+      `${originalKeptSentence(rows, nameOf, de)} Außerdem nicht vollständig: „Einkaufen“ ohne die zugewiesenen Personen und „Milch“ ohne die zugewiesenen Personen. Setze das später im Editor erneut.`,
     );
     expect(movedSentence(rows, nameOf, en)).toBe(
-      `${originalKeptSentence(rows, nameOf, en)} Also not complete: "Einkaufen" without its people and "Milch" without its people. Set that again in the editor later.`,
+      `${originalKeptSentence(rows, nameOf, en)} Also not complete: "Einkaufen" without the people assigned to it and "Milch" without the people assigned to it. Set that again in the editor later.`,
     );
   });
 
@@ -430,7 +448,7 @@ describe('moveStoppedSentence', () => {
     const short = { ...task, left_out: [{ part: 'assignees', cause: busy }] as LeftOut[] };
     const said = says(stop(busy), [short]);
     expect(said).toContain(
-      'Verschiebe es nicht noch einmal. Die Kopie steht außerdem ohne die Personen. Setze das später im Editor erneut. Öffne später',
+      'Verschiebe es nicht noch einmal. Die Kopie steht außerdem ohne die zugewiesenen Personen. Setze das später im Editor erneut. Öffne später',
     );
     expect(said.match(/ausgelastet/g)).toHaveLength(1);
     // Said here, as nothing before it named it.

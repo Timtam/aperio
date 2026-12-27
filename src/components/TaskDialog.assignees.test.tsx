@@ -479,7 +479,7 @@ describe('TaskDialog → moving to another list', () => {
     await waitFor(() => expect(saves()).toHaveLength(1));
     const [{ edited }] = saves();
     expect([edited.list_id, edited.section_id]).toEqual(['list-other', 's9']);
-    await screen.findByText(/„Einkaufen“ wurde verschoben, aber ohne die Personen|"Einkaufen" was moved, but without its people/);
+    await screen.findByText(/„Einkaufen“ wurde verschoben, aber ohne die zugewiesenen Personen|"Einkaufen" was moved, but without the people assigned to it/);
   });
 
   it('says the kept original and what the copy lacks when a subtask fails after it', async () => {
@@ -510,12 +510,12 @@ describe('TaskDialog → moving to another list', () => {
     fireEvent.change(list, { target: { value: 'list-other' } });
     fireEvent.click(screen.getByRole('button', { name: /^speichern$|^save$/i }));
 
-    const notice = await screen.findByText(/außerdem ohne die Personen|also without its people/);
+    const notice = await screen.findByText(/außerdem ohne die zugewiesenen Personen|also without the people assigned to it/);
     const said = notice.textContent ?? '';
     // The original still holds the subtask that did not go: not to be deleted yet.
     expect(said).toMatch(/Verschiebe es nicht noch einmal|Do not move it again/);
     expect(said).not.toMatch(/Lösche es dort selbst|Delete it there yourself/);
-    expect(said).toMatch(/Die Kopie steht außerdem ohne die Personen|The copy is also without its people/);
+    expect(said).toMatch(/Die Kopie steht außerdem ohne die zugewiesenen Personen|The copy is also without the people assigned to it/);
     // The busy provider is said once, with the subtask that did not go and
     // what to do about it, not as a second "only partly saved" (TODO B14).
     expect(said).toMatch(/ohne die Unteraufgabe „Milch“|without its subtask "Milch"/);

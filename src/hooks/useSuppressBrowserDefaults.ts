@@ -6,15 +6,16 @@ import { useEffect } from 'react';
  * DESIGN.md section 15.2 calls these out specifically:
  *  - Right-click context menu → handled by our own native menu plugin
  *    (Phase 4); the browser version must not show up.
- *  - `Ctrl+R` / `F5` → page reload. `Ctrl+R` is repurposed for "sync now"
- *    in section 15.7. `F5` is wired to nothing.
+ *  - `Ctrl+R` / `F5` → page reload, in text fields as well: it would lose what
+ *    was typed. `F5` refreshes the external data (`CacheRefreshIndicator`),
+ *    `Ctrl+R` does nothing.
  *  - `Ctrl+U` → view source. No use case here.
  *  - `Ctrl+P` → browser print dialog. The print flow (DESIGN.md section
  *    25) will use our own dialog.
  *  - `dragstart` on non-draggable surfaces → the browser tries to start a
  *    selection drag, which feels nothing like a desktop app.
  *
- * **Editable targets are exempt.** Inside `<input>`, `<textarea>`, or
+ * **Editable targets are exempt** from the rest. Inside `<input>`, `<textarea>`, or
  * `contenteditable`, shortcuts like `Ctrl+A` and the system context menu
  * must still work — otherwise text editing breaks. The check is done per
  * event, not per listener, so we can attach a single global listener.
@@ -29,17 +30,14 @@ export function useSuppressBrowserDefaults(): void {
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (isEditableTarget(e.target)) return;
-
       const ctrlOrMeta = e.ctrlKey || e.metaKey;
       // F5 / Ctrl+R: reload — never useful here.
       if (e.key === 'F5' || (ctrlOrMeta && e.key.toLowerCase() === 'r')) {
         e.preventDefault();
-        // Re-emit Ctrl+R as the app-level "sync now" intent.
-        // The shortcut system (Phase 5) will pick this up; until then it
-        // is a no-op rather than a page reload.
         return;
       }
+      if (isEditableTarget(e.target)) return;
+
       // Ctrl+U: view source.
       if (ctrlOrMeta && e.key.toLowerCase() === 'u') {
         e.preventDefault();

@@ -8,7 +8,8 @@
 //! `Activated` handler instead. A click on the banner while Aperio runs,
 //! hidden in the tray included, shows the window and hands the page what the
 //! reminder was for: the keys `reminderTapData` writes on the phone
-//! (`host_core::reminders::TapData`), or `{dayStart: true}`.
+//! (`host_core::reminders::TapData`), `{dayStart: true}` or
+//! `{pendingChanges: true}`.
 //!
 //! What this does not reach yet: a click in the notification center (Win+N)
 //! after the banner went away, and any click once Aperio has quit. Windows
@@ -100,6 +101,9 @@ fn on_click<R: Runtime>(app: &AppHandle<R>, tap: Option<Value>) {
 fn tap_kind(tap: &Value) -> &'static str {
     if tap.get("dayStart") == Some(&Value::Bool(true)) {
         return "dayStart";
+    }
+    if tap.get("pendingChanges") == Some(&Value::Bool(true)) {
+        return "pendingChanges";
     }
     match tap.get("itemKind").and_then(Value::as_str) {
         Some("event") => "event",

@@ -23,7 +23,7 @@ describe('useSuppressBrowserDefaults', () => {
     expect(defaultPrevented).toBe(true);
   });
 
-  it('does not block keys inside <input>', () => {
+  it('blocks a reload inside <input>, and no other key', () => {
     render(
       <Harness>
         <input aria-label="search" />
@@ -31,14 +31,15 @@ describe('useSuppressBrowserDefaults', () => {
     );
     const input = screen.getByRole('textbox', { name: 'search' });
     input.focus();
-    const ev = new KeyboardEvent('keydown', {
-      key: 'F5',
-      bubbles: true,
-      cancelable: true,
-    });
     // Dispatch on the input so the event target is the editable element.
-    input.dispatchEvent(ev);
-    expect(ev.defaultPrevented).toBe(false);
+    const isBlocked = (init: KeyboardEventInit) => {
+      const ev = new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true });
+      input.dispatchEvent(ev);
+      return ev.defaultPrevented;
+    };
+    expect(isBlocked({ key: 'F5' })).toBe(true);
+    expect(isBlocked({ key: 'r', ctrlKey: true })).toBe(true);
+    expect(isBlocked({ key: 'u', ctrlKey: true })).toBe(false);
   });
 
   it('blocks contextmenu by default', () => {

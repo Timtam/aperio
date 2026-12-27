@@ -211,7 +211,8 @@ Mit **Speichern** wird der Termin angelegt; eine Live-Region bestätigt
   steht. Ziehst du ihn in das Stundenraster der
   Tages- oder Wochenansicht, bekommt er die Uhrzeit, an der du ihn
   loslässt. Auf einen **Kalender in der Seitenleiste** gezogen, wandert er in
-  diesen Kalender. Behält der Zielkalender einige seiner Erinnerungen nicht
+  diesen Kalender, bei einer Serie immer die ganze Serie; die Ansage sagt es
+  dazu. Behält der Zielkalender einige seiner Erinnerungen nicht
   (etwa eine nach Beginn bei Google oder eine zweite bei Exchange), fragt
   Aperio vorher, beim Ziehen wie im Dialog **Verschieben oder kopieren**
   („Trotzdem verschieben?“ bzw. „Trotzdem kopieren?“). Bei Serienterminen fragt Aperio, ob nur dieser Termin oder
@@ -757,8 +758,8 @@ geschrieben ist.
 Ist ein Anbieter gerade nicht erreichbar, warten die Kopien wie jede andere
 Änderung, und Aperio sagt das dazu. Jede steht für sich unter
 **Ausstehende Änderungen**. Was sonst nicht wartet, wartet auch hier nicht,
-etwa eine Kopie, deren Serie dafür geteilt werden muss, oder eine andere
-Uhrzeit für eine Serie mit geänderten oder gelöschten Terminen.
+etwa eine andere Uhrzeit für eine Serie mit geänderten oder gelöschten
+Terminen.
 
 Geht dabei etwas schief, bleibt der Dialog offen und sagt, welche Kalender
 nicht geschrieben werden konnten; **Rest erneut versuchen** nimmt genau die noch
@@ -1183,8 +1184,7 @@ einzelnen Termine, bei Exchange und Google ändert es sie auch; Microsoft 365
 oder Aperio geschlossen wird, steht die Serie weiter aus. Aperio zeigt sie so,
 wie sie werden soll, legt sie kein zweites Mal an und stellt sie später fertig.
 Geht das nach etwa einer Stunde immer noch nicht, sagt Aperio es dir, und du
-entscheidest in der Liste. Verwirfst du die Änderung dann, bleibt die Serie beim
-Anbieter so stehen, wie sie bis dahin gekommen ist.
+entscheidest in der Liste.
 
 **Deine Antwort auf eine Einladung** wartet auch, als eigener Eintrag neben
 deinen anderen Änderungen an dem Termin. Weil sie an den Organisator geht, fragt

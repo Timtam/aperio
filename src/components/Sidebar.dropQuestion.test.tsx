@@ -240,6 +240,7 @@ describe('Sidebar → dropping an event on another calendar', () => {
     await dropped();
     await waitFor(() => expect(announced.length).toBeGreaterThan(0));
     expect(announced[0]).not.toContain('Aperio schickt es weiter');
+    expect(announced[0]).not.toContain('Serie');
   });
 
   it('says it where the move waits for its provider', async () => {
@@ -474,6 +475,29 @@ describe('Sidebar → dropping a changed occurrence of a series', () => {
     expect(callsTo('get_whole_series').map(([, args]) => (args as { live: boolean }).live)).toEqual([
       true,
     ]);
+  });
+
+  it('says that the whole series moved, whichever of its dates was dragged', async () => {
+    const plain = { ...series, reminders: [] };
+    const start = '2026-12-21T09:00:00.000Z';
+    const renamed = { ...changed, title: 'Teamrunde mit Kunde' };
+    const dates = [plain, { ...plain, series_id: 'ev-series', occurrence_start: start }, renamed];
+    for (const date of dates) {
+      announced.length = 0;
+      const answers: Record<string, unknown> = {
+        get_event_by_id: plain,
+        get_whole_series: { series: plain, rows: [] },
+        update_event: { ...plain, id: 'ev-new', calendar_id: 'cal-work' },
+      };
+      await dropOn(date as CalendarEvent, 'Arbeit', (command) =>
+        command in answers
+          ? Promise.resolve(answers[command])
+          : Promise.reject(new Error('not asked here')),
+      );
+      await waitFor(() => expect(announced.length).toBeGreaterThan(0));
+      expect(announced[0]).toContain('Die ganze Serie „Teamrunde" ist in den Kalender');
+      cleanup();
+    }
   });
 
   it('waits in a dialog while it reads, and moves nothing where the read fails', async () => {

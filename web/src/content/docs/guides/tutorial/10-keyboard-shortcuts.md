@@ -20,6 +20,7 @@ important shortcuts. A complete list is in the
 | Delete entry | `Delete` |
 | Open search | `Ctrl+F` |
 | Open reminders overview | `Ctrl+Shift+R` |
+| Refresh external data, from anywhere | `F5` |
 | Show today | `Ctrl+T` |
 | Previous / next period | `Ctrl+←` / `Ctrl+→` |
 | Say the calendar week and its days | `K` |

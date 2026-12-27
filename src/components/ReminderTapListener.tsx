@@ -18,6 +18,13 @@ import { useDialogState } from '../state/dialogStateContext';
 import { fieldInUse, modalOpen } from '../state/pageBusy';
 import { resolveReminderTap } from '../state/reminderTapTarget';
 
+/** What a tap that waits says: what will open, and when. */
+const WAITS = {
+  reminder: ['dialogs.reminders.tapWaits', 'dialogs.reminders.tapWaitsField'],
+  dayStart: ['dialogs.dayStartReview.tapWaits', 'dialogs.dayStartReview.tapWaitsField'],
+  pendingChanges: ['pendingChanges.tapWaits', 'pendingChanges.tapWaitsField'],
+} as const;
+
 /**
  * A click on a reminder's notification opens what the reminder was for: that
  * occurrence, that task, or the day-start review (TODO A5, DESIGN §14.3). The
@@ -47,7 +54,8 @@ import { resolveReminderTap } from '../state/reminderTapTarget';
 export function ReminderTapListener() {
   const { t } = useTranslation();
   const announce = useAnnouncer();
-  const { mode, openTappedEvent, openTaskDialog, openDayStartReview } = useDialogState();
+  const { mode, openTappedEvent, openTaskDialog, openDayStartReview, openSettings } =
+    useDialogState();
   const { calendars, loading } = useCalendarStore();
   const [pending, setPending] = useState<ReminderTap | null>(null);
   const [focused, setFocused] = useState(false);
@@ -124,14 +132,22 @@ export function ReminderTapListener() {
     if (pending == null || !focused || loading) return;
     const overReview = mode.kind === 'dayStartReview';
     const overList = mode.kind === 'reminders';
-    // The review a day-start click asks for is already in front.
-    if (pending.kind === 'dayStart' && overReview) {
+    const overPending = mode.kind === 'settings' && mode.initialTab === 'pending';
+    // What the click asks for is already in front.
+    if (
+      (pending.kind === 'dayStart' && overReview) ||
+      (pending.kind === 'pendingChanges' && overPending)
+    ) {
       setPending(null);
       return;
     }
     const dialogOpen = mode.kind !== 'none' || modalOpen();
     if (!overReview && !overList && (dialogOpen || fieldInUse())) {
-      const why = dialogOpen ? 'dialogs.reminders.tapWaits' : 'dialogs.reminders.tapWaitsField';
+      const kind =
+        pending.kind === 'dayStart' || pending.kind === 'pendingChanges'
+          ? pending.kind
+          : 'reminder';
+      const why = WAITS[kind][dialogOpen ? 0 : 1];
       const said = waitAnnounced.current;
       if (said?.tap !== pending || said.why !== why) {
         waitAnnounced.current = { tap: pending, why };
@@ -165,6 +181,9 @@ export function ReminderTapListener() {
         case 'dayStart':
           openDayStartReview();
           return;
+        case 'pendingChanges':
+          openSettings('pending');
+          return;
         case 'notFound':
           announce(t('dialogs.reminders.tapNotFound'), 'assertive');
           return;
@@ -177,7 +196,7 @@ export function ReminderTapListener() {
     pending,
     focused,
     loading,
-    mode.kind,
+    mode,
     focusTick,
     calendars,
     announce,
@@ -185,6 +204,7 @@ export function ReminderTapListener() {
     openTappedEvent,
     openTaskDialog,
     openDayStartReview,
+    openSettings,
   ]);
 
   return null;

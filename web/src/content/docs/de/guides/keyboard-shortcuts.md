@@ -13,6 +13,7 @@ dem System).
 | Einstellungen öffnen | `Strg+,` |
 | Suche öffnen | `Strg+F` |
 | Erinnerungs-Übersicht öffnen | `Strg+Umschalt+R` |
+| Externe Daten aktualisieren, von überall aus | `F5` |
 | Zwischen Bereichen wechseln | `Tab` / `Umschalt+Tab` |
 | Zwischen den Hauptbereichen springen: Seitenleiste, Schaltfläche der aktiven Ansicht, Backlog, die Ansicht | `F6` / `Umschalt+F6`, `Strg+Tab` / `Strg+Umschalt+Tab` |
 | Auswählen / öffnen / bearbeiten | `Eingabe` |

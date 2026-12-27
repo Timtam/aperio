@@ -97,7 +97,7 @@
 - [ ] Kürzel-Overlay (Ctrl+H / Ctrl+/): durchsuchbar, gruppiert, zeigt aktuelle Belegung, „Anpassen"-Button (§15.8)
 - [ ] Plattform-Modifier-Substitution Ctrl ↔ Cmd bei Cross-Device-Sync (§15.9)
 - [ ] `shortcut.set` / `shortcut.reset` / `shortcut.cleared`-Events tatsächlich **emittieren** (Applier-Handler existieren bereits als Forward-Compat-No-op) (§19.2)
-- [ ] Fehlende Einzelkürzel implementieren: **Ctrl+R** (Sync), **Ctrl+E** (Fokussiertes bearbeiten), **Ctrl+H**, **Ctrl+Q** (§15.7)
+- [ ] Fehlende Einzelkürzel implementieren: **Ctrl+E** (Fokussiertes bearbeiten), **Ctrl+H**, **Ctrl+Q** (§15.7)
 - Einstieg: `src/state/useDialogShortcuts.ts`, `src-tauri/src/event_log/applier.rs` (shortcut.*), neue Settings-Sektion „Tastaturkürzel".
 
 ### A4 · Videokonferenz-Adapter (§11) — WebEx steht, der Rest ist offen
@@ -362,17 +362,18 @@ Siehe DESIGN §4.2.
       - [x] Stufen 3 bis 5: Geänderte und gelöschte Aufgaben warten, mit
         Liste, Zeilen, Ansagen, Senden im Hintergrund am Handy und den
         Schritten nach dem Abhaken (#358 bis #369, gemergt 2026-12-24).
-      - [~] Stufe 6: Termine und Kontakte ändern und löschen. Gebaut:
+      - [x] Stufe 6: Termine und Kontakte ändern und löschen. Gebaut:
         ein Schreibweg für beide Geräte (6-1), Vorbedingungen (6-2),
         Kontakte warten (6-3), Termine ohne Gäste warten (6-4), einzelne
         Vorkommen warten (6-5a), Besprechungen warten und fragen vor der Post
         (6-5b), Antworten auf Einladungen (6-5c).
       - [x] Stufe 7: Neue Aufgaben, Termine und Kontakte warten (gemergt
         2026-12-24).
-      - [~] Stufe 8: Zusammengesetzte Abläufe laufen im Kern und warten.
-        Gebaut bis 8-16 (auch das Verschieben und „diesen und alle folgenden
-        ändern“ warten; einzeln geänderte Termine gehen beim Teilen mit).
-      - [~] Stufe 9: Schrittläufe der Plugins, gebaut bis 9-5.
+      - [x] Stufe 8: Zusammengesetzte Abläufe laufen im Kern und warten.
+        Gebaut bis 8-23 (auch das Verschieben und „diesen und alle folgenden
+        ändern“ warten; einzeln geänderte Termine gehen beim Teilen mit;
+        Kontakte ziehen um).
+      - [x] Stufe 9: Schrittläufe der Plugins (9-1 bis 9-5).
       - [~] Stufe 10: Meetings (S5 bis S8) und Markierungen. Gebaut: Erzeugen,
         Entfernen, Übernehmen und Nachsehen liegen im Kern (10-1); getippte
         Texte bleiben, eine verlorene Antwort wird gesagt, und der Link eines
@@ -388,6 +389,18 @@ Siehe DESIGN §4.2.
         (erweiterte Eigenschaften) einen behalten; wie Webex Serien wirklich
         ändert, und ob es `integrationTags` annimmt und danach suchen lässt;
         dann fände Aperio ein verlorenes Meeting selbst wieder.
+      - [~] Stufe 11: Nachträge aus dem Abgleich von Plan und Code
+        (2026-12-27). Gebaut: 11-1 (Knopf „Externe Daten“, Benachrichtigung
+        am Computer, Ansage für die ganze Serie, F5), 11-2 (Satz über
+        zurückgebliebene Personen). Offen: das Teilen einer Serie und das
+        Verschieben einer Aufgabenfamilie mit Verbindung ins Journal, damit
+        nichts doppelt stehen bleibt, wenn Aperio mittendrin endet; ein
+        verschobener Einzeltermin bei ausgelastetem Exchange; das langsame
+        Schreiben am Handy; ein aufgebrauchtes Kontingent mit genannter Zeit
+        wartet bis dahin (E5).
+      - [ ] Gruppe, eigene Erinnerungen und „nicht derselbe Termin“ gehen
+        gleich nach dem Schreiben an die anderen Geräte; endet Aperio genau
+        dazwischen, erfahren sie es nicht (§4.13).
       - [ ] Eine CardDAV-Gruppe, die Apple angelegt hat, nennt ihre
         Mitglieder nur mit ihrer UID. Aperio zeigt sie nicht an, und ein
         gewöhnliches Speichern der Gruppe wirft sie vermutlich weg, weil
@@ -416,7 +429,8 @@ Siehe DESIGN §4.2.
         Übernehmen einer Einladung und nach dem Wiederherstellen von
         Löschungen beim Ändern das Nachlesen der Serie,
         die Proben, das erneute Löschen und der ChangeKey, bei Todoist die
-        Namen der Zugewiesenen. Mit Stufe 4 sollen sie ihre Zeit melden
+        Namen der Zugewiesenen. Dafür fehlt ein Weg, auf dem ein Plugin eine
+        Wartezeit neben einer gelungenen Antwort meldet
         (DESIGN-write-operations.md §9.4.5a, 1b-1b).
     - [ ] **Geänderte Vorkommen in die neue Serie mitnehmen** (D8 der
       PR-8-Planung, eigene PRs): Ein einzeln geänderter Termin kommt in der
@@ -426,7 +440,8 @@ Siehe DESIGN §4.2.
       nehmen iCloud und andere CalDAV-Kalender sie dabei mit, seit PR 10c
       Exchange und Google (einzeln nach dem Anlegen, ab heute). Offen:
       Microsoft 365 (`Provider::change_occurrence` für Graph, erst mit einem
-      Konto zum Messen), und das Teilen, wo sie weiter ohne Frage zurückgehen.
+      Konto zum Messen). Beim Teilen gehen sie seit 8-16 mit, oder Aperio
+      fragt.
       Live ungemessen: `UpdateItem` auf einen Termin einer eben angelegten
       Serie bei Exchange (auch einer, der auf einen Nachbarn fiele) und das
       `null` bei Google für eine Beschreibung oder einen Ort, den nur die
@@ -451,13 +466,6 @@ Siehe DESIGN §4.2.
       zeigt als das Gerät (New York 20 Uhr = Berlin 2 Uhr): Die Regel wird auf
       der alten Uhr gelesen, der ganztägige Beginn auf den Tagen des Geräts; die
       neue Serie kann neben ihrer Regel beginnen. Selten, nicht behandelt.
-    - 🚩 Ganztägige Serien bei Google und CalDAV: das Kürzen räumt die
-      geänderten Vorkommen nach dem Schnitt nicht weg (die Adapter überspringen
-      das für Tage), ein geänderter Tag steht dann doppelt — die Zeile des
-      Kopfs und das Vorkommen der neuen Serie. Seit #99 auch ein Tag mit
-      EXDATE und RECURRENCE-ID zugleich, den die neue Serie früher ausließ. Zu
-      beheben beim Kürzen, nicht in der Tail-Regel (Exchange bräuchte sonst
-      wieder beide Hälften ohne sein geändertes Vorkommen).
   - 🚩 **Weckerberechnung bei einem Ende vor dem Beginn** (124: jetzt nicht).
     `expand_on` nimmt bei einer Regel, die vor ihrem Beginn endet, weiter den
     Serienbeginn. Aperio schreibt solche Regeln nicht mehr, aber ein Enddatum,
@@ -812,8 +820,8 @@ gewollt (dieselben 700 ms) und kommt nach der Ansage.
   Der Host-Kern liest die Zeile vor jeder Änderung einer externen Aufgabe schon
   einzeln aus dem Cache (`Operations::brought_up`) und übernimmt von dort alles,
   was das Speichern nicht geändert hat, samt Id und Fassung. Den Weg für die
-  mitgegebene Zeile gibt es dort schon (`TaskSave::before`), noch gibt sie keine
-  Oberfläche mit. Beim Erledigen einer wiederkehrenden Aufgabe liest er die ganze
+  mitgegebene Zeile gibt es dort schon (`TaskSave::before`), und die Oberflächen
+  geben sie mit. Beim Erledigen einer wiederkehrenden Aufgabe liest er die ganze
   Liste (`Operations::still_missing`).
   Jeder Adapter darf damit nur senden, was sich geändert hat.
   Vikunja spart so `PUT assignees/bulk` und den `GET /tasks/{id}` für

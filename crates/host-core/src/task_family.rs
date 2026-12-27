@@ -6,7 +6,7 @@
 use std::collections::{HashMap, HashSet};
 
 use cal_core::operation::{is_leaving, Asked, SavedBy};
-use cal_core::{Error, NewTask, Task, TaskStatus, TasksFeature, WriteError};
+use cal_core::{Error, LeftOut, NewTask, Task, TaskPart, TaskStatus, TasksFeature, WriteError};
 use serde::{Deserialize, Serialize};
 
 use crate::db::DbError;
@@ -280,13 +280,16 @@ impl Goes {
     ) -> cal_core::Result<(Task, Option<Original>)> {
         match self {
             Self::Itself => {
+                let without = leaves_others(host, &task, &there);
                 let save = TaskSave {
                     task: there,
                     before: task,
                     may_wait: true,
                     by: SavedBy::You,
                 };
-                save_and_leave(host, save).await
+                let (mut task, original) = save_and_leave(host, save).await?;
+                task.left_out.extend(without);
+                Ok((task, original))
             }
             Self::AsACopy => {
                 let copy = NewTask {
@@ -304,6 +307,20 @@ impl Goes {
             }
         }
     }
+}
+
+/// Of `task`, which goes to another list as `there` says, that somebody it is assigned to
+/// stays behind. Not where that is only you: a task without anybody is yours as well. And you
+/// alone are nobody chosen there: whoever starts a task may be given it.
+fn leaves_others(host: &TaskWriteHost<'_>, task: &Task, there: &Task) -> Option<LeftOut> {
+    let has_others = |task: &Task| {
+        let account = host.account_of(&task.list_id);
+        let me = host.cache.noted_person(&account).ok().flatten().flatten();
+        let mut people = task.assignees.iter();
+        people.any(|one| me.as_ref().is_none_or(|me| me.id != one.id))
+    };
+    let stays = there.list_id != task.list_id && has_others(task) && !has_others(there);
+    stays.then(|| LeftOut::unexplained(TaskPart::Assignees))
 }
 
 /// Bring a task to `target`, where it stands as `there` says, and every subtask below it

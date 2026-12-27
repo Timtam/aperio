@@ -46,6 +46,9 @@ export function reminderTapData(source: TapSource): TapData {
 /** The `data` of the day-start notification. */
 export const DAY_START_TAP_DATA: TapData = { dayStart: true };
 
+/** The `data` of the notification about the pending changes. */
+export const PENDING_TAP_DATA: TapData = { pendingChanges: true };
+
 /** What a tap asks for. */
 export type ReminderTap =
   | {
@@ -57,7 +60,9 @@ export type ReminderTap =
       title: string;
     }
   | { kind: 'task'; taskId: string; listId: string }
-  | { kind: 'dayStart' };
+  | { kind: 'dayStart' }
+  /** The list of the pending changes. */
+  | { kind: 'pendingChanges' };
 
 /**
  * Read a tapped notification's `data`. `null` for anything else — a
@@ -68,6 +73,7 @@ export function reminderTapOf(data: unknown): ReminderTap | null {
   if (data == null || typeof data !== 'object') return null;
   const d = data as Record<string, unknown>;
   if (d.dayStart === true) return { kind: 'dayStart' };
+  if (d.pendingChanges === true) return { kind: 'pendingChanges' };
   const text = (key: string) => (typeof d[key] === 'string' && d[key] !== '' ? (d[key] as string) : null);
   const itemId = text('itemId');
   const containerId = text('containerId');

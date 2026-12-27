@@ -276,7 +276,7 @@
     "leftOutOnItsOwn_one": "{{titles}} now stands on its own in the list.",
     "leftOutOnItsOwn_other": "{{titles}} now stand on their own in the list.",
     "leftOutPart": {
-      "assignees": "its people",
+      "assignees": "the people assigned to it",
       "section": "its section",
       "parent": "its parent task",
       "status": "its done status"
@@ -961,7 +961,9 @@
       "signIn_other": "{{count}} changes are waiting for you to sign in again."
     },
     "left_one": "1 change is still pending. Open Aperio so that it arrives.",
-    "left_other": "{{count}} changes are still pending. Open Aperio so that they arrive."
+    "left_other": "{{count}} changes are still pending. Open Aperio so that they arrive.",
+    "tapWaits": "The pending changes open once the open dialog is closed.",
+    "tapWaitsField": "The pending changes open once you leave the text field."
   },
   "syncStatus": {
     "label": "Sync status",
@@ -2105,7 +2107,9 @@
         "notificationTitle": "Day-start reminders",
         "notificationBody_one": "{{count}} task needs your attention today.",
         "notificationBody_other": "{{count}} tasks need your attention today."
-      }
+      },
+      "tapWaits": "The day-start review opens once the open dialog is closed.",
+      "tapWaitsField": "The day-start review opens once you leave the text field."
     },
     "deadlinePin": {
       "announce_one": "1 task reached its deadline today and was pinned to today.",
@@ -3411,7 +3415,8 @@
     "label": "Sidebar",
     "dnd": {
       "taskMoved": "\"{{title}}\" moved to the list.",
-      "eventMoved": "\"{{title}}\" moved to the calendar."
+      "eventMoved": "\"{{title}}\" moved to the calendar.",
+      "seriesMoved": "The whole series \"{{title}}\" moved to the calendar."
     },
     "calendars": "Calendars",
     "taskLists": "Task lists",

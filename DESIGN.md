@@ -351,7 +351,7 @@ nicht an (2026-11-30).
 │  │   React Frontend    │    │         Rust Backend Core         │  │
 │  │  ┌───────────────┐  │    │  ┌─────────────────────────────┐  │  │
 │  │  │  Kalender-UI  │  │    │  │ SQLite (lokaler Cache)      │  │  │
-│  │  │  (ARIA/i18n)  │◄─┼────┼─►│ Ausstehende Änd. (geplant)  │  │  │
+│  │  │  (ARIA/i18n)  │◄─┼────┼─►│ Ausstehende Änderungen      │  │  │
 │  │  └───────────────┘  │    │  └─────────────────────────────┘  │  │
 │  │  ┌───────────────┐  │    │  ┌─────────────────────────────┐  │  │
 │  │  │  Aufgaben-UI  │  │    │  │ Plugin-Manager              │  │  │
@@ -1861,7 +1861,7 @@ Kopieren:
    – das Original bleibt unangetastet
 ```
 
-Geplant (Bogen „Ausstehende Änderungen“, `DESIGN-write-operations.md`, Stufe 8): Beide Schritte werden ein Vorgang, der bei einem Abbruch an der Fehlerstelle anhält und dort weitermacht. Heute laufen sie nacheinander ohne Journal; was bei einem Abbruch geschieht, beschreibt dort §9.1.
+Geht schon das Anlegen gerade nicht hinaus, warten beide Schritte als ein Eintrag und gehen später weiter (`DESIGN-write-operations.md`, 8-14). Steht der neue Termin schon und nur das Löschen des Originals nicht, wartet das allein (8-1).
 
 #### Sonderfälle
 
@@ -3509,7 +3509,7 @@ Alle typischen "das ist eine Webseite"-Signale werden aktiv deaktiviert:
 | Textauswahl per Maus | Deaktiviert via `user-select: none` auf allen nicht-editierbaren Elementen |
 | Kontextmenü des Browsers | Deaktiviert (`contextmenu`-Event abgefangen); stattdessen eigenes natives Kontextmenü |
 | Drag-to-scroll (Browser-nativ) | Deaktiviert; eigenes Drag-Verhalten für Termine und Aufgaben implementiert |
-| `Ctrl+R` / `F5` (Seitenreload) | Browser-Reload abgefangen; `Ctrl+R` wird stattdessen für die App-eigene Daten-Synchronisation verwendet (siehe Abschnitt 15.7), `F5` ist ohne Funktion |
+| `Ctrl+R` / `F5` (Seitenreload) | Browser-Reload abgefangen, auch in Textfeldern; `F5` aktualisiert stattdessen die externen Daten (siehe Abschnitt 15.7), `Ctrl+R` ist ohne Funktion |
 | `Ctrl+U` (Seitenquelltext) | Abgefangen und deaktiviert |
 | Eingabe-Caret in nicht-editierbaren Bereichen | Unterdrückt via `cursor: default` |
 | Überscroll-Effekte (Bounce/Glow) | Deaktiviert via `overscroll-behavior: none` |
@@ -3613,7 +3613,7 @@ Alle Kürzel sind individuell umbelegbar (siehe Abschnitt 15.10), um Konflikte m
 | Kürzel | Aktion |
 |---|---|
 | `Ctrl+F` | Suche öffnen |
-| `Ctrl+R` | Daten manuell synchronisieren (Kalender, Aufgaben, Kontakte) |
+| `F5` | Externe Daten aktualisieren (Kalender, Aufgaben, Kontakte), wie der Knopf in der Symbolleiste (Toni, 2026-12-27) |
 | `Ctrl+Shift+R` | Erinnerungs-Übersicht öffnen |
 | `Ctrl+,` | Einstellungen öffnen |
 | `Ctrl+H` | Tastaturkürzel-Übersicht anzeigen (`Ctrl+/` auf macOS, da `Cmd+H` Fenster versteckt) |
@@ -4096,7 +4096,7 @@ Sync-Tokens und ETags werden pro Gerät lokal in SQLite gespeichert und **nicht*
 
 #### Konfliktauflösung beim Push
 
-Geplant für jeden Anbieter mit einer Vorbedingung (`ETag`, bei Exchange der `ChangeKey` der Basis); wo es keine gibt (Vikunja, Todoist), liest Aperio vor einem fortgesetzten Schreiben über die Kennung und vergleicht (Bogen „Ausstehende Änderungen“, `DESIGN-write-operations.md` §9.4.8): Wenn zwei Geräte dasselbe Objekt (Termin, Aufgabe oder Kontakt) gleichzeitig ändern und zur API pushen wollen, läuft es so. Heute senden CalDAV, CardDAV und Google People eine Vorbedingung, für Termine auch Google Calendar, für Termine und Kontakte Exchange. Bei beiden macht Aperio die Schritte 3 und 4 schon: Es liest neu und legt die Änderung über den jetzigen Stand; wurde dasselbe geändert, sagt es das und schreibt nichts (`host_core::event_versions`, `contact_versions`).
+Für jeden Anbieter mit einer Vorbedingung (`ETag`, bei Exchange der `ChangeKey` der Basis); wo es keine gibt (Vikunja, Todoist), liest Aperio vor einem fortgesetzten Schreiben und vergleicht (`DESIGN-write-operations.md` §9.4.8): Wenn zwei Geräte dasselbe Objekt (Termin, Aufgabe oder Kontakt) gleichzeitig ändern und zur API pushen wollen, läuft es so. Heute senden CalDAV, CardDAV und Google People eine Vorbedingung, für Termine auch Google Calendar, für Termine und Kontakte Exchange. Bei beiden macht Aperio die Schritte 3 und 4 schon: Es liest neu und legt die Änderung über den jetzigen Stand; wurde dasselbe geändert, sagt es das und schreibt nichts (`host_core::event_versions`, `contact_versions`).
 
 ```
 1. Gerät A pusht Änderung → API akzeptiert, vergibt neue ETag
@@ -4110,7 +4110,7 @@ Geplant für jeden Anbieter mit einer Vorbedingung (`ETag`, bei Exchange der `Ch
 
 #### Offline-Puffer
 
-Geplant (Bogen „Ausstehende Änderungen“, `DESIGN-write-operations.md` §9 und §10): Eine Änderung, die nicht ankommt, bleibt in einer Liste auf dem Gerät und geht später zum Anbieter, mit Vorbedingung, wo er eine kennt, sonst nach Lesen und Vergleichen. Heute schreibt jedes Gerät sofort und direkt; ohne Verbindung scheitert das Speichern mit einem Satz. Eine Vorbedingung senden heute CalDAV, CardDAV und Google People, für Termine auch Google Calendar, für Termine und Kontakte Exchange.
+Eine Änderung, die nicht ankommt, bleibt in einer Liste auf dem Gerät und geht später zum Anbieter, mit Vorbedingung, wo er eine kennt, sonst nach Lesen und Vergleichen. Aperio versucht es sofort, außer das Konto ist angehalten oder ausgelastet oder eine frühere Änderung am selben Element wartet noch; was nicht warten kann, nennt `DESIGN-write-operations.md` (§9 und §10). Eine Vorbedingung senden heute CalDAV, CardDAV und Google People, für Termine auch Google Calendar, für Termine und Kontakte Exchange.
 
 #### Verhältnis zum Event Log (Abschnitt 19)
 
@@ -4129,7 +4129,7 @@ Das Event Log synchronisiert ausschließlich Daten, die **außerhalb der externe
 | Farb-Labels | ❌ | ✅ |
 | Plugin-Installationen (Metadaten) | ❌ | ✅ |
 | Tastaturkürzel-Belegungen | ❌ | ✅ |
-| Ausstehende API-Änderungen (geplant) | ❌ (bis sie ankommen) | ❌ (bleiben auf dem Gerät, auf dem sie entstanden) |
+| Ausstehende API-Änderungen | ❌ (bis sie ankommen) | ❌ (bleiben auf dem Gerät, auf dem sie entstanden) |
 
 ### 18.3 Verbindungsstatus-Anzeige
 
@@ -4443,7 +4443,7 @@ Konfigurierbar pro Sync-Adapter: Der Nutzer kann ein Passwort (oder einen Schlü
 |---|---|
 | **Bei jeder Änderung** | Neue Log-Einträge werden sofort hochgeladen (sofern Verbindung vorhanden); bei fehlender Verbindung gepuffert |
 | **Aktualisierungs-Intervall** | Vollständiger Abgleich (fetch + push) im einen Aktualisierungs-Intervall (Standard: 5 Minuten; siehe unten) |
-| **Manuell** | Per `Ctrl+R` oder Button in der Statusleiste |
+| **Manuell** | Per Button in der Statusleiste |
 | **App-Start** | Automatischer Abgleich beim Start |
 | **App-Beenden** | Ausstehende lokale Änderungen werden vor dem Beenden hochgeladen |
 

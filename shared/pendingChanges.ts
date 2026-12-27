@@ -35,6 +35,7 @@ import type {
   PendingChange,
   PendingChanges,
   PendingEdit,
+  PendingLeft,
   PendingMark,
   PendingNews,
   PendingWhat,
@@ -247,6 +248,27 @@ export function pendingStatus(
   const failed = countOf(list, FAILED);
   if (failed > 0) said.push(t('pendingChanges.status.failed', { count: failed }));
   return said.join(' ');
+}
+
+/** `state`, followed by what is `pending` ({@link pendingStatus}). */
+export function withPending(state: string, pending: string): string {
+  if (pending === '') return state;
+  return `${state}${/[.…]$/.test(state) ? '' : '.'} ${pending}`;
+}
+
+/** What needs you, for a notification: what waits for your decision, failed, or
+ *  goes once you signed in again. '' where nothing does. */
+export function pendingForYou(
+  { questions, failed, signIn }: Pick<PendingLeft, 'questions' | 'failed' | 'signIn'>,
+  t: Translate,
+): string {
+  const say = (key: string, { length: count }: readonly string[]) =>
+    count === 0 ? [] : [t(key, { count })];
+  return [
+    ...say('pendingChanges.status.question', questions),
+    ...say('pendingChanges.status.failed', failed),
+    ...say('pendingChanges.status.signIn', signIn),
+  ].join(' ');
 }
 
 /** The badge of the way into the settings: what needs you there, the device

@@ -461,7 +461,9 @@ Personen dort und speichere – sie kommen mit der Aufgabe an. Kehrst du zu
 einer Liste zurück, die du gerade verlassen hast, sind die Personen wieder
 da, die du dort hattest. Ziehst du eine
 Aufgabe in eine andere Liste oder verschiebst sie über „Verschieben/Kopieren“,
-kommt sie dort ohne Personen an, ebenso ihre Unteraufgaben. Zuweisungen
+kommt sie dort ohne Personen an, ebenso ihre Unteraufgaben. War jemand anderes
+als du zugewiesen, sagt Aperio das danach. Todoist verrät Aperio nicht, wer du
+bist; dort sagt es das deshalb auch, wenn nur du zugewiesen warst. Zuweisungen
 kennen nur Listen von Vikunja und Todoist; überall sonst erscheint das Feld gar
 nicht.
 
@@ -555,7 +557,11 @@ Abhaken, Umplanen und Löschen einer Aufgabe, auch im Tagesstart und bei
 mehreren auf einmal. Genauso warten das Anlegen, Bearbeiten und Löschen eines
 Termins ([Kapitel 03](/de/guides/tutorial/03-events/)) oder Kontakts
 ([Kapitel 05](/de/guides/tutorial/05-contacts/)); was dort nicht warten kann,
-steht im jeweiligen Kapitel.
+steht im jeweiligen Kapitel. Nie warten Änderungen an den Listen selbst:
+Kalender und Adressbücher bei einem Anbieter umbenennen, Aufgabenlisten und
+Abschnitte dort anlegen, umbenennen oder löschen und Mitglieder verwalten.
+Dafür muss der Anbieter erreichbar sein; sonst ändert sich nichts, und Aperio
+sagt es.
 
 Eine **neue Aufgabe**, die wartet, steht sofort mit ihren Unteraufgaben in
 ihrer Liste. Du kannst sie wie jede andere ändern und abhaken, und anders als
@@ -615,10 +621,16 @@ wartet und wann Aperio es das nächste Mal versucht. Dort kannst du:
 
 Kommt eine wartende Änderung an, scheitert sie oder braucht sie deine
 Entscheidung, sagt Aperio das einmal. Das gilt auch für das, was Aperio von
-selbst ändert, etwa wenn es am Morgen Aufgaben auf heute überträgt. Am Handy
-steht außerdem am Tab **Einstellungen**, wie viele Änderungen gescheitert sind
-oder auf dich warten, und der Knopf für Aktualisieren und Abgleich nennt, wie
-viele ausstehen.
+selbst ändert, etwa wenn es am Morgen Aufgaben auf heute überträgt. Ist Aperio
+dabei nicht im Vordergrund, meldet eine Benachrichtigung, was gescheitert ist
+oder dich braucht; am Computer unter Windows und am Handy öffnet sie die Liste.
+
+Der Knopf zum Aktualisieren nennt, wie viele Änderungen ausstehen und wann
+Aperio es wieder versucht: am Computer **Externe Daten** in der Symbolleiste
+(`F5` drückt ihn von überall aus), am Handy der Knopf für Aktualisieren und
+Abgleich oben. Wie viele gescheitert sind oder auf dich warten, zeigt am
+Computer auch eine Zahl an diesem Knopf, am Handy eine am Tab
+**Einstellungen**.
 
 > **Nur auf diesem Gerät:** Deine anderen Geräte sehen eine wartende Änderung
 > erst, wenn sie beim Anbieter angekommen ist. Am Computer schickt Aperio sie

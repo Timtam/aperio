@@ -20,6 +20,7 @@ du die wichtigsten Kürzel kennen. Eine vollständige Liste findest du in der
 | Eintrag löschen | `Entf` |
 | Suche öffnen | `Strg+F` |
 | Erinnerungs-Übersicht öffnen | `Strg+Umschalt+R` |
+| Externe Daten aktualisieren, von überall aus | `F5` |
 | Heute anzeigen | `Strg+T` |
 | Voriger / nächster Zeitraum | `Strg+←` / `Strg+→` |
 | Kalenderwoche mit ihren Tagen ansagen | `K` |

@@ -67,8 +67,9 @@ function leftOutReason(left: LeftOut, t: Translate): string | null {
 /**
  * The sentences for the rows of one move whose copies stand without some of
  * their parts — the people, the section — because a later request of the
- * create failed after the copy stood, or `null` when every copy is whole. The
- * move finished all the same, and the original went (Toni, 2026-12-16).
+ * create failed after the copy stood, or as the people belong to the list the
+ * task left; or `null` when every copy is whole. The move finished all the
+ * same, and the original went (Toni, 2026-12-16).
  *
  * `kept` are the rows whose originals stayed, said just before by
  * {@link originalKeptSentence}: a copy among them reads "the copy also …". `busySaid`:
@@ -117,7 +118,9 @@ export function leftOutSentence(
   // "Later" only for a part to be set again whose provider was busy: a busy
   // parent link, which no editor sets, does not put off the section. A full
   // section turns the same request away until there is room (review round 1).
-  const settable = lefts.filter((left) => SETTABLE[left.part]);
+  // Nor for the people who stayed with the list the task left: they may not be in this one.
+  const stayed = (left: LeftOut) => left.part === 'assignees' && !left.cause;
+  const settable = lefts.filter((left) => SETTABLE[left.part] && !stayed(left));
   if (settable.length > 0) {
     const full = settable.some(isFull);
     const busy = settable.some((left) => left.cause && isProviderBusy(left.cause));

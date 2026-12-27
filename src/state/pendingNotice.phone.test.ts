@@ -2,6 +2,7 @@
 // Node, not jsdom: see `backgroundRoundLanguage.phone.test.ts`. So React does not
 // run here either; the hook's effects are run by hand.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { reminderTapOf } from '@aperio/shared';
 
 /**
  * What the phone does with the changes that wait once it is not in front
@@ -174,7 +175,6 @@ const goes = async (state: string) => {
 let module: {
   usePendingInBackground: () => void;
   noticePendingAfterRound: () => Promise<void>;
-  isPendingNotice: (data: unknown) => boolean;
 };
 
 beforeEach(async () => {
@@ -215,7 +215,7 @@ describe('an iPhone that is left', () => {
       body: 'status.failed 1 left 2',
       loud: true,
     });
-    expect(module.isPendingNotice(h.shown?.data)).toBe(true);
+    expect(reminderTapOf(h.shown?.data)).toEqual({ kind: 'pendingChanges' });
 
     // Back in Aperio it is gone.
     await goes('active');
@@ -431,10 +431,4 @@ describe('an Android phone that is left', () => {
     await settled();
     expect(h.calls).toEqual([]);
   });
-});
-
-it('knows its own notification from any other', () => {
-  expect(module.isPendingNotice({ dayStart: true })).toBe(false);
-  expect(module.isPendingNotice(null)).toBe(false);
-  expect(module.isPendingNotice(undefined)).toBe(false);
 });

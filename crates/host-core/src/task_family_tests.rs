@@ -342,6 +342,77 @@ async fn a_family_that_stays_in_its_list_keeps_its_people() {
     assert!(f.provider.created.lock().unwrap().is_empty());
 }
 
+/// The titles of those that say they go without the people of the list they left.
+fn without_people(there: &FamilyThere) -> Vec<String> {
+    let people = LeftOut::unexplained(TaskPart::Assignees);
+    let mut tasks = stands(there);
+    tasks.retain(|task| task.left_out == std::slice::from_ref(&people));
+    tasks.into_iter().map(|task| task.title).collect()
+}
+
+/// Whom a task is assigned to stays behind with the list, and that is said, also where it
+/// waits. Not where it is only you, nor of a copy: its original keeps them.
+#[tokio::test]
+async fn a_move_says_that_people_stay_behind() {
+    let f = Fixture::new();
+    let of = |ids: &[&str], task: Task| Task {
+        assignees: ids
+            .iter()
+            .map(|id| crate::task_status::tests::person(id))
+            .collect(),
+        ..task
+    };
+    let trip = of(&["me", "ada"], task("trip", "L1", None));
+    let pack = of(&["me"], task("pack", "L1", Some("trip")));
+    let book = of(&[], task("book", "L1", Some("trip")));
+    let pay = of(&["ada"], task("pay", "L1", Some("trip")));
+    f.has("L1", &[trip.clone(), pack, book, pay]);
+    let me = crate::task_status::tests::person("me");
+    f.store.cache.note_person(ACC, Some(&me)).unwrap();
+    let copied = f.copies(&trip, Some("L2")).await.unwrap();
+    assert_eq!((copied.rows.len(), without_people(&copied)), (4, vec![]));
+    *f.provider.offline.lock().unwrap() = true;
+    let there = f.moves(&trip, "L2").await.unwrap();
+    assert!(there.rows.iter().all(|row| row.task.pending.is_some()));
+    assert_eq!(without_people(&there), ["trip", "pay"]);
+}
+
+/// You alone are given what you start in the editor as it moves: the others stay behind.
+#[tokio::test]
+async fn people_stay_behind_where_only_you_come_along() {
+    let f = Fixture::new();
+    let person = crate::task_status::tests::person;
+    let me = person("me");
+    f.store.cache.note_person(ACC, Some(&me)).unwrap();
+    let trip = task("trip", "L1", None);
+    f.has("L1", std::slice::from_ref(&trip));
+    for (chosen, stay) in [("me", vec!["trip"]), ("bob", vec![])] {
+        let edited = Task {
+            list_id: "L2".into(),
+            assignees: vec![person(chosen)],
+            ..trip.clone()
+        };
+        let family = FamilyMove {
+            task: trip.clone(),
+            target: target("L2"),
+            edited: Some(edited),
+        };
+        let there = move_family(&f.host(), family).await.unwrap();
+        assert_eq!(without_people(&there), stay, "{chosen}");
+        f.has("L1", std::slice::from_ref(&trip));
+    }
+}
+
+/// Who you are there is not known yet: it is said rather than kept quiet.
+#[tokio::test]
+async fn people_who_may_be_you_stay_behind_not_unsaid() {
+    let f = Fixture::new();
+    let trip = task("trip", "L1", None);
+    f.has("L1", std::slice::from_ref(&trip));
+    let there = f.moves(&trip, "L2").await.unwrap();
+    assert_eq!(without_people(&there), ["trip"]);
+}
+
 /// What an editor made of the task goes as it says, its subtasks as they are.
 #[tokio::test]
 async fn a_task_goes_as_its_editor_says() {
@@ -362,7 +433,8 @@ async fn a_task_goes_as_its_editor_says() {
         target: target("L1"),
         edited: Some(edited),
     };
-    move_family(&f.host(), family).await.unwrap();
+    let there = move_family(&f.host(), family).await.unwrap();
+    assert!(!without_people(&there).contains(&"Journey".into()));
     let created = f.provider.created.lock().unwrap().clone();
     assert_eq!(placed(&created[..2]), ["Journey -", "Pack new-Journey"]);
     assert_eq!(created[0].assignees[0].id, "7");
