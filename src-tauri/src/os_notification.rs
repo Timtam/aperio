@@ -38,10 +38,11 @@ pub fn reminder_sound_name(source: &SoundSource, custom_file_found: bool) -> Opt
 }
 
 /// An OS notification the frontend sends (the day-start review, sync
-/// conflicts), with the system sound. Through here rather than the plugin's
+/// conflicts, the pending changes), with the system sound. Through here rather than the plugin's
 /// own JavaScript call, so its sound follows the same rule as a reminder's,
 /// and a click on it can open what `tap` names (`{dayStart: true}` for the
-/// review; none for the others, whose click only shows the window).
+/// review, `{pendingChanges: true}` for the list of those; none for the sync
+/// conflicts, whose click only shows the window).
 #[tauri::command]
 pub fn notify_system(
     app: AppHandle,

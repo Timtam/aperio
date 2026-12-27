@@ -67,6 +67,7 @@ import type {
   NewEvent,
   PendingChange,
   PendingChanges,
+  PendingLeft,
   PendingNews,
   PluginArchivePreview,
   PluginInfo,
@@ -755,6 +756,9 @@ export const pendingChanges = () => invoke<PendingChanges>('pending_changes');
 
 /** What is over, or needs you, since this was last asked: each change once. */
 export const pendingNews = () => invoke<PendingNews[]>('pending_news');
+
+/** What is left of the changes, and what of it needs you and was not said yet. */
+export const pendingLeft = () => invoke<PendingLeft>('pending_left');
 
 /** Send a change now, whatever holds it. The change as it stands then; `null`
  *  where it is not there any more. */

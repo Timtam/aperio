@@ -276,7 +276,7 @@
     "leftOutOnItsOwn_one": "{{titles}} steht jetzt als eigene Aufgabe in der Liste.",
     "leftOutOnItsOwn_other": "{{titles}} stehen jetzt als eigene Aufgaben in der Liste.",
     "leftOutPart": {
-      "assignees": "die Personen",
+      "assignees": "die zugewiesenen Personen",
       "section": "den Abschnitt",
       "parent": "die übergeordnete Aufgabe",
       "status": "den Status „erledigt“"
@@ -961,7 +961,9 @@
       "signIn_other": "{{count}} Änderungen warten, bis du dich neu angemeldet hast."
     },
     "left_one": "1 Änderung steht noch aus. Öffne Aperio, damit sie ankommt.",
-    "left_other": "{{count}} Änderungen stehen noch aus. Öffne Aperio, damit sie ankommen."
+    "left_other": "{{count}} Änderungen stehen noch aus. Öffne Aperio, damit sie ankommen.",
+    "tapWaits": "Die ausstehenden Änderungen öffnen sich, sobald der offene Dialog geschlossen ist.",
+    "tapWaitsField": "Die ausstehenden Änderungen öffnen sich, sobald du das Eingabefeld verlässt."
   },
   "syncStatus": {
     "label": "Sync-Status",
@@ -2102,7 +2104,9 @@
         "notificationTitle": "Tageswechsel-Erinnerungen",
         "notificationBody_one": "{{count}} Aufgabe braucht heute deine Aufmerksamkeit.",
         "notificationBody_other": "{{count}} Aufgaben brauchen heute deine Aufmerksamkeit."
-      }
+      },
+      "tapWaits": "Die Tageswechsel-Übersicht öffnet sich, sobald der offene Dialog geschlossen ist.",
+      "tapWaitsField": "Die Tageswechsel-Übersicht öffnet sich, sobald du das Eingabefeld verlässt."
     },
     "deadlinePin": {
       "announce_one": "1 Aufgabe hat heute ihre Deadline und wurde auf heute eingeplant.",
@@ -3411,7 +3415,8 @@
     "label": "Seitenleiste",
     "dnd": {
       "taskMoved": "„{{title}}\" in die Liste verschoben.",
-      "eventMoved": "„{{title}}\" in den Kalender verschoben."
+      "eventMoved": "„{{title}}\" in den Kalender verschoben.",
+      "seriesMoved": "Die ganze Serie „{{title}}\" ist in den Kalender verschoben."
     },
     "calendars": "Kalender",
     "taskLists": "Aufgabenlisten",

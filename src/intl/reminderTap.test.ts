@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DAY_START_TAP_DATA,
   eventTapParams,
+  PENDING_TAP_DATA,
   reminderTapData,
   reminderTapOf,
   reminderTapOfUrl,
@@ -34,6 +35,10 @@ describe('reminderTapOf — what the scheduler wrote is what a tap reads', () =>
 
   it('reads the day-start notification', () => {
     expect(reminderTapOf(DAY_START_TAP_DATA)).toEqual({ kind: 'dayStart' });
+  });
+
+  it('reads the notification about the pending changes', () => {
+    expect(reminderTapOf(PENDING_TAP_DATA)).toEqual({ kind: 'pendingChanges' });
   });
 
   it('opens nothing for a notification of an older build, or of someone else', () => {

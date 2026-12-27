@@ -3,6 +3,8 @@ import { AppState, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 
+import { PENDING_TAP_DATA, pendingForYou } from '@aperio/shared';
+
 import i18n from '../../i18n';
 import CalFfi from '../../modules/cal-ffi';
 import type { PendingLeft } from '../../modules/cal-ffi/src/CalFfi.types';
@@ -21,8 +23,6 @@ import { useAppLockLocked } from './appLockContext';
 const NOTICE_ID = 'aperio.pending-changes';
 /** Its channel on Android, a kind of its own in the system's settings. */
 const CHANNEL_ID = 'pending-changes';
-/** What a tap on it finds, read by `isPendingNotice`. */
-const TAP_DATA = { pendingChanges: true };
 /** What the last notification counted: where a change stands, and its id. */
 const COUNTED_KEY = 'aperio.pendingNotice.counted';
 
@@ -99,20 +99,19 @@ async function notice(left: PendingLeft, leaving: boolean): Promise<void> {
   }
   // Back in the meantime: Aperio says it itself.
   if (AppState.currentState === 'active') return;
-  const say = (key: string, count: number) => (count === 0 ? [] : [i18n.t(key, { count })]);
   await Notifications.scheduleNotificationAsync({
     identifier: NOTICE_ID,
     content: {
       title: i18n.t('pendingChanges.title'),
       body: [
-        ...say('pendingChanges.status.question', questions.length),
-        ...say('pendingChanges.status.failed', failed.length),
-        ...say('pendingChanges.status.signIn', signIn.length),
-        ...say('pendingChanges.left', waiting.length),
-      ].join(' '),
+        pendingForYou(left, i18n.t.bind(i18n)),
+        waiting.length === 0 ? '' : i18n.t('pendingChanges.left', { count: waiting.length }),
+      ]
+        .filter((said) => said !== '')
+        .join(' '),
       sound: loud ? 'default' : false,
       ...(loud ? {} : { interruptionLevel: 'passive' as const }),
-      data: TAP_DATA,
+      data: PENDING_TAP_DATA,
     },
     trigger: { channelId: CHANNEL_ID },
   });
@@ -122,10 +121,6 @@ async function notice(left: PendingLeft, leaving: boolean): Promise<void> {
 async function clear(): Promise<void> {
   await Notifications.dismissNotificationAsync(NOTICE_ID);
 }
-
-/** Whether a tapped notification's `data` is this one's: it opens the list. */
-export const isPendingNotice = (data: unknown): boolean =>
-  (data as Partial<typeof TAP_DATA> | null | undefined)?.pendingChanges === true;
 
 /** The app was left: send what waits, and say what is left of it. */
 function leave(): void {

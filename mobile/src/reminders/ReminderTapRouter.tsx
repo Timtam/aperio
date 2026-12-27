@@ -17,19 +17,14 @@ import { useAppLockLocked } from '../state/appLockContext';
 import i18n from '../../i18n';
 import { announceAround } from '../a11y/speechHold';
 import { closeDayStartReview, requestDayStartReview } from '../state/dayStartRequest';
-import { isPendingNotice } from '../state/pendingNotice';
 import { eventEditorParams } from './tapParams';
-
-/** A tap on a reminder, or on what became of the pending changes. */
-type Tap = ReminderTap | { kind: 'pendingChanges' };
-const PENDING_TAP: Tap = { kind: 'pendingChanges' };
 
 /**
  * Open what a tapped notification is about. `'locked'` when the lock came up
  * while the event was being read: nothing was opened, and the tap waits for
  * the unlock again.
  */
-async function openTap(tap: Tap, isLocked: () => boolean): Promise<'opened' | 'locked'> {
+async function openTap(tap: ReminderTap, isLocked: () => boolean): Promise<'opened' | 'locked'> {
   await whenNavigationReady();
   if (tap.kind === 'dayStart') {
     requestDayStartReview();
@@ -80,7 +75,7 @@ export function ReminderTapRouter() {
   const lockedRef = useRef(locked);
   lockedRef.current = locked;
   const handled = useRef<string | null>(null);
-  const [waiting, setWaiting] = useState<Tap | null>(null);
+  const [waiting, setWaiting] = useState<ReminderTap | null>(null);
 
   useEffect(() => {
     if (response == null) return;
@@ -92,7 +87,7 @@ export function ReminderTapRouter() {
     handled.current = seen;
     Notifications.clearLastNotificationResponse();
     const { data } = response.notification.request.content;
-    const tap = isPendingNotice(data) ? PENDING_TAP : reminderTapOf(data);
+    const tap = reminderTapOf(data);
     if (tap != null) setWaiting(tap);
   }, [response]);
 

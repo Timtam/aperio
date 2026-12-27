@@ -406,8 +406,10 @@ clears the people: the new list has its own members, and the editor offers
 exactly those. Pick them there and save — they arrive with the task. Go back
 to a list you just left and the people you had there are back. Drag a
 task to another list or move it with Move/Copy and it arrives there
-unassigned, as do its subtasks. Only Vikunja and Todoist lists carry
-assignees; everywhere else the field is not shown at all.
+unassigned, as do its subtasks. If somebody other than you was assigned, Aperio
+says so afterwards; Todoist does not tell Aperio who you are, so there it says
+so for you as well. Only Vikunja and Todoist lists carry assignees; everywhere
+else the field is not shown at all.
 
 ### Letting Aperio assign you automatically
 
@@ -493,7 +495,10 @@ deleting a task can wait like this, in the day start and with several tasks at
 once too. Creating, editing and deleting an event
 ([chapter 03](/guides/tutorial/03-events/)) or a contact
 ([chapter 05](/guides/tutorial/05-contacts/)) waits in the same way; each
-chapter says what cannot wait there.
+chapter says what cannot wait there. Changes to the lists themselves never
+wait: renaming calendars and address books at a provider, creating, renaming or
+deleting task lists and sections there, and managing members. The provider has
+to be reachable for these; otherwise nothing changes, and Aperio says so.
 
 A **new task** that waits is in its list at once, with its subtasks. You can
 edit it and complete it like any other, and unlike one the provider already has,
@@ -548,9 +553,15 @@ what it changes, why it is waiting and when Aperio tries next. There you can:
 
 When a waiting change arrives, fails or needs your decision, Aperio says so
 once. That includes what Aperio changes by itself, such as carrying tasks over
-to today in the morning. On the phone, the **Settings** tab also shows how many
-changes failed or are waiting for you, and the button for refreshing and
-syncing says how many are pending.
+to today in the morning. If Aperio is not in front then, a notification says
+what failed or needs you; on a Windows computer and on the phone it opens the
+list.
+
+The button for refreshing says how many changes are pending and when Aperio
+tries again: on the computer **External data** in the toolbar (`F5` presses it
+from anywhere), on the phone the button for refreshing and syncing at the top.
+How many failed or are waiting for you is also a number, on that button on the
+computer and on the **Settings** tab on the phone.
 
 > **On this device only:** your other devices see a waiting change once it has
 > reached the provider. On the computer, Aperio only sends it while it is

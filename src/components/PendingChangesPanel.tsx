@@ -43,6 +43,7 @@ import { useDateFormat } from '../intl/dateFormat';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useDialogState } from '../state/dialogStateContext';
 import { useTaskCascadeEnabled } from '../state/taskCascadeContext';
+import { usePendingMoment } from '../state/usePendingList';
 import { ConfirmDialog } from './ConfirmDialog';
 import { SettingsSelectorDetail } from './SettingsSelectorDetail';
 import { readTaskNow } from './silentTaskBatch';
@@ -84,6 +85,7 @@ export function PendingChangesPanel() {
   const { t, i18n } = useTranslation();
   const announce = useAnnouncer();
   const fmt = useDateFormat();
+  const moment = usePendingMoment();
   const { calendars, colorLabels, contactLists, sectionsByList, taskLists } = useCalendarStore();
   const { openContactDialog, openEventDialog, openTaskDialog } = useDialogState();
   const { priorityScale } = useTaskCascadeEnabled();
@@ -164,14 +166,10 @@ export function PendingChangesPanel() {
   }, [list, discarding, acting]);
 
   const words = useMemo<PendingWords>(() => {
-    const isToday = (at: Date) => at.toDateString() === new Date().toDateString();
     return {
       t,
       language: i18n.language,
-      moment: (ms) => {
-        const at = new Date(ms);
-        return fmt.format(at, isToday(at) ? 'p' : 'PPp');
-      },
+      moment,
       day: (key) => {
         const day = parseDayKey(key);
         return day ? fmt.format(day, 'PPP') : key;
@@ -197,6 +195,7 @@ export function PendingChangesPanel() {
     contactLists,
     fmt,
     i18n.language,
+    moment,
     priorityScale,
     sectionsByList,
     t,

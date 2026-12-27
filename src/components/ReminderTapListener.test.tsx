@@ -25,6 +25,7 @@ const h = vi.hoisted(() => {
     openTappedEvent: vi.fn(),
     openTaskDialog: vi.fn(),
     openDayStartReview: vi.fn(),
+    openSettings: vi.fn(),
   };
   const store = { calendars: [] as unknown[], loading: false };
   const backend = { waiting: [] as unknown[] };
@@ -87,6 +88,7 @@ beforeEach(() => {
   h.dialog.openTappedEvent.mockClear();
   h.dialog.openTaskDialog.mockClear();
   h.dialog.openDayStartReview.mockClear();
+  h.dialog.openSettings.mockClear();
   h.store.calendars = [];
   h.store.loading = false;
   h.backend.waiting = [];
@@ -98,8 +100,8 @@ beforeEach(() => {
   h.resolve.mockReset();
   h.resolve.mockImplementation((tap: { kind: string }) =>
     Promise.resolve(
-      tap.kind === 'dayStart'
-        ? { kind: 'dayStart' }
+      tap.kind === 'dayStart' || tap.kind === 'pendingChanges'
+        ? tap
         : { kind: 'event', event: ROW, shownOccurrence: undefined, initialScope: undefined },
     ),
   );
@@ -247,4 +249,29 @@ describe('a click on a reminder', () => {
     expect(opened()).toBe(0);
     expect(announced()).toEqual(['dialogs.reminders.tapNotFound']);
   });
+});
+
+it('opens the list of the pending changes from the notification about them', async () => {
+  await mount();
+  await click({ pendingChanges: true });
+  expect(h.dialog.openSettings.mock.calls).toEqual([['pending']]);
+});
+
+it('does not open that list a second time where it is in front', async () => {
+  h.dialog.mode = { kind: 'settings', initialTab: 'pending' } as typeof h.dialog.mode;
+  const view = await mount();
+  await click({ pendingChanges: true });
+  expect(announced()).toEqual([]);
+  h.dialog.mode = { kind: 'none' };
+  view.rerender(<ReminderTapListener />);
+  await settle();
+  expect(h.dialog.openSettings).not.toHaveBeenCalled();
+});
+
+it('says what will open once the open dialog is closed', async () => {
+  h.dialog.mode = { kind: 'settings', initialTab: 'accounts' } as typeof h.dialog.mode;
+  await mount();
+  await click({ pendingChanges: true });
+  await click({ dayStart: true });
+  expect(announced()).toEqual(['pendingChanges.tapWaits', 'dialogs.dayStartReview.tapWaits']);
 });

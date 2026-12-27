@@ -13,6 +13,7 @@ system).
 | Open settings | `Ctrl+,` |
 | Open search | `Ctrl+F` |
 | Open reminders overview | `Ctrl+Shift+R` |
+| Refresh external data, from anywhere | `F5` |
 | Switch between areas | `Tab` / `Shift+Tab` |
 | Jump between regions: sidebar, the active view's button, backlog, the view | `F6` / `Shift+F6`, `Ctrl+Tab` / `Ctrl+Shift+Tab` |
 | Select / open / edit | `Enter` |

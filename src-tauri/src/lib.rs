@@ -732,6 +732,7 @@ pub fn run() {
             commands::decide_pending_change,
             commands::pause_pending_changes,
             commands::pending_news,
+            commands::pending_left,
             // System tray: availability gate + close/minimize routing
             // (the title-bar buttons call these so close/minimize can hide
             // to the tray when the user opted in).

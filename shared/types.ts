@@ -65,6 +65,7 @@ export type { PendingChange } from './generated/PendingChange';
 export type { PendingChanges } from './generated/PendingChanges';
 export type { PendingEdit } from './generated/PendingEdit';
 export type { PendingMark } from './generated/PendingMark';
+export type { PendingLeft } from './generated/PendingLeft';
 export type { PendingNews } from './generated/PendingNews';
 export type { PendingWhat } from './generated/PendingWhat';
 export type { TaskField } from './generated/TaskField';

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AccessibilityInfo, Pressable, StyleSheet, Text } from 'react-native';
 
-import { pendingStatus } from '@aperio/shared';
+import { pendingStatus, withPending } from '@aperio/shared';
 
 import { refreshExternalCache, syncNow } from '../api/sync';
 import { formatMoment } from '../intl/dateFormat';
@@ -76,7 +76,7 @@ export function SyncStatusButton() {
   const bannerKey = refreshBannerKey(refreshErrs);
   const state =
     refreshErrorAttention && bannerKey != null ? `${baseLabel}. ${t(bannerKey)}` : baseLabel;
-  const label = pending === '' ? state : `${state}${state.endsWith('.') ? '' : '.'} ${pending}`;
+  const label = withPending(state, pending);
 
   const onPress = () => {
     AccessibilityInfo.announceForAccessibility(t('cacheRefresh.refreshing'));

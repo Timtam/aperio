@@ -1143,7 +1143,8 @@ pub struct LeftOut {
     /// The error the part's request met, as its object (stage 2-3d) —
     /// never wrapped as a later step, since the part already names the step.
     /// `None` when the provider took the request but filed the part
-    /// elsewhere, so there is no error to say. Read as every error object
+    /// elsewhere, or the people of the list it left are not the new
+    /// list's, so there is no error to say. Read as every error object
     /// is read ([`crate::WriteError::parts_of`]): a cause this reader cannot
     /// read is none, never a failed answer for a task that stands.
     #[serde(
@@ -1190,7 +1191,7 @@ impl LeftOut {
         }
     }
 
-    /// `part`, which the provider filed elsewhere without an error to say.
+    /// `part`, which it is without though no request failed ([`Self::cause`]).
     pub fn unexplained(part: TaskPart) -> Self {
         Self { part, cause: None }
     }

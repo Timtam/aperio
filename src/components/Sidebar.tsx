@@ -77,6 +77,7 @@ import {
   intoCalendarRefusalText,
   invitationMoveQuestion,
   isBirthdayCalendarId,
+  isSeriesOccurrence,
   eventWriteLeftover,
   familyMovedSentence,
   originalKeptSentence,
@@ -2114,10 +2115,14 @@ function LeafRow({
         });
         invalidateData();
         const nameOf = (id: string) => calendars.find((c) => c.id === id)?.name;
+        // One date of a series was dragged, and all of them moved.
+        const ofSeries = event.recurrence != null || isSeriesOccurrence(event);
         // An original that is still there is said (277).
         const said =
           originalKeptSentence([moved], nameOf, t) ??
-          t('sidebar.dnd.eventMoved', { title: event.title });
+          t(ofSeries ? 'sidebar.dnd.seriesMoved' : 'sidebar.dnd.eventMoved', {
+            title: (ofSeries ? prepared.row : event).title,
+          });
         announce(await withWaiting(said, [moved], t));
       } catch (err) {
         // A failure may have written at the target: it shows on the next read.

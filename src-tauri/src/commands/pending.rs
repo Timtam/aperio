@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use host_core::operations::{Operations, PendingChange, PendingChanges, PendingNews};
+use host_core::operations::{Left, Operations, PendingChange, PendingChanges, PendingNews};
 use tauri::State;
 
 use super::CommandResult;
@@ -64,4 +64,11 @@ pub async fn pending_news(
     operations: State<'_, Arc<Operations>>,
 ) -> CommandResult<Vec<PendingNews>> {
     Ok(operations.news()?)
+}
+
+/// What is left of the changes: what the notification counts that says so while
+/// Aperio is not in front.
+#[tauri::command]
+pub async fn pending_left(operations: State<'_, Arc<Operations>>) -> CommandResult<Left> {
+    Ok(operations.left()?)
 }

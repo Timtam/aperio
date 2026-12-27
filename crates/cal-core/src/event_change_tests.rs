@@ -700,6 +700,11 @@ fn a_change_of_what_became_a_meeting_is_a_question() {
         organized_elsewhere: true,
         ..event.clone()
     };
+    // Its provider names only who answers.
+    let answered = Event {
+        attendee_responses: vec![no_answer_yet()],
+        ..event.clone()
+    };
     let renamed = edit(&event, |event| event.title = "Zahnärztin".into());
     let asked = renamed.remaining(Some(&meeting));
     assert_eq!(asked, Remaining::Ask(vec![EventPart::Title]));
@@ -712,7 +717,7 @@ fn a_change_of_what_became_a_meeting_is_a_question() {
         }],
         ..meeting.clone()
     };
-    for now in [&meeting, &invited, &reminded] {
+    for now in [&meeting, &invited, &answered, &reminded] {
         let asked = deletion.remaining(Some(now));
         assert_eq!(asked, Remaining::Ask(vec![EventPart::Attendees]));
     }

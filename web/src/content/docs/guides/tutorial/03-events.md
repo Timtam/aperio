@@ -191,7 +191,8 @@ In the event dialog you can also set:
   where your device never shows it on that day, the announcement names the
   day it is on. Dragged into the hour grid of the day
   or week view, it gets the time you drop it on. Dragged onto a **calendar in the sidebar**, it moves
-  to that calendar. Where the target calendar does not keep some of its
+  to that calendar, of a series always the whole series, which the announcement
+  says. Where the target calendar does not keep some of its
   reminders (one after the start in Google, a second one in Exchange), Aperio
   asks first, when dragging as in the **Move or copy** dialog ("Move
   anyway?" or "Copy anyway?"). For recurring events Aperio asks whether to move just this
@@ -700,9 +701,8 @@ written.
 
 If a provider cannot be reached right now, the copies wait like any other
 change, and Aperio says so. Each has its own entry under **Pending changes**.
-What never waits does not wait here either: a copy whose series has to be
-split for this, for example, or another time for a series with changed or
-deleted occurrences.
+What never waits does not wait here either, another time for a series with
+changed or deleted occurrences, for example.
 
 If something goes wrong along the way, the dialog stays open and says which
 calendars could not be written; **Try the rest again** retries exactly those.
@@ -1094,8 +1094,7 @@ them at Exchange and Google; Microsoft 365 does not take changed ones over. If
 that is interrupted, because the connection breaks or Aperio is closed, the
 series stays pending. Aperio shows it the way it will be, does not create it a
 second time, and finishes it later. If it still cannot be finished after about
-an hour of trying, Aperio tells you, and you decide in the list. If you discard
-the change then, the series stays at the provider as far as it got.
+an hour of trying, Aperio tells you, and you decide in the list.
 
 **Your response to an invitation** waits too, as an entry of its own beside your
 other changes to the event. As it goes to the organizer, Aperio asks you here as

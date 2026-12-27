@@ -151,6 +151,7 @@ export function RemindersDialog({ isOpen, onClose }: RemindersDialogProps) {
           openTaskDialog(target.task);
           return;
         case 'dayStart':
+        case 'pendingChanges':
           return;
         case 'notFound':
           // Never the create editor in its place, as the list once opened.

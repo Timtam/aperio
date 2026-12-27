@@ -27,6 +27,7 @@
   "locale-keys|locales/de/translation.json|fileImport.skipped.task.untitled",
   "locale-keys|locales/de/translation.json|fileImport.skipped.unreadable.titled",
   "locale-keys|locales/de/translation.json|fileImport.skipped.unreadable.untitled",
+  "locale-keys|locales/de/translation.json|pendingChanges.kind.move_task",
   "npm-deps|mobile/package.json|dependencies:expo-dev-client",
   "npm-deps|mobile/package.json|dependencies:react-native-screens",
   "npm-deps|mobile/package.json|devDependencies:@types/react",

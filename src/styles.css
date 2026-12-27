@@ -3023,6 +3023,18 @@ button[aria-disabled='true'] {
   font-size: var(--font-size-md);
 }
 
+/* How many pending changes need you; the button's name says it in words. */
+.cache-refresh__count {
+  min-width: 1.25em;
+  margin-left: var(--space-1);
+  padding: 0.1em 0.35em;
+  font-size: var(--font-size-sm);
+  color: var(--color-accent-fg);
+  text-align: center;
+  background: var(--color-danger);
+  border-radius: 999px;
+}
+
 .cache-refresh--spinning .cache-refresh__glyph {
   animation: cache-refresh-spin 1s linear infinite;
 }

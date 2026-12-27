@@ -23,6 +23,7 @@ export type TapTarget =
     }
   | { kind: 'task'; task: Task }
   | { kind: 'dayStart' }
+  | { kind: 'pendingChanges' }
   /** The item is gone, or could not be read: say so, never open a create
    *  editor in its place. */
   | { kind: 'notFound' };
@@ -52,7 +53,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * rule names.
  */
 export async function resolveReminderTap(tap: ReminderTap, reads: TapReads): Promise<TapTarget> {
-  if (tap.kind === 'dayStart') return { kind: 'dayStart' };
+  if (tap.kind === 'dayStart' || tap.kind === 'pendingChanges') return tap;
   if (tap.kind === 'task') {
     const task = await taskOf(tap.taskId, tap.listId, reads);
     return task == null ? { kind: 'notFound' } : { kind: 'task', task };

@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use cal_core::operation::{Hold, OperationState, Subject};
+use serde::Serialize;
 use tokio::time::Instant;
 
 use super::journal::{self, AnyOperation, Lane};
@@ -19,7 +20,13 @@ use crate::db::DbResult;
 const LOOK: Duration = Duration::from_millis(100);
 
 /// What is left of the changes.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(
+    feature = "ts-export",
+    derive(ts_rs::TS),
+    ts(export, rename = "PendingLeft")
+)]
 pub struct Left {
     /// The changes that go out by themselves as long as Aperio runs: neither
     /// those that need you, or wait behind one that does, nor those of an
@@ -30,6 +37,7 @@ pub struct Left {
     /// while a request is on its way, also that of a save by hand, which may have
     /// to wait once it is through. One of an Aperio that was ended is looked up
     /// later ([`journal::lost_in`]).
+    #[serde(skip)]
     pub next_in: Option<Duration>,
     /// Whether one of the changes in the list goes right now: what becomes of it
     /// is told ([`crate::cache::CacheObserver::pending_changed`]). A save by hand
