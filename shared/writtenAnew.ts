@@ -12,7 +12,13 @@
 
 import { isProviderBusy } from './eventWriteError';
 import type { ZoneSaveRefusal } from './generated/ZoneSaveRefusal';
-import { intoCalendarRefusalOf, type RowIntoCalendar, zonesWrittenInto } from './intoCalendar';
+import type { RecurrenceCapabilities } from './generated/RecurrenceCapabilities';
+import {
+  type CalendarIntoWhich,
+  intoCalendarRefusalOf,
+  type RowIntoCalendar,
+  zonesWrittenInto,
+} from './intoCalendar';
 import { cancellationNotice, type NoticeCalendar, type NoticeEvent } from './notifyAttendees';
 import {
   dayNamedBy,
@@ -21,6 +27,7 @@ import {
   isSeriesOccurrence,
   overrideIdFor,
   overrideRecurrenceIso,
+  ruleFromCut,
   seriesIdOf,
   slotWrittenAnew,
   takesNoSeries,
@@ -29,6 +36,9 @@ import {
   changedOccurrences,
   newSeriesRecurrence,
   planSeriesSplit,
+  seriesFromCut,
+  type KeptSeries,
+  type SeriesSplitPlan,
   type SplittableEvent,
   type WholeSeries,
 } from './seriesSplit';
@@ -56,6 +66,16 @@ export interface AnewTarget extends StepWriteTarget {
   id?: string;
   account_id?: string;
 }
+
+/** A calendar, by its row, as far as the changed occurrences of a series go into it. */
+export type OccurrenceTarget =
+  | (NonNullable<CalendarIntoWhich> & {
+      recurrence_capabilities?: Partial<
+        Pick<RecurrenceCapabilities, 'deletions_in_steps' | 'takes_changed_occurrences'>
+      > | null;
+    })
+  | null
+  | undefined;
 
 /** What the new appointment does not have of the old one. */
 export interface AnewLoss {
@@ -92,9 +112,10 @@ export interface PreparedAnew<E> {
    *  them with it (`carriedOccurrences`). */
   changed: E[];
   loss: AnewLoss;
-  /** The series is as Aperio last read it (`WholeSeries.as_kept`). The write
-   *  says so, for the series is read again before it goes out. */
-  asKept?: boolean;
+  /** The series as Aperio last read it, where its provider cannot be asked
+   *  (`WholeSeries.kept`). The write brings it along, for the series is read
+   *  again before it goes out. */
+  kept?: KeptSeries<E>;
   /** Why the target cannot take its zones (K2). Nothing is written then. */
   refusal?: ZoneSaveRefusal;
   /** It is a series, and the target takes none (decision 138): the phone's own
@@ -126,7 +147,7 @@ export interface AnewReads<E> {
   /** The series with every changed occurrence, or an error: `live` asks the
    *  provider even where the cache is complete, and with `movesTo`, the
    *  calendar a move goes to, what Aperio last read will do where the provider
-   *  cannot be asked and the move can wait (`WholeSeries.as_kept`). */
+   *  cannot be asked and the move can wait (`WholeSeries.kept`). */
   getWholeSeries: (event: E, live: boolean, movesTo?: string) => Promise<WholeSeries<E>>;
 }
 
@@ -204,10 +225,10 @@ interface CarriedOccurrences<E> {
  * that is over before today, as the past deletions do (263): a series years
  * old would not fit the time such a write has.
  */
-function carriedOccurrences<E extends AnewEvent>(
+function carriedOccurrences<E extends SplittableEvent & RowIntoCalendar & { end: string }>(
   series: E,
   rows: readonly E[],
-  target: AnewTarget | null | undefined,
+  target: OccurrenceTarget,
 ): CarriedOccurrences<E> {
   const carried: CarriedOccurrences<E> = { changed: [], left: [] };
   const { takes_changed_occurrences: takes, deletions_in_steps: inSteps } =
@@ -237,6 +258,59 @@ function carriedOccurrences<E extends AnewEvent>(
     });
   }
   return carried;
+}
+
+/**
+ * What a cut from one occurrence on ("this and all following") does with the
+ * occurrences after it that were changed on their own (Toni, 2026-12-25): they
+ * go along with the new part where `target` takes them, or are counted as lost
+ * there. The cut's own occurrence, changed on its own, always counts: the new
+ * part begins with what the save makes of the series there.
+ *
+ * `stands`: the save leaves the occurrences at their place. A changed one
+ * stands in for an occurrence, so where every one of them moves none goes
+ * along; they are counted by the rule they stand on now. `rrule` is the rule
+ * of the new part where the save sets another one, `null` where it repeats no
+ * more: no series is missing a changed occurrence then.
+ */
+export function occurrencesAfterCut<
+  E extends SplittableEvent & RowIntoCalendar & { end: string },
+>(input: {
+  master: E;
+  plan: SeriesSplitPlan;
+  cutoffIso: string;
+  rows: readonly E[];
+  stands: boolean;
+  rrule?: string | null;
+  target: OccurrenceTarget;
+}): { changed: E[]; loss: AnewLoss } {
+  const { master, plan, cutoffIso, rows, stands, target } = input;
+  const series = seriesFromCut(master, plan, cutoffIso);
+  const isSet = input.rrule === null || (stands && input.rrule !== undefined);
+  const rrule = isSet ? input.rrule : plan.tail.rrule;
+  // An all-day slot may be spelled hours off its day (decision 95).
+  const near = master.all_day ? 12 * 60 * 60 * 1000 : 0;
+  const fromCut = (row: E) =>
+    Date.parse(overrideRecurrenceIso(row) ?? '') - Date.parse(cutoffIso);
+  const atCut = rows.filter((row) => !row.cancelled && Math.abs(fromCut(row)) <= near).length;
+  if (!rrule) return { changed: [], loss: { ...NOTHING_LOST, changed: atCut } };
+  const part = { ...series, recurrence: { ...series.recurrence, rrule, exceptions: [] } };
+  const after = rows.filter((row) => !(fromCut(row) <= near));
+  const { changed, left } = stands
+    ? carriedOccurrences(part, after, target)
+    : { changed: [], left: after };
+  const { within, outside } = changedOccurrences(part, left);
+  // One the new rule makes no occurrence for would stand beside the new part.
+  const beside = new Set(changedOccurrences(part, changed).outside);
+  return {
+    changed: changed.filter((row) => !beside.has(row)),
+    loss: {
+      ...NOTHING_LOST,
+      series: true,
+      changed: within.length + atCut,
+      outside: outside.length + beside.size,
+    },
+  };
 }
 
 /** The changed occurrences a create sends with its series: absent where there
@@ -297,7 +371,7 @@ async function seriesRowOf<E extends AnewEvent>(event: E, reads: AnewReads<E>): 
  *
  * The series is read whole, a move's from the provider: its original is deleted
  * afterwards. Where the provider cannot be asked and the move can wait, it is
- * written from what Aperio last read (`asKept`), and read before it goes out. A
+ * written from what Aperio last read (`kept`), and read before it goes out. A
  * read that fails throws `SeriesNotLoadedError`, or the provider's own refusal
  * where it is busy, before anything is asked. What the target refuses anyway is
  * said without that read, and where the account moves the event itself
@@ -337,7 +411,7 @@ export async function prepareAnew<E extends AnewEvent>(
     loss: anewLoss(series, rows, mode, source, left),
     // As the provider has it now, its zones may be others.
     refusal: intoCalendarRefusalOf(series, target),
-    ...(whole.as_kept ? { asKept: true } : {}),
+    ...(whole.kept ? { kept: whole.kept } : {}),
   };
 }
 
@@ -421,6 +495,8 @@ export interface SavedMoveForm {
   /** The save leaves the start, the end and their zones as they were opened
    *  (`timesStand`): the series' occurrences stay where they are. */
   timesStand: boolean;
+  /** The save puts the appointment into another calendar. */
+  elsewhere: boolean;
   /** The invitations go as a file, as stored or as the save has it. */
   byFile: boolean;
   /** The save lets the provider invite, where it creates an appointment. */
@@ -447,18 +523,20 @@ export function savedMoveKey(form: SavedMoveForm): string {
 }
 
 /** What a save in an editor loses that puts the appointment into another
- *  calendar, and the series it read to know. */
+ *  calendar or cuts its series, and the series it read to know. */
 export interface SavedMove<E> {
   /** The form it was read for (`savedMoveKey`): the fields can change while a
    *  series is read, and the yes answers no other save. */
   key: string;
+  /** The save cuts the series, and what is lost is lost to its new part. */
+  split: boolean;
   loss: AnewLoss;
   /** The changed occurrences the new series brings, for the save to send with
    *  it. None where the save moves its occurrences: a changed one stands in
    *  for an occurrence at its old place. */
   changed: E[];
-  /** The whole series as the provider has it, for the save to write from; none
-   *  where no whole series goes, or none is read. */
+  /** The whole series, for the save to write from: as the provider has it where
+   *  it goes into another calendar. None where none is read. */
   whole: WholeSeries<E> | null;
 }
 
@@ -468,9 +546,10 @@ export interface SavedMove<E> {
  * row the editor opened.
  *
  * "This and all following" takes the whole series only where nothing comes
- * before the open occurrence; a series cut in two creates its second half as it
- * does in its own calendar, and nothing is asked here. What is lost is read
- * from the rule the save writes: with the repeat switched off no series is
+ * before the open occurrence. Else the series is cut in two, in its own calendar
+ * too, and what counts is what its new part loses (`occurrencesAfterCut`). The
+ * series is read from its provider for that as well: the save is held against
+ * the series, not against its changed occurrences. What is lost is read from the rule the save writes: with the repeat switched off no series is
  * missing a changed occurrence. A rule set at another start, or on another
  * clock, does not fit the series as it is stored: the save moves the whole
  * series there, every occurrence with it, so they are counted by the rule they
@@ -512,25 +591,68 @@ export async function prepareSavedMove<E extends AnewEvent>(
     const loss = anewLoss(row, rows, 'move', source, [...left, ...ended]);
     return { changed, loss: { ...loss, guests: loss.guests && !invitesAnew } };
   };
-  const nothing = { key, loss: NOTHING_LOST, changed: [], whole: null };
-  if (single) return { key, ...lossOf(event, []), whole: null };
-  const stored = await seriesRowOf(event, reads);
-  if (movesWithProvider(form.byFile || stored.invites_by_file === true, source, target)) {
-    return nothing;
-  }
-  if (!stored.recurrence?.rrule) return { key, ...lossOf(stored, []), whole: null };
+  const none = { key, split: false, whole: null };
+  const nothing = { ...none, loss: NOTHING_LOST, changed: [] };
+  if (single) return { ...none, ...lossOf(event, []) };
+  // Under the id the editor knows it by, as its rows are read by that: it may have another
+  // one since.
+  const stored = { ...(await seriesRowOf(event, reads)), id: seriesIdOf(event) };
   const cutAt = form.scope === 'this_and_future' ? form.occurrenceIso : null;
-  // A save from one occurrence on does not wait.
-  const whole = await readWhole(stored, true, reads, cutAt == null ? target?.id : undefined);
+  const goesItself = movesWithProvider(
+    form.byFile || stored.invites_by_file === true,
+    source,
+    target,
+  );
+  if (cutAt == null && goesItself) return nothing;
+  if (!stored.recurrence?.rrule) {
+    return form.elsewhere ? { ...none, ...lossOf(stored, []) } : nothing;
+  }
+  let whole = await readWhole(stored, true, reads, target?.id);
   if (cutAt != null) {
     const plan = planSeriesSplit(whole.series, cutAt, whole.rows);
-    if (plan?.kind !== 'whole') return nothing;
+    if (plan?.kind === 'cut') {
+      const loss = lossAfterCut(event, stored, whole, plan, cutAt, form);
+      return { key, split: true, ...loss, whole };
+    }
+    if (plan === null || goesItself || !form.elsewhere) return nothing;
+    // Such a save does not wait: nothing but the provider's answer will do.
+    if (whole.kept) whole = await readWhole(stored, true, reads);
   }
   // The rows name places of the series as the provider has it. The save writes
   // the times the editor holds, or a cut of the series at them: they fit only
   // where nobody moved the series since.
   const stands = form.timesStand && timesStand(stored, whole.series);
-  return { key, ...lossOf(whole.series, whole.rows, stands), whole };
+  return { key, split: false, ...lossOf(whole.series, whole.rows, stands), whole };
+}
+
+/** What the new part of a series loses that the save cuts at `cutAt`, where
+ *  `event` was opened. The series was `stored` when it was. */
+function lossAfterCut<E extends AnewEvent>(
+  event: E,
+  stored: E,
+  { series, rows }: WholeSeries<E>,
+  plan: SeriesSplitPlan,
+  cutAt: string,
+  form: SavedMoveForm,
+): Pick<SavedMove<E>, 'loss' | 'changed'> {
+  const at = Date.parse(cutAt);
+  const set = form.rrule?.trim();
+  const isSetHere = form.ruleSetAt === null || Date.parse(form.ruleSetAt) === at;
+  const stands = form.timesStand && !form.zoneAnswered && timesStand(stored, series);
+  return occurrencesAfterCut({
+    master: series,
+    plan,
+    cutoffIso: cutAt,
+    rows,
+    // Opened at another time than its series has, the whole new part takes that. Where
+    // the series itself is open, the form was read against it (`timesStand`).
+    stands: stands && isSetHere && (event.id === stored.id || Date.parse(event.start) === at),
+    rrule:
+      set === series.recurrence?.rrule ? undefined
+      : set ? ruleFromCut(set, plan.occurrencesBefore)
+      : null,
+    target: form.target,
+  });
 }
 
 /** Where an appointment stands: its two edges and the zones they name. */

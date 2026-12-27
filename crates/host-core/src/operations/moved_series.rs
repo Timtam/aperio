@@ -12,7 +12,9 @@ use cal_core::change::Item;
 use cal_core::event_change::{EventChange, EventPart};
 use cal_core::event_diff::takes_place_alike;
 use cal_core::operation::{changed, hold, Hold, Subject};
-use cal_core::{override_id, series_master_id, split_override_id, Error, Event, WriteError};
+use cal_core::{
+    override_id, series_master_id, Error, Event, EventRecurrence, Reminder, WriteError,
+};
 use chrono::{DateTime, Utc};
 use rusqlite::Connection;
 
@@ -29,6 +31,7 @@ use crate::cache::{series_of, tell_refreshed, SyncScope};
 use crate::db::DbResult;
 use crate::registry::LOCAL_ID;
 use crate::reminders::{occurrence_at, same_slot};
+use crate::series_read::{at_slot, deleted, rows_by_now, slot_of};
 
 /// Whether the copy `op` creates says what became of its series, so that it may go out.
 /// Where it does not, `op` waits for another try, or for you.
@@ -49,6 +52,8 @@ pub(crate) struct Original {
     /// How it was when the copy was made of it, with what stood apart of it.
     pub seen: Event,
     pub apart: Vec<Event>,
+    /// What of it you saw otherwise.
+    pub yours: Vec<Event>,
 }
 
 impl Operations {
@@ -70,6 +75,7 @@ impl Operations {
                 calendar: it.place.list,
                 seen: it.seen,
                 apart: it.apart,
+                yours: it.yours,
             }))
         })
     }
@@ -82,6 +88,8 @@ pub(super) struct Source {
     /// How it was, and what stood apart of it.
     pub seen: Event,
     pub apart: Vec<Event>,
+    /// What of it you saw otherwise ([`as_told`]).
+    pub yours: Vec<Event>,
     /// Of a series that is split: the change that cuts it, and the occurrence the new part
     /// begins with.
     pub cut: Option<(String, DateTime<Utc>)>,
@@ -92,13 +100,14 @@ impl Source {
         if let Some(split) = split::source_of(c, op)? {
             return Ok(Some(split));
         }
-        let Some((mut place, apart)) = replaced::own_of::<Event>(c, op)? else {
+        let Some((mut place, apart, yours)) = replaced::own_of::<Event>(c, op)? else {
             return Ok(None);
         };
         Ok(place.seen.take().map(|seen| Self {
             place,
             seen,
             apart,
+            yours,
             cut: None,
         }))
     }
@@ -330,7 +339,6 @@ fn decide(
     let (Some(it), Some(change)) = (Source::of(tx, &op.id)?, &op.change) else {
         return Ok(true);
     };
-    let (was, stood) = (&it.seen, &it.apart);
     let now = now_ms();
     let is_apart = |row: &&Event| series_of(&row.id).is_some();
     let Some(master) = rows.iter().find(|row| !is_apart(row)) else {
@@ -343,7 +351,13 @@ fn decide(
     if !is_not_called_off(tx, op.clone(), &it, master)? {
         return Ok(false);
     }
-    let rows: Vec<Event> = rows.iter().filter(is_apart).cloned().collect();
+    let rows = rows.iter().filter(is_apart).cloned();
+    let rows = rows_by_now(master, rows, &it.apart);
+    let (was, stood) = &as_told(
+        (it.seen.clone(), it.apart.clone()),
+        &it.yours,
+        (master, &rows),
+    );
     // When it takes place is judged here, and is no news for what comes after. What else is
     // new in it is judged where it is deleted, and one that is cut stays.
     let photo = match &it.cut {
@@ -513,32 +527,6 @@ impl Copy {
     }
 }
 
-fn slot_of(row: &Event) -> Option<DateTime<Utc>> {
-    let (_, slot) = split_override_id(&row.id).ok()??;
-    Some(slot)
-}
-
-/// The row of `rows` that stands for the occurrence `slot`.
-fn at_slot(rows: &[Event], slot: DateTime<Utc>, by_day: bool) -> Option<&Event> {
-    let is_there = |row: &&Event| slot_of(row).is_some_and(|at| same_slot(at, slot, by_day));
-    rows.iter().find(is_there)
-}
-
-/// The slots of `series` that are deleted. Some providers name a changed one among the
-/// exceptions as well, and some keep a deleted one as a row that is cancelled.
-pub(super) fn deleted(series: &Event, rows: &[Event]) -> Vec<DateTime<Utc>> {
-    let live = |slot| at_slot(rows, slot, series.all_day).is_some_and(|row| !row.cancelled);
-    let named = series.recurrence.iter().flat_map(|it| &it.exceptions);
-    let mut slots: Vec<_> = named.copied().filter(|slot| !live(*slot)).collect();
-    let cancelled = rows.iter().filter(|row| row.cancelled);
-    for slot in cancelled.filter_map(slot_of) {
-        if !slots.iter().any(|at| same_slot(*at, slot, series.all_day)) {
-            slots.push(slot);
-        }
-    }
-    slots
-}
-
 /// What the occurrence `row` says otherwise than `other`. Who is invited to somebody else's
 /// meeting is nothing its copy says.
 fn differs(row: &Event, other: &Event) -> Vec<EventPart> {
@@ -570,6 +558,81 @@ fn as_copied(row: &Event, mine: &Event, before: Option<&Event>) -> Event {
         color_hex,
         ..row.clone()
     }
+}
+
+/// The series `seen` with what `stood` apart of it, which is `now` with `rows` by now, as you
+/// had it when you moved or split it: what somebody else changed is told by that. Of `yours`,
+/// what of it you saw otherwise, each part that stands there now is what you changed yourself,
+/// and it arrived. What does not stand there is still to come, or never will. That something
+/// was called off is never your word, and what was `seen` as it is now is no news of anybody's.
+pub(super) fn as_told(
+    (mut seen, mut stood): (Event, Vec<Event>),
+    yours: &[Event],
+    (now, rows): (&Event, &[Event]),
+) -> (Event, Vec<Event>) {
+    let by_day = seen.all_day;
+    let arrived = |before: &Event, mine: &Event, now: &Event| {
+        // Some calendars keep only one of several.
+        let kept = |it: &Reminder| mine.reminders.contains(it);
+        let are_kept = !now.reminders.is_empty() && now.reminders.iter().all(kept);
+        let says_so = |part: &EventPart| match part {
+            EventPart::Repeat => false,
+            EventPart::Reminders if are_kept => true,
+            _ => Event::same(*part, now, mine),
+        };
+        let mut parts = EventPart::ALL.to_vec();
+        parts.retain(|part| says_so(part) && !Event::same(*part, before, mine));
+        parts
+    };
+    for (mine, slot) in yours.iter().filter_map(|mine| Some((mine, slot_of(mine)?))) {
+        let Some(row) = at_slot(rows, slot, by_day) else {
+            continue;
+        };
+        let known = at_slot(&stood, slot, by_day);
+        let is_it =
+            |known: &Event| known.cancelled == row.cancelled && differs(row, known).is_empty();
+        if known.is_some_and(is_it) {
+            continue;
+        }
+        let before = match known {
+            Some(known) => Some(known.clone()).filter(|known| !known.cancelled),
+            None => occurrence_at(&seen, slot),
+        };
+        // Deleted and there again, it is news in any case.
+        let Some(before) = before else {
+            continue;
+        };
+        // Where the calendar keeps it otherwise than you said it, it is one you know.
+        let told = Event::with(&before, row, &arrived(&before, mine, row));
+        stood.retain(|row| slot_of(row).is_none_or(|at| !same_slot(at, slot, by_day)));
+        stood.push(told);
+    }
+    let Some(mine) = yours.iter().find(|mine| slot_of(mine).is_none()) else {
+        return (seen, stood);
+    };
+    if let Some((there, wanted)) = now.recurrence.as_ref().zip(mine.recurrence.as_ref()) {
+        let has =
+            |slots: &[DateTime<Utc>], slot| slots.iter().any(|at| same_slot(*at, slot, by_day));
+        let (before, gone) = (deleted(&seen, &stood), deleted(now, rows));
+        let mut told = seen.recurrence.clone().unwrap_or_else(|| EventRecurrence {
+            rrule: wanted.rrule.clone(),
+            exceptions: Vec::new(),
+        });
+        if there.rrule == wanted.rrule {
+            told.rrule.clone_from(&there.rrule);
+        }
+        for slot in &wanted.exceptions {
+            if !has(&before, *slot) && has(&gone, *slot) {
+                stood.retain(|row| slot_of(row).is_none_or(|at| !same_slot(at, *slot, by_day)));
+                if !has(&told.exceptions, *slot) {
+                    told.exceptions.push(*slot);
+                }
+            }
+        }
+        seen.recurrence = Some(told);
+    }
+    let parts = arrived(&seen, mine, now);
+    (Event::with(&seen, now, &parts), stood)
 }
 
 /// Whether you changed `mine`, the copy of what was `before`.
@@ -634,8 +697,12 @@ fn taken_along(
         slots.retain(|slot| copy.goes_on_with(*slot));
         slots
     };
-    let (gone_before, gone) = (of_copy(deleted(seen, stood)), of_copy(deleted(now, rows)));
     let stood_live = |slot| at_slot(stood, slot, by_day).filter(|row| !row.cancelled);
+    let gone_before = of_copy(deleted(seen, stood));
+    let mut gone = of_copy(deleted(now, rows));
+    // Where nothing took place, nothing was deleted: behind the end you gave it, say.
+    let took_place = |slot| stood_live(slot).is_some() || occurrence_at(seen, slot).is_some();
+    gone.retain(|slot| has(&gone_before, *slot) || took_place(*slot));
     let was_moved = copy.was_moved(seen);
     let mut lost = 0;
     for slot in gone

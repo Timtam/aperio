@@ -15,7 +15,7 @@ use crate::event_diff::{
     takes_place_alike, EventField,
 };
 use crate::operation::OperationKind;
-use crate::series_cut::{end_for, has_been_cut, only_ends};
+use crate::series_cut::{end_for, has_been_cut, only_ends, LastSlot};
 use crate::{AttendeeResponse, AttendeeStatus, Event, EventRecurrence};
 
 /// What of an event changes as one thing. It is written as its
@@ -237,10 +237,14 @@ impl Item for Event {
             cancelled: change.base.cancelled,
             ..row.clone()
         };
-        if let (Some(_), Some(now), Some(seen)) =
+        if let (Some(cut), Some(now), Some(seen)) =
             (cut_of(landed), &mut row.recurrence, &change.base.recurrence)
         {
-            now.exceptions.clone_from(&seen.exceptions);
+            // Those behind that end belong to nobody's series any more.
+            let last = LastSlot::of(cut);
+            now.exceptions
+                .retain(|slot| last.is_some_and(|last| last.is_before(*slot)));
+            now.exceptions.extend(&seen.exceptions);
         }
         change.starts_from(&row, |part| landed.fields.contains(&part))
     }

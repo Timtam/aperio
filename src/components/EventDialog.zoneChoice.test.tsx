@@ -92,6 +92,11 @@ const { invokeMock, onFile, answers, announced, announce, openEventGroupCarry } 
     if (command === 'get_series_rows') {
       return Promise.resolve({ rows: onFile.seriesRows, reach: { kind: 'complete' } });
     }
+    if (command === 'get_whole_series') {
+      const { event } = payload as { event: { id: string } };
+      const series = { ...(onFile.events[event.id] ?? event), id: event.id };
+      return Promise.resolve({ series, rows: onFile.seriesRows });
+    }
     if (command === 'event_groups_for_events') {
       return Promise.resolve(onFile.groups);
     }
@@ -2693,8 +2698,8 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
   describe('"Diesen und alle folgenden" picks its zones as a series of its own (K8)', () => {
     /** Opens `row`, one occurrence of `series`, as its tail, once the
      *  series has loaded. */
-    async function openAsTail(series: CalendarEvent, row: CalendarEvent) {
-      onFile.events[series.id] = series;
+    async function openAsTail(series: CalendarEvent, row: CalendarEvent, now = series.id) {
+      onFile.events[series.id] = { ...series, id: now };
       const { EventDialog } = await import('./EventDialog');
       render(
         <StrictMode>
@@ -2785,11 +2790,13 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
     });
 
     it.each([
-      { spelling: 'Google', listed: [] as string[] },
-      { spelling: 'Exchange', listed: ['2026-12-07T20:00:00.000Z'] },
+      { spelling: 'Google', listed: [] as string[], now: 'ev-mt' },
+      { spelling: 'Exchange', listed: ['2026-12-07T20:00:00.000Z'], now: 'ev-mt' },
+      // Changed since its row was drawn: Exchange names it anew.
+      { spelling: 'Exchange, named anew', listed: ['2026-12-07T20:00:00.000Z'], now: 'ev-mt-2' },
     ])(
       'writes the tail of an occurrence its calendar changed as the scope prompt opens it, at its place in the series ($spelling, 126, K8)',
-      async ({ listed }) => {
+      async ({ listed, now }) => {
         deviceInBerlin();
         // Monday 7 December, moved an hour later by its calendar: a row of
         // its own. "Diesen und alle folgenden" opens the series at that
@@ -2809,7 +2816,7 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
             recurrence: null,
           },
         ];
-        await openAsTail(series, occurrence(series, MO_TH_DECEMBER));
+        await openAsTail(series, occurrence(series, MO_TH_DECEMBER), now);
         expect(input(/^startzeit$/i).value).toBe('21:00');
         await pick('Tokyo', 'Tokyo');
         const { dialog } = await question();
@@ -2817,6 +2824,10 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
         fireEvent.click(within(dialog).getByRole('button', { name: AS_NOW }));
         await settle();
         save();
+        // What the row changed is not in the tail: that is asked.
+        const lost = await screen.findByRole('dialog', { name: 'Trotzdem speichern?' });
+        expect(lost.textContent).toMatch(/Ein einzeln geänderter Termin steht im neuen Teil/);
+        fireEvent.click(within(lost).getByRole('button', { name: 'Trotzdem speichern' }));
         await waitFor(() => expect(calls('split_series')).toHaveLength(1));
         const tail = created();
         expect(tail.start).toBe(MO_TH_DECEMBER);
@@ -2975,6 +2986,7 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
         kinds: { [TAIL_COPY]: 'split' },
         verdicts: { [TAIL_COPY]: { outcome: 'unchanged' } },
         rules: {},
+        lost: {},
       });
     });
 

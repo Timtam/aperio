@@ -22,7 +22,7 @@ use super::writes::{event_links, event_writes};
 use super::CommandResult;
 use crate::event_log::EventLogWriter;
 use host_core::operations::Operations;
-use host_core::series_read::WholeSeries;
+use host_core::series_read::{KeptSeries, WholeSeries};
 // The row shape is declared once, in host-core, so the desktop and the mobile
 // bridge cannot answer with different fields — see `host_core::wire`.
 use host_core::wire::CalendarRow;
@@ -180,8 +180,8 @@ pub async fn update_event(
     changed_occurrences: Option<Vec<Event>>,
     // Whether the surface can show a save that waits for its provider.
     may_wait: Option<bool>,
-    // Whether the series it moves came as Aperio last read it (`WholeSeries`).
-    as_kept: Option<bool>,
+    // The series it moves, where that came as Aperio last read it (`WholeSeries`).
+    kept: Option<KeptSeries>,
 ) -> CommandResult<Event> {
     let save = EventSave {
         event,
@@ -189,7 +189,7 @@ pub async fn update_event(
         before,
         changed_occurrences: changed_occurrences.unwrap_or_default(),
         may_wait: may_wait.unwrap_or(false),
-        as_kept: as_kept.unwrap_or(false),
+        kept,
     };
     Ok(event_save::update_event(&event_writes(&app), save).await?)
 }

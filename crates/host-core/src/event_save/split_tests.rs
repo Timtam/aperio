@@ -34,6 +34,7 @@ fn cut(opened: Event, to: &str) -> SeriesSplit {
             asked: Asked::default(),
         },
         private_reminders: None,
+        kept: None,
     }
 }
 

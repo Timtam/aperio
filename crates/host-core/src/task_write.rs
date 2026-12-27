@@ -604,6 +604,7 @@ async fn move_across(
                     list: &previous,
                     item: &seen,
                     apart: &[],
+                    yours: &[],
                     unread: false,
                 }),
                 ..Along::default()
@@ -693,6 +694,7 @@ impl Original {
             list: &self.list,
             item: &self.seen,
             apart: &[],
+            yours: &[],
             unread: false,
         };
         let left = if host.operations.goes_with_one_below(&it) {

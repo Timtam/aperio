@@ -15,7 +15,8 @@ use super::{
 use super::{EventCreate, EventSave, EventWriteHost};
 use crate::cache::kept_series_rows;
 use crate::operations::{still_to_come, Cut, NewPart};
-use crate::series_read::of_series_named;
+use crate::overrides::OverridesRepo;
+use crate::series_read::{of_series_named, rows_under, KeptSeries};
 
 /// A series to split, as both shells hand it in.
 #[derive(Debug, Deserialize)]
@@ -35,6 +36,10 @@ pub struct SeriesSplit {
     /// The reminders only Aperio has for the new series; `None`: those the old one has.
     #[serde(default)]
     pub private_reminders: Option<Vec<Reminder>>,
+    /// The series, where the surface has it as Aperio last read it: it is read again before
+    /// the new one is created, so that waits.
+    #[serde(default)]
+    pub kept: Option<KeptSeries>,
 }
 
 /// What became of a split. An error instead of it is one before anything was written: the
@@ -89,6 +94,7 @@ pub async fn split_series(
         tells,
         tail,
         private_reminders,
+        kept,
     } = split;
     let Some(mut repeat) = opened.recurrence.clone() else {
         return Err(Error::InvalidInput("the event does not repeat".into()));
@@ -110,6 +116,7 @@ pub async fn split_series(
         cut_at,
         tail: &tail,
         private_reminders: private_reminders.as_ref(),
+        kept: kept.as_ref(),
     };
     let operations = host.operations;
     operations.is_whole(&account, &calendar, &opened.id)?;
@@ -117,11 +124,16 @@ pub async fn split_series(
     let target = host.account_of(&tail.calendar_id);
     let sends = |account: &String| operations.sends_at_once(Subject::Event, account);
     let sends = [&account, &target].into_iter().all(sends);
-    if !sends {
+    if !sends || kept.is_some() {
         // The new part would go out at once, and the cut wait.
         if let Some(done) = split_later(host, &later).await? {
             return Ok(done);
         }
+    }
+    if kept.is_some() {
+        return Err(Error::unreached(
+            "the series cannot be read before it is split",
+        ));
     }
     let settled = settle_event(host, &opened.id, &calendar, Some(opened.clone())).await;
     if let Err(err) = settled {
@@ -153,10 +165,8 @@ pub async fn split_series(
             return Ok(SeriesSplitOutcome::TailUnsure { failure });
         }
     };
-    let of_series = || host.private_of(&calendar, [&named, &opened.id]);
-    let reminders = private_reminders.unwrap_or_else(of_series);
-    host.keep_beside(&tail, &reminders);
-    operations.meeting_goes_on_as((&calendar, &named), &tail);
+    let series = (calendar.as_str(), [named.as_str(), opened.id.as_str()]);
+    goes_on_as(host, series, cut_at, &tail, private_reminders);
 
     let cut = EventSave {
         event: head.clone(),
@@ -164,7 +174,7 @@ pub async fn split_series(
         before: Some(opened),
         changed_occurrences: Vec::new(),
         may_wait,
-        as_kept: false,
+        kept: None,
     };
     let err = match update_event(host, cut).await {
         Ok(head) if head.pending.is_some() => {
@@ -199,6 +209,27 @@ pub async fn split_series(
             Ok(SeriesSplitOutcome::Twice { failure })
         }
     }
+}
+
+/// The series of `calendar`, by the name it has now and the one it was opened by, goes on as
+/// `tail` from `slot` on: with `private_reminders`, or its own where nobody chose others, with
+/// the colours its occurrences have on this device, and with its meeting.
+fn goes_on_as(
+    host: &EventWriteHost<'_>,
+    (calendar, names): (&str, [&str; 2]),
+    slot: DateTime<Utc>,
+    tail: &Event,
+    private_reminders: Option<Vec<Reminder>>,
+) {
+    let reminders = private_reminders.unwrap_or_else(|| host.private_of(calendar, names));
+    host.keep_beside(tail, &reminders);
+    let shared = host.db.shared();
+    let to = (tail.calendar_id.as_str(), tail.id.as_str());
+    if let Err(err) = OverridesRepo::new(&shared).event_colors_go_on(names[0], to, slot) {
+        tracing::warn!(%err, "the new part of a series is without the colours of its dates");
+    }
+    host.operations
+        .meeting_goes_on_as((calendar, names[0]), tail);
 }
 
 /// The new part `tail` stands, and the cut of the series, which is shown as `head`, waits.
@@ -258,6 +289,7 @@ struct Later<'a> {
     cut_at: DateTime<Utc>,
     tail: &'a EventCreate,
     private_reminders: Option<&'a Vec<Reminder>>,
+    kept: Option<&'a KeptSeries>,
 }
 
 /// Keep both parts of the split `it`, to go out once their providers can take them. The new one
@@ -274,6 +306,7 @@ async fn split_later(
         cut_at,
         tail,
         private_reminders,
+        kept,
     } = *it;
     let calendar = opened.calendar_id.as_str();
     let (account, target) = (
@@ -311,13 +344,19 @@ async fn split_later(
     let anew = tail.event.recurrence.as_ref();
     has_all_it_shows(host, (&account, calendar), &opened, anew)?;
     let apart = kept_series_rows(host.registry, host.cache, calendar, &named)?.rows;
-    if !can_wait(
-        &held,
-        Some((&head, &[EventPart::Repeat])),
-        !apart.is_empty(),
-    ) {
+    let cuts = Some((&head, &[EventPart::Repeat][..]));
+    if !can_wait(&held, cuts, !apart.is_empty()) {
         return Ok(None);
     }
+    // Measured by what the surface was told, not by what was read since.
+    let (held, apart, yours) = match kept.map(|kept| kept.clone().under(&named)) {
+        Some(kept) => (kept.series, kept.rows, kept.yours),
+        None => {
+            let apart = rows_under(&held, apart);
+            let yours = host.seen_otherwise(&account, &held, &apart)?;
+            (held, apart, yours)
+        }
+    };
     let create = EventCreate {
         asked: Asked::default(),
         ..tail.clone()
@@ -328,15 +367,14 @@ async fn split_later(
         opened: &opened,
         held: &held,
         apart: &apart,
+        yours: &yours,
         head: &head,
         slot: cut_at,
     };
     let (tail, _) = create_in_place_of(host, create, Of::Cut(cut)).await?;
-    let of_series = || host.private_of(calendar, [&named, &opened.id]);
-    let reminders = private_reminders.cloned().unwrap_or_else(of_series);
-    host.keep_beside(&tail, &reminders);
-    host.operations
-        .meeting_goes_on_as((calendar, &named), &tail);
+    let names = [named.as_str(), opened.id.as_str()];
+    let reminders = private_reminders.cloned();
+    goes_on_as(host, (calendar, names), cut_at, &tail, reminders);
     host.kept(calendar);
     let shown = host.cache.held_and_shown(&account, calendar, &named);
     let head = shown.map_err(unread)?.map_or(head, |(_, shown)| shown);

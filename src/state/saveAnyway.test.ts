@@ -3,7 +3,7 @@ import {
   type AnewLoss,
   defaultsQuestion,
   eventMoveQuestion,
-  newCalendarQuestion,
+  savedMoveQuestion,
   NOTHING_LOST,
   oneQuestion,
   remindersLostIn,
@@ -362,10 +362,19 @@ describe('what a new appointment loses of the old one', () => {
     );
   });
 
+  it('speaks of the new part where a save cuts the series', () => {
+    const into = { calendar: 'Privat', source: iCloud };
+    const loss = lost({ series: true, changed: 2, outside: 1 });
+    expect(savedMoveQuestion({ loss, split: true }, into, de)?.message).toBe(
+      '2 einzeln geänderte Termine stehen im neuen Teil der Serie wieder zu ihrer üblichen Zeit, mit den Angaben der Serie. Ein einzeln geänderter Termin passt nicht zum neuen Teil der Serie und fällt weg. Trotzdem so speichern?',
+    );
+  });
+
   it("asks an editor's save in the save's words, together with its other reasons", () => {
     const into = { calendar: 'Privat', source: iCloud };
-    expect(newCalendarQuestion(NOTHING_LOST, into, de)).toBeNull();
-    const q = newCalendarQuestion(lost({ series: true, changed: 1 }), into, de);
+    const moved = (loss: AnewLoss) => ({ loss, split: false });
+    expect(savedMoveQuestion(moved(NOTHING_LOST), into, de)).toBeNull();
+    const q = savedMoveQuestion(moved(lost({ series: true, changed: 1 })), into, de);
     expect(q).toMatchObject({
       title: 'Trotzdem speichern?',
       message:

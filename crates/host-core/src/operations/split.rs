@@ -26,7 +26,7 @@ use super::items::call_off;
 use super::journal::{self, Operation};
 use super::links::{event_by_now, id_by_now};
 use super::list::{goes_beside_open, takes_its_place, OldSeries, SeriesSince};
-use super::moved_series::{self, Source};
+use super::moved_series::{as_told, missed, Source};
 use super::new_items::{creation, name_for, still_to_come};
 use super::replaced::Replaced;
 use super::{go_on_without, refuse, replaced, shown, Operations, Waits};
@@ -38,6 +38,7 @@ use crate::event_reminders::EventRemindersRepo;
 use crate::meetings::{self, dates_go};
 use crate::overrides::OverridesRepo;
 use crate::registry::LOCAL_ID;
+use crate::series_read::{deleted, rows_by_now};
 
 /// What a change has to do with a series that is split.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,6 +64,8 @@ pub(crate) struct Cut<'a> {
     pub held: &'a Event,
     /// The occurrences that stand apart of it there.
     pub apart: &'a [Event],
+    /// What of it you saw otherwise ([`crate::series_read::seen_otherwise`]).
+    pub yours: &'a [Event],
     /// What stays of it.
     pub head: &'a Event,
     /// The occurrence the new part begins with.
@@ -99,14 +102,16 @@ pub(super) fn keep(ops: &Operations, tx: &Connection, tail: &str, cut: &Cut<'_>)
     op.after = last_open(tx, &op)?;
     journal::put(tx, &op)?;
     tx.execute(
-        "INSERT INTO series_splits (cut_id, tail_id, slot_ms, seen_json, apart_json)
-         VALUES (?1, ?2, ?3, ?4, ?5)",
+        "INSERT INTO series_splits
+             (cut_id, tail_id, slot_ms, seen_json, apart_json, yours_json)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         params![
             op.id,
             tail,
             cut.slot.timestamp_millis(),
             journal::json(cut.held)?,
-            journal::json(&cut.apart)?
+            journal::json(&cut.apart)?,
+            journal::json(&cut.yours)?
         ],
     )?;
     Ok(())
@@ -128,22 +133,39 @@ fn cut_after(c: &Connection, tail: &str) -> DbResult<Option<Operation<EventChang
     Ok(cut.flatten())
 }
 
-/// The series the change `cut` cuts as it was seen last, with what stood apart of it, and the
-/// occurrence its new part begins with.
-fn seen_by(c: &Connection, cut: &str) -> DbResult<Option<(Event, Vec<Event>, DateTime<Utc>)>> {
-    let sql = "SELECT slot_ms, seen_json, apart_json FROM series_splits WHERE cut_id = ?1";
-    let kept = |r: &Row<'_>| Ok((r.get(0)?, r.get(1)?, r.get(2)?));
-    let kept: Option<(i64, String, String)> = c.query_row(sql, [cut], kept).optional()?;
-    let Some((slot, seen, apart)) = kept else {
+/// The series a change cuts, as it was seen last.
+struct Seen {
+    series: Event,
+    /// What stood apart of it.
+    apart: Vec<Event>,
+    /// What of it you saw otherwise.
+    yours: Vec<Event>,
+    /// The occurrence its new part begins with.
+    slot: DateTime<Utc>,
+}
+
+/// The series the change `cut` cuts.
+fn seen_by(c: &Connection, cut: &str) -> DbResult<Option<Seen>> {
+    let sql = "SELECT slot_ms, seen_json, apart_json, yours_json FROM series_splits
+                WHERE cut_id = ?1";
+    let kept = |r: &Row<'_>| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?));
+    let kept: Option<(i64, String, String, Option<String>)> =
+        c.query_row(sql, [cut], kept).optional()?;
+    let Some((slot, seen, apart, yours)) = kept else {
         return Ok(None);
     };
     let (seen, apart) = (serde_json::from_str(&seen), serde_json::from_str(&apart));
     let slot = DateTime::from_timestamp_millis(slot);
-    let (Ok(seen), Ok(apart), Some(slot)) = (seen, apart, slot) else {
+    let (Ok(series), Ok(apart), Some(slot)) = (seen, apart, slot) else {
         tracing::warn!("a series that is to be split is unreadable");
         return Ok(None);
     };
-    Ok(Some((seen, apart, slot)))
+    Ok(Some(Seen {
+        series,
+        apart,
+        yours: replaced::rows_of(yours),
+        slot,
+    }))
 }
 
 /// The series whose new part the change `tail` creates. Not one whose account was removed.
@@ -153,11 +175,12 @@ pub(super) fn source_of(c: &Connection, tail: &str) -> DbResult<Option<Source>> 
         return Ok(None);
     };
     let seen = seen_by(c, &cut.id)?;
-    Ok(seen.map(|(seen, apart, slot)| Source {
+    Ok(seen.map(|seen| Source {
         place: Replaced::of_series(&cut),
-        seen,
-        apart,
-        cut: Some((cut.id, slot)),
+        seen: seen.series,
+        apart: seen.apart,
+        yours: seen.yours,
+        cut: Some((cut.id, seen.slot)),
     }))
 }
 
@@ -316,35 +339,6 @@ fn keep_seen(tx: &Connection, cut: &str, seen: &Event, apart: &[Event]) -> DbRes
     Ok(())
 }
 
-/// The change `op` arrived and left `row` at the provider. Where you made it to a series before
-/// you split that, it is no news for the new part, which was made of the series as you had it
-/// by then.
-pub(super) fn starts_after(
-    tx: &Connection,
-    op: &Operation<EventChange>,
-    row: &Event,
-) -> DbResult<()> {
-    let Some(landed) = &op.change else {
-        return Ok(());
-    };
-    let mut stmt = tx.prepare_cached(
-        "SELECT s.cut_id
-           FROM series_splits s
-           JOIN write_operations o ON o.id = s.cut_id
-           JOIN write_operations l ON l.id = ?1 AND l.seq < o.seq
-                AND l.account_id = o.account_id AND l.list_id = o.list_id
-                AND l.item_id = o.item_id",
-    )?;
-    let cuts = stmt.query_map([&op.id], |r| r.get(0))?;
-    for cut in cuts.collect::<Result<Vec<String>, _>>()? {
-        if let Some((seen, apart, _)) = seen_by(tx, &cut)? {
-            let seen = EventChange::deletion(seen).once_landed(landed, row).base;
-            keep_seen(tx, &cut, &seen, &apart)?;
-        }
-    }
-    Ok(())
-}
-
 /// The change `op` is about to cut its series, which is `row` by now, and the new part stands.
 /// What somebody changed since about the dates that are to go is not in that one, and would be
 /// lost: you are asked. Whether you are.
@@ -357,15 +351,17 @@ pub(super) fn asks_about_dates(
     if op.split != Some(SplitPart::Cut) {
         return Ok(false);
     }
-    let Some(((seen, stood, slot), part)) = seen_by(tx, &op.id)?.zip(new_part(tx, &op.id)?) else {
+    let Some((it, part)) = seen_by(tx, &op.id)?.zip(new_part(tx, &op.id)?) else {
         return Ok(false);
     };
     let rows = occurrences_apart(tx, &op.account, &op.list, &row.id)?;
+    let rows = rows_by_now(row, rows, &it.apart);
+    let (seen, stood) = as_told((it.series, it.apart), &it.yours, (row, &rows));
     let since = match takes_place_alike(row, &seen) {
         false => SeriesSince::Times,
         true => {
             let made = (part.event, part.apart);
-            match moved_series::missed((&seen, &stood), (row, &rows), made, slot) {
+            match missed((&seen, &stood), (row, &rows), made, it.slot) {
                 0 => return Ok(false),
                 dates => SeriesSince::Dates(dates),
             }
@@ -826,7 +822,7 @@ impl NewPart {
             }
         }
         // A deleted one is named by its series, or stands there as one that is called off.
-        let gone = moved_series::deleted(&row, &apart);
+        let gone = deleted(&row, &apart);
         if let Some(repeat) = &mut row.recurrence {
             repeat.exceptions = gone;
         }
@@ -947,41 +943,38 @@ pub(super) struct KeptSplit {
     pub slot: DateTime<Utc>,
     pub seen: Event,
     pub apart: Vec<Event>,
+    pub yours: Vec<Event>,
     pub new_part: Option<NewPart>,
 }
 
 /// Spell the whole days of what is kept of split series `anew`. One this build cannot read
 /// stays as it is.
 pub(super) fn respell(c: &Connection, anew: impl Fn(&mut KeptSplit)) -> DbResult<()> {
-    let sql = "SELECT cut_id, slot_ms, seen_json, apart_json FROM series_splits";
-    let mut stmt = c.prepare(sql)?;
-    let row = |r: &Row<'_>| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?));
-    let rows = stmt.query_map([], row)?.collect::<Result<Vec<_>, _>>()?;
-    for (cut, slot, seen, apart) in rows {
-        let (cut, slot, seen, apart): (String, i64, String, String) = (cut, slot, seen, apart);
-        let (seen, apart) = (serde_json::from_str(&seen), serde_json::from_str(&apart));
-        let slot = DateTime::from_timestamp_millis(slot);
-        let (Ok(seen), Ok(apart), Some(slot)) = (seen, apart, slot) else {
+    let mut stmt = c.prepare("SELECT cut_id FROM series_splits")?;
+    let cuts = stmt.query_map([], |r| r.get(0))?;
+    for cut in cuts.collect::<Result<Vec<String>, _>>()? {
+        let Some(seen) = seen_by(c, &cut)? else {
             continue;
         };
-        let new_part = new_part(c, &cut)?;
         let mut kept = KeptSplit {
-            slot,
-            seen,
-            apart,
-            new_part,
+            slot: seen.slot,
+            seen: seen.series,
+            apart: seen.apart,
+            yours: seen.yours,
+            new_part: new_part(c, &cut)?,
         };
         anew(&mut kept);
         c.execute(
             "UPDATE series_splits
-                SET slot_ms = ?2, seen_json = ?3, apart_json = ?4,
-                    tail_json = coalesce(?5, tail_json)
+                SET slot_ms = ?2, seen_json = ?3, apart_json = ?4, yours_json = ?5,
+                    tail_json = coalesce(?6, tail_json)
               WHERE cut_id = ?1",
             params![
                 cut,
                 kept.slot.timestamp_millis(),
                 journal::json(&kept.seen)?,
                 journal::json(&kept.apart)?,
+                journal::json(&kept.yours)?,
                 kept.new_part.as_ref().map(journal::json).transpose()?
             ],
         )?;

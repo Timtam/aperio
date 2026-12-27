@@ -424,7 +424,7 @@ async fn a_copy_of_its_series_lacks_it() {
                 before: None,
                 changed_occurrences: Vec::new(),
                 may_wait: true,
-                as_kept: false,
+                kept: None,
             };
             is_conflict(update_event(&f.host(), save).await);
         }
@@ -529,6 +529,7 @@ async fn a_new_part_without_an_occurrence_that_is_shown_is_an_older_one() {
                 asked: Default::default(),
             },
             private_reminders: None,
+            kept: None,
         };
         match split_series(&f.host(), split).await {
             Ok(SeriesSplitOutcome::Done { .. }) => assert!(splits),
@@ -555,7 +556,7 @@ async fn another_occurrence_is_saved_meanwhile() {
         before: Some(opened),
         changed_occurrences: Vec::new(),
         may_wait: true,
-        as_kept: false,
+        kept: None,
     };
     let saved = update_event(&f.host(), save).await.unwrap();
     assert_eq!(saved.title, "Planning");

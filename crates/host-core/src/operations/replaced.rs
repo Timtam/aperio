@@ -31,6 +31,8 @@ pub(crate) struct Replaces<'a, T> {
     pub item: &'a T,
     /// Of a series: the occurrences that stand apart of it there.
     pub apart: &'a [T],
+    /// Of a series: what of it you saw otherwise ([`crate::series_read::seen_otherwise`]).
+    pub yours: &'a [T],
     /// Whether this is only what is kept here of it, as its provider could not be asked. It
     /// is read before the new one goes out.
     pub unread: bool,
@@ -100,15 +102,15 @@ pub(super) fn keep<T: Waits>(
 ) -> DbResult<()> {
     let key = T::key(tx, (it.account, it.list), it.item.id())?;
     let seen = journal::json(it.item)?;
-    let apart = journal::json(&it.apart)?;
+    let (apart, yours) = (journal::json(&it.apart)?, journal::json(&it.yours)?);
     let unread = it.unread.then_some(SeriesSince::Unread);
     let since = unread.as_ref().map(journal::json).transpose()?;
     is_left_to_caller(tx, op)?;
     tx.execute(
         "INSERT INTO replaced_items
             (operation_id, own, subject, account_id, list_id, item_id, made_for, item_json,
-             apart_json)
-         VALUES (?1, 1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+             apart_json, yours_json)
+         VALUES (?1, 1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         params![
             op,
             T::SUBJECT.word(),
@@ -117,7 +119,8 @@ pub(super) fn keep<T: Waits>(
             key,
             made_for,
             seen,
-            apart
+            apart,
+            yours
         ],
     )?;
     tx.execute(
@@ -128,18 +131,25 @@ pub(super) fn keep<T: Waits>(
     Ok(())
 }
 
-/// What the new item of `op` takes the place of, with what stands apart of that.
+/// What the new item of `op` takes the place of, with what stands apart of that and what you
+/// saw otherwise.
 pub(super) fn own_of<T: Waits>(
     c: &Connection,
     op: &str,
-) -> DbResult<Option<(Replaced<T>, Vec<T>)>> {
+) -> DbResult<Option<(Replaced<T>, Vec<T>, Vec<T>)>> {
     let Some(it) = of_change::<T>(c, op)?.into_iter().find(|it| it.own) else {
         return Ok(None);
     };
-    let sql = "SELECT apart_json FROM replaced_items WHERE id = ?1";
-    let apart: Option<String> = c.query_row(sql, [it.id], |r| r.get(0))?;
-    let apart = apart.and_then(|rows| serde_json::from_str(&rows).ok());
-    Ok(Some((it, apart.unwrap_or_default())))
+    let sql = "SELECT apart_json, yours_json FROM replaced_items WHERE id = ?1";
+    let kept = |r: &Row<'_>| Ok((r.get(0)?, r.get(1)?));
+    let (apart, yours): (Option<String>, Option<String>) = c.query_row(sql, [it.id], kept)?;
+    Ok(Some((it, rows_of(apart), rows_of(yours))))
+}
+
+/// The events kept as `json`; none where it holds nothing this build can read.
+pub(super) fn rows_of<T: Waits>(json: Option<String>) -> Vec<T> {
+    json.and_then(|rows| serde_json::from_str(&rows).ok())
+        .unwrap_or_default()
 }
 
 /// `it` was found as `seen`, with `apart`, and its copy says so.
@@ -186,6 +196,7 @@ pub(super) struct KeptEvent {
     pub item: String,
     pub seen: Option<Event>,
     pub apart: Vec<Event>,
+    pub yours: Vec<Event>,
 }
 
 /// Spell each of them as `anew` does.
@@ -194,18 +205,18 @@ pub(super) fn respell(
     anew: impl Fn(&mut KeptEvent) -> DbResult<()>,
 ) -> DbResult<()> {
     let mut stmt = c.prepare(
-        "SELECT id, account_id, list_id, item_id, item_json, apart_json
+        "SELECT id, account_id, list_id, item_id, item_json, apart_json, yours_json
            FROM replaced_items WHERE subject = 'event'",
     )?;
     let rows = stmt.query_map([], |r| {
-        let (seen, apart): (String, Option<String>) = (r.get(4)?, r.get(5)?);
-        let apart = apart.and_then(|rows| serde_json::from_str(&rows).ok());
+        let seen: String = r.get(4)?;
         let kept = KeptEvent {
             account: r.get(1)?,
             calendar: r.get(2)?,
             item: r.get(3)?,
             seen: serde_json::from_str(&seen).ok(),
-            apart: apart.unwrap_or_default(),
+            apart: rows_of(r.get(5)?),
+            yours: rows_of(r.get(6)?),
         };
         Ok((r.get::<_, i64>(0)?, kept))
     })?;
@@ -215,9 +226,16 @@ pub(super) fn respell(
         let seen = kept.seen.as_ref().map(journal::json).transpose()?;
         c.execute(
             "UPDATE replaced_items
-                SET item_id = ?2, item_json = coalesce(?3, item_json), apart_json = ?4
+                SET item_id = ?2, item_json = coalesce(?3, item_json), apart_json = ?4,
+                    yours_json = ?5
               WHERE id = ?1",
-            params![id, kept.item, seen, journal::json(&kept.apart)?],
+            params![
+                id,
+                kept.item,
+                seen,
+                journal::json(&kept.apart)?,
+                journal::json(&kept.yours)?
+            ],
         )?;
     }
     Ok(())

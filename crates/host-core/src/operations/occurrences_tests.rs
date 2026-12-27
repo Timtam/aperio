@@ -238,7 +238,7 @@ async fn what_a_waiting_change_took_along_stays_somebody_elses() {
             before: series,
             changed_occurrences: Vec::new(),
             may_wait: true,
-            as_kept: false,
+            kept: None,
         };
         let saved = update_event(&f.host(), save).await;
         assert_eq!(saved.is_ok(), lands, "{saved:?}");
@@ -524,7 +524,7 @@ async fn a_cut_brings_back_no_deleted_occurrence() {
         before: None,
         changed_occurrences: Vec::new(),
         may_wait: false,
-        as_kept: false,
+        kept: None,
     };
     update_event(&f.host(), save).await.unwrap();
     let asked = ["read Standup", "skip Standup on 2026-08-10", "save Standup"];

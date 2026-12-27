@@ -60,6 +60,7 @@ import {
   type ZoneMove,
 } from './seriesZoneForm';
 import { zoneCityName } from './zoneFormText';
+import { type OccurrenceTarget, occurrencesAfterCut, timesStand } from './writtenAnew';
 import { canonicalZone, seriesClockZone } from './seriesClock';
 import type { CopyZones } from './generated/CopyZones';
 import type { EventZoneDevice } from './generated/EventZoneDevice';
@@ -661,6 +662,7 @@ export function occurrenceOffer(
     days: [],
     noOccurrence,
     ruleCannotMove: [],
+    changedLost: [],
     nothingToCarry: written === 0,
     // A copy with no occurrence there is named once (K11), even where no
     // other copy needs anything.
@@ -706,7 +708,8 @@ interface CopyRow {
   tzid?: string | null;
   end_tzid?: string | null;
 }
-type CopyCalendar = Parameters<typeof calendarZonesOf>[0] &
+type CopyCalendar = OccurrenceTarget &
+  Parameters<typeof calendarZonesOf>[0] &
   Parameters<typeof endsByDateOf>[0] &
   Parameters<typeof calendarZoneFacts>[0];
 
@@ -800,7 +803,17 @@ export type FutureZoneVerdict = ZoneCarry | CopyZones;
 export type FutureCarry<T> =
   | { kind: 'single'; cut: string; row: T; zones: EventZones; verdict: FutureZoneVerdict }
   | { kind: 'whole'; cut: string; row: T; shiftMinutes: number; verdict: FutureZoneVerdict }
-  | { kind: 'split'; cut: string; plan: SeriesCutPlan; row: T; verdict: FutureZoneVerdict }
+  | {
+      kind: 'split';
+      cut: string;
+      plan: SeriesCutPlan;
+      row: T;
+      verdict: FutureZoneVerdict;
+      /** The occurrences after the cut that were changed on their own and go along with
+       *  the new part, and how many do not (`occurrencesAfterCut`). */
+      changed: T[];
+      lost: number;
+    }
   | { kind: 'none'; reason: 'no_occurrence' | 'unreadable'; verdict: null }
   | {
       kind: 'none';
@@ -842,7 +855,7 @@ export type FutureCarry<T> =
 export function futureCarryFor<T extends FutureCopy>(input: {
   copy: T;
   cutoffIso: string;
-  rows: readonly RecurringEventLike[];
+  rows: readonly T[];
   calendar: CopyCalendar;
   before: CarryableFields;
   after: CarryableFields;
@@ -900,6 +913,18 @@ export function futureCarryFor<T extends FutureCopy>(input: {
   if (plan === null) return unreadable;
   const endsByDate = endsByDateOf(calendar);
   const facts = calendarZoneFacts(calendar);
+  // They stand in for the copy's own occurrences: none goes along where those move.
+  const afterCut = (cutPlan: SeriesCutPlan, written: T): { changed: T[]; lost: number } => {
+    const { changed: along, loss } = occurrencesAfterCut({
+      master: copy,
+      plan: cutPlan,
+      cutoffIso: cut,
+      rows,
+      stands: timesStand(seriesFromCut(copy, cutPlan, cut), written),
+      target: calendar,
+    });
+    return { changed: along, lost: loss.changed + loss.outside };
+  };
   const shaped = (
     row: T,
     series: TailSeries,
@@ -909,7 +934,7 @@ export function futureCarryFor<T extends FutureCopy>(input: {
     const written = { ...row, ...series };
     return plan.kind === 'whole'
       ? { kind: 'whole', cut, row: written, shiftMinutes, verdict }
-      : { kind: 'split', cut, plan, row: written, verdict };
+      : { kind: 'split', cut, plan, row: written, verdict, ...afterCut(plan, written) };
   };
   // A rule that cannot move with its tail's new date (decision 193) is this
   // copy's answer, named with its reason, as the carry has always named it.
@@ -1034,6 +1059,9 @@ export interface FutureCopiesAsked {
   kinds: Record<string, FutureKind>;
   verdicts: Record<string, FutureZoneVerdict>;
   rules: Record<string, ShiftRefusal>;
+  /** How many occurrences changed on their own a copy loses with the cut, for each that
+   *  loses some. */
+  lost: Record<string, number>;
 }
 
 /** `FutureCarry` as plain data (`FutureKind`). */
@@ -1062,7 +1090,7 @@ export async function futureCopiesBeforeOffer<T extends FutureCopy>(input: {
   zoneMove: ZoneMove | null;
   calendarOf: (calendarId: string) => CopyCalendar;
   read: (eventId: string, calendarId: string) => Promise<T | null | undefined>;
-  rowsOf: (copy: T) => Promise<readonly RecurringEventLike[]>;
+  rowsOf: (copy: T) => Promise<readonly T[]>;
   today: string;
   device: EventZoneDevice;
 }): Promise<FutureCopiesAsked> {
@@ -1071,6 +1099,7 @@ export async function futureCopiesBeforeOffer<T extends FutureCopy>(input: {
   const kinds: Record<string, FutureKind> = {};
   const verdicts: Record<string, FutureZoneVerdict> = {};
   const rules: Record<string, ShiftRefusal> = {};
+  const lost: Record<string, number> = {};
   for (const target of plan.targets) {
     try {
       const copy = await read(target.event_id, target.calendar_id);
@@ -1093,11 +1122,12 @@ export async function futureCopiesBeforeOffer<T extends FutureCopy>(input: {
       kinds[key] = futureKindOf(carry);
       if (carry.verdict !== null) verdicts[key] = carry.verdict;
       if (carry.kind === 'none' && carry.reason === 'rule_cannot_move') rules[key] = carry.rule;
+      if (carry.kind === 'split' && carry.lost > 0) lost[key] = carry.lost;
     } catch {
       // No kind: the carry reads this copy again.
     }
   }
-  return { repeats, kinds, verdicts, rules };
+  return { repeats, kinds, verdicts, rules, lost };
 }
 
 /**
@@ -1122,7 +1152,7 @@ export async function futureCopiesBeforeOffer<T extends FutureCopy>(input: {
  */
 export function futureOffer(
   plan: CarryPlan,
-  asked: Pick<FutureCopiesAsked, 'kinds' | 'verdicts' | 'rules'>,
+  asked: Pick<FutureCopiesAsked, 'kinds' | 'verdicts' | 'rules' | 'lost'>,
   after: Pick<CarryableFields, 'all_day' | 'zone'>,
   zoneMoved: boolean,
 ): ZoneOffer {
@@ -1139,6 +1169,7 @@ export function futureOffer(
   const onDefault: ZoneOffer['onDefault'] = [];
   const noOccurrence: CarryTarget[] = [];
   const ruleCannotMove: ZoneOffer['ruleCannotMove'] = [];
+  const changedLost: ZoneOffer['changedLost'] = [];
   for (const target of plan.targets) {
     const key = carryTargetKey(target);
     const kind = asked.kinds[key];
@@ -1151,6 +1182,8 @@ export function futureOffer(
       continue;
     }
     targets.push(target);
+    const count = asked.lost[key];
+    if (count !== undefined) changedLost.push({ target, count });
     const verdict = asked.verdicts[key];
     if (kind === undefined || kind === 'unreadable' || verdict === undefined) continue;
     if (verdict.outcome === 'onDefault' && !onDefaultOnItsClock(verdict, after.zone)) {
@@ -1183,6 +1216,7 @@ export function futureOffer(
     days: [...days].sort(([a], [b]) => a - b).map(([moved, count]) => ({ days: moved, count })),
     noOccurrence,
     ruleCannotMove,
+    changedLost,
     nothingToCarry: targets.length === 0,
     silent: false,
   };
@@ -1264,6 +1298,9 @@ export interface ZoneOffer {
    *  with their tail's new date, with why (decision 193, 3.9d): nothing is
    *  written to them, and the offer names them once. */
   ruleCannotMove: { target: CarryTarget; rule: ShiftRefusal }[];
+  /** For "Diesen und alle folgenden", the copies in which occurrences changed on their own
+   *  cannot go along with the new part, and how many: they are targets all the same. */
+  changedLost: { target: CarryTarget; count: number }[];
   /** No copy would be written: the offer can only close. */
   nothingToCarry: boolean;
   /** Nothing to say at all: every copy already stands as the series does
@@ -1343,6 +1380,7 @@ export function zoneOffer(plan: CarryPlan, verdicts: ReadonlyMap<string, ZoneCar
     days: [...days].sort(([a], [b]) => a - b).map(([moved, count]) => ({ days: moved, count })),
     noOccurrence: [],
     ruleCannotMove: [],
+    changedLost: [],
     nothingToCarry: written === 0,
     silent: everyUnchanged && !texts && plan.skipped.length === 0,
   };
@@ -1737,6 +1775,7 @@ export function copyZonesOffer(
     days: [],
     noOccurrence: [],
     ruleCannotMove: [],
+    changedLost: [],
     nothingToCarry: written === 0,
     silent: everyUnchanged && !others && plan.skipped.length === 0,
   };
@@ -1819,6 +1858,12 @@ export function carryOfferText(input: {
             reason: t(`dialogs.moveScope.refusal.${rule}`),
           }),
         ),
+        ...offer.changedLost.map(({ target, count }) =>
+          t('dialogs.eventGroupCarry.changedLost', {
+            calendar: calendarName(target.calendar_id),
+            count,
+          }),
+        ),
       ]
     : [];
   const question = t('dialogs.eventGroupCarry.message', {
@@ -1869,8 +1914,12 @@ export function carryOfferText(input: {
     offer.ruleCannotMove.length > 0
       ? [t('dialogs.eventGroupCarry.shiftRefusedCount', { count: offer.ruleCannotMove.length })]
       : [];
+  const lost =
+    offer.changedLost.length > 0
+      ? [t('dialogs.eventGroupCarry.changedLostCount', { count: offer.changedLost.length })]
+      : [];
   return {
-    offerMessage: [question, ...days, ...refused, ...none, ...stuck].join(' '),
+    offerMessage: [question, ...days, ...refused, ...none, ...stuck, ...lost].join(' '),
     zoneReasons,
   };
 }

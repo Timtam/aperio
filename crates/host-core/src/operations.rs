@@ -547,11 +547,6 @@ pub(crate) trait Waits: KeptItem {
         Ok(())
     }
 
-    /// The change `op` arrived and left `row` at the provider ([`split::starts_after`]).
-    fn has_landed(_tx: &Connection, _op: &Operation<Change<Self>>, _row: &Self) -> DbResult<()> {
-        Ok(())
-    }
-
     /// Whether the part `part` of an item is over with it where `landed` arrived.
     fn takes_along(landed: &Change<Self>, _part: &str) -> bool {
         landed.target.is_none()
@@ -2424,9 +2419,6 @@ fn landed<T: Waits>(
                 T::is_gone(tx, item, now)?;
             }
             parts_go_on(tx, item, &change)?;
-            if let Some(row) = row {
-                T::has_landed(tx, &op, row)?;
-            }
             replaced::starts_after(tx, item, &change, row)
         }
         None => Ok(()),

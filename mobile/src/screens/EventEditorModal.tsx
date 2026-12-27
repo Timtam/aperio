@@ -137,7 +137,6 @@ import {
   seriesEndClockName,
   settledEnd,
   type FieldEndFacts,
-  newCalendarQuestion,
   newSeriesRecurrence,
   notifierSentence,
   offerOptions,
@@ -148,6 +147,8 @@ import {
   planSeriesSplit,
   prefillTarget,
   prepareSavedMove,
+  changedOccurrencesOf,
+  savedMoveQuestion,
   type Question,
   readErrorMessage,
   readSeriesRows,
@@ -1637,7 +1638,7 @@ export default function EventEditorModal({
             zoneMove,
             calendarOf: (id) => cals.find((c) => c.id === id),
             read: getEventById,
-            rowsOf: async (copy) => (await readSeriesRows(copy, getSeriesRows)).rows,
+            rowsOf: async (copy) => (await getWholeSeries(copy, false, copy.calendar_id)).rows,
             today: new Date().toISOString(),
             device: deviceZoneFacts(deviceZone, []),
           });
@@ -2541,10 +2542,14 @@ export default function EventEditorModal({
     // Into another calendar the appointment is written anew, and does not
     // carry everything the old one has: read first, and asked with the rest
     // (Toni, 2026-12-22). The series is read from its provider, whose original
-    // is deleted afterwards. Mirrors the desktop.
+    // is deleted afterwards. So is the new part of a series that is cut, with
+    // the occurrences after the cut changed on their own (S9). Mirrors the
+    // desktop.
     const readCalendar = calendars.find((c) => c.id === original?.calendar_id);
+    const elsewhere = calId !== original?.calendar_id;
+    const cuts = isOccurrence && editScope === 'this_and_future';
     const move: SavedMoveForm | null =
-      editing && original != null && calId !== original.calendar_id
+      editing && original != null && (elsewhere || cuts)
         ? {
             scope: isOccurrence ? editScope : null,
             occurrenceIso: isOccurrence ? occurrence : null,
@@ -2568,6 +2573,7 @@ export default function EventEditorModal({
               tzid: savedZones.tzid,
               end_tzid: savedZones.end_tzid,
             }),
+            elsewhere,
             byFile: invitesByFile,
             sendInvitations,
             source: readCalendar,
@@ -2607,7 +2613,7 @@ export default function EventEditorModal({
     }
     const moveQuestion =
       moved &&
-      newCalendarQuestion(moved.loss, { calendar: cal?.name ?? '', source: readCalendar }, t);
+      savedMoveQuestion(moved, { calendar: cal?.name ?? '', source: readCalendar }, t);
     // Before anything is written: the remembered invitation way below is
     // a write too.
     // The start's picker may wait for the save (138a): then "Abbrechen"
@@ -3033,7 +3039,7 @@ export default function EventEditorModal({
                 )
               : tailSeriesForEdit(
                   {
-                    master: original,
+                    master,
                     cutoffIso: occurrence,
                     plan,
                     tail: { start, all_day: allDay },
@@ -3052,6 +3058,7 @@ export default function EventEditorModal({
             createsInSteps(
               calendars.find((c) => c.id === calId),
               tailSeries.recurrence,
+              moved?.changed,
             ),
             () =>
               splitSeries({
@@ -3059,6 +3066,7 @@ export default function EventEditorModal({
                 // link of a meeting made here.
                 opened: openedWithLink(original, linkedRef.current.series),
                 head_rule: headRule,
+                kept: moved?.whole?.kept,
                 cut_at: occurrence,
                 // The guests of the old part hear that it ends early as its way
                 // tells them, or they keep the old occurrences AND get the new
@@ -3089,6 +3097,7 @@ export default function EventEditorModal({
                   send_invitations: sendInvitations,
                   invites_by_file: invitesByFile,
                   ...organizerOf(original),
+                  ...changedOccurrencesOf(moved?.changed ?? []),
                 },
                 // The new part is a continuation of the same appointment.
                 private_reminders:
@@ -3462,7 +3471,7 @@ export default function EventEditorModal({
                 changed: moved?.changed,
                 before: openedWithLink(original, linkedRef.current.series),
                 mayWait,
-                asKept: moved?.whole?.as_kept,
+                kept: moved?.whole?.kept,
               },
             ),
         );

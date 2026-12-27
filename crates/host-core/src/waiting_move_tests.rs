@@ -866,6 +866,7 @@ async fn an_original_goes_with_the_one_below_it_that_is_on_its_way() {
             list: "L1",
             item: &pack,
             apart: &[],
+            yours: &[],
             unread: false,
         }),
         ..Along::default()

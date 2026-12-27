@@ -79,6 +79,10 @@ const { invokeMock, groupOfAnchor, copyOnFile, updateFails, savedId, lossUnlessC
     if (command === 'get_series_rows') {
       return Promise.resolve({ rows: rowsOnFile.current, reach: { kind: 'complete' } });
     }
+    if (command === 'get_whole_series') {
+      const { event } = payload as { event: unknown };
+      return Promise.resolve({ series: event, rows: rowsOnFile.current });
+    }
     if (command === 'split_series') {
       const done = splitDone(payload, 'ev-b-tail');
       return Promise.resolve(splitAnswer.current ? splitAnswer.current(done) : done);
@@ -475,7 +479,7 @@ describe('EventGroupCarryDialog → where a copy with rows of its own is cut (14
     expect(split().tail.start).toBe('2026-08-31T09:00:00.000Z');
     expect(split().head_rule).toContain('UNTIL=20260831T075959Z');
     // Read once, before the anchor: one read serves both.
-    expect(calls('get_series_rows')).toHaveLength(1);
+    expect(calls('get_whole_series')).toHaveLength(1);
   });
 });
 
@@ -621,6 +625,7 @@ describe('EventGroupCarryDialog → "this and all following" through the core (3
       kinds: { [key]: 'split' },
       verdicts: { [key]: { outcome: 'refused', reason: 'a_series' } },
       rules: {},
+      lost: {},
     });
     // Named once, before the carry (K4)...
     expect(
@@ -642,6 +647,7 @@ describe('EventGroupCarryDialog → "this and all following" through the core (3
       kinds: { [key]: 'single' },
       verdicts: { [key]: { outcome: 'changed', tzid: BERLIN, end_tzid: LONDON } },
       rules: {},
+      lost: {},
     });
     fireEvent.click(await carryButton());
     await waitFor(() => expect(calls('group_events')).toHaveLength(1));
@@ -667,6 +673,7 @@ describe('EventGroupCarryDialog → "this and all following" through the core (3
       kinds: { [key]: 'single' },
       verdicts: { [key]: { outcome: 'refused', reason: 'not_a_series' } },
       rules: {},
+      lost: {},
     });
     // Named once, before the carry (K4).
     expect(
@@ -748,6 +755,7 @@ describe('EventGroupCarryDialog → "this and all following" through the core (3
       kinds: { [key]: 'no_occurrence' },
       verdicts: {},
       rules: {},
+      lost: {},
     });
     expect(
       await screen.findByText(

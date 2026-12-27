@@ -307,7 +307,7 @@ async fn an_event_saved_after_its_deletion_keeps_its_meeting() {
             before: Some(row),
             changed_occurrences: Vec::new(),
             may_wait,
-            as_kept: false,
+            kept: None,
         };
         office.answers(Provider {
             gone: true,

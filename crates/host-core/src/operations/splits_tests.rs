@@ -4,6 +4,7 @@
 use cal_core::{BusyDetail, BusyReach, ErrorClass};
 use chrono::TimeZone;
 
+use super::links::before;
 use super::new_events::new;
 use super::occurrences::{midnight, of_days, standup, FAR, SEVENTEENTH, TENTH};
 use super::*;
@@ -12,6 +13,7 @@ use crate::event_save::{
 };
 use crate::meetings::{MeetingsRepo, Origin};
 use crate::operations::SeriesSince;
+use crate::overrides::OverridesRepo;
 use crate::write_fixture::learns_caldav;
 
 /// "Standup" goes on as "Planning" from the 17th on.
@@ -32,6 +34,7 @@ fn planning(f: &Fixture) -> SeriesSplit {
             asked: Default::default(),
         },
         private_reminders: None,
+        kept: None,
     }
 }
 
@@ -290,7 +293,7 @@ async fn a_series_that_waits_to_be_cut_keeps_its_times() {
         before: Some(opened),
         changed_occurrences: Vec::new(),
         may_wait: false,
-        as_kept: false,
+        kept: None,
     };
     let at_once = update_event(&f.host(), at_once).await.unwrap_err();
     assert_eq!(at_once.refusal(), waits);
@@ -312,7 +315,7 @@ async fn a_series_that_waits_to_be_cut_keeps_its_times() {
         before: None,
         changed_occurrences: Vec::new(),
         may_wait: true,
-        as_kept: false,
+        kept: None,
     };
     let shorter = update_event(&f.host(), shorter).await.unwrap_err();
     assert_eq!(shorter.refusal(), waits);
@@ -328,7 +331,7 @@ async fn a_series_that_waits_to_be_cut_keeps_its_times() {
         before: Some(opened),
         changed_occurrences: Vec::new(),
         may_wait: true,
-        as_kept: false,
+        kept: None,
     };
     let moved = update_event(&f.host(), moved).await.unwrap_err();
     assert_eq!(moved.refusal(), waits);
@@ -635,7 +638,7 @@ impl Fixture {
             before: Some(event),
             changed_occurrences: Vec::new(),
             may_wait: true,
-            as_kept: false,
+            kept: None,
         };
         update_event(&self.host(), on).await
     }
@@ -926,6 +929,37 @@ async fn what_comes_back_with_your_change_may_be_news() {
         let new = f.diary.row("Planning-there").unwrap().recurrence.unwrap();
         assert_eq!(new.exceptions, [at("24T08:00")]);
     }
+}
+
+/// A date deleted behind the end you gave the series before is in neither part: it is no
+/// question, though the new part takes place at another time.
+#[tokio::test]
+async fn a_date_deleted_behind_your_end_is_no_news() {
+    let f = standup(false);
+    f.operations.pause(ACC, true).unwrap();
+    let yours = |row: &mut Event| {
+        row.recurrence.as_mut().unwrap().rrule = "FREQ=WEEKLY;UNTIL=20260906T235959Z".into();
+        row.truncate_tail_overrides = true;
+    };
+    f.saves("Standup", yours).await.unwrap();
+    let mut split = planning(&f);
+    split.tail.event.start += chrono::Duration::hours(2);
+    split.tail.event.end += chrono::Duration::hours(2);
+    f.splits(split).await;
+    f.diary.elsewhere("Standup", |row| {
+        let deleted = "2026-09-14T08:00:00Z".parse().unwrap();
+        row.recurrence.as_mut().unwrap().exceptions.push(deleted);
+    });
+    f.operations.pause(ACC, false).unwrap();
+    for _ in 0..4 {
+        f.later().await;
+    }
+    assert!(
+        f.states().iter().all(|state| !state.is_open()),
+        "{:?}",
+        f.states()
+    );
+    assert!(f.diary.row("Planning-there").is_some());
 }
 
 /// Aperio asks whether one of its dates is to be deleted: whether the new part has it is for
@@ -1665,7 +1699,7 @@ async fn guests_told_past_the_journal_are_asked_about() {
                 before: Some(opened),
                 changed_occurrences: Vec::new(),
                 may_wait: false,
-                as_kept: false,
+                kept: None,
             };
             update_event(&f.host(), save).await.unwrap();
         }
@@ -1875,4 +1909,434 @@ async fn a_split_tried_again_asks_where_the_series_is_gone() {
     assert_eq!(asks.state, OperationState::Question);
     assert_eq!(asks.since, Some(SeriesSince::Gone));
     assert!(!f.stands("Planning"));
+}
+
+/// Made from what Aperio last read of the series, it is read again before the new part is
+/// created, though its provider answers by now. Where that cannot wait it is refused.
+#[tokio::test]
+async fn a_split_of_a_series_read_before_reads_it_again() {
+    let f = standup(false);
+    learns_caldav(f.store.registry.plugins());
+    let split = |may_wait| {
+        let mut split = planning(&f);
+        (split.kept, split.tail.may_wait) = (f.as_told(None), may_wait);
+        split
+    };
+    let row = f.diary.row("Standup").unwrap();
+    let mut apart = occurrence_at(&row, at("31T08:00")).unwrap();
+    apart.id = cal_core::override_id("Standup", at("31T08:00"));
+    apart.title = "Retro".into();
+    f.puts(&apart.id.clone(), apart);
+
+    let refused = split_series(&f.host(), split(false)).await;
+    let refused = refused.unwrap_err();
+    assert_eq!(refused.class(), ErrorClass::Unreached);
+    assert!(!f.stands("Planning"));
+    split_series(&f.host(), split(true)).await.unwrap();
+    for _ in 0..3 {
+        f.later().await;
+    }
+    assert!(f.stands("Planning") && f.stands("Retro") && f.is_cut_there());
+}
+
+/// What Aperio reads of the series while you are still asked about it is news to you: a
+/// date changed elsewhere goes along, though Aperio knows it by the time you split.
+#[tokio::test]
+async fn a_date_read_while_you_were_asked_goes_along() {
+    for told in [false, true] {
+        let f = standup(false);
+        learns_caldav(f.store.registry.plugins());
+        let row = f.diary.row("Standup").unwrap();
+        let apart = |slot, title: &str| Event {
+            id: cal_core::override_id("Standup", at(slot)),
+            title: title.into(),
+            ..occurrence_at(&row, at(slot)).unwrap()
+        };
+        let (known, news) = (apart("24T08:00", "Demo"), apart("31T08:00", "Retro"));
+        for row in [&known, &news] {
+            f.puts(&row.id, row.clone());
+        }
+        f.reads_all();
+        let mut split = planning(&f);
+        split.tail.may_wait = true;
+        // Told of both, you let both go.
+        split.kept = f.as_told([known].into_iter().chain(told.then_some(news)));
+        split_series(&f.host(), split).await.unwrap();
+        for _ in 0..3 {
+            f.later().await;
+        }
+        assert!(f.stands("Planning") && f.is_cut_there(), "{told}");
+        assert_eq!(f.stands("Retro"), !told);
+        assert!(!f.stands("Demo"));
+    }
+}
+
+/// Your own change of a date, which waits as well, is in the new part, and nobody takes it
+/// for one that was undone at the provider.
+#[tokio::test]
+async fn your_own_change_of_a_date_goes_along() {
+    let f = standup(false);
+    learns_caldav(f.store.registry.plugins());
+    f.offline();
+    f.calls("31T08:00", "Retro").await;
+    let whole = f.is_kept(CAL).await;
+    assert_eq!(whole.rows.len(), 1);
+    let mut split = planning(&f);
+    split.tail.may_wait = true;
+    split.tail.event.changed_occurrences = whole.rows;
+    split.kept = whole.kept;
+    split_series(&f.host(), split).await.unwrap();
+    for _ in 0..4 {
+        f.later().await;
+    }
+    assert!(f.stands("Planning") && f.is_cut_there(), "{:?}", f.listed());
+    assert!(f.stands("Retro"));
+}
+
+/// Where that cannot go along you are asked about it once, not each time you say yes.
+#[tokio::test]
+async fn a_date_of_yours_that_is_called_off_is_asked_about_once() {
+    for is_later in [false, true] {
+        let f = standup(false);
+        learns_caldav(f.store.registry.plugins());
+        f.offline();
+        f.calls("31T08:00", "Retro").await;
+        let mut split = planning(&f);
+        let tail = &mut split.tail.event;
+        (tail.start, tail.end) = (at("17T09:00"), at("17T10:00"));
+        split.kept = f.is_kept(CAL).await.kept;
+        f.later().await;
+        let is_called_off = || {
+            let id = cal_core::override_id("Standup", at("31T08:00"));
+            f.diary.elsewhere(&id, |row| row.cancelled = true);
+            f.reads_all();
+        };
+        if !is_later {
+            is_called_off();
+        }
+        split_series(&f.host(), split).await.unwrap();
+        if is_later {
+            // The new part stands, and the old one is not cut yet.
+            f.answers(Answer::Goes);
+            f.offline();
+            f.later().await;
+            assert!(f.stands("Planning") && !f.is_cut_there());
+            is_called_off();
+        }
+        for _ in 0..4 {
+            f.later().await;
+        }
+        let asks = f.listed().into_iter().find(|it| it.since.is_some());
+        let asks = asks.unwrap_or_else(|| panic!("{is_later}: {:?}", f.listed()));
+        assert_eq!(asks.since, Some(SeriesSince::Dates(1)));
+        f.operations.decide(&asks.id, true).unwrap();
+        for _ in 0..4 {
+            f.later().await;
+        }
+        let what = format!("{is_later}: {:?}", f.listed());
+        assert!(f.stands("Planning") && f.is_cut_there(), "{what}");
+    }
+}
+
+/// A calendar may keep a date otherwise than you said it, as one that has a single reminder.
+/// That is no news either.
+#[tokio::test]
+async fn a_date_kept_otherwise_than_you_said_it_is_no_news() {
+    for (slot, is_first) in [("17T08:00", true), ("31T08:00", false)] {
+        let f = standup(false);
+        learns_caldav(f.store.registry.plugins());
+        f.offline();
+        let id = cal_core::override_id("Standup", at(slot));
+        let series = f.shown("Standup").unwrap();
+        let opened = Event {
+            id: id.clone(),
+            ..crate::reminders::occurrence_at(&series, at(slot)).unwrap()
+        };
+        let both = [before(60), before(10)].concat();
+        let saved = f.saves_over(opened, |row| row.reminders = both).await;
+        saved.unwrap();
+        let mut split = planning(&f);
+        let whole = f.is_kept(CAL).await;
+        if !is_first {
+            split.tail.event.changed_occurrences = whole.rows;
+        }
+        split.kept = whole.kept;
+        f.later().await;
+        f.diary.elsewhere(&id, |row| row.reminders.truncate(1));
+        f.reads_all();
+        split_series(&f.host(), split).await.unwrap();
+        for _ in 0..4 {
+            f.later().await;
+        }
+        let what = format!("{slot}: {:?}", f.listed());
+        assert!(f.stands("Planning") && f.is_cut_there(), "{what}");
+        let rows = f.diary.rows.lock().unwrap().clone();
+        let new = rows.iter().filter(|row| row.id.starts_with("Planning"));
+        assert_eq!(new.count(), if is_first { 1 } else { 2 }, "{what}");
+    }
+}
+
+/// Some calendars name a changed date among those that are left out of its series. That you
+/// deleted one is your own word there, too.
+#[tokio::test]
+async fn a_changed_date_you_delete_is_no_question() {
+    let f = standup(false);
+    learns_caldav(f.store.registry.plugins());
+    let id = cal_core::override_id("Standup", at("24T08:00"));
+    f.becomes(|row| row.recurrence = weekly(&["24T08:00"]));
+    let series = f.diary.row("Standup").unwrap();
+    f.is_read_as(Event {
+        id: id.clone(),
+        title: "Retro".into(),
+        recurrence: None,
+        start: at("24T08:00"),
+        end: at("24T09:00"),
+        ..series
+    });
+    f.offline();
+    f.deletes(&id).await.unwrap();
+    let deleted = f.shown(&id).unwrap();
+    assert_eq!(deleted.pending, Some(PendingMark::Deleting));
+    let mut split = planning(&f);
+    let tail = &mut split.tail.event;
+    (tail.start, tail.end) = (at("17T09:00"), at("17T10:00"));
+    split.kept = f.is_kept(CAL).await.kept;
+    split_series(&f.host(), split).await.unwrap();
+    for _ in 0..4 {
+        f.later().await;
+    }
+    let what = format!("{:?}", f.listed());
+    assert!(f.stands("Planning") && f.is_cut_there(), "{what}");
+}
+
+/// A date that somebody deleted and gave back takes place, whatever you changed before.
+#[tokio::test]
+async fn a_date_that_is_given_back_takes_place() {
+    let f = standup(false);
+    learns_caldav(f.store.registry.plugins());
+    f.offline();
+    let renamed = f.saves("Standup", |row| row.title = "Daily".into()).await;
+    renamed.unwrap();
+    let mut split = planning(&f);
+    split.kept = f.is_kept(CAL).await.kept;
+    split_series(&f.host(), split).await.unwrap();
+    let is_deleted = |is: bool| {
+        f.diary.elsewhere("Standup", |row| {
+            let repeat = row.recurrence.as_mut().unwrap();
+            repeat.exceptions.retain(|slot| *slot != at("24T08:00"));
+            repeat.exceptions.extend(is.then(|| at("24T08:00")));
+        });
+    };
+    is_deleted(true);
+    // The other name arrives, and then it is offline again.
+    f.answers(Answer::Goes);
+    f.offline();
+    f.offline();
+    f.later().await;
+    f.later().await;
+    assert!(!f.stands("Planning"));
+    is_deleted(false);
+    for _ in 0..4 {
+        f.later().await;
+    }
+    assert!(f.stands("Planning") && f.is_cut_there(), "{:?}", f.listed());
+    let new = f.diary.row("Planning-there").unwrap();
+    assert_eq!(new.recurrence, weekly(&[]));
+}
+
+/// You edit a date you changed before once more, with those after it. The older change is no
+/// news of somebody else's, whether it arrived while you were asked or not at all.
+#[tokio::test]
+async fn an_earlier_change_of_the_first_date_does_not_come_back() {
+    for arrives in [true, false] {
+        let f = standup(false);
+        learns_caldav(f.store.registry.plugins());
+        f.offline();
+        f.calls("17T08:00", "Special").await;
+        let mut split = planning(&f);
+        split.kept = f.is_kept(CAL).await.kept;
+        if arrives {
+            f.later().await;
+            assert!(f.stands("Special"));
+        }
+        split_series(&f.host(), split).await.unwrap();
+        for _ in 0..4 {
+            f.later().await;
+        }
+        assert!(f.stands("Planning") && f.is_cut_there(), "{:?}", f.listed());
+        let rows = f.diary.rows.lock().unwrap().clone();
+        let new = rows.iter().filter(|row| row.id.starts_with("Planning"));
+        let titles: Vec<_> = new.map(|row| row.title.as_str()).collect();
+        assert_eq!(titles, ["Planning"], "{arrives}");
+    }
+}
+
+/// Your own change that arrives only after you split the series is no news of somebody
+/// else's either: you were told already what does not go along to another time.
+#[tokio::test]
+async fn your_own_change_of_a_date_that_arrives_later_is_no_question() {
+    for (deletes, is_kept) in [(false, true), (true, true), (false, false), (true, false)] {
+        let f = standup(false);
+        learns_caldav(f.store.registry.plugins());
+        f.offline();
+        match deletes {
+            true => drop(f.skips("31T08:00").await),
+            false => f.calls("31T08:00", "Retro").await,
+        }
+        let mut split = planning(&f);
+        let tail = &mut split.tail.event;
+        (tail.start, tail.end) = (at("17T09:00"), at("17T10:00"));
+        match is_kept {
+            true => split.kept = f.is_kept(CAL).await.kept,
+            false => f.offline(),
+        }
+        split_series(&f.host(), split).await.unwrap();
+        assert!(f.is_waiting());
+        for _ in 0..4 {
+            f.later().await;
+        }
+        let what = format!("{deletes} {is_kept}: {:?}", f.listed());
+        assert!(f.stands("Planning") && f.is_cut_there(), "{what}");
+    }
+}
+
+/// That a date you had changed was called off is never taken for your own word: it does not
+/// take place in the new part either.
+#[tokio::test]
+async fn a_date_of_yours_that_is_called_off_does_not_come_back() {
+    let f = standup(false);
+    learns_caldav(f.store.registry.plugins());
+    f.offline();
+    f.calls("31T08:00", "Retro").await;
+    let whole = f.is_kept(CAL).await;
+    let mut split = planning(&f);
+    split.tail.event.changed_occurrences = whole.rows;
+    split.kept = whole.kept;
+    f.later().await;
+    let id = cal_core::override_id("Standup", at("31T08:00"));
+    f.diary.elsewhere(&id, |row| row.cancelled = true);
+    f.reads_all();
+    split_series(&f.host(), split).await.unwrap();
+    for _ in 0..4 {
+        f.later().await;
+    }
+    assert!(f.stands("Planning") && f.is_cut_there(), "{:?}", f.listed());
+    let rows = f.diary.rows.lock().unwrap().clone();
+    let new = rows.iter().filter(|row| row.id.starts_with("Planning"));
+    let new: Vec<_> = new.collect();
+    assert_eq!(new.len(), 1, "{new:?}");
+    assert_eq!(new[0].recurrence, weekly(&["31T08:00"]));
+}
+
+/// Nor is it for the series you renamed: you are asked.
+#[tokio::test]
+async fn a_series_of_yours_that_is_called_off_is_asked_about() {
+    let f = standup(false);
+    learns_caldav(f.store.registry.plugins());
+    f.offline();
+    f.saves("Standup", title("Daily")).await.unwrap();
+    let mut split = planning(&f);
+    split.kept = f.is_kept(CAL).await.kept;
+    split_series(&f.host(), split).await.unwrap();
+    f.diary.elsewhere("Standup", |row| {
+        row.title = "Daily".into();
+        row.cancelled = true;
+    });
+    for _ in 0..3 {
+        f.later().await;
+    }
+    assert!(!f.stands("Planning"));
+    let since: Vec<_> = f.listed().into_iter().filter_map(|it| it.since).collect();
+    assert_eq!(since, [SeriesSince::Cancelled], "{:?}", f.listed());
+}
+
+/// What you had changed before and set back with the split stays as you set it, whatever else
+/// became of the series: here its provider keeps a date you deleted in another way.
+#[tokio::test]
+async fn what_you_set_back_with_the_split_stays_so() {
+    let f = standup(false);
+    learns_caldav(f.store.registry.plugins());
+    f.offline();
+    f.skips("31T08:00").await;
+    f.offline();
+    let room = |row: &mut Event| row.location = Some("Room 2".into());
+    f.saves("Standup", room).await.unwrap();
+    let mut split = planning(&f);
+    split.tail.event.recurrence = weekly(&["31T08:00"]);
+    split.kept = f.is_kept(CAL).await.kept;
+    f.later().await;
+    f.later().await;
+    let mut called_off = f.diary.row("Standup").unwrap();
+    assert_eq!(called_off.location.as_deref(), Some("Room 2"));
+    f.diary
+        .elsewhere("Standup", |row| row.recurrence = weekly(&[]));
+    let slot = at("31T08:00");
+    (called_off.start, called_off.end) = (slot, at("31T09:00"));
+    called_off.id = cal_core::override_id("Standup", slot);
+    (called_off.recurrence, called_off.cancelled) = (None, true);
+    f.diary.rows.lock().unwrap().push(called_off);
+    f.reads_all();
+    split_series(&f.host(), split).await.unwrap();
+    for _ in 0..4 {
+        f.later().await;
+    }
+    assert!(f.stands("Planning") && f.is_cut_there(), "{:?}", f.listed());
+    let rows = f.diary.rows.lock().unwrap().clone();
+    let made = rows.iter().find(|row| row.title == "Planning").unwrap();
+    assert_eq!(made.location, None);
+    assert_eq!(made.recurrence, weekly(&["31T08:00"]));
+}
+
+/// A date that was deleted when you were asked, and is not any more, is in the new part.
+#[tokio::test]
+async fn a_date_given_back_while_you_were_asked_is_there() {
+    let f = standup(false);
+    let is_read_without = |slots: &[&str]| {
+        let mut row = f.diary.row("Standup").unwrap();
+        let repeat = row.recurrence.as_mut().unwrap();
+        repeat.exceptions = slots.iter().map(|slot| at(slot)).collect();
+        f.is_read_as(row);
+    };
+    is_read_without(&["24T08:00"]);
+    let mut split = planning(&f);
+    split.kept = f.as_told(None);
+    split.tail.event.recurrence = weekly(&["24T08:00"]);
+    is_read_without(&[]);
+    split_series(&f.host(), split).await.unwrap();
+    for _ in 0..3 {
+        f.later().await;
+    }
+    assert!(f.stands("Planning") && f.is_cut_there(), "{:?}", f.listed());
+    let rows = f.diary.rows.lock().unwrap().clone();
+    let made = rows.iter().find(|row| row.title == "Planning").unwrap();
+    assert!(made.recurrence.as_ref().unwrap().exceptions.is_empty());
+}
+
+/// The colour a single date has on this device is its colour in the new part as well.
+#[tokio::test]
+async fn the_dates_after_the_cut_keep_their_colour() {
+    for waits in [true, false] {
+        let f = standup(false);
+        let shared = f.store.db.shared();
+        let blue = f.store.local.create_color_label("Blue", "#0000ff").unwrap();
+        let colours = OverridesRepo::new(&shared);
+        for slot in ["10T08:00", "24T08:00"] {
+            let date = cal_core::override_id("Standup", at(slot));
+            colours
+                .set_event_color_label(&date, blue.id.as_str())
+                .unwrap();
+        }
+        let (_, tail) = match waits {
+            true => f.splits_later().await,
+            false => {
+                f.answers(Answer::Goes);
+                f.answers(Answer::Goes);
+                f.splits(planning(&f)).await
+            }
+        };
+        let rows = colours.list_event_color_overrides().unwrap();
+        let mut of_tail: Vec<_> = rows.iter().map(|row| row.event_id.clone()).collect();
+        of_tail.retain(|id| id.starts_with(&tail.id));
+        assert_eq!(of_tail, [cal_core::override_id(&tail.id, at("24T08:00"))]);
+    }
 }

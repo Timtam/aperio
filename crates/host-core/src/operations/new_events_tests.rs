@@ -132,7 +132,7 @@ impl Fixture {
     }
 
     /// What a surface reads by.
-    fn read_host<'a>(&'a self, coord: &'a Arc<RefreshCoordinator>) -> ReadHost<'a> {
+    pub(super) fn read_host<'a>(&'a self, coord: &'a Arc<RefreshCoordinator>) -> ReadHost<'a> {
         ReadHost {
             local: &self.store.local,
             registry: &self.store.registry,
@@ -686,7 +686,7 @@ async fn a_new_series_is_moved_with_its_changed_occurrences() {
         before: Some(shown),
         changed_occurrences: whole.rows,
         may_wait: true,
-        as_kept: false,
+        kept: None,
     };
     f.offline();
     let moved = update_event(&f.host(), save).await.unwrap();
@@ -725,7 +725,7 @@ async fn a_new_series_moves_nowhere_without_its_changed_occurrences() {
             before: Some(shown.clone()),
             changed_occurrences: Vec::new(),
             may_wait: true,
-            as_kept: false,
+            kept: None,
         };
         let saved = update_event(&f.host(), save).await;
         if !moves {

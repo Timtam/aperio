@@ -38,6 +38,7 @@ fn split(opened: &Event, head_rule: &str, tail: NewEvent) -> SeriesSplit {
             asked: Asked::default(),
         },
         private_reminders: None,
+        kept: None,
     }
 }
 

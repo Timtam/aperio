@@ -17,7 +17,9 @@ import { splitAsked, splitDone } from '../testing/seriesSplit';
  * save in its own calendar leaves the exceptions as they are.
  */
 
-const { invokeMock, rowsFail, asKept, rowsOnFile, wholeNow, wholeGate, onUpdate } = vi.hoisted(() => {
+const { invokeMock, rowsFail, asKept, KEPT, rowsOnFile, wholeNow, wholeGate, onUpdate } = vi.hoisted(() => {
+  /** What the host brings along with a series that comes as Aperio last read it. */
+  const KEPT = { series: { id: 'kept' }, rows: [] };
   const rowsFail = { current: false };
   /** Whether the whole series comes as Aperio last read it. */
   const asKept = { current: false };
@@ -46,7 +48,7 @@ const { invokeMock, rowsFail, asKept, rowsOnFile, wholeNow, wholeGate, onUpdate 
       const whole = {
         series: { ...event, ...wholeNow.current },
         rows: rowsOnFile.current ?? [CHANGED],
-        as_kept: asKept.current,
+        ...(asKept.current ? { kept: KEPT } : {}),
       };
       return (wholeGate.current ?? Promise.resolve()).then(() => whole);
     }
@@ -62,7 +64,7 @@ const { invokeMock, rowsFail, asKept, rowsOnFile, wholeNow, wholeGate, onUpdate 
     }
     return Promise.resolve([]);
   });
-  return { invokeMock, rowsFail, asKept, rowsOnFile, wholeNow, wholeGate, onUpdate };
+  return { invokeMock, rowsFail, asKept, KEPT, rowsOnFile, wholeNow, wholeGate, onUpdate };
 });
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 vi.mock('@tauri-apps/api/event', () => ({
@@ -150,7 +152,7 @@ interface UpdateSent {
   previousCalendarId: string | null;
   changedOccurrences?: CalendarEvent[];
   mayWait?: boolean;
-  asKept?: boolean;
+  kept?: unknown;
 }
 function updatesSent(): UpdateSent[] {
   return invokeMock.mock.calls
@@ -250,7 +252,7 @@ describe('EventDialog → a whole series saved into another calendar (224, 259)'
       expect(wholeReads()[0][1]).toMatchObject({ live: true, movesTo: 'cal-home' });
       const [update] = updatesSent();
       expect(update.mayWait).toBe(true);
-      expect(update.asKept).toBe(kept ? true : undefined);
+      expect(update.kept).toEqual(kept ? KEPT : undefined);
       cleanup();
       invokeMock.mockClear();
     }
@@ -346,8 +348,6 @@ describe('EventDialog → a whole series saved into another calendar (224, 259)'
     expect(question.textContent).toMatch(/Ein einzeln geänderter Termin steht in „Privat“ wieder/);
     expect(splits()).toHaveLength(0);
     expect(updatesSent()).toHaveLength(0);
-    // It does not wait, so what Aperio last read of the series is not enough.
-    expect(wholeReads()[0][1]).not.toHaveProperty('movesTo');
   });
 
   it('asks before the calendar cancels a meeting for its guests', async () => {

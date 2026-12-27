@@ -32,6 +32,7 @@ type CarryModule = {
       kinds: Record<string, string>;
       verdicts: Record<string, unknown>;
       rules: Record<string, string>;
+      lost: Record<string, number>;
     } | null,
   ) => { nothingToCarry: boolean; targets: Target[] } | null;
   carryQuestion: (input: {
@@ -425,6 +426,7 @@ describe('the carry question as one native alert', () => {
       kinds: { [key(cut)]: first, [key(none)]: 'no_occurrence', [key(stuck)]: 'rule_cannot_move' },
       verdicts: { [key(cut)]: { outcome: 'unchanged' } },
       rules: { [key(stuck)]: 'ordinal_weekday' },
+      lost: {},
     });
     const offer = carryOfferOf(plan, 'future', false, null, null, { all_day: false }, null, future('split'));
     expect(offer?.targets).toEqual([cut]);
@@ -494,6 +496,7 @@ describe('the carry question as one native alert', () => {
         [key(single)]: { outcome: 'refused', reason: 'not_a_series' },
       },
       rules: {},
+      lost: {},
     };
     const after = { all_day: false, zone: AUCKLAND };
     const offer = carryOfferOf(plan, 'future', true, null, null, after, null, future);

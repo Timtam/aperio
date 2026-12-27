@@ -80,6 +80,9 @@ const { invokeMock, stored } = vi.hoisted(() => {
     if (command === 'get_series_rows') {
       return Promise.resolve({ rows: [], reach: { kind: 'complete' } });
     }
+    if (command === 'get_whole_series') {
+      return Promise.resolve({ series: stored.event, rows: [] });
+    }
     if (command === 'calendar_current_user_email' || command === 'get_user_pref') {
       return Promise.resolve(null);
     }

@@ -210,7 +210,7 @@ async fn save(store: &Store, event: Event, previous: Option<&str>) -> cal_core::
         before: None,
         changed_occurrences: Vec::new(),
         may_wait: false,
-        as_kept: false,
+        kept: None,
     };
     update_event(&host(store), save).await
 }
@@ -322,7 +322,7 @@ async fn a_save_is_compared_with_the_copy_the_editor_opened() {
             before,
             changed_occurrences: Vec::new(),
             may_wait: false,
-            as_kept: false,
+            kept: None,
         };
         let saved = update_event(&host(&store), save).await;
         if known {
@@ -353,7 +353,7 @@ async fn a_local_save_keeps_what_another_device_changed() {
         before: Some(opened.clone()),
         changed_occurrences: Vec::new(),
         may_wait: false,
-        as_kept: false,
+        kept: None,
     };
     for to in [&home, &work] {
         let opened = local_event(&store, &home).await;
@@ -403,7 +403,7 @@ async fn a_local_save_over_an_unchanged_event_stands_as_it_is() {
         before: Some(opened),
         changed_occurrences: Vec::new(),
         may_wait: false,
-        as_kept: false,
+        kept: None,
     };
     let saved = update_event(&host(&store), save).await.unwrap();
     assert_eq!(saved.title, edit.title);
@@ -1083,7 +1083,7 @@ async fn a_move_brings_the_changed_occurrences_where_they_are_taken() {
             ..event("ev-1::rid::2026-08-10T08:00:00Z", "cal-a")
         }],
         may_wait: false,
-        as_kept: false,
+        kept: None,
     };
     let refused = update_event(&host(&store), moved("cal-g", false)).await;
     assert!(
