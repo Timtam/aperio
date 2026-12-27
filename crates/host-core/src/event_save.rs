@@ -19,9 +19,7 @@ use std::sync::Arc;
 use adapter_local::LocalAdapter;
 use cal_core::event_change::{answer, can_wait, is_another_to_answer, past_the_others, EventPart};
 use cal_core::event_diff::{is_as_seen, laid_over_in_store};
-use cal_core::operation::{
-    is_leaving, is_own_name, unique_part, Asked, Next, PendingMark, SavedBy, Subject,
-};
+use cal_core::operation::{is_leaving, is_own_name, Asked, Next, PendingMark, SavedBy, Subject};
 use cal_core::{
     AttendeeStatus, CalendarFeature, ColorLabelId, Error, Event, EventRecurrence, ItemRef, Landed,
     NewEvent, OriginalDeletion, OriginalLeft, Reminder,
@@ -44,8 +42,8 @@ use crate::invitation_mail::provider_may_cancel;
 use crate::meetings::{bound_to, MeetingsRepo};
 use crate::moves::original_left;
 use crate::operations::{
-    is_device_account, still_in, still_to_come, Along, Cut, ItemBegun, ItemSent, Meant, Operations,
-    Replaces, Shown, Turn,
+    is_device_account, key_of_new, still_in, still_to_come, Along, Cut, ItemBegun, ItemSent, Meant,
+    Operations, Replaces, Shown, Turn,
 };
 use crate::registry::{calendar_not_routable, AdapterRegistry, LOCAL_ID};
 use crate::reminders::{apply_default_reminder_policy, same_slot};
@@ -754,7 +752,7 @@ async fn create_new(
         ItemBegun::Goes { sent, .. } => sent,
     };
     // It is looked for by this where the answer got lost.
-    new.key = unique_part(&id).map(str::to_owned);
+    new.key = key_of_new(&id);
     match ext.create_event(calendar, new).await {
         Ok(mut created) => {
             let _ = host.cache.invalidate_after_create(account, calendar);

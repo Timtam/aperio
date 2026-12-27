@@ -30,13 +30,13 @@ use reqwest::{
     Client, Method, StatusCode,
 };
 use url::Url;
-use uuid::Uuid;
 
 use crate::auth::auth_header;
 use crate::config::Credentials;
+use crate::created::{created_under, minted_uid, put_new, Holds};
 use crate::error::{CaldavError, CaldavResult};
 use crate::events::urlencoding;
-use crate::http::SendRetrying;
+use crate::http::{expect_write, SendRetrying};
 // A contact id has the same `{href}|{uid}` shape as an event id.
 use crate::mapping::decode_event_id as decode_id;
 use crate::vcard::{
@@ -169,7 +169,7 @@ pub async fn create_contact(
     new: NewContact,
     credentials: &Credentials,
 ) -> CaldavResult<Contact> {
-    let uid = format!("{}@aperio", Uuid::new_v4());
+    let uid = minted_uid(new.key.as_deref());
     let resource = resource_url(addressbook_url, &uid)?;
     let body = build_vcard(&uid, &new);
     let mut headers = auth_header(credentials)?;
@@ -181,27 +181,14 @@ pub async fn create_contact(
     // resource already lives at this UID the server answers 412
     // and we don't accidentally overwrite somebody else's row.
     headers.insert(IF_NONE_MATCH, HeaderValue::from_static("*"));
-    let answer = client
-        .put(resource.clone())
-        .headers(headers)
-        .body(body)
-        .send_write()
-        .await?;
-    // A replay answered 412 under `If-None-Match: *`: the resource exists,
-    // made by the first attempt. Its ETag is unknown until the next read.
-    let etag = if answer.replayed && answer.response.status() == StatusCode::PRECONDITION_FAILED {
-        None
-    } else {
-        expect_write(&answer.settled(resource.as_str()).await?)?
-    };
+    let etag = put_new(client, &resource, Holds::Card, headers, body, credentials).await?;
     let now = chrono::Utc::now();
     // Mint the composite id so subsequent updates / deletes find
     // the same resource path the server stored under. We use the
     // relative resource path as the href half — that's what
     // `resource_url_for_contact` re-joins against the address
     // book URL.
-    let href = resource.path().to_string();
-    let id = format!("{href}|{uid}");
+    let id = encode_contact_id(&resource, &uid);
     // `has_photo` mirrors what the build emitter actually wrote:
     // if NewContact carried a non-empty photo, the vCard has a
     // PHOTO line and a subsequent listing pass would flip the
@@ -296,6 +283,23 @@ pub async fn update_contact(
         updated_at: chrono::Utc::now(),
         ..contact
     })
+}
+
+fn encode_contact_id(resource: &Url, uid: &str) -> String {
+    format!("{}|{uid}", resource.path())
+}
+
+/// Under which id the contact stands that [`create_contact`] made under `key`, the one it
+/// returns.
+pub async fn created_contact_id(
+    client: &Client,
+    addressbook_url: &Url,
+    key: &str,
+    credentials: &Credentials,
+) -> CaldavResult<Option<String>> {
+    let resource = |uid: &str| resource_url(addressbook_url, uid);
+    let made = created_under(client, key, resource, Holds::Card, credentials).await?;
+    Ok(made.map(|(resource, uid)| encode_contact_id(&resource, &uid)))
 }
 
 /// GET a vCard resource and return its body as text, with its ETag.
@@ -538,24 +542,6 @@ fn resource_url_for_contact(list_url: &Url, contact_id: &str) -> CaldavResult<Ur
         return list_url.join(href).map_err(Into::into);
     }
     resource_url(list_url, uid)
-}
-
-fn expect_write(response: &reqwest::Response) -> CaldavResult<Option<String>> {
-    let status = response.status();
-    if let Some(busy) = crate::http::busy_answer(response) {
-        return Err(busy);
-    }
-    if !status.is_success() {
-        return Err(CaldavError::Http {
-            status: status.as_u16(),
-            message: status.canonical_reason().unwrap_or("").to_string(),
-        });
-    }
-    Ok(response
-        .headers()
-        .get(ETAG)
-        .and_then(|v| v.to_str().ok())
-        .map(|s| s.to_string()))
 }
 
 /// Peek at a vCard body's `UID:` line. Used to mint the composite
@@ -1037,6 +1023,53 @@ END:VCARD&#13;
             .await
             .unwrap_err();
             assert_eq!(crate::to_write_error(err).class(), class, "{status}");
+            put.assert_async().await;
+        }
+    }
+
+    /// A new contact goes into the card its key names. Where the answer gets lost, that is
+    /// asked for, and later on as well.
+    #[tokio::test]
+    async fn a_contact_is_found_by_its_key() {
+        const KEY: &str = "0f8fad5bd9cb469fa16570867728950e";
+        const UID: &str = "0f8fad5b-d9cb-469f-a165-70867728950e@aperio";
+        let path = format!("/addressbooks/alice/{}.vcf", UID.replace('@', "%40"));
+        for (status, body, stands) in [
+            (200, "BEGIN:VCARD\r\nEND:VCARD\r\n", Some(true)),
+            (200, "<html>Sign in</html>", None),
+            (404, "", Some(false)),
+            (403, "", None),
+        ] {
+            let mut server = mockito::Server::new_async().await;
+            let put = server
+                .mock("PUT", path.as_str())
+                .match_header("if-none-match", "*")
+                .with_status(500)
+                .create_async()
+                .await;
+            let _get = server
+                .mock("GET", path.as_str())
+                .match_header("accept", "text/vcard")
+                .with_status(status)
+                .with_body(body)
+                .create_async()
+                .await;
+            let url = Url::parse(&format!("{}/addressbooks/alice/", server.url())).unwrap();
+            let creds = creds(&server.url());
+            let id = format!("{path}|{UID}");
+            let found = created_contact_id(&client(), &url, KEY, &creds).await;
+            let expected = stands.map(|stands| stands.then(|| id.clone()));
+            assert_eq!(found.ok(), expected, "{status} {body}");
+            let there = contact_with_photo(&server);
+            let new = NewContact {
+                key: Some(KEY.into()),
+                ..NewContact::copy_of(&there, None)
+            };
+            let created = create_contact(&client(), &url, new, &creds).await;
+            assert_eq!(created.is_ok(), stands == Some(true), "{status} {body}");
+            if let Ok(created) = created {
+                assert_eq!((created.id, created.etag), (id, None));
+            }
             put.assert_async().await;
         }
     }

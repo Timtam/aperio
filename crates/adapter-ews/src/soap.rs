@@ -756,7 +756,7 @@ pub fn create_calendar_item(
     wrap(&body)
 }
 
-/// SOAP body for `FindItem`: the event of a calendar that was created under
+/// SOAP body for `FindItem`: the item of a folder that was created under
 /// `key` ([`cal_core::NewEvent::key`]). Read by
 /// [`crate::mapping::parse_found_item`].
 pub fn find_item_by_key(folder_id: &str, change_key: Option<&str>, key: &str) -> String {

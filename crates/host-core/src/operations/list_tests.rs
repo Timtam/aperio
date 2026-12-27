@@ -8,6 +8,7 @@ use super::*;
 use crate::account_gate::AccountGates;
 use crate::cache::{CacheRefresher, Forcing, RefreshCoordinator};
 use crate::gate_observer::ObservedTasks;
+use crate::operations::runner::Looked;
 
 impl Fixture {
     /// The one change in the list.
@@ -1083,7 +1084,7 @@ async fn the_list_follows_what_a_run_reads() {
         let adapters = f.operations.adapters(ACC);
         let op = f.journal().remove(0);
         let read = f.operations.look(&adapters, &op).await;
-        assert!(read.unwrap());
+        assert_eq!(read.unwrap(), Looked::Read(None));
         assert_eq!(f.told.list_changed(), told);
     }
 }

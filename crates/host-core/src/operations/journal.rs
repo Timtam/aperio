@@ -1307,6 +1307,12 @@ pub(crate) fn give_up_account(c: &Connection, account: &str) -> DbResult<()> {
     c.execute("DELETE FROM write_lanes WHERE account_id = ?1", [account])?;
     // What another account is still to create takes the place of nothing any more.
     c.execute(
+        "UPDATE write_operations SET origin_list = NULL, origin_item = NULL
+          WHERE account_id <> ?1
+            AND id IN (SELECT operation_id FROM replaced_items WHERE account_id = ?1 AND own = 1)",
+        [account],
+    )?;
+    c.execute(
         "DELETE FROM replaced_items WHERE account_id = ?1",
         [account],
     )?;

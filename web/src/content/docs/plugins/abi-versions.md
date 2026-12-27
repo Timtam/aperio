@@ -80,6 +80,15 @@ Answer `null` where a listing tells everything, `not_found` where the contact is
 gone, and an error where you could not look: the contact then stays where it is.
 Leave the slot empty if your listings leave nothing out.
 
+`create_task`'s `task` and `create_contact`'s `contact` gained a `key` too, which
+means what the key of an event means. The tasks vtable gained the slot
+`created_task_id` at its end and the contacts vtable `created_contact_id`. Both
+take `list_id` and `key` and answer with the id of what was made under that key,
+or `null` where there is none; answer with an error where you could not look.
+Leave the slot empty if your provider keeps no key: Aperio then looks for a task
+or a contact whose answer got lost among what your listing shows, by its
+contents, and asks the user where it cannot tell.
+
 The same `event` can also carry `resumes`: the id of the event an earlier try
 under the same key made and did not finish. It matters only to a plugin that
 writes an event in more than one request, such as a series whose deleted

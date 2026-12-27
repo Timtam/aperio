@@ -197,6 +197,7 @@ pub(crate) fn subtask_of(parent: Task, title: String) -> NewTask {
         sound: None,
         assignees: Vec::new(),
         keep_what_landed: false,
+        key: None,
     }
 }
 

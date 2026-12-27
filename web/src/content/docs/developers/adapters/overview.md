@@ -290,6 +290,12 @@ when caching:
 > since is not found. An adapter that cannot tell leaves the default
 > `Unsupported`. A create that keeps a file's UID or invitation has no key to
 > look by (`NewEvent::key_to_look_by`).
+>
+> New tasks and contacts have one as well (`NewTask::key`, `NewContact::key`),
+> and `created_task_id(list, key)` and `created_contact_id(list, key)` look by
+> it. CalDAV and Exchange answer them. Under the default `Unsupported` the host
+> looks for a lost task or contact among the rows of its list, by what they
+> hold, and asks the user where that does not settle it.
 
 > **A creation with a key can be finished later.** An adapter that writes a new
 > event in steps does not take it back for something that may pass (a busy

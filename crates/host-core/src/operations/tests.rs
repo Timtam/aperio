@@ -72,6 +72,10 @@ struct Board {
     /// It answers a creation with the id alone, and names a task by its address as well
     /// once it is read.
     addressed: AtomicBool,
+    /// It finds a task by the key it was created under.
+    keyed: AtomicBool,
+    /// The key each creation went out with, and the id of what it became.
+    keys: Mutex<Vec<(Option<String>, Option<String>)>>,
 }
 
 impl Default for Board {
@@ -87,6 +91,8 @@ impl Default for Board {
             moves_on: AtomicBool::default(),
             half: AtomicBool::default(),
             addressed: AtomicBool::default(),
+            keyed: AtomicBool::default(),
+            keys: Mutex::default(),
         }
     }
 }
@@ -172,9 +178,11 @@ impl TasksFeature for Board {
             .push(format!("create {}", new.title));
         let parent = new.parent_id.as_deref();
         assert!(!parent.is_some_and(is_own_name), "only Aperio knows it");
+        self.keys.lock().unwrap().push((new.key.clone(), None));
         self.write(|| {
             let mut rows = self.rows.lock().unwrap();
             let id = format!("new{}", rows.len());
+            self.keys.lock().unwrap().last_mut().unwrap().1 = Some(id.clone());
             let mut row = Task {
                 id: id.clone(),
                 etag: Some("1".into()),
@@ -192,6 +200,15 @@ impl TasksFeature for Board {
             });
             Ok(row)
         })
+    }
+    async fn created_task_id(&self, _: &str, key: &str) -> cal_core::Result<Option<String>> {
+        if !self.keyed.load(Ordering::SeqCst) {
+            return Err(Error::Unsupported("no key".into()));
+        }
+        self.asked.lock().unwrap().push("look".into());
+        let keys = self.keys.lock().unwrap();
+        let mut made = keys.iter().filter(|(of, _)| of.as_deref() == Some(key));
+        Ok(made.find_map(|(_, id)| id.clone()))
     }
     async fn update_task(&self, task: Task) -> cal_core::Result<Task> {
         let asked = format!("save {}", task.title);

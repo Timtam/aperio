@@ -73,11 +73,11 @@ use cal_core::{
     TaskPriority, TaskStatus,
 };
 
-use crate::api::EwsClient;
+use crate::api::{created_item, EwsClient};
 use crate::error::{EwsError, EwsResult};
 use crate::mapping::{
-    parse_ews_recurrence, parse_first_item_id, rrule_to_ews_recurrence, split_calendar_id,
-    EwsRecurrence, RecurrenceWalker,
+    created_under_property_xml, parse_ews_recurrence, parse_first_item_id, rrule_to_ews_recurrence,
+    split_calendar_id, EwsRecurrence, RecurrenceWalker,
 };
 use crate::soap::{delete_task_item, escape_xml};
 
@@ -141,6 +141,16 @@ pub async fn create_task(client: &EwsClient, list_id: &str, task: NewTask) -> Ew
         &item_ref.id,
         item_ref.change_key,
     ))
+}
+
+/// Under which id the task stands that [`create_task`] made under `key`.
+pub async fn created_task_id(
+    client: &EwsClient,
+    list_id: &str,
+    key: &str,
+) -> EwsResult<Option<String>> {
+    let found = created_item(client, list_id, key).await?;
+    Ok(found.map(|item| encode_task_id(&item.id, item.change_key.as_deref())))
 }
 
 /// Update an existing task. Every field is set or deleted explicitly
@@ -1005,6 +1015,8 @@ pub fn new_task_to_task_item_xml(task: &NewTask) -> String {
         out.push_str(&prop);
         out.push('\n');
     }
+    // Found by it where the answer to the create gets lost ([`created_task_id`]).
+    out.push_str(&created_under_property_xml(task.key.as_deref()));
 
     if let Some(start) = combine_date_time(task.scheduled_date, task.scheduled_time) {
         out.push_str(&format!(
@@ -1607,6 +1619,7 @@ mod tests {
             resurface_date: None,
             moved_from: Default::default(),
             series_id: None,
+            key: None,
         };
         // Write: the `<t:Recurrence>` element lands in the create body.
         let task_xml = new_task_to_task_item_xml(&new);
@@ -1698,6 +1711,7 @@ mod tests {
             resurface_date: Some(NaiveDate::from_ymd_opt(2026, 10, 1).unwrap()),
             moved_from: Default::default(),
             series_id: Some("series-shoes".into()),
+            key: None,
         };
         // Write: the extended property carries the blob; no native recurrence.
         let task_xml = new_task_to_task_item_xml(&new);
@@ -1907,6 +1921,7 @@ mod tests {
             resurface_date: None,
             moved_from: Default::default(),
             series_id: None,
+            key: None,
         }
     }
 
@@ -2009,6 +2024,24 @@ mod tests {
         );
         assert!(!set.contains("ReminderDueBy"), "{set}");
         assert!(del.contains("item:ReminderDueBy"), "{del}");
+    }
+
+    /// The key a task is created under stands with what any item has, as the schema wants it.
+    #[test]
+    fn a_new_task_carries_its_key() {
+        let task = NewTask {
+            key: Some("key-7".into()),
+            scheduled_date: NaiveDate::from_ymd_opt(2026, 12, 17),
+            description: Some("Milk".into()),
+            ..sample_new_task()
+        };
+        let xml = new_task_to_task_item_xml(&task);
+        let at = |what: &str| xml.find(what).unwrap_or_else(|| panic!("{what} in {xml}"));
+        let key = at("<t:Value>key-7</t:Value>");
+        assert!(at("AperioKey") < key && at("<t:Body") < key, "{xml}");
+        assert!(key < at("<t:StartDate>"), "{xml}");
+        let none = new_task_to_task_item_xml(&sample_new_task());
+        assert!(!none.contains("AperioKey"), "{none}");
     }
 
     #[test]

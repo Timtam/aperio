@@ -637,6 +637,7 @@ mod tests {
             resurface_date: None,
             moved_from: Default::default(),
             series_id: None,
+            key: None,
         }
     }
 

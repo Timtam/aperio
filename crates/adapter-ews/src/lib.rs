@@ -1189,6 +1189,12 @@ impl TasksFeature for EwsAdapter {
             .map_err(to_write_error)
     }
 
+    async fn created_task_id(&self, list_id: &str, key: &str) -> CoreResult<Option<String>> {
+        tasks::created_task_id(&self.client, list_id, key)
+            .await
+            .map_err(to_core_error)
+    }
+
     async fn update_task(&self, task: Task) -> CoreResult<Task> {
         tasks::update_task(&self.client, &task)
             .await
@@ -1352,6 +1358,12 @@ impl ContactsFeature for EwsAdapter {
         contacts::create_contact(&self.client, list_id, contact)
             .await
             .map_err(to_write_error)
+    }
+
+    async fn created_contact_id(&self, list_id: &str, key: &str) -> CoreResult<Option<String>> {
+        contacts::created_contact_id(&self.client, list_id, key)
+            .await
+            .map_err(to_core_error)
     }
 
     async fn update_contact(&self, contact: Contact) -> CoreResult<Contact> {

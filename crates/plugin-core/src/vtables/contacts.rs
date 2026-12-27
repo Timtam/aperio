@@ -59,6 +59,10 @@ pub struct ContactsVtable {
     pub get_contacts_delta: Option<VtableMethodFn>,
     /// `whole_contact(contact) -> Option<Contact>`. `None` ⇒ a listing tells everything.
     pub whole_contact: Option<VtableMethodFn>,
+    /// `created_contact_id(list_id, key) -> Option<String>`: the id of the
+    /// contact an earlier `create_contact` made under that `key`. `None` ⇒
+    /// Unsupported.
+    pub created_contact_id: Option<VtableMethodFn>,
 }
 
 // SAFETY: `#[repr(C)]`, opens with `vtable_version` then `struct_size`, and
@@ -85,6 +89,7 @@ impl ContactsVtable {
             invalidate_contacts_cache: None,
             get_contacts_delta: None,
             whole_contact: None,
+            created_contact_id: None,
         }
     }
 

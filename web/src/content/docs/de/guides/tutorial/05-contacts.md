@@ -188,7 +188,8 @@ Ein **neuer Kontakt**, der wartet, steht mit seinem Foto sofort in seinem
 Adressbuch. Du kannst ihn ändern, ihm ein anderes Foto geben oder ein anderes
 Adressbuch für ihn wählen. Löschst du ihn, bevor er gesendet wurde, geht nichts
 hinaus. Hat der Anbieter nicht klar geantwortet, sieht Aperio nach, damit der
-Kontakt nicht doppelt entsteht, und fragt dich, wenn dort nur ein anderer mit
+Kontakt nicht doppelt entsteht. In CalDAV- und Exchange-Konten erkennt es ihn
+dabei sicher wieder; in anderen fragt es dich, wenn dort nur ein anderer mit
 demselben Namen steht. Nimmt der Anbieter den Kontakt an, das Foto aber nicht,
 sagt Aperio auch das. Lehnt er den Kontakt ab, steht er nur noch in der Liste
 der ausstehenden Änderungen.

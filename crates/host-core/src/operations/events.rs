@@ -22,7 +22,7 @@ use cal_core::change::Item;
 use cal_core::event_change::{
     self, after_its_series, answer_between, answers_nothing, given_answer, EventChange, EventPart,
 };
-use cal_core::operation::{is_own_name, unique_part, OperationKind, PendingMark};
+use cal_core::operation::{is_own_name, OperationKind, PendingMark};
 use cal_core::series_cut::LastSlot;
 use cal_core::{AttendeeStatus, Error, Event, ItemRef, NewEvent};
 use chrono::{DateTime, Utc};
@@ -32,8 +32,8 @@ use super::items::laid;
 use super::journal::{self, Operation};
 use super::runner::{deleted, Adapters, Ready, Run, Sending};
 use super::{
-    are_shown, landed, moved_series, new_items, replaced, split, taken_back, Operations,
-    PendingEdit, PendingWhat, SplitPart, WaitingChanges, Waits,
+    are_shown, key_of_new, landed, moved_series, new_items, replaced, split, taken_back,
+    Operations, PendingEdit, PendingWhat, SplitPart, WaitingChanges, Waits,
 };
 use crate::cache::{
     calendar_row, created_event, drop_event, drop_occurrences, event_key, event_row, events_at,
@@ -57,7 +57,7 @@ fn to_create(event: &Event, occurrences: &[Event], tells: bool) -> NewEvent {
     let with_it = still_in(event, occurrences).cloned().collect();
     NewEvent {
         send_invitations: tells,
-        key: unique_part(&event.id).map(str::to_owned),
+        key: key_of_new(&event.id),
         resumes: None,
         ..event_write::event_at_target(event, with_it, false)
     }
@@ -142,7 +142,7 @@ impl WaitingChanges<Event> {
 }
 
 impl Waits for Event {
-    const HAS_KEY: bool = true;
+    const ONLY_BY_KEY: bool = true;
 
     /// An occurrence of a series of days may be spelled in another way than when it was
     /// changed: its slot names a day, as an instant every writer chooses for itself.

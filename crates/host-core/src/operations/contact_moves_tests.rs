@@ -191,6 +191,27 @@ async fn an_original_stays_for_its_picture() {
     }
 }
 
+/// So it does where the picture came through after all, and only the answer to it got lost: you
+/// are told why it is still there.
+#[tokio::test]
+async fn an_original_that_stayed_for_its_picture_is_told_of() {
+    let m = Moves::to(People {
+        silent: true,
+        ..People::default()
+    })
+    .await;
+    m.has_picture();
+    m.reads().await;
+    m.waits("Ada").await;
+    m.f.later().await;
+    m.f.later().await;
+    assert!(m.there.rows.lock().unwrap()[0].has_photo);
+    assert!(m.f.people.row("Ada").is_some());
+    let news = m.f.operations.news().unwrap();
+    let step = news[0].reason.as_ref().and_then(|why| why.step.clone());
+    assert_eq!(step.as_deref(), Some(cal_core::PHOTO_STEP), "{news:?}");
+}
+
 /// The save that moves it can take its picture away or give it another one.
 #[tokio::test]
 async fn a_move_takes_the_picture_of_its_save() {
@@ -419,6 +440,53 @@ async fn what_both_changed_keeps_the_original() {
     m.f.operations.decide(&asks.id, true).unwrap();
     m.f.later().await;
     assert_eq!(m.f.people.row("Ada"), None);
+}
+
+/// You delete the contact in its new book before anybody knows whether it arrived there. Its
+/// original goes with it, also where only that has the picture.
+#[tokio::test]
+async fn an_original_goes_with_the_contact_you_deleted() {
+    for blind in [false, true] {
+        let m = Moves::to(People {
+            blind,
+            ..People::default()
+        })
+        .await;
+        m.has_picture();
+        m.reads().await;
+        let lost = Answer::Lost(Error::created_may_stand("time", false, None));
+        m.there.writes.lock().unwrap().push_back(lost);
+        let shown = m.moves("Ada", TO).await.unwrap();
+        delete_contact(&m.f.host(), &shown.id, Some(TO))
+            .await
+            .unwrap();
+        for _ in 0..4 {
+            m.f.later().await;
+        }
+        assert_eq!(m.names_there(), [""; 0], "{blind}");
+        assert_eq!(m.f.people.row("Ada"), None, "{blind}");
+    }
+}
+
+/// The old account is removed before anybody knows whether the contact arrived with its
+/// picture: it did, and nobody hears otherwise.
+#[tokio::test]
+async fn a_picture_that_came_through_is_not_missed_without_the_old_account() {
+    let m = Moves::new().await;
+    m.has_picture();
+    m.reads().await;
+    let lost = Answer::Lost(Error::created_may_stand("time", false, None));
+    m.there.writes.lock().unwrap().push_back(lost);
+    m.moves("Ada", TO).await.unwrap();
+    let gone = |c: &rusqlite::Connection| crate::operations::give_up_account(c, ACC);
+    m.f.store.db.with_conn(gone).unwrap();
+    for _ in 0..3 {
+        m.f.later().await;
+    }
+    assert!(m.there.rows.lock().unwrap()[0].has_photo);
+    assert_eq!(m.f.kept_photos(), 0);
+    let news = m.f.operations.news().unwrap();
+    assert!(news.iter().all(|it| it.reason.is_none()), "{news:?}");
 }
 
 /// Some providers say of every contact they hand out that it has a picture. One found again

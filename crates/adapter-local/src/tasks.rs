@@ -1089,6 +1089,7 @@ mod tests {
             color_label: None,
             reminders: vec![],
             sound: None,
+            key: None,
         }
     }
 

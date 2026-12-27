@@ -13,8 +13,8 @@
 
 use cal_core::attendee::MailTo;
 use cal_core::operation::{
-    is_own_name, kept_error, own_name, Change, Found, Item, Next, OperationState, SavedBy, Subject,
-    OF_THE_LIST,
+    is_own_name, kept_error, own_name, unique_part, Change, Found, Item, Next, OperationState,
+    SavedBy, Subject, OF_THE_LIST,
 };
 use cal_core::task_diff::{completes_a_turn, TaskField};
 use cal_core::{
@@ -110,6 +110,17 @@ pub(super) fn shown_beside<'a, T: Waits + 'a>(
     new.collect()
 }
 
+/// What a provider answered `created` for, among the `rows` of its container. Some spell the
+/// address it is kept at otherwise there than in their answer: what comes after that says it.
+pub(super) fn created_among<T: Waits>(rows: Vec<T>, created: &str) -> Option<T> {
+    let is_named = |row: &T| stands_as(row.id(), created);
+    let after = created.split_once('|').map(|(_, id)| id);
+    let is_after = |row: &T| after.is_some_and(|id| stands_as(row.id(), id));
+    let at = rows.iter().position(is_named);
+    let at = at.or_else(|| rows.iter().position(is_after));
+    at.and_then(|at| rows.into_iter().nth(at))
+}
+
 /// Whether the row `row` is what a provider answered `created` for: some name an item by
 /// the address it is kept at as well, once it is read (`{address}|{id}`).
 pub(super) fn stands_as(row: &str, created: &str) -> bool {
@@ -184,6 +195,18 @@ impl<T: Waits> Operation<Change<T>> {
     fn may_have_become(&self, row: &T) -> bool {
         !self.known.iter().any(|known| stands_as(row.id(), known))
     }
+}
+
+/// The key the new item `name` goes out with first, which names that one creation.
+pub(crate) fn key_of_new(name: &str) -> Option<String> {
+    unique_part(name).map(str::to_owned)
+}
+
+/// The key the new item of `op` went out with last.
+pub(super) fn key_sent<T: Waits>(op: &Operation<Change<T>>) -> cal_core::Result<String> {
+    let first = || key_of_new(&op.item);
+    let none = || Error::Unsupported("it went out without a key".into());
+    op.key.clone().or_else(first).ok_or_else(none)
 }
 
 /// The new item `op` stands as `id`: no other new one of its list became that.
@@ -350,7 +373,8 @@ pub(super) fn tried_anew<T: Waits>(
 }
 
 /// The new item `op` stands at its provider, as `row` where that is known: what it takes the
-/// place of is deleted, but where only that has all of it.
+/// place of is deleted, but where only that has all of it. Whoever deletes the new one by then
+/// misses nothing of it.
 fn original_goes<T: Waits>(
     tx: &Connection,
     op: &Operation<Change<T>>,
@@ -359,7 +383,7 @@ fn original_goes<T: Waits>(
     now: i64,
 ) -> DbResult<()> {
     if let Some(row) = row {
-        if T::is_less(tx, op, row, answered)? {
+        if deleted_since(tx, op)?.is_none() && T::is_less(tx, op, row, answered)? {
             replaced::is_left_to_caller(tx, &op.id)?;
         }
     }
@@ -381,6 +405,9 @@ fn stands<T: Waits>(
     };
     let (account, list, name) = (op.account.clone(), op.list.clone(), op.item.clone());
     let place = (account.as_str(), list.as_str());
+    // An original that stays for what its new one was answered to be without does so whatever
+    // is read later, and you are told why.
+    let is_told = replaced::is_settled(tx, &op.id)?;
     original_goes(tx, &op, row, false, now)?;
     if deleted_since(tx, &op)?.is_some() {
         let below = never_sent_below(tx, &op)?;
@@ -391,12 +418,11 @@ fn stands<T: Waits>(
         journal::keep_photo(tx, &op.id, None)?;
     }
     let named = op.stands_as.take();
-    let is_named = named.is_some();
     let id = row.map(|row| row.id().to_owned()).or(named);
     if let Some(id) = &id {
         others_know(tx, &op, id)?;
     }
-    if let Some(row) = row.filter(|_| !is_named) {
+    if let Some(row) = row.filter(|_| !is_told) {
         T::stands_as_told(tx, &op, row, false)?;
     }
     op.known.clear();
@@ -733,11 +759,12 @@ impl Operations {
     }
 
     /// The new item `op`, now that its container was read: it goes out, or it is seen what
-    /// became of it.
+    /// became of it. `is_none` says that its provider was asked for its key and has none.
     pub(super) fn prepared_new<T: Waits>(
         &self,
         tx: &Connection,
         mut op: Operation<Change<T>>,
+        is_none: bool,
         now: i64,
     ) -> DbResult<Ready<T>> {
         let Some(mut change) = op.change.clone() else {
@@ -775,8 +802,9 @@ impl Operations {
         }
         let mut of_its_name = op.of_its_name(tx)?;
         if op.is_lost() {
-            // Its provider was asked for its key: it is none of those.
-            let may_be = |row: &&T| !T::HAS_KEY && op.may_have_become(row);
+            // Where its provider was asked for its key, it is none of those.
+            let is_none = is_none || T::ONLY_BY_KEY;
+            let may_be = |row: &&T| !is_none && op.may_have_become(row);
             match change.found(of_its_name.iter().filter(may_be)) {
                 Found::Is(row) => {
                     let left = change.left_of_new(row, false);

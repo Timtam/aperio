@@ -200,7 +200,9 @@ The endpoint is discovered or user-supplied.
   (`ErrorInternalServerError` and its kin), `FindItem` looks for the item with
   that key in the calendar, at once and once more after a wait. Found, it is
   the event; the create is never sent twice. `created_event_id` looks for the
-  same key, once. Built from the documentation, unmeasured.
+  same key, once. A new task, contact and contact group carry their key in the
+  same property, and `created_task_id` and `created_contact_id` look for it in
+  their folder. Built from the documentation, unmeasured.
 - **A new series takes its deletions and its changed occurrences one at a
   time.** `CreateItem` takes a series' rule but not its deleted or changed
   occurrences (`DeletedOccurrences` and `ModifiedOccurrences` are read-only),

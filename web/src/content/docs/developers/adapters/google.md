@@ -419,6 +419,9 @@ reaches through `series_steps::Provider`:
     photo turned away, by a busy provider too, leaves the contact without
     one, and the create succeeds: the editors cannot yet stay on a created
     contact, and an error would offer the create again.
+  - Reading a contact shows the photo of its public Google profile as well, so
+    a photo there does not prove that the one Aperio sent came through
+    (`ContactLimits::pictures_untold`).
 
   When a later request fails after an earlier one landed, the change stands
   in part, and the error never says nothing was changed (277,

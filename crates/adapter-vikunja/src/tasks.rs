@@ -2590,6 +2590,7 @@ mod tests {
             color_label: None,
             reminders: Vec::new(),
             sound: None,
+            key: None,
         }
     }
 
@@ -3413,6 +3414,7 @@ mod tests {
             reminders: Vec::new(),
             sound: None,
             assignees: Vec::new(),
+            key: None,
         }
     }
 

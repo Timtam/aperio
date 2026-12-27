@@ -5204,6 +5204,7 @@ mod tests {
                     addresses: vec![],
                     members: None,
                     photo: None,
+                    key: None,
                 },
             )
             .await

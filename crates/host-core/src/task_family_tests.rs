@@ -19,6 +19,8 @@ pub(crate) const ACC: &str = "acc-x";
 #[derive(Default)]
 pub(crate) struct Provider {
     pub(crate) created: Mutex<Vec<Task>>,
+    /// The key each creation went out with, also where that failed.
+    pub(crate) keys: Mutex<Vec<Option<String>>>,
     pub(crate) updated: Mutex<Vec<Task>>,
     pub(crate) deleted: Mutex<Vec<String>>,
     /// What it answers the next update with.
@@ -67,6 +69,7 @@ impl TasksFeature for Provider {
         Ok(has)
     }
     async fn create_task(&self, list_id: &str, new: NewTask) -> cal_core::Result<Task> {
+        self.keys.lock().unwrap().push(new.key.clone());
         self.answers(&new.title)?;
         let mut created = self.created.lock().unwrap();
         let mut task = new.not_yet_created(list_id, chrono::Utc::now());

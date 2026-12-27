@@ -1608,6 +1608,7 @@ mod tests {
             reminders: Vec::new(),
             sound: None,
             assignees: Vec::new(),
+            key: None,
         }
     }
 

@@ -35,7 +35,7 @@ use cal_core::{
 use chrono::{DateTime, Days, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc};
 use icalendar::{Calendar as ICalendar, CalendarDateTime, Component, DatePerhapsTime, Todo};
 use reqwest::{
-    header::{HeaderName, HeaderValue, CONTENT_TYPE, ETAG, IF_MATCH, IF_NONE_MATCH},
+    header::{HeaderName, HeaderValue, CONTENT_TYPE, IF_MATCH, IF_NONE_MATCH},
     Client, Method, StatusCode,
 };
 use rrule::{RRule, RRuleSet, Tz, Unvalidated};
@@ -45,9 +45,10 @@ use uuid::Uuid;
 use crate::auth::auth_header;
 use crate::calendars;
 use crate::config::Credentials;
+use crate::created::{created_under, minted_uid, put_new, Holds};
 use crate::error::{CaldavError, CaldavResult};
 use crate::events::{get_resource, urlencoding};
-use crate::http::SendRetrying;
+use crate::http::{expect_write, SendRetrying};
 // A task id has the same `{href}|{uid}` shape as an event id.
 use crate::mapping::decode_event_id as decode_id;
 use crate::xml::{parse_multistatus, ResponseEntry};
@@ -354,7 +355,7 @@ pub async fn create_task(
     new: NewTask,
     credentials: &Credentials,
 ) -> CaldavResult<Task> {
-    let uid = format!("{}@aperio", Uuid::new_v4());
+    let uid = minted_uid(new.key.as_deref());
     let resource = resource_url(list_url, &uid)?;
     // A task CREATED as completed stamps "now" as its completion instant:
     // `NewTask` carries none, and a VTODO claiming STATUS:COMPLETED without
@@ -369,19 +370,15 @@ pub async fn create_task(
         HeaderValue::from_static("text/calendar; charset=utf-8"),
     );
     headers.insert(IF_NONE_MATCH, HeaderValue::from_static("*"));
-    let answer = client
-        .put(resource.clone())
-        .headers(headers)
-        .body(body)
-        .send_write()
-        .await?;
-    // A replay answered 412 under `If-None-Match: *`: the resource exists,
-    // made by the first attempt. Its ETag is unknown until the next read.
-    let etag = if answer.replayed && answer.response.status() == StatusCode::PRECONDITION_FAILED {
-        None
-    } else {
-        expect_write(&answer.settled(resource.as_str()).await?)?
-    };
+    let etag = put_new(
+        client,
+        &resource,
+        Holds::Calendar,
+        headers,
+        body,
+        credentials,
+    )
+    .await?;
     let now = Utc::now();
     Ok(Task {
         left_out: Vec::new(),
@@ -416,6 +413,18 @@ pub async fn create_task(
         moved_from: new.moved_from,
         series_id: new.series_id,
     })
+}
+
+/// Under which id the task stands that [`create_task`] made under `key`, the one it returns.
+pub async fn created_task_id(
+    client: &Client,
+    list_url: &Url,
+    key: &str,
+    credentials: &Credentials,
+) -> CaldavResult<Option<String>> {
+    let resource = |uid: &str| resource_url(list_url, uid);
+    let made = created_under(client, key, resource, Holds::Calendar, credentials).await?;
+    Ok(made.map(|(_, uid)| uid))
 }
 
 /// `task`, just written as `body`, as the next read gives it: without what a
@@ -660,6 +669,7 @@ fn build_vtodo_from_task(task: &Task, rule: Option<String>) -> String {
         resurface_date: task.resurface_date,
         moved_from: task.moved_from,
         series_id: task.series_id.clone(),
+        key: None,
     };
     // The id may be the composite `{href}|{uid}` we encode in
     // `map_todo`; strip the href back off so the iCal UID matches what
@@ -1396,24 +1406,6 @@ fn resource_url_for_task(list_url: &Url, task_id: &str) -> CaldavResult<Url> {
     resource_url(list_url, uid)
 }
 
-fn expect_write(response: &reqwest::Response) -> CaldavResult<Option<String>> {
-    let status = response.status();
-    if let Some(busy) = crate::http::busy_answer(response) {
-        return Err(busy);
-    }
-    if !status.is_success() {
-        return Err(CaldavError::Http {
-            status: status.as_u16(),
-            message: status.canonical_reason().unwrap_or("").to_string(),
-        });
-    }
-    Ok(response
-        .headers()
-        .get(ETAG)
-        .and_then(|v| v.to_str().ok())
-        .map(|s| s.to_string()))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1462,6 +1454,7 @@ mod tests {
             resurface_date: None,
             moved_from: Default::default(),
             series_id: None,
+            key: None,
         }
     }
 
@@ -1865,6 +1858,7 @@ END:VCALENDAR</c:calendar-data>
             resurface_date: None,
             moved_from: Default::default(),
             series_id: None,
+            key: None,
         };
         let body = build_vtodo_body("uid-1", &new, None, None);
         assert!(
@@ -1906,6 +1900,7 @@ END:VCALENDAR</c:calendar-data>
             resurface_date: None,
             moved_from: Default::default(),
             series_id: None,
+            key: None,
         };
         let body = build_vtodo_body("uid-2", &new, None, None);
         assert!(
@@ -2183,6 +2178,7 @@ END:VCALENDAR</c:calendar-data>
             resurface_date: None,
             moved_from: Default::default(),
             series_id: None,
+            key: None,
         };
         let body = build_vtodo_body("uid-rec", &new, None, None);
         assert!(
@@ -2566,6 +2562,52 @@ END:VCALENDAR</c:calendar-data>
         m.assert_async().await;
         assert!(created.id.contains("@aperio"));
         assert_eq!(created.etag.as_deref(), Some("\"new\""));
+    }
+
+    /// A new task goes into the resource its key names. Where the answer gets lost, that is
+    /// asked for, and later on as well.
+    #[tokio::test]
+    async fn a_task_is_found_by_its_key() {
+        const KEY: &str = "0f8fad5bd9cb469fa16570867728950e";
+        const UID: &str = "0f8fad5b-d9cb-469f-a165-70867728950e@aperio";
+        let path = format!("/calendars/alice/tasks/{}.ics", UID.replace('@', "%40"));
+        for (status, body, stands) in [
+            (200, "BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n", Some(true)),
+            (200, "<html>Sign in</html>", None),
+            (404, "", Some(false)),
+            (410, "", Some(false)),
+            (403, "", None),
+        ] {
+            let mut server = Server::new_async().await;
+            let put = server
+                .mock("PUT", path.as_str())
+                .match_header("if-none-match", "*")
+                .with_status(500)
+                .create_async()
+                .await;
+            let _get = server
+                .mock("GET", path.as_str())
+                .match_header("accept", "text/calendar")
+                .with_status(status)
+                .with_body(body)
+                .create_async()
+                .await;
+            let url = Url::parse(&format!("{}/calendars/alice/tasks/", server.url())).unwrap();
+            let creds = creds(&server.url());
+            let found = created_task_id(&client(), &url, KEY, &creds).await;
+            let expected = stands.map(|stands| stands.then(|| UID.to_owned()));
+            assert_eq!(found.ok(), expected, "{status} {body}");
+            let new = NewTask {
+                key: Some(KEY.into()),
+                ..sample_new_task()
+            };
+            let created = create_task(&client(), &url, new, &creds).await;
+            assert_eq!(created.is_ok(), stands == Some(true), "{status} {body}");
+            if let Ok(created) = created {
+                assert_eq!((created.id.as_str(), created.etag), (UID, None));
+            }
+            put.assert_async().await;
+        }
     }
 
     #[test]

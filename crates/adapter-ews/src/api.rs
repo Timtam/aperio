@@ -787,12 +787,21 @@ pub async fn created_event_id(
     event: &NewEvent,
     key: &str,
 ) -> EwsResult<Option<String>> {
-    let (folder_id, change_key) = split_calendar_id(calendar_id);
-    let envelope = find_item_by_key(&folder_id, change_key.as_deref(), key);
-    let response = client.post_soap(envelope).await?;
-    let found = crate::series_create::found_item(&response)?;
+    let found = created_item(client, calendar_id, key).await?;
     let kind = crate::series_create::created_kind(event);
     Ok(found.map(|item| encode_event_id(kind, &item.id, item.change_key.as_deref())))
+}
+
+/// The item of the folder `folder` that was created under `key`.
+pub(crate) async fn created_item(
+    client: &EwsClient,
+    folder: &str,
+    key: &str,
+) -> EwsResult<Option<crate::mapping::ItemRef>> {
+    let (folder_id, change_key) = split_calendar_id(folder);
+    let envelope = find_item_by_key(&folder_id, change_key.as_deref(), key);
+    let response = client.post_soap(envelope).await?;
+    crate::series_create::found_item(&response)
 }
 
 /// `event` with a UID of its own where it is a meeting whose invitations the
@@ -3309,6 +3318,32 @@ mod tests {
         let client = client_for(&server);
         let unread = created_event_id(&client, "FOLDER-ID|FCK", &new_event("X"), "k").await;
         assert!(unread.is_err());
+    }
+
+    /// So are a task and a contact, by the ids their folders list them under.
+    #[tokio::test]
+    async fn a_task_and_a_contact_are_found_by_their_key() {
+        for (body, expected) in [
+            (found_item_body("A"), Some("A|A-CK".to_owned())),
+            (found_item_body(""), None),
+        ] {
+            let mut server = Server::new_async().await;
+            let _m = server
+                .mock("POST", "/")
+                .match_body(mockito::Matcher::AllOf(vec![
+                    mockito::Matcher::Regex(r#"FolderId Id="FOLDER-ID" ChangeKey="FCK""#.into()),
+                    mockito::Matcher::Regex(r#"Constant Value="key-7""#.into()),
+                ]))
+                .with_status(200)
+                .with_body(body)
+                .create_async()
+                .await;
+            let (client, folder) = (client_for(&server), "FOLDER-ID|FCK");
+            let task = crate::tasks::created_task_id(&client, folder, "key-7").await;
+            assert_eq!(task.unwrap(), expected);
+            let contact = crate::contacts::created_contact_id(&client, folder, "key-7").await;
+            assert_eq!(contact.unwrap(), expected);
+        }
     }
 
     #[tokio::test]

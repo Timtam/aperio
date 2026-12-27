@@ -122,6 +122,10 @@ use crate::error::{PluginError, PluginResult};
 ///   9-1): the event an earlier try under that key made and did not finish.
 ///   The contacts vtable gained the slot `whole_contact` (stage 8-19): of a
 ///   plugin without it a contact is moved as its book was last read.
+///   `create_task`'s task and `create_contact`'s contact gained `key` as well,
+///   and the vtables of both the slot that finds one by it, `created_task_id`
+///   and `created_contact_id` (stage 10-7): of a plugin without them, one whose
+///   answer got lost is looked for among what its list or book shows.
 ///
 ///   Named exports (`aperio_plugin_set_host_channel`,
 ///   `aperio_plugin_strings`) never move this number: the host looks them

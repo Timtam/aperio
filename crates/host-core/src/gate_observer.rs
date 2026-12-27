@@ -471,6 +471,11 @@ impl TasksFeature for ObservedTasks {
         self.watch.ask(TASKS, Answer::Write, call).await
     }
 
+    async fn created_task_id(&self, list_id: &str, key: &str) -> Result<Option<String>> {
+        let call = self.inner.created_task_id(list_id, key);
+        self.watch.ask(TASKS, Answer::Provider, call).await
+    }
+
     fn offers_changes(&self) -> bool {
         self.inner.offers_changes()
     }
@@ -610,6 +615,11 @@ impl ContactsFeature for ObservedContacts {
     async fn get_contact_photo(&self, contact_id: &str) -> Result<Option<ContactPhoto>> {
         let call = self.inner.get_contact_photo(contact_id);
         self.watch.ask(CONTACTS, Answer::Maybe, call).await
+    }
+
+    async fn created_contact_id(&self, list_id: &str, key: &str) -> Result<Option<String>> {
+        let call = self.inner.created_contact_id(list_id, key);
+        self.watch.ask(CONTACTS, Answer::Provider, call).await
     }
 
     async fn whole_contact(&self, contact: &Contact) -> Result<Option<Contact>> {

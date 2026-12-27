@@ -89,7 +89,8 @@ pub struct ContactLimits {
     /// Only a contact of the same account can be a member of a group.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub members_are_contacts: bool,
-    /// Reading the book does not tell who has a picture: each contact says it has one.
+    /// Reading the book does not tell who has a picture of its own: each contact says it has
+    /// one, or shows the one of somebody's public profile.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pictures_untold: bool,
     /// Reading the book leaves out some of what a person in it says: only the contact read by

@@ -1245,6 +1245,13 @@ pub struct NewTask {
     /// (decision 277). Not stored.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub keep_what_landed: bool,
+    /// Names this one creation, a UUID, with dashes or without. The host draws it once
+    /// and hands in the same one with every further try. An adapter gives it to its provider
+    /// where that can keep it, so a try whose answer was lost makes no second task and
+    /// [`TasksFeature::created_task_id`](crate::TasksFeature::created_task_id) can say whether
+    /// it stands. `None` where nobody asks later.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
 }
 
 impl NewTask {
@@ -1253,6 +1260,7 @@ impl NewTask {
     pub fn copy_of(task: &Task) -> Self {
         Self {
             keep_what_landed: true,
+            key: None,
             assignees: task.assignees.clone(),
             title: task.title.clone(),
             description: task.description.clone(),
@@ -1880,6 +1888,11 @@ pub struct NewContact {
     /// caller has to keep transactionally consistent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub photo: Option<ContactPhoto>,
+    /// Names this one creation, as [`NewTask::key`] does.
+    /// [`ContactsFeature::created_contact_id`](crate::ContactsFeature::created_contact_id)
+    /// asks for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
 }
 
 impl Contact {
@@ -1920,6 +1933,7 @@ impl NewContact {
             addresses: contact.addresses.clone(),
             members: contact.members.clone(),
             photo: photo.filter(|_| contact.members.is_none()),
+            key: None,
         }
     }
 

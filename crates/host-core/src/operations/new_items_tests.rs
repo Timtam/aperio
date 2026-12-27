@@ -985,6 +985,56 @@ async fn nobody_elses_task_is_taken_for_a_lost_one() {
     assert_eq!(s.states(), [OperationState::Question]);
 }
 
+/// Its provider finds it by the key it went out with: it is the one, whatever somebody made
+/// of it since.
+#[tokio::test]
+async fn a_lost_task_is_found_by_its_key() {
+    for addressed in [false, true] {
+        let s = Surface::new().await;
+        s.board.keyed.store(true, Ordering::SeqCst);
+        s.board.addressed.store(addressed, Ordering::SeqCst);
+        s.loses(new("Buy"), true).await;
+        s.board.rows.lock().unwrap().last_mut().unwrap().title = "Bought".into();
+        s.goes_out().await;
+        assert_eq!(s.board.asked(), ["look", "read list-1"]);
+        assert_eq!(s.titles(), ["Bought"]);
+        assert_eq!(s.states(), [OperationState::Landed]);
+    }
+}
+
+/// Its provider has none of its key: it goes again under that, whoever else has its name.
+/// Each of two is looked for by its own.
+#[tokio::test]
+async fn a_task_its_provider_does_not_have_goes_again() {
+    let s = Surface::new().await;
+    s.board.keyed.store(true, Ordering::SeqCst);
+    s.loses(new("Buy"), true).await;
+    s.loses(new("Buy"), false).await;
+    s.goes_out().await;
+    let asked = s.board.asked();
+    let of = |what: &str| asked.iter().filter(|asked| *asked == what).count();
+    assert_eq!((of("look"), of("create Buy")), (2, 1), "{asked:?}");
+    assert_eq!(s.titles(), ["Buy", "Buy"]);
+    assert!(s.states().iter().all(|now| *now == OperationState::Landed));
+    let keys = s.board.keys.lock().unwrap();
+    let keys: Vec<_> = keys.iter().map(|(key, _)| key.clone().unwrap()).collect();
+    assert_ne!(keys[0], keys[1]);
+    assert_eq!(keys[1], keys[2]);
+}
+
+/// Its provider cannot be asked for a key: the list is read once for all that got lost.
+#[tokio::test]
+async fn lost_tasks_without_a_key_are_looked_for_together() {
+    let s = Surface::new().await;
+    s.loses(new("Buy"), true).await;
+    s.loses(new("Sell"), true).await;
+    s.goes_out().await;
+    let asked = s.board.asked();
+    let read = asked.iter().filter(|asked| *asked == "read list-1");
+    assert_eq!(read.count(), 1, "{asked:?}");
+    assert!(s.states().iter().all(|now| *now == OperationState::Landed));
+}
+
 /// Both answers got lost, and one of the two arrived: what you change of the row that
 /// stands there says so of that one alone.
 #[tokio::test]

@@ -26,7 +26,9 @@ use crate::cache::{
 };
 use crate::contact_versions::{self, Leaving};
 use crate::moves::original_left;
-use crate::operations::{Along, ItemBegun, ItemSent, Meant, Operations, Replaces, Turn};
+use crate::operations::{
+    key_of_new, Along, ItemBegun, ItemSent, Meant, Operations, Replaces, Turn,
+};
 use crate::registry::{contact_list_not_routable, AdapterRegistry, LOCAL_ID};
 use crate::write_notice::WriteNotice;
 
@@ -389,6 +391,8 @@ async fn create_in(
     contact.photo = contact.photo.filter(|photo| !photo.data.is_empty());
     let (operations, list_id) = (host.operations, book.list_id);
     let new = operations.new_contact(list_id, contact.clone());
+    // It is looked for by this where the answer got lost.
+    contact.key = key_of_new(&new.id);
     let along = Along {
         photo: contact.photo.as_ref(),
         replaces,

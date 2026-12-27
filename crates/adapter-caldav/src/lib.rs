@@ -10,6 +10,7 @@ mod auth;
 pub mod calendars;
 pub mod config;
 pub mod contacts;
+mod created;
 pub mod ctag;
 pub mod discovery;
 pub mod error;
@@ -1628,6 +1629,13 @@ impl TasksFeature for CaldavAdapter {
             .map_err(to_write_error)
     }
 
+    async fn created_task_id(&self, list_id: &str, key: &str) -> CoreResult<Option<String>> {
+        let list = Url::parse(list_id).map_err(|err| CoreError::InvalidInput(err.to_string()))?;
+        tasks::created_task_id(&self.http, &list, key, &self.credentials)
+            .await
+            .map_err(to_core_error)
+    }
+
     async fn update_task(&self, task: Task) -> CoreResult<Task> {
         tasks::update_task(&self.http, task, &self.credentials)
             .await
@@ -1796,6 +1804,13 @@ impl ContactsFeature for CaldavAdapter {
         contacts::create_contact(&self.http, &list_url, contact, &self.credentials)
             .await
             .map_err(to_write_error)
+    }
+
+    async fn created_contact_id(&self, list_id: &str, key: &str) -> CoreResult<Option<String>> {
+        let book = Url::parse(list_id).map_err(|err| CoreError::InvalidInput(err.to_string()))?;
+        contacts::created_contact_id(&self.http, &book, key, &self.credentials)
+            .await
+            .map_err(to_core_error)
     }
 
     async fn update_contact(&self, contact: Contact) -> CoreResult<Contact> {

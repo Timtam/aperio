@@ -563,10 +563,11 @@ eine, die der Anbieter schon hat, auch jetzt in eine andere Liste verschieben.
 Löschst du sie, bevor sie gesendet wurde, geht nichts hinaus, auch keine
 Unteraufgabe, die unter ihr noch wartete. Hat der Anbieter beim Anlegen nicht
 klar geantwortet, sieht Aperio dort nach, damit sie nicht doppelt entsteht.
-Findet es nur eine mit demselben Titel und anderem Inhalt, fragt es dich.
-Lehnt der Anbieter sie ab, steht sie nur noch in der Liste der ausstehenden
-Änderungen. Einen eigenen Benachrichtigungston bekommt sie erst, wenn sie
-angekommen ist.
+In CalDAV- und Exchange-Konten erkennt es sie dabei sicher wieder. Findet es in
+einem anderen Konto nur eine mit demselben Titel und anderem Inhalt, fragt es
+dich. Lehnt der Anbieter sie ab, steht sie nur noch in der Liste der
+ausstehenden Änderungen. Einen eigenen Benachrichtigungston bekommt sie erst,
+wenn sie angekommen ist.
 
 Eine Aufgabe, deren **Verschieben in eine andere Liste** wartet, steht mit ihren
 Unteraufgaben sofort in der neuen Liste. In der alten blendet Aperio sie auf

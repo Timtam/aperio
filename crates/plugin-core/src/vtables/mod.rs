@@ -654,14 +654,14 @@ mod tests {
         // move_event, record_guest_answer, respond_to_occurrence,
         // created_event_id.
         assert_eq!(size_of::<CalendarVtable>(), 8 + 16 * 8);
-        // 20 slots: 10 task methods + assignee support (2:
+        // 21 slots: 10 task methods + assignee support (2:
         // list_task_list_members, current_user) + membership management
         // (5: list_task_list_shares, search_users, add/remove member,
         // set_member_right) — DESIGN §9.7 — + section CRUD (3:
-        // create/update/delete_section).
-        assert_eq!(size_of::<TasksVtable>(), 8 + 20 * 8);
-        // 13 slots.
-        assert_eq!(size_of::<ContactsVtable>(), 8 + 13 * 8);
+        // create/update/delete_section) + created_task_id.
+        assert_eq!(size_of::<TasksVtable>(), 8 + 21 * 8);
+        // 14 slots.
+        assert_eq!(size_of::<ContactsVtable>(), 8 + 14 * 8);
         // 10 slots.
         assert_eq!(size_of::<SyncVtable>(), 8 + 10 * 8);
         // 6 slots: create/get/delete_meeting, resolve_meeting, list_meetings,

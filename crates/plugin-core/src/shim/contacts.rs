@@ -50,6 +50,7 @@ struct VtableSnapshot {
     invalidate_contacts_cache: Option<crate::vtables::VtableMethodFn>,
     get_contacts_delta: Option<crate::vtables::VtableMethodFn>,
     whole_contact: Option<crate::vtables::VtableMethodFn>,
+    created_contact_id: Option<crate::vtables::VtableMethodFn>,
 }
 
 impl FfiContactsAdapter {
@@ -120,6 +121,7 @@ impl FfiContactsAdapter {
             invalidate_contacts_cache: vtable_ref.invalidate_contacts_cache,
             get_contacts_delta: vtable_ref.get_contacts_delta,
             whole_contact: vtable_ref.whole_contact,
+            created_contact_id: vtable_ref.created_contact_id,
         };
         let handle_addr = instance.handle() as usize;
         let in_flight = Arc::clone(plugin.in_flight_handle());
@@ -178,6 +180,12 @@ struct SetContactPhotoArgs<'a> {
     photo: ContactPhoto,
 }
 
+#[derive(Serialize)]
+struct CreatedIdArgs<'a> {
+    list_id: &'a str,
+    key: &'a str,
+}
+
 #[async_trait]
 impl ContactsFeature for FfiContactsAdapter {
     async fn list_contact_lists(&self) -> Result<Vec<ContactList>> {
@@ -220,6 +228,12 @@ impl ContactsFeature for FfiContactsAdapter {
     async fn get_contact_photo(&self, contact_id: &str) -> Result<Option<ContactPhoto>> {
         let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
         call_then_decode(self.vtable.get_contact_photo, self.handle_addr, &contact_id).await
+    }
+
+    async fn created_contact_id(&self, list_id: &str, key: &str) -> Result<Option<String>> {
+        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
+        let args = CreatedIdArgs { list_id, key };
+        call_then_decode(self.vtable.created_contact_id, self.handle_addr, &args).await
     }
 
     async fn whole_contact(&self, contact: &Contact) -> Result<Option<Contact>> {

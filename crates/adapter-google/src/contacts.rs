@@ -119,6 +119,8 @@ pub fn list_contact_lists() -> Vec<ContactList> {
                     ContactLimit::none(ContactPart::Notes),
                 ],
                 members_are_contacts: true,
+                // The one of their public profile is read along with it.
+                pictures_untold: true,
                 ..ContactLimits::default()
             },
         },
@@ -2158,6 +2160,7 @@ mod tests {
             addresses: Vec::new(),
             members: None,
             photo: None,
+            key: None,
         });
         let s = serde_json::to_string(&body).unwrap();
         // Google makes the name shown from these, and takes it from nobody.
@@ -2345,6 +2348,7 @@ mod tests {
             addresses: Vec::new(),
             members: None,
             photo: None,
+            key: None,
         });
         let url = format!(
             "{}/people:createContact?personFields={}",
@@ -2422,6 +2426,8 @@ mod tests {
     #[test]
     fn list_contact_lists_returns_three_lists_with_correct_readonly_flags() {
         let lists = list_contact_lists();
+        // Somebody's profile picture is read as if it were the contact's own.
+        assert!(lists[0].limits.pictures_untold);
         assert_eq!(lists.len(), 3);
         let personal = lists
             .iter()

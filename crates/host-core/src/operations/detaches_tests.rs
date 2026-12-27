@@ -647,4 +647,7 @@ async fn an_account_that_goes_leaves_nothing() {
         Ok::<_, crate::db::DbError>(c.query_row(count, [], |row| row.get::<_, i64>(0))?)
     });
     assert_eq!(left.unwrap(), 0);
+    // It is still said what it was to be.
+    let news = f.store.operations.news().unwrap();
+    assert!(news[0].origin.is_some(), "{news:?}");
 }
