@@ -57,6 +57,10 @@ export default defineConfig({
       'react-native': fileURLToPath(
         new URL('./src/test-stubs/reactNative.ts', import.meta.url),
       ),
+      // As React Native: a phone module that stores something imports it.
+      '@react-native-async-storage/async-storage': fileURLToPath(
+        new URL('./src/test-stubs/asyncStorage.ts', import.meta.url),
+      ),
     },
   },
   test: {

@@ -49,10 +49,6 @@ const phonePackages = vi.hoisted(() => ({
 vi.mock('react-native', phonePackages.reactNative);
 vi.mock('../../mobile/node_modules/react-native', phonePackages.reactNative);
 vi.mock('@react-native-async-storage/async-storage', phonePackages.asyncStorage);
-vi.mock(
-  '../../mobile/node_modules/@react-native-async-storage/async-storage',
-  phonePackages.asyncStorage,
-);
 vi.mock('expo-background-task', phonePackages.backgroundTask);
 vi.mock('../../mobile/node_modules/expo-background-task', phonePackages.backgroundTask);
 vi.mock('expo-task-manager', phonePackages.taskManager);

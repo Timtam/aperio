@@ -39,7 +39,6 @@ vi.mock('react-native', () => ({
   Alert: { alert: (title: string, text: string) => phone.alerts.push(`${title} | ${text}`) },
 }));
 vi.mock('@react-native-async-storage/async-storage', storage);
-vi.mock('../../mobile/node_modules/@react-native-async-storage/async-storage', storage);
 vi.mock('../../mobile/i18n', () => ({
   default: {
     t: (key: string, values?: { title?: string }) =>

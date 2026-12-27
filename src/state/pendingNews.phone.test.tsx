@@ -94,7 +94,6 @@ const storage = vi.hoisted(() => () => {
   return { default: { getItem, setItem } };
 });
 vi.mock('@react-native-async-storage/async-storage', storage);
-vi.mock('../../mobile/node_modules/@react-native-async-storage/async-storage', storage);
 
 const news = (state: string, title: string) => ({
   id: title,
