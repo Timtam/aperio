@@ -2033,13 +2033,7 @@ pub(crate) fn new_event_to_calendar_item_xml_in<D: TimeZone>(
         out.push('\n');
     }
     // Found by it where the answer to the create gets lost (`created_event_id`).
-    if let Some(key) = event.key.as_deref() {
-        out.push_str(&format!(
-            "          <t:ExtendedProperty>{}<t:Value>{}</t:Value></t:ExtendedProperty>\n",
-            created_under_field_uri(),
-            escape_xml(key),
-        ));
-    }
+    out.push_str(&created_under_property_xml(event.key.as_deref()));
     // An imported appointment keeps its file's UID (I4); Exchange keeps one
     // given on create (live round ICS, ICS-6). Its place is the first of the
     // calendar fields, before Start.
@@ -4018,7 +4012,20 @@ pub(crate) fn invites_by_file_field_uri() -> String {
     )
 }
 
-/// The `<t:ExtendedFieldURI>` naming the key an event was created under
+/// The key something new is created under, as the line of its item that carries it: a field
+/// every kind of item has, so its place is before those of its own kind.
+pub(crate) fn created_under_property_xml(key: Option<&str>) -> String {
+    let line = |key: &str| {
+        format!(
+            "          <t:ExtendedProperty>{}<t:Value>{}</t:Value></t:ExtendedProperty>\n",
+            created_under_field_uri(),
+            escape_xml(key),
+        )
+    };
+    key.map(line).unwrap_or_default()
+}
+
+/// The `<t:ExtendedFieldURI>` naming the key an event, a task or a contact was created under
 /// ([`NewEvent::key`]): a named property in Aperio's own set as well.
 pub(crate) fn created_under_field_uri() -> String {
     format!(

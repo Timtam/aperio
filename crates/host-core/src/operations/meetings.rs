@@ -59,6 +59,13 @@ impl Waits for BookedMeeting {
         Ok(None)
     }
 
+    async fn by_key(
+        _adapters: &Adapters,
+        _op: &Operation<Change<Self>>,
+    ) -> cal_core::Result<Option<String>> {
+        Ok(None)
+    }
+
     fn put_row(&self, c: &Connection, account: &str, _list: &str, _id: &str) -> DbResult<()> {
         said(c, account, self)
     }

@@ -24,6 +24,7 @@ use uuid::Uuid;
 
 use crate::auth::auth_header;
 use crate::config::Credentials;
+use crate::created::{created_under, minted_uid, stands_after_all, Holds};
 use crate::error::{CaldavError, CaldavResult};
 use crate::http::SendRetrying;
 use crate::ical_raw::{
@@ -259,7 +260,7 @@ pub async fn create_event(
         match written {
             Ok(etag) => etag,
             Err(err) if minted_resource => {
-                stands_after_all(client, &resource, credentials, err).await?;
+                stands_after_all(client, &resource, Holds::Calendar, credentials, err).await?;
                 None
             }
             Err(err) => return Err(err),
@@ -320,66 +321,6 @@ pub async fn create_event(
     })
 }
 
-/// Whether a new event stands though its PUT ended as `err`. Where that
-/// leaves it open — the answer was lost, the server failed, or it says that
-/// one is there (a 412) —, its resource, which nobody but Aperio names, is
-/// asked for once. Not there, the create ends as `err`; not to be asked, it may
-/// stand.
-async fn stands_after_all(
-    client: &Client,
-    resource: &Url,
-    credentials: &Credentials,
-    err: CaldavError,
-) -> CaldavResult<()> {
-    let there_already = match &err {
-        CaldavError::Http { status: 412, .. } => true,
-        CaldavError::Network(_)
-        | CaldavError::Http {
-            status: 500..=599, ..
-        } => false,
-        _ => return Err(err),
-    };
-    match resource_stands(client, resource, credentials).await {
-        Ok(true) => {
-            tracing::info!("a create without a clear answer was saved: its resource stands");
-            Ok(())
-        }
-        Ok(false) => Err(err),
-        Err(asked) if there_already => Err(CaldavError::Network(format!(
-            "the server says that '{resource}' is there, and it could not be read ({asked}); \
-             it may have been saved"
-        ))),
-        Err(_) => Err(err),
-    }
-}
-
-/// Whether `resource` is there. What answers without a calendar in it (a proxy's own
-/// page) says neither.
-async fn resource_stands(
-    client: &Client,
-    resource: &Url,
-    credentials: &Credentials,
-) -> CaldavResult<bool> {
-    match get_resource(client, resource, credentials).await {
-        Ok((body, _)) if body.contains("BEGIN:VCALENDAR") => Ok(true),
-        Ok(_) => Err(CaldavError::Protocol(format!(
-            "'{resource}' was answered with no calendar in it"
-        ))),
-        Err(CaldavError::Http {
-            status: 404 | 410, ..
-        }) => Ok(false),
-        Err(err) => Err(err),
-    }
-}
-
-/// The UID of a new event no file gave one: its key, or a UUID drawn here.
-fn minted_uid(key: Option<&str>) -> String {
-    let name = key
-        .and_then(|key| Uuid::parse_str(key).ok())
-        .unwrap_or_else(Uuid::new_v4);
-    format!("{name}@aperio")
-}
-
 /// The id a new event goes by: the one its calendar gives it when it is read, so that
 /// whatever is tied to it here stays with it.
 fn encode_event_id(resource: &Url, uid: &str) -> String {
@@ -395,10 +336,9 @@ pub async fn created_event_id(
     key: &str,
     credentials: &Credentials,
 ) -> CaldavResult<Option<String>> {
-    let uid = minted_uid(Some(key));
-    let resource = resource_url(calendar_url, &uid)?;
-    let stands = resource_stands(client, &resource, credentials).await?;
-    Ok(stands.then(|| encode_event_id(&resource, &uid)))
+    let resource = |uid: &str| resource_url(calendar_url, uid);
+    let made = created_under(client, key, resource, Holds::Calendar, credentials).await?;
+    Ok(made.map(|(resource, uid)| encode_event_id(&resource, &uid)))
 }
 
 /// A new event's resource and what it says about the meeting.
@@ -1516,15 +1456,25 @@ async fn put_resource(
     check_write(response).await
 }
 
-/// GET a resource: its body and ETag. A 404 comes back as
+/// GET a resource of a calendar: its body and ETag. A 404 comes back as
 /// `CaldavError::Http { status: 404 }`: not in this calendar.
 pub(crate) async fn get_resource(
     client: &Client,
     resource: &Url,
     credentials: &Credentials,
 ) -> CaldavResult<(String, Option<String>)> {
+    get_as(client, resource, Holds::Calendar.mime(), credentials).await
+}
+
+/// [`get_resource`], asked for as `mime`.
+pub(crate) async fn get_as(
+    client: &Client,
+    resource: &Url,
+    mime: &'static str,
+    credentials: &Credentials,
+) -> CaldavResult<(String, Option<String>)> {
     let mut headers = auth_header(credentials)?;
-    headers.insert(ACCEPT, HeaderValue::from_static("text/calendar"));
+    headers.insert(ACCEPT, HeaderValue::from_static(mime));
     let response = client
         .get(resource.clone())
         .headers(headers)

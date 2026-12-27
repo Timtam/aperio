@@ -31,7 +31,7 @@
 //! — replaying a write could double-apply it), redirect-policy errors,
 //! and anything after response bytes started flowing.
 
-use reqwest::{RequestBuilder, Response};
+use reqwest::{header::ETAG, RequestBuilder, Response};
 
 use crate::error::{CaldavError, CaldavResult};
 
@@ -178,6 +178,25 @@ fn named_wait(response: &Response) -> Option<std::time::Duration> {
         .get(reqwest::header::RETRY_AFTER)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| cal_core::retry_after(v, chrono::Utc::now()))
+}
+
+/// The ETag the answer to a write names, where it went through.
+pub(crate) fn expect_write(response: &reqwest::Response) -> CaldavResult<Option<String>> {
+    let status = response.status();
+    if let Some(busy) = busy_answer(response) {
+        return Err(busy);
+    }
+    if !status.is_success() {
+        return Err(CaldavError::Http {
+            status: status.as_u16(),
+            message: status.canonical_reason().unwrap_or("").to_string(),
+        });
+    }
+    Ok(response
+        .headers()
+        .get(ETAG)
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.to_string()))
 }
 
 /// A 429, which did nothing (decision 270): a busy server, with the wait its

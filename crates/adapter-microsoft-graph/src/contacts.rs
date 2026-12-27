@@ -1344,6 +1344,7 @@ mod tests {
             addresses: Vec::new(),
             members: None,
             photo: None,
+            key: None,
         };
         let body = new_contact_to_body(&new);
         assert!(body["mobilePhone"].is_null());
@@ -1418,6 +1419,7 @@ mod tests {
             }],
             members: None,
             photo: None,
+            key: None,
         };
         let body = new_contact_to_body(&new);
         assert_eq!(body["displayName"], "Anna");

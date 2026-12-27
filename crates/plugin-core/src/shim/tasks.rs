@@ -53,6 +53,7 @@ struct VtableSnapshot {
     create_section: Option<crate::vtables::VtableMethodFn>,
     update_section: Option<crate::vtables::VtableMethodFn>,
     delete_section: Option<crate::vtables::VtableMethodFn>,
+    created_task_id: Option<crate::vtables::VtableMethodFn>,
 }
 
 impl FfiTasksAdapter {
@@ -129,6 +130,7 @@ impl FfiTasksAdapter {
             create_section: vtable_ref.create_section,
             update_section: vtable_ref.update_section,
             delete_section: vtable_ref.delete_section,
+            created_task_id: vtable_ref.created_task_id,
         };
         let handle_addr = instance.handle() as usize;
         let in_flight = Arc::clone(plugin.in_flight_handle());
@@ -232,6 +234,12 @@ struct DeleteSectionArgs<'a> {
     section_id: &'a str,
 }
 
+#[derive(Serialize)]
+struct CreatedIdArgs<'a> {
+    list_id: &'a str,
+    key: &'a str,
+}
+
 #[async_trait]
 impl TasksFeature for FfiTasksAdapter {
     async fn list_task_lists(&self) -> Result<Vec<TaskList>> {
@@ -323,6 +331,12 @@ impl TasksFeature for FfiTasksAdapter {
             section_id,
         };
         call_for_unit(self.vtable.delete_section, self.handle_addr, &args).await
+    }
+
+    async fn created_task_id(&self, list_id: &str, key: &str) -> Result<Option<String>> {
+        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
+        let args = CreatedIdArgs { list_id, key };
+        call_then_decode(self.vtable.created_task_id, self.handle_addr, &args).await
     }
 
     fn offers_changes(&self) -> bool {

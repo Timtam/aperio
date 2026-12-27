@@ -7,6 +7,7 @@ use super::*;
 use crate::contact_save::{
     contact_photo, create_contact, delete_contact_photo, set_contact_photo, PhotoChange,
 };
+use crate::operations::new_items::created_among;
 
 /// Another address book of the account.
 const OTHER: &str = "book-b";
@@ -78,7 +79,7 @@ impl Fixture {
         contact_photo(&self.host(), id, Some(BOOK)).await.unwrap()
     }
 
-    fn kept_photos(&self) -> i64 {
+    pub(super) fn kept_photos(&self) -> i64 {
         let sql = "SELECT count(*) FROM new_contact_photos";
         let count = |c: &rusqlite::Connection| c.query_row(sql, [], |r| r.get(0));
         self.store.db.with_read_conn(count).unwrap()
@@ -273,6 +274,65 @@ async fn a_namesake_is_not_taken_for_a_lost_contact() {
         assert_eq!(f.states(), [state]);
         assert_eq!(f.people.rows.lock().unwrap().len(), 3);
     }
+}
+
+/// Its book finds it by the key it went out with: somebody of the same name is not asked
+/// about, and what was renamed since is still the one. It has its picture, which nobody
+/// misses.
+#[tokio::test]
+async fn a_lost_contact_is_found_by_its_key() {
+    for arrived in [true, false] {
+        let people = People {
+            keyed: true,
+            ..People::default()
+        };
+        let f = Fixture::with(people).await;
+        let lost = Error::Network("reset".into());
+        f.answers(match arrived {
+            true => Answer::Lost(lost),
+            false => Answer::Fails(lost),
+        });
+        let emmy = with_picture("Emmy");
+        create_contact(&f.host(), BOOK, emmy).await.unwrap();
+        let theirs = Contact {
+            display_name: "Emmy".into(),
+            emails: vec!["other@example.org".into()],
+            ..contact("theirs")
+        };
+        if arrived {
+            f.people
+                .elsewhere("new2", |row| row.display_name = "Noether".into());
+        }
+        f.people.rows.lock().unwrap().push(theirs);
+        f.later().await;
+        assert_eq!(f.states(), [OperationState::Landed]);
+        assert_eq!(f.operations.news().unwrap()[0].reason, None, "{arrived}");
+        assert_eq!(f.kept_photos(), 0);
+        assert_eq!(f.people.rows.lock().unwrap().len(), 4);
+        let keys = f.people.keys.lock().unwrap();
+        assert!(keys
+            .iter()
+            .all(|(key, _)| key.is_some() && *key == keys[0].0));
+        assert_eq!(keys.len(), if arrived { 1 } else { 2 });
+    }
+}
+
+/// The book it is read from may spell its address otherwise than the answer to its creation.
+/// One at that very address goes before.
+#[test]
+fn a_created_contact_is_found_under_another_spelling() {
+    let rows = || {
+        let other = contact("/book/other.vcf|new@aperio");
+        vec![other, contact("/book/new@aperio.vcf|new@aperio")]
+    };
+    let found = |rows, created: &str| created_among(rows, created).map(|row: Contact| row.id);
+    let spelled = "/book/new%40aperio.vcf|new@aperio";
+    assert_eq!(
+        found(rows().split_off(1), spelled),
+        Some(rows()[1].id.clone())
+    );
+    assert_eq!(found(rows(), &rows()[1].id), Some(rows()[1].id.clone()));
+    assert_eq!(found(rows(), "/book/nobody.vcf|nobody@aperio"), None);
 }
 
 /// It stands, but its provider did not take the picture: that is said, once.

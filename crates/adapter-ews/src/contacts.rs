@@ -88,9 +88,9 @@ use quick_xml::reader::Reader;
 use cal_core::contact_limits::{main_website, ContactLimit, ContactLimits, ContactPart};
 use cal_core::{Contact, ContactList, ContactPhoto, GroupMember, NewContact};
 
-use crate::api::EwsClient;
+use crate::api::{created_item, EwsClient};
 use crate::error::{EwsError, EwsResult};
-use crate::mapping::{parse_first_item_id, split_calendar_id};
+use crate::mapping::{created_under_property_xml, parse_first_item_id, split_calendar_id};
 use crate::soap::{delete_calendar_item, escape_xml};
 
 /// Sentinel id for the synthetic "Globale Adressliste" entry the
@@ -347,6 +347,16 @@ pub async fn search_gal(client: &EwsClient, query: &str) -> EwsResult<Vec<Contac
         .into_iter()
         .map(|p| persona_to_contact(p, GAL_LIST_ID))
         .collect())
+}
+
+/// Under which id the contact or the group stands that [`create_contact`] made under `key`.
+pub async fn created_contact_id(
+    client: &EwsClient,
+    list_id: &str,
+    key: &str,
+) -> EwsResult<Option<String>> {
+    let found = created_item(client, list_id, key).await?;
+    Ok(found.map(|item| encode_contact_id(&item.id, item.change_key.as_deref())))
 }
 
 /// Create a new contact in `list_id`. Same pattern as
@@ -1499,10 +1509,20 @@ pub fn new_contact_to_contact_item_xml(contact: &NewContact) -> String {
     // ErrorSchemaValidation. We branch on the `members` discriminator
     // — `Some` ⇒ DistributionList shape, `None` ⇒ Contact shape.
     if let Some(members) = contact.members.as_ref() {
-        return new_distribution_list_to_item_xml(&contact.display_name, members);
+        let key = contact.key.as_deref();
+        return new_distribution_list_to_item_xml(&contact.display_name, members, key);
     }
     let mut out = String::new();
     out.push_str("        <t:Contact>\n");
+    // What every item has comes before what only a contact has, as the schema wants it.
+    if let Some(notes) = contact.notes.as_deref().filter(|s| !s.is_empty()) {
+        out.push_str(&format!(
+            "          <t:Body BodyType=\"Text\">{}</t:Body>\n",
+            escape_xml(notes),
+        ));
+    }
+    // Found by it where the answer to the create gets lost ([`created_contact_id`]).
+    out.push_str(&created_under_property_xml(contact.key.as_deref()));
 
     // FileAs + DisplayName: write the same value to both so Outlook
     // sorts the contact where the user expects.
@@ -1526,12 +1546,6 @@ pub fn new_contact_to_contact_item_xml(contact: &NewContact) -> String {
         out.push_str(&format!(
             "          <t:CompanyName>{}</t:CompanyName>\n",
             escape_xml(org),
-        ));
-    }
-    if let Some(notes) = contact.notes.as_deref().filter(|s| !s.is_empty()) {
-        out.push_str(&format!(
-            "          <t:Body BodyType=\"Text\">{}</t:Body>\n",
-            escape_xml(notes),
         ));
     }
     if !contact.emails.is_empty() {
@@ -1617,9 +1631,14 @@ pub fn new_contact_to_contact_item_xml(contact: &NewContact) -> String {
 /// `<t:Members>` collection of `<t:Member><t:Mailbox>…</t:Mailbox></t:Member>`
 /// — but the element wrapper is what tells EWS to treat the row
 /// as a group rather than a person.
-fn new_distribution_list_to_item_xml(display_name: &str, members: &[GroupMember]) -> String {
+fn new_distribution_list_to_item_xml(
+    display_name: &str,
+    members: &[GroupMember],
+    key: Option<&str>,
+) -> String {
     let mut out = String::new();
     out.push_str("        <t:DistributionList>\n");
+    out.push_str(&created_under_property_xml(key));
     if !display_name.is_empty() {
         out.push_str(&format!(
             "          <t:DisplayName>{}</t:DisplayName>\n",
@@ -3025,6 +3044,7 @@ mod tests {
             addresses: Vec::new(),
             members: None,
             photo: None,
+            key: None,
         };
         let xml = new_contact_to_contact_item_xml(&nc);
         assert!(xml.contains("<t:FileAs>Anna Beispiel</t:FileAs>"));
@@ -3063,6 +3083,7 @@ mod tests {
             addresses: Vec::new(),
             members: None,
             photo: None,
+            key: Some("key-7".into()),
         };
         let xml = new_contact_to_contact_item_xml(&nc);
         let order_check = |earlier: &str, later: &str| {
@@ -3077,11 +3098,13 @@ mod tests {
                 "expected `{earlier}` before `{later}`, got `{earlier}` at {e}, `{later}` at {l}\n{xml}",
             );
         };
+        // What any item has comes before what only a contact has.
+        order_check("<t:Body", "<t:Value>key-7</t:Value>");
+        order_check("<t:Value>key-7</t:Value>", "<t:FileAs>");
         order_check("<t:FileAs>", "<t:DisplayName>");
         order_check("<t:DisplayName>", "<t:GivenName>");
         order_check("<t:GivenName>", "<t:CompanyName>");
-        order_check("<t:CompanyName>", "<t:Body");
-        order_check("<t:Body", "<t:EmailAddresses>");
+        order_check("<t:CompanyName>", "<t:EmailAddresses>");
         order_check("<t:EmailAddresses>", "<t:PhoneNumbers>");
         order_check("<t:PhoneNumbers>", "<t:Surname>");
         order_check("<t:Surname>", "<t:Birthday>");
@@ -3109,6 +3132,7 @@ mod tests {
             addresses: Vec::new(),
             members: None,
             photo: None,
+            key: None,
         };
         let xml = new_contact_to_contact_item_xml(&nc);
         assert!(xml.contains("EmailAddress1"));

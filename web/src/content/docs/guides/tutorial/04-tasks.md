@@ -500,10 +500,11 @@ edit it and complete it like any other, and unlike one the provider already has,
 you can move it to another list even now. If you delete it before it was sent,
 nothing goes out, not even a subtask that still waited below it. If the provider
 gave no clear answer when it was created, Aperio checks there, so that you do
-not get it twice. If all it finds is one with the same title and other content,
-it asks you. If the provider refuses it, it is only in the list of pending
-changes from then on. It gets a notification sound of its own once it has
-arrived.
+not get it twice. In CalDAV and Exchange accounts it recognizes the task for
+certain. If all it finds in another account is one with the same title and other
+content, it asks you. If the provider refuses it, it is only in the list of
+pending changes from then on. It gets a notification sound of its own once it
+has arrived.
 
 A task whose **move to another list** waits stands in the new list at once, with
 its subtasks. In the old list Aperio hides it on this device; other devices show

@@ -86,6 +86,7 @@ fn completion_record_for(completed: &Task) -> NewTask {
         reminders: Vec::new(),
         sound: None,
         assignees: completed.assignees.clone(),
+        key: None,
     }
 }
 
@@ -716,6 +717,7 @@ fn instance_skeleton(
         color_label: template.color_label.clone(),
         reminders: template.reminders.clone(),
         sound: template.sound.clone(),
+        key: None,
     }
 }
 

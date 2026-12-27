@@ -611,6 +611,40 @@ unsafe extern "C" fn ffi_update_contact(
     dispatch(h, move |p| async move { p.update_contact(contact).await })
 }
 
+#[derive(Debug, Deserialize)]
+struct CreatedIdArgs {
+    list_id: String,
+    key: String,
+}
+
+unsafe extern "C" fn ffi_created_task_id(
+    h: *mut c_void,
+    a: *const u8,
+    l: usize,
+) -> PluginCallResult {
+    let args: CreatedIdArgs = match decode_args(a, l) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    dispatch(h, move |p| async move {
+        p.created_task_id(&args.list_id, &args.key).await
+    })
+}
+
+unsafe extern "C" fn ffi_created_contact_id(
+    h: *mut c_void,
+    a: *const u8,
+    l: usize,
+) -> PluginCallResult {
+    let args: CreatedIdArgs = match decode_args(a, l) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    dispatch(h, move |p| async move {
+        p.created_contact_id(&args.list_id, &args.key).await
+    })
+}
+
 unsafe extern "C" fn ffi_whole_contact(h: *mut c_void, a: *const u8, l: usize) -> PluginCallResult {
     let contact: plugin_sdk::cal_core::Contact = match decode_args(a, l) {
         Ok(v) => v,
@@ -743,6 +777,7 @@ pub static TASKS_VTABLE: TasksVtable = TasksVtable {
     create_task_list: Some(ffi_create_task_list),
     delete_task_list: Some(ffi_delete_task_list),
     get_tasks_delta: Some(ffi_get_tasks_delta),
+    created_task_id: Some(ffi_created_task_id),
     ..TasksVtable::empty()
 };
 
@@ -760,6 +795,7 @@ pub static CONTACTS_VTABLE: ContactsVtable = ContactsVtable {
     invalidate_contacts_cache: Some(ffi_invalidate_contacts_cache),
     get_contacts_delta: Some(ffi_get_contacts_delta),
     whole_contact: Some(ffi_whole_contact),
+    created_contact_id: Some(ffi_created_contact_id),
     ..ContactsVtable::empty()
 };
 

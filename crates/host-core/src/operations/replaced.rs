@@ -295,6 +295,14 @@ pub(super) fn original_of(c: &Connection, op: &str) -> DbResult<Option<(String, 
     Ok(found.optional()?)
 }
 
+/// Whether the new item of `op` was to take the place of another one, and it is settled by
+/// now what becomes of that.
+pub(super) fn is_settled(c: &Connection, op: &str) -> DbResult<bool> {
+    let sql = "SELECT origin_item IS NOT NULL FROM write_operations WHERE id = ?1";
+    let had_one = c.query_row(sql, [op], |r| r.get(0)).optional()?;
+    Ok(had_one.unwrap_or(false) && original_of(c, op)?.is_none())
+}
+
 /// [`original_of`], by the id its store has for it now. What is not there, or is an
 /// occurrence of a series, goes by the one it is kept as.
 pub(super) fn original_by_now<T: Waits>(

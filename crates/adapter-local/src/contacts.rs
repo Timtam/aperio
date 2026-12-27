@@ -755,6 +755,7 @@ mod tests {
             addresses: Vec::new(),
             members: None,
             photo: None,
+            key: None,
         }
     }
 
@@ -1069,6 +1070,7 @@ mod tests {
             addresses: Vec::new(),
             members: None,
             photo: None,
+            key: None,
         };
         let _ = adapter
             .create_contact(LOCAL_DEFAULT_CONTACT_LIST_ID, second)

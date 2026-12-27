@@ -146,7 +146,9 @@ Apple's well-known endpoints.
   request that something on the way sent twice. `created_event_id` asks for
   that resource by its name. A series goes up in one request, with its deleted
   occurrences, so there is never one to finish: a create that names an event of
-  an earlier try (`NewEvent::resumes`) only reads that one.
+  an earlier try (`NewEvent::resumes`) only reads that one. The key of a new task
+  and of a new contact is their UID as well; `created_task_id` and
+  `created_contact_id` ask for the resource it names (`created.rs`).
 - **A create without a clear answer is looked for.** Where none came, the
   server failed (a 5xx) or a 412 says the resource is there, it is asked
   for once (`stands_after_all`): standing, the event was made. Not there, the

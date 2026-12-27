@@ -372,7 +372,6 @@ Siehe DESIGN §4.2.
       - [~] Stufe 8: Zusammengesetzte Abläufe laufen im Kern und warten.
         Gebaut bis 8-16 (auch das Verschieben und „diesen und alle folgenden
         ändern“ warten; einzeln geänderte Termine gehen beim Teilen mit).
-        Offen sind S11, S12, S15 und S16 (DESIGN §10).
       - [~] Stufe 9: Schrittläufe der Plugins, gebaut bis 9-5.
       - [~] Stufe 10: Meetings (S5 bis S8) und Markierungen. Gebaut: Erzeugen,
         Entfernen, Übernehmen und Nachsehen liegen im Kern (10-1); getippte
@@ -382,8 +381,11 @@ Siehe DESIGN §4.2.
         geänderten Termins übernimmt sein Meeting (10-4, S6); eine Serie ist
         auch bei Webex eine, und nach „diesen und alle folgenden“ geht ihr
         Meeting an den neuen Teil über (10-5, S7); ein einzelner Termin einer
-        Serie kann ein eigenes Meeting haben (10-6, S8). Offen: Markierungen
-        für Aufgaben und Kontakte. Zu messen: wie Webex Serien wirklich
+        Serie kann ein eigenes Meeting haben (10-6, S8); neue Aufgaben und
+        Kontakte findet Aperio bei CalDAV und Exchange an einem Schlüssel
+        wieder (10-7). Zu messen: ob Exchange danach in Aufgaben- und
+        Kontaktordnern sucht; ob Google-Kontakte (`clientData`) und Graph
+        (erweiterte Eigenschaften) einen behalten; wie Webex Serien wirklich
         ändert, und ob es `integrationTags` annimmt und danach suchen lässt;
         dann fände Aperio ein verlorenes Meeting selbst wieder.
       - [ ] Eine CardDAV-Gruppe, die Apple angelegt hat, nennt ihre
@@ -391,6 +393,11 @@ Siehe DESIGN §4.2.
         gewöhnliches Speichern der Gruppe wirft sie vermutlich weg, weil
         `rebuild_vcard` nur `mailto:` schreibt: nachprüfen, beim Speichern
         behalten und beim Lesen auflösen (`whole_group` kann das schon).
+      - [ ] Zieht eine Kontaktgruppe um, während das neue Konto nicht
+        erreichbar ist, und nimmt dieses später nicht alle Mitglieder an,
+        bleibt das Original stehen, ohne dass Aperio sagt, warum. Beim
+        Verschieben mit Verbindung sagt es das (`OriginalDeletion::Kept`);
+        `Contact::left_out` kennt nur das Foto.
       - [ ] Ein „ausgelastet“, das ein Plugin in sich schluckt, erreicht
         das Tor nicht (1b-1b-3), und das Konto wird bis zu seiner nächsten
         Antwort weiter gefragt: Graphs Löschen nach einem gelungenen

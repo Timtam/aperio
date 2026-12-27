@@ -25,7 +25,7 @@ use vc_core::VcAdapter;
 
 use super::items::drop_if_over;
 use super::journal::{AnyChange, AnyOperation, Container};
-use super::new_items::{arrived, others_know};
+use super::new_items::{arrived, key_of_new, others_know};
 use super::{
     clear_lane, days, family, give_up, hold_lane, is_busy_with, landed, put_or_drop, replaced,
     scope_of, taken_back, turn_ended, whatever, whole_of, Operation, Operations, Waits,
@@ -167,6 +167,8 @@ struct Went {
     busy: HashSet<Subject>,
     /// The lists it could not read. It does not ask for them again.
     unread: HashSet<Container>,
+    /// What its provider cannot be asked for by a key.
+    unkeyed: HashSet<Subject>,
     /// How often it sent each change.
     tries: HashMap<String, u8>,
 }
@@ -220,6 +222,16 @@ pub(crate) struct Sending<T> {
     pub key: Option<String>,
     /// The occurrences of a new series that differ from it.
     pub occurrences: Vec<Event>,
+}
+
+/// What came of reading what a change is made to.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Looked {
+    /// It was read. Of a creation whose answer was lost: whether its provider has one of its
+    /// key, `None` where that cannot be asked.
+    Read(Option<bool>),
+    /// The account got another adapter meanwhile: what this one reads is not kept.
+    Outdated,
 }
 
 /// What became of a change before it was sent.
@@ -559,6 +571,9 @@ impl Operations {
             let touched = read.touched.get(&op.id) == Some(&op.changed_at_ms);
             read.unsettled == unsettled && (!(op.unsure || op.outdated) || touched)
         });
+        // Each is asked for by its own key, though the list was read for another one.
+        let known = known && !(op.is_lost() && !went.unkeyed.contains(&T::SUBJECT));
+        let mut is_none = false;
         if !known {
             match self.ask_for_another(&op) {
                 Ok(true) => {
@@ -573,8 +588,13 @@ impl Operations {
             }
             let touched = self.touched(account);
             match self.look(adapters, &op).await {
-                Ok(true) => {}
-                Ok(false) => return true,
+                Ok(Looked::Read(asked)) => {
+                    is_none = asked == Some(false);
+                    if asked.is_none() && op.is_lost() {
+                        went.unkeyed.insert(T::SUBJECT);
+                    }
+                }
+                Ok(Looked::Outdated) => return true,
                 Err(err) => {
                     went.unread.insert(container);
                     went.met::<T>(&err);
@@ -594,7 +614,7 @@ impl Operations {
             return true;
         }
         let _flight = self.flight(&op.id);
-        match self.begin_step(&op, run) {
+        match self.begin_step(&op, is_none, run) {
             Ok(Ready::Send(sending)) => {
                 *went.tries.entry(op.id.clone()).or_default() += 1;
                 self.list_changed();
@@ -724,30 +744,38 @@ impl Operations {
         }
     }
 
-    /// Read what `op` is made to from the provider and keep it. `false` where the
-    /// account got another adapter meanwhile: what this one reads is not kept.
+    /// Read what `op` is made to from the provider and keep it. A creation whose answer was
+    /// lost is asked for by its key first.
     pub(super) async fn look<T: Waits>(
         &self,
         adapters: &Adapters,
         op: &Operation<Change<T>>,
-    ) -> cal_core::Result<bool> {
+    ) -> cal_core::Result<Looked> {
         let (account, list) = (op.account.as_str(), op.list.as_str());
         let unkept = |err| Error::Internal(format!("the list was not kept: {err}"));
-        let mut named = None;
-        if T::HAS_KEY && op.is_lost() {
+        let (mut named, mut asked) = (None, None);
+        if op.is_lost() {
             let found = T::by_key(adapters, op).await;
             if !self.adapters(account).are(adapters) {
-                return Ok(false);
+                return Ok(Looked::Outdated);
             }
-            if let Some(id) = found? {
-                named = self.stands_as(op, id).map_err(unkept)?;
+            match found {
+                Ok(found) => {
+                    asked = Some(found.is_some());
+                    if let Some(id) = found {
+                        named = self.stands_as(op, id).map_err(unkept)?;
+                    }
+                }
+                // It is looked for by what it holds.
+                Err(Error::Unsupported(_)) if !T::ONLY_BY_KEY => {}
+                Err(err) => return Err(err),
             }
         }
         let op = named.as_ref().unwrap_or(op);
         for _ in 0..READS {
             let read = T::reread(&self.cache, adapters, op).await;
             if !self.adapters(account).are(adapters) {
-                return Ok(false);
+                return Ok(Looked::Outdated);
             }
             match read? {
                 Ok(Some(changed)) => {
@@ -755,7 +783,7 @@ impl Operations {
                         let (observer, scope) = (&*self.observer, scope_of(T::SUBJECT));
                         tell_refreshed(observer, &self.cache, scope, account, list);
                     }
-                    return Ok(true);
+                    return Ok(Looked::Read(asked));
                 }
                 // This app wrote the list meanwhile, so what was read is older.
                 Ok(None) => {}
@@ -827,7 +855,7 @@ impl Operations {
                     continue;
                 }
                 op.last_error = Some(op.unread_for(err));
-                if T::HAS_KEY && op.is_lost() && err.class() == ErrorClass::Unsupported {
+                if T::ONLY_BY_KEY && op.is_lost() && err.class() == ErrorClass::Unsupported {
                     // Only you can see whether it is there.
                     op.ask(now);
                     op.looked = true;
@@ -880,8 +908,14 @@ impl Operations {
     }
 
     /// Decide what is left of the change `seen`, now that its list was read, and
-    /// keep that it is about to be sent.
-    fn begin_step<T: Waits>(&self, seen: &Operation<Change<T>>, run: &Run) -> DbResult<Ready<T>> {
+    /// keep that it is about to be sent. `is_none` says of a new one that its provider was
+    /// asked for its key and has none.
+    fn begin_step<T: Waits>(
+        &self,
+        seen: &Operation<Change<T>>,
+        is_none: bool,
+        run: &Run,
+    ) -> DbResult<Ready<T>> {
         let now = now_ms();
         // The list may have taken long to read. Its provider may have asked to be
         // left alone meanwhile, or you may have stopped the account.
@@ -910,7 +944,7 @@ impl Operations {
             if !op.is_next() || moved || failed_since || is_put_off {
                 return Ok(Ready::Left);
             }
-            self.what_is_left(tx, op, now)
+            self.what_is_left(tx, op, is_none, now)
         })
     }
 
@@ -919,6 +953,7 @@ impl Operations {
         &self,
         tx: &Connection,
         mut op: Operation<Change<T>>,
+        is_none: bool,
         now: i64,
     ) -> DbResult<Ready<T>> {
         if op.change.is_none() {
@@ -934,7 +969,7 @@ impl Operations {
             return Ok(Ready::Settled);
         }
         if op.kind.is_new() {
-            return self.prepared_new(tx, op, now);
+            return self.prepared_new(tx, op, is_none, now);
         }
         let row = T::row(tx, &op.account, &op.list, &op.item)?;
         let mut op = match T::prepared(self, tx, op, row.as_ref(), now)? {
@@ -1286,10 +1321,15 @@ pub(super) async fn send_task(
     sending: Sending<Task>,
 ) -> cal_core::Result<Option<Task>> {
     let Sending {
-        kind, item: row, ..
+        kind,
+        item: row,
+        key,
+        ..
     } = sending;
     if kind.creates() {
-        let created = ext.create_task(&row.list_id, NewTask::copy_of(&row)).await;
+        let mut new = NewTask::copy_of(&row);
+        new.key = key.or_else(|| key_of_new(&row.id));
+        let created = ext.create_task(&row.list_id, new).await;
         return created.map(|created| kind.is_new().then_some(created));
     }
     if kind.is_deletion() {
@@ -1308,10 +1348,12 @@ pub(super) async fn send_contact(
         kind,
         item: row,
         photo,
+        key,
         ..
     } = sending;
     if kind.is_new() {
-        let new = NewContact::copy_of(&row, photo);
+        let mut new = NewContact::copy_of(&row, photo);
+        new.key = key.or_else(|| key_of_new(&row.id));
         return ext.create_contact(&row.list_id, new).await.map(Some);
     }
     if kind.is_deletion() {

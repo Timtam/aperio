@@ -52,8 +52,14 @@ struct People {
     /// The pictures it has, but for those of new contacts where it is `blind`.
     photos: Mutex<HashMap<String, ContactPhoto>>,
     blind: bool,
+    /// It answers a creation as if the picture had not come through.
+    silent: bool,
     /// How it writes down a contact that is saved.
     spells: Option<fn(&mut Contact)>,
+    /// It finds a contact by the key it was created under.
+    keyed: bool,
+    /// The key each creation went out with, and the id of what it became.
+    keys: Mutex<Vec<(Option<String>, Option<String>)>>,
     /// What reading a book leaves out of each contact.
     untold: Option<fn(&mut Contact)>,
     /// No book can be read.
@@ -134,12 +140,14 @@ impl ContactsFeature for People {
     async fn create_contact(&self, book: &str, new: NewContact) -> cal_core::Result<Contact> {
         let asked = format!("create {} in {book}", new.display_name);
         self.asked.lock().unwrap().push(asked);
+        self.keys.lock().unwrap().push((new.key.clone(), None));
         let answer = self.writes.lock().unwrap().pop_front();
         if let Some(Answer::Fails(err)) = answer {
             return Err(err);
         }
         let mut rows = self.rows.lock().unwrap();
         let id = format!("new{}", rows.len());
+        self.keys.lock().unwrap().last_mut().unwrap().1 = Some(id.clone());
         let photo = new.photo.clone().filter(|_| !self.blind);
         let mut row = Contact {
             id: id.clone(),
@@ -156,8 +164,19 @@ impl ContactsFeature for People {
         }
         match answer {
             Some(Answer::Lost(err)) => Err(err),
-            _ => Ok(row),
+            _ => Ok(Contact {
+                has_photo: row.has_photo && !self.silent,
+                ..row
+            }),
         }
+    }
+    async fn created_contact_id(&self, _: &str, key: &str) -> cal_core::Result<Option<String>> {
+        if !self.keyed {
+            return Err(Error::Unsupported("no key".into()));
+        }
+        let keys = self.keys.lock().unwrap();
+        let mut made = keys.iter().filter(|(of, _)| of.as_deref() == Some(key));
+        Ok(made.find_map(|(_, id)| id.clone()))
     }
     async fn whole_contact(&self, contact: &Contact) -> cal_core::Result<Option<Contact>> {
         let Some(untold) = self.untold else {

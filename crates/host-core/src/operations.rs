@@ -72,7 +72,7 @@ pub use list::{
     PendingAccount, PendingChange, PendingChanges, PendingEdit, PendingNews, PendingOrigin,
     PendingWhat, SeriesSince,
 };
-pub(crate) use new_items::{still_to_come, Along};
+pub(crate) use new_items::{key_of_new, still_to_come, Along};
 pub(crate) use replaced::{gives_way, Replaces};
 pub use runner::Run;
 use split::SplitPart;
@@ -164,9 +164,10 @@ use whatever;
 
 /// Something whose changes wait here, and what of the queue differs with it.
 pub(crate) trait Waits: KeptItem {
-    /// Whether its provider finds a new one by the key it went out with ([`Self::by_key`]).
-    /// Any other is found among the rows of its container, by what it holds.
-    const HAS_KEY: bool = false;
+    /// Whether a new one is found by its key alone ([`Self::by_key`]). Any other whose
+    /// provider cannot be asked by that is looked for among the rows of its container, by
+    /// what it holds.
+    const ONLY_BY_KEY: bool = false;
 
     /// What it says that means something in its own container only.
     const OF_ITS_LIST: &'static [Self::Field] = &[];
@@ -214,14 +215,13 @@ pub(crate) trait Waits: KeptItem {
     /// What a provider answered `created` for, as the store has it.
     fn created(c: &Connection, account: &str, list: &str, created: &str) -> DbResult<Option<Self>>;
 
-    /// The id of what the new item of `op` became, as its provider finds it by its key.
-    /// `None` where it is not there.
+    /// The id of what the new item of `op` became, as its provider finds it by the key it
+    /// went out with. `None` where it is not there; `Unsupported` where its provider cannot
+    /// be asked for that.
     fn by_key(
-        _adapters: &Adapters,
-        _op: &Operation<Change<Self>>,
-    ) -> impl Future<Output = cal_core::Result<Option<String>>> + Send {
-        async { Ok(None) }
-    }
+        adapters: &Adapters,
+        op: &Operation<Change<Self>>,
+    ) -> impl Future<Output = cal_core::Result<Option<String>>> + Send;
 
     /// Whether the new item of `op` says what became of the one it takes the place of, as
     /// far as only the provider of that knows, so that it may go out.
@@ -607,6 +607,11 @@ pub(crate) trait Waits: KeptItem {
 impl Waits for Task {
     const OF_ITS_LIST: &'static [TaskField] = &operation::OF_THE_LIST;
 
+    async fn by_key(adapters: &Adapters, op: &Operation) -> cal_core::Result<Option<String>> {
+        let key = new_items::key_sent(op)?;
+        adapters.tasks()?.created_task_id(&op.list, &key).await
+    }
+
     fn row(c: &Connection, account: &str, list: &str, id: &str) -> DbResult<Option<Self>> {
         match is_own_name(id) {
             true => new_items::not_yet_there(c, account, list, id),
@@ -855,6 +860,15 @@ fn has_photo_there(
 }
 
 impl Waits for Contact {
+    async fn by_key(
+        adapters: &Adapters,
+        op: &Operation<ContactChange>,
+    ) -> cal_core::Result<Option<String>> {
+        let key = new_items::key_sent(op)?;
+        let book = adapters.contacts()?;
+        book.created_contact_id(&op.list, &key).await
+    }
+
     fn row(c: &Connection, account: &str, list: &str, id: &str) -> DbResult<Option<Self>> {
         match is_own_name(id) {
             true => new_items::not_yet_there(c, account, list, id),
@@ -905,8 +919,8 @@ impl Waits for Contact {
     }
 
     fn created(c: &Connection, account: &str, list: &str, created: &str) -> DbResult<Option<Self>> {
-        let mut rows = contact_rows(c, account, list)?.into_iter();
-        Ok(rows.find(|row| new_items::stands_as(&row.id, created)))
+        let rows = contact_rows(c, account, list)?;
+        Ok(new_items::created_among(rows, created))
     }
 
     /// Its picture is a request of its own at some providers.

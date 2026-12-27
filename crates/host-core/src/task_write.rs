@@ -28,7 +28,8 @@ use crate::db::DbHandle;
 use crate::event_log::EventLogWriter;
 use crate::moves::original_left;
 use crate::operations::{
-    delete_original_here, Along, Begun, ItemBegun, Meant, Operations, Replaces, Stopped, Turn,
+    delete_original_here, key_of_new, Along, Begun, ItemBegun, Meant, Operations, Replaces,
+    Stopped, Turn,
 };
 use crate::registry::{AdapterRegistry, LOCAL_ID};
 use crate::write_notice::WriteNotice;
@@ -225,6 +226,8 @@ pub async fn create_task(
     let mut sent = None;
     if has_to || (may_wait && !operations.is_device_account(&account)) {
         let task = operations.new_task(&account, list_id, new.clone(), request.as_deref());
+        // It is looked for by this where the answer got lost.
+        new.key = key_of_new(&task.id);
         let meant = Meant { by, tells: false };
         match operations.begin_new(&account, list_id, task, Along::default(), meant)? {
             ItemBegun::Waits((shown, _)) => {
@@ -645,7 +648,7 @@ async fn move_across(
     if done.is_some() {
         task = Task::with(&task, &seen, &[TaskField::Status]);
     }
-    let payload = crate::moves::moved_task(&task);
+    let mut payload = crate::moves::moved_task(&task);
     let created = if target == LOCAL_ID {
         let created = host.local.create_task_sync(&task.list_id, payload)?;
         // Each local side logs its own change; an external provider syncs itself.
@@ -656,6 +659,7 @@ async fn move_across(
         let mut sent = None;
         if waits {
             let copy = operations.new_task(target, &task.list_id, payload.clone(), None);
+            payload.key = key_of_new(&copy.id);
             let along = Along {
                 replaces: Some(Replaces {
                     account: source,

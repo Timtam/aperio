@@ -85,6 +85,9 @@ pub struct TasksVtable {
     pub update_section: Option<VtableMethodFn>,
     /// `delete_section(list_id, section_id)`. `None` ⇒ Unsupported.
     pub delete_section: Option<VtableMethodFn>,
+    /// `created_task_id(list_id, key) -> Option<String>`: the id of the task an
+    /// earlier `create_task` made under that `key`. `None` ⇒ Unsupported.
+    pub created_task_id: Option<VtableMethodFn>,
 }
 
 // SAFETY: `#[repr(C)]`, opens with `vtable_version` then `struct_size`, and
@@ -118,6 +121,7 @@ impl TasksVtable {
             create_section: None,
             update_section: None,
             delete_section: None,
+            created_task_id: None,
         }
     }
 

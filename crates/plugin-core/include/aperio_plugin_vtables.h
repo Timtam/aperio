@@ -222,6 +222,11 @@ typedef struct AperioTasksVtable {
     AperioVtableMethodFn create_section;
     AperioVtableMethodFn update_section;
     AperioVtableMethodFn delete_section;
+    /* created_task_id(list_id, key) -> string or null: the id of the task an
+       earlier create_task made whose "task" carried that "key"; null where it
+       made none. NULL ⇒ default-Unsupported: the host looks for a task that
+       says the same, and asks the user where one could be it. */
+    AperioVtableMethodFn created_task_id;
 } AperioTasksVtable;
 
 /*
@@ -269,6 +274,9 @@ typedef struct AperioContactsVtable {
        everything the provider holds of it now, asked for before it is
        moved to another book. NULL ⇒ a listing tells everything. */
     AperioVtableMethodFn whole_contact;
+    /* created_contact_id(list_id, key) -> string or null: as created_task_id
+       above, for what create_contact made of a "contact" with that "key". */
+    AperioVtableMethodFn created_contact_id;
 } AperioContactsVtable;
 
 /*

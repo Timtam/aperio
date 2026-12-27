@@ -503,6 +503,18 @@ pub trait TasksFeature: Send + Sync {
         ))
     }
 
+    /// Under which id the task stands that an earlier [`Self::create_task`] may have made in
+    /// `list_id` under `key` ([`NewTask::key`]), found by that alone. The host asks where the
+    /// answer to a create was lost. `None`: there is none, so the task may be created again.
+    ///
+    /// Default `Unsupported`: the host then looks for a task that says the same, and asks the
+    /// user where one could be it.
+    async fn created_task_id(&self, _list_id: &str, _key: &str) -> Result<Option<String>> {
+        Err(Error::Unsupported(
+            "created_task_id is not supported on this adapter".into(),
+        ))
+    }
+
     /// Whether [`Self::get_tasks_delta`] reaches the provider. An adapter without it
     /// says `false`, so the host reads the whole container and keeps no gap before
     /// a call that asks nobody; `true` merely costs that gap.
@@ -727,5 +739,14 @@ pub trait ContactsFeature: Send + Sync {
     /// adapters all hold HashMaps in memory and can't fail.
     async fn invalidate_contacts_cache(&self) -> Result<()> {
         Ok(())
+    }
+
+    /// Under which id the contact or the group stands that an earlier
+    /// [`Self::create_contact`] may have made in `list_id` under `key`
+    /// ([`NewContact::key`]), as [`TasksFeature::created_task_id`] says it of a task.
+    async fn created_contact_id(&self, _list_id: &str, _key: &str) -> Result<Option<String>> {
+        Err(Error::Unsupported(
+            "created_contact_id is not supported on this adapter".into(),
+        ))
     }
 }

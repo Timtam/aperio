@@ -177,8 +177,9 @@ thing meanwhile, Aperio asks there which one should count.
 A **new contact** that waits stands in its address book at once, with its photo.
 You can change it, give it another photo or choose another address book for it.
 If you delete it before it was sent, nothing goes out. If the provider did not
-answer clearly, Aperio looks there, so that the contact is not created twice,
-and asks you if there is only a different one by the same name. If the provider
+answer clearly, Aperio looks there, so that the contact is not created twice. In
+CalDAV and Exchange accounts it recognizes the contact for certain; in others it
+asks you if there is only a different one by the same name. If the provider
 takes the contact but not its photo, Aperio says so. If it turns the contact
 down, it stands only in the list of pending changes.
 

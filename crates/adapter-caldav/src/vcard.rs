@@ -993,6 +993,7 @@ pub fn rebuild_vcard(
         addresses: contact.addresses.clone(),
         members: contact.members.clone(),
         photo: preserved_photo,
+        key: None,
     };
     build_vcard(uid, &payload)
 }
@@ -1217,6 +1218,7 @@ mod tests {
             addresses: Vec::new(),
             members: None,
             photo: None,
+            key: None,
         }
     }
 
@@ -1240,6 +1242,7 @@ mod tests {
             addresses: Vec::new(),
             members: None,
             photo: None,
+            key: None,
         };
         let body = build_vcard("uid-1", &nc);
         let parsed = parse(&body);
@@ -1434,6 +1437,7 @@ mod tests {
             addresses: Vec::new(),
             members: None,
             photo: None,
+            key: None,
         };
         let body = build_vcard("uid", &nc);
         assert!(body.contains("FN:Smith\\, Inc.\\; LTD"));
@@ -1462,6 +1466,7 @@ mod tests {
             addresses: Vec::new(),
             members: None,
             photo: None,
+            key: None,
         };
         let body = build_vcard("uid", &nc);
         assert!(body.contains("NOTE:Line one\\nLine two"));
@@ -1544,6 +1549,7 @@ mod tests {
             addresses: Vec::new(),
             members: None,
             photo: Some(photo.clone()),
+            key: None,
         };
         let body = build_vcard("uid-photo", &nc);
         // PHOTO header is present in the vCard 3.0 base64 form.

@@ -292,6 +292,24 @@ async fn a_copy_that_is_refused_keeps_the_originals_above_it() {
     }
 }
 
+/// The copy goes out under one key however often that is tried, and each one under its own.
+#[tokio::test]
+async fn a_copy_goes_out_under_a_key() {
+    let f = Fixture::new();
+    let two = [task("bins", "L1", None), task("shoes", "L1", None)];
+    f.has("L1", &two);
+    f.is_offline(true);
+    f.moves(&two[0], "L2").await.unwrap();
+    f.is_offline(false);
+    f.runs().await;
+    f.moves(&two[1], "L2").await.unwrap();
+    let keys = f.provider.keys.lock().unwrap().clone();
+    assert_eq!(keys.len(), 3, "{keys:?}");
+    assert!(keys[0].is_some() && keys[2].is_some());
+    assert_eq!(keys[0], keys[1]);
+    assert_ne!(keys[1], keys[2]);
+}
+
 /// Taken back, a move leaves the task where it was.
 #[tokio::test]
 async fn a_move_that_is_taken_back_leaves_the_task() {
