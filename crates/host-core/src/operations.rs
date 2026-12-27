@@ -477,7 +477,8 @@ pub(crate) trait Waits: KeptItem {
     /// `op`, which was turned away, waits again, and what has to go out ahead of it.
     fn waits_anew(_operations: &Operations, _op: &Operation<Change<Self>>) {}
 
-    /// You were asked about the other part, and it goes ([`split::new_part_goes`]).
+    /// You were asked about the other part, and it goes ([`split::new_part_goes`]), or about
+    /// what stands of a new one.
     fn other_part_goes(
         _tx: &Connection,
         _op: &mut Operation<Change<Self>>,
@@ -3239,8 +3240,12 @@ impl<C> Operation<C> {
     /// It was turned away for good. Something new may stand all the same.
     fn turned_away(&mut self, now: i64) {
         self.unsure = self.may_stand();
-        self.stands_as = None;
-        self.unfinished = false;
+        if !self.unfinished {
+            self.stands_as = None;
+        }
+        // The series it was to go on from is whole again. Tried anew once somebody deleted
+        // what stood of it, it is made anew: that series is not cut for nothing.
+        self.was_seen &= self.split.is_none();
         self.outdated = false;
         self.rest(OperationState::Refused, now);
     }
@@ -3286,9 +3291,19 @@ impl<C> Operation<C> {
         self.state == OperationState::Waiting && self.after.is_none() && !waits_for_new
     }
 
-    /// Whether it asks you if both parts of a series stay, which it was to cut.
-    fn asks_about_new_part(&self) -> bool {
-        self.state == OperationState::Question && self.since.is_some_and(SeriesSince::is_uncut)
+    /// Whether it asks you if both parts of a series stay, which it was to cut, or what
+    /// stands of a new one.
+    fn asks_what_stays(&self) -> bool {
+        let since = self
+            .since
+            .filter(|_| self.state == OperationState::Question);
+        since.is_some_and(SeriesSince::asks_what_stays)
+    }
+
+    /// The id of what its provider has of something new so far, where that is not all of it.
+    fn part_there(&self) -> Option<&str> {
+        let part = self.stands_as.as_deref();
+        part.filter(|_| self.kind.is_new() && self.unfinished)
     }
 
     /// Whether it asks you what is to become of it, as what it takes the place of is another

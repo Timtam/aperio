@@ -45,6 +45,7 @@ use crate::db::{DbError, DbResult};
 use crate::event_links::EventLinks;
 use crate::event_versions;
 use crate::event_write;
+use crate::meetings;
 use crate::registry::LOCAL_ID;
 use crate::reminders::occurrence_at;
 use crate::rsvp;
@@ -122,7 +123,8 @@ impl WaitingChanges<Event> {
         let key = event_key(id);
         let series = series_of(&key).unwrap_or(&key);
         let is_it = |op: &Operation<EventChange>| {
-            let made = op.stands_as.as_deref().filter(|_| op.unfinished);
+            // Turned away, it is shown as its provider has it.
+            let made = op.part_there().filter(|_| op.state.is_open());
             made.is_some_and(|made| new_items::stands_as(series, made))
         };
         let mut shown = self.changes.values().filter(|ops| are_shown(ops));
@@ -343,7 +345,29 @@ impl Waits for Event {
     }
 
     fn other_part_goes(tx: &Connection, op: &mut Operation<EventChange>, now: i64) -> DbResult<()> {
-        split::new_part_goes(tx, op, now)
+        if !op.kind.is_new() {
+            return split::new_part_goes(tx, op, now);
+        }
+        let place = (op.account.as_str(), op.list.as_str());
+        let part = match (op.part_there(), &op.change) {
+            (Some(id), Some(change)) => {
+                // Its calendar may not have been read since.
+                let unread = || Event {
+                    id: id.to_owned(),
+                    calendar_id: op.list.clone(),
+                    ..change.base.clone()
+                };
+                Some(Self::original_now(tx, place, id)?.unwrap_or_else(unread))
+            }
+            _ => None,
+        };
+        meetings::stays(tx, (&op.list, &op.item))?;
+        new_items::drop_new(tx, op)?;
+        let Some(part) = part else {
+            return Ok(());
+        };
+        // You were told that its guests hear of that.
+        replaced::deleted_again(tx, place, op.made_for.clone(), part, op.tells, now)
     }
 
     fn is_made_anew(

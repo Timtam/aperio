@@ -589,6 +589,30 @@ describe('where a change stands', () => {
     expect(answers('unread')).toEqual(answers(null));
   });
 
+  it('asks about what stands of a new series you gave up', () => {
+    const from = { list_id: 'cal-2', of_series: false };
+    for (const over of [{}, { origin: from }, { of_split: true }]) {
+      const asks = aChange({
+        ...{ kind: 'create_event', state: 'question', since: 'in_part', in_part: true },
+        ...{ what: anEventEdit(), ...over },
+      });
+      expect(pendingStateText(asks, google(), words)).toBe(
+        'Die Serie „Zahnarzt“ steht beim Anbieter erst zum Teil: Was du an einzelnen Terminen ' +
+          'geändert oder gelöscht hast, fehlt dort vielleicht noch. Soll Aperio sie dort wieder ' +
+          'löschen, oder soll sie so stehen bleiben?',
+      );
+      const choices = { mine: 'So stehen lassen', theirs: 'Beim Anbieter löschen' };
+      expect(pendingChoices(asks, t)).toEqual(choices);
+      const none = { accounts: [google()], changes: [] };
+      const said = (mine: boolean) => decidedSentence(asks, mine, none, words);
+      expect(said(true)).toBe('Die Serie bleibt beim Anbieter, wie sie dort steht.');
+      expect(said(false)).toBe('Die Serie wird beim Anbieter wieder gelöscht.');
+      const told = { ...asks, since: 'in_part_told' } as const;
+      expect(pendingStateText(told, google(), words)).toContain('bekommen sie eine Absage');
+      expect(pendingChoices(told, t)).toEqual(choices);
+    }
+  });
+
   it('asks about what became of a series that waits to be split', () => {
     const of = { kind: 'create_event', of_split: true, what: anEventEdit() } as const;
     const asked = (since: PendingChange['since'], over: Partial<PendingChange> = {}) =>
@@ -1377,6 +1401,12 @@ describe('what the buttons say', () => {
         'Aperio zeigt dann wieder den Stand des Anbieters.',
     );
     expect(costs({ unsure: true })).toMatch(/schon angekommen\.$/);
+    // Of what a part stands, it says what is asked next.
+    expect(costs({ kind: 'create_event', unsure: true, in_part: true })).toBe(
+      '„Zahnarzt“ wird nicht angelegt, und auf diesem Gerät geht es verloren. Ein Teil davon ' +
+        'steht aber schon beim Anbieter. Aperio fragt dich dann, ob er dort wieder gelöscht ' +
+        'werden soll.',
+    );
     expect(costs({ kind: 'delete_task' })).toBe('„Milch kaufen“ wird nicht mehr gelöscht.');
     expect(costs({ state: 'refused' })).toBe(
       'Deine Änderung an „Milch kaufen“ geht verloren. Der Anbieter hat sie abgelehnt.',

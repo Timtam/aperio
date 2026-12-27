@@ -767,6 +767,8 @@
       "splitDates_other": "Since you split the series “{{title}}”, {{count}} of the dates that now belong to the new part were changed or deleted at the provider. Aperio cannot take that along. Should Aperio split the series anyway?",
       "splitUncut": "The new part of the series “{{title}}” has already been created, but the old one has not been ended at the provider. Should Aperio delete the new part again, or should both stay?",
       "splitUncutTold": "The new part of the series “{{title}}” has already been created, and its guests know of it, but the old one has not been ended at the provider. If Aperio deletes the new part again, the guests get a cancellation. Should it delete the new part, or should both stay?",
+      "inPart": "Only a part of the series “{{title}}” is at the provider yet: what you changed or deleted in single dates may still be missing there. Should Aperio delete it there again, or should it stay as it is?",
+      "inPartTold": "Only a part of the series “{{title}}” is at the provider yet: what you changed or deleted in single dates may still be missing there. Its guests may know of it already. If Aperio deletes it there again, they get a cancellation. Should it delete the series, or should that stay as it is?",
       "cutTimes": "The new part of the series “{{title}}” has already been created. Since then the times or the repetition of the old part were changed at the provider, and the new part does not have that. Should Aperio end the old part anyway?",
       "cutDates_one": "The new part of the series “{{title}}” has already been created. Since then one of the dates that now belong to the new part was changed or deleted at the provider, and the new part does not have that. Should Aperio end the old part anyway?",
       "cutDates_other": "The new part of the series “{{title}}” has already been created. Since then {{count}} of the dates that now belong to the new part were changed or deleted at the provider, and the new part does not have that. Should Aperio end the old part anyway?"
@@ -879,6 +881,7 @@
         "turn_record": "Create anyway",
         "split": "Split anyway",
         "cut": "Keep both",
+        "inPart": "Keep it as it is",
         "end": "End the old part anyway"
       },
       "withMail": {
@@ -896,6 +899,7 @@
         "turn_record": "Do not create",
         "split": "Do not split",
         "cut": "Delete the new part",
+        "inPart": "Delete it at the provider",
         "end": "Do not end the old part"
       }
     },
@@ -924,6 +928,7 @@
     "discardRefusedMessage": "Your change to “{{title}}” will be lost. The provider refused it.",
     "discardPartlyMessage": "What the provider turned away of your change to “{{title}}” is lost. What is saved already stays.",
     "discardUnsure": "The change may have arrived already, though.",
+    "discardInPart": "A part of it is at the provider already, though. Aperio then asks you whether that should be deleted there again.",
     "discarded": "Change discarded.",
     "removed": "Removed from the list.",
     "decidedMine": "Your change is being sent.",
@@ -931,6 +936,10 @@
     "decidedSplit": {
       "both": "Both parts stay.",
       "newPartGoes": "The new part is being deleted again."
+    },
+    "decidedInPart": {
+      "stays": "The series stays at the provider as it is there.",
+      "goes": "The series is being deleted at the provider again."
     },
     "itemGone": "Aperio does not find “{{title}}”. It may have been deleted, or its account is not available at the moment.",
     "gone": "This change is not pending any more.",

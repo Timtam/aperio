@@ -3,4 +3,4 @@
 /**
  * What became, in its old calendar, of an event that waits to be moved.
  */
-export type SeriesSince = "gone" | "uncut" | "uncut_told" | "cancelled" | "times" | { "dates": number } | "unread";
+export type SeriesSince = "gone" | "uncut" | "uncut_told" | "cancelled" | "times" | { "dates": number } | "unread" | "in_part" | "in_part_told";

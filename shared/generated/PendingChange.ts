@@ -55,6 +55,10 @@ reason: WriteError | null,
  */
 unsure: boolean, 
 /**
+ * It is a new series of which its provider has a part. Dropped, it asks about that.
+ */
+in_part: boolean, 
+/**
  * A deletion of something you saved again after its request went out: it is not
  * sent once more.
  */

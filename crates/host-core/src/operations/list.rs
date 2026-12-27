@@ -24,7 +24,9 @@ use super::journal::{self, AnyOperation, Kept, Lane, Operation};
 use super::new_items::{drop_new, moves_below};
 use super::runner::is_put_off;
 use super::split::{self, SplitPart};
-use super::{go_beside, go_on_without, replaced, scope_of, whatever, Note, Operations, Run, Waits};
+use super::{
+    go_beside, go_on_without, key_of, replaced, scope_of, whatever, Note, Operations, Run, Waits,
+};
 use crate::account_gate::now_ms;
 use crate::db::DbResult;
 use crate::meetings;
@@ -88,6 +90,8 @@ pub struct PendingChange {
     pub reason: Option<WriteError>,
     /// A request went out whose answer never came: it may have arrived.
     pub unsure: bool,
+    /// It is a new series of which its provider has a part. Dropped, it asks about that.
+    pub in_part: bool,
     /// A deletion of something you saved again after its request went out: it is not
     /// sent once more.
     pub taken_back: bool,
@@ -163,12 +167,21 @@ pub enum SeriesSince {
     Dates(u32),
     /// Nobody knows: that calendar could not be read yet, which holds the change up.
     Unread,
+    /// It is a new one, of which a part stands at its provider, and you dropped it.
+    InPart,
+    /// So it is, and guests may know of it: they hear of it when that part goes.
+    InPartTold,
 }
 
 impl SeriesSince {
     /// Whether the new part of a series stands beside it.
     pub(super) fn is_uncut(self) -> bool {
         matches!(self, Self::Uncut | Self::UncutTold)
+    }
+
+    /// Whether you are asked what stays, and nothing is to be sent any more.
+    pub(super) fn asks_what_stays(self) -> bool {
+        self.is_uncut() || matches!(self, Self::InPart | Self::InPartTold)
     }
 }
 
@@ -463,8 +476,7 @@ impl Operations {
                 false => self.drop_change(id, is_asked),
             };
         }
-        if self.is_uncut(id)? {
-            // Both parts stay.
+        if self.asks_what_stays(id)? {
             return self.drop_change(id, is_asked);
         }
         let now = now_ms();
@@ -484,30 +496,34 @@ impl Operations {
         Ok(kept.is_some())
     }
 
-    /// Whether the change `id` asks whether both parts of a series stay, which it was to cut.
-    fn is_uncut(&self, id: &str) -> DbResult<bool> {
+    /// Whether the change `id` asks what of a series stays.
+    fn asks_what_stays(&self, id: &str) -> DbResult<bool> {
         let op: Option<AnyOperation> = self.db.with_read_conn(|c| journal::get(c, id))?;
-        Ok(op.is_some_and(|op| op.asks_about_new_part()))
+        Ok(op.is_some_and(|op| op.asks_what_stays()))
     }
 
-    /// The change `id` asked whether both parts of a series stay: the new one goes. `false`
-    /// where it asks nothing of that kind.
+    /// The change `id` asked whether both parts of a series stay, or what stands of a new
+    /// one: the new one goes. `false` where it asks nothing of that kind.
     fn other_part_goes(&self, id: &str) -> DbResult<bool> {
         let gone = self.db.with_immediate_tx(|tx| -> DbResult<_> {
             let op: Option<AnyOperation> = journal::get(tx, id)?;
-            let Some(op) = op.filter(|op| op.asks_about_new_part()) else {
+            let Some(op) = op.filter(|op| op.asks_what_stays()) else {
                 return Ok(None);
             };
             let of = (op.kind.subject(), op.account.clone(), op.list.clone());
+            // Of a new one that was to be moved, the original is shown again.
+            let places = replaced::places_of(tx, &op.id)?;
             whatever!(op, op => part_goes(tx, *op, now_ms()))?;
-            Ok(Some(of))
+            Ok(Some((of, places)))
         })?;
-        if let Some((subject, account, list)) = &gone {
+        let is_gone = gone.is_some();
+        if let Some(((subject, account, list), places)) = gone {
             self.originals_here_go();
-            self.changed(*subject, account, list);
+            self.changed(subject, &account, &list);
+            self.changed_there(subject, places);
             self.look_again();
         }
-        Ok(gone.is_some())
+        Ok(is_gone)
     }
 
     /// Yours counts: the change `op`, which you were asked about, is sent over what
@@ -659,7 +675,7 @@ impl Operations {
         let item_id = item_id.map(|row| row.id().to_owned());
         let theirs = row.filter(|_| op.state == OperationState::Question && !op.kind.creates());
         // Both parts of a series can stay, whatever became of the one that was to be cut.
-        let both_can_stay = op.asks_about_new_part();
+        let both_can_stay = op.asks_what_stays();
         let what = |change: Change<T>| {
             let mine = change.insisted(theirs.clone());
             let fields = says_too(&change, mine.as_ref());
@@ -676,6 +692,7 @@ impl Operations {
         };
         let (hold, wants_sign_in) = (op.hold(), op.wants_sign_in());
         let old_series = split::old_series(c, &op)?;
+        let in_part = op.part_there().is_some();
         let mut change = PendingChange {
             of_a_move: op.is_of_a_move(),
             origin: op.origin,
@@ -694,6 +711,7 @@ impl Operations {
             what: op.change.map(what),
             reason: op.last_error,
             unsure: op.unsure,
+            in_part,
             taken_back: op.taken_back,
             account_changed,
             mails,
@@ -755,12 +773,30 @@ fn drop_one<T: Waits>(
     op: &Operation<Change<T>>,
     now: i64,
 ) -> DbResult<Vec<(String, String)>> {
+    if op.part_there().is_some() && !op.asks_what_stays() {
+        // Nobody would know of that part any more.
+        let mut asks = op.clone();
+        asks.wait_for_you(now);
+        asks.last_error = None;
+        // Whether an answer that got lost told them, nobody knows.
+        asks.since = Some(match op.tells {
+            true => SeriesSince::InPartTold,
+            false => SeriesSince::InPart,
+        });
+        journal::put(tx, &asks)?;
+        return Ok(Vec::new());
+    }
     let mut places = replaced::places_of(tx, &op.id)?;
     if op.kind.is_new() || op.is_deletion() {
         meetings::stays(tx, (&op.list, &op.item))?;
     }
     if op.kind.is_new() {
         let below = moves_below(tx, op)?;
+        if let Some(part) = op.part_there() {
+            // It stays, and with it what is tied to its name here.
+            let (place, part) = ((&*op.account, &*op.list), key_of(T::SUBJECT, part));
+            journal::name_became(tx, &op.item, place, &part, now)?;
+        }
         drop_new(tx, op)?;
         for one in &below {
             places.extend(drop_one(tx, one, now)?);

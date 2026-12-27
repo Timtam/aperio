@@ -862,7 +862,8 @@ pub(super) fn deleted_again<T: Waits>(
         return Ok(());
     }
     let key = it.item.clone();
-    delete(tx, it, (true, tells), now)?;
+    // It is the original of nothing.
+    delete(tx, it, (false, tells), now)?;
     let last = journal::of_item::<Change<T>>(tx, account, list, &key)?.pop();
     if let Some(mut op) = last.filter(|op| tells && op.is_deletion() && op.state.is_open()) {
         op.mail = Some(MailConsent::Given);

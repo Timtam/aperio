@@ -233,6 +233,7 @@ export function aChange(over: Partial<PendingChange> = {}): PendingChange {
     what: edit,
     reason: null,
     unsure: false,
+    in_part: false,
     taken_back: false,
     account_changed: false,
     mails: null,

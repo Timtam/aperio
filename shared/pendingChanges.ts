@@ -379,7 +379,7 @@ function questionText(change: PendingChange, words: PendingWords): string {
     count: datesSince(change),
   });
   // Neither answer sends the change.
-  if (asksAboutBothParts(change)) return question;
+  if (asksAboutBothParts(change) || asksAboutAPart(change)) return question;
   // One answer is for the account and for what became of the series meanwhile.
   const series = change.account_changed ? seriesWord(change) : null;
   if (series != null) {
@@ -433,6 +433,7 @@ function datesSince({ since }: PendingChange): number | undefined {
 function seriesWord({ since, of_split }: PendingChange): string | null {
   // Not read yet, it is nothing to ask about.
   if (since == null || since === 'unread') return null;
+  if (since === 'in_part' || since === 'in_part_told') return null;
   const became = {
     gone: 'Gone',
     cancelled: 'Cancelled',
@@ -450,6 +451,10 @@ function seriesWord({ since, of_split }: PendingChange): string | null {
 const asksAboutBothParts = ({ since }: PendingChange): boolean =>
   since === 'uncut' || since === 'uncut_told';
 
+/** Whether it asks if what stands of a new series stays, which you gave up. */
+const asksAboutAPart = ({ since }: PendingChange): boolean =>
+  since === 'in_part' || since === 'in_part_told';
+
 /** Whether it ends the old part of a series, whose new one stands already. */
 const endsOldPart = (change: PendingChange): boolean => newWord(change) === 'cut';
 
@@ -458,6 +463,8 @@ function questionOf(change: PendingChange): string {
   if (change.what == null) return 'unreadable';
   if (change.since === 'uncut') return 'splitUncut';
   if (change.since === 'uncut_told') return 'splitUncutTold';
+  if (change.since === 'in_part') return 'inPart';
+  if (change.since === 'in_part_told') return 'inPartTold';
   // Nobody else has a hand in what is to be created.
   if (change.account_changed || isOfATurn(change)) return 'accountChanged';
   if (isNew(change)) {
@@ -1168,7 +1175,8 @@ export function pendingChoices(change: PendingChange, t: Translate): { mine: str
   // A series that is gone is created, and neither moved nor split any more.
   const isOfSeries = seriesWord(change) != null && change.since !== 'gone';
   const made = isOfSeries ? (newWord(change) ?? 'move') : wordOf(change);
-  const word = made === 'cut' && !asksAboutBothParts(change) ? 'end' : made;
+  const ends = made === 'cut' && !asksAboutBothParts(change);
+  const word = asksAboutAPart(change) ? 'inPart' : ends ? 'end' : made;
   const choice = (whose: string) => t(`pendingChanges.keep.${whose}.${word}`);
   const mine = change.asks_for_mail ? 'withMail' : 'mine';
   return { mine: choice(mine), theirs: choice('theirs') };
@@ -1185,6 +1193,7 @@ export function pendingDiscardMessage(change: PendingChange, words: PendingWords
   const word =
     change.kind === 'edit_meeting' ? change.kind : (madeWord(change) ?? wordOf(change));
   const costs = t(`pendingChanges.discardMessage.${word}`, { title });
+  if (change.in_part) return `${costs} ${t('pendingChanges.discardInPart')}`;
   return change.unsure ? `${costs} ${t('pendingChanges.discardUnsure')}` : costs;
 }
 
@@ -1235,6 +1244,9 @@ export function decidedSentence(
 ): string {
   if (asksAboutBothParts(change)) {
     return words.t(`pendingChanges.decidedSplit.${mine ? 'both' : 'newPartGoes'}`);
+  }
+  if (asksAboutAPart(change)) {
+    return words.t(`pendingChanges.decidedInPart.${mine ? 'stays' : 'goes'}`);
   }
   if (mine) return decidedMineSentence(change.id, list, words);
   // Where the old part of a series is not ended, it asks about the new one next.

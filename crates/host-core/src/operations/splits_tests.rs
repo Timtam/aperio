@@ -1213,6 +1213,34 @@ async fn a_new_part_that_stood_in_part_and_is_gone_leaves_the_cut() {
     assert!(!f.is_waiting());
 }
 
+/// Turned away before that, the old one was whole again when somebody deleted what stood of
+/// the new part. Tried anew, that is made once more before the old one is cut.
+#[tokio::test]
+async fn a_new_part_turned_away_in_part_and_gone_is_made_once_more() {
+    let f = standup(false);
+    f.offline();
+    let mut split = planning(&f);
+    split.tail.event.recurrence = weekly(&["24T08:00"]);
+    f.splits(split).await;
+    f.answers(Answer::Lost(Error::Network("timed out".into())));
+    f.later().await;
+    f.answers(Answer::Fails(Error::created_may_stand("time", false, None)));
+    f.later().await;
+    let no = Error::left_unfinished(Error::Forbidden("no".into()));
+    f.answers(Answer::Fails(no));
+    f.later().await;
+    let mut listed = f.listed().into_iter();
+    let refused = listed.find(|change| change.in_part).unwrap();
+    assert_eq!(refused.state, OperationState::Refused);
+    let is_other = |row: &Event| row.title != "Planning";
+    f.diary.rows.lock().unwrap().retain(is_other);
+    f.operations.retry(&refused.id).await.unwrap();
+    for _ in 0..3 {
+        f.later().await;
+    }
+    assert!(f.stands("Planning") && f.is_cut_there(), "{:?}", f.listed());
+}
+
 /// What was turned away waits again in the order it was made in, whichever of it you try
 /// first, and all of it arrives.
 #[tokio::test]

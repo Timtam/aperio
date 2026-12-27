@@ -746,11 +746,22 @@ impl Operations {
         if let Some(id) = &op.stands_as {
             let row = T::created(tx, &op.account, &op.list, id)?;
             let is_deleted = deleted_since(tx, &op)?.is_some();
-            if op.unfinished && !op.was_seen && row.is_none() && !is_deleted {
+            let is_gone = op.unfinished && row.is_none() && !is_deleted;
+            // What it takes the place of would go, and nothing stands for it.
+            let is_needed = replaced::original_of(tx, &op.id)?.is_some();
+            if is_gone && (!op.was_seen || is_needed) {
                 // It never was there to be seen: the try that made it took it back, and only
-                // its key still tells of it.
+                // its key still tells of it. Or somebody deleted what stood of it.
                 op.forget_where_it_stands();
                 op.unsure = false;
+                // Its provider may know what is gone by the old one.
+                op.key = Some(uuid::Uuid::new_v4().simple().to_string());
+                if is_needed || op.split.is_some() {
+                    // Made anew, it says what became of its original meanwhile. That is read
+                    // first ([`Waits::catches_up`]).
+                    journal::put(tx, &op)?;
+                    return Ok(Ready::Settled);
+                }
             } else if !op.unfinished || row.is_none() || is_deleted {
                 let row = row.as_ref();
                 let left = row.and_then(|row| change.left_of_new(row, true));
@@ -809,7 +820,7 @@ impl Operations {
         }
         op.note_known(tx, &of_its_name)?;
         let in_steps = T::is_made_in_steps(&op);
-        if !op.unfinished && !op.unsure && in_steps {
+        if !op.unfinished && !op.unsure && (in_steps || op.key.is_some()) {
             // Nothing stands of it. What an earlier try made was taken back, and a provider
             // may know what is gone by its key. Where an answer got lost, the key stays: by it
             // the provider can tell that it has it already.
