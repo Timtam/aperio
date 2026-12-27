@@ -181,6 +181,8 @@ pub struct PendingEdit<T, F> {
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct PendingNews {
     pub id: String,
+    /// What it changes. For one that is still to be created the id its save gave back.
+    pub item: String,
     pub account_id: String,
     /// The account's name once it is gone.
     pub account_name: Option<String>,
@@ -476,6 +478,7 @@ impl Operations {
                     of_a_move: op.is_of_a_move(),
                     origin: op.origin,
                     id: op.id,
+                    item: op.item,
                     account_id: op.account,
                     account_name: op.account_name,
                     kind: op.kind,

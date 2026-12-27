@@ -370,8 +370,9 @@ was du gesagt hast.
 
 Ist der Anbieter gerade nicht erreichbar oder ausgelastet, wartet der Termin
 oder die Aufgabe wie jede andere Änderung und geht von selbst hinaus. Lehnt der
-Anbieter ab, sagt Aperio das. Beides steht in den Einstellungen unter
-**Ausstehende Änderungen**, wo du es noch einmal versuchen oder verwerfen kannst.
+Anbieter ab und ist Aperio seit deiner Anfrage offen, nennt dir ein Pop-up den
+Grund. Beides steht in den Einstellungen unter **Ausstehende Änderungen**, wo du
+es noch einmal versuchen oder verwerfen kannst.
 
 ## Widget auf dem Startbildschirm (Android)
 

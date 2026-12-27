@@ -37,6 +37,7 @@ import { PendingNewsListener } from './PendingNewsListener';
 
 const news = (state: PendingNews['state'], title: string): PendingNews => ({
   id: title,
+  item: title,
   account_id: 'google',
   account_name: null,
   kind: 'edit_task',

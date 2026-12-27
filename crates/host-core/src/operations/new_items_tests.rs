@@ -206,6 +206,8 @@ async fn a_spoken_task_that_is_turned_away_at_once_is_in_the_list() {
     let turned_away = s.creates_by(spoken(), new("Trip")).await.unwrap();
     assert_eq!(turned_away.pending, Some(PendingMark::NotSaved));
     assert_eq!(s.states(), [OperationState::Refused]);
+    // The surface knows it again in the news.
+    assert_eq!(s.operations.news().unwrap()[0].item, turned_away.id);
     assert_eq!(s.titles(), [""; 0]);
     s.operations.retry(&s.id_of("Trip")).await.unwrap();
     assert_eq!(s.states(), [OperationState::Landed]);

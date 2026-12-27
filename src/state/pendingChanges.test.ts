@@ -133,6 +133,7 @@ describe('the news of the changes that waited', () => {
     reason: PendingNews['reason'] = null,
   ) => ({
     id: state,
+    item: state,
     account_id: 'google',
     account_name: null,
     kind,
@@ -310,7 +311,7 @@ describe('the news of the changes that waited', () => {
         const { mine, theirs } = pendingChoices(change, say);
         const news = NEWS.flatMap((state) =>
           [null, { class: 'not_found' } as const].map((reason) => {
-            const one = { ...change, state, reason, back: [] };
+            const one = { ...change, item: change.id, state, reason, back: [] };
             const [single, several] = [[one], [one, one]].map((of) => pendingNewsSentence(of, inIt));
             return `${single?.text} ${several?.text}`;
           }),

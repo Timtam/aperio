@@ -15,7 +15,7 @@ import { createTask, getTasks, listTaskLists } from '../api/client';
 import { logLine } from '../api/logs';
 import { readLastUsedCalendar } from './lastUsedCalendar';
 import { readLastUsedTaskList } from './lastUsedTaskList';
-import { tellOfRequest } from './requestNotice';
+import { noteRequest, tellOfRequest } from './requestNotice';
 import { applyTaskToggle } from './taskToggle';
 
 // The app's end of the action queue — requests other processes leave for it.
@@ -282,7 +282,7 @@ async function createSpokenEvent(action: QueuedAction): Promise<boolean> {
   const preferred = spoken ? null : await readLastUsedCalendar().catch(() => null);
   const target = spoken ?? writable.find((c) => c.id === preferred) ?? writable[0]!;
 
-  await createEvent({
+  const made = await createEvent({
     calendar_id: target.id,
     title,
     description: null,
@@ -307,6 +307,7 @@ async function createSpokenEvent(action: QueuedAction): Promise<boolean> {
     by: 'widget',
     request: action.id,
   });
+  noteRequest('event', made);
   return true;
 }
 
@@ -333,7 +334,7 @@ async function createSpokenTask(action: QueuedAction): Promise<boolean> {
   const asked = action.scheduledAt ? new Date(action.scheduledAt) : null;
   const day = asked != null && !Number.isNaN(asked.getTime()) ? asked : null;
 
-  await createTask(
+  const made = await createTask(
     {
       list_id: target.id,
       title,
@@ -363,5 +364,6 @@ async function createSpokenTask(action: QueuedAction): Promise<boolean> {
     },
     { mayWait: true, by: 'widget', asked: action.id },
   );
+  noteRequest('task', made);
   return true;
 }

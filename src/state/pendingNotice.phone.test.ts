@@ -110,7 +110,6 @@ vi.mock('../../mobile/node_modules/react', phone.react);
 vi.mock('react-native', phone.reactNative);
 vi.mock('../../mobile/node_modules/react-native', phone.reactNative);
 vi.mock('@react-native-async-storage/async-storage', phone.storage);
-vi.mock('../../mobile/node_modules/@react-native-async-storage/async-storage', phone.storage);
 vi.mock('expo-notifications', phone.notifications);
 vi.mock('../../mobile/node_modules/expo-notifications', phone.notifications);
 vi.mock('../../mobile/i18n', () => ({

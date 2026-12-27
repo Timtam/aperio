@@ -7,7 +7,11 @@ import type { WriteError } from "./WriteError";
 /**
  * A change that is over, or needs you, to be told once.
  */
-export type PendingNews = { id: string, account_id: string, 
+export type PendingNews = { id: string, 
+/**
+ * What it changes. For one that is still to be created the id its save gave back.
+ */
+item: string, account_id: string, 
 /**
  * The account's name once it is gone.
  */
