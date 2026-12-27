@@ -13,12 +13,14 @@
 use std::sync::Arc;
 
 use adapter_local::LocalAdapter;
-use cal_core::operation::{is_own_name, Asked, Next, PendingMark, SavedBy, Turns};
+use cal_core::operation::{is_own_name, Asked, Item, Next, PendingMark, SavedBy, Turns};
 use cal_core::spawn::note_moves;
+use cal_core::task_diff::{completes_a_turn, TaskField};
 use cal_core::{
     recurrence_needs_extras, Error, ErrorClass, Landed, NewTask, OriginalDeletion, OriginalLeft,
-    Task, TaskRecurrence, TasksFeature, WriteRefusal,
+    Task, TaskRecurrence, TaskStatus, TasksFeature, WriteRefusal,
 };
+use chrono::{DateTime, Utc};
 use sync_core::{EventPayload, IdPayload, SyncEvent};
 
 use crate::cache::{CacheStore, SyncScope};
@@ -354,7 +356,8 @@ async fn save_task(
         if source != LOCAL_ID || target != LOCAL_ID {
             let places = (&*source, &*target);
             let how = (may_wait, by);
-            return move_across(host, task, &before, previous, places, how).await;
+            let moved = move_across(host, task, &before, previous, places, how).await?;
+            return completed_there(host, moved, how).await;
         }
     }
     let saved = if target == LOCAL_ID {
@@ -526,6 +529,46 @@ async fn create_elsewhere(
     Box::pin(update_task(host, done)).await
 }
 
+/// What became of a move ([`move_across`]).
+struct Moved {
+    task: Task,
+    /// What is still to be deleted.
+    original: Option<Original>,
+    /// The status and the time of the turn completed with the move, where that is still to be
+    /// completed there: created completed, it would never come to its next one.
+    done: Option<(TaskStatus, Option<DateTime<Utc>>)>,
+}
+
+/// `moved`, with the turn completed that was completed with the move.
+async fn completed_there(
+    host: &TaskWriteHost<'_>,
+    moved: Moved,
+    (may_wait, by): (bool, SavedBy),
+) -> cal_core::Result<(Task, Option<Original>)> {
+    let Moved {
+        task,
+        original,
+        done,
+    } = moved;
+    let Some((status, completed_at)) = done else {
+        return Ok((task, original));
+    };
+    let save = TaskSave {
+        task: Task {
+            status,
+            completed_at,
+            ..task.clone()
+        },
+        before: task,
+        may_wait,
+        by,
+    };
+    // The original stays where that fails: it stands in both rather than in none.
+    let done = Box::pin(update_task(host, save)).await;
+    let done = done.map_err(|err| err.after_others_landed("move"))?;
+    Ok((done, original))
+}
+
 /// A move with at least one external side, across providers too. The copy is
 /// created on the target FIRST, so a move that fails halfway leaves two rather
 /// than none; the people the editor picked and the target section ride along,
@@ -542,6 +585,10 @@ async fn create_elsewhere(
 /// original is not shown until then: Aperio deletes that once the copy stands, so nothing is
 /// left to the caller. What waits for the original goes out before it. Nothing waits for a
 /// reminder list of the phone, on either side.
+///
+/// Where a turn is completed with the move, the copy is created open ([`completed_there`]). So
+/// it is where one was completed before and the check-off still waits: that is left to the copy
+/// (`replaced::without_moved_turns`).
 async fn move_across(
     host: &TaskWriteHost<'_>,
     mut task: Task,
@@ -549,7 +596,7 @@ async fn move_across(
     previous: String,
     (source, target): (&str, &str),
     (may_wait, by): (bool, SavedBy),
-) -> cal_core::Result<(Task, Option<Original>)> {
+) -> cal_core::Result<Moved> {
     let operations = host.operations;
     let at_once = |account: &str| account == LOCAL_ID || operations.is_device_account(account);
     let waits = may_wait && !at_once(target) && !operations.is_device_account(source);
@@ -558,6 +605,11 @@ async fn move_across(
     if let Some(err) = parent {
         return Err(err);
     }
+    let waiting = |task, done| Moved {
+        task,
+        original: None,
+        done,
+    };
     let mut taken = None;
     let then = operations.done_to(source, &task.id);
     let known = source == LOCAL_ID && host.local.get_task_by_id(&task.id)?.is_some();
@@ -582,13 +634,17 @@ async fn move_across(
     if let Some(mut sent) = moving {
         task = match operations.brought_up(task, &mut sent) {
             Ok(task) => task,
-            Err(Stopped::Done(shown)) => return Ok((*shown, None)),
+            Err(Stopped::Done(shown)) => return Ok(waiting(*shown, None)),
             Err(Stopped::Fails(err)) => return Err(err),
         };
         taken = Some(sent);
     }
     let seen = operations.original((source, &previous), &task.id);
     let seen = seen.unwrap_or_else(|| before.clone());
+    let done = completes_a_turn(&task, &seen).then_some((task.status, task.completed_at));
+    if done.is_some() {
+        task = Task::with(&task, &seen, &[TaskField::Status]);
+    }
     let payload = crate::moves::moved_task(&task);
     let created = if target == LOCAL_ID {
         let created = host.local.create_task_sync(&task.list_id, payload)?;
@@ -615,7 +671,7 @@ async fn move_across(
             sent = match operations.begin_new(target, &task.list_id, copy, along, meant)? {
                 ItemBegun::Waits((shown, _)) => {
                     host.waits(&task.list_id);
-                    return Ok((*shown, None));
+                    return Ok(waiting(*shown, done));
                 }
                 // It would name a task that nobody but Aperio knows.
                 ItemBegun::Goes { sent, .. } if is_of_a_new(&task) && !sent.is_kept() => {
@@ -634,7 +690,7 @@ async fn move_across(
                 if let Some(shown) = operations.item_failed::<Task>(sent, err) {
                     host.waits(&task.list_id);
                     host.waits(&previous);
-                    return Ok((shown, None));
+                    return Ok(waiting(shown, done));
                 }
             }
             (_, None) => {}
@@ -666,7 +722,11 @@ async fn move_across(
         seen,
         _turn: turn,
     };
-    Ok((created, Some(original)))
+    Ok(Moved {
+        task: created,
+        original: Some(original),
+        done,
+    })
 }
 
 /// What a task was moved from that stands in another list by now. Nothing else is sent

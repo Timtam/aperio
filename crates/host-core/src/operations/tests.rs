@@ -2797,6 +2797,35 @@ async fn a_failure_at_the_server_before_asks() {
     }
 }
 
+/// A task its list was not read with yet may go by another id there: no row is kept under
+/// this one. Where the list was read while the save was on its way, the row has the answer.
+#[tokio::test]
+async fn an_answer_makes_no_row_of_its_own() {
+    for was_read in [false, true] {
+        let f = Fixture::new().await;
+        let new = Task {
+            id: "new".into(),
+            ..f.opened("t1")
+        };
+        let save = Task {
+            title: "Mine".into(),
+            ..new.clone()
+        };
+        let next = Next::Edit(Box::new(save.clone()));
+        let sent = f
+            .operations
+            .outside(ACC, LIST, "new", next, Some(&new), SavedBy::You);
+        if was_read {
+            f.cache.replace_list_tasks(ACC, LIST, &[new]).unwrap();
+        }
+        f.operations.saved(ACC, LIST, "new", Some(&save), sent);
+        let rows = f.cache.read_tasks(ACC, LIST).unwrap();
+        let row = rows.iter().find(|row| row.id == "new");
+        let expected = was_read.then_some("Mine");
+        assert_eq!(row.map(|row| &*row.title), expected);
+    }
+}
+
 /// Where the store could not be read as a save by hand began, its answer is the
 /// task all the same, and what waits stays.
 #[tokio::test]

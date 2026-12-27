@@ -867,16 +867,6 @@ von denen der 21. aus der Liste fällt. Seitdem stehen alle hier (Toni,
 2026-10-15). Jeder Punkt wurde am 2026-10-15 gegen main geprüft; erledigte
 Vorschläge sind nicht aufgenommen.
 
-- [ ] **Beim Verschieben abgehakt: keine nächste Runde** (Nebenbefund aus
-      Stufe 5-1 der ausstehenden Änderungen, geprüft 2026-12-23): Hakst du im
-      Editor eine wiederkehrende Aufgabe ab und wählst im selben Speichern eine
-      andere Liste, und eine der beiden liegt bei einem Anbieter, kommt die
-      Aufgabe dort erledigt an, aber die nächste Runde oder der Eintrag unter
-      „Erledigt“ entsteht nicht (`move_across` in
-      crates/host-core/src/task_write.rs). Zwischen zwei lokalen Listen geht es.
-      Nach dem Anlegen der Kopie dasselbe anlegen wie nach einem Abhaken an Ort
-      und Stelle (`cal_core::follows_completion`).
-
 - [ ] **Google: Eine Kontaktgruppe zu speichern entfernt Mitglieder ohne
       E-Mail-Adresse** (Nebenbefund aus Stufe 6-2c der ausstehenden
       Änderungen, geprüft 2026-12-23): Aperio zeigt in einer Gruppe nur

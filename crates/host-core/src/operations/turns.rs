@@ -9,15 +9,18 @@
 //! that was completed shows nothing of it.
 
 use cal_core::operation::{can_wait, OperationKind, OperationState, Subject, TaskChange};
-use cal_core::{follows_completion, stands_already, Error, NewTask, Task, TasksFeature};
+use cal_core::{
+    follows_completion, stands_already, Error, NewTask, Task, TaskStatus, TasksFeature,
+};
 use chrono::{Local, Utc};
 use rusqlite::Connection;
 
 use super::journal::{self, Operation};
-use super::{leaves_a_next_turn, Flight, OnItsWay, Operations, Waits};
+use super::{go_on_without, leaves_a_next_turn, replaced, Flight, OnItsWay, Operations, Waits};
 use crate::accounts::AccountsRepo;
 use crate::cache::{native_id, task_rows};
 use crate::db::{DbHandle, DbResult};
+use crate::registry::LOCAL_ID;
 
 /// A task to create at once.
 #[derive(Debug)]
@@ -133,6 +136,39 @@ impl Operations {
             created,
             flight: Some(flight),
         }))
+    }
+
+    /// The new task of `op` is about to be created. What is to complete a turn of it is dropped
+    /// where that turn is over by now at the task it takes the place of: the new one starts
+    /// with what came after it there.
+    pub(super) fn drop_turns_over_there(&self, tx: &Connection, op: &Operation) -> DbResult<()> {
+        let Some((account, there)) = replaced::original_as_it_is::<Task>(tx, &op.id)? else {
+            return Ok(());
+        };
+        if there.status == TaskStatus::Completed && account != LOCAL_ID {
+            let item = native_id(&there.id);
+            let next = journal::to_create(tx, &account, &there.list_id, item)?;
+            let is_to_come = next.iter().any(|op| op.state.is_open());
+            if !is_to_come && self.still_missing(tx, &account, there.clone())?.is_some() {
+                // Nobody made its next turn: the new one comes to that.
+                return Ok(());
+            }
+        }
+        let later = journal::of_item::<TaskChange>(tx, &op.account, &op.list, &op.item)?;
+        for mut later in later.into_iter().filter(|later| later.id != op.id) {
+            match later.after_its_turn(&there) {
+                None => {}
+                Some((_, Some(left))) => {
+                    later.set_change(left);
+                    journal::put(tx, &later)?;
+                }
+                Some((_, None)) => {
+                    go_on_without(tx, &later)?;
+                    journal::remove(tx, &later.id)?;
+                }
+            }
+        }
+        Ok(())
     }
 
     /// [`Self::turn_over`] where the journal cannot be written: it goes out without

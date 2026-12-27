@@ -520,7 +520,9 @@ Its next due date appears once the check-off has arrived. If you reopen the task
 before that, none is created. If somebody else has completed the same due date
 meanwhile, the next one stays open. If you delete the task before its check-off
 has arrived, a provider that moves it on to the next due date by itself deletes
-the whole repeating task.
+the whole repeating task. If you move it to another list before that, the
+check-off goes with it: the task is completed in the new list, and its next due
+date appears there.
 
 After the check-off Aperio creates something else at the provider: the next due
 date or, where the provider moves the task on by itself, an entry under

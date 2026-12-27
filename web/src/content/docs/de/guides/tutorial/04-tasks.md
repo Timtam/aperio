@@ -585,7 +585,9 @@ Die nächste Fälligkeit erscheint, sobald das Abhaken angekommen ist. Öffnest 
 die Aufgabe vorher wieder, kommt keine. Hat inzwischen jemand anderes dieselbe
 Fälligkeit abgehakt, bleibt die nächste offen. Löschst du die Aufgabe, bevor ihr
 Abhaken angekommen ist, wird bei einem Anbieter, der sie selbst zur nächsten
-Fälligkeit weiterschiebt, die ganze Wiederholung gelöscht.
+Fälligkeit weiterschiebt, die ganze Wiederholung gelöscht. Verschiebst du sie
+vorher in eine andere Liste, geht das Abhaken mit: Sie wird in der neuen Liste
+erledigt, und dort kommt auch die nächste Fälligkeit.
 
 Nach dem Abhaken legt Aperio beim Anbieter noch etwas an: die nächste Fälligkeit
 oder, wo der Anbieter die Aufgabe selbst weiterschiebt, einen Eintrag unter

@@ -799,6 +799,7 @@ impl Operations {
                 Found::No => {}
             }
         }
+        T::starts(self, tx, &op)?;
         let kept_by = |item: T| item.kept_by(self, tx, &op.account);
         let wanted = with_the_rest(tx, &op, &change.base)?;
         if let Some(copy) = replaced::caught_up(tx, &op.id, (&change.base, &wanted), kept_by)? {
