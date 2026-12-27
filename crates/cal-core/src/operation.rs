@@ -605,6 +605,14 @@ impl Item for Task {
         })
     }
 
+    /// The next turn, of one that was completed.
+    fn goes_on_by_itself(change: &TaskChange) -> &'static [TaskField] {
+        match change.completes_a_turn() {
+            true => &OF_THE_TURN,
+            false => &[],
+        }
+    }
+
     /// After a turn was completed, a deletion starts from the next one: that came
     /// with the change that arrived, not from somebody else. So does the change that
     /// opens the task again, which takes it back to the turn it was on, with as many
@@ -690,6 +698,33 @@ impl Item for Contact {
 
     fn against_deletion(now: &Self, seen: &Self) -> Vec<ContactField> {
         contact_against_deletion(now, seen)
+    }
+
+    fn against_leaving(now: &Self, seen: &Self) -> Vec<ContactField> {
+        changed(now, seen)
+    }
+
+    /// A listing does not tell that somebody chose another picture, and at some providers it
+    /// leaves out more. The version tells that there was something.
+    fn may_hide_a_change(now: &Self, seen: &Self) -> bool {
+        let versions = now.etag.as_ref().zip(seen.etag.as_ref());
+        versions.is_some_and(|(now, seen)| now != seen)
+    }
+
+    /// The version `landed` left is known from now on where it went out over the one known
+    /// before: somebody else left another one in between. A server may name none, and the row
+    /// has the one from before then, which says nothing about what the next listing says.
+    fn once_landed(change: ContactChange, landed: &ContactChange, row: &Self) -> ContactChange {
+        let (known, over) = (&change.base.etag, &landed.base.etag);
+        let etag = match known == over {
+            true => row.etag.clone().filter(|now| Some(now) != over.as_ref()),
+            false => known.clone(),
+        };
+        let row = Self {
+            etag,
+            ..row.clone()
+        };
+        change.starts_from(&row, |field| landed.fields.contains(&field))
     }
 }
 

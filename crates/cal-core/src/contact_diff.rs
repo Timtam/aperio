@@ -245,6 +245,75 @@ pub fn laid_over(edit: &Contact, opened: &Contact, now: &Contact) -> Option<Cont
     }
 }
 
+/// `edit`, made from the row `listed` of a listing of its book, with what only the contact
+/// read by itself, `whole`, tells. Where you changed something of which the listing told only
+/// a part, yours stands beside what it left out.
+pub fn with_untold(edit: Contact, listed: &Contact, whole: &Contact) -> Contact {
+    let mut out = Contact {
+        has_photo: whole.has_photo,
+        ..edit
+    };
+    let untold = |field: &ContactField| !field.alike(listed, whole);
+    for field in ContactField::ALL.into_iter().filter(untold) {
+        if field.alike(&out, listed) {
+            field.take(whole, &mut out);
+            continue;
+        }
+        let part = |yours: &mut Option<String>, listed: &Option<String>, whole: &Option<String>| {
+            if same(yours, listed) {
+                yours.clone_from(whole);
+            }
+        };
+        match field {
+            ContactField::Name => {
+                part(&mut out.given_name, &listed.given_name, &whole.given_name);
+                part(
+                    &mut out.family_name,
+                    &listed.family_name,
+                    &whole.family_name,
+                );
+                part(
+                    &mut out.name_prefix,
+                    &listed.name_prefix,
+                    &whole.name_prefix,
+                );
+                part(
+                    &mut out.name_suffix,
+                    &listed.name_suffix,
+                    &whole.name_suffix,
+                );
+            }
+            ContactField::Notes if same(&listed.notes, &None) => {
+                let both = [whole.notes.as_deref(), out.notes.as_deref()];
+                out.notes = Some(both.into_iter().flatten().collect::<Vec<_>>().join("\n"));
+            }
+            ContactField::Emails => beside(&mut out.emails, &listed.emails, &whole.emails),
+            ContactField::PhoneNumbers => {
+                let (listed, whole) = (&listed.phone_numbers, &whole.phone_numbers);
+                beside(&mut out.phone_numbers, listed, whole);
+            }
+            ContactField::Urls => beside(&mut out.urls, &listed.urls, &whole.urls),
+            ContactField::Addresses => {
+                beside(&mut out.addresses, &listed.addresses, &whole.addresses);
+            }
+            ContactField::Members => {
+                let listed = listed.members.as_deref().unwrap_or_default();
+                let whole = whole.members.as_deref().unwrap_or_default();
+                beside(out.members.get_or_insert_with(Vec::new), listed, whole);
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Put what `listed` leaves out of `whole` after `yours`.
+fn beside<T: Clone + PartialEq>(yours: &mut Vec<T>, listed: &[T], whole: &[T]) {
+    let untold = whole.iter().filter(|it| !listed.contains(it));
+    let more: Vec<T> = untold.filter(|it| !yours.contains(it)).cloned().collect();
+    yours.extend(more);
+}
+
 /// Whether the contact the user deletes is still the one they saw, `seen`, as its
 /// provider holds it `now`.
 pub fn still_the_one_to_delete(now: &Contact, seen: &Contact) -> bool {
@@ -299,6 +368,7 @@ mod tests {
             etag: Some("1".into()),
             pending: None,
             was: None,
+            original_left_in: None,
         }
     }
 
@@ -365,6 +435,57 @@ mod tests {
             |c| c.members = Some(vec![member("a@example.com")]),
         ),
     ];
+
+    /// What only the contact read by itself tells is nobody's change: it goes along, also
+    /// beside what you changed there.
+    #[test]
+    fn what_a_listing_leaves_out_goes_beside_your_edit() {
+        let home = |street: &str| ContactAddress {
+            street: Some(street.into()),
+            ..ContactAddress::default()
+        };
+        let listed = Contact {
+            notes: None,
+            ..ada()
+        };
+        let whole = Contact {
+            name_prefix: Some("Dr.".into()),
+            addresses: vec![home("St James Square")],
+            notes: Some("Met in Turin".into()),
+            has_photo: true,
+            ..listed.clone()
+        };
+        assert_eq!(with_untold(listed.clone(), &listed, &whole), whole);
+        let edit = Contact {
+            family_name: Some("King".into()),
+            addresses: vec![home("Ockham Park")],
+            notes: Some("Likes horses".into()),
+            organization: Some("Royal Society".into()),
+            ..listed.clone()
+        };
+        let expected = Contact {
+            name_prefix: Some("Dr.".into()),
+            addresses: vec![home("Ockham Park"), home("St James Square")],
+            notes: Some("Met in Turin\nLikes horses".into()),
+            has_photo: true,
+            ..edit.clone()
+        };
+        assert_eq!(with_untold(edit, &listed, &whole), expected);
+
+        let mary = GroupMember {
+            name: Some("Mary".into()),
+            ..member("")
+        };
+        let group = |members: &[GroupMember]| Contact {
+            members: Some(members.to_vec()),
+            ..ada()
+        };
+        let listed = group(&[member("ada@example.com")]);
+        let whole = group(&[member("ada@example.com"), mary.clone()]);
+        let edit = group(&[member("grace@example.com")]);
+        let over = with_untold(edit, &listed, &whole);
+        assert_eq!(over.members, Some(vec![member("grace@example.com"), mary]));
+    }
 
     /// Yours and theirs both stay where they are of different things. Of the same
     /// thing, only where both say the same.

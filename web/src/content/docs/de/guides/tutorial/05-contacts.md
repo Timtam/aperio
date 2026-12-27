@@ -133,6 +133,43 @@ Exchange und Outlook genau eine (bevorzugt eine mit der Bezeichnung
 > kann sie dort weder lesen noch speichern – nach der nächsten Synchronisation
 > sind sie wieder leer. Alle anderen Kontoarten behalten beide.
 
+### Einen Kontakt in ein anderes Adressbuch verschieben
+
+Wähle im Editor unter **Kontaktbuch** ein anderes und speichere. Aperio legt den
+Kontakt dort an, mit seinem Foto, und löscht ihn erst danach im alten.
+
+Hat das neue Adressbuch für etwas keinen Platz, fragt Aperio dich vorher und
+nennt es, etwa die vierte E-Mail-Adresse bei Exchange oder den Jahrestag bei
+Outlook. Nach Bezeichnungen, die der Anbieter durch eine eigene ersetzt, fragt
+es nicht. Das betrifft auch das hier:
+
+- Exchange-Adressbücher bekommen von Aperio keine Postanschriften, und
+  Verteilerlisten dort weder Organisation noch Notizen;
+- Outlook hat für jede Art von Anschrift einen Platz und kennt keine
+  Mitglieder einer Verteilerliste;
+- Google bildet den Anzeigenamen selbst aus Vor- und Nachname. In einer
+  Verteilerliste behält es weder Organisation noch Notizen und nur Mitglieder,
+  die auch als Kontakt in deinem Google-Konto stehen.
+
+Mitglieder ohne E-Mail-Adresse gehen in kein anderes Adressbuch mit. Auch sie
+nennt Aperio vorher.
+
+Vor dem Verschieben liest Aperio den Kontakt noch einmal aus dem alten
+Adressbuch, damit mitgeht, was andere inzwischen geändert haben, und bei
+Exchange auch das, was Aperio dort sonst nicht anzeigt, wie Postanschriften. Ein
+Kontakt aus Exchange lässt sich deshalb nur verschieben, solange Exchange
+erreichbar ist. Angaben, die Aperio gar nicht kennt, etwa Messenger-Namen, gehen
+nicht mit.
+
+Nimmt das neue Adressbuch den Kontakt an, aber sein Foto oder eines der
+Mitglieder nicht, bleibt das Original stehen, und Aperio sagt dir das. Ist der
+Anbieter des neuen Adressbuchs gerade nicht erreichbar, wartet das Verschieben
+wie jede andere Änderung. Der Kontakt steht dann schon im neuen Adressbuch, und
+wenn du den Eintrag verwirfst, bleibt er, wo er war. Hat inzwischen jemand
+dasselbe geändert wie du, steht deine Fassung im neuen Adressbuch, und Aperio
+fragt dich, bevor es das Original löscht. Das tut es auch, wenn sich am Original
+etwas geändert hat, was Aperio nicht sehen kann, etwa das Foto.
+
 ## Änderungen, die noch nicht angekommen sind
 
 Nimmt der Anbieter gerade nichts an, weil er ausgelastet ist, die Verbindung

@@ -892,6 +892,9 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
   /** Update a contact from a JSON `Contact` (its `list_id` routes); returns it as it
    *  is shown from here on: where its provider cannot take it now, it waits. */
   updateContactJson(contactJson: string): Promise<string>;
+  /** What would be lost of a JSON `Contact`, saved over the JSON `Contact` `beforeJson`,
+   *  by moving it to its book: a JSON `ContactLoss[]`. */
+  contactLossesJson(contactJson: string, beforeJson: string): Promise<string>;
   /** Delete a contact. `listId` (the owning list) routes the delete — omit/null
    *  for a local contact. Where its provider cannot take that now, the contact as
    *  it is shown until then comes back as JSON; `null` where it is gone. */

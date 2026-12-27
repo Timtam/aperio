@@ -5,6 +5,7 @@ use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::color::{ColorLabelId, ContainerColor};
+use crate::contact_limits::ContactLimits;
 use crate::reminder::{Reminder, SoundConfig};
 use crate::CalendarZones;
 
@@ -1449,6 +1450,9 @@ pub struct ContactList {
     /// contacts" on Google) can't be modified. Defaults to `false`
     /// for user-owned lists.
     pub read_only: bool,
+    /// What it cannot keep of a contact.
+    #[serde(default, skip_serializing_if = "ContactLimits::is_none")]
+    pub limits: ContactLimits,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1559,6 +1563,9 @@ pub struct Contact {
     /// Transient read-only: the name Aperio gave the contact, as [`Task::was`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub was: Option<String>,
+    /// As [`Event::original_left_in`], of a move to another address book.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_left_in: Option<OriginalLeft>,
 }
 
 /// One labelled value on a contact — an email address, a phone number, a
@@ -1764,6 +1771,25 @@ pub struct GroupMember {
     pub email: String,
 }
 
+/// The year of a birthday or an anniversary of which nobody said one. Apple and Outlook
+/// write it like that. It is a leap year.
+pub const YEAR_UNSAID: i32 = 1604;
+
+/// Whether nobody said the year of `day`.
+pub fn has_no_year(day: NaiveDate) -> bool {
+    chrono::Datelike::year(&day) == YEAR_UNSAID
+}
+
+impl GroupMember {
+    /// The name to say, or else the address.
+    pub fn called(&self) -> String {
+        let name = self.name.as_deref().map(str::trim);
+        name.filter(|name| !name.is_empty())
+            .unwrap_or(&self.email)
+            .to_owned()
+    }
+}
+
 /// Payload for creating a new contact. Mirrors `NewTask` / `NewEvent`:
 /// no server-assigned ids, no timestamps — the adapter fills those
 /// in.
@@ -1891,6 +1917,7 @@ impl NewContact {
             etag: None,
             pending: None,
             was: None,
+            original_left_in: None,
         }
     }
 }

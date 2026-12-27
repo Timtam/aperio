@@ -205,6 +205,7 @@ pub(crate) fn contact(id: &str) -> Contact {
         etag: None,
         pending: None,
         was: None,
+        original_left_in: None,
     }
 }
 
@@ -252,6 +253,7 @@ pub(crate) fn contact_list(id: &str) -> ContactList {
         name: format!("Book {id}"),
         color: None,
         read_only: false,
+        limits: Default::default(),
     }
 }
 
@@ -5246,7 +5248,7 @@ fn the_noted_identity_outlives_a_restart_not_an_edit() {
 /// never over what a write is compared with, written from or stored again
 /// (DESIGN-write-operations.md §9.5): a new reader says here which of them it
 /// is.
-const READS_ROWS: [(&str, &str); 27] = [
+const READS_ROWS: [(&str, &str); 28] = [
     ("reads.rs", "shows them"),
     ("birthdays.rs", "shows them"),
     (
@@ -5265,6 +5267,10 @@ const READS_ROWS: [(&str, &str); 27] = [
     ),
     ("cache/event_rows.rs", "the store itself"),
     ("calendar_facts.rs", "asks what a calendar can do"),
+    (
+        "contact_save.rs",
+        "asks what an address book has a place for",
+    ),
     (
         "contact_versions.rs",
         "compares a write with what the provider had",

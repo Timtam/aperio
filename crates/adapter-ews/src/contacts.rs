@@ -39,13 +39,14 @@
 //!     is read-only, they could never be written back, so we
 //!     deliberately don't read them either (`name_prefix` /
 //!     `name_suffix` stay `None` on EWS; a value shown but silently
-//!     lost on every save would be worse than one not shown).
+//!     lost on every save would be worse than one not shown). Only
+//!     [`whole_contact`] reads them, for a contact that leaves its book.
 //!
 //! Out of scope for the first cut:
 //!
 //!   - **Physical addresses.** EWS supports indexed
-//!     `PhysicalAddresses` (`Home`, `Work`, `Other`) but cal-core's
-//!     `Contact` has no address slot yet, so we drop them.
+//!     `PhysicalAddresses` (`Home`, `Business`, `Other`), which are not
+//!     written yet, so a listing leaves them out ([`whole_contact`]).
 //!
 //! Phase 10g.x adds **GAL access**. The Global Address List
 //! lives in Active Directory, not in the user's mailbox, so the
@@ -84,6 +85,7 @@ use futures::stream::{self, StreamExt, TryStreamExt};
 use quick_xml::events::Event as XmlEvent;
 use quick_xml::reader::Reader;
 
+use cal_core::contact_limits::{main_website, ContactLimit, ContactLimits, ContactPart};
 use cal_core::{Contact, ContactList, ContactPhoto, GroupMember, NewContact};
 
 use crate::api::EwsClient;
@@ -203,6 +205,7 @@ fn gal_contact_list() -> ContactList {
         // into this list. Marking the list read-only short-
         // circuits those attempts up front in the dialog UI.
         read_only: true,
+        limits: Default::default(),
     }
 }
 
@@ -712,6 +715,62 @@ pub fn find_contacts_in_folder(folder_id: &str, change_key: Option<&str>) -> Str
     wrap(&body)
 }
 
+/// SOAP body for `GetItem` of one contact with all this adapter can read of it: what
+/// [`find_contacts_in_folder`] asks for, the notes as text and in full, and what a save does not
+/// write.
+fn get_whole_contact(item_id: &str) -> String {
+    let fields = [
+        "item:Body",
+        "item:DateTimeCreated",
+        "item:LastModifiedTime",
+        "contacts:DisplayName",
+        "contacts:FileAs",
+        "contacts:GivenName",
+        "contacts:Surname",
+        "contacts:CompanyName",
+        "contacts:EmailAddresses",
+        "contacts:PhoneNumbers",
+        "contacts:Birthday",
+        "contacts:WeddingAnniversary",
+        "contacts:BusinessHomePage",
+        "contacts:Department",
+        "contacts:JobTitle",
+        "contacts:HasPicture",
+        "contacts:CompleteName",
+        "contacts:PhysicalAddresses",
+        "distributionlist:Members",
+    ];
+    let fields = fields.map(|field| format!(r#"          <t:FieldURI FieldURI="{field}"/>"#));
+    let (fields, id) = (fields.join("\n"), escape_xml(item_id));
+    wrap(&format!(
+        r#"    <m:GetItem>
+      <m:ItemShape>
+        <t:BaseShape>IdOnly</t:BaseShape>
+        <t:BodyType>Text</t:BodyType>
+        <t:AdditionalProperties>
+{fields}
+        </t:AdditionalProperties>
+      </m:ItemShape>
+      <m:ItemIds>
+        <t:ItemId Id="{id}"/>
+      </m:ItemIds>
+    </m:GetItem>"#,
+    ))
+}
+
+/// `seen` with everything Exchange holds of it now, its postal addresses and the title and
+/// suffix of its name as well, and the members of a list that have no address.
+pub async fn whole_contact(client: &EwsClient, seen: &Contact) -> EwsResult<Contact> {
+    let (item_id, _) = split_calendar_id(&seen.id);
+    let answer = client.post_soap(get_whole_contact(&item_id)).await?;
+    let item = parse_find_contact_item_response(&answer)?.pop();
+    let item = item.ok_or_else(|| EwsError::Protocol("the contact was not in the answer".into()));
+    item.map(|item| Contact {
+        members: item.members.clone(),
+        ..to_contact(item, &seen.list_id)
+    })
+}
+
 /// SOAP body for `CreateItem` into a contact folder. Wraps the
 /// pre-rendered `<t:Contact>` payload, pinning `SavedItemFolderId`
 /// so the server files the contact under the right book rather than
@@ -940,8 +999,26 @@ pub struct ParsedContact {
     /// `get_contact_photo`. Mirrors the `has_photo` flag the
     /// frontend listings consume.
     pub has_picture: bool,
+    /// What only [`whole_contact`] asks for.
+    pub title: Option<String>,
+    pub suffix: Option<String>,
+    pub addresses: Vec<cal_core::ContactAddress>,
     pub created: Option<DateTime<Utc>>,
     pub last_modified: Option<DateTime<Utc>>,
+}
+
+fn add_to(field: &mut Option<String>, text: &str) {
+    field.get_or_insert_with(String::new).push_str(text);
+}
+
+fn address_key_to_label(key: &str) -> Option<String> {
+    let label = match key {
+        "Home" => "home",
+        "Business" => "work",
+        "Other" => "other",
+        _ => return None,
+    };
+    Some(label.to_owned())
 }
 
 /// Walk a `FindItemResponse` body whose `<t:Items>` carries
@@ -967,6 +1044,8 @@ pub fn parse_find_contact_item_response(xml: &str) -> EwsResult<Vec<ParsedContac
     let mut in_collection: Option<&'static str> = None;
     let mut current_entry_value = String::new();
     let mut current_entry_key: Option<String> = None;
+    let mut current_address = cal_core::ContactAddress::default();
+    let mut in_complete_name = false;
     // Distribution-list parsing state. EWS emits `<t:DistributionList>`
     // rows in the same `<m:Items>` collection as `<t:Contact>` rows;
     // we flag the in-flight ParsedContact as a group when we open one,
@@ -1031,6 +1110,29 @@ pub fn parse_find_contact_item_response(xml: &str) -> EwsResult<Vec<ParsedContac
                     b"phonenumbers" => {
                         in_collection = Some("phone");
                     }
+                    b"completename" => in_complete_name = true,
+                    b"title" if in_complete_name => text_target = Some("title"),
+                    b"suffix" if in_complete_name => text_target = Some("suffix"),
+                    b"physicaladdresses" => in_collection = Some("address"),
+                    b"entry" if in_collection == Some("address") => {
+                        let key = e.attributes().flatten();
+                        let key = key
+                            .filter(|a| a.key.local_name().as_ref().eq_ignore_ascii_case(b"Key"))
+                            .find_map(|a| String::from_utf8(a.value.to_vec()).ok());
+                        current_address = cal_core::ContactAddress {
+                            label: key.as_deref().and_then(address_key_to_label),
+                            ..Default::default()
+                        };
+                    }
+                    b"street" if in_collection == Some("address") => text_target = Some("street"),
+                    b"city" if in_collection == Some("address") => text_target = Some("city"),
+                    b"state" if in_collection == Some("address") => text_target = Some("state"),
+                    b"countryorregion" if in_collection == Some("address") => {
+                        text_target = Some("country");
+                    }
+                    b"postalcode" if in_collection == Some("address") => {
+                        text_target = Some("postal_code");
+                    }
                     b"members" => {
                         // Switch the collection target so nested
                         // `<t:Mailbox>` blocks are routed to
@@ -1075,6 +1177,21 @@ pub fn parse_find_contact_item_response(xml: &str) -> EwsResult<Vec<ParsedContac
                     in_collection = None;
                     continue;
                 }
+                if local == b"completename" {
+                    in_complete_name = false;
+                }
+                if local == b"entry" && in_collection == Some("address") {
+                    let address = std::mem::take(&mut current_address);
+                    let bare = cal_core::ContactAddress {
+                        label: address.label.clone(),
+                        ..Default::default()
+                    };
+                    if address != bare {
+                        current.addresses.push(address);
+                    }
+                    text_target = None;
+                    continue;
+                }
                 if local == b"entry" && in_collection.is_some() {
                     let value = current_entry_value.trim().to_string();
                     if !value.is_empty() {
@@ -1110,23 +1227,20 @@ pub fn parse_find_contact_item_response(xml: &str) -> EwsResult<Vec<ParsedContac
                     continue;
                 }
                 if local == b"mailbox" && in_collection == Some("members") {
-                    // Finalise the in-flight member if it has an
-                    // email. Members without an email (e.g. a
-                    // <t:Mailbox> with only a routing type) are
-                    // dropped since the picker can't act on them.
-                    if let Some(email) = current_member_email.take().filter(|s| !s.is_empty()) {
-                        let name = current_member_name.take().filter(|s| !s.is_empty());
-                        if let Some(members) = current.members.as_mut() {
-                            members.push(GroupMember { name, email });
-                        }
-                    } else {
-                        current_member_name = None;
-                        current_member_email = None;
+                    // One without an email, such as another list, is a member too:
+                    // `to_contact` leaves it out.
+                    let email = current_member_email.take().unwrap_or_default();
+                    let name = current_member_name.take().filter(|s| !s.is_empty());
+                    if let Some(members) = current.members.as_mut() {
+                        members.push(GroupMember { name, email });
                     }
                     text_target = None;
                     continue;
                 }
-                if local == b"emailaddresses" || local == b"phonenumbers" || local == b"members" {
+                if matches!(
+                    local.as_slice(),
+                    b"emailaddresses" | b"phonenumbers" | b"physicaladdresses" | b"members"
+                ) {
                     in_collection = None;
                     continue;
                 }
@@ -1186,6 +1300,13 @@ pub fn parse_find_contact_item_response(xml: &str) -> EwsResult<Vec<ParsedContac
                             .get_or_insert_with(String::new)
                             .push_str(s);
                     }
+                    Some("title") => add_to(&mut current.title, s),
+                    Some("suffix") => add_to(&mut current.suffix, s),
+                    Some("street") => add_to(&mut current_address.street, s),
+                    Some("city") => add_to(&mut current_address.city, s),
+                    Some("state") => add_to(&mut current_address.region, s),
+                    Some("country") => add_to(&mut current_address.country, s),
+                    Some("postal_code") => add_to(&mut current_address.postal_code, s),
                     Some("has_picture") => {
                         // EWS emits `true` / `false`; tolerate
                         // `True` / case mismatches just in case.
@@ -1249,6 +1370,34 @@ pub fn to_contact_list(folder: ParsedContactFolder) -> ContactList {
         },
         color: None,
         read_only: false,
+        limits: limits(),
+    }
+}
+
+/// What Exchange has no place for: the two parts of a name it only reads, postal
+/// addresses, which this adapter does not write, and of the rest whatever goes beyond its
+/// slots ([`assign_phone_keys`], [`pick_website`]). A distribution list is a name and its
+/// members.
+fn limits() -> ContactLimits {
+    ContactLimits {
+        person: vec![
+            ContactLimit::none(ContactPart::NamePrefix),
+            ContactLimit::none(ContactPart::NameSuffix),
+            ContactLimit::at_most(ContactPart::Emails, 3),
+            ContactLimit::labelled(ContactPart::PhoneNumbers, &["fax"], 1),
+            ContactLimit::first_for(ContactPart::PhoneNumbers, &["mobile", "cell"]),
+            ContactLimit::first_for(ContactPart::PhoneNumbers, &["home", "privat"]),
+            ContactLimit::first_for(ContactPart::PhoneNumbers, &["work", "business"]),
+            ContactLimit::first_for(ContactPart::PhoneNumbers, &["other"]),
+            ContactLimit::at_most(ContactPart::Urls, 1),
+            ContactLimit::none(ContactPart::Addresses),
+        ],
+        group: vec![
+            ContactLimit::none(ContactPart::Organization),
+            ContactLimit::none(ContactPart::Notes),
+        ],
+        listed_in_part: true,
+        ..ContactLimits::default()
     }
 }
 
@@ -1300,10 +1449,10 @@ pub fn to_contact(item: ParsedContact, list_id: &str) -> Contact {
         job_title: item.job_title,
         department: item.department,
         // EWS surfaces the honorific prefix/suffix only inside the
-        // read-only CompleteName wrapper (see the module doc on why that
-        // wrapper is skipped) — neither read nor written here.
-        name_prefix: None,
-        name_suffix: None,
+        // read-only CompleteName wrapper, which a listing does not ask
+        // for (see the module doc) — and they are not written.
+        name_prefix: item.title,
+        name_suffix: item.suffix,
         id,
         list_id: list_id.to_string(),
         display_name,
@@ -1314,26 +1463,22 @@ pub fn to_contact(item: ParsedContact, list_id: &str) -> Contact {
         phone_numbers: item.phone_numbers,
         birthday,
         notes: item.body,
-        members: item.members,
+        // The picker can't act on a member without an address.
+        members: item.members.map(|mut members| {
+            members.retain(|member| !member.email.is_empty());
+            members
+        }),
         has_photo: item.has_picture,
-        // Phase 10l postal addresses: EWS's `<t:PhysicalAddresses>`
-        // is a multi-keyed structure with sub-elements per Entry
-        // (Street / City / State / PostalCode / CountryOrRegion).
-        // The hand-rolled SAX parser in this file doesn't yet track
-        // the nested-state needed to materialise those — wiring it
-        // up cleanly without breaking the existing email / phone /
-        // member indexed-property handling is a follow-up. Until
-        // then EWS contacts surface with an empty addresses list,
-        // AND we deliberately omit the field from
-        // `new_contact_to_contact_item_xml` so a save doesn't
-        // overwrite the user's existing server-side addresses with
-        // a blank set.
-        addresses: Vec::new(),
+        // A listing does not ask for the postal addresses, as
+        // `new_contact_to_contact_item_xml` does not write them: a save
+        // must not overwrite those of the server with a blank set.
+        addresses: item.addresses,
         created_at: item.created.unwrap_or_else(Utc::now),
         updated_at: item.last_modified.unwrap_or_else(Utc::now),
         etag: item.change_key,
         pending: None,
         was: None,
+        original_left_in: None,
     }
 }
 
@@ -1759,8 +1904,8 @@ const PHONE_KEYS: [&str; 6] = [
 /// would be dialled as a fax by every other client.
 ///
 /// Numbers past the last free slot cannot be written at all. Those are logged
-/// rather than dropped in silence, and the list's declared
-/// `contact_phone_slots` is what lets the editor say so before the user saves.
+/// rather than dropped in silence, and the book says so of itself ([`limits`]),
+/// so that you hear of it before a contact is moved here.
 fn assign_phone_keys(
     phones: &[cal_core::ContactValue],
 ) -> Vec<(&'static str, &cal_core::ContactValue)> {
@@ -1808,27 +1953,15 @@ fn assign_phone_keys(
     out
 }
 
-/// The single website Exchange stores for a contact. A `work`-labelled URL is
-/// the natural occupant of a field called `BusinessHomePage`; failing that the
-/// first one goes, so a contact with only a personal site keeps it. Anything
-/// beyond the first has nowhere to live on this provider.
+/// The single website Exchange stores for a contact ([`main_website`]).
 fn pick_website(urls: &[cal_core::ContactValue]) -> Option<&str> {
-    let usable = || urls.iter().filter(|u| !u.value.trim().is_empty());
     if urls.len() > 1 {
         tracing::warn!(
             "Exchange keeps one website per contact; {} further URL(s) were not written",
             urls.len() - 1,
         );
     }
-    usable()
-        .find(|u| {
-            matches!(
-                u.label.as_deref().map(str::trim),
-                Some("work") | Some("business")
-            )
-        })
-        .or_else(|| usable().next())
-        .map(|u| u.value.as_str())
+    main_website(urls).map(|url| url.value.as_str())
 }
 
 /// EWS serialises timestamps as `YYYY-MM-DDTHH:MM:SSZ`. Same parser
@@ -2212,6 +2345,7 @@ fn build_contact_from_new(
         etag: change_key,
         pending: None,
         was: None,
+        original_left_in: None,
     }
 }
 
@@ -2501,6 +2635,7 @@ fn persona_to_contact(p: ParsedPersona, list_id: &str) -> Contact {
         etag: None,
         pending: None,
         was: None,
+        original_left_in: None,
     }
 }
 
@@ -2521,6 +2656,36 @@ mod tests {
         // wrong folder kind.
         assert!(!body.contains("IPF.Appointment"));
         assert!(!body.contains("IPF.Task"));
+    }
+
+    /// The one that is named as lost is the one that is not written.
+    #[test]
+    fn the_number_without_a_slot_is_named_before() {
+        let phone = |value: &str, label: &str| cal_core::ContactValue {
+            value: value.into(),
+            label: Some(label.into()),
+        };
+        let phones = vec![
+            phone("1", "home"),
+            phone("2", "home"),
+            phone("3", "work"),
+            phone("4", "mobile"),
+            phone("5", "other"),
+            phone("6", "fax"),
+        ];
+        let written: Vec<_> = assign_phone_keys(&phones)
+            .into_iter()
+            .map(|it| it.1)
+            .collect();
+        let not_written: Vec<_> = phones.iter().filter(|it| !written.contains(it)).collect();
+        assert_eq!(not_written, [&phones[1]]);
+        let ada = Contact {
+            phone_numbers: phones,
+            ..to_contact(ParsedContact::default(), "book")
+        };
+        let lost = cal_core::contact_limits::left_out(&ada, &limits());
+        assert_eq!(lost.len(), 1);
+        assert_eq!(lost[0].values, ["2"]);
     }
 
     #[test]
@@ -2983,6 +3148,7 @@ mod tests {
             etag: Some("CK".into()),
             pending: None,
             was: None,
+            original_left_in: None,
         };
         let (set, del) = contact_to_update_field_xml(&contact);
         // SetItemField for slot 1, DeleteItemField for slots 2 and 3.
@@ -3019,6 +3185,7 @@ mod tests {
             etag: Some("CK".into()),
             pending: None,
             was: None,
+            original_left_in: None,
         };
         let (_set, del) = contact_to_update_field_xml(&contact);
         assert!(del.contains("contacts:Birthday"));
@@ -3317,6 +3484,76 @@ mod busy_tests {
             "etag": version
         }))
         .unwrap()
+    }
+
+    /// A member of a list may be another list, which has no address.
+    #[tokio::test]
+    async fn a_whole_list_has_its_members_without_an_address() {
+        let answer = r#"<m:GetItemResponse><m:ResponseMessages><m:GetItemResponseMessage ResponseClass="Success">
+<m:ResponseCode>NoError</m:ResponseCode><m:Items><t:DistributionList>
+<t:ItemId Id="C1" ChangeKey="CK"/><t:DisplayName>Friends</t:DisplayName>
+<t:Members><t:Member><t:Mailbox><t:Name>Ada</t:Name><t:EmailAddress>ada@example.org</t:EmailAddress></t:Mailbox></t:Member>
+<t:Member><t:Mailbox><t:Name>Family</t:Name><t:MailboxType>PrivateDL</t:MailboxType></t:Mailbox></t:Member></t:Members>
+</t:DistributionList></m:Items></m:GetItemResponseMessage></m:ResponseMessages></m:GetItemResponse>"#;
+        let mut server = Server::new_async().await;
+        let _asked = server
+            .mock("POST", mockito::Matcher::Any)
+            .with_body(envelope(answer))
+            .create_async()
+            .await;
+        let member = |name: &str, email: &str| GroupMember {
+            name: Some(name.into()),
+            email: email.into(),
+        };
+        let (ada, family) = (member("Ada", "ada@example.org"), member("Family", ""));
+        let seen = contact_seen_as(Some("CK"));
+        let whole = whole_contact(&client_for(&server), &seen).await.unwrap();
+        assert_eq!(whole.members, Some(vec![ada.clone(), family]));
+        let item = parse_find_contact_item_response(&envelope(answer)).unwrap();
+        let listed = to_contact(item.into_iter().next().unwrap(), "FOLDER");
+        assert_eq!(listed.members, Some(vec![ada]));
+    }
+
+    #[tokio::test]
+    async fn a_whole_contact_has_what_a_listing_leaves_out() {
+        let mut server = Server::new_async().await;
+        let answer = r#"<m:GetItemResponse><m:ResponseMessages><m:GetItemResponseMessage ResponseClass="Success">
+<m:ResponseCode>NoError</m:ResponseCode><m:Items><t:Contact>
+<t:ItemId Id="C1" ChangeKey="CK2"/><t:Body BodyType="Text">Line</t:Body>
+<t:DisplayName>Ada Lovelace</t:DisplayName>
+<t:CompleteName><t:Title>Dr.</t:Title><t:FirstName>Ada</t:FirstName><t:Suffix>III</t:Suffix></t:CompleteName>
+<t:PhysicalAddresses><t:Entry Key="Home"><t:Street>Main St 1</t:Street><t:City>Berlin</t:City>
+<t:State>BE</t:State><t:CountryOrRegion>DE</t:CountryOrRegion><t:PostalCode>10115</t:PostalCode></t:Entry>
+<t:Entry Key="Business"/></t:PhysicalAddresses>
+<t:PhoneNumbers><t:Entry Key="HomePhone">1</t:Entry></t:PhoneNumbers>
+</t:Contact></m:Items></m:GetItemResponseMessage></m:ResponseMessages></m:GetItemResponse>"#;
+        let _asked = server
+            .mock("POST", mockito::Matcher::Any)
+            .match_body(mockito::Matcher::AllOf(vec![
+                mockito::Matcher::Regex("contacts:PhysicalAddresses".into()),
+                mockito::Matcher::Regex("contacts:CompleteName".into()),
+                mockito::Matcher::Regex(r#"ItemId Id="C1""#.into()),
+            ]))
+            .with_body(envelope(answer))
+            .create_async()
+            .await;
+        let seen = contact_seen_as(Some("CK"));
+        let whole = whole_contact(&client_for(&server), &seen).await.unwrap();
+        assert_eq!(whole.list_id, seen.list_id);
+        assert_eq!(whole.etag.as_deref(), Some("CK2"));
+        assert_eq!(whole.name_prefix.as_deref(), Some("Dr."));
+        assert_eq!(whole.name_suffix.as_deref(), Some("III"));
+        assert_eq!(whole.notes.as_deref(), Some("Line"));
+        assert_eq!(whole.phone_numbers[0].value, "1");
+        let home = cal_core::ContactAddress {
+            label: Some("home".into()),
+            street: Some("Main St 1".into()),
+            city: Some("Berlin".into()),
+            region: Some("BE".into()),
+            country: Some("DE".into()),
+            postal_code: Some("10115".into()),
+        };
+        assert_eq!(whole.addresses, [home]);
     }
 
     /// The whole contact is written, so it goes over the version the edit was made

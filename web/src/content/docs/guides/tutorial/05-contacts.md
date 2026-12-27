@@ -124,6 +124,42 @@ otherwise the first).
 > neither read nor store them there — they will be empty again after the next
 > sync. Every other account type keeps both.
 
+### Moving a contact to another address book
+
+Choose another one under **Address book** in the editor and save. Aperio creates
+the contact there, with its photo, and only then deletes it in the old one.
+
+If the new address book has no place for something, Aperio asks you first and
+names it, such as the fourth email address on Exchange or the anniversary on
+Outlook. It does not ask about labels the provider replaces with one of its own.
+This is affected as well:
+
+- Exchange address books get no postal addresses from Aperio, and distribution
+  lists there neither an organization nor notes;
+- Outlook has one place for each kind of address and knows no members of a
+  distribution list;
+- Google makes the display name itself from the first and last name. On a
+  distribution list it keeps neither an organization nor notes, and only members
+  who are also contacts in your Google account.
+
+Members without an email address go to no other address book. Aperio names them
+beforehand, too.
+
+Before it moves a contact, Aperio reads it from the old address book once more,
+so that what others have changed meanwhile goes along, and from Exchange also
+what Aperio does not show there otherwise, such as postal addresses. A contact
+from Exchange can therefore only be moved while Exchange can be reached. Details
+Aperio does not know at all, such as messenger names, do not go along.
+
+If the new address book takes the contact but not its photo or one of the
+members, the original stays, and Aperio tells you. If the provider of the new
+address book cannot be reached at the moment, the move waits like any other
+change. The contact is in the new address book already then, and if you discard
+the entry, it stays where it was. If somebody has changed the same thing as you
+meanwhile, your version is in the new address book, and Aperio asks you before
+it deletes the original. It also does so if something about the original changed
+that Aperio cannot see, such as the photo.
+
 ## Changes that have not arrived yet
 
 If the provider takes nothing at the moment, because it is busy, there is no

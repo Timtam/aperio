@@ -543,14 +543,16 @@ pub(super) fn goes_next(c: &Connection, tail: &str) -> DbResult<Option<String>> 
 
 /// The series (its account, its calendar and its key) the change `op`, which was turned away,
 /// creates the new part of, where that cannot be cut beside what waits of it
-/// ([`goes_beside_open`]): only once that arrived `op` can be tried again.
+/// ([`goes_beside_open`]), or where one of its dates is to be an event of its own: only once
+/// that arrived `op` can be tried again.
 pub(super) fn is_kept_by(c: &Connection, op: &str) -> DbResult<Option<(String, String, String)>> {
-    match cut_after(c, op)? {
-        Some(cut) if cut.state == OperationState::Refused && !goes_beside_open(c, &cut)? => {
-            Ok(Some((cut.account, cut.list, cut.item)))
-        }
-        _ => Ok(None),
-    }
+    let Some(cut) = cut_after(c, op)?.filter(|cut| cut.state == OperationState::Refused) else {
+        return Ok(None);
+    };
+    let series = (cut.account.as_str(), cut.list.as_str());
+    let news = replaced::creations_for_parts_of::<Event>(c, series, &cut.item)?;
+    let is_free = news.is_empty() && goes_beside_open(c, &cut)?;
+    Ok((!is_free).then_some((cut.account, cut.list, cut.item)))
 }
 
 /// The change `op`, which was turned away, is tried again, and with it the cut that waits for

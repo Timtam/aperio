@@ -22,7 +22,7 @@ use cal_core::{
     Error as CoreError, ItemRef, NewContact, Result as CoreResult,
 };
 use chrono::Utc;
-use rusqlite::{params, Row};
+use rusqlite::{params, Connection, OptionalExtension, Row};
 use uuid::Uuid;
 
 use crate::mapping::{
@@ -75,6 +75,7 @@ impl LocalAdapter {
             color,
             color_label,
             read_only: false,
+            limits: Default::default(),
         })
     }
 
@@ -101,6 +102,20 @@ impl LocalAdapter {
             return Err(CoreError::NotFound(format!(
                 "contact list '{id}' not found"
             )));
+        }
+        Ok(())
+    }
+
+    /// Delete the contact `id`.
+    pub fn delete_contact_sync(&self, id: &str) -> CoreResult<()> {
+        let changed = self
+            .db()
+            .lock()
+            .expect("db mutex poisoned")
+            .execute("DELETE FROM contacts WHERE id = ?", params![id])
+            .map_err(map_sql_err)?;
+        if changed == 0 {
+            return Err(CoreError::NotFound(format!("contact '{id}' not found")));
         }
         Ok(())
     }
@@ -146,6 +161,7 @@ impl ContactsFeature for LocalAdapter {
                             job_title, department, name_prefix, name_suffix
                      FROM contacts
                      WHERE list_id = ?
+                       AND id NOT IN (SELECT item_id FROM moved_away WHERE account_id = 'local')
                      ORDER BY display_name COLLATE NOCASE",
                 )
                 .map_err(map_sql_err)?;
@@ -188,6 +204,7 @@ impl ContactsFeature for LocalAdapter {
                  FROM contacts_fts f
                  JOIN contacts c ON c.id = f.id
                  WHERE contacts_fts MATCH ?
+                   AND c.id NOT IN (SELECT item_id FROM moved_away WHERE account_id = 'local')
                  ORDER BY rank
                  LIMIT 50",
             )
@@ -304,6 +321,7 @@ impl ContactsFeature for LocalAdapter {
             etag: None,
             pending: None,
             was: None,
+            original_left_in: None,
         })
     }
 
@@ -379,19 +397,7 @@ impl ContactsFeature for LocalAdapter {
     }
 
     async fn delete_contact(&self, contact: &ItemRef) -> CoreResult<()> {
-        let changed = self
-            .db()
-            .lock()
-            .expect("db mutex poisoned")
-            .execute("DELETE FROM contacts WHERE id = ?", params![contact.id])
-            .map_err(map_sql_err)?;
-        if changed == 0 {
-            return Err(CoreError::NotFound(format!(
-                "contact '{}' not found",
-                contact.id
-            )));
-        }
-        Ok(())
+        self.delete_contact_sync(&contact.id)
     }
 
     async fn get_contact_photo(&self, contact_id: &str) -> CoreResult<Option<ContactPhoto>> {
@@ -572,6 +578,24 @@ fn prepare_fts_query(input: &str) -> String {
 
 // ── Row decoders ───────────────────────────────────────────────────────
 
+/// The contact `id`, for whoever holds the store already. Of one that waits to stand in
+/// another account as well.
+pub fn contact_by_id(conn: &Connection, id: &str) -> CoreResult<Option<Contact>> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, list_id, display_name, given_name, family_name,
+                    organization, emails, phone_numbers, birthday, notes,
+                    etag, created_at, updated_at, members,
+                    (photo_data IS NOT NULL) AS has_photo,
+                    addresses, urls, anniversary,
+                    job_title, department, name_prefix, name_suffix
+               FROM contacts WHERE id = ?",
+        )
+        .map_err(map_sql_err)?;
+    let row = stmt.query_row(params![id], row_to_contact);
+    row.optional().map_err(map_sql_err)?.transpose()
+}
+
 fn row_to_contact_list(row: &Row<'_>) -> rusqlite::Result<CoreResult<ContactList>> {
     let row_result: CoreResult<ContactList> = (|| {
         let id = req_text(row, 0)?;
@@ -585,6 +609,7 @@ fn row_to_contact_list(row: &Row<'_>) -> rusqlite::Result<CoreResult<ContactList
             name,
             color,
             read_only,
+            limits: Default::default(),
         })
     })();
     Ok(row_result)
@@ -665,6 +690,7 @@ fn row_to_contact(row: &Row<'_>) -> rusqlite::Result<CoreResult<Contact>> {
             etag,
             pending: None,
             was: None,
+            original_left_in: None,
         })
     })();
     Ok(row_result)
@@ -984,6 +1010,7 @@ mod tests {
             etag: None,
             pending: None,
             was: None,
+            original_left_in: None,
         };
         let err = adapter.update_contact(ghost).await.unwrap_err();
         assert!(matches!(err, CoreError::NotFound(_)));

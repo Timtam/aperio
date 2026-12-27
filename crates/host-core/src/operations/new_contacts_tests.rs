@@ -11,21 +11,21 @@ use crate::contact_save::{
 /// Another address book of the account.
 const OTHER: &str = "book-b";
 
-fn new(name: &str) -> NewContact {
+pub(super) fn new(name: &str) -> NewContact {
     NewContact {
         photo: None,
         ..NewContact::copy_of(&contact(name), None)
     }
 }
 
-fn picture(of: u8) -> ContactPhoto {
+pub(super) fn picture(of: u8) -> ContactPhoto {
     ContactPhoto {
         content_type: "image/png".into(),
         data: vec![of, 2, 3],
     }
 }
 
-fn with_picture(name: &str) -> NewContact {
+pub(super) fn with_picture(name: &str) -> NewContact {
     NewContact {
         photo: Some(picture(1)),
         ..new(name)

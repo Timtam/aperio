@@ -2994,6 +2994,7 @@ mod tests {
                 color: None,
                 color_label: None,
                 read_only,
+                limits: Default::default(),
             };
             Ok(vec![list("book", false), list("directory", true)])
         }

@@ -1919,6 +1919,12 @@ class CalFfiModule : Module() {
       }
     }.runOnQueue(writeScope)
 
+    AsyncFunction("contactLossesJson") { contactJson: String, beforeJson: String ->
+      hostCoded {
+        host.contactLossesJson(contactJson, beforeJson)
+      }
+    }.runOnQueue(readScope)
+
     AsyncFunction("deleteContactJson") { id: String, listId: String? ->
       hostCoded {
         host.deleteContactJson(id, listId)

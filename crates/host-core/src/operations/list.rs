@@ -383,11 +383,20 @@ impl Operations {
         if !refused(&op) {
             return Ok(());
         }
-        if let Some(place) = self.db.with_read_conn(|c| is_in_the_way(c, &op))? {
-            let (account, list, item) = (place.0.as_str(), place.1.as_str(), place.2.as_str());
-            if let Err(err) = self.send_first::<T>(account, list, item, false).await {
-                tracing::debug!(account, %err, "a change tried anew has to wait for another");
+        let mut sent = None;
+        while let Some(place) = self.db.with_read_conn(|c| is_in_the_way(c, &op))? {
+            if sent.as_ref() == Some(&place) {
+                break;
             }
+            let (account, list, item) = (place.0.as_str(), place.1.as_str(), place.2.as_str());
+            // What a new one takes the place of is deleted once that stands, so that comes last.
+            let made = self.create_parts_first::<T>(account, list, item).await;
+            let went = self.send_first::<T>(account, list, item, false).await;
+            if let Err(err) = made.and(went) {
+                tracing::debug!(account, %err, "a change tried anew has to wait for another");
+                break;
+            }
+            sent = Some(place);
         }
         // A later change of the item that is on its way can no longer go after it.
         // Once that arrived, this one may be over.
@@ -721,7 +730,7 @@ impl<C> Operation<C> {
     pub(super) fn is_of_a_move(&self) -> bool {
         let deletes = matches!(
             self.kind,
-            OperationKind::DeleteEvent | OperationKind::DeleteTask
+            OperationKind::DeleteEvent | OperationKind::DeleteTask | OperationKind::DeleteContact
         );
         self.by_itself && deletes
     }
@@ -807,13 +816,17 @@ pub(super) fn goes_beside_open<T: Waits>(
 }
 
 /// The item (its account, its container and its key) of which something waits that `op`, which
-/// was turned away, cannot wait beside: its own, or the series it creates the new part of.
+/// was turned away, cannot wait beside: its own, the series it creates the new part of, or the
+/// one it takes the place of.
 fn is_in_the_way<T: Waits>(
     c: &Connection,
     op: &Operation<Change<T>>,
 ) -> DbResult<Option<(String, String, String)>> {
     match goes_beside_open(c, op)? {
-        true => split::is_kept_by(c, &op.id),
+        true => match split::is_kept_by(c, &op.id)? {
+            Some(series) => Ok(Some(series)),
+            None => replaced::still_changes::<T>(c, &op.id),
+        },
         false => Ok(Some((op.account.clone(), op.list.clone(), op.item.clone()))),
     }
 }

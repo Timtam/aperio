@@ -253,7 +253,12 @@ impl Operations {
             return;
         };
         let failed = answer.is_err();
-        self.keep_answer(&flight.id, &list, &account, answer.map(|_| None::<Task>));
+        self.keep_answer(
+            &flight.id,
+            (&account, &list),
+            None,
+            answer.map(|_| None::<Task>),
+        );
         if failed {
             self.changed(Subject::Task, &account, &list);
             self.wake.notify_one();

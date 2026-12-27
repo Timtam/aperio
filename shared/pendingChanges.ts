@@ -62,6 +62,7 @@ export interface PendingWords {
   names?: {
     list?(id: string): string | undefined;
     calendar?(id: string): string | undefined;
+    book?(id: string): string | undefined;
     section?(id: string): string | undefined;
     colour?(id: string): string | undefined;
   };
@@ -109,10 +110,14 @@ export function pendingTitle(
   return of_a_move ? t('pendingChanges.original', { title: named }) : named;
 }
 
-/** Of the original Aperio deletes itself: the task or event was moved, or one occurrence
- *  of a series became an event of its own. */
-function originalWord(change: PendingChange): 'originalTask' | 'original' | 'detached' {
-  if (pendingSubject(change) === 'task') return 'originalTask';
+type OriginalWord = 'originalTask' | 'originalContact' | 'original' | 'detached';
+
+/** Of the original Aperio deletes itself: the item was moved, or one occurrence of a series
+ *  became an event of its own. */
+function originalWord(change: PendingChange): OriginalWord {
+  const of = pendingSubject(change);
+  if (of === 'task') return 'originalTask';
+  if (of === 'contact') return 'originalContact';
   return change.occurrence == null ? 'original' : 'detached';
 }
 
@@ -143,8 +148,7 @@ const newWord = (change: Made): 'move' | 'detach' | 'split' | 'cut' | null => {
 /** [`newWord`], and of a move what was moved. */
 const madeWord = (change: Made) => {
   const word = newWord(change);
-  if (word !== 'move') return word;
-  return pendingSubject(change) === 'task' ? 'move_task' : 'move_event';
+  return word === 'move' ? `move_${pendingSubject(change)}` : word;
 };
 /** It creates a task beside the one that was completed. */
 const isOfATurn = (change: Kinded): boolean =>
@@ -464,7 +468,10 @@ function questionOf(change: PendingChange): string {
   if (endsOldPart(change) && change.since != null) {
     return change.since === 'times' ? 'cutTimes' : 'cutDates';
   }
-  if (change.of_a_move) return originalWord(change);
+  if (change.of_a_move) {
+    const unseen = change.kind === 'delete_contact' && change.what.their_fields.length === 0;
+    return unseen ? 'originalContactUnseen' : originalWord(change);
+  }
   if (deletes(change)) return 'delete';
   if (answers(change)) return cancelledSince(change) ? 'answerCancelled' : 'answer';
   return guestsSince(change).length > 0 ? 'invited' : 'edit';
@@ -885,7 +892,9 @@ const timeText = (at: Date, language: string): string =>
 export function pendingParts(change: PendingChange, words: PendingWords): string[] {
   const { what } = change;
   if (what == null) return [];
-  if (what.of === 'contact') return partsOf(change, what, CONTACTS, words);
+  if (what.of === 'contact') {
+    return [...wayOf(change, words), ...partsOf(change, what, CONTACTS, words)];
+  }
   if (what.of === 'event') {
     return [...wayOf(change, words), ...partsOf(change, what, EVENTS, words)];
   }
@@ -895,17 +904,21 @@ export function pendingParts(change: PendingChange, words: PendingWords): string
   return [...wayOf(change, words), ...daysOf(what, words)];
 }
 
-/** From which list or calendar to which `change` moves its task or event, where both have
- *  a name here. An occurrence can become an event of its own in the same calendar. */
+/** From which container to which `change` moves its item, where both have a name here. An occurrence can become an event of its own in the same calendar. */
 function wayOf(change: PendingChange, { names, t }: PendingWords): string[] {
   const { origin, list_id } = change;
   if (origin == null || origin.list_id === list_id) return [];
-  const isTask = pendingSubject(change) === 'task';
-  const nameOf = isTask ? names?.list : names?.calendar;
+  const of = pendingSubject(change);
+  const ways = {
+    task: [names?.list, 'moved'],
+    contact: [names?.book, 'movedBook'],
+    event: [names?.calendar, 'movedCalendar'],
+    meeting: [undefined, ''],
+  } as const;
+  const [nameOf, key] = ways[of];
   const from = nameOf?.(origin.list_id);
   const to = nameOf?.(list_id);
   if (!from || !to) return [];
-  const key = isTask ? 'moved' : 'movedCalendar';
   return [t(`pendingChanges.changed.${key}`, { from, to })];
 }
 
@@ -1068,12 +1081,17 @@ export function pendingNewsSentence(
     const word = partly ? 'partly' : `${kind}${made}`;
     return [t(`${key}.${word}`, { title: pendingTitle(first, words) })];
   });
-  if (bare.length > 0) {
+  for (const [word, those] of [
+    ['withoutPhoto', bare.filter((change) => change.origin == null)],
+    // The original stays, as nothing else has the picture.
+    ['withoutPhotoMoved', bare.filter((change) => change.origin != null)],
+  ] as const) {
+    if (those.length === 0) continue;
     const names = joinNames(
-      bare.map((change) => t('pendingChanges.value.quoted', { text: change.title })),
+      those.map((change) => t('pendingChanges.value.quoted', { text: change.title })),
       t,
     );
-    said.push(t('pendingChanges.news.landed.withoutPhoto', { count: bare.length, names }));
+    said.push(t(`pendingChanges.news.landed.${word}`, { count: those.length, names }));
   }
   for (const change of holed) {
     // What is left to delete is an entry of its own.

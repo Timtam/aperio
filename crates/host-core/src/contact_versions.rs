@@ -6,6 +6,7 @@
 //! what stands there ([`laid_over`]). Often nobody else changed anything the user
 //! sees: the picture was set a moment ago, which is a write of its own.
 
+use cal_core::change::{Change, Remaining};
 use cal_core::contact_diff::{laid_over, still_the_one_to_delete};
 use cal_core::{Contact, ContactsFeature, Error, ItemRef};
 
@@ -45,6 +46,45 @@ fn gone(id: &str) -> Error {
     Error::NotFound(format!(
         "the contact '{id}' is not at its provider any more"
     ))
+}
+
+/// A contact that is to go to another book, as its provider holds it now.
+pub(crate) struct Leaving {
+    /// With what a listing of its book does not tell.
+    pub whole: Contact,
+    /// As a listing has it: what it is compared with once it is deleted.
+    pub listed: Contact,
+}
+
+/// `seen`, a contact of `book` as the cache holds it, as it is now. `None` where its book
+/// cannot be read, and a listing tells everything: then `seen` is all there is to go by.
+pub(crate) async fn leaving(
+    adapter: &dyn ContactsFeature,
+    book: &str,
+    seen: &Contact,
+) -> cal_core::Result<Option<Leaving>> {
+    let listed = match as_it_is_now(adapter, book, &seen.id).await {
+        Now::Standing(now) => *now,
+        Now::Gone => return Err(gone(&seen.id)),
+        Now::Unknown => {
+            let listed = seen.clone();
+            let whole = adapter.whole_contact(seen).await?;
+            return Ok(whole.map(|whole| Leaving { whole, listed }));
+        }
+    };
+    let whole = adapter.whole_contact(&listed).await?;
+    let whole = whole.unwrap_or_else(|| listed.clone());
+    Ok(Some(Leaving { whole, listed }))
+}
+
+/// The contact `id` as its book shows it, with the changes that wait.
+pub(crate) fn shown(cache: &CacheStore, account: &str, book: &str, id: &str) -> Option<Contact> {
+    let rows = cache.shown_contacts(account, book);
+    let rows = rows.unwrap_or_else(|err| {
+        tracing::warn!(?err, "reading a contact as its book shows it failed");
+        Vec::new()
+    });
+    rows.into_iter().find(|row| row.id == id)
 }
 
 /// What the cache holds of a contact.
@@ -111,18 +151,44 @@ pub(crate) async fn delete(
     book: &str,
     id: &str,
 ) -> cal_core::Result<()> {
-    let mut item = ItemRef::new(book, id);
-    let Some(seen) = cached(cache, account, book, id) else {
-        return adapter.delete_contact(&item).await;
+    match cached(cache, account, book, id) {
+        Some(seen) => delete_seen(adapter, book, &seen, still_the_one_to_delete).await,
+        None => adapter.delete_contact(&ItemRef::new(book, id)).await,
+    }
+}
+
+/// Delete `copied` of `book` at its provider, which was moved to another book: it goes only
+/// as it was copied, as nothing else has what somebody else changed since.
+pub(crate) async fn delete_original(
+    adapter: &dyn ContactsFeature,
+    book: &str,
+    copied: &Contact,
+) -> cal_core::Result<()> {
+    let is_as_copied = |now: &Contact, copied: &Contact| match Change::deletion(copied.clone())
+        .remaining_of_moved(Some(now))
+    {
+        Remaining::Send(_) => true,
+        Remaining::Nothing | Remaining::Ask(_) | Remaining::Gone => false,
     };
+    delete_seen(adapter, book, copied, is_as_copied).await
+}
+
+/// Delete `seen` of `book`, unless it `goes` no more as it stands there now.
+async fn delete_seen(
+    adapter: &dyn ContactsFeature,
+    book: &str,
+    seen: &Contact,
+    goes: impl Fn(&Contact, &Contact) -> bool,
+) -> cal_core::Result<()> {
+    let mut item = ItemRef::new(book, &seen.id);
     item.version.clone_from(&seen.etag);
     for _ in 1..TRIES {
         let refused = match adapter.delete_contact(&item).await {
             Err(err) if matches!(err, Error::Conflict(_)) => err,
             answered => return answered,
         };
-        match as_it_is_now(adapter, book, id).await {
-            Now::Standing(now) if still_the_one_to_delete(&now, &seen) => {
+        match as_it_is_now(adapter, book, &seen.id).await {
+            Now::Standing(now) if goes(&now, seen) => {
                 let named = item.version.take();
                 item.id.clone_from(&now.id);
                 item.version = now.etag.filter(|etag| named.as_ref() != Some(etag));

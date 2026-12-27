@@ -23,6 +23,8 @@ use crate::contact_save::{delete_contact, update_contact, ContactWriteHost};
 use crate::operations::{PendingChange, PendingWhat, Run};
 use crate::write_fixture::Store;
 
+#[path = "contact_moves_tests.rs"]
+mod contact_moves;
 #[path = "new_contacts_tests.rs"]
 mod new_contacts;
 
@@ -50,6 +52,16 @@ struct People {
     /// The pictures it has, but for those of new contacts where it is `blind`.
     photos: Mutex<HashMap<String, ContactPhoto>>,
     blind: bool,
+    /// How it writes down a contact that is saved.
+    spells: Option<fn(&mut Contact)>,
+    /// What reading a book leaves out of each contact.
+    untold: Option<fn(&mut Contact)>,
+    /// No book can be read.
+    unread: Mutex<bool>,
+    /// It does not say which version a save left.
+    unnamed: Mutex<bool>,
+    /// It lets nobody but these addresses into a new group.
+    lets_in: Option<&'static [&'static str]>,
 }
 
 impl People {
@@ -109,6 +121,9 @@ impl ContactsFeature for People {
     }
     async fn get_contacts(&self, book: &str) -> cal_core::Result<Vec<Contact>> {
         self.asked.lock().unwrap().push(format!("read {book}"));
+        if *self.unread.lock().unwrap() {
+            return Err(Error::unreached("no route"));
+        }
         let mut rows = self.rows.lock().unwrap().clone();
         rows.retain(|row| row.list_id == book);
         Ok(rows)
@@ -126,12 +141,15 @@ impl ContactsFeature for People {
         let mut rows = self.rows.lock().unwrap();
         let id = format!("new{}", rows.len());
         let photo = new.photo.clone().filter(|_| !self.blind);
-        let row = Contact {
+        let mut row = Contact {
             id: id.clone(),
             etag: Some("1".into()),
             has_photo: photo.is_some(),
             ..new.not_yet_created(book, chrono::Utc::now())
         };
+        if let (Some(members), Some(known)) = (&mut row.members, self.lets_in) {
+            members.retain(|member| known.contains(&member.email.as_str()));
+        }
         rows.push(row.clone());
         if let Some(photo) = photo {
             self.photos.lock().unwrap().insert(id, photo);
@@ -140,6 +158,16 @@ impl ContactsFeature for People {
             Some(Answer::Lost(err)) => Err(err),
             _ => Ok(row),
         }
+    }
+    async fn whole_contact(&self, contact: &Contact) -> cal_core::Result<Option<Contact>> {
+        let Some(untold) = self.untold else {
+            return Ok(None);
+        };
+        let mut whole = self
+            .row(&contact.id)
+            .ok_or_else(|| Error::NotFound("gone".into()))?;
+        untold(&mut whole);
+        Ok(Some(whole))
     }
     async fn get_contact_photo(&self, id: &str) -> cal_core::Result<Option<ContactPhoto>> {
         assert!(!is_own_name(id), "only Aperio knows it");
@@ -154,11 +182,22 @@ impl ContactsFeature for People {
             "never sent"
         );
         let (id, version) = (contact.id.clone(), contact.etag.clone());
+        let unnamed = *self.unnamed.lock().unwrap();
         self.write(&id, version.as_ref(), |rows, at| {
-            let etag = rows[at].etag.clone();
-            rows[at] = Contact { etag, ..contact };
+            let before = rows[at].etag.clone();
+            rows[at] = Contact {
+                etag: before.clone(),
+                ..contact
+            };
+            if let Some(spells) = self.spells {
+                spells(&mut rows[at]);
+            }
             next_version(&mut rows[at]);
-            rows[at].clone()
+            let named = rows[at].etag.clone().filter(|_| !unnamed);
+            Contact {
+                etag: named.or(before),
+                ..rows[at].clone()
+            }
         })
     }
     async fn delete_contact(&self, contact: &ItemRef) -> cal_core::Result<()> {

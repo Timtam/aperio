@@ -387,8 +387,12 @@ Siehe DESIGN §4.2.
         ändert, und ob es `integrationTags` annimmt und danach suchen lässt;
         dann fände Aperio ein verlorenes Meeting selbst wieder.
       - [ ] Kleinere Punkte aus Tonis Antworten vom 2026-12-25 (DESIGN §10):
-        Rückfrage beim Verwerfen einer halb angelegten Serie (S14), Kontakte zwischen
-        Adressbüchern verschieben (S16).
+        Rückfrage beim Verwerfen einer halb angelegten Serie (S14).
+      - [ ] Eine CardDAV-Gruppe, die Apple angelegt hat, nennt ihre
+        Mitglieder nur mit ihrer UID. Aperio zeigt sie nicht an, und ein
+        gewöhnliches Speichern der Gruppe wirft sie vermutlich weg, weil
+        `rebuild_vcard` nur `mailto:` schreibt: nachprüfen, beim Speichern
+        behalten und beim Lesen auflösen (`whole_group` kann das schon).
       - [ ] Ein „ausgelastet“, das ein Plugin in sich schluckt, erreicht
         das Tor nicht (1b-1b-3), und das Konto wird bis zu seiner nächsten
         Antwort weiter gefragt: Graphs Löschen nach einem gelungenen

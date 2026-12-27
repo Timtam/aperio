@@ -676,6 +676,16 @@ pub trait ContactsFeature: Send + Sync {
         Ok(None)
     }
 
+    /// `contact`, as a listing of its book has it, with everything its provider holds of it
+    /// now. The host asks for it before it moves a contact to another book and deletes it
+    /// here, so that nothing is lost that a listing does not tell. A member of a group whose
+    /// address is not known has an empty one.
+    ///
+    /// `Ok(None)` ⇒ a listing tells everything; the host reads the book again instead.
+    async fn whole_contact(&self, _contact: &Contact) -> Result<Option<Contact>> {
+        Ok(None)
+    }
+
     /// Replace the photo for an existing contact. Adapters that
     /// store photos inline (CardDAV vCard PHOTO) re-PUT the
     /// resource; adapters that store them as side-data (EWS

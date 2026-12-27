@@ -401,6 +401,7 @@ mod tests {
             etag: None,
             pending: None,
             was: None,
+            original_left_in: None,
         }
     }
 

@@ -21,6 +21,8 @@ pub(crate) struct Provider {
     pub(crate) created: Mutex<Vec<Task>>,
     pub(crate) updated: Mutex<Vec<Task>>,
     pub(crate) deleted: Mutex<Vec<String>>,
+    /// What it answers the next update with.
+    pub(crate) comes_back: Mutex<Option<Task>>,
     /// What it has when it is read.
     pub(crate) has: Mutex<Vec<Task>>,
     /// Writes nothing for a task of such a title, deletes none for the empty one and not
@@ -77,7 +79,13 @@ impl TasksFeature for Provider {
             self.lets(&format!("file {}", task.title))?;
         }
         self.updated.lock().unwrap().push(task.clone());
-        Ok(task)
+        let Some(row) = self.comes_back.lock().unwrap().take() else {
+            return Ok(task);
+        };
+        let mut has = self.has.lock().unwrap();
+        has.retain(|other| other.id != row.id);
+        has.push(row.clone());
+        Ok(row)
     }
     async fn delete_task(&self, task_id: &str) -> cal_core::Result<()> {
         self.answers("")?;

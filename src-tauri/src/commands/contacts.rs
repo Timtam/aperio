@@ -14,6 +14,7 @@
 //!     re-resolved per command from the `list_id`.
 
 use adapter_local::LocalAdapter;
+use cal_core::contact_limits::ContactLoss;
 use cal_core::{Contact, ContactPhoto, ContactsFeature, NewContact};
 use serde::Deserialize;
 use std::sync::Arc;
@@ -92,6 +93,18 @@ pub async fn update_contact(
 ) -> CommandResult<Contact> {
     let host = contact_writes(&app);
     Ok(contact_save::update_contact(&host, contact, before, photo).await?)
+}
+
+/// What would be lost of `contact`, saved over `before`, by moving it to its book
+/// (`host_core::contact_save::contact_losses`, the phone's `contact_losses_json`).
+#[tauri::command]
+pub async fn contact_losses(
+    app: AppHandle,
+    contact: Contact,
+    before: Contact,
+) -> CommandResult<Vec<ContactLoss>> {
+    let host = contact_writes(&app);
+    Ok(contact_save::contact_losses(&host, &contact, &before).await?)
 }
 
 /// Delete a contact by id (`host_core::contact_save::delete_contact`, the

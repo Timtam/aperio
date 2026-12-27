@@ -15,6 +15,7 @@ import CalFfi from '../../modules/cal-ffi';
 import type {
   Contact,
   ContactAddress,
+  ContactLoss,
   ContainerColor,
   GroupMember,
   WireContactValue,
@@ -102,7 +103,17 @@ export const createContact = async (
     await replanningBirthdays(CalFfi.createContactJson(listId, JSON.stringify(contact))),
   ) as Contact;
 
-/** Save an edited contact; its `list_id` selects the route. `before` is the
+/** What would be lost of `contact`, saved over `before`, by moving it to its book. */
+export const contactLosses = async (
+  contact: Contact,
+  before: Contact,
+): Promise<ContactLoss[]> =>
+  JSON.parse(
+    await CalFfi.contactLossesJson(JSON.stringify(contact), JSON.stringify(before)),
+  ) as ContactLoss[];
+
+/** Save an edited contact; its `list_id` selects the route. In another book than
+ *  `before` it is moved there, with its photo. `before` is the
  *  contact as the editor opened it: where somebody else changed it since, the
  *  edit goes over what stands there now, unless both changed the same thing. The
  *  contact as it is shown from here on: where its provider cannot take the edit

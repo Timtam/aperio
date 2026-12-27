@@ -180,6 +180,29 @@ impl Went {
     }
 }
 
+/// The change `op` is found done in `row`, as its provider lists the item. Where a listing
+/// does not tell everything, the version `row` has may be somebody else's: `op` does not say
+/// that it left it.
+fn found_done<T: Waits>(
+    tx: &Connection,
+    op: &mut Operation<Change<T>>,
+    row: Option<&T>,
+) -> DbResult<()> {
+    let Some((change, row)) = op.change.clone().zip(row) else {
+        return Ok(());
+    };
+    if let Some(base) = change.base.clone().unversioned() {
+        let place = (op.account.as_str(), op.list.as_str());
+        if T::known_as(tx, place, (&base, row.clone()))?
+            .version()
+            .is_none()
+        {
+            op.set_change(change.made_from(base));
+        }
+    }
+    Ok(())
+}
+
 /// What goes out of a change.
 pub(crate) struct Sending<T> {
     pub kind: OperationKind,
@@ -577,6 +600,7 @@ impl Operations {
                 self.list_changed();
                 let (kind, sent) = (sending.kind, sending.item.id().to_owned());
                 let is_one_of_more = sending.item.is_one_of_more();
+                let over = sending.over.clone();
                 let answer = T::send(&self.cache, adapters, account, *sending).await;
                 // What was created is not in the store, and what stands beside the
                 // item may have another version now, or the item itself where its
@@ -588,7 +612,7 @@ impl Operations {
                     went.met::<T>(err);
                 }
                 let arrived = answer.as_ref().ok().cloned();
-                let ends = self.keep_answer(&op.id, list, account, answer);
+                let ends = self.keep_answer(&op.id, (account, list), over, answer);
                 if let Some(row) = arrived.filter(|_| !kind.creates()) {
                     T::is_over(self, kind, (account, list), &sent, row.as_ref());
                 }
@@ -920,7 +944,10 @@ impl Operations {
         let Some(change) = op.change.clone() else {
             return Ok(Ready::Left);
         };
-        let left = change.remaining(row.as_ref());
+        let left = match op.is_of_a_move() {
+            true => change.remaining_of_moved(row.as_ref()),
+            false => change.remaining(row.as_ref()),
+        };
         if !matches!(left, Remaining::Nothing) && drop_if_over(tx, &op)? {
             return Ok(Ready::Settled);
         }
@@ -936,6 +963,7 @@ impl Operations {
                 T::followed(self, tx, &op, now)?;
                 op.unsure = false;
                 op.outdated = false;
+                found_done(tx, &mut op, row.as_ref())?;
                 landed(tx, op, row.as_ref(), now)?;
                 return Ok(Ready::Settled);
             }
@@ -1059,24 +1087,31 @@ impl Operations {
         Ok(ControlFlow::Continue(op))
     }
 
-    /// Keep what the provider answered. Whether the run ends for the account.
+    /// Keep what the provider answered to the change that went out `over` its copy. Whether
+    /// the run ends for the account.
     pub(super) fn keep_answer<T: Waits>(
         &self,
         id: &str,
-        list: &str,
-        account: &str,
+        (account, list): (&str, &str),
+        over: Option<T>,
         answer: Result<Option<T>, Error>,
     ) -> bool {
         let now = now_ms();
         let scope = scope_of(T::SUBJECT);
         let kept = match &answer {
             Ok(row) => self.cache.changing(scope, account, list, |tx| {
-                let Some(op) = journal::get::<Change<T>>(tx, id)? else {
+                let Some(mut op) = journal::get::<Change<T>>(tx, id)? else {
                     return Ok(None);
                 };
                 // Another running Aperio took over and looks for itself.
                 if !op.is_sent_by(&self.holder) {
                     return Ok(None);
+                }
+                // Sent without a version, it still says which one it was laid over.
+                if let Some((change, over)) = op.change.clone().zip(over.clone()) {
+                    if change.base.version().is_none() && over.version().is_some() {
+                        op.set_change(change.made_from(over));
+                    }
                 }
                 if let Some(new) = row.as_ref().filter(|_| op.kind.is_new()) {
                     clear_lane(tx, account, Some(family(T::SUBJECT)))?;

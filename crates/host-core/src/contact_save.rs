@@ -8,20 +8,25 @@
 //! ([`crate::operations`]), under a name of Aperio's own until it stands. Whatever is done
 //! to it by that name meanwhile is done to what waits.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use adapter_local::LocalAdapter;
-use cal_core::operation::{is_own_name, Next, Subject};
+use cal_core::contact_diff::{laid_over, with_untold};
+use cal_core::contact_limits::{left_out, ContactLimit, ContactLimits, ContactLoss, ContactPart};
+use cal_core::operation::{is_own_name, Next, PendingMark, SavedBy, Subject};
 use cal_core::{
-    Contact, ContactPhoto, ContactsFeature, Error, ItemRef, Landed, NewContact, PHOTO_STEP,
+    Contact, ContactPhoto, ContactsFeature, Error, GroupMember, ItemRef, Landed, NewContact,
+    OriginalDeletion, OriginalLeft, PHOTO_STEP,
 };
 use serde::Deserialize;
 
 use crate::cache::{
     refresh_contacts, spawn_item_refresh, CacheObserver, CacheStore, RefreshCoordinator, SyncScope,
 };
-use crate::contact_versions;
-use crate::operations::{Along, ItemBegun, ItemSent, Meant, Operations, Turn};
+use crate::contact_versions::{self, Leaving};
+use crate::moves::original_left;
+use crate::operations::{Along, ItemBegun, ItemSent, Meant, Operations, Replaces, Turn};
 use crate::registry::{contact_list_not_routable, AdapterRegistry, LOCAL_ID};
 use crate::write_notice::WriteNotice;
 
@@ -114,6 +119,94 @@ impl ContactWriteHost<'_> {
         (again, turn)
     }
 
+    /// What `book` has no place for, as it was last read.
+    fn limits(&self, book: &Book<'_>) -> cal_core::Result<ContactLimits> {
+        let books = self.cache.read_contact_lists(&book.account);
+        let books = books.map_err(|err| Error::internal(err.to_string()))?;
+        let found = books.into_iter().find(|it| it.id == book.list_id);
+        Ok(found.map(|book| book.limits).unwrap_or_default())
+    }
+
+    /// Of `members`, those that can be in a group of the book `target` (`None`: one of this
+    /// device), and the others.
+    fn members_there(
+        &self,
+        target: Option<&Book<'_>>,
+        members: Option<&[GroupMember]>,
+    ) -> cal_core::Result<(Vec<GroupMember>, Vec<GroupMember>)> {
+        let members = members.unwrap_or_default().to_vec();
+        let mut known: Option<HashSet<String>> = None;
+        if let Some(book) = target.filter(|_| !members.is_empty()) {
+            let limits = self.limits(book)?;
+            if limits
+                .group
+                .contains(&ContactLimit::none(ContactPart::Members))
+            {
+                return Ok((Vec::new(), members));
+            }
+            if limits.members_are_contacts {
+                let unread = |err: crate::db::DbError| Error::internal(err.to_string());
+                let mut emails = HashSet::new();
+                for list in self
+                    .cache
+                    .read_contact_lists(&book.account)
+                    .map_err(unread)?
+                {
+                    let people = self.cache.shown_contacts(&book.account, &list.id);
+                    let people = people.map_err(unread)?.into_iter();
+                    let of_them = people
+                        .filter(|it| it.members.is_none())
+                        .flat_map(|it| it.emails);
+                    emails.extend(of_them.map(|email| email.value.trim().to_lowercase()));
+                }
+                known = Some(emails);
+            }
+        }
+        let is_there = |member: &GroupMember| {
+            let email = member.email.trim();
+            let is_known = |known: &HashSet<String>| known.contains(&email.to_lowercase());
+            !email.is_empty() && known.as_ref().is_none_or(is_known)
+        };
+        Ok(members.into_iter().partition(is_there))
+    }
+
+    /// `contact`, saved over `before`, over all that `book` holds of it now, and it as a
+    /// listing of the book has it. What somebody else changed since it was opened goes along.
+    /// `None` where the book cannot be read and has told everything, or has none of it yet.
+    async fn as_it_leaves(
+        &self,
+        book: &Book<'_>,
+        contact: &Contact,
+        before: &Contact,
+    ) -> cal_core::Result<Option<(Contact, Contact)>> {
+        let (account, list) = (book.account.as_str(), book.list_id);
+        let id = self
+            .operations
+            .named_now::<Contact>(account, list, &contact.id);
+        if is_own_name(&id) {
+            return Ok(None);
+        }
+        let Some(seen) = self.operations.original::<Contact>((account, list), &id) else {
+            return Ok(None);
+        };
+        let leaving = contact_versions::leaving(book.ext.as_ref(), list, &seen).await?;
+        let Some(Leaving { whole, listed }) = leaving else {
+            return Ok(None);
+        };
+        self.operations
+            .was_read_again((account, list), &seen, &listed);
+        // What you changed before, and still waits.
+        let shown = contact_versions::shown(self.cache, account, list, &id);
+        let shown = shown.map_or_else(|| seen.clone(), as_kept);
+        let now = laid_over(&shown, &seen, &listed);
+        let over = now.and_then(|now| laid_over(contact, before, &now));
+        let over = over.ok_or_else(changed_since)?;
+        // What a listing leaves out is no change of anybody.
+        let mut over = with_untold(over, &listed, &whole);
+        over.list_id.clone_from(&contact.list_id);
+        Ok(Some((over, listed)))
+    }
+
     /// [`Operations::not_there_yet`] for a contact.
     fn not_there_yet(&self, book: &Book<'_>, id: &str) -> Option<Error> {
         let operations = self.operations;
@@ -126,6 +219,15 @@ impl ContactWriteHost<'_> {
         let operations = self.operations;
         let now = operations.named_now::<Contact>(&book.account, book.list_id, id);
         (now != id).then_some(now)
+    }
+
+    /// An error where the contact `id` is not shown in the book `list` any more, as its copy
+    /// waits to take its place: whoever changes it still had it open.
+    fn still_here(&self, account: &str, list: &str, id: &str) -> cal_core::Result<()> {
+        match (self.operations).is_moved_away::<Contact>(account, list, id) {
+            true => Err(moved_away()),
+            false => Ok(()),
+        }
     }
 
     /// `photo` is the picture of the contact `id` from here on, which its provider does not
@@ -265,41 +367,108 @@ impl ContactWriteHost<'_> {
 pub async fn create_contact(
     host: &ContactWriteHost<'_>,
     list_id: &str,
-    mut contact: NewContact,
+    contact: NewContact,
 ) -> cal_core::Result<Contact> {
     let Some(book) = host.external(Some(list_id))? else {
         let created = host.local.create_contact(list_id, contact).await?;
         host.notice.contacts_changed();
         return Ok(created);
     };
+    let (created, _) = create_in(host, book, contact, None).await?;
+    Ok(created)
+}
+
+/// Create `contact` in `book`, or keep it to be created later. Where it stands and takes the
+/// place of another one, with the deletion of that: the caller sends it.
+async fn create_in(
+    host: &ContactWriteHost<'_>,
+    book: Book<'_>,
+    mut contact: NewContact,
+    replaces: Option<Replaces<'_, Contact>>,
+) -> cal_core::Result<(Contact, Option<ItemSent>)> {
     contact.photo = contact.photo.filter(|photo| !photo.data.is_empty());
-    let operations = host.operations;
+    let (operations, list_id) = (host.operations, book.list_id);
     let new = operations.new_contact(list_id, contact.clone());
     let along = Along {
         photo: contact.photo.as_ref(),
+        replaces,
         ..Along::default()
     };
     let begun = operations.begin_new(&book.account, list_id, new, along, Meant::default())?;
     let sent = match begun {
         ItemBegun::Waits((shown, _)) => {
             host.notice.contacts_changed();
-            return Ok(*shown);
+            return Ok((*shown, None));
         }
         ItemBegun::Goes { sent, .. } => sent,
     };
+    let has_photo = contact.photo.is_some() && contact.members.is_none();
+    let members = members_of(contact.members.as_ref());
     match book.ext.create_contact(list_id, contact).await {
         Ok(mut created) => {
-            operations.new_saved(&sent, &created);
+            let is_whole = (created.has_photo || !has_photo)
+                && members_of(created.members.as_ref()) >= members;
+            let next = match is_whole {
+                true => operations.new_saved(&sent, &created),
+                // Only what it was to take the place of has the rest, so that stays.
+                false => {
+                    operations.copy_saved(&sent, &created);
+                    None
+                }
+            };
             created.was = sent.own_name();
             host.read_again(book);
-            Ok(created)
+            Ok((created, next))
         }
-        Err(err) => host.failed(book, &sent, &err).ok_or(err),
+        Err(err) => match host.failed(book, &sent, &err) {
+            Some(shown) => Ok((shown, None)),
+            None => Err(err),
+        },
     }
 }
 
-/// Save an edited contact in its own book: nothing moves a contact to another
-/// one, but for one no provider has yet. `before` is the contact as the editor
+/// What would be lost of `contact`, saved over `before`, were it moved from the book of that
+/// one to its own: what the new book has no place for, and what the old one does not hand out.
+pub async fn contact_losses(
+    host: &ContactWriteHost<'_>,
+    contact: &Contact,
+    before: &Contact,
+) -> cal_core::Result<Vec<ContactLoss>> {
+    let source = host.external(Some(&before.list_id))?;
+    let whole = match &source {
+        Some(book) => host.as_it_leaves(book, contact, before).await?,
+        None => None,
+    };
+    let contact = whole.as_ref().map_or(contact, |(whole, _)| whole);
+    let mut lost = Vec::new();
+    if let (Some(book), true) = (&source, contact.has_photo) {
+        if !host.limits(book)?.pictures_untold
+            && contact_photo(host, &contact.id, Some(book.list_id))
+                .await?
+                .is_none()
+        {
+            let (part, values) = (ContactPart::Photo, Vec::new());
+            lost.push(ContactLoss { part, values });
+        }
+    }
+    let target = host.external(Some(&contact.list_id))?;
+    let limits = target.as_ref().map(|book| host.limits(book)).transpose()?;
+    let limits = limits.unwrap_or_default();
+    lost.extend(left_out(contact, &limits));
+    if !lost.iter().any(|loss| loss.part == ContactPart::Members) {
+        let (_, left) = host.members_there(target.as_ref(), contact.members.as_deref())?;
+        if !left.is_empty() {
+            lost.push(ContactLoss {
+                part: ContactPart::Members,
+                values: left.iter().map(GroupMember::called).collect(),
+            });
+        }
+    }
+    Ok(lost)
+}
+
+/// Save an edited contact. In another book than it was opened in it is moved there
+/// ([`move_contact`]). `before` is the contact as the editor
 /// opened it: where somebody else changed it since, the edit goes over what stands
 /// there now, and is refused with nothing written where both changed the same thing
 /// ([`contact_versions`]).
@@ -309,7 +478,8 @@ pub async fn create_contact(
 ///
 /// `photo` is what the same save makes of its picture. It is taken along only where the
 /// contact is still to be created (its id is its own name, [`Contact::was`], then), so that
-/// it goes out as you left it. Of one that stands, [`set_contact_photo`] writes it afterwards.
+/// it goes out as you left it, and where it is moved. Of one that stands,
+/// [`set_contact_photo`] writes it afterwards.
 pub async fn update_contact(
     host: &ContactWriteHost<'_>,
     contact: Contact,
@@ -333,11 +503,16 @@ async fn save_contact(
 ) -> cal_core::Result<Contact> {
     let mut contact = as_kept(contact);
     let mut before = before.map(as_kept);
-    if is_own_name(&contact.id) {
-        let from = before.as_ref().map(|before| before.list_id.clone());
-        let from = from.filter(|from| *from != contact.list_id);
-        if let (Some(from), Some(before)) = (from, before.as_ref()) {
+    let from = before.as_ref().map(|before| before.list_id.clone());
+    let from = from.filter(|from| *from != contact.list_id);
+    if let (Some(from), Some(before)) = (from, before.as_ref()) {
+        if is_own_name(&contact.id) {
             return create_elsewhere(host, contact, before, &from, photo.as_ref()).await;
+        }
+        let is_here = |list: &str| host.external(Some(list)).map(|book| book.is_none());
+        // On this device it is one row that is of another book from here on.
+        if !(is_here(&from)? && is_here(&contact.list_id)?) {
+            return move_contact(host, contact, before, &from, photo).await;
         }
     }
     let list_id = contact.list_id.clone();
@@ -351,6 +526,7 @@ async fn save_contact(
     for contact in std::iter::once(&mut contact).chain(&mut before) {
         contact.id.clone_from(&id);
     }
+    host.still_here(&book.account, &list_id, &id)?;
     let next = Next::Edit(Box::new(contact.clone()));
     let begun = host.begin(&book, &id, next, before.as_ref())?;
     let (sent, mut contact, before) = match begun {
@@ -391,10 +567,181 @@ async fn save_contact(
     }
 }
 
+/// Move `contact`, saved over `before`, from the book `from` to its own. It is created there
+/// FIRST, so that a move that fails halfway leaves two rather than none. The original goes
+/// after that, now or once its provider takes that. One that is still there is said on the
+/// contact returned ([`Contact::original_left_in`]), and is no error, which would invite moving
+/// it again.
+///
+/// Where the other book cannot take it now it waits: the contact as it is shown from here on.
+/// Its original is not shown on this device until then, and goes once the copy stands.
+///
+/// Its picture goes along. Where that cannot be read nothing is moved, and where the other
+/// provider does not take it the original stays: nothing else would have it.
+async fn move_contact(
+    host: &ContactWriteHost<'_>,
+    contact: Contact,
+    before: &Contact,
+    from: &str,
+    photo: Option<PhotoChange>,
+) -> cal_core::Result<Contact> {
+    let operations = host.operations;
+    let source = host.external(Some(from))?;
+    let target = host.external(Some(&contact.list_id))?;
+    let account = source.as_ref().map_or(LOCAL_ID, |book| &book.account);
+    let (id, _turn) = match &source {
+        Some(book) => host.turn_now(book, &contact.id).await,
+        None => {
+            let turn = operations.turn_of(Subject::Contact, LOCAL_ID, &contact.id);
+            (contact.id.clone(), turn.await)
+        }
+    };
+    host.still_here(account, from, &id)?;
+    if let Some(err) = source.as_ref().and_then(|it| host.not_there_yet(it, &id)) {
+        return Err(err);
+    }
+    let seen = operations.original::<Contact>((account, from), &id);
+    let seen = seen.ok_or_else(|| Error::NotFound("the contact to move is gone".into()))?;
+    let contact = Contact {
+        id: id.clone(),
+        ..contact.clone()
+    };
+    let leaves = match &source {
+        Some(book) => host.as_it_leaves(book, &contact, before).await?,
+        None => None,
+    };
+    let (mut over, seen) = match leaves {
+        Some(leaves) => leaves,
+        // Its book cannot be read now: what was read of it last goes.
+        None => {
+            let shown = source
+                .as_ref()
+                .and_then(|book| contact_versions::shown(host.cache, &book.account, from, &id));
+            let shown = as_kept(shown.unwrap_or_else(|| seen.clone()));
+            let over = laid_over(&contact, before, &shown).ok_or_else(changed_since)?;
+            (over, seen)
+        }
+    };
+    let photo = match photo {
+        Some(photo) => photo.to,
+        // One that is only an address was said before ([`contact_losses`]).
+        None if over.has_photo => contact_photo(host, &id, Some(from)).await?,
+        None => None,
+    };
+    let has_photo = photo.as_ref().is_some_and(|photo| !photo.data.is_empty());
+    let has_photo = has_photo && over.members.is_none();
+    // Those that cannot be members there were said before, too.
+    let (members, _) = host.members_there(target.as_ref(), over.members.as_deref())?;
+    let sent = members_of(Some(&members));
+    over.members = over.members.map(|_| members);
+    let new = NewContact::copy_of(&over, photo);
+    let is_there = target.is_some();
+    let (mut created, deletion) = match target {
+        Some(book) => {
+            let replaces = Replaces {
+                account,
+                list: from,
+                item: &seen,
+                apart: &[],
+                yours: &[],
+                unread: false,
+            };
+            create_in(host, book, new, Some(replaces)).await?
+        }
+        None => {
+            let created = host.local.create_contact(&contact.list_id, new).await?;
+            host.notice.contacts_changed();
+            (created, None)
+        }
+    };
+    if created.pending.is_some() {
+        return Ok(created);
+    }
+    let left = |deletion| {
+        let container = from.to_owned();
+        Some(OriginalLeft {
+            container,
+            deletion,
+        })
+    };
+    created.original_left_in = match (source, deletion) {
+        _ if has_photo && !created.has_photo => left(OriginalDeletion::Kept),
+        _ if members_of(created.members.as_ref()) < sent => left(OriginalDeletion::Kept),
+        (Some(book), Some(sent)) => original_goes(host, book, &seen, &sent).await,
+        // It goes out with what waits of it already.
+        (Some(_), None) if is_there => left(OriginalDeletion::Waits),
+        (Some(book), None) => {
+            let how = Meant {
+                by: SavedBy::Aperio,
+                tells: false,
+            };
+            let begun =
+                operations.begin_item(&book.account, from, &id, Next::<Contact>::Delete, None, how);
+            match begun {
+                Ok(ItemBegun::Goes { sent, .. }) => original_goes(host, book, &seen, &sent).await,
+                Ok(ItemBegun::Waits(_)) => left(OriginalDeletion::Waits),
+                Err(err) => still_there(from, &err),
+            }
+        }
+        (None, _) => match host.local.delete_contact_sync(&id) {
+            Ok(()) | Err(Error::NotFound(_)) => None,
+            Err(err) => still_there(from, &err),
+        },
+    };
+    host.notice.contacts_changed();
+    Ok(created)
+}
+
+/// Send the deletion `sent` of the original of a moved contact, which stood in `book` as it was
+/// `copied`. `Some` where it is still there.
+async fn original_goes(
+    host: &ContactWriteHost<'_>,
+    book: Book<'_>,
+    copied: &Contact,
+    sent: &ItemSent,
+) -> Option<OriginalLeft> {
+    let from = book.list_id;
+    let err = match contact_versions::delete_original(book.ext.as_ref(), from, copied).await {
+        Ok(()) | Err(Error::NotFound(_)) => {
+            host.operations.item_saved::<Contact>(sent, None);
+            host.read_again(book);
+            return None;
+        }
+        Err(err) => err,
+    };
+    let Some(shown) = host.failed(book, sent, &err) else {
+        return still_there(from, &err);
+    };
+    Some(OriginalLeft {
+        container: from.to_owned(),
+        deletion: match shown.pending {
+            Some(PendingMark::NotSaved) => OriginalDeletion::Refused,
+            _ => OriginalDeletion::Waits,
+        },
+    })
+}
+
+fn still_there(from: &str, err: &Error) -> Option<OriginalLeft> {
+    tracing::warn!(%err, "the original of a moved contact may still be there");
+    Some(original_left(from, err))
+}
+
+/// How many members a group has.
+fn members_of(members: Option<&Vec<GroupMember>>) -> usize {
+    members.map_or(0, Vec::len)
+}
+
+fn changed_since() -> Error {
+    Error::Conflict("the contact to move was changed since it was opened".into())
+}
+
+fn moved_away() -> Error {
+    Error::NotFound("the contact was moved to another address book".into())
+}
+
 /// `contact`, saved over `before`, which no provider has yet and that waits in the book
 /// `from`, is to be created in its own book instead. Refused where it may be on its way
-/// already: it would stand in both. On this device it stands at once, and `photo` is left
-/// to who asked, as for any contact that stands.
+/// already: it would stand in both. On this device it stands at once.
 async fn create_elsewhere(
     host: &ContactWriteHost<'_>,
     contact: Contact,
@@ -426,7 +773,10 @@ async fn create_elsewhere(
     }
     // Nothing waits for this device: it stands there at once.
     let new = operations.contact_here_alone(place, &contact, before);
-    let new = new.map_err(internal)?.ok_or_else(not_alone)?;
+    let mut new = new.map_err(internal)?.ok_or_else(not_alone)?;
+    if let Some(photo) = photo {
+        new.photo.clone_from(&photo.to);
+    }
     let created = host.local.create_contact(&contact.list_id, new).await?;
     let to = (LOCAL_ID, contact.list_id.as_str(), created.id.as_str());
     operations.went_elsewhere::<Contact>((place.0, place.1, &id), to);
@@ -460,6 +810,7 @@ pub async fn delete_contact(
         host.notice.contacts_changed();
         return Ok(None);
     }
+    host.still_here(&book.account, book.list_id, id)?;
     let sent = match host.begin(&book, id, Next::Delete, None)? {
         ItemBegun::Waits((shown, _)) => {
             host.notice.contacts_changed();
@@ -497,6 +848,7 @@ fn as_kept(contact: Contact) -> Contact {
     Contact {
         pending: None,
         was: None,
+        original_left_in: None,
         ..contact
     }
 }

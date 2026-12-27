@@ -28,8 +28,8 @@ use cal_core::operation::{
 };
 use cal_core::task_diff::{completes_a_turn, on_one_date, TaskField};
 use cal_core::{
-    recurrence_needs_extras, stands_already, Contact, ContactPhoto, Error, ErrorClass, Landed,
-    Task, TaskStatus, WriteRefusal, PHOTO_STEP,
+    recurrence_needs_extras, stands_already, Contact, ContactList, ContactPhoto, Error, ErrorClass,
+    Landed, Task, TaskStatus, WriteRefusal, PHOTO_STEP,
 };
 use plugin_core::TaskCapabilities;
 use rusqlite::Connection;
@@ -39,9 +39,9 @@ use tokio::sync::{Notify, OwnedMutexGuard};
 use crate::account_gate::now_ms;
 use crate::builtin_adapters::task_capabilities_for_account;
 use crate::cache::{
-    contact_row, contact_rows, drop_contact, drop_task, event_key, family_of, native_id,
-    put_contact, put_task, reread_contacts, reread_tasks, series_of, task_row, task_rows,
-    CacheObserver, CacheStore, CacheUpdatedPayload, SyncScope,
+    contact_list_row, contact_row, contact_rows, drop_contact, drop_task, event_key, family_of,
+    native_id, put_contact, put_task, reread_contacts, reread_tasks, series_of, task_row,
+    task_rows, CacheObserver, CacheStore, CacheUpdatedPayload, SyncScope,
 };
 use crate::calendar_facts::forget_colour;
 use crate::db::{DbError, DbHandle, DbResult};
@@ -192,6 +192,16 @@ pub(crate) trait Waits: KeptItem {
         Ok(None)
     }
 
+    /// `now`, an original as it is by now: what is different from `seen` goes along with the
+    /// copy of it. As what of it is known from here on.
+    fn known_as(
+        _c: &Connection,
+        _place: (&str, &str),
+        (_seen, now): (&Self, Self),
+    ) -> DbResult<Self> {
+        Ok(now)
+    }
+
     /// The item as the account gives it back once it is kept there.
     fn kept_by(self, _: &Operations, _c: &Connection, _account: &str) -> DbResult<Self> {
         Ok(self)
@@ -271,12 +281,26 @@ pub(crate) trait Waits: KeptItem {
 
     /// The new item `op` arrived, and `row` says how it stands: what was to go with it is
     /// kept only where that did not come through.
+    /// `answered`: as the provider answered, and not as its container was read later.
     fn stands_as_told(
         _tx: &Connection,
         _op: &Operation<Change<Self>>,
         _row: &Self,
+        _answered: bool,
     ) -> DbResult<()> {
         Ok(())
+    }
+
+    /// Whether the new item of `op`, which arrived as `row`, is without something that only what
+    /// it was to take the place of still has. That one stays then. `answered` as for
+    /// [`Self::stands_as_told`].
+    fn is_less(
+        _tx: &Connection,
+        _op: &Operation<Change<Self>>,
+        _row: &Self,
+        _answered: bool,
+    ) -> DbResult<bool> {
+        Ok(false)
     }
 
     /// What of `op`, which is over, did not come through; it is not kept any longer.
@@ -800,12 +824,61 @@ impl Waits for Task {
     }
 }
 
+/// Whether the new contact of `op`, which stands as `row`, has a picture. Read from its book
+/// it says so of itself at some providers without having one.
+fn has_photo_there(
+    tx: &Connection,
+    op: &Operation<ContactChange>,
+    row: &Contact,
+    answered: bool,
+) -> DbResult<bool> {
+    if answered || !row.has_photo {
+        return Ok(row.has_photo);
+    }
+    let book = contact_list_row(tx, &op.account, &op.list)?;
+    Ok(!book.is_some_and(|book| book.limits.pictures_untold))
+}
+
 impl Waits for Contact {
     fn row(c: &Connection, account: &str, list: &str, id: &str) -> DbResult<Option<Self>> {
         match is_own_name(id) {
             true => new_items::not_yet_there(c, account, list, id),
             false => contact_row(c, account, list, id),
         }
+    }
+
+    fn original_now(
+        c: &Connection,
+        (account, list): (&str, &str),
+        id: &str,
+    ) -> DbResult<Option<Self>> {
+        match account {
+            LOCAL_ID => adapter_local::contact_by_id(c, id)
+                .map_err(|err| DbError::Invariant(err.to_string())),
+            _ => Self::row(c, account, list, id),
+        }
+    }
+
+    /// Where its book does not tell all of it, or it has a picture, which may be another one
+    /// now, there may be more to that version than goes along: you are asked before it is
+    /// deleted.
+    fn known_as(
+        c: &Connection,
+        (account, list): (&str, &str),
+        (seen, now): (&Self, Self),
+    ) -> DbResult<Self> {
+        let in_part = |book: ContactList| book.limits.listed_in_part;
+        let may_hide = now.members.is_some()
+            || now.has_photo
+            || seen.has_photo
+            || contact_list_row(c, account, list)?.is_some_and(in_part);
+        Ok(match may_hide {
+            true => Contact {
+                etag: seen.etag.clone(),
+                ..now
+            },
+            false => now,
+        })
     }
 
     fn rows_like(
@@ -822,12 +895,35 @@ impl Waits for Contact {
     }
 
     /// Its picture is a request of its own at some providers.
-    fn stands_as_told(tx: &Connection, op: &Operation<ContactChange>, row: &Self) -> DbResult<()> {
+    fn stands_as_told(
+        tx: &Connection,
+        op: &Operation<ContactChange>,
+        row: &Self,
+        answered: bool,
+    ) -> DbResult<()> {
         // A group has none.
-        match row.has_photo || row.members.is_some() {
+        match row.members.is_some() || has_photo_there(tx, op, row, answered)? {
             true => journal::keep_photo(tx, &op.id, None),
             false => Ok(()),
         }
+    }
+
+    fn is_less(
+        tx: &Connection,
+        op: &Operation<ContactChange>,
+        row: &Self,
+        answered: bool,
+    ) -> DbResult<bool> {
+        if let Some(members) = &row.members {
+            let sent = op
+                .change
+                .as_ref()
+                .map(|change| change.base.members.as_ref());
+            let sent = sent.flatten().map_or(0, Vec::len);
+            return Ok(members.len() < sent);
+        }
+        let has_photo = has_photo_there(tx, op, row, answered)?;
+        Ok(!has_photo && journal::photo_of(tx, &op.id)?.is_some())
     }
 
     fn left_out(tx: &Connection, op: &Operation<ContactChange>) -> DbResult<Option<Error>> {
@@ -2163,6 +2259,11 @@ impl Operations {
         for it in due {
             let deleted = match it.subject {
                 Subject::Event => self.event_here_goes(&local, (&it.list, &it.item)),
+                // Contacts are not on the sync log.
+                Subject::Contact => match local.delete_contact_sync(&it.item) {
+                    Err(Error::NotFound(_)) => Ok(()),
+                    deleted => deleted,
+                },
                 _ => match delete_original_here(&local, &self.event_log, &it.item) {
                     // Aperio may have ended before it told the other devices.
                     Err(Error::NotFound(_)) => {
@@ -2204,14 +2305,31 @@ impl Operations {
         Ok(())
     }
 
-    /// The task `id` of the container `place` (account and list), which is about to be moved,
+    /// The item `id` of the container `place` (account and list), which is about to be moved,
     /// as its store has it.
-    pub(crate) fn original(&self, place: (&str, &str), id: &str) -> Option<Task> {
-        let row = self.db.with_read_conn(|c| Task::original_now(c, place, id));
+    pub(crate) fn original<T: Waits>(&self, place: (&str, &str), id: &str) -> Option<T> {
+        let row = self.db.with_read_conn(|c| T::original_now(c, place, id));
         row.unwrap_or_else(|err| {
-            tracing::warn!(%err, "a task that is moved could not be read");
+            tracing::warn!(%err, "an item that is moved could not be read");
             None
         })
+    }
+
+    /// The contact `seen` of `place` was read again by itself, and is `now`. The cache follows:
+    /// against an older row a field somebody added since would count as one taken away.
+    pub(crate) fn was_read_again(&self, place: (&str, &str), seen: &Contact, now: &Contact) {
+        let (account, list) = place;
+        let follows = self.db.with_immediate_tx(|tx| {
+            let row = contact_row(tx, account, list, &seen.id)?;
+            if row.as_ref() == Some(seen) && seen != now {
+                drop_contact(tx, account, list, &seen.id)?;
+                put_contact(tx, account, list, now)?;
+            }
+            Ok::<_, DbError>(())
+        });
+        if let Err(err) = follows {
+            tracing::warn!(%err, "a contact read again is not in the cache");
+        }
     }
 
     /// The copy of `it` stands elsewhere. Whether `it` is deleted later, with what is below it

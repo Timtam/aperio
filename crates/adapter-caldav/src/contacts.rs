@@ -24,7 +24,7 @@
 //!     (DAV:displayname is namespace-agnostic and the existing
 //!     helper handles the 207-inside-failed-propstat case).
 
-use cal_core::{Contact, ContactList, ContactPhoto, ContainerColor, NewContact};
+use cal_core::{Contact, ContactList, ContactPhoto, ContainerColor, GroupMember, NewContact};
 use reqwest::{
     header::{HeaderName, HeaderValue, ACCEPT, CONTENT_TYPE, ETAG, IF_MATCH, IF_NONE_MATCH},
     Client, Method, StatusCode,
@@ -39,7 +39,9 @@ use crate::events::urlencoding;
 use crate::http::SendRetrying;
 // A contact id has the same `{href}|{uid}` shape as an event id.
 use crate::mapping::decode_event_id as decode_id;
-use crate::vcard::{build_vcard, parse_vcard, parse_vcard_photo, rebuild_vcard};
+use crate::vcard::{
+    bare_uid, build_vcard, member_uids, parse_vcard, parse_vcard_photo, rebuild_vcard,
+};
 use crate::xml::{parse_multistatus, ResponseEntry};
 
 const PROPFIND: &str = "PROPFIND";
@@ -111,6 +113,7 @@ fn to_contact_list(home_url: &Url, entry: ResponseEntry) -> ContactList {
             .unwrap_or_else(|| "Unnamed address book".into()),
         color,
         read_only: false,
+        limits: Default::default(),
     }
 }
 
@@ -234,6 +237,7 @@ pub async fn create_contact(
         etag,
         pending: None,
         was: None,
+        original_left_in: None,
     })
 }
 
@@ -279,7 +283,14 @@ pub async fn update_contact(
         .await?
         .settled(resource.as_str())
         .await?;
-    let new_etag = expect_write(&response)?;
+    // A server that writes the card its own way names no version for it.
+    let new_etag = match expect_write(&response)? {
+        None => fetch_vcard_body(client, &resource, credentials)
+            .await
+            .ok()
+            .and_then(|(_, etag)| etag),
+        named => named,
+    };
     Ok(Contact {
         etag: new_etag.or(contact.etag.clone()),
         updated_at: chrono::Utc::now(),
@@ -318,6 +329,43 @@ async fn fetch_vcard_body(
         .and_then(|v| v.to_str().ok())
         .map(str::to_string);
     Ok((response.text().await?, etag))
+}
+
+/// The group `seen` as its book has it now, with the members it names by their UID as well,
+/// which a listing leaves out. One without an address has an empty one, and one that is not in
+/// the book any more is no member.
+pub async fn whole_group(
+    client: &Client,
+    addressbook_url: &Url,
+    seen: &Contact,
+    credentials: &Credentials,
+) -> CaldavResult<Contact> {
+    let resource = resource_url_for_contact(addressbook_url, &seen.id)?;
+    let (body, etag) = fetch_vcard_body(client, &resource, credentials).await?;
+    let mut whole = parse_vcard(&body, &seen.list_id, seen.id.clone(), etag)?;
+    let uids = member_uids(&body);
+    if uids.is_empty() {
+        return Ok(whole);
+    }
+    let people = get_contacts(client, addressbook_url, credentials).await?;
+    let members = whole.members.get_or_insert_with(Vec::new);
+    for uid in uids {
+        let is_named = |person: &&Contact| bare_uid(decode_id(&person.id).1) == uid;
+        let Some(person) = people.iter().find(is_named) else {
+            continue;
+        };
+        let email = person.emails.first().map(|email| email.value.clone());
+        let email = email.unwrap_or_default();
+        if email.is_empty()
+            || !members
+                .iter()
+                .any(|it| it.email.eq_ignore_ascii_case(&email))
+        {
+            let name = Some(person.display_name.clone());
+            members.push(GroupMember { name, email });
+        }
+    }
+    Ok(whole)
 }
 
 /// Fetch a contact's avatar by re-reading the vCard and pulling
@@ -713,6 +761,43 @@ END:VCARD&#13;
   </d:response>
 </d:multistatus>"#;
 
+    /// Apple names the members of a group by their UID.
+    #[tokio::test]
+    async fn a_whole_group_has_the_members_it_names_by_uid() {
+        let mut server = Server::new_async().await;
+        let card = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:g1\r\nFN:Team\r\n\
+            X-ADDRESSBOOKSERVER-KIND:group\r\n\
+            X-ADDRESSBOOKSERVER-MEMBER:urn:uuid:abc@aperio\r\n\
+            X-ADDRESSBOOKSERVER-MEMBER:urn:uuid:gone\r\n\
+            MEMBER:mailto:bo@example.com\r\nEND:VCARD\r\n";
+        let mocks = [
+            ("GET", "/addressbooks/alice/main/g1.vcf", 200, card),
+            ("PROPFIND", "/addressbooks/alice/main/", 207, HREFS_RESPONSE),
+            ("REPORT", "/addressbooks/alice/main/", 207, VCARDS_RESPONSE),
+        ];
+        let mut held = Vec::new();
+        for (method, path, status, body) in mocks {
+            let mock = server
+                .mock(method, path)
+                .with_status(status)
+                .with_body(body);
+            held.push(mock.create_async().await);
+        }
+        let book = Url::parse(&format!("{}/addressbooks/alice/main/", server.url())).unwrap();
+        let id = "/addressbooks/alice/main/g1.vcf|g1".to_owned();
+        let seen = parse_vcard(card, book.as_str(), id, None).unwrap();
+        let known = |group: &Contact| -> Vec<String> {
+            let members = group.members.iter().flatten();
+            members.map(|member| member.email.clone()).collect()
+        };
+        assert_eq!(known(&seen), ["bo@example.com"]);
+        let whole = whole_group(&client(), &book, &seen, &creds(&server.url())).await;
+        let whole = whole.unwrap();
+        assert_eq!(known(&whole), ["bo@example.com", "max@example.com"]);
+        let max = whole.members.unwrap().pop().unwrap();
+        assert_eq!(max.name.as_deref(), Some("Max Mustermann"));
+    }
+
     #[tokio::test]
     async fn get_contacts_reads_via_multiget() {
         let mut server = Server::new_async().await;
@@ -952,6 +1037,34 @@ END:VCARD&#13;
             .await
             .unwrap_err();
             assert_eq!(crate::to_write_error(err).class(), class, "{status}");
+            put.assert_async().await;
+        }
+    }
+
+    /// A server that names no version for what it took is asked for it.
+    #[tokio::test]
+    async fn a_version_the_put_does_not_name_is_read() {
+        for (status, read) in [(200, "\"e2\""), (500, "\"e1\"")] {
+            let mut server = mockito::Server::new_async().await;
+            let put = server
+                .mock("PUT", mockito::Matcher::Any)
+                .match_header("if-match", "\"e1\"")
+                .with_status(204)
+                .create_async()
+                .await;
+            server
+                .mock("GET", mockito::Matcher::Any)
+                .with_status(status)
+                .with_header("etag", "\"e2\"")
+                .create_async()
+                .await;
+            let contact = Contact {
+                has_photo: false,
+                etag: Some("\"e1\"".into()),
+                ..contact_with_photo(&server)
+            };
+            let saved = update_contact(&client(), contact, &creds(&server.url())).await;
+            assert_eq!(saved.unwrap().etag.as_deref(), Some(read), "{status}");
             put.assert_async().await;
         }
     }
