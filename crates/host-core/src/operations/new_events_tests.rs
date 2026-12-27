@@ -1078,6 +1078,29 @@ async fn a_new_series_that_stands_in_part_is_gone_on_with() {
     assert_eq!(f.how_many("Yoga"), 1);
 }
 
+/// So it is where the calendar reads it under its address, and is asked for its UID.
+#[tokio::test]
+async fn a_series_in_part_that_is_read_under_its_address_is_gone_on_with() {
+    let by_address = Diary {
+        by_address: true,
+        ..Diary::default()
+    };
+    let f = Fixture::with(by_address, &[]);
+    f.loses(new_with_a_gap("Yoga"), true).await;
+    f.stops();
+    for _ in 0..2 {
+        let asked = f.later().await;
+        let goes_on = "go on with /cal/Yoga.ics|Yoga-there".to_owned();
+        assert!(asked.contains(&goes_on), "{asked:?}");
+        assert!(!asked.iter().any(|asked| asked.starts_with("create")));
+        assert_eq!(f.new_ones().len(), 1);
+    }
+    assert_eq!(f.states(), [OperationState::Landed]);
+    assert_eq!(f.how_many("Yoga"), 1);
+    let made = f.diary.row("/cal/Yoga.ics|Yoga-there").unwrap();
+    assert_eq!(made.recurrence, weekly(&["19T12:00"]));
+}
+
 /// A provider that is out of reach or busy is no failure to finish it, however often.
 #[tokio::test]
 async fn a_series_in_part_waits_for_its_provider_as_long_as_it_takes() {

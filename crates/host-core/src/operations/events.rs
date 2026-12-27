@@ -36,7 +36,7 @@ use super::{
     PendingEdit, PendingWhat, SplitPart, WaitingChanges, Waits,
 };
 use crate::cache::{
-    calendar_row, drop_event, drop_occurrences, event_key, event_row, events_at,
+    calendar_row, created_event, drop_event, drop_occurrences, event_key, event_row, events_at,
     has_occurrences_apart, names_the_same, native_id, occurrences_apart, put_event, series_of,
     CacheStore, SyncScope,
 };
@@ -218,7 +218,7 @@ impl Waits for Event {
     }
 
     fn created(c: &Connection, account: &str, list: &str, created: &str) -> DbResult<Option<Self>> {
-        event_row(c, account, list, created, Ok)
+        created_event(c, account, list, created)
     }
 
     async fn by_key(

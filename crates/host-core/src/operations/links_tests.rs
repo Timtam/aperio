@@ -123,6 +123,30 @@ async fn what_is_tied_to_a_new_event_goes_along_once_it_stands() {
     }
 }
 
+/// CalDAV answers with the UID of the new event, and reads it under its address as well.
+#[tokio::test]
+async fn it_goes_along_to_an_event_that_is_read_under_its_address() {
+    let by_address = Diary {
+        by_address: true,
+        ..Diary::default()
+    };
+    let f = Fixture::with(by_address, &[]);
+    let shown = f.creates_later(new("Lunch")).await;
+    f.ties(&shown.id);
+    f.later().await;
+    assert_eq!(f.tied("/cal/Lunch.ics|Lunch-there"), ALL);
+    assert_eq!(f.tied(&shown.id), NOTHING);
+    let august = f.shown_in(august()).into_iter();
+    assert_eq!(august.filter(|row| row.title == "Lunch").count(), 1);
+
+    // It is found by the UID alone as well, where nothing else was known of it.
+    let forget = "UPDATE own_names SET item_id = 'Lunch-there'";
+    let forget = |c: &rusqlite::Connection| c.execute(forget, []);
+    assert_eq!(f.store.db.with_conn(forget).unwrap(), 1);
+    f.rings(&shown.id, &before(5));
+    assert_eq!(f.tied(&shown.id), NOTHING);
+}
+
 /// A dialog still open under the first name writes and reads what the event became.
 #[tokio::test]
 async fn a_dialog_from_before_ties_it_to_what_the_event_became() {

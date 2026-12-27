@@ -108,6 +108,30 @@ pub(crate) fn event_row(
     Ok(series.and_then(|series| occurrence_at(&series, slot)))
 }
 
+/// The provider's copy in the store of the event that its creation was answered with as
+/// `id`. Some providers answer with its UID alone, or spell the address it is kept at
+/// otherwise than the calendar does that is read later.
+pub(crate) fn created_event(
+    c: &Connection,
+    account: &str,
+    calendar: &str,
+    id: &str,
+) -> DbResult<Option<Event>> {
+    if let Some(row) = event_row(c, account, calendar, id, Ok)? {
+        return Ok(Some(row));
+    }
+    let uid = id.split_once('|').map_or(id, |(_, uid)| uid);
+    let mut stmt = c.prepare_cached(
+        "SELECT payload FROM cache_events
+          WHERE account_id = ?1 AND calendar_id = ?2
+            AND json_extract(payload, '$.ical_uid') = ?3
+          ORDER BY cached_at DESC",
+    )?;
+    let rows = stmt.query_map(params![account, calendar, uid], |r| r.get::<_, String>(0))?;
+    let rows: Vec<Event> = rows_to_structs(rows, "cache_events")?;
+    Ok(rows.into_iter().find(|row| series_of(&row.id).is_none()))
+}
+
 /// The events of a calendar that begin at `start`, but for the occurrences a series keeps
 /// apart.
 pub(crate) fn events_at(
@@ -604,7 +628,7 @@ fn shown_among(
     for key in elsewhere.filter(|key| !waiting.is_left_out(key)) {
         // What was new stands under the id its provider gave it.
         if let Some(created) = waiting.stands_as(key) {
-            if event_row(c, account, calendar, created, Ok)?.is_some() {
+            if created_event(c, account, calendar, created)?.is_some() {
                 continue;
             }
         }

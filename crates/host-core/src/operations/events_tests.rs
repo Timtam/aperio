@@ -67,6 +67,15 @@ struct Diary {
     is_slow: AtomicBool,
     /// Its calendars are read whole.
     is_read: AtomicBool,
+    /// It answers a creation with the UID of the event, and reads that under the address
+    /// it is kept at as well, as CalDAV.
+    by_address: bool,
+}
+
+/// Whether `id` names the event `row`, or the series it belongs to, as its provider knows it.
+fn is_of(row: &Event, id: &str) -> bool {
+    let series = row.id.split("::").next();
+    series == Some(id) || series.and_then(|it| it.split_once('|')).map(|(_, uid)| uid) == Some(id)
 }
 
 impl Diary {
@@ -115,10 +124,9 @@ impl Diary {
             return Err(err);
         }
         let mut rows = self.rows.lock().unwrap();
-        let Some(at) = rows
-            .iter()
-            .position(|row| names_the_same(&row.id, id, false))
-        else {
+        let Some(at) = rows.iter().position(|row| {
+            names_the_same(&row.id, id, false) || row.ical_uid.as_deref() == Some(id)
+        }) else {
             return Err(Error::NotFound(id.to_owned()));
         };
         if version.is_some() && version != rows[at].etag.as_ref() {
@@ -178,9 +186,9 @@ impl CalendarFeature for Diary {
         if let Some(err) = self.unread.lock().unwrap().pop_front() {
             return Err(err);
         }
-        let of_it = |row: &&Event| row.id.split("::").next() == Some(master.id.as_str());
         let rows = self.rows.lock().unwrap();
-        Ok(rows.iter().filter(of_it).cloned().collect())
+        let of_it = rows.iter().filter(|row| is_of(row, &master.id));
+        Ok(of_it.cloned().collect())
     }
     async fn create_event(&self, calendar: &str, new: NewEvent) -> cal_core::Result<Event> {
         if let Some(id) = new.resumes.clone() {
@@ -205,6 +213,11 @@ impl CalendarFeature for Diary {
         };
         let mut keys = self.keys.lock().unwrap();
         keys.extend(key.map(|key| (key, made.id.clone())));
+        let answered = made.id.clone();
+        if self.by_address {
+            made.ical_uid = Some(answered.clone());
+            made.id = format!("/cal/{}.ics|{answered}", made.title);
+        }
         let mut rows = self.rows.lock().unwrap();
         if let Some(Answer::Lost(err)) = answer {
             // Its deletions and its changed occurrences come after it.
@@ -216,7 +229,10 @@ impl CalendarFeature for Diary {
         }
         rows.push(made.clone());
         rows.extend(apart_of(&made, &apart));
-        Ok(made)
+        Ok(Event {
+            id: answered,
+            ..made
+        })
     }
     async fn created_event_id(
         &self,
@@ -229,9 +245,10 @@ impl CalendarFeature for Diary {
         }
         let keys = self.keys.lock().unwrap();
         let of_it = keys.iter().find(|(key, _)| Some(key) == new.key.as_ref());
-        let found = of_it.and_then(|(_, id)| self.row(id)).map(|row| row.id);
+        let mut rows = self.rows.lock().unwrap();
+        let stands = |id: &&String| rows.iter().any(|row| is_of(row, id));
+        let found = of_it.map(|(_, id)| id).filter(stands).cloned();
         if self.gone_once_found.load(Ordering::Relaxed) {
-            let mut rows = self.rows.lock().unwrap();
             rows.retain(|row| Some(&row.id) != found.as_ref());
         }
         Ok(found)
