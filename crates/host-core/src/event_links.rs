@@ -30,7 +30,7 @@ use crate::event_groups::{
 };
 use crate::event_log::EventLogWriter;
 use crate::event_reminders::{EventRemindersError, EventRemindersRepo};
-use crate::meeting_successors::{gone, gone_with, moved};
+use crate::meeting_successors::{gone, gone_with, moved, takes_over_none};
 use crate::meetings::MeetingsRepo;
 use crate::operations::links::event_by_now;
 use crate::overrides::OverridesRepo;
@@ -303,6 +303,12 @@ impl<'a> EventLinks<'a> {
         }
         self.reminders_dropped((calendar_id, event_id));
         forget_colour(&shared, event_id);
+        let left = self
+            .db
+            .with_immediate_tx(|tx| takes_over_none(tx, (calendar_id, event_id)));
+        if let Err(err) = left {
+            tracing::warn!(?err, "an event that never was still takes over a meeting");
+        }
     }
 
     fn reminders_dropped(&self, (calendar_id, name): (&str, &str)) {

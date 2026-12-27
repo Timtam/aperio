@@ -42,8 +42,8 @@ use crate::invitation_mail::provider_may_cancel;
 use crate::meetings::{bound_to, MeetingsRepo};
 use crate::moves::original_left;
 use crate::operations::{
-    is_device_account, key_of_new, still_in, still_to_come, Along, Cut, ItemBegun, ItemSent, Meant,
-    Operations, Replaces, Shown, Turn,
+    is_device_account, key_of_new, links, still_in, still_to_come, Along, Cut, ItemBegun, ItemSent,
+    Meant, Operations, Replaces, Shown, Turn,
 };
 use crate::registry::{calendar_not_routable, AdapterRegistry, LOCAL_ID};
 use crate::reminders::{apply_default_reminder_policy, same_slot};
@@ -634,14 +634,15 @@ enum Of<'a> {
     Nothing,
     /// It takes the place of another one.
     Original(Replaces<'a, Event>),
-    /// It goes on where a series ends. It only waits: nothing of it goes out here.
-    Cut(Cut<'a>),
+    /// It goes on where a series ends, with what is tied to that, which is to be there
+    /// before it goes out: Aperio could end in between.
+    Cut(Cut<'a>, &'a (dyn Fn(&Event) + Sync)),
 }
 
 /// [`create_event`]; one that waits takes the place of the original it is made `of` as soon as it is
 /// shown, and that is deleted once it stands. Of one that stands when this returns, the
-/// caller deletes that: with the deletion that comes along, where there is one
-/// ([`Operations::new_saved`]).
+/// caller deletes that, or cuts the series: with the change that comes along, where there is
+/// one ([`Operations::new_saved`]).
 async fn create_in_place_of(
     host: &EventWriteHost<'_>,
     create: EventCreate,
@@ -712,7 +713,7 @@ async fn create_new(
     let has_provider = account != LOCAL_ID && !operations.is_device_account(account);
     let may_wait = may_wait.filter(|_| has_provider && new.can_wait_to_be_made());
     let Some(Asked { by, .. }) = may_wait else {
-        if matches!(of, Of::Cut(_)) {
+        if matches!(of, Of::Cut(..)) {
             return Err(Error::Unsupported("such a series cannot wait".into()));
         }
         let created = create_at_once(host, (account, calendar), new).await?;
@@ -736,12 +737,20 @@ async fn create_new(
         occurrences: occurrences.into_iter().map(as_new).collect(),
         ..Along::default()
     };
+    let mut ties = None;
     match of {
         Of::Nothing => {}
         Of::Original(it) => along.replaces = Some(it),
-        Of::Cut(cut) => along.cut = Some(cut),
+        Of::Cut(cut, tie) => {
+            along.cut = Some(cut);
+            ties = Some((tie, row.clone()));
+        }
     }
-    let sent = match operations.begin_new(account, calendar, row, along, Meant { by, tells })? {
+    let begun = operations.begin_new(account, calendar, row, along, Meant { by, tells })?;
+    if let Some((tie, row)) = ties {
+        tie(&row);
+    }
+    let sent = match begun {
         ItemBegun::Waits(kept) => {
             drop(turn.take());
             let shown = kept.0.clone();
@@ -757,12 +766,13 @@ async fn create_new(
         Ok(mut created) => {
             let _ = host.cache.invalidate_after_create(account, calendar);
             let next = operations.new_saved(&sent, &created);
+            created.was = sent.own_name();
+            links::stands(host.db, host.event_log, &created);
             host.notice.external_calendar_written(calendar);
             // An original that goes next would be shown beside it for a moment.
             if next.is_none() {
                 host.notice.changed();
             }
-            created.was = sent.own_name();
             Ok((created, next))
         }
         Err(err) => {
@@ -844,10 +854,12 @@ pub struct EventSave {
 }
 
 /// A save of an external event in its calendar.
-struct InPlace {
+struct InPlace<'a> {
     event: Event,
     before: Option<Event>,
     may_wait: bool,
+    /// The change that says so, where it is on its way already.
+    begun: Option<&'a ItemSent>,
 }
 
 /// A move under way, past the guards every one of them asks.
@@ -888,14 +900,40 @@ struct Move {
 /// A moved event stands at its target as it was shown, with all that waited for it. Once it
 /// is saved, its meeting takes its title and its time.
 pub async fn update_event(host: &EventWriteHost<'_>, save: EventSave) -> cal_core::Result<Event> {
-    let saved = save_or_move(host, save).await?;
+    let saved = save_or_move(host, save, None).await?;
     if saved.pending.is_none() {
         host.operations.meeting_moves(&saved).await;
     }
     Ok(saved)
 }
 
-async fn save_or_move(host: &EventWriteHost<'_>, save: EventSave) -> cal_core::Result<Event> {
+/// The series `save` is cut, for which the change `begun` is on its way already. Where nothing
+/// of it went out, that waits or is over, as for any save that failed.
+async fn cut_series(
+    host: &EventWriteHost<'_>,
+    save: EventSave,
+    begun: Option<&ItemSent>,
+) -> cal_core::Result<Event> {
+    let Some(sent) = begun else {
+        return update_event(host, save).await;
+    };
+    let calendar = save.event.calendar_id.clone();
+    let account = host.account_of(&calendar);
+    let saved = match save_or_move(host, save, begun).await {
+        Err(err) => host.failed((&account, &calendar), sent, err),
+        saved => saved,
+    }?;
+    if saved.pending.is_none() {
+        host.operations.meeting_moves(&saved).await;
+    }
+    Ok(saved)
+}
+
+async fn save_or_move(
+    host: &EventWriteHost<'_>,
+    save: EventSave,
+    begun: Option<&ItemSent>,
+) -> cal_core::Result<Event> {
     let EventSave {
         event,
         previous_calendar_id,
@@ -929,7 +967,7 @@ async fn save_or_move(host: &EventWriteHost<'_>, save: EventSave) -> cal_core::R
                 .iter()
                 .all(|part| part.same(before, &event))
         };
-        if !before.as_ref().is_some_and(same) {
+        if begun.is_none() && !before.as_ref().is_some_and(same) {
             let it = (event.calendar_id.as_str(), event.id.as_str());
             host.operations.is_whole(&target, it.0, it.1)?;
         }
@@ -938,6 +976,7 @@ async fn save_or_move(host: &EventWriteHost<'_>, save: EventSave) -> cal_core::R
             event,
             before: before.map(as_kept),
             may_wait,
+            begun,
         };
         let saved = save_at_provider(host, save, &target).await?;
         host.keep_colour((&saved.calendar_id, &saved.id), &colour);
@@ -1194,13 +1233,14 @@ fn skips_as_kept(event: &mut Event, kept: &Event) {
 /// A save that leaves an external event in its calendar.
 async fn save_at_provider(
     host: &EventWriteHost<'_>,
-    save: InPlace,
+    save: InPlace<'_>,
     account: &str,
 ) -> cal_core::Result<Event> {
     let InPlace {
         mut event,
         mut before,
         may_wait,
+        begun,
     } = save;
     let ext = host.external(account, &event.calendar_id)?;
     // The id as sent: a provider may hand the event back under a new one
@@ -1223,32 +1263,41 @@ async fn save_at_provider(
         tells: event.send_invitations,
         ..Meant::default()
     };
-    let next = (Next::Edit(Box::new(event.clone())), how);
     let seen = before.clone().map(|before| as_named(before, &id));
-    let begun = host.begin(account, (&calendar, &id), next, seen.as_ref(), may_wait)?;
-    let sent = match begun {
-        ItemBegun::Waits(kept) => {
+    let kept = match begun {
+        Some(_) => None,
+        None => {
+            let next = (Next::Edit(Box::new(event.clone())), how);
+            Some(host.begin(account, (&calendar, &id), next, seen.as_ref(), may_wait)?)
+        }
+    };
+    let own = match kept {
+        None => None,
+        Some(ItemBegun::Waits(kept)) => {
             drop(turn);
             let (it, tells) = ((calendar.as_str(), id.as_str()), event.send_invitations);
             let shown = kept.0.clone();
             let now = host.waits_or_mails(account, it, kept, tells).await?;
             return Ok(now.unwrap_or(*shown));
         }
-        ItemBegun::Goes { sent, edit } => {
+        Some(ItemBegun::Goes { sent, edit }) => {
             if let Some((made, row)) = edit.map(|edit| *edit) {
                 skips_as_kept(&mut event, &made);
                 if let Some(before) = &mut before {
                     skips_as_kept(before, &row);
                 }
             }
-            sent
+            Some(sent)
         }
+    };
+    let Some(sent) = own.as_ref().or(begun) else {
+        return Err(Error::internal("a save that nobody began"));
     };
     if let Some(seen) = seen.as_ref().filter(|_| is_unversioned) {
         let now = host.cache.held_and_shown(account, &calendar, &id);
         if let Some((now, _)) = now.map_err(unread)? {
             let Some(laid) = past_the_others(event, seen, &now) else {
-                return host.failed((account, &calendar), &sent, changed());
+                return host.failed((account, &calendar), sent, changed());
             };
             (event, before) = (laid, Some(now));
         }
@@ -1263,6 +1312,7 @@ async fn save_at_provider(
             event,
             before,
             may_wait,
+            begun,
         };
         return Box::pin(save_at_provider(host, save, account)).await;
     }
@@ -1296,12 +1346,12 @@ async fn save_at_provider(
         Ok(saved) => saved,
         // An occurrence detached into a single whose old exception stayed, say
         // (decision 277).
-        Err(err) => return host.failed((account, &calendar), &sent, err),
+        Err(err) => return host.failed((account, &calendar), sent, err),
     };
     // Shown at once, and under the id it has now: served as it was, the next read
     // would show the event under one that no longer exists, and heal its group back
     // onto that.
-    host.operations.item_saved(&sent, Some(&saved));
+    host.operations.item_saved(sent, Some(&saved));
     host.links().saved(&calendar, &id, write.held_id(), &saved);
     host.read_again(account, &calendar);
     host.notice.changed();

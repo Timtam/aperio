@@ -9,12 +9,12 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    a_move_can_wait, as_kept, create_event, create_in_place_of, delete_event, has_all_it_shows,
-    settle_event, unread, update_event, Of,
+    a_move_can_wait, as_kept, create_event, create_in_place_of, cut_series, delete_event,
+    has_all_it_shows, settle_event, unread, Of,
 };
 use super::{EventCreate, EventSave, EventWriteHost};
 use crate::cache::kept_series_rows;
-use crate::operations::{still_to_come, Cut, NewPart};
+use crate::operations::{still_to_come, Cut, ItemSent, NewPart};
 use crate::overrides::OverridesRepo;
 use crate::series_read::{of_series_named, rows_under, KeptSeries};
 
@@ -76,13 +76,17 @@ pub enum SeriesSplitOutcome {
 /// arrived it stays: without it, everything from the cut on could be gone. It stays as well
 /// where neither the cut nor that deletion had a connection.
 ///
+/// Both steps are kept before the first of them goes out ([`keep_both`]): were Aperio to end in
+/// between, it goes on with the other one. Not where they could not wait either.
+///
 /// The private reminders and the colour only this device has are the new series' as well.
 /// Its group stays the old one's, and so does its meeting while that has dates to come: the
 /// new series takes it over then ([`crate::meeting_successors`]). A date with a meeting of
 /// its own keeps that.
 ///
-/// Where a provider cannot take it now, before anything was written, both wait
-/// ([`split_later`]). Where that is only so for the cut, that waits.
+/// Where a provider cannot take it now, before anything was written, both wait: from the start
+/// where that is known ([`split_later`]), or as they are kept already ([`both_wait`]). Where
+/// that is only so for the cut, that waits.
 pub async fn split_series(
     host: &EventWriteHost<'_>,
     split: SeriesSplit,
@@ -137,7 +141,10 @@ pub async fn split_series(
     }
     let settled = settle_event(host, &opened.id, &calendar, Some(opened.clone())).await;
     if let Err(err) = settled {
-        return or_later(host, &later, OperationKind::EditEvent, err).await;
+        return match goes_later(&err) {
+            true => split_later(host, &later).await?.ok_or(err),
+            false => Err(err),
+        };
     }
     let named = host.named_now(&account, &calendar, &opened.id);
     let as_named = Event {
@@ -147,26 +154,36 @@ pub async fn split_series(
     let anew = tail.event.recurrence.as_ref();
     has_all_it_shows(host, (&account, &calendar), &as_named, anew)?;
 
-    // The cut is made right after it.
-    let now = EventCreate {
-        may_wait: false,
-        ..tail.clone()
-    };
     // Where the split cannot wait, neither does half of it.
     let (invites, may_wait) = (tail.event.send_invitations, tail.may_wait && sends);
     let apart = tail.event.changed_occurrences.clone();
-    let tail = match create_event(host, now).await {
-        Ok(tail) => Box::new(tail),
-        Err(err) if err.never_landed() => {
-            return or_later(host, &later, OperationKind::CreateEvent, err).await;
+    let made = match keep_both(host, &later, true).await {
+        Ok(Some(made)) => Ok(made),
+        Ok(None) => {
+            let now = EventCreate {
+                may_wait: false,
+                ..tail.clone()
+            };
+            create_event(host, now).await.map(|tail| (tail, None))
         }
+        Err(err) => Err(err),
+    };
+    let (tail, begun) = match made {
+        Ok((tail, begun)) => (Box::new(tail), begun),
+        Err(err) if err.never_landed() => return Err(err),
         Err(err) => {
             let failure = said(&err);
             return Ok(SeriesSplitOutcome::TailUnsure { failure });
         }
     };
-    let series = (calendar.as_str(), [named.as_str(), opened.id.as_str()]);
-    goes_on_as(host, series, cut_at, &tail, private_reminders);
+    if begun.is_none() {
+        // Its creation waits by now, or the cut goes only after something else.
+        if operations.is_whole(&account, &calendar, &named).is_err() {
+            return both_wait(host, &later, *tail);
+        }
+        let series = (calendar.as_str(), [named.as_str(), opened.id.as_str()]);
+        goes_on_as(host, series, cut_at, &tail, private_reminders);
+    }
 
     let cut = EventSave {
         event: head.clone(),
@@ -176,10 +193,12 @@ pub async fn split_series(
         may_wait,
         kept: None,
     };
-    let err = match update_event(host, cut).await {
+    let err = match cut_series(host, cut, begun.as_ref()).await {
         Ok(head) if head.pending.is_some() => {
-            let place = (account.as_str(), calendar.as_str());
-            cut_waits(host, place, (&head, cut_at), (&tail, apart, invites));
+            if begun.is_none() {
+                let place = (account.as_str(), calendar.as_str());
+                cut_waits(host, place, (&head, cut_at), (&tail, apart, invites));
+            }
             let head = Box::new(head);
             return Ok(SeriesSplitOutcome::Done { head, tail });
         }
@@ -264,22 +283,9 @@ fn cut_waits(
 
 /// Whether `err`, before anything was written, is one that a split can wait out: its provider
 /// cannot be asked now, or an earlier change of the series is still to go.
-fn goes_later(kind: OperationKind, err: &Error) -> bool {
-    err.refusal() == Some(WriteRefusal::EarlierChangeWaits) || operation::can_wait(kind, err)
-}
-
-/// [`split_later`] where `err`, before anything was written, can be waited out. That error
-/// where it cannot, or the split cannot wait.
-async fn or_later(
-    host: &EventWriteHost<'_>,
-    later: &Later<'_>,
-    kind: OperationKind,
-    err: Error,
-) -> cal_core::Result<SeriesSplitOutcome> {
-    match goes_later(kind, &err) {
-        true => split_later(host, later).await?.ok_or(err),
-        false => Err(err),
-    }
+fn goes_later(err: &Error) -> bool {
+    err.refusal() == Some(WriteRefusal::EarlierChangeWaits)
+        || operation::can_wait(OperationKind::EditEvent, err)
 }
 
 /// A split that may have to wait.
@@ -293,13 +299,48 @@ struct Later<'a> {
 }
 
 /// Keep both parts of the split `it`, to go out once their providers can take them. The new one
-/// goes first, once the series was read again. `None` where one of them cannot wait: in a
-/// calendar of this device, or invited by file. An error where something else of the series
-/// still waits that both would have to be made of.
+/// goes first, once the series was read again. `None`: [`keep_both`].
 async fn split_later(
     host: &EventWriteHost<'_>,
     it: &Later<'_>,
 ) -> cal_core::Result<Option<SeriesSplitOutcome>> {
+    match keep_both(host, it, false).await? {
+        Some((tail, _)) => both_wait(host, it, tail).map(Some),
+        None => Ok(None),
+    }
+}
+
+/// Both parts of the split `it` wait, the new one as `tail`: as they are shown.
+fn both_wait(
+    host: &EventWriteHost<'_>,
+    it: &Later<'_>,
+    tail: Event,
+) -> cal_core::Result<SeriesSplitOutcome> {
+    let calendar = it.opened.calendar_id.as_str();
+    let account = host.account_of(calendar);
+    let named = host.named_now(&account, calendar, &it.opened.id);
+    host.kept(calendar);
+    let shown = host.cache.held_and_shown(&account, calendar, &named);
+    let head = shown.map_err(unread)?.map(|(_, shown)| shown);
+    Ok(SeriesSplitOutcome::Done {
+        head: Box::new(head.unwrap_or_else(|| Event {
+            id: named,
+            ..it.head.clone()
+        })),
+        tail: Box::new(tail),
+    })
+}
+
+/// Keep both parts of the split `it`. `now`: the series was just read, so the new part is
+/// created right away, and what comes back with it is the cut, where that is to be sent next.
+/// Otherwise both wait. `None` where one of them cannot wait: in a calendar of this device, or
+/// invited by file. An error where something else of the series still waits that both would have
+/// to be made of.
+async fn keep_both(
+    host: &EventWriteHost<'_>,
+    it: &Later<'_>,
+    now: bool,
+) -> cal_core::Result<Option<(Event, Option<ItemSent>)>> {
     let Later {
         opened,
         head,
@@ -370,18 +411,16 @@ async fn split_later(
         yours: &yours,
         head: &head,
         slot: cut_at,
+        now,
     };
-    let (tail, _) = create_in_place_of(host, create, Of::Cut(cut)).await?;
     let names = [named.as_str(), opened.id.as_str()];
-    let reminders = private_reminders.cloned();
-    goes_on_as(host, (calendar, names), cut_at, &tail, reminders);
-    host.kept(calendar);
-    let shown = host.cache.held_and_shown(&account, calendar, &named);
-    let head = shown.map_err(unread)?.map_or(head, |(_, shown)| shown);
-    Ok(Some(SeriesSplitOutcome::Done {
-        head: Box::new(head),
-        tail: Box::new(tail),
-    }))
+    let tie = |tail: &Event| {
+        let reminders = private_reminders.cloned();
+        goes_on_as(host, (calendar, names), cut_at, tail, reminders);
+    };
+    create_in_place_of(host, create, Of::Cut(cut, &tie))
+        .await
+        .map(Some)
 }
 
 /// What went wrong, for the surfaces to say.

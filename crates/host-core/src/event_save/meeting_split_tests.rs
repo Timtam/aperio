@@ -34,7 +34,7 @@ fn split(opened: &Event, head_rule: &str, tail: NewEvent) -> SeriesSplit {
             calendar_id: opened.calendar_id.clone(),
             event: tail,
             use_calendar_defaults: false,
-            may_wait: false,
+            may_wait: true,
             asked: Asked::default(),
         },
         private_reminders: None,
@@ -215,6 +215,22 @@ async fn a_split_that_is_taken_back_leaves_the_meeting_alone() {
     assert!(matches!(outcome, SeriesSplitOutcome::TakenBack { .. }));
     assert!(office.next().is_empty());
     assert!(office.rooms.asked().is_empty());
+    assert_eq!(office.bound(), ["ev-1"]);
+}
+
+/// The new one was turned away, so nothing is to take over the meeting.
+#[tokio::test]
+async fn a_new_part_that_is_turned_away_takes_over_no_meeting() {
+    let series = mondays();
+    let provider = Provider {
+        refused: &["create"],
+        ..standing(&series)
+    };
+    let office = Office::with(&series, provider, Rooms::default());
+    let split = split(&series, TWICE, goes_on(&series, date(17)));
+    split_series(&host(&office.store), split).await.unwrap_err();
+    assert!(office.next().is_empty());
+    assert!(office.hears().await.is_empty());
     assert_eq!(office.bound(), ["ev-1"]);
 }
 

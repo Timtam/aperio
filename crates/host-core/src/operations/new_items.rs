@@ -621,7 +621,8 @@ impl Operations {
             cut,
         } = along;
         let told = self.told_to_wait(account, T::SUBJECT, now_ms());
-        let is_unread = cut.is_some() || replaces.as_ref().is_some_and(|it| it.unread);
+        let is_unread = cut.as_ref().is_some_and(|cut| !cut.now)
+            || replaces.as_ref().is_some_and(|it| it.unread);
         let gated = told.is_some() || item.waits_for().is_some() || is_unread;
         let id = item.id().to_owned();
         let begun = self.db.with_immediate_tx(|tx| {
@@ -647,7 +648,8 @@ impl Operations {
                 replaced::keep(tx, op, it, made_for)?;
             }
             if let Some((op, cut)) = op.zip(cut.as_ref()) {
-                split::keep(self, tx, op, cut)?;
+                let queued = matches!(first, Some(First::Waits(_)));
+                split::keep(self, tx, (op, queued), cut)?;
             }
             if let Some(First::Goes(flight)) = &first {
                 if let Some(mut op) = journal::get::<Change<T>>(tx, &flight.id)? {
@@ -691,7 +693,8 @@ impl Operations {
     }
 
     /// The new item `sent` stands at its provider as `row`. What comes back is the deletion
-    /// of what it takes the place of, where the caller is to send that now.
+    /// of what it takes the place of, or the cut of the series it goes on for, where the caller
+    /// is to send that now.
     pub(crate) fn new_saved<T: Waits>(&self, sent: &ItemSent, row: &T) -> Option<ItemSent> {
         self.stands_there(sent, row, false)
     }
@@ -728,20 +731,12 @@ impl Operations {
                 let place = (op.account.as_str(), op.list.as_str());
                 let item = key_of(T::SUBJECT, row.id());
                 journal::name_became(tx, &op.item, place, &item, now)?;
-                let next = replaced::goes_at_once::<T>(tx, &op.id, &self.holder, now)?;
+                let original = replaced::goes_at_once::<T>(tx, &op.id, &self.holder, now)?;
+                let original = original.map(|op| self.sends_next(op, SavedBy::Aperio));
+                let cut = split::goes_at_once(tx, &op.id, &self.holder, now)?;
+                let cut = cut.map(|op| self.sends_next(op, SavedBy::You));
                 journal::remove(tx, &op.id)?;
-                let next = next.map(|next| {
-                    let mut flight = self.flight(&next.id);
-                    flight.by = SavedBy::Aperio;
-                    ItemSent {
-                        account: next.account,
-                        list: next.list,
-                        item: next.item,
-                        kept: Some(Box::new(flight)),
-                        tells: next.tells,
-                    }
-                });
-                return Ok((false, next));
+                return Ok((false, original.or(cut)));
             }
             // What came after it, and whoever took it for lost meanwhile, goes on once
             // the list was read.
@@ -756,6 +751,19 @@ impl Operations {
         }
         self.wake.notify_one();
         next
+    }
+
+    /// The change `op`, which the caller sends as the next step.
+    fn sends_next<C>(&self, op: Operation<C>, by: SavedBy) -> ItemSent {
+        let mut flight = self.flight(&op.id);
+        flight.by = by;
+        ItemSent {
+            account: op.account,
+            list: op.list,
+            item: op.item,
+            kept: Some(Box::new(flight)),
+            tells: op.tells,
+        }
     }
 
     /// The new item `op`, now that its container was read: it goes out, or it is seen what
