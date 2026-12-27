@@ -1,7 +1,7 @@
 //! Row → domain-type conversions and small helpers shared between the
 //! calendar and task modules.
 
-use cal_core::{ColorSource, ContainerColor, SoundConfig};
+use cal_core::{ColorSource, ContainerColor, MovedFrom, SoundConfig};
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use rusqlite::Row;
 
@@ -46,6 +46,12 @@ pub(crate) fn decode_json<T: serde::de::DeserializeOwned>(s: &str) -> cal_core::
 
 pub(crate) fn encode_json<T: serde::Serialize>(value: &T) -> cal_core::Result<String> {
     serde_json::to_string(value).map_err(map_json_err)
+}
+
+/// Where a task was moved from, for its column: nothing where it was not.
+pub(crate) fn fmt_moved(moved: MovedFrom) -> cal_core::Result<Option<String>> {
+    let is_moved = moved != MovedFrom::default();
+    is_moved.then(|| encode_json(&moved)).transpose()
 }
 
 /// Read an optional TEXT column.

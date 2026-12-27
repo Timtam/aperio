@@ -156,6 +156,7 @@ pub(crate) fn task(id: &str) -> Task {
         deadline_time: None,
         recurrence: None,
         resurface_date: None,
+        moved_from: Default::default(),
         series_id: None,
         parent_id: None,
         section_id: None,

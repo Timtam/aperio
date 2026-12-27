@@ -69,8 +69,8 @@ use quick_xml::reader::Reader;
 
 use cal_core::{
     apply_task_extras, decode_payload, encode_payload, extras_for_task, recurrence_needs_extras,
-    rrule_to_task_recurrence, task_recurrence_to_rrule, NewTask, Task, TaskList, TaskPriority,
-    TaskStatus,
+    rrule_to_task_recurrence, task_recurrence_to_rrule, MovedFrom, NewTask, Task, TaskList,
+    TaskPriority, TaskStatus,
 };
 
 use crate::api::EwsClient;
@@ -894,6 +894,7 @@ pub fn to_task(item: ParsedTask, list_id: &str) -> EwsResult<Task> {
         .as_ref()
         .and_then(|r| rrule_to_task_recurrence(&r.to_rrule()));
     let mut resurface_date = None;
+    let mut moved_from = MovedFrom::default();
     let mut series_id = None;
     let mut effort = cal_core::TaskEffort::default();
     let mut deadline_reminder_days = None;
@@ -905,6 +906,7 @@ pub fn to_task(item: ParsedTask, list_id: &str) -> EwsResult<Task> {
             &mut series_id,
             &mut effort,
             &mut deadline_reminder_days,
+            &mut moved_from,
         );
     }
 
@@ -940,6 +942,7 @@ pub fn to_task(item: ParsedTask, list_id: &str) -> EwsResult<Task> {
         completed_at: item.complete_date,
         etag: item.change_key,
         resurface_date,
+        moved_from,
         series_id,
     })
 }
@@ -996,6 +999,7 @@ pub fn new_task_to_task_item_xml(task: &NewTask) -> String {
         task.series_id.as_deref(),
         task.effort,
         task.deadline_reminder_days,
+        task.moved_from,
     ) {
         out.push_str("          ");
         out.push_str(&prop);
@@ -1079,6 +1083,7 @@ fn aperio_extras_property_xml(
     series_id: Option<&str>,
     effort: cal_core::TaskEffort,
     deadline_reminder_days: Option<i64>,
+    moved_from: MovedFrom,
 ) -> Option<String> {
     let extras = extras_for_task(
         recurrence,
@@ -1086,6 +1091,7 @@ fn aperio_extras_property_xml(
         series_id,
         effort,
         deadline_reminder_days,
+        moved_from,
     );
     let payload = encode_payload(&extras)?;
     Some(format!(
@@ -1175,6 +1181,7 @@ pub fn task_to_update_field_xml(task: &Task) -> (String, String) {
         task.series_id.as_deref(),
         task.effort,
         task.deadline_reminder_days,
+        task.moved_from,
     ) {
         Some(prop) => {
             let field_uri = aperio_extras_field_uri();
@@ -1404,6 +1411,7 @@ fn build_task_from_new(
         completed_at: None,
         etag: change_key,
         resurface_date: new.resurface_date,
+        moved_from: new.moved_from,
         series_id: new.series_id.clone(),
     }
 }
@@ -1597,6 +1605,7 @@ mod tests {
             reminders: Vec::new(),
             sound: None,
             resurface_date: None,
+            moved_from: Default::default(),
             series_id: None,
         };
         // Write: the `<t:Recurrence>` element lands in the create body.
@@ -1687,6 +1696,7 @@ mod tests {
             reminders: Vec::new(),
             sound: None,
             resurface_date: Some(NaiveDate::from_ymd_opt(2026, 10, 1).unwrap()),
+            moved_from: Default::default(),
             series_id: Some("series-shoes".into()),
         };
         // Write: the extended property carries the blob; no native recurrence.
@@ -1895,6 +1905,7 @@ mod tests {
             }],
             sound: None,
             resurface_date: None,
+            moved_from: Default::default(),
             series_id: None,
         }
     }
@@ -1946,6 +1957,7 @@ mod tests {
             completed_at: None,
             etag: Some("TCK".into()),
             resurface_date: None,
+            moved_from: Default::default(),
             series_id: None,
         };
         let (set, del) = task_to_update_field_xml(&task);
@@ -2180,6 +2192,7 @@ mod tests {
             completed_at: None,
             etag: Some("TCK-V1".into()),
             resurface_date: None,
+            moved_from: Default::default(),
             series_id: None,
         };
         let updated = update_task(&client_for(&server), &starting).await.unwrap();

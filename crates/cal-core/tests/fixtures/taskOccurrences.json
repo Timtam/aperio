@@ -789,8 +789,8 @@
       ]
     },
     {
-      "name": "an-until-before-the-base-emits-nothing",
-      "note": "Already ended at the first step: not even the base day.",
+      "name": "an-until-before-the-base-shows-the-task-itself",
+      "note": "The rule is over, and the task is still open on its day.",
       "input": {
         "tasks": [
           {
@@ -813,7 +813,13 @@
         "from": "2026-05-01",
         "to": "2026-05-10"
       },
-      "expect": []
+      "expect": [
+        {
+          "task": 0,
+          "day": "2026-05-01",
+          "projection": false
+        }
+      ]
     },
     {
       "name": "a-count-end-counts-from-the-tasks-own-day",

@@ -274,14 +274,18 @@ check off a recurring task, Aperio automatically creates the next due date.
 
 > **Plan and deadline:** if a task has both a scheduled day and a deadline,
 > they stay as far apart on every turn. What you plan for Monday and have to
-> finish by Friday is due on Friday next week too. Where the repeat names its
-> day, such as "every Monday", this holds even if you moved one turn to
-> another day: the next one is back on Monday. The deadline moves on with
-> every check-off, even if you moved the task ahead of its day and check it
-> off there. After that it is one turn further from the plan than before; set
-> it anew in that case. The count still goes on from the day the task was last
-> planned for. You notice that with "every two weeks", when you move it into
-> the next week, and whenever the repeat names no day.
+> finish by Friday is due on Friday next week too.
+
+> **Moving one turn to another day:** the next turn counts from the day this one
+> was meant for. If a task comes up every two weeks on Friday and you take it
+> along to Monday, it still comes back on the Friday after next. That holds when
+> the day start carries it over, when you drag it, and when you move it with
+> "Plan". If you take it so far that it would have come up again by then, those
+> turns are done along with it: the next one comes after the new day. If a task
+> has only a deadline, the repeat counts from the deadline, and a day you plan it
+> for is for this turn alone. If you change the scheduled day or the deadline in
+> the editor, the repeat counts from the new day. **Vikunja** and **Exchange**
+> count on themselves, from the day that is set there.
 
 > **When you have missed days:** the next turn is the **last one that was
 > due** — not the next of the days you missed, and not the first one still

@@ -90,6 +90,8 @@ function wireTask(task: Task): OccurrenceInput['tasks'][number] {
   return {
     status: task.status,
     scheduled_date: task.scheduled_date || null,
+    deadline_date: task.deadline_date || null,
+    moved_from: task.moved_from ?? { scheduled: null, deadline: null },
     recurrence: task.recurrence ?? null,
   };
 }

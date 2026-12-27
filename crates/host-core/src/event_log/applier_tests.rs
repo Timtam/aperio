@@ -2293,3 +2293,54 @@ fn the_newest_held_change_decides_whether_a_missing_task_was_taken_along() {
         Some("list-n".to_string()),
     );
 }
+
+#[test]
+fn where_a_task_was_moved_from_goes_with_the_newer_change() {
+    // It says nothing beside other days than its own, so nobody is asked about it.
+    for (at, day, moved_from, asked) in [
+        (2000, "2099-08-12", None, &[][..]),
+        (1000, "2099-08-10", Some("2099-08-07"), &["scheduled_date"]),
+    ] {
+        let (adapter, db) = fixture();
+        task_lists(&adapter, &["list-a"]);
+        let applier = make_applier(&db, &adapter, DeviceId::from_string("dev-me".into()));
+        let on = |day: &str, moved_from: Option<&str>, at: i64| {
+            let mut fields = task_fields("task-t", "list-a", None);
+            let from = moved_from.map(|from| serde_json::json!({ "from": from, "to": day }));
+            fields["scheduled_date"] = day.into();
+            fields["moved_from"] = serde_json::json!({ "scheduled": from, "deadline": null });
+            fields["updated_at"] = serde_json::json!(chrono::DateTime::from_timestamp(at, 0));
+            fields
+        };
+        let here = on("2099-08-10", Some("2099-08-07"), 1500);
+        adapter
+            .upsert_task_from_sync(&serde_json::from_value(here).unwrap())
+            .unwrap();
+        let there = match at {
+            2000 => on("2099-08-12", None, at),
+            _ => on("2099-08-08", Some("2099-08-01"), at),
+        };
+
+        applier
+            .apply_envelopes(vec![task_event("task-t", there, at, false)])
+            .unwrap();
+
+        let row = adapter.get_task_by_id("task-t").unwrap().unwrap();
+        let date = |day: &str| day.parse::<chrono::NaiveDate>().unwrap();
+        assert_eq!(row.scheduled_date, Some(date(day)));
+        assert_eq!(
+            row.moved_from.scheduled.and_then(|moved| moved.from),
+            moved_from.map(date)
+        );
+        let asks = ConflictsRepo::new(&db).list_unresolved().unwrap();
+        let fields: Vec<_> = asks.iter().map(|it| it.field.as_str()).collect();
+        assert_eq!(fields, asked);
+        // The other day keeps where it was moved from there.
+        let moved = asks.iter().filter_map(|it| it.remote_moved.as_deref());
+        let moved: Vec<cal_core::MovedDay> =
+            moved.map(|it| serde_json::from_str(it).unwrap()).collect();
+        let from: Vec<_> = moved.iter().filter_map(|it| it.from).collect();
+        let there = asked.iter().map(|_| date("2099-08-01"));
+        assert_eq!(from, there.collect::<Vec<_>>());
+    }
+}

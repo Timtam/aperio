@@ -1067,6 +1067,10 @@ pub struct Task {
     /// visible now. Until then it lives in the "Zukünftig" group.
     #[serde(default)]
     pub resurface_date: Option<NaiveDate>,
+    /// Where a repeating task was moved from ([`crate::spawn::note_moves`]).
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-export", ts(as = "Option<MovedFrom>", optional))]
+    pub moved_from: MovedFrom,
     /// DESIGN §9.12: stable id of the recurring series this instance
     /// belongs to, so two Aperio clients on a shared list don't each spawn
     /// the next instance. `None` ⇒ not part of a managed series.
@@ -1216,6 +1220,9 @@ pub struct NewTask {
     /// See `Task::resurface_date` (DESIGN §9.12).
     #[serde(default)]
     pub resurface_date: Option<NaiveDate>,
+    /// See `Task::moved_from`.
+    #[serde(default)]
+    pub moved_from: MovedFrom,
     /// See `Task::series_id` (DESIGN §9.12).
     #[serde(default)]
     pub series_id: Option<String>,
@@ -1260,6 +1267,7 @@ impl NewTask {
             deadline_reminder_days: task.deadline_reminder_days,
             recurrence: task.recurrence.clone(),
             resurface_date: task.resurface_date,
+            moved_from: task.moved_from,
             series_id: task.series_id.clone(),
             parent_id: task.parent_id.clone(),
             section_id: task.section_id.clone(),
@@ -1289,6 +1297,7 @@ impl NewTask {
             deadline_reminder_days: self.deadline_reminder_days,
             recurrence: self.recurrence,
             resurface_date: self.resurface_date,
+            moved_from: self.moved_from,
             series_id: self.series_id,
             parent_id: self.parent_id,
             section_id: self.section_id,
@@ -1337,6 +1346,31 @@ pub enum TaskEffort {
     #[default]
     Medium,
     Large,
+}
+
+/// Which days the turn of a repeating task had before it was carried over, dragged or put off.
+/// Its repeat goes on from those ([`crate::spawn::note_moves`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct MovedFrom {
+    #[serde(default)]
+    pub scheduled: Option<MovedDay>,
+    #[serde(default)]
+    pub deadline: Option<MovedDay>,
+}
+
+/// A day of a task that was moved. That says nothing any more once the task has another one
+/// than `to`: whoever moved it there knew nothing of this.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct MovedDay {
+    pub from: Option<NaiveDate>,
+    pub to: Option<NaiveDate>,
+    /// The deadline its turn has, for one that was taken off its planned day: nothing else
+    /// tells then that somebody moved it on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-export", ts(optional))]
+    pub due: Option<NaiveDate>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

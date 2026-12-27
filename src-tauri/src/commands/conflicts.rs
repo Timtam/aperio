@@ -219,7 +219,12 @@ fn apply_take_remote(
                     code: "not_found",
                     message: "task for conflict no longer exists".into(),
                 })?;
-            patch_field(&mut row, &record.field, &remote_value)?;
+            let moved = record.remote_moved.as_deref();
+            row = sync_engine::take_remote_task_field(&row, &record.field, &remote_value, moved)
+                .map_err(|err| CommandError {
+                    code: "internal",
+                    message: format!("patch task row: {err}"),
+                })?;
             row.updated_at = chrono::Utc::now();
             adapter
                 .upsert_task_from_sync(&row)

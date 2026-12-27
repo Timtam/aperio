@@ -25,7 +25,8 @@
 //! Only a DETERMINISTIC, DATED, SCHEDULE-placement rule on a non-terminal
 //! task: anchor `from_date` (a `from_completion` rule's future dates depend on
 //! when each turn is checked off), placement `schedule` (a backlog rule's next
-//! turn is undated), a `scheduled_date` as the base, and a status that is not
+//! turn is undated), a `scheduled_date` as the base (or the day the turn had before
+//! it was moved, [`crate::Task::moved_from`]), and a status that is not
 //! completed or cancelled (a terminal instance's future days belong to the
 //! next open instance the backend spawns). Everything else passes through
 //! unchanged, in place, with its own day.
@@ -59,8 +60,8 @@
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
-use crate::spawn::{next_trigger, recurrence_ended, turns_left};
-use crate::types::{RecurrenceAnchor, RecurrencePlacement, TaskRecurrence, TaskStatus};
+use crate::spawn::{moved_turn, next_trigger, recurrence_ended, turns_left};
+use crate::types::{MovedFrom, RecurrenceAnchor, RecurrencePlacement, TaskRecurrence, TaskStatus};
 
 /// What the projector reads of a task — by the same field names as `Task`,
 /// so a full task's JSON deserializes into it.
@@ -70,6 +71,10 @@ pub struct OccurrenceTask {
     pub status: TaskStatus,
     #[serde(default)]
     pub scheduled_date: Option<NaiveDate>,
+    #[serde(default)]
+    pub deadline_date: Option<NaiveDate>,
+    #[serde(default)]
+    pub moved_from: MovedFrom,
     #[serde(default)]
     pub recurrence: Option<TaskRecurrence>,
 }
@@ -157,8 +162,7 @@ fn expandable(task: &OccurrenceTask) -> Option<TaskRecurrence> {
 /// The occurrences of every task inside `[from, to]`, in emission order: for
 /// each expandable task its occurrences in the window, the base day as the
 /// real task; every other task passes through in place. A base after the
-/// window is absent (the walk only goes forward); a task whose bound ended
-/// before the window is absent too.
+/// window is absent (the walk only goes forward).
 pub fn expand_task_occurrences(
     tasks: &[OccurrenceTask],
     from: NaiveDate,
@@ -176,34 +180,46 @@ pub fn expand_task_occurrences(
             });
             continue;
         };
-        // `emitted` bounds the RENDERED occurrences; `steps` bounds the walk.
-        let mut date = base;
+        // The task itself is where it is planned, whatever its rule says.
         let mut emitted = 0usize;
-        let mut steps = 0usize;
-        // The task's own day is a turn, whatever its rule says.
-        let turns = turns_left(&rule).map_or(MAX_STEPS, |turns| turns.max(1) as usize);
+        if (from..=to).contains(&base) && cap > 0 {
+            out.push(OccurrenceRow {
+                task: index,
+                day: Some(base),
+                projection: false,
+            });
+            emitted += 1;
+        }
+        // Its later turns come after the one it stands for, wherever it was moved.
+        let now = (task.scheduled_date, task.deadline_date);
+        let (mut date, rule) = match moved_turn(now, task.moved_from, &rule) {
+            // Only its deadline comes again.
+            Some(turn) if !turn.is_planned => continue,
+            Some(turn) => (turn.day, turn.rule),
+            None => (base, rule),
+        };
+        // `emitted` bounds the RENDERED occurrences; `steps` bounds the walk. The turn it is
+        // on is one of those left.
+        let turns = turns_left(&rule).map_or(MAX_STEPS, |turns| turns as usize);
         let max_steps = turns.min(MAX_STEPS);
-        while date <= to && emitted < cap && steps < max_steps {
-            // A date bound is monotonic: once past it nothing later can emit.
-            if recurrence_ended(&rule, date) {
+        for _ in 1..max_steps {
+            let next = next_trigger(date, &rule);
+            // Not one that does not advance, nor one past the window or the end.
+            let Some(next) = next.filter(|next| *next > date && *next <= to) else {
+                break;
+            };
+            if emitted >= cap || recurrence_ended(&rule, next) {
                 break;
             }
+            date = next;
             if date >= from {
                 out.push(OccurrenceRow {
                     task: index,
                     day: Some(date),
-                    projection: date != base,
+                    projection: true,
                 });
                 emitted += 1;
             }
-            let Some(next) = next_trigger(date, &rule) else {
-                break;
-            };
-            if next == date {
-                break; // guard against a non-advancing rule
-            }
-            date = next;
-            steps += 1;
         }
     }
     out
@@ -301,6 +317,7 @@ pub fn occurrence_move_target_json(input_json: &str) -> Result<String, serde_jso
 #[cfg(test)]
 mod contract {
     use super::*;
+    use chrono::Datelike;
     use serde_json::{json, Value};
 
     const CONTRACT: &str = include_str!(concat!(
@@ -417,6 +434,61 @@ mod contract {
             );
             assert_eq!(json!(got), case["expect"], "{}", case["name"]);
         }
+    }
+
+    /// The task itself is where it is planned, and what comes after it is where its rule
+    /// has it.
+    #[test]
+    fn a_task_that_was_moved_shows_its_later_turns_where_they_come() {
+        let day = |d| NaiveDate::from_ymd_opt(2026, 8, d).unwrap();
+        let days = |planned: u32, own: u32, from: u32, end: Value| {
+            let moved = json!({"scheduled": {"from": day(own), "to": day(planned)}});
+            let task: OccurrenceTask = serde_json::from_value(json!({
+                "status": "open", "scheduled_date": day(planned),
+                "moved_from": if own == planned { json!({}) } else { moved },
+                "recurrence": {"frequency": "weekly", "interval": 1, "day_of_week": null,
+                               "day_of_month": null, "end": end},
+            }))
+            .unwrap();
+            let rows = expand_task_occurrences(&[task], day(from), day(31), None);
+            let shown = |row: &OccurrenceRow| (row.day.unwrap().day(), row.projection);
+            rows.iter().map(shown).collect::<Vec<_>>()
+        };
+        let never = || json!({"type": "never"});
+        // Carried over from the 7th, dragged ahead of the 14th, and moved past a turn.
+        let later = [(14, true), (21, true), (28, true)];
+        let shown = |planned, own| days(planned, own, 1, never());
+        assert_eq!(shown(10, 7), [&[(10, false)], &later[..]].concat());
+        assert_eq!(shown(12, 14), [(12, false), (21, true), (28, true)]);
+        assert_eq!(shown(16, 7), [(16, false), (21, true), (28, true)]);
+        assert_eq!(shown(14, 7), [(14, false), (21, true), (28, true)]);
+        assert_eq!(
+            shown(10, 10),
+            [(10, false), (17, true), (24, true), (31, true)]
+        );
+        assert_eq!(days(10, 7, 11, never()), later);
+        // The one it moved past is one of those its rule has.
+        let three = json!({"type": "after", "occurrences": 3});
+        assert_eq!(days(16, 7, 1, three), [(16, false), (21, true)]);
+        // The last one is still to be done, on whatever day.
+        let over = json!({"type": "on_date", "date": day(9)});
+        assert_eq!(days(14, 7, 1, over), [(14, false)]);
+    }
+
+    /// Of a task that has only a deadline, a day you plan it for is one of this turn.
+    #[test]
+    fn a_day_planned_for_a_deadline_does_not_come_again() {
+        let day = |d| NaiveDate::from_ymd_opt(2026, 8, d).unwrap();
+        let task: OccurrenceTask = serde_json::from_value(json!({
+            "status": "open", "scheduled_date": day(13), "deadline_date": day(14),
+            "moved_from": {"scheduled": {"from": null, "to": day(13)}},
+            "recurrence": {"frequency": "weekly", "interval": 1, "day_of_week": null,
+                           "day_of_month": null, "end": {"type": "never"}},
+        }))
+        .unwrap();
+        let rows = expand_task_occurrences(&[task], day(1), day(31), None);
+        let shown: Vec<_> = rows.iter().map(|row| (row.day, row.projection)).collect();
+        assert_eq!(shown, [(Some(day(13)), false)]);
     }
 
     #[test]

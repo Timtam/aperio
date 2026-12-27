@@ -8,6 +8,7 @@
 use std::collections::HashMap;
 
 use cal_core::operation::{Asked, SavedBy};
+use cal_core::spawn::choose_days;
 use cal_core::task_cascade::{auto_date_on_start, plan_status_cascade, StatusWrite};
 use cal_core::{NewTask, Task, TaskStatus, WriteError};
 use chrono::{NaiveDate, Utc};
@@ -118,6 +119,8 @@ pub async fn save_task(host: &TaskWriteHost<'_>, edit: TaskEdit) -> cal_core::Re
     let mut plan = Vec::new();
     let mut person_found = false;
     let target = host.account_of(&list_id);
+    // The days chosen in the editor are those its repeat goes by.
+    choose_days(&mut task, &edited);
     if edited.status != task.status {
         family.is_for(&target);
         let options = family.options(&list_id);

@@ -10,8 +10,8 @@ use rusqlite::{params, Connection, OptionalExtension};
 use uuid::Uuid;
 
 use crate::mapping::{
-    decode_json, encode_json, fmt_date, fmt_time, fmt_utc, opt_text, parse_date, parse_time,
-    parse_utc, read_bool, read_container_color, read_sound, req_text, unknown_enum,
+    decode_json, encode_json, fmt_date, fmt_moved, fmt_time, fmt_utc, opt_text, parse_date,
+    parse_time, parse_utc, read_bool, read_container_color, read_sound, req_text, unknown_enum,
     write_container_color, write_sound,
 };
 use crate::{map_sql_err, LocalAdapter, SOURCE_ID};
@@ -245,9 +245,9 @@ impl LocalAdapter {
                     effort, scheduled_date, scheduled_time, scheduled_end_time,
                     deadline_date, deadline_time,
                     deadline_reminder_days,
-                    recurrence, resurface_date, series_id, color_label_id, reminders, sound,
+                    recurrence, resurface_date, moved_from, series_id, color_label_id, reminders, sound,
                     created_at, updated_at, completed_at, etag
-                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
                 params![
                     id,
                     list_id,
@@ -268,6 +268,7 @@ impl LocalAdapter {
                     task.deadline_reminder_days,
                     recurrence_json,
                     task.resurface_date.as_ref().map(fmt_date),
+                    fmt_moved(task.moved_from)?,
                     task.series_id,
                     task.color_label.as_ref().map(|c| c.as_str()),
                     reminders_json,
@@ -300,6 +301,7 @@ impl LocalAdapter {
             deadline_reminder_days: task.deadline_reminder_days,
             recurrence: task.recurrence,
             resurface_date: task.resurface_date,
+            moved_from: task.moved_from,
             series_id: task.series_id,
             parent_id: task.parent_id,
             section_id: task.section_id,
@@ -377,7 +379,7 @@ impl LocalAdapter {
                         status = ?, priority = ?, effort = ?, scheduled_date = ?, scheduled_time = ?,
                         scheduled_end_time = ?,
                         deadline_date = ?, deadline_time = ?, deadline_reminder_days = ?,
-                        recurrence = ?, resurface_date = ?, series_id = ?, color_label_id = ?,
+                        recurrence = ?, resurface_date = ?, moved_from = ?, series_id = ?, color_label_id = ?,
                         reminders = ?, sound = ?,
                         updated_at = ?, completed_at = ?, etag = ?
                   WHERE id = ?",
@@ -400,6 +402,7 @@ impl LocalAdapter {
                     task.deadline_reminder_days,
                     recurrence_json,
                     task.resurface_date.as_ref().map(fmt_date),
+                    fmt_moved(task.moved_from)?,
                     task.series_id,
                     task.color_label.as_ref().map(|c| c.as_str()),
                     reminders_json,
@@ -811,7 +814,7 @@ pub fn task_by_id(conn: &Connection, id: &str) -> cal_core::Result<Option<Task>>
                     deadline_time, recurrence, color_label_id, reminders, sound,
                     created_at, updated_at, completed_at, etag, section_id,
                     resurface_date, series_id, effort, deadline_reminder_days,
-                    scheduled_end_time
+                    scheduled_end_time, moved_from
                FROM tasks WHERE id = ?",
         )
         .map_err(map_sql_err)?;
@@ -825,7 +828,7 @@ const TASK_SELECT: &str = "SELECT id, list_id, parent_id, title, description, st
             deadline_time, recurrence, color_label_id, reminders, sound,
             created_at, updated_at, completed_at, etag, section_id,
             resurface_date, series_id, effort, deadline_reminder_days,
-                        scheduled_end_time
+            scheduled_end_time, moved_from
        FROM tasks
       WHERE list_id = ?
         AND id NOT IN (SELECT item_id FROM moved_away WHERE account_id = 'local')
@@ -1009,6 +1012,7 @@ pub(crate) fn row_to_task(row: &rusqlite::Row<'_>) -> cal_core::Result<Task> {
         Some(s) => Some(parse_time(&s)?),
         None => None,
     };
+    let moved_from = opt_text(row, 25)?.map(|s| decode_json(&s)).transpose()?;
 
     Ok(Task {
         left_out: Vec::new(),
@@ -1031,6 +1035,7 @@ pub(crate) fn row_to_task(row: &rusqlite::Row<'_>) -> cal_core::Result<Task> {
         deadline_reminder_days,
         recurrence,
         resurface_date,
+        moved_from: moved_from.unwrap_or_default(),
         series_id,
         parent_id,
         section_id,
@@ -1077,6 +1082,7 @@ mod tests {
             deadline_reminder_days: None,
             recurrence: None,
             resurface_date: None,
+            moved_from: Default::default(),
             series_id: None,
             parent_id: None,
             section_id: None,

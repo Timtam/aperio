@@ -200,6 +200,20 @@ async fn update_task(
     super::update_task(host, save_of(host, task, previous_list_id, may_wait)).await
 }
 
+/// `task` of a list of this device put on `day`, as it is shown there.
+async fn put_on(host: &TaskWriteHost<'_>, task: Task, day: Option<chrono::NaiveDate>) -> Task {
+    let save = TaskSave {
+        task: Task {
+            scheduled_date: day,
+            ..task.clone()
+        },
+        before: task,
+        may_wait: false,
+        by: SavedBy::You,
+    };
+    super::update_task(host, save).await.unwrap()
+}
+
 /// The save of `task` made by `by`.
 async fn update_by(host: &TaskWriteHost<'_>, by: SavedBy, task: Task) -> cal_core::Result<Task> {
     let save = save_of(host, task, None, true);
@@ -230,6 +244,104 @@ fn completed(mut task: Task) -> Task {
     task.status = TaskStatus::Completed;
     task.completed_at = Some(chrono::Utc::now());
     task
+}
+
+/// A task that was carried over comes back as if it had been done on its own day. Its
+/// editor chooses the day it counts from.
+#[tokio::test]
+async fn a_task_that_was_carried_over_counts_from_its_own_day() {
+    let f = Fixture::new();
+    let home = f.local_list("Home");
+    let on = |day| chrono::NaiveDate::from_ymd_opt(2099, 8, day);
+    let fortnightly = cal_core::TaskRecurrence {
+        interval: 2,
+        ..weekly()
+    };
+    for (chosen, next) in [(None, 21), (Some(12), 26)] {
+        let new = NewTask {
+            scheduled_date: on(7),
+            ..new_task(Some(fortnightly.clone()))
+        };
+        let made = create_task(&f.host(), &home, new, false, Asked::default()).await;
+        let made = made.unwrap();
+        let mut task = put_on(&f.host(), made, on(10)).await;
+        let kept = f.local.get_task_by_id(&task.id).unwrap().unwrap();
+        let from_friday = cal_core::MovedFrom {
+            scheduled: Some(cal_core::MovedDay {
+                from: on(7),
+                to: on(10),
+                due: None,
+            }),
+            deadline: None,
+        };
+        assert_eq!(
+            (task.moved_from, kept.moved_from),
+            (from_friday, from_friday)
+        );
+
+        let edited = Task {
+            title: "Bins".into(),
+            scheduled_date: chosen.map_or(on(10), on),
+            ..task.clone()
+        };
+        let edit = crate::task_edit::TaskEdit {
+            task,
+            edited,
+            status_chosen: false,
+            without_times: false,
+            subtasks: Vec::new(),
+            today: on(10).unwrap(),
+        };
+        let saved = crate::task_edit::save_task(&f.host(), edit).await.unwrap();
+        task = saved.there.rows[0].task.clone();
+        let from = chosen.map_or(from_friday, |_| cal_core::MovedFrom::default());
+        assert_eq!(task.moved_from, from);
+
+        update_task(&f.host(), completed(task), None, false)
+            .await
+            .unwrap();
+        let rows = f.local.get_tasks(&home).await.unwrap();
+        let open = rows.iter().filter(|row| row.status == TaskStatus::Open);
+        let days: Vec<_> = open
+            .map(|row| (row.scheduled_date, row.moved_from))
+            .collect();
+        assert_eq!(days, [(on(next), Default::default())]);
+        for row in rows {
+            f.local.delete_task_sync(&row.id).unwrap();
+        }
+    }
+}
+
+/// Taken off the planned day in its editor, it has none it was moved from.
+#[tokio::test]
+async fn a_task_without_a_day_was_moved_from_none() {
+    let f = Fixture::new();
+    let home = f.local_list("Home");
+    let on = |day| chrono::NaiveDate::from_ymd_opt(2099, 8, day);
+    let new = NewTask {
+        scheduled_date: on(7),
+        ..new_task(Some(weekly()))
+    };
+    let made = create_task(&f.host(), &home, new, false, Asked::default()).await;
+    let task = put_on(&f.host(), made.unwrap(), on(8)).await;
+    assert_ne!(task.moved_from, Default::default());
+    let edit = crate::task_edit::TaskEdit {
+        edited: Task {
+            scheduled_date: None,
+            ..task.clone()
+        },
+        task,
+        status_chosen: false,
+        without_times: false,
+        subtasks: Vec::new(),
+        today: on(8).unwrap(),
+    };
+    let saved = crate::task_edit::save_task(&f.host(), edit).await.unwrap();
+    let task = &saved.there.rows[0].task;
+    assert_eq!(
+        (task.scheduled_date, task.moved_from),
+        (None, Default::default())
+    );
 }
 
 /// A new task of a local list is told to the other devices. One of an external list its

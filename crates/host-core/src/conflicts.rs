@@ -39,6 +39,9 @@ pub struct ConflictRecord {
     pub remote_value: Option<String>,
     pub remote_device_id: String,
     pub remote_timestamp: DateTime<Utc>,
+    /// [`NewConflict::remote_moved`]. Nothing to show.
+    #[serde(default, skip_serializing)]
+    pub remote_moved: Option<String>,
     pub resolved: bool,
     pub resolution: Option<ResolutionChoice>,
     pub resolved_at: Option<DateTime<Utc>>,
@@ -137,8 +140,8 @@ impl<'a> ConflictsRepo<'a> {
                 detected_at, row_kind, row_id, field,
                 local_value, remote_value,
                 remote_device_id, remote_timestamp,
-                resolved
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)",
+                remote_moved, resolved
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)",
             params![
                 Utc::now().to_rfc3339(),
                 c.row_kind.as_str(),
@@ -148,6 +151,7 @@ impl<'a> ConflictsRepo<'a> {
                 c.remote_value,
                 c.remote_device_id,
                 c.remote_timestamp.to_rfc3339(),
+                c.remote_moved,
             ],
         )?;
         Ok(conn.last_insert_rowid())
@@ -163,7 +167,7 @@ impl<'a> ConflictsRepo<'a> {
             "SELECT id, detected_at, row_kind, row_id, field,
                     local_value, remote_value,
                     remote_device_id, remote_timestamp,
-                    resolved, resolution, resolved_at
+                    resolved, resolution, resolved_at, remote_moved
                FROM sync_conflicts
               WHERE resolved = 0
               ORDER BY detected_at DESC",
@@ -214,7 +218,7 @@ impl<'a> ConflictsRepo<'a> {
             "SELECT id, detected_at, row_kind, row_id, field,
                     local_value, remote_value,
                     remote_device_id, remote_timestamp,
-                    resolved, resolution, resolved_at
+                    resolved, resolution, resolved_at, remote_moved
                FROM sync_conflicts
               WHERE id = ?",
         )?;
@@ -272,6 +276,7 @@ fn row_to_conflict(row: &rusqlite::Row<'_>) -> rusqlite::Result<ConflictsResult<
     let resolved_int: i64 = row.get(9)?;
     let resolution_raw: Option<String> = row.get(10)?;
     let resolved_at_raw: Option<String> = row.get(11)?;
+    let remote_moved: Option<String> = row.get(12)?;
     Ok((|| -> ConflictsResult<ConflictRecord> {
         let row_kind = ConflictKind::from_str(&row_kind_raw)
             .ok_or_else(|| ConflictsError::InvalidKind(row_kind_raw.clone()))?;
@@ -292,6 +297,7 @@ fn row_to_conflict(row: &rusqlite::Row<'_>) -> rusqlite::Result<ConflictsResult<
             remote_value,
             remote_device_id,
             remote_timestamp: parse_ts(&remote_timestamp_raw)?,
+            remote_moved,
             resolved: resolved_int != 0,
             resolution,
             resolved_at: resolved_at_raw.map(|s| parse_ts(&s)).transpose()?,
@@ -332,6 +338,7 @@ mod tests {
             remote_value: Some("\"remote\"".into()),
             remote_device_id: "dev-other".into(),
             remote_timestamp: Utc::now(),
+            remote_moved: None,
         }
     }
 
@@ -396,6 +403,7 @@ mod tests {
             ),
             remote_device_id: "dev-other".into(),
             remote_timestamp: Utc::now(),
+            remote_moved: None,
         })
         .unwrap();
         // Real: genuinely different status — must survive the prune.
@@ -407,6 +415,7 @@ mod tests {
             remote_value: Some("\"open\"".into()),
             remote_device_id: "dev-other".into(),
             remote_timestamp: Utc::now(),
+            remote_moved: None,
         })
         .unwrap();
 

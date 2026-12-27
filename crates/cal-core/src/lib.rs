@@ -175,8 +175,8 @@ pub use event_zone_form::{
     ZoneSwitched, ZoneWait,
 };
 pub use extras::{
-    apply_task_extras, decode_payload, encode_payload, extras_for_task, recurrence_needs_extras,
-    AperioExtras,
+    apply_task_extras, decode_payload, encode_payload, extras_for_task, keep_moved,
+    recurrence_needs_extras, AperioExtras,
 };
 pub use file_import::{FileImport, ImportedEvent, InvitationReply, SkippedKind, SkippedPart};
 pub use group_carry::{
@@ -294,10 +294,11 @@ pub use task_status::{
 pub use types::{
     has_no_year, AttendeeResponse, AttendeeStatus, Calendar, Contact, ContactAddress, ContactList,
     ContactPhoto, ContactValue, DateRange, Event, EventRecurrence, FreeBusy, FreeBusySlot,
-    GroupMember, InvitationImport, LeftOut, MemberRight, MonthDay, NewContact, NewEvent, NewTask,
-    OriginalDeletion, OriginalLeft, RecurrenceAnchor, RecurrenceEnd, RecurrenceFrequency,
-    RecurrencePlacement, Section, Task, TaskAssignment, TaskEffort, TaskList, TaskListShare,
-    TaskPart, TaskPriority, TaskRecurrence, TaskStatus, TaskUser, Weekday, YEAR_UNSAID,
+    GroupMember, InvitationImport, LeftOut, MemberRight, MonthDay, MovedDay, MovedFrom, NewContact,
+    NewEvent, NewTask, OriginalDeletion, OriginalLeft, RecurrenceAnchor, RecurrenceEnd,
+    RecurrenceFrequency, RecurrencePlacement, Section, Task, TaskAssignment, TaskEffort, TaskList,
+    TaskListShare, TaskPart, TaskPriority, TaskRecurrence, TaskStatus, TaskUser, Weekday,
+    YEAR_UNSAID,
 };
 #[cfg(feature = "zones")]
 pub use wall_clock::{
