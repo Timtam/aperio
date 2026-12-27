@@ -11,8 +11,9 @@ import type { WriteError } from "./WriteError";
  */
 export type TaskSaved = { 
 /**
- * The task itself, then the subtasks that went to its new list with it. Where they
- * stopped, none took a new status, and no subtask was created.
+ * The task itself, then the subtasks that went to its new list or section with it.
+ * Where they stopped, no subtask was created, and on their way to another list none took
+ * a new status.
  */
 there: FamilyThere, 
 /**

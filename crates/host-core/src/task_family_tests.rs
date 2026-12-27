@@ -24,7 +24,7 @@ pub(crate) struct Provider {
     /// What it has when it is read.
     pub(crate) has: Mutex<Vec<Task>>,
     /// Writes nothing for a task of such a title, deletes none for the empty one and not
-    /// the one that `delete <id>` names.
+    /// the one that `delete <id>` names, and puts that of `file <title>` in no section.
     pub(crate) fails_at: Mutex<Vec<(&'static str, fn() -> Error)>>,
     pub(crate) offline: Mutex<bool>,
     /// Who you are there, and how often it was asked.
@@ -73,6 +73,9 @@ impl TasksFeature for Provider {
     }
     async fn update_task(&self, task: Task) -> cal_core::Result<Task> {
         self.answers(&task.title)?;
+        if task.section_id.is_some() {
+            self.lets(&format!("file {}", task.title))?;
+        }
         self.updated.lock().unwrap().push(task.clone());
         Ok(task)
     }
@@ -793,4 +796,36 @@ async fn a_copied_family_waits_as_one() {
     let parents: Vec<_> = rows.iter().map(|task| task.parent_id.as_ref()).collect();
     let [trip, pack] = [&rows[0].id, &rows[1].id];
     assert_eq!(parents, [None, Some(trip), Some(trip), Some(pack)]);
+}
+
+/// To another section of its list a task takes along what is below it in that list. A
+/// subtask in another list stays there, each keeps its parent, and one that is in the
+/// section already is not written.
+#[tokio::test]
+async fn a_family_goes_to_a_section_of_its_list() {
+    let f = Fixture::new();
+    let trip = task("trip", "L1", None);
+    let there = Task {
+        section_id: Some("s-new".into()),
+        ..task("book", "L1", Some("trip"))
+    };
+    let below = [
+        task("pack", "L1", Some("trip")),
+        there,
+        task("shoes", "L1", Some("socks")),
+    ];
+    f.has("L1", &[[trip.clone()].as_slice(), &below].concat());
+    f.has("L2", &[task("socks", "L2", Some("pack"))]);
+    let family = FamilyMove {
+        task: trip,
+        target: target("L1"),
+        edited: None,
+    };
+    let there = move_family(&f.host(), family).await.unwrap();
+    assert!(there.stopped.is_none());
+    let updated = f.provider.updated.lock().unwrap().clone();
+    assert_eq!(placed(&updated), ["trip -", "pack trip", "shoes socks"]);
+    let is_there = |task: &Task| task.section_id.as_deref() == Some("s-new");
+    assert!(updated.iter().all(is_there));
+    assert!(f.provider.created.lock().unwrap().is_empty());
 }

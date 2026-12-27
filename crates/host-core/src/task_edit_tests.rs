@@ -265,3 +265,52 @@ async fn a_new_subtask_opens_what_was_done_above_it() {
     assert_eq!(became(&saved.subtasks), ["shoes Open waits"]);
     assert_eq!(saved.others, 1);
 }
+
+/// The section an editor chose is that of the subtasks too, with the status they take
+/// after it, on this device as at a provider.
+#[tokio::test]
+async fn a_section_takes_the_family_along() {
+    let f = Fixture::new();
+    let (home, trip) = f.local_trip();
+    let section = f.store.local.create_section(&home, "Later", 0, None);
+    let section = section.unwrap();
+    let mut save = chosen(&trip, TaskStatus::Completed);
+    save.edited.section_id = Some(section.id.clone());
+    let saved = save_task(&f.host(), save).await.unwrap();
+    assert_eq!(saved.there.rows.len(), 4);
+    assert_eq!(saved.others, 3);
+    assert!(saved.followed.failures.is_empty());
+    let tasks = f.store.local.get_tasks(&home).await.unwrap();
+    assert_eq!(tasks.len(), 4);
+    for task in tasks {
+        assert_eq!(
+            task.section_id.as_ref(),
+            Some(&section.id),
+            "{}",
+            task.title
+        );
+        assert_eq!(task.status, TaskStatus::Completed, "{}", task.title);
+    }
+}
+
+/// One of them that is not let into the section has its status all the same, and nothing was
+/// moved: each is under the id it had.
+#[tokio::test]
+async fn a_section_that_is_full_leaves_no_status_behind() {
+    let f = Fixture::new();
+    let [trip, ..] = trip(&f);
+    f.provider.stops_at("file shoes", REFUSES);
+    let mut save = chosen(&trip, TaskStatus::Completed);
+    save.edited.section_id = Some("S".into());
+    save.subtasks = titles(&["tickets"]);
+    let saved = f.saves(save).await.unwrap();
+    assert_eq!(saved.followed.saved.len(), 3);
+    assert!(saved.followed.failures.is_empty());
+    let stopped = saved.there.stopped.unwrap();
+    assert!(stopped.missing.contains(&"shoes".to_string()));
+    let first = &saved.there.rows[0];
+    assert_eq!(first.from, first.task.id);
+    let sent = f.provider.updated.lock().unwrap().clone();
+    assert!(sent.iter().all(|task| task.status == TaskStatus::Completed));
+    assert!(saved.subtasks.is_empty());
+}

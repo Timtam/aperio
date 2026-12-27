@@ -74,13 +74,13 @@ afterEach(() => {
   resetAnswers();
 });
 
-async function open() {
+async function open(task = TASK, onClose = () => {}) {
   answers.list_task_lists = [() => Promise.resolve([LIST])];
   const { MoveCopyDialog } = await import('./MoveCopyDialog');
   render(
     <div id="app-root">
       <CalendarStoreProvider>
-        <MoveCopyDialog isOpen onClose={() => {}} target={{ kind: 'task', task: TASK }} />
+        <MoveCopyDialog isOpen onClose={onClose} target={{ kind: 'task', task }} />
       </CalendarStoreProvider>
     </div>,
   );
@@ -124,5 +124,45 @@ describe('MoveCopyDialog → a new section where none could be read', () => {
     create('Einkauf');
     await waitFor(() => expect(picker.value).toBe('s1'));
     expect(screen.queryByText(SAID_BUSY)).toBeNull();
+  });
+});
+
+describe('MoveCopyDialog → another section of the same list', () => {
+  const GARTEN = { ...EINKAUF, id: 's2', name: 'Garten', position: 1 };
+  const there = { ...TASK, section_id: 's1' } as Task;
+  const press = () => fireEvent.click(screen.getByRole('button', { name: 'Verschieben' }));
+  const moved = () => invokeMock.mock.calls.filter(([command]) => command === 'move_family');
+
+  it('starts at the section the task is in, and leaves it there', async () => {
+    answers.get_sections = [() => Promise.resolve([EINKAUF, GARTEN])];
+    const onClose = vi.fn();
+    const picker = await open(there, onClose);
+    await waitFor(() => expect(picker).toHaveValue('s1'));
+    press();
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(moved()).toEqual([]);
+  });
+
+  it.each([
+    ['s2', 's2'],
+    ['', null],
+  ])('files the task and what is below it into %j', async (picked, section) => {
+    answers.get_sections = [() => Promise.resolve([EINKAUF, GARTEN])];
+    answers.move_family = [
+      () =>
+        Promise.resolve({
+          rows: [{ from: 't1', task: { ...there, section_id: section } }],
+          stopped: null,
+        }),
+    ];
+    const onClose = vi.fn();
+    const picker = await open(there, onClose);
+    await waitFor(() => expect(picker).toHaveValue('s1'));
+    fireEvent.change(picker, { target: { value: picked } });
+    press();
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(moved()).toHaveLength(1);
+    const target = { list_id: 'L1', section_id: section };
+    expect(JSON.stringify(moved()[0][1])).toContain(JSON.stringify(target).slice(1, -1));
   });
 });

@@ -1,11 +1,12 @@
 //! A task goes to another list with its whole family (E13 of
 //! `DESIGN-write-operations.md`): its subtasks, theirs, and so on. Moved or copied,
 //! dragged or saved in the editor, on the desktop and on the phone, it is this one way.
+//! To another section of its list it takes those along that are in that list (S11).
 
 use std::collections::{HashMap, HashSet};
 
 use cal_core::operation::{is_leaving, Asked, SavedBy};
-use cal_core::{Error, NewTask, Task, TasksFeature, WriteError};
+use cal_core::{Error, NewTask, Task, TaskStatus, TasksFeature, WriteError};
 use serde::{Deserialize, Serialize};
 
 use crate::db::DbError;
@@ -178,7 +179,64 @@ pub async fn move_family(
         edited,
     } = family;
     let there = edited.unwrap_or_else(|| target.holds(&task));
-    bring(host, Goes::Itself, &target, (task, there)).await
+    if target.list_id != task.list_id {
+        return bring(host, Goes::Itself, &target, (task, there)).await;
+    }
+    let (task, _) = Goes::Itself.to(host, task, there).await?;
+    // It may have gone out under the name its provider gave it since: it did not move.
+    let from = task.id.clone();
+    let mut there = FamilyThere {
+        rows: vec![FamilyRow { from, task }],
+        stopped: None,
+    };
+    section_follows(host, &mut there, &target).await;
+    Ok(there)
+}
+
+/// The task that `there` names first went to `target`, another section of its list: every
+/// subtask below it that is in that list goes there as well, each under the parent it has.
+pub(crate) async fn section_follows(
+    host: &TaskWriteHost<'_>,
+    there: &mut FamilyThere,
+    target: &FamilyTarget,
+) {
+    let Some(FamilyRow { task, .. }) = there.rows.first() else {
+        return;
+    };
+    let mut family = match task_family(host, &task.list_id, &task.id).await {
+        Ok(family) => family,
+        Err(err) => {
+            there.stopped = Some(stopped_at(&[], 0, err));
+            return;
+        }
+    };
+    family.retain(|below| below.list_id == target.list_id && target.holds(below) != *below);
+    // A provider may keep those that are done in no section: they hold up no other.
+    let is_over = |status| matches!(status, TaskStatus::Completed | TaskStatus::Cancelled);
+    family.sort_by_key(|below| is_over(below.status));
+    for (at, subtask) in family.iter().enumerate() {
+        let from = subtask.id.clone();
+        let goes = Goes::Itself.to(host, subtask.clone(), target.holds(subtask));
+        match goes.await {
+            Ok((task, _)) => there.rows.push(FamilyRow { from, task }),
+            Err(err) => {
+                there.stopped = Some(stopped_at(&family, at, err));
+                break;
+            }
+        }
+    }
+}
+
+/// Of `family`, the subtask `at` could not go on, and with it those after it.
+fn stopped_at(family: &[Task], at: usize, err: cal_core::Error) -> FamilyStopped {
+    let left = &family[at..];
+    FamilyStopped {
+        // The task itself stands there: a subtask's failure never reads as "nothing was
+        // changed" (decision 277).
+        failure: Box::new(err.after_others_landed("subtasks").to_write_error()),
+        missing: left.iter().map(|task| task.title.clone()).collect(),
+        deeper: left.iter().any(|task| parent_in(family, task).is_some()),
+    }
 }
 
 /// Copy a task. The originals stay as they are. A copy waits where its provider cannot
@@ -273,14 +331,7 @@ async fn bring(
                 originals.push(original);
             }
             Err(err) => {
-                let left = &family[gone..];
-                stopped = Some(FamilyStopped {
-                    // The task itself stands there: a subtask's failure never reads as
-                    // "nothing was changed" (decision 277).
-                    failure: Box::new(err.after_others_landed("subtasks").to_write_error()),
-                    missing: left.iter().map(|task| task.title.clone()).collect(),
-                    deeper: left.iter().any(|task| parent_in(&family, task).is_some()),
-                });
+                stopped = Some(stopped_at(&family, gone, err));
                 break;
             }
         }

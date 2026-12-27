@@ -92,19 +92,30 @@ describe('a saved task editor', () => {
   });
 
   it('says where a move into another list stopped, and nothing as done', async () => {
+    const rows = [{ from: ROOT.id, task: { ...ROOT, id: 'new', list_id: 'L2' } }];
+    const there = familyStopped({ rows, stopped: null }, Facts.partlySaved('subtasks', BUSY), [
+      'Kartons',
+    ]);
+    const { kind, said } = await outcome(stands({ there, others: 1 }));
+    expect(kind).toBe('notice');
+    expect(said).toContain('Kartons');
+    expect(said).not.toContain('DONE.');
+    expect(said).toContain('nicht übernommen');
+  });
+
+  it('says the statuses were taken where the section stopped after them', async () => {
     const { kind, said } = await outcome(
       stands({
-        there: familyStopped(
-          taskStands({ ...ROOT, id: 'new', list_id: 'L2' }).there,
-          Facts.partlySaved('subtasks', BUSY),
-          ['Kartons'],
-        ),
+        there: familyStopped(taskStands(ROOT).there, Facts.partlySaved('subtasks', BUSY), ['Kartons']),
         others: 1,
+        followed: written({ failures: [LOST] }),
       }),
     );
     expect(kind).toBe('notice');
     expect(said).toContain('Kartons');
-    expect(said).not.toContain('DONE.');
+    expect(said).toContain('gehört weiter zu');
+    expect(said).toContain('Nicht jede Aufgabe darüber oder darunter');
+    expect(said).not.toContain('nicht übernommen');
   });
 });
 

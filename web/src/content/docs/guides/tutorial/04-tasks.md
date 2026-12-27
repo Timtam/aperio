@@ -126,8 +126,10 @@ your day or week, and work through them.
 
 > **Moving tasks between sections:** Use the **Section** field in the task
 > dialog to file a task under a different section, or pick **No section**
-> to pull it out entirely. This works for local lists, for Todoist, and
-> for Vikunja (0.24+); picking **No section** on Vikunja files the task
+> to pull it out entirely. The Move/Copy dialog does the same when you leave the
+> list as it is and pick another section there. Its subtasks in the same list go
+> along, also when you drag the task onto a section header. This works for local
+> lists, for Todoist, and for Vikunja (0.24+); picking **No section** on Vikunja files the task
 > into the default bucket, since Vikunja keeps every kanban task in a
 > bucket. When a Vikunja column has a task limit and is full, Vikunja takes
 > no more tasks there; Aperio says so, and the task stays where it was.

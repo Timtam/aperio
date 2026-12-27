@@ -137,7 +137,7 @@ export function editorWords({ withWaiting }: Pick<ReturnType<typeof waitingWords
       const moved = familyMovedSentence(there, containerName, t, { statusLeft: others > 0 });
       const family = familyNotAllSentence(followed.failures, t);
       if (own != null || there.stopped != null) {
-        const text = own != null ? joinSentences(writeErrorMessage(own, t), family) : (moved ?? '');
+        const text = joinSentences(own != null ? writeErrorMessage(own, t) : moved, family);
         const sentence = async () => joinSentences(await waiting(text), notCreated);
         return { kind: 'notice', sentence };
       }
