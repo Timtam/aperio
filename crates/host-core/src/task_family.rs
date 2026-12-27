@@ -293,6 +293,7 @@ impl Goes {
                     // A series of its own, which begins with it.
                     series_id: None,
                     resurface_date: None,
+                    moved_from: Default::default(),
                     // Asked for by a move only (decision 277).
                     keep_what_landed: false,
                     ..NewTask::copy_of(&there)

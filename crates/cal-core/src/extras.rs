@@ -22,7 +22,7 @@ use base64::Engine;
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
-use crate::{RecurrenceAnchor, RecurrencePlacement, TaskEffort, TaskRecurrence};
+use crate::{MovedFrom, RecurrenceAnchor, RecurrencePlacement, TaskEffort, TaskRecurrence};
 
 /// Current on-wire format version — the payload line is `aperio:<v>:<b64>`.
 const FORMAT_VERSION: u32 = 1;
@@ -208,14 +208,16 @@ pub fn recurrence_needs_extras(rec: &TaskRecurrence) -> bool {
 /// `effort` rides only when it differs from the neutral default (no provider
 /// has an effort field, so it would otherwise be lost on round-trip);
 /// `deadline_reminder_days` (the per-task day-start countdown override) rides
-/// only when `Some`. An empty bag means "nothing to carry" — the caller writes
-/// no block.
+/// only when `Some`; `moved_from` only beside a rule Aperio holds, as a provider that
+/// holds the rule itself counts from the day it has. An empty bag means "nothing to
+/// carry" — the caller writes no block.
 pub fn extras_for_task(
     recurrence: Option<&TaskRecurrence>,
     resurface_date: Option<NaiveDate>,
     series_id: Option<&str>,
     effort: TaskEffort,
     deadline_reminder_days: Option<i64>,
+    moved_from: MovedFrom,
 ) -> AperioExtras {
     let mut extras = AperioExtras::new();
     if let Some(date) = resurface_date {
@@ -232,6 +234,7 @@ pub fn extras_for_task(
             if let Ok(value) = serde_json::to_value(rec) {
                 extras.insert("recurrence", value);
             }
+            keep_moved(&mut extras, moved_from);
         }
     }
     // Effort has no native home on any provider — carry it only when it differs
@@ -249,6 +252,16 @@ pub fn extras_for_task(
     extras
 }
 
+/// Keep in `extras` which days the turn of a task had ([`crate::Task::moved_from`]).
+pub fn keep_moved(extras: &mut AperioExtras, moved_from: MovedFrom) {
+    if moved_from == MovedFrom::default() {
+        return;
+    }
+    if let Ok(value) = serde_json::to_value(moved_from) {
+        extras.insert("moved_from", value);
+    }
+}
+
 /// Read an Aperio-Extras bag back into task fields, overriding the
 /// provider-native values the bag is authoritative for. Unknown / missing
 /// keys leave their field untouched, so a partial or future-versioned bag
@@ -260,6 +273,7 @@ pub fn apply_task_extras(
     series_id: &mut Option<String>,
     effort: &mut TaskEffort,
     deadline_reminder_days: &mut Option<i64>,
+    moved_from: &mut MovedFrom,
 ) {
     if let Some(raw) = extras.get("resurface_date").and_then(|v| v.as_str()) {
         if let Ok(date) = raw.parse::<NaiveDate>() {
@@ -285,12 +299,29 @@ pub fn apply_task_extras(
     {
         *deadline_reminder_days = Some(days);
     }
+    if let Some(value) = extras.get("moved_from") {
+        *moved_from = serde_json::from_value(value.clone()).unwrap_or_default();
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// Planned for day `to` of `month` of 2026 instead of `from`.
+    fn moved(month: u32, from: u32, to: u32) -> MovedFrom {
+        let on = |day| NaiveDate::from_ymd_opt(2026, month, day);
+        let scheduled = crate::MovedDay {
+            from: on(from),
+            to: on(to),
+            due: None,
+        };
+        MovedFrom {
+            scheduled: Some(scheduled),
+            deadline: None,
+        }
+    }
 
     fn sample() -> AperioExtras {
         let mut e = AperioExtras::new();
@@ -405,7 +436,18 @@ mod tests {
         assert!(!recurrence_needs_extras(&plain));
         // …so the bag carries nothing from it (and default-Medium effort
         // writes no key either).
-        let bag = extras_for_task(Some(&plain), None, None, TaskEffort::Medium, None);
+        let bag = extras_for_task(
+            Some(&plain),
+            None,
+            None,
+            TaskEffort::Medium,
+            None,
+            Default::default(),
+        );
+        assert!(bag.is_empty());
+        // Its provider counts from the day it has.
+        let day = moved(3, 27, 30);
+        let bag = extras_for_task(Some(&plain), None, None, TaskEffort::Medium, None, day);
         assert!(bag.is_empty());
     }
 
@@ -423,6 +465,7 @@ mod tests {
             Some("series-7"),
             TaskEffort::Medium,
             None,
+            moved(9, 25, 28),
         );
         assert_eq!(
             bag.get("resurface_date").and_then(|v| v.as_str()),
@@ -431,6 +474,12 @@ mod tests {
         assert_eq!(
             bag.get("series_id").and_then(|v| v.as_str()),
             Some("series-7")
+        );
+        assert_eq!(
+            bag.get("moved_from"),
+            Some(&serde_json::json!({
+                "scheduled": {"from": "2026-09-25", "to": "2026-09-28"}, "deadline": null,
+            })),
         );
         assert!(bag.get("recurrence").is_some());
         // Default-Medium effort writes no key.
@@ -441,20 +490,41 @@ mod tests {
 
     #[test]
     fn non_default_effort_rides_the_bag() {
-        let bag = extras_for_task(None, None, None, TaskEffort::Large, None);
+        let bag = extras_for_task(
+            None,
+            None,
+            None,
+            TaskEffort::Large,
+            None,
+            Default::default(),
+        );
         assert_eq!(bag.get("effort").and_then(|v| v.as_str()), Some("large"));
     }
 
     #[test]
     fn deadline_reminder_days_override_rides_the_bag() {
         // Carried only when Some.
-        let bag = extras_for_task(None, None, None, TaskEffort::Medium, Some(7));
+        let bag = extras_for_task(
+            None,
+            None,
+            None,
+            TaskEffort::Medium,
+            Some(7),
+            Default::default(),
+        );
         assert_eq!(
             bag.get("deadline_reminder_days").and_then(|v| v.as_i64()),
             Some(7),
         );
         // None ⇒ no key.
-        let bag = extras_for_task(None, None, None, TaskEffort::Medium, None);
+        let bag = extras_for_task(
+            None,
+            None,
+            None,
+            TaskEffort::Medium,
+            None,
+            Default::default(),
+        );
         assert!(bag.get("deadline_reminder_days").is_none());
     }
 
@@ -471,6 +541,7 @@ mod tests {
             Some("series-9"),
             TaskEffort::Large,
             Some(5),
+            moved(3, 27, 30),
         );
         let stored = embed(Some("Swap shoes"), &bag).unwrap();
 
@@ -482,6 +553,7 @@ mod tests {
         let mut series = None;
         let mut effort = TaskEffort::Medium;
         let mut deadline_reminder_days = None;
+        let mut turn = MovedFrom::default();
         apply_task_extras(
             &extracted.unwrap(),
             &mut recurrence,
@@ -489,12 +561,14 @@ mod tests {
             &mut series,
             &mut effort,
             &mut deadline_reminder_days,
+            &mut turn,
         );
         assert_eq!(recurrence, Some(backlog));
         assert_eq!(resurface, NaiveDate::from_ymd_opt(2026, 4, 1));
         assert_eq!(series.as_deref(), Some("series-9"));
         assert_eq!(effort, TaskEffort::Large);
         assert_eq!(deadline_reminder_days, Some(5));
+        assert_eq!(turn, moved(3, 27, 30));
     }
 
     #[test]
@@ -518,6 +592,7 @@ mod tests {
         let mut series = Some("keep-me".to_string());
         let mut effort = TaskEffort::Small;
         let mut deadline_reminder_days = Some(9);
+        let mut turn = moved(3, 27, 30);
         apply_task_extras(
             &AperioExtras::new(),
             &mut recurrence,
@@ -525,11 +600,13 @@ mod tests {
             &mut series,
             &mut effort,
             &mut deadline_reminder_days,
+            &mut turn,
         );
         assert!(recurrence.is_none());
         assert!(resurface.is_none());
         assert_eq!(series.as_deref(), Some("keep-me"));
         assert_eq!(effort, TaskEffort::Small);
         assert_eq!(deadline_reminder_days, Some(9));
+        assert_eq!(turn, moved(3, 27, 30));
     }
 }

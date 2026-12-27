@@ -19,10 +19,11 @@ use std::sync::Arc;
 
 use cal_core::live_activity::LiveOccurrence;
 use cal_core::operation::is_leaving;
+use cal_core::spawn::moved_turn;
 use cal_core::{
     is_mine_or_unassigned, series_master_id, ContactsFeature, DateRange, Event, EventRecurrence,
-    NewEvent, RecurrenceEnd, RecurrenceFrequency, Reminder, ReminderKind, SoundConfig, Task,
-    TaskRecurrence, TaskStatus, TaskUser,
+    MovedFrom, NewEvent, RecurrenceEnd, RecurrenceFrequency, Reminder, ReminderKind, SoundConfig,
+    Task, TaskRecurrence, TaskStatus, TaskUser,
 };
 use chrono::{
     DateTime, Duration as ChronoDuration, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc,
@@ -169,7 +170,7 @@ const EVENT_QUERY: &str = "SELECT id, title, start_utc, end_utc, reminders, \
     WHERE id NOT IN (SELECT item_id FROM moved_away WHERE account_id = 'local')";
 
 /// `SELECT id, title, scheduled_date, scheduled_time, deadline_date,
-/// deadline_time, reminders, recurrence, list_id, status FROM tasks` —
+/// deadline_time, reminders, recurrence, list_id, status, moved_from FROM tasks` —
 /// `recurrence` is the JSON `TaskRecurrence`; `scheduled_time` pairs each date
 /// with its own time-of-day; `list_id` resolves the §14.4 container sound;
 /// `status` leaves a finished task out ([`stored_status_is_finished`]). One that waits to be
@@ -177,7 +178,7 @@ const EVENT_QUERY: &str = "SELECT id, title, start_utc, end_utc, reminders, \
 const TASK_QUERY: &str = "SELECT id, title, \
     scheduled_date, scheduled_time, \
     deadline_date, deadline_time, \
-    reminders, recurrence, list_id, status FROM tasks \
+    reminders, recurrence, list_id, status, moved_from FROM tasks \
     WHERE id NOT IN (SELECT item_id FROM moved_away WHERE account_id = 'local')";
 
 /// A done or cancelled task reminds of nothing. Its reminders stay on it (a
@@ -337,6 +338,7 @@ pub fn enumerate_local_scan(
                 let recurrence_json: Option<String> = row.get(7).unwrap_or(None);
                 let list_id: String = row.get(8).unwrap_or_default();
                 let status: Option<String> = row.get(9).unwrap_or(None);
+                let moved_json: Option<String> = row.get(10).unwrap_or(None);
                 if stored_status_is_finished(status.as_deref()) {
                     continue;
                 }
@@ -345,45 +347,31 @@ pub fn enumerate_local_scan(
                     continue;
                 };
 
-                let sd = scheduled_date
-                    .as_deref()
-                    .and_then(|s| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").ok());
-                let st = scheduled_time.as_deref().and_then(parse_local_time);
-                let dd = deadline_date
-                    .as_deref()
-                    .and_then(|s| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").ok());
-                let dt = deadline_time.as_deref().and_then(parse_local_time);
-                let Some(due) = master_due(sd, st, dd, dt) else {
-                    continue;
-                };
-
-                let recurrence = recurrence_json
-                    .as_deref()
-                    .and_then(|s| serde_json::from_str::<TaskRecurrence>(s).ok())
-                    .and_then(|rec| {
-                        task_recurrence_to_rrule_body(&rec).map(|rrule| EventRecurrence {
-                            rrule,
-                            exceptions: Vec::new(),
-                        })
-                    });
-
-                acc.extend(occurrence_triggers(
-                    &id,
-                    ItemKind::Task,
-                    &title,
-                    due,
-                    recurrence.as_ref(),
-                    None,
-                    &reminders,
-                    &[],
-                    ChronoDuration::zero(),
-                    earliest,
-                    latest,
-                    &sound_prefs,
-                    ContainerKind::TaskList,
-                    &list_id,
-                    None, // tasks are never all-day
-                ));
+                let rule = recurrence_json.and_then(|json| serde_json::from_str(&json).ok());
+                let moved = moved_json.and_then(|json| serde_json::from_str(&json).ok());
+                let days = (
+                    day_and_time(scheduled_date, scheduled_time),
+                    day_and_time(deadline_date, deadline_time),
+                );
+                for (due, recurrence) in task_dues(days, moved.unwrap_or_default(), rule.as_ref()) {
+                    acc.extend(occurrence_triggers(
+                        &id,
+                        ItemKind::Task,
+                        &title,
+                        due,
+                        recurrence.as_ref(),
+                        None,
+                        &reminders,
+                        &[],
+                        ChronoDuration::zero(),
+                        earliest,
+                        latest,
+                        &sound_prefs,
+                        ContainerKind::TaskList,
+                        &list_id,
+                        None, // tasks are never all-day
+                    ));
+                }
             }
         }
     }
@@ -1240,6 +1228,7 @@ pub fn enumerate_app_start_triggers(db: &SharedConn) -> Vec<Trigger> {
                 let recurrence_json: Option<String> = row.get(7).unwrap_or(None);
                 let list_id: String = row.get(8).unwrap_or_default();
                 let status: Option<String> = row.get(9).unwrap_or(None);
+                let moved_json: Option<String> = row.get(10).unwrap_or(None);
                 if stored_status_is_finished(status.as_deref()) {
                     continue;
                 }
@@ -1252,29 +1241,19 @@ pub fn enumerate_app_start_triggers(db: &SharedConn) -> Vec<Trigger> {
                 {
                     continue;
                 }
-                let date = scheduled_date.as_deref().or(deadline_date.as_deref());
-                let time = if scheduled_date.is_some() {
-                    scheduled_time.as_deref()
-                } else {
-                    deadline_time.as_deref()
-                };
-                let Some(due) = task_due_time(date, None, time) else {
-                    continue;
-                };
                 // A series of tasks repeats the way the regular scan and the
-                // views read it: from its due time, on the rule its recurrence
-                // spells.
-                let recurrence = recurrence_json
-                    .as_deref()
-                    .and_then(|s| serde_json::from_str::<TaskRecurrence>(s).ok())
-                    .and_then(|rec| task_recurrence_to_rrule_body(&rec))
-                    .map(|rrule| EventRecurrence {
-                        rrule,
-                        exceptions: Vec::new(),
-                    });
-                let Some(moment) = latest_past_moment(due, recurrence.as_ref(), None, false, now)
-                    .filter(|m| within(*m))
-                else {
+                // views read it.
+                let rule = recurrence_json.and_then(|json| serde_json::from_str(&json).ok());
+                let moved = moved_json.and_then(|json| serde_json::from_str(&json).ok());
+                let days = (
+                    day_and_time(scheduled_date, scheduled_time),
+                    day_and_time(deadline_date, deadline_time),
+                );
+                let dues = task_dues(days, moved.unwrap_or_default(), rule.as_ref());
+                let past = dues.iter().filter_map(|(due, recurrence)| {
+                    latest_past_moment(*due, recurrence.as_ref(), None, false, now)
+                });
+                let Some(moment) = past.max().filter(|m| within(*m)) else {
                     continue;
                 };
                 if already(ItemKind::Task, &id, false, moment) {
@@ -2461,11 +2440,8 @@ fn occurrence_window(
     )
 }
 
-/// Translate a batch of external tasks into Trigger entries. Same
-/// scheduled-or-deadline reference-time resolution as the local-side
-/// `task_due_time`, but operating on the structured `NaiveDate` /
-/// `NaiveTime` fields directly so we don't round-trip through the
-/// stringified columns the local SQLite path uses.
+/// Translate a batch of external tasks into Trigger entries. They are due as
+/// the local ones are ([`task_dues`]).
 ///
 /// Recurring tasks (`task.recurrence: Some(...)`) get expanded the
 /// same way recurring events do: the master's due time is the
@@ -2484,63 +2460,82 @@ fn task_triggers(
         if t.reminders.is_empty() || task_is_finished(t.status) {
             continue;
         }
-        let Some(master_due) = task_master_due(t) else {
-            continue;
-        };
-        // Tasks use the same `EventRecurrence` shape as the
-        // expansion helper expects — wrap the structured
-        // TaskRecurrence into an RRULE body so a single set of
-        // primitives serves both kinds of recurring rows.
-        let recurrence = t.recurrence.as_ref().and_then(|rec| {
-            task_recurrence_to_rrule_body(rec).map(|rrule| EventRecurrence {
-                rrule,
-                exceptions: Vec::new(),
-            })
-        });
-        let triggers = occurrence_triggers(
-            &t.id,
-            ItemKind::Task,
-            &t.title,
-            master_due,
-            recurrence.as_ref(),
-            None,
-            &t.reminders,
-            &[],
-            // Tasks have no "duration" — they're a point in time,
-            // not a span. relevant_until == due time, which means
-            // catch-up fires only for not-yet-overdue tasks.
-            ChronoDuration::zero(),
-            window_start,
-            window_end,
-            sound_prefs,
-            ContainerKind::TaskList,
-            &t.list_id,
-            None, // tasks are never all-day
+        let days = (
+            (t.scheduled_date, t.scheduled_time),
+            (t.deadline_date, t.deadline_time),
         );
-        out.extend(called(triggers, &t.was));
+        for (due, recurrence) in task_dues(days, t.moved_from, t.recurrence.as_ref()) {
+            let triggers = occurrence_triggers(
+                &t.id,
+                ItemKind::Task,
+                &t.title,
+                due,
+                recurrence.as_ref(),
+                None,
+                &t.reminders,
+                &[],
+                // Tasks have no "duration" — they're a point in time,
+                // not a span. relevant_until == due time, which means
+                // catch-up fires only for not-yet-overdue tasks.
+                ChronoDuration::zero(),
+                window_start,
+                window_end,
+                sound_prefs,
+                ContainerKind::TaskList,
+                &t.list_id,
+                None, // tasks are never all-day
+            );
+            out.extend(called(triggers, &t.was));
+        }
     }
     out
 }
 
-/// Master "due time" for a task — first occurrence's reference for
-/// reminder triggers. Scheduled wins over deadline, mirroring the
-/// `task_due_time` convention used everywhere else. Returns `None`
-/// when neither date is set (purely backlogged tasks).
-fn task_master_due(t: &Task) -> Option<DateTime<Utc>> {
-    master_due(
-        t.scheduled_date,
-        t.scheduled_time,
-        t.deadline_date,
-        t.deadline_time,
-    )
+/// A day of a task with its time of day.
+type DayAndTime = (Option<NaiveDate>, Option<NaiveTime>);
+
+/// [`DayAndTime`] as the local store keeps it.
+fn day_and_time(date: Option<String>, time: Option<String>) -> DayAndTime {
+    let date = date.and_then(|date| NaiveDate::parse_from_str(&date, "%Y-%m-%d").ok());
+    (date, time.as_deref().and_then(parse_local_time))
 }
 
-/// Resolution helper shared between the external `Task` path and the
-/// local SQL scanner. Pairs each date with its OWN time-of-day —
+/// When a task that is planned and due on `days` is due, with how it goes on from there. One
+/// that was `moved` off its turn by `rule` is due where it stands, and its later turns come
+/// from that turn. Scheduled wins over deadline. Nothing when neither date is set (purely
+/// backlogged tasks).
+fn task_dues(
+    (scheduled, deadline): (DayAndTime, DayAndTime),
+    moved: MovedFrom,
+    rule: Option<&TaskRecurrence>,
+) -> Vec<(DateTime<Utc>, Option<EventRecurrence>)> {
+    let Some(due) = master_due(scheduled.0, scheduled.1, deadline.0, deadline.1) else {
+        return Vec::new();
+    };
+    // Tasks use the same `EventRecurrence` shape as the expansion helper expects — wrap the
+    // structured TaskRecurrence into an RRULE body so a single set of primitives serves both
+    // kinds of recurring rows.
+    let repeats = |rule: &TaskRecurrence, exceptions| {
+        task_recurrence_to_rrule_body(rule).map(|rrule| EventRecurrence { rrule, exceptions })
+    };
+    let turn = rule.and_then(|rule| moved_turn((scheduled.0, deadline.0), moved, rule));
+    let Some(turn) = turn else {
+        return vec![(due, rule.and_then(|rule| repeats(rule, Vec::new())))];
+    };
+    let day = Some(turn.day);
+    let own = match turn.is_planned {
+        true => master_due(day, scheduled.1, None, None),
+        false => master_due(None, None, day, deadline.1),
+    };
+    // That turn is the task itself.
+    let later = own.and_then(|own| Some((own, Some(repeats(&turn.rule, vec![own])?))));
+    std::iter::once((due, None)).chain(later).collect()
+}
+
+/// Pairs each date with its OWN time-of-day —
 /// `scheduled_date` uses `scheduled_time`, `deadline_date` uses
 /// `deadline_time` — and falls back to 09:00 local when no time is
-/// set, matching the convention `task_due_time` uses for the
-/// stringified version.
+/// set.
 fn master_due(
     scheduled_date: Option<chrono::NaiveDate>,
     scheduled_time: Option<NaiveTime>,
@@ -2884,26 +2879,6 @@ fn parse_rrule_exceptions(json: Option<&str>) -> Vec<DateTime<Utc>> {
         return Vec::new();
     }
     serde_json::from_str::<Vec<DateTime<Utc>>>(raw).unwrap_or_default()
-}
-
-fn task_due_time(
-    scheduled: Option<&str>,
-    deadline: Option<&str>,
-    time: Option<&str>,
-) -> Option<DateTime<Utc>> {
-    let date = scheduled.or(deadline)?;
-    // Task dates are stored as YYYY-MM-DD; combine with optional time
-    // or default to 09:00 local. We parse in the local timezone via
-    // chrono::Local and then convert to UTC.
-    use chrono::NaiveDate;
-    let nd = NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()?;
-    let nt = time
-        .and_then(parse_local_time)
-        .unwrap_or_else(|| NaiveTime::from_hms_opt(9, 0, 0).expect("9:00 is valid"));
-    let local = chrono::Local
-        .from_local_datetime(&NaiveDateTime::new(nd, nt))
-        .single()?;
-    Some(local.with_timezone(&Utc))
 }
 
 /// Parse the `HH:MM[:SS]` strings the local SQLite stores into a
@@ -5334,6 +5309,7 @@ mod tests {
             deadline_time,
             recurrence: None,
             resurface_date: None,
+            moved_from: Default::default(),
             series_id: None,
             parent_id: None,
             section_id: None,
@@ -5526,6 +5502,33 @@ mod tests {
         )
     }
 
+    /// Moved to a Monday, a task every other Friday reminds of that Monday and of its later
+    /// Fridays, as the calendar shows them.
+    #[test]
+    fn a_task_that_was_moved_reminds_of_the_days_it_comes() {
+        let on = |day| NaiveDate::from_ymd_opt(2026, 5, day);
+        let mut task = make_task(on(25), None, None, None, vec![rel(0)]);
+        task.recurrence = cal_core::rrule_to_task_recurrence("FREQ=WEEKLY;INTERVAL=2;BYDAY=FR");
+        let rings = |task: &Task| {
+            let (from, to) = task_window();
+            let triggers = tk_triggers(std::slice::from_ref(task), from, to);
+            let day = |it: &Trigger| it.trigger_at.with_timezone(&Local).date_naive();
+            triggers.iter().map(day).collect::<Vec<_>>()
+        };
+        let june = |day| NaiveDate::from_ymd_opt(2026, 6, day).unwrap();
+        let moved = |from| cal_core::MovedDay {
+            from,
+            to: on(25),
+            due: None,
+        };
+        task.moved_from.scheduled = Some(moved(on(22)));
+        assert_eq!(rings(&task), [on(25).unwrap(), june(5), june(19)]);
+        // Planned for once, a task with a deadline comes again on that.
+        task.deadline_date = on(29);
+        task.moved_from.scheduled = Some(moved(None));
+        assert_eq!(rings(&task), [on(25).unwrap(), june(12), june(26)]);
+    }
+
     #[test]
     fn a_finished_external_task_reminds_of_nothing() {
         // A task ticked off before its reminder rang anyway: no scan asked
@@ -5556,9 +5559,7 @@ mod tests {
     #[test]
     fn task_triggers_prefer_scheduled_over_deadline_date() {
         // Both scheduled and deadline are set; the reference time
-        // comes from scheduled — same precedence the local
-        // `task_due_time` uses so the two code paths stay
-        // consistent.
+        // comes from scheduled.
         let task = make_task(
             Some(NaiveDate::from_ymd_opt(2026, 5, 20).unwrap()),
             Some(NaiveTime::from_hms_opt(10, 0, 0).unwrap()),

@@ -88,6 +88,7 @@ mod tests {
             deadline_reminder_days: None,
             recurrence: None,
             resurface_date: None,
+            moved_from: Default::default(),
             series_id: None,
             parent_id: Some("t-0".into()),
             section_id: Some("doing".into()),

@@ -23,10 +23,11 @@
 
 use chrono::{Datelike, Days, Months, NaiveDate, NaiveTime, TimeDelta};
 
-use crate::task_diff::same_but_for_the_end;
+use crate::task_diff::{same_but_for_the_end, TaskField};
 use crate::{
-    recurrence_needs_extras, MonthDay, NewTask, RecurrenceAnchor, RecurrenceEnd,
-    RecurrenceFrequency, RecurrencePlacement, Task, TaskRecurrence, TaskStatus, Weekday,
+    recurrence_needs_extras, MonthDay, MovedDay, MovedFrom, NewTask, RecurrenceAnchor,
+    RecurrenceEnd, RecurrenceFrequency, RecurrencePlacement, Task, TaskRecurrence, TaskStatus,
+    Weekday,
 };
 
 /// The next instance to spawn when `template` (a recurring task) is completed,
@@ -77,6 +78,7 @@ fn completion_record_for(completed: &Task) -> NewTask {
         deadline_reminder_days: completed.deadline_reminder_days,
         recurrence: None,
         resurface_date: None,
+        moved_from: MovedFrom::default(),
         series_id: None,
         parent_id: None,
         section_id: None,
@@ -134,6 +136,7 @@ pub fn moved_on(
         scheduled_date: next.scheduled_date,
         deadline_date: next.deadline_date,
         recurrence: Some(next.rule),
+        moved_from: MovedFrom::default(),
         ..completed.clone()
     })
 }
@@ -357,6 +360,203 @@ fn catch_up(first: NaiveDate, days: &RuleDays<'_>, not_before: NaiveDate) -> (Na
     (date, steps)
 }
 
+/// Whether the turns of `rule` are days of its own, wherever a task stands and whenever it is
+/// done.
+fn has_days(rule: &TaskRecurrence) -> bool {
+    rule.anchor == RecurrenceAnchor::FromDate && rule.placement == RecurrencePlacement::Schedule
+}
+
+/// The day a turn had that stands on `now`.
+fn own_day(now: Option<NaiveDate>, moved: Option<MovedDay>) -> Option<NaiveDate> {
+    let moved = moved.filter(|moved| moved.to == now);
+    moved.map_or(now, |moved| moved.from)
+}
+
+/// The planned day and the deadline of a task.
+type TaskDays = (Option<NaiveDate>, Option<NaiveDate>);
+
+fn days_of(task: &Task) -> TaskDays {
+    (task.scheduled_date, task.deadline_date)
+}
+
+/// The days the turn has that a task is on, which is on the days `now` and was `moved` there.
+fn own_days((scheduled, deadline): TaskDays, moved: MovedFrom) -> TaskDays {
+    let due = own_day(deadline, moved.deadline);
+    let is_its = |day: &MovedDay| day.to.is_some() || deadline.is_none() || day.due == due;
+    (own_day(scheduled, moved.scheduled.filter(is_its)), due)
+}
+
+/// That a turn which has the days `own` is on the days `now`.
+fn noted(own: TaskDays, now: TaskDays) -> MovedFrom {
+    let moved = |from: Option<NaiveDate>, to: Option<NaiveDate>, due| {
+        (from != to).then_some(MovedDay { from, to, due })
+    };
+    MovedFrom {
+        scheduled: moved(own.0, now.0, own.1.filter(|_| now.0.is_none())),
+        deadline: moved(own.1, now.1, None),
+    }
+}
+
+/// [`noted`], where the turn may have none of `own` any more: it begins on the days `now` then.
+/// A deadline that is taken away is no move.
+fn noted_of_a_turn((planned, due): TaskDays, now: TaskDays) -> MovedFrom {
+    let due = due.filter(|_| now.1.is_some());
+    let is_first = planned.or(due).is_none();
+    noted((if is_first { now.0 } else { planned }, due), now)
+}
+
+/// Note in `task`, which is saved over `before`, which days its turn had ([`MovedFrom`]):
+/// put on another one, it is still that turn, and the ones after it come when they would
+/// have. A first day, a deadline that is set or taken away, and another rule are no moves.
+pub fn note_moves(task: &mut Task, before: &Task) {
+    task.moved_from = MovedFrom::default();
+    let goes_on = TaskField::Recurrence.same(task, before);
+    if !goes_on || !task.recurrence.as_ref().is_some_and(has_days) {
+        return;
+    }
+    let (planned, due) = own_days(days_of(before), before.moved_from);
+    let now = days_of(task);
+    let due = due.filter(|_| now.1.is_some());
+    let is_first = planned.or(due).is_none();
+    let planned = if is_first { now.0 } else { planned };
+    task.moved_from = noted((planned, due.or(now.1)), now);
+}
+
+/// `task` is `before` with another deadline, and with what is noted of that. What is noted of
+/// its planned day goes on with it.
+pub(crate) fn is_due_otherwise(task: &mut Task, before: &Task) {
+    let (planned, _) = own_days(days_of(before), before.moved_from);
+    let now = days_of(task);
+    let due = own_day(now.1, task.moved_from.deadline);
+    task.moved_from = noted_of_a_turn((planned, due), now);
+}
+
+/// Note in `task`, which is `before` with its day `field` as another device has it, which days
+/// its turn has: that one as that device noted it (`moved`; `None` where it chose the day), the
+/// other as before.
+pub fn note_other_side(task: &mut Task, before: &Task, field: TaskField, moved: Option<MovedDay>) {
+    note_moves(task, before);
+    if !task.recurrence.as_ref().is_some_and(has_days) {
+        return;
+    }
+    let now = days_of(task);
+    let mut own = own_days(days_of(before), before.moved_from);
+    match field {
+        TaskField::ScheduledDate => own.0 = own_day(now.0, moved),
+        TaskField::DeadlineDate => own.1 = own_day(now.1, moved),
+        _ => return,
+    }
+    task.moved_from = noted_of_a_turn(own, now);
+}
+
+/// The days `edited` has otherwise than `before` were chosen for this turn and those after
+/// it: `before` had been moved away from them ([`note_moves`]).
+pub fn choose_days(before: &mut Task, edited: &Task) {
+    let (now, chosen) = (days_of(before), days_of(edited));
+    let own = own_days(now, before.moved_from);
+    let day = |now, own, chosen| if chosen == now { own } else { chosen };
+    before.moved_from = noted(
+        (day(now.0, own.0, chosen.0), day(now.1, own.1, chosen.1)),
+        now,
+    );
+}
+
+/// The turn a task is on.
+struct OnTurn {
+    /// The days it has.
+    own: TaskDays,
+    /// The day of its rule the next one comes after.
+    day: NaiveDate,
+    /// How many turns were passed on the way there.
+    passed: u32,
+}
+
+/// The turn a task by `rule` is on, which is on the days `now` and was `moved` there. Put on a
+/// later day, it takes up the turns the rule has until then: it goes on from the last of them.
+/// One it was planned ahead of is its own, and none that was passed. `None` where it has no
+/// day.
+fn on_turn(
+    now: TaskDays,
+    moved: MovedFrom,
+    rule: &TaskRecurrence,
+    days: &RuleDays<'_>,
+) -> Option<OnTurn> {
+    let own = Some(own_days(now, moved)).filter(|own| has_days(rule) && own.0.or(own.1).is_some());
+    let own = own.unwrap_or(now);
+    let (first, at) = match own {
+        (Some(planned), _) => (planned, now.0),
+        (None, due) => (due?, now.1),
+    };
+    let its = match own {
+        (Some(planned), Some(due)) => named_turn(planned, due, days),
+        _ => first,
+    };
+    let (mut day, mut passed) = (first, 0);
+    // The last one is not passed.
+    let most = turns_left(rule).map_or(MAX_CATCHUP_STEPS, |left| left.saturating_sub(1));
+    while passed < most.min(MAX_CATCHUP_STEPS) {
+        let next = (days.after)(day).filter(|next| *next > day && Some(*next) <= at);
+        let Some(next) = next.filter(|next| !recurrence_ended(rule, *next)) else {
+            break;
+        };
+        day = next;
+        passed += u32::from(next > its);
+    }
+    Some(OnTurn { own, day, passed })
+}
+
+/// The day of its rule a turn planned for `planned` and due on `due` stands for.
+fn named_turn(planned: NaiveDate, due: NaiveDate, days: &RuleDays<'_>) -> NaiveDate {
+    let day = planned.min(due);
+    day_of_its_turn(day, due, &(days.around)(day))
+}
+
+/// Where the later turns of a task come from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MovedTurn {
+    /// The turn of its rule the task stands for.
+    pub day: NaiveDate,
+    /// Whether that is a planned day, or a deadline.
+    pub is_planned: bool,
+    /// What is left of its rule, that turn included.
+    pub rule: TaskRecurrence,
+}
+
+/// The turn a task by `rule` stands for, which is on `scheduled` and due on `deadline`, where
+/// it was moved away from that ([`MovedFrom`]).
+pub fn moved_turn(
+    (scheduled, deadline): (Option<NaiveDate>, Option<NaiveDate>),
+    moved: MovedFrom,
+    rule: &TaskRecurrence,
+) -> Option<MovedTurn> {
+    if !has_days(rule) {
+        return None;
+    }
+    let days = RuleDays {
+        after: &|day| next_trigger(day, rule),
+        around: &|day| named_days(day, rule),
+    };
+    let turn = on_turn((scheduled, deadline), moved, rule, &days)?;
+    let is_planned = turn.own.0.is_some();
+    let now = if is_planned { scheduled } else { deadline };
+    let goes_by_now =
+        turn.passed == 0 && now == Some(turn.day) && is_planned == scheduled.is_some();
+    (!goes_by_now).then(|| MovedTurn {
+        day: turn.day,
+        is_planned,
+        // One turn of it is left at least.
+        rule: after_turns(rule, turn.passed).unwrap_or_else(|| rule.clone()),
+    })
+}
+
+/// The day of its rule a task is on.
+pub(crate) fn turn_day(task: &Task) -> Option<NaiveDate> {
+    let now = days_of(task);
+    let rule = task.recurrence.as_ref();
+    let moved = rule.and_then(|rule| moved_turn(now, task.moved_from, rule));
+    moved.map(|turn| turn.day).or(now.0).or(now.1)
+}
+
 /// The turn after the one a task stands on.
 struct NextTurn {
     scheduled_date: Option<NaiveDate>,
@@ -379,23 +579,27 @@ fn next_turn_by(
 }
 
 /// The next turn of `task`, which repeats by `rule` on `days`. The planned day, or the
-/// deadline of a task without one, goes to the one after it. A deadline beside a
-/// planned day stays as far from the turn as it was, wherever in it the task was
-/// planned by the end ([`day_of_its_turn`]), and however long after its deadline. It
-/// goes to the turn after this one in any case: done ahead of its day, a task is
-/// planned for that very day next, and would be due again when it just was. Not where
-/// the rule counts from the day it was done: that says how soon it is due again. `None`
-/// when there's no anchor to advance from or the rule has ended.
+/// deadline of a task without one, goes to the one after it, as the turn had them and not
+/// where it was moved ([`MovedFrom`]). A deadline beside a planned day stays as far from
+/// the turn as it was, wherever in it the task was planned by the end
+/// ([`day_of_its_turn`]), and however long after its deadline. It goes to the turn after
+/// this one in any case: done ahead of its day, a task is planned for that very day next,
+/// and would be due again when it just was. Not where the rule counts from the day it was
+/// done: that says how soon it is due again. `None` when there's no anchor to advance from
+/// or the rule has ended.
 fn next_turn(
     task: &Task,
     rule: &TaskRecurrence,
     completion_date: NaiveDate,
     days: &RuleDays<'_>,
 ) -> Option<NextTurn> {
-    let (planned, due) = (task.scheduled_date, task.deadline_date);
-    let base = match rule.anchor {
-        RecurrenceAnchor::FromDate => planned.or(due)?,
-        RecurrenceAnchor::FromCompletion => completion_date,
+    let now = days_of(task);
+    let (own, base, passed) = match rule.anchor {
+        RecurrenceAnchor::FromDate => {
+            let turn = on_turn(now, task.moved_from, rule, days)?;
+            (turn.own, turn.day, turn.passed)
+        }
+        RecurrenceAnchor::FromCompletion => (now, completion_date, 0),
     };
     // Skip the turns that were missed while the task sat unchecked. A
     // `FromCompletion` rule already starts counting at the completion day, so
@@ -404,11 +608,10 @@ fn next_turn(
     if recurrence_ended(rule, next) {
         return None;
     }
-    let rule = after_turns(rule, missed + 1)?;
-    let (scheduled_date, deadline_date) = match (planned, due) {
+    let rule = after_turns(rule, passed + missed + 1)?;
+    let (scheduled_date, deadline_date) = match own {
         (Some(planned), Some(due)) => {
-            let day = planned.min(due);
-            let turn = day_of_its_turn(day, due, &(days.around)(day));
+            let turn = named_turn(planned, due, days);
             let again = rule.anchor == RecurrenceAnchor::FromDate && next <= turn;
             let further = (days.after)(turn).filter(|_| again).unwrap_or(next);
             (Some(next), further.checked_add_signed(due - turn))
@@ -504,6 +707,7 @@ fn instance_skeleton(
         deadline_reminder_days: deadline_date.and(template.deadline_reminder_days),
         recurrence: Some(rule),
         resurface_date,
+        moved_from: MovedFrom::default(),
         // The next instance stays in the same series for idempotent spawning.
         series_id: template.series_id.clone(),
         parent_id: None,
@@ -626,6 +830,7 @@ fn last_day_of_month(year: i32, month: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::task_diff::with_task_fields;
     use crate::{TaskEffort, TaskPriority};
     use chrono::{TimeZone, Utc};
 
@@ -658,6 +863,7 @@ mod tests {
             deadline_reminder_days: None,
             recurrence: Some(recurrence),
             resurface_date: None,
+            moved_from: MovedFrom::default(),
             series_id: Some("series-1".into()),
             parent_id: None,
             section_id: None,
@@ -1362,6 +1568,343 @@ mod tests {
             around: &|_| vec![],
         };
         assert_eq!(moved_on(&over, day(16), Some(&never)), None);
+    }
+
+    /// A task that repeats by `rule`, on its turn of `turn`, moved to `to` and done there.
+    fn moved(rule: TaskRecurrence, turn: NaiveDate, to: NaiveDate) -> Task {
+        let mut before = template(rule, to);
+        before.scheduled_date = Some(turn);
+        put_on(&before, Some(to))
+    }
+
+    /// `before`, saved with another planned day.
+    fn put_on(before: &Task, day: Option<NaiveDate>) -> Task {
+        let mut task = before.clone();
+        task.scheduled_date = day;
+        note_moves(&mut task, before);
+        task
+    }
+
+    fn by(frequency: RecurrenceFrequency, interval: u32) -> TaskRecurrence {
+        let (anchor, placement) = (RecurrenceAnchor::FromDate, RecurrencePlacement::Schedule);
+        rule(frequency, interval, anchor, placement, None)
+    }
+
+    /// Done on another day than its own, a task comes back as its rule says, and the calendar
+    /// shows it there before.
+    #[test]
+    fn a_task_that_was_moved_repeats_from_its_own_day() {
+        let on = |month, day| NaiveDate::from_ymd_opt(2026, month, day).unwrap();
+        let fortnightly = by(RecurrenceFrequency::Weekly, 2);
+        let mut monthly = by(RecurrenceFrequency::Monthly, 1);
+        monthly.day_of_month = Some(28);
+        let weekly = by(RecurrenceFrequency::Weekly, 1);
+        let daily = by(RecurrenceFrequency::Daily, 1);
+        for (rule, turn, to, next) in [
+            // Carried over from Friday to Monday.
+            (&fortnightly, on(8, 7), on(8, 10), on(8, 21)),
+            // Into the month after.
+            (&monthly, on(8, 28), on(9, 1), on(9, 28)),
+            // Dragged ahead, from Monday to the Sunday before.
+            (&weekly, on(8, 10), on(8, 9), on(8, 17)),
+            // To a day that is a later turn itself, or past one: it is on that one.
+            (&daily, on(8, 7), on(8, 10), on(8, 11)),
+            (&weekly, on(8, 10), on(8, 17), on(8, 24)),
+            (&weekly, on(8, 7), on(8, 17), on(8, 21)),
+        ] {
+            let mut task = moved(rule.clone(), turn, to);
+            assert_eq!(spawn(&task).unwrap().scheduled_date, Some(next));
+            let there = moved_on(&task, to, None).unwrap();
+            assert_eq!(there.scheduled_date, Some(next));
+            assert_eq!(there.moved_from, MovedFrom::default());
+            let shown = crate::task_occurrences::OccurrenceTask {
+                status: TaskStatus::Open,
+                scheduled_date: task.scheduled_date,
+                deadline_date: None,
+                moved_from: task.moved_from,
+                recurrence: task.recurrence.clone(),
+            };
+            let until = to.checked_add_days(Days::new(60)).unwrap();
+            let rows = crate::expand_task_occurrences(&[shown], to, until, None);
+            assert_eq!(rows[1].day, Some(next));
+
+            // A deadline stays as far from its turn as it was.
+            task.deadline_date = turn.checked_add_signed(TimeDelta::days(3));
+            let due = next.checked_add_signed(TimeDelta::days(3));
+            assert_eq!(spawn(&task).unwrap().deadline_date, due);
+        }
+    }
+
+    /// Put on another day and back, it is on the turn it was, whether its rule comes to that
+    /// other day or not. That is what an undo does.
+    #[test]
+    fn a_task_that_is_put_back_is_on_its_turn_again() {
+        let on = |day| NaiveDate::from_ymd_opt(2026, 8, day).unwrap();
+        for frequency in [RecurrenceFrequency::Daily, RecurrenceFrequency::Weekly] {
+            for to in [9, 17] {
+                let task = moved(by(frequency, 1), on(10), on(to));
+                let back = put_on(&task, Some(on(10)));
+                assert_eq!(back.moved_from, MovedFrom::default());
+            }
+            // One that was moved before is where it was then.
+            let once = moved(by(frequency, 1), on(3), on(5));
+            let back = put_on(&put_on(&once, Some(on(10))), Some(on(5)));
+            assert_eq!(back.moved_from, once.moved_from);
+        }
+    }
+
+    #[test]
+    fn the_days_a_task_was_moved_from_are_noted() {
+        let on = |day| NaiveDate::from_ymd_opt(2026, 8, day).unwrap();
+        let weekly = by(RecurrenceFrequency::Weekly, 1);
+        let monday = moved(weekly.clone(), on(7), on(10));
+        let from = |task: &Task| task.moved_from.scheduled.map(|moved| moved.from);
+        assert_eq!(from(&monday), Some(Some(on(7))));
+        let then = |change: &dyn Fn(&mut Task)| {
+            let mut task = monday.clone();
+            change(&mut task);
+            note_moves(&mut task, &monday);
+            from(&task)
+        };
+        // Moved once more, not moved, taken off its day.
+        let friday = Some(Some(on(7)));
+        assert_eq!(then(&|task| task.scheduled_date = Some(on(12))), friday);
+        assert_eq!(then(&|task| task.title = "Shop".into()), friday);
+        assert_eq!(then(&|task| task.scheduled_date = None), friday);
+        let daily = |task: &mut Task| {
+            task.recurrence.as_mut().unwrap().frequency = RecurrenceFrequency::Daily;
+        };
+        assert_eq!(then(&daily), None);
+        assert_eq!(then(&|task| task.recurrence = None), None);
+        // One that counts from the day it was done has no day of its own.
+        let mut from_done = weekly.clone();
+        from_done.anchor = RecurrenceAnchor::FromCompletion;
+        let from_done = moved(from_done, on(7), on(10));
+        assert_eq!(from_done.moved_from, MovedFrom::default());
+        // Nor has one that had none at all.
+        let mut undated = template(weekly, on(10));
+        undated.scheduled_date = None;
+        let planned = put_on(&undated, Some(on(10)));
+        assert_eq!(planned.moved_from, MovedFrom::default());
+    }
+
+    /// Another day that is chosen is the one its repeat goes by, and so is none.
+    #[test]
+    fn a_chosen_day_is_where_a_task_repeats_from() {
+        let on = |day| NaiveDate::from_ymd_opt(2026, 8, day);
+        let weekly = by(RecurrenceFrequency::Weekly, 1);
+        let mut friday = template(weekly.clone(), on(10).unwrap());
+        (friday.scheduled_date, friday.deadline_date) = (on(7), on(10));
+        for before in [&friday, &put_on(&friday, on(8))] {
+            for (day, due, next) in [
+                (on(12), on(13), (on(19), on(20))),
+                (None, on(10), (None, on(17))),
+                (on(12), None, (on(19), None)),
+            ] {
+                let mut edited = before.clone();
+                (edited.scheduled_date, edited.deadline_date) = (day, due);
+                let mut before = before.clone();
+                choose_days(&mut before, &edited);
+                note_moves(&mut edited, &before);
+                assert_eq!(edited.moved_from, MovedFrom::default());
+                let then = spawn(&edited).unwrap();
+                assert_eq!((then.scheduled_date, then.deadline_date), next);
+
+                // Started at once, it is moved to today from there.
+                let mut started = edited.clone();
+                started.scheduled_date = on(10);
+                note_moves(&mut started, &before);
+                let then = spawn(&started).unwrap();
+                assert_eq!((then.scheduled_date, then.deadline_date), next);
+            }
+        }
+    }
+
+    /// Planned ahead of the day its rule names and moved from there, it goes on as it would have
+    /// from where it was: that day is its own turn, and none it was moved past.
+    #[test]
+    fn a_task_planned_ahead_of_its_turn_is_moved_within_it() {
+        let on = |month, day| NaiveDate::from_ymd_opt(2026, month, day).unwrap();
+        let mut fridays = by(RecurrenceFrequency::Weekly, 1);
+        fridays.day_of_week = Some(vec![Weekday::Friday]);
+        fridays.end = after(3);
+        let mut firsts = by(RecurrenceFrequency::Monthly, 1);
+        firsts.day_of_month = Some(1);
+        for (rule, planned, due, to, next) in [
+            (
+                &fridays,
+                on(8, 5),
+                on(8, 7),
+                on(8, 5),
+                (on(8, 7), on(8, 14)),
+            ),
+            (
+                &fridays,
+                on(8, 5),
+                on(8, 7),
+                on(8, 6),
+                (on(8, 7), on(8, 14)),
+            ),
+            (
+                &fridays,
+                on(8, 5),
+                on(8, 7),
+                on(8, 7),
+                (on(8, 14), on(8, 14)),
+            ),
+            (
+                &firsts,
+                on(8, 29),
+                on(9, 1),
+                on(8, 30),
+                (on(9, 1), on(10, 1)),
+            ),
+        ] {
+            let mut task = template(rule.clone(), planned);
+            (task.scheduled_date, task.deadline_date) = (Some(planned), Some(due));
+            task = put_on(&task, Some(to));
+            let then = spawn(&task).unwrap();
+            let days = (then.scheduled_date, then.deadline_date);
+            assert_eq!(days, (Some(next.0), Some(next.1)), "{to}");
+            let left = rule.end.as_ref().and(after(2));
+            assert_eq!(then.recurrence.unwrap().end, left);
+        }
+    }
+
+    /// Taken off its day it is on no later turn, whenever it is due. Only its deadline tells
+    /// that it is still that one.
+    #[test]
+    fn a_task_taken_off_its_day_keeps_its_turn() {
+        let on = |day| NaiveDate::from_ymd_opt(2026, 8, day);
+        let weekly = by(RecurrenceFrequency::Weekly, 1);
+        let done = |task: &Task, day| moved_on(task, on(day).unwrap(), None).map(|it| days_of(&it));
+        let mut task = template(weekly, on(3).unwrap());
+        (task.scheduled_date, task.deadline_date) = (on(3), on(10));
+        let off = put_on(&task, None);
+        assert_eq!(done(&off, 5), Some((on(10), on(17))));
+
+        // Its deadline is put off as well.
+        task.deadline_date = on(7);
+        let off = put_on(&task, None);
+        let mut put_off = off.clone();
+        put_off.deadline_date = on(10);
+        note_moves(&mut put_off, &off);
+        assert_eq!(done(&put_off, 10), Some((on(10), on(14))));
+        assert_eq!(done(&put_on(&put_off, on(3)), 3), Some((on(10), on(14))));
+
+        // Somebody else completed it since.
+        let mut later = off.clone();
+        later.deadline_date = on(14);
+        assert_eq!(done(&later, 14), Some((None, on(21))));
+
+        // Another deadline is chosen for it.
+        let (mut before, mut edited) = (off.clone(), off);
+        edited.deadline_date = on(8);
+        choose_days(&mut before, &edited);
+        note_moves(&mut edited, &before);
+        assert_eq!(done(&edited, 5), Some((on(10), on(15))));
+
+        // So it is where only the deadline goes out, laid over the task as it stands.
+        let mut before = put_on(&task, None);
+        let there = before.clone();
+        let mut edited = there.clone();
+        edited.deadline_date = on(8);
+        choose_days(&mut before, &edited);
+        note_moves(&mut edited, &before);
+        let laid = with_task_fields(&there, &edited, &[TaskField::DeadlineDate]);
+        assert_eq!(laid.moved_from, edited.moved_from);
+        assert_eq!(done(&laid, 5), Some((on(10), on(15))));
+
+        // Without one, it is found on its turn all the same.
+        task.deadline_date = None;
+        let off = put_on(&task, None);
+        assert_eq!((turn_day(&off), days_of(&off)), (on(3), (None, None)));
+        assert_eq!(done(&off, 5), Some((on(10), None)));
+    }
+
+    /// Where nothing is left of the days its turn had, it goes by those it is on.
+    #[test]
+    fn a_task_that_lost_its_own_day_goes_by_the_one_it_has() {
+        let on = |day| NaiveDate::from_ymd_opt(2026, 8, day);
+        let mut task = template(by(RecurrenceFrequency::Weekly, 1), on(14).unwrap());
+        (task.scheduled_date, task.deadline_date) = (None, on(14));
+        let mut planned = put_on(&task, on(12));
+        planned.deadline_date = None;
+        assert_eq!(spawn(&planned).unwrap().scheduled_date, on(19));
+        assert_eq!(turn_day(&planned), on(12));
+    }
+
+    /// Of a task with only a deadline, that is its turn: a day it is planned for, or the
+    /// deadline is put off to, is one of this turn alone.
+    #[test]
+    fn a_task_with_only_a_deadline_goes_by_that() {
+        let on = |month, day| NaiveDate::from_ymd_opt(2026, month, day);
+        let monthly = by(RecurrenceFrequency::Monthly, 1);
+        let mut due = template(monthly, on(9, 1).unwrap());
+        (due.scheduled_date, due.deadline_date) = (None, on(8, 28));
+        let planned = put_on(&due, on(9, 1));
+        let mut put_off = due.clone();
+        put_off.deadline_date = on(9, 1);
+        note_moves(&mut put_off, &due);
+        for task in [planned, put_off] {
+            let next = spawn(&task).unwrap();
+            assert_eq!((next.scheduled_date, next.deadline_date), (None, on(9, 28)));
+        }
+        // Ahead of it, too.
+        due.recurrence = Some(by(RecurrenceFrequency::Weekly, 1));
+        due.deadline_date = on(9, 4);
+        let next = spawn(&put_on(&due, on(9, 3))).unwrap();
+        assert_eq!((next.scheduled_date, next.deadline_date), (None, on(9, 11)));
+    }
+
+    /// Whoever moved it on since knew nothing of the day it had here.
+    #[test]
+    fn a_task_somebody_else_moved_on_counts_from_there() {
+        let on = |day| NaiveDate::from_ymd_opt(2026, 8, day).unwrap();
+        let mut monday = moved(by(RecurrenceFrequency::Weekly, 1), on(7), on(10));
+        monday.scheduled_date = Some(on(17));
+        assert_eq!(turn_day(&monday), Some(on(17)));
+        assert_eq!(spawn(&monday).unwrap().scheduled_date, Some(on(24)));
+        let saved = put_on(&monday, Some(on(17)));
+        assert_eq!(saved.moved_from, MovedFrom::default());
+    }
+
+    /// Turns a task was moved past are turns of its rule, and none comes after the last one.
+    /// Where a provider's rule says more than Aperio reads, that says which they are.
+    #[test]
+    fn a_task_is_moved_past_turns_its_rule_has() {
+        let on = |month, day| NaiveDate::from_ymd_opt(2026, month, day).unwrap();
+        let mut daily = by(RecurrenceFrequency::Daily, 1);
+        daily.end = Some(RecurrenceEnd::After { occurrences: 5 });
+        let next = spawn(&moved(daily.clone(), on(8, 7), on(8, 10))).unwrap();
+        assert_eq!(next.scheduled_date, Some(on(8, 11)));
+        let left = Some(RecurrenceEnd::After { occurrences: 1 });
+        assert_eq!(next.recurrence.unwrap().end, left);
+        assert_eq!(spawn(&moved(daily.clone(), on(8, 7), on(8, 20))), None);
+        // No more of them are shown than come.
+        let task = moved(daily.clone(), on(8, 7), on(8, 10));
+        let shown = crate::task_occurrences::OccurrenceTask {
+            status: TaskStatus::Open,
+            scheduled_date: task.scheduled_date,
+            deadline_date: None,
+            moved_from: task.moved_from,
+            recurrence: task.recurrence,
+        };
+        let rows = crate::expand_task_occurrences(&[shown], on(8, 1), on(8, 31), None);
+        let days: Vec<_> = rows.iter().map(|row| row.day).collect();
+        assert_eq!(days, [Some(on(8, 10)), Some(on(8, 11))]);
+        daily.end = Some(RecurrenceEnd::OnDate { date: on(8, 31) });
+        assert_eq!(spawn(&moved(daily, on(8, 31), on(9, 1))), None);
+
+        let second_mondays = [on(8, 10), on(9, 14), on(10, 12)];
+        let after = |day| second_mondays.into_iter().find(|at| *at > day);
+        let days = RuleDays {
+            after: &after,
+            around: &|_| vec![],
+        };
+        let later = moved(by(RecurrenceFrequency::Monthly, 1), on(8, 10), on(9, 14));
+        let next = moved_on(&later, on(9, 14), Some(&days)).unwrap();
+        assert_eq!(next.scheduled_date, Some(on(10, 12)));
     }
 
     #[test]

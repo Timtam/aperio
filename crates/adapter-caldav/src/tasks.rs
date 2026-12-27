@@ -28,9 +28,9 @@
 //! addresses VALARM mapping in general.
 
 use cal_core::{
-    apply_task_extras, decode_payload, encode_payload, extras_for_task, moved_on,
+    apply_task_extras, decode_payload, encode_payload, extras_for_task, keep_moved, moved_on,
     recurrence_needs_extras, rrule_to_task_recurrence, rule_beyond, task_recurrence_to_rrule,
-    NewTask, RuleDays, Task, TaskList, TaskPriority, TaskRecurrence, TaskStatus,
+    MovedFrom, NewTask, RuleDays, Task, TaskList, TaskPriority, TaskRecurrence, TaskStatus,
 };
 use chrono::{DateTime, Days, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc};
 use icalendar::{Calendar as ICalendar, CalendarDateTime, Component, DatePerhapsTime, Todo};
@@ -413,6 +413,7 @@ pub async fn create_task(
         completed_at,
         etag,
         resurface_date: new.resurface_date,
+        moved_from: new.moved_from,
         series_id: new.series_id,
     })
 }
@@ -657,6 +658,7 @@ fn build_vtodo_from_task(task: &Task, rule: Option<String>) -> String {
         reminders: task.reminders.clone(),
         sound: task.sound.clone(),
         resurface_date: task.resurface_date,
+        moved_from: task.moved_from,
         series_id: task.series_id.clone(),
     };
     // The id may be the composite `{href}|{uid}` we encode in
@@ -737,13 +739,16 @@ fn apply_common(
     // DESIGN §9.12: the Aperio-only fields ride an invisible `X-APERIO-EXTRAS`
     // property — CalDAV has a real custom-property channel, so nothing
     // pollutes the user-facing description. Empty bag ⇒ no property.
-    let extras = extras_for_task(
+    let mut extras = extras_for_task(
         task.recurrence.as_ref(),
         task.resurface_date,
         task.series_id.as_deref(),
         task.effort,
         task.deadline_reminder_days,
+        task.moved_from,
     );
+    // Aperio moves the task on to its next turn itself, whoever holds the rule.
+    keep_moved(&mut extras, task.moved_from);
     if let Some(payload) = encode_payload(&extras) {
         todo.add_property("X-APERIO-EXTRAS", payload);
     }
@@ -867,6 +872,7 @@ fn map_todo(todo: &Todo, list_id: &str, href: Option<&str>, raw: Option<&str>) -
         .property_value("RRULE")
         .and_then(rrule_to_task_recurrence);
     let mut resurface_date = None;
+    let mut moved_from = MovedFrom::default();
     let mut series_id = None;
     let mut effort = cal_core::TaskEffort::default();
     let mut deadline_reminder_days = None;
@@ -881,6 +887,7 @@ fn map_todo(todo: &Todo, list_id: &str, href: Option<&str>, raw: Option<&str>) -
             &mut series_id,
             &mut effort,
             &mut deadline_reminder_days,
+            &mut moved_from,
         );
     }
 
@@ -914,6 +921,7 @@ fn map_todo(todo: &Todo, list_id: &str, href: Option<&str>, raw: Option<&str>) -
         completed_at,
         etag: None,
         resurface_date,
+        moved_from,
         series_id,
     })
 }
@@ -1452,6 +1460,7 @@ mod tests {
             reminders: Vec::new(),
             sound: None,
             resurface_date: None,
+            moved_from: Default::default(),
             series_id: None,
         }
     }
@@ -1854,6 +1863,7 @@ END:VCALENDAR</c:calendar-data>
             reminders: Vec::new(),
             sound: None,
             resurface_date: None,
+            moved_from: Default::default(),
             series_id: None,
         };
         let body = build_vtodo_body("uid-1", &new, None, None);
@@ -1894,6 +1904,7 @@ END:VCALENDAR</c:calendar-data>
             reminders: Vec::new(),
             sound: None,
             resurface_date: None,
+            moved_from: Default::default(),
             series_id: None,
         };
         let body = build_vtodo_body("uid-2", &new, None, None);
@@ -2170,6 +2181,7 @@ END:VCALENDAR</c:calendar-data>
             reminders: Vec::new(),
             sound: None,
             resurface_date: None,
+            moved_from: Default::default(),
             series_id: None,
         };
         let body = build_vtodo_body("uid-rec", &new, None, None);
@@ -2241,6 +2253,23 @@ END:VCALENDAR</c:calendar-data>
             Some(NaiveDate::from_ymd_opt(2026, 10, 1).unwrap()),
         );
         assert_eq!(task.series_id.as_deref(), Some("series-shoes"));
+
+        // Aperio moves on a task whose rule the server holds, too, and has to know from where.
+        let mut moved = weekly_done("https://dav.example", 3);
+        moved.moved_from.deadline = Some(cal_core::MovedDay {
+            from: NaiveDate::from_ymd_opt(2026, 7, 31),
+            to: moved.deadline_date,
+            due: None,
+        });
+        let body = build_vtodo_body("uid-moved", &NewTask::copy_of(&moved), None, None);
+        assert!(body.contains("RRULE"), "got:\n{body}");
+        let parsed = body.parse::<ICalendar>().expect("valid ical");
+        let todo = parsed.components.iter().find_map(|c| match c {
+            icalendar::CalendarComponent::Todo(t) => Some(t),
+            _ => None,
+        });
+        let task = map_todo(todo.unwrap(), "list", None, None).expect("maps");
+        assert_eq!(task.moved_from, moved.moved_from);
     }
 
     /// A weekly task planned for Monday the third and due the day after, `turns`

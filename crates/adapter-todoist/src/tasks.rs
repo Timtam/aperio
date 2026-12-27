@@ -54,8 +54,8 @@
 use std::collections::HashMap;
 
 use cal_core::{
-    NewTask, Section, Task, TaskList, TaskListShare, TaskPriority, TaskRecurrence, TaskStatus,
-    TaskUser,
+    MovedFrom, NewTask, Section, Task, TaskList, TaskListShare, TaskPriority, TaskRecurrence,
+    TaskStatus, TaskUser,
 };
 use chrono::{DateTime, NaiveDate, NaiveTime, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
@@ -834,6 +834,7 @@ fn map_task(entry: TaskEntry, list_id: &str) -> Task {
     let (clean_description, extras) = cal_core::extras::extract(entry.description.as_deref());
     let mut recurrence = None;
     let mut resurface_date = None;
+    let mut moved_from = MovedFrom::default();
     let mut series_id = None;
     let mut effort = cal_core::TaskEffort::default();
     let mut deadline_reminder_days = None;
@@ -845,6 +846,7 @@ fn map_task(entry: TaskEntry, list_id: &str) -> Task {
             &mut series_id,
             &mut effort,
             &mut deadline_reminder_days,
+            &mut moved_from,
         );
     }
 
@@ -894,6 +896,7 @@ fn map_task(entry: TaskEntry, list_id: &str) -> Task {
         completed_at,
         etag: None,
         resurface_date,
+        moved_from,
         series_id,
     }
 }
@@ -909,6 +912,7 @@ fn todoist_description(
     series_id: Option<&str>,
     effort: cal_core::TaskEffort,
     deadline_reminder_days: Option<i64>,
+    moved_from: MovedFrom,
 ) -> Option<String> {
     let extras = cal_core::extras_for_task(
         recurrence,
@@ -916,6 +920,7 @@ fn todoist_description(
         series_id,
         effort,
         deadline_reminder_days,
+        moved_from,
     );
     cal_core::extras::embed(description, &extras).filter(|s| !s.is_empty())
 }
@@ -944,6 +949,7 @@ fn new_task_to_create_body(list_id: &str, new: &NewTask) -> CreateTaskBody {
             new.series_id.as_deref(),
             new.effort,
             new.deadline_reminder_days,
+            new.moved_from,
         ),
         priority: Some(aperio_priority_to_todoist(new.priority)),
         assignee_id: first_assignee_id(&new.assignees),
@@ -974,6 +980,7 @@ fn task_to_update_body(task: &Task) -> UpdateTaskBody {
             task.series_id.as_deref(),
             task.effort,
             task.deadline_reminder_days,
+            task.moved_from,
         ),
         priority: Some(aperio_priority_to_todoist(task.priority)),
         assignee_id: first_assignee_id(&task.assignees),
@@ -1410,6 +1417,7 @@ mod tests {
             reminders: Vec::new(),
             sound: None,
             resurface_date: None,
+            moved_from: Default::default(),
             series_id: None,
         }
     }
@@ -1654,6 +1662,7 @@ mod tests {
             completed_at: None,
             etag: None,
             resurface_date: None,
+            moved_from: Default::default(),
             series_id: None,
         };
         let result = update_task(&client, &task).await.unwrap();
@@ -1721,6 +1730,7 @@ mod tests {
             completed_at: None,
             etag: None,
             resurface_date: None,
+            moved_from: Default::default(),
             series_id: None,
         };
         let result = update_task(&client, &task).await.unwrap();
@@ -1790,6 +1800,7 @@ mod tests {
             completed_at: None,
             etag: None,
             resurface_date: None,
+            moved_from: Default::default(),
             series_id: None,
         };
         let result = update_task(&client, &task).await.unwrap();
@@ -1846,6 +1857,7 @@ mod tests {
             completed_at: None,
             etag: None,
             resurface_date: None,
+            moved_from: Default::default(),
             series_id: None,
         };
         let result = update_task(&client, &task).await.unwrap();
@@ -2121,6 +2133,7 @@ mod tests {
             completed_at: None,
             etag: None,
             resurface_date: None,
+            moved_from: Default::default(),
             series_id: None,
         };
         let json = serde_json::to_value(task_to_update_body(&task)).unwrap();

@@ -14,6 +14,7 @@ use std::sync::Arc;
 
 use adapter_local::LocalAdapter;
 use cal_core::operation::{is_own_name, Asked, Next, PendingMark, SavedBy, Turns};
+use cal_core::spawn::note_moves;
 use cal_core::{
     recurrence_needs_extras, Error, ErrorClass, Landed, NewTask, OriginalDeletion, OriginalLeft,
     Task, TaskRecurrence, TasksFeature, WriteRefusal,
@@ -330,6 +331,7 @@ async fn save_task(
     // They may have been new when the surface read them, and stand since.
     task.id = host.operations.named_now::<Task>(&source, &list, &task.id);
     before.id.clone_from(&task.id);
+    note_moves(&mut task, &before);
     host.moves_first(&source, &list, &task.id).await?;
     before.parent_id = host.parent_now(&list, before.parent_id.take(), None);
     let was = before.parent_id.as_ref().filter(|_| previous.is_none());

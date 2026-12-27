@@ -688,6 +688,7 @@ fn map_reminder(d: DeviceReminder) -> Result<Task> {
         // in host_core::task_write / the reminder enumerator).
         recurrence: d.recurrence.as_deref().and_then(rrule_to_task_recurrence),
         resurface_date: None,
+        moved_from: Default::default(),
         series_id: None,
         parent_id: None,
         section_id: None,
@@ -1599,6 +1600,7 @@ mod tests {
             deadline_time: None,
             recurrence: None,
             resurface_date: None,
+            moved_from: Default::default(),
             series_id: None,
             parent_id: None,
             section_id: None,

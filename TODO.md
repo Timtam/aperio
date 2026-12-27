@@ -888,31 +888,12 @@ Vorschläge sind nicht aufgenommen.
       anfassen, wenn die Liste geändert wurde, und nur die herausnehmen, die
       Aperio gezeigt hatte.
 
-- [ ] **Wiederkehrende Aufgabe: vom eigentlichen Tag aus weiterzählen**
-      (Prüfrunden 2 und 3 der Stufe 5, geprüft 2026-12-23; Toni 2026-12-25:
-      ja, ab dem geplanten Tag, S12 in DESIGN-write-operations.md §10): Der nächste
-      Durchgang zählt ab dem Tag, auf dem die Aufgabe gerade geplant ist, nicht
-      ab dem, für den der Durchgang gedacht war (`next_turn` in
-      crates/cal-core/src/spawn.rs). Den hält heute niemand fest, und aus Plan,
-      Frist und Regel lässt er sich nicht immer erraten. Die Folgen, wenn der
-      Tagesstart die Aufgabe überträgt, sie an ihre Frist heftet oder jemand sie
-      zieht:
-      - Alle zwei Wochen freitags, auf Montag übertragen und dort abgehakt:
-        Sie kommt schon am Freitag darauf wieder und läuft danach in den
-        anderen Wochen.
-      - Monatlich am 28., auf den 1. übertragen: Ein Monat fällt aus.
-      - Montags, auf den Sonntag davor gezogen und dort abgehakt: Sie kommt am
-        Montag gleich wieder, nur eine Frist steht schon auf der nächsten
-        Woche. Von da an liegt die Frist eine Woche zu weit hinter der
-        Planung, und jedes weitere Mal legt eine Woche dazu.
-      - Nennt die Regel keinen Wochentag oder Monatstag, läuft die ganze Serie
-        ab dem neuen Tag weiter.
-      - Nennt sie den Tag der Frist statt den der Planung (geplant Mittwoch,
-        fällig jeden Freitag), kommt die nächste Planung zu früh.
-      Vorschlag: den eigentlichen Tag des Durchgangs an der Aufgabe merken
-      (gesetzt beim Anlegen der Runde, geändert nur im Editor) und von ihm aus
-      rechnen, auch in `comes_to` (operation.rs) und in der Vorschau des
-      Kalenders (task_occurrences.rs), sonst zeigen beide andere Tage.
+- [ ] **Wiederkehrende Aufgabe bei Vikunja und Exchange: vom eigentlichen Tag
+      aus weiterzählen** (S12, 2026-12-27): Lokal und bei CalDAV zählt Aperio
+      den nächsten Durchgang ab dem Tag, für den dieser gedacht war
+      (`Task::moved_from`). Vikunja und Exchange rechnen selbst, ab dem Tag, der
+      dort steht. Zu messen: ob sie ab dem ursprünglichen Tag rechnen, wenn
+      Aperio ihn beim Abhaken wieder mitschickt.
 
 - [ ] **Zweimal ohne Verbindung abgehakt und wieder geöffnet: Das letzte Öffnen
       geht verloren** (Prüfrunde 5 der Stufe 5, gelesen 2026-12-23): Kam ein

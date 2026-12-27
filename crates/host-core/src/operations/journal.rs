@@ -170,10 +170,10 @@ impl<T: KeptItem> Kept for Change<T> {
 /// A change of whatever it is.
 #[derive(Debug, Clone, PartialEq)]
 pub enum AnyChange {
-    Task(TaskChange),
-    Contact(ContactChange),
+    Task(Box<TaskChange>),
+    Contact(Box<ContactChange>),
     Event(Box<EventChange>),
-    Meeting(Change<BookedMeeting>),
+    Meeting(Box<Change<BookedMeeting>>),
 }
 
 impl AnyChange {
@@ -216,9 +216,9 @@ impl Kept for AnyChange {
 
     fn title(&self) -> String {
         match self {
-            Self::Task(change) => Kept::title(change),
-            Self::Contact(change) => Kept::title(change),
-            Self::Meeting(change) => Kept::title(change),
+            Self::Task(change) => Kept::title(change.as_ref()),
+            Self::Contact(change) => Kept::title(change.as_ref()),
+            Self::Meeting(change) => Kept::title(change.as_ref()),
             Self::Event(change) => Kept::title(change.as_ref()),
         }
     }
@@ -252,9 +252,9 @@ impl Kept for AnyChange {
 
     fn read(kind: OperationKind, row: &Written) -> Option<Self> {
         match kind.subject() {
-            Subject::Task => Kept::read(kind, row).map(Self::Task),
-            Subject::Contact => Kept::read(kind, row).map(Self::Contact),
-            Subject::Meeting => Kept::read(kind, row).map(Self::Meeting),
+            Subject::Task => Kept::read(kind, row).map(|change| Self::Task(Box::new(change))),
+            Subject::Contact => Kept::read(kind, row).map(|change| Self::Contact(Box::new(change))),
+            Subject::Meeting => Kept::read(kind, row).map(|change| Self::Meeting(Box::new(change))),
             Subject::Event => Kept::read(kind, row).map(|change| Self::Event(Box::new(change))),
         }
     }
@@ -482,15 +482,15 @@ impl AnyOperation {
     pub(super) fn apart(self) -> Apart {
         match self.kind.subject() {
             Subject::Task => Apart::Task(Box::new(self.map(|change| match change {
-                AnyChange::Task(change) => Some(change),
+                AnyChange::Task(change) => Some(*change),
                 _ => None,
             }))),
             Subject::Contact => Apart::Contact(Box::new(self.map(|change| match change {
-                AnyChange::Contact(change) => Some(change),
+                AnyChange::Contact(change) => Some(*change),
                 _ => None,
             }))),
             Subject::Meeting => Apart::Meeting(Box::new(self.map(|change| match change {
-                AnyChange::Meeting(change) => Some(change),
+                AnyChange::Meeting(change) => Some(*change),
                 _ => None,
             }))),
             Subject::Event => Apart::Event(Box::new(self.map(|change| match change {

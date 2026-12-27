@@ -35,7 +35,7 @@ use chrono::Utc;
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::calendars::split_recurrence;
-use crate::mapping::{encode_json, fmt_date, fmt_time, fmt_utc, write_sound};
+use crate::mapping::{encode_json, fmt_date, fmt_moved, fmt_time, fmt_utc, write_sound};
 use crate::{map_sql_err, LocalAdapter};
 
 /// Remember that a group was dissolved, and when.
@@ -263,8 +263,8 @@ impl LocalAdapter {
                 deadline_reminder_days,
                 recurrence, color_label_id, reminders, sound,
                 created_at, updated_at, completed_at, etag,
-                resurface_date, series_id
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                resurface_date, series_id, moved_from
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(id) DO UPDATE SET
                  list_id        = excluded.list_id,
                  parent_id      = excluded.parent_id,
@@ -291,7 +291,8 @@ impl LocalAdapter {
                  completed_at   = excluded.completed_at,
                  etag           = excluded.etag,
                  resurface_date = excluded.resurface_date,
-                 series_id      = excluded.series_id",
+                 series_id      = excluded.series_id,
+                 moved_from      = excluded.moved_from",
             params![
                 task.id,
                 task.list_id,
@@ -322,6 +323,7 @@ impl LocalAdapter {
                 task.etag,
                 task.resurface_date.as_ref().map(fmt_date),
                 task.series_id,
+                fmt_moved(task.moved_from)?,
             ],
         )
         .map_err(map_sql_err)?;

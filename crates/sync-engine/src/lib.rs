@@ -42,8 +42,8 @@ pub mod pushed;
 mod snapshot;
 mod writer;
 pub use applier::{
-    conflict_still_genuine, lift_rule_zone, take_remote_event_field, ApplyReport, EventLogApplier,
-    PassContext,
+    conflict_still_genuine, lift_rule_zone, take_remote_event_field, take_remote_task_field,
+    ApplyReport, EventLogApplier, PassContext,
 };
 pub use compactor::{
     CompactionReport, Compactor, DEFAULT_MAX_AGE_DAYS, DEFAULT_MAX_BYTES, DEFAULT_MAX_LOGS,
@@ -588,4 +588,7 @@ pub struct NewConflict {
     pub remote_value: Option<String>,
     pub remote_device_id: String,
     pub remote_timestamp: DateTime<Utc>,
+    /// Of a task's day: where the other device had moved it from
+    /// ([`cal_core::MovedDay`]), as JSON. `None` where it chose that day.
+    pub remote_moved: Option<String>,
 }

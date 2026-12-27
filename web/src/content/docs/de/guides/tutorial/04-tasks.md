@@ -314,15 +314,19 @@ Aperio automatisch die nächste Fälligkeit.
 > **Planung und Frist:** Hat eine Aufgabe einen geplanten Tag und eine Frist,
 > bleibt der Abstand zwischen beiden bei jedem Durchgang gleich. Was du für
 > Montag planst und bis Freitag fertig haben musst, ist auch in der nächsten
-> Woche am Freitag fällig. Nennt die Wiederholung ihren Tag, etwa „jeden
-> Montag“, gilt das auch, wenn du einen Durchgang auf einen anderen Tag gelegt
-> hast: Der nächste steht wieder auf dem Montag. Die Frist rückt mit jedem
-> Abhaken weiter, auch wenn du die Aufgabe vor ihren Tag gezogen hast und dort
-> abhakst. Danach liegt sie einen Durchgang weiter von der Planung weg als
-> vorher; setz sie in diesem Fall neu. Gezählt wird trotzdem ab dem Tag, auf
-> dem die Aufgabe zuletzt geplant war. Das merkst du bei „alle zwei Wochen“,
-> wenn du sie in die nächste Woche verschiebst, und immer dann, wenn die
-> Wiederholung keinen Tag nennt.
+> Woche am Freitag fällig.
+
+> **Einen Durchgang auf einen anderen Tag legen:** Der nächste Durchgang zählt
+> ab dem Tag, für den dieser gedacht war. Steht eine Aufgabe alle zwei Wochen
+> am Freitag an und du nimmst sie auf den Montag mit, kommt sie trotzdem am
+> übernächsten Freitag wieder. Das gilt, wenn der Tagesstart sie überträgt, wenn
+> du sie ziehst und wenn du sie über „Einplanen“ verlegst. Nimmst du sie so weit
+> mit, dass sie bis dahin wieder dran gewesen wäre, sind diese Durchgänge mit
+> erledigt: Der nächste kommt nach dem neuen Tag. Hat eine Aufgabe nur eine
+> Frist, zählt die Wiederholung ab der Frist, und ein Tag, für den du sie
+> einplanst, gilt nur für diesen Durchgang. Änderst du den geplanten Tag oder
+> die Frist im Editor, zählt die Wiederholung ab dem neuen Tag. **Vikunja** und
+> **Exchange** rechnen selbst weiter, und zwar ab dem Tag, der dort gerade steht.
 
 > **Wenn du Tage übersprungen hast:** Die nächste Fälligkeit ist der **letzte
 > Durchgang, der fällig war** – nicht der nächste der versäumten Tage, und auch

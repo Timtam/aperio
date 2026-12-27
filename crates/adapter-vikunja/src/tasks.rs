@@ -71,8 +71,8 @@
 //!     ColorLabel system is local-only at the moment).
 
 use cal_core::{
-    MemberRight, NewTask, RecurrenceFrequency, Section, Task, TaskList, TaskListShare, TaskPart,
-    TaskPriority, TaskRecurrence, TaskStatus, TaskUser,
+    MemberRight, MovedFrom, NewTask, RecurrenceFrequency, Section, Task, TaskList, TaskListShare,
+    TaskPart, TaskPriority, TaskRecurrence, TaskStatus, TaskUser,
 };
 use chrono::{DateTime, Datelike, NaiveDate, NaiveTime, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
@@ -1710,6 +1710,7 @@ fn map_task(entry: TaskEntry, list_id: &str) -> Task {
     let (clean_description, extras) = cal_core::extras::extract(entry.description.as_deref());
     let mut recurrence = recurrence_from_vikunja(entry.repeat_after, entry.repeat_mode);
     let mut resurface_date = None;
+    let mut moved_from = MovedFrom::default();
     let mut series_id = None;
     let mut effort = cal_core::TaskEffort::default();
     let mut deadline_reminder_days = None;
@@ -1721,6 +1722,7 @@ fn map_task(entry: TaskEntry, list_id: &str) -> Task {
             &mut series_id,
             &mut effort,
             &mut deadline_reminder_days,
+            &mut moved_from,
         );
     }
 
@@ -1771,6 +1773,7 @@ fn map_task(entry: TaskEntry, list_id: &str) -> Task {
             .and_then(|r| r.parenttask.iter().find(|t| t.id != 0))
             .map(|t| t.id.to_string()),
         resurface_date,
+        moved_from,
         series_id,
         // Kanban bucket → section. `0` is Vikunja's "no bucket".
         section_id: (entry.bucket_id != 0).then(|| entry.bucket_id.to_string()),
@@ -1795,7 +1798,7 @@ fn map_task(entry: TaskEntry, list_id: &str) -> Task {
 fn vikunja_body_extras(
     description: Option<&str>,
     recurrence: Option<&TaskRecurrence>,
-    resurface_date: Option<NaiveDate>,
+    (resurface_date, moved_from): (Option<NaiveDate>, MovedFrom),
     series_id: Option<&str>,
     effort: cal_core::TaskEffort,
     deadline_reminder_days: Option<i64>,
@@ -1807,6 +1810,7 @@ fn vikunja_body_extras(
         series_id,
         effort,
         deadline_reminder_days,
+        moved_from,
     );
     let description = cal_core::extras::embed(description, &extras).filter(|s| !s.is_empty());
     let native = recurrence.filter(|r| !cal_core::recurrence_needs_extras(r));
@@ -1842,7 +1846,7 @@ fn new_task_to_body(new: &NewTask) -> TaskEntry {
     let (description, repeat_after, repeat_mode) = vikunja_body_extras(
         new.description.as_deref(),
         new.recurrence.as_ref(),
-        new.resurface_date,
+        (new.resurface_date, new.moved_from),
         new.series_id.as_deref(),
         new.effort,
         new.deadline_reminder_days,
@@ -1909,7 +1913,7 @@ fn task_to_body(task: &Task) -> TaskEntry {
     let (description, repeat_after, repeat_mode) = vikunja_body_extras(
         task.description.as_deref(),
         task.recurrence.as_ref(),
-        task.resurface_date,
+        (task.resurface_date, task.moved_from),
         task.series_id.as_deref(),
         task.effort,
         task.deadline_reminder_days,
@@ -2580,6 +2584,7 @@ mod tests {
             recurrence: None,
             parent_id: None,
             resurface_date: None,
+            moved_from: Default::default(),
             series_id: None,
             section_id: None,
             color_label: None,
@@ -3067,6 +3072,7 @@ mod tests {
             recurrence: None,
             parent_id: None,
             resurface_date: None,
+            moved_from: Default::default(),
             series_id: None,
             section_id: section_id.map(str::to_string),
             color_label: None,
@@ -3400,6 +3406,7 @@ mod tests {
             recurrence: None,
             parent_id: None,
             resurface_date: None,
+            moved_from: Default::default(),
             series_id: None,
             section_id: None,
             color_label: None,

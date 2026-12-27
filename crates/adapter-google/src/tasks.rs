@@ -42,7 +42,7 @@
 //! the local date at `00:00:00.000Z` and read it back as a
 //! NaiveDate, discarding any returned time-of-day.
 
-use cal_core::{NewTask, Task, TaskList, TaskPriority, TaskRecurrence, TaskStatus};
+use cal_core::{MovedFrom, NewTask, Task, TaskList, TaskPriority, TaskRecurrence, TaskStatus};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 
@@ -298,6 +298,7 @@ fn map_task(entry: TaskEntry, list_id: &str) -> Task {
     let (clean_notes, extras) = cal_core::extras::extract(entry.notes.as_deref());
     let mut recurrence = None;
     let mut resurface_date = None;
+    let mut moved_from = MovedFrom::default();
     let mut series_id = None;
     let mut effort = cal_core::TaskEffort::default();
     let mut deadline_reminder_days = None;
@@ -309,6 +310,7 @@ fn map_task(entry: TaskEntry, list_id: &str) -> Task {
             &mut series_id,
             &mut effort,
             &mut deadline_reminder_days,
+            &mut moved_from,
         );
     }
 
@@ -358,6 +360,7 @@ fn map_task(entry: TaskEntry, list_id: &str) -> Task {
         completed_at,
         etag: entry.etag,
         resurface_date,
+        moved_from,
         series_id,
     }
 }
@@ -373,6 +376,7 @@ fn google_notes(
     series_id: Option<&str>,
     effort: cal_core::TaskEffort,
     deadline_reminder_days: Option<i64>,
+    moved_from: MovedFrom,
 ) -> Option<String> {
     let extras = cal_core::extras_for_task(
         recurrence,
@@ -380,6 +384,7 @@ fn google_notes(
         series_id,
         effort,
         deadline_reminder_days,
+        moved_from,
     );
     cal_core::extras::embed(notes, &extras).filter(|s| !s.is_empty())
 }
@@ -419,6 +424,7 @@ fn new_task_to_body(new: &NewTask) -> TaskEntry {
             new.series_id.as_deref(),
             new.effort,
             new.deadline_reminder_days,
+            new.moved_from,
         ),
         status: Some(task_status_to_google(new.status).to_string()),
         due,
@@ -459,6 +465,7 @@ fn task_to_body(task: &Task) -> TaskEntry {
             task.series_id.as_deref(),
             task.effort,
             task.deadline_reminder_days,
+            task.moved_from,
         ),
         status: Some(task_status_to_google(task.status).to_string()),
         due,
@@ -628,6 +635,7 @@ mod tests {
             reminders: Vec::new(),
             sound: None,
             resurface_date: None,
+            moved_from: Default::default(),
             series_id: None,
         }
     }

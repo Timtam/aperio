@@ -1444,7 +1444,12 @@ impl Host {
                     .get_task_by_id(&record.row_id)
                     .map_err(map_store_err)?
                     .ok_or(StoreError::NotFound)?;
-                patch_field(&mut row, &record.field, &remote_value)?;
+                let moved = record.remote_moved.as_deref();
+                row =
+                    sync_engine::take_remote_task_field(&row, &record.field, &remote_value, moved)
+                        .map_err(|err| StoreError::Storage {
+                            detail: format!("patch task row: {err}"),
+                        })?;
                 row.updated_at = chrono::Utc::now();
                 self.adapter
                     .upsert_task_from_sync(&row)
@@ -9054,6 +9059,7 @@ mod tests {
                 deadline_time: None,
                 recurrence: None,
                 resurface_date: None,
+                moved_from: Default::default(),
                 series_id: None,
                 parent_id: None,
                 section_id: None,
@@ -9195,6 +9201,7 @@ mod tests {
                 deadline_time: None,
                 recurrence: None,
                 resurface_date: None,
+                moved_from: Default::default(),
                 series_id: None,
                 parent_id: None,
                 section_id: None,
@@ -12388,6 +12395,7 @@ mod tests {
                 remote_value: Some(serde_json::to_string("Remote").unwrap()),
                 remote_device_id: "device-2".to_string(),
                 remote_timestamp: chrono::Utc::now(),
+                remote_moved: None,
             })
             .unwrap()
         };
@@ -12429,6 +12437,7 @@ mod tests {
                 remote_value: Some(serde_json::to_string("note").unwrap()),
                 remote_device_id: "device-2".to_string(),
                 remote_timestamp: chrono::Utc::now(),
+                remote_moved: None,
             })
             .unwrap()
         };

@@ -179,15 +179,22 @@ impl TaskField {
             }
             Self::Priority => onto.priority = from.priority,
             Self::Effort => onto.effort = from.effort,
-            Self::ScheduledDate => onto.scheduled_date = from.scheduled_date,
+            Self::ScheduledDate => {
+                onto.scheduled_date = from.scheduled_date;
+                onto.moved_from.scheduled = from.moved_from.scheduled;
+            }
             Self::ScheduledTime => onto.scheduled_time = from.scheduled_time,
             Self::ScheduledEnd => onto.scheduled_end_time = from.scheduled_end_time,
-            Self::DeadlineDate => onto.deadline_date = from.deadline_date,
+            Self::DeadlineDate => {
+                onto.deadline_date = from.deadline_date;
+                onto.moved_from.deadline = from.moved_from.deadline;
+            }
             Self::DeadlineTime => onto.deadline_time = from.deadline_time,
             Self::DeadlineReminder => onto.deadline_reminder_days = from.deadline_reminder_days,
             Self::Recurrence => {
                 onto.recurrence.clone_from(&from.recurrence);
                 onto.series_id.clone_from(&from.series_id);
+                onto.moved_from = from.moved_from;
             }
             Self::Resurface => onto.resurface_date = from.resurface_date,
             Self::Parent => onto.parent_id.clone_from(&from.parent_id),
@@ -218,6 +225,13 @@ pub fn with_task_fields(row: &Task, from: &Task, fields: &[TaskField]) -> Task {
     let mut out = row.clone();
     for field in fields.iter().chain(brought_times(row, fields)) {
         field.take(from, &mut out);
+    }
+    let brings = |field| fields.contains(&field);
+    if brings(TaskField::DeadlineDate)
+        && !brings(TaskField::ScheduledDate)
+        && !brings(TaskField::Recurrence)
+    {
+        crate::spawn::is_due_otherwise(&mut out, row);
     }
     out
 }
@@ -368,6 +382,7 @@ pub(crate) mod tests {
             deadline_reminder_days: None,
             recurrence: None,
             resurface_date: None,
+            moved_from: Default::default(),
             series_id: None,
             parent_id: None,
             section_id: None,
@@ -442,6 +457,7 @@ pub(crate) mod tests {
             recurrence: Some(weekly()),
             series_id: Some("series".into()),
             resurface_date: day(5),
+            moved_from: Default::default(),
             parent_id: Some("parent".into()),
             section_id: Some("section".into()),
             color_label: Some(ColorLabelId::new("red")),

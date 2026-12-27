@@ -52,12 +52,15 @@ use std::sync::Arc;
 use adapter_local::LocalAdapter;
 use chrono::{DateTime, Utc};
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{Map, Value};
 use sync_core::{
     AccountPayload, CredentialPayload, DeviceId, EventEnvelope, EventPayload, IdPayload,
     PluginPayload, RowKey, SettingsPayload, SyncError, SyncEvent, SyncResult,
 };
 use tracing::{debug, warn};
+
+use cal_core::spawn::{note_moves, note_other_side};
+use cal_core::task_diff::TaskField;
 
 use crate::{
     ConflictKind, NewConflict, RowWrite, SecretSlot, SecretStore, SnapshotAccount, StoreError,
@@ -189,6 +192,47 @@ pub fn take_remote_event_field(
     }
     lift_rule_zone(&mut row);
     serde_json::from_value(row)
+}
+
+/// Where the device that sent the task `patch` had moved the day `field` from, as JSON.
+/// `None` for any other field, and for a day it chose.
+fn moved_there(kind: ConflictKind, field: &str, patch: &Map<String, Value>) -> Option<String> {
+    let day = match (kind, field) {
+        (ConflictKind::Task, "scheduled_date") => "scheduled",
+        (ConflictKind::Task, "deadline_date") => "deadline",
+        _ => return None,
+    };
+    let moved = patch.get("moved_from")?.get(day)?;
+    (!moved.is_null()).then(|| moved.to_string())
+}
+
+/// A task with `field` set to `value`, as a conflict's resolution takes the
+/// other device's side. With a day comes where that device had moved it from
+/// (`moved`, [`NewConflict::remote_moved`]): its repeat goes on as it would there.
+pub fn take_remote_task_field(
+    task: &cal_core::Task,
+    field: &str,
+    value: &Value,
+    moved: Option<&str>,
+) -> serde_json::Result<cal_core::Task> {
+    let mut row = serde_json::to_value(task)?;
+    if let Some(fields) = row.as_object_mut() {
+        fields.insert(field.to_string(), value.clone());
+    }
+    let mut taken: cal_core::Task = serde_json::from_value(row)?;
+    let day = match field {
+        "scheduled_date" => Some(TaskField::ScheduledDate),
+        "deadline_date" => Some(TaskField::DeadlineDate),
+        _ => None,
+    };
+    match day {
+        Some(day) => {
+            let moved = moved.map(serde_json::from_str).transpose()?;
+            note_other_side(&mut taken, task, day, moved);
+        }
+        None => note_moves(&mut taken, task),
+    }
+    Ok(taken)
 }
 
 /// The clock a stored series zone names, spelled once: `None` for every name
@@ -1117,6 +1161,14 @@ impl EventLogApplier {
             {
                 continue;
             }
+            // Where a task was moved from goes with the days it has, and says nothing beside
+            // others: nobody has to choose.
+            if kind == ConflictKind::Task && field == "moved_from" {
+                if local_updated_at <= env.timestamp {
+                    merged.insert(field.clone(), patch_val.clone());
+                }
+                continue;
+            }
             // An event's zone is compared by the clock it names.
             if kind == ConflictKind::Event
                 && ZONE_FIELDS.contains(&field.as_str())
@@ -1152,6 +1204,7 @@ impl EventLogApplier {
                     remote_value: serde_json::to_string(patch_val).ok(),
                     remote_device_id: env.device_id.as_str().to_string(),
                     remote_timestamp: env.timestamp,
+                    remote_moved: moved_there(kind, field, patch_obj),
                 };
                 match self.store.record_conflict(&new_conflict) {
                     Ok(()) => {
@@ -1727,6 +1780,94 @@ mod tests {
         let mut kept = untouched.clone();
         lift_rule_zone(&mut kept);
         assert_eq!(kept, untouched);
+    }
+
+    /// Both devices gave the same turn another day. Put off there, it is still that turn;
+    /// where the day was chosen there, its repeat goes on from it.
+    #[test]
+    fn a_task_on_the_other_sides_day_is_on_the_turn_it_has_there() {
+        use cal_core::spawn::next_recurrence_instance;
+
+        let task: cal_core::Task = serde_json::from_value(json!({
+            "id": "t",
+            "list_id": "l",
+            "title": "Müll",
+            "status": "open",
+            "priority": "medium",
+            "scheduled_date": "2026-08-10",
+            "moved_from": { "scheduled": { "from": "2026-08-07", "to": "2026-08-10" } },
+            "recurrence": {
+                "frequency": "weekly",
+                "interval": 1,
+                "day_of_week": null,
+                "day_of_month": null,
+                "end": { "type": "never" },
+            },
+            "assignees": [],
+            "reminders": [],
+            "created_at": "2026-08-01T00:00:00Z",
+            "updated_at": "2026-08-01T00:00:00Z",
+        }))
+        .expect("a task");
+        let day = |day| chrono::NaiveDate::from_ymd_opt(2026, 8, day);
+
+        let take = |field, value: &str, moved| {
+            take_remote_task_field(&task, field, &json!(value), moved).expect("the side taken")
+        };
+        let put_off = r#"{ "from": "2026-08-07", "to": "2026-08-09" }"#;
+        let taken = take("scheduled_date", "2026-08-09", Some(put_off));
+        assert_eq!(taken.scheduled_date, day(9));
+        let moved = taken.moved_from.scheduled.expect("its own day");
+        assert_eq!((moved.from, moved.to), (day(7), day(9)));
+
+        let chosen = take("scheduled_date", "2026-08-09", None);
+        assert_eq!(chosen.scheduled_date, day(9));
+        assert_eq!(chosen.moved_from, Default::default());
+
+        let titled = take("title", "Papier", None);
+        assert_eq!(titled.moved_from, task.moved_from);
+
+        // Taken off its day there, and given a deadline here: it still has its own day, whether
+        // the deadline stays or goes as well.
+        let off = r#"{ "from": "2026-08-07", "to": null, "due": null }"#;
+        let here = cal_core::Task {
+            scheduled_date: day(7),
+            deadline_date: day(13),
+            moved_from: Default::default(),
+            ..task.clone()
+        };
+        let none = json!(null);
+        let off = take_remote_task_field(&here, "scheduled_date", &none, Some(off)).unwrap();
+        let days = |task: &cal_core::Task| {
+            let next = next_recurrence_instance(task, chrono::NaiveDate::MIN).expect("a turn");
+            (next.scheduled_date, next.deadline_date)
+        };
+        assert_eq!(days(&off), (day(14), day(20)));
+        let open = take_remote_task_field(&off, "deadline_date", &none, None).unwrap();
+        assert_eq!(days(&open), (day(14), None));
+
+        // Taken off its day here, and its deadline chosen anew there.
+        let mut off = cal_core::Task {
+            deadline_date: day(10),
+            ..here.clone()
+        };
+        let before = off.clone();
+        off.scheduled_date = None;
+        note_moves(&mut off, &before);
+        let late = json!("2026-08-12");
+        let late = take_remote_task_field(&off, "deadline_date", &late, None).unwrap();
+        assert_eq!(days(&late), (day(14), day(19)));
+
+        // What it was due on goes, and with that its own day: it begins on the one it is on.
+        let mut planned = cal_core::Task {
+            scheduled_date: None,
+            ..before.clone()
+        };
+        let before = planned.clone();
+        planned.scheduled_date = day(8);
+        note_moves(&mut planned, &before);
+        let open = take_remote_task_field(&planned, "deadline_date", &none, None).unwrap();
+        assert_eq!(days(&open), (day(15), None));
     }
 
     /// Taking the other device's side of a conflict: a zone field is set as

@@ -23,7 +23,7 @@ pub use crate::change::{
     changed, is_own_name, own_name, unique_part, Change, Found, Item, Next, Remaining,
 };
 use crate::contact_diff::{self, contact_against_deletion, with_contact_fields, ContactField};
-use crate::spawn::{is_counted_down, next_trigger};
+use crate::spawn::{is_counted_down, next_trigger, turn_day};
 use crate::step_write::OCCURRENCES_STEP;
 use crate::task_diff::{
     brought_times, changed_task_fields, completes_a_turn, unfit_times, with_task_fields, TaskField,
@@ -770,10 +770,15 @@ impl Change<Task> {
             // Nobody moves it on.
             return Turn::Same;
         };
-        let day = |(planned, due): Days| planned.or(due);
-        let mut from = from.into_iter().flatten().filter_map(day);
-        let next = |from| self.completes_a_turn() && comes_to(rule, from, day(on));
-        let later = |from| sent && day(on).is_some_and(|on| on > from);
+        let to = row.scheduled_date.or(row.deadline_date);
+        let mut from = [Some(&self.base), self.target.as_ref()]
+            .into_iter()
+            .flatten()
+            // A provider that does not know what was moved goes by the day it has.
+            .flat_map(|task| [turn_day(task), task.scheduled_date.or(task.deadline_date)])
+            .flatten();
+        let next = |from| self.completes_a_turn() && comes_to(rule, from, to);
+        let later = |from| sent && to.is_some_and(|on| on > from);
         if from.any(|from| next(from) || later(from)) {
             Turn::Over
         } else {

@@ -190,6 +190,7 @@ pub(crate) fn subtask_of(parent: Task, title: String) -> NewTask {
         deadline_reminder_days: None,
         recurrence: None,
         resurface_date: None,
+        moved_from: Default::default(),
         series_id: None,
         color_label: None,
         reminders: Vec::new(),
