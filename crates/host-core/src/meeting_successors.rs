@@ -178,11 +178,17 @@ fn forgets(c: &Connection, next: &Successor) -> DbResult<()> {
     Ok(())
 }
 
+/// The event at `place` takes over no meeting.
+pub(crate) fn takes_over_none(c: &Connection, place: (&str, &str)) -> DbResult<()> {
+    match successor(c, place)? {
+        Some(next) => falls_out(c, &next),
+        None => Ok(()),
+    }
+}
+
 /// The event at `place` was deleted. The next one has its meeting now.
 pub(crate) fn gone(c: &Connection, place: (&str, &str)) -> DbResult<()> {
-    if let Some(next) = successor(c, place)? {
-        falls_out(c, &next)?;
-    }
+    takes_over_none(c, place)?;
     let Some(bound) = bound_to(c, place)? else {
         return Ok(());
     };

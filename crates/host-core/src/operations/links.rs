@@ -96,7 +96,9 @@ fn tied_to_own_names(c: &Connection) -> DbResult<Vec<(String, String)>> {
          UNION
          SELECT '', event_id FROM event_color_overrides WHERE event_id GLOB ?1
          UNION
-         SELECT '', event_id FROM event_meetings WHERE event_id GLOB ?1",
+         SELECT '', event_id FROM event_meetings WHERE event_id GLOB ?1
+         UNION
+         SELECT calendar_id, event_id FROM meeting_successors WHERE event_id GLOB ?1",
     )?;
     let found = stmt.query_map([own_name("*")], |r| Ok((r.get(0)?, r.get(1)?)))?;
     Ok(found.collect::<Result<_, _>>()?)
@@ -132,6 +134,26 @@ pub(super) fn go_back(tx: &Connection, from: (&str, &str), to: (&str, &str)) -> 
         goes_to(tx, from, to).map_err(|err| DbError::Invariant(err.to_string()))?;
     }
     Ok(())
+}
+
+/// `event`, which Aperio had named itself, stands, though the store does not have it yet: what
+/// is tied to it goes along at once.
+pub(crate) fn stands(db: &DbHandle, event_log: &EventLogWriter, event: &Event) {
+    let Some(own) = &event.was else {
+        return;
+    };
+    let tied = db.with_read_conn(tied_to_own_names).unwrap_or_else(|err| {
+        tracing::warn!(%err, "what is tied to a new event could not be read");
+        Vec::new()
+    });
+    let links = EventLinks::new(db, event_log);
+    for (from, name) in tied {
+        let (series, slot) = name.split_at(name.find(OVERRIDE_ID_MARKER).unwrap_or(name.len()));
+        if series == own {
+            let id = format!("{}{slot}", event.id);
+            links.goes_by((&from, &name), (&event.calendar_id, &id));
+        }
+    }
 }
 
 /// What is tied to an event under the name Aperio gave it goes along to the id it has at

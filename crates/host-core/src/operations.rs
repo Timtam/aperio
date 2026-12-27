@@ -2191,6 +2191,7 @@ impl Operations {
         };
         op.last_error = Some(kept_error(err));
         op.queued = true;
+        split::cut_waits_too(tx, &op.id)?;
         if op.made_for != self.account_state(tx, &op.account)? {
             // The server before said so. The one the account has now neither waits
             // for that, nor gets the change unasked.

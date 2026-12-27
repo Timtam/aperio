@@ -66,6 +66,8 @@ struct Diary {
     gone_once_found: AtomicBool,
     /// It takes a while to create an event.
     is_slow: AtomicBool,
+    /// Where Aperio ends: "before" or "after" it wrote what it is asked for.
+    ends: Mutex<Option<&'static str>>,
     /// Its calendars are read whole.
     is_read: AtomicBool,
     /// It answers a creation with the UID of the event, and reads that under the address
@@ -99,6 +101,14 @@ impl Diary {
         let row = rows.iter_mut().find(|row| row.id == id).unwrap();
         change(row);
         next_version(row);
+    }
+
+    /// Aperio ends `here`, if it is to: nobody waits for the answer any more.
+    async fn ends(&self, here: &str) {
+        let ends = self.ends.lock().unwrap().take_if(|it| *it == here);
+        if ends.is_some() {
+            std::future::pending::<()>().await;
+        }
     }
 
     /// Delete what the series `id`, which an earlier try made, still has too much.
@@ -197,6 +207,7 @@ impl CalendarFeature for Diary {
         }
         let told = if new.send_invitations { ", told" } else { "" };
         self.ask(format!("create {} in {calendar}{told}", new.title));
+        self.ends("before create").await;
         if self.is_slow.load(Ordering::Relaxed) {
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }
@@ -212,24 +223,27 @@ impl CalendarFeature for Diary {
             etag: Some("1".into()),
             ..made
         };
-        let mut keys = self.keys.lock().unwrap();
-        keys.extend(key.map(|key| (key, made.id.clone())));
+        let named = key.map(|key| (key, made.id.clone()));
+        self.keys.lock().unwrap().extend(named);
         let answered = made.id.clone();
         if self.by_address {
             made.ical_uid = Some(answered.clone());
             made.id = format!("/cal/{}.ics|{answered}", made.title);
         }
-        let mut rows = self.rows.lock().unwrap();
-        if let Some(Answer::Lost(err)) = answer {
-            // Its deletions and its changed occurrences come after it.
-            if let Some(rule) = &mut made.recurrence {
-                rule.exceptions.clear();
+        {
+            let mut rows = self.rows.lock().unwrap();
+            if let Some(Answer::Lost(err)) = answer {
+                // Its deletions and its changed occurrences come after it.
+                if let Some(rule) = &mut made.recurrence {
+                    rule.exceptions.clear();
+                }
+                rows.push(made);
+                return Err(err);
             }
-            rows.push(made);
-            return Err(err);
+            rows.push(made.clone());
+            rows.extend(apart_of(&made, &apart));
         }
-        rows.push(made.clone());
-        rows.extend(apart_of(&made, &apart));
+        self.ends("after create").await;
         Ok(Event {
             id: answered,
             ..made
@@ -259,13 +273,14 @@ impl CalendarFeature for Diary {
         let with = if guests > 0 { ", with a guest" } else { "" };
         let told = if event.send_invitations { ", told" } else { "" };
         self.ask(format!("save {}{with}{told}", event.title));
+        self.ends("before save").await;
         assert_eq!(event.pending, None, "never sent");
         let (id, version) = (event.id.clone(), event.etag.clone());
         let fails = matches!(self.writes.lock().unwrap().front(), Some(Answer::Fails(_)));
         if !fails {
             first_row(&mut self.rows.lock().unwrap(), &id);
         }
-        self.write(&id, version.as_ref(), |rows, at| {
+        let saved = self.write(&id, version.as_ref(), |rows, at| {
             let etag = rows[at].etag.clone();
             let mut saved = Event {
                 etag,
@@ -288,7 +303,9 @@ impl CalendarFeature for Diary {
             saved.deletions_left.clone_from(&self.leaves_back);
             saved.send_invitations = event.send_invitations;
             saved
-        })
+        });
+        self.ends("after save").await;
+        saved
     }
     async fn delete_event(&self, event: &ItemRef, tell: bool) -> cal_core::Result<()> {
         let told = if tell { ", told" } else { "" };

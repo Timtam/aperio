@@ -53,7 +53,7 @@ pub enum SplitPart {
     TakenBack,
 }
 
-/// The cut of a series whose new part waits to be created.
+/// The cut of a series whose new part is still to be created.
 #[derive(Clone, Copy)]
 pub(crate) struct Cut<'a> {
     pub account: &'a str,
@@ -70,6 +70,8 @@ pub(crate) struct Cut<'a> {
     pub head: &'a Event,
     /// The occurrence the new part begins with.
     pub slot: DateTime<Utc>,
+    /// Both go out right away, one after the other: the series was read for that.
+    pub now: bool,
 }
 
 /// The new part of a series, as it was created.
@@ -87,8 +89,14 @@ pub(crate) struct NewPart {
     pub added: Vec<String>,
 }
 
-/// The series of `cut` is cut once the change `tail` created its new part.
-pub(super) fn keep(ops: &Operations, tx: &Connection, tail: &str, cut: &Cut<'_>) -> DbResult<()> {
+/// The series of `cut` is cut once the change `tail` created its new part. `queued`: that waits,
+/// and the list shows it.
+pub(super) fn keep(
+    ops: &Operations,
+    tx: &Connection,
+    (tail, queued): (&str, bool),
+    cut: &Cut<'_>,
+) -> DbResult<()> {
     let place = (cut.account, cut.calendar);
     let item = Event::key(tx, place, &cut.opened.id)?;
     let Some(change) = EventChange::edit(cut.opened.clone(), cut.head.clone()) else {
@@ -97,6 +105,7 @@ pub(super) fn keep(ops: &Operations, tx: &Connection, tail: &str, cut: &Cut<'_>)
     let mut op = Operation::new(place.0, place.1, &item, change, now_ms());
     op.made_for = ops.account_state(tx, cut.account)?;
     op.tells = cut.head.send_invitations;
+    op.queued = queued;
     // As every save does, this one keeps a series whose deletion still waits.
     call_off::<Event>(tx, cut.account, cut.calendar, &item)?;
     op.after = last_open(tx, &op)?;
@@ -452,16 +461,58 @@ pub(super) fn new_part_stands(tx: &Connection, op: &str, now: i64) -> DbResult<(
         "UPDATE series_splits SET stands = 1, tail_json = ?2 WHERE tail_id = ?1",
         params![op.id, part.as_ref().map(journal::json).transpose()?],
     )?;
-    // Turned away before, it was not tried again: the series is to take place otherwise by
-    // now, and is not cut.
-    let cut = journal::get::<EventChange>(tx, &cut.id)?;
-    if let Some(mut cut) = cut.filter(|cut| cut.state == OperationState::Refused) {
+    let Some(mut cut) = journal::get::<EventChange>(tx, &cut.id)? else {
+        return Ok(());
+    };
+    // So far the list showed the new part alone.
+    cut.queued = true;
+    if cut.state == OperationState::Refused {
+        // Turned away before, it was not tried again: the series is to take place otherwise by
+        // now, and is not cut.
         cut.last_error = Some(still_to_come().to_write_error());
         cut.announced = false;
         cut_is_off(tx, &mut cut, false, now)?;
-        journal::put(tx, &cut)?;
     }
+    journal::put(tx, &cut)
+}
+
+/// The change `tail` was to create its new part right away, and waits now: so does the cut
+/// after it, and the series is shown cut.
+pub(super) fn cut_waits_too(tx: &Connection, tail: &str) -> DbResult<()> {
+    let mut stmt = tx.prepare_cached(
+        "UPDATE write_operations SET queued = 1
+          WHERE queued = 0 AND id IN (SELECT cut_id FROM series_splits WHERE tail_id = ?1)",
+    )?;
+    stmt.execute([tail])?;
     Ok(())
+}
+
+/// The change `tail` created its new part, and whoever sent that cuts the series right after:
+/// that change, on its way from `holder` already. Were Aperio to end before, it is found and
+/// goes out later. `None` where there is no such series, or something else of it goes first.
+pub(super) fn goes_at_once(
+    tx: &Connection,
+    tail: &str,
+    holder: &str,
+    now: i64,
+) -> DbResult<Option<Operation<EventChange>>> {
+    new_part_stands(tx, tail, now)?;
+    let Some(cut) = goes_next(tx, tail)? else {
+        return Ok(None);
+    };
+    let told = new_part(tx, &cut)?.is_some_and(|part| part.told);
+    let op = journal::get::<EventChange>(tx, &cut)?;
+    let Some(mut op) = op.filter(|op| op.after.is_none()) else {
+        return Ok(None);
+    };
+    if told {
+        // You agreed to that for the new part, and the cut has the same guests.
+        op.mail = Some(MailConsent::Given);
+    }
+    op.queued = false;
+    op.send_by(holder);
+    journal::put(tx, &op)?;
+    Ok(Some(op))
 }
 
 /// The change that has to create the new part before the change `cut` goes.

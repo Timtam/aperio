@@ -1,6 +1,8 @@
 //! "This and all following" that waits: both parts are shown at once, the new one goes out
 //! first, and the old one is cut only once that stands.
 
+use std::time::Duration;
+
 use cal_core::{BusyDetail, BusyReach, ErrorClass};
 use chrono::TimeZone;
 
@@ -113,6 +115,16 @@ impl Fixture {
         rows.iter().any(|row| row.title == title)
     }
 
+    /// How much the journal keeps of splits and of anything else.
+    fn kept_of_splits(&self) -> i64 {
+        let kept = |c: &rusqlite::Connection| {
+            let sql = "SELECT (SELECT COUNT(*) FROM write_operations)
+                            + (SELECT COUNT(*) FROM series_splits)";
+            c.query_row(sql, [], |r| r.get(0))
+        };
+        self.store.db.with_conn(kept).unwrap()
+    }
+
     /// The change that cuts "Standup".
     fn the_cut(&self) -> PendingChange {
         let mut listed = self.listed().into_iter();
@@ -150,6 +162,134 @@ async fn both_parts_wait_and_the_new_one_goes_first() {
     assert_eq!(f.titles(), ["Planning", "Standup"]);
     assert!(f.shown_in(august()).iter().all(|row| row.pending.is_none()));
     assert!(f.states().iter().all(|state| !state.is_open()));
+}
+
+/// Wherever Aperio ends while it splits a series, it goes on when it runs again: nothing is
+/// there twice, and nothing is missing.
+#[tokio::test]
+async fn a_split_aperio_ended_in_goes_on() {
+    for ends in ["before create", "after create", "before save", "after save"] {
+        let f = standup(false);
+        *f.diary.ends.lock().unwrap() = Some(ends);
+        let host = f.host();
+        let splitting = split_series(&host, planning(&f));
+        let ended = tokio::time::timeout(Duration::from_millis(200), splitting).await;
+        assert!(ended.is_err(), "{ends}: {ended:?}");
+        // While it goes out right away, nothing of it is pending.
+        assert!(!f.is_cut() && f.listed().is_empty(), "{ends}");
+        // Without a connection the series is shown cut from then on, and the list says it.
+        f.offline();
+        f.later().await;
+        assert!(f.is_cut(), "{ends}");
+        let states = f.states().into_iter();
+        let open = states.filter(|state| state.is_open()).count();
+        assert_eq!(open, usize::from(ends != "after save"), "{ends}");
+
+        let mut asked = f.later().await;
+        asked.extend(f.later().await);
+        assert!(f.is_cut_there(), "{ends}: {asked:?}");
+        let rows = f.diary.rows.lock().unwrap().clone();
+        let made = rows.iter().filter(|row| row.title == "Planning").count();
+        assert_eq!(made, 1, "{ends}: {asked:?}");
+        let cache = &f.store.cache;
+        let read = cache.replace_calendar_events(ACC, CAL, august(), &rows);
+        read.unwrap();
+        assert_eq!(f.titles(), ["Planning", "Standup"], "{ends}");
+        let waits = |row: &Event| row.pending.is_some();
+        assert!(!f.shown_in(august()).iter().any(waits), "{ends}");
+        assert!(f.states().iter().all(|state| !state.is_open()), "{ends}");
+    }
+}
+
+/// A series that is split right away is in no list of what is pending, and nothing of it is
+/// kept once it is done.
+#[tokio::test]
+async fn a_split_that_goes_at_once_is_no_pending_change() {
+    let f = standup(false);
+    f.splits(planning(&f)).await;
+    assert!(f.is_cut_there());
+    assert_eq!(f.listed().len(), 0);
+    assert_eq!(f.kept_of_splits(), 0);
+}
+
+/// It is shown cut as soon as Aperio runs again, though its account is stopped.
+#[tokio::test]
+async fn a_split_aperio_ended_in_is_shown_in_a_stopped_account() {
+    let f = standup(false);
+    *f.diary.ends.lock().unwrap() = Some("before create");
+    let host = f.host();
+    let splitting = split_series(&host, planning(&f));
+    let ended = tokio::time::timeout(Duration::from_millis(200), splitting).await;
+    assert!(ended.is_err());
+    f.operations.pause(ACC, true).unwrap();
+    f.later().await;
+    assert!(f.is_cut());
+    assert_eq!(f.titles(), ["Standup", "Planning"]);
+    assert_eq!(f.listed().len(), 1);
+}
+
+/// Where the cut is turned away right away, the new part is taken back, and nothing of it
+/// stays in the list. Where it waits, its guests hear of it without another question.
+#[tokio::test]
+async fn a_cut_that_fails_at_once_is_said_at_once() {
+    let f = a_meeting();
+    f.answers(Answer::Goes);
+    f.answers(turned_away());
+    let outcome = split_series(&f.host(), with_guests(planning(&f))).await;
+    let taken_back = matches!(outcome, Ok(SeriesSplitOutcome::TakenBack { .. }));
+    assert!(taken_back, "{outcome:?}");
+    assert!(!f.stands("Planning") && !f.is_cut());
+    assert!(f.listed().is_empty(), "{:?}", f.listed());
+    assert_eq!(f.kept_of_splits(), 0);
+
+    f.cuts_later(with_guests(planning(&f))).await;
+    f.later().await;
+    assert!(f.is_cut_there(), "{:?}", f.listed());
+}
+
+/// Deleted while it is split right away, the whole series is meant, as it is shown: that is not
+/// forgotten where the new part is turned away.
+#[tokio::test]
+async fn a_series_deleted_while_it_is_split_goes_though_no_new_part_comes() {
+    let f = standup(false);
+    *f.diary.ends.lock().unwrap() = Some("before create");
+    let host = f.host();
+    let splitting = split_series(&host, planning(&f));
+    let ended = tokio::time::timeout(Duration::from_millis(200), splitting).await;
+    assert!(ended.is_err());
+    let deleted = delete_event(&host, "Standup", Some(CAL), false, true, None).await;
+    assert!(deleted.is_ok(), "{deleted:?}");
+    f.answers(turned_away());
+    f.later().await;
+    assert!(!f.stands("Planning") && !f.stands("Standup"));
+}
+
+/// A new part that is turned away right away leaves nothing of the split behind.
+#[tokio::test]
+async fn a_split_that_is_refused_at_once_never_was() {
+    let f = standup(false);
+    f.answers(turned_away());
+    let refused = split_series(&f.host(), planning(&f)).await.unwrap_err();
+    assert!(refused.never_landed(), "{refused:?}");
+    assert!(!f.is_cut() && f.listed().is_empty());
+    f.saves("Standup", title("Daily")).await.unwrap();
+    assert_eq!(f.kept_of_splits(), 0);
+    f.splits(planning(&f)).await;
+    assert!(f.is_cut_there());
+}
+
+/// The private reminders of the series are with its new part as soon as that stands.
+#[tokio::test]
+async fn a_new_part_made_at_once_has_the_private_reminders() {
+    let f = standup(false);
+    let mut split = planning(&f);
+    split.private_reminders = Some(before(15));
+    let (_, tail) = f.splits(split).await;
+    assert_eq!(tail.id, "Planning-there");
+    let shared = f.store.db.shared();
+    let kept = crate::event_reminders::EventRemindersRepo::new(&shared);
+    let row = kept.get(CAL, &tail.id).unwrap().unwrap();
+    assert_eq!(row.reminders, before(15));
 }
 
 /// Nothing is gone from the cut on where the new part is turned away.
@@ -1107,7 +1247,6 @@ async fn the_mail_of_both_parts_is_one_question() {
         if !has_guests {
             split.tail.event.attendees.clear();
         }
-        f.offline();
         if !at_once {
             f.offline();
         }
@@ -1529,7 +1668,13 @@ async fn goes_on_elsewhere(f: &Fixture, mut split: SeriesSplit) -> Arc<Diary> {
     let no_route = Answer::Fails(Error::unreached("no route"));
     there.writes.lock().unwrap().push_back(no_route);
     split.tail.calendar_id = "cal-g".into();
+    let tells = !split.opened.attendees.is_empty();
     f.splits(split).await;
+    if tells {
+        f.later().await;
+        let asks = f.listed().into_iter().find(|change| change.asks_for_mail);
+        assert!(f.operations.decide(&asks.unwrap().id, true).unwrap());
+    }
     there
 }
 

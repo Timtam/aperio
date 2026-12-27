@@ -1229,6 +1229,7 @@ pub(super) fn free_lost(
             op.unsure = true;
             op.queued = true;
             put(c, &op)?;
+            split::cut_waits_too(c, &op.id)?;
             freed.push(op);
         }
     }

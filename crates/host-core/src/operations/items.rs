@@ -227,7 +227,11 @@ pub(super) fn keep_behind<T: Waits>(
         }
         // The new change comes after it: nobody knows whether it arrives, or it is
         // to stay a change of its own.
-        let current = laid(row, open);
+        let current = match next {
+            // A series that is split just now is shown whole, and all of it is meant.
+            Next::Delete if is_halfway(&last) && !last.queued => laid(row, earlier),
+            _ => laid(row, open),
+        };
         let change = match next {
             Next::Edit(item) => Change::edit(current, *item),
             Next::Own(own) => Some(own.made_from(current)).filter(Change::changes_something),
@@ -980,6 +984,7 @@ impl Operations {
             // Another running Aperio may have taken it for lost: it still waits.
             if op.is_sent_by(&self.holder) {
                 if flight.by.is_told() && !can_wait(op.kind, err) {
+                    split::new_part_dropped(tx, &op.id)?;
                     go_on_without(tx, &op)?;
                     journal::remove(tx, &op.id)?;
                     return Ok(None);

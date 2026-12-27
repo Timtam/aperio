@@ -392,12 +392,12 @@ Siehe DESIGN §4.2.
       - [~] Stufe 11: Nachträge aus dem Abgleich von Plan und Code
         (2026-12-27). Gebaut: 11-1 (Knopf „Externe Daten“, Benachrichtigung
         am Computer, Ansage für die ganze Serie, F5), 11-2 (Satz über
-        zurückgebliebene Personen). Offen: das Teilen einer Serie und das
-        Verschieben einer Aufgabenfamilie mit Verbindung ins Journal, damit
-        nichts doppelt stehen bleibt, wenn Aperio mittendrin endet; ein
-        verschobener Einzeltermin bei ausgelastetem Exchange; das langsame
-        Schreiben am Handy; ein aufgebrauchtes Kontingent mit genannter Zeit
-        wartet bis dahin (E5).
+        zurückgebliebene Personen), 11-3 (das Teilen einer Serie übersteht
+        ein Ende von Aperio). Offen: das Verschieben einer Aufgabenfamilie
+        mit Verbindung ins Journal, damit nichts doppelt stehen bleibt, wenn
+        Aperio mittendrin endet; ein verschobener Einzeltermin bei
+        ausgelastetem Exchange; das langsame Schreiben am Handy; ein
+        aufgebrauchtes Kontingent mit genannter Zeit wartet bis dahin (E5).
       - [ ] Gruppe, eigene Erinnerungen und „nicht derselbe Termin“ gehen
         gleich nach dem Schreiben an die anderen Geräte; endet Aperio genau
         dazwischen, erfahren sie es nicht (§4.13).
