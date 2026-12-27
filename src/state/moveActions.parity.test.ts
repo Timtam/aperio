@@ -200,11 +200,29 @@ describe('the changed occurrences of a series, on the desktop and the phone alik
     expect(sent).toMatchObject([
       { id: 'e1::rid::2026-06-05T09:00:00Z', start: '2026-06-05T11:00:00.000Z' },
     ]);
-    expect(phone.updateEvent.mock.calls[0][2]).toEqual({ changed: sent });
+    expect(phone.updateEvent.mock.calls[0][2]).toEqual({ changed: sent, mayWait: true });
     await desktopMoveOrCopy(master, 'c2', 'move', 'series');
     await phoneMoveOrCopy(master, 'c2', 'move', 'series');
     expect(updates()[1][1]).not.toHaveProperty('changedOccurrences');
-    expect(phone.updateEvent.mock.calls[1][2]).toEqual({ changed: [] });
+    expect(phone.updateEvent.mock.calls[1][2]).toEqual({ changed: [], mayWait: true });
+  });
+
+  it('go as Aperio last read them where the provider cannot be asked', async () => {
+    invokeMock.mockImplementation((cmd: string) =>
+      Promise.resolve(cmd === 'get_whole_series' ? { series: master, rows, as_kept: true } : master),
+    );
+    phone.getEventById.mockResolvedValue(master);
+    phone.getWholeSeries.mockResolvedValue({ series: master, rows, as_kept: true });
+    phone.updateEvent.mockResolvedValue(master);
+    const there = { ...target, id: 'c2' };
+    await desktopMoveOrCopy(master, 'c2', 'move', 'series', { target: there });
+    await phoneMoveOrCopy(master, 'c2', 'move', 'series', { target: there });
+    const [read] = invokeMock.mock.calls.filter(([cmd]) => cmd === 'get_whole_series');
+    expect(read[1]).toMatchObject({ live: true, movesTo: 'c2' });
+    expect(phone.getWholeSeries.mock.calls).toEqual([[master, true, 'c2']]);
+    const [update] = invokeMock.mock.calls.filter(([cmd]) => cmd === 'update_event');
+    expect(update[1]).toMatchObject({ mayWait: true, asKept: true });
+    expect(phone.updateEvent.mock.calls[0][2]).toMatchObject({ mayWait: true, asKept: true });
   });
 
   it('go into the create of a copy', async () => {

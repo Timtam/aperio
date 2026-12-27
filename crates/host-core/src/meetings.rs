@@ -256,8 +256,9 @@ pub(crate) fn comes_again(c: &Connection, place: (&str, &str)) -> DbResult<()> {
 
 /// The event at `from`, which took the meeting of the one at `to` along, is not to come after
 /// all: the meeting is that one's again, and stays there. It is described anew, and the meeting
-/// of its series, if it is a date, leaves it out as before.
+/// of its series, if it is a date, leaves it out as before. Those of its own dates go back too.
 pub(crate) fn goes_back(c: &Connection, from: (&str, &str), to: (&str, &str)) -> DbResult<()> {
+    dates_go(c, from, to)?;
     let Some(bound) = bound_to(c, from)? else {
         return Ok(());
     };
@@ -362,6 +363,33 @@ fn dates_in(c: &Connection, calendar_id: &str, key: &str) -> rusqlite::Result<Ve
     let mut rows = rows.collect::<Result<Vec<_>, _>>()?;
     rows.retain(|row| row.calendar_id == calendar_id && series_of(&row.event_id) == Some(key));
     Ok(rows)
+}
+
+/// The dates of the series at `from` that have meetings of their own are dates of the one at
+/// `to` now.
+fn dates_go(c: &Connection, from: (&str, &str), to: (&str, &str)) -> rusqlite::Result<()> {
+    if from == to {
+        return Ok(());
+    }
+    for bound in dates_in(c, from.0, &event_key(from.1))? {
+        let Ok(Some((_, slot))) = split_override_id(&bound.event_id) else {
+            continue;
+        };
+        c.execute(
+            "UPDATE OR IGNORE event_meetings
+                SET event_id = ?1, calendar_id = ?2,
+                    title = CASE WHEN ?3 THEN '' ELSE title END,
+                    starts_at = CASE WHEN ?3 THEN '' ELSE starts_at END
+              WHERE event_id = ?4",
+            params![
+                override_id(to.1, slot),
+                to.0,
+                from.0 != to.0,
+                bound.event_id
+            ],
+        )?;
+    }
+    Ok(())
 }
 
 /// The series at `place` was saved. Which of its dates stand, and when, is known once its
@@ -750,29 +778,8 @@ impl<'a> MeetingsRepo<'a> {
     /// The dates of the series at `from` that have meetings of their own are dates of the one
     /// at `to` now, and so are these ([`Self::moved`]).
     pub fn dates_moved(&self, from: (&str, &str), to: (&str, &str)) -> Result<(), MeetingsError> {
-        if from == to {
-            return Ok(());
-        }
         let conn = self.db.lock().expect("db mutex poisoned");
-        for bound in dates_in(&conn, from.0, &event_key(from.1))? {
-            let Ok(Some((_, slot))) = split_override_id(&bound.event_id) else {
-                continue;
-            };
-            conn.execute(
-                "UPDATE OR IGNORE event_meetings
-                    SET event_id = ?1, calendar_id = ?2,
-                        title = CASE WHEN ?3 THEN '' ELSE title END,
-                        starts_at = CASE WHEN ?3 THEN '' ELSE starts_at END
-                  WHERE event_id = ?4",
-                params![
-                    override_id(to.1, slot),
-                    to.0,
-                    from.0 != to.0,
-                    bound.event_id
-                ],
-            )?;
-        }
-        Ok(())
+        Ok(dates_go(&conn, from, to)?)
     }
 
     /// Forget the binding. Returns what was there.

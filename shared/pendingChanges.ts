@@ -58,9 +58,10 @@ export interface PendingWords {
   day(key: string): string;
   /** How many levels of priority the user chose between. */
   scale: PriorityScale;
-  /** The names of what a task belongs to, where the surface knows them. */
+  /** The names of what a task or an event belongs to, where the surface knows them. */
   names?: {
     list?(id: string): string | undefined;
+    calendar?(id: string): string | undefined;
     section?(id: string): string | undefined;
     colour?(id: string): string | undefined;
   };
@@ -367,7 +368,14 @@ function questionText(change: PendingChange, words: PendingWords): string {
   const question = t(`pendingChanges.question.${questionOf(change)}`, {
     title,
     guests: joinNames(guests, t),
+    count: datesSince(change),
   });
+  // One answer is for the account and for what became of the series meanwhile.
+  const series = change.account_changed ? seriesWord(change) : null;
+  if (series != null) {
+    const became = t(`pendingChanges.question.${series}`, { title, count: datesSince(change) });
+    return `${question} ${became}`;
+  }
   // Who was invited since is named in the question itself.
   const also = mail && guests.length === 0 && change.what?.can_keep_mine;
   return also ? `${question} ${t(`pendingChanges.mail.also.${mail}`)}` : question;
@@ -376,6 +384,8 @@ function questionText(change: PendingChange, words: PendingWords): string {
 /** Why a change that waits does. */
 function waitingText(change: PendingChange, paused: boolean, words: PendingWords): string {
   const { t } = words;
+  // Its old calendar is what it waits for then, which may be another account's.
+  const old = change.since === 'unread' ? 'old_' : '';
   if (change.behind_another) {
     // The original of a moved task also waits for those of its subtasks.
     const ofTasks = change.of_a_move && change.kind === 'delete_task';
@@ -389,13 +399,30 @@ function waitingText(change: PendingChange, paused: boolean, words: PendingWords
     const key = change.taken_back ? 'takenBack' : known;
     const said = [t(`pendingChanges.waiting.${key}`, { title: pendingTitle(change, words) })];
     if (paused) said.push(t('pendingChanges.account.paused'));
-    else if (change.hold) said.push(t(`pendingChanges.hold.${change.hold}`));
+    else if (change.hold) said.push(t(`pendingChanges.hold.${old}${change.hold}`));
     return said.join(' ');
   }
   if (paused) return t('pendingChanges.state.paused');
-  if (change.hold) return t(`pendingChanges.waiting.${change.hold}`);
-  if (change.reason == null) return t('pendingChanges.waiting.none');
-  return t('pendingChanges.waiting.because', { reason: pendingReason(change.reason, t) });
+  if (change.hold) return t(`pendingChanges.waiting.${old}${change.hold}`);
+  if (change.reason == null) return t(`pendingChanges.waiting.${old}none`);
+  const reason = pendingReason(change.reason, t);
+  return t(`pendingChanges.waiting.${old}because`, { reason });
+}
+
+/** How many dates of a series that waits to be moved were changed or deleted in its
+ *  old calendar since, where the copy cannot take that along. */
+function datesSince({ since }: PendingChange): number | undefined {
+  return since != null && typeof since === 'object' ? since.dates : undefined;
+}
+
+/** What became of the series that something new takes the place of, where it asks
+ *  about that. */
+function seriesWord({ since }: PendingChange): string | null {
+  // Not read yet, it is nothing to ask about.
+  if (since == null || since === 'unread') return null;
+  if (typeof since === 'object') return 'seriesDates';
+  if (since === 'cancelled') return 'seriesCancelled';
+  return since === 'gone' ? 'seriesGone' : 'seriesTimes';
 }
 
 /** What the change asks you. */
@@ -403,7 +430,10 @@ function questionOf(change: PendingChange): string {
   if (change.what == null) return 'unreadable';
   // Nobody else has a hand in what is to be created.
   if (change.account_changed || isOfATurn(change)) return 'accountChanged';
-  if (isNew(change)) return change.reason?.class === 'unsupported' ? 'createUnclear' : 'create';
+  if (isNew(change)) {
+    const unclear = change.reason?.class === 'unsupported' ? 'createUnclear' : 'create';
+    return seriesWord(change) ?? unclear;
+  }
   if (change.what.theirs == null) return 'missing';
   if (change.of_a_move) return originalWord(change);
   if (deletes(change)) return 'delete';
@@ -820,25 +850,34 @@ const timeText = (at: Date, language: string): string =>
  * what, and for one you decide about also what the provider has now. Of a
  * deletion or an answer you decide about: what somebody else changed there. Where
  * the account changed, all that is different there comes first: it says whether that
- * is your item at all. Of a task to be created: its days, and of one you moved before
- * that from which list to which.
+ * is your item at all. Of a task to be created: its days. Of what you moved, before all
+ * that from which list or calendar to which.
  */
 export function pendingParts(change: PendingChange, words: PendingWords): string[] {
   const { what } = change;
   if (what == null) return [];
   if (what.of === 'contact') return partsOf(change, what, CONTACTS, words);
-  if (what.of === 'event') return partsOf(change, what, EVENTS, words);
+  if (what.of === 'event') {
+    return [...wayOf(change, words), ...partsOf(change, what, EVENTS, words)];
+  }
   if (what.of === 'meeting') return partsOf(change, what, MEETINGS, words);
   const creates = isNew(change) || isOfATurn(change);
   if (!creates) return partsOf(change, what, TASKS, words);
   return [...wayOf(change, words), ...daysOf(what, words)];
 }
 
-/** From which list to which `change` moves its task, where both have a name here. */
-function wayOf({ origin, list_id }: PendingChange, { names, t }: PendingWords): string[] {
-  const from = origin && names?.list?.(origin.list_id);
-  const to = names?.list?.(list_id);
-  return from && to ? [t('pendingChanges.changed.moved', { from, to })] : [];
+/** From which list or calendar to which `change` moves its task or event, where both have
+ *  a name here. An occurrence can become an event of its own in the same calendar. */
+function wayOf(change: PendingChange, { names, t }: PendingWords): string[] {
+  const { origin, list_id } = change;
+  if (origin == null || origin.list_id === list_id) return [];
+  const isTask = pendingSubject(change) === 'task';
+  const nameOf = isTask ? names?.list : names?.calendar;
+  const from = nameOf?.(origin.list_id);
+  const to = nameOf?.(list_id);
+  if (!from || !to) return [];
+  const key = isTask ? 'moved' : 'movedCalendar';
+  return [t(`pendingChanges.changed.${key}`, { from, to })];
 }
 
 function partsOf<T, F, P>(
@@ -1074,7 +1113,10 @@ export function accountRemovalMessage(
 
 /** The two answers to a change that asks: yours or theirs. */
 export function pendingChoices(change: PendingChange, t: Translate): { mine: string; theirs: string } {
-  const choice = (whose: string) => t(`pendingChanges.keep.${whose}.${wordOf(change)}`);
+  // A series that is gone from its old calendar is created, and not moved any more.
+  const series = seriesWord(change);
+  const word = series == null || series === 'seriesGone' ? wordOf(change) : 'move';
+  const choice = (whose: string) => t(`pendingChanges.keep.${whose}.${word}`);
   const mine = change.asks_for_mail ? 'withMail' : 'mine';
   return { mine: choice(mine), theirs: choice('theirs') };
 }

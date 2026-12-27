@@ -20,7 +20,7 @@ fn member(calendar: &str, event: &str) -> NewMember {
     }
 }
 
-fn before(minutes_before: i64) -> Vec<Reminder> {
+pub(super) fn before(minutes_before: i64) -> Vec<Reminder> {
     vec![Reminder {
         kind: ReminderKind::Relative { minutes_before },
         sound: None,
@@ -34,7 +34,7 @@ impl Fixture {
 
     /// The event `id` is grouped with an event of another calendar, is no copy of
     /// "Call", rings half an hour before, is blue and has a meeting.
-    fn ties(&self, id: &str) {
+    pub(super) fn ties(&self, id: &str) {
         let links = self.links();
         links
             .group(&[member(CAL, id), member("cal-z", "Copy")])
@@ -60,8 +60,12 @@ impl Fixture {
 
     /// What of [`Self::ties`] is found under `id`, or under one of its occurrences.
     fn tied(&self, id: &str) -> Vec<&'static str> {
+        self.tied_in(CAL, id)
+    }
+
+    pub(super) fn tied_in(&self, calendar: &str, id: &str) -> Vec<&'static str> {
         let shared = self.store.db.shared();
-        let key = [(CAL.to_string(), id.to_string())];
+        let key = [(calendar.to_string(), id.to_string())];
         let grouped = EventGroupsRepo::new(&shared)
             .groups_for_events(&key)
             .unwrap();
@@ -73,7 +77,7 @@ impl Fixture {
         };
         let coloured = "SELECT COUNT(*) FROM event_color_overrides WHERE event_id = ?1";
         let meeting = "SELECT COUNT(*) FROM event_meetings WHERE event_id = ?1";
-        let reminders = EventRemindersRepo::new(&shared).get(CAL, id).unwrap();
+        let reminders = EventRemindersRepo::new(&shared).get(calendar, id).unwrap();
         let found = [
             ("group", !grouped.is_empty()),
             ("declined", count(declined) > 0),

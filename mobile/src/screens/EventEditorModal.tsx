@@ -3433,11 +3433,10 @@ export default function EventEditorModal({
           !!sent.recurrence?.rrule
             ? { occurrence_shift_minutes: zoneShift }
             : {};
-        // A whole event in its place can wait for its provider; one that is not
-        // created yet can in another calendar just as well. "This and all
-        // following" never waits, also where nothing is cut off before it.
-        // Mirrors the desktop.
-        const mayWait = wholeFromCut === null && (!movesCalendar || isToBeCreated(original));
+        // A whole event can wait for its provider, in its calendar and on its way to
+        // another. "This and all following" never does, also where nothing is cut off
+        // before it. Mirrors the desktop.
+        const mayWait = wholeFromCut === null;
         const updated = await stepWriteWait(
           calId !== original.calendar_id &&
             movesInSteps(
@@ -3462,6 +3461,7 @@ export default function EventEditorModal({
                 changed: moved?.changed,
                 before: openedWithLink(original, linkedRef.current.series),
                 mayWait,
+                asKept: moved?.whole?.as_kept,
               },
             ),
         );

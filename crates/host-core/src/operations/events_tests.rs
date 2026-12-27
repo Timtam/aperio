@@ -55,12 +55,18 @@ struct Diary {
     moves: bool,
     /// It takes forever to read an event.
     stalls: AtomicBool,
+    /// Why it cannot read an event the next times.
+    unread: Mutex<VecDeque<Error>>,
     /// The keys its events were created with, and the ids it gave them.
     keys: Mutex<Vec<(String, String)>>,
     /// It keeps no key, and finds no event by one.
     knows_no_key: bool,
     /// An event it finds by its key is deleted right after.
     gone_once_found: AtomicBool,
+    /// It takes a while to create an event.
+    is_slow: AtomicBool,
+    /// Its calendars are read whole.
+    is_read: AtomicBool,
 }
 
 impl Diary {
@@ -156,7 +162,9 @@ impl CalendarFeature for Diary {
         Ok(Vec::new())
     }
     async fn get_events(&self, _: &str, _: DateRange) -> cal_core::Result<Vec<Event>> {
-        unreachable!("nothing here reads a whole calendar")
+        let is_read = self.is_read.load(Ordering::Relaxed);
+        assert!(is_read, "nothing here reads a whole calendar");
+        Ok(self.rows.lock().unwrap().clone())
     }
     async fn get_series_rows(&self, master: &Event) -> cal_core::Result<Vec<Event>> {
         self.ask(format!("read {}", master.id));
@@ -166,6 +174,9 @@ impl CalendarFeature for Diary {
         }
         if self.reads_no_event {
             return Err(Error::Unsupported("no single event".into()));
+        }
+        if let Some(err) = self.unread.lock().unwrap().pop_front() {
+            return Err(err);
         }
         let of_it = |row: &&Event| row.id.split("::").next() == Some(master.id.as_str());
         let rows = self.rows.lock().unwrap();
@@ -177,6 +188,9 @@ impl CalendarFeature for Diary {
         }
         let told = if new.send_invitations { ", told" } else { "" };
         self.ask(format!("create {} in {calendar}{told}", new.title));
+        if self.is_slow.load(Ordering::Relaxed) {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
         let answer = self.writes.lock().unwrap().pop_front();
         if let Some(Answer::Fails(err)) = answer {
             return Err(err);
@@ -498,6 +512,7 @@ impl Fixture {
             before: Some(opened),
             changed_occurrences: Vec::new(),
             may_wait: true,
+            as_kept: false,
         };
         update_event(&self.host(), save).await
     }
@@ -699,6 +714,7 @@ async fn a_save_waits_only_where_the_surface_can_show_it() {
         before: None,
         changed_occurrences: Vec::new(),
         may_wait: false,
+        as_kept: false,
     };
     let failed = update_event(&f.host(), save).await;
     assert_eq!(failed.unwrap_err().landed(), Landed::Never);
@@ -1349,6 +1365,9 @@ mod links;
 
 #[path = "mail_tests.rs"]
 mod mail;
+
+#[path = "moves_tests.rs"]
+mod moves;
 
 #[path = "new_events_tests.rs"]
 mod new_events;

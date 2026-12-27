@@ -11,11 +11,13 @@
 //! the last of those stands in the other list: until then it is left to the change that
 //! creates that one (migration 0072), and stays for good where you take that back.
 
-use cal_core::operation::{changed, Change, Next, OperationState};
+use cal_core::operation::{changed, Change, Next, OperationState, Subject};
+use cal_core::Event;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 
 use super::items::{keep_behind, Joins};
 use super::journal::{self, Operation};
+use super::list::SeriesSince;
 use super::Waits;
 use crate::cache::prefix_end;
 use crate::db::DbResult;
@@ -26,6 +28,11 @@ pub(crate) struct Replaces<'a, T> {
     pub account: &'a str,
     pub list: &'a str,
     pub item: &'a T,
+    /// Of a series: the occurrences that stand apart of it there.
+    pub apart: &'a [T],
+    /// Whether this is only what is kept here of it, as its provider could not be asked. It
+    /// is read before the new one goes out.
+    pub unread: bool,
 }
 
 /// What a new item takes the place of, as it is kept.
@@ -41,6 +48,13 @@ pub(super) struct Replaced<T> {
     made_for: Option<String>,
     /// How it was when the new one was made of it; `None` where this build cannot read that.
     pub seen: Option<T>,
+}
+
+impl<T> Replaced<T> {
+    /// Whether its account is still the one it was kept for.
+    pub(super) fn is_made_for(&self, account: Option<&str>) -> bool {
+        self.made_for.as_deref() == account
+    }
 }
 
 const COLUMNS: &str = "r.id, r.own, r.account_id, r.list_id, r.item_id, r.made_for, r.item_json";
@@ -70,17 +84,126 @@ pub(super) fn keep<T: Waits>(
 ) -> DbResult<()> {
     let key = T::key(tx, (it.account, it.list), it.item.id())?;
     let seen = journal::json(it.item)?;
+    let apart = journal::json(&it.apart)?;
+    let unread = it.unread.then_some(SeriesSince::Unread);
+    let since = unread.as_ref().map(journal::json).transpose()?;
     is_left_to_caller(tx, op)?;
     tx.execute(
         "INSERT INTO replaced_items
-            (operation_id, own, account_id, list_id, item_id, made_for, item_json)
-         VALUES (?1, 1, ?2, ?3, ?4, ?5, ?6)",
-        params![op, it.account, it.list, key, made_for, seen],
+            (operation_id, own, subject, account_id, list_id, item_id, made_for, item_json,
+             apart_json)
+         VALUES (?1, 1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            op,
+            T::SUBJECT.word(),
+            it.account,
+            it.list,
+            key,
+            made_for,
+            seen,
+            apart
+        ],
     )?;
     tx.execute(
-        "UPDATE write_operations SET origin_list = ?2, origin_item = ?3 WHERE id = ?1",
-        params![op, it.list, key],
+        "UPDATE write_operations SET origin_list = ?2, origin_item = ?3, since_json = ?4
+          WHERE id = ?1",
+        params![op, it.list, key, since],
     )?;
+    Ok(())
+}
+
+/// What the new item of `op` takes the place of, with what stands apart of that.
+pub(super) fn own_of<T: Waits>(
+    c: &Connection,
+    op: &str,
+) -> DbResult<Option<(Replaced<T>, Vec<T>)>> {
+    let Some(it) = of_change::<T>(c, op)?.into_iter().find(|it| it.own) else {
+        return Ok(None);
+    };
+    let sql = "SELECT apart_json FROM replaced_items WHERE id = ?1";
+    let apart: Option<String> = c.query_row(sql, [it.id], |r| r.get(0))?;
+    let apart = apart.and_then(|rows| serde_json::from_str(&rows).ok());
+    Ok(Some((it, apart.unwrap_or_default())))
+}
+
+/// `it` was found as `seen`, with `apart`, and its copy says so.
+pub(super) fn is_seen_with<T: Waits>(
+    tx: &Connection,
+    it: &Replaced<T>,
+    seen: &T,
+    apart: &[T],
+) -> DbResult<()> {
+    is_seen(tx, it.id, seen)?;
+    let sql = "UPDATE replaced_items SET apart_json = ?2 WHERE id = ?1";
+    tx.execute(sql, params![it.id, journal::json(&apart)?])?;
+    Ok(())
+}
+
+/// The changes that wait until the container is read, as what they create takes the place
+/// of something in it.
+pub(super) fn wait_to_read<T: Waits>(
+    c: &Connection,
+    (account, list): (&str, &str),
+) -> DbResult<Vec<Operation<Change<T>>>> {
+    let sql = format!(
+        "SELECT o.id FROM replaced_items r JOIN write_operations o ON o.id = r.operation_id
+          WHERE r.own = 1 AND r.account_id = ?1 AND r.list_id = ?2 AND o.since_json = ?3
+            AND {}",
+        journal::of::<Change<T>>()
+    );
+    let mut stmt = c.prepare_cached(&sql)?;
+    let unread = journal::json(&SeriesSince::Unread)?;
+    let ids = stmt.query_map(params![account, list, unread], |r| r.get(0))?;
+    let ids: Vec<String> = ids.collect::<Result<_, _>>()?;
+    let ops = ids.iter().map(|id| journal::get(c, id));
+    Ok(ops
+        .collect::<DbResult<Vec<_>>>()?
+        .into_iter()
+        .flatten()
+        .collect())
+}
+
+/// An event something new takes the place of, as it is kept with that.
+pub(super) struct KeptEvent {
+    pub account: String,
+    pub calendar: String,
+    pub item: String,
+    pub seen: Option<Event>,
+    pub apart: Vec<Event>,
+}
+
+/// Spell each of them as `anew` does.
+pub(super) fn respell(
+    c: &Connection,
+    anew: impl Fn(&mut KeptEvent) -> DbResult<()>,
+) -> DbResult<()> {
+    let mut stmt = c.prepare(
+        "SELECT id, account_id, list_id, item_id, item_json, apart_json
+           FROM replaced_items WHERE subject = 'event'",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        let (seen, apart): (String, Option<String>) = (r.get(4)?, r.get(5)?);
+        let apart = apart.and_then(|rows| serde_json::from_str(&rows).ok());
+        let kept = KeptEvent {
+            account: r.get(1)?,
+            calendar: r.get(2)?,
+            item: r.get(3)?,
+            seen: serde_json::from_str(&seen).ok(),
+            apart: apart.unwrap_or_default(),
+        };
+        Ok((r.get::<_, i64>(0)?, kept))
+    })?;
+    for (id, mut kept) in rows.collect::<Result<Vec<_>, _>>()? {
+        anew(&mut kept)?;
+        // One this build cannot read stays as it is.
+        let seen = kept.seen.as_ref().map(journal::json).transpose()?;
+        c.execute(
+            "UPDATE replaced_items
+                SET item_id = ?2, item_json = coalesce(?3, item_json), apart_json = ?4
+              WHERE id = ?1",
+            params![id, kept.item, seen, journal::json(&kept.apart)?],
+        )?;
+    }
     Ok(())
 }
 
@@ -112,8 +235,32 @@ pub(super) fn original_of(c: &Connection, op: &str) -> DbResult<Option<(String, 
     Ok(found.optional()?)
 }
 
+/// [`original_of`], by the id its store has for it now. What is not there, or is an
+/// occurrence of a series, goes by the one it is kept as.
+pub(super) fn original_by_now<T: Waits>(
+    c: &Connection,
+    op: &str,
+) -> DbResult<Option<(String, String)>> {
+    let Some(it) = of_change::<T>(c, op)?.into_iter().find(|it| it.own) else {
+        return Ok(None);
+    };
+    let place = (it.account.as_str(), it.list.as_str());
+    let now = match &it.seen {
+        Some(seen) => T::original_now(c, place, seen.id())?,
+        None => None,
+    };
+    let id = now.map_or(it.item, |now| now.id().to_owned());
+    Ok(Some((it.list, id)))
+}
+
 /// The change `op` creates the new item no more; `other` does.
 pub(super) fn goes_with(tx: &Connection, op: &str, other: &str) -> DbResult<()> {
+    // It may have been made to take that place itself.
+    tx.execute(
+        "DELETE FROM replaced_items WHERE operation_id = ?1 AND own = 1
+           AND EXISTS (SELECT 1 FROM replaced_items WHERE operation_id = ?2 AND own = 1)",
+        [op, other],
+    )?;
     tx.execute(
         "UPDATE replaced_items SET operation_id = ?2 WHERE operation_id = ?1",
         [op, other],
@@ -400,10 +547,11 @@ pub(super) fn is_left_to_one_below<T: Waits>(
     };
     tx.execute(
         "INSERT INTO replaced_items
-            (operation_id, own, account_id, list_id, item_id, made_for, item_json)
-         VALUES (?1, 0, ?2, ?3, ?4, ?5, ?6)",
+            (operation_id, own, subject, account_id, list_id, item_id, made_for, item_json)
+         VALUES (?1, 0, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![
             op,
+            T::SUBJECT.word(),
             it.account,
             it.list,
             it.item,
@@ -448,15 +596,34 @@ pub(super) fn is_over(tx: &Connection, id: i64) -> DbResult<()> {
     Ok(())
 }
 
-/// The items of this device whose copy stands elsewhere, so that they are to be deleted:
-/// what they are kept as, their list and their id. What is below another one comes first.
-pub(super) fn due_here(c: &Connection) -> DbResult<Vec<(i64, String, String)>> {
+/// An item of this device whose copy stands elsewhere, so that it is to be deleted.
+pub(super) struct DueHere {
+    /// What it is kept as.
+    pub id: i64,
+    /// An event or a task.
+    pub subject: Subject,
+    pub list: String,
+    pub item: String,
+}
+
+/// Every [`DueHere`]. What is below another one comes first.
+pub(super) fn due_here(c: &Connection) -> DbResult<Vec<DueHere>> {
     let mut stmt = c.prepare_cached(
-        "SELECT id, list_id, item_id FROM replaced_items
+        "SELECT id, subject = ?2, list_id, item_id FROM replaced_items
           WHERE operation_id IS NULL AND account_id = ?1
           ORDER BY id DESC",
     )?;
-    let rows = stmt.query_map([LOCAL_ID], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+    let rows = stmt.query_map([LOCAL_ID, Subject::Event.word()], |r| {
+        Ok(DueHere {
+            id: r.get(0)?,
+            subject: match r.get(1)? {
+                true => Subject::Event,
+                false => Subject::Task,
+            },
+            list: r.get(2)?,
+            item: r.get(3)?,
+        })
+    })?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
@@ -476,6 +643,10 @@ pub(super) fn goes_at_once<T: Waits>(
         return Ok(None);
     };
     is_over(tx, it.id)?;
+    if it.account == LOCAL_ID {
+        // Nothing waits to be told anybody: it is deleted where it is.
+        return Ok(None);
+    }
     let ops = journal::of_item::<Change<T>>(tx, &it.account, &it.list, &it.item)?;
     let is_alone = !ops.iter().any(|op| op.state.is_open());
     match it.seen.clone().filter(|_| is_alone) {

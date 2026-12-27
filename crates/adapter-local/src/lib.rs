@@ -35,6 +35,7 @@ mod sync_apply;
 mod sync_snapshot;
 mod tasks;
 
+pub use calendars::event_by_id;
 pub use mirror::LocalFsSyncAdapter;
 pub use search::{prepare_fts_query, EventTypeFilter, SearchFilters, SearchKind, SearchResults};
 pub use sync_snapshot::{SnapshotApplyReport, SnapshotDump};

@@ -884,7 +884,7 @@ mod tests {
         });
         let whole = |adapter, event: Event, live| {
             let (reg, cache) = (served(adapter), &cache);
-            async move { crate::series_read::whole_series(&reg, cache, event, live).await }
+            async move { crate::series_read::whole_series(&reg, cache, event, live, false).await }
         };
 
         let provider = Arc::new(SeriesFromProvider(Some(vec![
@@ -939,7 +939,7 @@ mod tests {
                 head.clone(),
                 changed,
             ]))));
-            let read = crate::series_read::whole_series(&reg, &setup(), head, false)
+            let read = crate::series_read::whole_series(&reg, &setup(), head, false, false)
                 .await
                 .unwrap();
             assert_eq!(read.series.cancelled, whole_cancelled);
@@ -952,7 +952,7 @@ mod tests {
     #[tokio::test]
     async fn an_occurrence_is_no_whole_series_and_a_local_one_has_no_rows() {
         let occurrence = row(&format!("ev-1::rid::{SLOT}"), 2026, false);
-        let err = crate::series_read::whole_series(&registry(), &setup(), occurrence, false)
+        let err = crate::series_read::whole_series(&registry(), &setup(), occurrence, false, false)
             .await
             .unwrap_err();
         assert!(matches!(err, cal_core::Error::InvalidInput(_)), "{err:?}");
@@ -961,9 +961,10 @@ mod tests {
             if routed {
                 reg.note_calendar_route(CAL, LOCAL_ID);
             }
-            let read = crate::series_read::whole_series(&reg, &setup(), weekly("ev-1"), true)
-                .await
-                .unwrap();
+            let read =
+                crate::series_read::whole_series(&reg, &setup(), weekly("ev-1"), true, false)
+                    .await
+                    .unwrap();
             assert_eq!((read.series.id.as_str(), read.rows.len()), ("ev-1", 0));
         }
     }

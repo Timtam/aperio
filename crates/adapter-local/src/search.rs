@@ -132,6 +132,7 @@ impl LocalAdapter {
                    FROM events_fts f
                    JOIN events e ON e.id = f.id
                   WHERE events_fts MATCH ?{where_extra}
+                    AND e.id NOT IN (SELECT item_id FROM moved_away WHERE account_id = 'local')
                   ORDER BY rank
                   LIMIT ?"
             );

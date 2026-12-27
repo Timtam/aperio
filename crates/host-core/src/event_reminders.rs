@@ -72,6 +72,12 @@ fn decode(
     }
 }
 
+/// Whether `row` was retired on purpose ([`EventRemindersRepo::retire`]): it holds nothing of
+/// the event's any more, whose reminders live on under the id it has now.
+fn is_retired(row: &EventLocalReminders) -> bool {
+    row.reminders.is_empty() && row.title.is_empty() && row.starts_at.is_empty()
+}
+
 impl<'a> EventRemindersRepo<'a> {
     pub fn new(db: &'a SharedConn) -> Self {
         Self { db }
@@ -287,11 +293,9 @@ impl<'a> EventRemindersRepo<'a> {
         let Some(row) = self.get(old_calendar_id, old_event_id)? else {
             return Ok(None);
         };
-        // A key retired on purpose (empty and unsigned, see `retire`) holds
-        // nothing of the event's any more: its reminders live on under the id
-        // the event has now. Moving it would put an empty list at the target,
-        // over the one that comes from there (TODO A9, 2026-11-28).
-        if row.reminders.is_empty() && row.title.is_empty() && row.starts_at.is_empty() {
+        // Moving it would put an empty list at the target, over the one that
+        // comes from there (TODO A9, 2026-11-28).
+        if is_retired(&row) {
             return Ok(None);
         }
         // An emptied list moves too: it is the user's decision about this
@@ -307,6 +311,25 @@ impl<'a> EventRemindersRepo<'a> {
         )?;
         let emptied = self.retire(old_calendar_id, old_event_id, updated_at)?;
         Ok(Some((moved, emptied)))
+    }
+
+    /// The event at `to` (calendar and id) is to take the place of the one at
+    /// `from`, and rings as that does until then. That one keeps its row: the
+    /// other devices go by it.
+    pub(crate) fn share(&self, from: (&str, &str), to: (&str, &str)) -> Result<()> {
+        let row = self.get(from.0, from.1)?;
+        if let Some(row) = row.filter(|row| !is_retired(row)) {
+            let (title, starts_at) = (&row.title, &row.starts_at);
+            self.set(
+                to.0,
+                to.1,
+                &row.reminders,
+                title,
+                starts_at,
+                &row.updated_at,
+            )?;
+        }
+        Ok(())
     }
 
     /// Empty the row of a key its event left — the provider minted a new id

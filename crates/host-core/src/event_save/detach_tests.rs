@@ -160,6 +160,8 @@ async fn a_slot_is_taken_out_though_aperio_ended() {
         account: ACC,
         list: "cal-a",
         item: &slot,
+        apart: &[],
+        unread: false,
     };
     let create = leaving(("cal-a", "ev-1"), "cal-b").event;
     let made = create_in_place_of(&host(&store), create, Some(replaces)).await;
@@ -312,6 +314,7 @@ async fn what_waits_for_the_series_goes_first() {
             before: Some(weekly()),
             changed_occurrences: Vec::new(),
             may_wait: true,
+            as_kept: false,
         };
         update_event(&host(&store), edit).await.unwrap();
         store.operations.pause(ACC, false).unwrap();

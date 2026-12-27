@@ -17,7 +17,7 @@ use super::journal::{self, Operation};
 use super::{leaves_a_next_turn, Flight, OnItsWay, Operations, Waits};
 use crate::accounts::AccountsRepo;
 use crate::cache::{native_id, task_rows};
-use crate::db::DbResult;
+use crate::db::{DbHandle, DbResult};
 
 /// A task to create at once.
 #[derive(Debug)]
@@ -60,15 +60,20 @@ pub(super) fn stays_for_its_turn(tx: &Connection, op: &Operation, now: i64) -> D
     Ok(stays)
 }
 
+/// [`Operations::is_device_account`], for who has no journal at hand.
+pub(crate) fn is_device_account(db: &DbHandle, account: &str) -> bool {
+    let device = crate::builtin_adapters::device_calendar_kind();
+    let found = AccountsRepo::new(&db.shared()).get(account);
+    matches!(found, Ok(Some(found)) if found.adapter_kind == device)
+}
+
 impl Operations {
     /// Whether an account is the phone's own reminder store (iOS EventKit,
     /// Android): the OS spawns a recurring reminder's next turn and keeps its
     /// history itself, so Aperio would create a second one. An account that cannot
     /// be read counts as any other.
     pub(crate) fn is_device_account(&self, account: &str) -> bool {
-        let device = crate::builtin_adapters::device_calendar_kind();
-        let found = AccountsRepo::new(&self.db.shared()).get(account);
-        matches!(found, Ok(Some(found)) if found.adapter_kind == device)
+        is_device_account(&self.db, account)
     }
 
     /// The change `op` arrived, or its turn is over all the same: keep what that

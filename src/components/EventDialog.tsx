@@ -4206,11 +4206,10 @@ export function EventDialog({
             !!updated.recurrence?.rrule
               ? { occurrence_shift_minutes: zoneShift }
               : {};
-          // A whole event in its place can wait for its provider; one that is not
-          // created yet can in another calendar just as well. "This and all
-          // following" never waits, also where nothing is cut off before it.
-          const mayWait =
-            wholeFromCut == null && (!movesCalendar || isToBeCreated(loadedSeries));
+          // A whole event can wait for its provider, in its calendar and on its way
+          // to another. "This and all following" never does, also where nothing is
+          // cut off before it.
+          const mayWait = wholeFromCut == null;
           const saved = await wait(
             form.calendarId !== event.calendar_id &&
               movesInSteps(
@@ -4241,6 +4240,7 @@ export function EventDialog({
                     seriesLink,
                   ),
                   mayWait,
+                  asKept: moved?.whole?.as_kept,
                 },
               ),
           );

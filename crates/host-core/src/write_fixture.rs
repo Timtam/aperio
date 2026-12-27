@@ -83,15 +83,20 @@ impl CacheObserver for NoViews {
 pub fn knows_caldav() -> &'static PluginManager {
     static PLUGINS: LazyLock<PluginManager> = LazyLock::new(|| {
         let plugins = PluginManager::new("0.1.0");
-        let manifest = PluginManifest::from_bytes(adapter_caldav_plugin::MANIFEST);
-        // Leaked for the life of the process, as every descriptor is.
-        let descriptor = unsafe { adapter_caldav_plugin::build_descriptor() };
-        let destroy = adapter_caldav_plugin::DESTROY_FN;
-        let registered = plugins.register_static(manifest.unwrap(), descriptor, destroy);
-        registered.unwrap();
+        learns_caldav(&plugins);
         plugins
     });
     &PLUGINS
+}
+
+/// `plugins` knows CalDAV from now on.
+pub fn learns_caldav(plugins: &PluginManager) {
+    let manifest = PluginManifest::from_bytes(adapter_caldav_plugin::MANIFEST);
+    // Leaked for the life of the process, as every descriptor is.
+    let descriptor = unsafe { adapter_caldav_plugin::build_descriptor() };
+    let destroy = adapter_caldav_plugin::DESTROY_FN;
+    let registered = plugins.register_static(manifest.unwrap(), descriptor, destroy);
+    registered.unwrap();
 }
 
 /// A manager that knows Google, whose manifest says what its lists keep of a task.

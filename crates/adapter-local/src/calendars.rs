@@ -12,7 +12,7 @@ use cal_core::{
     FreeBusy, InvitationImport, ItemRef, NewEvent, Reminder, SoundConfig,
 };
 use chrono::{DateTime, Utc};
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension};
 use uuid::Uuid;
 
 use crate::mapping::{
@@ -146,25 +146,20 @@ impl LocalAdapter {
     /// item the user picks from the list — the overview only stores
     /// item ids, not full payloads.
     pub fn get_event_by_id(&self, id: &str) -> cal_core::Result<Option<Event>> {
-        self.read(|conn| {
-            let mut stmt = conn
-                .prepare(
-                    "SELECT id, calendar_id, title, description, location,
-                            start_utc, end_utc, all_day, rrule, rrule_exceptions,
-                            color_label_id, reminders, sound, attendees,
-                            created_at, updated_at, etag, tzid, ical_uid, organizer, end_tzid
-                       FROM events WHERE id = ?",
-                )
-                .map_err(map_sql_err)?;
-            let row = stmt
-                .query_row(params![id], |r| Ok(row_to_event(r)))
-                .optional()
-                .map_err(map_sql_err)?;
-            match row {
-                None => Ok(None),
-                Some(res) => res.map(Some),
-            }
-        })
+        self.read(|conn| event_by_id(conn, id))
+    }
+
+    /// Delete the event `id`. [`Error::NotFound`](cal_core::Error::NotFound) where there is
+    /// none.
+    pub fn delete_event_sync(&self, id: &str) -> cal_core::Result<()> {
+        let conn = self.db().lock().expect("db mutex poisoned");
+        let changed = conn
+            .execute("DELETE FROM events WHERE id = ?", params![id])
+            .map_err(map_sql_err)?;
+        if changed == 0 {
+            return Err(cal_core::Error::NotFound(format!("event '{id}' not found")));
+        }
+        Ok(())
     }
 
     /// Every event whose iCalendar UID is `uid`: what a guest's answer from a
@@ -481,17 +476,7 @@ impl CalendarFeature for LocalAdapter {
         event: &ItemRef,
         _send_cancellations: bool,
     ) -> cal_core::Result<()> {
-        let conn = self.db().lock().expect("db mutex poisoned");
-        let changed = conn
-            .execute("DELETE FROM events WHERE id = ?", params![event.id])
-            .map_err(map_sql_err)?;
-        if changed == 0 {
-            return Err(cal_core::Error::NotFound(format!(
-                "event '{}' not found",
-                event.id
-            )));
-        }
-        Ok(())
+        self.delete_event_sync(&event.id)
     }
 
     async fn get_free_busy(
@@ -542,6 +527,21 @@ impl CalendarFeature for LocalAdapter {
     }
 }
 
+/// [`LocalAdapter::get_event_by_id`] for whoever holds the store already.
+pub fn event_by_id(conn: &Connection, id: &str) -> cal_core::Result<Option<Event>> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, calendar_id, title, description, location,
+                    start_utc, end_utc, all_day, rrule, rrule_exceptions,
+                    color_label_id, reminders, sound, attendees,
+                    created_at, updated_at, etag, tzid, ical_uid, organizer, end_tzid
+               FROM events WHERE id = ?",
+        )
+        .map_err(map_sql_err)?;
+    let row = stmt.query_row(params![id], |r| Ok(row_to_event(r)));
+    row.optional().map_err(map_sql_err)?.transpose()
+}
+
 // Range read for the calendar views. The first clause is the plain
 // half-open interval overlap for one-off events. The second keeps every
 // RECURRING master whose series BEGINS before the range end, regardless
@@ -552,6 +552,7 @@ impl CalendarFeature for LocalAdapter {
 // and silently vanishes from future months (the same class of bug the
 // host snapshot cache had for external recurring events). Bind order:
 // calendar_id, range.end, range.start, range.end.
+// One that waits to stand in another account is shown there.
 const EVENT_SELECT_PREFIX: &str =
     "SELECT id, calendar_id, title, description, location, start_utc, end_utc,
             all_day, rrule, rrule_exceptions, color_label_id, reminders, sound,
@@ -560,6 +561,7 @@ const EVENT_SELECT_PREFIX: &str =
       WHERE calendar_id = ?
         AND ( (start_utc < ? AND end_utc > ?)
               OR (rrule IS NOT NULL AND start_utc < ?) )
+        AND id NOT IN (SELECT item_id FROM moved_away WHERE account_id = 'local')
       ORDER BY start_utc";
 
 pub(crate) fn split_recurrence(

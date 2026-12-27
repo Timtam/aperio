@@ -201,7 +201,7 @@ impl Watch {
         if let Err(db) = self.gates.succeeded(&self.account, family, started_ms) {
             tracing::warn!(account = %self.account, error = %db, "the account gate could not be lifted");
         }
-        if family == TASKS || family == CONTACTS {
+        if family.is_some() {
             if let Err(db) = self.gates.reached(&self.account, started_ms) {
                 tracing::warn!(account = %self.account, error = %db, "the changes that wait still stand back");
             }
@@ -237,7 +237,10 @@ impl CalendarFeature for ObservedCalendar {
 
     async fn get_events(&self, calendar_id: &str, range: DateRange) -> Result<Vec<Event>> {
         let call = self.inner.get_events(calendar_id, range);
-        self.watch.ask(CALENDARS, Answer::Provider, call).await
+        let watch = &self.watch;
+        watch
+            .ask_list::<Event, _>(CALENDARS, Answer::Provider, calendar_id, call)
+            .await
     }
 
     async fn create_event(&self, calendar_id: &str, event: NewEvent) -> Result<Event> {
@@ -295,7 +298,10 @@ impl CalendarFeature for ObservedCalendar {
         since_token: Option<&str>,
     ) -> Result<ChangeSet<Event>> {
         let call = self.inner.get_events_delta(calendar_id, range, since_token);
-        self.watch.ask(CALENDARS, Answer::Provider, call).await
+        let watch = &self.watch;
+        watch
+            .ask_list::<Event, _>(CALENDARS, Answer::Provider, calendar_id, call)
+            .await
     }
 
     async fn current_user_email(&self) -> Result<Option<String>> {

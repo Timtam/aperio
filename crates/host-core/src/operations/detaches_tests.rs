@@ -2,7 +2,9 @@
 //! the occurrence as soon as it is shown, and at the provider once it stands there.
 
 use super::new_events::new;
-use super::occurrences::{standup, SEVENTEENTH, TENTH};
+use chrono::TimeZone;
+
+use super::occurrences::{midnight, of_days, standup, FAR, SEVENTEENTH, TENTH};
 use super::*;
 use crate::event_save::{
     detach_occurrence, settle_event, split_series, update_event, Detach, EventCreate, EventSave,
@@ -12,10 +14,19 @@ use crate::event_save::{
 impl Fixture {
     /// Make the event `title` of the occurrence of "Standup" at `slot`.
     async fn detaches(&self, slot: &str, title: &str) -> cal_core::Result<Event> {
+        self.detaches_of("Standup", at(slot), title).await
+    }
+
+    async fn detaches_of(
+        &self,
+        series: &str,
+        occurrence: DateTime<Utc>,
+        title: &str,
+    ) -> cal_core::Result<Event> {
         let detach = Detach {
             calendar_id: CAL.into(),
-            series: "Standup".into(),
-            occurrence: at(slot),
+            series: series.into(),
+            occurrence,
             event: EventCreate {
                 calendar_id: CAL.into(),
                 event: new(title),
@@ -63,6 +74,46 @@ impl Fixture {
 
 fn every_other_week(series: &mut Event) {
     series.recurrence.as_mut().unwrap().rrule = "FREQ=WEEKLY;INTERVAL=2".into();
+}
+
+/// What becomes of the occurrence until the new event goes out is not taken for a change of
+/// that: it is of its series.
+#[tokio::test]
+async fn a_detached_occurrence_is_not_looked_at_again() {
+    let f = standup(true);
+    f.detaches_later("10T08:00", "Retro").await;
+    for row in f.diary.rows.lock().unwrap().iter_mut() {
+        if names_the_same(&row.id, TENTH, false) {
+            row.location = Some("Room 9".into());
+        }
+    }
+    f.reads_all();
+    assert_eq!(f.later().await[0], "create Retro in cal-a");
+    assert_eq!(f.shown("Retro-there").unwrap().location, None);
+}
+
+/// A whole day stays that day where the device is in another zone by then.
+#[tokio::test]
+async fn a_whole_day_that_waits_to_be_an_event_stays_that_day() {
+    for zone in FAR {
+        let f = Fixture::with(Diary::default(), &[of_days("FREQ=DAILY")]);
+        f.offline();
+        f.detaches_of("Days", midnight(5), "Trip").await.unwrap();
+        let left_out = || {
+            let series = f
+                .shown_in(august())
+                .into_iter()
+                .find(|row| row.id == "Days");
+            series.unwrap().recurrence.unwrap().exceptions
+        };
+        assert_eq!(left_out(), [midnight(5)]);
+        f.is_in(zone);
+        let clock = cal_core::Zone::named(zone).unwrap();
+        let there = clock.with_ymd_and_hms(2026, 8, 5, 0, 0, 0).unwrap();
+        assert_eq!(left_out(), [there.with_timezone(&Utc)], "{zone}");
+        f.is_home();
+        assert_eq!(left_out(), [midnight(5)], "{zone}");
+    }
 }
 
 /// Without a connection the new event waits, and its occurrence is not shown any more, with
@@ -373,6 +424,7 @@ async fn a_copy_of_its_series_lacks_it() {
                 before: None,
                 changed_occurrences: Vec::new(),
                 may_wait: true,
+                as_kept: false,
             };
             is_conflict(update_event(&f.host(), save).await);
         }
@@ -502,6 +554,7 @@ async fn another_occurrence_is_saved_meanwhile() {
         before: Some(opened),
         changed_occurrences: Vec::new(),
         may_wait: true,
+        as_kept: false,
     };
     let saved = update_event(&f.host(), save).await.unwrap();
     assert_eq!(saved.title, "Planning");

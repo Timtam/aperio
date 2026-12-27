@@ -82,7 +82,7 @@ export function PendingChangesPanel() {
   const { t, i18n } = useTranslation();
   const announce = useAnnouncer();
   const fmt = useDateFormat();
-  const { colorLabels, sectionsByList, taskLists } = useCalendarStore();
+  const { calendars, colorLabels, sectionsByList, taskLists } = useCalendarStore();
   const { openContactDialog, openEventDialog, openTaskDialog } = useDialogState();
   const { priorityScale } = useTaskCascadeEnabled();
 
@@ -177,6 +177,7 @@ export function PendingChangesPanel() {
       scale: priorityScale,
       names: {
         list: (id) => taskLists.find((list) => list.id === id)?.name,
+        calendar: (id) => calendars.find((calendar) => calendar.id === id)?.name,
         section: (id) =>
           Object.values(sectionsByList)
             .flat()
@@ -184,7 +185,7 @@ export function PendingChangesPanel() {
         colour: (id) => colorLabels.find((label) => label.id === id)?.name,
       },
     };
-  }, [colorLabels, fmt, i18n.language, priorityScale, sectionsByList, t, taskLists]);
+  }, [calendars, colorLabels, fmt, i18n.language, priorityScale, sectionsByList, t, taskLists]);
 
   const groups = useMemo(() => (list ? pendingGroups(list, accounts) : []), [accounts, list]);
 

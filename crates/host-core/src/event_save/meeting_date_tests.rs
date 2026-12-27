@@ -129,6 +129,7 @@ async fn one_date_gets_a_meeting_of_its_own() {
         before: Some(opened),
         changed_occurrences: Vec::new(),
         may_wait: false,
+        as_kept: false,
     };
     let saved = update_event(&host(&office.store), save).await.unwrap();
     assert_eq!(saved.location.as_deref(), Some(LINK));
@@ -503,6 +504,7 @@ async fn the_meetings_of_the_dates_move_with_the_series() {
         before: Some(mondays()),
         changed_occurrences: vec![apart()],
         may_wait: false,
+        as_kept: false,
     };
     let there = update_event(&host(&office.store), save).await.unwrap();
     assert_eq!(there.calendar_id, "cal-b");

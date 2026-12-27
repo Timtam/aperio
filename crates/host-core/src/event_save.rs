@@ -17,9 +17,11 @@
 use std::sync::Arc;
 
 use adapter_local::LocalAdapter;
-use cal_core::event_change::{answer, is_another_to_answer, past_the_others};
+use cal_core::event_change::{answer, can_wait, is_another_to_answer, past_the_others};
 use cal_core::event_diff::{is_as_seen, laid_over_in_store};
-use cal_core::operation::{is_own_name, unique_part, Asked, Next, PendingMark, SavedBy, Subject};
+use cal_core::operation::{
+    is_leaving, is_own_name, unique_part, Asked, Next, PendingMark, SavedBy, Subject,
+};
 use cal_core::{
     AttendeeStatus, CalendarFeature, ColorLabelId, Error, Event, EventRecurrence, ItemRef, Landed,
     NewEvent, OriginalDeletion, OriginalLeft, Reminder,
@@ -30,7 +32,7 @@ use serde::{Deserialize, Serialize};
 use sync_core::{EventPayload, IdPayload, SyncEvent};
 
 use crate::builtin_adapters::takes_changed_occurrences;
-use crate::cache::{series_of, CacheStore, SyncScope};
+use crate::cache::{kept_series_rows, series_of, CacheStore, SyncScope};
 use crate::calendar_facts::{self, Colour};
 use crate::db::DbHandle;
 use crate::event_links::EventLinks;
@@ -42,7 +44,8 @@ use crate::invitation_mail::provider_may_cancel;
 use crate::meetings::{bound_to, MeetingsRepo};
 use crate::moves::original_left;
 use crate::operations::{
-    still_in, still_to_come, Along, ItemBegun, ItemSent, Meant, Operations, Replaces, Shown, Turn,
+    is_device_account, still_in, still_to_come, Along, ItemBegun, ItemSent, Meant, Operations,
+    Original, Replaces, Shown, Turn,
 };
 use crate::registry::{calendar_not_routable, AdapterRegistry, LOCAL_ID};
 use crate::reminders::{apply_default_reminder_policy, same_slot};
@@ -171,12 +174,34 @@ impl<'a> EventWriteHost<'a> {
         }
     }
 
-    /// The right to write the event `id`, or the series it is an occurrence of: no
-    /// other change of it is on its way. Nothing waits for the local store.
-    async fn turn(&self, account: &str, id: &str) -> Option<Turn> {
-        if account == LOCAL_ID {
-            return None;
+    /// [`Self::turn_now`] for the event `id` of `calendar`, of which a copy is to be made. An
+    /// error where a move of it was on its way until then, and took it away.
+    async fn turn_of_what_stays(
+        &self,
+        account: &str,
+        (calendar, id): (&str, &str),
+    ) -> cal_core::Result<(String, Option<Turn>)> {
+        let was_kept = self.is_kept(account, (calendar, id))?;
+        let (now, turn) = self.turn_now(account, (calendar, id)).await;
+        if was_kept && !is_own_name(&now) && !self.is_kept(account, (calendar, &now))? {
+            return Err(moved_away());
         }
+        Ok((now, turn))
+    }
+
+    /// Whether the store has the event `id` of `calendar`, and it is not on its way out.
+    fn is_kept(&self, account: &str, (calendar, id): (&str, &str)) -> cal_core::Result<bool> {
+        if account == LOCAL_ID {
+            return Ok(self.local.get_event_by_id(id)?.is_some());
+        }
+        let held = self.cache.held_and_shown(account, calendar, id);
+        let shown = held.map_err(unread)?.map(|(_, shown)| shown);
+        Ok(shown.is_some_and(|shown| !is_leaving(shown.pending)))
+    }
+
+    /// The right to write the event `id`, or the series it is an occurrence of: no
+    /// other change of it is on its way. One of this device may be on its way to a provider.
+    async fn turn(&self, account: &str, id: &str) -> Option<Turn> {
         Some(self.operations.turn_of(Subject::Event, account, id).await)
     }
 
@@ -286,6 +311,17 @@ impl<'a> EventWriteHost<'a> {
     fn not_there_yet(&self, account: &str, (calendar, id): (&str, &str)) -> Option<Error> {
         let operations = self.operations;
         operations.not_there_yet::<Event>(account, calendar, id)
+    }
+
+    /// An error where the event `id` is not shown in `calendar` any more, as its copy, or
+    /// that of its series, waits to take its place: whoever changes it still had it open, and
+    /// the copy would know nothing of that.
+    fn still_here(&self, account: &str, (calendar, id): (&str, &str)) -> cal_core::Result<()> {
+        let is_away = |id| (self.operations).is_moved_away::<Event>(account, calendar, id);
+        match is_away(id) || is_away(cal_core::series_master_id(id)) {
+            true => Err(moved_away()),
+            false => Ok(()),
+        }
     }
 
     /// Whether the save `next` of the event `id` waits, is sent now and may wait where
@@ -611,9 +647,14 @@ async fn create_in_place_of(
     let may_wait = may_wait.then_some(asked);
     let colour = Colour::given(new.color_label.as_ref());
     let apart = own_colours(&new.changed_occurrences);
-    let made = create_new(host, (&account, &calendar), new, may_wait, replaces).await?;
+    let place = (account.as_str(), calendar.as_str());
+    let made = create_new(host, place, new, may_wait, replaces, &mut None).await?;
     host.keep_colours(&made.0, &colour, &apart);
     Ok(made)
+}
+
+fn moved_away() -> Error {
+    Error::NotFound("the event was moved to another calendar".into())
 }
 
 /// The occurrences of a series written anew that wear a colour of their own, by their id
@@ -629,13 +670,15 @@ fn own_colours(apart: &[Event]) -> Vec<(String, Colour)> {
 /// so ([`Event::pending`]), with the changed occurrences of a series.
 /// `may_wait` names who asks for it: where nobody is there to be told, one that is turned
 /// away stays in the list too, and a request that asked for it before gets no second one.
-/// `replaces`: [`create_in_place_of`].
+/// `replaces`: [`create_in_place_of`]. `turn` is that of what it takes the place of: nobody
+/// changes that while the new one is created. What is sent before one that waits may need it.
 async fn create_new(
     host: &EventWriteHost<'_>,
     (account, calendar): (&str, &str),
     mut new: NewEvent,
     may_wait: Option<Asked>,
     replaces: Option<Replaces<'_, Event>>,
+    turn: &mut Option<Turn>,
 ) -> cal_core::Result<(Event, Option<ItemSent>)> {
     let operations = host.operations;
     let request = may_wait.as_ref().and_then(|asked| asked.request.clone());
@@ -649,13 +692,8 @@ async fn create_new(
     let has_provider = account != LOCAL_ID && !operations.is_device_account(account);
     let may_wait = may_wait.filter(|_| has_provider && new.can_wait_to_be_made());
     let Some(Asked { by, .. }) = may_wait else {
-        let created = create_in(host, account, calendar, new).await?;
+        let created = create_at_once(host, (account, calendar), new).await?;
         operations.answered(request, (account, calendar), &created.id);
-        if account == LOCAL_ID {
-            host.log_created(&created);
-        } else {
-            host.notice.external_calendar_written(calendar);
-        }
         host.notice.changed();
         return Ok((created, None));
     };
@@ -676,8 +714,9 @@ async fn create_new(
         replaces,
         occurrences: occurrences.into_iter().map(as_new).collect(),
     };
-    let sent = match operations.begin_new(account, calendar, row, along, Meant { by, tells }) {
+    let sent = match operations.begin_new(account, calendar, row, along, Meant { by, tells })? {
         ItemBegun::Waits(kept) => {
+            drop(turn.take());
             let shown = kept.0.clone();
             let it = (calendar, id.as_str());
             let now = host.waits_or_mails(account, it, kept, tells).await?;
@@ -691,7 +730,11 @@ async fn create_new(
         Ok(mut created) => {
             let _ = host.cache.invalidate_after_create(account, calendar);
             let next = operations.new_saved(&sent, &created);
-            host.kept(calendar);
+            host.notice.external_calendar_written(calendar);
+            // An original that goes next would be shown beside it for a moment.
+            if next.is_none() {
+                host.notice.changed();
+            }
             created.was = sent.own_name();
             Ok((created, next))
         }
@@ -700,6 +743,23 @@ async fn create_new(
             Ok((shown, None))
         }
     }
+}
+
+/// Create `new` in `calendar`, where it does not wait ([`create_in`]). Of what a calendar
+/// of this device got the other devices are told, a provider brings them its own. The
+/// caller tells the surfaces.
+async fn create_at_once(
+    host: &EventWriteHost<'_>,
+    (account, calendar): (&str, &str),
+    new: NewEvent,
+) -> cal_core::Result<Event> {
+    let created = create_in(host, account, calendar, new).await?;
+    if account == LOCAL_ID {
+        host.log_created(&created);
+    } else {
+        host.notice.external_calendar_written(calendar);
+    }
+    Ok(created)
 }
 
 /// Create `new` in `calendar`, once and without a key, as nobody comes back to it. One
@@ -750,6 +810,9 @@ pub struct EventSave {
     /// Whether the surface can show a save that waits, and nothing it does next needs
     /// this one to have arrived.
     pub may_wait: bool,
+    /// Whether a series moves as Aperio last read it ([`crate::series_read::WholeSeries`]):
+    /// its provider could not be asked. Such a move waits, or fails.
+    pub as_kept: bool,
 }
 
 /// A save of an external event in its calendar.
@@ -767,6 +830,8 @@ struct Move {
     /// no cached row of the calendar the event was read from counts as an opened
     /// copy until a refresh has read it again (decision 106).
     write: EventWriteTicket,
+    /// [`EventSave::as_kept`].
+    is_unread: bool,
 }
 
 /// Save an edited event.
@@ -787,7 +852,8 @@ struct Move {
 /// - Within one account a meeting invited by file moves as the provider moves
 ///   it ([`move_at_provider`]).
 /// - Any other move creates the event at the target and then deletes the
-///   original ([`copy_and_delete`]). Saved in place instead, it would ask the
+///   original ([`copy_and_delete`]), and where one of the two providers cannot take
+///   that now it may wait. Saved in place instead, it would ask the
 ///   target for a resource it does not have, under the version of the old one:
 ///   iCloud answers 412, which reads as a conflict, and the move silently fails.
 ///
@@ -808,6 +874,7 @@ async fn save_or_move(host: &EventWriteHost<'_>, save: EventSave) -> cal_core::R
         before,
         changed_occurrences: mut changed,
         may_wait,
+        as_kept: is_unread,
     } = save;
     let mut event = as_kept(event);
     let target = host.account_of(&event.calendar_id);
@@ -819,12 +886,9 @@ async fn save_or_move(host: &EventWriteHost<'_>, save: EventSave) -> cal_core::R
         .clone()
         .unwrap_or_else(|| event.calendar_id.clone());
     let source = host.account_of(&read_from);
-    if source == LOCAL_ID {
-        event = over_the_stored(host, event, before.as_ref())?;
-    }
-    let colour = (event.color_label.as_ref(), &mut event.color_hex);
-    host.send_colours(&event.calendar_id, colour, &mut changed)?;
     if previous.is_none() && target != LOCAL_ID {
+        let colour = (event.color_label.as_ref(), &mut event.color_hex);
+        host.send_colours(&event.calendar_id, colour, &mut changed)?;
         // One occurrence saved by itself takes nothing from its series.
         if event.recurrence.is_some() {
             let opened = before.as_ref().unwrap_or(&event);
@@ -855,13 +919,27 @@ async fn save_or_move(host: &EventWriteHost<'_>, save: EventSave) -> cal_core::R
             event.recurrence.as_ref(),
         )?;
     }
-    // Nothing that waited goes out while the event moves.
-    let (id, _turn) = host.turn_now(&source, (&read_from, &event.id)).await;
+    // Nothing that waited goes out while the event moves. Nor does another move of it that was
+    // on its way: a second copy would stand beside that one.
+    let it = (read_from.as_str(), event.id.as_str());
+    let (id, turn) = match previous.is_some() {
+        true => host.turn_of_what_stays(&source, it).await?,
+        false => host.turn_now(&source, it).await,
+    };
+    host.still_here(&source, (&read_from, &id))?;
     event.id = id;
+    if source == LOCAL_ID {
+        event = over_the_stored(host, event, before.as_ref())?;
+    }
+    let colour = (event.color_label.as_ref(), &mut event.color_hex);
+    host.send_colours(&event.calendar_id, colour, &mut changed)?;
     if is_own_name(&event.id) {
         let edit = (event, before.map(as_kept));
         let from = (read_from.as_str(), source.as_str());
         return create_elsewhere(host, edit, changed, from, &target, may_wait).await;
+    }
+    if previous.is_some() && source != LOCAL_ID {
+        event = with_the_others(host, event, before.as_ref(), (&source, &read_from))?;
     }
     let colour = Colour::of(&event, before.as_ref());
     let write = event_write::guard_update(host.cache, &source, &read_from, &mut event);
@@ -875,13 +953,15 @@ async fn save_or_move(host: &EventWriteHost<'_>, save: EventSave) -> cal_core::R
         event,
         colour,
         write,
+        is_unread,
     };
     if source == target {
         if let Some(moved) = move_at_provider(host, &save, &previous, &source).await? {
             return Ok(moved);
         }
     }
-    copy_and_delete(host, save, changed, (&previous, &source), &target).await
+    let how = (may_wait, turn);
+    copy_and_delete(host, save, changed, (&previous, &source), &target, how).await
 }
 
 /// A conflict where the series was `opened` without an occurrence that it shows again: the
@@ -969,9 +1049,27 @@ async fn create_elsewhere(
     new.send_invitations = tells || event.send_invitations;
     event_write::guard_create(&mut new);
     calendar_facts::guard_invitations(&mut new, host.local, host.registry, host.cache, calendar)?;
+    // What this one was to take the place of may have changed there since. The new one goes on
+    // with that, once it is read.
+    let original = operations.series_it_replaces((source, previous), &event.id);
+    let original = original.map_err(unread)?;
+    let waits = |it: &Original| {
+        may_wait && a_move_can_wait(host.db, &it.account, target) && new.can_wait_to_be_made()
+    };
+    if original.as_ref().is_some_and(|it| !waits(it)) {
+        return Err(still_to_come());
+    }
+    let replaces = original.as_ref().map(|it| Replaces {
+        account: &it.account,
+        list: &it.calendar,
+        item: &it.seen,
+        apart: &it.apart,
+        unread: true,
+    });
     // Where it fails, it waits where it was.
     let may_wait = may_wait.then(Asked::default);
-    let (created, _) = create_new(host, (target, calendar), new, may_wait, None).await?;
+    let place = (target, calendar);
+    let (created, _) = create_new(host, place, new, may_wait, replaces, &mut None).await?;
     // Before it goes from there, and what hangs on it with it.
     let to = (calendar, created.id.as_str());
     host.links().goes_by((previous, &event.id), to);
@@ -997,6 +1095,33 @@ fn over_the_stored(
     };
     laid_over_in_store(&edit, opened, &now)
         .ok_or_else(|| Error::Conflict("another device changed the event meanwhile".into()))
+}
+
+/// `edit` of an event that leaves the calendar (its account and id), made from the copy
+/// `opened`, over the event as it is kept by now: its copy is made of this one, and what
+/// somebody else changed since would go with the original.
+fn with_the_others(
+    host: &EventWriteHost<'_>,
+    edit: Event,
+    opened: Option<&Event>,
+    (account, calendar): (&str, &str),
+) -> cal_core::Result<Event> {
+    let held = host.cache.held_and_shown(account, calendar, &edit.id);
+    let opened = opened.map(|opened| as_named(opened.clone(), &edit.id));
+    let Some((opened, (_, mut now))) = opened.zip(held.map_err(unread)?) else {
+        return Ok(edit);
+    };
+    // The occurrences of a series were read for this save, whatever it was opened with.
+    let rule = |event: &Event| event.recurrence.as_ref().map(|it| it.rrule.clone());
+    if rule(&now) == rule(&opened) {
+        now.recurrence.clone_from(&opened.recurrence);
+    }
+    // A colour never stands in the way, and may only be left out where the event goes.
+    if edit.color_hex != opened.color_hex {
+        now.color_hex.clone_from(&opened.color_hex);
+    }
+    past_the_others(edit, &opened, &now)
+        .ok_or_else(|| Error::Conflict("the event was changed meanwhile".into()))
 }
 
 /// A save of a local event in its calendar.
@@ -1036,6 +1161,7 @@ async fn save_at_provider(
     // would offer a copy that cannot be found.
     let calendar = event.calendar_id.clone();
     let (id, mut turn) = host.turn_now(account, (&calendar, &event.id)).await;
+    host.still_here(account, (&calendar, &id))?;
     // Opened before its provider had it, it names no version of what stands there. An
     // occurrence without one is laid over that anyway (`event_versions::save`).
     let is_unversioned = event.id != id && event.etag.is_none();
@@ -1217,18 +1343,25 @@ async fn move_at_provider(
 /// returned row (`original_left_in`), never in the sync log, and is no error, which would
 /// invite moving the event again.
 ///
-/// `from` is the calendar the event leaves and its account.
+/// Where the target cannot take it now it may wait: the copy as it is shown from here on,
+/// which says so ([`Event::pending`]). Its original is hidden on this device until then, and
+/// goes once the copy stands.
+///
+/// `from` is the calendar the event leaves and its account. `how`: whether it may wait, and
+/// the turn of the original.
 async fn copy_and_delete(
     host: &EventWriteHost<'_>,
     save: Move,
     changed: Vec<Event>,
     from: (&str, &str),
     target: &str,
+    how: (bool, Option<Turn>),
 ) -> cal_core::Result<Event> {
     let Move {
         event,
         colour,
         write,
+        is_unread,
     } = save;
     let (previous, source) = from;
     let apart = own_colours(&changed);
@@ -1239,22 +1372,84 @@ async fn copy_and_delete(
     // A copy in another calendar of somebody else's meeting invites nobody
     // (81b).
     cal_core::attendee::invitees_of_moved_copy(&mut copy);
+    let (may_wait, mut turn) = how;
+    let waits = may_wait && copy.can_wait_to_be_made();
+    let seen = match waits && a_move_can_wait(host.db, source, target) {
+        true => original_held(host, (source, previous), &event.id)?,
+        false => None,
+    };
+    if is_unread && seen.is_none() {
+        return Err(Error::unreached(
+            "the series cannot be read before it moves",
+        ));
+    }
+    // What stands apart of a series goes with it, and is compared before its copy goes out.
+    let series = seen.as_ref().filter(|seen| seen.recurrence.is_some());
+    let stood = match series {
+        Some(series) => kept_series_rows(host.registry, host.cache, previous, &series.id)?.rows,
+        None => Vec::new(),
+    };
+    let replaces = seen.as_ref().map(|item| Replaces {
+        account: source,
+        list: previous,
+        item,
+        apart: &stood,
+        unread: is_unread,
+    });
     // Where it fails, the source is untouched.
-    let mut created = create_in(host, target, calendar, copy).await?;
+    let place = (target, calendar);
+    let (mut created, deletion) = match replaces {
+        None => (create_at_once(host, place, copy).await?, None),
+        it => create_new(host, place, copy, Some(Asked::default()), it, &mut turn).await?,
+    };
     // The copy lives under an id of its own. Before the original goes, so that
     // nothing takes the event for a deleted one in between.
     let to = (calendar, created.id.as_str());
+    if created.pending.is_some() {
+        host.links()
+            .waits_to_move(previous, &event.id, write.held_id(), to);
+        host.keep_colours(&created, &colour, &apart);
+        host.kept(previous);
+        return Ok(created);
+    }
     host.links().moved(previous, &event.id, write.held_id(), to);
     host.keep_colours(&created, &colour, &apart);
-    // Each LOCAL side tells the other devices its own half; a provider brings
-    // them the rest.
-    if target == LOCAL_ID {
-        host.log_created(&created);
-    } else {
-        host.notice.external_calendar_written(calendar);
+    let mut id = event.id;
+    if turn.is_none() {
+        (id, turn) = host.turn_now(source, (previous, &id)).await;
     }
-    created.original_left_in = host.delete_original((source, previous), &event.id).await;
+    let place = (source, previous);
+    created.original_left_in = match deletion {
+        Some(sent) => host.send_deletion(place, &id, &sent).await,
+        None => host.delete_original(place, &id).await,
+    };
+    drop(turn);
     Ok(created)
+}
+
+/// Whether an event can wait to move from the account `source` to `target`: not where one of
+/// them is this device, which is always there.
+pub(crate) fn a_move_can_wait(db: &DbHandle, source: &str, target: &str) -> bool {
+    let is_here = |account: &str| is_device_account(db, account);
+    target != LOCAL_ID && !is_here(target) && !is_here(source)
+}
+
+/// The event `id` as its store holds it, whose move may wait: what somebody else changes
+/// of it meanwhile is measured by that. `None` where it is not known, or its deletion
+/// could not wait.
+fn original_held(
+    host: &EventWriteHost<'_>,
+    (account, calendar): (&str, &str),
+    id: &str,
+) -> cal_core::Result<Option<Event>> {
+    let held = match account {
+        LOCAL_ID => host.local.get_event_by_id(id)?,
+        _ => {
+            let found = host.cache.held_and_shown(account, calendar, id);
+            found.map_err(unread)?.map(|(held, _)| held)
+        }
+    };
+    Ok(held.filter(|held| can_wait(held, None, false)))
 }
 
 /// Delete an event, or one occurrence of a series its provider holds as a row of
@@ -1282,6 +1477,10 @@ pub(crate) async fn delete_event(
     let account = calendar_id.map_or_else(|| LOCAL_ID.to_string(), |c| host.account_of(c));
     let gone = match calendar_id.filter(|_| account != LOCAL_ID) {
         None => {
+            let _turn = host.turn(LOCAL_ID, id).await;
+            if let Some(calendar) = calendar_id {
+                host.still_here(LOCAL_ID, (calendar, id))?;
+            }
             let event = ItemRef::new(calendar_id.unwrap_or(LOCAL_ID), id);
             // A local event has nobody to tell.
             host.local.delete_event(&event, false).await?;
@@ -1348,6 +1547,7 @@ async fn delete_there(
         host.notice.external_calendar_written(calendar);
         return Ok(Deleted::Gone(named));
     }
+    host.still_here(account, (calendar, id))?;
     // From here on the deletion may wait, and arrive when nobody watches.
     host.meetings_go_along((calendar, id), meetings);
     let how = Meant {
@@ -1427,6 +1627,7 @@ pub async fn settle_event(
         let Some(opened) = opened else {
             return Ok(());
         };
+        host.still_here(LOCAL_ID, (calendar_id, id))?;
         let stored = host.local.get_event_by_id(id)?;
         let gone = || Error::NotFound(format!("the event '{id}' is gone"));
         is_as_seen(&stored.ok_or_else(gone)?, &opened)
@@ -1440,6 +1641,7 @@ pub async fn settle_event(
         if let Some(err) = host.not_there_yet(&account, (calendar_id, id)) {
             return Err(err);
         }
+        host.still_here(&account, (calendar_id, id))?;
         let mut as_shown = true;
         if host.waits(&account, calendar_id, id, opened.is_some()) {
             let mark = host.mark(&account, calendar_id, id)?;
@@ -1488,7 +1690,11 @@ pub async fn skip_occurrence(
         let calendar = Some(calendar_id);
         return delete_event(host, &id, calendar, send_cancellations, may_wait, meetings).await;
     }
-    host.skip_locally(id, occurrence)?;
+    {
+        let _turn = host.turn(LOCAL_ID, id).await;
+        host.still_here(LOCAL_ID, (calendar_id, id))?;
+        host.skip_locally(id, occurrence)?;
+    }
     host.notice.changed();
     host.meeting_of_local(id).await;
     Ok(None)

@@ -19,7 +19,7 @@ use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 
-use super::list::PendingOrigin;
+use super::list::{PendingOrigin, SeriesSince};
 use crate::account_setup::{declared_schema, settings_digest};
 use crate::accounts::AdapterKind;
 use crate::cache::{native_id, prefix_end};
@@ -323,6 +323,9 @@ pub struct Operation<C = TaskChange> {
     /// Of something new that takes the place of something else: where that was. Kept with
     /// the change by [`super::replaced`], so [`put`] does not write it.
     pub origin: Option<PendingOrigin>,
+    /// Of a new series that takes the place of another: what became of that, which it
+    /// asks about.
+    pub since: Option<SeriesSince>,
     /// The change of the same item that has to arrive first.
     pub after: Option<String>,
     /// Failures in a row that were this change's own.
@@ -370,6 +373,7 @@ impl<C: Kept> Operation<C> {
             was_seen: false,
             occurrences: Vec::new(),
             origin: None,
+            since: None,
             after: None,
             failures: 0,
             pause: None,
@@ -420,6 +424,7 @@ impl<C> Operation<C> {
             was_seen: self.was_seen,
             occurrences: self.occurrences,
             origin: self.origin,
+            since: self.since,
             after: self.after,
             failures: self.failures,
             pause: self.pause,
@@ -555,7 +560,7 @@ const COLUMNS: &str = "id, account_id, list_id, item_id, kind, state, title, ver
     target_json, fields_json, queued, unsure, outdated, after_id, failures, not_before_ms,
     anchored_at_ms, sent_by, last_error, made_for, account_name, announced, created_at_ms,
     changed_at_ms, taken_back, by_itself, tells, mail, stands_as, known, looked,
-    unfinished, creation_key, was_seen, occurrences_json, origin_list, origin_item";
+    unfinished, creation_key, was_seen, occurrences_json, origin_list, origin_item, since_json";
 
 /// The changes that match `filter`, the oldest first. One made to something else
 /// than `C` is for is left out by the filter ([`of`]).
@@ -829,7 +834,7 @@ pub(super) fn put<C: Kept>(c: &Connection, op: &Operation<C>) -> DbResult<()> {
             made_for = ?12, changed_at_ms = ?13, announced = ?14, taken_back = ?15,
             by_itself = ?16, item_id = ?17, tells = ?18, mail = ?19, stands_as = ?20,
             known = ?21, looked = ?22, unfinished = ?23, creation_key = ?24,
-            was_seen = ?25
+            was_seen = ?25, since_json = ?26
           WHERE id = ?1",
         params![
             op.id,
@@ -857,6 +862,7 @@ pub(super) fn put<C: Kept>(c: &Connection, op: &Operation<C>) -> DbResult<()> {
             op.unfinished,
             op.key,
             op.was_seen,
+            op.since.as_ref().map(json).transpose()?,
         ],
     )?;
     let Some(change) = &op.change else {
@@ -945,6 +951,13 @@ pub(super) fn remove(c: &Connection, id: &str) -> DbResult<()> {
 pub(super) fn goes_to(c: &Connection, id: &str, (account, list): (&str, &str)) -> DbResult<()> {
     let sql = "UPDATE write_operations SET account_id = ?2, list_id = ?3 WHERE id = ?1";
     c.execute(sql, params![id, account, list])?;
+    Ok(())
+}
+
+/// What the change `id` creates takes the place of nothing.
+pub(super) fn forget_origin(c: &Connection, id: &str) -> DbResult<()> {
+    let sql = "UPDATE write_operations SET origin_list = NULL, origin_item = NULL WHERE id = ?1";
+    c.execute(sql, [id])?;
     Ok(())
 }
 
@@ -1248,7 +1261,7 @@ pub(crate) fn give_up_account(c: &Connection, account: &str) -> rusqlite::Result
     let sql = format!(
         "UPDATE write_operations
             SET state = ?2, sent_by = NULL, after_id = NULL, stands_as = NULL, unfinished = 0,
-                was_seen = 0,
+                was_seen = 0, since_json = NULL,
                 -- What was turned away before, and told, ends no other way now.
                 announced = CASE WHEN state = '{refused}' THEN announced ELSE 0 END
           WHERE account_id = ?1 AND state IN {shown}",
@@ -1310,6 +1323,7 @@ fn read<C: Kept>(r: &Row<'_>) -> rusqlite::Result<Operation<C>> {
     };
     let consent: Option<String> = r.get(28)?;
     let known: Option<String> = r.get(30)?;
+    let since: Option<String> = r.get(38)?;
     Ok(Operation {
         id: r.get(0)?,
         account: r.get(1)?,
@@ -1346,6 +1360,7 @@ fn read<C: Kept>(r: &Row<'_>) -> rusqlite::Result<Operation<C>> {
         was_seen: r.get(34)?,
         occurrences: occurrences.unwrap_or_default(),
         origin: origin_of(r, 36, 37)?,
+        since: since.and_then(|since| serde_json::from_str(&since).ok()),
     })
 }
 

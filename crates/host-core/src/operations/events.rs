@@ -30,20 +30,22 @@ use rusqlite::Connection;
 
 use super::items::laid;
 use super::journal::{self, Operation};
-use super::runner::{deleted, Adapters, Ready, Sending};
+use super::runner::{deleted, Adapters, Ready, Run, Sending};
 use super::{
-    are_shown, landed, new_items, replaced, taken_back, Operations, PendingEdit, PendingWhat,
-    WaitingChanges, Waits,
+    are_shown, landed, moved_series, new_items, replaced, taken_back, Operations, PendingEdit,
+    PendingWhat, WaitingChanges, Waits,
 };
 use crate::cache::{
     calendar_row, drop_event, drop_occurrences, event_key, event_row, events_at,
     has_occurrences_apart, names_the_same, native_id, occurrences_apart, put_event, series_of,
     CacheStore, SyncScope,
 };
-use crate::db::DbResult;
+use crate::calendar_facts::forget_colour;
+use crate::db::{DbError, DbResult};
 use crate::event_links::EventLinks;
 use crate::event_versions;
 use crate::event_write;
+use crate::registry::LOCAL_ID;
 use crate::reminders::occurrence_at;
 use crate::rsvp;
 
@@ -101,7 +103,10 @@ fn is_to_lose_one(c: &Connection, place: (&str, &str), key: &str) -> DbResult<bo
 impl WaitingChanges<Event> {
     /// Whether the event `id` is not shown any more, though its provider still has it.
     pub(crate) fn is_left_out(&self, id: &str) -> bool {
-        self.gives_way(id) || self.is_cut_off(id) || self.is_half_made(id)
+        // What a series gives way to has its occurrences too.
+        let key = event_key(id);
+        let of_one = series_of(&key).is_some_and(|series| self.gives_way(series));
+        of_one || self.gives_way(id) || self.is_cut_off(id) || self.is_half_made(id)
     }
 
     /// Whether the event `id` is an occurrence whose series ends before it, once a change
@@ -183,6 +188,24 @@ impl Waits for Event {
         let mut with_it = Self::created_with(&ops, &series).into_iter();
         let own = with_it.find(|row| names_the_same(&row.id, id, series.all_day));
         Ok(own.or_else(|| occurrence_at(&series, slot)))
+    }
+
+    /// An occurrence that is to become an event of its own is not told apart from the one it
+    /// was then: what is saved of its series meanwhile is meant for that.
+    fn original_now(
+        c: &Connection,
+        (account, list): (&str, &str),
+        id: &str,
+    ) -> DbResult<Option<Self>> {
+        if series_of(id).is_some() {
+            return Ok(None);
+        }
+        match account {
+            LOCAL_ID => {
+                adapter_local::event_by_id(c, id).map_err(|err| DbError::Invariant(err.to_string()))
+            }
+            _ => event_row(c, account, list, id, Ok),
+        }
     }
 
     /// Those at its time: at another it is another event.
@@ -293,6 +316,10 @@ impl Waits for Event {
 
     fn goes_beside(open: &EventChange, edit: (&Self, &[EventPart])) -> bool {
         event_change::waits_with(open, edit)
+    }
+
+    async fn catches_up(operations: &Operations, op: &Operation<EventChange>, run: &Run) -> bool {
+        moved_series::catches_up(operations, op, run).await
     }
 
     async fn reread(
@@ -487,6 +514,8 @@ impl Waits for Event {
         let Some(saved) = row else {
             links.forget(list, id);
             if kind == OperationKind::DeleteEvent {
+                // One that was moved still had it, as it might have been shown again.
+                forget_colour(&operations.db.shared(), id);
                 operations.meeting_follows(list, id);
             }
             return;

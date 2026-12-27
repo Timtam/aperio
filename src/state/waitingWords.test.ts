@@ -48,6 +48,11 @@ describe('what an action says of a save that waits', () => {
     expect(await said(lane({ paused: true, hold: 'sign_in' }))).toBe(
       `${kept}sobald du Google fortsetzt.`,
     );
+    // It is another account's calendar that a moved series is read in first.
+    const unread = [change({ since: 'unread', hold: 'sign_in' })];
+    expect(await said({ changes: unread })).toBe(
+      `${kept}sobald sich die Serie im alten Kalender lesen lässt.`,
+    );
   });
 
   it('says it without a name where the account is not known', async () => {

@@ -203,6 +203,11 @@ export interface SeriesRowsRequest {
 export interface WholeSeries<E> {
   series: E;
   rows: E[];
+  /**
+   * It is what Aperio last read of the series: its provider cannot be asked now,
+   * and the move it is read for can wait.
+   */
+  as_kept?: boolean;
 }
 
 /**

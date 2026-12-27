@@ -553,9 +553,12 @@ Kalender.
 
 Sagt Aperio, dass die Serie nicht geladen werden konnte, wurde nichts
 geändert. Vor dem Verschieben liest es die Serie immer aus ihrem Kalender,
-denn die alte wird danach gelöscht. Beim Kopieren und Duplizieren tut es das,
-wo es die Serie nicht ganz kennt, etwa aus Google oder einem abonnierten
-Kalender. Versuche es noch einmal, sobald eine Verbindung besteht.
+denn die alte wird danach gelöscht. Geht das gerade nicht, wartet das
+Verschieben in den Kalender eines Anbieters (siehe
+[Änderungen, die noch nicht angekommen sind](/de/guides/tutorial/03-events/#änderungen-die-noch-nicht-angekommen-sind)),
+nicht aber das in einen Kalender auf diesem Gerät. Beim Kopieren und Duplizieren
+liest Aperio die Serie, wo es sie nicht ganz kennt, etwa aus Google oder einem
+abonnierten Kalender. Versuche es noch einmal, sobald eine Verbindung besteht.
 
 ## Aperio hat eine neue Serie wieder entfernt
 

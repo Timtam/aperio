@@ -865,6 +865,8 @@ async fn an_original_goes_with_the_one_below_it_that_is_on_its_way() {
             account: ACC,
             list: "L1",
             item: &pack,
+            apart: &[],
+            unread: false,
         }),
         ..Along::default()
     };
@@ -873,7 +875,7 @@ async fn an_original_goes_with_the_one_below_it_that_is_on_its_way() {
         tells: false,
     };
     let begun = operations.begin_new(ACC, "L2", copy, along, meant);
-    let ItemBegun::Goes { sent, .. } = begun else {
+    let ItemBegun::Goes { sent, .. } = begun.unwrap() else {
         panic!("it waits");
     };
     assert_eq!(f.shows("L1"), ["pack", "shoes", "trip"]);

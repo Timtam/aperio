@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import { DEFAULT_RECURRENCE_CAPABILITIES } from '@aperio/shared';
 
@@ -17,8 +17,10 @@ import { splitAsked, splitDone } from '../testing/seriesSplit';
  * save in its own calendar leaves the exceptions as they are.
  */
 
-const { invokeMock, rowsFail, rowsOnFile, wholeNow, wholeGate, onUpdate } = vi.hoisted(() => {
+const { invokeMock, rowsFail, asKept, rowsOnFile, wholeNow, wholeGate, onUpdate } = vi.hoisted(() => {
   const rowsFail = { current: false };
+  /** Whether the whole series comes as Aperio last read it. */
+  const asKept = { current: false };
   /** How the update answers: held until a gate opens, or refused. */
   const onUpdate: { gate: Promise<void> | null; fails: unknown } = { gate: null, fails: null };
   /** The series' rows besides its master; the changed 16 November unless a test says otherwise. */
@@ -44,6 +46,7 @@ const { invokeMock, rowsFail, rowsOnFile, wholeNow, wholeGate, onUpdate } = vi.h
       const whole = {
         series: { ...event, ...wholeNow.current },
         rows: rowsOnFile.current ?? [CHANGED],
+        as_kept: asKept.current,
       };
       return (wholeGate.current ?? Promise.resolve()).then(() => whole);
     }
@@ -59,7 +62,7 @@ const { invokeMock, rowsFail, rowsOnFile, wholeNow, wholeGate, onUpdate } = vi.h
     }
     return Promise.resolve([]);
   });
-  return { invokeMock, rowsFail, rowsOnFile, wholeNow, wholeGate, onUpdate };
+  return { invokeMock, rowsFail, asKept, rowsOnFile, wholeNow, wholeGate, onUpdate };
 });
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 vi.mock('@tauri-apps/api/event', () => ({
@@ -129,6 +132,7 @@ afterEach(() => {
   document.body.innerHTML = '';
   invokeMock.mockClear();
   rowsFail.current = false;
+  asKept.current = false;
   rowsOnFile.current = null;
   wholeNow.current = null;
   wholeGate.current = null;
@@ -145,6 +149,8 @@ interface UpdateSent {
   event: CalendarEvent;
   previousCalendarId: string | null;
   changedOccurrences?: CalendarEvent[];
+  mayWait?: boolean;
+  asKept?: boolean;
 }
 function updatesSent(): UpdateSent[] {
   return invokeMock.mock.calls
@@ -232,6 +238,22 @@ describe('EventDialog → a whole series saved into another calendar (224, 259)'
     ]);
     expect(wholeReads()).toHaveLength(1);
     expect(invokeMock.mock.calls.some((call) => call[0] === 'get_series_rows')).toBe(false);
+  });
+
+  it('moves the series as Aperio last read it where its provider cannot be asked', async () => {
+    for (const kept of [true, false]) {
+      asKept.current = kept;
+      const picker = await open();
+      fireEvent.change(picker, { target: { value: 'cal-home' } });
+      await saveAnyway();
+      await waitFor(() => expect(updatesSent()).toHaveLength(1));
+      expect(wholeReads()[0][1]).toMatchObject({ live: true, movesTo: 'cal-home' });
+      const [update] = updatesSent();
+      expect(update.mayWait).toBe(true);
+      expect(update.asKept).toBe(kept ? true : undefined);
+      cleanup();
+      invokeMock.mockClear();
+    }
   });
 
   it('asks about a series that is cancelled, and nothing where nothing is lost', async () => {
@@ -324,6 +346,8 @@ describe('EventDialog → a whole series saved into another calendar (224, 259)'
     expect(question.textContent).toMatch(/Ein einzeln geänderter Termin steht in „Privat“ wieder/);
     expect(splits()).toHaveLength(0);
     expect(updatesSent()).toHaveLength(0);
+    // It does not wait, so what Aperio last read of the series is not enough.
+    expect(wholeReads()[0][1]).not.toHaveProperty('movesTo');
   });
 
   it('asks before the calendar cancels a meeting for its guests', async () => {

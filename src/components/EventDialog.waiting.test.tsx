@@ -169,18 +169,19 @@ describe('an event with a pending change in its editor', () => {
     expect(h.announced).toEqual([expect.stringMatching(/ Auf diesem Gerät gespeichert\. /)]);
   });
 
-  it('does not wait where it moves to another calendar', async () => {
+  it('waits in another calendar as well', async () => {
+    h.changes = [aChange({ kind: 'create_event', item_id: 'event-1' })];
     const onClose = await open(anEvent());
     fireEvent.change(screen.getByRole('combobox', { name: /^kalender$/i }), {
       target: { value: 'cal-2' },
     });
     const sent = await save(onClose);
     expect(sent.event.calendar_id).toBe('cal-2');
-    expect(sent).not.toHaveProperty('mayWait');
-    expect(h.announced[0]).not.toContain('Auf diesem Gerät');
+    expect(sent.mayWait).toBe(true);
+    expect(h.announced[0]).toContain('Auf diesem Gerät gespeichert.');
   });
 
-  it('waits in another calendar as well while it is not created yet', async () => {
+  it('waits there while it is not created yet, too', async () => {
     h.changes = [aChange({ kind: 'create_event', item_id: 'aperio-new-1' })];
     const event = anEvent({ id: 'aperio-new-1', was: 'aperio-new-1', pending: 'not_sent' });
     const onClose = await open(event);

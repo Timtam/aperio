@@ -2113,14 +2113,12 @@ function LeafRow({
           prepared,
         });
         invalidateData();
+        const nameOf = (id: string) => calendars.find((c) => c.id === id)?.name;
         // An original that is still there is said (277).
-        announce(
-          originalKeptSentence(
-            [moved],
-            (id) => calendars.find((c) => c.id === id)?.name,
-            t,
-          ) ?? t('sidebar.dnd.eventMoved', { title: event.title }),
-        );
+        const said =
+          originalKeptSentence([moved], nameOf, t) ??
+          t('sidebar.dnd.eventMoved', { title: event.title });
+        announce(await withWaiting(said, [moved], t));
       } catch (err) {
         // A failure may have written at the target: it shows on the next read.
         invalidateData();
