@@ -140,9 +140,12 @@ deinen Tag oder deine Woche ein und arbeitest sie ab.
 
 > **Aufgaben zwischen Abschnitten verschieben:** Über das **Abschnitt**-Feld
 > im Aufgaben-Dialog ordnest du eine Aufgabe einem anderen Abschnitt zu
-> oder löst sie mit **Kein Abschnitt** ganz heraus. Das funktioniert bei
-> lokalen Listen, bei Todoist und bei Vikunja (ab 0.24); bei „Kein
-> Abschnitt" landet eine Vikunja-Aufgabe im Standard-Bucket, da Vikunja
+> oder löst sie mit **Kein Abschnitt** ganz heraus. Dasselbe geht im
+> Verschieben/Kopieren-Dialog, wenn du die Liste lässt, wie sie ist, und dort
+> einen anderen Abschnitt wählst. Die Unteraufgaben in derselben Liste gehen
+> mit, auch wenn du die Aufgabe auf einen Abschnitts-Kopf ziehst. Das
+> funktioniert bei lokalen Listen, bei Todoist und bei Vikunja (ab 0.24); bei
+> „Kein Abschnitt" landet eine Vikunja-Aufgabe im Standard-Bucket, da Vikunja
 > jede Kanban-Aufgabe in einem Bucket führt. Hat eine Vikunja-Spalte eine
 > Höchstzahl und ist voll, nimmt Vikunja dort keine weitere Aufgabe an;
 > Aperio sagt das, und die Aufgabe bleibt, wo sie war.

@@ -23,6 +23,7 @@ import {
   familyTimeLossQuestion,
   type PreparedAnew,
   readFailureSentence,
+  sectionAtFirst,
   selectableEventCalendars,
   selectableTaskLists,
   tasksThere,
@@ -244,11 +245,13 @@ export function MoveCopyDialog({
 
   // A section id only means something inside its own list, so switching the
   // target drops the choice rather than carrying a stale one across.
+  const ownSectionId =
+    target.kind === 'task' ? sectionAtFirst(target.task, targetContainerId) : '';
   useEffect(() => {
-    setTargetSectionId('');
+    setTargetSectionId(ownSectionId);
     setSectionDraft(null);
     setSectionError(null);
-  }, [targetContainerId]);
+  }, [targetContainerId, ownSectionId]);
 
   /**
    * Make a section in the target list and select it.
@@ -338,9 +341,12 @@ export function MoveCopyDialog({
         return;
       }
 
-      if (mode === 'move' && targetContainerId === initialContainerId) {
-        // Same container, nothing to do. Treat it as a successful
-        // no-op so the user gets out of the dialog.
+      const goesNowhere =
+        targetContainerId === initialContainerId &&
+        (!sectionsEnabled || targetSectionId === ownSectionId);
+      if (mode === 'move' && goesNowhere) {
+        // Same container and section, nothing to do. Treat it as a
+        // successful no-op so the user gets out of the dialog.
         onClose();
         return;
       }
@@ -500,6 +506,7 @@ export function MoveCopyDialog({
       t,
       sectionsEnabled,
       targetSectionId,
+      ownSectionId,
       targetList,
       submitting,
       wait,

@@ -43,6 +43,15 @@ export interface TaskToCopy {
   target?: FamilyTarget;
 }
 
+/** The section the picker of "Move or copy" starts at for the list `listId`, `''` for
+ *  none: in its own list the one `task` is in. A section means nothing in another. */
+export function sectionAtFirst(
+  task: Pick<Task, 'list_id' | 'section_id'> | null,
+  listId: string,
+): string {
+  return (task?.list_id === listId ? task.section_id : null) ?? '';
+}
+
 /** The tasks that stand in the target, or wait to: the task itself first. */
 export function tasksThere({ rows }: FamilyThere): Task[] {
   return rows.map((row) => row.task);
@@ -51,7 +60,8 @@ export function tasksThere({ rows }: FamilyThere): Task[] {
 /**
  * What the move of a family says beyond "moved", or `null`: an original that
  * stayed, a copy that stands without a part, and a move that stopped at a
- * subtask; `statusLeft`: before the statuses of the family were changed.
+ * subtask; `statusLeft`: before the statuses of the family were changed. Those that
+ * only change their section take their status first.
  */
 export function familyMovedSentence(
   there: FamilyThere,
@@ -63,7 +73,8 @@ export function familyMovedSentence(
   const { stopped } = there;
   if (stopped == null) return movedSentence(rows, containerName, t);
   const [{ from, task }] = there.rows;
-  const how = { statusLeft, inPlace: from === task.id };
+  const inPlace = from === task.id;
+  const how = { statusLeft: statusLeft && !inPlace, inPlace };
   return moveStoppedSentence(rows, stopped, containerName, t, how);
 }
 

@@ -14,7 +14,9 @@ use chrono::{NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::registry::LOCAL_ID;
-use crate::task_family::{move_family, FamilyMove, FamilyRow, FamilyTarget, FamilyThere};
+use crate::task_family::{
+    move_family, section_follows, FamilyMove, FamilyRow, FamilyTarget, FamilyThere,
+};
 use crate::task_status::{assign, subtask_of, Family, StatusesWritten};
 use crate::task_write::{create_task, update_task, TaskSave, TaskWriteHost};
 
@@ -55,8 +57,9 @@ pub struct TaskToCreate {
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct TaskSaved {
-    /// The task itself, then the subtasks that went to its new list with it. Where they
-    /// stopped, none took a new status, and no subtask was created.
+    /// The task itself, then the subtasks that went to its new list or section with it.
+    /// Where they stopped, no subtask was created, and on their way to another list none took
+    /// a new status.
     pub there: FamilyThere,
     /// The task took its new status and not the rest of it. Then `there` is empty, and no
     /// subtask was created.
@@ -142,6 +145,12 @@ pub async fn save_task(host: &TaskWriteHost<'_>, edit: TaskEdit) -> cal_core::Re
     };
 
     let moves = list_id != task.list_id;
+    let is_other = !moves && edited.section_id != task.section_id;
+    let other_section = is_other.then(|| FamilyTarget {
+        list_id: edited.list_id.clone(),
+        section_id: edited.section_id.clone(),
+        without_times: false,
+    });
     let there = if moves {
         let target = FamilyTarget {
             list_id,
@@ -204,6 +213,14 @@ pub async fn save_task(host: &TaskWriteHost<'_>, edit: TaskEdit) -> cal_core::Re
         family.account = target;
     }
     saved.follow(&family, plan).await;
+    if let Some(section) = &other_section {
+        // After the statuses: a provider may keep what is done in no section, and one that
+        // stops here has the status it was to take.
+        section_follows(host, &mut saved.there, section).await;
+        if saved.there.stopped.is_some() {
+            return Ok(saved);
+        }
+    }
     saved.create(host, subtasks).await;
     Ok(saved)
 }
