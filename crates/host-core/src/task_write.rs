@@ -223,7 +223,7 @@ pub async fn create_task(
     if has_to || (may_wait && !operations.is_device_account(&account)) {
         let task = operations.new_task(&account, list_id, new.clone(), request.as_deref());
         let meant = Meant { by, tells: false };
-        match operations.begin_new(&account, list_id, task, Along::default(), meant) {
+        match operations.begin_new(&account, list_id, task, Along::default(), meant)? {
             ItemBegun::Waits((shown, _)) => {
                 host.waits(list_id);
                 return Ok(*shown);
@@ -603,11 +603,13 @@ async fn move_across(
                     account: source,
                     list: &previous,
                     item: &seen,
+                    apart: &[],
+                    unread: false,
                 }),
                 ..Along::default()
             };
             let meant = Meant { by, tells: false };
-            sent = match operations.begin_new(target, &task.list_id, copy, along, meant) {
+            sent = match operations.begin_new(target, &task.list_id, copy, along, meant)? {
                 ItemBegun::Waits((shown, _)) => {
                     host.waits(&task.list_id);
                     return Ok((*shown, None));
@@ -690,6 +692,8 @@ impl Original {
             account: &self.account,
             list: &self.list,
             item: &self.seen,
+            apart: &[],
+            unread: false,
         };
         let left = if host.operations.goes_with_one_below(&it) {
             Some(self.left(OriginalDeletion::Waits))

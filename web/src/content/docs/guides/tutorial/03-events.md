@@ -362,8 +362,9 @@ the editor opens. On the desktop the form repeats it as the read-only field
 > took place), and when you move your own meeting out of a calendar that
 > then cancels it for the guests, as iCloud does: nobody is invited anew in
 > the other calendar. In the editor the question comes when you save. Aperio
-> reads a series from its calendar before a move; without a connection it
-> says that the series could not be loaded, and changes nothing. Copying
+> reads a series from its calendar before a move. If that calendar cannot be
+> reached, a move to a provider's calendar waits; to one on this device Aperio
+> does not move the series then, and says that it could not be loaded. Copying
 > into a calendar on this device also works without a connection where Aperio
 > holds the whole series, as from iCloud or Exchange, but not from Google or
 > a subscribed calendar.
@@ -1004,6 +1005,23 @@ the new event, the old one goes with it. If the provider turns the new one down,
 you see the old one again. If somebody else changed the old event or its series
 meanwhile, Aperio asks you before it deletes it.
 
+**If you move a whole event or a whole series to another calendar**, it is there
+at once, with its group, its reminders, its color and its meeting. Aperio hides
+it in the old calendar on this device; other devices show it there until the
+move has arrived. In the list this is one entry, which names both calendars. If
+you discard it, everything is back in the old calendar. If the provider turns it
+down, you see the event in the old calendar again; its group and its meeting
+stay with the new one until you discard the entry. If somebody else changed the event in the old calendar meanwhile, that
+goes along. If you both changed the same thing, your version counts in the new
+calendar, and Aperio asks you before it deletes the event in the old one.
+
+Aperio reads a series once more before it goes out, and takes along what changed
+in single occurrences meanwhile. Where that is not possible, it asks you first
+and says how many there are: if the new calendar cannot keep changed occurrences
+in a series, or if you gave the series another time while moving it. It also
+asks if somebody changed the time or the repeat of the whole series, or if it
+has disappeared from the old calendar.
+
 **If you delete this and all following events of a series**, they disappear from
 the calendar, the search and the reminders at once, those you had changed one by
 one included. If you discard the pending change, they are back. If somebody else
@@ -1041,8 +1059,11 @@ These do not wait. Aperio says at once that they did not work:
 - an event whose invitations you send yourself;
 - a change to **This and all following** of a series;
 - another time or repeat for a series that has changed or deleted occurrences;
-- moving a whole event or a whole series to another calendar if the provider
-  already has it or it is only on this device;
+- moving an event out of one of your phone's own calendars;
+- moving a series whose provider cannot be reached, if you move it to a calendar
+  on this device or Aperio does not know it yet;
+- moving a series on to a calendar on this device while its last move is still
+  pending;
 - moving one occurrence of a series that is only on this device to a calendar at
   a provider;
 - copying a series that Aperio does not have completely, usually one from Google,

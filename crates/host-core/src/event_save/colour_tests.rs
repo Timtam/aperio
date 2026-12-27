@@ -183,6 +183,7 @@ async fn a_save_keeps_the_colour_it_names() {
                 before: Some(worn("ev-1", label(opened).as_ref())),
                 changed_occurrences: Vec::new(),
                 may_wait: true,
+                as_kept: false,
             };
             let row = painted.saves(save).await.unwrap();
             assert_eq!(row.pending.is_some(), waits);
@@ -205,6 +206,7 @@ async fn an_occurrence_that_is_changed_keeps_the_colour_it_was_shown_in() {
         before: Some(worn("ev-1", Some(&painted.red))),
         changed_occurrences: Vec::new(),
         may_wait: true,
+        as_kept: false,
     };
     painted.saves(save).await.unwrap();
     assert_eq!(painted.kept(), kept(&[("ev-1", "red"), (MOVED, "red")]));
@@ -240,6 +242,7 @@ async fn a_new_id_takes_the_colour_and_the_meeting_along() {
             before: Some(event("ev-1", "cal-a")),
             changed_occurrences: Vec::new(),
             may_wait: true,
+            as_kept: false,
         };
         painted.saves(save).await.unwrap();
         store.operations.pause(ACC, false).unwrap();
@@ -288,6 +291,7 @@ async fn a_series_moves_with_the_colours_of_its_occurrences() {
                     false => painted.apart(),
                 },
                 may_wait: false,
+                as_kept: false,
             };
             let moved = painted.saves(save).await.unwrap().id;
             let own = format!("{moved}::rid::2026-08-10T08:00:00Z");

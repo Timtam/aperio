@@ -279,7 +279,7 @@ pub async fn create_contact(
         photo: contact.photo.as_ref(),
         ..Along::default()
     };
-    let begun = operations.begin_new(&book.account, list_id, new, along, Meant::default());
+    let begun = operations.begin_new(&book.account, list_id, new, along, Meant::default())?;
     let sent = match begun {
         ItemBegun::Waits((shown, _)) => {
             host.notice.contacts_changed();

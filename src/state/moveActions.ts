@@ -259,7 +259,7 @@ export async function moveEventToCalendar(
   targetCalendarId: string,
   steps: AnewOptions<CalendarEvent> = {},
 ): Promise<CalendarEvent> {
-  const { row, changed } =
+  const { row, changed, asKept } =
     steps.prepared ?? (await prepareWrite(event, { ...steps, mode: 'move' }));
   const zones = zonesWrittenInto(row, steps.target);
   // The other calendar creates the series anew: in steps where it writes its
@@ -271,7 +271,7 @@ export async function moveEventToCalendar(
       apiUpdateEvent(
         { ...row, ...zones, calendar_id: targetCalendarId },
         row.calendar_id,
-        { changed },
+        { changed, mayWait: true, asKept },
       ),
   );
 }

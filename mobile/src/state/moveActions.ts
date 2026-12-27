@@ -103,7 +103,11 @@ export async function moveOrCopyEvent(
   // deleted and changed occurrences so (decisions 227, 265) and the account
   // does not move it itself. Mirrors the desktop.
   const wait = steps.wait ?? writeWithoutWaiting;
-  const { row: source, changed } =
+  const {
+    row: source,
+    changed,
+    asKept,
+  } =
     steps.prepared ?? (await prepareWrite(event, { ...steps, mode, scope }));
 
   if (mode === 'move' && !asOccurrence) {
@@ -112,7 +116,7 @@ export async function moveOrCopyEvent(
       updateEvent(
         { ...source, ...zones, calendar_id: targetCalendarId },
         source.calendar_id,
-        { changed },
+        { changed, mayWait: true, asKept },
       ),
     );
   }

@@ -14,9 +14,10 @@ use chrono::{DateTime, Duration, Local, NaiveTime, Offset, TimeZone, Utc};
 use ical_mapping::zone_definitions::device_zone;
 use rusqlite::{params, Connection, OptionalExtension};
 
-use super::journal;
+use super::{journal, replaced};
 use crate::cache::{event_row, respell_events, series_of};
 use crate::db::DbResult;
+use crate::reminders::device_clock;
 
 /// The zone whose midnights this device reads days at. `None` where the system names none,
 /// or this process still runs on the clock of another one.
@@ -71,12 +72,33 @@ pub(super) fn settle<D: TimeZone>(
         journal::put(c, &op)?;
         calendars.insert((op.account, op.list));
     }
+    // What a copy takes the place of is compared with what its provider says then.
+    replaced::respell(c, |kept| {
+        let series = match series_of(&kept.item) {
+            Some(series) => event_row(c, &kept.account, &kept.calendar, series, Ok)?,
+            None => None,
+        };
+        kept.item = days.named(&kept.item, series.as_ref().map(|series| series.all_day));
+        if let Some(seen) = &mut kept.seen {
+            *seen = days.base(seen, series.as_ref());
+            for row in &mut kept.apart {
+                *row = days.settled(row, Some(seen.all_day));
+            }
+        }
+        Ok(())
+    })?;
     c.execute(
         "INSERT INTO day_zone (one, zone) VALUES (1, ?1)
          ON CONFLICT (one) DO UPDATE SET zone = excluded.zone",
         params![zone],
     )?;
     Ok(calendars)
+}
+
+/// The midnight of this device that the day `at` names begins with.
+pub(super) fn day_of_this_device(at: DateTime<Utc>) -> DateTime<Utc> {
+    let here = &device_clock();
+    Days { there: None, here }.day_here(at)
 }
 
 /// The whole days of another device, as this one spells them.

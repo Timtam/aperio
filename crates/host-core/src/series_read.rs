@@ -6,8 +6,10 @@
 //! file carries them, and a move, a copy or a duplicate, which writes the
 //! series anew and says beforehand what that loses. It asks the provider
 //! wherever the cache cannot vouch for the whole series, and fails rather than
-//! guess.
+//! guess. Only a move that can wait may start from what is kept here
+//! ([`kept_series`]): it reads the series again before anything of it goes out.
 
+use cal_core::operation::{can_wait, OperationKind};
 use cal_core::{Event, OVERRIDE_ID_MARKER};
 use serde::Serialize;
 
@@ -35,6 +37,9 @@ pub struct WholeSeries {
     pub series: Event,
     /// Its changed and cancelled occurrences.
     pub rows: Vec<Event>,
+    /// Whether this is what Aperio last read of it, as its provider could not be asked now.
+    /// Only a move that waits may be made of it.
+    pub as_kept: bool,
 }
 
 impl WholeSeries {
@@ -72,7 +77,7 @@ pub(crate) fn of_series_named(mut rows: Vec<Event>, id: &str) -> Vec<Event> {
 /// comes as it stands there, without one.
 ///
 /// A read that fails, and a provider that cannot read a series, is an error,
-/// never the cache's rows.
+/// never the cache's rows: [`kept_series`] gives those to the one who asks for them.
 pub(crate) async fn stored_series(
     registry: &AdapterRegistry,
     cache: &CacheStore,
@@ -121,6 +126,26 @@ pub(crate) async fn stored_series(
     Ok((head, occurrences))
 }
 
+/// The series `event` as Aperio last read it, with the changed and cancelled occurrences it
+/// keeps of it. `None` where it keeps no such series.
+fn kept_series(
+    registry: &AdapterRegistry,
+    cache: &CacheStore,
+    event: &Event,
+) -> cal_core::Result<Option<(Event, Vec<Event>)>> {
+    let Some(account) = registry.account_for_calendar(&event.calendar_id) else {
+        return Ok(None);
+    };
+    let kept = cache
+        .read_event(&account, &event.calendar_id, &event.id)
+        .map_err(|err| cal_core::Error::internal(err.to_string()))?;
+    let Some(series) = kept.filter(|row| row.recurrence.is_some()) else {
+        return Ok(None);
+    };
+    let rows = kept_series_rows(registry, cache, &series.calendar_id, &series.id)?.rows;
+    Ok(Some((series, rows)))
+}
+
 /// The series `event`, to be written anew: moved to another calendar, copied,
 /// duplicated. `live` asks the provider even where the cache vouches for every
 /// row: for a move, whose original is deleted afterwards.
@@ -141,6 +166,9 @@ pub(crate) async fn stored_series(
 /// gaps in the new series, which stands as if it took place. A deleted one
 /// stays among the exceptions.
 ///
+/// Where its provider cannot be asked now and `kept_will_do`, it comes as Aperio last read
+/// it, which says so ([`WholeSeries::as_kept`]).
+///
 /// An occurrence names no series and is refused: it would answer "none
 /// changed".
 pub(crate) async fn whole_series(
@@ -148,6 +176,7 @@ pub(crate) async fn whole_series(
     cache: &CacheStore,
     event: Event,
     live: bool,
+    kept_will_do: bool,
 ) -> cal_core::Result<WholeSeries> {
     if event.id.contains(OVERRIDE_ID_MARKER) {
         return Err(cal_core::Error::invalid_input(format!(
@@ -162,7 +191,15 @@ pub(crate) async fn whole_series(
     } else {
         Trust::CompleteCache
     };
-    let (series, rows) = stored_series(registry, cache, event, trust).await?;
+    let kept = match kept_will_do {
+        true => kept_series(registry, cache, &event)?,
+        false => None,
+    };
+    let read = stored_series(registry, cache, event, trust).await;
+    let ((series, rows), as_kept) = match (read, kept) {
+        (Err(err), Some(kept)) if can_wait(OperationKind::EditEvent, &err) => (kept, true),
+        (read, _) => (read?, false),
+    };
     let rows = rows.into_iter().map(|row| Event {
         cancelled: row.cancelled && !series.cancelled,
         ..row
@@ -174,6 +211,7 @@ pub(crate) async fn whole_series(
             sound,
             ..series
         },
+        as_kept,
     };
     Ok(whole.under(&asked))
 }

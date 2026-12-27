@@ -31,6 +31,8 @@ struct Provider {
     contacts: Vec<Contact>,
     sections: Vec<Section>,
     offline: bool,
+    /// It lets nobody read anything.
+    refuses: bool,
     /// It hands out no series as one, as Microsoft 365.
     no_series: bool,
     asked: Mutex<Vec<String>>,
@@ -48,6 +50,9 @@ impl Provider {
     fn reached(&self) -> cal_core::Result<()> {
         if self.offline {
             return Err(cal_core::Error::Network("offline".into()));
+        }
+        if self.refuses {
+            return Err(cal_core::Error::Forbidden("not yours".into()));
         }
         Ok(())
     }
@@ -601,7 +606,12 @@ async fn a_series_to_write_anew_wears_the_colour_it_has_now() {
         let mut held = weekly(read);
         held.color_label = read.map(|_| home.clone());
 
-        let whole = f.reads().whole_series(held, true).await.unwrap().series;
+        let whole = f
+            .reads()
+            .whole_series(held, true, None)
+            .await
+            .unwrap()
+            .series;
 
         let expected = label.map(|name| if name == "Home" { &home } else { &travel });
         assert_eq!(whole.color_label.as_ref(), expected, "{read:?} {stored:?}");
@@ -625,7 +635,7 @@ async fn the_occurrences_to_write_anew_wear_their_own_colour() {
         .set_event_color_label(own, green.as_str())
         .unwrap();
 
-    let read = f.reads().whole_series(weekly("ev", &[]), true).await;
+    let read = f.reads().whole_series(weekly("ev", &[]), true, None).await;
 
     let read = read.unwrap();
     assert_eq!(read.series.color_label, None);
@@ -654,12 +664,16 @@ async fn an_event_whose_repeat_waits_is_read_as_a_series() {
         .replace_calendar_events(ACC, CAL, day(30), &cached)
         .unwrap();
     let weekly = weekly("ev", &[]);
-    let failed = f.reads().whole_series(weekly.clone(), true).await;
+    let failed = f.reads().whole_series(weekly.clone(), true, None).await;
     assert!(matches!(failed, Err(cal_core::Error::NotFound(_))));
 
     let change = cal_core::change::Change::edit(event("ev", 8, 9), weekly.clone()).unwrap();
     crate::operations::tests::keep(&f.db, ACC, CAL, change);
-    let read = f.reads().whole_series(weekly.clone(), true).await.unwrap();
+    let read = f
+        .reads()
+        .whole_series(weekly.clone(), true, None)
+        .await
+        .unwrap();
     let recurrence = weekly.recurrence;
     assert_eq!(
         read.series,
@@ -668,6 +682,118 @@ async fn an_event_whose_repeat_waits_is_read_as_a_series() {
             ..stored
         }
     );
+}
+
+/// A series read to be moved to another calendar: of its own account, of another one, of
+/// this device.
+struct ToMove {
+    f: Fixture,
+}
+
+impl ToMove {
+    fn new(offline: bool, kept: &[Event]) -> Self {
+        Self::of(
+            Provider {
+                offline,
+                ..Provider::default()
+            },
+            kept,
+        )
+    }
+
+    fn of(provider: Provider, kept: &[Event]) -> Self {
+        let provider = Provider {
+            events: vec![weekly("ev", &[])],
+            ..provider
+        };
+        let f = Fixture::new("caldav", provider);
+        f.db.with_conn(|c| {
+            c.execute(
+                "INSERT INTO accounts (id, adapter_kind, display_name, config_json, created_at, updated_at)
+                 VALUES ('acc-device', ?1, 'Phone', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+                ["device_calendar"],
+            )
+        })
+        .unwrap();
+        for (calendar, account) in [
+            (CAL, ACC),
+            ("cal-same", ACC),
+            ("cal-far", "acc-far"),
+            ("cal-device", "acc-device"),
+        ] {
+            f.registry.note_calendar_route(calendar, account);
+        }
+        f.cache
+            .replace_calendar_events(ACC, CAL, day(30), kept)
+            .unwrap();
+        Self { f }
+    }
+
+    async fn read(&self, moves_to: Option<&str>) -> cal_core::Result<WholeSeries> {
+        self.reads_of(weekly("ev", &[]), moves_to).await
+    }
+
+    async fn reads_of(
+        &self,
+        event: Event,
+        moves_to: Option<&str>,
+    ) -> cal_core::Result<WholeSeries> {
+        self.f.reads().whole_series(event, true, moves_to).await
+    }
+}
+
+/// A series can move while its provider cannot be asked: it comes as Aperio last read it,
+/// with the occurrences changed by then, and says so. Not for a copy, nor where the move
+/// itself cannot wait.
+#[tokio::test]
+async fn a_series_to_move_comes_as_it_was_last_read() {
+    let slot = weekly("ev", &[]).start + chrono::Duration::weeks(1);
+    let own = cal_core::override_id("ev", slot);
+    let renamed = Event {
+        title: "Elsewhere".into(),
+        ..event(&own, 10, 11)
+    };
+    let kept = [weekly("ev", &[]), renamed];
+    let offline = ToMove::new(true, &kept);
+    for to in ["cal-same", "cal-far"] {
+        let whole = offline.read(Some(to)).await.unwrap();
+        assert!(whole.as_kept, "{to}");
+        assert_eq!(whole.series.id, "ev");
+        assert_eq!(ids(&whole.rows, |row| &row.id), [own.as_str()]);
+        assert_eq!(whole.rows[0].title, "Elsewhere");
+    }
+    for to in [None, Some("cal-device"), Some("cal-local")] {
+        let failed = offline.read(to).await;
+        assert!(matches!(failed, Err(cal_core::Error::Network(_))), "{to:?}");
+    }
+    let by_file = Event {
+        invites_by_file: true,
+        ..weekly("ev", &[])
+    };
+    let failed = offline.reads_of(by_file, Some("cal-far")).await;
+    assert!(matches!(failed, Err(cal_core::Error::Network(_))));
+
+    // What its provider answers now counts, also where that is a refusal.
+    let there = ToMove::new(false, &kept);
+    let whole = there.read(Some("cal-far")).await.unwrap();
+    assert!(!whole.as_kept);
+    assert!(whole.rows.is_empty());
+    let refuses = Provider {
+        refuses: true,
+        ..Provider::default()
+    };
+    let refused = ToMove::of(refuses, &kept).read(Some("cal-far")).await;
+    assert!(matches!(refused, Err(cal_core::Error::Forbidden(_))));
+}
+
+/// Nothing to go by is no series without changes: Aperio never read it, or as a plain event.
+#[tokio::test]
+async fn a_series_never_read_does_not_move_unread() {
+    for kept in [Vec::new(), vec![event("ev", 8, 9)]] {
+        let offline = ToMove::new(true, &kept);
+        let failed = offline.read(Some("cal-far")).await;
+        assert!(matches!(failed, Err(cal_core::Error::Network(_))));
+    }
 }
 
 fn weekly(id: &str, exceptions: &[&str]) -> Event {
@@ -709,7 +835,7 @@ async fn a_series_moved_past_a_deleted_occurrence_is_not_written_anew() {
         f.registry.note_calendar_route(CAL, ACC);
         let change = cal_core::change::Change::edit(base.clone(), edit.clone()).unwrap();
         crate::operations::tests::keep(&f.db, ACC, CAL, change);
-        let read = f.reads().whole_series(edit.clone(), true).await;
+        let read = f.reads().whole_series(edit.clone(), true, None).await;
         if !goes {
             assert!(matches!(read, Err(cal_core::Error::Conflict(_))));
             continue;

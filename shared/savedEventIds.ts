@@ -50,6 +50,8 @@ export interface EventSaveOptions<E> {
    *  now, it is kept on this device and the event comes back with `pending`.
    *  Without it such a save fails. */
   mayWait?: boolean;
+  /** The series it moves came as Aperio last read it (`WholeSeries.as_kept`). */
+  asKept?: boolean;
 }
 
 /**

@@ -161,10 +161,12 @@ const EXTERNAL_FUTURE_DAYS: i64 = 90;
 /// sound; `all_day` routes the reminder to the day-carryover anchor instead of
 /// a minutes-before-midnight offset; `tzid` is the zone a series expands
 /// in, the one the calendar views expand it in. `location` and `description`
-/// are only read for the Live Activity plan ([`OccurrenceSink`]).
+/// are only read for the Live Activity plan ([`OccurrenceSink`]). One that waits to be created
+/// in another account instead is reminded of there (migration 0072).
 const EVENT_QUERY: &str = "SELECT id, title, start_utc, end_utc, reminders, \
     rrule, rrule_exceptions, calendar_id, all_day, tzid, location, \
-    description FROM events";
+    description FROM events \
+    WHERE id NOT IN (SELECT item_id FROM moved_away WHERE account_id = 'local')";
 
 /// `SELECT id, title, scheduled_date, scheduled_time, deadline_date,
 /// deadline_time, reminders, recurrence, list_id, status FROM tasks` —

@@ -312,7 +312,7 @@ async fn a_change_made_while_it_goes_out_comes_after_it() {
         let begun =
             s.operations
                 .begin_new(ACC, LIST, task.clone(), Along::default(), Meant::default());
-        let ItemBegun::Goes { sent, .. } = begun else {
+        let ItemBegun::Goes { sent, .. } = begun.unwrap() else {
             panic!("nothing holds it");
         };
         assert_eq!(s.titles(), [""; 0], "not saved yet");
@@ -546,7 +546,7 @@ async fn a_subtask_saved_as_its_parent_arrives_is_not_left_behind() {
         let begun = s
             .operations
             .begin_new(ACC, LIST, child, Along::default(), Meant::default());
-        assert!(matches!(begun, ItemBegun::Waits(_)));
+        assert!(matches!(begun, Ok(ItemBegun::Waits(_))));
         for row in [s.titled("Shoes"), s.shown("t2")] {
             let moved = Task {
                 parent_id: Some(parent.id.clone()),

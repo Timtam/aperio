@@ -413,7 +413,7 @@ async fn a_new_series_is_moved_whole() {
     let coord = Arc::new(RefreshCoordinator::new());
     let reads = f.read_host(&coord);
     let shown = f.creates_later(new_series("Yoga")).await;
-    let whole = reads.whole_series(shown.clone(), true).await.unwrap();
+    let whole = reads.whole_series(shown.clone(), true, None).await.unwrap();
     assert_eq!((whole.series.pending, whole.rows.len()), (None, 0));
     assert_eq!(whole.series.recurrence, shown.recurrence);
     assert_eq!(f.diary.asked(), NOTHING);
@@ -431,7 +431,7 @@ async fn a_new_series_is_moved_whole() {
     // It goes by the name of the creation it became.
     let stands = reads.event(&moved.id, Some(CAL)).unwrap().unwrap();
     assert_eq!((&*stands.id, &*stands.calendar_id), ("Yoga-there", "cal-b"));
-    let whole = reads.whole_series(moved, true).await.unwrap();
+    let whole = reads.whole_series(moved, true, None).await.unwrap();
     assert_eq!(whole.series.calendar_id, "cal-b");
 
     let f = Fixture::new();
@@ -445,7 +445,7 @@ async fn a_new_series_is_moved_whole() {
     };
     f.saves_over(opened, title("Pilates")).await.unwrap();
     f.diary.asked();
-    let whole = reads.whole_series(shown.clone(), true).await.unwrap();
+    let whole = reads.whole_series(shown.clone(), true, None).await.unwrap();
     assert_eq!(f.diary.asked(), ["read Yoga-there"]);
     assert_eq!(whole.series.id, shown.id);
     let occurrences: Vec<_> = whole
@@ -614,7 +614,7 @@ async fn a_new_series_waits_with_its_changed_occurrences() {
         assert_eq!((row.pending, &*row.calendar_id), (shown.pending, CAL));
         let one = reads.event(&changed, Some(CAL)).unwrap().unwrap();
         assert_eq!((&*one.title, one.start), ("Pilates", at("20T12:00")));
-        let whole = reads.whole_series(shown.clone(), true).await.unwrap();
+        let whole = reads.whole_series(shown.clone(), true, None).await.unwrap();
         assert_eq!(whole.rows.len(), 1);
         assert_eq!((&whole.rows[0].id, whole.rows[0].pending), (&changed, None));
         let asked = f.later().await;
@@ -627,7 +627,7 @@ async fn a_new_series_waits_with_its_changed_occurrences() {
         let there = override_id("Yoga-there", slot);
         assert_eq!(f.diary.row(&there).unwrap().title, "Pilates");
         assert_eq!(f.new_ones(), ["Yoga-there", &*there]);
-        let whole = reads.whole_series(shown, true).await.unwrap();
+        let whole = reads.whole_series(shown, true, None).await.unwrap();
         let ids: Vec<_> = whole.rows.iter().map(|row| &row.id).collect();
         assert_eq!(ids, [&changed]);
     }
@@ -675,7 +675,7 @@ async fn a_new_series_is_moved_with_its_changed_occurrences() {
         .set_event_color_label(&changed, red.as_str())
         .unwrap();
     let host = f.read_host(&coord);
-    let whole = host.whole_series(shown.clone(), true).await.unwrap();
+    let whole = host.whole_series(shown.clone(), true, None).await.unwrap();
     assert_eq!(whole.rows[0].color_label.as_ref(), Some(&red));
     let save = EventSave {
         event: Event {
@@ -686,6 +686,7 @@ async fn a_new_series_is_moved_with_its_changed_occurrences() {
         before: Some(shown),
         changed_occurrences: whole.rows,
         may_wait: true,
+        as_kept: false,
     };
     f.offline();
     let moved = update_event(&f.host(), save).await.unwrap();
@@ -724,6 +725,7 @@ async fn a_new_series_moves_nowhere_without_its_changed_occurrences() {
             before: Some(shown.clone()),
             changed_occurrences: Vec::new(),
             may_wait: true,
+            as_kept: false,
         };
         let saved = update_event(&f.host(), save).await;
         if !moves {

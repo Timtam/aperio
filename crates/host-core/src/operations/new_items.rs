@@ -26,6 +26,7 @@ use rusqlite::Connection;
 
 use super::items::{First, Meant};
 use super::journal::{self, Operation};
+use super::links;
 use super::replaced::{self, Replaces};
 use super::runner::{Ready, Sending};
 use super::{
@@ -35,7 +36,6 @@ use super::{
 use crate::account_gate::now_ms;
 use crate::cache::{native_id, task_row};
 use crate::db::{DbError, DbResult};
-use crate::meetings;
 
 /// Why nothing can go out about an item that is still to be created at its provider.
 pub(crate) fn still_to_come() -> Error {
@@ -200,11 +200,12 @@ pub(super) fn others_know<T: Waits>(
 }
 
 /// `op` is not to be created any more, and nothing you saved over it counts. What hangs
-/// on it stands on its own. What it was still to take the place of has its meeting again.
+/// on it stands on its own. What it was still to take the place of has its meeting and its
+/// group again.
 pub(super) fn drop_new<T: Waits>(tx: &Connection, op: &Operation<Change<T>>) -> DbResult<()> {
     let place = (op.account.as_str(), op.list.as_str());
-    if let Some((list, item)) = replaced::original_of(tx, &op.id)? {
-        meetings::goes_back(tx, (&op.list, &op.item), (&list, &item))?;
+    if let Some((list, item)) = replaced::original_by_now::<T>(tx, &op.id)? {
+        links::go_back(tx, (&op.list, &op.item), (&list, &item))?;
     }
     for one in journal::of_item::<Change<T>>(tx, place.0, place.1, &op.item)? {
         journal::remove(tx, &one.id)?;
@@ -552,8 +553,9 @@ impl Operations {
     }
 
     /// Keep that `item` is to be created, and what goes `along`. It is sent now, unless its
-    /// account is held or what it hangs on is not there yet. Where the journal cannot be
-    /// used it goes out as ever.
+    /// account is held, what it hangs on is not there yet, or what it takes the place of has
+    /// to be read first. Where the journal cannot be used it goes out as ever, but for the
+    /// last of these: that is an error.
     pub(crate) fn begin_new<T: Waits>(
         &self,
         account: &str,
@@ -561,14 +563,15 @@ impl Operations {
         item: T,
         along: Along<'_, T>,
         meant: Meant,
-    ) -> ItemBegun<T> {
+    ) -> cal_core::Result<ItemBegun<T>> {
         let Along {
             photo,
             replaces,
             occurrences,
         } = along;
         let told = self.told_to_wait(account, T::SUBJECT, now_ms());
-        let gated = told.is_some() || item.waits_for().is_some();
+        let is_unread = replaces.as_ref().is_some_and(|it| it.unread);
+        let gated = told.is_some() || item.waits_for().is_some() || is_unread;
         let id = item.id().to_owned();
         let begun = self.db.with_immediate_tx(|tx| {
             let item = item.hangs_now(tx, (account, list), None)?;
@@ -601,14 +604,7 @@ impl Operations {
             }
             Ok(first)
         });
-        let outside = |kept| ItemBegun::Goes {
-            sent: ItemSent {
-                kept,
-                ..self.item_outside::<T>(account, list, &id)
-            },
-            edit: None,
-        };
-        match begun {
+        let kept = match begun {
             Ok(Some(First::Waits(shown))) => {
                 self.list_changed();
                 // It is not shown there any more.
@@ -616,15 +612,25 @@ impl Operations {
                     self.changed(T::SUBJECT, it.account, it.list);
                 }
                 self.wake.notify_one();
-                ItemBegun::Waits(shown)
+                return Ok(ItemBegun::Waits(shown));
             }
-            Ok(Some(First::Goes(flight))) => outside(Some(flight)),
-            Ok(None) => outside(None),
+            Ok(Some(First::Goes(flight))) => Some(flight),
+            Ok(None) => None,
             Err(err) => {
-                tracing::warn!(account, %err, "a new item could not be kept; it is sent at once");
-                outside(None)
+                tracing::warn!(account, %err, "a new item could not be kept");
+                None
             }
+        };
+        if is_unread {
+            return Err(Error::unreached(
+                "what it takes the place of cannot be read",
+            ));
         }
+        let sent = ItemSent {
+            kept,
+            ..self.item_outside::<T>(account, list, &id)
+        };
+        Ok(ItemBegun::Goes { sent, edit: None })
     }
 
     /// The new item `sent` stands at its provider as `row`. What comes back is the deletion
@@ -1101,8 +1107,8 @@ impl Operations {
 
     /// The new event `event`, saved over `before`, as it is to be in another calendar, and
     /// whether its guests are told of it. `None` where a request for it went out that may
-    /// have arrived, where it is not to come, and where something waits for one of its
-    /// occurrences.
+    /// have arrived, where it is not to come, where something waits for one of its
+    /// occurrences, and where it asks you about what it is to take the place of.
     pub(crate) fn event_here_alone(
         &self,
         (account, calendar): (&str, &str),
@@ -1111,7 +1117,8 @@ impl Operations {
     ) -> DbResult<Option<(Event, bool)>> {
         self.db.with_read_conn(|c| {
             let ops = journal::of_item::<Change<Event>>(c, account, calendar, &event.id)?;
-            let Some(op) = creation(&ops).filter(|op| op.is_here_alone()) else {
+            let is_alone = |op: &&Operation<_>| op.is_here_alone() && !op.asks_about_the_original();
+            let Some(op) = creation(&ops).filter(is_alone) else {
                 return Ok(None);
             };
             let of_one = journal::of_occurrences::<Change<Event>>(c, account, calendar, &event.id)?;

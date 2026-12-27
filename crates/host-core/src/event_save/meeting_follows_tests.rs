@@ -84,6 +84,7 @@ impl Office {
             before,
             changed_occurrences: Vec::new(),
             may_wait: true,
+            as_kept: false,
         };
         update_event(&host(&self.store), save).await.unwrap();
         self.rooms.asked()

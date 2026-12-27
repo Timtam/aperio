@@ -55,6 +55,7 @@ use crate::cache::{
 use crate::db::{DbHandle, DbResult};
 use crate::event_groups::{heal_event_group_anchors, EventGroupsRepo};
 use crate::event_log::EventLogWriter;
+use crate::event_save::a_move_can_wait;
 use crate::meetings::{heal_event_meeting_anchors, MeetingsRepo};
 use crate::operations::links::{event_by_now, follow};
 use crate::operations::still_to_come;
@@ -490,9 +491,24 @@ impl ReadHost<'_> {
     /// A series of Aperio's own naming ([`is_own_name`]) that is still to be created is all
     /// here, with the changed occurrences it is created with. One that stands by now is read
     /// as what it became, and comes back under the name it was asked by.
-    pub async fn whole_series(&self, event: Event, live: bool) -> cal_core::Result<WholeSeries> {
+    ///
+    /// `moves_to`: the calendar it is read to be moved to. Where its provider cannot be asked
+    /// now, a series whose move can wait comes as Aperio last read it
+    /// ([`WholeSeries::as_kept`]).
+    pub async fn whole_series(
+        &self,
+        event: Event,
+        live: bool,
+        moves_to: Option<&str>,
+    ) -> cal_core::Result<WholeSeries> {
+        let account = |calendar: &str| owner(self.registry.account_for_calendar(calendar));
+        let may_wait = !event.invites_by_file
+            && moves_to.is_some_and(|to| {
+                let accounts = (account(&event.calendar_id), account(to));
+                a_move_can_wait(self.db, &accounts.0, &accounts.1)
+            });
         if !is_own_name(&event.id) {
-            return self.series_that_stands(event, live).await;
+            return self.series_that_stands(event, live, may_wait).await;
         }
         let by_now = self.event(&event.id, Some(&event.calendar_id))?;
         let by_now = by_now.ok_or_else(|| {
@@ -514,18 +530,28 @@ impl ReadHost<'_> {
             let unmarked = rows.into_iter().map(|row| Event { pending, ..row });
             let mut rows: Vec<Event> = unmarked.collect();
             self.colour(&OverridesRepo::new(&self.db.shared()), &mut rows);
-            return Ok(WholeSeries { series, rows });
+            return Ok(WholeSeries {
+                series,
+                rows,
+                as_kept: false,
+            });
         }
         let stands = Event {
             id: by_now.id,
             calendar_id: by_now.calendar_id,
             ..event
         };
-        Ok(self.series_that_stands(stands, live).await?.under(&id))
+        let whole = self.series_that_stands(stands, live, may_wait).await?;
+        Ok(whole.under(&id))
     }
 
-    async fn series_that_stands(&self, event: Event, live: bool) -> cal_core::Result<WholeSeries> {
-        let mut read = whole_series(self.registry, self.cache, event, live).await?;
+    async fn series_that_stands(
+        &self,
+        event: Event,
+        live: bool,
+        kept_will_do: bool,
+    ) -> cal_core::Result<WholeSeries> {
+        let mut read = whole_series(self.registry, self.cache, event, live, kept_will_do).await?;
         let account = owner(self.registry.account_for_calendar(&read.series.calendar_id));
         if account != LOCAL_ID {
             let (series, rows) = (read.series.clone(), read.rows.clone());

@@ -592,7 +592,10 @@
       "busy": "Der Anbieter ist ausgelastet.",
       "offline": "Der Anbieter ist nicht erreichbar.",
       "sign_in": "Der Anbieter verlangt, dass du dich neu anmeldest.",
-      "none": "Aperio wartet."
+      "none": "Aperio wartet.",
+      "old_busy": "Der Anbieter des alten Kalenders ist ausgelastet.",
+      "old_offline": "Der Anbieter des alten Kalenders ist nicht erreichbar.",
+      "old_sign_in": "Der Anbieter des alten Kalenders verlangt, dass du dich neu anmeldest."
     },
     "waiting": {
       "busy": "Noch nicht gesendet, weil der Anbieter ausgelastet ist.",
@@ -603,7 +606,12 @@
       "partly": "Bisher ist nur ein Teil gespeichert. Aperio sieht nach, was noch fehlt, und schickt den Rest.",
       "takenBack": "Du hast „{{title}}“ danach wieder gespeichert. Aperio sieht nach, ob die Löschung schon angekommen ist, und schickt sie nicht noch einmal.",
       "because": "Noch nicht gesendet, denn {{reason}}.",
-      "none": "Noch nicht gesendet."
+      "none": "Noch nicht gesendet.",
+      "old_busy": "Noch nicht gesendet, weil der Anbieter des alten Kalenders ausgelastet ist.",
+      "old_offline": "Noch nicht gesendet, weil der Anbieter des alten Kalenders nicht erreichbar ist.",
+      "old_sign_in": "Noch nicht gesendet, weil der Anbieter des alten Kalenders eine neue Anmeldung verlangt.",
+      "old_because": "Noch nicht gesendet, denn Aperio konnte die Serie im alten Kalender noch nicht lesen: {{reason}}.",
+      "old_none": "Noch nicht gesendet, weil Aperio die Serie vorher noch einmal im alten Kalender lesen muss."
     },
     "until": {
       "answers": "sobald {{account}} antwortet",
@@ -612,7 +620,8 @@
       "several": "sobald die Anbieter antworten",
       "mixed": "sobald es geht. Worauf sie warten, steht in den Einstellungen unter „Ausstehende Änderungen“",
       "question": "sobald du unter „Ausstehende Änderungen“ entschieden hast",
-      "unknown": "sobald der Anbieter antwortet"
+      "unknown": "sobald der Anbieter antwortet",
+      "oldCalendar": "sobald sich die Serie im alten Kalender lesen lässt"
     },
     "saved": {
       "one": "Auf diesem Gerät gespeichert. Aperio schickt es weiter, {{until}}.",
@@ -716,6 +725,11 @@
       "detached": "„{{title}}“ wurde beim Anbieter geändert, seit daraus ein eigener Termin geworden ist. Soll es trotzdem gelöscht werden?",
       "create": "Ob „{{title}}“ beim Anbieter angekommen ist, ist unklar. Dort steht inzwischen etwas mit diesem Namen, das aber nicht genau so aussieht wie deins. Soll Aperio deins trotzdem anlegen?",
       "createUnclear": "Ob „{{title}}“ beim Anbieter angelegt wurde, ist unklar, und Aperio kann dort nicht selbst danach suchen. Sieh am besten dort nach. Soll Aperio es noch einmal anlegen?",
+      "seriesGone": "Seit du die Serie „{{title}}“ verschoben hast, ist sie aus dem alten Kalender verschwunden. Soll Aperio sie im neuen Kalender trotzdem anlegen?",
+      "seriesCancelled": "„{{title}}“ wurde im alten Kalender abgesagt, nachdem du es verschoben hast. Soll es trotzdem umziehen?",
+      "seriesTimes": "Seit du die Serie „{{title}}“ verschoben hast, wurden im alten Kalender ihre Zeiten oder ihre Wiederholung geändert. Das kann Aperio nicht mitnehmen, und auch nicht, was dort seitdem an einzelnen Terminen geändert wurde. Soll sie trotzdem so umziehen, wie du sie verschoben hast?",
+      "seriesDates_one": "Seit du die Serie „{{title}}“ verschoben hast, wurde im alten Kalender einer ihrer Termine geändert oder gelöscht. Das kann Aperio nicht mitnehmen. Soll die Serie trotzdem umziehen?",
+      "seriesDates_other": "Seit du die Serie „{{title}}“ verschoben hast, wurden im alten Kalender {{count}} ihrer Termine geändert oder gelöscht. Das kann Aperio nicht mitnehmen. Soll die Serie trotzdem umziehen?",
       "answer": "Seit du die Einladung „{{title}}“ beantwortet hast, wurde der Termin beim Anbieter geändert. Soll Aperio deine Antwort trotzdem senden?",
       "answerCancelled": "Seit du die Einladung „{{title}}“ beantwortet hast, wurde der Termin abgesagt. Soll Aperio deine Antwort trotzdem senden?",
       "accountChanged": "Die Einstellungen des Kontos wurden geändert, seit du gespeichert hast. Gehört diese Änderung noch dorthin?",
@@ -806,7 +820,8 @@
       "there": "{{label}}: beim Anbieter geändert.",
       "thereFrom": "{{label}}: vorher {{from}}, beim Anbieter {{now}}.",
       "created": "{{label}}: {{value}}.",
-      "moved": "Von der Liste „{{from}}“ in die Liste „{{to}}“."
+      "moved": "Von der Liste „{{from}}“ in die Liste „{{to}}“.",
+      "movedCalendar": "Aus dem Kalender „{{from}}“ in den Kalender „{{to}}“."
     },
     "retry": "Jetzt versuchen",
     "retrying": "Wird gesendet …",
@@ -822,6 +837,7 @@
         "edit": "Meine Änderung senden",
         "delete": "Trotzdem löschen",
         "create": "Trotzdem anlegen",
+        "move": "Trotzdem verschieben",
         "answer": "Trotzdem senden",
         "next_turn": "Trotzdem anlegen",
         "turn_record": "Trotzdem anlegen"
@@ -835,6 +851,7 @@
         "edit": "Stand des Anbieters behalten",
         "delete": "Stand des Anbieters behalten",
         "create": "Nicht anlegen",
+        "move": "Nicht verschieben",
         "answer": "Nicht senden",
         "next_turn": "Nicht anlegen",
         "turn_record": "Nicht anlegen"

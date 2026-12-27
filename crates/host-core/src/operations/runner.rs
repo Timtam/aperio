@@ -41,7 +41,7 @@ use crate::operations::journal;
 const TRIES: u8 = 3;
 
 /// How often a list is read again because this app wrote it meanwhile.
-const READS: u8 = 3;
+pub(super) const READS: u8 = 3;
 
 /// How often a run says that it still sends.
 const RENEWAL: Duration = Duration::from_secs(30);
@@ -71,7 +71,7 @@ pub enum Run {
 impl Run {
     /// Whether you asked: pauses of the provider's and Aperio's own do not count
     /// then.
-    fn is_asked_for(&self) -> bool {
+    pub(super) fn is_asked_for(&self) -> bool {
         !matches!(self, Self::Due)
     }
 
@@ -128,7 +128,7 @@ impl Adapters {
     }
 
     /// Whether they are the very ones `other` has.
-    fn are(&self, other: &Self) -> bool {
+    pub(super) fn are(&self, other: &Self) -> bool {
         fn same<A: ?Sized>(one: Option<&Arc<A>>, other: Option<&Arc<A>>) -> bool {
             match (one, other) {
                 (Some(one), Some(other)) => Arc::ptr_eq(one, other),
@@ -563,6 +563,12 @@ impl Operations {
             went.answered.insert(T::SUBJECT);
             let read = Read { touched, unsettled };
             went.read.insert(container.clone(), read);
+        }
+        let is_copy = op.kind.is_new() && op.stands_as.is_none();
+        if is_copy && !T::catches_up(self, &op, run).await {
+            went.tries.insert(op.id.clone(), TRIES);
+            self.changed(T::SUBJECT, account, list);
+            return true;
         }
         let _flight = self.flight(&op.id);
         match self.begin_step(&op, run) {

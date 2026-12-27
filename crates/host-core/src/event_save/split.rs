@@ -120,6 +120,7 @@ pub async fn split_series(
         before: Some(opened),
         changed_occurrences: Vec::new(),
         may_wait: false,
+        as_kept: false,
     };
     let err = match update_event(host, cut).await {
         Ok(head) => {

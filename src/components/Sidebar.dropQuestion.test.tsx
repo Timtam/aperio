@@ -227,6 +227,29 @@ async function dropOnPrivat() {
   return screen.findByRole('dialog', { name: 'Einladung verschieben?' });
 }
 
+describe('Sidebar → dropping an event on another calendar', () => {
+  const OWN = { ...INVITATION, attendees: [], organized_elsewhere: false } as CalendarEvent;
+  const dropped = (pending?: string) =>
+    dropOn(OWN, 'Privat', (command) =>
+      command === 'update_event'
+        ? Promise.resolve({ ...OWN, id: 'ev-new', calendar_id: 'cal-home', pending })
+        : Promise.reject(new Error('not asked here')),
+    );
+
+  it('says that it is moved', async () => {
+    await dropped();
+    await waitFor(() => expect(announced.length).toBeGreaterThan(0));
+    expect(announced[0]).not.toContain('Aperio schickt es weiter');
+  });
+
+  it('says it where the move waits for its provider', async () => {
+    await dropped('not_sent');
+    await waitFor(() => expect(announced.length).toBeGreaterThan(0));
+    expect(announced[0]).toContain('verschoben. ');
+    expect(announced[0]).toContain('Aperio schickt es weiter');
+  });
+});
+
 describe('Sidebar → dropping an event on a calendar that cannot store its zone', () => {
   it('says the zone and the way out, asks nothing and moves nothing (K2)', async () => {
     // Someone else's meeting, so a move would ask first: the zone is said

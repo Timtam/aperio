@@ -317,6 +317,50 @@ fn read_group(
     }))
 }
 
+/// The event at `old` (calendar and id) goes by `new` now: its place in its group, which is
+/// returned, and what it was said not to belong to. Nothing is told, and the group
+/// counts as unchanged.
+pub(crate) fn goes_to(
+    conn: &rusqlite::Connection,
+    old: (&str, &str),
+    new: (&str, &str),
+) -> Result<(Option<String>, Vec<SuggestionDecline>), EventGroupsError> {
+    let carried = carry_declines(conn, old, new)?;
+    let member: Option<(String, String, String)> = conn
+        .query_row(
+            "SELECT group_id, title, starts_at FROM event_group_members
+              WHERE calendar_id = ? AND event_id = ?",
+            params![old.0, old.1],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?;
+    // Its OWN signature: that is how the member is found again.
+    let Some((group_id, title, starts_at)) = member else {
+        return Ok((None, carried));
+    };
+    // The target may already be in a group (the user moved an event onto
+    // one it was grouped with). Its own membership wins; ours goes.
+    conn.execute(
+        "DELETE FROM event_group_members WHERE calendar_id = ? AND event_id = ?",
+        params![old.0, old.1],
+    )?;
+    conn.execute(
+        "INSERT INTO event_group_members
+             (group_id, calendar_id, event_id, title, starts_at, added_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(calendar_id, event_id) DO NOTHING",
+        params![
+            group_id,
+            new.0,
+            new.1,
+            title,
+            starts_at,
+            Utc::now().to_rfc3339()
+        ],
+    )?;
+    Ok((Some(group_id), carried))
+}
+
 /// Point every refusal naming `old` at `new`.
 ///
 /// Group members are repaired when a provider re-mints an id and followed when
@@ -645,19 +689,11 @@ impl<'a> EventGroupsRepo<'a> {
         // nothing there would ever rewrite the marks. Left behind they would name
         // an id that exists nowhere, and the pair would be groupable again as if
         // nothing had been said.
-        let carried = carry_declines(
+        let (group_id, carried) = goes_to(
             &tx,
             (old_calendar_id, old_event_id),
             (new_calendar_id, new_event_id),
         )?;
-        let group_id: Option<String> = tx
-            .query_row(
-                "SELECT group_id FROM event_group_members
-                  WHERE calendar_id = ? AND event_id = ?",
-                params![old_calendar_id, old_event_id],
-                |row| row.get(0),
-            )
-            .optional()?;
         let Some(group_id) = group_id else {
             tx.commit()?;
             return Ok(Relocated {
@@ -665,37 +701,6 @@ impl<'a> EventGroupsRepo<'a> {
                 carried,
             });
         };
-        let signature: (String, String) = tx.query_row(
-            "SELECT title, starts_at FROM event_group_members
-              WHERE calendar_id = ? AND event_id = ?",
-            params![old_calendar_id, old_event_id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )?;
-        // The target may already be in a group (the user moved an event onto
-        // one it was grouped with). Its own membership wins; ours goes.
-        tx.execute(
-            "DELETE FROM event_group_members WHERE calendar_id = ? AND event_id = ?",
-            params![old_calendar_id, old_event_id],
-        )?;
-        tx.execute(
-            "INSERT INTO event_group_members
-                 (group_id, calendar_id, event_id, title, starts_at, added_at)
-             VALUES (?, ?, ?, ?, ?, ?)
-             ON CONFLICT(calendar_id, event_id) DO NOTHING",
-            params![
-                group_id,
-                new_calendar_id,
-                new_event_id,
-                // ITS own signature, carried across the move. The row this
-                // replaced was picked with `LIMIT 1` from the group, so a
-                // moved member used to inherit whichever other member SQLite
-                // happened to return — and the signature is exactly what has
-                // to survive, since it is how the member is found again.
-                signature.0,
-                signature.1,
-                now
-            ],
-        )?;
         tx.execute(
             "UPDATE event_groups SET updated_at = ? WHERE id = ?",
             params![now, group_id],

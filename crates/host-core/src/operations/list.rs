@@ -18,7 +18,7 @@ use cal_core::task_diff::TaskField;
 use cal_core::{Contact, Error, ErrorClass, Event, Task, WriteError, WriteRefusal};
 use chrono::{DateTime, Utc};
 use rusqlite::Connection;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::journal::{self, AnyOperation, Kept, Lane, Operation};
 use super::new_items::{drop_new, moves_below};
@@ -72,6 +72,9 @@ pub struct PendingChange {
     pub of_a_move: bool,
     /// Of something new that takes the place of something else: where that was.
     pub origin: Option<PendingOrigin>,
+    /// Of a new series that takes the place of another: what became of that, which it
+    /// asks about.
+    pub since: Option<SeriesSince>,
     pub state: OperationState,
     pub title: String,
     /// Of one occurrence of a series: when it took place as you changed it, which
@@ -124,6 +127,23 @@ pub struct PendingOrigin {
     pub list_id: String,
     /// It was one occurrence of a series.
     pub of_series: bool,
+}
+
+/// What became, in its old calendar, of an event that waits to be moved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub enum SeriesSince {
+    /// It is not there any more.
+    Gone,
+    /// It was called off.
+    Cancelled,
+    /// It takes place at other times, or repeats otherwise.
+    Times,
+    /// So many of its dates were changed or deleted in a way that cannot go along.
+    Dates(u32),
+    /// Nobody knows: that calendar could not be read yet, which holds the change up.
+    Unread,
 }
 
 /// What a change does, by what it is made to.
@@ -215,6 +235,10 @@ impl Operations {
                         && change.goes_next()
                 };
                 for change in changes.iter_mut().filter(held) {
+                    if account.paused || account.hold.is_some() {
+                        // Its own account holds it up now, whatever became of the old one.
+                        change.since = change.since.filter(|it| *it != SeriesSince::Unread);
+                    }
                     change.hold = account.hold.or(change.hold);
                     change.next_at_ms = match account.paused {
                         true => None,
@@ -425,6 +449,11 @@ impl Operations {
             op.forget_where_it_stands();
         }
         op.made_for = made_for;
+        if op.since == Some(SeriesSince::Gone) {
+            // There is nothing to move any more: from here on it is only created.
+            journal::forget_origin(tx, &op.id)?;
+            op.origin = None;
+        }
         // From here on it is what you want.
         op.by_itself = stays_of_a_move(&op);
         op.start_over(now);
@@ -544,6 +573,7 @@ impl Operations {
         let mut change = PendingChange {
             of_a_move: op.is_of_a_move(),
             origin: op.origin,
+            since: op.since,
             id: op.id,
             account_id: op.account,
             account_name: op.account_name,

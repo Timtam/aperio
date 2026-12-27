@@ -41,6 +41,7 @@ import {
 import { sayAfterFocusMoveEverywhere } from '../a11y/said';
 import { announceAround, sayWhole } from '../a11y/speechHold';
 import { listAccounts, type Account } from '../api/accounts';
+import { listCalendars, type Calendar } from '../api/calendar';
 import {
   decidePendingChange,
   discardPendingChange,
@@ -109,6 +110,8 @@ export default function PendingChangesScreen({
   /** `null` until they are read: the groups are named by them. */
   const [accounts, setAccounts] = useState<Account[] | null>(null);
   const [accountsError, setAccountsError] = useState<unknown>(null);
+  /** Where a moved event comes from and goes. */
+  const [calendars, setCalendars] = useState<Calendar[]>([]);
   const [scale, setScale] = useState<PriorityScale>('three');
   /** What is being done: no second press goes out beside it. */
   const [acting, setActing] = useState<Acting | null>(null);
@@ -137,6 +140,11 @@ export default function PendingChangesScreen({
         console.warn('listing the accounts failed', err);
         if (!left) setAccountsError(err);
       });
+    listCalendars()
+      .then((known) => {
+        if (!left) setCalendars(known);
+      })
+      .catch((err) => console.warn('listing the calendars failed', err));
     return () => {
       left = true;
     };
@@ -154,6 +162,7 @@ export default function PendingChangesScreen({
       scale,
       names: {
         list: (id) => taskLists.find((list) => list.id === id)?.name,
+        calendar: (id) => calendars.find((calendar) => calendar.id === id)?.name,
         section: (id) =>
           Object.values(sectionsByList)
             .flat()
@@ -161,7 +170,7 @@ export default function PendingChangesScreen({
         colour: (id) => colorLabels.find((label) => label.id === id)?.name,
       },
     }),
-    [colorLabels, i18n.language, scale, sectionsByList, t, taskLists],
+    [calendars, colorLabels, i18n.language, scale, sectionsByList, t, taskLists],
   );
 
   const groups = useMemo(

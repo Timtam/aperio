@@ -62,7 +62,15 @@ vi.mock('@tauri-apps/api/event', () => ({
 const announce = vi.fn();
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => announce }));
 vi.mock('../state/calendarStoreContext', () => {
-  const store = { colorLabels: [], sectionsByList: {} };
+  const store = {
+    calendars: [
+      { id: 'cal-1', name: 'Arbeit' },
+      { id: 'cal-2', name: 'Privat' },
+    ],
+    colorLabels: [],
+    sectionsByList: {},
+    taskLists: [],
+  };
   return { useCalendarStore: () => store };
 });
 vi.mock('../state/taskCascadeContext', () => ({
@@ -362,6 +370,21 @@ describe('PendingChangesPanel', () => {
     await press('Kontakt öffnen');
     expect(openContactDialog).toHaveBeenCalledWith(host.contacts[1]);
     expect(openTaskDialog).not.toHaveBeenCalled();
+  });
+
+  it('names both calendars of an event that moves', async () => {
+    host.list = listOf(
+      aChange({
+        kind: 'create_event',
+        list_id: 'cal-1',
+        origin: { list_id: 'cal-2', of_series: false },
+      }),
+    );
+    render(<PendingChangesPanel />);
+    await listbox();
+    expect(document.body.textContent).toContain(
+      'Aus dem Kalender „Privat“ in den Kalender „Arbeit“.',
+    );
   });
 
   it('opens the event as it stands now', async () => {

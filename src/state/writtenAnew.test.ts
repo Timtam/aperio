@@ -135,19 +135,30 @@ describe('anewLoss', () => {
 
 describe('prepareAnew', () => {
   it('reads a move from the provider, a copy and a duplicate from what is there', async () => {
-    const target = { account_id: 'acc-2' };
-    for (const [mode, live] of [
-      ['move', true],
-      ['copy', false],
-      ['duplicate', false],
+    const target = { id: 'c2', account_id: 'acc-2' };
+    for (const [mode, live, movesTo] of [
+      ['move', true, 'c2'],
+      ['copy', false, undefined],
+      ['duplicate', false, undefined],
     ] as const) {
       reads.getWholeSeries.mockClear();
       const ready = await prepareAnew(OCCURRENCE, { mode, target }, reads);
-      expect(reads.getWholeSeries.mock.calls).toEqual([[SERIES, live]]);
+      expect(reads.getWholeSeries.mock.calls).toEqual([[SERIES, live, movesTo]]);
+      expect(ready).not.toHaveProperty('asKept');
       expect(ready.loss).toEqual({ ...NOTHING_LOST, series: true, changed: 1 });
       // The changed occurrence is no deletion of the new series.
       expect(ready.row.recurrence?.exceptions).toEqual(['2026-06-15T09:00:00Z']);
     }
+  });
+
+  it('says that a series moves as Aperio last read it', async () => {
+    const target = { id: 'c2', account_id: 'acc-2' };
+    const kept = { series: SERIES, rows: [CHANGED], as_kept: true };
+    reads.getWholeSeries.mockResolvedValue(kept);
+    const ready = await prepareAnew(SERIES, { mode: 'move', target }, reads);
+    expect(ready.asKept).toBe(true);
+    // What the move loses is asked by what was read then.
+    expect(ready.loss).toEqual({ ...NOTHING_LOST, series: true, changed: 1 });
   });
 
   it('writes the series as it was just read, not as it was opened', async () => {
@@ -344,7 +355,7 @@ describe("prepareSavedMove (an editor's save into another calendar)", () => {
 
   it('reads the whole series from its provider, for the save to write from', async () => {
     const moved = await prepareSavedMove(OCCURRENCE, into, reads);
-    expect(reads.getWholeSeries.mock.calls).toEqual([[SERIES, true]]);
+    expect(reads.getWholeSeries.mock.calls).toEqual([[SERIES, true, 'c2']]);
     expect(moved.whole?.rows).toEqual([CHANGED]);
     expect(moved.loss).toEqual({ ...NOTHING_LOST, series: true, changed: 1 });
   });
@@ -360,6 +371,10 @@ describe("prepareSavedMove (an editor's save into another calendar)", () => {
     );
     expect(first.loss.changed).toBe(1);
     expect(first.whole).not.toBeNull();
+    // Such a save does not wait, so nothing but the provider's answer will do.
+    for (const call of reads.getWholeSeries.mock.calls) {
+      expect(call).toEqual([SERIES, true, undefined]);
+    }
   });
 
   it('counts by the rule the save writes', async () => {

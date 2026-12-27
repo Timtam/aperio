@@ -5,6 +5,7 @@ import type { OperationKind } from "./OperationKind";
 import type { OperationState } from "./OperationState";
 import type { PendingOrigin } from "./PendingOrigin";
 import type { PendingWhat } from "./PendingWhat";
+import type { SeriesSince } from "./SeriesSince";
 import type { WriteError } from "./WriteError";
 
 /**
@@ -28,7 +29,12 @@ of_a_move: boolean,
 /**
  * Of something new that takes the place of something else: where that was.
  */
-origin: PendingOrigin | null, state: OperationState, title: string, 
+origin: PendingOrigin | null, 
+/**
+ * Of a new series that takes the place of another: what became of that, which it
+ * asks about.
+ */
+since: SeriesSince | null, state: OperationState, title: string, 
 /**
  * Of one occurrence of a series: when it took place as you changed it, which
  * tells it from its siblings of the same name.

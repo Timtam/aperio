@@ -257,7 +257,14 @@ pub(super) fn keep_behind<T: Waits>(
             if !last.state.is_open() {
                 last.made_for = joins.made_for;
             }
+            let asked = last.since.filter(|_| last.asks_about_the_original());
+            let announced = last.announced;
             last.start_over(now);
+            if asked.is_some() {
+                // That says nothing of what you were asked.
+                last.ask(now);
+                (last.since, last.announced) = (asked, announced);
+            }
             journal::put(tx, &last)?;
             Ok(Some(last.id))
         }

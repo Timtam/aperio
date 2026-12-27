@@ -73,6 +73,16 @@ pub enum Subject {
 
 impl Subject {
     pub const ALL: [Self; 4] = [Self::Task, Self::Contact, Self::Event, Self::Meeting];
+
+    /// The word the store names it by.
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Task => "task",
+            Self::Contact => "contact",
+            Self::Event => "event",
+            Self::Meeting => "meeting",
+        }
+    }
 }
 
 impl OperationKind {

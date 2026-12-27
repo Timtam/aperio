@@ -510,9 +510,12 @@ calendar.
 
 If Aperio says that the series could not be loaded, nothing was changed.
 Before a move it always reads the series from its calendar, as the old one is
-deleted afterwards. For a copy or a duplicate it does so where it does not
-hold the whole series, as from Google or a subscribed calendar. Try again once
-there is a connection.
+deleted afterwards. If that is not possible just now, a move to a provider's
+calendar waits (see
+[Changes that have not arrived yet](/guides/tutorial/03-events/#changes-that-have-not-arrived-yet)),
+but not one to a calendar on this device. For a copy or a duplicate Aperio reads
+the series where it does not hold all of it, as from Google or a subscribed
+calendar. Try again once there is a connection.
 
 ## Aperio removed a new series again
 

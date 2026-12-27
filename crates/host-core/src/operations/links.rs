@@ -12,10 +12,13 @@ use cal_core::{Event, OVERRIDE_ID_MARKER};
 use rusqlite::Connection;
 
 use super::{journal, Waits};
-use crate::db::{DbHandle, DbResult};
+use crate::cache::series_of;
+use crate::db::{DbError, DbHandle, DbResult};
+use crate::event_groups::goes_to;
 use crate::event_links::EventLinks;
 use crate::event_log::EventLogWriter;
-use crate::meetings::comes;
+use crate::meeting_successors::moved;
+use crate::meetings::{comes, goes_back};
 
 /// What became of an event Aperio named itself.
 #[derive(Debug, PartialEq, Eq)]
@@ -116,6 +119,18 @@ pub(super) fn gone_with_their_meeting(c: &Connection) -> DbResult<Vec<(String, S
         }
     }
     Ok(gone)
+}
+
+/// The new event at `from` (calendar and id), which was to take the place of the one at `to`,
+/// is not to come after all: its meeting and its group, which went along
+/// ([`EventLinks::waits_to_move`]), are that one's again. An occurrence is in no group.
+pub(super) fn go_back(tx: &Connection, from: (&str, &str), to: (&str, &str)) -> DbResult<()> {
+    goes_back(tx, from, to)?;
+    moved(tx, from, to)?;
+    if series_of(to.1).is_none() {
+        goes_to(tx, from, to).map_err(|err| DbError::Invariant(err.to_string()))?;
+    }
+    Ok(())
 }
 
 /// What is tied to an event under the name Aperio gave it goes along to the id it has at

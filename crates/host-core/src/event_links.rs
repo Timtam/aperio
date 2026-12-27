@@ -24,8 +24,10 @@ use cal_core::{Event, EventGroup, EventLocalReminders, Reminder, SuggestionDecli
 use sync_core::{EventPayload, IdPayload, SyncEvent};
 
 use crate::calendar_facts::forget_colour;
-use crate::db::DbHandle;
-use crate::event_groups::{EventGroupsError, EventGroupsRepo, NewMember, Removal, Ungrouped};
+use crate::db::{DbError, DbHandle};
+use crate::event_groups::{
+    goes_to, EventGroupsError, EventGroupsRepo, NewMember, Removal, Ungrouped,
+};
 use crate::event_log::EventLogWriter;
 use crate::event_reminders::{EventRemindersError, EventRemindersRepo};
 use crate::meeting_successors::{gone, gone_with, moved};
@@ -178,20 +180,65 @@ impl<'a> EventLinks<'a> {
     /// where private reminders stand under both, the later list is the user's
     /// last word and stays, as in the healing ([`EventRemindersRepo::heal`]).
     pub fn moved(&self, from: &str, sent: &str, held: Option<&str>, to: (&str, &str)) {
-        let mut ids: Vec<&str> = std::iter::once(sent).chain(held).collect();
-        for id in &ids {
+        for id in self.last_reminded_last(from, sent, held) {
             self.group_moved((from, id), to);
+            self.reminders_moved((from, id), to);
+            self.known_here_moved((from, id), to);
         }
+    }
+
+    /// The ids `sent` and `held` of an event in the calendar `from`. The one whose private
+    /// reminders were the last to change comes last: what is moved last is what stands.
+    fn last_reminded_last<'e>(
+        &self,
+        from: &str,
+        sent: &'e str,
+        held: Option<&'e str>,
+    ) -> Vec<&'e str> {
         let shared = self.db.shared();
         let reminders = EventRemindersRepo::new(&shared);
-        // The last one to arrive is the one that stands there.
+        let mut ids: Vec<&str> = std::iter::once(sent).chain(held).collect();
         ids.sort_by_cached_key(|id| {
             let row = reminders.get(from, id).ok().flatten();
             row.map(|row| row.updated_at)
         });
-        for id in ids {
-            self.reminders_moved((from, id), to);
-            self.known_here_moved((from, id), to);
+        ids
+    }
+
+    /// The event is to lie under `to` once that is created, and is shown there from now on
+    /// ([`Self::moved`]). The other devices show it where it was until then, so they are told
+    /// nothing, and it keeps there what rings and what it looks like: discarded, or turned
+    /// away, it is shown there again. Its group and its meeting are only one's, and go back
+    /// then ([`crate::operations::links::go_back`]).
+    pub(crate) fn waits_to_move(
+        &self,
+        from: &str,
+        sent: &str,
+        held: Option<&str>,
+        to: (&str, &str),
+    ) {
+        let (calendar, id) = self.by_now(to.0, to.1);
+        let to = (&*calendar, &*id);
+        if !is_own_name(to.1) {
+            // It was created meanwhile.
+            return self.moved(from, sent, held, to);
+        }
+        let shared = self.db.shared();
+        for id in self.last_reminded_last(from, sent, held) {
+            let from = (from, id);
+            let group = self.db.with_immediate_tx(|tx| {
+                goes_to(tx, from, to).map_err(|err| DbError::Invariant(err.to_string()))
+            });
+            if let Err(err) = group {
+                tracing::warn!(%err, "could not follow the moved event's grouping");
+            }
+            if let Err(err) = EventRemindersRepo::new(&shared).share(from, to) {
+                tracing::warn!(?err, "a moved event does not ring until it is created");
+            }
+            if let Err(err) = OverridesRepo::new(&shared).event_color_shared(from, to) {
+                tracing::warn!(?err, "a moved event has no colour until it is created");
+            }
+            self.meeting_moved(from, to);
         }
     }
 
@@ -201,6 +248,11 @@ impl<'a> EventLinks<'a> {
         if let Err(err) = OverridesRepo::new(&shared).event_color_moved(from, to) {
             tracing::warn!(?err, "an event's colour on this device is lost");
         }
+        self.meeting_moved(from, to);
+    }
+
+    fn meeting_moved(&self, from: (&str, &str), to: (&str, &str)) {
+        let shared = self.db.shared();
         let meetings = MeetingsRepo::new(&shared);
         let kept = meetings.moved(from, to);
         if let Err(err) = kept.and_then(|()| meetings.dates_moved(from, to)) {

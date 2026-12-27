@@ -53,6 +53,7 @@ export interface AnewSource extends EndsByDateCalendar, NoticeCalendar {
 
 /** The calendar it is written into, by its row. */
 export interface AnewTarget extends StepWriteTarget {
+  id?: string;
   account_id?: string;
 }
 
@@ -91,6 +92,9 @@ export interface PreparedAnew<E> {
    *  them with it (`carriedOccurrences`). */
   changed: E[];
   loss: AnewLoss;
+  /** The series is as Aperio last read it (`WholeSeries.as_kept`). The write
+   *  says so, for the series is read again before it goes out. */
+  asKept?: boolean;
   /** Why the target cannot take its zones (K2). Nothing is written then. */
   refusal?: ZoneSaveRefusal;
   /** It is a series, and the target takes none (decision 138): the phone's own
@@ -120,8 +124,10 @@ export interface AnewOptions<E> extends StepWriteOptions {
 export interface AnewReads<E> {
   getEventById: (id: string, calendarId: string) => Promise<E | null>;
   /** The series with every changed occurrence, or an error: `live` asks the
-   *  provider even where the cache is complete. */
-  getWholeSeries: (event: E, live: boolean) => Promise<WholeSeries<E>>;
+   *  provider even where the cache is complete, and with `movesTo`, the
+   *  calendar a move goes to, what Aperio last read will do where the provider
+   *  cannot be asked and the move can wait (`WholeSeries.as_kept`). */
+  getWholeSeries: (event: E, live: boolean, movesTo?: string) => Promise<WholeSeries<E>>;
 }
 
 /** The series a row belongs to could not be loaded, so nothing was written: an
@@ -290,11 +296,12 @@ async function seriesRowOf<E extends AnewEvent>(event: E, reads: AnewReads<E>): 
  * occurrences where the target takes them (`carriedOccurrences`).
  *
  * The series is read whole, a move's from the provider: its original is deleted
- * afterwards. A read that fails throws `SeriesNotLoadedError`, or the
- * provider's own refusal where it is busy, before anything is asked. What the
- * target refuses anyway is said without that read, and where the account moves
- * the event itself (`movesWithProvider`) the row goes as it is stored and
- * nothing is lost.
+ * afterwards. Where the provider cannot be asked and the move can wait, it is
+ * written from what Aperio last read (`asKept`), and read before it goes out. A
+ * read that fails throws `SeriesNotLoadedError`, or the provider's own refusal
+ * where it is busy, before anything is asked. What the target refuses anyway is
+ * said without that read, and where the account moves the event itself
+ * (`movesWithProvider`) the row goes as it is stored and nothing is lost.
  */
 export async function prepareAnew<E extends AnewEvent>(
   event: E,
@@ -320,7 +327,9 @@ export async function prepareAnew<E extends AnewEvent>(
     return { ...asStored, loss: NOTHING_LOST };
   }
   if (!stored.recurrence?.rrule) return { ...asStored, loss: anewLoss(stored, [], mode, source) };
-  const { series, rows } = await readWhole(stored, mode === 'move', reads);
+  const isMove = mode === 'move';
+  const whole = await readWhole(stored, isMove, reads, isMove ? target?.id : undefined);
+  const { series, rows } = whole;
   const { changed, left } = carriedOccurrences(series, rows, target);
   return {
     row: { ...series, recurrence: newSeriesRecurrence(series, rows, endsByDateOf(source)) },
@@ -328,18 +337,21 @@ export async function prepareAnew<E extends AnewEvent>(
     loss: anewLoss(series, rows, mode, source, left),
     // As the provider has it now, its zones may be others.
     refusal: intoCalendarRefusalOf(series, target),
+    ...(whole.as_kept ? { asKept: true } : {}),
   };
 }
 
-/** The series read whole. A provider that is busy says so itself; any other
- *  failure is a series that could not be loaded. */
+/** The series read whole, to be moved to the calendar `movesTo` where one is
+ *  named. A provider that is busy says so itself; any other failure is a series
+ *  that could not be loaded. */
 export async function readWhole<E extends { id: string }>(
   series: E,
   live: boolean,
   reads: Pick<AnewReads<E>, 'getWholeSeries'>,
+  movesTo?: string,
 ): Promise<WholeSeries<E>> {
   try {
-    return await reads.getWholeSeries(series, live);
+    return await reads.getWholeSeries(series, live, movesTo);
   } catch (err) {
     if (isProviderBusy(err)) throw err;
     throw new SeriesNotLoadedError(series.id);
@@ -507,9 +519,11 @@ export async function prepareSavedMove<E extends AnewEvent>(
     return nothing;
   }
   if (!stored.recurrence?.rrule) return { key, ...lossOf(stored, []), whole: null };
-  const whole = await readWhole(stored, true, reads);
-  if (form.scope === 'this_and_future' && form.occurrenceIso != null) {
-    const plan = planSeriesSplit(whole.series, form.occurrenceIso, whole.rows);
+  const cutAt = form.scope === 'this_and_future' ? form.occurrenceIso : null;
+  // A save from one occurrence on does not wait.
+  const whole = await readWhole(stored, true, reads, cutAt == null ? target?.id : undefined);
+  if (cutAt != null) {
+    const plan = planSeriesSplit(whole.series, cutAt, whole.rows);
     if (plan?.kind !== 'whole') return nothing;
   }
   // The rows name places of the series as the provider has it. The save writes

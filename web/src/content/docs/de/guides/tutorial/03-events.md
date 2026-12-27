@@ -392,9 +392,10 @@ Feld mit `Tab` erreichst.
 > eigene Besprechung aus einem Kalender verschiebst, der sie dann den Gästen
 > absagt, wie iCloud: Im anderen Kalender wird niemand neu eingeladen. Im
 > Editor kommt die Frage beim Speichern. Vor dem Verschieben liest Aperio
-> eine Serie aus ihrem Kalender; ohne Verbindung sagt es, dass die Serie
-> nicht geladen werden konnte, und ändert nichts. In einen Kalender auf
-> diesem Gerät kopierst du auch ohne Verbindung, wo Aperio die ganze Serie
+> eine Serie aus ihrem Kalender. Ist der nicht erreichbar, wartet das
+> Verschieben in den Kalender eines Anbieters; in einen auf diesem Gerät
+> verschiebt Aperio sie dann nicht und sagt, dass die Serie nicht geladen
+> werden konnte. In einen Kalender auf diesem Gerät kopierst du auch ohne Verbindung, wo Aperio die ganze Serie
 > kennt, etwa aus iCloud oder Exchange, nicht aber aus Google oder einem
 > abonnierten Kalender.
 
@@ -1089,6 +1090,25 @@ Anbieter den neuen ab, siehst du den alten wieder. Hat jemand anderes den alten
 Termin oder seine Serie inzwischen geändert, fragt Aperio dich, bevor es ihn
 löscht.
 
+**Verschiebst du einen ganzen Termin oder eine ganze Serie in einen anderen
+Kalender**, steht sie sofort dort, mit ihrer Gruppe, ihren Erinnerungen, ihrer
+Farbe und ihrem Meeting. Im alten Kalender blendet Aperio sie auf diesem Gerät
+aus; andere Geräte zeigen sie dort, bis das Verschieben angekommen ist. In der
+Liste ist das ein Eintrag, der beide Kalender nennt. Verwirfst du ihn, steht
+alles wieder im alten Kalender. Lehnt der Anbieter ab, siehst du den Termin
+wieder im alten Kalender; Gruppe und Meeting bleiben beim neuen, bis du den
+Eintrag verwirfst. Hat jemand anderes den Termin im alten Kalender inzwischen
+geändert, kommt das mit. Habt ihr beide
+dasselbe geändert, gilt im neuen Kalender deine Fassung, und Aperio fragt dich,
+bevor es den Termin im alten löscht.
+
+Eine Serie liest Aperio noch einmal, bevor sie hinausgeht, und nimmt mit, was
+sich inzwischen an einzelnen Terminen geändert hat. Geht das nicht, fragt es
+dich vorher und nennt die Anzahl: wenn der neue Kalender keine geänderten
+Termine in einer Serie halten kann oder du die Serie beim Verschieben auf eine
+andere Zeit gelegt hast. Es fragt auch, wenn jemand die Zeit oder Wiederholung
+der ganzen Serie geändert hat oder wenn sie im alten Kalender verschwunden ist.
+
 **Löschst du bei einer Serie diesen und alle folgenden**, verschwinden diese
 Termine sofort aus Kalender, Suche und Erinnerungen, auch solche, die du einzeln
 geändert hast. Verwirfst du die ausstehende Änderung, sind sie wieder da. Hat
@@ -1128,8 +1148,12 @@ Das hier wartet nicht, sondern sagt gleich, dass es nicht ging:
 - eine Änderung für **Diesen und alle folgenden** bei einer Serie;
 - eine andere Zeit oder Wiederholung für eine Serie, aus der einzelne Termine
   geändert oder gelöscht sind;
-- das Verschieben eines ganzen Termins oder einer ganzen Serie in einen anderen
-  Kalender, wenn der Anbieter sie schon hat oder sie nur auf diesem Gerät steht;
+- einen Termin aus einem der eigenen Kalender deines Handys zu verschieben;
+- das Verschieben einer Serie, wenn ihr Anbieter nicht erreichbar ist und du sie
+  in einen Kalender auf diesem Gerät verschiebst oder Aperio sie noch nicht
+  kennt;
+- eine Serie in einen Kalender auf diesem Gerät weiterzuverschieben, solange ihr
+  letztes Verschieben noch aussteht;
 - einen Termin aus einer Serie, die nur auf diesem Gerät steht, in den Kalender
   eines Anbieters zu verschieben;
 - das Kopieren einer Serie, die Aperio nicht vollständig hat, meist einer von

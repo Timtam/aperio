@@ -592,7 +592,10 @@
       "busy": "The provider is busy.",
       "offline": "The provider cannot be reached.",
       "sign_in": "The provider wants you to sign in again.",
-      "none": "Aperio is waiting."
+      "none": "Aperio is waiting.",
+      "old_busy": "The provider of the old calendar is busy.",
+      "old_offline": "The provider of the old calendar cannot be reached.",
+      "old_sign_in": "The provider of the old calendar wants you to sign in again."
     },
     "waiting": {
       "busy": "Not sent yet, because the provider is busy.",
@@ -603,7 +606,12 @@
       "partly": "Only part of it is saved so far. Aperio checks what is missing and sends the rest.",
       "takenBack": "You saved “{{title}}” again after deleting it. Aperio checks whether the deletion had already arrived and does not send it again.",
       "because": "Not sent yet, because {{reason}}.",
-      "none": "Not sent yet."
+      "none": "Not sent yet.",
+      "old_busy": "Not sent yet, because the provider of the old calendar is busy.",
+      "old_offline": "Not sent yet, because the provider of the old calendar cannot be reached.",
+      "old_sign_in": "Not sent yet, because the provider of the old calendar wants you to sign in again.",
+      "old_because": "Not sent yet, because Aperio could not read the series in its old calendar so far: {{reason}}.",
+      "old_none": "Not sent yet, because Aperio has to read the series in its old calendar once more first."
     },
     "until": {
       "answers": "as soon as {{account}} answers",
@@ -612,7 +620,8 @@
       "several": "as soon as the providers answer",
       "mixed": "as soon as it can. What they are waiting for is in the settings under “Pending changes”",
       "question": "as soon as you have decided under “Pending changes”",
-      "unknown": "as soon as the provider answers"
+      "unknown": "as soon as the provider answers",
+      "oldCalendar": "as soon as the series can be read in its old calendar"
     },
     "saved": {
       "one": "Saved on this device. Aperio sends it on {{until}}.",
@@ -716,6 +725,11 @@
       "detached": "“{{title}}” was changed at the provider since it became an event of its own. Should it be deleted anyway?",
       "create": "It is unclear whether “{{title}}” arrived at the provider. By now there is something by that name, but it does not look exactly like yours. Should Aperio create yours anyway?",
       "createUnclear": "It is unclear whether “{{title}}” was created at the provider, and Aperio cannot look for it there itself. It is best to check there. Should Aperio create it once more?",
+      "seriesGone": "Since you moved the series “{{title}}”, it has disappeared from its old calendar. Should Aperio create it in the new calendar anyway?",
+      "seriesCancelled": "“{{title}}” was cancelled in its old calendar after you moved it. Should it move anyway?",
+      "seriesTimes": "Since you moved the series “{{title}}”, its times or its repetition were changed in the old calendar. Aperio cannot take that along, nor what was changed about single dates there since. Should the series still move the way you moved it?",
+      "seriesDates_one": "Since you moved the series “{{title}}”, one of its dates was changed or deleted in the old calendar. Aperio cannot take that along. Should the series move anyway?",
+      "seriesDates_other": "Since you moved the series “{{title}}”, {{count}} of its dates were changed or deleted in the old calendar. Aperio cannot take that along. Should the series move anyway?",
       "answer": "The event was changed at the provider since you answered the invitation “{{title}}”. Should Aperio send your response anyway?",
       "answerCancelled": "The event was cancelled since you answered the invitation “{{title}}”. Should Aperio send your response anyway?",
       "accountChanged": "The settings of the account were changed since you saved. Does this change still belong there?",
@@ -806,7 +820,8 @@
       "there": "{{label}}: changed at the provider.",
       "thereFrom": "{{label}}: was {{from}}, at the provider {{now}}.",
       "created": "{{label}}: {{value}}.",
-      "moved": "From the list “{{from}}” to the list “{{to}}”."
+      "moved": "From the list “{{from}}” to the list “{{to}}”.",
+      "movedCalendar": "From the calendar “{{from}}” to the calendar “{{to}}”."
     },
     "retry": "Try now",
     "retrying": "Sending …",
@@ -822,6 +837,7 @@
         "edit": "Send my change",
         "delete": "Delete anyway",
         "create": "Create anyway",
+        "move": "Move anyway",
         "answer": "Send anyway",
         "next_turn": "Create anyway",
         "turn_record": "Create anyway"
@@ -835,6 +851,7 @@
         "edit": "Keep the provider's version",
         "delete": "Keep the provider's version",
         "create": "Do not create",
+        "move": "Do not move",
         "answer": "Do not send",
         "next_turn": "Do not create",
         "turn_record": "Do not create"

@@ -82,6 +82,7 @@ const words: PendingWords = {
     section: (id) => (id === 's1' ? 'Einkauf' : undefined),
     colour: (id) => (id === 'c1' ? 'Rot' : undefined),
     list: (id) => ({ 'list-1': 'Privat', 'list-2': 'Arbeit' })[id],
+    calendar: (id) => ({ 'cal-1': 'Familie', 'cal-2': 'Büro' })[id],
   },
 };
 const google = (over: Partial<PendingAccount> = {}): PendingAccount => ({
@@ -298,6 +299,9 @@ describe('the news of the changes that waited', () => {
       aChange({ kind: 'create_task', origin: from(false) }),
       aChange({ kind: 'create_event', origin: from(false) }),
       aChange({ kind: 'create_event', origin: from(true) }),
+      ...(['gone', 'cancelled', 'times', { dates: 1 }, { dates: 2 }, 'unread'] as const).map((since) =>
+        aChange({ kind: 'create_event', origin: from(false), since }),
+      ),
     ];
     for (const language of ['de', 'en']) {
       const say = i18n.getFixedT(language) as PendingWords['t'];
@@ -490,6 +494,71 @@ describe('where a change stands', () => {
     for (const kind of ['edit_task', 'delete_task'] as const) {
       expect(ask({ kind, what: anEdit() })).toMatch(/^Aperio findet „Milch kaufen“ beim Anbieter/);
     }
+  });
+
+  it('asks about what became of a series that waits to be moved', () => {
+    const of = { kind: 'create_event', origin: { list_id: 'c', of_series: false } } as const;
+    const asked = (since: PendingChange['since'], over: Partial<PendingChange> = {}) =>
+      pendingStateText(
+        aChange({ ...of, state: 'question', what: anEventEdit(), since, ...over }),
+        google(),
+        words,
+      );
+    const moved = 'Seit du die Serie „Zahnarzt“ verschoben hast, ';
+    const lost = 'Das kann Aperio nicht mitnehmen. Soll die Serie trotzdem umziehen?';
+    expect(asked('gone')).toBe(
+      `${moved}ist sie aus dem alten Kalender verschwunden. ` +
+        'Soll Aperio sie im neuen Kalender trotzdem anlegen?',
+    );
+    expect(asked('cancelled')).toBe(
+      '„Zahnarzt“ wurde im alten Kalender abgesagt, nachdem du es verschoben hast. ' +
+        'Soll es trotzdem umziehen?',
+    );
+    expect(asked('times')).toContain('ihre Zeiten oder ihre Wiederholung geändert.');
+    expect(asked({ dates: 1 })).toBe(
+      `${moved}wurde im alten Kalender einer ihrer Termine geändert oder gelöscht. ${lost}`,
+    );
+    expect(asked({ dates: 3 })).toBe(
+      `${moved}wurden im alten Kalender 3 ihrer Termine geändert oder gelöscht. ${lost}`,
+    );
+    // Asked first is whether the account is still the one. The same answer is for both.
+    const both = asked({ dates: 3 }, { account_changed: true });
+    expect(both).toMatch(/noch dorthin\? Seit du die Serie/);
+    expect(both).toContain(lost);
+    for (const since of [null, 'unread'] as const) {
+      expect(asked(since)).toContain('Soll Aperio deins trotzdem anlegen?');
+      expect(asked(since, { account_changed: true })).toMatch(/noch dorthin\?$/);
+    }
+    const answers = (since: PendingChange['since']) =>
+      pendingChoices(aChange({ ...of, since }), t);
+    const move = { mine: 'Trotzdem verschieben', theirs: 'Nicht verschieben' };
+    expect(answers('times')).toEqual(move);
+    expect(answers('cancelled')).toEqual(move);
+    expect(answers({ dates: 2 })).toEqual(move);
+    // One that is gone there is created here, and not moved any more.
+    expect(answers('gone')).toEqual(answers(null));
+    expect(answers('gone')).toEqual({ mine: 'Trotzdem anlegen', theirs: 'Nicht anlegen' });
+    expect(answers('unread')).toEqual(answers(null));
+  });
+
+  it('names the old calendar where a series cannot be read there', () => {
+    const said = (over: Partial<PendingChange>) =>
+      pendingStateText(
+        aChange({ kind: 'create_event', since: 'unread', ...over }),
+        google(),
+        words,
+      );
+    const why = 'Noch nicht gesendet, weil der Anbieter des alten Kalenders ';
+    expect(said({ hold: 'offline' })).toBe(`${why}nicht erreichbar ist.`);
+    expect(said({ hold: 'busy' })).toBe(`${why}ausgelastet ist.`);
+    expect(said({ hold: 'sign_in' })).toBe(`${why}eine neue Anmeldung verlangt.`);
+    expect(said({ hold: 'offline', unsure: true })).toMatch(
+      / Der Anbieter des alten Kalenders ist nicht erreichbar\.$/,
+    );
+    expect(said({})).toContain('vorher noch einmal im alten Kalender lesen muss.');
+    expect(said({ reason: { class: 'network' } as never })).toMatch(
+      /im alten Kalender noch nicht lesen: die Verbindung zum Anbieter ist gescheitert\.$/,
+    );
   });
 
   it('says beforehand that it asks because somebody gets mail', () => {
@@ -1126,6 +1195,21 @@ describe('what a change changes', () => {
     ]);
     // Its list is gone here.
     expect(moved('list-3')).toEqual(['Geplant für: Tag 2026-12-24.']);
+  });
+
+  it('of an event you moved says from which calendar to which', () => {
+    const moved = (from: string, of_series = false) => {
+      const origin = { list_id: from, of_series };
+      const what = anEventEdit({ fields: [] });
+      const change = aChange({ kind: 'create_event', list_id: 'cal-1', what, origin });
+      return pendingParts(change, words);
+    };
+    expect(moved('cal-2')).toEqual(['Aus dem Kalender „Büro“ in den Kalender „Familie“.']);
+    expect(moved('cal-2', true)).toEqual(moved('cal-2'));
+    // It became an event of its own where it was.
+    expect(moved('cal-1', true)).toEqual([]);
+    // Its calendar is gone here.
+    expect(moved('cal-3')).toEqual([]);
   });
 
   it('of a task to be created says its days', () => {

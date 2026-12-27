@@ -615,6 +615,32 @@ impl OverridesRepo<'_> {
         )?;
         Ok(())
     }
+
+    /// The event at `to` (calendar and id) is to take the place of the one at `from`, and
+    /// has its colour until then, as each occurrence of a series has. Nothing is known yet
+    /// that would tell it from another one in its calendar.
+    pub(crate) fn event_color_shared(
+        &self,
+        from: (&str, &str),
+        to: (&str, &str),
+    ) -> Result<(), OverridesError> {
+        let conn = self.db.lock().expect("db mutex poisoned");
+        conn.execute(
+            "INSERT OR IGNORE INTO event_color_overrides
+                 (event_id, color_label_id, updated_at, title, starts_at, calendar_id)
+             SELECT ?1 || substr(event_id, length(?2) + 1), color_label_id, updated_at,
+                    '', '', ?3
+               FROM event_color_overrides
+              WHERE event_id = ?2 OR substr(event_id, 1, length(?4)) = ?4",
+            params![
+                to.1,
+                from.1,
+                to.0,
+                format!("{}{}", from.1, cal_core::OVERRIDE_ID_MARKER)
+            ],
+        )?;
+        Ok(())
+    }
 }
 
 /// Keep the colour bindings of one calendar's events anchored, while the

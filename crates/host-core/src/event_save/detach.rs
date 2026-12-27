@@ -49,7 +49,11 @@ pub async fn detach_occurrence(
     } = detach;
     settle_event(host, &series, &calendar, None).await?;
     let account = host.account_of(&calendar);
-    let named = host.named_now(&account, &calendar, &series);
+    // A move of the series that is on its way takes this occurrence along.
+    let it = (calendar.as_str(), series.as_str());
+    let (named, turn) = host.turn_of_what_stays(&account, it).await?;
+    drop(turn);
+    host.still_here(&account, (&calendar, &named))?;
     let left = as_it_stands(host, (&account, &calendar), &named, occurrence)?;
     // Without its occurrence nothing would take the slot out once the event stands, and
     // where that could not wait by itself, neither can the event: guests invited by file
@@ -60,6 +64,8 @@ pub async fn detach_occurrence(
         account: &account,
         list: &calendar,
         item,
+        apart: &[],
+        unread: false,
     });
     // Not in the turn of the series: what is sent before the event may need that.
     let (mut created, deletion) = create_in_place_of(host, create, replaces).await?;

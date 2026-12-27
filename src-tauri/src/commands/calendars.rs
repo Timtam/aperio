@@ -150,8 +150,11 @@ pub async fn get_whole_series(
     app: AppHandle,
     event: Event,
     live: bool,
+    // The calendar it is read to be moved to.
+    moves_to: Option<String>,
 ) -> CommandResult<WholeSeries> {
-    Ok(read_host(&app).whole_series(event, live).await?)
+    let host = read_host(&app);
+    Ok(host.whole_series(event, live, moves_to.as_deref()).await?)
 }
 
 /// Create an event: the one write path both hosts share
@@ -177,6 +180,8 @@ pub async fn update_event(
     changed_occurrences: Option<Vec<Event>>,
     // Whether the surface can show a save that waits for its provider.
     may_wait: Option<bool>,
+    // Whether the series it moves came as Aperio last read it (`WholeSeries`).
+    as_kept: Option<bool>,
 ) -> CommandResult<Event> {
     let save = EventSave {
         event,
@@ -184,6 +189,7 @@ pub async fn update_event(
         before,
         changed_occurrences: changed_occurrences.unwrap_or_default(),
         may_wait: may_wait.unwrap_or(false),
+        as_kept: as_kept.unwrap_or(false),
     };
     Ok(event_save::update_event(&event_writes(&app), save).await?)
 }

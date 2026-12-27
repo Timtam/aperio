@@ -43,7 +43,9 @@ use crate::cache::{
     put_contact, put_task, reread_contacts, reread_tasks, series_of, task_row, task_rows,
     CacheObserver, CacheStore, CacheUpdatedPayload, SyncScope,
 };
+use crate::calendar_facts::forget_colour;
 use crate::db::{DbError, DbHandle, DbResult};
+use crate::event_links::EventLinks;
 use crate::event_log::EventLogWriter;
 use crate::registry::{AdapterRegistry, LOCAL_ID};
 
@@ -55,6 +57,7 @@ mod leave;
 pub(crate) mod links;
 mod list;
 mod meetings;
+mod moved_series;
 mod new_items;
 mod replaced;
 mod runner;
@@ -66,12 +69,13 @@ pub(crate) use journal::{clear_lane, give_up_account};
 pub use leave::Left;
 pub use list::{
     PendingAccount, PendingChange, PendingChanges, PendingEdit, PendingNews, PendingOrigin,
-    PendingWhat,
+    PendingWhat, SeriesSince,
 };
+pub(crate) use moved_series::Original;
 pub(crate) use new_items::{still_to_come, Along};
 pub(crate) use replaced::{gives_way, Replaces};
 pub use runner::Run;
-pub(crate) use turns::NextTurn;
+pub(crate) use turns::{is_device_account, NextTurn};
 
 use items::{keep_behind, laid, First, Joins};
 use journal::{pause_until, AnyOperation, Kept, KeptItem, Operation};
@@ -205,6 +209,16 @@ pub(crate) trait Waits: KeptItem {
         _op: &Operation<Change<Self>>,
     ) -> impl Future<Output = cal_core::Result<Option<String>>> + Send {
         async { Ok(None) }
+    }
+
+    /// Whether the new item of `op` says what became of the one it takes the place of, as
+    /// far as only the provider of that knows, so that it may go out.
+    fn catches_up(
+        _operations: &Operations,
+        _op: &Operation<Change<Self>>,
+        _run: &Run,
+    ) -> impl Future<Output = bool> + Send {
+        async { true }
     }
 
     /// Whether the provider makes the new item of `op` in several steps, so that one that
@@ -2067,36 +2081,59 @@ impl Operations {
         self.wake.notify_one();
     }
 
-    /// Delete the tasks of this device whose copy stands in another account by now. Aperio
-    /// may end between the two, so they are looked for at each start as well.
+    /// Delete what is of this device and whose copy stands in another account by now. Aperio
+    /// may end between the two, so it is looked for at each start as well.
     pub(crate) fn originals_here_go(&self) {
         let due = match self.db.with_read_conn(replaced::due_here) {
             Ok(due) => due,
             Err(err) => {
-                tracing::warn!(%err, "moved tasks of this device could not be looked for");
+                tracing::warn!(%err, "what was moved from this device could not be looked for");
                 return;
             }
         };
         let local = LocalAdapter::new(self.db.shared());
-        for (kept, list, id) in due {
-            match delete_original_here(&local, &self.event_log, &id) {
-                Ok(()) => {}
-                // Aperio may have ended before it told the other devices.
-                Err(Error::NotFound(_)) => {
-                    self.event_log
-                        .append(SyncEvent::TaskDeleted(IdPayload { id }));
-                }
-                Err(err) => {
-                    tracing::warn!(%err, "a moved task of this device could not be deleted");
-                    continue;
-                }
+        for it in due {
+            let deleted = match it.subject {
+                Subject::Event => self.event_here_goes(&local, (&it.list, &it.item)),
+                _ => match delete_original_here(&local, &self.event_log, &it.item) {
+                    // Aperio may have ended before it told the other devices.
+                    Err(Error::NotFound(_)) => {
+                        let id = it.item.clone();
+                        self.event_log
+                            .append(SyncEvent::TaskDeleted(IdPayload { id }));
+                        Ok(())
+                    }
+                    deleted => deleted,
+                },
+            };
+            if let Err(err) = deleted {
+                tracing::warn!(%err, "what was moved from this device could not be deleted");
+                continue;
             }
-            let over = self.db.with_immediate_tx(|tx| replaced::is_over(tx, kept));
+            let over = self.db.with_immediate_tx(|tx| replaced::is_over(tx, it.id));
             if let Err(err) = over {
-                tracing::warn!(%err, "a moved task of this device is looked for once more");
+                tracing::warn!(%err, "what was moved from this device is looked for once more");
             }
-            self.changed(Subject::Task, LOCAL_ID, &list);
+            self.changed(it.subject, LOCAL_ID, &it.list);
         }
+    }
+
+    /// Delete the event `id` of this device, whose copy stands elsewhere, with what was
+    /// tied to it here. Aperio may have ended before it told the other devices.
+    fn event_here_goes(
+        &self,
+        local: &LocalAdapter,
+        (calendar, id): (&str, &str),
+    ) -> cal_core::Result<()> {
+        match local.delete_event_sync(id) {
+            Ok(()) | Err(Error::NotFound(_)) => {}
+            Err(err) => return Err(err),
+        }
+        let gone = IdPayload { id: id.to_owned() };
+        self.event_log.append(SyncEvent::EventDeleted(gone));
+        EventLinks::new(&self.db, &self.event_log).forget(calendar, id);
+        forget_colour(&self.db.shared(), id);
+        Ok(())
     }
 
     /// The task `id` of the container `place` (account and list), which is about to be moved,
@@ -2633,7 +2670,7 @@ pub(crate) fn reached(db: &DbHandle, account: &str, started_ms: i64) -> DbResult
     })
 }
 
-/// The items `T` of `list` were read by a call that started at `started_ms`: its
+/// The items `T` of `list` were read by a call that started at `started_ms`: the
 /// changes that stand back because it wanted a sign-in need not any longer.
 /// Another list's do: that may be one you have no right to any more.
 pub(crate) fn list_was_read<T: Waits>(
@@ -2649,20 +2686,22 @@ pub(crate) fn list_was_read<T: Waits>(
                 .pause
                 .is_some_and(|pause| pause.anchored_at_ms <= started_ms)
     };
+    let held = |c: &Connection| -> DbResult<Vec<_>> {
+        let mut ops = journal::of_list::<Change<T>>(c, account, list)?;
+        // Those are held up by another list.
+        ops.retain(|op| op.since != Some(SeriesSince::Unread));
+        ops.extend(replaced::wait_to_read(c, (account, list))?);
+        ops.retain(over);
+        Ok(ops)
+    };
     // As in [`reached`], nearly every call finds nothing.
-    if !db
-        .with_read_conn(|c| journal::of_list::<Change<T>>(c, account, list))?
-        .iter()
-        .any(over)
-    {
+    if db.with_read_conn(held)?.is_empty() {
         return Ok(());
     }
     db.with_immediate_tx(|tx| {
-        for mut op in journal::of_list::<Change<T>>(tx, account, list)? {
-            if over(&op) {
-                op.pause = None;
-                journal::put(tx, &op)?;
-            }
+        for mut op in held(tx)? {
+            op.pause = None;
+            journal::put(tx, &op)?;
         }
         Ok(())
     })
@@ -2971,6 +3010,7 @@ impl<C> Operation<C> {
         }
         self.looked = false;
         self.sent_by = None;
+        self.since = None;
         self.announced = false;
         self.changed_at_ms = now;
     }
@@ -3032,6 +3072,12 @@ impl<C> Operation<C> {
         self.state == OperationState::Question && self.mail == Some(MailConsent::Asked)
     }
 
+    /// Whether it asks you what is to become of it, as what it takes the place of is another
+    /// one by now.
+    fn asks_about_the_original(&self) -> bool {
+        self.state == OperationState::Question && self.since.is_some()
+    }
+
     /// One more failure of its own: it stands back for a while.
     fn stand_back(&mut self, now: i64) {
         self.failures = self.failures.saturating_add(1);
@@ -3049,13 +3095,15 @@ impl<C> Operation<C> {
         self.pause = Some(pause_until(now, pause));
     }
 
-    /// You changed it: it is new again, unless its list wants a sign-in. That
-    /// one still does.
+    /// You changed it: it is new again, unless its list wants a sign-in, or that of what
+    /// it takes the place of. That one still does.
     fn start_over(&mut self, now: i64) {
+        let unread = self.since.filter(|since| *since == SeriesSince::Unread);
         self.rest(OperationState::Waiting, now);
         self.outdated = false;
         self.taken_back = false;
         if self.wants_sign_in() {
+            self.since = unread;
             return;
         }
         self.failures = 0;
