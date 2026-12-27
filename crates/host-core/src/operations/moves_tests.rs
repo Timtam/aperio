@@ -1146,7 +1146,10 @@ async fn what_is_tied_to_an_event_waits_with_it() {
             title: "Lunch".into(),
             ..event("Lunch", CAL)
         };
-        let m = Moves::of(Fixture::with(Diary::default(), &[lunch.clone()]), "caldav");
+        let m = Moves::of(
+            Fixture::with(Diary::default(), std::slice::from_ref(&lunch)),
+            "caldav",
+        );
         m.f.ties("Lunch");
         let all = m.f.tied_in(CAL, "Lunch");
         let copy = m.waits("Lunch", |_| ()).await;
@@ -1161,7 +1164,10 @@ async fn what_is_tied_to_an_event_waits_with_it() {
             assert_eq!(m.f.tied_in(CAL, "Lunch"), [""; 0]);
 
             // Whoever ties it to the copy only now finds that one under its name by then.
-            let m = Moves::of(Fixture::with(Diary::default(), &[lunch.clone()]), "caldav");
+            let m = Moves::of(
+                Fixture::with(Diary::default(), std::slice::from_ref(&lunch)),
+                "caldav",
+            );
             let copy = m.waits("Lunch", |_| ()).await;
             m.later().await;
             m.f.ties("Lunch");
