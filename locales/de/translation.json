@@ -767,6 +767,8 @@
       "splitDates_other": "Seit du die Serie „{{title}}“ geteilt hast, wurden beim Anbieter {{count}} der Termine geändert oder gelöscht, die jetzt zum neuen Teil gehören. Das kann Aperio nicht mitnehmen. Soll Aperio die Serie trotzdem teilen?",
       "splitUncut": "Der neue Teil der Serie „{{title}}“ ist schon angelegt, aber der alte ist beim Anbieter nicht beendet. Soll Aperio den neuen Teil wieder löschen, oder sollen beide stehen bleiben?",
       "splitUncutTold": "Der neue Teil der Serie „{{title}}“ ist schon angelegt, und seine Gäste wissen davon. Der alte Teil ist beim Anbieter aber nicht beendet. Löscht Aperio den neuen Teil wieder, bekommen die Gäste eine Absage. Soll es ihn löschen, oder sollen beide stehen bleiben?",
+      "inPart": "Die Serie „{{title}}“ steht beim Anbieter erst zum Teil: Was du an einzelnen Terminen geändert oder gelöscht hast, fehlt dort vielleicht noch. Soll Aperio sie dort wieder löschen, oder soll sie so stehen bleiben?",
+      "inPartTold": "Die Serie „{{title}}“ steht beim Anbieter erst zum Teil: Was du an einzelnen Terminen geändert oder gelöscht hast, fehlt dort vielleicht noch. Ihre Gäste wissen vielleicht schon davon. Löscht Aperio sie dort wieder, bekommen sie eine Absage. Soll es sie löschen, oder soll sie so stehen bleiben?",
       "cutTimes": "Der neue Teil der Serie „{{title}}“ ist schon angelegt. Seitdem wurden beim Anbieter die Zeiten oder die Wiederholung des alten Teils geändert, und im neuen Teil fehlt das. Soll Aperio den alten Teil trotzdem beenden?",
       "cutDates_one": "Der neue Teil der Serie „{{title}}“ ist schon angelegt. Seitdem wurde beim Anbieter einer der Termine geändert oder gelöscht, die jetzt zum neuen Teil gehören, und im neuen Teil fehlt das. Soll Aperio den alten Teil trotzdem beenden?",
       "cutDates_other": "Der neue Teil der Serie „{{title}}“ ist schon angelegt. Seitdem wurden beim Anbieter {{count}} der Termine geändert oder gelöscht, die jetzt zum neuen Teil gehören, und im neuen Teil fehlt das. Soll Aperio den alten Teil trotzdem beenden?"
@@ -879,6 +881,7 @@
         "turn_record": "Trotzdem anlegen",
         "split": "Trotzdem teilen",
         "cut": "Beide stehen lassen",
+        "inPart": "So stehen lassen",
         "end": "Alten Teil trotzdem beenden"
       },
       "withMail": {
@@ -896,6 +899,7 @@
         "turn_record": "Nicht anlegen",
         "split": "Nicht teilen",
         "cut": "Neuen Teil löschen",
+        "inPart": "Beim Anbieter löschen",
         "end": "Alten Teil nicht beenden"
       }
     },
@@ -924,6 +928,7 @@
     "discardRefusedMessage": "Deine Änderung an „{{title}}“ geht verloren. Der Anbieter hat sie abgelehnt.",
     "discardPartlyMessage": "Was der Anbieter von deiner Änderung an „{{title}}“ abgelehnt hat, geht verloren. Was schon gespeichert ist, bleibt.",
     "discardUnsure": "Möglicherweise ist die Änderung aber schon angekommen.",
+    "discardInPart": "Ein Teil davon steht aber schon beim Anbieter. Aperio fragt dich dann, ob er dort wieder gelöscht werden soll.",
     "discarded": "Änderung verworfen.",
     "removed": "Aus der Liste entfernt.",
     "decidedMine": "Deine Änderung wird gesendet.",
@@ -931,6 +936,10 @@
     "decidedSplit": {
       "both": "Beide Teile bleiben stehen.",
       "newPartGoes": "Der neue Teil wird wieder gelöscht."
+    },
+    "decidedInPart": {
+      "stays": "Die Serie bleibt beim Anbieter, wie sie dort steht.",
+      "goes": "Die Serie wird beim Anbieter wieder gelöscht."
     },
     "itemGone": "Aperio findet „{{title}}“ nicht. Vielleicht ist es gelöscht, oder das Konto ist gerade nicht verfügbar.",
     "gone": "Diese Änderung steht nicht mehr aus.",

@@ -10,7 +10,7 @@ use super::occurrences::{midnight, of_days, FAR};
 use super::*;
 use crate::cache::RefreshCoordinator;
 use crate::event_save::{create_event, EventCreate};
-use crate::operations::GOES_ON;
+use crate::operations::{SeriesSince, GOES_ON};
 use crate::overrides::OverridesRepo;
 use crate::reads::ReadHost;
 use crate::write_fixture::{spoken, NoViews};
@@ -1151,8 +1151,8 @@ async fn a_series_in_part_waits_longer_each_time() {
     }
 }
 
-/// One that never gets whole is yours after a while. Tried anew it is looked for, and
-/// gone on with.
+/// One that never gets whole is yours after a while. Tried anew it is read as it stands
+/// there, and gone on with.
 #[tokio::test]
 async fn a_series_that_stays_in_part_is_turned_away() {
     let f = Fixture::new();
@@ -1169,7 +1169,7 @@ async fn a_series_that_stays_in_part_is_turned_away() {
     f.diary.asked();
     f.operations.retry(&refused.id).await.unwrap();
     let asked = f.diary.asked();
-    assert_eq!(asked[0], "look for Yoga in cal-a");
+    assert_eq!(asked[0], "read Yoga-there");
     assert!(!asked.iter().any(|asked| asked.starts_with("create")));
     assert_eq!(f.states(), [OperationState::Landed]);
     assert!(f.is_whole("Yoga"));
@@ -1279,20 +1279,88 @@ async fn a_meeting_in_part_asks_before_it_is_gone_on_with() {
         assert!(f.operations.decide(&asks.id, agrees).unwrap());
         let asked = f.later().await;
         assert!(!asked.iter().any(|asked| asked.starts_with("create")));
-        assert_eq!(f.new_ones(), ["Yoga-there"]);
+        let shown = if agrees { "Yoga-there" } else { &name };
+        assert_eq!(f.new_ones(), [shown]);
         assert_eq!(f.is_whole("Yoga"), agrees);
     }
 }
 
-/// Discarded it stays at its provider as far as it got.
+/// Discarded, it asks whether what its provider has of it stays: as far as it got, or not at
+/// all. So does one that was turned away.
 #[tokio::test]
 async fn a_series_in_part_can_be_discarded() {
+    for (stays, refused) in [(true, false), (false, false), (true, true), (false, true)] {
+        let f = Fixture::new();
+        let name = f.leaves_half("Yoga").await;
+        if refused {
+            let no = Error::left_unfinished(Error::Forbidden("no".into()));
+            f.answers(Answer::Fails(no));
+            f.later().await;
+        }
+        let change = f.listed().remove(0);
+        assert!(change.in_part && change.since.is_none());
+        assert!(f.operations.discard(&change.id).unwrap());
+        let asks = f.listed().remove(0);
+        assert_eq!(asks.state, OperationState::Question);
+        assert_eq!((asks.since, asks.reason), (Some(SeriesSince::InPart), None));
+        assert_eq!(
+            f.new_ones(),
+            std::slice::from_ref(&name),
+            "it is shown once"
+        );
+        assert_eq!(
+            f.later().await,
+            NOTHING,
+            "nothing goes out before you answer"
+        );
+
+        f.ties(&name);
+        assert!(f.operations.decide(&asks.id, stays).unwrap());
+        if stays {
+            // So does what you tied to it here.
+            assert_eq!(f.tied_in(CAL, "Yoga-there").len(), 5);
+        } else {
+            let deletion = f.listed().remove(0);
+            assert!(!deletion.of_a_move, "you said that it goes");
+        }
+        // Until its deletion arrived it is shown as going.
+        assert_eq!(f.new_ones(), ["Yoga-there"]);
+        let mark = f.shown("Yoga-there").unwrap().pending;
+        assert_eq!(mark, (!stays).then_some(PendingMark::Deleting));
+        let asked = f.later().await;
+        let deleted = asked.iter().any(|it| it.starts_with("delete Yoga-there"));
+        assert_eq!(deleted, !stays, "{asked:?}");
+        assert_eq!(f.diary.row("Yoga-there").is_some(), stays);
+        assert_eq!(f.new_ones().len(), usize::from(stays));
+        // Its meeting follows it now.
+        let mut open = f.listed();
+        open.retain(|it| it.state.is_open() && it.list_id == CAL);
+        assert_eq!(open, []);
+    }
+}
+
+/// So does one that asks about its mail, where you do not want that.
+#[tokio::test]
+async fn a_meeting_in_part_you_do_not_send_asks_what_stays() {
     let f = Fixture::new();
-    f.leaves_half("Yoga").await;
-    let change = f.listed().remove(0);
-    assert!(change.unsure, "you are told that it may stand");
-    assert!(f.operations.discard(&change.id).unwrap());
-    assert!(f.listed().is_empty());
-    assert_eq!(f.later().await, NOTHING);
-    assert_eq!(f.new_ones(), ["Yoga-there"]);
+    let series = NewEvent {
+        recurrence: new_with_a_gap("Yoga").recurrence,
+        ..new_meeting("Yoga")
+    };
+    f.loses(series, true).await;
+    f.later().await;
+    let id = f.listed().remove(0).id;
+    assert!(f.operations.decide(&id, false).unwrap());
+    let asks = f.listed().remove(0);
+    assert_eq!(
+        (asks.since, asks.asks_for_mail),
+        (Some(SeriesSince::InPartTold), false)
+    );
+    assert!(f.operations.decide(&id, false).unwrap());
+    let asked = f.later().await;
+    assert!(
+        asked.contains(&"delete Yoga-there in cal-a, told".to_owned()),
+        "{asked:?}"
+    );
+    assert!(f.diary.row("Yoga-there").is_none());
 }

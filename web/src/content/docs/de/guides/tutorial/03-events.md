@@ -1133,6 +1133,13 @@ zuerst das Löschen los und speichert danach. Geht das gerade nicht, ändert
 sich nichts, und Aperio sagt es dir. Genauso ist es, wenn eine neue Zeit oder
 Wiederholung aussteht und du dann diesen und alle folgenden löschst.
 
+**Eine neue Serie, in der du schon einzelne Termine geändert oder gelöscht
+hast**, legen manche Anbieter in mehreren Schritten an. Reißt die Verbindung
+dazwischen ab, steht dort erst ein Teil, und Aperio macht später weiter. Verwirfst
+du den Eintrag in diesem Zustand, fragt es dich, ob es diesen Teil beim Anbieter
+wieder löschen soll oder ob er so stehen bleibt. Gäste bekommen beim Löschen eine
+Absage.
+
 **Änderst du bei einer Serie diesen und alle folgenden**, stehen beide Teile
 sofort im Kalender: die alte Serie bis zu diesem Termin und die neue ab ihm. In
 der Liste ist das ein Eintrag. Aperio legt zuerst die neue Serie an und beendet

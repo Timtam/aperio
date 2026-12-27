@@ -386,8 +386,6 @@ Siehe DESIGN §4.2.
         für Aufgaben und Kontakte. Zu messen: wie Webex Serien wirklich
         ändert, und ob es `integrationTags` annimmt und danach suchen lässt;
         dann fände Aperio ein verlorenes Meeting selbst wieder.
-      - [ ] Kleinere Punkte aus Tonis Antworten vom 2026-12-25 (DESIGN §10):
-        Rückfrage beim Verwerfen einer halb angelegten Serie (S14).
       - [ ] Eine CardDAV-Gruppe, die Apple angelegt hat, nennt ihre
         Mitglieder nur mit ihrer UID. Aperio zeigt sie nicht an, und ein
         gewöhnliches Speichern der Gruppe wirft sie vermutlich weg, weil

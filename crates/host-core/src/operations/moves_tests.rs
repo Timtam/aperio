@@ -373,6 +373,144 @@ async fn your_own_change_that_arrives_meanwhile_is_no_question() {
     }
 }
 
+/// Somebody deletes what stands of the copy before that is whole. The original does not go
+/// for it: the copy is made once more, also where it was turned away and you try it again.
+#[tokio::test]
+async fn an_original_does_not_go_for_a_copy_that_was_deleted_in_part() {
+    for refused in [false, true] {
+        let m = Moves::of(standup(false), "caldav");
+        m.waits("Standup", |row| {
+            let repeat = row.recurrence.as_mut().unwrap();
+            repeat.exceptions.push(at("24T08:00"));
+        })
+        .await;
+        let answers = |answer| m.there.writes.lock().unwrap().push_back(answer);
+        answers(Answer::Lost(Error::Network("timed out".into())));
+        answers(Answer::Fails(Error::created_may_stand("time", false, None)));
+        m.later().await;
+        m.later().await;
+        let half = m.of_the_series();
+        assert!(half.in_part, "{half:?}");
+        if refused {
+            let no = Error::left_unfinished(Error::Forbidden("no".into()));
+            answers(Answer::Fails(no));
+            m.later().await;
+            assert_eq!(m.of_the_series().state, OperationState::Refused);
+        }
+        m.there.rows.lock().unwrap().clear();
+        if refused {
+            m.f.operations.retry(&half.id).await.unwrap();
+        }
+        for _ in 0..3 {
+            m.later().await;
+        }
+        let made = m.there.rows.lock().unwrap().clone();
+        assert_eq!(made.len(), 1, "{refused}: {:?}", m.f.listed());
+        let repeat = made[0].recurrence.as_ref().unwrap();
+        assert_eq!(repeat.exceptions, [at("24T08:00")]);
+        assert!(m.f.diary.row("Standup").is_none(), "{refused}");
+    }
+}
+
+/// Made once more, the copy says what became of the original until then, and is not made of
+/// one that is gone.
+#[tokio::test]
+async fn a_copy_made_once_more_is_made_of_the_series_as_it_is_now() {
+    for is_gone in [false, true] {
+        let m = Moves::of(standup(false), "caldav");
+        m.waits("Standup", |row| {
+            let repeat = row.recurrence.as_mut().unwrap();
+            repeat.exceptions.push(at("24T08:00"));
+        })
+        .await;
+        let answers = |answer| m.there.writes.lock().unwrap().push_back(answer);
+        answers(Answer::Lost(Error::Network("timed out".into())));
+        answers(Answer::Fails(Error::created_may_stand("time", false, None)));
+        m.later().await;
+        m.later().await;
+        assert!(m.of_the_series().in_part);
+        m.there.rows.lock().unwrap().clear();
+        match is_gone {
+            true => m.f.diary.rows.lock().unwrap().clear(),
+            false => m.f.diary.elsewhere("Standup", |row| {
+                let repeat = row.recurrence.as_mut().unwrap();
+                repeat.exceptions.push(at("31T08:00"));
+            }),
+        }
+        for _ in 0..3 {
+            m.later().await;
+        }
+        let made = m.there.rows.lock().unwrap().clone();
+        if is_gone {
+            assert_eq!(made, []);
+            assert_eq!(m.asks().1, Some(SeriesSince::Gone));
+            continue;
+        }
+        let repeat = made[0].recurrence.as_ref().unwrap();
+        assert_eq!(repeat.exceptions, [at("24T08:00"), at("31T08:00")]);
+        assert!(m.f.diary.row("Standup").is_none());
+    }
+}
+
+/// It goes by another key: its provider may know the one that was deleted by the first. So it
+/// is where the original has nothing any more that takes several steps.
+#[tokio::test]
+async fn a_copy_made_once_more_goes_by_another_key() {
+    let m = Moves::of(standup(false), "caldav");
+    m.is_read_again("Standup", |row| {
+        let repeat = row.recurrence.as_mut().unwrap();
+        repeat.exceptions.push(at("24T08:00"));
+    });
+    m.waits("Standup", |_| {}).await;
+    let answers = |answer| m.there.writes.lock().unwrap().push_back(answer);
+    answers(Answer::Lost(Error::Network("timed out".into())));
+    answers(Answer::Fails(Error::created_may_stand("time", false, None)));
+    m.later().await;
+    m.later().await;
+    assert!(m.of_the_series().in_part);
+    m.there.rows.lock().unwrap().clear();
+    m.f.diary.elsewhere("Standup", |row| {
+        row.recurrence.as_mut().unwrap().exceptions.clear();
+    });
+    for _ in 0..3 {
+        m.later().await;
+    }
+    let made = m.there.rows.lock().unwrap()[0].clone();
+    assert!(made.recurrence.unwrap().exceptions.is_empty());
+    let keys = m.there.keys.lock().unwrap().clone();
+    assert_eq!(keys.len(), 2, "{keys:?}");
+    assert_ne!(keys[0].0, keys[1].0);
+}
+
+/// So does one its provider took back and turned down, though it needs no steps any more.
+#[tokio::test]
+async fn a_copy_that_was_taken_back_goes_by_another_key() {
+    let m = Moves::of(standup(false), "caldav");
+    let skips = |slots: Vec<DateTime<Utc>>| {
+        m.is_read_again("Standup", |row| {
+            row.recurrence.as_mut().unwrap().exceptions = slots;
+        });
+    };
+    skips(vec![at("24T08:00")]);
+    m.waits("Standup", |_| {}).await;
+    let no = Error::server_refused(403, "read only");
+    m.there.writes.lock().unwrap().push_back(Answer::Lost(no));
+    m.later().await;
+    m.there.rows.lock().unwrap().clear();
+    let refused = m.of_the_series();
+    assert_eq!(refused.state, OperationState::Refused);
+    skips(Vec::new());
+    m.f.operations.retry(&refused.id).await.unwrap();
+    for _ in 0..3 {
+        m.later().await;
+    }
+    let made = m.there.rows.lock().unwrap()[0].clone();
+    assert!(made.recurrence.unwrap().exceptions.is_empty());
+    let keys = m.there.keys.lock().unwrap().clone();
+    let (first, last) = (&keys[0].0, &keys[keys.len() - 1].0);
+    assert!(keys.len() > 1 && first != last, "{keys:?}");
+}
+
 /// The provider of a series could not be asked when it was moved. Its copy is made of what
 /// Aperio last read, so it does not go out before the series is read, whatever the new
 /// account would take.

@@ -1047,6 +1047,13 @@ the deletion first and saves after that. If that is not possible right now,
 nothing changes, and Aperio tells you. It is the same if a new time or repeat
 is pending and you then delete this and all following events.
 
+**A new series in which you have already changed or deleted single events** is
+created in several steps by some providers. If the connection breaks in between,
+only a part of it is there, and Aperio goes on with it later. If you discard the
+entry in that state, Aperio asks you whether it should delete that part at the
+provider again or whether it stays as it is. If it is deleted, guests get a
+cancellation.
+
 **If you change this and all following events of a series**, both parts are in the
 calendar at once: the old series up to this event, and the new one from it on.
 In the list this is one entry. Aperio creates the new series first and then ends
