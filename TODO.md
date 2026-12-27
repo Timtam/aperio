@@ -389,8 +389,7 @@ Siehe DESIGN §4.2.
         dann fände Aperio ein verlorenes Meeting selbst wieder.
       - [ ] Kleinere Punkte aus Tonis Antworten vom 2026-12-25 (DESIGN §10):
         Unteraufgaben gehen in einen anderen Abschnitt mit (S11), Rückfrage
-        beim Verwerfen einer halb angelegten Serie (S14), Pop-up, wenn der
-        Anbieter etwas über Siri Angelegtes ablehnt (S15), Kontakte zwischen
+        beim Verwerfen einer halb angelegten Serie (S14), Kontakte zwischen
         Adressbüchern verschieben (S16).
       - [ ] Ein „ausgelastet“, das ein Plugin in sich schluckt, erreicht
         das Tor nicht (1b-1b-3), und das Konto wird bis zu seiner nächsten

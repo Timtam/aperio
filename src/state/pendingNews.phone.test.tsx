@@ -12,6 +12,7 @@ import { act, renderHook } from '@testing-library/react';
  *  `moveActions.parity.test.ts`). */
 const PHONE_HOOK = '../../mobile/src/state/usePendingNews';
 const PHONE_SPEECH = '../../mobile/src/a11y/speechHold';
+const PHONE_NOTICE = '../../mobile/src/state/requestNotice';
 
 const h = vi.hoisted(() => ({
   app: { currentState: 'active' },
@@ -22,10 +23,14 @@ const h = vi.hoisted(() => ({
   news: [] as unknown[],
   asked: 0,
   said: [] as [string, unknown][],
+  alerts: [] as string[],
+  /** Nothing can be stored any more. */
+  full: false,
   finished: (() => {}) as (announcement: string) => void,
 }));
 const phone = vi.hoisted(() => ({
   reactNative: () => ({
+    Alert: { alert: (_title: string, text: string) => h.alerts.push(text) },
     AccessibilityInfo: {
       announceForAccessibility: (text: string) => h.said.push([text, undefined]),
       announceForAccessibilityWithOptions: (text: string, options: unknown) =>
@@ -77,9 +82,23 @@ vi.mock('../../mobile/src/settings/language', () => ({
   applyLanguageChoice: async () => {},
 }));
 vi.mock('../../mobile/src/state/appLockContext', () => ({ useAppLockLocked: () => h.locked }));
+vi.mock('../../mobile/src/state/whenAlertCanShow', () => ({ whenAlertCanShow: async () => false }));
+vi.mock('../../mobile/src/api/logs', () => ({ logLine: async () => undefined }));
+const storage = vi.hoisted(() => () => {
+  const kept = new Map<string, string>();
+  const getItem = async (key: string) => kept.get(key) ?? null;
+  const setItem = async (key: string, value: string) => {
+    if (h.full) throw new Error('full');
+    kept.set(key, value);
+  };
+  return { default: { getItem, setItem } };
+});
+vi.mock('@react-native-async-storage/async-storage', storage);
+vi.mock('../../mobile/node_modules/@react-native-async-storage/async-storage', storage);
 
 const news = (state: string, title: string) => ({
   id: title,
+  item: title,
   account_id: 'google',
   account_name: null,
   kind: 'edit_task',
@@ -105,11 +124,59 @@ afterEach(async () => {
   for (const [text] of h.said) h.finished(text);
   await pass(0);
   vi.useRealTimers();
-  Object.assign(h, { locked: false, news: [], asked: 0, said: [], watching: 0 });
+  Object.assign(h, { locked: false, news: [], asked: 0, said: [], alerts: [], watching: 0, full: false });
   h.app.currentState = 'active';
 });
 
 describe('the news of the changes that waited, on the phone', () => {
+  it('shows in an alert what was asked of Siri and turned away', async () => {
+    const { noteRequest } = (await import(/* @vite-ignore */ PHONE_NOTICE)) as {
+      noteRequest: (asked: string, made: { id: string; pending?: unknown }) => void;
+    };
+    noteRequest('event', { id: 'Zahnarzt', pending: 'not_sent' });
+    noteRequest('task', { id: 'Milch', pending: 'not_saved' });
+    noteRequest('task', { id: 'Brot', pending: 'not_sent' });
+    noteRequest('task', { id: 'Eier' });
+    const refused = (title: string) => ({
+      ...news('refused', title),
+      reason: { class: 'forbidden', refusal: 'server-refused' },
+    });
+    h.news.push(refused('Milch'), refused('Eier'), news('landed', 'Brot'));
+    await start();
+    await pass(2_000);
+    // Everything else is said as ever, and heard whole before the alert opens.
+    const text = 'refused.edit Eier landed.edit Brot where';
+    expect(h.said.map(([said]) => said)).toEqual([text]);
+    expect(h.alerts).toEqual([]);
+    h.finished(text);
+    await pass(0);
+    expect(h.alerts).toEqual(['mobile.spoken.task.failed Milch where']);
+
+    // What waited is said when it is turned away, and only then.
+    h.news.push(refused('Zahnarzt'), refused('Brot'));
+    h.changed();
+    await pass(2_000);
+    expect(h.said.at(-1)?.[0]).toBe('refused.edit Brot where');
+    h.finished('refused.edit Brot where');
+    await pass(0);
+    expect(h.alerts[1]).toBe('mobile.spoken.event.failed Zahnarzt where');
+
+    // Its list is gone: not the new task is what the provider does not find. Where nothing
+    // can be kept for an alert it is said.
+    noteRequest('task', { id: 'Tee', pending: 'not_sent' });
+    noteRequest('task', { id: 'Saft', pending: 'not_sent' });
+    h.news.push({ ...refused('Tee'), reason: { class: 'not_found', refusal: null } });
+    h.changed();
+    await pass(2_000);
+    expect(h.alerts[2]).toBe('refused.gone.create Tee where');
+    h.full = true;
+    h.news.push(refused('Saft'));
+    h.changed();
+    await pass(2_000);
+    expect(h.said.at(-1)?.[0]).toBe('refused.edit Saft where');
+    expect(h.alerts).toHaveLength(3);
+  });
+
   it('collects what arrives one after the other, queued behind what is being said', async () => {
     const hook = await start();
     await pass(2_000);

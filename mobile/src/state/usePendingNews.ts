@@ -9,6 +9,7 @@ import { pendingNews } from '../api/pendingChanges';
 import { formatLongDate } from '../intl/dateFormat';
 import { applyLanguageChoice, readLanguageChoice } from '../settings/language';
 import { useAppLockLocked } from './appLockContext';
+import { keepRefusedRequests, showRequestNotices } from './requestNotice';
 
 /** How long the list of the pending changes has to stay as it is before what is
  *  new in it is said: the changes of one account arrive one after the other. */
@@ -21,7 +22,8 @@ const SETTLE_MS = 1_500;
  * background or locked nobody hears it, and the lock would let titles through,
  * so it is asked for once you are back. It comes only once, often while a refresh
  * runs, so the refresh's own sentences wait until it was said whole (`sayWhole`).
- * What needs you or failed also shows on the settings tab and in the list there.
+ * What needs you or failed also shows on the settings tab and in the list there. What was
+ * asked of Siri and turned away an alert says instead (`requestNotice.ts`).
  */
 export function usePendingNews(): void {
   const locked = useAppLockLocked();
@@ -39,12 +41,13 @@ export function usePendingNews(): void {
         const at = parseDayKey(key);
         return at ? formatLongDate(at, i18n.language) : key;
       };
-      const said = pendingNewsSentence(await pendingNews(), {
+      const said = pendingNewsSentence(await keepRefusedRequests(await pendingNews()), {
         t: i18n.t,
         language: i18n.language,
         day,
       });
       if (said != null) await sayWhole(said.text);
+      void showRequestNotices();
     };
     look.current = () => {
       if (timer != null) clearTimeout(timer);
