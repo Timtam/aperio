@@ -65,7 +65,7 @@ use crate::overrides::{
     heal_event_color_anchors, OverridesRepo,
 };
 use crate::registry::{AdapterRegistry, LOCAL_ID};
-use crate::series_read::{whole_series, WholeSeries};
+use crate::series_read::{seen_otherwise, whole_series, WholeSeries};
 use crate::wire::{CalendarRow, ContactListRow, TaskListRow};
 
 /// What a read needs from its host.
@@ -494,7 +494,7 @@ impl ReadHost<'_> {
     ///
     /// `moves_to`: the calendar it is read to be moved to. Where its provider cannot be asked
     /// now, a series whose move can wait comes as Aperio last read it
-    /// ([`WholeSeries::as_kept`]).
+    /// ([`WholeSeries::kept`]).
     pub async fn whole_series(
         &self,
         event: Event,
@@ -533,7 +533,7 @@ impl ReadHost<'_> {
             return Ok(WholeSeries {
                 series,
                 rows,
-                as_kept: false,
+                kept: None,
             });
         }
         let stands = Event {
@@ -564,6 +564,9 @@ impl ReadHost<'_> {
                 return Err(cal_core::Error::Conflict(
                     "occurrences of the series were changed since you moved it".into(),
                 ));
+            }
+            if let Some(kept) = &mut read.kept {
+                kept.yours = seen_otherwise((&read.series, &read.rows), (&series, &rows));
             }
             read.series = series;
             read.rows = rows;

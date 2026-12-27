@@ -9,12 +9,15 @@
 //! guess. Only a move that can wait may start from what is kept here
 //! ([`kept_series`]): it reads the series again before anything of it goes out.
 
-use cal_core::operation::{can_wait, OperationKind};
-use cal_core::{Event, OVERRIDE_ID_MARKER};
-use serde::Serialize;
+use cal_core::event_change::EventPart;
+use cal_core::operation::{can_wait, changed, OperationKind};
+use cal_core::{split_override_id, Event, OVERRIDE_ID_MARKER};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
 
 use crate::cache::{kept_series_rows, CacheStore, SeriesReach};
 use crate::registry::{AdapterRegistry, LOCAL_ID};
+use crate::reminders::same_slot;
 
 /// How fresh the answer has to be.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,9 +40,134 @@ pub struct WholeSeries {
     pub series: Event,
     /// Its changed and cancelled occurrences.
     pub rows: Vec<Event>,
-    /// Whether this is what Aperio last read of it, as its provider could not be asked now.
-    /// Only a move that waits may be made of it.
-    pub as_kept: bool,
+    /// This is what Aperio last read of it, as its provider could not be asked now. Only a
+    /// move that waits may be made of it, and that brings this along.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kept: Option<KeptSeries>,
+}
+
+/// A series and its changed and cancelled occurrences as their provider had them when Aperio
+/// last read them, without what you changed since. What others change is measured by that.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct KeptSeries {
+    pub series: Event,
+    /// Marked as [`rows_under`] says.
+    pub rows: Vec<Event>,
+    /// What of it you saw otherwise ([`seen_otherwise`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub yours: Vec<Event>,
+}
+
+/// Of the series `series` with its changed occurrences `rows`, which is `shown` with what you
+/// changed and what waits: the ones you see otherwise than their provider has them. The
+/// exceptions of the series are the slots you see deleted there.
+pub(crate) fn seen_otherwise(
+    (series, rows): (&Event, &[Event]),
+    (shown, shown_rows): (&Event, &[Event]),
+) -> Vec<Event> {
+    let by_day = series.all_day;
+    let gone = deleted(shown, shown_rows);
+    let is_the_same = |row: &Event| {
+        let Some(slot) = slot_of(row) else {
+            let rule = |it: &Event| it.recurrence.as_ref().map(|it| it.rrule.clone());
+            let known = deleted(series, rows);
+            let is_known = |slot| known.iter().any(|at| same_slot(*at, slot, by_day));
+            let mut parts = changed(row, series);
+            parts.retain(|part| *part != EventPart::Repeat);
+            return rule(row) == rule(series)
+                && gone.iter().all(|slot| is_known(*slot))
+                && parts.is_empty();
+        };
+        let mut rows = rows.iter().filter(|it| !it.cancelled);
+        let there = rows.find(|it| slot_of(it).is_some_and(|at| same_slot(at, slot, by_day)));
+        there.is_some_and(|there| changed(row, there).is_empty())
+    };
+    let all = std::iter::once(shown).chain(shown_rows);
+    let yours = all.filter(|row| !row.cancelled && !is_the_same(row));
+    let as_it_is = |row: &Event| {
+        let mut row = Event {
+            pending: None,
+            was: None,
+            ..row.clone()
+        };
+        let repeat = row.recurrence.as_mut().filter(|_| row.id == shown.id);
+        if let Some(repeat) = repeat {
+            repeat.exceptions.clone_from(&gone);
+        }
+        row
+    };
+    yours.map(as_it_is).collect()
+}
+
+/// The changed occurrences `rows` of `series`. Under a cancelled series none is marked
+/// cancelled: Exchange marks each so once the series is, and a deleted one stays among the
+/// exceptions of that.
+pub(crate) fn rows_under(series: &Event, rows: impl IntoIterator<Item = Event>) -> Vec<Event> {
+    rows_by_now(series, rows, &[])
+}
+
+/// [`rows_under`] of a series whose changed occurrences were `known` before: one that was called
+/// off by itself then stays so.
+pub(crate) fn rows_by_now(
+    series: &Event,
+    rows: impl IntoIterator<Item = Event>,
+    known: &[Event],
+) -> Vec<Event> {
+    let was_off = |row: &Event| {
+        let known = slot_of(row).and_then(|slot| at_slot(known, slot, series.all_day));
+        known.is_some_and(|row| row.cancelled)
+    };
+    let rows = rows.into_iter().map(|row| Event {
+        cancelled: row.cancelled && (!series.cancelled || was_off(&row)),
+        ..row
+    });
+    rows.collect()
+}
+
+/// The row of `rows` that stands for the occurrence `slot`.
+pub(crate) fn at_slot(rows: &[Event], slot: DateTime<Utc>, by_day: bool) -> Option<&Event> {
+    let is_there = |row: &&Event| slot_of(row).is_some_and(|at| same_slot(at, slot, by_day));
+    rows.iter().find(is_there)
+}
+
+/// The slots of `series` that are deleted. Some providers name a changed one among the
+/// exceptions as well, and some keep a deleted one as a row that is cancelled.
+pub(crate) fn deleted(series: &Event, rows: &[Event]) -> Vec<DateTime<Utc>> {
+    let live = |slot| at_slot(rows, slot, series.all_day).is_some_and(|row| !row.cancelled);
+    let named = series.recurrence.iter().flat_map(|it| &it.exceptions);
+    let mut slots: Vec<_> = named.copied().filter(|slot| !live(*slot)).collect();
+    let cancelled = rows.iter().filter(|row| row.cancelled);
+    for slot in cancelled.filter_map(slot_of) {
+        if !slots.iter().any(|at| same_slot(*at, slot, series.all_day)) {
+            slots.push(slot);
+        }
+    }
+    slots
+}
+
+/// The occurrence `row` stands for. `None` for the series itself.
+pub(crate) fn slot_of(row: &Event) -> Option<DateTime<Utc>> {
+    split_override_id(&row.id).ok()?.map(|(_, slot)| slot)
+}
+
+impl KeptSeries {
+    /// The same series under `id`, its occurrences too.
+    pub(crate) fn under(self, id: &str) -> Self {
+        let named = |mut row: Event| {
+            if slot_of(&row).is_none() {
+                id.clone_into(&mut row.id);
+            }
+            row
+        };
+        Self {
+            series: named(self.series),
+            rows: of_series_named(self.rows, id),
+            yours: of_series_named(self.yours, id)
+                .into_iter()
+                .map(named)
+                .collect(),
+        }
+    }
 }
 
 impl WholeSeries {
@@ -161,13 +289,11 @@ fn kept_series(
 /// the provider's colour is another than the caller read:
 /// [`crate::reads::ReadHost::whole_series`] names the one it has now.
 ///
-/// Under a cancelled series no occurrence is marked cancelled. Exchange marks
-/// each changed one so once the series is; read as deletions they would leave
-/// gaps in the new series, which stands as if it took place. A deleted one
-/// stays among the exceptions.
+/// Under a cancelled series no occurrence is marked cancelled ([`rows_under`]). Read as
+/// deletions they would leave gaps in the new series, which stands as if it took place.
 ///
 /// Where its provider cannot be asked now and `kept_will_do`, it comes as Aperio last read
-/// it, which says so ([`WholeSeries::as_kept`]).
+/// it, which says so ([`WholeSeries::kept`]).
 ///
 /// An occurrence names no series and is refused: it would answer "none
 /// changed".
@@ -196,22 +322,25 @@ pub(crate) async fn whole_series(
         false => None,
     };
     let read = stored_series(registry, cache, event, trust).await;
-    let ((series, rows), as_kept) = match (read, kept) {
-        (Err(err), Some(kept)) if can_wait(OperationKind::EditEvent, &err) => (kept, true),
-        (read, _) => (read?, false),
+    let ((series, rows), kept) = match (read, kept) {
+        (Err(err), Some((series, rows))) if can_wait(OperationKind::EditEvent, &err) => {
+            let kept = KeptSeries {
+                series: series.clone(),
+                rows: rows_under(&series, rows.clone()),
+                yours: Vec::new(),
+            };
+            ((series, rows), Some(kept))
+        }
+        (read, _) => (read?, None),
     };
-    let rows = rows.into_iter().map(|row| Event {
-        cancelled: row.cancelled && !series.cancelled,
-        ..row
-    });
     let whole = WholeSeries {
-        rows: rows.collect(),
+        rows: rows_under(&series, rows),
         series: Event {
             color_label: color_label.filter(|_| series.color_hex == colour_read),
             sound,
             ..series
         },
-        as_kept,
+        kept,
     };
     Ok(whole.under(&asked))
 }

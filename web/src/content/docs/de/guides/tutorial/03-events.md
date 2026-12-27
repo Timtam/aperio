@@ -288,9 +288,16 @@ gespeichert, und der Editor bleibt mit einem Hinweis offen, der den Tag nennt,
 ab dem die Serie möglicherweise doppelt steht, bis du ihn schließt. Scheitert
 auch das Löschen der neuen, sagt Aperio auch das; dieser Hinweis lässt sich nur
 schließen, damit du den Kalender prüfst, statt noch einmal zu speichern.
-Gelöschte Termine lässt Aperio in der
-neuen Serie weg, und in einer anderen Kalender-App geänderte bleiben darin, zur
-üblichen Uhrzeit und mit dem Inhalt der neuen Serie. Gelöschte Termine gehen
+Termine nach dem gewählten, die in einer anderen Kalender-App einzeln geändert
+wurden, nimmt die neue Serie unverändert mit, wenn sie in iCloud, einem anderen
+CalDAV-Kalender, Exchange oder Google steht (bei Exchange und Google die, die
+nicht schon vor heute vorbei waren) und du weder Tag, Uhrzeit, Zeitzone noch
+Wiederholung änderst. Sonst stehen sie wieder zur üblichen Uhrzeit mit den
+Angaben der neuen Serie da, oder sie fallen weg, wo die neue Wiederholung keinen
+Termin mehr hat. Auch der gewählte Termin selbst verliert, was dort an ihm allein
+geändert wurde: Die neue Serie beginnt mit dem, was der Editor zeigt. Aperio
+sagt, wie viele Termine es sind, und fragt, bevor es etwas schreibt.
+Gelöschte Termine lässt Aperio in der neuen Serie weg. Sie gehen
 mit deiner Änderung mit: Verschiebst du den Termin auf einen anderen Tag, wandert
 jeder gelöschte nach seinem Platz in der Serie mit, aus einem gelöschten dritten
 Montag wird ein gelöschter dritter Dienstag; wechselst du zwischen ganztägig und
@@ -809,7 +816,9 @@ ab dort kein Vorkommen mehr hat oder deren Wiederholung nicht mit dem neuen
 Datum oder der neuen Uhrzeit wandern kann, wird einmal genannt, bevor Sie
 entscheiden, und bleibt, wie sie ist. Jede andere Kopie wird so geändert, auch
 wo sonst nichts von der Änderung für sie gilt, damit sie bei der Verabredung
-bleibt. Eine allein geänderte Zeitzone am Ende geht an die späteren Vorkommen
+bleibt. Einzeln geänderte Vorkommen einer Kopie gehen unter denselben
+Bedingungen mit wie bei Ihrer eigenen Serie; wo sie verloren gehen, nennt Aperio
+die Kopie und die Anzahl, bevor Sie entscheiden. Eine allein geänderte Zeitzone am Ende geht an die späteren Vorkommen
 jeder Kopie, ebenso eine gewählte Zeitzone am Beginn: Die Vorkommen wechseln ab
 der Stelle, an der die Kopie geteilt wird, auf sie, wie bei der ganzen Serie,
 und Aperio sagt, um wie viele Tage sie dabei rücken, wo sie es tun. Geben Sie

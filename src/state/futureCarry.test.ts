@@ -545,6 +545,38 @@ describe('futureCarryFor, where no clock moved', () => {
     });
   });
 
+  it('takes the occurrences changed on their own along where the copy keeps its times', () => {
+    const own = (slot: string) =>
+      series({ id: `copy-1::rid::${slot}`, start: slot, title: 'Rückblick', recurrence: null });
+    const rows = [own('2026-11-09T09:00:00.000Z'), own('2026-11-30T09:00:00.000Z')];
+    const takes = { recurrence_capabilities: { takes_changed_occurrences: true } };
+    const carried = (after: Partial<CarryableFields>, calendar: object, more: string[] = []) => {
+      const [changed] = [Object.keys(after) as CarryField[]];
+      const carry = futureCarryFor({
+        copy: series(),
+        cutoffIso: CUT,
+        rows: [...rows, ...more.map(own)],
+        calendar,
+        before,
+        after: { ...before, ...after },
+        changed,
+        repeats: true,
+        zoneMove: null,
+        today: TODAY,
+        device,
+      });
+      if (carry.kind !== 'split') throw new Error('split');
+      return [carry.changed.map((row) => row.start), carry.lost];
+    };
+    const title = { title: 'Wochenplanung kurz' };
+    expect(carried(title, takes)).toEqual([['2026-11-30T09:00:00.000Z'], 0]);
+    expect(carried(title, {})).toEqual([[], 1]);
+    const later = { start: '2026-11-16T10:00:00.000Z', end: '2026-11-16T11:00:00.000Z' };
+    expect(carried(later, takes)).toEqual([[], 1]);
+    // The copy's own one at the cut: the new part begins with what its series has there.
+    expect(carried(title, takes, [CUT])).toEqual([['2026-11-30T09:00:00.000Z'], 1]);
+  });
+
   it('writes a copy nothing reaches as it is, cut there (whole, single)', () => {
     const first = '2026-11-02T09:00:00.000Z';
     const at2 = (copy: Row, cutoffIso: string) =>

@@ -7,7 +7,6 @@ import {
   carryPass,
   carryTargetKey,
   carryZonesNamed,
-  exceptionsLossSentences,
   NOTHING_CARRIED,
   planCarry,
   type CarriedSoFar,
@@ -32,6 +31,7 @@ import {
   eventGroupsForEvents,
   getEventById,
   getSeriesRows,
+  getWholeSeries,
   groupEvents,
   splitSeries,
   ungroupEvent,
@@ -319,6 +319,7 @@ export function EventGroupCarryDialog({
       {
         getEventById,
         getSeriesRows,
+        getWholeSeries,
         updateEvent,
         detachOccurrence,
         splitSeries,
@@ -546,12 +547,7 @@ export function EventGroupCarryDialog({
         title={t('dialogs.event.exceptionsLoss.title')}
         message={t('dialogs.eventGroupCarry.lossMessage', {
           count: lossAsk.asked.length,
-          copies: lossAsk.asked
-            .map(({ target, loss }) => {
-              const { what, lost } = exceptionsLossSentences(loss, t);
-              return `${calendarName(target.calendar_id)}: ${what} ${lost}`;
-            })
-            .join(' '),
+          copies: lossAsk.asked.map(({ lost }) => lost).join(' '),
         })}
         confirmLabel={t('dialogs.eventGroupCarry.lossConfirm')}
         onConfirm={() => {

@@ -26,7 +26,7 @@ import {
   type CopyZones,
   type EventZoneDevice,
 } from './eventZoneForm';
-import { deletionsBackSentence, type ExceptionsLoss } from './exceptionsLoss';
+import { deletionsBackSentence, exceptionsLossSentences } from './exceptionsLoss';
 import {
   carryOnto,
   carryTargetKey,
@@ -68,6 +68,12 @@ import {
 } from './seriesSplit';
 import type { ZoneMove } from './seriesZoneForm';
 import { createsInSteps, type StepWriteWait } from './stepWrite';
+import {
+  changedOccurrencesOf,
+  readWhole,
+  SeriesNotLoadedError,
+  type AnewReads,
+} from './writtenAnew';
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
@@ -84,6 +90,7 @@ export interface NewGroupMember {
 export interface CarryHost {
   getEventById: (id: string, calendarId: string) => Promise<CalendarEvent | null | undefined>;
   getSeriesRows: (request: SeriesRowsRequest) => Promise<SeriesRows<CalendarEvent>>;
+  getWholeSeries: AnewReads<CalendarEvent>['getWholeSeries'];
   updateEvent: (
     event: CalendarEvent,
     previousCalendarId: string,
@@ -186,9 +193,10 @@ export interface CarryPass {
   soFar: CarriedSoFar;
   /** `null`: every copy was written, and nothing more is to be read. */
   outcome: CarryOutcome | null;
-  /** The copies whose series would lose occurrences (decision 251): asked about once,
-   *  after every other copy. */
-  asked: { target: CarryTarget; loss: ExceptionsLoss }[];
+  /** The copies whose series would lose occurrences (decision 251), or more changed ones
+   *  than the offer named, each with its sentence: asked about once, after every other
+   *  copy. */
+  asked: { target: CarryTarget; lost: string }[];
   /** What it came to. `outcome` says with it which copies wait for their provider. */
   sentence: string;
   /** What is said after `sentence`. */
@@ -201,8 +209,10 @@ export interface CarryPass {
 
 type Copy = CalendarEvent & CarryableFields;
 
-/** `left`: nothing more is to be done to this copy, and it does not count as written. */
-type CopyResult = 'written' | 'left' | 'unreadable';
+/** `left`: nothing more is to be done to this copy, and it does not count as written.
+ *  `loses`: nothing was written, for so many changed occurrences would be lost, which is
+ *  more than the offer named. */
+type CopyResult = 'written' | 'left' | 'unreadable' | { loses: number };
 
 /** What is known of one copy's write, should it fail. */
 interface Attempt {
@@ -424,7 +434,12 @@ async function fromCutOn(
   const { before, after, plan, future, zoneMove, language, t } = request;
   const key = carryTargetKey(target);
   const calendar = nameOf(run, target);
-  const { rows } = await readSeriesRows(current, host.getSeriesRows);
+  // From its provider: the split is held against the series, not against its changed
+  // occurrences.
+  const whole = current.recurrence?.rrule
+    ? await readWhole(current, true, host, target.calendar_id)
+    : null;
+  const rows = whole?.rows ?? [];
   const carried = futureCarryFor<Copy>({
     copy: current,
     cutoffIso,
@@ -487,8 +502,10 @@ async function fromCutOn(
     await joinsNewRows(run, target, seriesIdAfterSave(target, saved), carried.row);
     return 'written';
   }
-  const { row } = carried;
-  const split = await host.wait(createsInSteps(calendarOf(run, target), row.recurrence), () =>
+  const { row, changed, lost } = carried;
+  if (lost > (future?.lost[key] ?? 0) && !attempt.agreed) return { loses: lost };
+  const inSteps = createsInSteps(calendarOf(run, target), row.recurrence, changed);
+  const split = await host.wait(inSteps, () =>
     host.splitSeries({
       opened: current,
       head_rule: carried.plan.headRule,
@@ -507,8 +524,10 @@ async function fromCutOn(
         tzid: row.tzid,
         end_tzid: row.end_tzid,
         ...keepsItsOwn(current),
+        ...changedOccurrencesOf(changed),
         may_wait: true,
       },
+      kept: whole?.kept,
     }),
   );
   if (split.cut === 'taken_back') throw split.failure;
@@ -770,6 +789,10 @@ export async function carryPass(
         if (result === 'written') done += 1;
         else if (result === 'unreadable') {
           fails(target, t('dialogs.eventGroupCarry.unreadable', { calendar: nameOf(run, target) }));
+        } else if (result !== 'left') {
+          const said = { calendar: nameOf(run, target), count: result.loses };
+          outstanding.push(target);
+          asked.push({ target, lost: t('dialogs.eventGroupCarry.changedLost', said) });
         }
       } catch (err) {
         const calendar = nameOf(run, target);
@@ -788,8 +811,13 @@ export async function carryPass(
         }
         const loss = exceptionsLossOf(err);
         if (loss && attempt.askable && !attempt.agreed) {
+          const { what, lost } = exceptionsLossSentences(loss, t);
           outstanding.push(target);
-          asked.push({ target, loss });
+          asked.push({ target, lost: `${calendar}: ${what} ${lost}` });
+          continue;
+        }
+        if (err instanceof SeriesNotLoadedError) {
+          fails(target, t('dialogs.eventGroupCarry.unreadable', { calendar }));
           continue;
         }
         fails(

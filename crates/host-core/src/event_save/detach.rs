@@ -65,6 +65,7 @@ pub async fn detach_occurrence(
         list: &calendar,
         item,
         apart: &[],
+        yours: &[],
         unread: false,
     });
     // Not in the turn of the series: what is sent before the event may need that.

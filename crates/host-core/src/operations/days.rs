@@ -81,7 +81,7 @@ pub(super) fn settle<D: TimeZone>(
         kept.item = days.named(&kept.item, series.as_ref().map(|series| series.all_day));
         if let Some(seen) = &mut kept.seen {
             *seen = days.base(seen, series.as_ref());
-            for row in &mut kept.apart {
+            for row in kept.apart.iter_mut().chain(&mut kept.yours) {
                 *row = days.settled(row, Some(seen.all_day));
             }
         }
@@ -94,7 +94,7 @@ pub(super) fn settle<D: TimeZone>(
             kept.slot = days.day_here(kept.slot);
         }
         kept.seen = days.settled(&kept.seen, None);
-        for row in &mut kept.apart {
+        for row in kept.apart.iter_mut().chain(&mut kept.yours) {
             *row = days.settled(row, of_days);
         }
         if let Some(part) = &mut kept.new_part {

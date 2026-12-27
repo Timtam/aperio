@@ -773,7 +773,7 @@ impl EventMeetings<'_> {
             before: Some(before),
             changed_occurrences: Vec::new(),
             may_wait,
-            as_kept: false,
+            kept: None,
         };
         update_event(&self.writes, save).await
     }

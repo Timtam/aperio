@@ -604,10 +604,6 @@ impl Waits for Event {
         split::is_gone(tx, at, now).map(drop)
     }
 
-    fn has_landed(tx: &Connection, op: &Operation<EventChange>, row: &Self) -> DbResult<()> {
-        split::starts_after(tx, op, row)
-    }
-
     /// That a series is cut is a word for its provider, and none of the event.
     fn marked(self, pending: Option<PendingMark>) -> Self {
         Self {

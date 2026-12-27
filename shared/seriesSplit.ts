@@ -205,9 +205,18 @@ export interface WholeSeries<E> {
   rows: E[];
   /**
    * It is what Aperio last read of the series: its provider cannot be asked now,
-   * and the move it is read for can wait.
+   * and the move it is read for can wait. That brings this along.
    */
-  as_kept?: boolean;
+  kept?: KeptSeries<E>;
+}
+
+/** A series and its rows as their provider had them when Aperio last read them,
+ *  without what you changed since. That comes as `yours`. Only the host looks into
+ *  it. */
+export interface KeptSeries<E> {
+  series: E;
+  rows: E[];
+  yours?: E[];
 }
 
 /**

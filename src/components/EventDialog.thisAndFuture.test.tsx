@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import { occurrenceOfSeries, type SeriesSplitOutcome } from '@aperio/shared';
 
@@ -42,6 +42,8 @@ const { invokeMock, onFile, announced, announce, openEventGroupCarry } = vi.hois
     splitGate: Promise<void> | null;
     /** The id an update comes back under, where it is a new one. */
     savedId: string | null;
+    /** The occurrences of the series that were changed on their own. */
+    rows: unknown[];
   } = {
     series: null,
     groups: [],
@@ -50,6 +52,7 @@ const { invokeMock, onFile, announced, announce, openEventGroupCarry } = vi.hois
     splitFails: null,
     splitGate: null,
     savedId: null,
+    rows: [],
   };
   const openEventGroupCarry = vi.fn();
   const invokeMock = vi.fn((command: string, payload?: unknown) => {
@@ -77,6 +80,9 @@ const { invokeMock, onFile, announced, announce, openEventGroupCarry } = vi.hois
     }
     if (command === 'get_series_rows') {
       return Promise.resolve({ rows: [], reach: { kind: 'complete' } });
+    }
+    if (command === 'get_whole_series') {
+      return Promise.resolve({ series: onFile.series, rows: onFile.rows });
     }
     if (command === 'event_groups_for_events') {
       return Promise.resolve(onFile.groups);
@@ -566,6 +572,37 @@ describe('EventDialog → "this and all following" at a later occurrence', () =>
   } as CalendarEvent;
   const COUNTED_JULY = { ...JULY, recurrence: COUNTED.recurrence } as CalendarEvent;
 
+  it.each([true, false])(
+    'takes an occurrence changed on its own along where the calendar can, or asks (S9): %s',
+    async (takes) => {
+      deviceInBerlin();
+      const work = CALENDARS[0] as unknown as Record<string, unknown>;
+      const slot = '2026-07-20T07:00:00.000Z';
+      const row = { ...SERIES, id: `ev-series::rid::${slot}`, start: slot, recurrence: null };
+      onFile.series = SERIES;
+      onFile.rows = [row];
+      work.recurrence_capabilities = { takes_changed_occurrences: takes };
+      try {
+        await open(JULY);
+        save();
+        if (!takes) {
+          const question = await screen.findByRole('dialog', { name: /trotzdem speichern/i });
+          expect(question.textContent).toMatch(/im neuen Teil der Serie wieder zu seiner üblichen/);
+          expect(calls('split_series')).toHaveLength(0);
+          const yes = within(question).getByRole('button', { name: /^trotzdem speichern$/i });
+          fireEvent.click(yes);
+        }
+        const { tail } = await asked();
+        expect(tail.changed_occurrences?.map((changed) => changed.start)).toEqual(
+          takes ? [slot] : undefined,
+        );
+      } finally {
+        onFile.rows = [];
+        delete work.recurrence_capabilities;
+      }
+    },
+  );
+
   it('continues with what is left of a COUNT when the rule is untouched', async () => {
     deviceInBerlin();
     onFile.series = COUNTED;
@@ -626,6 +663,15 @@ describe('EventDialog → "this and all following" at a later occurrence', () =>
     expect(tail).toMatchObject({ calendar_id: 'cal-work', title: 'Teamrunde', start: JULY.start });
     expect(tells).toBe(false);
     await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
+  it('hands over what it opened where the series was changed since', async () => {
+    deviceInBerlin();
+    onFile.series = SERIES;
+    await open(JULY, vi.fn());
+    onFile.series = { ...SERIES, location: 'Raum 3' };
+    save();
+    expect((await asked()).opened).toEqual(SERIES);
   });
 
   it('says why nothing was written, with Save live, where something still waits of the series', async () => {

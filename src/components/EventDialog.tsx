@@ -185,8 +185,9 @@ import {
   fieldsAt,
   savedSeries,
   remindersLostIn,
-  newCalendarQuestion,
   prepareSavedMove,
+  changedOccurrencesOf,
+  savedMoveQuestion,
   type Question,
   saveAnywayQuestion,
   type SavedMove,
@@ -1042,7 +1043,7 @@ export function EventDialog({
             zoneMove,
             calendarOf: (id) => calendars.find((c) => c.id === id),
             read: getEventById,
-            rowsOf: async (copy) => (await readSeriesRows(copy, getSeriesRows)).rows,
+            rowsOf: async (copy) => (await getWholeSeries(copy, false, copy.calendar_id)).rows,
             today: new Date().toISOString(),
             device: deviceZoneFacts(deviceZoneName(), []),
           });
@@ -3260,9 +3261,11 @@ export function EventDialog({
       // Into another calendar the appointment is written anew, and does not
       // carry everything the old one has: read first, and asked with the rest
       // (Toni, 2026-12-22). The series is read from its provider, whose
-      // original is deleted afterwards.
+      // original is deleted afterwards. So is the new part of a series that is
+      // cut, with the occurrences after the cut changed on their own (S9).
+      const elsewhere = event !== null && form.calendarId !== event.calendar_id;
       const move: SavedMoveForm | null =
-        event && form.calendarId !== event.calendar_id
+        event && (elsewhere || (isOccurrence && editScope === 'this_and_future'))
           ? {
               scope: isOccurrence ? editScope : null,
               occurrenceIso: isOccurrence ? occurrenceIsoOf(event) : null,
@@ -3276,6 +3279,7 @@ export function EventDialog({
                 tzid: savedZones.tzid,
                 end_tzid: savedZones.end_tzid,
               }),
+              elsewhere,
               byFile: invitesByFile,
               sendInvitations,
               source: readCalendar,
@@ -3312,8 +3316,8 @@ export function EventDialog({
       }
       const moveQuestion =
         moved &&
-        newCalendarQuestion(
-          moved.loss,
+        savedMoveQuestion(
+          moved,
           { calendar: targetCal?.name ?? '', source: readCalendar },
           t,
         );
@@ -3673,9 +3677,17 @@ export function EventDialog({
             // Pass the owning calendar so an EXTERNAL master resolves via the SWR
             // cache. A null master (cold cache) is a hard error, never a silent
             // fall-through to a whole-series edit that would move every occurrence.
-            const master =
-              moved?.whole?.series ?? (await readOpenedSeries(event));
-            if (!occIso || !master) {
+            // A series that is cut is held against the one the editor opened:
+            // what somebody changed since would be missing in the new part.
+            const openedHere = moved?.split
+              ? await readOpenedSeries(event)
+              : (moved?.whole?.series ?? (await readOpenedSeries(event)));
+            // Under the id its rows are read by, which may be an older one.
+            const master = openedHere && {
+              ...withReadExceptions(openedHere, moved),
+              ...(moved?.split && moved.whole ? { id: moved.whole.series.id } : {}),
+            };
+            if (!occIso || !openedHere || !master) {
               throw new Error(
                 t('dialogs.event.thisAndFutureLoadFailed', {
                   title: event.title,
@@ -3795,12 +3807,14 @@ export function EventDialog({
                 createsInSteps(
                   calendars.find((c) => c.id === form.calendarId),
                   tailSeries.recurrence,
+                  moved?.changed,
                 ),
                 () =>
                   splitSeries({
                     // What the old part stays, and what it is made from.
-                    opened: openedWithLink(master, seriesLink),
+                    opened: openedWithLink(openedHere, seriesLink),
                     head_rule: headRule,
+                    kept: moved?.whole?.kept,
                     cut_at: occIso,
                     // The guests of the old part hear that it ends early as
                     // its way tells them, or they keep the old occurrences AND
@@ -3836,6 +3850,7 @@ export function EventDialog({
                       send_invitations: sendInvitations,
                       invites_by_file: invitesByFile,
                       ...organizerOf(master),
+                      ...changedOccurrencesOf(moved?.changed ?? []),
                     },
                     // The new part is a continuation of the same appointment.
                     private_reminders:
@@ -4241,7 +4256,7 @@ export function EventDialog({
                     seriesLink,
                   ),
                   mayWait,
-                  asKept: moved?.whole?.as_kept,
+                  kept: moved?.whole?.kept,
                 },
               ),
           );

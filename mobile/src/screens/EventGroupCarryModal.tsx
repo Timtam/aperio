@@ -13,7 +13,6 @@ import {
   carryPass,
   carryTargetKey,
   carryZonesNamed,
-  exceptionsLossSentences,
   NOTHING_CARRIED,
   planCarry,
   type CarriedSoFar,
@@ -25,6 +24,7 @@ import {
   detachOccurrence,
   getEventById,
   getSeriesRows,
+  getWholeSeries,
   listCalendars,
   splitSeries,
   updateEvent,
@@ -242,6 +242,7 @@ export default function EventGroupCarryModal({
       {
         getEventById,
         getSeriesRows,
+        getWholeSeries,
         updateEvent,
         detachOccurrence,
         splitSeries,
@@ -306,12 +307,7 @@ export default function EventGroupCarryModal({
         title: t('dialogs.event.exceptionsLoss.title'),
         message: t('dialogs.eventGroupCarry.lossMessage', {
           count: pass.asked.length,
-          copies: pass.asked
-            .map(({ target, loss }) => {
-              const { what, lost } = exceptionsLossSentences(loss, t);
-              return `${calendarName(target.calendar_id)}: ${what} ${lost}`;
-            })
-            .join(' '),
+          copies: pass.asked.map(({ lost }) => lost).join(' '),
         }),
         confirm: t('dialogs.eventGroupCarry.lossConfirm'),
       },
@@ -342,7 +338,6 @@ export default function EventGroupCarryModal({
     after,
     scope,
     occurrence,
-    calendarName,
     t,
     i18n.language,
     leave,

@@ -15,6 +15,7 @@
 
 import type { EventGroup } from './generated/EventGroup';
 import { RECURRENCE_ID_MARKER } from './recurrence';
+import type { KeptSeries } from './seriesSplit';
 
 /** The series an event belongs to: an expanded occurrence's `series_id`, an
  *  override's id before the marker, or the id itself (as `seriesIdOf`). */
@@ -50,8 +51,8 @@ export interface EventSaveOptions<E> {
    *  now, it is kept on this device and the event comes back with `pending`.
    *  Without it such a save fails. */
   mayWait?: boolean;
-  /** The series it moves came as Aperio last read it (`WholeSeries.as_kept`). */
-  asKept?: boolean;
+  /** The series it moves, where that came as Aperio last read it (`WholeSeries.kept`). */
+  kept?: KeptSeries<E>;
 }
 
 /**

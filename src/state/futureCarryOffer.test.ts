@@ -51,7 +51,8 @@ const asked = (
   pairs: [CarryTarget, FutureKind][],
   verdicts: [CarryTarget, FutureZoneVerdict][] = [],
   rules: [CarryTarget, ShiftRefusal][] = [],
-): Pick<FutureCopiesAsked, 'kinds' | 'verdicts' | 'rules'> => ({
+): Omit<FutureCopiesAsked, 'repeats'> => ({
+  lost: {},
   kinds: Object.fromEntries(pairs.map(([copy, kind]) => [carryTargetKey(copy), kind])),
   verdicts: Object.fromEntries(verdicts.map(([copy, verdict]) => [carryTargetKey(copy), verdict])),
   rules: Object.fromEntries(rules.map(([copy, rule]) => [carryTargetKey(copy), rule])),
@@ -120,6 +121,31 @@ describe('futureOffer', () => {
       nothingToCarry: false,
       silent: false,
     });
+  });
+
+  it('says in which copies occurrences changed on their own are lost', () => {
+    const kinds: [CarryTarget, FutureKind][] = [
+      [a, 'split'],
+      [b, 'split'],
+      [c, 'split'],
+    ];
+    const lost = { [carryTargetKey(a)]: 1, [carryTargetKey(c)]: 3 };
+    const copies = plan(['title'], [a, b, c]);
+    const offer = futureOffer(copies, { ...asked(kinds), lost }, STOOD, false);
+    expect(offer.targets).toEqual([a, b, c]);
+    const { offerMessage, zoneReasons } = carryOfferText({
+      plan: copies,
+      offer,
+      zonesTo: null,
+      ownClock: false,
+      calendarName,
+      t: de,
+    });
+    expect(offerMessage).toContain('In 2 Kopien gehen Änderungen an einzelnen Terminen verloren.');
+    expect(zoneReasons).toEqual([
+      'In Arbeit geht die Änderung an einem einzeln geänderten Termin verloren.',
+      'In Verein gehen die Änderungen an 3 einzeln geänderten Terminen verloren.',
+    ]);
   });
 
   it('names a copy with no occurrence from the cut, and one whose rule cannot move, once, and writes neither', () => {
@@ -502,6 +528,7 @@ describe('carryOfferFor and carryZonesNamed for "Diesen und alle folgenden"', ()
     kinds: { [carryTargetKey(a)]: 'split' },
     verdicts: {},
     rules: {},
+    lost: {},
   };
   const input = {
     plan: plan(['title'], [a]),

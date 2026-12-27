@@ -50,7 +50,7 @@ use crate::operations::{
 use crate::registry::{calendar_not_routable, AdapterRegistry, LOCAL_ID};
 use crate::reminders::{apply_default_reminder_policy, same_slot};
 use crate::rsvp;
-use crate::series_read::of_series_named;
+use crate::series_read::{of_series_named, rows_under, seen_otherwise, KeptSeries};
 use crate::write_notice::WriteNotice;
 
 mod detach;
@@ -95,6 +95,19 @@ fn unread(err: crate::db::DbError) -> Error {
 }
 
 impl<'a> EventWriteHost<'a> {
+    /// What of the series `series` of `account` with its changed occurrences `rows` is shown
+    /// otherwise than its provider has it ([`seen_otherwise`]).
+    fn seen_otherwise(
+        &self,
+        account: &str,
+        series: &Event,
+        rows: &[Event],
+    ) -> cal_core::Result<Vec<Event>> {
+        let shown = (self.cache).shown_series(account, series.clone(), rows.to_vec());
+        let (shown, shown_rows) = shown.map_err(unread)?;
+        Ok(seen_otherwise((series, rows), (&shown, &shown_rows)))
+    }
+
     /// The account a calendar belongs to; an unknown calendar is a local one.
     fn account_of(&self, calendar_id: &str) -> String {
         self.registry
@@ -826,9 +839,10 @@ pub struct EventSave {
     /// Whether the surface can show a save that waits, and nothing it does next needs
     /// this one to have arrived.
     pub may_wait: bool,
-    /// Whether a series moves as Aperio last read it ([`crate::series_read::WholeSeries`]):
-    /// its provider could not be asked. Such a move waits, or fails.
-    pub as_kept: bool,
+    /// The series that moves, where the surface has it as Aperio last read it
+    /// ([`crate::series_read::WholeSeries::kept`]): its provider could not be asked. Such a
+    /// move waits, or fails.
+    pub kept: Option<KeptSeries>,
 }
 
 /// A save of an external event in its calendar.
@@ -846,8 +860,8 @@ struct Move {
     /// no cached row of the calendar the event was read from counts as an opened
     /// copy until a refresh has read it again (decision 106).
     write: EventWriteTicket,
-    /// [`EventSave::as_kept`].
-    is_unread: bool,
+    /// [`EventSave::kept`].
+    kept: Option<KeptSeries>,
 }
 
 /// Save an edited event.
@@ -890,7 +904,7 @@ async fn save_or_move(host: &EventWriteHost<'_>, save: EventSave) -> cal_core::R
         before,
         changed_occurrences: mut changed,
         may_wait,
-        as_kept: is_unread,
+        kept,
     } = save;
     let mut event = as_kept(event);
     let target = host.account_of(&event.calendar_id);
@@ -985,7 +999,7 @@ async fn save_or_move(host: &EventWriteHost<'_>, save: EventSave) -> cal_core::R
         event,
         colour,
         write,
-        is_unread,
+        kept,
     };
     if source == target {
         if let Some(moved) = move_at_provider(host, &save, &previous, &source).await? {
@@ -1097,6 +1111,7 @@ async fn create_elsewhere(
             list: &it.calendar,
             item: &it.seen,
             apart: &it.apart,
+            yours: &it.yours,
             unread: true,
         }),
         None => Of::Nothing,
@@ -1396,7 +1411,7 @@ async fn copy_and_delete(
         event,
         colour,
         write,
-        is_unread,
+        kept,
     } = save;
     let (previous, source) = from;
     let apart = own_colours(&changed);
@@ -1413,22 +1428,33 @@ async fn copy_and_delete(
         true => original_held(host, (source, previous), &event.id)?,
         false => None,
     };
-    if is_unread && seen.is_none() {
+    if kept.is_some() && seen.is_none() {
         return Err(Error::unreached(
             "the series cannot be read before it moves",
         ));
     }
+    let is_unread = kept.is_some();
     // What stands apart of a series goes with it, and is compared before its copy goes out.
-    let series = seen.as_ref().filter(|seen| seen.recurrence.is_some());
-    let stood = match series {
-        Some(series) => kept_series_rows(host.registry, host.cache, previous, &series.id)?.rows,
-        None => Vec::new(),
+    let (seen, stood, yours) = match (seen, kept) {
+        // By what the surface was told, not by what was read since.
+        (Some(seen), Some(kept)) => {
+            let kept = kept.under(&seen.id);
+            (Some(kept.series), kept.rows, kept.yours)
+        }
+        (Some(seen), None) if seen.recurrence.is_some() => {
+            let rows = kept_series_rows(host.registry, host.cache, previous, &seen.id)?.rows;
+            let rows = rows_under(&seen, rows);
+            let yours = host.seen_otherwise(source, &seen, &rows)?;
+            (Some(seen), rows, yours)
+        }
+        (seen, _) => (seen, Vec::new(), Vec::new()),
     };
     let replaces = seen.as_ref().map(|item| Replaces {
         account: source,
         list: previous,
         item,
         apart: &stood,
+        yours: &yours,
         unread: is_unread,
     });
     // Where it fails, the source is untouched.

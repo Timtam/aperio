@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   carryPass,
+  carryTargetKey,
   NOTHING_CARRIED,
   planCarry,
   type CalendarEvent,
@@ -83,6 +84,7 @@ function surface(copies: CalendarEvent[], over: Partial<CarryHost> = {}) {
       Promise.resolve(copies.find((each) => each.id === id) ?? null),
     ),
     getSeriesRows: vi.fn(() => Promise.resolve({ rows: [], reach: { kind: 'complete' as const } })),
+    getWholeSeries: vi.fn((series: CalendarEvent) => Promise.resolve({ series, rows: [] })),
     updateEvent: vi.fn((event: CalendarEvent) => Promise.resolve(event)),
     detachOccurrence: vi.fn((detach) =>
       Promise.resolve({ ...detach.event, id: `${detach.series}-own` } as unknown as CalendarEvent),
@@ -294,6 +296,54 @@ describe('one pass of the carry', () => {
       expect.objectContaining({ event_id: 'ev-b-own' }),
       expect.objectContaining({ event_id: 'ev-c-own' }),
     ]);
+  });
+
+  it('asks where a copy loses more changed dates than the offer named', async () => {
+    const [cut, next] = ['2026-08-24T08:00:00.000Z', '2026-08-31T08:00:00.000Z'];
+    const weekly = { recurrence: { rrule: 'FREQ=WEEKLY;COUNT=10', exceptions: [] } };
+    const changed = copy('private', `ev-b::rid::${next}`, { start: next, location: 'Raum 3' });
+    const kept = { series: copy('private', 'ev-b', weekly), rows: [] };
+    const host = surface([copy('private', 'ev-b', weekly), copy('club', 'ev-c', weekly)], {
+      getWholeSeries: vi.fn((series) =>
+        Promise.resolve({ series, rows: series.id === 'ev-b' ? [changed] : [], kept }),
+      ),
+      splitSeries: vi.fn((split) =>
+        Promise.resolve({
+          cut: 'done' as const,
+          head: split.opened,
+          tail: { ...split.opened, id: `${split.opened.id}-new` },
+        } as unknown as Awaited<ReturnType<CarryHost['splitSeries']>>),
+      ),
+    });
+    const stood = copy('work', 'ev-a', { start: cut, end: '2026-08-24T09:00:00.000Z' });
+    const asked = request({
+      scope: 'future',
+      occurrence: cut,
+      before: stood,
+      after: { ...stood, title: 'Jahresplanung' },
+      future: { repeats: true, kinds: {}, verdicts: {}, rules: {}, lost: {} },
+    });
+    const first = await carryPass(host, asked, NOTHING_CARRIED);
+    expect(host.getWholeSeries).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'ev-b' }),
+      true,
+      'private',
+    );
+    expect(host.splitSeries).toHaveBeenCalledTimes(1);
+    expect(first.asked).toEqual([
+      {
+        target: expect.objectContaining({ event_id: 'ev-b' }),
+        lost: t('dialogs.eventGroupCarry.changedLost', { calendar: 'Privat', count: 1 }),
+      },
+    ]);
+
+    const only = first.asked.map(({ target }) => target);
+    const consent = new Set(only.map(carryTargetKey));
+    const second = await carryPass(host, asked, first.soFar, { only, consent });
+    expect(host.splitSeries).toHaveBeenCalledTimes(2);
+    expect(host.splitSeries).toHaveBeenLastCalledWith(expect.objectContaining({ kept }));
+    expect(second.asked).toEqual([]);
+    expect(second.soFar.pending).toEqual([]);
   });
 
   it('tries the tying alone again where only that failed', async () => {

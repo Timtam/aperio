@@ -757,7 +757,7 @@ async fn a_series_to_move_comes_as_it_was_last_read() {
     let offline = ToMove::new(true, &kept);
     for to in ["cal-same", "cal-far"] {
         let whole = offline.read(Some(to)).await.unwrap();
-        assert!(whole.as_kept, "{to}");
+        assert!(whole.kept.is_some(), "{to}");
         assert_eq!(whole.series.id, "ev");
         assert_eq!(ids(&whole.rows, |row| &row.id), [own.as_str()]);
         assert_eq!(whole.rows[0].title, "Elsewhere");
@@ -776,7 +776,7 @@ async fn a_series_to_move_comes_as_it_was_last_read() {
     // What its provider answers now counts, also where that is a refusal.
     let there = ToMove::new(false, &kept);
     let whole = there.read(Some("cal-far")).await.unwrap();
-    assert!(!whole.as_kept);
+    assert_eq!(whole.kept, None);
     assert!(whole.rows.is_empty());
     let refuses = Provider {
         refuses: true,

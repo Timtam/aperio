@@ -12,7 +12,7 @@ import type { NewEvent } from './generated/NewEvent';
 import type { Reminder } from './generated/Reminder';
 import type { SeriesSplitOutcome } from './generated/SeriesSplitOutcome';
 import type { WriteError } from './generated/WriteError';
-import { cutoffDay } from './seriesSplit';
+import { cutoffDay, type KeptSeries } from './seriesSplit';
 
 export type { SeriesSplitOutcome } from './generated/SeriesSplitOutcome';
 
@@ -34,6 +34,9 @@ export interface SeriesSplit {
   /** The reminders only Aperio has for the new series; without them, those the old one
    *  has. */
   private_reminders?: Reminder[] | null;
+  /** The series as Aperio last read it, where its provider could not be asked
+   *  (`WholeSeries.kept`): it is read again before the new one is created, so that waits. */
+  kept?: KeptSeries<CalendarEvent>;
 }
 
 /** What an editor does after a split. */

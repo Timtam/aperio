@@ -161,7 +161,7 @@ export const getSeriesRows = ({ calendar_id, series_id }: SeriesRowsRequest) =>
  *  `live` asks the provider even where the cache is complete: for a move,
  *  whose original goes. `movesTo` names the calendar such a move goes to:
  *  where the provider cannot be asked and the move can wait, the series comes
- *  as Aperio last read it (`as_kept`). Rejects where it cannot be read whole. */
+ *  as Aperio last read it (`kept`). Rejects where it cannot be read whole. */
 export const getWholeSeries = (event: CalendarEvent, live: boolean, movesTo?: string) =>
   invoke<WholeSeries<CalendarEvent>>('get_whole_series', {
     event,
@@ -216,7 +216,7 @@ export const createEvent = (request: CreateEventRequest) =>
 export const updateEvent = async (
   event: CalendarEvent,
   previousCalendarId?: string,
-  { changed = [], before, mayWait, asKept }: EventSaveOptions<CalendarEvent> = {},
+  { changed = [], before, mayWait, kept }: EventSaveOptions<CalendarEvent> = {},
 ): Promise<CalendarEvent> => {
   const saved = await invoke<CalendarEvent>('update_event', {
     event,
@@ -224,7 +224,7 @@ export const updateEvent = async (
     ...(before ? { before } : {}),
     ...(changed.length > 0 ? { changedOccurrences: changed } : {}),
     ...(mayWait ? { mayWait } : {}),
-    ...(asKept ? { asKept } : {}),
+    ...(kept ? { kept } : {}),
   });
   // A provider may hand the event back under a new id (Exchange folds its
   // ChangeKey into it), a move under a new calendar: whoever holds it by id

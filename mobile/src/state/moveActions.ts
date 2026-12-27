@@ -106,7 +106,7 @@ export async function moveOrCopyEvent(
   const {
     row: source,
     changed,
-    asKept,
+    kept,
   } =
     steps.prepared ?? (await prepareWrite(event, { ...steps, mode, scope }));
 
@@ -116,7 +116,7 @@ export async function moveOrCopyEvent(
       updateEvent(
         { ...source, ...zones, calendar_id: targetCalendarId },
         source.calendar_id,
-        { changed, mayWait: true, asKept },
+        { changed, mayWait: true, kept },
       ),
     );
   }

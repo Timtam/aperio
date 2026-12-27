@@ -263,9 +263,17 @@ one was already ended, for example after a lost connection, both stay: your
 change counts as saved, and the editor stays open with a note naming the day
 from which the series may show twice, until you close it. If deleting the new
 one fails as well, Aperio says so too; that note only closes, so that you check
-the calendar instead of saving again. Aperio leaves the occurrences you deleted out of the new series,
-and ones changed in another calendar app stay in it, at their usual time and
-with the new series' content. Deleted occurrences follow your change: move the
+the calendar instead of saving again. Occurrences after the chosen one that were
+changed on their own in another calendar app come along as they are when the new
+series is in iCloud, another CalDAV calendar, Exchange or Google (on Exchange
+and Google those that are not over before today) and you change neither day,
+time, time zone nor repeat. Otherwise they are back at their usual time with
+the new series' details, or they are dropped where the new repeat has no
+occurrence any more. The chosen occurrence itself loses what was changed on it
+alone there, too: the new series begins with what the editor shows. Aperio says
+how many occurrences there are, and asks before it writes anything. Aperio
+leaves the occurrences you deleted out of the new series. They follow your
+change: move the
 occurrence to another day and each deleted one moves with it by its place in
 the series, so a deleted third Monday becomes a deleted third Tuesday; switch
 between all-day and a time of day and it stays on the day you saw it on. Give
@@ -747,7 +755,9 @@ before that point is changed as a whole instead of split. A copy with no
 occurrence left from there on, or whose repeat cannot move with the new date or
 time, is named once before you decide and left as it is. Every other copy is
 changed this way even where nothing else of the change applies to it, so that
-it stays with the appointment. An end time zone you changed on its own goes to
+it stays with the appointment. Occurrences of a copy that were changed on their
+own come along under the same conditions as in your own series; where they are
+lost, Aperio names the copy and the number before you decide. An end time zone you changed on its own goes to
 each copy's later occurrences, and so does a start time zone you chose: they
 change to it from the point where the copy is split, as with the whole series,
 and Aperio says by how many days they move where they do. If you give all-day

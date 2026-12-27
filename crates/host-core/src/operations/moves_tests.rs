@@ -57,16 +57,23 @@ impl Moves {
         let opened = self.f.shown(id).unwrap();
         let apart = format!("{id}::rid::");
         let rows = self.f.shown_in(august()).into_iter();
+        let rows = rows.filter(|row| row.id.starts_with(&apart));
+        let (off, changed): (Vec<_>, Vec<_>) = rows.partition(|row| row.cancelled);
+        let mut event = Event {
+            calendar_id: TO.into(),
+            ..opened.clone()
+        };
+        if let Some(rule) = &mut event.recurrence {
+            let slots = off.iter().filter_map(crate::series_read::slot_of);
+            rule.exceptions.extend(slots);
+        }
         EventSave {
-            event: Event {
-                calendar_id: TO.into(),
-                ..opened.clone()
-            },
+            event,
             previous_calendar_id: Some(CAL.into()),
             before: Some(opened),
-            changed_occurrences: rows.filter(|row| row.id.starts_with(&apart)).collect(),
+            changed_occurrences: changed,
             may_wait: true,
-            as_kept: false,
+            kept: None,
         }
     }
 
@@ -94,7 +101,7 @@ impl Moves {
             before: Some(opened),
             changed_occurrences: rows,
             may_wait: true,
-            as_kept: false,
+            kept: None,
         }
     }
 
@@ -281,6 +288,91 @@ async fn occurrences_that_cannot_go_along_are_counted() {
     }
 }
 
+/// What Aperio reads of the series while you are still asked what the move loses is news to
+/// you, though it knows that by the time you move it.
+#[tokio::test]
+async fn an_occurrence_read_while_you_were_asked_is_counted() {
+    for told in [false, true] {
+        let m = Moves::of(standup(false), "google");
+        m.f.puts(TENTH, moved_occurrence());
+        m.f.reads_all();
+        let save = EventSave {
+            kept: m.f.as_told(told.then(moved_occurrence)),
+            // The calendar it goes to takes none.
+            changed_occurrences: Vec::new(),
+            ..m.of_shown("Standup")
+        };
+        update_event(&m.f.host(), save).await.unwrap();
+        let (_, new) = m.later().await;
+        assert_eq!(new.is_empty(), !told, "{new:?}");
+        if !told {
+            assert_eq!(m.asks().1, Some(SeriesSince::Dates(1)));
+        }
+    }
+}
+
+/// So is a date deleted while you were asked: it does not come back in the new calendar.
+#[tokio::test]
+async fn a_date_deleted_while_you_were_asked_stays_deleted() {
+    let m = Moves::of(standup(false), "caldav");
+    let save = EventSave {
+        kept: m.f.as_told(None),
+        ..m.of_shown("Standup")
+    };
+    m.is_read_again("Standup", |row| {
+        let repeat = row.recurrence.as_mut().unwrap();
+        repeat.exceptions.push(at("24T08:00"));
+    });
+    update_event(&m.f.host(), save).await.unwrap();
+    for _ in 0..3 {
+        m.later().await;
+    }
+    let made = m.there.rows.lock().unwrap()[0].clone();
+    let repeat = made.recurrence.unwrap();
+    assert!(repeat.exceptions.contains(&at("24T08:00")), "{repeat:?}");
+    assert!(m.f.diary.row("Standup").is_none());
+}
+
+/// Your own change of a date or of the series that arrives while you are asked is no news,
+/// also where the new calendar cannot keep it: you were asked about that already.
+#[tokio::test]
+async fn your_own_change_that_arrives_meanwhile_is_no_question() {
+    for (of_the_series, arrives_first) in
+        [(false, true), (true, true), (false, false), (true, false)]
+    {
+        let m = Moves::of(standup(false), "google");
+        m.f.offline();
+        match of_the_series {
+            true => {
+                let saved =
+                    m.f.saves("Standup", |row| row.location = Some("Room 3".into()));
+                saved.await.unwrap();
+            }
+            false => m.f.calls("24T08:00", "Retro").await,
+        }
+        let whole = m.f.is_kept(TO).await;
+        let save = EventSave {
+            kept: whole.kept,
+            changed_occurrences: Vec::new(),
+            ..m.of_shown("Standup")
+        };
+        if arrives_first {
+            m.f.later().await;
+        }
+        update_event(&m.f.host(), save).await.unwrap();
+        if !arrives_first {
+            m.f.operations.pause(THERE, true).unwrap();
+            m.f.later().await;
+            m.f.operations.pause(THERE, false).unwrap();
+        }
+        for _ in 0..3 {
+            m.later().await;
+        }
+        assert_eq!(m.there.rows.lock().unwrap().len(), 1, "{:?}", m.f.listed());
+        assert!(m.f.diary.row("Standup").is_none(), "{:?}", m.f.listed());
+    }
+}
+
 /// The provider of a series could not be asked when it was moved. Its copy is made of what
 /// Aperio last read, so it does not go out before the series is read, whatever the new
 /// account would take.
@@ -289,7 +381,7 @@ async fn a_series_moved_as_last_read_is_read_before_its_copy_goes_out() {
     let m = Moves::of(standup(true), "caldav");
     m.f.diary.asked();
     let as_kept = |id| EventSave {
-        as_kept: true,
+        kept: m.f.as_told(None),
         ..m.of_shown(id)
     };
     // One that may not wait would lose what was changed there since.
@@ -322,7 +414,7 @@ async fn a_series_moved_as_last_read_is_read_before_its_copy_goes_out() {
 async fn a_series_moved_as_last_read_goes_nowhere_without_the_journal() {
     let m = Moves::of(standup(false), "caldav");
     let save = EventSave {
-        as_kept: true,
+        kept: m.f.as_told(None),
         ..m.of_shown("Standup")
     };
     let full = "CREATE TRIGGER full BEFORE INSERT ON write_operations
@@ -574,7 +666,7 @@ async fn whole_days_are_the_same_in_another_zone() {
         let id = &m.f.listed()[0].id;
         let original = || {
             let own = |c: &rusqlite::Connection| replaced::own_of::<Event>(c, id);
-            let (it, apart) = m.f.store.db.with_conn(own).unwrap().unwrap();
+            let (it, apart, _) = m.f.store.db.with_conn(own).unwrap().unwrap();
             (it.seen.unwrap(), apart)
         };
         let here = original();
@@ -707,6 +799,64 @@ async fn an_event_called_off_meanwhile_is_asked_about() {
     }
 }
 
+/// Exchange marks each changed date of a series cancelled once that is. Where you move it all
+/// the same, they go along.
+#[tokio::test]
+async fn the_changed_dates_of_a_series_called_off_go_along() {
+    let m = Moves::of(standup(true), "caldav");
+    m.waits("Standup", |_| ()).await;
+    let rows = m.f.diary.rows.lock().unwrap().clone();
+    for row in rows.iter().filter(|row| row.id.starts_with("Standup")) {
+        m.is_read_again(&row.id, |row| row.cancelled = true);
+    }
+    let changed = rows
+        .iter()
+        .filter(|row| row.id.starts_with("Standup::rid::"));
+    let changed = changed.count();
+    assert!(changed > 0);
+    m.later().await;
+    let (id, since) = m.asks();
+    assert_eq!(since, Some(SeriesSince::Cancelled));
+    assert!(m.f.operations.decide(&id, true).unwrap());
+    m.later().await;
+    let made = m.there.rows.lock().unwrap().clone();
+    let apart = made.iter().filter(|row| row.id.contains("::rid::"));
+    assert_eq!(apart.count(), changed, "{made:?} {:?}", m.f.listed());
+}
+
+/// One that was called off by itself before, while the series still took place, stays so.
+#[tokio::test]
+async fn a_date_called_off_before_its_series_stays_so() {
+    let series = Fixture::with(Diary::default(), &[moved_occurrence(), on_the_24th()]);
+    let m = Moves::of(series, "caldav");
+    let mut dates = m.f.diary.rows.lock().unwrap().clone();
+    dates.retain(|row| row.id.starts_with("Standup::rid::"));
+    assert_eq!(dates.len(), 2);
+    m.is_read_again(&dates[0].id, |row| row.cancelled = true);
+    m.waits("Standup", |_| ()).await;
+    m.is_read_again("Standup", |row| row.cancelled = true);
+    for row in &dates {
+        m.is_read_again(&row.id, |row| row.cancelled = true);
+    }
+    m.later().await;
+    let (id, since) = m.asks();
+    assert_eq!(since, Some(SeriesSince::Cancelled));
+    assert!(m.f.operations.decide(&id, true).unwrap());
+    m.later().await;
+    let made = m.there.rows.lock().unwrap().clone();
+    let apart = made.iter().filter(|row| row.id.contains("::rid::"));
+    assert_eq!(
+        apart.count(),
+        dates.len() - 1,
+        "{made:?} {:?}",
+        m.f.listed()
+    );
+    let slot = crate::series_read::slot_of(&dates[0]).unwrap();
+    let series = made.iter().find(|row| row.recurrence.is_some()).unwrap();
+    let gone = &series.recurrence.as_ref().unwrap().exceptions;
+    assert!(gone.contains(&slot), "{gone:?}");
+}
+
 /// One that was called off, moves all the same as you say so, and takes place again before that:
 /// its original is deleted without another question.
 #[tokio::test]
@@ -752,7 +902,7 @@ async fn the_dates_of_a_series_on_its_way_take_no_change() {
         before: Some(mine.clone()),
         changed_occurrences: Vec::new(),
         may_wait: true,
-        as_kept: false,
+        kept: None,
     };
     let alone = Event {
         recurrence: None,
@@ -867,7 +1017,7 @@ async fn an_event_of_this_device_on_its_way_takes_no_change() {
         before: Some(mine.clone()),
         changed_occurrences: Vec::new(),
         may_wait: true,
-        as_kept: false,
+        kept: None,
     };
     let host = m.f.host();
     let (moved, edited, again) = tokio::join!(
@@ -903,7 +1053,7 @@ async fn a_moved_event_of_this_device_takes_no_change() {
         before: Some(mine.clone()),
         changed_occurrences: Vec::new(),
         may_wait: true,
-        as_kept: false,
+        kept: None,
     };
     let no_route = Answer::Fails(Error::unreached("no route"));
     m.there.writes.lock().unwrap().push_back(no_route);
@@ -954,7 +1104,7 @@ async fn a_moved_event_of_this_device_is_seen_only_where_it_goes() {
         before: Some(mine.clone()),
         changed_occurrences: Vec::new(),
         may_wait: true,
-        as_kept: false,
+        kept: None,
     };
     let no_route = Answer::Fails(Error::unreached("no route"));
     m.there.writes.lock().unwrap().push_back(no_route);
@@ -1043,7 +1193,7 @@ async fn an_event_of_this_device_leaves_nothing_behind() {
             before: Some(mine.clone()),
             changed_occurrences: Vec::new(),
             may_wait: true,
-            as_kept: false,
+            kept: None,
         };
         let no_route = Answer::Fails(Error::unreached("no route"));
         m.there.writes.lock().unwrap().push_back(no_route);
@@ -1130,7 +1280,7 @@ async fn an_event_of_the_phones_own_calendars_does_not_wait() {
         before: Some(walk),
         changed_occurrences: Vec::new(),
         may_wait: true,
-        as_kept: false,
+        kept: None,
     };
     let moved = update_event(&m.f.host(), save).await;
     assert!(moved.is_err(), "{moved:?}");
@@ -1214,7 +1364,7 @@ async fn a_move_that_mails_does_not_hold_up_what_waits() {
     let mut save = m.of_shown("Standup");
     save.event.calendar_id = "cal-b".into();
     save.event.send_invitations = true;
-    save.as_kept = true;
+    save.kept = m.f.as_told(None);
     m.f.diary.is_slow.store(true, Ordering::Relaxed);
     let host = m.f.host();
     let both = async { tokio::join!(m.f.operations.run(Run::Due), update_event(&host, save)).1 };
@@ -1235,7 +1385,7 @@ async fn a_meeting_moved_as_last_read_goes_at_once() {
     let all = m.f.tied_in(CAL, "Standup");
     let mut save = m.of_shown("Standup");
     save.event.send_invitations = true;
-    save.as_kept = true;
+    save.kept = m.f.as_told(None);
     let host = m.f.host();
     let moved = update_event(&host, save);
     let moved = tokio::time::timeout(std::time::Duration::from_secs(20), moved).await;

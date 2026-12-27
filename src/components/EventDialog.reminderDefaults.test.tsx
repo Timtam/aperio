@@ -37,6 +37,9 @@ const invokeMock = vi.hoisted(() =>
     if (command === 'get_series_rows') {
       return Promise.resolve({ rows: [], reach: { kind: 'complete' } });
     }
+    if (command === 'get_whole_series') {
+      return Promise.resolve({ series: seriesMaster.current, rows: [] });
+    }
     if (command === 'get_event_by_id' && seriesMaster.current) {
       return Promise.resolve(seriesMaster.current);
     }

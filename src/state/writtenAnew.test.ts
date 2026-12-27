@@ -144,7 +144,7 @@ describe('prepareAnew', () => {
       reads.getWholeSeries.mockClear();
       const ready = await prepareAnew(OCCURRENCE, { mode, target }, reads);
       expect(reads.getWholeSeries.mock.calls).toEqual([[SERIES, live, movesTo]]);
-      expect(ready).not.toHaveProperty('asKept');
+      expect(ready).not.toHaveProperty('kept');
       expect(ready.loss).toEqual({ ...NOTHING_LOST, series: true, changed: 1 });
       // The changed occurrence is no deletion of the new series.
       expect(ready.row.recurrence?.exceptions).toEqual(['2026-06-15T09:00:00Z']);
@@ -153,10 +153,10 @@ describe('prepareAnew', () => {
 
   it('says that a series moves as Aperio last read it', async () => {
     const target = { id: 'c2', account_id: 'acc-2' };
-    const kept = { series: SERIES, rows: [CHANGED], as_kept: true };
-    reads.getWholeSeries.mockResolvedValue(kept);
+    const kept = { series: SERIES, rows: [] };
+    reads.getWholeSeries.mockResolvedValue({ series: SERIES, rows: [CHANGED], kept });
     const ready = await prepareAnew(SERIES, { mode: 'move', target }, reads);
-    expect(ready.asKept).toBe(true);
+    expect(ready.kept).toBe(kept);
     // What the move loses is asked by what was read then.
     expect(ready.loss).toEqual({ ...NOTHING_LOST, series: true, changed: 1 });
   });
@@ -346,6 +346,7 @@ describe("prepareSavedMove (an editor's save into another calendar)", () => {
     ruleSetAt: null,
     zoneAnswered: false,
     timesStand: true,
+    elsewhere: true,
     byFile: false,
     sendInvitations: false,
     source: ICLOUD,
@@ -360,10 +361,10 @@ describe("prepareSavedMove (an editor's save into another calendar)", () => {
     expect(moved.loss).toEqual({ ...NOTHING_LOST, series: true, changed: 1 });
   });
 
-  it('asks nothing about a series cut in two, and all of it from the first occurrence on', async () => {
+  it('asks nothing about what stays behind a cut, and all of it from the first occurrence on', async () => {
     const tail = { ...into, scope: 'this_and_future' as const };
     const cut = await prepareSavedMove(OCCURRENCE, tail, reads);
-    expect(cut).toMatchObject({ loss: NOTHING_LOST, whole: null });
+    expect(cut).toMatchObject({ split: true, loss: { changed: 0, outside: 0 }, changed: [] });
     const first = await prepareSavedMove(
       OCCURRENCE,
       { ...tail, occurrenceIso: '2026-06-01T09:00:00.000Z' },
@@ -371,10 +372,19 @@ describe("prepareSavedMove (an editor's save into another calendar)", () => {
     );
     expect(first.loss.changed).toBe(1);
     expect(first.whole).not.toBeNull();
-    // Such a save does not wait, so nothing but the provider's answer will do.
     for (const call of reads.getWholeSeries.mock.calls) {
-      expect(call).toEqual([SERIES, true, undefined]);
+      expect(call).toEqual([SERIES, true, 'c2']);
     }
+  });
+
+  it('asks the provider again from the first occurrence on, for that does not wait', async () => {
+    const kept = { series: SERIES, rows: [], kept: { series: SERIES, rows: [] } };
+    reads.getWholeSeries.mockResolvedValueOnce(kept);
+    const occurrenceIso = '2026-06-01T09:00:00.000Z';
+    const form = { ...into, scope: 'this_and_future' as const, occurrenceIso };
+    const moved = await prepareSavedMove(OCCURRENCE, form, reads);
+    expect(moved.whole?.rows).toEqual([CHANGED]);
+    expect(reads.getWholeSeries.mock.calls[1]).toEqual([SERIES, true, undefined]);
   });
 
   it('counts by the rule the save writes', async () => {
@@ -480,6 +490,7 @@ describe("prepareSavedMove (an editor's save into another calendar)", () => {
       key: savedMoveKey(same),
       loss: NOTHING_LOST,
       changed: [],
+      split: false,
       whole: null,
     });
   });
@@ -492,6 +503,7 @@ describe("prepareSavedMove (an editor's save into another calendar)", () => {
     } as unknown as AnewEvent;
     const row = withReadExceptions(SERIES, {
       key,
+      split: false,
       loss: NOTHING_LOST,
       changed: [],
       whole: { series: elsewhere, rows: [] },
@@ -614,5 +626,148 @@ describe('waitingWhenSlow', () => {
       await failed;
       expect(log).toEqual(expected);
     }
+  });
+});
+
+describe('prepareSavedMove, where the save cuts the series (S9)', () => {
+  /** An occurrence of the series at `slot`, changed on its own. */
+  const own = (slot: string, over: Partial<AnewEvent> = {}) =>
+    ({
+      ...SERIES,
+      id: `e1::rid::${slot}`,
+      start: slot,
+      end: new Date(Date.parse(slot) + 3_600_000).toISOString(),
+      title: 'Rückblick',
+      recurrence: null,
+      ...over,
+    }) as unknown as AnewEvent;
+  const NEXT = own('2026-06-29T09:00:00.000Z');
+  const HERE = own('2026-06-22T09:00:00.000Z');
+  const CANCELLED = own('2026-07-06T09:00:00.000Z', { cancelled: true });
+  const LAST = own('2026-08-03T09:00:00.000Z');
+  const cuts: SavedMoveForm = {
+    scope: 'this_and_future',
+    occurrenceIso: '2026-06-22T09:00:00.000Z',
+    rrule: 'FREQ=WEEKLY;COUNT=10',
+    ruleSetAt: null,
+    zoneAnswered: false,
+    timesStand: true,
+    elsewhere: false,
+    byFile: false,
+    sendInvitations: false,
+    source: ICLOUD,
+    target: { id: 'c1', ...TAKES },
+  };
+  const cut = async (form: Partial<SavedMoveForm> = {}, event = OCCURRENCE) => {
+    const { changed, loss } = await prepareSavedMove(event, { ...cuts, ...form }, reads);
+    const slots = changed.map((row) => new Date(row.id.split('::rid::')[1]).toISOString());
+    return { changed: slots, lost: [loss.changed, loss.outside] };
+  };
+  const [next, last] = [NEXT.start, LAST.start];
+  beforeEach(() => {
+    const rows = [CHANGED, NEXT, CANCELLED, LAST];
+    reads.getWholeSeries.mockResolvedValue({ series: SERIES, rows });
+  });
+
+  it('takes the ones after the cut along, as the provider has them now', async () => {
+    expect(await cut()).toEqual({ changed: [next, last], lost: [0, 0] });
+    // What Aperio last read will do where the provider cannot be asked.
+    expect(reads.getWholeSeries.mock.calls).toEqual([[SERIES, true, 'c1']]);
+  });
+
+  it('takes them along where the series itself is open, as on the phone', async () => {
+    expect(await cut({}, SERIES)).toEqual({ changed: [next, last], lost: [0, 0] });
+    expect(await cut({ timesStand: false }, SERIES)).toEqual({ changed: [], lost: [2, 0] });
+  });
+
+  it('counts them where the calendar cannot take them', async () => {
+    const target = { id: 'c1', account_id: 'acc-1' };
+    expect(await cut({ target })).toEqual({ changed: [], lost: [2, 0] });
+  });
+
+  it('counts them where every occurrence moves', async () => {
+    const lost = { changed: [], lost: [2, 0] };
+    expect(await cut({ timesStand: false })).toEqual(lost);
+    expect(await cut({ zoneAnswered: true })).toEqual(lost);
+    expect(await cut({ ruleSetAt: '2026-06-23T09:00:00.000Z' })).toEqual(lost);
+    // The occurrence opened stands at another time than its series has: the
+    // whole new part takes that.
+    const later = { ...OCCURRENCE, start: '2026-06-22T12:00:00.000Z' } as AnewEvent;
+    expect(await cut({}, later)).toEqual(lost);
+  });
+
+  it('counts the one it cuts at, for the new part begins with the series there', async () => {
+    const rows = [HERE, NEXT];
+    reads.getWholeSeries.mockResolvedValue({ series: SERIES, rows });
+    expect(await cut()).toEqual({ changed: [next], lost: [1, 0] });
+    expect(await cut({ timesStand: false })).toEqual({ changed: [], lost: [2, 0] });
+    // A single appointment stands there with the series' details as well.
+    expect(await cut({ rrule: null })).toEqual({ changed: [], lost: [1, 0] });
+    reads.getWholeSeries.mockResolvedValue({
+      series: SERIES,
+      rows: [{ ...HERE, cancelled: true }, NEXT],
+    });
+    expect(await cut()).toEqual({ changed: [next], lost: [0, 0] });
+  });
+
+  it('reads the series by the id it was opened by', async () => {
+    // Exchange gives a series another id with each change.
+    reads.getEventById.mockResolvedValue({ ...SERIES, id: 'e1-changed' });
+    await cut();
+    expect(reads.getWholeSeries.mock.calls[0][0]).toMatchObject({ id: SERIES.id });
+  });
+
+  it('drops the ones a new rule makes no occurrence for', async () => {
+    // Three from the series' first on are gone before the cut: two are left.
+    expect(await cut({ rrule: 'FREQ=WEEKLY;COUNT=5' })).toEqual({
+      changed: [next],
+      lost: [0, 1],
+    });
+    expect(await cut({ rrule: 'FREQ=WEEKLY;INTERVAL=2' })).toEqual({
+      changed: [last],
+      lost: [0, 1],
+    });
+    // It repeats no more: no series misses one.
+    expect(await cut({ rrule: null })).toEqual({ changed: [], lost: [0, 0] });
+    expect(await cut({ rrule: null, timesStand: false })).toEqual({ changed: [], lost: [0, 0] });
+  });
+
+  it('leaves a whole series in its own calendar to its own save', async () => {
+    const first = await prepareSavedMove(
+      OCCURRENCE,
+      { ...cuts, occurrenceIso: '2026-06-01T09:00:00.000Z' },
+      reads,
+    );
+    expect(first).toMatchObject({ split: false, loss: NOTHING_LOST, whole: null });
+  });
+
+  it('takes a day by its name, however it is spelled', async () => {
+    const midnight = (day: number) => new Date(2026, 5, day).toISOString();
+    const days = {
+      ...SERIES,
+      all_day: true,
+      tzid: null,
+      end_tzid: null,
+      start: midnight(1),
+      end: midnight(2),
+      recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [] },
+    } as unknown as AnewEvent;
+    const off = (day: number, hours: number) =>
+      new Date(new Date(2026, 5, day).getTime() + hours * 3_600_000).toISOString();
+    const row = (slot: string) => ({ ...days, id: `e1::rid::${slot}`, recurrence: null }) as AnewEvent;
+    reads.getEventById.mockResolvedValue(days);
+    reads.getWholeSeries.mockResolvedValue({
+      series: days,
+      rows: [row(off(22, 11)), row(off(29, -11))],
+    });
+    const opened = { ...OCCURRENCE, ...days, id: OCCURRENCE.id, start: midnight(22), end: midnight(23) };
+    const { changed } = await prepareSavedMove(
+      opened as AnewEvent,
+      { ...cuts, occurrenceIso: midnight(22), rrule: 'FREQ=WEEKLY' },
+      reads,
+    );
+    expect(changed.map((one) => Date.parse(one.id.split('::rid::')[1]))).toEqual([
+      Date.parse(midnight(29)),
+    ]);
   });
 });

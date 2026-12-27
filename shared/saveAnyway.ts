@@ -1,7 +1,7 @@
 import { isAfterStart, isFromEnd } from './reminderKinds';
 import type { NoticeCalendar } from './notifyAttendees';
 import type { ReminderKind } from './types';
-import type { AnewLoss, PreparedAnew, WriteAnewMode } from './writtenAnew';
+import type { AnewLoss, PreparedAnew, SavedMove, WriteAnewMode } from './writtenAnew';
 import { zoneCityName } from './zoneFormText';
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
@@ -280,15 +280,20 @@ export function remindersQuestion(
  * each: it was cancelled, occurrences of it were changed on their own, its
  * guests are told it is cancelled. For a copy and a duplicate the sentences
  * speak of the copy, which may lie in the same calendar; for a move, and an
- * editor's save into another calendar, of that calendar.
+ * editor's save into another calendar, of that calendar; for a series an
+ * editor's save cuts, of its new part.
  */
 function anewReasons(
   loss: AnewLoss,
-  into: { calendar: string; source: NoticeCalendar | null | undefined; mode: WriteAnewMode },
+  into: {
+    calendar: string;
+    source: NoticeCalendar | null | undefined;
+    mode: WriteAnewMode | 'split';
+  },
   t: Translate,
 ): string[] {
-  const { calendar, source } = into;
-  const way = into.mode === 'move' ? 'Move' : 'Copy';
+  const { calendar, source, mode } = into;
+  const way = mode === 'move' ? 'Move' : mode === 'split' ? 'Split' : 'Copy';
   const sentences: string[] = [];
   if (loss.cancelled) {
     const what = loss.series ? 'cancelledSeries' : 'cancelled';
@@ -313,15 +318,15 @@ function anewReasons(
 
 /**
  * The question an editor asks before a save that puts the appointment into
- * another calendar and loses something there, or `null`: its reasons go with
- * the save's others into one question (`oneQuestion`).
+ * another calendar, or cuts its series, and loses something there, or `null`:
+ * its reasons go with the save's others into one question (`oneQuestion`).
  */
-export function newCalendarQuestion(
-  loss: AnewLoss,
+export function savedMoveQuestion(
+  { loss, split }: Pick<SavedMove<unknown>, 'loss' | 'split'>,
   into: { calendar: string; source: NoticeCalendar | null | undefined },
   t: Translate,
 ): Question | null {
-  const reasons = anewReasons(loss, { ...into, mode: 'move' }, t);
+  const reasons = anewReasons(loss, { ...into, mode: split ? 'split' : 'move' }, t);
   if (reasons.length === 0) return null;
   const ask = t(FRAME.save.ask);
   return {

@@ -60,6 +60,7 @@ use host_core::event_save::{self, Detach, EventCreate, EventSave, SeriesSplit};
 use host_core::operations::{Left, Operations};
 use host_core::overrides::{ContainerKind, OverridesError, OverridesRepo};
 use host_core::registry::{AdapterRegistry, LOCAL_ID};
+use host_core::series_read::KeptSeries;
 use host_core::sftp_host_keys::UserPrefsHostKeyVerifier;
 use host_core::sync::build_orchestrator;
 use host_core::sync_log::{SyncLogCounters, SyncLogRepo, SyncTrigger};
@@ -612,7 +613,7 @@ fn invitation_store_err(err: host_core::invitation_mail::InvitationError) -> Sto
 
 /// Update-event request: the event as saved and beside it the event as the editor
 /// opened it, where one did, and, where the save moves a series into a calendar
-/// that takes them with it, its changed occurrences. `may_wait` and `as_kept` as in
+/// that takes them with it, its changed occurrences. `may_wait` and `kept` as in
 /// [`EventSave`] (the desktop `update_event` takes all four as arguments of their own).
 #[derive(serde::Deserialize)]
 struct UpdateEventRequest {
@@ -625,7 +626,7 @@ struct UpdateEventRequest {
     #[serde(default)]
     may_wait: bool,
     #[serde(default)]
-    as_kept: bool,
+    kept: Option<KeptSeries>,
 }
 
 /// The JSON body of [`Host::update_contact_json`]: the edited contact, with the
@@ -2844,7 +2845,7 @@ impl Host {
             before,
             changed_occurrences,
             may_wait,
-            as_kept,
+            kept,
         } = from_json("event", &event_json)?;
         let save = EventSave {
             event,
@@ -2852,7 +2853,7 @@ impl Host {
             before,
             changed_occurrences,
             may_wait,
-            as_kept,
+            kept,
         };
         let saved = self
             .runtime

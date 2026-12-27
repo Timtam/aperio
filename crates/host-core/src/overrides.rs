@@ -20,11 +20,12 @@
 //! `rename_calendar` trait method.
 
 use cal_core::slot_spelled;
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::cache::native_id;
 use crate::db::SharedConn;
 
 /// Which container namespace an override belongs to. Calendars and
@@ -613,6 +614,35 @@ impl OverridesRepo<'_> {
               WHERE substr(event_id, 1, length(?2)) = ?2",
             params![of(to.1), of(from.1), to.0],
         )?;
+        Ok(())
+    }
+
+    /// The series `from` goes on as the one at `to` (calendar and id) after its occurrence
+    /// at `slot`: each one behind that has its colour there as well.
+    pub(crate) fn event_colors_go_on(
+        &self,
+        from: &str,
+        to: (&str, &str),
+        slot: DateTime<Utc>,
+    ) -> Result<(), OverridesError> {
+        let rows = self.list_event_color_overrides()?;
+        let conn = self.db.lock().expect("db mutex poisoned");
+        for row in rows {
+            let Ok(Some((series, at))) = cal_core::split_override_id(&row.event_id) else {
+                continue;
+            };
+            if at <= slot || native_id(series) != native_id(from) {
+                continue;
+            }
+            conn.execute(
+                "INSERT OR IGNORE INTO event_color_overrides
+                     (event_id, color_label_id, updated_at, title, starts_at, calendar_id)
+                 SELECT ?1, color_label_id, updated_at, '', '', ?2
+                   FROM event_color_overrides
+                  WHERE event_id = ?3",
+                params![cal_core::override_id(to.1, at), to.0, row.event_id],
+            )?;
+        }
         Ok(())
     }
 

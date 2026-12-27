@@ -22,6 +22,7 @@ use crate::event_save::{
 };
 use crate::operations::{PendingChange, Run};
 use crate::reminders::occurrence_at;
+use crate::series_read::{KeptSeries, WholeSeries};
 use crate::write_fixture::{event, knows_caldav, Store};
 
 const ACC: &str = "acc-x";
@@ -448,6 +449,42 @@ fn marked(row: Option<Event>, pending: Option<PendingMark>) -> Option<Event> {
 }
 
 impl Fixture {
+    /// The series "Standup" as Aperio keeps it now, with `rows`, for a surface whose
+    /// question is made of that.
+    fn as_told(&self, rows: impl IntoIterator<Item = Event>) -> Option<KeptSeries> {
+        let series = self.store.cache.read_event(ACC, CAL, "Standup").unwrap();
+        let rows = rows.into_iter().collect();
+        let yours = Vec::new();
+        series.map(|series| KeptSeries {
+            series,
+            rows,
+            yours,
+        })
+    }
+
+    /// The occurrence `slot` of "Standup" is called `title` from here on.
+    async fn calls(&self, slot: &str, title: &str) {
+        let series = self.shown("Standup").unwrap();
+        let opened = Event {
+            id: cal_core::override_id("Standup", at(slot)),
+            ..crate::reminders::occurrence_at(&series, at(slot)).unwrap()
+        };
+        let saved = self.saves_over(opened, |row| row.title = title.into());
+        saved.await.unwrap();
+    }
+
+    /// "Standup" for a move to `calendar`, as its provider cannot be asked now.
+    async fn is_kept(&self, calendar: &str) -> WholeSeries {
+        let no_route = Error::unreached("no route");
+        self.diary.unread.lock().unwrap().push_back(no_route);
+        let coord = Arc::new(crate::cache::RefreshCoordinator::new());
+        let (reads, series) = (self.read_host(&coord), self.shown("Standup").unwrap());
+        let whole = reads.whole_series(series, true, Some(calendar)).await;
+        let whole = whole.unwrap();
+        assert!(whole.kept.is_some());
+        whole
+    }
+
     /// An account with the event "Call" and the series "Standup" in a calendar that
     /// was read a moment ago. Must run inside a Tokio runtime.
     fn new() -> Self {
@@ -530,7 +567,7 @@ impl Fixture {
             before: Some(opened),
             changed_occurrences: Vec::new(),
             may_wait: true,
-            as_kept: false,
+            kept: None,
         };
         update_event(&self.host(), save).await
     }
@@ -737,7 +774,7 @@ async fn a_save_waits_only_where_the_surface_can_show_it() {
         before: None,
         changed_occurrences: Vec::new(),
         may_wait: false,
-        as_kept: false,
+        kept: None,
     };
     let failed = update_event(&f.host(), save).await;
     assert_eq!(failed.unwrap_err().landed(), Landed::Never);
