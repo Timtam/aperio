@@ -95,20 +95,6 @@ export function readEventDrag(dt: DataTransfer): CalendarEvent | null {
 }
 
 /**
- * Move a task into a different **section** within the same list (no list
- * change). Subtasks render under their parent regardless of section, so
- * only the parent's `section_id` changes. `null` ⇒ no section. The backend
- * routes the section change per provider (local / Todoist Sync / Vikunja
- * bucket). Returns the updated task.
- */
-export async function moveTaskToSection(
-  task: Task,
-  sectionId: string | null,
-): Promise<Task> {
-  return updateTask({ ...task, section_id: sectionId }, { before: task, mayWait: true });
-}
-
-/**
  * Schedule a task on a specific day (sets `scheduled_date`, keeps the
  * time-of-day). Used by the week/month planner day-drop. Bumps
  * `updated_at` so sync engines pick up the change.

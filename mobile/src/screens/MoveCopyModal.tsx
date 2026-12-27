@@ -13,6 +13,7 @@ import {
   readErrorMessage,
   eventWriteErrorMessage,
   SeriesNotLoadedError,
+  sectionAtFirst,
   tasksThere,
   writeErrorMessage,
 } from '@aperio/shared';
@@ -171,10 +172,11 @@ export default function MoveCopyModal({
   const sectionsManageable =
     sectionsEnabled && !!targetList?.task_capabilities?.manageable_sections;
 
+  // A section id means something only inside its own list, so switching the
+  // target drops the choice rather than carrying a stale one across.
+  const ownSectionId = sectionAtFirst(task, pickedContainerId);
+  useEffect(() => setTargetSectionId(ownSectionId), [pickedContainerId, ownSectionId]);
   useEffect(() => {
-    // A section id means something only inside its own list, so switching the
-    // target drops the choice rather than carrying a stale one across.
-    setTargetSectionId('');
     setSectionDraft(null);
     setSectionError(null);
     if (!sectionsEnabled) {
@@ -338,8 +340,11 @@ export default function MoveCopyModal({
       AccessibilityInfo.announceForAccessibility(message);
       return;
     }
-    if (mode === 'move' && targetContainerId === initialContainerId) {
-      navigation.goBack(); // same container — a confirmable no-op
+    const goesNowhere =
+      targetContainerId === initialContainerId &&
+      (!sectionsEnabled || targetSectionId === ownSectionId);
+    if (mode === 'move' && goesNowhere) {
+      navigation.goBack(); // same container and section — a confirmable no-op
       return;
     }
     // Moving someone else's meeting declines it for the organizer, a new
@@ -528,6 +533,7 @@ export default function MoveCopyModal({
     t,
     sectionsEnabled,
     targetSectionId,
+    ownSectionId,
     submitting,
     calendars,
     taskLists,

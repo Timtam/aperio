@@ -116,13 +116,13 @@ afterEach(() => {
 
 const moves = () => invokeMock.mock.calls.filter(([command]) => command === 'move_family');
 
-async function dropOnLater() {
+async function dropOnLater(dropped = TIMED) {
   const { TaskView } = await import('./TaskView');
   render(<TaskView />);
   // The section's own row: the one its label sits in, which takes the drop.
   const header = (await screen.findByText(/^Später/)).parentElement;
   expect(header).toBeTruthy();
-  const payload = JSON.stringify(TIMED);
+  const payload = JSON.stringify(dropped);
   const dataTransfer = {
     types: ['application/aperio-task'],
     getData: (type: string) => (type === 'application/aperio-task' ? payload : ''),
@@ -130,15 +130,15 @@ async function dropOnLater() {
   await act(async () => {
     fireEvent.drop(header!, { dataTransfer });
   });
-  return screen.findByRole('dialog', { name: 'Ohne Uhrzeit verschieben?' });
 }
+const question = () => screen.findByRole('dialog', { name: 'Ohne Uhrzeit verschieben?' });
 
 describe('TaskView → dropping a task with a time on another list’s section', () => {
   it('asks before moving it, and moves nothing on Abbrechen', async () => {
-    const question = await dropOnLater();
-    expect(question.textContent).toMatch(/„Exchange-Aufgaben“ speichert nur ganze Tage/);
+    await dropOnLater();
+    expect((await question()).textContent).toMatch(/„Exchange-Aufgaben“ speichert nur ganze Tage/);
     expect(moves()).toHaveLength(0);
-    fireEvent.click(within(question).getByRole('button', { name: 'Abbrechen' }));
+    fireEvent.click(within(await question()).getByRole('button', { name: 'Abbrechen' }));
     await waitFor(() =>
       expect(screen.queryByRole('dialog', { name: 'Ohne Uhrzeit verschieben?' })).toBeNull(),
     );
@@ -146,11 +146,20 @@ describe('TaskView → dropping a task with a time on another list’s section',
   });
 
   it('moves it into the section without its time once the answer is yes', async () => {
-    const question = await dropOnLater();
-    fireEvent.click(within(question).getByRole('button', { name: 'Ohne Uhrzeit verschieben' }));
+    await dropOnLater();
+    const yes = { name: 'Ohne Uhrzeit verschieben' };
+    fireEvent.click(within(await question()).getByRole('button', yes));
     await waitFor(() => expect(moves()).toHaveLength(1));
     const { task: moved, target } = moveAsked(moves()[0][1]);
     expect(moved.id).toBe('t-1');
     expect(target).toEqual({ list_id: 'L2', section_id: 'S2', without_times: true });
+  });
+
+  it('takes its subtasks along inside its own list too, and asks nothing (S11)', async () => {
+    await dropOnLater({ ...TIMED, list_id: 'L2' });
+    await waitFor(() => expect(moves()).toHaveLength(1));
+    const { target } = moveAsked(moves()[0][1]);
+    expect(target).toEqual({ list_id: 'L2', section_id: 'S2', without_times: false });
+    expect(invokeMock.mock.calls.some(([command]) => command === 'update_task')).toBe(false);
   });
 });

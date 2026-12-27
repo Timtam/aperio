@@ -64,7 +64,6 @@ import {
   type ContextMenuItemRequest,
 } from '../../api/client';
 import {
-  moveTaskToSection,
   readTaskDrag,
   setTaskDrag,
   TASK_DND_TYPE,
@@ -416,26 +415,17 @@ export function TaskView() {
             return;
           }
         }
-        let kept: string | null = null;
-        let saved: Task[];
-        if (task.list_id === sectionListId) {
-          saved = [await moveTaskToSection(task, sectionId)];
-        } else {
-          // The drop target IS a section, so the move files there
-          // directly — no intermediate state where the task sits in the
-          // new list under the old list's section id.
-          const target = {
-            list_id: sectionListId,
-            section_id: sectionId,
-            without_times: withoutTimes,
-          };
-          const there = await moveFamily({ task, target });
-          saved = tasksThere(there);
-          kept = familyMovedSentence(there, (id) => taskListById.get(id)?.name, t);
-        }
+        const target = {
+          list_id: sectionListId,
+          section_id: sectionId,
+          without_times: withoutTimes,
+        };
+        const there = await moveFamily({ task, target });
         invalidateData();
-        const said = kept ?? t('views.tasks.movedToSection', { title: task.title });
-        announce(await withWaiting(said, saved, t));
+        const said =
+          familyMovedSentence(there, (id) => taskListById.get(id)?.name, t) ??
+          t('views.tasks.movedToSection', { title: task.title });
+        announce(await withWaiting(said, tasksThere(there), t));
       } catch (err) {
         // A failed move may have written at the target: it shows on the next
         // read.
