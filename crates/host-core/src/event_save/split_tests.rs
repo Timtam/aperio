@@ -24,6 +24,7 @@ fn cut(opened: Event, to: &str) -> SeriesSplit {
     SeriesSplit {
         opened,
         head_rule: ENDS.into(),
+        cut_at: "2026-08-10T08:00:00Z".parse().unwrap(),
         tells: false,
         tail: EventCreate {
             calendar_id: to.into(),

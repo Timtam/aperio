@@ -363,6 +363,10 @@ impl From<AccountsError> for CommandError {
                 code: "internal",
                 message: err.to_string(),
             },
+            AccountsError::Waiting(err) => CommandError {
+                code: "internal",
+                message: err.to_string(),
+            },
             err @ AccountsError::KindTaken { .. } => CommandError {
                 code: "conflict",
                 message: err.to_string(),

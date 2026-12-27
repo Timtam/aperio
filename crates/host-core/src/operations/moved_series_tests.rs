@@ -68,7 +68,11 @@ impl Moved {
             ..row.clone()
         };
         let apart = stood.iter().map(copied).collect();
-        let copy = Copy { series, apart };
+        let copy = Copy {
+            begins: series.start,
+            series,
+            apart,
+        };
         Moved { seen, stood, copy }
     }
 

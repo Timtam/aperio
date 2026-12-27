@@ -3059,6 +3059,7 @@ export default function EventEditorModal({
                 // link of a meeting made here.
                 opened: openedWithLink(original, linkedRef.current.series),
                 head_rule: headRule,
+                cut_at: occurrence,
                 // The guests of the old part hear that it ends early as its way
                 // tells them, or they keep the old occurrences AND get the new
                 // invitation (review round 2, finding 12). Mirrors the desktop.
@@ -3072,6 +3073,7 @@ export default function EventEditorModal({
                   invitesByFile && original.invites_by_file !== true ? true : notifyAttendees,
                 ),
                 tail: {
+                  may_wait: true,
                   calendar_id: calId,
                   title: trimmedTitle,
                   description: typedDescription,
@@ -3162,9 +3164,8 @@ export default function EventEditorModal({
             setSplitNotice({ sentence, proceed: goOn });
             return;
           }
-          AccessibilityInfo.announceForAccessibility(
-            t('dialogs.event.thisAndFutureUpdated', { title: trimmedTitle }),
-          );
+          const updated = t('dialogs.event.thisAndFutureUpdated', { title: trimmedTitle });
+          AccessibilityInfo.announceForAccessibility(await withWaiting(updated, [said.saved], t));
           await goOn();
           return;
         }

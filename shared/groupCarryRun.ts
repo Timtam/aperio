@@ -8,7 +8,12 @@
 import { organizerOf } from './derivedCreate';
 import { colourOf } from './eventColour';
 import type { DetachOccurrence } from './eventDetach';
-import { carriedSplitDoubt, type SeriesSplit, type SeriesSplitOutcome } from './eventSplit';
+import {
+  carriedSplitDoubt,
+  waitsIn,
+  type SeriesSplit,
+  type SeriesSplitOutcome,
+} from './eventSplit';
 import {
   eventWriteErrorMessage,
   eventWriteFailureReason,
@@ -487,6 +492,7 @@ async function fromCutOn(
     host.splitSeries({
       opened: current,
       head_rule: carried.plan.headRule,
+      cut_at: carried.cut,
       // The guests heard of the change from the event it was made on.
       tells: false,
       tail: {
@@ -501,6 +507,7 @@ async function fromCutOn(
         tzid: row.tzid,
         end_tzid: row.end_tzid,
         ...keepsItsOwn(current),
+        may_wait: true,
       },
     }),
   );
@@ -510,7 +517,10 @@ async function fromCutOn(
   // Its new part may stand: said, and never offered again.
   if (split.cut === 'tail_unsure' || split.cut === 'twice') return 'left';
   sayZones(run, target, said);
-  if (split.cut === 'done') sayBack(run, target, split.head);
+  if (split.cut === 'done') {
+    sayBack(run, target, split.head);
+    run.saved.push(waitsIn(split) ?? split.tail);
+  }
   run.created.push(memberOf(split.tail));
   return 'written';
 }

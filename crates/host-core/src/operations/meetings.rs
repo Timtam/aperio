@@ -250,7 +250,7 @@ impl Operations {
 
     /// Send the change `kept`, or let it wait where something holds its account.
     async fn meeting_at_once(self: &Arc<Self>, kept: Kept) {
-        let goes = self.goes_at_once(&kept.account);
+        let goes = self.sends_at_once(Subject::Meeting, &kept.account);
         if let Some(op) = kept.op.filter(|_| goes) {
             // What you do now goes out with its mail, and it is said here what became of it.
             let _asked = Note::take(&self.asked, vec![op.clone()]);
@@ -779,14 +779,6 @@ impl Operations {
             keep_behind(tx, &meeting, &open, next, joins, now)?
         };
         Ok(op)
-    }
-
-    /// Whether nothing holds what is made to the meetings of `account`.
-    fn goes_at_once(&self, account: &str) -> bool {
-        let now = now_ms();
-        let lane = self.db.with_read_conn(|c| journal::lane(c, account));
-        self.told_to_wait(account, Subject::Meeting, now).is_none()
-            && lane.is_ok_and(|lane| !lane.keeps_saves(now))
     }
 
     /// The change `op` went out with that of its event: nobody saw it wait, so it is

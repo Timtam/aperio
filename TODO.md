@@ -370,10 +370,10 @@ Siehe DESIGN §4.2.
       - [x] Stufe 7: Neue Aufgaben, Termine und Kontakte warten (gemergt
         2026-12-24).
       - [~] Stufe 8: Zusammengesetzte Abläufe laufen im Kern und warten.
-        Gebaut bis 8-14 (Aufgaben, Termine und Serien warten auch beim
-        Verschieben); offen ist das Teilen einer Serie, das ohne Verbindung
-        noch nicht wartet. Toni hat dazu am 2026-12-25 alles entschieden
-        (DESIGN §10, S3, S4, S9).
+        Gebaut bis 8-15 (auch das Verschieben und „diesen und alle folgenden
+        ändern“ warten). Offen ist S9: Termine, die eine andere App einzeln
+        geändert hat, gehen beim Teilen in die neue Serie mit, wo der Kalender
+        das kann (DESIGN §10).
       - [~] Stufe 9: Schrittläufe der Plugins, gebaut bis 9-5.
       - [~] Stufe 10: Meetings (S5 bis S8) und Markierungen. Gebaut: Erzeugen,
         Entfernen, Übernehmen und Nachsehen liegen im Kern (10-1); getippte

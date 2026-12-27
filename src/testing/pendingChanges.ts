@@ -223,6 +223,8 @@ export function aChange(over: Partial<PendingChange> = {}): PendingChange {
     item_id: 'task-1',
     kind: 'edit_task',
     of_a_move: false,
+    of_split: false,
+    old_series: null,
     origin: null,
     since: null,
     state: 'waiting',

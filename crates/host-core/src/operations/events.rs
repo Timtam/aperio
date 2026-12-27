@@ -32,8 +32,8 @@ use super::items::laid;
 use super::journal::{self, Operation};
 use super::runner::{deleted, Adapters, Ready, Run, Sending};
 use super::{
-    are_shown, landed, moved_series, new_items, replaced, taken_back, Operations, PendingEdit,
-    PendingWhat, WaitingChanges, Waits,
+    are_shown, landed, moved_series, new_items, replaced, split, taken_back, Operations,
+    PendingEdit, PendingWhat, SplitPart, WaitingChanges, Waits,
 };
 use crate::cache::{
     calendar_row, drop_event, drop_occurrences, event_key, event_row, events_at,
@@ -318,6 +318,43 @@ impl Waits for Event {
         event_change::waits_with(open, edit)
     }
 
+    fn is_off(
+        tx: &Connection,
+        op: &mut Operation<EventChange>,
+        word: bool,
+        now: i64,
+    ) -> DbResult<bool> {
+        split::cut_is_off(tx, op, word, now)
+    }
+
+    fn asks_first(
+        tx: &Connection,
+        op: &mut Operation<EventChange>,
+        row: &Self,
+        now: i64,
+    ) -> DbResult<bool> {
+        split::asks_about_dates(tx, op, row, now)
+    }
+
+    fn waits_anew(operations: &Operations, op: &Operation<EventChange>) {
+        if op.split == Some(SplitPart::Waits) {
+            operations.new_part_is_tied(op);
+        }
+    }
+
+    fn other_part_goes(tx: &Connection, op: &mut Operation<EventChange>, now: i64) -> DbResult<()> {
+        split::new_part_goes(tx, op, now)
+    }
+
+    fn is_made_anew(
+        operations: &Operations,
+        tx: &Connection,
+        op: &mut Operation<EventChange>,
+        now: i64,
+    ) -> DbResult<bool> {
+        split::made_anew(operations, tx, op, now)
+    }
+
     async fn catches_up(operations: &Operations, op: &Operation<EventChange>, run: &Run) -> bool {
         moved_series::catches_up(operations, op, run).await
     }
@@ -428,7 +465,10 @@ impl Waits for Event {
         if op.kind.is_new() {
             let mut with_it = still_in(row, &op.occurrences);
             let mail = |row| mail_with(calendar.as_ref(), row, Some(row), false);
-            return Ok(own.or_else(|| with_it.find_map(mail)));
+            return match own.or_else(|| with_it.find_map(mail)) {
+                Some(mail) => Ok(Some(mail)),
+                None => split::cut_mails(c, &op.id),
+            };
         }
         if own.is_some() || edit.is_some() || row.recurrence.is_none() {
             return Ok(own);
@@ -547,11 +587,25 @@ impl Waits for Event {
 
     /// Its provider has no rows of what a cut took off either.
     fn passed(tx: &Connection, op: &Operation<EventChange>) -> DbResult<()> {
+        split::guests_hear(tx, op)?;
         let Some(cut) = op.change.as_ref().and_then(event_change::cut_of) else {
             return Ok(());
         };
         let is_behind = |row: &Self| ends_before(cut, &row.id);
-        drop_occurrences(tx, &op.account, &op.list, &op.item, is_behind)
+        drop_occurrences(tx, &op.account, &op.list, &op.item, is_behind)?;
+        split::was_cut(tx, op)
+    }
+
+    fn is_saved(tx: &Connection, at: (&str, &str, &str), row: &Self, tells: bool) -> DbResult<()> {
+        split::is_saved(tx, at, row, tells)
+    }
+
+    fn is_gone(tx: &Connection, at: (&str, &str, &str), now: i64) -> DbResult<()> {
+        split::is_gone(tx, at, now).map(drop)
+    }
+
+    fn has_landed(tx: &Connection, op: &Operation<EventChange>, row: &Self) -> DbResult<()> {
+        split::starts_after(tx, op, row)
     }
 
     /// That a series is cut is a word for its provider, and none of the event.

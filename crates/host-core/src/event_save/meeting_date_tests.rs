@@ -805,6 +805,7 @@ async fn the_meetings_of_the_dates_go_over_to_the_new_part() {
     let split = SeriesSplit {
         opened: mondays(),
         head_rule: TWICE.into(),
+        cut_at: date(17),
         tells: false,
         tail: EventCreate {
             calendar_id: "cal-a".into(),

@@ -23,6 +23,7 @@ use serde::{Deserialize, Serialize};
 use super::journal::{self, AnyOperation, Kept, Lane, Operation};
 use super::new_items::{drop_new, moves_below};
 use super::runner::is_put_off;
+use super::split::{self, SplitPart};
 use super::{go_beside, go_on_without, replaced, scope_of, whatever, Note, Operations, Run, Waits};
 use crate::account_gate::now_ms;
 use crate::db::DbResult;
@@ -100,6 +101,11 @@ pub struct PendingChange {
     pub asks_for_mail: bool,
     /// It waits for another change of the same item.
     pub behind_another: bool,
+    /// It creates the new part of a series that is split, or cuts the old one.
+    pub of_split: bool,
+    /// The series it creates the new part of, as long as nothing else in the list tells of
+    /// that.
+    pub old_series: Option<OldSeries>,
     /// Why it does not go now: what holds its account, or what its own last try met
     /// that would meet it again.
     pub hold: Option<Hold>,
@@ -129,6 +135,15 @@ pub struct PendingOrigin {
     pub of_series: bool,
 }
 
+/// The series that a change creates the new part of.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct OldSeries {
+    pub account_id: String,
+    /// You stopped that account: the new part waits for it.
+    pub paused: bool,
+}
+
 /// What became, in its old calendar, of an event that waits to be moved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -136,6 +151,10 @@ pub struct PendingOrigin {
 pub enum SeriesSince {
     /// It is not there any more.
     Gone,
+    /// The new part of it stands, and it is not cut.
+    Uncut,
+    /// So it is, and guests know of the new part: they hear of it when that goes.
+    UncutTold,
     /// It was called off.
     Cancelled,
     /// It takes place at other times, or repeats otherwise.
@@ -144,6 +163,13 @@ pub enum SeriesSince {
     Dates(u32),
     /// Nobody knows: that calendar could not be read yet, which holds the change up.
     Unread,
+}
+
+impl SeriesSince {
+    /// Whether the new part of a series stands beside it.
+    pub(super) fn is_uncut(self) -> bool {
+        matches!(self, Self::Uncut | Self::UncutTold)
+    }
 }
 
 /// What a change does, by what it is made to.
@@ -191,6 +217,11 @@ pub struct PendingNews {
     pub of_a_move: bool,
     /// As [`PendingChange::origin`].
     pub origin: Option<PendingOrigin>,
+    /// As [`PendingChange::of_split`].
+    pub of_split: bool,
+    /// The cut of a series was turned away, and its new part is not deleted for that: it
+    /// cannot be, or stands alone.
+    pub new_part_stays: bool,
     pub state: OperationState,
     pub title: String,
     /// As [`PendingChange::occurrence`].
@@ -225,7 +256,9 @@ impl Operations {
                 }
                 whatever!(op, op => self.listed(&tx, *op, behind, now))
             };
-            let changes: DbResult<Vec<_>> = ops.iter().map(listed).collect();
+            // The new part says all of a split until it stands.
+            let is_told = |op: &&AnyOperation| op.split != Some(SplitPart::Waits);
+            let changes: DbResult<Vec<_>> = ops.iter().filter(is_told).map(listed).collect();
             Ok((accounts(&tx, now)?, changes?))
         })?;
         for (account, subjects) in &accounts {
@@ -242,7 +275,9 @@ impl Operations {
                         change.since = change.since.filter(|it| *it != SeriesSince::Unread);
                     }
                     change.hold = account.hold.or(change.hold);
-                    change.next_at_ms = match account.paused {
+                    let old = change.old_series.as_ref().is_some_and(|old| old.paused);
+                    let is_stopped = old && change.since == Some(SeriesSince::Unread);
+                    change.next_at_ms = match account.paused || is_stopped {
                         true => None,
                         false => change.next_at_ms.max(account.next_at_ms),
                     };
@@ -308,7 +343,16 @@ impl Operations {
         // Whoever sends it: a run that goes on already may.
         let _asked = Note::take(&self.asked, vec![id.to_owned()]);
         self.wait_anew(id).await?;
+        // Something may have to go out ahead of it, which stands for both.
+        let first = self.db.with_read_conn(|c| split::creates_first(c, id))?;
+        let _first = (first.as_ref()).map(|id| Note::take(&self.asked, vec![id.clone()]));
+        let id = first.as_deref().unwrap_or(id);
         self.run(Run::Operation(id.to_owned())).await;
+        // Of a split series both parts go, also where you stopped the account of the old one.
+        if let Some(cut) = self.db.with_read_conn(|c| split::goes_next(c, id))? {
+            let _cut = Note::take(&self.asked, vec![cut.clone()]);
+            self.run(Run::Operation(cut)).await;
+        }
         // It may wait for another try now, which the runner knows nothing of.
         self.look_again();
         self.db.with_immediate_tx(|tx| -> DbResult<()> {
@@ -339,9 +383,9 @@ impl Operations {
         if !refused(&op) {
             return Ok(());
         }
-        if !self.db.with_read_conn(|c| goes_beside_open(c, &op))? {
-            let (account, list) = (op.account.as_str(), op.list.as_str());
-            if let Err(err) = self.send_first::<T>(account, list, &op.item, false).await {
+        if let Some(place) = self.db.with_read_conn(|c| is_in_the_way(c, &op))? {
+            let (account, list, item) = (place.0.as_str(), place.1.as_str(), place.2.as_str());
+            if let Err(err) = self.send_first::<T>(account, list, item, false).await {
                 tracing::debug!(account, %err, "a change tried anew has to wait for another");
             }
         }
@@ -359,17 +403,18 @@ impl Operations {
         }
         let find = |c: &Connection| -> Found<T> { Ok(journal::get(c, &op.id)?.filter(refused)) };
         let anew = self.db.with_immediate_tx(|tx| match find(tx)? {
-            Some(mut op) if !goes_beside_open(tx, &op)? => {
+            Some(mut op) if is_in_the_way(tx, &op)?.is_some() => {
                 let (class, why) = (ErrorClass::Conflict, WriteRefusal::EarlierChangeWaits);
                 op.last_error = Some(kept_error(&Error::refused(class, why, "it stays")));
                 journal::put(tx, &op)?;
                 Ok(Some(op))
             }
-            Some(op) => start_again(tx, op, now_ms()).map(Some),
+            Some(op) => self.start_again(tx, op, now_ms()).map(Some),
             None => Ok(None),
         })?;
         drop(turn);
         if let Some(op) = anew {
+            T::waits_anew(self, &op);
             self.changed(T::SUBJECT, &op.account, &op.list);
             self.changed_there(T::SUBJECT, self.places_it_takes(&op.id));
         }
@@ -381,7 +426,11 @@ impl Operations {
         self.db.with_immediate_tx(|tx| {
             let mut lane = journal::lane(tx, account)?;
             lane.paused = paused;
-            journal::put_lane(tx, account, &lane)
+            journal::put_lane(tx, account, &lane)?;
+            match paused {
+                true => Ok(()),
+                false => split::goes_on(tx, account),
+            }
         })?;
         self.list_changed();
         self.look_again();
@@ -398,8 +447,16 @@ impl Operations {
     /// yours is sent over what the provider has now, or discarded. `false` where it is
     /// no question any more, or yours cannot be kept.
     pub fn decide(&self, id: &str, keep_mine: bool) -> DbResult<bool> {
+        let is_asked = |state| state == OperationState::Question;
         if !keep_mine {
-            return self.drop_change(id, |state| state == OperationState::Question);
+            return match self.other_part_goes(id)? {
+                true => Ok(true),
+                false => self.drop_change(id, is_asked),
+            };
+        }
+        if self.is_uncut(id)? {
+            // Both parts stay.
+            return self.drop_change(id, is_asked);
         }
         let now = now_ms();
         let kept = self.db.with_immediate_tx(|tx| -> DbResult<_> {
@@ -416,6 +473,32 @@ impl Operations {
             self.look_again();
         }
         Ok(kept.is_some())
+    }
+
+    /// Whether the change `id` asks whether both parts of a series stay, which it was to cut.
+    fn is_uncut(&self, id: &str) -> DbResult<bool> {
+        let op: Option<AnyOperation> = self.db.with_read_conn(|c| journal::get(c, id))?;
+        Ok(op.is_some_and(|op| op.asks_about_new_part()))
+    }
+
+    /// The change `id` asked whether both parts of a series stay: the new one goes. `false`
+    /// where it asks nothing of that kind.
+    fn other_part_goes(&self, id: &str) -> DbResult<bool> {
+        let gone = self.db.with_immediate_tx(|tx| -> DbResult<_> {
+            let op: Option<AnyOperation> = journal::get(tx, id)?;
+            let Some(op) = op.filter(|op| op.asks_about_new_part()) else {
+                return Ok(None);
+            };
+            let of = (op.kind.subject(), op.account.clone(), op.list.clone());
+            whatever!(op, op => part_goes(tx, *op, now_ms()))?;
+            Ok(Some(of))
+        })?;
+        if let Some((subject, account, list)) = &gone {
+            self.originals_here_go();
+            self.changed(*subject, account, list);
+            self.look_again();
+        }
+        Ok(gone.is_some())
     }
 
     /// Yours counts: the change `op`, which you were asked about, is sent over what
@@ -454,7 +537,8 @@ impl Operations {
         if op.since == Some(SeriesSince::Gone) {
             // There is nothing to move any more: from here on it is only created.
             journal::forget_origin(tx, &op.id)?;
-            op.origin = None;
+            split::new_part_dropped(tx, &op.id)?;
+            (op.origin, op.split) = (None, None);
         }
         // From here on it is what you want.
         op.by_itself = stays_of_a_move(&op);
@@ -477,6 +561,9 @@ impl Operations {
                 news.push(PendingNews {
                     of_a_move: op.is_of_a_move(),
                     origin: op.origin,
+                    of_split: op.split.is_some(),
+                    new_part_stays: op.split == Some(SplitPart::Cut)
+                        && op.state == OperationState::Refused,
                     id: op.id,
                     item: op.item,
                     account_id: op.account,
@@ -514,7 +601,11 @@ impl Operations {
             // anything left to drop of what was only just created; what is not whole yet
             // stays at its provider as it is.
             let is_made = |op: &AnyOperation| op.stands_as.is_some() && !op.unfinished;
-            let may = |op: &AnyOperation| may(op.state) && !self.is_carried(id) && !is_made(op);
+            // Nor of a cut that may have arrived: with the new part, all from there on could go.
+            let is_lost_cut = |op: &AnyOperation| op.unsure && op.split == Some(SplitPart::Cut);
+            let may = |op: &AnyOperation| {
+                may(op.state) && !self.is_carried(id) && !is_made(op) && !is_lost_cut(op)
+            };
             let Some(op) = journal::get(tx, id)?.filter(may) else {
                 return Ok(None);
             };
@@ -558,13 +649,15 @@ impl Operations {
         let item_id = row.as_ref().filter(|_| is_shown);
         let item_id = item_id.map(|row| row.id().to_owned());
         let theirs = row.filter(|_| op.state == OperationState::Question && !op.kind.creates());
+        // Both parts of a series can stay, whatever became of the one that was to be cut.
+        let both_can_stay = op.asks_about_new_part();
         let what = |change: Change<T>| {
             let mine = change.insisted(theirs.clone());
             let fields = says_too(&change, mine.as_ref());
             let since = |row| T::changed_since(&change, row);
             let their_fields = theirs.as_ref().map(since);
             T::what(PendingEdit {
-                can_keep_mine: mine.is_some(),
+                can_keep_mine: mine.is_some() || both_can_stay,
                 theirs: theirs.map(|row| T::as_base(&change, row)),
                 their_fields: their_fields.unwrap_or_default(),
                 before: change.base,
@@ -573,10 +666,13 @@ impl Operations {
             })
         };
         let (hold, wants_sign_in) = (op.hold(), op.wants_sign_in());
+        let old_series = split::old_series(c, &op)?;
         let mut change = PendingChange {
             of_a_move: op.is_of_a_move(),
             origin: op.origin,
             since: op.since,
+            of_split: op.split.is_some(),
+            old_series,
             id: op.id,
             account_id: op.account,
             account_name: op.account_name,
@@ -631,6 +727,10 @@ impl<C> Operation<C> {
     }
 }
 
+fn part_goes<T: Waits>(tx: &Connection, mut op: Operation<Change<T>>, now: i64) -> DbResult<()> {
+    T::other_part_goes(tx, &mut op, now)
+}
+
 /// Whether `op`, which goes out as you say now, stays Aperio's deletion of an original:
 /// that still looks for what is below it. Turned away for that, it goes over it.
 fn stays_of_a_move<C>(op: &Operation<C>) -> bool {
@@ -658,6 +758,12 @@ fn drop_one<T: Waits>(
         }
         return Ok(places);
     }
+    let mut asks = op.clone();
+    if T::is_off(tx, &mut asks, true, now)? {
+        // Its new part stands, and nobody would know of that any more.
+        journal::put(tx, &asks)?;
+        return Ok(places);
+    }
     if !T::stays_when_dropped(tx, op, now)? {
         go_on_without(tx, op)?;
         journal::remove(tx, &op.id)?;
@@ -665,9 +771,32 @@ fn drop_one<T: Waits>(
     Ok(places)
 }
 
+/// The change `op`, which was turned away, waits again: after the one of its item that was made
+/// before it, and before the one made after.
+pub(super) fn takes_its_place<T: Waits>(
+    tx: &Connection,
+    op: &mut Operation<Change<T>>,
+) -> DbResult<()> {
+    let ops = journal::of_item::<Change<T>>(tx, &op.account, &op.list, &op.item)?;
+    let Some(at) = ops.iter().position(|other| other.id == op.id) else {
+        return Ok(());
+    };
+    let (before, after) = ops.split_at(at);
+    let open = |other: &&Operation<Change<T>>| other.state.is_open();
+    op.after = before.iter().rev().find(open).map(|op| op.id.clone());
+    if let Some(mut next) = after.iter().find(open).cloned() {
+        next.after = Some(op.id.clone());
+        journal::put(tx, &next)?;
+    }
+    Ok(())
+}
+
 /// Whether the change `op`, which was turned away, can wait beside those of its item that
 /// wait by now ([`Waits::goes_beside`]).
-fn goes_beside_open<T: Waits>(c: &Connection, op: &Operation<Change<T>>) -> DbResult<bool> {
+pub(super) fn goes_beside_open<T: Waits>(
+    c: &Connection,
+    op: &Operation<Change<T>>,
+) -> DbResult<bool> {
     let Some(change) = &op.change else {
         return Ok(true);
     };
@@ -677,28 +806,36 @@ fn goes_beside_open<T: Waits>(c: &Connection, op: &Operation<Change<T>>) -> DbRe
     Ok(open.all(|open| go_beside(open, change)))
 }
 
-/// The change `op`, which was turned away, waits again, as you want it now, in its
-/// place among those of the same item: after the one made before it, and before the
-/// one made after. What is to be created has no place among them.
-fn start_again<T: Waits>(
-    tx: &Connection,
-    mut op: Operation<Change<T>>,
-    now: i64,
-) -> DbResult<Operation<Change<T>>> {
-    let ops = journal::of_item::<Change<T>>(tx, &op.account, &op.list, &op.item)?;
-    if let Some(at) = ops.iter().position(|other| other.id == op.id) {
-        let (before, after) = ops.split_at(at);
-        let open = |other: &&Operation<Change<T>>| other.state.is_open();
-        op.after = before.iter().rev().find(open).map(|op| op.id.clone());
-        if let Some(mut next) = after.iter().find(open).cloned() {
-            next.after = Some(op.id.clone());
-            journal::put(tx, &next)?;
-        }
+/// The item (its account, its container and its key) of which something waits that `op`, which
+/// was turned away, cannot wait beside: its own, or the series it creates the new part of.
+fn is_in_the_way<T: Waits>(
+    c: &Connection,
+    op: &Operation<Change<T>>,
+) -> DbResult<Option<(String, String, String)>> {
+    match goes_beside_open(c, op)? {
+        true => split::is_kept_by(c, &op.id),
+        false => Ok(Some((op.account.clone(), op.list.clone(), op.item.clone()))),
     }
-    op.by_itself = stays_of_a_move(&op);
-    op.start_over(now);
-    journal::put(tx, &op)?;
-    Ok(op)
+}
+
+impl Operations {
+    /// The change `op`, which was turned away, waits again, as you want it now, in its
+    /// place among those of the same item: after the one made before it, and before the
+    /// one made after. What is to be created has no place among them.
+    fn start_again<T: Waits>(
+        &self,
+        tx: &Connection,
+        mut op: Operation<Change<T>>,
+        now: i64,
+    ) -> DbResult<Operation<Change<T>>> {
+        takes_its_place(tx, &mut op)?;
+        op.by_itself = stays_of_a_move(&op);
+        op.start_over(now);
+        journal::put(tx, &op)?;
+        split::tried_again(tx, &op.id, now)?;
+        T::is_made_anew(self, tx, &mut op, now)?;
+        Ok(op)
+    }
 }
 
 /// When `left` from `now` is over; `None` where nothing is left.

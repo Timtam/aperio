@@ -70,7 +70,7 @@ function openOf(item: Item, facts: WaitingFacts | null): PendingChange[] {
   return changes ?? [];
 }
 
-type Reason = 'question' | 'paused' | 'signIn' | 'oldCalendar' | 'answers';
+type Reason = 'question' | 'paused' | 'signIn' | 'oldCalendar' | 'series' | 'answers';
 
 /** Those of `changes` that wait for something themselves: one behind another
  *  change of its item waits for that one alone. */
@@ -83,7 +83,7 @@ function first(changes: PendingChange[]): PendingChange[] {
 function reasonOf(change: PendingChange, facts: WaitingFacts): Reason {
   const lane = facts.list.accounts.find((known) => known.account_id === change.account_id);
   if (lane?.paused) return 'paused';
-  if (change.since === 'unread') return 'oldCalendar';
+  if (change.since === 'unread') return change.of_split ? 'series' : 'oldCalendar';
   return lane?.hold === 'sign_in' || change.hold === 'sign_in' ? 'signIn' : 'answers';
 }
 

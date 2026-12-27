@@ -17,7 +17,7 @@ impl Fixture {
         self.detaches_of("Standup", at(slot), title).await
     }
 
-    async fn detaches_of(
+    pub(super) async fn detaches_of(
         &self,
         series: &str,
         occurrence: DateTime<Utc>,
@@ -56,7 +56,7 @@ impl Fixture {
     }
 
     /// The rows of the provider are the ones the store has.
-    fn reads_all(&self) {
+    pub(super) fn reads_all(&self) {
         let rows = self.diary.rows.lock().unwrap().clone();
         let cache = &self.store.cache;
         cache
@@ -519,6 +519,7 @@ async fn a_new_part_without_an_occurrence_that_is_shown_is_an_older_one() {
         let split = SeriesSplit {
             opened,
             head_rule: "FREQ=WEEKLY;UNTIL=20260809T235959Z".into(),
+            cut_at: at("10T08:00"),
             tells: false,
             tail: EventCreate {
                 calendar_id: CAL.into(),
@@ -626,7 +627,7 @@ async fn an_account_that_goes_leaves_nothing() {
     let count = "SELECT count(*) FROM replaced_items";
     let left = f.store.db.with_conn(|c| {
         crate::operations::journal::give_up_account(c, ACC)?;
-        c.query_row(count, [], |row| row.get::<_, i64>(0))
+        Ok::<_, crate::db::DbError>(c.query_row(count, [], |row| row.get::<_, i64>(0))?)
     });
     assert_eq!(left.unwrap(), 0);
 }

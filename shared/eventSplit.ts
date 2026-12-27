@@ -24,10 +24,13 @@ export interface SeriesSplit {
   opened: CalendarEvent;
   /** What it repeats by from now on: it ends ahead of the cut. */
   head_rule: string;
+  /** The occurrence the new series begins with, as the old one has it. */
+  cut_at: string;
   /** Whether its guests are to be told that it ends early. */
   tells?: boolean;
-  /** The new series, in the same calendar or in another one. */
-  tail: NewEvent & { calendar_id: string };
+  /** The new series, in the same calendar or in another one. With `may_wait` both parts
+   *  wait where their provider cannot take them now. */
+  tail: NewEvent & { calendar_id: string; may_wait?: boolean };
   /** The reminders only Aperio has for the new series; without them, those the old one
    *  has. */
   private_reminders?: Reminder[] | null;
@@ -35,8 +38,9 @@ export interface SeriesSplit {
 
 /** What an editor does after a split. */
 export type SplitSaid =
-  /** The new series stands. `notice` is to be read before the editor goes on. */
-  | { kind: 'written'; tail: CalendarEvent; notice: string | null }
+  /** The new series stands, or waits. `notice` is to be read before the editor goes on, and
+   *  `saved` is the part that says what the split waits for, where it does. */
+  | { kind: 'written'; tail: CalendarEvent; saved: CalendarEvent; notice: string | null }
   /** A new series may stand beside the old one. This is said, and the editor only closes:
    *  saving again would create another. */
   | { kind: 'close'; notice: string }
@@ -44,6 +48,13 @@ export type SplitSaid =
    *  series was lost, which `failure` says. Where a sentence comes with it, that is what
    *  to say. */
   | { kind: 'failed'; failure: WriteError; sentence: string | null };
+
+/** The part of a split that waits: the new series, and the old one's end with it, or only
+ *  that end. `null` where none does. */
+export function waitsIn(outcome: SeriesSplitOutcome): CalendarEvent | null {
+  if (outcome.cut !== 'done') return null;
+  return [outcome.tail, outcome.head].find((part) => part.pending) ?? null;
+}
 
 /**
  * What an editor says of the split of the series `title` at `cutoffIso`; `invited`: the
@@ -79,7 +90,12 @@ export function splitSaid(
           : deletionsBackSentence(outcome.head, title, language, t);
       const missed = lastLookMissedSentence(outcome.tail, title, t);
       const notice = [cut, missed].filter(Boolean).join(' ');
-      return { kind: 'written', tail: outcome.tail, notice: notice || null };
+      return {
+        kind: 'written',
+        tail: outcome.tail,
+        saved: waitsIn(outcome) ?? outcome.tail,
+        notice: notice || null,
+      };
     }
     case 'tail_unsure': {
       const { failure } = outcome;

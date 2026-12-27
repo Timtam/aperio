@@ -1037,6 +1037,39 @@ the deletion first and saves after that. If that is not possible right now,
 nothing changes, and Aperio tells you. It is the same if a new time or repeat
 is pending and you then delete this and all following events.
 
+**If you change this and all following events of a series**, both parts are in the
+calendar at once: the old series up to this event, and the new one from it on.
+In the list this is one entry. Aperio creates the new series first and then ends
+the old one, so nothing is ever missing, even if the connection breaks in
+between. If you discard the entry before it has gone out, or the provider turns
+the new series away, the old one is whole again.
+
+If the old series cannot be ended, Aperio deletes the new one again and tells you
+the reason. If attendees know of it already, Aperio asks you first whether both
+series are to stay. It asks that as well if you discard the entry after the new
+series has arrived, and always if the new series is in a calendar on this
+device. If the old series has disappeared at the provider meanwhile, the new one
+simply stays. As long as it is not clear whether the end of the old series has
+arrived, you cannot discard the entry: Aperio looks at the provider first.
+
+If somebody else has changed or deleted single events of the series meanwhile,
+the new series takes that along. If its calendar cannot keep changed events in a
+series, Aperio asks you first and says how many there are. It also asks if the
+new series has been created already and only the end of the old one is missing,
+if somebody has changed the time or repeat of the whole series, or if the series
+has disappeared.
+
+Until it is split, the old series takes no other time or repeat. You can move or
+split either series again only after that. Everything else about both can be
+changed. If you delete the old series before the new one has arrived, that waits
+too; if the provider turns the new one away, the old one stays whole. If you
+delete the new one instead, the old one still ends where you split it. A series
+cannot be split while a new time or repeat of it is still pending, or an event
+you took out of it.
+
+If you have paused the account of the old or of the new series, both wait until
+you resume it.
+
 **A new series with deleted or changed occurrences**, one you duplicated for
 example, waits together with them. Exchange, Google and Microsoft 365 create it
 as a whole first, and Aperio then deletes the single occurrences, or changes
@@ -1057,7 +1090,6 @@ These do not wait. Aperio says at once that they did not work:
 
 - an invitation or an event from a file;
 - an event whose invitations you send yourself;
-- a change to **This and all following** of a series;
 - another time or repeat for a series that has changed or deleted occurrences;
 - moving an event out of one of your phone's own calendars;
 - moving a series whose provider cannot be reached, if you move it to a calendar
@@ -1066,6 +1098,8 @@ These do not wait. Aperio says at once that they did not work:
   pending;
 - moving one occurrence of a series that is only on this device to a calendar at
   a provider;
+- "This and all following" for a series that is only on this device or in one of
+  your phone's own calendars, if the new part is to go to a provider's calendar;
 - copying a series that Aperio does not have completely, usually one from Google,
   while its provider cannot be reached.
 

@@ -230,6 +230,21 @@ impl Item for Event {
         &self.title
     }
 
+    /// That it was called off, or that dates of a series were deleted which yours only ends, is
+    /// somebody else's word, though the row that comes back says it.
+    fn once_landed(change: EventChange, landed: &EventChange, row: &Self) -> EventChange {
+        let mut row = Event {
+            cancelled: change.base.cancelled,
+            ..row.clone()
+        };
+        if let (Some(_), Some(now), Some(seen)) =
+            (cut_of(landed), &mut row.recurrence, &change.base.recurrence)
+        {
+            now.exceptions.clone_from(&seen.exceptions);
+        }
+        change.starts_from(&row, |part| landed.fields.contains(&part))
+    }
+
     fn kind(change: &EventChange) -> OperationKind {
         match change.target {
             None => OperationKind::DeleteEvent,

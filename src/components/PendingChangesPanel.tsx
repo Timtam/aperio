@@ -3,7 +3,8 @@ import { listen } from '@tauri-apps/api/event';
 import { useTranslation } from 'react-i18next';
 import {
   accountOfChange,
-  decidedMineSentence,
+  decidedSentence,
+  discardedSentence,
   goesBy,
   parseDayKey,
   pendingAccountState,
@@ -230,22 +231,25 @@ export function PendingChangesPanel() {
     const at = ids.indexOf(change.id);
     opensAt = ids[at + 1] ?? ids[at - 1] ?? null;
   };
-  const discard = (change: PendingChange, said: string) =>
+  const discard = (change: PendingChange, action: 'discard' | 'remove') =>
     void act(on(change), async () => {
       leaving(change);
       const done = await discardPendingChange(change.id);
-      return (now) => (done ? t(said) : standsNowSentence(change.id, now, words));
+      return (now) => {
+        if (!done) return standsNowSentence(change.id, now, words);
+        return action === 'remove'
+          ? t('pendingChanges.removed')
+          : discardedSentence(change, now, words);
+      };
     });
   const decide = (change: PendingChange, mine: boolean) =>
     void act(on(change), async () => {
       if (!mine) leaving(change);
       const done = await decidePendingChange(change.id, mine);
-      return (now) => {
-        if (!done) return standsNowSentence(change.id, now, words);
-        return mine
-          ? decidedMineSentence(change.id, now, words)
-          : t('pendingChanges.decidedTheirs');
-      };
+      return (now) =>
+        done
+          ? decidedSentence(change, mine, now, words)
+          : standsNowSentence(change.id, now, words);
     });
   /** Open the item of `change` as it is now; `false` where there is none. */
   const openItem = async (change: PendingChange): Promise<boolean> => {
@@ -363,7 +367,7 @@ export function PendingChangesPanel() {
                   {can.discard && button(t('pendingChanges.discard'), () => setDiscarding(change))}
                   {can.remove &&
                     button(t('pendingChanges.remove'), () =>
-                      discard(change, 'pendingChanges.removed'),
+                      discard(change, 'remove'),
                     )}
                 </div>
               </>
@@ -400,7 +404,7 @@ export function PendingChangesPanel() {
         isOpen={discarding !== null}
         onClose={() => setDiscarding(null)}
         onConfirm={() => {
-          if (discarding) discard(discarding, 'pendingChanges.discarded');
+          if (discarding) discard(discarding, 'discard');
         }}
         title={t('pendingChanges.discardTitle')}
         message={discarding ? pendingDiscardMessage(discarding, words) : ''}

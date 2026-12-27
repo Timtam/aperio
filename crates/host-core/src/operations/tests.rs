@@ -424,7 +424,7 @@ impl Fixture {
     fn moved(&self, id: &str, sent: OnItsWay) {
         drop(sent);
         self.operations.item_left::<Task>(ACC, LIST, id);
-        let gone = self.operations.item_outside::<Task>(ACC, LIST, id);
+        let gone = self.operations.item_outside::<Task>(ACC, LIST, id, false);
         self.operations.item_saved::<Task>(&gone, None);
         self.operations.did(ACC, id, Turns::moved_away);
     }

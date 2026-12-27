@@ -27,7 +27,7 @@ use super::items::drop_if_over;
 use super::journal::{AnyChange, AnyOperation, Container};
 use super::new_items::{arrived, others_know};
 use super::{
-    clear_lane, days, family, hold_lane, is_busy_with, landed, put_or_drop, refuse, replaced,
+    clear_lane, days, family, give_up, hold_lane, is_busy_with, landed, put_or_drop, replaced,
     scope_of, taken_back, turn_ended, whatever, whole_of, Operation, Operations, Waits,
 };
 use crate::account_gate::now_ms;
@@ -647,8 +647,7 @@ impl Operations {
             let first = one.map(|id| first_before(&ops, id).to_owned());
             let due = ops.iter().find(|op| {
                 let subject = op.kind.subject();
-                op.state == OperationState::Waiting
-                    && op.after.is_none()
+                op.is_next()
                     && !is_put_off(&ops, op)
                     && (asked || !op.holds(now))
                     && !told.contains(&subject)
@@ -809,7 +808,7 @@ impl Operations {
                     op.ask(now);
                     op.looked = true;
                 } else if gone {
-                    refuse(tx, &mut op, now)?;
+                    give_up(tx, &mut op, now)?;
                 } else if op.unfinished {
                     // No failure to finish it.
                     op.wait_longer(now);
@@ -884,8 +883,7 @@ impl Operations {
             let ops = journal::open_of(tx, &seen.account)?;
             let mut this = ops.iter().filter(|other| other.id == op.id);
             let is_put_off = this.any(|op| is_put_off(&ops, op));
-            let is_next = op.state == OperationState::Waiting && op.after.is_none();
-            if !is_next || moved || failed_since || is_put_off {
+            if !op.is_next() || moved || failed_since || is_put_off {
                 return Ok(Ready::Left);
             }
             self.what_is_left(tx, op, now)
@@ -929,7 +927,7 @@ impl Operations {
         let against = row.as_ref().map(|row| T::speaks_against(tx, &op, row));
         if let Some(err) = against.transpose()?.flatten() {
             op.last_error = Some(kept_error(&err));
-            refuse(tx, &mut op, now)?;
+            give_up(tx, &mut op, now)?;
             journal::put(tx, &op)?;
             return Ok(Ready::Settled);
         }
@@ -941,10 +939,18 @@ impl Operations {
                 landed(tx, op, row.as_ref(), now)?;
                 return Ok(Ready::Settled);
             }
-            Remaining::Ask(_) => op.ask(now),
+            Remaining::Ask(_) => {
+                let asked = match &row {
+                    Some(row) => T::asks_first(tx, &mut op, row, now)?,
+                    None => false,
+                };
+                if !asked {
+                    op.ask(now);
+                }
+            }
             Remaining::Gone => {
                 op.last_error = Some(kept_error(&Error::NotFound(String::new())));
-                refuse(tx, &mut op, now)?;
+                give_up(tx, &mut op, now)?;
             }
             Remaining::Send(send) => {
                 let Some(row) = row else {
@@ -962,10 +968,14 @@ impl Operations {
                     _ => Some((*send, row.clone())),
                 };
                 let Some((send, base)) = sent else {
-                    refuse(tx, &mut op, now)?;
+                    give_up(tx, &mut op, now)?;
                     journal::put(tx, &op)?;
                     return Ok(Ready::Settled);
                 };
+                if T::asks_first(tx, &mut op, &row, now)? {
+                    journal::put(tx, &op)?;
+                    return Ok(Ready::Settled);
+                }
                 let mail = op.mailed(tx, &row, op.tells)?;
                 if mail.is_some() && !self.has_word(&op) {
                     op.ask_for_mail(now);
@@ -1142,10 +1152,8 @@ impl Operations {
                     left.filter(|left| !left.is_zero()).unwrap_or(LONGEST_SLEEP)
                 };
                 let ops = journal::open_of(c, &account)?;
-                let waits =
-                    |op: &&AnyOperation| op.state == OperationState::Waiting && op.after.is_none();
                 // Where nothing goes, the list says what holds the account.
-                let due = ops.iter().filter(waits).map(due_in).min();
+                let due = ops.iter().filter(|op| op.is_next()).map(due_in).min();
                 Ok(Some(due.unwrap_or(LONGEST_SLEEP)))
             });
             if let Some(due) = due? {

@@ -382,9 +382,9 @@ describe('PendingChangesPanel', () => {
     );
     render(<PendingChangesPanel />);
     await listbox();
-    expect(document.body.textContent).toContain(
-      'Aus dem Kalender „Privat“ in den Kalender „Arbeit“.',
-    );
+    expect(
+      await screen.findByText(/Aus dem Kalender „Privat“ in den Kalender „Arbeit“\./),
+    ).toBeTruthy();
   });
 
   it('opens the event as it stands now', async () => {

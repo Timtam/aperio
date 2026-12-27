@@ -61,6 +61,7 @@ mod moved_series;
 mod new_items;
 mod replaced;
 mod runner;
+mod split;
 mod turns;
 
 pub(crate) use events::still_in;
@@ -71,10 +72,11 @@ pub use list::{
     PendingAccount, PendingChange, PendingChanges, PendingEdit, PendingNews, PendingOrigin,
     PendingWhat, SeriesSince,
 };
-pub(crate) use moved_series::Original;
 pub(crate) use new_items::{still_to_come, Along};
 pub(crate) use replaced::{gives_way, Replaces};
 pub use runner::Run;
+use split::SplitPart;
+pub(crate) use split::{Cut, NewPart};
 pub(crate) use turns::{is_device_account, NextTurn};
 
 use items::{keep_behind, laid, First, Joins};
@@ -426,6 +428,50 @@ pub(crate) trait Waits: KeptItem {
         Ok(false)
     }
 
+    /// `op`, a part of a series that is split, will not arrive; `word` where you say so.
+    /// Whether you are asked about the other part ([`split::cut_is_off`]).
+    fn is_off(
+        _tx: &Connection,
+        _op: &mut Operation<Change<Self>>,
+        _word: bool,
+        _now: i64,
+    ) -> DbResult<bool> {
+        Ok(false)
+    }
+
+    /// Whether you are asked about `op` before it goes out over `row`, as something somebody
+    /// changed since would be lost with it ([`split::asks_about_dates`]).
+    fn asks_first(
+        _tx: &Connection,
+        _op: &mut Operation<Change<Self>>,
+        _row: &Self,
+        _now: i64,
+    ) -> DbResult<bool> {
+        Ok(false)
+    }
+
+    /// `op`, which was turned away, waits again, and what has to go out ahead of it.
+    fn waits_anew(_operations: &Operations, _op: &Operation<Change<Self>>) {}
+
+    /// You were asked about the other part, and it goes ([`split::new_part_goes`]).
+    fn other_part_goes(
+        _tx: &Connection,
+        _op: &mut Operation<Change<Self>>,
+        _now: i64,
+    ) -> DbResult<()> {
+        Ok(())
+    }
+
+    /// `op`, which was turned away, is tried again ([`split::made_anew`]).
+    fn is_made_anew(
+        _operations: &Operations,
+        _tx: &Connection,
+        _op: &mut Operation<Change<Self>>,
+        _now: i64,
+    ) -> DbResult<bool> {
+        Ok(false)
+    }
+
     /// `op` is turned away with `err`: what arrived of it all the same.
     fn refused(
         _operations: &Operations,
@@ -480,6 +526,29 @@ pub(crate) trait Waits: KeptItem {
 
     /// `op` arrived, and the change after it knows.
     fn passed(_tx: &Connection, _op: &Operation<Change<Self>>) -> DbResult<()> {
+        Ok(())
+    }
+
+    /// The item `at` (its account, its container and its key) was saved as `row`, which is not
+    /// kept yet, without a change in the journal. `tells`: the guests of an event were to be
+    /// told.
+    fn is_saved(
+        _tx: &Connection,
+        _at: (&str, &str, &str),
+        _row: &Self,
+        _tells: bool,
+    ) -> DbResult<()> {
+        Ok(())
+    }
+
+    /// The item `at` (its account, its container and its key) was deleted
+    /// ([`split::is_gone`]).
+    fn is_gone(_tx: &Connection, _at: (&str, &str, &str), _now: i64) -> DbResult<()> {
+        Ok(())
+    }
+
+    /// The change `op` arrived and left `row` at the provider ([`split::starts_after`]).
+    fn has_landed(_tx: &Connection, _op: &Operation<Change<Self>>, _row: &Self) -> DbResult<()> {
         Ok(())
     }
 
@@ -2034,7 +2103,7 @@ impl Operations {
                     return Ok(outcome);
                 }
                 T::refused(self, tx, &mut op, err, now)?;
-                refuse(tx, &mut op, now)?;
+                give_up(tx, &mut op, now)?;
             }
         }
         // Unsure, a deletion you took back stays until the list was read.
@@ -2061,7 +2130,11 @@ impl Operations {
     /// The containers (account and list) of what is not shown because of the change `op`
     /// ([`replaced::places_of`]). Asked for before a step of that change, which may end it.
     fn places_it_takes(&self, op: &str) -> Vec<(String, String)> {
-        let places = self.db.with_read_conn(|c| replaced::places_of(c, op));
+        let places = self.db.with_read_conn(|c| {
+            let mut places = replaced::places_of(c, op)?;
+            places.extend(split::other_place(c, op)?);
+            Ok::<_, DbError>(places)
+        });
         places.unwrap_or_else(|err| {
             tracing::warn!(%err, "what a new item replaces could not be read");
             Vec::new()
@@ -2347,7 +2420,13 @@ fn landed<T: Waits>(
     match change {
         Some(change) => {
             let item = (account.as_str(), list.as_str(), item.as_str());
+            if change.target.is_none() {
+                T::is_gone(tx, item, now)?;
+            }
             parts_go_on(tx, item, &change)?;
+            if let Some(row) = row {
+                T::has_landed(tx, &op, row)?;
+            }
             replaced::starts_after(tx, item, &change, row)
         }
         None => Ok(()),
@@ -2428,6 +2507,10 @@ fn older_end<T: Waits>(
     let ops = journal::of_item::<Change<T>>(tx, &op.account, &op.list, &op.item)?;
     let older = ops.into_iter().take_while(|old| old.id != op.id);
     for mut old in older.filter(|old| old.state == OperationState::Refused) {
+        if old.split == Some(SplitPart::Waits) {
+            // It goes with the new part, which is still in the list.
+            continue;
+        }
         if new.target.is_none() {
             journal::remove(tx, &old.id)?;
             continue;
@@ -2518,22 +2601,37 @@ fn turn_goes_on(tx: &Connection, account: &str, list: &str, item: &str) -> DbRes
     Ok(())
 }
 
+/// `op` will not arrive. What went out ahead of it goes again, or you are asked about that
+/// ([`Waits::is_off`]); otherwise it was turned away.
+fn give_up<T: Waits>(tx: &Connection, op: &mut Operation<Change<T>>, now: i64) -> DbResult<()> {
+    match T::is_off(tx, op, false, now)? {
+        true => Ok(()),
+        false => refuse(tx, op, now),
+    }
+}
+
 /// `op` was turned away for good. The change after it goes on without it, and one
 /// turned away before that it stands for ends: made every morning, the same change
 /// would fill the list. What Aperio makes by itself is said once, not every time.
 fn refuse<T: Waits>(tx: &Connection, op: &mut Operation<Change<T>>, now: i64) -> DbResult<()> {
     match op.kind.is_new() {
-        // It is looked for as it was sent, and the others wait for that.
-        true if op.may_stand() => {}
+        // It is looked for as it was sent, and the others wait for that. A series it is the
+        // new part of is whole until it is found.
+        true if op.may_stand() => split::new_part_refused(tx, &op.id, now)?,
         // There is nothing the others could be made to.
-        true => new_items::takes_in_the_rest(tx, op)?,
+        true => {
+            new_items::takes_in_the_rest(tx, op)?;
+            split::new_part_refused(tx, &op.id, now)?;
+        }
         false => go_on_without(tx, op)?,
     }
     op.turned_away(now);
     let ops = journal::of_item::<Change<T>>(tx, &op.account, &op.list, &op.item)?;
     let older = ops.iter().take_while(|old| old.id != op.id);
     let refused = older.filter(|old| old.state == OperationState::Refused);
-    let over: Vec<_> = refused.filter(|old| op.stands_for(old)).collect();
+    // The cut of a series goes with its new part, which is still in the list.
+    let mut refused = refused.filter(|old| old.split != Some(SplitPart::Waits));
+    let over: Vec<_> = refused.by_ref().filter(|old| op.stands_for(old)).collect();
     for old in over {
         journal::remove(tx, &old.id)?;
         op.announced |= op.by_itself && old.announced;
@@ -3070,6 +3168,17 @@ impl<C> Operation<C> {
     /// Whether that is what it asks you.
     fn asks_for_mail(&self) -> bool {
         self.state == OperationState::Question && self.mail == Some(MailConsent::Asked)
+    }
+
+    /// Whether nothing has to arrive before it.
+    fn is_next(&self) -> bool {
+        let waits_for_new = self.split == Some(SplitPart::Waits);
+        self.state == OperationState::Waiting && self.after.is_none() && !waits_for_new
+    }
+
+    /// Whether it asks you if both parts of a series stay, which it was to cut.
+    fn asks_about_new_part(&self) -> bool {
+        self.state == OperationState::Question && self.since.is_some_and(SeriesSince::is_uncut)
     }
 
     /// Whether it asks you what is to become of it, as what it takes the place of is another

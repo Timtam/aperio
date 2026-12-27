@@ -5,7 +5,7 @@ use cal_core::{event_change, Error, Event, Reminder};
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 
-use super::{create_in_place_of, settle_event, unread, EventCreate, EventWriteHost};
+use super::{create_in_place_of, settle_event, unread, EventCreate, EventWriteHost, Of};
 use crate::moves::original_left;
 use crate::operations::Replaces;
 use crate::registry::LOCAL_ID;
@@ -68,7 +68,8 @@ pub async fn detach_occurrence(
         unread: false,
     });
     // Not in the turn of the series: what is sent before the event may need that.
-    let (mut created, deletion) = create_in_place_of(host, create, replaces).await?;
+    let of = replaces.map_or(Of::Nothing, Of::Original);
+    let (mut created, deletion) = create_in_place_of(host, create, of).await?;
 
     let of_series = || host.private_of(&calendar, [&named, &series]);
     let reminders = private_reminders.unwrap_or_else(of_series);

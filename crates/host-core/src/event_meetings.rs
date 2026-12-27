@@ -399,8 +399,17 @@ impl EventMeetings<'_> {
             return Ok(Vec::new());
         }
         let place = place(event);
+        let unread = |err: crate::db::DbError| Error::Internal(err.to_string());
         let dates = self.writes.db.with_read_conn(|c| bound_dates(c, place));
-        dates.map_err(|err| Error::Internal(err.to_string()))
+        let mut dates = dates.map_err(unread)?;
+        // Those from there on are of the new part of the series.
+        if let Some(cut) = self.writes.operations.cut_from(place).map_err(unread)? {
+            dates.retain(|date| match split_override_id(&date.event_id) {
+                Ok(Some((_, slot))) => slot < cut,
+                _ => true,
+            });
+        }
+        Ok(dates)
     }
 
     /// Delete an event, or one occurrence of a series its provider holds as a row of its
