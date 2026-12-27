@@ -740,7 +740,8 @@ impl Operations {
                 stands(tx, op, row, left, now)?;
                 return Ok(Ready::Settled);
             } else {
-                // It stands, and is gone on with.
+                // It stands, and is gone on with, under the id it is read by.
+                op.stands_as = row.map(|row| row.id().to_owned());
                 op.was_seen = true;
             }
         }

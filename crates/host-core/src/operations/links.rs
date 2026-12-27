@@ -12,7 +12,7 @@ use cal_core::{Event, OVERRIDE_ID_MARKER};
 use rusqlite::Connection;
 
 use super::{journal, Waits};
-use crate::cache::series_of;
+use crate::cache::{created_event, series_of};
 use crate::db::{DbError, DbHandle, DbResult};
 use crate::event_groups::goes_to;
 use crate::event_links::EventLinks;
@@ -49,7 +49,8 @@ fn what_became_of(c: &Connection, name: &str) -> DbResult<Became> {
     let id = match own {
         Some(occurrence) => Some(occurrence.id),
         // One without a row of its own is named by its series.
-        None => row(&item)?.map(|series| format!("{}{slot}", series.id)),
+        None => created_event(c, &account, &calendar, &item)?
+            .map(|series| format!("{}{slot}", series.id)),
     };
     Ok(id.map_or(Became::ToCome, |id| Became::Stands { calendar, id }))
 }

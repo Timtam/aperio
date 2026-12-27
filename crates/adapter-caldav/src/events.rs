@@ -178,8 +178,7 @@ pub async fn create_event(
     }
     // An imported appointment keeps its file's UID (I4); every other create
     // mints one. A UID that is not a plain slug — a `/` some servers refuse
-    // encoded in a path, a `|` the id would split at — names a fresh resource
-    // instead, and the id then says which.
+    // encoded in a path — names a fresh resource instead.
     let given = event
         .uid_to_keep
         .as_deref()
@@ -195,11 +194,7 @@ pub async fn create_event(
     } else {
         resource_url(calendar_url, &Uuid::new_v4().to_string())?
     };
-    let id = if own_slug {
-        uid.clone()
-    } else {
-        format!("{}|{uid}", resource.path())
-    };
+    let id = encode_event_id(&resource, &uid);
     let NewBody {
         body,
         written,
@@ -385,6 +380,12 @@ fn minted_uid(key: Option<&str>) -> String {
     format!("{name}@aperio")
 }
 
+/// The id a new event goes by: the one its calendar gives it when it is read, so that
+/// whatever is tied to it here stays with it.
+fn encode_event_id(resource: &Url, uid: &str) -> String {
+    format!("{}|{uid}", resource.path())
+}
+
 /// Under which id the event stands that [`create_event`] made under `key`,
 /// the one it returns: its resource, asked for by its name. `None`: there is
 /// none, never made or deleted since.
@@ -397,7 +398,7 @@ pub async fn created_event_id(
     let uid = minted_uid(Some(key));
     let resource = resource_url(calendar_url, &uid)?;
     let stands = resource_stands(client, &resource, credentials).await?;
-    Ok(stands.then_some(uid))
+    Ok(stands.then(|| encode_event_id(&resource, &uid)))
 }
 
 /// A new event's resource and what it says about the meeting.
@@ -2542,9 +2543,7 @@ fn resource_url_for_event(calendar_url: &Url, event_id: &str) -> CaldavResult<Ur
 }
 
 /// Whether a UID makes a resource name of its own: the characters a minted
-/// one uses, and short enough for any server's path. The id of a resource
-/// named by its UID is the bare UID, which must not hold the `|` the
-/// composite id splits at.
+/// one uses, and short enough for any server's path.
 fn is_plain_slug(uid: &str) -> bool {
     uid.len() <= 200
         && uid
@@ -2819,9 +2818,12 @@ END:VCALENDAR</c:calendar-data>
         .await
         .unwrap();
         m.assert_async().await;
-        assert!(created.id.contains("@aperio"));
-        // The UID it wrote, which the next read gives as well.
-        assert_eq!(created.ical_uid.as_deref(), Some(created.id.as_str()));
+        // Its address and the UID it wrote, which the next read gives as well.
+        let uid = created.ical_uid.as_deref().unwrap();
+        assert!(uid.ends_with("@aperio"));
+        let slug = uid.replace('@', "%40");
+        let id = format!("/calendars/alice/work/{slug}.ics|{uid}");
+        assert_eq!(created.id, id);
         assert_eq!(created.etag.as_deref(), Some("\"server-etag-1\""));
         assert_eq!(created.calendar_id, cal_url.to_string());
     }
@@ -2830,6 +2832,10 @@ END:VCALENDAR</c:calendar-data>
     const KEY_UID: &str = "018f3c2a-5d6e-7f80-91a2-b3c4d5e6f708@aperio";
     const KEY_PATH: &str =
         "/calendars/alice/work/018f3c2a-5d6e-7f80-91a2-b3c4d5e6f708%40aperio.ics";
+
+    fn key_id() -> String {
+        format!("{KEY_PATH}|{KEY_UID}")
+    }
 
     fn keyed() -> NewEvent {
         NewEvent {
@@ -2888,7 +2894,7 @@ END:VCALENDAR</c:calendar-data>
             asked.assert_async().await;
             let what = format!("{put} {get}");
             match (created, ends) {
-                (Ok(created), None) => assert_eq!(created.id, KEY_UID, "{what}"),
+                (Ok(created), None) => assert_eq!(created.id, key_id(), "{what}"),
                 (Err(CaldavError::Http { status, .. }), Some(Some(as_was))) => {
                     assert_eq!(status, as_was, "{what}")
                 }
@@ -2984,7 +2990,7 @@ END:VCALENDAR</c:calendar-data>
     #[tokio::test]
     async fn an_event_an_earlier_try_made_is_found_by_its_key() {
         for (status, found) in [
-            (200, Some(Some(KEY_UID))),
+            (200, Some(Some(key_id()))),
             (404, Some(None)),
             (410, Some(None)),
             (403, None),
@@ -3001,7 +3007,7 @@ END:VCALENDAR</c:calendar-data>
             let answer = created_event_id(&client(), &cal_url, KEY, &creds(&server.url())).await;
             asked.assert_async().await;
             match found {
-                Some(found) => assert_eq!(answer.unwrap().as_deref(), found, "{status}"),
+                Some(found) => assert_eq!(answer.unwrap(), found, "{status}"),
                 None => assert!(answer.is_err(), "{status}"),
             }
         }
@@ -3039,7 +3045,8 @@ END:VCALENDAR</c:calendar-data>
         .await
         .unwrap();
         m.assert_async().await;
-        assert_eq!(created.id, "imported-1@example.test");
+        let resource = "/calendars/alice/work/imported-1%40example.test.ics";
+        assert_eq!(created.id, format!("{resource}|imported-1@example.test"));
         assert_eq!(created.ical_uid.as_deref(), Some("imported-1@example.test"));
     }
 
@@ -3227,14 +3234,16 @@ END:VCALENDAR</c:calendar-data>
         let [series, first, second] = read.as_slice() else {
             panic!("three events: {read:?}");
         };
-        assert_eq!(series.id, created.id);
+        // Read without the address it is kept at.
+        let uid = created.ical_uid.clone().unwrap();
+        assert_eq!(series.id, uid);
         assert_eq!(series.recurrence.as_ref().unwrap().exceptions, [june(8, 7)]);
         let slot = |id: &str| {
             cal_core::split_override_id(id)
                 .unwrap()
                 .map(|(s, at)| (s.to_string(), at))
         };
-        assert_eq!(slot(&first.id), Some((created.id.clone(), june(15, 7))));
+        assert_eq!(slot(&first.id), Some((uid.clone(), june(15, 7))));
         assert_eq!(
             (
                 first.title.as_str(),
@@ -3244,7 +3253,7 @@ END:VCALENDAR</c:calendar-data>
             ),
             ("Moved", moved.start, moved.end, &moved.reminders)
         );
-        assert_eq!(slot(&second.id), Some((created.id.clone(), june(22, 7))));
+        assert_eq!(slot(&second.id), Some((uid, june(22, 7))));
         assert_eq!(
             (second.title.as_str(), second.start, second.tzid.as_deref()),
             ("From Tokyo", june(22, 8), Some("Asia/Tokyo"))
