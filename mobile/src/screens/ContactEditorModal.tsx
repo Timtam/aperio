@@ -17,6 +17,7 @@ import {
   ContactAddress,
   ContactList,
   ContactPhoto,
+  contactLosses,
   createContact,
   deleteContactPhoto,
   getContactPhoto,
@@ -28,23 +29,29 @@ import {
 import {
   type ContactValue,
   type GroupMember,
+  contactLossQuestion,
+  contactOriginalSentence,
   deriveDisplayName,
   eventWriteLeftover,
   fromContactValues,
   goesBy,
   isToBeCreated,
+  parseDayKey,
   pendingEditorNote,
   readErrorMessage,
   toContactValues,
   writeErrorMessage,
 } from '@aperio/shared';
 
+import { askNative } from '../components/askNative';
 import { CloseOnlyNotice } from '../components/CloseOnlyNotice';
 import { ContactLabelButton } from '../components/ContactLabelButton';
 import { DateTimeFieldButton } from '../components/DateTimeFieldButton';
 import { FormScrollView } from '../components/FormScrollView';
 import { useActionHeader } from '../components/useActionHeader';
+import { useCancelHeader } from '../components/useCancelHeader';
 import { SelectFieldButton } from '../components/SelectFieldButton';
+import { formatLongDate } from '../intl/dateFormat';
 import { formatLocalDate } from '../intl/dateTimeField';
 import { useListFocusManager } from '../a11y/useListFocusManager';
 import type { RootStackScreenProps } from '../navigation/types';
@@ -157,7 +164,7 @@ export default function ContactEditorModal({
   route,
   navigation,
 }: RootStackScreenProps<'ContactEditor'>) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
   const { colors } = useTheme();
   const { contactId, listId } = route.params;
@@ -234,6 +241,12 @@ export default function ContactEditorModal({
   // saving again would create the contact or group twice (273).
   const { notice, showNotice } = useCloseOnlyNotice();
   const closeNotice = useCallback(() => navigation.goBack(), [navigation]);
+  // Left while it runs, a save would go on unseen, and what it asks or left behind would
+  // never be said.
+  useCancelHeader(navigation, 'mobile.cancel', {
+    close: notice != null ? closeNotice : undefined,
+    writing: busy,
+  });
 
   const announce = useCallback(
     (message: string) => AccessibilityInfo.announceForAccessibility(message),
@@ -308,6 +321,18 @@ export default function ContactEditorModal({
   const viewOnly =
     editing && (lists.find((l) => l.id === selectedListId)?.read_only ?? false);
 
+  const bookName = useCallback(
+    (id: string) => lists.find((list) => list.id === id)?.name,
+    [lists],
+  );
+  const sayDay = useCallback(
+    (key: string) => {
+      const day = parseDayKey(key);
+      return day ? formatLongDate(day, i18n.language) : key;
+    },
+    [i18n.language],
+  );
+
   const save = useCallback(async () => {
     const name = displayName.trim();
     if (name.length === 0) {
@@ -337,7 +362,8 @@ export default function ContactEditorModal({
     const personFamily = isGroup ? null : family;
     const personNamePrefix = isGroup ? null : namePrefix.trim() || null;
     const personNameSuffix = isGroup ? null : nameSuffix.trim() || null;
-    const personOrg = isGroup ? null : org;
+    // A group shows none, but one it has stays.
+    const personOrg = isGroup && !editing ? null : org;
     const personBirthday = isGroup ? null : birthdayValue;
     const personAnniversary = isGroup ? null : anniversary.trim() || null;
     const personJobTitle = isGroup ? null : jobTitle.trim() || null;
@@ -351,29 +377,38 @@ export default function ContactEditorModal({
           showSaid(setError, t('dialogs.contact.loadFailed'));
           return;
         }
-        const saved = await updateContact(
-          {
-            ...original,
-            list_id: selectedListId,
-            display_name: name,
-            given_name: personGiven,
-            family_name: personFamily,
-            name_prefix: personNamePrefix,
-            name_suffix: personNameSuffix,
-            organization: personOrg,
-            job_title: personJobTitle,
-            department: personDepartment,
-            emails: cleanEmails,
-            phone_numbers: cleanPhones,
-            urls: cleanUrls,
-            birthday: personBirthday,
-            anniversary: personAnniversary,
-            addresses: cleanedAddresses,
-            notes: note,
-            members,
-          },
-          original,
-        );
+        const edited = {
+          ...original,
+          list_id: selectedListId,
+          display_name: name,
+          given_name: personGiven,
+          family_name: personFamily,
+          name_prefix: personNamePrefix,
+          name_suffix: personNameSuffix,
+          organization: personOrg,
+          job_title: personJobTitle,
+          department: personDepartment,
+          emails: cleanEmails,
+          phone_numbers: cleanPhones,
+          urls: cleanUrls,
+          birthday: personBirthday,
+          anniversary: personAnniversary,
+          addresses: cleanedAddresses,
+          notes: note,
+          members,
+        };
+        if (selectedListId !== original.list_id) {
+          const losses = await contactLosses(edited, original);
+          const book = bookName(selectedListId) ?? selectedListId;
+          const question = contactLossQuestion({ name, book, losses }, t, sayDay);
+          if (question && !(await askNative(question, t('dialogs.confirm.cancel')))) return;
+        }
+        const saved = await updateContact(edited, original);
+        const left = contactOriginalSentence(saved, bookName, t);
+        if (left) {
+          showNotice(left);
+          return;
+        }
         said = await withWaiting(said, [saved], t);
       } else {
         const created = await createContact(selectedListId, {
@@ -426,6 +461,7 @@ export default function ContactEditorModal({
     anniversary,
     announce,
     birthday,
+    bookName,
     department,
     displayName,
     editing,
@@ -443,6 +479,7 @@ export default function ContactEditorModal({
     original,
     phones,
     photo,
+    sayDay,
     selectedListId,
     showNotice,
     t,

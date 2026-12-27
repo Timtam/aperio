@@ -622,6 +622,14 @@ impl ContactsFeature for GoogleAdapter {
         result.map_err(to_write_error)
     }
 
+    async fn whole_contact(&self, contact: &Contact) -> CoreResult<Option<Contact>> {
+        if contact.members.is_none() {
+            return Ok(None);
+        }
+        let whole = contacts::whole_group(&self.state, contact).await;
+        whole.map(Some).map_err(to_core_error)
+    }
+
     async fn delete_contact(&self, contact: &ItemRef) -> CoreResult<()> {
         let result = contacts::delete_contact(&self.state, &contact.id).await;
         // Also after one that failed: its answer may be lost after it landed,

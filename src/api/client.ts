@@ -12,6 +12,7 @@ import {
   noteSavedEvent,
   type EventSaveOptions,
   type Answered,
+  type ContactLoss,
   type GuestAnswer,
   type InvitationReply,
   type MailOccurrence,
@@ -1543,14 +1544,22 @@ export const createContact = (request: CreateContactRequest) =>
  *  on: where its provider cannot take the edit now, it waits, and `pending` says
  *  so.
  *
+ *  In another address book than `before` it is moved there: `original_left_in` says where
+ *  its original is still in the old one.
+ *
  *  `photo` is what the save makes of its photo (`to: null` takes it away). It goes
  *  along only with a contact that is still to be created after the save
- *  (`isToBeCreated`); of any other, `setContactPhoto` writes it afterwards. */
+ *  (`isToBeCreated`) or that was moved; of any other, `setContactPhoto` writes it
+ *  afterwards. */
 export const updateContact = (
   contact: Contact,
   before: Contact,
   photo: { to: ContactPhoto | null } | null = null,
 ) => invoke<Contact>('update_contact', { contact, before, photo });
+
+/** What the address book `listId` has no place for of `contact`. */
+export const contactLosses = (contact: Contact, before: Contact) =>
+  invoke<ContactLoss[]>('contact_losses', { contact, before });
 
 /** Delete a contact. `listId` is an optional routing hint — the
  *  backend uses it to find the owning account without walking

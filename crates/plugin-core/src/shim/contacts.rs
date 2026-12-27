@@ -49,6 +49,7 @@ struct VtableSnapshot {
     delete_contact_photo: Option<crate::vtables::VtableMethodFn>,
     invalidate_contacts_cache: Option<crate::vtables::VtableMethodFn>,
     get_contacts_delta: Option<crate::vtables::VtableMethodFn>,
+    whole_contact: Option<crate::vtables::VtableMethodFn>,
 }
 
 impl FfiContactsAdapter {
@@ -118,6 +119,7 @@ impl FfiContactsAdapter {
             delete_contact_photo: vtable_ref.delete_contact_photo,
             invalidate_contacts_cache: vtable_ref.invalidate_contacts_cache,
             get_contacts_delta: vtable_ref.get_contacts_delta,
+            whole_contact: vtable_ref.whole_contact,
         };
         let handle_addr = instance.handle() as usize;
         let in_flight = Arc::clone(plugin.in_flight_handle());
@@ -218,6 +220,14 @@ impl ContactsFeature for FfiContactsAdapter {
     async fn get_contact_photo(&self, contact_id: &str) -> Result<Option<ContactPhoto>> {
         let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
         call_then_decode(self.vtable.get_contact_photo, self.handle_addr, &contact_id).await
+    }
+
+    async fn whole_contact(&self, contact: &Contact) -> Result<Option<Contact>> {
+        if self.vtable.whole_contact.is_none() {
+            return Ok(None);
+        }
+        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
+        call_then_decode(self.vtable.whole_contact, self.handle_addr, contact).await
     }
 
     async fn set_contact_photo(&self, contact: &ItemRef, photo: ContactPhoto) -> Result<()> {

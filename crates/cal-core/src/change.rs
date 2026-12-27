@@ -88,6 +88,18 @@ pub trait Item: Clone + PartialEq {
         changed(now, seen)
     }
 
+    /// As [`Self::against_deletion`], where the copy is the original of one that was moved:
+    /// what only it says is on neither then.
+    fn against_leaving(now: &Self, seen: &Self) -> Vec<Self::Field> {
+        Self::against_deletion(now, seen)
+    }
+
+    /// Whether the original `seen` of one that was moved, which stands as `now`, may have
+    /// been changed in something neither copy says.
+    fn may_hide_a_change(_now: &Self, _seen: &Self) -> bool {
+        false
+    }
+
     /// What fits together in `a` and in `b`, but not in what was `merged` of the
     /// two.
     fn torn(_a: &Self, _b: &Self, _merged: &Self) -> Vec<Self::Field> {
@@ -139,6 +151,12 @@ pub trait Item: Clone + PartialEq {
         changed(row, created).is_empty()
     }
 
+    /// What of the item the provider goes on with by itself once `change` arrived, so that it
+    /// says nothing of what was wanted.
+    fn goes_on_by_itself(_change: &Change<Self>) -> &'static [Self::Field] {
+        &[]
+    }
+
     /// [`Change::once_landed`].
     fn once_landed(change: Change<Self>, landed: &Change<Self>, row: &Self) -> Change<Self> {
         change.starts_from(row, |field| landed.fields.contains(&field))
@@ -152,6 +170,14 @@ pub fn changed<T: Item>(now: &T, before: &T) -> Vec<T::Field> {
     fields
         .filter(|field| !T::same(*field, now, before))
         .collect()
+}
+
+/// The deletion of `row`, unless there is something `against` it.
+fn goes_unless<T: Item>(against: Vec<T::Field>, row: &T) -> Remaining<T> {
+    match against.is_empty() {
+        true => Remaining::Send(Box::new(row.clone())),
+        false => Remaining::Ask(against),
+    }
 }
 
 /// A change as it waits: what the provider held when it was made, and what it
@@ -457,12 +483,7 @@ impl<T: Item> Change<T> {
             let Some(row) = row else {
                 return Remaining::Nothing;
             };
-            let against = T::against_deletion(row, &self.base);
-            return if against.is_empty() {
-                Remaining::Send(Box::new(row.clone()))
-            } else {
-                Remaining::Ask(against)
-            };
+            return goes_unless(T::against_deletion(row, &self.base), row);
         };
         let Some(row) = row else {
             return Remaining::Gone;
@@ -485,6 +506,20 @@ impl<T: Item> Change<T> {
             return Remaining::Ask(self.fields.clone());
         }
         Remaining::Send(Box::new(merged))
+    }
+
+    /// As [`Self::remaining`], where the item was moved: it stands elsewhere, and this
+    /// deletes its original.
+    pub fn remaining_of_moved(&self, row: Option<&T>) -> Remaining<T> {
+        match row.filter(|_| self.target.is_none()) {
+            Some(row) => match T::against_leaving(row, &self.base) {
+                none if none.is_empty() && T::may_hide_a_change(row, &self.base) => {
+                    Remaining::Ask(none)
+                }
+                against => goes_unless(against, row),
+            },
+            None => self.remaining(row),
+        }
     }
 
     /// This change sent after all over `row`, the provider's copy you were asked

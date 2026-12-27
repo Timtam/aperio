@@ -1442,3 +1442,55 @@ async fn a_single_event_takes_a_change_along() {
         }
     }
 }
+
+/// A date of a series whose move was turned away that is to be an event of its own is none of
+/// the series any more: that waits until the event stands.
+#[tokio::test]
+async fn a_date_detached_after_the_move_was_turned_away_is_there_once() {
+    let m = Moves::of(standup(false), "caldav");
+    m.waits("Standup", |_| {}).await;
+    let no = Error::server_refused(403, "read only");
+    m.there.writes.lock().unwrap().push_back(Answer::Fails(no));
+    m.later().await;
+    let refused = m.of_the_series();
+    assert_eq!(refused.state, OperationState::Refused);
+    m.f.detaches_later("24T08:00", "Retro").await;
+    m.f.offline();
+    m.f.operations.retry(&refused.id).await.unwrap();
+    assert_eq!(m.of_the_series().state, OperationState::Refused);
+    m.f.no_pause();
+    m.f.operations.retry(&refused.id).await.unwrap();
+    for _ in 0..3 {
+        m.later().await;
+    }
+    let made = m.there.row("Standup-there").unwrap();
+    let skipped = made.recurrence.unwrap().exceptions;
+    assert_eq!(skipped, [at("24T08:00")], "{:?}", m.f.listed());
+    assert_eq!(m.f.how_many("Retro"), 1);
+}
+
+/// A date you delete of a series whose move was turned away is not back in the new calendar,
+/// though that still waits when you try it again.
+#[tokio::test]
+async fn a_date_deleted_after_the_move_was_turned_away_stays_deleted() {
+    let m = Moves::of(standup(false), "caldav");
+    m.waits("Standup", |_| {}).await;
+    let no = Error::server_refused(403, "read only");
+    m.there.writes.lock().unwrap().push_back(Answer::Fails(no));
+    m.later().await;
+    let refused = m.of_the_series();
+    assert_eq!(refused.state, OperationState::Refused);
+    m.f.offline();
+    m.f.skips("24T08:00").await;
+    m.f.offline();
+    m.f.operations.retry(&refused.id).await.unwrap();
+    assert_eq!(m.of_the_series().state, OperationState::Refused);
+    m.later().await;
+    m.f.operations.retry(&refused.id).await.unwrap();
+    for _ in 0..3 {
+        m.later().await;
+    }
+    let made = m.there.row("Standup-there").unwrap();
+    let skipped = made.recurrence.unwrap().exceptions;
+    assert_eq!(skipped, [at("24T08:00")], "{:?}", m.f.listed());
+}

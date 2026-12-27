@@ -38,6 +38,7 @@ import {
   retryPendingChange,
 } from '../api/client';
 import type { Account, PendingAccount, PendingChange, PendingChanges } from '../api/types';
+import { getContactListDisplayName } from '../intl/contactList';
 import { useDateFormat } from '../intl/dateFormat';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useDialogState } from '../state/dialogStateContext';
@@ -83,7 +84,7 @@ export function PendingChangesPanel() {
   const { t, i18n } = useTranslation();
   const announce = useAnnouncer();
   const fmt = useDateFormat();
-  const { calendars, colorLabels, sectionsByList, taskLists } = useCalendarStore();
+  const { calendars, colorLabels, contactLists, sectionsByList, taskLists } = useCalendarStore();
   const { openContactDialog, openEventDialog, openTaskDialog } = useDialogState();
   const { priorityScale } = useTaskCascadeEnabled();
 
@@ -179,6 +180,10 @@ export function PendingChangesPanel() {
       names: {
         list: (id) => taskLists.find((list) => list.id === id)?.name,
         calendar: (id) => calendars.find((calendar) => calendar.id === id)?.name,
+        book: (id) => {
+          const book = contactLists.find((list) => list.id === id);
+          return book && getContactListDisplayName(book, t);
+        },
         section: (id) =>
           Object.values(sectionsByList)
             .flat()
@@ -186,7 +191,17 @@ export function PendingChangesPanel() {
         colour: (id) => colorLabels.find((label) => label.id === id)?.name,
       },
     };
-  }, [calendars, colorLabels, fmt, i18n.language, priorityScale, sectionsByList, t, taskLists]);
+  }, [
+    calendars,
+    colorLabels,
+    contactLists,
+    fmt,
+    i18n.language,
+    priorityScale,
+    sectionsByList,
+    t,
+    taskLists,
+  ]);
 
   const groups = useMemo(() => (list ? pendingGroups(list, accounts) : []), [accounts, list]);
 

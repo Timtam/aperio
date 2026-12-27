@@ -1385,6 +1385,14 @@ impl ContactsFeature for EwsAdapter {
             .map_err(to_core_error)
     }
 
+    async fn whole_contact(&self, contact: &Contact) -> CoreResult<Option<Contact>> {
+        if contact.list_id == contacts::GAL_LIST_ID {
+            return Ok(None);
+        }
+        let whole = contacts::whole_contact(&self.client, contact).await;
+        whole.map(Some).map_err(to_core_error)
+    }
+
     async fn set_contact_photo(
         &self,
         contact: &ItemRef,

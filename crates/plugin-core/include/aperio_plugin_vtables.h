@@ -232,7 +232,8 @@ typedef struct AperioTasksVtable {
  *   Contact; delete_contact/rename_contact_list → null;
  *   get_contact_photo → Option<ContactPhoto>; set/delete_contact_photo →
  *   null; invalidate_contacts_cache → null (NULL slot ⇒ no-op);
- *   get_contacts_delta → ChangeSet<Contact>.
+ *   get_contacts_delta → ChangeSet<Contact>;
+ *   whole_contact → Option<Contact>.
  * delete_contact and delete_contact_photo take an ItemRef { "id",
  * "container_id", "version"? }, the contact and its address book,
  * set_contact_photo { "contact": ItemRef, "photo": ContactPhoto }.
@@ -264,6 +265,10 @@ typedef struct AperioContactsVtable {
     /* get_contacts_delta(list_id, since_token) -> ChangeSet<Contact>
        (CACHE-4). NULL ⇒ host falls back to a full get_contacts. */
     AperioVtableMethodFn get_contacts_delta;
+    /* whole_contact(Contact) -> Option<Contact>: the contact with
+       everything the provider holds of it now, asked for before it is
+       moved to another book. NULL ⇒ a listing tells everything. */
+    AperioVtableMethodFn whole_contact;
 } AperioContactsVtable;
 
 /*

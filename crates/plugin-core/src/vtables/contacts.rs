@@ -57,6 +57,8 @@ pub struct ContactsVtable {
     /// (CACHE-4). `None` ⇒ the shim inherits the trait default
     /// (`Unsupported`); the host falls back to a full `get_contacts`.
     pub get_contacts_delta: Option<VtableMethodFn>,
+    /// `whole_contact(contact) -> Option<Contact>`. `None` ⇒ a listing tells everything.
+    pub whole_contact: Option<VtableMethodFn>,
 }
 
 // SAFETY: `#[repr(C)]`, opens with `vtable_version` then `struct_size`, and
@@ -82,6 +84,7 @@ impl ContactsVtable {
             delete_contact_photo: None,
             invalidate_contacts_cache: None,
             get_contacts_delta: None,
+            whole_contact: None,
         }
     }
 

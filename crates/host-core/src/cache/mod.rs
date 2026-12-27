@@ -1482,20 +1482,21 @@ impl CacheStore {
     pub(crate) fn shown_over_found(&self, account: &str, rows: Vec<Contact>) -> Vec<Contact> {
         let mut books: HashMap<String, Option<WaitingChanges<Contact>>> = HashMap::new();
         let lay = |row: Contact| {
-            let waiting =
-                books.entry(row.list_id.clone()).or_insert_with(|| {
-                    let waiting = |c: &Connection| WaitingChanges::of(c, account, &row.list_id);
-                    let waiting = self.db.with_read_conn(waiting);
-                    waiting.map_err(|err| {
-                    tracing::warn!(account, %err, "the changes that wait could not be read");
-                }).ok()
-                });
+            let waiting = books.entry(row.list_id.clone()).or_insert_with(|| {
+                let waiting = |c: &Connection| WaitingChanges::of(c, account, &row.list_id);
+                let waiting = self.db.with_read_conn(waiting);
+                let unread =
+                    |err| tracing::warn!(account, %err, "the changes that wait could not be read");
+                waiting.map_err(unread).ok()
+            });
             match waiting {
-                Some(waiting) => waiting.laid_over_one(row),
-                None => row,
+                // It is not shown beside the copy that waits to take its place.
+                Some(waiting) if waiting.gives_way(&row.id) => None,
+                Some(waiting) => Some(waiting.laid_over_one(row)),
+                None => Some(row),
             }
         };
-        rows.into_iter().map(lay).collect()
+        rows.into_iter().filter_map(lay).collect()
     }
 
     /// The contacts still to be created, each with its account.
@@ -3355,6 +3356,19 @@ pub(crate) fn calendar_row(c: &Connection, account: &str, id: &str) -> DbResult<
         c.prepare_cached("SELECT payload FROM cache_calendars WHERE account_id = ?1 AND id = ?2")?;
     let rows = stmt.query_map(params![account, id], |r| r.get::<_, String>(0))?;
     Ok(rows_to_structs(rows, "cache_calendars")?.pop())
+}
+
+/// The address book `id` as it was last read.
+pub(crate) fn contact_list_row(
+    c: &Connection,
+    account: &str,
+    id: &str,
+) -> DbResult<Option<ContactList>> {
+    let mut stmt = c.prepare_cached(
+        "SELECT payload FROM cache_contact_lists WHERE account_id = ?1 AND id = ?2",
+    )?;
+    let rows = stmt.query_map(params![account, id], |r| r.get::<_, String>(0))?;
+    Ok(rows_to_structs(rows, "cache_contact_lists")?.pop())
 }
 
 fn rows_to_structs<T, F>(rows: rusqlite::MappedRows<'_, F>, table: &str) -> DbResult<Vec<T>>

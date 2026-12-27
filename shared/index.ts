@@ -108,6 +108,7 @@ export * from './syncDisconnect';
 export * from './syncJoin';
 export * from './widgetSnapshot';
 export * from './movedOriginals';
+export * from './contactMove';
 export * from './writtenAnew';
 export * from './fileImport';
 export * from './feedback';

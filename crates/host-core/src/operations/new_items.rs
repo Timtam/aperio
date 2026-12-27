@@ -349,6 +349,23 @@ pub(super) fn tried_anew<T: Waits>(
     Some(op.clone())
 }
 
+/// The new item `op` stands at its provider, as `row` where that is known: what it takes the
+/// place of is deleted, but where only that has all of it.
+fn original_goes<T: Waits>(
+    tx: &Connection,
+    op: &Operation<Change<T>>,
+    row: Option<&T>,
+    answered: bool,
+    now: i64,
+) -> DbResult<()> {
+    if let Some(row) = row {
+        if T::is_less(tx, op, row, answered)? {
+            replaced::is_left_to_caller(tx, &op.id)?;
+        }
+    }
+    replaced::goes_on::<T>(tx, &op.id, now)
+}
+
 /// The new item `op` stands at its provider, as `row` where its container has it: what was
 /// saved over it goes on with that. What is `left` to tell the provider of it goes out as a
 /// change of its own.
@@ -364,7 +381,7 @@ fn stands<T: Waits>(
     };
     let (account, list, name) = (op.account.clone(), op.list.clone(), op.item.clone());
     let place = (account.as_str(), list.as_str());
-    replaced::goes_on::<T>(tx, &op.id, now)?;
+    original_goes(tx, &op, row, false, now)?;
     if deleted_since(tx, &op)?.is_some() {
         let below = never_sent_below(tx, &op)?;
         below
@@ -380,7 +397,7 @@ fn stands<T: Waits>(
         others_know(tx, &op, id)?;
     }
     if let Some(row) = row.filter(|_| !is_named) {
-        T::stands_as_told(tx, &op, row)?;
+        T::stands_as_told(tx, &op, row, false)?;
     }
     op.known.clear();
     op.unsure = false;
@@ -1196,8 +1213,8 @@ pub(super) fn arrived<T: Waits>(
     now: i64,
 ) -> DbResult<()> {
     others_know(tx, &op, row.id())?;
-    T::stands_as_told(tx, &op, row)?;
-    replaced::goes_on::<T>(tx, &op.id, now)?;
+    T::stands_as_told(tx, &op, row, true)?;
+    original_goes(tx, &op, Some(row), true, now)?;
     op.stands_as = Some(row.id().to_owned());
     op.unfinished = false;
     op.was_seen = false;

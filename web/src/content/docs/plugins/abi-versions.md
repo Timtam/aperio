@@ -71,6 +71,15 @@ error where you could not look. A plugin built from revision 7 before them still
 loads: it creates as before, and Aperio does not send a create whose answer got
 lost again by itself.
 
+The contacts vtable gained the slot `whole_contact` at its end. It takes the
+contact as Aperio last read it and answers with the contact as your provider has
+it now, including what your listings leave out, such as postal addresses that
+are only told contact by contact. Aperio asks for it before it moves the contact
+to another address book, where it creates a copy and deletes the original.
+Answer `null` where a listing tells everything, `not_found` where the contact is
+gone, and an error where you could not look: the contact then stays where it is.
+Leave the slot empty if your listings leave nothing out.
+
 The same `event` can also carry `resumes`: the id of the event an earlier try
 under the same key made and did not finish. It matters only to a plugin that
 writes an event in more than one request, such as a series whose deleted

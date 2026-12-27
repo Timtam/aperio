@@ -612,6 +612,11 @@ impl ContactsFeature for ObservedContacts {
         self.watch.ask(CONTACTS, Answer::Maybe, call).await
     }
 
+    async fn whole_contact(&self, contact: &Contact) -> Result<Option<Contact>> {
+        let call = self.inner.whole_contact(contact);
+        self.watch.ask(CONTACTS, Answer::Maybe, call).await
+    }
+
     async fn set_contact_photo(&self, contact: &ItemRef, photo: ContactPhoto) -> Result<()> {
         let call = self.inner.set_contact_photo(contact, photo);
         self.watch.ask(CONTACTS, Answer::Write, call).await

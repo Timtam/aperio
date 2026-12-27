@@ -589,6 +589,7 @@ pub fn run() {
             commands::search_contacts,
             commands::create_contact,
             commands::update_contact,
+            commands::contact_losses,
             commands::delete_contact,
             // Phase 10g: contact photo CRUD. Each command takes
             // an optional `list_id` routing hint that the

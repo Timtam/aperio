@@ -1664,6 +1664,37 @@ async fn a_split_tried_again_waits_for_the_other_times() {
     assert_eq!(asks.since, Some(SeriesSince::Times));
 }
 
+/// Nor does it go before a date you made an event of its own since: that would take place in the
+/// new part as well.
+#[tokio::test]
+async fn a_split_tried_again_waits_for_a_date_taken_out() {
+    let f = standup(false);
+    f.splits_later().await;
+    f.answers(turned_away());
+    f.later().await;
+    let new = f.listed().remove(0).id;
+    f.detaches_later("24T08:00", "Retro").await;
+    f.offline();
+    f.operations.retry(&new).await.unwrap();
+    let is_new = |change: &PendingChange| change.id == new;
+    let tried = f.listed().into_iter().find(is_new).unwrap();
+    assert_eq!(tried.state, OperationState::Refused);
+    assert!(!f.is_cut());
+    for _ in 0..3 {
+        f.later().await;
+    }
+    f.operations.retry(&new).await.unwrap();
+    for _ in 0..3 {
+        f.later().await;
+    }
+    assert!(f.stands("Planning") && f.is_cut_there(), "{:?}", f.listed());
+    assert_eq!(f.how_many("Retro"), 1);
+    let rows = f.diary.rows.lock().unwrap().clone();
+    let made = rows.iter().find(|row| row.id == "Planning-there");
+    let made = made.or_else(|| rows.iter().find(|row| row.title == "Planning"));
+    assert_eq!(made.unwrap().recurrence, weekly(&["24T08:00"]));
+}
+
 /// Guests of the new part may have been told by a save that could not wait, or by somebody
 /// else: you are asked before it goes again. Those a save gave it without a word are not.
 #[tokio::test]

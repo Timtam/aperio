@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next';
 import { useAnnouncer } from '../a11y/announcerContext';
 import { FocusableNote } from '../a11y/FocusableNote';
 import {
+  contactLosses as apiContactLosses,
   createContact as apiCreateContact,
   deleteContact as apiDeleteContact,
   deleteContactPhoto as apiDeleteContactPhoto,
@@ -22,6 +23,9 @@ import {
 } from '../api/client';
 import {
   CONTACT_LABELS,
+  contactLossQuestion,
+  type ContactLossQuestion,
+  contactOriginalSentence,
   type ContactValue,
   deriveDisplayName,
   eventWriteFailureReason,
@@ -30,6 +34,7 @@ import {
   isToBeCreated,
   type KnownContactLabel,
   knownLabel,
+  parseDayKey,
   pendingEditorNote,
   toContactValues,
   writeAfterLanded,
@@ -38,6 +43,7 @@ import {
 
 import type { Contact, ContactAddress, ContactPhoto } from '../api/types';
 import { getContactListDisplayName } from '../intl/contactList';
+import { useDateFormat } from '../intl/dateFormat';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useDialogState } from '../state/dialogStateContext';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
@@ -274,6 +280,7 @@ export function ContactDialog({
   defaultListId,
 }: ContactDialogProps) {
   const { t } = useTranslation();
+  const fmt = useDateFormat();
   const announce = useAnnouncer();
   const { contactLists } = useCalendarStore();
   const { invalidateData } = useDialogState();
@@ -322,6 +329,22 @@ export function ContactDialog({
 
   const [form, setForm] = useState<FormState>(emptyForm);
   const [submitting, setSubmitting] = useState(false);
+  // Asked before a contact goes to a book that cannot keep all of it.
+  const [moveAsk, setMoveAsk] = useState<ContactLossQuestion | null>(null);
+  const bookName = useCallback(
+    (id: string) => {
+      const book = contactLists.find((list) => list.id === id);
+      return book && getContactListDisplayName(book, t);
+    },
+    [contactLists, t],
+  );
+  const sayDay = useCallback(
+    (key: string) => {
+      const day = parseDayKey(key);
+      return day ? fmt.format(day, 'PPP') : key;
+    },
+    [fmt],
+  );
 
   // Editing a NAME PART keeps the display name composed from the parts — but
   // only while the current display name still IS that composition (or empty):
@@ -495,9 +518,8 @@ export function ContactDialog({
     setPhotoError(null);
   }, []);
 
-  const onSubmit = useCallback(
-    async (e: FormEvent) => {
-      e.preventDefault();
+  const save = useCallback(
+    async (mayLose: boolean) => {
       const name = form.displayName.trim();
       if (!name) {
         setError(t('dialogs.contact.displayNameRequired'));
@@ -567,28 +589,47 @@ export function ContactDialog({
           // does NOT touch photo storage, so untouched photos
           // survive the field update without us doing anything.
           const photoMoved = photoDirty && !form.isGroup;
+          const edited = {
+            ...contact,
+            ...payload,
+            list_id: form.listId,
+            // Bump updated_at locally so optimistic UIs (none yet,
+            // but the cache pattern across the app would notice)
+            // can compare timestamps; the backend overwrites this
+            // with its own clock anyway.
+            updated_at: new Date().toISOString(),
+          };
+          const isMoved = form.listId !== contact.list_id;
+          if (isMoved && !mayLose) {
+            const losses = await apiContactLosses(edited, contact);
+            const book = bookName(form.listId) ?? form.listId;
+            const question = contactLossQuestion({ name, book, losses }, t, sayDay);
+            if (question) {
+              setMoveAsk(question);
+              return;
+            }
+          }
           const changePhoto = (id: string, listId: string) =>
             photo ? apiSetContactPhoto(id, photo, listId) : apiDeleteContactPhoto(id, listId);
           let photoFailed: unknown = null;
           const saved = await apiUpdateContact(
-            {
-              ...contact,
-              ...payload,
-              list_id: form.listId,
-              // Bump updated_at locally so optimistic UIs (none yet,
-              // but the cache pattern across the app would notice)
-              // can compare timestamps; the backend overwrites this
-              // with its own clock anyway.
-              updated_at: new Date().toISOString(),
-            },
+            edited,
             contact,
             photoMoved ? { to: photo } : null,
           );
+          const left = contactOriginalSentence(saved, bookName, t);
+          if (left) {
+            invalidateData();
+            showNotice(left);
+            return;
+          }
+          // On this device alone a contact keeps its id in another book.
+          const isCopy = isMoved && saved.id !== contact.id;
           const updated = t('dialogs.contact.updated', { name: payload.display_name });
           const said = await withWaiting(updated, [saved], t);
           if (photoMoved) {
             const change = () => changePhoto(saved.id, form.listId);
-            if (isToBeCreated(saved)) {
+            if (isToBeCreated(saved) || isCopy) {
               // The save took it along: it goes out with the contact.
             } else if (saved.pending == null) {
               // The contact itself was saved: a photo the provider turned away
@@ -672,11 +713,19 @@ export function ContactDialog({
       photoDirty,
       t,
       announce,
+      bookName,
       invalidateData,
       onClose,
+      sayDay,
       showNotice,
     ],
   );
+
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (submitting) return;
+    void save(false);
+  };
 
   const performDelete = useCallback(async () => {
     if (!contact) return;
@@ -697,6 +746,12 @@ export function ContactDialog({
       setSubmitting(false);
     }
   }, [contact, t, announce, invalidateData, onClose]);
+
+  // Left while it runs, a move would go on unseen, and what it asks or left behind would
+  // never be said.
+  const close = () => {
+    if (!submitting) onClose();
+  };
 
   const dialogTitle = t(
     viewOnly
@@ -722,7 +777,7 @@ export function ContactDialog({
     <>
       <Modal
         isOpen={isOpen}
-        onClose={onClose}
+        onClose={close}
         title={dialogTitle}
         className="modal--form modal--contact"
         dismissOnBackdrop={false}
@@ -1157,7 +1212,7 @@ export function ContactDialog({
             <button
               type="button"
               className="form__action"
-              onClick={onClose}
+              onClick={close}
               aria-disabled={submitting || undefined}
             >
               {viewOnly
@@ -1168,7 +1223,9 @@ export function ContactDialog({
               <button
                 type="button"
                 className="form__action form__action--danger"
-                onClick={() => setConfirmDelete(true)}
+                onClick={() => {
+                  if (!submitting) setConfirmDelete(true);
+                }}
                 aria-disabled={submitting || undefined}
               >
                 {t('dialogs.contact.delete')}
@@ -1198,6 +1255,16 @@ export function ContactDialog({
           name: contact?.display_name ?? '',
         })}
       />
+      {moveAsk && (
+        <ConfirmDialog
+          isOpen
+          onClose={() => setMoveAsk(null)}
+          onConfirm={() => void save(true)}
+          title={moveAsk.title}
+          message={moveAsk.message}
+          confirmLabel={moveAsk.confirm}
+        />
+      )}
     </>
   );
 }

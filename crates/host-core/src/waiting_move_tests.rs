@@ -9,7 +9,7 @@ use cal_core::task_diff::TaskField;
 use cal_core::{OriginalDeletion, TaskPriority, TaskStatus, WriteRefusal};
 use chrono::NaiveDate;
 
-use super::tests::{left_behind, placed, stands, target, task, Fixture, ACC};
+use super::tests::{left_behind, placed, stands, target, task, Fixture, Provider, ACC};
 use super::*;
 use crate::cache::tests::task_list;
 use crate::operations::{Along, ItemBegun, Meant, PendingOrigin, PendingWhat, Replaces, Run};
@@ -25,6 +25,32 @@ impl Fixture {
         self.has("L1", &family);
         *self.provider.has.lock().unwrap() = family.to_vec();
         trip
+    }
+
+    /// `task`, which is called "bins", was to move to `L2`, where it was turned away. The change that waits for you.
+    async fn is_turned_away(&self, task: &Task) -> String {
+        self.is_offline(true);
+        self.moves(task, "L2").await.unwrap();
+        self.is_offline(false);
+        self.provider
+            .stops_at("bins", || Error::Forbidden("no".into()));
+        self.runs().await;
+        self.provider.fails_at.lock().unwrap().clear();
+        self.waits_of("bins")
+    }
+
+    /// `task` gets a description, which waits.
+    async fn describes(&self, before: Task) -> Task {
+        let save = TaskSave {
+            task: Task {
+                description: Some("In May".into()),
+                ..before.clone()
+            },
+            before,
+            may_wait: true,
+            by: SavedBy::You,
+        };
+        update_task(&self.host(), save).await.unwrap()
     }
 
     /// What the account's `list` shows: each title, `?` behind what waits and `!` behind what
@@ -386,6 +412,161 @@ async fn an_original_that_was_changed_while_it_was_shown_again_stays() {
     f.runs().await;
     assert_eq!(f.gone(), ["shoes", "pack"]);
     assert_eq!(f.listed(OperationState::Question), ["trip"]);
+}
+
+/// What you change in Aperio of an original that is shown again, as its move was turned away,
+/// goes along once that is tried again.
+#[tokio::test]
+async fn an_edit_after_the_move_was_turned_away_goes_along() {
+    let f = Fixture::new();
+    let bins = task("bins", "L1", None);
+    f.has("L1", std::slice::from_ref(&bins));
+    *f.provider.has.lock().unwrap() = vec![bins.clone()];
+    let refused = f.is_turned_away(&bins).await;
+    let edited = Task {
+        description: Some("In May".into()),
+        ..bins.clone()
+    };
+    let save = TaskSave {
+        task: edited.clone(),
+        before: bins,
+        may_wait: true,
+        by: SavedBy::You,
+    };
+    update_task(&f.host(), save).await.unwrap();
+    f.is_now(edited);
+    f.store.operations.retry(&refused).await.unwrap();
+    f.runs().await;
+    let created = f.provider.created.lock().unwrap().clone();
+    let created = created.iter().map(|row| row.description.as_deref());
+    assert_eq!(created.collect::<Vec<_>>(), [Some("In May")]);
+    assert_eq!(f.gone(), ["bins"]);
+}
+
+/// So does a turn you complete there, whose provider moves the task on to its next day.
+#[tokio::test]
+async fn a_turn_done_after_the_move_was_turned_away_is_done() {
+    let f = Fixture::new();
+    let day = |day| chrono::NaiveDate::from_ymd_opt(2026, 9, day);
+    let bins = Task {
+        scheduled_date: day(7),
+        recurrence: cal_core::recurrence::rrule_to_task_recurrence("FREQ=WEEKLY"),
+        ..task("bins", "L1", None)
+    };
+    f.has("L1", std::slice::from_ref(&bins));
+    *f.provider.has.lock().unwrap() = vec![bins.clone()];
+    let refused = f.is_turned_away(&bins).await;
+    let next = Task {
+        scheduled_date: day(14),
+        ..bins.clone()
+    };
+    *f.provider.comes_back.lock().unwrap() = Some(next.clone());
+    let save = TaskSave {
+        task: Task {
+            status: TaskStatus::Completed,
+            ..bins.clone()
+        },
+        before: bins,
+        may_wait: true,
+        by: SavedBy::You,
+    };
+    update_task(&f.host(), save).await.unwrap();
+    f.is_now(next);
+    f.store.operations.retry(&refused).await.unwrap();
+    f.runs().await;
+    let created = f.provider.created.lock().unwrap().clone();
+    let open = created.iter().filter(|row| row.status == TaskStatus::Open);
+    let days: Vec<_> = open.map(|row| row.scheduled_date).collect();
+    assert_eq!(days, [day(14)]);
+    assert_eq!(f.gone(), ["bins"]);
+}
+
+/// The task above one that was turned away is shown again too. What you change of it is not
+/// lost with it, though it still waits when you try the other one again.
+#[tokio::test]
+async fn an_edit_above_one_that_was_turned_away_is_not_lost() {
+    let f = Fixture::new();
+    let trip = f.trip();
+    f.is_offline(true);
+    f.moves(&trip, "L2").await.unwrap();
+    f.is_offline(false);
+    f.provider
+        .stops_at("shoes", || Error::Forbidden("no".into()));
+    f.runs().await;
+    let refused = f.waits_of("shoes");
+    f.provider.fails_at.lock().unwrap().clear();
+    f.is_offline(true);
+    let edited = f.describes(trip).await;
+    f.store.operations.retry(&refused).await.unwrap();
+    assert_eq!(f.listed(OperationState::Refused), ["shoes"]);
+    f.is_offline(false);
+    f.runs().await;
+    f.is_now(Task {
+        pending: None,
+        ..edited
+    });
+    f.store.operations.retry(&refused).await.unwrap();
+    f.runs().await;
+    assert!(!f.gone().contains(&"trip".into()), "{:?}", f.gone());
+    assert_eq!(f.listed(OperationState::Question), ["trip"]);
+}
+
+/// Whatever you changed above it goes out first when you try it again, all of it at once.
+#[tokio::test]
+async fn all_edits_above_one_that_was_turned_away_go_first() {
+    let f = Fixture::new();
+    let trip = f.trip();
+    let pack = task("pack", "L1", Some("trip"));
+    f.is_offline(true);
+    f.moves(&trip, "L2").await.unwrap();
+    f.is_offline(false);
+    f.provider
+        .stops_at("shoes", || Error::Forbidden("no".into()));
+    f.runs().await;
+    let refused = f.waits_of("shoes");
+    f.provider.fails_at.lock().unwrap().clear();
+    f.is_offline(true);
+    for task in [trip, pack] {
+        f.describes(task).await;
+    }
+    f.is_offline(false);
+    f.store.operations.retry(&refused).await.unwrap();
+    assert_eq!(f.listed(OperationState::Refused), NONE);
+}
+
+/// What you changed above it before you moved them is in the copy that stands already. It is
+/// no question, though it arrives only after the other one was turned away.
+#[tokio::test]
+async fn an_edit_from_before_the_move_is_no_question() {
+    let f = Fixture::new();
+    let trip = f.trip();
+    let there = Arc::new(Provider::default());
+    f.store
+        .task_account("acc-b", "caldav", there.clone(), &["M1"]);
+    let lists = [task_list("M1")];
+    f.store.cache.replace_task_lists("acc-b", &lists).unwrap();
+    f.store.operations.pause(ACC, true).unwrap();
+    let edited = f.describes(trip).await;
+    *there.offline.lock().unwrap() = true;
+    f.moves(&edited, "M1").await.unwrap();
+    *there.offline.lock().unwrap() = false;
+    there.stops_at("shoes", || Error::Forbidden("no".into()));
+    f.runs().await;
+    assert_eq!(f.listed(OperationState::Refused), ["shoes"]);
+    let refused = f.waits_of("shoes");
+    there.fails_at.lock().unwrap().clear();
+    f.store.operations.pause(ACC, false).unwrap();
+    f.runs().await;
+    f.is_now(Task {
+        pending: None,
+        ..edited
+    });
+    f.store.operations.retry(&refused).await.unwrap();
+    for _ in 0..3 {
+        f.runs().await;
+    }
+    assert_eq!(f.listed(OperationState::Question), NONE);
+    assert!(f.gone().contains(&"trip".into()), "{:?}", f.gone());
 }
 
 /// Deleted in the new list, a task that waits to stand there is meant to be gone from the old

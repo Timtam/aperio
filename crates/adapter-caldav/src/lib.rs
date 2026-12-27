@@ -1841,6 +1841,16 @@ impl ContactsFeature for CaldavAdapter {
             .map_err(to_core_error)
     }
 
+    async fn whole_contact(&self, contact: &Contact) -> CoreResult<Option<Contact>> {
+        if contact.members.is_none() {
+            return Ok(None);
+        }
+        let book = Url::parse(&contact.list_id)
+            .map_err(|e| CoreError::InvalidInput(format!("contact list id is not a URL: {e}")))?;
+        let whole = contacts::whole_group(&self.http, &book, contact, &self.credentials).await;
+        whole.map(Some).map_err(to_core_error)
+    }
+
     async fn set_contact_photo(
         &self,
         contact: &ItemRef,

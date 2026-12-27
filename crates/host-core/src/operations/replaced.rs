@@ -19,7 +19,7 @@ use rusqlite::{params, Connection, OptionalExtension, Row};
 use super::items::{keep_behind, Joins};
 use super::journal::{self, Operation};
 use super::list::SeriesSince;
-use super::{split, Waits};
+use super::{split, whole_of, Waits};
 use crate::cache::prefix_end;
 use crate::db::DbResult;
 use crate::registry::LOCAL_ID;
@@ -31,7 +31,8 @@ pub(crate) struct Replaces<'a, T> {
     pub item: &'a T,
     /// Of a series: the occurrences that stand apart of it there.
     pub apart: &'a [T],
-    /// Of a series: what of it you saw otherwise ([`crate::series_read::seen_otherwise`]).
+    /// Of a series: what of it you saw otherwise ([`crate::series_read::seen_otherwise`]). Of
+    /// anything else that is known here ([`as_you_see`]).
     pub yours: &'a [T],
     /// Whether this is only what is kept here of it, as its provider could not be asked. It
     /// is read before the new one goes out.
@@ -102,7 +103,12 @@ pub(super) fn keep<T: Waits>(
 ) -> DbResult<()> {
     let key = T::key(tx, (it.account, it.list), it.item.id())?;
     let seen = journal::json(it.item)?;
-    let (apart, yours) = (journal::json(&it.apart)?, journal::json(&it.yours)?);
+    let apart = journal::json(&it.apart)?;
+    // What waits of a series, or of one of its dates, was told already.
+    let yours = match it.yours.is_empty() {
+        true => journal::json(&as_you_see(tx, it, &key)?)?,
+        false => journal::json(&it.yours)?,
+    };
     let unread = it.unread.then_some(SeriesSince::Unread);
     let since = unread.as_ref().map(journal::json).transpose()?;
     is_left_to_caller(tx, op)?;
@@ -129,6 +135,19 @@ pub(super) fn keep<T: Waits>(
         params![op, it.list, key, since],
     )?;
     Ok(())
+}
+
+/// `it`, kept as `key`, as you see it where something you changed of it is still to arrive. A
+/// copy that is made now has that.
+fn as_you_see<T: Waits>(c: &Connection, it: &Replaces<'_, T>, key: &str) -> DbResult<Vec<T>> {
+    let ops = journal::of_item::<Change<T>>(c, it.account, it.list, key)?;
+    let is_edit = |op: &&Operation<Change<T>>| op.state.is_open() && !op.is_deletion();
+    let mut edits = ops.iter().filter(is_edit).peekable();
+    if edits.peek().is_none() {
+        return Ok(Vec::new());
+    }
+    let seen = edits.fold(it.item.clone(), |row, op| T::laid(op, row));
+    Ok(vec![seen])
 }
 
 /// What the new item of `op` takes the place of, with what stands apart of that and what you
@@ -413,7 +432,9 @@ pub(super) fn creations_for_parts_of<T: Waits>(
 /// `landed`, a change of the item `whole`, arrived and left `row` at the provider: what new
 /// items take the place of, that one or parts of it, starts from there. Its deletion asks
 /// about what others changed, not about that. Where the new one stands already, it does not
-/// have that change: there the deletion asks about it, too.
+/// have that change: there the deletion asks about it, too. Nor may one that was turned away:
+/// what it lacks is news to it, and goes along once it is tried again ([`caught_up`]). What
+/// you saw already as you made the new one is in it in any case.
 pub(super) fn starts_after<T: Waits>(
     tx: &Connection,
     (account, list, whole): (&str, &str, &str),
@@ -423,27 +444,104 @@ pub(super) fn starts_after<T: Waits>(
     let from = format!("{whole}{}", cal_core::OVERRIDE_ID_MARKER);
     let until = prefix_end(&from);
     let sql = format!(
-        "SELECT {COLUMNS}
+        "SELECT {COLUMNS}, o.id, r.yours_json
            FROM replaced_items r JOIN write_operations o ON o.id = r.operation_id
           WHERE r.account_id = ?1 AND r.list_id = ?2
-            AND (r.item_id = ?3 OR (r.item_id >= ?4 AND r.item_id < ?5)) AND r.own = 1 AND {}",
+            AND (r.item_id = ?3 OR (r.item_id >= ?4 AND r.item_id < ?5)) AND {}",
         journal::of::<Change<T>>()
     );
     let mut stmt = tx.prepare_cached(&sql)?;
     let place = params![account, list, whole, from, until];
-    let found = stmt.query_map(place, read::<T>)?;
-    for it in found.collect::<Result<Vec<_>, _>>()? {
+    let found = stmt.query_map(place, |r| {
+        Ok((
+            read::<T>(r)?,
+            r.get::<_, String>(7)?,
+            rows_of::<T>(r.get(8)?),
+        ))
+    })?;
+    for (it, op, yours) in found.collect::<Result<Vec<_>, _>>()? {
         let now = match it.item == whole {
             true => row.cloned(),
             false => T::row(tx, account, list, &it.item)?,
         };
-        let Some((seen, now)) = it.seen.zip(now) else {
+        let is_part = whole_of(T::SUBJECT, &it.item).is_some();
+        let Some((seen, now)) = it.seen.as_ref().zip(now) else {
             continue;
         };
-        let seen = Change::deletion(seen).once_landed(landed, &now).base;
-        is_seen(tx, it.id, &seen)?;
+        let mut then = Change::deletion(seen.clone())
+            .once_landed(landed, &now)
+            .base;
+        if !is_part {
+            let mut mine = None;
+            for row in yours {
+                if T::key(tx, (account, list), row.id())? == it.item {
+                    mine = Some(row);
+                }
+            }
+            let by_itself = T::goes_on_by_itself(landed);
+            let is_said = |field| landed.fields.contains(&field) && !by_itself.contains(&field);
+            // However its provider writes down what you wanted, it is no news to you.
+            let is_mine = |field, mine| {
+                let wanted = landed.target.as_ref().filter(|_| is_said(field));
+                T::same(field, mine, &then) || wanted.is_some_and(|it| T::same(field, mine, it))
+            };
+            let mut lacks = lacking(tx, (&it, &op), &then)?;
+            lacks.retain(|field| mine.as_ref().is_none_or(|mine| !is_mine(*field, mine)));
+            then = T::with(&then, seen, &lacks);
+        }
+        is_seen(tx, it.id, &then)?;
     }
     Ok(())
+}
+
+/// Of what `it` is `now` otherwise than it was seen: what its new one may not say. One that
+/// stands has nothing of it, and the change `op`, which is still to create it, says that itself.
+fn lacking<T: Waits>(
+    tx: &Connection,
+    (it, op): (&Replaced<T>, &str),
+    now: &T,
+) -> DbResult<Vec<T::Field>> {
+    let Some(seen) = &it.seen else {
+        return Ok(Vec::new());
+    };
+    let mut fields = changed(now, seen);
+    if it.own {
+        let op = journal::get::<Change<T>>(tx, op)?;
+        match op.and_then(|op| op.change) {
+            Some(change) => fields.retain(|field| !T::same(*field, &change.base, now)),
+            None => fields.clear(),
+        }
+    }
+    Ok(fields)
+}
+
+/// What the new item of the change `op`, which was turned away, is to take the place of, or
+/// what is to go with that, where something waits that you changed of it since: its account,
+/// container and key. Only once that arrived the new one can take it along, and only then is it
+/// known that this is to stay. A part of a series is left as it is.
+pub(super) fn still_changes<T: Waits>(
+    c: &Connection,
+    op: &str,
+) -> DbResult<Option<(String, String, String)>> {
+    for it in of_change::<T>(c, op)? {
+        if whole_of(T::SUBJECT, &it.item).is_some() {
+            continue;
+        }
+        let is_edit = |op: &Operation<Change<T>>| {
+            let change = op.change.as_ref();
+            op.state.is_open() && change.is_some_and(|change| change.target.is_some())
+        };
+        let ops = journal::of_item::<Change<T>>(c, &it.account, &it.list, &it.item)?;
+        // One of its parts that goes is something you changed of it as well, and so is one that
+        // is to be an item of its own.
+        let parts = T::of_parts(c, &it.account, &it.list, &it.item)?;
+        let news = creations_for_parts_of::<T>(c, (&it.account, &it.list), &it.item)?;
+        let waits = ops.iter().any(is_edit) || parts.iter().any(|part| part.state.is_open());
+        if waits || !news.is_empty() {
+            return Ok(Some((it.account, it.list, it.item)));
+        }
+    }
+    Ok(None)
 }
 
 /// `copy`, the new item of the change `op`, with what somebody else changed since of what it
@@ -480,7 +578,8 @@ pub(super) fn caught_up<T: Waits>(
         .into_iter()
         .partition(|field| !of_its_list(field) && yours.contains(field) && is_theirs(*field));
     if both.is_empty() || it.account == LOCAL_ID {
-        is_seen(tx, it.id, &now)?;
+        let known = T::known_as(tx, (&it.account, &it.list), (seen, now.clone()))?;
+        is_seen(tx, it.id, &known)?;
     } else {
         // What makes a difference where both changed the same is still to be asked about.
         let mut known = seen.clone();
@@ -568,12 +667,14 @@ pub(super) fn is_left_to_one_below<T: Waits>(
     it: &Replaces<'_, T>,
     made_for: Option<String>,
 ) -> DbResult<bool> {
+    let key = T::key(tx, (it.account, it.list), it.item.id())?;
+    let yours = as_you_see(tx, it, &key)?;
     let it = Replaced {
         id: 0,
         own: false,
         account: it.account.to_owned(),
         list: it.list.to_owned(),
-        item: T::key(tx, (it.account, it.list), it.item.id())?,
+        item: key,
         made_for,
         seen: Some(it.item.clone()),
     };
@@ -582,8 +683,9 @@ pub(super) fn is_left_to_one_below<T: Waits>(
     };
     tx.execute(
         "INSERT INTO replaced_items
-            (operation_id, own, subject, account_id, list_id, item_id, made_for, item_json)
-         VALUES (?1, 0, ?2, ?3, ?4, ?5, ?6, ?7)",
+            (operation_id, own, subject, account_id, list_id, item_id, made_for, item_json,
+             yours_json)
+         VALUES (?1, 0, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         params![
             op,
             T::SUBJECT.word(),
@@ -591,7 +693,8 @@ pub(super) fn is_left_to_one_below<T: Waits>(
             it.list,
             it.item,
             it.made_for,
-            journal::json(&it.seen)?
+            journal::json(&it.seen)?,
+            journal::json(&yours)?
         ],
     )?;
     Ok(true)
@@ -635,7 +738,6 @@ pub(super) fn is_over(tx: &Connection, id: i64) -> DbResult<()> {
 pub(super) struct DueHere {
     /// What it is kept as.
     pub id: i64,
-    /// An event or a task.
     pub subject: Subject,
     pub list: String,
     pub item: String,
@@ -644,17 +746,19 @@ pub(super) struct DueHere {
 /// Every [`DueHere`]. What is below another one comes first.
 pub(super) fn due_here(c: &Connection) -> DbResult<Vec<DueHere>> {
     let mut stmt = c.prepare_cached(
-        "SELECT id, subject = ?2, list_id, item_id FROM replaced_items
+        "SELECT id, subject, list_id, item_id FROM replaced_items
           WHERE operation_id IS NULL AND account_id = ?1
           ORDER BY id DESC",
     )?;
-    let rows = stmt.query_map([LOCAL_ID, Subject::Event.word()], |r| {
+    let rows = stmt.query_map([LOCAL_ID], |r| {
+        let subject: String = r.get(1)?;
+        let is_it = |it: &Subject| it.word() == subject;
         Ok(DueHere {
             id: r.get(0)?,
-            subject: match r.get(1)? {
-                true => Subject::Event,
-                false => Subject::Task,
-            },
+            subject: [Subject::Event, Subject::Contact]
+                .into_iter()
+                .find(is_it)
+                .unwrap_or(Subject::Task),
             list: r.get(2)?,
             item: r.get(3)?,
         })

@@ -660,8 +660,8 @@ mod tests {
         // set_member_right) — DESIGN §9.7 — + section CRUD (3:
         // create/update/delete_section).
         assert_eq!(size_of::<TasksVtable>(), 8 + 20 * 8);
-        // 12 slots.
-        assert_eq!(size_of::<ContactsVtable>(), 8 + 12 * 8);
+        // 13 slots.
+        assert_eq!(size_of::<ContactsVtable>(), 8 + 13 * 8);
         // 10 slots.
         assert_eq!(size_of::<SyncVtable>(), 8 + 10 * 8);
         // 6 slots: create/get/delete_meeting, resolve_meeting, list_meetings,

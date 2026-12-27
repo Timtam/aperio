@@ -43,6 +43,7 @@
 use std::collections::HashMap;
 
 use base64::Engine;
+use cal_core::contact_limits::{ContactLimit, ContactLimits, ContactPart};
 use cal_core::{Contact, ContactList, ContactPhoto, GroupMember, NewContact};
 use chrono::{Datelike, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
@@ -109,6 +110,17 @@ pub fn list_contact_lists() -> Vec<ContactList> {
             name: "Google Contacts".to_string(),
             color: None,
             read_only: false,
+            // Google makes the name shown of its parts. A label, which is what a group is
+            // there, has a name and people.
+            limits: ContactLimits {
+                person: vec![ContactLimit::none(ContactPart::DisplayName)],
+                group: vec![
+                    ContactLimit::none(ContactPart::Organization),
+                    ContactLimit::none(ContactPart::Notes),
+                ],
+                members_are_contacts: true,
+                ..ContactLimits::default()
+            },
         },
         ContactList {
             color_label: None,
@@ -116,6 +128,7 @@ pub fn list_contact_lists() -> Vec<ContactList> {
             name: "Google Other Contacts".to_string(),
             color: None,
             read_only: true,
+            limits: Default::default(),
         },
         ContactList {
             color_label: None,
@@ -123,6 +136,7 @@ pub fn list_contact_lists() -> Vec<ContactList> {
             name: "Google Directory".to_string(),
             color: None,
             read_only: true,
+            limits: Default::default(),
         },
     ]
 }
@@ -164,28 +178,14 @@ async fn list_personal_contacts(state: &ApiState) -> GoogleResult<Vec<Contact>> 
     // in — we invert that here.
     let mut group_members: HashMap<String, Vec<GroupMember>> = HashMap::new();
     for person in &people {
-        let display = best_display_name(person);
-        let email = primary_email(person);
-        if let Some(email) = email {
-            for membership in person.memberships.as_deref().unwrap_or(&[]) {
-                if let Some(group_ref) = membership
-                    .contact_group_membership
-                    .as_ref()
-                    .and_then(|m| m.contact_group_resource_name.as_deref())
-                {
-                    group_members
-                        .entry(group_ref.to_string())
-                        .or_default()
-                        .push(GroupMember {
-                            name: if display.is_empty() {
-                                None
-                            } else {
-                                Some(display.clone())
-                            },
-                            email: email.clone(),
-                        });
-                }
-            }
+        let member = as_member(person);
+        // The picker can't act on one without an address: only `whole_group` tells of them.
+        if member.email.is_empty() {
+            continue;
+        }
+        for group in groups_of(person) {
+            let members = group_members.entry(group.to_string()).or_default();
+            members.push(member.clone());
         }
     }
 
@@ -209,6 +209,35 @@ async fn list_personal_contacts(state: &ApiState) -> GoogleResult<Vec<Contact>> 
         out.push(group_to_contact(group, members, GOOGLE_CONTACT_LIST_ID));
     }
     Ok(out)
+}
+
+/// The groups `person` is in.
+fn groups_of(person: &Person) -> impl Iterator<Item = &str> {
+    let memberships = person.memberships.as_deref().unwrap_or_default().iter();
+    memberships.filter_map(|membership| {
+        let group = membership.contact_group_membership.as_ref()?;
+        group.contact_group_resource_name.as_deref()
+    })
+}
+
+/// `person` as a member of a group, with an empty address where they have none.
+fn as_member(person: &Person) -> GroupMember {
+    GroupMember {
+        name: Some(best_display_name(person)).filter(|name| !name.is_empty()),
+        email: primary_email(person).unwrap_or_default(),
+    }
+}
+
+/// The group `seen` with all its members, also those without an address, whom a listing leaves
+/// out.
+pub async fn whole_group(state: &ApiState, seen: &Contact) -> GoogleResult<Contact> {
+    let people = list_all_people(state).await?;
+    let is_in = |person: &&Person| groups_of(person).any(|group| group == seen.id);
+    let members = people.iter().filter(is_in).map(as_member).collect();
+    Ok(Contact {
+        members: Some(members),
+        ..seen.clone()
+    })
 }
 
 /// Page `/v1/otherContacts` and return its rows mapped onto
@@ -684,7 +713,7 @@ pub async fn get_contact_photo(
     let Some(photo_url) = primary_photo_url(&person) else {
         return Ok(None);
     };
-    let (bytes, content_type) = get_absolute_bytes(state, &photo_url).await?;
+    let (bytes, content_type) = get_absolute_bytes(state, &in_full(photo_url)).await?;
     if bytes.is_empty() {
         return Ok(None);
     }
@@ -695,6 +724,14 @@ pub async fn get_contact_photo(
         content_type: content_type.unwrap_or_else(|| "image/jpeg".into()),
         data: bytes,
     }))
+}
+
+/// The address of a photo as Google names it gives a thumbnail of 100 pixels: `sz` asks for
+/// another size. A contact that is moved takes along what is read here.
+fn in_full(photo_url: String) -> String {
+    const PIXELS: &str = "sz=1024";
+    let joint = if photo_url.contains('?') { '&' } else { '?' };
+    format!("{photo_url}{joint}{PIXELS}")
 }
 
 /// Upload (replace) the photo. The People API requires the
@@ -917,7 +954,9 @@ fn google_date_parts(date: &PersonDate) -> serde_json::Value {
 async fn create_contact_group(state: &ApiState, new: NewContact) -> GoogleResult<Contact> {
     // The members are found before anything is written (decision 270): a
     // search that got no answer leaves nothing created.
-    let member_ids = resolve_members(state, new.members.as_deref().unwrap_or_default()).await?;
+    let asked = new.members.unwrap_or_default();
+    let found = resolve_members(state, &asked).await?;
+    let (member_ids, members): (Vec<_>, Vec<_>) = found.into_iter().unzip();
     let url = format!("{}/contactGroups", state.people_base);
     let body = serde_json::json!({
         "contactGroup": {
@@ -931,11 +970,8 @@ async fn create_contact_group(state: &ApiState, new: NewContact) -> GoogleResult
     apply_group_members_ids(state, &group.resource_name, &member_ids, &[])
         .await
         .map_err(|err| err.after_landed(cal_core::MEMBERS_STEP))?;
-    Ok(group_to_contact(
-        group,
-        new.members.unwrap_or_default(),
-        GOOGLE_CONTACT_LIST_ID,
-    ))
+    // Those that were left out are not in it.
+    Ok(group_to_contact(group, members, GOOGLE_CONTACT_LIST_ID))
 }
 
 async fn update_contact_group(state: &ApiState, contact: Contact) -> GoogleResult<Contact> {
@@ -964,7 +1000,8 @@ async fn update_contact_group(state: &ApiState, contact: Contact) -> GoogleResul
         existing.member_resource_names.clone().unwrap_or_default();
 
     let desired_members = contact.members.clone().unwrap_or_default();
-    let desired_member_ids = resolve_members(state, &desired_members).await?;
+    let desired = resolve_members(state, &desired_members).await?;
+    let desired_member_ids: Vec<String> = desired.into_iter().map(|(id, _)| id).collect();
 
     let to_add: Vec<String> = desired_member_ids
         .iter()
@@ -1011,14 +1048,17 @@ async fn update_contact_group(state: &ApiState, contact: Contact) -> GoogleResul
     ))
 }
 
-/// The person resource names of `members`, found by address. Google's group
+/// The person resource names of `members`, each with its member, found by address. Google's group
 /// membership is keyed by resourceName, not email, so each one is looked up
 /// with a search — one round-trip per member, easier than keeping a parallel
 /// cache. An address not in the address book has none and is left out (the
 /// People API takes only existing people in `resourceNamesToAdd`); a search
 /// that got no answer fails it all ([`search_sources`]).
-async fn resolve_members(state: &ApiState, members: &[GroupMember]) -> GoogleResult<Vec<String>> {
-    let mut ids: Vec<String> = Vec::with_capacity(members.len());
+async fn resolve_members(
+    state: &ApiState,
+    members: &[GroupMember],
+) -> GoogleResult<Vec<(String, GroupMember)>> {
+    let mut found = Vec::with_capacity(members.len());
     for member in members {
         let hits = search_sources(state, &member.email, true).await?;
         if let Some(hit) = hits.into_iter().find(|c| {
@@ -1029,11 +1069,11 @@ async fn resolve_members(state: &ApiState, members: &[GroupMember]) -> GoogleRes
             // Skip group-contacts in the search results — only
             // people can be members of groups.
             if !hit.id.starts_with("contactGroups/") {
-                ids.push(hit.id);
+                found.push((hit.id, member.clone()));
             }
         }
     }
-    Ok(ids)
+    Ok(found)
 }
 
 async fn apply_group_members_ids(
@@ -1175,6 +1215,7 @@ fn person_to_contact(person: Person, list_id: &str) -> Contact {
         etag: person.etag,
         pending: None,
         was: None,
+        original_left_in: None,
     }
 }
 
@@ -1215,11 +1256,11 @@ fn typed_channels(values: &[cal_core::ContactValue], key: &str) -> serde_json::V
 
 /// A date in the People API's split-integer shape.
 fn google_date(date: NaiveDate) -> serde_json::Value {
-    serde_json::json!({
-        "year": date.year(),
-        "month": date.month(),
-        "day": date.day(),
-    })
+    let mut out = serde_json::json!({ "month": date.month(), "day": date.day() });
+    if !cal_core::has_no_year(date) {
+        out["year"] = date.year().into();
+    }
+    out
 }
 
 /// Translate Google's flat `PersonAddress` into a cal-core
@@ -1275,6 +1316,7 @@ fn group_to_contact(group: ContactGroup, members: Vec<GroupMember>, list_id: &st
         etag: group.etag,
         pending: None,
         was: None,
+        original_left_in: None,
     }
 }
 
@@ -1541,8 +1583,9 @@ fn primary_photo_url(person: &Person) -> Option<String> {
 }
 
 fn birthday_to_date(date: &PersonDate) -> Option<NaiveDate> {
+    let year = date.year.filter(|year| *year != 0).map(|year| year as i32);
     NaiveDate::from_ymd_opt(
-        date.year.unwrap_or(0) as i32,
+        year.unwrap_or(cal_core::YEAR_UNSAID),
         date.month.unwrap_or(0),
         date.day.unwrap_or(0),
     )
@@ -2182,6 +2225,7 @@ mod tests {
                 etag: Some("etag-1".into()),
                 pending: None,
                 was: None,
+                original_left_in: None,
             },
             &[],
         );
@@ -2492,6 +2536,12 @@ mod tests {
         }));
     }
 
+    #[test]
+    fn a_photo_is_asked_for_in_full() {
+        assert_eq!(in_full("https://x/p".into()), "https://x/p?sz=1024");
+        assert_eq!(in_full("https://x/p?a=1".into()), "https://x/p?a=1&sz=1024");
+    }
+
     #[tokio::test]
     async fn get_contact_photo_returns_none_when_no_photo_url() {
         let mut server = Server::new_async().await;
@@ -2615,6 +2665,93 @@ mod tests {
 
     /// The group stands once it is created: members that did not land leave
     /// the change saved in part.
+    /// One Google knows no person of is not in the group, and the answer says so.
+    /// A listing leaves out who has no address. Read by itself, a group has them all.
+    #[tokio::test]
+    async fn a_whole_group_has_its_members_without_an_address() {
+        let mut server = Server::new_async().await;
+        let in_group = |name: &str, more: &str| {
+            format!(
+                r#"{{"resourceName":"people/{name}","names":[{{"displayName":"{name}"}}],{more}
+                    "memberships":[{{"contactGroupMembership":
+                        {{"contactGroupResourceName":"contactGroups/g1"}}}}]}}"#
+            )
+        };
+        let ada = in_group("Ada", r#""emailAddresses":[{"value":"ada@example.org"}],"#);
+        let emmy = in_group("Emmy", r#""phoneNumbers":[{"value":"1"}],"#);
+        let other = r#"{"resourceName":"people/Grace","names":[{"displayName":"Grace"}]}"#;
+        let _people = server
+            .mock("GET", Matcher::Regex("/people/me/connections".into()))
+            .with_body(format!(r#"{{"connections":[{ada},{emmy},{other}]}}"#))
+            .expect(2)
+            .create_async()
+            .await;
+        let _groups = server
+            .mock("GET", Matcher::Regex("/contactGroups".into()))
+            .with_body(
+                r#"{"contactGroups":[{"resourceName":"contactGroups/g1","name":"Friends",
+                    "groupType":"USER_CONTACT_GROUP"}]}"#,
+            )
+            .create_async()
+            .await;
+        let state = fixture_state(&server.url());
+        let rows = get_contacts(&state, GOOGLE_CONTACT_LIST_ID).await.unwrap();
+        let listed = rows.into_iter().find(|row| row.members.is_some()).unwrap();
+        let member = |name: &str, email: &str| GroupMember {
+            name: Some(name.into()),
+            email: email.into(),
+        };
+        let ada = member("Ada", "ada@example.org");
+        assert_eq!(listed.members, Some(vec![ada.clone()]));
+        let whole = whole_group(&state, &listed).await.unwrap();
+        assert_eq!(whole.members, Some(vec![ada, member("Emmy", "")]));
+    }
+
+    /// Google may know no year, and is not told the one that stands for none.
+    #[test]
+    fn a_birthday_may_have_no_year() {
+        for year in [None, Some(0)] {
+            let date = PersonDate {
+                year,
+                month: Some(2),
+                day: Some(29),
+            };
+            let day = birthday_to_date(&date).unwrap();
+            assert!(cal_core::has_no_year(day));
+            assert_eq!(google_date(day), serde_json::json!({"month": 2, "day": 29}));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_new_group_has_only_the_members_google_knows() {
+        let mut server = Server::new_async().await;
+        let _found = searches(&mut server, 200).await;
+        let mut mocks = Vec::new();
+        for (path, body) in [
+            (
+                "/contactGroups",
+                r#"{"resourceName":"contactGroups/g1","name":"Friends"}"#,
+            ),
+            ("/contactGroups/g1/members:modify", "{}"),
+        ] {
+            mocks.push(
+                server
+                    .mock("POST", path)
+                    .with_body(body)
+                    .create_async()
+                    .await,
+            );
+        }
+        let mut new = new_group();
+        new.members.as_mut().unwrap().push(GroupMember {
+            name: None,
+            email: "nobody@x.de".into(),
+        });
+        let state = fixture_state(&server.url());
+        let group = create_contact_group(&state, new).await.unwrap();
+        assert_eq!(group.members, Some(members()));
+    }
+
     #[tokio::test]
     async fn a_new_group_whose_members_did_not_land_is_saved_in_part() {
         let mut server = Server::new_async().await;

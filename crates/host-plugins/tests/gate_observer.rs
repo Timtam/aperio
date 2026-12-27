@@ -39,7 +39,7 @@ fn trait_fns(path: &str, trait_name: &str) -> BTreeSet<String> {
 /// observer): they may answer from memory, a default or a slot the plugin
 /// left empty, or are left out as rare. Every other call that asks lifts
 /// the gate when it succeeds; a sync method names no answer.
-const LIFTS_NOTHING: [&str; 17] = [
+const LIFTS_NOTHING: [&str; 18] = [
     "current_user",
     "current_user_email",
     "get_contact_photo",
@@ -57,6 +57,7 @@ const LIFTS_NOTHING: [&str; 17] = [
     "resolve_meeting",
     "search_contacts",
     "search_users",
+    "whole_contact",
 ];
 
 /// The calls that always ask and change nothing (`Answer::Provider`). What is

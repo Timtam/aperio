@@ -40,7 +40,7 @@ impl Fixture {
     }
 
     /// [`Self::detaches`] without a connection.
-    async fn detaches_later(&self, slot: &str, title: &str) -> Event {
+    pub(super) async fn detaches_later(&self, slot: &str, title: &str) -> Event {
         self.offline();
         let shown = self.detaches(slot, title).await.unwrap();
         assert_eq!(shown.pending, Some(PendingMark::NotSent));
@@ -236,6 +236,22 @@ async fn one_turned_down_shows_its_occurrence_again() {
     assert_eq!(f.skipped(), [at("10T08:00")]);
     assert_eq!(f.how_many("Retro"), 1);
     assert_eq!(f.how_many("Daily"), 0);
+}
+
+/// Turned away, it does not lack what you save of its series: that is meant for the series.
+#[tokio::test]
+async fn a_new_title_of_the_series_is_no_question_once_it_is_tried_again() {
+    let f = standup(false);
+    f.detaches_later("10T08:00", "Retro").await;
+    f.answers(Answer::Fails(Error::server_refused(403, "read only")));
+    f.later().await;
+    let refused = f.listed().remove(0);
+    assert_eq!(refused.state, OperationState::Refused);
+    f.saves("Standup", title("Daily")).await.unwrap();
+    f.operations.retry(&refused.id).await.unwrap();
+    f.later().await;
+    assert_eq!(f.skipped(), [at("10T08:00")], "{:?}", f.listed());
+    assert_eq!(f.how_many("Retro"), 1);
 }
 
 /// Guests who get a file are told of the gap once it is there, so their event is created

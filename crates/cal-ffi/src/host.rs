@@ -6588,6 +6588,20 @@ impl Host {
         to_json(&updated.map_err(map_store_err)?)
     }
 
+    /// What would be lost of `contact_json`, a `Contact` saved over `before_json`, by moving
+    /// it to its book: a JSON array of `ContactLoss`. Mirrors the desktop `contact_losses`.
+    pub fn contact_losses_json(
+        &self,
+        contact_json: String,
+        before_json: String,
+    ) -> Result<String, StoreError> {
+        let contact: cal_core::Contact = from_json("contact", &contact_json)?;
+        let before: cal_core::Contact = from_json("contact", &before_json)?;
+        let host = self.contact_writes();
+        let lost = contact_save::contact_losses(&host, &contact, &before);
+        to_json(&self.runtime.block_on(lost).map_err(map_store_err)?)
+    }
+
     /// Delete a contact, routed by the optional `list_id` (omit → local). Callers
     /// that listed the contact pass its `list_id` so an external delete reaches
     /// the right provider (the desktop `delete_contact` shape). The contact as JSON

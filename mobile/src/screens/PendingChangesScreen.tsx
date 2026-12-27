@@ -43,6 +43,7 @@ import { sayAfterFocusMoveEverywhere } from '../a11y/said';
 import { announceAround, sayWhole } from '../a11y/speechHold';
 import { listAccounts, type Account } from '../api/accounts';
 import { listCalendars, type Calendar } from '../api/calendar';
+import { listContactLists, type ContactList } from '../api/contacts';
 import {
   decidePendingChange,
   discardPendingChange,
@@ -113,6 +114,7 @@ export default function PendingChangesScreen({
   const [accountsError, setAccountsError] = useState<unknown>(null);
   /** Where a moved event comes from and goes. */
   const [calendars, setCalendars] = useState<Calendar[]>([]);
+  const [books, setBooks] = useState<ContactList[]>([]);
   const [scale, setScale] = useState<PriorityScale>('three');
   /** What is being done: no second press goes out beside it. */
   const [acting, setActing] = useState<Acting | null>(null);
@@ -146,6 +148,11 @@ export default function PendingChangesScreen({
         if (!left) setCalendars(known);
       })
       .catch((err) => console.warn('listing the calendars failed', err));
+    listContactLists()
+      .then((known) => {
+        if (!left) setBooks(known);
+      })
+      .catch((err) => console.warn('listing the address books failed', err));
     return () => {
       left = true;
     };
@@ -164,6 +171,7 @@ export default function PendingChangesScreen({
       names: {
         list: (id) => taskLists.find((list) => list.id === id)?.name,
         calendar: (id) => calendars.find((calendar) => calendar.id === id)?.name,
+        book: (id) => books.find((book) => book.id === id)?.name,
         section: (id) =>
           Object.values(sectionsByList)
             .flat()
@@ -171,7 +179,7 @@ export default function PendingChangesScreen({
         colour: (id) => colorLabels.find((label) => label.id === id)?.name,
       },
     }),
-    [calendars, colorLabels, i18n.language, scale, sectionsByList, t, taskLists],
+    [books, calendars, colorLabels, i18n.language, scale, sectionsByList, t, taskLists],
   );
 
   const groups = useMemo(

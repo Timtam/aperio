@@ -38,6 +38,7 @@
 //! contact lands with `members = None` and the dialog renders it
 //! as a regular person.
 
+use cal_core::contact_limits::{main_website, ContactLimit, ContactLimits, ContactPart};
 use cal_core::{Contact, ContactList, ContactPhoto, NewContact};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
@@ -105,6 +106,7 @@ pub async fn list_contact_lists(state: &ApiState) -> GraphResult<Vec<ContactList
                 name: folder.display_name.unwrap_or_else(|| "Contacts".into()),
                 color: None,
                 read_only: false,
+                limits: limits(),
             });
         }
         next = response.next_link;
@@ -119,8 +121,26 @@ pub async fn list_contact_lists(state: &ApiState) -> GraphResult<Vec<ContactList
         name: "Suggested People".to_string(),
         color: None,
         read_only: true,
+        limits: Default::default(),
     });
     Ok(out)
+}
+
+/// What Outlook has no place for: an anniversary, more than one website and more than one
+/// postal address of a kind ([`contact_body`]), and any group.
+fn limits() -> ContactLimits {
+    ContactLimits {
+        person: vec![
+            ContactLimit::none(ContactPart::Anniversary),
+            ContactLimit::at_most(ContactPart::Urls, 1),
+            ContactLimit::labelled(ContactPart::Addresses, &["home"], 1),
+            ContactLimit::labelled(ContactPart::Addresses, &["work", "business"], 1),
+            ContactLimit::at_most(ContactPart::Addresses, 1),
+        ],
+        group: vec![ContactLimit::none(ContactPart::Members)],
+        pictures_untold: true,
+        ..ContactLimits::default()
+    }
 }
 
 /// Dispatch on `list_id`: route the read to the folder-scoped
@@ -598,6 +618,7 @@ fn map_contact(entry: ContactEntry, list_id: &str) -> Contact {
         etag: entry.etag,
         pending: None,
         was: None,
+        original_left_in: None,
     }
 }
 
@@ -689,6 +710,7 @@ fn map_person(entry: PersonEntry, list_id: &str) -> Contact {
         etag: None,
         pending: None,
         was: None,
+        original_left_in: None,
     }
 }
 
@@ -875,11 +897,9 @@ fn contact_body(
     //   - "home"  → homeAddress
     //   - "work"  → businessAddress
     //   - "other" / unknown → otherAddress
-    // The first matching entry per slot wins; subsequent entries
-    // with the same label drop because Graph has nowhere to put
-    // them. A user wanting "two work addresses" needs to keep them
-    // separate via the otherAddress slot — same trade-off the
-    // Outlook UI surfaces.
+    // The first matching entry per slot wins; one more with the same
+    // label goes to the otherAddress slot. Of those only the first is
+    // kept, as Graph has nowhere to put the rest (see `limits`).
     let mut home: Option<&cal_core::ContactAddress> = None;
     let mut business: Option<&cal_core::ContactAddress> = None;
     let mut other: Option<&cal_core::ContactAddress> = None;
@@ -890,10 +910,12 @@ fn contact_body(
             .map(str::to_ascii_lowercase)
             .as_deref()
         {
-            Some("home") => home.get_or_insert(addr),
-            Some("work") | Some("business") => business.get_or_insert(addr),
-            _ => other.get_or_insert(addr),
-        };
+            Some("home") if home.is_none() => home = Some(addr),
+            Some("work" | "business") if business.is_none() => business = Some(addr),
+            _ => {
+                other.get_or_insert(addr);
+            }
+        }
     }
     // Written even when empty — an address the user deleted has to reach the
     // server. This became reachable with this change: before it, the read side
@@ -919,19 +941,7 @@ fn contact_body(
     body.insert("department".into(), string_or_null(department));
     body.insert("title".into(), string_or_null(name_prefix));
     body.insert("generation".into(), string_or_null(name_suffix));
-    // Graph gives a contact ONE website. A work-labelled one is the natural
-    // occupant of a field called `businessHomePage`; failing that the first
-    // URL goes, so a contact with a single personal site still has it stored.
-    let website = urls
-        .iter()
-        .filter(|u| !u.value.is_empty())
-        .find(|u| {
-            matches!(
-                u.label.as_deref().map(str::trim),
-                Some("work") | Some("business")
-            )
-        })
-        .or_else(|| urls.iter().find(|u| !u.value.is_empty()));
+    let website = main_website(urls);
     if urls.len() > 1 {
         tracing::warn!(
             "Outlook keeps one website per contact; {} further URL(s) were not written",
@@ -1343,6 +1353,26 @@ mod tests {
         assert!(body["businessHomePage"].is_null());
         // The number that IS set still travels.
         assert_eq!(body["businessPhones"][0], "+49 30 1111");
+    }
+
+    /// As [`limits`] says of them.
+    #[test]
+    fn a_second_address_of_a_kind_takes_the_free_slot() {
+        let at = |label: &str, city: &str| serde_json::json!({ "label": label, "city": city });
+        let new: NewContact = serde_json::from_value(serde_json::json!({
+            "display_name": "Anna", "emails": [], "phone_numbers": [],
+            "addresses": [at("home", "Berlin"), at("home", "Kiel"), at("work", "Jena"),
+                          at("other", "Ulm")],
+        }))
+        .unwrap();
+        let body = new_contact_to_body(&new);
+        assert_eq!(body["homeAddress"]["city"], "Berlin");
+        assert_eq!(body["businessAddress"]["city"], "Jena");
+        assert_eq!(body["otherAddress"]["city"], "Kiel");
+        let anna = new.not_yet_created("book", Utc::now());
+        let lost = cal_core::contact_limits::left_out(&anna, &limits());
+        assert_eq!(lost.len(), 1);
+        assert_eq!(lost[0].values, ["Ulm"]);
     }
 
     #[test]

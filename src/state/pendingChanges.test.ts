@@ -28,6 +28,7 @@ import {
   standsNowSentence,
   type BookedMeeting,
   type CalendarEvent,
+  type ContactField,
   type EventPart,
   type MeetingField,
   type PendingAccount,
@@ -267,6 +268,16 @@ describe('the news of the changes that waited', () => {
     expect(said(news('landed'), ada)?.text).toBe(
       'Die Änderung an „Milch“ ist beim Anbieter angekommen. ' +
         '„Ada“ wurde nun auch beim Anbieter angelegt, aber ohne das Foto.',
+    );
+    // One you moved keeps its original for that.
+    const from = { origin: { list_id: 'list-2', of_series: false } };
+    expect(said({ ...ada, ...from })?.text).toBe(
+      '„Ada“ wurde verschoben, aber ohne das Foto. Deshalb steht das Original noch im ' +
+        'alten Kontaktbuch.',
+    );
+    expect(said({ ...ada, ...from }, { ...emmy, ...from })?.text).toBe(
+      '„Ada“ und „Emmy“ wurden verschoben, aber ohne ihre Fotos. Deshalb stehen die Originale ' +
+        'noch im alten Kontaktbuch.',
     );
     const landed = aChange({ ...ada, changed_at_ms: 7 });
     expect(pendingStateText(landed, google(), words)).toBe(
@@ -1143,6 +1154,20 @@ describe('what a change changes', () => {
     expect(pendingParts(aChange({ kind: 'edit_contact', what }), words)).toEqual(['Name: geändert.']);
   });
 
+  it('says of a moved contact from which address book to which', () => {
+    const from = { list_id: 'privat', of_series: false };
+    const what = aContactEdit({ after: aContact({ notes: 'London' }), fields: ['notes'] });
+    const moved = aChange({ kind: 'create_contact', list_id: 'arbeit', origin: from, what });
+    const books: Record<string, string> = { privat: 'Privat', arbeit: 'Arbeit' };
+    const inIt = { ...words, names: { ...words.names, book: (id: string) => books[id] } };
+    const way = 'Aus dem Kontaktbuch „Privat“ in das Kontaktbuch „Arbeit“.';
+    expect(pendingParts(moved, inIt)[0]).toBe(way);
+    // Where a book has no name here, nothing is said of the way.
+    expect(pendingParts(moved, words)).not.toContain(way);
+    expect(pendingTitle(moved, words)).not.toMatch(/undefined/);
+    expect(pendingDiscardMessage(moved, words)).toContain('bleibt, wo es war');
+  });
+
   it('names the members of a group, and counts many', () => {
     const group = (count: number) =>
       aContact({
@@ -1171,6 +1196,17 @@ describe('what a change changes', () => {
       'Notizen: vorher nichts, beim Anbieter „London“.',
     ]);
     expect(pendingStateText(deletion, google(), words)).toContain('trotzdem gelöscht');
+  });
+
+  it('says of a moved original where nobody can see what was changed', () => {
+    const theirs = aContact({ notes: null });
+    const asks = (their_fields: ContactField[]) => {
+      const what = aContactEdit({ after: null, fields: [], theirs, their_fields });
+      const moved = { state: 'question', of_a_move: true, what } as const;
+      return pendingStateText(aChange({ kind: 'delete_contact', ...moved }), google(), words);
+    };
+    expect(asks([])).toContain('kann Aperio hier nicht sehen');
+    expect(asks(['notes'])).not.toContain('nicht sehen');
   });
 
   it('says of an event what its editor calls it', () => {

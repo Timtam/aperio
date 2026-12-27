@@ -409,6 +409,7 @@ pub fn parse_vcard(
         etag,
         pending: None,
         was: None,
+        original_left_in: None,
     })
 }
 
@@ -602,6 +603,38 @@ pub fn parse_vcard_photo(raw: &str) -> Option<ContactPhoto> {
         }
     }
     None
+}
+
+/// The contacts a group names as its members by their UID, as Apple does, and not by an
+/// address.
+pub fn member_uids(raw: &str) -> Vec<String> {
+    let unfolded = unfold(raw);
+    let members = unfolded.lines().filter_map(|line| {
+        let (head, value) = split_property(line.trim_end_matches('\r'))?;
+        let name = head.split(';').next().unwrap_or("");
+        let name = name.rsplit('.').next().unwrap_or(name).to_ascii_uppercase();
+        let is_member = matches!(name.as_str(), "MEMBER" | "X-ADDRESSBOOKSERVER-MEMBER");
+        let value = unescape(value);
+        let uid = bare_uid(&value);
+        (is_member && uid.len() < value.trim().len()).then(|| uid.to_owned())
+    });
+    let mut uids: Vec<String> = Vec::new();
+    for uid in members {
+        if !uids.contains(&uid) {
+            uids.push(uid);
+        }
+    }
+    uids
+}
+
+/// `uid` without the scheme it may be written with.
+pub fn bare_uid(uid: &str) -> &str {
+    const SCHEME: &str = "urn:uuid:";
+    let uid = uid.trim();
+    match uid.get(..SCHEME.len()) {
+        Some(scheme) if scheme.eq_ignore_ascii_case(SCHEME) => &uid[SCHEME.len()..],
+        _ => uid,
+    }
 }
 
 /// Decode a single PHOTO property line into a `ContactPhoto`,
@@ -811,19 +844,13 @@ pub fn build_vcard(uid: &str, contact: &NewContact) -> String {
         out.push_str(&format!("TITLE:{}\r\n", escape(title)));
     }
     if let Some(bday) = contact.birthday {
-        out.push_str(&format!("BDAY:{}\r\n", bday.format("%Y-%m-%d")));
+        out.push_str(&day_line("BDAY", bday));
     }
     if let Some(anniversary) = contact.anniversary {
         // 4.0 spells it ANNIVERSARY; 3.0 servers and Apple read the X- form,
         // and both are cheap, so both go out.
-        out.push_str(&format!(
-            "ANNIVERSARY:{}\r\n",
-            anniversary.format("%Y-%m-%d")
-        ));
-        out.push_str(&format!(
-            "X-ANNIVERSARY:{}\r\n",
-            anniversary.format("%Y-%m-%d")
-        ));
+        out.push_str(&day_line("ANNIVERSARY", anniversary));
+        out.push_str(&day_line("X-ANNIVERSARY", anniversary));
     }
     if let Some(note) = contact.notes.as_deref().filter(|s| !s.is_empty()) {
         out.push_str(&format!("NOTE:{}\r\n", escape(note)));
@@ -1122,7 +1149,8 @@ fn escape(value: &str) -> String {
 
 /// vCard birthday is either ISO-8601 date (`2026-05-22`) or the
 /// compact form (`20260522`). We accept both and ignore time
-/// suffixes — Aperio's model is date-only.
+/// suffixes — Aperio's model is date-only. Without a year it is `--05-22`
+/// or `--0522`.
 fn parse_bday(raw: &str) -> Option<NaiveDate> {
     // Take only the leading date portion; some vCards include time.
     let head = raw
@@ -1130,9 +1158,25 @@ fn parse_bday(raw: &str) -> Option<NaiveDate> {
         .next()
         .unwrap_or("")
         .trim_end_matches(['Z', 'z']);
+    let with_year = head.strip_prefix("--").map(|day| {
+        let day = day.replace('-', "");
+        format!("{}{day}", cal_core::YEAR_UNSAID)
+    });
+    let head = with_year.as_deref().unwrap_or(head);
     NaiveDate::parse_from_str(head, "%Y-%m-%d")
         .ok()
         .or_else(|| NaiveDate::parse_from_str(head, "%Y%m%d").ok())
+}
+
+/// The property `name` for `day`. vCard 3.0 has no date without a year: Apple says so beside
+/// one, and others show the year.
+fn day_line(name: &str, day: NaiveDate) -> String {
+    let year = cal_core::YEAR_UNSAID;
+    let omits = match cal_core::has_no_year(day) {
+        true => format!(";X-APPLE-OMIT-YEAR={year}"),
+        false => String::new(),
+    };
+    format!("{name}{omits}:{}\r\n", day.format("%Y-%m-%d"))
 }
 
 fn assemble_display_name(given: Option<&str>, family: Option<&str>) -> Option<String> {
@@ -1296,6 +1340,21 @@ mod tests {
         assert_eq!(parsed.display_name, "Unnamed contact");
     }
 
+    /// A day of which nobody said the year stays one.
+    #[test]
+    fn a_birthday_may_have_no_year() {
+        for written in ["BDAY:--0615", "BDAY:--06-15"] {
+            let body = format!("BEGIN:VCARD\r\nVERSION:3.0\r\nFN:T\r\n{written}\r\nEND:VCARD\r\n");
+            let read = parse_vcard(&body, "book", "id".into(), None).unwrap();
+            let day = read.birthday.unwrap();
+            assert!(cal_core::has_no_year(day), "{written}");
+            let line = day_line("BDAY", day);
+            assert_eq!(line, "BDAY;X-APPLE-OMIT-YEAR=1604:1604-06-15\r\n");
+        }
+        assert_eq!(parse_bday("--02-29").unwrap().to_string(), "1604-02-29");
+        assert_eq!(parse_bday("--"), None);
+    }
+
     #[test]
     fn parses_compact_bday() {
         let body = "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:T\r\nBDAY:19850417\r\nEND:VCARD\r\n";
@@ -1437,6 +1496,7 @@ mod tests {
             etag: Some("etag-1".into()),
             pending: None,
             was: None,
+            original_left_in: None,
         };
         let body = rebuild_vcard("uid-2", &original, None);
         let reparsed = parse(&body);
@@ -1554,6 +1614,7 @@ mod tests {
             etag: None,
             pending: None,
             was: None,
+            original_left_in: None,
         };
         let photo = ContactPhoto {
             content_type: "image/png".into(),

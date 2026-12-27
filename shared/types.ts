@@ -76,6 +76,8 @@ export type { MeetingToo } from './generated/MeetingToo';
 export type { Contact } from './generated/Contact';
 export type { ContactAddress } from './generated/ContactAddress';
 export type { ContactField } from './generated/ContactField';
+export type { ContactLoss } from './generated/ContactLoss';
+export type { ContactPart } from './generated/ContactPart';
 export type { EventPart } from './generated/EventPart';
 export type { GroupMember } from './generated/GroupMember';
 export type { WireContactValue } from './generated/WireContactValue';
