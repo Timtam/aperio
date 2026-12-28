@@ -12,8 +12,6 @@
 //!   refuse the save with it ("02:30 gibt es am 28. März in Berlin nicht").
 //! - A wall time the clock shows twice (the autumn fold) takes the earlier
 //!   reading; the answer names the later one too.
-//! - The end of a repeat, a changed `UNTIL`, is 23:59:59 of its date on the
-//!   clock.
 //! - A stored `UNTIL` reads on the clock the series repeats on
 //!   ([`crate::read_series_end`]): through a date, an instant, or a wall
 //!   time (decisions 101b and 105a to 116a).
@@ -23,7 +21,7 @@
 //! - "Just before an occurrence" is spelled one second before it, or two
 //!   where one would spell the end of a UTC day ([`crate::cut_before`], 106a).
 //!
-//! One JSON door ([`wall_clock_json`]) answers all six questions, for the
+//! One JSON door ([`wall_clock_json`]) answers all five questions, for the
 //! desktop's WebAssembly and the phone's UniFFI bridge. Pinned by
 //! `tests/fixtures/wallClock.json`, computed from tzdata's rules by hand and
 //! checked against Node's ICU data; the surfaces replay the same file.
@@ -67,13 +65,6 @@ pub enum WallClockQuestion {
         date: String,
         /// `HH:MM`, 24 hours.
         time: String,
-        tzid: Option<String>,
-    },
-    /// The instant a repeat ending on `date` ends at: 23:59:59 on the clock.
-    #[serde(rename_all = "camelCase")]
-    UntilOn {
-        /// `YYYY-MM-DD`.
-        date: String,
         tzid: Option<String>,
     },
     /// How a series' stored `UNTIL` reads on the clock it repeats on.
@@ -161,10 +152,7 @@ pub struct WallClockAnswer {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts-export", ts(optional))]
     pub wall: Option<WallReading>,
-    /// For `untilOn`: the day's last second; the one before the change where
-    /// a change skips the day's end; `None` only where the clock skips the
-    /// whole day (Samoa, 30 December 2011). For `untilThrough` and
-    /// `cutBefore`: the `UNTIL` as an instant.
+    /// For `untilThrough` and `cutBefore`: the `UNTIL` as an instant.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts-export", ts(optional))]
     pub at: Option<String>,
@@ -236,30 +224,6 @@ pub fn instant_of(date: NaiveDate, time: NaiveTime, tzid: Option<&str>) -> WallC
         second: None,
         wall: Some(wall),
         at: None,
-        end: None,
-    }
-}
-
-/// The instant a repeat ending on `date` ends at: the day's last second on
-/// `tzid`'s clock. That is 23:59:59, the earlier reading in a fold; where a
-/// change skips the day's end (Nuuk's 23:00 to 00:00 on the last Saturday of
-/// March), the second before the change; `None` in the answer only where
-/// the clock skips the whole day (Samoa, 30 December 2011).
-pub fn until_on(date: NaiveDate, tzid: Option<&str>) -> WallClockAnswer {
-    let (zone, clock) = clock_of(tzid);
-    let last = date.and_hms_opt(23, 59, 59).expect("23:59:59 is a time");
-    let at = match zone.reading(last) {
-        Reading::Gap { before, after } => last_second_before_gap(zone, last, before, after)
-            .filter(|at| zone.wall(*at).date() == date),
-        _ => zone.to_utc(last, WallPolicy::EarlierElseHourLater),
-    };
-    WallClockAnswer {
-        clock: clock.map(str::to_string),
-        date: None,
-        time: None,
-        second: None,
-        wall: None,
-        at: at.map(instant_text),
         end: None,
     }
 }
@@ -484,10 +448,6 @@ pub fn wall_clock(question: &WallClockQuestion) -> Option<WallClockAnswer> {
             let time = parse_time(time)?;
             Some(instant_of(date, time, tzid.as_deref()))
         }
-        WallClockQuestion::UntilOn { date, tzid } => {
-            let date = crate::parse_day_key(date).ok()?;
-            Some(until_on(date, tzid.as_deref()))
-        }
         WallClockQuestion::SeriesEnd {
             rrule,
             start,
@@ -585,8 +545,6 @@ mod contract {
             "lord-howe-half-hour-gap",
             "apia-skipped-day",
             "paris-1900-seconds",
-            "until-new-york",
-            "until-nuuk-gap-at-day-end",
             "no-zone-is-utc",
             "alias-calcutta",
             "end-berlin-0030-summer-marker-through-day",

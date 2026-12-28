@@ -214,7 +214,6 @@ mod tests {
             name_key: name_key.map(str::to_string),
             extensions: vec!["ics".to_string(), "ical".to_string()],
             mime_types: vec!["text/calendar".to_string()],
-            yields: vec![plugin_core::manifest::ImportYield::Events],
         }];
         let descriptor = unsafe { adapter_ical_plugin::build_descriptor() };
         manager

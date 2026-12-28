@@ -28,7 +28,6 @@ export function useDayLogSummaries(
 ): {
   symbolsFor: (day: string) => string;
   spokenFor: (day: string) => string | null;
-  refresh: () => Promise<void>;
 } {
   const { markers } = useDayMarkers();
   const [logs, setLogs] = useState<Map<string, DayLog>>(new Map());
@@ -82,5 +81,5 @@ export function useDayLogSummaries(
     [logs, markers, lead],
   );
 
-  return { symbolsFor, spokenFor, refresh };
+  return { symbolsFor, spokenFor };
 }

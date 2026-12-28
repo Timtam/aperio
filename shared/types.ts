@@ -167,7 +167,6 @@ export type { DayStartPlan as DayStartPlanWire } from './generated/DayStartPlan'
 // `shared/taskSettings.ts` speaks these.
 export type { DayWindowEdge } from './generated/DayWindowEdge';
 export type { DayWindowEdited } from './generated/DayWindowEdited';
-export type { DayWindowMinutes } from './generated/DayWindowMinutes';
 export type { DayWindowWrite } from './generated/DayWindowWrite';
 export type { TaskListEffective } from './generated/TaskListEffective';
 export type { TaskListGlobals } from './generated/TaskListGlobals';

@@ -57,10 +57,6 @@ pub enum ResolutionChoice {
     KeepLocal,
     /// "Andere Version nehmen" — apply the remote value locally.
     TakeRemote,
-    /// "Beide als separate Termine speichern" — fork the row;
-    /// implemented as a fresh `*Created` event with the remote
-    /// field swapped in.
-    SaveBoth,
 }
 
 impl ResolutionChoice {
@@ -68,7 +64,6 @@ impl ResolutionChoice {
         match self {
             ResolutionChoice::KeepLocal => "keep_local",
             ResolutionChoice::TakeRemote => "take_remote",
-            ResolutionChoice::SaveBoth => "save_both",
         }
     }
 
@@ -77,7 +72,6 @@ impl ResolutionChoice {
         match s {
             "keep_local" => Some(ResolutionChoice::KeepLocal),
             "take_remote" => Some(ResolutionChoice::TakeRemote),
-            "save_both" => Some(ResolutionChoice::SaveBoth),
             _ => None,
         }
     }
@@ -233,7 +227,7 @@ impl<'a> ConflictsRepo<'a> {
     /// Flip `resolved = 1` and record the choice + timestamp.
     /// The caller has already executed whatever side-effect the
     /// choice implies (no-op for `KeepLocal`, an upsert for
-    /// `TakeRemote`, a clone for `SaveBoth`).
+    /// `TakeRemote`).
     pub fn mark_resolved(&self, id: i64, choice: ResolutionChoice) -> ConflictsResult<()> {
         let conn = self.db.lock().expect("db mutex poisoned");
         let affected = conn.execute(

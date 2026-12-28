@@ -47,7 +47,6 @@ import uniffi.cal_ffi.occurrenceMoveTarget as uniffiOccurrenceMoveTarget
 import uniffi.cal_ffi.taskAssignmentMode as uniffiTaskAssignmentMode
 import uniffi.cal_ffi.clampAssignees as uniffiClampAssignees
 import uniffi.cal_ffi.signatureIn as uniffiSignatureIn
-import uniffi.cal_ffi.stripSignature as uniffiStripSignature
 import uniffi.cal_ffi.applySignature as uniffiApplySignature
 import uniffi.cal_ffi.dayStart as uniffiDayStart
 import uniffi.cal_ffi.taskSettings as uniffiTaskSettings
@@ -66,7 +65,6 @@ import uniffi.cal_ffi.tailExceptions as uniffiTailExceptions
 import uniffi.cal_ffi.collapseEventGroups as uniffiCollapseEventGroups
 import uniffi.cal_ffi.futureCarryFields as uniffiFutureCarryFields
 import uniffi.cal_ffi.findMeetingLinkPairs as uniffiFindMeetingLinkPairs
-import uniffi.cal_ffi.normalizeJoinUrl as uniffiNormalizeJoinUrl
 import uniffi.cal_ffi.seriesClockZone as uniffiSeriesClockZone
 import uniffi.cal_ffi.canonicalZone as uniffiCanonicalZone
 import uniffi.cal_ffi.expansionClock as uniffiExpansionClock
@@ -79,7 +77,6 @@ import uniffi.cal_ffi.occurrenceCarryFields as uniffiOccurrenceCarryFields
 import uniffi.cal_ffi.planCarry as uniffiPlanCarry
 import uniffi.cal_ffi.isImportantPriority as uniffiIsImportantPriority
 import uniffi.cal_ffi.normalPriority as uniffiNormalPriority
-import uniffi.cal_ffi.priorityRank as uniffiPriorityRank
 import uniffi.cal_ffi.parseAttendee as uniffiParseAttendee
 import uniffi.cal_ffi.suggestGroupMate as uniffiSuggestGroupMate
 import uniffi.cal_ffi.withoutDuplicateMeetings as uniffiWithoutDuplicateMeetings
@@ -263,7 +260,6 @@ class CalFfiModule : Module() {
         is StoreException.Core -> CodedException(e.code, e.detail, e)
         is StoreException.Sync -> CodedException(e.code, e.detail, e)
         is StoreException.Auth -> CodedException("auth", e.detail, e)
-        is StoreException.Forbidden -> CodedException("forbidden", e.detail, e)
         is StoreException.NotFound -> CodedException("not_found", "not found", e)
         is StoreException.Conflict -> CodedException("conflict", e.detail, e)
         is StoreException.Network -> CodedException("network", e.detail, e)
@@ -440,18 +436,9 @@ class CalFfiModule : Module() {
     }
 
     // ─── Task priority (synchronous, and that is the point) ───
-    // The ranking every task list sorts by, from `cal_core::task_priority`.
-    // `Function`, not `AsyncFunction`: the callers are `Array.prototype.sort`
-    // comparators, which cannot await.
-    //
-    // Until these existed the rule was reachable from the DESKTOP only — it
-    // lived in `crates/cal-core-wasm`, the desktop's own binding — so this app
-    // ran the TypeScript copy while the desktop ran Rust. Two devices showing
-    // one task list have to put the same task first.
-    Function("priorityRank") { priority: String, scale: String ->
-      uniffiPriorityRank(priority, scale)
-    }
-
+    // Which priority is the top one, and what clearing it leaves, from
+    // `cal_core::task_priority`. `Function`, not `AsyncFunction`: the callers
+    // ask while they render.
     Function("isImportantPriority") { priority: String ->
       uniffiIsImportantPriority(priority)
     }
@@ -493,14 +480,9 @@ class CalFfiModule : Module() {
       uniffiWithoutDuplicateMeetings(eventsJson)
     }
 
-    // Pairing a meeting with its appointment, and the URL fold the identity
-    // rests on. Synchronous — the caller decides during a render pass.
+    // Pairing a meeting with its appointment. Synchronous — the caller decides during a render pass.
     Function("findMeetingLinkPairs") { inputJson: String ->
       uniffiFindMeetingLinkPairs(inputJson)
-    }
-
-    Function("normalizeJoinUrl") { url: String ->
-      uniffiNormalizeJoinUrl(url)
     }
 
     // The clock a series repeats on: the stored name, or "" for UTC.
@@ -617,13 +599,9 @@ class CalFfiModule : Module() {
       uniffiClampAssignees(inputJson)
     }
 
-    // The signature block of a description: read, strip, apply.
+    // The signature block of a description: read, apply.
     Function("signatureIn") { inputJson: String ->
       uniffiSignatureIn(inputJson)
-    }
-
-    Function("stripSignature") { inputJson: String ->
-      uniffiStripSignature(inputJson)
     }
 
     Function("applySignature") { inputJson: String ->
@@ -655,7 +633,7 @@ class CalFfiModule : Module() {
       uniffiRecurrenceSummary(inputJson)
     }
 
-    // Dates and times on a series' clock: wallOf, instantOf, untilOn.
+    // Dates and times on a series' clock: wallOf, instantOf, seriesEnd …
     Function("seriesClockChange") { questionJson: String ->
       uniffiSeriesClockChange(questionJson)
     }

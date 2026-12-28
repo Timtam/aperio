@@ -2797,7 +2797,7 @@ Vorteil.
 
 - [x] **Die zwei Verträge stehen fest** (2026-09-09), siehe DESIGN §4.5.
   (a) Der Kern antwortet mit einem **Schlüssel plus Variablen** oder einem
-  Zustand, nie mit fertigem Text (Vorbild `ConferenceProvider::i18n_key`).
+  Zustand, nie mit fertigem Text (Vorbild `TaskI18nKeys`).
   (b) Der Kern liest **nie** die Uhr und **nie** die Gerätezone — Tagesschlüssel
   und Offset sind immer Parameter.
   ↳ **(b) ist ein Wächter**, `crates/cal-core/tests/core_contracts.rs`: er liest
@@ -2810,7 +2810,7 @@ Vorteil.
   legitim englische Sätze, die über die Container-Fehleranzeige einen Menschen
   erreichen. Geprüft wird nur die Abhängigkeitskante: keine
   Lokalisierungs-Kiste in `cal-core`/`plugin-core`. Der Rest ist Review-Sache,
-  mit `i18n_key` als Vorlage.
+  mit `TaskI18nKeys` als Vorlage.
   ↳ **Gefunden dabei:** genau EINE Verletzung, seit jeher da. `DayLog::empty`
   stempelte `Utc::now()` auf einen Tag, an dem nichts angehakt war — ein
   Zeitstempel, den niemand gesetzt hat, an einer Zeile, die zurück in den
@@ -3262,7 +3262,7 @@ Vorteil.
   ↳ **Warum eine Tabelle und keine Tür pro Aufruf:** die Schlüssel werden pro
   Kachel gefragt, auf dem Telefon über die native Brücke — der Kern
   VERÖFFENTLICHT die Tabelle einmal beim Installieren, die Oberfläche schlägt
-  nach (Muster `ConferenceProvider::i18n_key`, DESIGN §4.5 a). Der Fortschritt
+  nach (DESIGN §4.5 a). Der Fortschritt
   wird für alle Eltern einer Liste in EINER Überfahrt beantwortet; die Hülle
   merkt sich die Antwort pro Aufgaben-Array (WeakMap), weil die Views pro Zeile
   fragen.

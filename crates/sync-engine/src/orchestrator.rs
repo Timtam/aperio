@@ -463,9 +463,9 @@ pub struct SyncOrchestrator {
     tails_written: Mutex<HashSet<String>>,
     /// One-at-a-time guard against overlapping sync rounds.
     /// `try_lock` failure → return early; the user's second
-    /// click while a round is in flight produces an
-    /// "AlreadyRunning" status instead of starting a parallel
-    /// push that would race.
+    /// click while a round is in flight is answered with
+    /// [`SyncError::AlreadyRunning`](sync_core::SyncError::AlreadyRunning)
+    /// instead of starting a parallel push that would race.
     in_flight: Mutex<bool>,
     /// Timestamp of THIS process launch. Used by the push loop
     /// to tell apart "leftover empty session file from a prior
@@ -2144,7 +2144,7 @@ impl<'a> InFlightGuard<'a> {
     fn acquire(flag: &'a Mutex<bool>) -> SyncResult<Self> {
         let mut guard = flag.lock().expect("in-flight mutex poison");
         if *guard {
-            return Err(sync_core::SyncError::internal("sync already in progress"));
+            return Err(sync_core::SyncError::AlreadyRunning);
         }
         *guard = true;
         Ok(Self { flag })
@@ -2157,8 +2157,8 @@ impl Drop for InFlightGuard<'_> {
             *guard = false;
         }
         // Poison from a panic mid-round → the bool stays true
-        // and the next sync attempt fails with "already in
-        // progress". That's the right behaviour given we can't
+        // and the next sync attempt is told that one is
+        // running. That's the right behaviour given we can't
         // reason about whether the previous round corrupted
         // anything; the user restarts the app.
     }

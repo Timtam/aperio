@@ -80,9 +80,6 @@ pub struct CalendarWeeksInput {
 #[serde(rename_all = "camelCase")]
 pub struct DayCalendarWeek {
     pub day: NaiveDate,
-    /// Whether `day` is the first day of its displayed week: where a list
-    /// puts the week's number.
-    pub starts_week: bool,
     pub week: CalendarWeek,
 }
 
@@ -91,11 +88,7 @@ pub fn calendar_weeks(days: &[NaiveDate], week_starts_on: u32) -> Vec<DayCalenda
     days.iter()
         .map(|&day| {
             let week = calendar_week(day, week_starts_on);
-            DayCalendarWeek {
-                day,
-                starts_week: week.first_day == day,
-                week,
-            }
+            DayCalendarWeek { day, week }
         })
         .collect()
 }

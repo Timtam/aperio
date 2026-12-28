@@ -18,7 +18,6 @@
       "short_name_key": "kind.caldav.short"
     }
   },
-  "signed": false,
   "reminders": {
     "after_start": true,
     "before_end": true

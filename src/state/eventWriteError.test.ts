@@ -1038,7 +1038,6 @@ describe('a provider that is busy (decisions 270, 276, 277)', () => {
       'dialogs.task.subtasks.draftMayStandThenRest',
       'dialogs.event.writeError.refusedBesideMayStand.family',
       'dialogs.event.writeError.refusedBesideMayStand.tasks',
-      'dialogs.event.writeError.refusedBesideMayStand.other',
     ];
     for (const lng of ['de', 'en']) {
       const fixed = (key: string, values?: Record<string, unknown>): string =>
@@ -1067,7 +1066,6 @@ describe('a provider that is busy (decisions 270, 276, 277)', () => {
     for (const key of [
       'dialogs.event.writeError.refusedBesideMayStand.family',
       'dialogs.event.writeError.refusedBesideMayStand.tasks',
-      'dialogs.event.writeError.refusedBesideMayStand.other',
       'dialogs.event.writeError.reason.refusedBesideMayStand',
       'dialogs.event.writeError.providerBusy',
       'dialogs.event.writeError.deletionsNotKeptBusy',
@@ -1272,12 +1270,6 @@ describe('a refusal beside a write whose answer was lost (TODO B14, from round 2
       'der Anbieter erlaubt es nicht (no access); ob ein anderer Teil angekommen ist, ist unklar, ' +
         'denn die Verbindung zum Anbieter ist gescheitert (connection reset)',
     );
-  });
-
-  it('reads as the refusal where an earlier part of the save landed', () => {
-    expect(
-      writeErrorOf(afterLanded(failureOfWrites('cascade', [refused, lost], false), 'cascade')),
-    ).toEqual(Facts.partlySaved('cascade', Facts.plain('forbidden', 'no access')));
   });
 
   it("reads a refusal by its object behind Expo's words, not a host's text without a code", () => {

@@ -18,7 +18,6 @@ reads it to discover the plugin before loading any code.
   "min_app_version": "0.1.0",
   "author": "Aperio Contributors",
   "description": "Bundled tasks adapter for Todoist (REST API v2).",
-  "signed": false,
   "tasks": {
     "nested_projects": true,
     "sections": true,
@@ -40,20 +39,19 @@ reads it to discover the plugin before loading any code.
 | `id` | string | ✅ | Stable reverse-DNS identifier, e.g. `com.example.my-plugin`. The primary key — two plugins can't share it. |
 | `name` | string | ✅ | Human-readable display name. |
 | `version` | string | ✅ | Plugin version (semver). |
-| `plugin_type` | string | ✅ | `"adapter"` for every provider surface, or `"notification"`. There is no per-surface type — what a plugin does is its `capabilities`. |
+| `plugin_type` | string | ✅ | `"adapter"`, for every provider surface. There is no per-surface type — what a plugin does is its `capabilities`. |
 | `capabilities` | string[] | ✅ | Which feature surfaces the plugin fills: any combination of `"calendar"`, `"tasks"`, `"contacts"`, `"sync"`, `"videoconference"`. Must match the non-null pointers in the vtable exactly; the host checks at load time. An adapter that declares none is rejected. A family a new version stops declaring loses its cached data and sync state for every account at the next start (the user's names and colours for its containers stay); a plugin that is missing or does not load keeps everything. |
 | `abi_version` | number | ✅ | The ABI the plugin was built against (current: `7`). Must be in the range the host supports — just 7 today, and never above the host's own. See [ABI versions and how to migrate](/plugins/abi-versions/). |
 | `min_app_version` | string | ✅ | Lowest app version that can load this plugin. |
 | `author` | string | ✅ | Author/maintainer. |
 | `description` | string | ✅ | One-line description shown in plugin settings. |
-| `signed` | boolean | ✅ | Whether the plugin is signed (bundled plugins are `false`). |
 | `adapter_kind` | string | — | The value accounts of this adapter carry in the `adapter_kind` column, e.g. `"caldav"`, `"webex"`. Set it if your plugin has accounts; the host builds its kind→plugin map from these. See below. |
 | `single_instance` | boolean | — | At most one account of your `adapter_kind` in a database. The host refuses a second one wherever accounts are created. See below. |
 | `min_call_gap_ms` | number | — | The least time between the beginnings of two calls for one account, in milliseconds, at most 5000. Absent means none. See below. |
 | `adopts_adapter_kinds` | string[] | — | Kinds written by an adapter this plugin has absorbed, so the rows keep resolving here. Resolution only — never offered as its own entry. See below. |
 | `kind_names` | object | — | What to call each kind you claim or adopt, keyed by the kind. Without it your accounts are labelled with your plugin's `name` — which is wrong the moment you serve more than one kind. See below. |
 | `account` | object | — | What the plugin needs in order to have an account: the fields to ask for, which are secrets, and whether it signs in via OAuth. See below. |
-| `file_imports` | object[] | — | The files your plugin reads for an import: a format id, its extensions and media types, and what it yields. You read the file yourself through `aperio_plugin_import_file`. See below. |
+| `file_imports` | object[] | — | The files your plugin reads for an import: a format id, its extensions and media types. You read the file yourself through `aperio_plugin_import_file`. See below. |
 
 ## Capability detail blocks
 
@@ -190,8 +188,7 @@ is all there is.
     "name": "iCalendar file",
     "name_key": "import.ics.name",
     "extensions": ["ics", "ical"],
-    "mime_types": ["text/calendar"],
-    "yields": ["events"]
+    "mime_types": ["text/calendar"]
   }
 ]
 ```
@@ -203,7 +200,6 @@ is all there is.
 - **`extensions`** are lower case and without the dot. The host routes a file
   by its extension; if two plugins claim one, the first in load order reads it.
 - **`mime_types`** are the names a phone's share sheet gives the file.
-- **`yields`** is what the file turns into: `"events"` today.
 
 The call gets `{"format": "<id>", "file_name": "…", "content": "<base64>"}` and
 answers a JSON `cal_core::FileImport`: the events read, and every part it left

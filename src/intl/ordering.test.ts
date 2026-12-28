@@ -15,7 +15,7 @@ import { compareMachineStrings } from '@aperio/shared';
  * while a collator interleaves them alphabetically (`a` < `B`) and puts the
  * lowercase form of the same letter first (`a` < `A`).
  *
- * That is why the two `PluginsPanel` call sites keep their `localeCompare`.
+ * That is why the `PluginsPanel` list keeps its `localeCompare`.
  * Today's plugin ids and adapter kinds happen to be all-lowercase, so the two
  * would agree — but that list is human-facing, a third-party plugin may put a
  * capital in its id, and the day one does, codepoint order would file it above

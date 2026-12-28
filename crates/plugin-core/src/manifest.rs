@@ -18,23 +18,18 @@
 //!   "abi_version": 1,
 //!   "min_app_version": "1.0.0",
 //!   "author": "Max Mustermann",
-//!   "description": "Verbindet sich mit XY-Kalender",
-//!   "signed": false
+//!   "description": "Verbindet sich mit XY-Kalender"
 //! }
 //! ```
 //!
 //! Required fields: `id`, `name`, `version`, `plugin_type`,
-//! `abi_version`, `min_app_version`. Everything else is optional —
-//! plugins without capabilities (e.g. notification channels)
-//! omit the `capabilities` array entirely.
+//! `abi_version`, `min_app_version`, and for an adapter the
+//! `capabilities`. Everything else is optional.
 //!
 //! Plugin signing — per the project decision recorded at P0 plan
-//! time — is intentionally NOT implemented in this phase. The
-//! `signed` field is preserved through parse + serialise for
-//! forward-compat (future Aperio versions might verify
-//! cryptographic signatures), but no host code looks at the value.
-//! Every plugin is treated as unsigned and the install dialog
-//! always surfaces the §20.7 warning.
+//! time — is intentionally NOT implemented in this phase. Every
+//! plugin is treated as unsigned and the install dialog always
+//! surfaces the §20.7 warning.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -284,10 +279,6 @@ pub struct TaskCapabilities {
     /// offered wherever `sections` is true.
     #[serde(default)]
     pub manageable_sections: bool,
-    /// More than one label per task, beyond cal-core's single
-    /// `color_label` slot.
-    #[serde(default)]
-    pub multiple_labels: bool,
     /// Tasks support a recurrence rule.
     #[serde(default = "yes")]
     pub task_recurrence: bool,
@@ -412,7 +403,6 @@ impl Default for TaskCapabilities {
             max_subtask_depth: None,
             sections: false,
             manageable_sections: false,
-            multiple_labels: false,
             task_recurrence: true,
             supports_in_progress: true,
             move_between_projects: true,
@@ -449,15 +439,6 @@ pub struct FileImportFormat {
     /// (`"text/calendar"`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mime_types: Vec<String>,
-    /// What a file of this format yields.
-    pub yields: Vec<ImportYield>,
-}
-
-/// What an imported file yields.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ImportYield {
-    Events,
 }
 
 /// What one adapter kind is called, in the plugin's own words.
@@ -597,16 +578,9 @@ pub struct AdapterKindInfo {
     /// hold a table of kind strings to render an account row, and no adapter
     /// needs an entry in the app's translation files to be nameable.
     pub name: String,
-
-    /// The compact form of [`Self::name`], for surfaces that show many accounts
-    /// at once. Equal to `name` unless the manifest declares a shorter one.
-    pub short_name: String,
-
-    pub plugin_id: String,
     /// Whether accounts of this adapter own calendars and task lists.
     pub owns_containers: bool,
-    /// Whether it can be connected through the generic schema-driven flow.
-    /// False for the adapters still on the host's older per-kind path.
+    /// Whether it can be connected: it says what an account of it needs.
     pub declares_account_schema: bool,
     /// Whether connecting it involves a provider sign-in rather than a
     /// credential the user can type.
@@ -682,11 +656,6 @@ pub struct PluginManifest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
 
-    /// Signed flag — preserved for forward-compat. See module
-    /// docs for the "no signing in this phase" policy.
-    #[serde(default)]
-    pub signed: bool,
-
     /// Which recurrence shapes this adapter can store, surfaced to
     /// the EventDialog so it can grey out unsupported options.
     /// Absent → [`RecurrenceCapabilities::default`] (full RFC-5545),
@@ -712,8 +681,7 @@ pub struct PluginManifest {
     /// What this plugin needs in order to have an account — the fields to ask
     /// for, which of them are secrets, and whether it signs in via OAuth. See
     /// [`AccountSchema`]. Absent means the host has no generic way to connect
-    /// this plugin, which is the correct answer for a notification channel and
-    /// for the adapters still on the host's older per-kind connect path.
+    /// this plugin.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<AccountSchema>,
 
@@ -732,8 +700,7 @@ pub struct PluginManifest {
     /// id as its kind — nothing stops it — but the two are separate promises.
     ///
     /// Absent for plugins whose accounts the host does not route this way
-    /// (sync adapters live in `user_prefs`, notification channels have no
-    /// accounts at all).
+    /// (sync adapters live in `user_prefs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub adapter_kind: Option<String>,
 
@@ -824,8 +791,8 @@ pub struct PluginManifest {
     pub kind_names: BTreeMap<String, KindName>,
 
     /// The files this plugin can read for an import (DESIGN-file-import.md):
-    /// each format with the extensions and media types it is known by and
-    /// what it yields. The plugin reads them itself, through its optional
+    /// each format with the extensions and media types it is known by.
+    /// The plugin reads them itself, through its optional
     /// `aperio_plugin_import_file` export; the host never parses a format.
     ///
     /// Without that export the formats are not offered: a declaration the
@@ -1022,11 +989,6 @@ impl PluginManifest {
                     )));
                 }
             }
-            if format.yields.is_empty() {
-                return Err(PluginError::Manifest(format!(
-                    "file_imports.{id} yields nothing",
-                )));
-            }
         }
         Ok(())
     }
@@ -1126,13 +1088,11 @@ mod tests {
     fn file_imports_parse_and_refuse_what_cannot_be_offered() {
         let manifest = with_imports(
             r#"[{"id": "ics", "name": "iCalendar", "name_key": "import.ics.name",
-                 "extensions": ["ics", "ical"], "mime_types": ["text/calendar"],
-                 "yields": ["events"]}]"#,
+                 "extensions": ["ics", "ical"], "mime_types": ["text/calendar"]}]"#,
         )
         .unwrap();
         assert_eq!(manifest.file_imports.len(), 1);
         assert_eq!(manifest.file_imports[0].extensions, ["ics", "ical"]);
-        assert_eq!(manifest.file_imports[0].yields, [ImportYield::Events]);
         assert!(
             PluginManifest::from_bytes(sample_manifest_json().as_bytes())
                 .unwrap()
@@ -1144,43 +1104,21 @@ mod tests {
             Err(PluginError::Manifest(message)) => message,
             other => panic!("expected a refusal for {formats}, got {other:?}"),
         };
-        let one = |id: &str, name: &str, extensions: &str, yields: &str| {
-            format!(
-                r#"{{"id": "{id}", "name": "{name}", "extensions": {extensions}, "yields": {yields}}}"#
-            )
+        let one = |id: &str, name: &str, extensions: &str| {
+            format!(r#"{{"id": "{id}", "name": "{name}", "extensions": {extensions}}}"#)
         };
-        assert!(refused(&format!(
-            "[{}]",
-            one(" ", "iCal", r#"["ics"]"#, r#"["events"]"#)
-        ))
-        .contains("without an id"));
-        let ics = one("ics", "iCal", r#"["ics"]"#, r#"["events"]"#);
+        assert!(refused(&format!("[{}]", one(" ", "iCal", r#"["ics"]"#))).contains("without an id"));
+        let ics = one("ics", "iCal", r#"["ics"]"#);
         assert!(refused(&format!("[{ics}, {ics}]")).contains("twice"));
-        assert!(refused(&format!(
-            "[{}]",
-            one("ics", " ", r#"["ics"]"#, r#"["events"]"#)
-        ))
-        .contains("empty name"));
-        assert!(
-            refused(&format!("[{}]", one("ics", "iCal", "[]", r#"["events"]"#)))
-                .contains("no extension")
-        );
+        assert!(refused(&format!("[{}]", one("ics", " ", r#"["ics"]"#))).contains("empty name"));
+        assert!(refused(&format!("[{}]", one("ics", "iCal", "[]"))).contains("no extension"));
         for extension in [".ics", "ICS", "i cs", ""] {
             assert!(refused(&format!(
                 "[{}]",
-                one(
-                    "ics",
-                    "iCal",
-                    &format!(r#"["{extension}"]"#),
-                    r#"["events"]"#
-                )
+                one("ics", "iCal", &format!(r#"["{extension}"]"#))
             ))
             .contains("lower case, without the dot"));
         }
-        assert!(
-            refused(&format!("[{}]", one("ics", "iCal", r#"["ics"]"#, "[]")))
-                .contains("yields nothing")
-        );
     }
 
     /// One account per database: read from the manifest, absent from the
@@ -1325,7 +1263,6 @@ mod tests {
         );
         assert_eq!(m.abi_version, ABI_VERSION);
         assert_eq!(m.author.as_deref(), Some("Aperio Contributors"));
-        assert!(!m.signed);
     }
 
     #[test]
@@ -1335,16 +1272,15 @@ mod tests {
                 "id": "x.y",
                 "name": "X",
                 "version": "1.0.0",
-                "plugin_type": "notification",
+                "plugin_type": "adapter",
+                "capabilities": ["calendar"],
                 "abi_version": {ABI_VERSION},
                 "min_app_version": "1.0.0"
             }}"#
         );
         let m = PluginManifest::from_bytes(json.as_bytes()).expect("parses");
-        assert!(m.capabilities.is_empty());
         assert!(m.author.is_none());
         assert!(m.description.is_none());
-        assert!(!m.signed);
     }
 
     #[test]
@@ -1354,7 +1290,8 @@ mod tests {
                 "id": "",
                 "name": "X",
                 "version": "1.0.0",
-                "plugin_type": "notification",
+                "plugin_type": "adapter",
+                "capabilities": ["calendar"],
                 "abi_version": {ABI_VERSION},
                 "min_app_version": "1.0.0"
             }}"#
@@ -1385,13 +1322,6 @@ mod tests {
             PluginError::Manifest(msg) => assert!(msg.contains("capability"), "{msg}"),
             other => panic!("expected Manifest, got {other:?}"),
         }
-        // A notification channel has no capability list by design, so the same
-        // gate must not catch it.
-        let notification = json.replace(
-            r#""plugin_type": "adapter""#,
-            r#""plugin_type": "notification""#,
-        );
-        PluginManifest::from_bytes(notification.as_bytes()).expect("notification needs no caps");
     }
 
     #[test]
@@ -1401,7 +1331,8 @@ mod tests {
                 "id": "x.y",
                 "name": "X",
                 "version": "not-a-version",
-                "plugin_type": "notification",
+                "plugin_type": "adapter",
+                "capabilities": ["calendar"],
                 "abi_version": {ABI_VERSION},
                 "min_app_version": "1.0.0"
             }}"#
@@ -1444,7 +1375,8 @@ mod tests {
                 "id": "x.y",
                 "name": "X",
                 "version": "1.0.0",
-                "plugin_type": "notification",
+                "plugin_type": "adapter",
+                "capabilities": ["calendar"],
                 "abi_version": {ABI_VERSION},
                 "min_app_version": "2.0.0"
             }}"#
@@ -1462,7 +1394,8 @@ mod tests {
                 "id": "x.y",
                 "name": "X",
                 "version": "1.0.0",
-                "plugin_type": "notification",
+                "plugin_type": "adapter",
+                "capabilities": ["calendar"],
                 "abi_version": {bad_abi},
                 "min_app_version": "0.1.0"
             }}"#
@@ -1609,7 +1542,6 @@ mod tests {
         assert!(tk.subtasks);
         assert_eq!(tk.max_subtask_depth, None);
         assert!(!tk.sections);
-        assert!(!tk.multiple_labels);
         assert!(tk.task_recurrence);
         assert!(tk.move_between_projects);
     }
@@ -1642,7 +1574,6 @@ mod tests {
         // Untouched axes keep their defaults.
         assert!(tk.subtasks);
         assert!(tk.task_recurrence);
-        assert!(!tk.multiple_labels);
     }
 
     #[test]

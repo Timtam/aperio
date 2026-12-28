@@ -33,8 +33,6 @@ export interface BacklogWidth {
   width: number;
   /** Set the width (clamped) and persist asynchronously. */
   setWidth: (px: number) => void;
-  /** True until the initial hydration round-trip returns. */
-  hydrating: boolean;
 }
 
 export function useBacklogWidth(): BacklogWidth {
@@ -93,5 +91,5 @@ export function useBacklogWidth(): BacklogWidth {
     setWidthState(clamp(px));
   }, []);
 
-  return { width, setWidth, hydrating };
+  return { width, setWidth };
 }

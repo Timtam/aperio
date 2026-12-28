@@ -49,9 +49,8 @@ fn default_authority() -> String {
 ///
 /// The schema-driven open path merges the token slots the `account.oauth`
 /// block names — a refresh token and an access token — and there is no slot to
-/// name an expiry with, so the value has to come from here. The epoch is what
-/// the host's older per-kind path wrote for the same reason, and for the same
-/// reason it is harmless: the API client refreshes on a 401 rather than on a
+/// name an expiry with, so the value has to come from here. The epoch is
+/// harmless: the API client refreshes on a 401 rather than on a
 /// clock, so an expiry in the past costs one extra round trip on the first call
 /// after a restart and nothing else.
 fn already_expired() -> DateTime<Utc> {

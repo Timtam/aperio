@@ -150,7 +150,7 @@ extern "C" {
  * Plugin-type tag. Mirrors DESIGN.md §20.2.
  *
  * The `plugin_type` field on AperioPlugin carries the lowercase
- * string form ("adapter", "notification") — these enum values
+ * string form ("adapter") — these enum values
  * exist purely as a convenience for C consumers doing
  * strcmp-free dispatch.
  */
@@ -160,8 +160,7 @@ typedef enum AperioPluginType {
      * `capabilities` array — "calendar", "tasks", "contacts",
      * "sync", "videoconference" — and the matching non-NULL
      * pointers in AperioAdapterVtable. */
-    APERIO_PLUGIN_TYPE_ADAPTER      = 1,
-    APERIO_PLUGIN_TYPE_NOTIFICATION = 2
+    APERIO_PLUGIN_TYPE_ADAPTER      = 1
 } AperioPluginType;
 
 /*
@@ -312,8 +311,8 @@ typedef struct AperioPlugin {
     /* SemVer string. */
     const char *version;
 
-    /* Plugin-type tag string ("adapter", "notification"). The
-       enum above mirrors the canonical set.
+    /* Plugin-type tag string ("adapter"). The enum above
+       mirrors the canonical set.
 
        Adding a future tag does not require an ABI bump — but note
        what a host that predates the tag actually does today: it
@@ -328,8 +327,7 @@ typedef struct AperioPlugin {
 
        Note also that the host does NOT dispatch on this string —
        it selects the vtable cast from the account's adapter kind.
-       The tag is what the loader validates and what the Settings
-       UI groups by. */
+       The tag is what the loader validates. */
     const char *plugin_type;
 
     /*
@@ -342,8 +340,7 @@ typedef struct AperioPlugin {
      *
      * MAY be NULL for plugins that don't carry per-account state
      * — the host then dispatches vtable methods with a NULL
-     * instance handle. Notification channels and other process-
-     * global plugins are the typical case.
+     * instance handle.
      */
     OpenInstanceResult (*open_instance)(const char *config_json);
 

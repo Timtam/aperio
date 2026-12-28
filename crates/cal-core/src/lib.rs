@@ -237,7 +237,7 @@ pub use shell_error::{
 };
 pub use signatures::{
     apply_signature, apply_signature_json, signature_in, signature_in_json, strip_signature,
-    strip_signature_json, ApplySignatureInput, SignatureTextInput, SIGNATURE_MARKER,
+    ApplySignatureInput, SignatureTextInput, SIGNATURE_MARKER,
 };
 pub use spawn::{
     advance, follows_completion, moved_on, next_recurrence_instance, stands_already, RuleDays,
@@ -282,9 +282,8 @@ pub use task_occurrences::{
 pub use task_priority::{normal_priority, priority_rank, PriorityScale};
 pub use task_settings::{
     day_start_trigger, task_settings_json, CheckoffMode, DayViewMode, DayWindowEdge,
-    DayWindowEdited, DayWindowMinutes, DayWindowWrite, TaskListEffective, TaskListGlobals,
-    TaskListOverride, TaskListOverrideEntry, TaskSettingsQuestion, TaskSettingsRead,
-    TaskSettingsStored,
+    DayWindowEdited, DayWindowWrite, TaskListEffective, TaskListGlobals, TaskListOverride,
+    TaskListOverrideEntry, TaskSettingsQuestion, TaskSettingsRead, TaskSettingsStored,
 };
 pub use task_status::{
     effort_i18n_key, priority_i18n_key, status_i18n_key, subtask_progress, subtask_progress_json,
@@ -302,7 +301,7 @@ pub use types::{
 };
 #[cfg(feature = "zones")]
 pub use wall_clock::{
-    instant_of, series_end_instant, series_end_on_clock, until_on, until_through, wall_clock,
+    instant_of, series_end_instant, series_end_on_clock, until_through, wall_clock,
     wall_clock_json, wall_of, WallClockAnswer, WallClockQuestion, WallReading,
 };
 pub use write_error::{Busy, BusyReach, ErrorClass, Landed, WriteError};

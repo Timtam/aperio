@@ -79,7 +79,7 @@ function load(): Promise<void> {
   return loading;
 }
 
-// Persist the current cache. Called ONLY from a user action (setShow), never
+// Persist the current cache. Called ONLY from a user action (toggle), never
 // from hydration — so a failed/empty read can never clobber the saved prefs.
 function persist(): void {
   void setUserPref(PREF_KEY, JSON.stringify(cache));
@@ -88,12 +88,8 @@ function persist(): void {
 export interface TaskListShowCompleted {
   /** True when the list wants completed tasks kept in calendar views. */
   shouldShow: (listId: string) => boolean;
-  /** Set the preference for one list and persist asynchronously. */
-  setShow: (listId: string, value: boolean) => void;
-  /** Flip the preference. */
+  /** Flip the preference for one list and persist asynchronously. */
   toggle: (listId: string) => void;
-  /** True until the initial hydration round-trip returns. */
-  hydrating: boolean;
 }
 
 export function useTaskListShowCompleted(): TaskListShowCompleted {
@@ -119,28 +115,19 @@ export function useTaskListShowCompleted(): TaskListShowCompleted {
     [snapshot],
   );
 
-  const setShow = useCallback((listId: string, value: boolean): void => {
-    const has = cache[listId] === true;
-    if (value === has) return; // no-op; don't churn writes
-    if (value) {
-      cache = { ...cache, [listId]: true };
-    } else {
+  const toggle = useCallback((listId: string): void => {
+    if (cache[listId] === true) {
       // Default is "hide" — only explicit `true` overrides persist, mirroring
       // how `useSidebarExpansion` keeps its JSON minimal.
       const next = { ...cache };
       delete next[listId];
       cache = next;
+    } else {
+      cache = { ...cache, [listId]: true };
     }
     persist();
     notify();
   }, []);
 
-  const toggle = useCallback(
-    (listId: string): void => {
-      setShow(listId, cache[listId] !== true);
-    },
-    [setShow],
-  );
-
-  return { shouldShow, setShow, toggle, hydrating: !loaded };
+  return { shouldShow, toggle };
 }

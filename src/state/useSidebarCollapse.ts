@@ -17,16 +17,12 @@ const WRITE_DEBOUNCE_MS = 150;
 export interface SidebarCollapse {
   /** True when the sidebar is hidden. */
   collapsed: boolean;
-  /** Set the collapsed state and persist asynchronously. */
-  setCollapsed: (value: boolean) => void;
-  /** Flip the collapsed state. */
+  /** Flip the collapsed state and persist asynchronously. */
   toggle: () => void;
-  /** True until the initial hydration round-trip returns. */
-  hydrating: boolean;
 }
 
 export function useSidebarCollapse(): SidebarCollapse {
-  const [collapsed, setCollapsedState] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
   const [hydrating, setHydrating] = useState(true);
 
   // Hydrate from the user-prefs store once on mount.
@@ -35,7 +31,7 @@ export function useSidebarCollapse(): SidebarCollapse {
     getUserPref(PREF_KEY)
       .then((raw) => {
         if (cancelled) return;
-        if (raw === 'true') setCollapsedState(true);
+        if (raw === 'true') setCollapsed(true);
       })
       .catch(() => {
         // Backend unreachable during init; default expanded.
@@ -66,13 +62,9 @@ export function useSidebarCollapse(): SidebarCollapse {
     };
   }, [collapsed, hydrating]);
 
-  const setCollapsed = useCallback((value: boolean) => {
-    setCollapsedState(value);
-  }, []);
-
   const toggle = useCallback(() => {
-    setCollapsedState((c) => !c);
+    setCollapsed((c) => !c);
   }, []);
 
-  return { collapsed, setCollapsed, toggle, hydrating };
+  return { collapsed, toggle };
 }

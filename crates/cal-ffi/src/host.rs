@@ -828,7 +828,7 @@ impl CacheObserver for BridgeCacheObserver {
 #[uniffi::export(with_foreign)]
 pub trait ContactSyncObserverBridge: Send + Sync {
     /// A contact-sync pass finished. `payload_json` is a `ContactsSyncedPayload`
-    /// (`{last_synced_at, succeeded_accounts, failed_accounts}`).
+    /// (`{last_synced_at, in_flight}`).
     fn contacts_synced(&self, payload_json: String);
 }
 
@@ -4496,6 +4496,8 @@ impl Host {
                 self.register_synced_accounts();
                 to_json(&report)
             }
+            // The running round reports for itself.
+            Err(e @ SyncError::AlreadyRunning) => Err(sync_err(e)),
             Err(e) => {
                 self.progress.record_failure(e.code());
                 let err = sync_err(e);
@@ -4601,6 +4603,8 @@ impl Host {
                 );
                 Ok(pushed as u32)
             }
+            // The running round reports for itself.
+            Err(e @ SyncError::AlreadyRunning) => Err(sync_err(e)),
             Err(e) => {
                 self.progress.record_failure(e.code());
                 let err = sync_err(e);
@@ -5229,10 +5233,9 @@ impl Host {
     }
 
     /// Apply the user's resolution for conflict `id`. `choice` is `"keep_local"`
-    /// | `"take_remote"` | `"save_both"`. `keep_local` is pure bookkeeping (the
-    /// merge already kept the local value); `take_remote` writes the remote value
-    /// into the row + emits the `*Updated` event; `save_both` is not supported
-    /// yet (matches desktop).
+    /// | `"take_remote"`. `keep_local` is pure bookkeeping (the merge already
+    /// kept the local value); `take_remote` writes the remote value into the row
+    /// + emits the `*Updated` event.
     pub fn resolve_sync_conflict(&self, id: i64, choice: String) -> Result<(), StoreError> {
         let parsed =
             ResolutionChoice::from_str(&choice).ok_or_else(|| StoreError::InvalidField {
@@ -5249,11 +5252,6 @@ impl Host {
             ResolutionChoice::TakeRemote => {
                 self.apply_take_remote(&record)?;
                 repo.mark_resolved(id, parsed).map_err(map_conflicts_err)?;
-            }
-            ResolutionChoice::SaveBoth => {
-                return Err(StoreError::Unsupported {
-                    detail: "saving both versions is not supported yet".to_string(),
-                });
             }
         }
         Ok(())
@@ -8453,6 +8451,37 @@ mod tests {
         let after: serde_json::Value =
             serde_json::from_str(&host.list_sync_log_json(50).unwrap()).unwrap();
         assert!(after.as_array().unwrap().is_empty());
+    }
+
+    /// While a round runs, another one and a push say so and do nothing: no
+    /// failure to report, and no row in the sync log.
+    #[test]
+    fn a_round_beside_a_running_one_is_no_failure() {
+        let remote = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let host = open_named(&dir, "log");
+        sync_into_folder(&host, remote.path());
+        host.sync_now_json("manual".to_string()).unwrap();
+        host.clear_sync_log().unwrap();
+
+        let running = (host.runtime)
+            .block_on(host.orchestrator.hold_rounds())
+            .expect("held");
+        for answer in [
+            host.sync_now_json("manual".to_string()).map(|_| ()),
+            host.push_now("kick".to_string()).map(|_| ()),
+        ] {
+            let Err(StoreError::Sync { code, .. }) = answer else {
+                panic!("expected a sync error, got {answer:?}");
+            };
+            assert_eq!(code, "already_running");
+        }
+        drop(running);
+
+        assert_eq!(host.list_sync_log_json(50).unwrap(), "[]");
+        let status: serde_json::Value =
+            serde_json::from_str(&host.sync_status_json().unwrap()).unwrap();
+        assert!(status["last_error_code"].is_null(), "{status}");
     }
 
     /// The phone's send writes the invitation into a folder of its own under
@@ -12424,28 +12453,6 @@ mod tests {
             "title took the remote value"
         );
         assert_eq!(host.sync_conflict_count().unwrap(), 0, "conflict resolved");
-
-        // save_both is not supported.
-        let another = {
-            let shared = host.db.shared();
-            let repo = ConflictsRepo::new(&shared);
-            repo.record(host_core::conflicts::NewConflict {
-                row_kind: ConflictKind::Task,
-                row_id: task_id,
-                field: "description".to_string(),
-                local_value: None,
-                remote_value: Some(serde_json::to_string("note").unwrap()),
-                remote_device_id: "device-2".to_string(),
-                remote_timestamp: chrono::Utc::now(),
-                remote_moved: None,
-            })
-            .unwrap()
-        };
-        assert!(matches!(
-            host.resolve_sync_conflict(another, "save_both".to_string())
-                .unwrap_err(),
-            StoreError::Unsupported { .. }
-        ));
     }
 
     #[test]

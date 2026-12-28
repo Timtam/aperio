@@ -1455,32 +1455,23 @@
         "globalLabel": "Standardton"
       },
       "plugins": {
-        "hint": "Plugins erweitern Aperio um Kalender-, Sync-, Videokonferenz- und Benachrichtigungs-Adapter. Mitgelieferte Plugins kommen mit der App; Community-Plugins landen unter plugins/user/.",
+        "hint": "Plugins erweitern Aperio um Kalender-, Aufgaben-, Kontakte-, Sync- und Videokonferenz-Adapter. Mitgelieferte Plugins kommen mit der App; Community-Plugins landen unter plugins/user/.",
         "empty": "Keine Plugins geladen.",
         "loadError": "Plugins konnten nicht aufgelistet werden: {{error}}",
         "installedHeading": "Installierte Plugins",
         "selectorLabel": "Installierte Plugins",
-        "optionLabel": "{{name}}, {{type}}, {{summary}}",
+        "optionLabel": "{{name}}, {{summary}}",
         "detailHeading": "{{name}}",
         "version": "Version {{version}}",
         "author": "Autor",
         "abiVersion": "ABI-Version",
         "minAppVersion": "Mindest-Aperio-Version",
-        "signed": {
-          "label": "Signiert",
-          "yes": "Ja",
-          "no": "Nein"
-        },
-        "type": {
-          "calendarAdapter": "Kalender-Adapter",
-          "syncAdapter": "Sync-Adapter",
-          "videoconferenceAdapter": "Videokonferenz-Adapter",
-          "notification": "Benachrichtigungs-Kanäle"
-        },
         "capability": {
           "calendar": "Kalender",
           "tasks": "Aufgaben",
           "contacts": "Kontakte",
+          "sync": "Synchronisation",
+          "videoconference": "Videokonferenz",
           "title": "Capability: {{value}}"
         },
         "hook": {
@@ -1511,7 +1502,6 @@
           "name": "Name",
           "version": "Version",
           "versionUpgrade": "{{from}} → {{to}}",
-          "type": "Typ",
           "unsignedWarning": "⚠ Dieses Plugin ist nicht signiert. Installiere nur Plugins aus vertrauenswürdigen Quellen.",
           "confirm": "Trotzdem installieren",
           "cancel": "Abbrechen",
@@ -1724,6 +1714,7 @@
         "targetKeyPassphraseUse": "Diese Passphrase für {{name}} verwenden",
         "errorKeyMismatch": "Dieses Gerät hält noch einen Verschlüsselungsschlüssel aus einer früheren Einrichtung — der Anmeldeinformationsspeicher des Systems behält ihn auch dann, wenn Aperios Datenordner gelöscht wird — und er öffnet diesen Datensatz nicht. Es wurde nichts geändert.",
         "errorDecryption": "Falsche Sync-Passphrase.",
+        "errorAlreadyRunning": "Es wird gerade schon synchronisiert.",
         "e2eActive": "🔒 Ende-zu-Ende-Verschlüsselung aktiv",
         "e2eInactive": "Ende-zu-Ende-Verschlüsselung deaktiviert",
         "credentialsSyncedNote": "Account-Zugangsdaten (Passwörter und Tokens) werden Ende-zu-Ende-verschlüsselt synchronisiert, damit deine Accounts auf jedem Gerät ohne erneute Eingabe funktionieren.",
@@ -1860,8 +1851,6 @@
       "actionTakeRemote": "Andere Version nehmen",
       "actionKeepAllLocal": "Alle meine Versionen behalten",
       "actionTakeAllRemote": "Alle anderen Versionen nehmen",
-      "actionSaveBoth": "Beide speichern",
-      "actionSaveBothUnsupported": "„Beide speichern\" steht in dieser Version noch nicht zur Verfügung.",
       "groupActionAriaContext_one": "{{kind}} {{name}}, 1 Konflikt",
       "groupActionAriaContext_other": "{{kind}} {{name}}, {{count}} Konflikte",
       "fieldActionAriaContext": "{{name}}, Feld {{field}}",
@@ -2709,8 +2698,7 @@
         "partlySavedWithoutBecause": "Die Änderung ist nur zum Teil gespeichert: Sie brach {{part}} ab. Grund: {{reason}}. Prüfe, was angekommen ist.",
         "refusedBesideMayStand": {
           "family": "Diese Änderung ist nicht angekommen, denn {{reason}}. Ob eine andere Aufgabe darüber oder darunter den neuen Status übernommen hat, ist unklar, denn {{lost}}. Prüfe, was angekommen ist.",
-          "tasks": "Bei einer der Aufgaben ist die Änderung nicht angekommen, denn {{reason}}. Ob die Änderung bei einer anderen angekommen ist, ist unklar, denn {{lost}}. Prüfe, was angekommen ist.",
-          "other": "Ein Teil der Änderung ist nicht angekommen, denn {{reason}}. Ob ein anderer Teil angekommen ist, ist unklar, denn {{lost}}. Prüfe, was angekommen ist."
+          "tasks": "Bei einer der Aufgaben ist die Änderung nicht angekommen, denn {{reason}}. Ob die Änderung bei einer anderen angekommen ist, ist unklar, denn {{lost}}. Prüfe, was angekommen ist."
         },
         "part": {
           "assignees": "beim Speichern der Personen",

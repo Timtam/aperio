@@ -195,7 +195,6 @@
     "expect": [
       {
         "day": "2026-11-01",
-        "startsWeek": false,
         "week": {
           "week": 44,
           "weekYear": 2026,
@@ -207,7 +206,6 @@
       },
       {
         "day": "2026-11-02",
-        "startsWeek": true,
         "week": {
           "week": 45,
           "weekYear": 2026,
@@ -219,7 +217,6 @@
       },
       {
         "day": "2026-11-08",
-        "startsWeek": false,
         "week": {
           "week": 45,
           "weekYear": 2026,
@@ -231,7 +228,6 @@
       },
       {
         "day": "2026-11-09",
-        "startsWeek": true,
         "week": {
           "week": 46,
           "weekYear": 2026,

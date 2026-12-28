@@ -18,7 +18,6 @@ import type {
   FailedPluginInfo,
   PluginArchivePreview,
   PluginInfo,
-  PluginTypeWire,
   RemotePluginAnnouncement,
 } from '../api/types';
 import { Modal } from './Modal';
@@ -47,10 +46,9 @@ interface ToggleErrorEntry {
  * Read-only listing of every plugin the host's `PluginManager`
  * has loaded. v1 surfaces:
  *
- *   - id, name, version, plugin-type
+ *   - id, name, version
  *   - author + description (from `plugin.json`)
  *   - ABI version + minimum app version
- *   - signature status (manifest-claimed; not verified yet)
  *   - capability badges (calendar / tasks / contacts) plus the
  *     optional named-symbol hooks (interactive_auth, discover,
  *     probe_host_key) so the user can see "this plugin manages
@@ -69,16 +67,12 @@ interface ToggleErrorEntry {
  * list's idiom: a single tab stop, arrow keys, selection follows focus, and
  * only the selected plugin's controls in the tab order.
  *
- * They used to be a focusable card each, grouped under a heading per
- * `plugin_type`. Every card was a focus stop carrying the row's summary, and
+ * They used to be a focusable card each, grouped under a heading per type.
+ * Every card was a focus stop carrying the row's summary, and
  * inside it the switch, the description and the uninstall button were three
  * more — so a dozen plugins put roughly forty stops between the top of the
  * panel and the bottom, with no arrow keys and nothing to skip with. Reaching
  * the last plugin's switch meant Tabbing through everything above it.
- *
- * The type grouping survives as the selector's visual sub-headers, which are
- * presentational: each option's accessible name already carries its type, so
- * arrow keys walk the whole list uninterrupted.
  *
  * The remote-announced and failed sections stay as focusable cards. A listbox
  * earns its keep when a list is long and its rows have controls; those two are
@@ -359,24 +353,10 @@ export function PluginsPanel() {
     setUninstallError(null);
   }, [uninstalling]);
 
-  // Group by plugin_type. Order: calendar-adapter, sync-adapter,
-  // videoconference-adapter, notification, then anything else
-  // (forward-compat tags) alphabetised. Within each group plugins
-  // stay in the backend's id-sorted order.
-  const groups = useMemo(() => groupByType(plugins ?? []), [plugins]);
-
-  /** The same grouping, in the shared selector's shape. The group label is the
-   *  plugin TYPE, which the selector folds into every option's accessible name
-   *  — so arrowing says "Google, Kalender-Adapter, Version 1.2.0, …" without a
-   *  heading interrupting the walk. */
+  /** The plugins in the shared selector's shape: one group without a label. */
   const selectorGroups: SettingsSelectorGroup<PluginInfo>[] = useMemo(
-    () =>
-      groups.map((g) => ({
-        id: g.type,
-        label: typeLabel(t, g.type),
-        items: g.plugins,
-      })),
-    [groups, t],
+    () => [{ id: 'installed', label: '', items: plugins ?? [] }],
+    [plugins],
   );
 
   /** Everything needed to judge a plugin without opening it: version, where it
@@ -466,7 +446,7 @@ export function PluginsPanel() {
         <FocusableNote className="form__hint">{t('dialogs.settings.plugins.empty')}</FocusableNote>
       )}
 
-      {selectorGroups.length > 0 && (
+      {plugins.length > 0 && (
         <section aria-labelledby={installedHeadingId}>
           <h3
             id={installedHeadingId}
@@ -474,8 +454,8 @@ export function PluginsPanel() {
           >
             {t('dialogs.settings.plugins.installedHeading')}
           </h3>
-          {/* One listbox for every installed plugin, grouped by type — the
-              accounts list's idiom, and the reason this replaced a stack of
+          {/* One listbox for every installed plugin — the accounts
+              list's idiom, and the reason this replaced a stack of
               focusable cards. Each card was a focus stop carrying the row
               summary, and then its switch, its description and its uninstall
               button were three more; twelve plugins meant roughly forty Tab
@@ -489,12 +469,8 @@ export function PluginsPanel() {
             getItemSummary={pluginSummary}
             getItemBadge={pluginBadge}
             selectorLabel={t('dialogs.settings.plugins.selectorLabel')}
-            optionLabel={({ account: type, name, summary }) =>
-              t('dialogs.settings.plugins.optionLabel', {
-                name,
-                type,
-                summary,
-              })
+            optionLabel={({ name, summary }) =>
+              t('dialogs.settings.plugins.optionLabel', { name, summary })
             }
             detailHeading={({ name }) =>
               t('dialogs.settings.plugins.detailHeading', { name })
@@ -641,8 +617,6 @@ function ConfirmInstallModal({
               })
             : preview.version}
         </dd>
-        <dt>{t('dialogs.settings.plugins.install.type')}</dt>
-        <dd>{typeLabel(t, preview.plugin_type)}</dd>
       </dl>
       {preview.description && (
         <FocusableNote className="plugins-panel__description">{preview.description}</FocusableNote>
@@ -688,7 +662,7 @@ interface FailedPluginsSectionProps {
 }
 
 /** "Konnten nicht geladen werden"-section. Renders at the
- *  top of the panel (above the per-type groups) because a
+ *  top of the panel (above the installed plugins) because a
  *  user who just updated Aperio + has stale community
  *  plugins should see this prominently. Each row carries an
  *  actionable hint derived from the failure reason. */
@@ -944,11 +918,6 @@ function technicalLine(
       : null,
     `${t('dialogs.settings.plugins.abiVersion')}: ${plugin.abi_version}`,
     `${t('dialogs.settings.plugins.minAppVersion')}: ${plugin.min_app_version}`,
-    `${t('dialogs.settings.plugins.signed.label')}: ${
-      plugin.signed
-        ? t('dialogs.settings.plugins.signed.yes')
-        : t('dialogs.settings.plugins.signed.no')
-    }`,
     `${t('dialogs.settings.plugins.source.label')}: ${
       plugin.source === 'bundled'
         ? t('dialogs.settings.plugins.source.bundled')
@@ -1080,65 +1049,4 @@ function PluginBadges({ plugin }: { plugin: PluginInfo }) {
       ))}
     </ul>
   );
-}
-
-// ── Helpers ────────────────────────────────────────────────────────
-
-interface PluginGroup {
-  type: PluginTypeWire;
-  plugins: PluginInfo[];
-}
-
-const TYPE_ORDER: PluginTypeWire[] = [
-  'calendar-adapter',
-  'sync-adapter',
-  'videoconference-adapter',
-  'notification',
-];
-
-function groupByType(plugins: PluginInfo[]): PluginGroup[] {
-  const byType = new Map<PluginTypeWire, PluginInfo[]>();
-  for (const p of plugins) {
-    const list = byType.get(p.plugin_type) ?? [];
-    list.push(p);
-    byType.set(p.plugin_type, list);
-  }
-  const ordered: PluginGroup[] = [];
-  // Known tags first, in canonical order.
-  for (const type of TYPE_ORDER) {
-    const list = byType.get(type);
-    if (list && list.length > 0) {
-      ordered.push({ type, plugins: list });
-      byType.delete(type);
-    }
-  }
-  // Anything else (forward-compat) alphabetised.
-  const remaining = [...byType.entries()].sort(([a], [b]) =>
-    a.localeCompare(b),
-  );
-  for (const [type, list] of remaining) {
-    ordered.push({ type, plugins: list });
-  }
-  return ordered;
-}
-
-function typeLabel(
-  t: (k: string, opts?: Record<string, unknown>) => string,
-  type: PluginTypeWire,
-): string {
-  // Map wire string → i18n key. Unknown future tags fall back
-  // to the literal wire string so the user at least sees what
-  // the plugin's manifest claims.
-  switch (type) {
-    case 'calendar-adapter':
-      return t('dialogs.settings.plugins.type.calendarAdapter');
-    case 'sync-adapter':
-      return t('dialogs.settings.plugins.type.syncAdapter');
-    case 'videoconference-adapter':
-      return t('dialogs.settings.plugins.type.videoconferenceAdapter');
-    case 'notification':
-      return t('dialogs.settings.plugins.type.notification');
-    default:
-      return type;
-  }
 }

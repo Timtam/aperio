@@ -17,7 +17,6 @@
       "short_name_key": "kind.webdav.short"
     }
   },
-  "signed": false,
   "account": {
     "fields": [
       {

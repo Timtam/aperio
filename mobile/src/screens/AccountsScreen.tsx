@@ -385,10 +385,9 @@ export default function AccountsScreen() {
         setMode('list');
         return;
       }
-      // Does this adapter declare its own connect form? If so it is rendered
-      // from the declaration and connected through the generic path; if not it
-      // falls back to the older per-kind table above. Asking the host is what
-      // keeps this screen free of per-adapter knowledge.
+      // The adapter's own connect form: it is rendered from the declaration and
+      // connected through the generic path. Asking the host is what keeps this
+      // screen free of per-adapter knowledge.
       void accountFormSpec(picked, i18n.language)
         .then((spec) => {
           if (spec) {

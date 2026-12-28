@@ -134,7 +134,7 @@ export default function CalendarsScreen({
     setError(null);
     setBusy(true);
     try {
-      const created = await createCalendar({ name });
+      const created = await createCalendar(name);
       setNewName('');
       await load();
       pendingFocusId.current = created.id;

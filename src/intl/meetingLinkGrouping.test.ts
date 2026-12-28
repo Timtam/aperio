@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import {
   findMeetingLinkPairs,
-  normalizeJoinUrl,
   type EventGroup,
   type SuggestionDecline,
 } from '@aperio/shared';
@@ -389,18 +388,5 @@ describe('grouping a meeting with its appointment', () => {
         seriesId,
       ),
     ).toEqual([]);
-  });
-});
-
-describe('normalizeJoinUrl', () => {
-  it('folds case, space and a trailing slash', () => {
-    expect(normalizeJoinUrl('  HTTPS://Example.COM/j/1/  ')).toBe(
-      'https://example.com/j/1',
-    );
-  });
-
-  it('keeps a string it cannot parse exactly as it stands', () => {
-    expect(normalizeJoinUrl('not a url')).toBe('not a url');
-    expect(normalizeJoinUrl('   ')).toBe('');
   });
 });

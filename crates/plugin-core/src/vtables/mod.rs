@@ -38,8 +38,7 @@ use crate::ffi::PluginCallResult;
 ///
 /// `instance` is the handle the descriptor's `open_instance`
 /// returned for this account. May be NULL for instance-less
-/// plugins (e.g. process-global notification channels) whose
-/// descriptor left `open_instance` itself at None.
+/// plugins whose descriptor left `open_instance` itself at None.
 ///
 /// The shim wrappers wrap each call in `tokio::task::spawn_blocking`
 /// so a slow plugin can't stall the async runtime.
@@ -433,7 +432,6 @@ mod tests {
             min_app_version: "0.1.0".to_string(),
             author: None,
             description: None,
-            signed: false,
             recurrence: Default::default(),
             reminders: Default::default(),
             tasks: Default::default(),

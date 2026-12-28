@@ -68,7 +68,7 @@ describe('a birthday calendar is named on this side', () => {
     const row = {
       id: 'aperio-birthdays:list-1234',
       name: 'Familie',
-      birthdays: { contact_list_id: 'list-1234', list_name: 'Familie' },
+      birthdays: { list_name: 'Familie' },
     };
     expect(localizeBirthdayCalendarName(row, t).name).toBe('birthdays.calendarName(Familie)');
   });

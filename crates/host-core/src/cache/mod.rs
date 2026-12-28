@@ -492,18 +492,12 @@ pub struct ContainerRefreshError {
 }
 
 /// Every failing container of one account, and why it fails. Surfaces word
-/// it by `cause` (the "re-enter password" hint only for `Auth`);
-/// `auth_suspected` says whether any row looks like a login problem at all,
-/// even where a withheld grant leads.
+/// it by `cause` (the "re-enter password" hint only for `Auth`). A withheld
+/// grant shows each blocked family once, as its listing.
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct AccountRefreshErrors {
     pub account_id: String,
-    pub auth_suspected: bool,
-    /// The operating system has not granted this account's data (the
-    /// device's calendars or reminders): no password helps, the system
-    /// settings do. Its blocked families each appear once, as their listing.
-    pub no_access: bool,
     /// What the surface leads with: the most severe of its rows' causes.
     pub cause: RefreshCause,
     /// `cause`'s severity ([`RefreshCause::rank`]). A surface that has to
@@ -1134,16 +1128,12 @@ impl CacheStore {
             };
             match out.last_mut() {
                 Some(acc) if acc.account_id == row.account => {
-                    acc.auth_suspected |= row_auth;
-                    acc.no_access |= row_access;
                     acc.cause = acc.cause.max(cause);
                     acc.rank = acc.cause.rank();
                     acc.errors.push(entry);
                 }
                 _ => out.push(AccountRefreshErrors {
                     account_id: row.account,
-                    auth_suspected: row_auth,
-                    no_access: row_access,
                     cause,
                     rank: cause.rank(),
                     errors: vec![entry],

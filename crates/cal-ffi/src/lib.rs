@@ -95,32 +95,15 @@ fn ordering_to_i32(ordering: std::cmp::Ordering) -> i32 {
 
 // ──────────────────────────── Task priority ─────────────────────────────────
 //
-// The ranking every task list sorts by, from `cal_core::task_priority`. It
-// crosses SYNCHRONOUSLY (Expo `Function`, not `AsyncFunction`) because its
-// callers are `Array.prototype.sort` comparators, which cannot await — the
-// same reason the desktop reaches it through WebAssembly.
+// Which priority is the top one, and what clearing it leaves, from
+// `cal_core::task_priority`. They cross SYNCHRONOUSLY (Expo `Function`, not
+// `AsyncFunction`) because their callers ask while they render, the same
+// reason the desktop reaches them through WebAssembly.
 //
-// Until this existed the rule was reachable from the desktop ONLY: it lived in
-// `crates/cal-core-wasm`, the desktop's own binding, so mobile went on running
-// the TypeScript copy. Two devices showing one task list have to put the same
-// task first.
-//
-// The scale and the priority cross as the lowercase strings serde already
-// writes for them everywhere else in this app. An unknown value is an ERROR
+// The priority crosses as the lowercase string serde already writes for it
+// everywhere else in this app. An unknown value is an ERROR
 // rather than a default: answering confidently for a value nobody wrote is how
 // a list quietly sorts wrong.
-
-/// The sort rank of a priority under a scale; 0 sorts first.
-///
-/// `scale` is `"three"` or `"two"`; `priority` is `"low"`, `"medium"` or
-/// `"high"`. See `cal_core::priority_rank`.
-#[uniffi::export]
-pub fn priority_rank(priority: String, scale: String) -> Result<u32, StoreError> {
-    Ok(cal_core::priority_rank(
-        parse_priority(&priority)?,
-        parse_scale(&scale)?,
-    ))
-}
 
 /// Whether a priority is the TOP one — "important" in the two-level system.
 /// See `cal_core::TaskPriority::is_important`.
@@ -150,17 +133,6 @@ fn parse_priority(value: &str) -> Result<cal_core::TaskPriority, StoreError> {
         other => Err(StoreError::InvalidField {
             field: "priority".into(),
             detail: format!("unknown priority {other:?}; expected low, medium or high"),
-        }),
-    }
-}
-
-fn parse_scale(value: &str) -> Result<cal_core::PriorityScale, StoreError> {
-    match value {
-        "two" => Ok(cal_core::PriorityScale::Two),
-        "three" => Ok(cal_core::PriorityScale::Three),
-        other => Err(StoreError::InvalidField {
-            field: "scale".into(),
-            detail: format!("unknown priority scale {other:?}; expected two or three"),
         }),
     }
 }
@@ -230,21 +202,6 @@ pub fn suggest_group_mate(input_json: String) -> Result<String, StoreError> {
         field: "group mate input".into(),
         detail: e.to_string(),
     })
-}
-
-/// Which rows of a window survive the meeting-duplicate filter, as JSON.
-///
-/// `events_json` is a `[{calendar_id, location?, description?, grouped}]`
-/// array; the answer is the positions that stay. The whole window crosses at
-/// once — the rule this replaces asked per row.
-/// The (meeting, appointment) pairs that should become groups, as JSON.
-///
-/// `input_json` is `{events[], groups[], declines[]}`; the answer is
-/// `[{meeting, event, join_url}]` with POSITIONS in `events`.
-/// Fold a join URL to what two spellings of the same link agree on.
-#[uniffi::export]
-pub fn normalize_join_url(url: String) -> String {
-    cal_core::normalize_join_url(&url)
 }
 
 /// The zone a series repeats on: the stored name when it is a zone, "" when the
@@ -476,15 +433,6 @@ pub fn signature_in(input_json: String) -> Result<String, StoreError> {
     })
 }
 
-/// The description without its signature block.
-#[uniffi::export]
-pub fn strip_signature(input_json: String) -> Result<String, StoreError> {
-    cal_core::strip_signature_json(&input_json).map_err(|e| StoreError::InvalidField {
-        field: "signature input".into(),
-        detail: e.to_string(),
-    })
-}
-
 /// The description with a body as its signature block — replacing, never
 /// stacking.
 #[uniffi::export]
@@ -657,6 +605,10 @@ pub fn collapse_event_groups(input_json: String) -> Result<String, StoreError> {
     })
 }
 
+/// The (meeting, appointment) pairs that should become groups, as JSON.
+///
+/// `input_json` is `{events[], groups[], declines[]}`; the answer is
+/// `[{meeting, event, join_url}]` with POSITIONS in `events`.
 #[uniffi::export]
 pub fn find_meeting_link_pairs(input_json: String) -> Result<String, StoreError> {
     cal_core::find_meeting_link_pairs_json(&input_json).map_err(|e| StoreError::InvalidField {
@@ -665,6 +617,11 @@ pub fn find_meeting_link_pairs(input_json: String) -> Result<String, StoreError>
     })
 }
 
+/// Which rows of a window survive the meeting-duplicate filter, as JSON.
+///
+/// `events_json` is a `[{calendar_id, location?, description?, grouped}]`
+/// array; the answer is the positions that stay. The whole window crosses at
+/// once.
 #[uniffi::export]
 pub fn without_duplicate_meetings(events_json: String) -> Result<String, StoreError> {
     cal_core::without_duplicate_meetings_json(&events_json).map_err(|e| StoreError::InvalidField {
@@ -704,9 +661,6 @@ pub enum StoreError {
     /// surfaces the re-connect flow.
     #[error("authentication failed: {detail}")]
     Auth { detail: String },
-    /// The account is authenticated but not allowed to perform the operation.
-    #[error("access denied: {detail}")]
-    Forbidden { detail: String },
     /// An ETag / precondition-failed clash (the row changed underneath us) —
     /// the UI re-reads and retries.
     #[error("conflict: {detail}")]

@@ -87,6 +87,11 @@ pub enum SyncError {
     #[error("device is stale; snapshot from {snapshot_at} must be re-fetched")]
     StaleDevice { snapshot_at: String },
 
+    /// A round is running already, so this one did nothing. No failure: the
+    /// running one says how it went.
+    #[error("a sync round is already running")]
+    AlreadyRunning,
+
     /// Catch-all for invariant violations / unexpected state — every
     /// use site carries a sentence of context for the log.
     #[error("internal error: {0}")]
@@ -128,10 +133,8 @@ impl SyncError {
     /// the same machine-readable kind alongside the human message
     /// without each caller re-deriving the mapping.
     ///
-    /// The strings here MUST stay in lockstep with
-    /// `src-tauri/src/commands/sync.rs::sync_err` and the
-    /// `CommandError.code` union in `src/api/types.ts`. Adding a
-    /// new variant means touching all three.
+    /// The strings here MUST stay in lockstep with the
+    /// `CommandError.code` union in `src/api/types.ts`.
     pub fn code(&self) -> &'static str {
         match self {
             Self::Io(_) => "io",
@@ -143,6 +146,7 @@ impl SyncError {
             Self::NotFound(_) => "not_found",
             Self::SchemaTooOld { .. } => "schema_too_old",
             Self::StaleDevice { .. } => "stale_device",
+            Self::AlreadyRunning => "already_running",
             Self::Internal(_) => "internal",
         }
     }

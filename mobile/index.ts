@@ -52,15 +52,10 @@ const installCollation = () =>
 installCollation();
 i18n.on('languageChanged', installCollation);
 
-// The priority ranking, from `cal_core::task_priority` through the same
+// The priority rules, from `cal_core::task_priority` through the same
 // synchronous bridge. No language in it, so it is installed once and never
 // re-bound — unlike the collation above.
-//
-// Until this existed the rule was reachable from the DESKTOP only (it lived in
-// `crates/cal-core-wasm`), so this app ran the TypeScript copy while the
-// desktop ran Rust.
 installTaskPriorityRules({
-  priorityRank: (priority, scale) => CalFfi.priorityRank(priority, scale),
   isImportantPriority: (priority) => CalFfi.isImportantPriority(priority),
   // The bridge speaks strings — `''` is "nothing before", and the answer is
   // one of the three the core knows. The cast is the boundary, not a guess.
@@ -92,11 +87,9 @@ installMeetingDuplicateFilter({
     CalFfi.withoutDuplicateMeetings(eventsJson),
 });
 
-// Pairing a meeting with the appointment it belongs to, and the URL fold the
-// identity rests on.
+// Pairing a meeting with the appointment it belongs to.
 installMeetingLinkRules({
   findMeetingLinkPairsJson: (inputJson) => CalFfi.findMeetingLinkPairs(inputJson),
-  normalizeJoinUrl: (url) => CalFfi.normalizeJoinUrl(url),
 });
 
 // Folding a group into one row — what a day actually looks like. Also
@@ -152,10 +145,9 @@ installTaskAssignmentRules({
   clampAssigneesJson: (inputJson) => CalFfi.clampAssignees(inputJson),
 });
 
-// The signature block of a description: read, strip, apply.
+// The signature block of a description: read, apply.
 installSignatureRules({
   signatureInJson: (inputJson) => CalFfi.signatureIn(inputJson),
-  stripSignatureJson: (inputJson) => CalFfi.stripSignature(inputJson),
   applySignatureJson: (inputJson) => CalFfi.applySignature(inputJson),
 });
 

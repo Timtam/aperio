@@ -11,6 +11,7 @@ import {
   type SyncStatusPayload,
   type SyncRoundReport,
 } from '../api/client';
+import { useSyncErrorMessage } from '../components/sync/syncErrorMessage';
 import { nudgeDataReload } from './dataReloadBus';
 import { useDialogState } from './dialogStateContext';
 import { notify } from './notify';
@@ -49,6 +50,7 @@ import { notify } from './notify';
  */
 export function useSync() {
   const { t } = useTranslation();
+  const messageForError = useSyncErrorMessage();
   const { mode, openSyncSchemaTooOld, openSyncStaleResume } = useDialogState();
   const [status, setStatus] = useState<SyncStatus | null>(null);
   const [lastReport, setLastReport] = useState<SyncRoundReport | null>(null);
@@ -278,7 +280,7 @@ export function useSync() {
       }
     } catch (err) {
       console.warn('sync_now failed', err);
-      setLastError(err instanceof Error ? err.message : String(err));
+      setLastError(messageForError(err));
     } finally {
       // Always clear `in_flight` — the sync_now command's
       // matching `sync-status` event is the source of truth,
@@ -294,7 +296,7 @@ export function useSync() {
       );
       setTriggering(false);
     }
-  }, []);
+  }, [messageForError]);
 
   return {
     /** Latest snapshot or `null` while the initial fetch is in

@@ -69,8 +69,6 @@ export interface MeetingLinkRules {
   /** `{events[], groups[], declines[]}` in, `[{meeting, event, join_url}]`
    *  out, with positions in `events`. */
   findMeetingLinkPairsJson(inputJson: string): string;
-  /** One join URL in, the folded identity out. */
-  normalizeJoinUrl(url: string): string;
 }
 
 let installedRules: MeetingLinkRules | null = null;
@@ -91,18 +89,6 @@ function rules(): MeetingLinkRules {
     );
   }
   return installedRules;
-}
-
-/**
- * Fold a join URL to what two spellings of the same link agree on.
- *
- * Case in the scheme and host, surrounding space, trailing slashes on the
- * path, a default port, dot segments, and the punycode form of an
- * internationalised host — but NOT the query string, where a meeting's id and
- * password live.
- */
-export function normalizeJoinUrl(url: string): string {
-  return rules().normalizeJoinUrl(url);
 }
 
 /**

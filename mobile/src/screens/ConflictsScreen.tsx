@@ -182,14 +182,9 @@ export default function ConflictsScreen({ navigation }: RootStackScreenProps<'Co
         // only confirm when work remains, so the two don't clobber each other.
         if (remaining.length > 0) announce(t('dialogs.syncConflicts.resolved'));
       } catch (err) {
-        // save_both is intentionally unsupported — surface it assertively.
         const message = writeErrorMessage(err, t);
         setError(message);
-        announce(
-          choice === 'save_both'
-            ? t('dialogs.syncConflicts.actionSaveBothUnsupported')
-            : t('mobile.error', { message }),
-        );
+        announce(t('mobile.error', { message }));
         await load();
       } finally {
         setBusy(false);
@@ -483,19 +478,6 @@ function ConflictFieldRow({
         >
           <Text style={styles.actionText}>
             {t('dialogs.syncConflicts.actionTakeRemote')}
-          </Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ disabled: busy }}
-          accessibilityHint={t('dialogs.syncConflicts.actionSaveBothUnsupported')}
-          accessibilityLabel={`${t('dialogs.syncConflicts.actionSaveBoth')} — ${fieldContext}`}
-          disabled={busy}
-          onPress={() => onResolve(conflict, 'save_both')}
-          style={({ pressed }) => [styles.actionBtn, pressed && styles.pressed]}
-        >
-          <Text style={styles.actionText}>
-            {t('dialogs.syncConflicts.actionSaveBoth')}
           </Text>
         </Pressable>
       </View>

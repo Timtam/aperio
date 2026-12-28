@@ -146,7 +146,7 @@ pub fn account_form_spec(
 ) -> Option<AccountFormSpec> {
     // No "unknown kind" branch: which kinds exist is a fact about which plugins
     // are loaded, so an unrecognised one is simply a plugin that declares no
-    // form — the same answer as an adapter still on the older per-kind path.
+    // form.
     let plugin = manager.plugin_for_adapter_kind(adapter_kind)?;
     spec_for_plugin(&plugin, lang)
 }

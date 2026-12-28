@@ -550,7 +550,7 @@ async fn create_elsewhere(
     // Nothing waits for these: it stands there at once.
     let alone = operations.here_alone((source, previous), &task, &before);
     let (open, whole) = alone.ok_or_else(not_alone)?;
-    let new = crate::moves::moved_task(&open);
+    let new = NewTask::copy_of(&open);
     let created = Box::pin(create_task(host, &list, new, false, by.into())).await?;
     let to = (target, list.as_str(), created.id.as_str());
     operations.went_elsewhere::<Task>((source, previous, &task.id), to);
@@ -622,7 +622,7 @@ async fn completed_there(
 /// created on the target FIRST, so a move that fails halfway leaves two rather
 /// than none; the people the editor picked and the target section ride along,
 /// and a copy that stands without some of its parts still finishes the move
-/// (`left_out`, see [`crate::moves::moved_task`]). The original is the caller's
+/// (`left_out`, see [`NewTask::copy_of`]). The original is the caller's
 /// to delete ([`Original::delete`]).
 ///
 /// What waits for the original goes with it: the copy is made from the task as it
@@ -698,7 +698,7 @@ async fn move_across(
     }
     let (seen, done);
     (task, seen, done) = as_created(host, task, before, (source, &previous));
-    let mut payload = crate::moves::moved_task(&task);
+    let mut payload = NewTask::copy_of(&task);
     let created = if target == LOCAL_ID {
         let created = host.local.create_task_sync(&task.list_id, payload)?;
         // Each local side logs its own change; an external provider syncs itself.
@@ -822,7 +822,7 @@ pub(crate) fn keep_ahead(
         let account = host.account_of(&before.list_id);
         let place = (account.as_str(), before.list_id.as_str());
         let (there, original, done) = as_created(host, there, before, place);
-        let copy = crate::moves::moved_task(&there);
+        let copy = NewTask::copy_of(&there);
         let copy = host
             .operations
             .new_task(&target, list, copy, Some(&request));

@@ -31,8 +31,8 @@
 //! ## In-flight dedupe
 //!
 //! The orchestrator already has its own in-flight guard
-//! (`SyncOrchestrator::sync_now` returns an `"already in progress"`
-//! error when called concurrently). The scheduler doesn't double up
+//! (`SyncOrchestrator::sync_now` returns `SyncError::AlreadyRunning`
+//! when called concurrently). The scheduler doesn't double up
 //! on that — it just lets the orchestrator reject the duplicate.
 //! Concurrent kicks coalesce in the debounce window instead.
 //!
@@ -53,7 +53,7 @@ use std::time::{Duration, Instant};
 
 use host_core::operations::Operations;
 use serde::Serialize;
-use sync_core::SyncResult;
+use sync_core::{SyncError, SyncResult};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 use tokio::sync::Notify;
 use tracing::{debug, info, warn};
@@ -267,10 +267,9 @@ impl SyncScheduler {
     ///
     /// Maintains the `consecutive_failures` counter that drives the
     /// exponential backoff + `sustained_failure` status latch. A
-    /// successful round resets it; a failed one bumps it. The
-    /// orchestrator's "AlreadyRunning" rejection (returned when the
-    /// in-flight guard is held) is NOT counted as a failure — it
-    /// just means another round is already covering us.
+    /// successful round resets it; a failed one bumps it. Where a
+    /// round is running already (`SyncError::AlreadyRunning`), this
+    /// one did nothing, so it neither counts nor is it logged.
     ///
     /// Also appends one row to the §19.9 Sync-Protokoll table —
     /// the Settings → Synchronisation → Protokoll list reads from
@@ -282,6 +281,10 @@ impl SyncScheduler {
         let started = Instant::now();
         let interval_before = self.read_interval_minutes();
         let result = self.orchestrator.sync_now().await;
+        if matches!(result, Err(SyncError::AlreadyRunning)) {
+            debug!("a sync round is running already");
+            return;
+        }
         let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
         match &result {
             Ok(report) => {
@@ -328,18 +331,11 @@ impl SyncScheduler {
             }
             Err(err) => {
                 warn!(?err, "scheduled sync round failed");
-                // `AlreadyRunning` is a courteous self-reject, not a
-                // real failure — the round in flight will set the
-                // success / failure tone for us.
-                if !err.to_string().contains("AlreadyRunning") {
-                    self.bump_failure();
-                    // Latch the error code so the next status
-                    // emit (and `get_sync_status`) carries the
-                    // kind alongside the human message. The
-                    // self-reject branch above intentionally
-                    // skips this — it's not a real failure.
-                    self.set_last_error_code(err.code());
-                }
+                self.bump_failure();
+                // Latch the error code so the next status
+                // emit (and `get_sync_status`) carries the
+                // kind alongside the human message.
+                self.set_last_error_code(err.code());
                 self.emit_status(app, None, Some(err.to_string()));
             }
         }

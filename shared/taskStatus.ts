@@ -86,8 +86,6 @@ import type { PriorityScale } from './generated/PriorityScale';
  * plausibly wants different ones.
  */
 export interface TaskPriorityRules {
-  /** Sort rank; 0 sorts first. */
-  priorityRank(priority: TaskPriority, scale: PriorityScale): number;
   /** The TOP priority — "important" in the two-level system. */
   isImportantPriority(priority: TaskPriority): boolean;
   /** What "important" clears to: what the task had, unless that was the top. */
@@ -163,31 +161,6 @@ export function priorityMarker(
     case 'medium':
       return '!!';
   }
-}
-
-/**
- * Numeric sort rank for a priority (ascending = most urgent first): `high` → 0,
- * `medium` → 1, `low` → 2. Pair with a *stable* sort so the existing order is
- * the tiebreaker within one priority bucket.
- *
- * Two-level collapses low and medium into ONE band (important → 0, normal → 1).
- * It has to: the two are indistinguishable on screen there, so ranking them
- * apart would order a list by an attribute the reader cannot perceive, and the
- * A→Z tiebreak that each band promises would appear to break at random.
- *
- * `scale` defaults to `'three'`, the historical behaviour, because this feeds
- * comparators handed straight to `Array.sort` — a caller that omits it sorts
- * exactly as before rather than failing to compile.
- */
-export function priorityRank(
-  priority: TaskPriority,
-  // Defaulted here rather than in the core, because the default is about THIS
-  // boundary: the callers are comparators handed straight to `Array.sort`, and
-  // one that omits the scale should sort exactly as it always did rather than
-  // fail to compile.
-  scale: PriorityScale = 'three',
-): number {
-  return priorityRules().priorityRank(priority, scale);
 }
 
 // ─────────────────── The state door: keys and progress ──────────────────────

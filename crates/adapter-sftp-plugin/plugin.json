@@ -17,7 +17,6 @@
       "short_name_key": "kind.sftp.short"
     }
   },
-  "signed": false,
   "account": {
     "host_key_pin": {
       "field": "pinned_fingerprint",

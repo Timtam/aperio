@@ -105,7 +105,7 @@ export default function ListsScreen() {
     if (name.length === 0) return;
     setError(null);
     try {
-      const created = await createTaskList({ name, embedded_in_calendar: null });
+      const created = await createTaskList(name);
       setNewName('');
       await refreshTaskLists();
       pendingFocusId.current = created.id;

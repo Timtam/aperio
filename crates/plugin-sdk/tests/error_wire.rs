@@ -187,7 +187,6 @@ fn manifest(id: &str) -> PluginManifest {
             "id": "ics",
             "name": "Calendar file",
             "extensions": ["ics"],
-            "yields": ["events"],
         }],
     }))
     .expect("a valid manifest")

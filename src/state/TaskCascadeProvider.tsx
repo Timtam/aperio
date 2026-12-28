@@ -9,7 +9,6 @@ import {
 
 import {
   countdownDaysToStore,
-  dayWindowToStore,
   dayWindowWrites,
   effectiveListSettings,
   NOTHING_STORED,
@@ -623,12 +622,8 @@ export function TaskCascadeProvider({ children }: { children: ReactNode }) {
     setDayViewModeState(value);
   }, []);
   const setDayWindow = useCallback((startMin: number, endMin: number) => {
-    // Validate the pair on the way in (snap to half-hour, clamp, full-day
-    // fallback when start >= end) so an invalid value can never reach state or
-    // storage — defence in depth alongside the hydrate parse.
-    const win = dayWindowToStore(startMin, endMin);
-    setDayStartMinState(win.startMin);
-    setDayEndMinState(win.endMin);
+    setDayStartMinState(startMin);
+    setDayEndMinState(endMin);
     // Written after the same quiet period as every other key, but as a pair
     // and against the keys as they are stored then (`writeDayWindowPair`): a
     // key is written when its value moves or its stored text spells something
@@ -638,7 +633,7 @@ export function TaskCascadeProvider({ children }: { children: ReactNode }) {
     dayWindowTimer.current = window.setTimeout(() => {
       dayWindowTimer.current = null;
       dayWindowWriting.current = dayWindowWriting.current
-        .then(() => writeDayWindowPair(win.startMin, win.endMin))
+        .then(() => writeDayWindowPair(startMin, endMin))
         .catch(() => undefined);
     }, WRITE_DEBOUNCE_MS);
   }, []);

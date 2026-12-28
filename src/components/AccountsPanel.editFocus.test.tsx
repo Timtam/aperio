@@ -62,7 +62,6 @@ const invokeMock = vi.hoisted(() =>
             implicit: false,
             single_instance: false,
             name: 'CalDAV',
-            short_name: 'CalDAV',
             plugin_id: 'com.aperio.cal-adapter-caldav',
             owns_containers: true,
             declares_account_schema: true,

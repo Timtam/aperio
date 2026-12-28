@@ -64,12 +64,6 @@ export function instantOf(date: string, time: string, tzid: string | null): Wall
   return askWallClock({ op: 'instantOf', date, time, tzid });
 }
 
-/** The instant a repeat ending on `date` ends at: 23:59:59 that day on the
- *  clock of a series storing `tzid`; no `at` where the clock skips the day. */
-export function untilOn(date: string, tzid: string | null): WallClockAnswer | null {
-  return askWallClock({ op: 'untilOn', date, tzid });
-}
-
 /**
  * How a series' stored `UNTIL` reads on the clock it repeats on: through a
  * date, an instant, or a wall time, with the bound as a wall time, the last

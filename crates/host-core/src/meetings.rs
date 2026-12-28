@@ -74,10 +74,12 @@ pub struct EventMeeting {
     /// find its event again after the provider remints the id (migration
     /// 0045). Written with the binding ([`MeetingsRepo::bind_to`]) and again
     /// whenever the event is read; see [`cal_core::event_anchor`].
+    #[serde(skip)]
     pub title: String,
+    #[serde(skip)]
     pub starts_at: String,
+    #[serde(skip)]
     pub calendar_id: String,
-    pub created_at: String,
     /// `None` where nobody wrote it down (before migration 0068).
     #[serde(skip)]
     pub origin: Option<Origin>,
@@ -85,7 +87,7 @@ pub struct EventMeeting {
 
 impl EventMeeting {
     const COLUMNS: &'static str = "event_id, account_id, meeting_id, join_url, title, starts_at,
-                                   calendar_id, created_at, origin";
+                                   calendar_id, origin";
 
     fn of_row(row: &Row<'_>) -> rusqlite::Result<Self> {
         Ok(Self {
@@ -96,9 +98,8 @@ impl EventMeeting {
             title: row.get(4)?,
             starts_at: row.get(5)?,
             calendar_id: row.get(6)?,
-            created_at: row.get(7)?,
             origin: row
-                .get::<_, Option<String>>(8)?
+                .get::<_, Option<String>>(7)?
                 .and_then(|word| Origin::read(&word)),
         })
     }
@@ -139,6 +140,45 @@ pub(crate) fn booked(c: &Connection, account: &str, id: &str) -> DbResult<Option
 pub(crate) fn said(c: &Connection, account: &str, meeting: &BookedMeeting) -> DbResult<()> {
     let of_meeting = "account_id = ? AND meeting_id = ?";
     write_said(c, (of_meeting, [account, &meeting.id]), meeting)?;
+    Ok(())
+}
+
+/// Write down `bound`, over what the event had before: nothing that was noted of that
+/// meeting stays.
+fn write_binding(c: &Connection, bound: &EventMeeting) -> rusqlite::Result<()> {
+    c.execute(
+        "INSERT INTO event_meetings (event_id, account_id, meeting_id, join_url, title,
+                                     starts_at, calendar_id, created_at, origin)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(event_id) DO UPDATE SET
+            account_id  = excluded.account_id,
+            meeting_id  = excluded.meeting_id,
+            join_url    = excluded.join_url,
+            title       = excluded.title,
+            starts_at   = excluded.starts_at,
+            calendar_id = excluded.calendar_id,
+            created_at  = excluded.created_at,
+            origin      = excluded.origin,
+            goes        = NULL,
+            said_title  = NULL,
+            said_start  = NULL,
+            said_end    = NULL,
+            said_rule   = NULL,
+            said_zone   = NULL,
+            said_apart  = NULL,
+            came        = NULL",
+        params![
+            bound.event_id,
+            bound.account_id,
+            bound.meeting_id,
+            bound.join_url,
+            bound.title,
+            bound.starts_at,
+            bound.calendar_id,
+            Utc::now().to_rfc3339(),
+            bound.origin.map(Origin::word),
+        ],
+    )?;
     Ok(())
 }
 
@@ -538,61 +578,14 @@ impl<'a> MeetingsRepo<'a> {
         Self { db }
     }
 
-    /// Record that `meeting_id` was created for `event_id`.
+    /// Write down that `meeting_id` of `account_id` is the meeting of `event`, described as
+    /// that stands: it is found again even where its provider gives it another id before any
+    /// view has shown it. `origin`: how the meeting came to it. From here on its service is
+    /// told what of the title and the time becomes different, and which dates of a series are.
     ///
-    /// An upsert: creating a second meeting for an event replaces the binding.
-    /// The caller is responsible for deleting the previous meeting first if it
-    /// wants to — dropping the row on its own would orphan the old meeting,
-    /// which is exactly the failure this table exists to prevent.
-    pub fn bind(
-        &self,
-        event_id: &str,
-        account_id: &str,
-        meeting_id: &str,
-        join_url: &str,
-    ) -> Result<EventMeeting, MeetingsError> {
-        let created_at = Utc::now().to_rfc3339();
-        let conn = self.db.lock().expect("db mutex poisoned");
-        let event_id = &*id_by_now(&conn, event_id);
-        conn.execute(
-            "INSERT INTO event_meetings (event_id, account_id, meeting_id, join_url, created_at)
-             VALUES (?, ?, ?, ?, ?)
-             ON CONFLICT(event_id) DO UPDATE SET
-                account_id = excluded.account_id,
-                meeting_id = excluded.meeting_id,
-                join_url   = excluded.join_url,
-                created_at = excluded.created_at,
-                origin     = NULL,
-                goes       = NULL,
-                said_title = NULL,
-                said_start = NULL,
-                said_end   = NULL,
-                said_rule  = NULL,
-                said_zone  = NULL,
-                said_apart = NULL,
-                came       = NULL",
-            params![event_id, account_id, meeting_id, join_url, created_at],
-        )?;
-        Ok(EventMeeting {
-            event_id: event_id.to_string(),
-            account_id: account_id.to_string(),
-            meeting_id: meeting_id.to_string(),
-            join_url: join_url.to_string(),
-            // The signature is learned by the read path the next time this
-            // event is rendered — `bind` is called from a create/update flow
-            // that does not necessarily know the appointment's final shape.
-            title: String::new(),
-            starts_at: String::new(),
-            calendar_id: String::new(),
-            created_at,
-            origin: None,
-        })
-    }
-
-    /// [`Self::bind`] for an event in hand, described as it stands: it is found
-    /// again even where its provider gives it another id before any view has
-    /// shown it. `origin`: how the meeting came to it. From here on its service is told
-    /// what of the title and the time becomes different, and which dates of a series are.
+    /// An upsert: a second meeting for an event replaces the binding. The caller deletes the
+    /// previous meeting first if it wants to — dropping the row on its own would orphan the
+    /// old meeting, which is exactly the failure this table exists to prevent.
     pub fn bind_to(
         &self,
         event: &cal_core::Event,
@@ -600,31 +593,49 @@ impl<'a> MeetingsRepo<'a> {
         join_url: &str,
         origin: Origin,
     ) -> Result<EventMeeting, MeetingsError> {
-        let bound = self.bind(&event.id, account_id, meeting_id, join_url)?;
-        let starts_at = event.start.to_rfc3339();
-        self.refresh_signature(
-            &bound.event_id,
-            &event.calendar_id,
-            &event.title,
-            &starts_at,
-        )?;
         let conn = self.db.lock().expect("db mutex poisoned");
-        conn.execute(
-            "UPDATE event_meetings SET origin = ? WHERE event_id = ?",
-            params![origin.word(), bound.event_id],
-        )?;
+        let bound = EventMeeting {
+            event_id: id_by_now(&conn, &event.id).to_string(),
+            account_id: account_id.to_string(),
+            meeting_id: meeting_id.to_string(),
+            join_url: join_url.to_string(),
+            title: event.title.clone(),
+            starts_at: event.start.to_rfc3339(),
+            calendar_id: event.calendar_id.clone(),
+            origin: Some(origin),
+        };
+        write_binding(&conn, &bound)?;
         let of_event = (
             "event_id = ? AND meeting_id = ?",
             [&*bound.event_id, meeting_id],
         );
         write_said(&conn, of_event, &by_its_rule(meeting_id, event))?;
-        Ok(EventMeeting {
-            title: event.title.clone(),
-            starts_at,
-            calendar_id: event.calendar_id.clone(),
-            origin: Some(origin),
-            ..bound
-        })
+        Ok(bound)
+    }
+
+    /// The binding of an event this device knows no more of than its id, as those made
+    /// before migration 0045 are.
+    #[cfg(test)]
+    pub fn bind(
+        &self,
+        event_id: &str,
+        account_id: &str,
+        meeting_id: &str,
+        join_url: &str,
+    ) -> Result<EventMeeting, MeetingsError> {
+        let conn = self.db.lock().expect("db mutex poisoned");
+        let bound = EventMeeting {
+            event_id: id_by_now(&conn, event_id).to_string(),
+            account_id: account_id.to_string(),
+            meeting_id: meeting_id.to_string(),
+            join_url: join_url.to_string(),
+            title: String::new(),
+            starts_at: String::new(),
+            calendar_id: String::new(),
+            origin: None,
+        };
+        write_binding(&conn, &bound)?;
+        Ok(bound)
     }
 
     /// The meeting of the event at `place` (its calendar and its id) goes once the event is

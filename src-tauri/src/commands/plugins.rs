@@ -57,9 +57,6 @@ pub fn pref_key_for_disabled(plugin_id: &str) -> String {
 /// Every [`AdapterKind`] whose accounts belong to a plugin — its own, plus any
 /// it ADOPTS from an adapter it superseded.
 ///
-/// Empty for plugin types that are not account-scoped (a notification channel
-/// has no per-account state).
-///
 /// A set rather than one value because a merged adapter answers for rows
 /// written under the kind of the adapter it replaced. Those rows are its
 /// accounts in every sense that matters here: enabling the plugin must
@@ -152,14 +149,9 @@ pub struct PluginInfo {
     pub name: String,
     /// SemVer string.
     pub version: String,
-    /// Plugin-type wire string (`calendar-adapter`, `sync-adapter`,
-    /// `videoconference-adapter`, `notification`, or whatever
-    /// forward-compat tag the manifest declared).
-    pub plugin_type: String,
-    /// Sub-feature surface for calendar adapters (`["calendar",
-    /// "tasks", "contacts"]`). Empty for plugin types that don't
-    /// carry capabilities. Strings as-wired so a forward-compat
-    /// future tag round-trips intact.
+    /// What the plugin serves (`["calendar", "tasks", "contacts"]`).
+    /// Strings as-wired so a forward-compat future tag round-trips
+    /// intact.
     pub capabilities: Vec<String>,
     /// ABI version the plugin was built against.
     pub abi_version: u32,
@@ -169,10 +161,6 @@ pub struct PluginInfo {
     pub author: Option<String>,
     /// Optional one-line description.
     pub description: Option<String>,
-    /// `signed` manifest flag. Forward-compat only — host
-    /// doesn't verify signatures yet, so `false` for every
-    /// shipped plugin today.
-    pub signed: bool,
     /// `true` iff the plugin exported an
     /// `aperio_plugin_interactive_auth` symbol — OAuth-style
     /// adapters (Google, Microsoft Graph, Dropbox, Google
@@ -226,7 +214,6 @@ pub async fn list_plugins(
                 id: m.id.clone(),
                 name: m.name.clone(),
                 version: m.version.clone(),
-                plugin_type: m.plugin_type.as_str().to_string(),
                 capabilities: m
                     .capabilities
                     .iter()
@@ -236,7 +223,6 @@ pub async fn list_plugins(
                 min_app_version: m.min_app_version.clone(),
                 author: m.author.clone(),
                 description: m.description.clone(),
-                signed: m.signed,
                 has_interactive_auth: plugin.has_interactive_auth(),
                 has_discover: plugin.has_discover(),
                 has_probe_host_key: plugin.has_probe_host_key(),
@@ -402,17 +388,15 @@ pub async fn set_plugin_enabled(
 pub struct PluginArchivePreview {
     /// Parsed manifest fields. Same shape as [`PluginInfo`]
     /// but without the runtime flags (the manifest doesn't
-    /// know about hooks; signed is forward-compat only).
+    /// know about hooks).
     pub id: String,
     pub name: String,
     pub version: String,
-    pub plugin_type: String,
     pub capabilities: Vec<String>,
     pub abi_version: u32,
     pub min_app_version: String,
     pub author: Option<String>,
     pub description: Option<String>,
-    pub signed: bool,
     /// `true` when a plugin with the same id is already
     /// loaded. The frontend uses this to phrase the dialog as
     /// an update + (eventually) refuse downgrades.
@@ -442,7 +426,6 @@ pub async fn inspect_plugin_archive(
         id: manifest.id.clone(),
         name: manifest.name.clone(),
         version: manifest.version.clone(),
-        plugin_type: manifest.plugin_type.as_str().to_string(),
         capabilities: manifest
             .capabilities
             .iter()
@@ -452,7 +435,6 @@ pub async fn inspect_plugin_archive(
         min_app_version: manifest.min_app_version.clone(),
         author: manifest.author.clone(),
         description: manifest.description.clone(),
-        signed: manifest.signed,
         already_installed: existing.is_some(),
         installed_version,
     })
@@ -628,7 +610,6 @@ pub async fn install_plugin_archive(
         id: m.id.clone(),
         name: m.name.clone(),
         version: m.version.clone(),
-        plugin_type: m.plugin_type.as_str().to_string(),
         capabilities: m
             .capabilities
             .iter()
@@ -638,7 +619,6 @@ pub async fn install_plugin_archive(
         min_app_version: m.min_app_version.clone(),
         author: m.author.clone(),
         description: m.description.clone(),
-        signed: m.signed,
         has_interactive_auth: loaded.has_interactive_auth(),
         has_discover: loaded.has_discover(),
         has_probe_host_key: loaded.has_probe_host_key(),

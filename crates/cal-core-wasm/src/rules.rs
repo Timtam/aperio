@@ -174,12 +174,6 @@ pub fn find_meeting_link_pairs(input_json: &str) -> Result<String, WireError> {
         .map_err(|e| WireError::BadJson(e.to_string()))
 }
 
-/// See [`normalizeJoinUrl`](crate::normalize_join_url). Infallible — an unparseable string comes
-/// back trimmed rather than mangled.
-pub fn normalize_join_url(url: &str) -> String {
-    cal_core::normalize_join_url(url)
-}
-
 /// See [`seriesClockZone`](crate::series_clock_zone). Infallible; `""` means UTC, both ways.
 pub fn series_clock_zone(tzid: &str) -> String {
     cal_core::series_clock_zone(Some(tzid))
@@ -309,11 +303,6 @@ pub fn clamp_assignees(input_json: &str) -> Result<String, WireError> {
 /// See [`signatureIn`](crate::signature_in).
 pub fn signature_in(input_json: &str) -> Result<String, WireError> {
     cal_core::signature_in_json(input_json).map_err(|e| WireError::BadJson(e.to_string()))
-}
-
-/// See [`stripSignature`](crate::strip_signature).
-pub fn strip_signature(input_json: &str) -> Result<String, WireError> {
-    cal_core::strip_signature_json(input_json).map_err(|e| WireError::BadJson(e.to_string()))
 }
 
 /// See [`applySignature`](crate::apply_signature).

@@ -17,15 +17,13 @@
       "short_name_key": "kind.ical.short"
     }
   },
-  "signed": false,
   "file_imports": [
     {
       "id": "ics",
       "name": "iCalendar file",
       "name_key": "import.ics.name",
       "extensions": ["ics", "ical", "icalendar", "ifb"],
-      "mime_types": ["text/calendar"],
-      "yields": ["events"]
+      "mime_types": ["text/calendar"]
     }
   ],
   "account": {

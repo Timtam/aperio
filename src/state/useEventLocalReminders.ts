@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import type { Reminder } from '@aperio/shared';
 
@@ -32,8 +32,6 @@ export interface EventLocalRemindersBinding {
   /** Whether the list was read: until then, and where that failed, an empty one is no
    *  answer. */
   known: boolean;
-  /** Re-read after a save, so a reopened dialog shows what was stored. */
-  refresh: () => void;
 }
 
 /** The empty answer, as ONE array.
@@ -63,9 +61,6 @@ export function useEventLocalReminders(
   const [hadRow, setHadRow] = useState(false);
   const [signature, setSignature] = useState(NO_SIGNATURE);
   const [known, setKnown] = useState(false);
-  const [generation, setGeneration] = useState(0);
-
-  const refresh = useCallback(() => setGeneration((n) => n + 1), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -106,7 +101,7 @@ export function useEventLocalReminders(
     return () => {
       cancelled = true;
     };
-  }, [calendarId, eventId, generation]);
+  }, [calendarId, eventId]);
 
   return {
     reminders,
@@ -114,6 +109,5 @@ export function useEventLocalReminders(
     title: signature.title,
     startsAt: signature.startsAt,
     known,
-    refresh,
   };
 }

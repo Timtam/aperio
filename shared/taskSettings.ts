@@ -18,7 +18,6 @@ import type {
   CarryOverDefault,
   DayWindowEdge,
   DayWindowEdited,
-  DayWindowMinutes,
   DayWindowWrite,
   TaskListEffective,
   TaskListOverride,
@@ -254,20 +253,6 @@ export function effectiveListSettings(
  *  default 3 for a number that is not finite. */
 export function countdownDaysToStore(value: number): number {
   return ask<number>({ rule: 'countdown_days_to_store', value: finite(value) });
-}
-
-/** The visible day window as it is stored: snapped to the half hour, clamped
- *  to the day, the whole day when the start is not before the end. */
-export function dayWindowToStore(
-  startMin: number,
-  endMin: number,
-): { startMin: number; endMin: number } {
-  const w = ask<DayWindowMinutes>({
-    rule: 'day_window_to_store',
-    start_min: finite(startMin),
-    end_min: finite(endMin),
-  });
-  return { startMin: w.start_min, endMin: w.end_min };
 }
 
 /** The visible day window after one edge was set, and the edge that moved. */

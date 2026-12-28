@@ -147,11 +147,9 @@ export function useEvents(range: { start: Date; end: Date }) {
     loading: boolean;
   }>(() => seedFromCache(key));
   const current = state.key === key ? state : seedFromCache(key);
-  const [error, setError] = useState<unknown>(null);
 
   useEffect(() => {
     let cancelled = false;
-    setError(null);
 
     // Cache check on every (re)run. If the key changed or the
     // dataVersion ticked, this is where state snaps to the cached
@@ -282,7 +280,7 @@ export function useEvents(range: { start: Date; end: Date }) {
         })
         .catch((err) => {
           if (cancelled) return;
-          setError(err);
+          console.warn('reading the events failed', err);
           setState((prev) =>
             prev.key === key
               ? { ...prev, loading: false }
@@ -319,5 +317,5 @@ export function useEvents(range: { start: Date; end: Date }) {
     [events, showCancelledEvents],
   );
 
-  return { events: visibleEvents, loading: current.loading, error, calendarById };
+  return { events: visibleEvents, loading: current.loading, calendarById };
 }

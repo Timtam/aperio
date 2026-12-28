@@ -12,7 +12,7 @@ export type TaskSettingsQuestion = { "rule": "read", stored: TaskSettingsStored,
 /**
  * The list's own override, if it has one.
  */
-list_override: TaskListOverride | null, } | { "rule": "countdown_days_to_store", value: number | null, } | { "rule": "day_window_to_store", start_min: number | null, end_min: number | null, } | { "rule": "day_window_edit", start_min: number | null, end_min: number | null, edge: DayWindowEdge, value: number | null, } | { "rule": "day_window_writes", 
+list_override: TaskListOverride | null, } | { "rule": "countdown_days_to_store", value: number | null, } | { "rule": "day_window_edit", start_min: number | null, end_min: number | null, edge: DayWindowEdge, value: number | null, } | { "rule": "day_window_writes", 
 /**
  * The start key's stored text; null when it is not stored.
  */

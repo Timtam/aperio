@@ -4,11 +4,12 @@ import {
   isImportantPriority,
   normalPriority,
   filterTasksOnDay,
-  priorityRank,
   type PriorityScale,
   type Task,
   type TaskPriority,
 } from '@aperio/shared';
+
+import { priorityRank } from '../wasm/coreRules';
 
 /**
  * The priority rules, exercised through the door the desktop actually uses.
@@ -50,14 +51,6 @@ describe('the priority ranking comes from the core', () => {
     // would appear to break at random.
     const ranks = Object.fromEntries(ALL.map((p) => [p, priorityRank(p, 'two')]));
     expect(ranks).toEqual({ high: 0, medium: 1, low: 1 });
-  });
-
-  it('defaults to the three-level scale', () => {
-    // The callers are comparators handed straight to `Array.sort`; one that
-    // omits the scale must sort exactly as the app always did.
-    for (const p of ALL) {
-      expect(priorityRank(p)).toBe(priorityRank(p, 'three'));
-    }
   });
 
   it('calls only the top priority important', () => {

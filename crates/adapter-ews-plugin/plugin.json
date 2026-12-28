@@ -22,7 +22,6 @@
       "short_name_key": "kind.ews.short"
     }
   },
-  "signed": false,
   "reminders": {
     "one_before_start": true
   },

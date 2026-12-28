@@ -19,11 +19,7 @@ date: string,
 /**
  * `HH:MM`, 24 hours.
  */
-time: string, tzid: string | null, } | { "op": "untilOn", 
-/**
- * `YYYY-MM-DD`.
- */
-date: string, tzid: string | null, } | { "op": "seriesEnd", 
+time: string, tzid: string | null, } | { "op": "seriesEnd", 
 /**
  * The series' rule, with or without `RRULE:`.
  */

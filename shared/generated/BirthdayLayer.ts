@@ -8,10 +8,7 @@
  */
 export type BirthdayLayer = { 
 /**
- * The contact list whose birthdays the calendar shows.
- */
-contact_list_id: string, 
-/**
- * That list's name, as its source calls it.
+ * The name of the contact list whose birthdays the calendar shows, as
+ * its source calls it.
  */
 list_name: string, };

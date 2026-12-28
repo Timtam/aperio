@@ -839,8 +839,8 @@ button[aria-disabled='true'] {
 }
 
 /* Plugins panel (Settings → Plugins, DESIGN.md §20.10).
- * Groups plugins by plugin_type with one card per loaded
- * plugin; cards hold name + version + enable toggle in the
+ * One selector over the loaded plugins; the chosen one's
+ * detail holds name + version + enable toggle in the
  * header, metadata in a definition list, capability/hook
  * badges, and (for community plugins) an Uninstall button at
  * the bottom. */

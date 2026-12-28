@@ -20,7 +20,6 @@ import {
   isTaskDeferred,
   pendingSuffix,
   priorityMarker,
-  priorityRank,
   prioritySuffix,
   splitDeadlinesByWeek,
   subtaskParentTitle,
@@ -31,6 +30,7 @@ import { useAnnouncer } from '../a11y/announcerContext';
 import type { Task } from '../api/types';
 import { duplicateTaskAndSay } from './duplicateActions';
 import { useDateFormat } from '../intl/dateFormat';
+import { priorityRank } from '../wasm/coreRules';
 import { labelsLookup, resolveTaskColor } from '../intl/eventColor';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useBacklogLists } from '../state/useBacklogLists';

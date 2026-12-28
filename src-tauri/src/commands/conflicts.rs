@@ -9,9 +9,7 @@
 //!   - `resolve_sync_conflict(id, choice)` — applies the user's
 //!     decision. `KeepLocal` is a no-op data-wise; `TakeRemote`
 //!     writes the remote value into the row + emits an updated
-//!     event so other devices converge; `SaveBoth` is not yet
-//!     implemented (returns `unsupported`) — the "fork into two
-//!     rows" path needs UI-side glue that's part of Phase Si.
+//!     event so other devices converge.
 //!
 //! After every resolution the command emits a
 //! `sync-conflicts-changed` Tauri event so the frontend can
@@ -73,7 +71,7 @@ pub async fn get_sync_conflicts_count(db: State<'_, DbHandle>) -> CommandResult<
 }
 
 /// Request body for [`resolve_sync_conflict`]. The frontend dialog
-/// picks one of the three choices on a button click; the
+/// picks one of the two choices on a button click; the
 /// `Deserialize` boundary is what validates that a stray choice
 /// string doesn't slip through.
 #[derive(Debug, Deserialize)]
@@ -81,7 +79,6 @@ pub async fn get_sync_conflicts_count(db: State<'_, DbHandle>) -> CommandResult<
 pub enum ResolutionRequest {
     KeepLocal,
     TakeRemote,
-    SaveBoth,
 }
 
 impl From<ResolutionRequest> for ResolutionChoice {
@@ -89,7 +86,6 @@ impl From<ResolutionRequest> for ResolutionChoice {
         match r {
             ResolutionRequest::KeepLocal => ResolutionChoice::KeepLocal,
             ResolutionRequest::TakeRemote => ResolutionChoice::TakeRemote,
-            ResolutionRequest::SaveBoth => ResolutionChoice::SaveBoth,
         }
     }
 }
@@ -105,11 +101,6 @@ impl From<ResolutionRequest> for ResolutionChoice {
 /// The new updated_at is `now`, which beats the original conflict
 /// timestamp — so a follow-up incoming patch wouldn't immediately
 /// re-flag the same field.
-///
-/// `SaveBoth`: deferred. The "fork into two rows" flow needs the
-/// frontend to gather a new id for the copy + handle all
-/// downstream references; that lands with Phase Si's full
-/// conflict dialog.
 #[tauri::command]
 pub async fn resolve_sync_conflict<R: Runtime>(
     app: AppHandle<R>,
@@ -133,12 +124,6 @@ pub async fn resolve_sync_conflict<R: Runtime>(
         ResolutionChoice::TakeRemote => {
             apply_take_remote(&adapter, &record, &event_log)?;
             repo.mark_resolved(id, choice)?;
-        }
-        ResolutionChoice::SaveBoth => {
-            return Err(CommandError {
-                code: "unsupported",
-                message: "save_both is not yet implemented".into(),
-            });
         }
     }
 

@@ -98,4 +98,4 @@ hold: Hold | null,
 /**
  * When Aperio tries again by itself, as [`PendingAccount::next_at_ms`].
  */
-next_at_ms: number | null, created_at_ms: number, changed_at_ms: number, };
+next_at_ms: number | null, changed_at_ms: number, };

@@ -95,12 +95,10 @@ pub fn device_calendar_kind() -> &'static str {
 pub fn device_adapter_kind_info(lang: &str) -> AdapterKindInfo {
     let m = device_manifest();
     let kind = device_calendar_kind().to_string();
-    let (name, short_name) = plugin_core::resolve_kind_name(m, &m.strings, &kind, lang);
+    let (name, _) = plugin_core::resolve_kind_name(m, &m.strings, &kind, lang);
     AdapterKindInfo {
         kind,
         name,
-        short_name,
-        plugin_id: m.id.clone(),
         // It holds no dataset: the phone's own store is not somewhere Aperio
         // can put its sync payload.
         can_sync: false,
@@ -149,7 +147,7 @@ pub fn builtin_adapter_kinds(lang: &str) -> Vec<AdapterKindInfo> {
     // account branches on: a retired sync kind would sprout a permanently empty
     // branch that can never fill.
     let info = |kind: String, offered: bool, implicit: bool| {
-        let (name, short_name) = plugin_core::resolve_kind_name(m, &m.strings, &kind, lang);
+        let (name, _) = plugin_core::resolve_kind_name(m, &m.strings, &kind, lang);
         AdapterKindInfo {
             kind,
             offered,
@@ -157,8 +155,6 @@ pub fn builtin_adapter_kinds(lang: &str) -> Vec<AdapterKindInfo> {
             // Never created at all: the built-in store simply exists.
             single_instance: false,
             name,
-            short_name,
-            plugin_id: m.id.clone(),
             owns_containers: m.has_data_family(),
             declares_account_schema: m.account.is_some(),
             declares_oauth: false,

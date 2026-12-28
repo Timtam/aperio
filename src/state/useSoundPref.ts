@@ -25,26 +25,21 @@ import type { SoundConfig } from '../api/types';
  */
 export function useSoundPref(key: string | null) {
   const [value, setValue] = useState<SoundConfig | null>(null);
-  const [hydrating, setHydrating] = useState(true);
 
   useEffect(() => {
     let cancelled = false;
     if (!key) {
       setValue(null);
-      setHydrating(false);
       return;
     }
-    setHydrating(true);
     getUserPref(key)
       .then((raw) => {
         if (cancelled) return;
         setValue(raw ? safeParse(raw) : null);
-        setHydrating(false);
       })
       .catch(() => {
         if (cancelled) return;
         setValue(null);
-        setHydrating(false);
       });
     return () => {
       cancelled = true;
@@ -67,7 +62,7 @@ export function useSoundPref(key: string | null) {
     [key],
   );
 
-  return { value, setValue: update, hydrating };
+  return { value, setValue: update };
 }
 
 /** Tolerant parse: a corrupt pref value resolves to "no override"

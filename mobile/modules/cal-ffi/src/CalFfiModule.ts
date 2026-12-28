@@ -28,10 +28,6 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
    *  See `cal_core::compare_titles`. */
   compareTitles(a: string, b: string, languageTag: string): number;
 
-  /** Sort rank of a priority under a scale; 0 sorts first. Synchronous: safe
-   *  inside an `Array.sort` comparator. See `cal_core::priority_rank`. */
-  priorityRank(priority: string, scale: string): number;
-
   /** Whether a priority is the TOP one. See
    *  `cal_core::TaskPriority::is_important`. */
   isImportantPriority(priority: string): boolean;
@@ -65,9 +61,6 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
    *  groups[], declines[]}` in, `[{meeting, event, join_url}]` with positions
    *  out. Synchronous. See `cal_core::meeting_link_grouping`. */
   findMeetingLinkPairs(inputJson: string): string;
-
-  /** Fold a join URL to what two spellings of the same link agree on. */
-  normalizeJoinUrl(url: string): string;
 
   /** The zone a series repeats on: the stored name when it is a zone, `''`
    *  when on UTC. Synchronous. See `cal_core::series_clock`. */
@@ -158,9 +151,6 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
   /** What a description's signature block says, or null. */
   signatureIn(inputJson: string): string;
 
-  /** The description without its signature block. */
-  stripSignature(inputJson: string): string;
-
   /** The description with a body as its signature block. */
   applySignature(inputJson: string): string;
 
@@ -187,7 +177,7 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
   calendarWeeks(inputJson: string): string;
 
   /** A question about a series' clock as JSON (`wallOf`, `instantOf`,
-   *  `untilOn`), its answer as JSON, `null` for text that names no instant,
+   *  `seriesEnd` …), its answer as JSON, `null` for text that names no instant,
    *  date or time (`cal_core::wall_clock`). Synchronous. */
   wallClock(questionJson: string): string;
 
@@ -640,8 +630,7 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
   syncConflictCount(): Promise<number>;
   /** Every unresolved conflict as a JSON `ConflictRecord[]`. */
   listSyncConflictsJson(): Promise<string>;
-  /** Resolve conflict `id`: `choice` is `'keep_local' | 'take_remote' |
-   *  'save_both'` (save_both rejects — not supported yet). */
+  /** Resolve conflict `id`: `choice` is `'keep_local' | 'take_remote'`. */
   resolveSyncConflict(id: number, choice: string): Promise<void>;
 
   // ── Reminders ──

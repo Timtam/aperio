@@ -117,8 +117,6 @@ pub struct PendingChange {
     #[cfg_attr(feature = "ts-export", ts(type = "number | null"))]
     pub next_at_ms: Option<i64>,
     #[cfg_attr(feature = "ts-export", ts(type = "number"))]
-    pub created_at_ms: i64,
-    #[cfg_attr(feature = "ts-export", ts(type = "number"))]
     pub changed_at_ms: i64,
 }
 
@@ -719,7 +717,6 @@ impl Operations {
             behind_another: behind,
             hold: None,
             next_at_ms: None,
-            created_at_ms: op.created_at_ms,
             changed_at_ms: op.changed_at_ms,
         };
         if change.goes_next() {

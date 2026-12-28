@@ -193,10 +193,6 @@ export interface AdapterKindInfo {
    *  person can read: no surface holds a table of kind strings, and no adapter
    *  needs an entry in Aperio's translation files to be nameable. */
   name: string;
-  /** The compact form of {@link name}, for surfaces showing many accounts at
-   *  once. Equal to `name` unless the manifest declares a shorter one. */
-  short_name: string;
-  plugin_id: string;
   owns_containers: boolean;
   /** See the desktop twin. `holds_data` answers the Add-account picker's
    *  question, `can_sync` the sync settings'. An adapter can answer both. */
@@ -224,8 +220,7 @@ export const listAdapterKinds = async (
   JSON.parse(await CalFfi.listAdapterKindsJson(lang ?? null)) as AdapterKindInfo[];
 
 /** The connect form an adapter declares, or `null` when it declares none —
- *  which is the correct answer for the adapters still on the older per-kind
- *  path, and for plugins with no accounts at all. */
+ *  as a plugin without accounts does. */
 /**
  * Probe an adapter that declares a schema, from the form's own values. The
  * host splits them with that schema — the same split the connect call uses, so

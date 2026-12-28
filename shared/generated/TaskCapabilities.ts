@@ -33,11 +33,6 @@ sections: boolean,
  */
 manageable_sections: boolean, 
 /**
- * More than one label per task, beyond cal-core's single
- * `color_label` slot.
- */
-multiple_labels: boolean, 
-/**
  * Tasks support a recurrence rule.
  */
 task_recurrence: boolean, 

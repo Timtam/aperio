@@ -1258,8 +1258,9 @@ pub struct NewTask {
 }
 
 impl NewTask {
-    /// All that `task` says, as a task to create. It asks for the task back once
-    /// it stands ([`Self::keep_what_landed`]).
+    /// All that `task` says, as a task to create: its section and the people it
+    /// names included, so for a move `task` is the row as the new list is to have
+    /// it. It asks for the task back once it stands ([`Self::keep_what_landed`]).
     pub fn copy_of(task: &Task) -> Self {
         Self {
             keep_what_landed: true,

@@ -2391,7 +2391,7 @@
     },
     {
       "name": "a-window-out-of-order-is-the-whole-day",
-      "note": "The window is stored as `dayWindowToStore` stores it.",
+      "note": "The window is stored as `day_window_to_store` stores it.",
       "input": {
         "storedStart": "420",
         "storedEnd": "1080",
