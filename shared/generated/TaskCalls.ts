@@ -29,8 +29,9 @@ export type TaskCalls = {
  */
 list_task_lists: CallShape<Record<symbol, never>, Array<TaskListRow>>, 
 /**
- * Create a task list, on this device where no account is named, below the
- * list `parent_id` where one is.
+ * Create a task list, on this device where no account is named. `parent_id`
+ * counts at an account whose lists nest; one of this device is put below
+ * another with `reparent_task_list`.
  */
 create_task_list: CallShape<{ name: string, account_id?: string | null, parent_id?: string | null, embedded_in_calendar?: string | null, color_label?: string | null, }, TaskListRow>, 
 /**
