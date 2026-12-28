@@ -8,17 +8,19 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import {
-  idsNow,
-  lastingKey,
   assigneeSuffix,
   buildEntries,
   CANCELLED_GROUP_ID,
+  canSetTaskTime,
   DEFERRED_GROUP_ID,
   DONE_GROUP_ID,
   effortSizeModifier,
   effortSuffix,
   type Entry,
   familyMovedSentence,
+  familyTimeLossQuestion,
+  idsNow,
+  lastingKey,
   pendingSuffix,
   priorityMarker,
   type PriorityScale,
@@ -28,7 +30,6 @@ import {
   subtaskProgress,
   subtaskProgressSuffix,
   type TaskGroupBy,
-  familyTimeLossQuestion,
   tasksThere,
   writeErrorMessage,
 } from '@aperio/shared';
@@ -41,7 +42,6 @@ import { useDateFormat } from '../../intl/dateFormat';
 import { labelsLookup, resolveTaskColor } from '../../intl/eventColor';
 import { useCalendarStore } from '../../state/calendarStoreContext';
 import { useTaskCascadeEnabled } from '../../state/taskCascadeContext';
-import { canSetTaskTime } from '../../state/taskMoves';
 import { useCurrentUserByList } from '../../state/currentUser';
 import { useChipContextMenu } from '../../state/useChipContextMenu';
 import { useDialogState } from '../../state/dialogStateContext';

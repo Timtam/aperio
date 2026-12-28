@@ -30,7 +30,6 @@ import {
   priorityMarker,
   prioritySuffix,
   reminderCount,
-  taskLane,
   todayIsoKey,
   writeAfterLanded,
   writeAll,
@@ -112,12 +111,6 @@ export default function DayStartReviewModal({
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const { tasks, loading, taskListById, fetchedVersion } = useTasks();
-  // A busy provider holds back the rest of its account's writes in a bulk
-  // action, never another account's (`writeAll`) — as on the desktop.
-  const laneOf = useMemo(
-    () => taskLane((listId) => taskListById.get(listId)?.account_id),
-    [taskListById],
-  );
   const { invalidateData, dataVersion } = useTaskStore();
 
   const tr = useCallback(
@@ -653,7 +646,7 @@ export default function DayStartReviewModal({
       try {
         const moved = movedToToday(task);
         const planMoved = moved.scheduled_date !== task.scheduled_date;
-        const saved = await updateTask(moved, { before: task, mayWait: true });
+        const saved = await updateTask(moved, { before: task });
         const said = t(
           planMoved
             ? 'dialogs.dayStartReview.deadlines.announceDeadlineAndPlanToday'
@@ -688,7 +681,7 @@ export default function DayStartReviewModal({
             status: 'open',
             completed_at: null,
           },
-          { before: task, mayWait: true },
+          { before: task },
         );
         const said = t('dialogs.dayStartReview.deadlines.announceBackToBacklog', {
           title: task.title,
@@ -746,9 +739,8 @@ export default function DayStartReviewModal({
               status: 'completed',
               completed_at: task.completed_at ?? now,
             },
-            { before: task, mayWait: true },
+            { before: task },
           ),
-        { laneOf, canWait: () => true },
       );
       await sayBatch(
         landed,
@@ -761,7 +753,7 @@ export default function DayStartReviewModal({
     } finally {
       setBusy(false);
     }
-  }, [laneOf, queueFocusAfter, remainingOverdue, sayBatch, t]);
+  }, [queueFocusAfter, remainingOverdue, sayBatch, t]);
 
   // ── Carry-over section actions ──────────────────────────────────────────────
 
@@ -796,7 +788,7 @@ export default function DayStartReviewModal({
           const write = () =>
             updateTask(
               { ...target, scheduled_date: move.date },
-              { before: target, mayWait: true },
+              { before: target },
             );
           // Once the row itself moved, a subtask's failure never reads as
           // "nothing was changed" (decision 277). Mirrors the desktop.
@@ -892,8 +884,7 @@ export default function DayStartReviewModal({
           'batch',
           targets,
           (task) =>
-            updateTask({ ...task, scheduled_date: newDate }, { before: task, mayWait: true }),
-          { laneOf, canWait: () => true },
+            updateTask({ ...task, scheduled_date: newDate }, { before: task }),
         );
         await sayBatch(
           landed,
@@ -905,7 +896,7 @@ export default function DayStartReviewModal({
         setBusy(false);
       }
     },
-    [collectBulkCarryTargets, laneOf, queueFocusAfter, remainingSlipped, sayBatch, t],
+    [collectBulkCarryTargets, queueFocusAfter, remainingSlipped, sayBatch, t],
   );
 
   const allCarryToToday = useCallback(

@@ -47,10 +47,6 @@ export interface EventSaveOptions<E> {
   changed?: readonly E[];
   /** The event as the surface opened it, where it held it for a while. */
   before?: E;
-  /** The surface can show a save that waits: where the provider cannot take it
-   *  now, it is kept on this device and the event comes back with `pending`.
-   *  Without it such a save fails. */
-  mayWait?: boolean;
   /** The series it moves, where that came as Aperio last read it (`WholeSeries.kept`). */
   kept?: KeptSeries<E>;
 }

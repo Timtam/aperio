@@ -38,6 +38,8 @@ vi.mock('../../mobile/src/api/calendar', () => ({
   getEventById: phone.getEventById,
   getWholeSeries: phone.getWholeSeries,
   createEvent: phone.createEvent,
+  updateEvent: vi.fn(),
+  detachOccurrence: vi.fn(),
 }));
 vi.mock('../../mobile/src/state/whenAlertCanShow', () => ({
   whenAlertCanShow: () => phone.inFront(),

@@ -247,7 +247,7 @@ pub async fn create_with_subtasks(
     if let Some(day) = started_on(task.status, task.scheduled_date, &options.today) {
         task.scheduled_date = Some(day);
     }
-    let created = create_task(host, &list_id, task, true, Asked::default()).await?;
+    let created = create_task(host, &list_id, task, Asked::default()).await?;
     let plan = if let Some(parent) = &created.parent_id {
         // What was read before may have changed by now.
         match Family::alone(host, (&list_id, parent), today, SavedBy::You).await {
@@ -291,7 +291,7 @@ impl TaskSaved {
             if matches!(parent.status, TaskStatus::Completed | TaskStatus::Cancelled) {
                 new.status = parent.status;
             }
-            match create_task(host, &parent.list_id, new, true, Asked::default()).await {
+            match create_task(host, &parent.list_id, new, Asked::default()).await {
                 Ok(task) => self.subtasks.push(task),
                 Err(err) => {
                     self.subtasks_stopped = Some(SubtasksStopped {

@@ -320,7 +320,7 @@ impl Goes {
                     ..NewTask::copy_of(&there)
                 };
                 let how = Asked::default();
-                let copy = create_task(host, &there.list_id, copy, true, how).await?;
+                let copy = create_task(host, &there.list_id, copy, how).await?;
                 Ok((copy, None))
             }
         }

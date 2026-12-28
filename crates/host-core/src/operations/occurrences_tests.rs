@@ -5,6 +5,7 @@ use chrono::TimeZone;
 
 use super::*;
 use crate::cache::series_rows;
+use crate::event_save::skip_occurrence;
 use crate::operations::days;
 
 /// "Standup" of the 10th, and of the 17th, as an editor opens it.
@@ -47,7 +48,7 @@ impl Fixture {
 
     pub(super) async fn skips(&self, slot: &str) -> Option<Event> {
         let host = self.host();
-        let skipped = skip_occurrence(&host, "Standup", at(slot), CAL, false, true, None);
+        let skipped = skip_occurrence(&host, "Standup", at(slot), CAL, false, None);
         skipped.await.unwrap()
     }
 
@@ -797,7 +798,7 @@ impl Fixture {
 
     async fn skips_day(&self, day: DateTime<Utc>) -> Option<Event> {
         let host = self.host();
-        let skipped = skip_occurrence(&host, "Days", day, CAL, false, true, None);
+        let skipped = skip_occurrence(&host, "Days", day, CAL, false, None);
         skipped.await.unwrap()
     }
 }

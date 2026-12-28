@@ -311,7 +311,6 @@ impl Begun {
 }
 
 struct Fixture {
-    tmp: TempDir,
     db: DbHandle,
     cache: Arc<CacheStore>,
     board: Arc<Board>,
@@ -319,6 +318,8 @@ struct Fixture {
     operations: Arc<Operations>,
     /// Each task as the editor opened on it last showed it.
     opened: Mutex<HashMap<String, Task>>,
+    /// Last, so that the database is closed when its folder goes.
+    tmp: TempDir,
 }
 
 impl Fixture {

@@ -3517,8 +3517,8 @@ den Zonen, auf denen es stand (E6, T9). Geschrieben werden die Zonen des
 Kerns: Eine Zeile mit Uhrzeiten geht in einen Kalender ohne Zonen ohne sie
 (K7), eine ganztägige behält die Zonen, die sie trägt (46a, 47a). Lehnt der Kalender ab, wirft
 es `IntoCalendarRefusedError`, bevor etwas geschrieben ist; ein Vorkommen
-verliert auch seine Ausnahme nicht. Das gilt in `moveEventToCalendar`,
-`moveOrCopyEvent` (Desktop und Handy) und `duplicateEvent`. Der Dialog
+verliert auch seine Ausnahme nicht. Das gilt in `moveOrCopyEvent`
+(`shared/eventAnew.ts`, für beide Geräte) und `duplicateEvent`. Der Dialog
 „Verschieben/Kopieren“ (beide Geräte) und das Ablegen auf der Seitenleiste
 bereiten die Zeile vorher vor (`prepareWrite`, seit PR 10a vom
 Teilen-Bogen auf `prepareAnew` in `shared/writtenAnew.ts`, DESIGN.md 7.5): aus
@@ -3541,7 +3541,7 @@ Hilfe zur Fehlerbehebung, das Tutorial „Termine“, T4 und der Kommentar von
     nichts; seit PR 10a schon vor der Frage.
   - **Die Angaben zum Zielkalender reisen mit dem Warten.** Jede Oberfläche
     reicht der Schreibweise schon die Zeile des Zielkalenders
-    (`StepWriteOptions.target`); deren Typ nimmt jetzt auch die vier
+    (`MoveCopySteps.target`); deren Typ nimmt jetzt auch die vier
     Angaben zu Zonen. Fehlt eine, gilt die Vorgabe des Kerns.
   - **Kein zweites Netz im Host.** `guard_update` urteilt nicht; die
     Oberflächen tun es vorher. Die F3-Zeile im Adapter bleibt für eine Zone,

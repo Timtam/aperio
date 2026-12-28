@@ -13,7 +13,7 @@ impl Office {
     /// Delete the event as you do in the app, where it may wait.
     async fn delete(&self, id: &str, calendar: &str, with_meeting: bool) -> cal_core::Result<()> {
         let meetings = self.meetings();
-        let deleted = meetings.delete_event(id, Some(calendar), false, with_meeting, true);
+        let deleted = meetings.delete_event(id, Some(calendar), false, with_meeting);
         deleted.await.map(drop)
     }
 

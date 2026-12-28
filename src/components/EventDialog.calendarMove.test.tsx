@@ -151,7 +151,6 @@ interface UpdateSent {
   event: CalendarEvent;
   previousCalendarId: string | null;
   changedOccurrences?: CalendarEvent[];
-  mayWait?: boolean;
   kept?: unknown;
 }
 function updatesSent(): UpdateSent[] {
@@ -251,7 +250,6 @@ describe('EventDialog → a whole series saved into another calendar (224, 259)'
       await waitFor(() => expect(updatesSent()).toHaveLength(1));
       expect(wholeReads()[0][1]).toMatchObject({ live: true, movesTo: 'cal-home' });
       const [update] = updatesSent();
-      expect(update.mayWait).toBe(true);
       expect(update.kept).toEqual(kept ? KEPT : undefined);
       cleanup();
       invokeMock.mockClear();

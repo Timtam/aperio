@@ -8,10 +8,11 @@ import {
 } from 'react';
 import {
   familyTimeLossQuestion,
+  rankTaskSuggestions,
   readErrorMessage,
+  type TaskSaved,
   todayIsoKey,
   writeErrorMessage,
-  type TaskSaved,
 } from '@aperio/shared';
 import { useTranslation } from 'react-i18next';
 import {
@@ -71,10 +72,7 @@ import { ColorLabelSelect } from '../components/ColorLabelSelect';
 import { DateTimeFieldButton } from '../components/DateTimeFieldButton';
 import { QuickTimeButton } from '../components/QuickTimeButton';
 import { TitleSuggestions } from '../components/TitleSuggestions';
-import {
-  rankTaskSuggestions,
-  useTitleSuggestions,
-} from '../state/useTitleSuggestions';
+import { useTitleSuggestions } from '../state/useTitleSuggestions';
 import { DescriptionLinks } from '../components/DescriptionLinks';
 import { SignatureButton } from '../components/SignatureButton';
 import { FormScrollView } from '../components/FormScrollView';

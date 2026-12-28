@@ -262,7 +262,7 @@ async fn a_task_that_was_carried_over_counts_from_its_own_day() {
             scheduled_date: on(7),
             ..new_task(Some(fortnightly.clone()))
         };
-        let made = create_task(&f.host(), &home, new, false, Asked::default()).await;
+        let made = create_task(&f.host(), &home, new, Asked::default()).await;
         let made = made.unwrap();
         let mut task = put_on(&f.host(), made, on(10)).await;
         let kept = f.local.get_task_by_id(&task.id).unwrap().unwrap();
@@ -322,7 +322,7 @@ async fn a_task_without_a_day_was_moved_from_none() {
         scheduled_date: on(7),
         ..new_task(Some(weekly()))
     };
-    let made = create_task(&f.host(), &home, new, false, Asked::default()).await;
+    let made = create_task(&f.host(), &home, new, Asked::default()).await;
     let task = put_on(&f.host(), made.unwrap(), on(8)).await;
     assert_ne!(task.moved_from, Default::default());
     let edit = crate::task_edit::TaskEdit {
@@ -345,26 +345,28 @@ async fn a_task_without_a_day_was_moved_from_none() {
 }
 
 /// A new task of a local list is told to the other devices. One of an external list its
-/// provider brings them; the list is read again, also after a create that failed, which
-/// may have landed.
+/// provider brings them; the list is read again, whether the create went out, was refused, or
+/// waits because it may have landed.
 #[tokio::test]
 async fn a_new_task_is_told_or_read_again() {
     let f = Fixture::new();
     let provider = Provider::fine();
     f.task_account(ACC, "caldav", provider.clone(), &["L1"]);
     let home = f.local_list("Home");
-    let made = create_task(&f.host(), &home, new_task(None), false, Asked::default())
+    let made = create_task(&f.host(), &home, new_task(None), Asked::default())
         .await
         .unwrap();
     assert_eq!(f.told().await, [format!("task.created {}", made.id)]);
     assert_eq!(f.heard(), ["changed"]);
 
     let read = || f.cache.refresh_generation(ACC, SyncScope::Tasks, "L1");
-    for fails in [None, Some(Error::Network("reset".into()))] {
-        let (before, failed) = (read(), fails.is_some());
+    let lost = Some(Error::Network("reset".into()));
+    for (fails, waits) in [(None, false), (read_only().err(), false), (lost, true)] {
+        let (before, refused) = (read(), fails.is_some() && !waits);
         *provider.create_fails.lock().unwrap() = fails;
-        let made = create_task(&f.host(), "L1", new_task(None), false, Asked::default()).await;
-        assert_eq!(made.is_err(), failed);
+        let made = create_task(&f.host(), "L1", new_task(None), Asked::default()).await;
+        assert_eq!(made.is_err(), refused);
+        assert_eq!(made.is_ok_and(|made| made.pending.is_some()), waits);
         assert!(read() > before);
         assert_eq!(f.heard(), ["written L1", "changed"]);
     }
@@ -378,7 +380,7 @@ async fn a_spoken_task_of_an_own_list_is_created_once() {
     let f = Fixture::new();
     let (home, garden) = (f.local_list("Home"), f.local_list("Garden"));
     for list in [&home, &home, &garden] {
-        create_task(&f.host(), list, new_task(None), true, spoken())
+        create_task(&f.host(), list, new_task(None), spoken())
             .await
             .unwrap();
     }
@@ -393,7 +395,7 @@ async fn a_new_task_that_aperio_brings_back_names_its_series() {
     let provider = Provider::fine();
     f.task_account(ACC, "caldav", provider.clone(), &["L1"]);
     let named = |new: NewTask| async {
-        create_task(&f.host(), "L1", new, false, Asked::default())
+        create_task(&f.host(), "L1", new, Asked::default())
             .await
             .unwrap();
         provider.created.lock().unwrap().pop().unwrap().series_id
@@ -679,12 +681,11 @@ fn busy() -> cal_core::Result<()> {
     ))
 }
 
-/// Where the surface can show it, a save and a deletion the provider cannot
-/// take now wait: neither fails, and the scheduling looks again. The phone's
-/// own reminder store is at hand at any time: nothing waits for it. Without
-/// such a surface both fail as ever.
+/// A save and a deletion the provider cannot take now wait: neither fails, and
+/// the scheduling looks again. The phone's own reminder store is at hand at any
+/// time: nothing waits for it. What may not wait fails.
 #[tokio::test]
-async fn a_save_and_a_deletion_wait_where_that_shows() {
+async fn a_save_and_a_deletion_wait_where_they_may() {
     use cal_core::operation::PendingMark;
     let device = crate::builtin_adapters::device_calendar_kind();
     let once = ["written L1", "changed"];

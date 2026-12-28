@@ -124,7 +124,6 @@ pub fn event_log(dir: &Path) -> Arc<EventLogWriter> {
 }
 
 pub struct Store {
-    pub tmp: TempDir,
     pub db: DbHandle,
     pub local: LocalAdapter,
     pub registry: Arc<AdapterRegistry>,
@@ -135,6 +134,9 @@ pub struct Store {
     /// Those that hear of them.
     pub views: Arc<Views>,
     pub heard: Heard,
+    /// Last, so that the database is closed when its folder goes: Windows keeps the
+    /// folder of an open file.
+    pub tmp: TempDir,
 }
 
 impl Store {

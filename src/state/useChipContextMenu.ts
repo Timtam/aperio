@@ -27,7 +27,7 @@ import {
   updateEvent as apiUpdateEvent,
   type ContextMenuItemRequest,
 } from '../api/client';
-import { deleteEventByUser } from './invitationSendOffers';
+import { deleteEventByUser } from './eventDeletion';
 import type {
   CalendarEvent,
   Task,
@@ -342,9 +342,7 @@ export function useChipContextMenu(
               ? false
               : event.invites_by_file !== true && event.attendees.length > 0;
         try {
-          const kept = await deleteEventByUser(id, event.calendar_id, send, {
-            mayWait: true,
-          });
+          const kept = await deleteEventByUser(id, event.calendar_id, send);
           const said =
             selected === 'cancel-notify'
               ? t('dialogs.event.meetingCancelled', { title: event.title })
@@ -389,7 +387,6 @@ export function useChipContextMenu(
             saved.push(
               await apiUpdateEvent({ ...series, ...color }, event.calendar_id, {
                 before: series,
-                mayWait: true,
               }),
             );
             // A single change of the series keeps a colour of its own, so the
@@ -405,7 +402,6 @@ export function useChipContextMenu(
               saved.push(
                 await apiUpdateEvent({ ...event, ...color, etag: null }, event.calendar_id, {
                   before: event,
-                  mayWait: true,
                 }),
               );
             }

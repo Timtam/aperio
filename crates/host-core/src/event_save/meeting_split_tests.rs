@@ -387,7 +387,7 @@ async fn a_meeting_the_new_part_waits_for_does_not_go_with_the_old_one() {
     let (head, tail) = office.splits(&series, TWICE, date(17)).await;
     let calendar = Some(head.calendar_id.as_str());
     let meetings = office.meetings();
-    let gone = meetings.delete_event(&head.id, calendar, false, true, true);
+    let gone = meetings.delete_event(&head.id, calendar, false, true);
     gone.await.unwrap();
     assert!(office.rooms.asked().is_empty());
     assert_eq!(office.bound(), [tail.id.as_str()]);

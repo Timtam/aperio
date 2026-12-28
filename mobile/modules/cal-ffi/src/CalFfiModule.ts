@@ -244,26 +244,24 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
   tasksJson(listId: string): Promise<string>;
   /** One task by id as JSON. Rejects (not found) when absent. */
   taskJson(id: string): Promise<string>;
-  /** Create a task from a JSON `NewTask`; returns the created `Task` as JSON. With
-   *  `mayWait` one its provider cannot take now comes back as it waits (`pending`).
+  /** Create a task from a JSON `NewTask`; returns the created `Task` as JSON. One
+   *  its provider cannot take now comes back as it waits (`pending`).
    *  `askedJson` is who asks for it, and as what: a JSON `{ by, request }` (`Asked`). */
   createTaskJson(
     listId: string,
     newTaskJson: string,
-    mayWait: boolean,
     askedJson: string,
   ): Promise<string>;
   /** Update a task from a JSON `Task`; returns the resulting `Task` as JSON.
    *  Completing a recurring task spawns its next instance (DESIGN §9.12).
    *  `beforeJson` is the `Task` as the screen showed it: what differs from it
-   *  is what was edited. With `mayWait` a save the provider cannot take now is
+   *  is what was edited. A save the provider cannot take now is
    *  kept, and the task comes back with `pending`.
    *  `byJson` is who makes it, a JSON `SavedBy`: where that hears nothing of it,
    *  one that is turned away stays in the list of those. */
   updateTaskJson(
     taskJson: string,
     beforeJson: string,
-    mayWait: boolean,
     byJson: string,
   ): Promise<string>;
   /** Delete a task, and have those above it follow. `deletionJson` is a JSON
@@ -452,7 +450,7 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
   ): Promise<string>;
   /** Delete an event. `calendarId` is routing-only (null → local);
    *  `sendCancellations` (external only) defaults to false; `withMeeting`: the
-   *  event's meeting goes with it. With `mayWait` a deletion its provider cannot
+   *  event's meeting goes with it. A deletion its provider cannot
    *  take now is kept: then the event as it is shown until it arrived, as JSON,
    *  and `null` where it is gone. */
   deleteEventJson(
@@ -460,13 +458,12 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
     calendarId: string | null,
     sendCancellations: boolean | null,
     withMeeting: boolean,
-    mayWait: boolean,
   ): Promise<string | null>;
   /** Exclude ONE occurrence of a recurring event (append its RFC-3339 instant to
    *  the master's EXDATE) — the "this occurrence only" delete/edit primitive.
    *  `calendarId` routes (a calendar no account claims is local).
    *  `sendCancellations` = the organizer chose to cancel just this occurrence
-   *  AND notify attendees (vs a silent skip). `withMeeting`, `mayWait` and what
+   *  AND notify attendees (vs a silent skip). `withMeeting` and what
    *  comes back as for `deleteEventJson`. */
   addEventExdateJson(
     id: string,
@@ -474,7 +471,6 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
     calendarId: string,
     sendCancellations: boolean,
     withMeeting: boolean,
-    mayWait: boolean,
   ): Promise<string | null>;
   /** One occurrence of a series becomes an event of its own. `detachJson` is a
    *  `DetachOccurrence`; resolves with the event as `CalendarEvent` JSON, whose

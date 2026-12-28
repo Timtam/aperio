@@ -218,14 +218,13 @@ export const createEvent = (request: CreateEventRequest) =>
 export const updateEvent = async (
   event: CalendarEvent,
   previousCalendarId?: string,
-  { changed = [], before, mayWait, kept }: EventSaveOptions<CalendarEvent> = {},
+  { changed = [], before, kept }: EventSaveOptions<CalendarEvent> = {},
 ): Promise<CalendarEvent> => {
   const saved = await invoke<CalendarEvent>('update_event', {
     event,
     previousCalendarId: previousCalendarId ?? null,
     ...(before ? { before } : {}),
     ...(changed.length > 0 ? { changedOccurrences: changed } : {}),
-    ...(mayWait ? { mayWait } : {}),
     ...(kept ? { kept } : {}),
   });
   // A provider may hand the event back under a new id (Exchange folds its
@@ -241,21 +240,19 @@ export const updateEvent = async (
  *  "assume local", which is only correct for events the user just
  *  created locally.
  *
- *  With `mayWait` an event comes back where its provider cannot take the
- *  deletion now: it is kept on this device, and the event stays shown until the
+ *  An event comes back where its provider cannot take the deletion now: it is kept on this device, and the event stays shown until the
  *  deletion has arrived. */
 export const deleteEventById = async (
   id: string,
   calendarId?: string,
   sendCancellations?: boolean,
-  { mayWait, withMeeting }: { mayWait?: boolean; withMeeting?: boolean } = {},
+  { withMeeting }: { withMeeting?: boolean } = {},
 ): Promise<CalendarEvent | null> => {
   const shown = await invoke<CalendarEvent | null>('delete_event', {
     id,
     calendarId: calendarId ?? null,
     sendCancellations: sendCancellations ?? null,
     ...(withMeeting ? { withMeeting } : {}),
-    ...(mayWait ? { mayWait } : {}),
   });
   return shown ?? null;
 };
@@ -402,7 +399,7 @@ export const getTaskById = (id: string) =>
  *  the user deletes or overrides a single occurrence — the master row
  *  stays intact and the expansion engine simply skips that date.
  *  `calendarId` lets the backend route the update to the right
- *  adapter (CalDAV / iCloud / local). With `mayWait` the occurrence comes
+ *  adapter (CalDAV / iCloud / local). The occurrence comes
  *  back where its deletion waits, as an event does from `deleteEventById`;
  *  `withMeeting` deletes a meeting of its own with it. */
 export const addEventExdate = async (
@@ -410,7 +407,7 @@ export const addEventExdate = async (
   occurrence: string,
   calendarId: string,
   sendCancellations?: boolean,
-  { mayWait, withMeeting }: { mayWait?: boolean; withMeeting?: boolean } = {},
+  { withMeeting }: { withMeeting?: boolean } = {},
 ): Promise<CalendarEvent | null> => {
   const shown = await invoke<CalendarEvent | null>('add_event_exdate', {
     id,
@@ -420,7 +417,6 @@ export const addEventExdate = async (
     // passes true; the plain "delete only this occurrence" omits it.
     sendCancellations: sendCancellations ?? null,
     ...(withMeeting ? { withMeeting } : {}),
-    ...(mayWait ? { mayWait } : {}),
   });
   return shown ?? null;
 };
@@ -565,19 +561,19 @@ export interface CreateTaskRequest extends NewTask {
   list_id: string;
 }
 
-/** Create a task. With `mayWait` one its provider cannot take now is kept on this
- *  device, and comes back with `pending`. */
+/** Create a task. One its provider cannot take now is kept on this device, and
+ *  comes back with `pending`. */
 export const createTask = (
   request: CreateTaskRequest,
-  { mayWait = false, by = 'you' }: Pick<TaskSave, 'mayWait' | 'by'> = {},
-) => invoke<Task>('create_task', { request, mayWait, by });
+  { by = 'you' }: Pick<TaskSave, 'by'> = {},
+) => invoke<Task>('create_task', { request, by });
 
 /** Save an edited task. The one way in: it says what the edit was made from,
- *  and whether it may wait. A task goes to another list with {@link moveFamily}. */
+ *  and who makes it. A task goes to another list with {@link moveFamily}. */
 export const updateTask = (
   task: Task,
-  { before, mayWait = false, by = 'you' }: TaskSave,
-) => invoke<Task>('update_task', { task, before, mayWait, by });
+  { before, by = 'you' }: TaskSave,
+) => invoke<Task>('update_task', { task, before, by });
 
 /** Change the status of a task, and of its family with it. Fails only where the
  *  task is not there; what its writes came to is in the answer. */

@@ -6,7 +6,7 @@ import {
   seriesIdOf,
   type EventGroup,
 } from '@aperio/shared';
-import type { ColorLabel, Task, TaskList, TaskUser } from '@aperio/shared';
+import type { ColorLabel, Task, TaskList } from '@aperio/shared';
 
 import CalFfi from '../../modules/cal-ffi';
 import i18n from '../../i18n';
@@ -17,7 +17,7 @@ import { listColorLabels } from '../api/colorLabels';
 import { resolveEventColor } from '../intl/eventColor';
 import { useCurrentDayKey } from '../hooks/useCurrentDayKey';
 import { getHiddenCalendars } from './calendarVisibility';
-import { currentUserForList } from './currentUser';
+import { currentUsersForLists } from './currentUser';
 import { consumeQueuedActionsApplied, drainQueuedActions } from './queuedActions';
 import { useCacheReload, useWhenPassSettled } from './cacheObserver';
 import { subscribeCalendarChanged } from './calendarMutations';
@@ -67,17 +67,6 @@ async function collectTasks(): Promise<{ tasks: Task[]; lists: TaskList[] }> {
   return { tasks: per.flat(), lists };
 }
 
-/** `list_id → connected user`, for the ownership filter. Session-memoized per
- *  list by `currentUserForList`, so this costs a bridge call once per list per
- *  app run, and again after a busy answer stood its time or once the user's
- *  own act found a person. */
-async function resolveMe(lists: TaskList[]): Promise<Record<string, TaskUser | null>> {
-  const entries = await Promise.all(
-    lists.map(async (l) => [l.id, await currentUserForList(l.id)] as const),
-  );
-  return Object.fromEntries(entries);
-}
-
 /** What one pass produces: the widgets' agenda, and the lists a Siri intent may
  *  offer. Derived together because they need the same two catalogues, and a
  *  second pass to fetch them again would be pure waste. */
@@ -98,7 +87,7 @@ async function computeSnapshot(): Promise<SnapshotPass> {
     collectTasks(),
   ]);
   const { tasks, lists } = collected;
-  const meByList = await resolveMe(lists);
+  const meByList = await currentUsersForLists(lists.map((l) => l.id));
   // Which of these mean the same appointment. Best-effort: a failed lookup
   // means an unfolded widget, which is what it looked like before groups
   // existed — never an empty one.

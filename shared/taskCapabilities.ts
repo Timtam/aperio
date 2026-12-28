@@ -13,7 +13,7 @@
 // field added in Rust therefore fails to compile here until its default is
 // written down too.
 
-import type { RecurrenceCapabilities, TaskCapabilities } from './types';
+import type { RecurrenceCapabilities, TaskCapabilities, TaskList } from './types';
 
 /** Mirrors `plugin_core::RecurrenceCapabilities::default()` — full RFC 5545. */
 export const DEFAULT_RECURRENCE_CAPABILITIES: RecurrenceCapabilities = {
@@ -53,3 +53,28 @@ export const DEFAULT_TASK_CAPABILITIES: TaskCapabilities = {
   task_assignment: 'none',
   recurrence: DEFAULT_RECURRENCE_CAPABILITIES,
 };
+
+/** What `list` can do. An absent block, as in a snapshot from before
+ *  capabilities, reads as the default. */
+export function capabilitiesOf(list: TaskList | undefined): TaskCapabilities {
+  return { ...DEFAULT_TASK_CAPABILITIES, ...(list?.task_capabilities ?? {}) };
+}
+
+/** Can tasks in `list` be filed into a section (a Vikunja bucket, a Todoist
+ *  section)? Not unless its adapter says so: a picker for what it cannot store
+ *  would lose the choice on save. */
+export function canAssignSection(list: TaskList | undefined): boolean {
+  return capabilitiesOf(list).sections;
+}
+
+/**
+ * Can a task in `list` carry a TIME OF DAY, or only a day?
+ *
+ * Google Tasks records only date information, and an Exchange task's dates
+ * must be midnight. Both accepted the write and dropped the value, so the time
+ * vanished on the next refresh with nothing anywhere to say why. The editor
+ * asks first and leaves the control out where the answer is no.
+ */
+export function canSetTaskTime(list: TaskList | undefined): boolean {
+  return capabilitiesOf(list).task_time_of_day ?? true;
+}

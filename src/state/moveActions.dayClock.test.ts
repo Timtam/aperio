@@ -6,7 +6,7 @@ import { localDateKey } from '@aperio/shared';
 const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 
-import { OriginalKeptError, moveEventToDay, moveEventToSlot } from './moveActions';
+import { OriginalKeptError, moveEventToSlot } from './moveActions';
 import { Facts, coreError } from '../testing/coreErrors';
 
 /**
@@ -17,6 +17,15 @@ import { Facts, coreError } from '../testing/coreErrors';
  */
 
 const DAY = 86_400_000;
+
+/** Dropped on a day: its time of day stays. */
+const moveEventToDay = (
+  event: CalendarEvent,
+  dayKey: string,
+  scope?: 'occurrence' | 'series',
+  calendar?: Parameters<typeof moveEventToSlot>[4],
+  options?: Parameters<typeof moveEventToSlot>[5],
+) => moveEventToSlot(event, dayKey, null, scope, calendar, options);
 
 /** The device's day `days` after the one `iso` falls on. */
 const dayAfter = (iso: string | Date, days: number) => {

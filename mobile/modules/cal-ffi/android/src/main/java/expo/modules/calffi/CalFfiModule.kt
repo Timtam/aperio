@@ -726,12 +726,12 @@ class CalFfiModule : Module() {
       }
     }.runOnQueue(readScope)
 
-    AsyncFunction("createTaskJson") { listId: String, newTaskJson: String, mayWait: Boolean, askedJson: String ->
-      hostCoded { host.createTaskJson(listId, newTaskJson, mayWait, askedJson) }
+    AsyncFunction("createTaskJson") { listId: String, newTaskJson: String, askedJson: String ->
+      hostCoded { host.createTaskJson(listId, newTaskJson, askedJson) }
     }.runOnQueue(sendScope)
 
-    AsyncFunction("updateTaskJson") { taskJson: String, beforeJson: String, mayWait: Boolean, byJson: String ->
-      hostCoded { host.updateTaskJson(taskJson, beforeJson, mayWait, byJson) }
+    AsyncFunction("updateTaskJson") { taskJson: String, beforeJson: String, byJson: String ->
+      hostCoded { host.updateTaskJson(taskJson, beforeJson, byJson) }
     }.runOnQueue(sendScope)
 
     AsyncFunction("deleteTaskJson") { deletionJson: String ->
@@ -974,12 +974,12 @@ class CalFfiModule : Module() {
       hostCoded { host.updateEventJson(eventJson, previousCalendarId) }
     }.runOnQueue(sendScope)
 
-    AsyncFunction("deleteEventJson") { id: String, calendarId: String?, sendCancellations: Boolean?, withMeeting: Boolean, mayWait: Boolean ->
-      hostCoded { host.deleteEventJson(id, calendarId, sendCancellations, withMeeting, mayWait) }
+    AsyncFunction("deleteEventJson") { id: String, calendarId: String?, sendCancellations: Boolean?, withMeeting: Boolean ->
+      hostCoded { host.deleteEventJson(id, calendarId, sendCancellations, withMeeting) }
     }.runOnQueue(sendScope)
 
-    AsyncFunction("addEventExdateJson") { id: String, occurrence: String, calendarId: String, sendCancellations: Boolean, withMeeting: Boolean, mayWait: Boolean ->
-      hostCoded { host.addEventExdateJson(id, occurrence, calendarId, sendCancellations, withMeeting, mayWait) }
+    AsyncFunction("addEventExdateJson") { id: String, occurrence: String, calendarId: String, sendCancellations: Boolean, withMeeting: Boolean ->
+      hostCoded { host.addEventExdateJson(id, occurrence, calendarId, sendCancellations, withMeeting) }
     }.runOnQueue(sendScope)
 
     AsyncFunction("detachOccurrenceJson") { detachJson: String ->

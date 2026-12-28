@@ -36,7 +36,7 @@ const { invokeMock, invalidateData, announced, menuPick, writeFails, waits, seri
     if (command === 'meeting_before_deletion') return Promise.resolve(meeting.current);
     if (['delete_event', 'set_event_color', 'update_event', 'delete_task'].includes(command)) {
       if (writeFails.current) return Promise.reject(writeFails.current);
-      if (waits.current && (args as { mayWait?: boolean }).mayWait) {
+      if (waits.current) {
         const { event } = args as { event?: Record<string, unknown> };
         const pending = event ? 'not_sent' : 'deleting';
         return Promise.resolve({ ...(event ?? (EVENT as object)), pending });
@@ -227,17 +227,17 @@ describe('the colour menu on one occurrence', () => {
         await result.current.openForEvent(event as CalendarEvent);
       });
       const writes = invokeMock.mock.calls.filter(([command]) => command === 'update_event');
-      return writes.map((call) => (call as unknown[])[1] as { before?: unknown; mayWait?: boolean });
+      return writes.map((call) => (call as unknown[])[1] as { before?: unknown });
     };
     const isKept = /^Farbe für „Planung" gesetzt\. Auf diesem Gerät gespeichert\. /;
     const [write] = await pick(master);
-    expect(write).toMatchObject({ before: master, mayWait: true });
+    expect(write).toMatchObject({ before: master });
     expect(announced).toEqual([expect.stringMatching(isKept)]);
     // Its own colour is written right behind, against what the first one left. Said once.
     const both = await pick(moved);
     expect(both).toMatchObject([
-      { before: master, mayWait: true },
-      { before: moved, mayWait: true },
+      { before: master },
+      { before: moved },
     ]);
     expect(announced.slice(1)).toEqual([expect.stringMatching(isKept)]);
   });

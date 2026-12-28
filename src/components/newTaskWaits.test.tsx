@@ -110,8 +110,7 @@ function offline() {
   invokeMock.mockImplementation((command: string, args?: unknown) => {
     switch (command) {
       case 'create_task': {
-        const { request, mayWait } = args as { request: { title: string }; mayWait?: boolean };
-        if (!mayWait) return Promise.reject({ code: 'network', message: 'offline' });
+        const { request } = args as { request: { title: string } };
         return Promise.resolve(kept(request.title));
       }
       case 'create_task_with_subtasks': {

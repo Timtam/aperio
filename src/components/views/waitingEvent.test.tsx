@@ -110,11 +110,11 @@ beforeEach(() => {
     if (command === 'list_accounts') {
       return Promise.resolve([{ id: 'google', display_name: 'Google' }]);
     }
-    if (command === 'delete_event' && args?.mayWait) {
+    if (command === 'delete_event') {
       return Promise.resolve({ ...EVENT, pending: 'deleting' });
     }
-    if (command === 'update_event' && args?.mayWait) {
-      return Promise.resolve({ ...(args.event as CalendarEvent), pending: 'not_sent' });
+    if (command === 'update_event') {
+      return Promise.resolve({ ...(args?.event as CalendarEvent), pending: 'not_sent' });
     }
     return Promise.resolve(null);
   });

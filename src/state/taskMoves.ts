@@ -11,13 +11,9 @@
 // default (flat lists, single-level subtasks, cross-list move) so a
 // list from a pre-capabilities snapshot still behaves sensibly.
 
-import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
+import { canSetTaskTime, capabilitiesOf } from '@aperio/shared';
 
-import type { TaskCapabilities, TaskList } from '../api/types';
-
-export function capabilitiesOf(list: TaskList | undefined): TaskCapabilities {
-  return { ...DEFAULT_TASK_CAPABILITIES, ...(list?.task_capabilities ?? {}) };
-}
+import type { TaskList } from '../api/types';
 
 /**
  * Can a task be moved out of `sourceList` into a different list?
@@ -31,12 +27,6 @@ export function canMoveTaskBetweenLists(
   return capabilitiesOf(sourceList).move_between_projects;
 }
 
-/** Can tasks in `list` be filed into a section (Vikunja bucket /
- *  Todoist section)? Gated on the list's `sections` capability. */
-export function canAssignSection(list: TaskList | undefined): boolean {
-  return capabilitiesOf(list).sections;
-}
-
 /** Can tasks in `list` carry a recurrence the adapter actually stores?
  *  Backends that can't round-trip it (Google Tasks has no recurrence;
  *  Todoist uses natural-language due strings; CalDAV + EWS task
@@ -46,19 +36,6 @@ export function canAssignSection(list: TaskList | undefined): boolean {
  *  backend can store (e.g. Vikunja's limited set). */
 export function canRecur(list: TaskList | undefined): boolean {
   return capabilitiesOf(list).task_recurrence;
-}
-
-/**
- * Can a task in `list` carry a TIME OF DAY, or only a day?
- *
- * Google Tasks records only date information, and an Exchange task's dates
- * must be midnight. Both accepted the write and dropped the value, so the time
- * vanished on
- * the next refresh with nothing anywhere to say why. The editor asks first and
- * leaves the control out where the answer is no.
- */
-export function canSetTaskTime(list: TaskList | undefined): boolean {
-  return capabilitiesOf(list).task_time_of_day ?? true;
 }
 
 /**

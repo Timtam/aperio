@@ -602,21 +602,6 @@ export function metBusyProvider(err: unknown): boolean {
 }
 
 /**
- * The lane of a task in {@link writeAll}: its account, where its list is
- * known, else its list. A busy provider holds back the rest of its account
- * (one gate per account, `DESIGN-write-operations.md` §9.4.5a), never another
- * account's tasks.
- */
-export function taskLane(
-  accountOfList: (listId: string) => string | undefined,
-): (task: { list_id: string }) => string {
-  return (task) => {
-    const account = accountOfList(task.list_id);
-    return account == null ? `list:${task.list_id}` : `account:${account}`;
-  };
-}
-
-/**
  * What a {@link writeAll} write gives back when it left its item alone: it
  * wrote nothing, so the item counts neither as landed nor as failed, and a
  * failure beside it never reads as "partly saved" on its account.
@@ -626,41 +611,23 @@ export const LEFT_ALONE: unique symbol = Symbol('left alone');
 /**
  * The writes one action makes together (the day-start review's "all to
  * today"): one after the other, never side by side, so that a long batch does
- * not set off the provider's throttling by itself. Every write is attempted,
- * except after a busy provider ({@link metBusyProvider}): it would turn the
- * rest of its lane away as well, and each of them would keep it busy longer,
- * so the rest of that lane is held back and counts as not written. Only what
- * can wait (`canWait`) is written all the same: it is kept on this device, not
- * sent. Other lanes go on. Without `laneOf` every item is in one lane. A write
- * that left its item alone says so ({@link LEFT_ALONE}). What landed comes
- * back, with what its write answered (`saved`, in the same order), and the
- * failure reads as {@link failureOfWrites} says — never "nothing was changed"
- * while another write landed or may have. Where the
- * busy provider held writes back, its failure is said first: the rest was
- * never tried, and "try again later" is what to say about it. `null` when
- * every write landed.
+ * not set off the provider's throttling by itself. Every write is attempted: a
+ * provider that is busy keeps the rest waiting on this device, it turns nothing
+ * more away. A write that left its item alone says so ({@link LEFT_ALONE}). What
+ * landed comes back, with what its write answered (`saved`, in the same order),
+ * and the failure reads as {@link failureOfWrites} says — never "nothing was
+ * changed" while another write landed or may have. `null` when every write
+ * landed.
  */
 export async function writeAll<T, R = unknown>(
   step: WritesStep,
   items: readonly T[],
   write: (item: T) => Promise<R | typeof LEFT_ALONE>,
-  {
-    laneOf = () => '',
-    canWait = () => false,
-  }: { laneOf?: (item: T) => string; canWait?: (item: T) => boolean } = {},
 ): Promise<{ landed: T[]; saved: R[]; failure: unknown }> {
   const landed: T[] = [];
   const saved: R[] = [];
   const failures: unknown[] = [];
-  // The busy failure that closed each lane.
-  const closed = new Map<string, unknown>();
-  let heldBack: { err: unknown } | null = null;
   for (const item of items) {
-    const lane = laneOf(item);
-    if (closed.has(lane) && !canWait(item)) {
-      heldBack ??= { err: closed.get(lane) };
-      continue;
-    }
     try {
       const answer = await write(item);
       if (answer === LEFT_ALONE) continue;
@@ -668,14 +635,11 @@ export async function writeAll<T, R = unknown>(
       saved.push(answer);
     } catch (err) {
       failures.push(err);
-      if (metBusyProvider(err) && !closed.has(lane)) closed.set(lane, err);
     }
   }
-  if (failures.length === 0) return { landed, saved, failure: null };
-  const lead = heldBack?.err;
-  const said =
-    heldBack == null ? failures : [lead, ...failures.filter((err) => err !== lead)];
-  return { landed, saved, failure: failureOfWrites(step, said, landed.length > 0) };
+  const failure =
+    failures.length === 0 ? null : failureOfWrites(step, failures, landed.length > 0);
+  return { landed, saved, failure };
 }
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;

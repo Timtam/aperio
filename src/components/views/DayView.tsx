@@ -15,12 +15,8 @@ import {
 } from '../../intl/eventColor';
 import { eventDayTimes } from '../../intl/multiDay';
 import { useCalendarStore } from '../../state/calendarStoreContext';
-import { canSetTaskTime } from '../../state/taskMoves';
 import {
   EVENT_DND_TYPE,
-  CalendarReadOnlyError,
-  InvitationLockedError,
-  moveEventToSlot,
   readEventDrag,
   readTaskDrag,
   scheduleTaskAtTime,
@@ -28,14 +24,9 @@ import {
   setEventDrag,
   setTaskDrag,
   TASK_DND_TYPE,
-  type MoveCopyScope,
-  OriginalKeptError,
-  SeriesShiftRefusedError,
-  type ShiftRefusal,
 } from '../../state/moveActions';
-import { MoveEventScopeDialog } from '../MoveEventScopeDialog';
-import { useExceptionsLossQuestion } from '../ExceptionsLossQuestion';
 import { useDialogState } from '../../state/dialogStateContext';
+import { useEventDeleteRequest } from '../../state/useEventDeleteRequest';
 import { useEvents } from '../../state/useEvents';
 import { useEventGroups } from '../../state/useEventGroups';
 import { useTaskListShowCompleted } from '../../state/useTaskListShowCompleted';
@@ -43,11 +34,7 @@ import { useChipContextMenu } from '../../state/useChipContextMenu';
 import { useTaskDeleteRequest } from '../../state/useTaskDeleteRequest';
 import { useTaskStatusToggle } from '../../state/useTaskStatusToggle';
 import { useTasks } from '../../state/useTasks';
-import {
-  deletedOrWaiting,
-  followingDeletedOrWaiting,
-  withWaiting,
-} from '../../state/waitingWords';
+import { withWaiting } from '../../state/waitingWords';
 import { useViewState } from '../../state/viewStateContext';
 import { visibleRange } from '../../state/viewMath';
 import {
@@ -61,19 +48,12 @@ import {
 import { useCurrentUserByList } from '../../state/currentUser';
 import { useTaskCascadeEnabled } from '../../state/taskCascadeContext';
 import { useDuplicateEvent } from '../useDuplicateEvent';
-import { DeleteEventConfirm } from '../DeleteEventConfirm';
 import { getDayLog } from '../../api/client';
-import {
-  deleteEventByUser,
-  skipOccurrenceByUser,
-} from '../../state/invitationSendOffers';
 import { useDayMarkers } from '../../state/useDayMarkers';
 import { useDayMarkersChanged } from '../../state/dayMarkersChanged';
 import { DayLogDialog } from '../DayLogDialog';
-import { DeleteEventScopeDialog } from '../DeleteEventScopeDialog';
 import { GroupSuggestionNotice } from '../GroupSuggestionNotice';
 import { PendingGlyph } from '../PendingGlyph';
-import { deleteThisAndFuture } from '../../state/deleteSeriesFromOccurrence';
 import type {
   CalendarEvent,
   ColorLabel,
@@ -81,15 +61,13 @@ import type {
   TaskList,
 } from '../../api/types';
 import {
-  goesBy,
-  lastingKey,
   assigneeSuffix,
   calendarWeekName,
   calendarWeekOf,
+  canSetTaskTime,
   collapseEventGroups,
   compactDaySummary,
   type DayLog,
-  deletionsBackSentence,
   dropMinuteInWindow,
   effortSizeModifier,
   effortSuffix,
@@ -97,18 +75,14 @@ import {
   eventCoversDay,
   eventInstanceKey,
   eventSpanForDay,
-  eventWriteErrorMessage,
-  exceptionsLossOf,
+  goesBy,
   groupBadge,
-  invitationLocked,
-  isSeriesOccurrence,
+  lastingKey,
   layoutDayColumn,
   localDateKey,
   MINUTES_PER_DAY,
   minutesFromMidnight,
   multiDayInfo,
-  occurrenceIsoOf,
-  originalKeptSentence,
   pendingSuffix,
   type PositionedSpan,
   priorityMarker,
@@ -122,8 +96,9 @@ import {
   subtaskProgressSuffix,
   type TimedSpan,
   writeErrorMessage,
-  SeriesNotLoadedError,
 } from '@aperio/shared';
+import { clockAt } from './clockAt';
+import { useEventDrop } from './useEventDrop';
 
 /** Base block height (rem) a LIST-mode event row gets at `eventBlockFactor === 1`
  *  (a point / ≤1h event) — ≈ one natural row plus a little fill. The list-mode row
@@ -246,10 +221,9 @@ function OutsideBand({
  * fall back to browse mode, which would break arrow navigation.
  */
 export function DayView() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const fmt = useDateFormat();
   const announce = useAnnouncer();
-  const { ask: askLoss, dialog: lossDialog } = useExceptionsLossQuestion();
   const { anchor, setAnchor, pageTurn, weekStartsOn, weekNumbers } =
     useViewState();
   const { openEventDialog, openTaskDialog, openMoveCopy, invalidateData } = useDialogState();
@@ -319,24 +293,13 @@ export function DayView() {
   const toggleTaskStatus = useTaskStatusToggle();
   const { shouldShow: shouldShowCompletedForList } =
     useTaskListShowCompleted();
-  // The chip menu hands a locked invitation's delete to this view's own
-  // flow, which asks first (83b). The view defines it further down, so the
-  // menu gets a stable wrapper.
-  const requestDeleteRef = useRef<(event: CalendarEvent, tellGuests?: boolean) => void>(
-    () => {},
-  );
-  const requestDeleteFromMenu = useCallback(
-    (event: CalendarEvent, tellGuests?: boolean) =>
-      requestDeleteRef.current(event, tellGuests),
-    [],
-  );
+  const { requestDelete, eventDeleteDialogs } = useEventDeleteRequest(calendarById);
   const {
     openForEvent: openEventMenu,
     openForTask: openTaskMenu,
     openForTaskProjection: openTaskProjectionMenu,
-  } = useChipContextMenu({ requestDelete: requestDeleteFromMenu });
-  const { colorLabels, sectionColorById, needSections, taskLists, calendars } =
-    useCalendarStore();
+  } = useChipContextMenu({ requestDelete });
+  const { colorLabels, sectionColorById, needSections, taskLists } = useCalendarStore();
   const labelById = useMemo(() => labelsLookup(colorLabels), [colorLabels]);
 
   // Load sections for the lists with tasks here so a colored section
@@ -584,15 +547,6 @@ export function DayView() {
     seriesTaskOf,
   ]);
 
-  // Window-boundary time as a localised "HH:MM" for the outside-band labels.
-  // 1440 is the end-of-day sentinel (no real Date), so spell it literally.
-  const clockAt = (min: number): string => {
-    if (min >= MINUTES_PER_DAY) return '24:00';
-    const hh = String(Math.floor(min / 60)).padStart(2, '0');
-    const mm = String(min % 60).padStart(2, '0');
-    return fmt.format(new Date(`${dayKey}T${hh}:${mm}:00`), 'p');
-  };
-
   // All-day events have no hour placement, so they get no slot — their <li>
   // stays a (visually-hidden) option in the listbox for SR/keyboard, while the
   // sighted representation is this band above the grid. Mirrors WeekView's
@@ -796,12 +750,6 @@ export function DayView() {
     }
   }, [dayKey, loading, listItems.length, dayStep.inWidget, announce, dayAnnouncement, dropDayStep]);
 
-  const [confirmTarget, setConfirmTarget] = useState<CalendarEvent | null>(
-    null,
-  );
-  const [scopeTarget, setScopeTarget] = useState<CalendarEvent | null>(null);
-  /** What the menu entry already said of the guests of the event to delete. */
-  const [tellGuests, setTellGuests] = useState<boolean>();
   const [dayLogOpen, setDayLogOpen] = useState(false);
 
   // What this day was marked with. Read here rather than inside the dialog so
@@ -879,135 +827,7 @@ export function DayView() {
     }
     setGridDragOver(false);
   };
-  // A recurring event asks the §7.5 scope question before it moves, exactly as
-  // the week planner does — "only this occurrence" and "the whole series" mean
-  // very different things and a drag cannot express which.
-  const [pendingEventDrop, setPendingEventDrop] = useState<{
-    event: CalendarEvent;
-    minute: number;
-    /** The day it was dropped on, so the answer lands there even when the view
-     *  has moved on meanwhile. */
-    dayKey: string;
-    /** Why moving the whole series was refused, when it was. */
-    refused?: ShiftRefusal;
-  } | null>(null);
-
-  // Plain functions, like the drag handlers around them: `clockAt` is rebuilt
-  // every render, so wrapping these in useCallback would memoise nothing.
-  const performEventTimeDrop = async (
-    ev: CalendarEvent,
-    minute: number,
-    scope: MoveCopyScope,
-    targetDayKey: string,
-    acceptsLoss = false,
-  ) => {
-    try {
-      let saved: CalendarEvent | undefined;
-      const moved = await moveEventToSlot(
-        ev,
-        targetDayKey,
-        minute,
-        scope,
-        calendarById.get(ev.calendar_id),
-        {
-          onSaved: (event) => {
-            saved = event;
-          },
-          acceptsLoss,
-          calendar: calendarById.get(ev.calendar_id),
-        },
-      );
-      if (!moved) return; // dropped back on its own time — nothing happened
-      // Deleted occurrences of the series that came back with it (decision
-      // 253) are said in place of the plain move.
-      const said =
-        deletionsBackSentence(saved, ev.title, i18n.language, t) ??
-        t('views.eventMovedToTime', {
-          title: ev.title,
-          date: fmt.format(new Date(`${targetDayKey}T00:00:00`), 'PPP'),
-          time: clockAt(minute),
-        });
-      announce(await withWaiting(said, [saved], t));
-      invalidateData();
-    } catch (err) {
-      if (err instanceof CalendarReadOnlyError) {
-        announce(t('views.readOnlyCalendar.moveRefused', { title: ev.title }));
-        return;
-      }
-      if (err instanceof InvitationLockedError) {
-        // 77a: only the organizer moves their meeting. Said, not silently
-        // swallowed, and nothing was written.
-        announce(t('dialogs.event.invitation.moveRefused', { title: ev.title }));
-        return;
-      }
-      if (err instanceof SeriesShiftRefusedError) {
-        if (isSeriesOccurrence(ev)) {
-          // Ask again, offering only this occurrence.
-          setPendingEventDrop({
-            event: ev,
-            minute,
-            dayKey: targetDayKey,
-            refused: err.reason,
-          });
-        } else {
-          // The series' own row has no single occurrence to move instead.
-          announce(
-            t('dialogs.moveScope.refusedAnnouncement', {
-              title: ev.title,
-              reason: t(`dialogs.moveScope.refusal.${err.reason}`),
-            }),
-          );
-        }
-        return;
-      }
-      if (err instanceof SeriesNotLoadedError) {
-        announce(t('dialogs.moveScope.seriesLoadFailed', { title: ev.title }));
-        return;
-      }
-      if (err instanceof OriginalKeptError) {
-        // The copy stands at the new slot; the one it left is still in its
-        // series (277).
-        invalidateData();
-        announce(
-          originalKeptSentence(
-            [err.detached],
-            (id) => calendars.find((c) => c.id === id)?.name,
-            t,
-          ) ?? eventWriteErrorMessage(err, t),
-        );
-        return;
-      }
-      // A move that would drop occurrences of the series asks, after the
-      // scope question, in a dialog of its own (decision 250); yes moves it
-      // again with the consent, on that write only. A view the user has
-      // left cannot ask, and says the sentence below.
-      const loss = exceptionsLossOf(err);
-      if (
-        loss &&
-        !acceptsLoss &&
-        askLoss(loss, ev.title, () => {
-          void performEventTimeDrop(ev, minute, scope, targetDayKey, true);
-        })
-      ) {
-        return;
-      }
-      // A move that failed may have landed in part — a carved-out copy
-      // stands — so the grid reads again (decision 277).
-      invalidateData();
-      // In words, a provider's refusal included (decisions 243-253: a move
-      // that would drop occurrences of the series says what and how many).
-      announce(eventWriteErrorMessage(err, t));
-    }
-  };
-
-  const handleEventTimeDrop = (ev: CalendarEvent, minute: number) => {
-    if (refuseLockedDrag(ev)) return;
-    if (isSeriesOccurrence(ev) || ev.recurrence?.rrule) {
-      setPendingEventDrop({ event: ev, minute, dayKey });
-      return;
-    }
-    void performEventTimeDrop(ev, minute, 'series', dayKey);
-  };
+  const { dropEvent, eventDropDialogs } = useEventDrop(calendarById);
 
   /** Minute of day the pointer let go on, from the canvas geometry. */
   const dropMinuteFrom = (e: React.DragEvent<HTMLElement>): number => {
@@ -1038,7 +858,7 @@ export function DayView() {
     if (droppedEvent) {
       e.preventDefault();
       if (isMisfire(e)) return;
-      handleEventTimeDrop(droppedEvent, dropMinuteFrom(e));
+      dropEvent(droppedEvent, dayKey, dropMinuteFrom(e));
       return;
     }
     const dragged = readTaskDrag(e.dataTransfer);
@@ -1095,106 +915,7 @@ export function DayView() {
     })();
   };
 
-  const performDelete = useCallback(
-    async (
-      ev: CalendarEvent,
-      scope: 'occurrence' | 'this_and_future' | 'series',
-      sendCancellations = false,
-      withMeeting = false,
-    ) => {
-      try {
-        const occIso = occurrenceIsoOf(ev);
-        if (scope === 'occurrence' && occIso) {
-          const kept = await skipOccurrenceByUser(
-            seriesIdOf(ev),
-            occIso,
-            ev.calendar_id,
-            sendCancellations,
-            ev,
-            { mayWait: true, withMeeting },
-          );
-          const said = t(
-            sendCancellations
-              ? 'dialogs.event.occurrenceCancelled'
-              : 'dialogs.event.occurrenceDeleted',
-            { title: ev.title },
-          );
-          announce(await deletedOrWaiting(said, kept, t));
-        } else if (scope === 'this_and_future' && occIso) {
-          const done = await deleteThisAndFuture(ev, occIso, sendCancellations, withMeeting);
-          announce(
-            await followingDeletedOrWaiting(done, ev.title, sendCancellations, t, i18n.language),
-          );
-        } else {
-          const kept = await deleteEventByUser(
-            seriesIdOf(ev),
-            ev.calendar_id,
-            sendCancellations,
-            { mayWait: true, withMeeting },
-          );
-          const said = t(
-            sendCancellations ? 'dialogs.event.meetingCancelled' : 'dialogs.event.deleted',
-            { title: ev.title },
-          );
-          announce(await deletedOrWaiting(said, kept, t));
-        }
-        // The DeleteEventScope / Confirm dialogs are local view state,
-        // not part of DialogState, so closing them won't trigger a
-        // refetch automatically. Bump the data version ourselves so
-        // useEvents re-reads after the mutation lands on the server.
-        invalidateData();
-      } catch (err) {
-        // A delete that failed may have landed in part — a series cut short
-        // — so the grid reads again (decision 277).
-        invalidateData();
-        // In words, as the editors say it: a provider's refusal included, such
-        // as a cut on a clock Aperio cannot read (decision 256).
-        announce(eventWriteErrorMessage(err, t));
-      }
-    },
-    [announce, t, i18n.language, invalidateData],
-  );
-
-  /** Someone else's meeting does not move: said before a scope question
-   *  nothing could answer (77a). */
-  const refuseLockedDrag = useCallback(
-    (ev: CalendarEvent): boolean => {
-      const calendar = calendarById.get(ev.calendar_id);
-      // A calendar Aperio cannot write to keeps its appointments where they
-      // are: said before anything is asked or written.
-      if (calendar?.read_only === true) {
-        announce(t('views.readOnlyCalendar.moveRefused', { title: ev.title }));
-        return true;
-      }
-      if (!invitationLocked(calendar, ev)) return false;
-      announce(t('dialogs.event.invitation.moveRefused', { title: ev.title }));
-      return true;
-    },
-    [calendarById, announce, t],
-  );
   const { requestTaskDelete, taskDeleteDialog } = useTaskDeleteRequest();
-  const requestDelete = useCallback((ev: CalendarEvent, tell?: boolean) => {
-    // A calendar Aperio cannot write to: said, and nothing asked (the Delete
-    // key; editor and menu offer no Delete there).
-    if (calendarById.get(ev.calendar_id)?.read_only === true) {
-      announce(t('views.readOnlyCalendar.deleteRefused', { title: ev.title }));
-      return;
-    }
-    // Only an EXPANDED occurrence has a specific instance to delete, so only it
-    // gets the occurrence-vs-series choice. A recurring MASTER row (e.g. an
-    // unparseable RRULE that couldn't be expanded) has no single occurrence —
-    // offering "this occurrence" there would fall through to a full-series
-    // delete — so it takes the plain confirm (which deletes the series).
-    setTellGuests(tell);
-    if (isSeriesOccurrence(ev)) {
-      setScopeTarget(ev);
-    } else {
-      setConfirmTarget(ev);
-    }
-  }, [calendarById, announce, t]);
-  // The menu's hand-off points at this view's flow.
-  requestDeleteRef.current = requestDelete;
-
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
       const focusedItem = listItems[focusIndex];
@@ -1404,7 +1125,7 @@ export function DayView() {
         <OutsideBand
           entries={outsideBands.before}
           edge="before"
-          label={t('views.day.outsideBefore', { time: clockAt(dayStartMin) })}
+          label={t('views.day.outsideBefore', { time: clockAt(dayStartMin, dayKey, fmt) })}
         />
       )}
 
@@ -1833,7 +1554,7 @@ export function DayView() {
         <OutsideBand
           entries={outsideBands.after}
           edge="after"
-          label={t('views.day.outsideAfter', { time: clockAt(dayEndMin) })}
+          label={t('views.day.outsideAfter', { time: clockAt(dayEndMin, dayKey, fmt) })}
         />
       )}
 
@@ -1866,46 +1587,10 @@ export function DayView() {
         />
       )}
 
-      <DeleteEventConfirm
-        event={confirmTarget}
-        tellGuests={tellGuests}
-        onClose={() => setConfirmTarget(null)}
-        onDelete={(ev, send, withMeeting) =>
-          void performDelete(ev, 'series', send, withMeeting)
-        }
-      />
+      {eventDeleteDialogs}
       {taskDeleteDialog}
 
-      {/* Dropping a recurring event on a new time asks the same §7.5 question
-          the week planner asks — a drag cannot say whether the user meant this
-          one occurrence or every one of them. */}
-      <MoveEventScopeDialog
-        isOpen={pendingEventDrop !== null}
-        onClose={() => setPendingEventDrop(null)}
-        title={pendingEventDrop?.event.title ?? ''}
-        refused={pendingEventDrop?.refused ?? null}
-        onOccurrence={() => {
-          if (pendingEventDrop) {
-            void performEventTimeDrop(
-              pendingEventDrop.event,
-              pendingEventDrop.minute,
-              'occurrence',
-              pendingEventDrop.dayKey,
-            );
-          }
-        }}
-        onSeries={() => {
-          if (pendingEventDrop) {
-            void performEventTimeDrop(
-              pendingEventDrop.event,
-              pendingEventDrop.minute,
-              'series',
-              pendingEventDrop.dayKey,
-            );
-          }
-        }}
-      />
-      {lossDialog}
+      {eventDropDialogs}
       {duplicateDialog}
 
       <DayLogDialog
@@ -1916,24 +1601,6 @@ export function DayView() {
         }}
         day={dayKey}
         dayLabel={fmt.format(anchor, 'PPPP')}
-      />
-
-      <DeleteEventScopeDialog
-        isOpen={scopeTarget !== null}
-        onClose={() => setScopeTarget(null)}
-        title={scopeTarget?.title ?? ''}
-        event={scopeTarget}
-        tellGuests={tellGuests}
-        onOccurrence={(send, withMeeting) => {
-          if (scopeTarget) void performDelete(scopeTarget, 'occurrence', send, withMeeting);
-        }}
-        onThisAndFuture={(send, withMeeting) => {
-          if (scopeTarget)
-            void performDelete(scopeTarget, 'this_and_future', send, withMeeting);
-        }}
-        onSeries={(send, withMeeting) => {
-          if (scopeTarget) void performDelete(scopeTarget, 'series', send, withMeeting);
-        }}
       />
     </section>
   );

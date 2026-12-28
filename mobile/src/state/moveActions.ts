@@ -1,27 +1,4 @@
-// "Move or copy an item to another container" primitives — the RN port of the
-// desktop moveActions, minus the drag-and-drop payloads (mobile has no DnD).
-// Pure async functions over the cal-ffi bridge; the MoveCopyModal drives them,
-// and "Duplicate" in the calendar lists (useDuplicateEvent).
-
-import type { Task } from '@aperio/shared';
-import {
-  type AnewOptions,
-  type AnewReads,
-  type AnewWrite,
-  changedOccurrencesOf,
-  createsInSteps,
-  colourOf,
-  isSeriesOccurrence,
-  movesInSteps,
-  occurrenceIsoOf,
-  organizerOf,
-  inviteWayOf,
-  prepareAnew,
-  type PreparedAnew,
-  seriesIdOf,
-  writeWithoutWaiting,
-  zonesWrittenInto,
-} from '@aperio/shared';
+import { eventAnew, type Task } from '@aperio/shared';
 
 import {
   createEvent,
@@ -29,28 +6,18 @@ import {
   getEventById,
   getWholeSeries,
   updateEvent,
-  type CalendarEvent,
 } from '../api/calendar';
 import { updateTask } from '../api/client';
 
-const anewReads: AnewReads<CalendarEvent> = { getEventById, getWholeSeries };
-
-/**
- * Make ready what a move or a copy of `event` writes, with what it loses, for
- * the question before it; hand the answer on as `steps.prepared`, so the write
- * sends exactly that row (`prepareAnew`). Mirrors the desktop.
- */
-export function prepareWrite(
-  event: CalendarEvent,
-  as: AnewWrite,
-): Promise<PreparedAnew<CalendarEvent>> {
-  return prepareAnew(event, as, anewReads);
-}
-
-export type MoveCopyMode = 'move' | 'copy';
-/** For a recurring event: act on just the focused occurrence, or the whole
- *  series. Ignored for non-recurring events. */
-export type MoveCopyScope = 'occurrence' | 'series';
+/** Moving, copying and duplicating an event (`eventAnew`): the Move/Copy screen and
+ *  "Duplicate" in the calendar lists. */
+export const { prepareWrite, moveOrCopyEvent } = eventAnew({
+  getEventById,
+  getWholeSeries,
+  create: createEvent,
+  update: updateEvent,
+  detach: detachOccurrence,
+});
 
 /**
  * Pull a deferred task into the active backlog now by clearing its
@@ -59,104 +26,5 @@ export type MoveCopyScope = 'occurrence' | 'series';
  * verbatim, so a null clears it (no dedicated bridge needed).
  */
 export async function surfaceTaskNow(task: Task): Promise<Task> {
-  return updateTask({ ...task, resurface_date: null }, { before: task, mayWait: true });
-}
-
-/**
- * Move or copy an event to another calendar, honouring the recurrence scope
- * (DESIGN.md §7.5 — "Only this event" vs. "Entire series").
- *
- *  - **series** → move the master row in place (external adapters reroute via
- *    the move hint), or copy it with its recurrence rule.
- *  - **occurrence** → a STANDALONE single event (no recurrence) at the
- *    occurrence's concrete time on the target. A MOVE is one request
- *    (`detachOccurrence`): the core creates it first and takes its slot out of
- *    the series second, so a failed create never silently drops the occurrence.
- *
- * Occurrence scope only takes effect for an actual expanded occurrence; a plain
- * master row falls back to whole-series behaviour.
- *
- * The whole series is moved or copied as the series: a row of a series (an
- * expanded occurrence, or a provider override) starts at that occurrence and
- * an override carries no rule, so the master is loaded. Written from the row,
- * the series started at that occurrence and could lose its rule.
- *
- * Returns the row as it stands in the target, or waits for it (`pending`):
- * where the original is still there, it carries `original_left_in` (decision
- * 277), for the surface to say.
- *
- * The row written takes the zones the core gives for `steps.target`
- * (`zonesWrittenInto`; a row with times none where the calendar stores none,
- * K7); where the target
- * cannot store them this throws `IntoCalendarRefusedError` before anything
- * is written, an occurrence's deletion included (K2). Mirrors the desktop.
- */
-export async function moveOrCopyEvent(
-  event: CalendarEvent,
-  targetCalendarId: string,
-  mode: MoveCopyMode,
-  scope: MoveCopyScope = 'series',
-  steps: AnewOptions<CalendarEvent> = {},
-): Promise<CalendarEvent> {
-  const asOccurrence = scope === 'occurrence' && isSeriesOccurrence(event);
-  // The other calendar creates the series anew: in steps where it writes its
-  // deleted and changed occurrences so (decisions 227, 265) and the account
-  // does not move it itself. Mirrors the desktop.
-  const wait = steps.wait ?? writeWithoutWaiting;
-  const {
-    row: source,
-    changed,
-    kept,
-  } =
-    steps.prepared ?? (await prepareWrite(event, { ...steps, mode, scope }));
-
-  if (mode === 'move' && !asOccurrence) {
-    const zones = zonesWrittenInto(source, steps.target);
-    return wait(movesInSteps(source, steps.source, steps.target, changed), () =>
-      updateEvent(
-        { ...source, ...zones, calendar_id: targetCalendarId },
-        source.calendar_id,
-        { changed, mayWait: true, kept },
-      ),
-    );
-  }
-
-  // Judged before anything is written (K2): one occurrence as the single it
-  // becomes, on the zones it stood on (E6, T9); a series with the zones it
-  // repeats on (T1).
-  const zones = zonesWrittenInto(source, steps.target, asOccurrence);
-  const anew = {
-    calendar_id: targetCalendarId,
-    title: source.title,
-    description: source.description,
-    location: source.location,
-    start: source.start,
-    end: source.end,
-    all_day: source.all_day,
-    // Occurrence scope detaches into a single event; series keeps the rule.
-    // Mirrors the desktop.
-    recurrence: asOccurrence ? null : source.recurrence,
-    ...changedOccurrencesOf(changed),
-    ...zones,
-    ...colourOf(source),
-    reminders: source.reminders,
-    sound: source.sound,
-    attendees: source.attendees,
-    ...organizerOf(source),
-    ...inviteWayOf(source),
-    may_wait: true,
-  };
-  const slot = mode === 'move' ? occurrenceIsoOf(event) : null;
-  if (slot != null) {
-    return detachOccurrence({
-      calendar_id: event.calendar_id,
-      series: seriesIdOf(event),
-      occurrence: slot,
-      event: anew,
-    });
-  }
-  return wait(
-    !asOccurrence && createsInSteps(steps.target, source.recurrence, changed),
-    () => createEvent(anew),
-  );
+  return updateTask({ ...task, resurface_date: null }, { before: task });
 }

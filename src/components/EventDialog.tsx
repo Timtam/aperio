@@ -14,26 +14,27 @@ import { useTranslation } from 'react-i18next';
 import {
   allDayDefaultKind,
   applySignature,
+  attendeeNotice,
+  type AttendeeNotice,
+  importEditorPeople,
   importInto,
   importIntoSentence,
   importOwner,
-  importEditorPeople,
-  madeNoReminderChoice,
-  attendeeNotice,
-  notifierSentence,
-  silentSentence,
-  type AttendeeNotice,
-  sendsInvitations as sendsInvitationsFor,
-  providerWayLabel,
-  savesInvitesByFile,
-  switchConfirmation,
   type InvitationSendOffer,
+  madeNoReminderChoice,
+  notifierSentence,
   occurrenceUpdateOffer,
+  organizerOf,
+  providerWayLabel,
+  rankEventSuggestions,
+  savesInvitesByFile,
   sendsAfterSave,
   sendsByFile,
-  organizerOf,
-  signatureIn,
+  sendsInvitations as sendsInvitationsFor,
   type ShiftRefusal,
+  signatureIn,
+  silentSentence,
+  switchConfirmation,
   type WholeSeriesPlan,
 } from '@aperio/shared';
 
@@ -43,7 +44,12 @@ import { timeInputStep } from '../state/timeStep';
 import { useSignatures } from '../state/useSignatures';
 import { useInvitationWay } from '../state/useInvitationWay';
 import { GuestAnswers } from './GuestAnswers';
-import { deleteEventByUser, skipOccurrenceByUser } from '../state/invitationSendOffers';
+import {
+  deleteEventByUser,
+  deleteThisAndFuture,
+  meetingOfFollowing,
+  skipOccurrenceByUser,
+} from '../state/eventDeletion';
 import { FocusableNote } from '../a11y/FocusableNote';
 import { keepingCaret } from '../a11y/keepingCaret';
 import { DescriptionLinks } from './DescriptionLinks';
@@ -128,7 +134,6 @@ import {
 } from '@aperio/shared';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useDialogState } from '../state/dialogStateContext';
-import { deleteThisAndFuture, meetingOfFollowing } from '../state/deleteSeriesFromOccurrence';
 import { seriesContent, type EventContent } from '../state/seriesContent';
 import { useCalendarDefaultReminders } from '../state/useCalendarDefaultReminders';
 import { useEventLocalReminders } from '../state/useEventLocalReminders';
@@ -303,10 +308,7 @@ import {
 } from '@aperio/shared';
 import { EventRsvp } from './EventRsvp';
 import { TitleSuggestBox } from './TitleSuggestBox';
-import {
-  rankEventSuggestions,
-  useTitleSuggestions,
-} from '../state/useTitleSuggestions';
+import { useTitleSuggestions } from '../state/useTitleSuggestions';
 import { readLastUsedCalendar, writeLastUsedCalendar } from './lastUsedCalendar';
 import { Modal } from './Modal';
 import { ReadOnlyText } from './ReadOnlyText';
@@ -3071,7 +3073,6 @@ export function EventDialog({
             // It waits as your answer does, which may be waiting still.
             saved = await apiUpdateEvent(payload, event.calendar_id, {
               before: loaded,
-              mayWait: true,
             });
           }
           await savePrivate(loaded);
@@ -3439,7 +3440,6 @@ export function EventDialog({
             // It can wait for its provider as a whole event does.
             const landed = await apiUpdateEvent(overrideRow, event.calendar_id, {
               before: openedWithLink(openedCopy(event), linkedRef.current.shown),
-              mayWait: true,
             });
             // The occurrence stays in its series: the series keeps its key.
             await savePrivate(overrideRow, { oldKeyLivesOn: true });
@@ -4236,10 +4236,6 @@ export function EventDialog({
             !!updated.recurrence?.rrule
               ? { occurrence_shift_minutes: zoneShift }
               : {};
-          // A whole event can wait for its provider, in its calendar and on its way
-          // to another. "This and all following" never does, also where nothing is
-          // cut off before it.
-          const mayWait = wholeFromCut == null;
           const saved = await wait(
             form.calendarId !== event.calendar_id &&
               movesInSteps(
@@ -4269,7 +4265,6 @@ export function EventDialog({
                     },
                     seriesLink,
                   ),
-                  mayWait,
                   kept: moved?.whole?.kept,
                 },
               ),
@@ -4611,7 +4606,6 @@ export function EventDialog({
       try {
         const seriesId = seriesIdOf(event);
         const kept = await deleteEventByUser(seriesId, event.calendar_id, sendCancellations, {
-          mayWait: true,
           withMeeting,
         });
         const said = sendCancellations
@@ -4647,7 +4641,7 @@ export function EventDialog({
           event.calendar_id,
           sendCancellations,
           event,
-          { mayWait: true, withMeeting },
+          { withMeeting },
         );
         const said = sendCancellations
           ? t('dialogs.event.occurrenceCancelled', { title: event.title })

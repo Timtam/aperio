@@ -14,6 +14,7 @@ import {
   offerOptions,
   offerUsable,
   pickedOverOffer,
+  rankTaskSuggestions,
   selectableTaskLists,
   writeErrorMessage,
 } from '@aperio/shared';
@@ -30,10 +31,7 @@ import { withWaiting } from '../state/waitingWords';
 import { Modal } from './Modal';
 import { QuickDateButton } from './QuickDateButton';
 import { TitleSuggestBox } from './TitleSuggestBox';
-import {
-  rankTaskSuggestions,
-  useTitleSuggestions,
-} from '../state/useTitleSuggestions';
+import { useTitleSuggestions } from '../state/useTitleSuggestions';
 
 /**
  * Quick-add *task* dialog — the task counterpart of {@link QuickAddDialog}.
@@ -190,7 +188,6 @@ export function QuickAddTaskDialog({
             assignees: [],
             sound: null,
           },
-          { mayWait: true },
         );
         writeLastUsedTaskList(listId);
         const said = t('dialogs.task.created', { title: trimmed });

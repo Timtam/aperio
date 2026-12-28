@@ -84,7 +84,7 @@ impl Office {
     /// Delete the event with what meetings it has.
     async fn deletes_with(&self, id: &str) -> cal_core::Result<()> {
         let meetings = self.meetings();
-        let gone = meetings.delete_event(id, Some("cal-a"), false, true, true);
+        let gone = meetings.delete_event(id, Some("cal-a"), false, true);
         gone.await.map(drop)
     }
 
@@ -402,7 +402,7 @@ async fn the_meeting_of_a_date_that_is_no_more_goes_with_the_series() {
 
     let office = Office::with_apart(standing(&mondays())).await;
     let meetings = office.meetings();
-    let skipped = meetings.skip_occurrence("ev-1", date(10), "cal-a", false, false, true);
+    let skipped = meetings.skip_occurrence("ev-1", date(10), "cal-a", false, false);
     skipped.await.unwrap();
     assert_eq!(office.asks("ev-1"), Some(0));
 }
@@ -418,9 +418,9 @@ async fn the_meeting_of_a_date_that_is_gone_goes_with_its_copy() {
     };
     fill(&office.store.cache, "cal-b", &[copy]);
     let meetings = office.meetings();
-    let skipped = meetings.skip_occurrence("ev-1", date(10), "cal-a", false, false, true);
+    let skipped = meetings.skip_occurrence("ev-1", date(10), "cal-a", false, false);
     skipped.await.unwrap();
-    let gone = meetings.delete_event("copy", Some("cal-b"), false, true, true);
+    let gone = meetings.delete_event("copy", Some("cal-b"), false, true);
     gone.await.unwrap();
     assert_eq!(office.rooms.asked(), ["drop m-10"]);
     assert_eq!(office.bound(), ["ev-1"]);
@@ -519,8 +519,7 @@ async fn the_meeting_of_a_date_goes_with_that_date() {
     for with_meeting in [true, false] {
         let office = Office::with_apart(standing(&mondays())).await;
         let meetings = office.meetings();
-        let skipped =
-            meetings.skip_occurrence("ev-1", date(10), "cal-a", false, with_meeting, true);
+        let skipped = meetings.skip_occurrence("ev-1", date(10), "cal-a", false, with_meeting);
         skipped.await.unwrap();
         let (dropped, bound): (&[&str], _) = match with_meeting {
             true => (&["drop m-10"], vec!["ev-1".to_owned()]),
@@ -534,7 +533,7 @@ async fn the_meeting_of_a_date_goes_with_that_date() {
     // A date without one asks for none.
     let office = Office::with_apart(standing(&mondays())).await;
     let meetings = office.meetings();
-    let skipped = meetings.skip_occurrence("ev-1", date(17), "cal-a", false, true, true);
+    let skipped = meetings.skip_occurrence("ev-1", date(17), "cal-a", false, true);
     skipped.await.unwrap();
     assert_eq!(office.rooms.asked(), ["change m-9, not on 08-17"]);
     // And its row is deleted like it.
@@ -621,7 +620,7 @@ async fn a_date_whose_event_was_turned_away_keeps_its_meeting() {
     });
     office.later().await;
     let meetings = office.meetings();
-    let gone = meetings.delete_event(&name, Some("cal-b"), false, true, true);
+    let gone = meetings.delete_event(&name, Some("cal-b"), false, true);
     gone.await.unwrap();
     office.later().await;
     assert_eq!(office.whose(), two("ev-1", &id_of(10)));
@@ -647,7 +646,7 @@ async fn a_date_deleted_before_it_leaves_its_series_takes_its_meeting_along() {
         office.detaches("cal-a", "ev-1").await;
         let name = office.whose()[0].1.clone();
         let meetings = office.meetings();
-        let gone = meetings.delete_event(&name, Some("cal-b"), false, with_meeting, true);
+        let gone = meetings.delete_event(&name, Some("cal-b"), false, with_meeting);
         gone.await.unwrap();
         office.answers(standing(&mondays()));
         office.later().await;

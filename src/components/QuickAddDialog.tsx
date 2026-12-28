@@ -26,6 +26,7 @@ import {
   offerOptions,
   offerUsable,
   pickedOverOffer,
+  rankEventSuggestions,
   selectableEventCalendars,
   timeInput,
 } from '@aperio/shared';
@@ -34,10 +35,7 @@ import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
 import { Modal } from './Modal';
 import { QuickDateButton } from './QuickDateButton';
 import { TitleSuggestBox } from './TitleSuggestBox';
-import {
-  rankEventSuggestions,
-  useTitleSuggestions,
-} from '../state/useTitleSuggestions';
+import { useTitleSuggestions } from '../state/useTitleSuggestions';
 import { withWaiting } from '../state/waitingWords';
 
 /**

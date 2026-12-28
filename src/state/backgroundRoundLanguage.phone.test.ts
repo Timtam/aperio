@@ -83,7 +83,6 @@ vi.mock('../../mobile/src/state/queuedActions', () => ({
     });
   },
 }));
-vi.mock('../../mobile/src/api/prefs', () => ({ getUserPref: async () => null }));
 vi.mock('../../mobile/src/settings/language', () => ({
   readLanguageChoice: async () => {
     state.calls.push('read language');

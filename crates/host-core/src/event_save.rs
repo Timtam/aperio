@@ -6,9 +6,8 @@
 //! counts as old from then on, whether the write succeeded or not, because one
 //! that failed may have landed in part (decision 277).
 //!
-//! Where the surface can show it, a change or a deletion of a whole event that its
-//! provider cannot take now waits ([`Operations`]), and where its guests would get mail
-//! you are asked before it goes out. One that cannot wait
+//! A change or a deletion of a whole event that its provider cannot take now waits
+//! ([`Operations`]), and where its guests would get mail you are asked before it goes out. One that cannot wait
 //! ([`cal_core::event_change::can_wait`]) was made over those that do, so they go out
 //! first: no guest hears of a time that is about to change.
 //!
@@ -610,7 +609,7 @@ pub struct EventCreate {
     /// calendar set to "attach" writes its default reminders into it.
     #[serde(default)]
     pub use_calendar_defaults: bool,
-    /// Whether the surface can show an event that waits to be created.
+    /// Whether it may wait to be created. One read from a file may not.
     #[serde(default)]
     pub may_wait: bool,
     #[serde(flatten)]
@@ -844,8 +843,8 @@ pub struct EventSave {
     /// takes them with it, for its create there; where the provider moves the
     /// series itself they go along with it. Empty for every other save.
     pub changed_occurrences: Vec<Event>,
-    /// Whether the surface can show a save that waits, and nothing it does next needs
-    /// this one to have arrived.
+    /// Whether it may wait. What the user saves always may, except where the next step
+    /// needs this one to have arrived.
     pub may_wait: bool,
     /// The series that moves, where the surface has it as Aperio last read it
     /// ([`crate::series_read::WholeSeries::kept`]): its provider could not be asked. Such a
@@ -1789,7 +1788,7 @@ pub async fn settle_event(
 
 /// Take one occurrence out of a series ("only this one"): its slot joins the
 /// series' exceptions, the series itself stays as it is. `send_cancellations`,
-/// `may_wait`, `meetings` (one of the date's own) and what comes back as for
+/// `meetings` (one of the date's own) and what comes back as for
 /// [`delete_event`]. It names no version: nothing of what somebody else changed goes with
 /// it.
 pub async fn skip_occurrence(
@@ -1798,13 +1797,12 @@ pub async fn skip_occurrence(
     occurrence: DateTime<Utc>,
     calendar_id: &str,
     send_cancellations: bool,
-    may_wait: bool,
     meetings: Option<&LeavingMeetings>,
 ) -> cal_core::Result<Option<Event>> {
     if host.account_of(calendar_id) != LOCAL_ID {
         let id = cal_core::override_id(id, occurrence);
         let calendar = Some(calendar_id);
-        return delete_event(host, &id, calendar, send_cancellations, may_wait, meetings).await;
+        return delete_event(host, &id, calendar, send_cancellations, true, meetings).await;
     }
     {
         let _turn = host.turn(LOCAL_ID, id).await;

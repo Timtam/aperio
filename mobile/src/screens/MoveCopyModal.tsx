@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  canAssignSection,
+  canSetTaskTime,
   eventMoveQuestion,
+  eventWriteErrorMessage,
   eventWriteLeftover,
   familyCopiedSentence,
   familyMovedSentence,
@@ -8,12 +11,13 @@ import {
   intoCalendarFailureText,
   intoCalendarRefusalText,
   invitationMoveQuestion,
+  type MoveCopyMode,
+  type MoveCopyScope,
   movedSentence,
   type PreparedAnew,
   readErrorMessage,
-  eventWriteErrorMessage,
-  SeriesNotLoadedError,
   sectionAtFirst,
+  SeriesNotLoadedError,
   tasksThere,
   writeErrorMessage,
 } from '@aperio/shared';
@@ -46,8 +50,6 @@ import { useCancelHeader } from '../components/useCancelHeader';
 import {
   moveOrCopyEvent,
   prepareWrite,
-  type MoveCopyMode,
-  type MoveCopyScope,
 } from '../state/moveActions';
 import {
   useShowHiddenCalendarTargets,
@@ -55,7 +57,6 @@ import {
 } from '../settings/hiddenTargets';
 import { useCalendarVisibility } from '../state/calendarVisibility';
 import { stepWriteWait, waitForRead } from '../state/stepWriteWait';
-import { canAssignSection, canSetTaskTime } from '../state/taskBehaviour';
 import { askNative } from '../components/askNative';
 import { useTaskStore } from '../state/taskStoreContext';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
@@ -457,12 +458,12 @@ export default function MoveCopyModal({
       // stands without a part, a stop at a subtask. Said, and only closed —
       // moving it again would make a second copy.
       let more: string | null = null;
-      if (params.kind === 'event') {
+      if (params.kind === 'event' && prepared) {
         const row = await moveOrCopyEvent(params.event, targetContainerId, mode, scope, {
           wait: stepWriteWait,
           target: into,
           source: from,
-          prepared: prepared ?? undefined,
+          prepared,
         });
         moved = [row];
         more = movedSentence(moved, nameOf, t);

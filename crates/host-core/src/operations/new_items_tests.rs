@@ -38,10 +38,11 @@ fn weekly(title: &str) -> NewTask {
 
 /// The fixture as a surface sees it.
 struct Surface {
-    f: Fixture,
     local: adapter_local::LocalAdapter,
     log: Arc<EventLogWriter>,
     heard: Heard,
+    /// Last: its folder goes only once nothing else holds the database.
+    f: Fixture,
 }
 
 impl std::ops::Deref for Surface {
@@ -97,7 +98,7 @@ impl Surface {
     }
 
     async fn creates_by(&self, asked: Asked, new: NewTask) -> cal_core::Result<Task> {
-        create_task(&self.host(), LIST, new, true, asked).await
+        create_task(&self.host(), LIST, new, asked).await
     }
 
     /// Create `new` while its account is held.
@@ -628,7 +629,7 @@ async fn what_you_do_just_as_it_arrives_is_done_to_what_it_became() {
 async fn a_new_task_moved_to_its_parent_as_that_arrives_goes_out() {
     let s = Surface::new().await;
     s.hold();
-    let parent = create_task(&s.host(), OTHER, new("Trip"), true, Asked::default()).await;
+    let parent = create_task(&s.host(), OTHER, new("Trip"), Asked::default()).await;
     let parent = parent.unwrap();
     s.goes_out().await;
     s.board.asked();

@@ -599,21 +599,21 @@ public class CalFfiModule: Module {
     }.runOnQueue(readQueue)
 
     AsyncFunction("createTaskJson") {
-      (listId: String, newTaskJson: String, mayWait: Bool, askedJson: String) -> String in
+      (listId: String, newTaskJson: String, askedJson: String) -> String in
       try self.inBackgroundTask("aperio.createTask") {
         try self.hostCoded {
           try self.host.createTaskJson(
-            listId: listId, newTaskJson: newTaskJson, mayWait: mayWait, askedJson: askedJson)
+            listId: listId, newTaskJson: newTaskJson, askedJson: askedJson)
         }
       }
     }.runOnQueue(sendQueue)
 
     AsyncFunction("updateTaskJson") {
-      (taskJson: String, beforeJson: String, mayWait: Bool, byJson: String) -> String in
+      (taskJson: String, beforeJson: String, byJson: String) -> String in
       try self.inBackgroundTask("aperio.updateTask") {
         try self.hostCoded {
           try self.host.updateTaskJson(
-            taskJson: taskJson, beforeJson: beforeJson, mayWait: mayWait, byJson: byJson)
+            taskJson: taskJson, beforeJson: beforeJson, byJson: byJson)
         }
       }
     }.runOnQueue(sendQueue)
@@ -858,22 +858,22 @@ public class CalFfiModule: Module {
       }
     }.runOnQueue(sendQueue)
 
-    AsyncFunction("deleteEventJson") { (id: String, calendarId: String?, sendCancellations: Bool?, withMeeting: Bool, mayWait: Bool) -> String? in
+    AsyncFunction("deleteEventJson") { (id: String, calendarId: String?, sendCancellations: Bool?, withMeeting: Bool) -> String? in
       try self.inBackgroundTask("aperio.deleteEvent") {
         try self.hostCoded {
           try self.host.deleteEventJson(
             id: id, calendarId: calendarId, sendCancellations: sendCancellations,
-            withMeeting: withMeeting, mayWait: mayWait)
+            withMeeting: withMeeting)
         }
       }
     }.runOnQueue(sendQueue)
 
-    AsyncFunction("addEventExdateJson") { (id: String, occurrence: String, calendarId: String, sendCancellations: Bool, withMeeting: Bool, mayWait: Bool) -> String? in
+    AsyncFunction("addEventExdateJson") { (id: String, occurrence: String, calendarId: String, sendCancellations: Bool, withMeeting: Bool) -> String? in
       try self.inBackgroundTask("aperio.skipOccurrence") {
         try self.hostCoded {
           try self.host.addEventExdateJson(
             id: id, occurrence: occurrence, calendarId: calendarId,
-            sendCancellations: sendCancellations, withMeeting: withMeeting, mayWait: mayWait)
+            sendCancellations: sendCancellations, withMeeting: withMeeting)
         }
       }
     }.runOnQueue(sendQueue)

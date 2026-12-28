@@ -260,8 +260,7 @@ async function save(
   event: CalendarEvent,
   before: CalendarEvent,
 ): Promise<CalendarEvent> {
-  const options = { before, mayWait: true };
-  const saved = await run.host.updateEvent(event, target.calendar_id, options);
+  const saved = await run.host.updateEvent(event, target.calendar_id, { before });
   run.saved.push(saved);
   return saved;
 }

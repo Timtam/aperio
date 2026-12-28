@@ -377,7 +377,7 @@ async fn a_deletion_takes_the_place_of_a_change_that_waits() {
     let later = moved(&row, 10);
     office.saves(later.clone()).await;
     let meetings = office.meetings();
-    let deleted = meetings.delete_event("ev-1", Some("cal-a"), false, true, true);
+    let deleted = meetings.delete_event("ev-1", Some("cal-a"), false, true);
     deleted.await.unwrap();
     assert!(office.changes().is_empty());
     office.meets(Rooms::default());

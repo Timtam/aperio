@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 
 import { navigateNested, navigationRef } from '../navigation/navigationRef';
 import type { RootTabParamList } from '../navigation/types';
-import { onInvitationSendOffer } from './invitationSendOffers';
+import { onInvitationSendOffer } from './eventDeletion';
 
 /** The tab the person is in, where its stack has the send screen (the
  *  calendar's, the search in Tasks, the reminders in Settings), else the

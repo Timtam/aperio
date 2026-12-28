@@ -22,7 +22,6 @@ import {
   pendingSuffix,
   priorityI18nKey,
   priorityMarker,
-  taskLane,
   writeAfterLanded,
   writeAll,
   writeErrorMessage,
@@ -126,12 +125,6 @@ export function DayStartReviewDialog({
     loading: tasksLoading,
     fetchedVersion,
   } = useTasks();
-  // A busy provider holds back the rest of its account's writes in a bulk
-  // action, never another account's (`writeAll`).
-  const laneOf = useMemo(
-    () => taskLane((listId) => taskListById.get(listId)?.account_id),
-    [taskListById],
-  );
   const { invalidateData, openTaskDialog, dataVersion } = useDialogState();
   // The data version the review opened at. The rows it mounts with come from
   // the shared cache and may predate the pass's last write (its re-read is
@@ -586,7 +579,7 @@ export function DayStartReviewDialog({
           ...moved,
           updated_at: new Date().toISOString(),
         };
-        const saved = await updateTask(updated, { before: task, mayWait: true });
+        const saved = await updateTask(updated, { before: task });
         const said = t(
           planMoved
             ? 'dialogs.dayStartReview.deadlines.announceDeadlineAndPlanToday'
@@ -624,7 +617,7 @@ export function DayStartReviewDialog({
           completed_at: null,
           updated_at: new Date().toISOString(),
         };
-        const saved = await updateTask(updated, { before: task, mayWait: true });
+        const saved = await updateTask(updated, { before: task });
         const said = t('dialogs.dayStartReview.deadlines.announceBackToBacklog', {
           title: task.title,
         });
@@ -679,9 +672,8 @@ export function DayStartReviewDialog({
               completed_at: task.completed_at ?? now,
               updated_at: now,
             },
-            { before: task, mayWait: true },
+            { before: task },
           ),
-        { laneOf, canWait: () => true },
       );
       await sayBatch(
         landed,
@@ -694,7 +686,7 @@ export function DayStartReviewDialog({
     } finally {
       setBusy(false);
     }
-  }, [remainingOverdue, laneOf, t, sayBatch]);
+  }, [remainingOverdue, t, sayBatch]);
 
   // ── Carry-over section actions ──────────────────────────────────────
 
@@ -750,7 +742,7 @@ export function DayStartReviewDialog({
                 scheduled_date: move.date,
                 updated_at: now,
               },
-              { before: target, mayWait: true },
+              { before: target },
             );
           // Once the row itself moved, a subtask's failure never reads as
           // "nothing was changed" (decision 277).
@@ -868,9 +860,8 @@ export function DayStartReviewDialog({
               scheduled_date: today,
               updated_at: now,
             },
-            { before: task, mayWait: true },
+            { before: task },
           ),
-        { laneOf, canWait: () => true },
       );
       await sayBatch(
         landed,
@@ -883,7 +874,7 @@ export function DayStartReviewDialog({
     } finally {
       setBusy(false);
     }
-  }, [remainingSlipped, collectBulkCarryTargets, laneOf, t, sayBatch]);
+  }, [remainingSlipped, collectBulkCarryTargets, t, sayBatch]);
 
   const allCarryToBacklog = useCallback(async () => {
     lastSaid.current = null;
@@ -901,9 +892,8 @@ export function DayStartReviewDialog({
               scheduled_date: null,
               updated_at: now,
             },
-            { before: task, mayWait: true },
+            { before: task },
           ),
-        { laneOf, canWait: () => true },
       );
       await sayBatch(
         landed,
@@ -916,7 +906,7 @@ export function DayStartReviewDialog({
     } finally {
       setBusy(false);
     }
-  }, [remainingSlipped, collectBulkCarryTargets, laneOf, t, sayBatch]);
+  }, [remainingSlipped, collectBulkCarryTargets, t, sayBatch]);
 
   // ── Snooze + empty state ────────────────────────────────────────────
 

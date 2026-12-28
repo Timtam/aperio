@@ -1,5 +1,6 @@
+import { type SilentBatchDeps, writeSilentBatch } from '@aperio/shared';
+
 import type { Task } from '../api/types';
-import { writeSilentBatch, type SilentBatchReads } from './silentTaskBatch';
 
 /**
  * The silent "by"-deadline pin: tasks whose `deadline_date` is today get
@@ -32,7 +33,7 @@ import { writeSilentBatch, type SilentBatchReads } from './silentTaskBatch';
  *
  * One after the other, as the phone does: side by side, many pinned tasks set
  * off the provider's throttling by themselves. A failure lets the other tasks
- * go; a busy provider holds back the rest of its account. What it wrote comes
+ * go. What it wrote comes
  * back (the planned copies, and each task as its write left it, in the same
  * order), and its sentence for the announcement: only when every write
  * landed, as on the phone (the list of the pending changes says a failure). What of it waits, the
@@ -43,25 +44,24 @@ import { writeSilentBatch, type SilentBatchReads } from './silentTaskBatch';
 export async function pinToToday(
   targets: readonly Task[],
   today: string,
-  reads: SilentBatchReads,
+  deps: SilentBatchDeps,
   t: (key: string, values?: Record<string, unknown>) => string,
-  landed: () => void,
-): Promise<{ written: Task[]; sent: Task[]; sentence: string | null }> {
-  if (targets.length === 0) return { written: [], sent: [], sentence: null };
+): Promise<{ written: Task[]; saved: Task[]; sentence: string | null }> {
+  if (targets.length === 0) return { written: [], saved: [], sentence: null };
   const now = new Date().toISOString();
-  const { written, sent, failure } = await writeSilentBatch(
+  const { written, saved, failure } = await writeSilentBatch(
     targets,
     (task) => ({ ...task, scheduled_date: today, updated_at: now }),
-    reads,
-    landed,
+    deps,
   );
   if (failure !== null) {
     console.warn('deadline pin update_task failed', failure);
-    return { written, sent, sentence: null };
+    return { written, saved, sentence: null };
   }
   return {
     written,
-    sent,
-    sentence: sent.length > 0 ? t('dialogs.deadlinePin.announce', { count: sent.length }) : null,
+    saved,
+    sentence:
+      saved.length > 0 ? t('dialogs.deadlinePin.announce', { count: saved.length }) : null,
   };
 }

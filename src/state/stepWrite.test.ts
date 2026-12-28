@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { createRunsInSteps, createsInSteps, writeWithoutWaiting } from '@aperio/shared';
+import { createRunsInSteps, createsInSteps } from '@aperio/shared';
 
 /**
  * Where a series is created in steps (decisions 227, 265): the target
@@ -58,14 +58,5 @@ describe('createsInSteps', () => {
     expect(createRunsInSteps(exchange, invitation, null)).toBe(true);
     expect(createRunsInSteps(exchange, invitation, undefined)).toBe(true);
     expect(createRunsInSteps(exchange, invitation, ' ')).toBe(true);
-  });
-
-  it('a surface without a dialog just writes', async () => {
-    await expect(writeWithoutWaiting(true, async () => 7)).resolves.toBe(7);
-    await expect(
-      writeWithoutWaiting(false, async () => {
-        throw new Error('no');
-      }),
-    ).rejects.toThrow('no');
   });
 });

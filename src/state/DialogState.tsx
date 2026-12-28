@@ -50,7 +50,7 @@ import type {
 } from '../api/types';
 import { findMarkedRegionTarget, focusActiveView } from '../a11y/focusView';
 import { DialogStateContext } from './dialogStateContext';
-import { onInvitationSendOffer } from './invitationSendOffers';
+import { onInvitationSendOffer } from './eventDeletion';
 import { useCalendarStore } from './calendarStoreContext';
 import type { SettingsTabId } from '../components/SettingsDialog';
 

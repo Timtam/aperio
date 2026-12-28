@@ -130,7 +130,6 @@ describe('a spoken request', () => {
       expect.objectContaining({ title: 'Zahnarzt', may_wait: true, by: 'widget', request: 'e' }),
     );
     expect(phone.createTask).toHaveBeenCalledWith(expect.objectContaining({ title: 'Milch' }), {
-      mayWait: true,
       by: 'widget',
       asked: 't',
     });

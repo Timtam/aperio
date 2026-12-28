@@ -106,7 +106,7 @@ export function PlanTaskDialog({
           // Bump the timestamp so sync engines pick up the change.
           updated_at: new Date().toISOString(),
         };
-        const saved = await updateTask(updated, { before: task, mayWait: true });
+        const saved = await updateTask(updated, { before: task });
         const announcement =
           choice.kind === 'date'
             ? t('dialogs.plan.plannedAnnouncement', {

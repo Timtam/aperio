@@ -10,25 +10,28 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import {
+  canAssignSection,
+  canSetTaskTime,
   eventMoveQuestion,
   eventWriteErrorMessage,
   eventWriteLeftover,
+  familyCopiedSentence,
+  familyMovedSentence,
+  familyTimeLossQuestion,
   intoCalendarFailureText,
   intoCalendarRefusalText,
   invitationMoveQuestion,
   isSeriesOccurrence,
+  type MoveCopyScope,
   movedSentence,
-  familyCopiedSentence,
-  familyMovedSentence,
-  familyTimeLossQuestion,
   type PreparedAnew,
   readFailureSentence,
   sectionAtFirst,
   selectableEventCalendars,
   selectableTaskLists,
+  SeriesNotLoadedError,
   tasksThere,
   writeErrorMessage,
-  SeriesNotLoadedError,
 } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
@@ -42,12 +45,10 @@ import type { CalendarEvent, Task } from '../api/types';
 import {
   moveOrCopyEvent,
   prepareWrite,
-  type MoveCopyScope,
 } from '../state/moveActions';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { FocusableNote } from '../a11y/FocusableNote';
 import { ConfirmDialog } from './ConfirmDialog';
-import { canAssignSection, canSetTaskTime } from '../state/taskMoves';
 import type { MoveCopyTarget } from '../state/DialogState';
 import { useDialogState } from '../state/dialogStateContext';
 import { useViewState } from '../state/viewStateContext';
@@ -425,21 +426,20 @@ export function MoveCopyDialog({
         const nameOf = (id: string) =>
           (target.kind === 'event' ? calendars : taskLists).find((c) => c.id === id)?.name;
         // Some of them may wait in the place they went to.
-        let moved: (Task | CalendarEvent)[];
+        let moved: (Task | CalendarEvent)[] = [];
         // What must be read: an original that stayed, a copy that stands without
         // a part, a stop at a subtask.
-        let more: string | null;
-        if (target.kind === 'event') {
+        let more: string | null = null;
+        if (target.kind === 'event' && prepared) {
           const row = await moveOrCopyEvent(target.event, targetContainerId, mode, scope, {
             wait,
             target: into,
             source: from,
-            // What was asked about is what is written.
-            prepared: prepared ?? undefined,
+            prepared,
           });
           moved = [row];
           more = movedSentence(moved, nameOf, t);
-        } else {
+        } else if (target.kind === 'task') {
           const family = {
             task: target.task,
             target: {

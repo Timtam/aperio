@@ -12,7 +12,10 @@
 // slot they picked — and the offer must never quietly move it.
 //
 // Everything here is pure, so both platforms decide identically and the rules
-// can be argued with in tests rather than in a running app.
+// can be argued with in tests rather than in a running app; only `findTitles`
+// asks, through the search it is given.
+
+import type { CalendarEvent, Task, TaskStatus } from './types';
 
 /** The least a stored item needs to be offered again. */
 export interface SuggestibleItem {
@@ -150,6 +153,83 @@ export function rankTitleSuggestions<T extends SuggestibleItem>(
     .sort((a, b) => (a.rank !== b.rank ? a.rank - b.rank : b.at - a.at))
     .slice(0, limit)
     .map(({ item }) => ({ item, title: item.title }));
+}
+
+/** The app's own full-text search, as far as the offers use it. */
+export type TitleSearch = (
+  query: string,
+  filters: { kind: 'events' | 'tasks'; task_statuses?: TaskStatus[] },
+) => Promise<{ events: CalendarEvent[]; tasks: Task[] }>;
+
+/** Earlier events (or tasks) `query` finds, for `rankEventSuggestions` and
+ *  `rankTaskSuggestions` to choose from.
+ *
+ *  TWO passes for tasks, one for events — see `joinSuggestionPasses`. The index
+ *  answers with the best 200 matches, and for a title whose history is mostly
+ *  completion records (one per tick of a repeating task, forever) the live task
+ *  can be pushed out of its own result set by its own past. Asking for the
+ *  unfinished rows separately is what guarantees the row the user actually meant
+ *  is there to be offered. */
+export async function findTitles(
+  search: TitleSearch,
+  query: string,
+  kind: 'events' | 'tasks',
+): Promise<(CalendarEvent | Task)[]> {
+  if (kind === 'events') return (await search(query, { kind })).events;
+  const [live, history] = await Promise.all([
+    search(query, { kind, task_statuses: [...UNFINISHED_TASK_STATUSES] }),
+    search(query, { kind }),
+  ]);
+  return joinSuggestionPasses(live.tasks, history.tasks, (t) => offerKey(t.list_id, t.id));
+}
+
+/**
+ * The offers themselves: title matches, one per distinct title, newest first.
+ *
+ * `usable` says whether a calendar takes new appointments. A copy in one that
+ * does is offered before a newer copy in one that does not (decision 161): the
+ * same meeting mirrored into a read-only meeting calendar, an iCal feed or a
+ * colleague's Google calendar would otherwise win by being newest, and its
+ * calendar is one the editor cannot use.
+ */
+export function rankEventSuggestions(
+  events: readonly CalendarEvent[],
+  query: string,
+  usable: (calendarId: string) => boolean = () => true,
+) {
+  // Ordered by when the appointment WAS, not when its row was written: the
+  // most recent time you had this appointment is the one that reflects how it
+  // looks now.
+  return rankTitleSuggestions(
+    events,
+    query,
+    (e) => e.start,
+    undefined,
+    // A cancelled appointment is a poor template for the same reason.
+    (e) => (usable(e.calendar_id) ? 0 : 2) + (e.cancelled ? 1 : 0),
+  );
+}
+
+/** The task twin — ordered by when the task was last touched. */
+export function rankTaskSuggestions(
+  tasks: readonly Task[],
+  query: string,
+  usable: (listId: string) => boolean = () => true,
+) {
+  return rankTitleSuggestions(
+    tasks,
+    query,
+    (t) => t.updated_at ?? t.created_at,
+    undefined,
+    // A finished task is a worse template than a living one — and for a
+    // REPEATING task it is the wrong one outright: the completion record left
+    // behind on every tick carries no repetition and no reminders by design,
+    // and being the newest row of its name it used to win every time. A list
+    // that takes no new tasks ranks below both, as for appointments.
+    (t) =>
+      (usable(t.list_id) ? 0 : 2) +
+      (t.status === 'completed' || t.status === 'cancelled' ? 1 : 0),
+  );
 }
 
 /** What an accepted EVENT offer fills in. Everything except when it happens. */

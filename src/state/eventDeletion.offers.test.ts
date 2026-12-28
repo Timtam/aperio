@@ -65,8 +65,8 @@ const meeting = (extra: Partial<CalendarEvent> = {}): CalendarEvent =>
     ...extra,
   }) as CalendarEvent;
 
-async function offersOf(run: (m: typeof import('./invitationSendOffers')) => Promise<unknown>) {
-  const offers = await import('./invitationSendOffers');
+async function offersOf(run: (m: typeof import('./eventDeletion')) => Promise<unknown>) {
+  const offers = await import('./eventDeletion');
   const seen: unknown[] = [];
   const stop = offers.onInvitationSendOffer((offer) => seen.push(offer));
   try {
@@ -126,12 +126,12 @@ describe('deleteEventByUser', () => {
     stored.deletionWaits = true;
     let kept: CalendarEvent | null = null;
     const seen = await offersOf(async (m) => {
-      kept = await m.deleteEventByUser('series-1', 'cal-1', false, { mayWait: true });
+      kept = await m.deleteEventByUser('series-1', 'cal-1', false);
     });
     expect(kept).toMatchObject({ id: 'series-1', pending: 'deleting' });
     expect(seen).toEqual([]);
     const sent = invokeMock.mock.calls.find(([command]) => command === 'delete_event');
-    expect((sent as unknown[])[1]).toMatchObject({ id: 'series-1', mayWait: true });
+    expect((sent as unknown[])[1]).toMatchObject({ id: 'series-1' });
   });
 });
 

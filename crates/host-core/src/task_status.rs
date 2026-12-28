@@ -158,7 +158,7 @@ pub async fn create_subtask(
     // From before it is created: a save of its parent goes after it.
     let at = (&*list_id, &*parent_id);
     let held = Family::alone(host, at, today, SavedBy::You).await;
-    let created = create_task(host, &list_id, new, true, Asked::default()).await?;
+    let created = create_task(host, &list_id, new, Asked::default()).await?;
     let above = match Family::read(host, &list_id, today, SavedBy::You).await {
         Ok(mut family) => {
             // As in `change_status`.

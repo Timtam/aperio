@@ -461,7 +461,7 @@ describe('DialogState and a reminder that was clicked (TODO A5)', () => {
 
 /**
  * Every open frame, not only the top one: the day-start pass leaves alone a
- * task whose editor waits under a write's wait (`silentBatchReads`).
+ * task whose editor waits under a write's wait (`silentBatchDeps`).
  */
 describe('DialogState frames', () => {
   it("names the editor under a write's wait too", async () => {

@@ -362,7 +362,7 @@ async function createSpokenTask(action: QueuedAction): Promise<boolean> {
       assignees: [],
       sound: null,
     },
-    { mayWait: true, by: 'widget', asked: action.id },
+    { by: 'widget', asked: action.id },
   );
   noteRequest('task', made);
   return true;

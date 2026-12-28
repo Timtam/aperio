@@ -31,18 +31,22 @@ import {
   type ContextMenuItemRequest,
 } from '../api/client';
 import {
-  lastingKey,
   assigneeField,
   type AssigneePool,
   assigneePoolErrorMessage,
+  canAssignSection,
+  canSetTaskTime,
   clampAssignees,
   type CodedError,
   effortSuffix,
   eventWriteLeftover,
+  familyTimeLossQuestion,
   findOffer,
   fromBackend as recurrenceFromBackend,
+  idNow,
   isImportantPriority,
-  familyTimeLossQuestion,
+  isToBeCreated,
+  lastingKey,
   normalPriority,
   offerOptions,
   offerUsable,
@@ -51,6 +55,7 @@ import {
   prefillTarget,
   priorityMarker,
   prioritySuffix,
+  rankTaskSuggestions,
   readFailureSentence,
   selectableTaskLists,
   statusI18nKey,
@@ -61,8 +66,6 @@ import {
   type TaskRecurrenceValue,
   toBackend as recurrenceToBackend,
   writeErrorMessage,
-  idNow,
-  isToBeCreated,
 } from '@aperio/shared';
 import { CloseOnlyNotice } from './CloseOnlyNotice';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
@@ -82,11 +85,9 @@ import { currentUserForOpened } from '../state/currentUser';
 import { useViewState } from '../state/viewStateContext';
 import { timeInputStep } from '../state/timeStep';
 import {
-  canAssignSection,
   canMoveTaskBetweenLists,
   canRecur,
   canSetTaskSpan,
-  canSetTaskTime,
 } from '../state/taskMoves';
 import { useDialogState } from '../state/dialogStateContext';
 import { useTaskCascadeEnabled } from '../state/taskCascadeContext';
@@ -101,10 +102,7 @@ import { Modal } from './Modal';
 import { ConfirmDialog } from './ConfirmDialog';
 import { PendingGlyph } from './PendingGlyph';
 import { TitleSuggestBox } from './TitleSuggestBox';
-import {
-  rankTaskSuggestions,
-  useTitleSuggestions,
-} from '../state/useTitleSuggestions';
+import { useTitleSuggestions } from '../state/useTitleSuggestions';
 import { RemindersEditor } from './RemindersEditor';
 import { SoundPrefField } from './SoundPrefField';
 import { TaskRecurrenceSelector } from './TaskRecurrenceSelector';
