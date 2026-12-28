@@ -1881,9 +1881,10 @@ export default function EventEditorModal({
     void signatureForCalendar(calId, signatures).then((sig) => {
       if (cancelled || signatureTakenOut.current) return;
       const target = fromFile ? null : sig?.body?.trim() || null;
+      // Read before the update, which React may run twice.
+      const mine = autoSignature.current;
       setDescription((prev) => {
         const current = signatureIn(prev);
-        const mine = autoSignature.current;
         if (target === null) {
           if (current === null || current !== mine) return prev;
           autoSignature.current = null;

@@ -2292,9 +2292,10 @@ export function EventDialog({
   useEffect(() => {
     if (!isOpen || isEdit || signatureTakenOut.current) return;
     const target = fromFile ? null : boundSignature?.body?.trim() || null;
+    // Read before the update, which React may run twice.
+    const mine = autoSignature.current;
     setForm((prev) => {
       const current = signatureIn(prev.description);
-      const mine = autoSignature.current;
       if (target === null) {
         // This calendar has none. Remove ours, leave anything else standing.
         if (current === null || current !== mine) return prev;
