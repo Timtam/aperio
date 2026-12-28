@@ -91,8 +91,8 @@ describe('the reload after the device calendars were granted (1b-1b-5c)', () => 
 describe('joining a dataset on the phone (1b-1b-5c)', () => {
   // The component needs React Native to render, so its source is read: the
   // accounts that came with the dataset are warmed by the host in an
-  // automatic round (`register_synced_accounts`, tested in cal-ffi), and the
-  // form forces none.
+  // automatic round (`register_synced_accounts`, tested in aperio-host), and
+  // the form forces none.
   it('forces no account', () => {
     const form = readFileSync('mobile/src/components/sync/SyncTargetSchemaForm.tsx', 'utf8');
     expect(form).toMatch(/acceptRemoteDatasetValues\(/);

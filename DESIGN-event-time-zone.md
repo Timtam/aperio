@@ -1253,8 +1253,8 @@ Ohne Rückfrage festgelegt (der Bauplan schlug es vor; Toni kann es ändern):
   Brücke (iPhone nein, Android ja), nicht aus `plugin.json`, das beide
   teilen. Der Vertrag steht als Abschnitt `calendar` in
   `shared/contracts/deviceEventZones.json`; `check-ffi-bridges.mjs` hält
-  Schlüssel und Wert in beiden `listCalendars`, ein Test in `cal-ffi` liest
-  ihn durch `DeviceAdapter::list_calendars`. Ein fehlender Schlüssel liest
+  Schlüssel und Wert in beiden `listCalendars`, ein Test in `aperio-host`
+  liest ihn durch `DeviceAdapter::list_calendars`. Ein fehlender Schlüssel liest
   als nein. Der UniFFI-Trait bleibt.
 - Werte: CalDAV und Google sagen „Vorkommen-Zone ja“ erst in ihrem eigenen
   Schritt (4c, 4d); CalDAV seit 4c, Google seit 4d. Exchange (P3),
@@ -1799,8 +1799,8 @@ Die Schritte, jeder lässt main lauffähig:
   nennt `Etc/GMT±N` nicht, die EventKit speichert; Android führt beides.
   Neue Kalender-Angabe `clears_zone` (Vorgabe ja; Gerätekalender nein). Der
   Vertrag `shared/contracts/deviceEventZones.json` nennt den Schlüssel, das
-  Prüfskript hält beide Brücken daran, und der Test in `cal-ffi` liest das
-  Beispiel. Sichtbar wird das erst mit 2f: Bis dahin bieten die
+  Prüfskript hält beide Brücken daran, und der Test in `aperio-host` liest
+  das Beispiel. Sichtbar wird das erst mit 2f: Bis dahin bieten die
   Gerätekalender keine Wiederholung (P1) und Einzeltermine keine Auswahl;
   nur auf Umwegen (eine Wiederholung aus einem anderen Kalender, eine
   verschobene Serie, eine Datei im Editor) zeigt die Zonen-Auswahl der Serie
@@ -2053,10 +2053,8 @@ Die Schritte, jeder lässt main lauffähig:
       der Serie errechnet ist.
   - **2d-4 — Türen:** WebAssembly und UniFFI (Kotlin, Swift) und ein Test
     durch das echte WebAssembly; `shared` hängt sie erst in 2e ein.
-    Gebaut: `eventZoneForm` ist eine Tür mit einer JSON-Frage, auf dem
-    Desktop über WebAssembly (`eventZoneFormJson` in
-    `src/wasm/coreRules.ts`), auf den Handys über UniFFI (`event_zone_form`
-    in `cal-ffi`, Kotlin und Swift im Modul `cal-ffi`). Festgenagelt durch
+    Gebaut: `event_zone_form` ist eine Regel mit einer JSON-Frage; beide
+    Oberflächen fragen sie wie jede Regel über `coreRule`. Festgenagelt durch
     eine Datei mit Antworten, `crates/cal-core/tests/fixtures/eventZoneForm.json`:
     25 Zeilen (seit 2e-1 28), jede eine Frage, wie die Editoren sie
     stellen, und die Antwort des Kerns, jede Operation mindestens einmal;

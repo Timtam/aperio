@@ -227,7 +227,7 @@ get_contacts_sync_status: CallShape<Record<symbol, never>, ContactsSyncStatus>,
 set_contacts_include_read_only_on_sync: CallShape<{ enabled: boolean, }, null>, 
 /**
  * Forget the contacts that were read, but for those with a change that
- * waits, and read them anew. How many accounts that is.
+ * waits. The next look, or pass, reads them anew. How many rows that were.
  */
 clear_contacts_cache: CallShape<Record<symbol, never>, number>, 
 /**
@@ -746,8 +746,9 @@ list_sync_conflicts: CallShape<Record<symbol, never>, Array<ConflictRecord>>, re
  */
 list_task_lists: CallShape<Record<symbol, never>, Array<TaskListRow>>, 
 /**
- * Create a task list, on this device where no account is named, below the
- * list `parent_id` where one is.
+ * Create a task list, on this device where no account is named. `parent_id`
+ * counts at an account whose lists nest; one of this device is put below
+ * another with `reparent_task_list`.
  */
 create_task_list: CallShape<{ name: string, account_id?: string | null, parent_id?: string | null, embedded_in_calendar?: string | null, color_label?: string | null, }, TaskListRow>, 
 /**

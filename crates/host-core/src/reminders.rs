@@ -9,7 +9,7 @@
 //! This is the shared half: the desktop `ReminderScheduler` (a Tauri async
 //! worker that sleeps until the next trigger, fires an OS notification, plays
 //! custom audio, and tracks already-fired triggers) calls these functions, and
-//! so does the mobile cal-ffi reminder surface (which instead schedules the
+//! so does the phone's host, `aperio-host` (which instead schedules the
 //! triggers as ahead-of-time OS-delivered local notifications). One source of
 //! truth for *what* fires *when*; each platform owns *how* it's delivered.
 

@@ -203,9 +203,9 @@ fn a_grant_from_the_settings_restores_a_withheld_store() {
 
 #[test]
 fn reads_the_access_status_contract() {
-    // The shapes both native bridges write, read through the provider the
-    // host builds over them. Here and not in the adapter: the adapter may
-    // leave this repository, the contract does not. check-ffi-bridges.mjs
+    // The shapes both native bridges write, read through the adapter. Here
+    // and not beside the adapter: that may leave this repository, the
+    // contract does not. check-ffi-bridges.mjs
     // holds the writers' key paths to the same samples; a key Rust does
     // not read is ignored without a word, so this is where a renamed one
     // shows on the reading side.
@@ -303,9 +303,8 @@ impl DeviceCalendarProvider for RowBridge {
 #[test]
 fn reads_the_event_zones_contract() {
     // The zone keys both native bridges write into an event row and read
-    // from a write (3e), through the provider the host builds over them.
-    // Here and not in the adapter, as for the access status: the adapter
-    // may leave this repository, the contract does not.
+    // from a write (3e), through the adapter. Here and not beside it, as for
+    // the access status.
     // check-ffi-bridges.mjs holds each bridge's keys to the same file.
     use cal_core::CalendarFeature;
     const CONTRACT: &str = include_str!("../../../../shared/contracts/deviceEventZones.json");
