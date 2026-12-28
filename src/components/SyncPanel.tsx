@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { disconnectConfirmKey } from '@aperio/shared';
+import { disconnectConfirmKey, type SyncTargetSummary } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { FocusableNote } from '../a11y/FocusableNote';
@@ -14,7 +14,6 @@ import {
   enableSyncEncryption,
   getSyncAdapterSummary,
   isCommandError,
-  type SyncAdapterSummary,
 } from '../api/client';
 import { useDateFormat } from '../intl/dateFormat';
 import { useDialogState } from '../state/dialogStateContext';
@@ -145,7 +144,7 @@ export function SyncPanel() {
   // The account this device syncs through, for the compact card. `null` when
   // it points at none (the picker takes over).
   const [adapterSummary, setAdapterSummary] =
-    useState<SyncAdapterSummary | null>(null);
+    useState<SyncTargetSummary | null>(null);
 
   // What went wrong at one target says nothing of the next.
   const targetGone = useCallback(() => {

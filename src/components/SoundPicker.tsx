@@ -3,13 +3,13 @@ import { useTranslation } from 'react-i18next';
 
 import { open as openFileDialog } from '@tauri-apps/plugin-dialog';
 
+import type { CustomSound } from '@aperio/shared';
 import {
   deleteCustomSound,
   importSound,
   isCommandError,
   listCustomSounds,
   previewSound,
-  type ImportedSound,
 } from '../api/client';
 import type { SoundConfig } from '../api/types';
 
@@ -71,7 +71,7 @@ export function SoundPicker({
 }: SoundPickerProps) {
   const { t } = useTranslation();
   const groupName = useId();
-  const [sounds, setSounds] = useState<ImportedSound[]>([]);
+  const [sounds, setSounds] = useState<CustomSound[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {

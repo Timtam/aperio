@@ -18,6 +18,7 @@ import {
   withheldPhrase,
   withheldSince,
   refreshErrorRowText,
+  type AdapterKindInfo,
 } from '@aperio/shared';
 import type { AccountFormAction } from '@aperio/shared';
 
@@ -39,8 +40,8 @@ import {
   runAccountAction,
   testAccount,
 } from '../api/client';
-import type { AccountFormSpec, AdapterKindInfo } from '../api/client';
-import type { Account, AdapterKind } from '../api/types';
+import type { AccountFormSpec } from '../api/client';
+import type { AccountRow, AdapterKind } from '../api/types';
 import { refreshErrorRowKey } from '../intl/refreshErrorKeys';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useDialogState } from '../state/dialogStateContext';
@@ -133,7 +134,7 @@ export function AccountsPanel() {
   // every account whose secret slot is empty on this device.
   const { openSyncAccountsConnect, dataVersion } = useDialogState();
 
-  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [accounts, setAccounts] = useState<AccountRow[]>([]);
   /** Account ids that don't have a credential in the OS keychain.
    *  Drives the banner above the listbox + a "(needs credentials)"
    *  suffix in each affected row's aria-label. Empty set ⇒ no UI
@@ -142,7 +143,7 @@ export function AccountsPanel() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [confirmTarget, setConfirmTarget] = useState<{
-    account: Account;
+    account: AccountRow;
     message: string;
   } | null>(null);
   /** When set, render the privacy-notice modal with the new
@@ -194,7 +195,7 @@ export function AccountsPanel() {
   >({});
 
   // The account being edited in the schema-driven edit dialog, or null.
-  const [editingAccount, setEditingAccount] = useState<Account | null>(null);
+  const [editingAccount, setEditingAccount] = useState<AccountRow | null>(null);
 
   const refresh = useCallback(() => {
     setLoading(true);
@@ -349,7 +350,7 @@ export function AccountsPanel() {
         if (kind === 'google') {
           // Google takes its own path: the backend opens the system
           // browser, runs the PKCE dance and only then writes the
-          // account row + secrets. Returns the same Account shape
+          // account row + secrets. Returns the same AccountRow shape
           // as createAccount so the rest of the flow is identical.
           //
           // The INPUTS come from whichever form is on screen. Google now
@@ -547,7 +548,7 @@ export function AccountsPanel() {
   const refocusListAfterReloadRef = useRef(false);
 
   const performDelete = useCallback(
-    async (acc: Account) => {
+    async (acc: AccountRow) => {
       setError(null);
       try {
         await deleteAccount(acc.id);
@@ -587,7 +588,7 @@ export function AccountsPanel() {
   // re-entry (the whole reason we don't just tell the user to re-add the account).
   const [resyncing, setResyncing] = useState(false);
   const onResetSync = useCallback(
-    async (acc: Account) => {
+    async (acc: AccountRow) => {
       setError(null);
       setResyncing(true);
       try {

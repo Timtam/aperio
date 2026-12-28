@@ -18,7 +18,7 @@ import {
   refreshAccountCache,
   setAccountSecret,
 } from '../api/client';
-import type { Account, AdapterKind } from '../api/types';
+import type { AccountRow, AdapterKind } from '../api/types';
 import { Modal } from './Modal';
 
 /**
@@ -63,7 +63,7 @@ export interface SyncAccountsConnectDialogProps {
    *  caller (SyncPanel) reads this from
    *  `listAccountsMissingCredentials` so the wizard only opens
    *  when there's actually something to do. */
-  accounts: Account[];
+  accounts: AccountRow[];
 }
 
 type RowStatus =
@@ -119,7 +119,7 @@ export function SyncAccountsConnectDialog({
   // reconnect succeeds. Seeded from the prop on mount; subsequent
   // updates to the prop are ignored — the wizard is a snapshot of
   // the state when it was opened, not a live view.
-  const [pending, setPending] = useState<Account[]>(initialAccounts);
+  const [pending, setPending] = useState<AccountRow[]>(initialAccounts);
   const [rowStatus, setRowStatus] = useState<Record<string, RowStatus>>({});
   // Which of these accounts sign in through a provider. Until the host answers,
   // the rows are not rendered at all: a row drawn on the assumption "not OAuth"
@@ -216,7 +216,7 @@ export function SyncAccountsConnectDialog({
   );
 
   const onSavePassword = useCallback(
-    async (account: Account) => {
+    async (account: AccountRow) => {
       const secret = (passwordInputs[account.id] ?? '').trim();
       if (!secret) {
         setStatus(account.id, {
@@ -257,7 +257,7 @@ export function SyncAccountsConnectDialog({
   const [secretNeeded, setSecretNeeded] = useState<Record<string, boolean>>({});
 
   const onOAuthSignIn = useCallback(
-    async (account: Account) => {
+    async (account: AccountRow) => {
       setStatus(account.id, { kind: 'busy' });
       try {
         const secret = (passwordInputs[account.id] ?? '').trim();
@@ -362,7 +362,7 @@ export function SyncAccountsConnectDialog({
 }
 
 interface RowProps {
-  account: Account;
+  account: AccountRow;
   status: RowStatus;
   password: string;
   onPasswordChange: (value: string) => void;

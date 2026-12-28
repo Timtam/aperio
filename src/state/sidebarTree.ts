@@ -1,9 +1,9 @@
 import { compareNames } from '@aperio/shared';
 
 import type {
-  Account,
+  AccountRow,
   Calendar,
-  ContactList,
+  ContactListRow,
   TaskList,
 } from '../api/types';
 
@@ -155,14 +155,14 @@ export function flattenLeaves(leaves: LeafNode[]): LeafNode[] {
  * deterministic order, no IO.
  */
 export function buildSidebarTree(input: {
-  accounts: Account[];
+  accounts: AccountRow[];
   calendars: Calendar[];
   taskLists: TaskList[];
   /** Contact lists are optional in the input shape so the
    *  existing call-sites + tests don't have to change at the
    *  same time as the contacts adapter lands. Treated as empty
    *  when absent. */
-  contactLists?: ContactList[];
+  contactLists?: ContactListRow[];
   selectedCalendarIds: Set<string>;
   selectedTaskListIds: Set<string>;
   /** Same per-list selection set as calendars / tasks. Optional
@@ -210,7 +210,7 @@ export function buildSidebarTree(input: {
     arr.push(l);
     tlsByAccount.set(l.account_id, arr);
   }
-  const cbsByAccount = new Map<string, ContactList[]>();
+  const cbsByAccount = new Map<string, ContactListRow[]>();
   for (const cb of contactLists) {
     const arr = cbsByAccount.get(cb.account_id) ?? [];
     arr.push(cb);
@@ -222,7 +222,7 @@ export function buildSidebarTree(input: {
   // their calendars. (The migration seeds it, but defence-in-depth
   // is cheap here.)
   const haveLocal = accounts.some((a) => a.id === LOCAL_ACCOUNT_ID);
-  const allAccounts: Account[] = haveLocal
+  const allAccounts: AccountRow[] = haveLocal
     ? accounts
     : [
         ...accounts,

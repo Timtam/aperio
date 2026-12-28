@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-import type { ContactList } from '../api/types';
+import type { ContactListRow } from '../api/types';
 import { Facts, coreError } from '../testing/coreErrors';
 import { afterLanded } from '@aperio/shared';
 
@@ -60,7 +60,7 @@ vi.mock('@tauri-apps/api/event', () => ({
   emit: () => Promise.resolve(),
 }));
 
-const BOOK = { id: 'book-1', name: 'Freunde', read_only: false } as unknown as ContactList;
+const BOOK = { id: 'book-1', name: 'Freunde', read_only: false } as unknown as ContactListRow;
 // One object for every render: a fresh list each time re-runs the editor's
 // effects without end.
 const STORE = { contactLists: [BOOK] };

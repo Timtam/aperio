@@ -2,16 +2,15 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { listen } from '@tauri-apps/api/event';
-import { readFailureSentence } from '@aperio/shared';
+import {
+  readFailureSentence,
+  type ContactsSyncStatus,
+  type ContactsSyncedPayload,
+} from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 
-import {
-  getContactsSyncStatus,
-  syncContactsNow,
-  type ContactsSyncStatus,
-  type ContactsSyncedPayload,
-} from '../api/client';
+import { getContactsSyncStatus, syncContactsNow } from '../api/client';
 import { useDialogState } from './dialogStateContext';
 
 /**

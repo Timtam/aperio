@@ -7,6 +7,9 @@ import {
   firstMissingField,
   joinDatasetQuestion,
   serverToConfirm,
+  type AdapterKindInfo,
+  type HostKeyPreview,
+  type SyncPreview,
 } from '@aperio/shared';
 
 import { useAnnouncer } from '../../a11y/announcerContext';
@@ -20,13 +23,8 @@ import {
   previewSyncTargetValues,
   trustSftpHostKey,
 } from '../../api/client';
-import type {
-  AccountFormSpec,
-  AdapterKindInfo,
-  HostKeyPreview,
-  SyncPreview,
-} from '../../api/client';
-import type { Account } from '../../api/types';
+import type { AccountFormSpec } from '../../api/client';
+import type { AccountRow } from '../../api/types';
 import { useDateFormat } from '../../intl/dateFormat';
 import { fetchAccountsNeedingConnect } from '../accountsNeedingConnect';
 import { AccountSchemaForm } from '../AccountSchemaForm';
@@ -74,7 +72,7 @@ export interface SyncConnectOutcome {
   joined: boolean;
   /** Accounts whose secrets didn't arrive with a restored dataset and need the
    *  user to re-enter credentials. Empty for a freshly-created dataset. */
-  accountsNeedingConnect: Account[];
+  accountsNeedingConnect: AccountRow[];
 }
 
 /**

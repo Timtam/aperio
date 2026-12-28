@@ -12,7 +12,7 @@ import {
   updateAccount,
   type AccountFormSpec,
 } from '../api/client';
-import type { Account } from '../api/types';
+import type { AccountRow } from '../api/types';
 import { AccountSchemaForm } from './AccountSchemaForm';
 import { Modal } from './Modal';
 
@@ -40,7 +40,7 @@ export function AccountEditDialog({
 }: {
   isOpen: boolean;
   onClose: () => void;
-  account: Account;
+  account: AccountRow;
   /** Called after a successful save (the panel reloads its list). */
   onSaved: () => void;
 }) {

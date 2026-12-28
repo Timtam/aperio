@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 
+import type { CacheRefreshStatus } from '@aperio/shared';
 import {
   getCacheRefreshStatus,
   refreshExternalCache,
   type CacheRefreshStatus,
-  type CacheRefreshStatusPayload,
 } from '../api/client';
 
 /**
@@ -44,7 +44,7 @@ export function useCacheRefresh() {
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     let cancelled = false;
-    listen<CacheRefreshStatusPayload>('cache-refresh-status', (event) => {
+    listen<CacheRefreshStatus>('cache-refresh-status', (event) => {
       setStatus(event.payload);
     })
       .then((fn) => {

@@ -6,9 +6,9 @@ import {
   occurrenceOfSeries,
   type ReminderTap,
   seriesHasOccurrence,
+  type EventRangeRequest,
 } from '@aperio/shared';
 
-import type { EventRangeRequest } from '../api/client';
 import type { CalendarEvent, Task } from '../api/types';
 import type { EventEditScope } from './DialogState';
 

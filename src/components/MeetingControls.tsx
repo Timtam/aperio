@@ -10,6 +10,7 @@ import {
   removeMeetingQuestion,
   seriesIdOf,
   type MeetingPlace,
+  type EventMeetingInspection,
 } from '@aperio/shared';
 
 import { FocusableNote } from '../a11y/FocusableNote';
@@ -22,9 +23,8 @@ import {
   getEventById,
   inspectEventMeeting,
   listAccounts,
-  type EventMeetingInspection,
 } from '../api/client';
-import type { Account, CalendarEvent } from '../api/types';
+import type { AccountRow, CalendarEvent } from '../api/types';
 import { SUPPORTED_LANGUAGES } from '../i18n';
 import { ToastContext } from '../state/toastContext';
 import { withWaiting } from '../state/waitingWords';
@@ -56,7 +56,7 @@ export function MeetingControls({
   const event = place?.event ?? null;
   const { t, i18n } = useTranslation();
   const announce = useAnnouncer();
-  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [accounts, setAccounts] = useState<AccountRow[]>([]);
   const [found, setFound] = useState<EventMeetingInspection | null>(null);
   // Whether it is known what the event has. Until then no meeting is made for it: a
   // second one would stand beside the first, whose link this may be.

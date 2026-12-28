@@ -37,7 +37,7 @@ import {
   pendingChanges,
   retryPendingChange,
 } from '../api/client';
-import type { Account, PendingAccount, PendingChange, PendingChanges } from '../api/types';
+import type { AccountRow, PendingAccount, PendingChange, PendingChanges } from '../api/types';
 import { getContactListDisplayName } from '../intl/contactList';
 import { useDateFormat } from '../intl/dateFormat';
 import { useCalendarStore } from '../state/calendarStoreContext';
@@ -91,7 +91,7 @@ export function PendingChangesPanel() {
   const { priorityScale } = useTaskCascadeEnabled();
 
   const [list, setList] = useState<PendingChanges | null>(null);
-  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [accounts, setAccounts] = useState<AccountRow[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [acting, setActing] = useState<Acting | null>(null);
   const [discarding, setDiscarding] = useState<PendingChange | null>(null);

@@ -39,7 +39,7 @@ import type {
 
 import { getEventById } from '../api/client';
 import type {
-  Account,
+  AccountRow,
   CalendarEvent,
   Contact,
   FileImport,
@@ -252,7 +252,7 @@ export type DialogMode =
   | { kind: 'syncStaleResume'; snapshotAt: string }
   | {
       kind: 'syncAccountsConnect';
-      accounts: Account[];
+      accounts: AccountRow[];
       /** Which story the wizard tells: 'restore' = §19.11 credentials
        *  missing after a sync restore (default); 'repair' = credentials
        *  present but rejected (refresh-error surface). */
@@ -492,7 +492,7 @@ export interface DialogStateValue {
    *  have their secrets on this device. The dialog walks the
    *  user through re-attaching credentials per account. */
   openSyncAccountsConnect: (
-    accounts: Account[],
+    accounts: AccountRow[],
     reason?: 'restore' | 'repair',
   ) => void;
   /** §19.11 first-launch wizard. Opened by `FirstLaunchWizardChecker` on a
@@ -947,7 +947,7 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
     [push],
   );
   const openSyncAccountsConnect = useCallback(
-    (accounts: Account[], reason?: 'restore' | 'repair') =>
+    (accounts: AccountRow[], reason?: 'restore' | 'repair') =>
       push({ kind: 'syncAccountsConnect', accounts, reason }),
     [push],
   );

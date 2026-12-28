@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { writeErrorMessage } from '@aperio/shared';
 
-import type { Contact, ContactList } from '../../api/types';
+import type { Contact, ContactListRow } from '../../api/types';
 import i18n from '../../i18n';
 
 /**
@@ -33,7 +33,7 @@ vi.mock('../../a11y/announcerContext', () => ({
   },
 }));
 
-const BOOK = { id: 'book-1', name: 'Freunde', read_only: false } as unknown as ContactList;
+const BOOK = { id: 'book-1', name: 'Freunde', read_only: false } as unknown as ContactListRow;
 const ANNA = {
   id: 'c-1',
   list_id: 'book-1',

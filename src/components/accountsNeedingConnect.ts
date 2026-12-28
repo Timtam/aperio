@@ -1,5 +1,5 @@
 import { listAccountsMissingCredentials } from '../api/client';
-import type { Account } from '../api/types';
+import type { AccountRow } from '../api/types';
 
 /** Caller-side helper: fetch the missing-credentials list and,
  *  if non-empty, hand it back so the caller can mount the dialog
@@ -10,7 +10,7 @@ import type { Account } from '../api/types';
  *  dialog, one per account, and a row without a name reads out its kind. */
 export async function fetchAccountsNeedingConnect(
   lang?: string,
-): Promise<Account[] | null> {
+): Promise<AccountRow[] | null> {
   try {
     const accounts = await listAccountsMissingCredentials(lang);
     return accounts.length === 0 ? null : accounts;

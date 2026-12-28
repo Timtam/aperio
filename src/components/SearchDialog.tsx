@@ -7,14 +7,16 @@ import {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { pendingSuffix, readErrorMessage, typedDayKey } from '@aperio/shared';
-
-import { useAutoFocus } from '../hooks/useAutoFocus';
 import {
-  search as apiSearch,
+  pendingSuffix,
+  readErrorMessage,
+  typedDayKey,
   type EventTypeFilter,
   type SearchKind,
-} from '../api/client';
+} from '@aperio/shared';
+
+import { useAutoFocus } from '../hooks/useAutoFocus';
+import { search as apiSearch } from '../api/client';
 import type { CalendarEvent, Task, TaskStatus } from '../api/types';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useDateFormat } from '../intl/dateFormat';

@@ -1,4 +1,4 @@
-import type { ContactList } from '../api/types';
+import type { ContactListRow } from '../api/types';
 
 /** Sentinel id the EWS adapter emits for its synthetic
  *  "Globale Adressliste" entry (see Rust `GAL_LIST_ID` constant
@@ -44,7 +44,7 @@ const SYSTEM_LIST_I18N_KEY: Record<string, string> = {
  *  helper so the rendered text follows the active UI language.
  *  Real user lists pass through unchanged. */
 export function getContactListDisplayName(
-  list: Pick<ContactList, 'id' | 'name'>,
+  list: Pick<ContactListRow, 'id' | 'name'>,
   t: (key: string) => string,
 ): string {
   const key = SYSTEM_LIST_I18N_KEY[list.id];

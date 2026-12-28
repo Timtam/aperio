@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { DEFAULT_RECURRENCE_CAPABILITIES, DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
 
-import type { Account, Calendar, TaskList } from '../api/types';
+import type { AccountRow, Calendar, TaskList } from '../api/types';
 import {
   accountTriState,
   buildSidebarTree,
@@ -11,9 +11,9 @@ import {
   parentTriState,
 } from './sidebarTree';
 
-const makeAccount = (id: string, name: string, kind = 'local'): Account => ({
+const makeAccount = (id: string, name: string, kind = 'local'): AccountRow => ({
   id,
-  adapter_kind: kind as Account['adapter_kind'],
+  adapter_kind: kind as AccountRow['adapter_kind'],
   display_name: name,
   config_json: '{}',
   created_at: '2026-01-01T00:00:00Z',

@@ -12,7 +12,8 @@ vi.mock('@tauri-apps/api/event', () => ({
   listen: vi.fn(() => Promise.resolve(() => {})),
 }));
 
-import { listSyncLogEntries, type SyncLogEntry } from '../api/client';
+import type { SyncLogEntry } from '@aperio/shared';
+import { listSyncLogEntries } from '../api/client';
 import { AnnouncerProvider } from '../a11y/Announcer';
 import { SyncProtocolSection } from './SyncProtocolSection';
 // Side-effect import initialises the shared i18next instance so the aria

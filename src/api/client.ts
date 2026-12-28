@@ -1,84 +1,68 @@
-// Typed wrappers around the Tauri `invoke` boundary.
-//
-// Every function maps 1:1 to a `#[tauri::command]` defined in
-// `src-tauri/src/commands/`. The argument shapes mirror the Rust
-// `Request` structs.
+// What the desktop asks for. `hostCall` goes to the host both apps share
+// (`crates/aperio-host`), whose tables name every call with its arguments and
+// its answer. `invoke` goes to a command of the desktop's own
+// (`src-tauri/src/commands/`): windows, tray, notifications, files, plugins and
+// the sign-in in a browser.
 
 import { invoke } from '@tauri-apps/api/core';
 import {
   hostCall,
-  type Detach,
   localizeBirthdayCalendarName,
   notePersonFound,
   noteSavedEvent,
+  type Account,
+  type AdapterKind,
+  type AttendeeStatus,
+  type CacheRefreshStatus,
+  type CalendarEvent,
+  type ColorLabel,
+  type Contact,
+  type ContactPhoto,
+  type ContainerKind,
+  type DayLog,
+  type DayMarker,
+  type Detach,
+  type EventCreate,
   type EventSaveOptions,
-  type Answered,
-  type ContactLoss,
-  type GuestAnswer,
+  type FamilyMove,
+  type FeedbackDraft,
+  type GroupedEvent,
+  type HostCalls,
   type InvitationReply,
+  type InvitationToSend,
   type MailPlan,
-  type MeetingToo,
+  type Meeting,
+  type MemberRight,
+  type NewTask,
   type OccurrenceCancel,
-  type ReplyOutcome,
-  type SeriesRows,
+  type Reminder,
+  type ResolutionChoice,
+  type SearchFilters,
+  type Section,
   type SeriesRowsRequest,
   type SeriesSplit,
   type SeriesSplitOutcome,
-  type WholeSeries,
-  type TapData,
-  type FamilyMove,
-  type FamilyThere,
-  type GroupedEvent,
-  type NewTask,
+  type SoundConfig,
   type StatusChange,
-  type StatusChanged,
-  type SubtaskCreated,
   type SubtaskToCreate,
-  type TaskDeleted,
+  type TapData,
+  type Task,
   type TaskEdit,
   type TaskSave,
-  type TaskSaved,
   type TaskToCopy,
   type TaskToCreate,
   type TaskToDelete,
+  type UpcomingReminder,
 } from '@aperio/shared';
 import i18n from '../i18n';
 import { notifyDayMarkersChanged } from '../state/dayMarkersChanged';
+import './host';
 import type {
-  Account,
-  AdapterKind,
-  AttendeeStatus,
-  Calendar,
-  CalendarEvent,
-  ColorLabel,
   CommandError,
-  Contact,
-  ContactList,
-  ContactPhoto,
-  DayLog,
-  DayMarker,
   FailedPluginInfo,
-  FileImport,
-  FreeBusy,
-  ImportFormat,
-  MemberRight,
-  NewContact,
-  NewEvent,
-  PendingChange,
-  PendingChanges,
-  PendingLeft,
-  PendingNews,
   PluginArchivePreview,
   PluginInfo,
   RemotePluginAnnouncement,
-  SearchResults,
-  Section,
-  SoundConfig,
-  Task,
-  TaskList,
-  TaskListShare,
-  TaskUser,
-  AccountRefreshErrors,
 } from './types';
 
 /** Type guard — a backend error always carries `code` and `message`. */
@@ -114,7 +98,7 @@ export const readImportFile = (path: string) =>
 /** Read a file dropped on the window, which brings its name and bytes but no
  *  path. */
 export const readImportContent = (fileName: string, contentBase64: string) =>
-  invoke<FileImport>('read_import_content', { fileName, content: contentBase64 });
+  hostCall('read_import_content', { file_name: fileName, content: contentBase64 });
 
 // ── Calendars ──────────────────────────────────────────────────────────────
 
@@ -415,7 +399,7 @@ export const getTasks = (list_id: string) =>
  *  named holds the list's account, the host serves what it keeps and asks
  *  nothing; `fresh`, the read after a section write, asks anyway. */
 export const getSections = (list_id: string, fresh = false) =>
-  hostCall('get_sections', { list_id, fresh });
+  hostCall('read_sections', { list_id, fresh });
 
 /** Users assignable to a task in this list — its collaborator pool
  *  (DESIGN §9.7). Empty for local lists / providers without sharing. */
@@ -493,9 +477,9 @@ export interface CreateTaskRequest extends NewTask {
 /** Create a task. One its provider cannot take now is kept on this device, and
  *  comes back with `pending`. */
 export const createTask = (
-  request: CreateTaskRequest,
+  { list_id, ...task }: CreateTaskRequest,
   { by = 'you' }: Pick<TaskSave, 'by'> = {},
-) => hostCall('create_task', { request, by });
+) => hostCall('create_task', { list_id, task, asked: { by } });
 
 /** Save an edited task. The one way in: it says what the edit was made from,
  *  and who makes it. A task goes to another list with {@link moveFamily}. */
@@ -614,7 +598,7 @@ export const createColorLabel = (request: HostCalls['create_color_label']['argum
  *  same label. Used by the custom-color picker for quick (un-named) colors;
  *  named colors go through `createColorLabel`. */
 export const getOrCreateAdHocColorLabel = (hex: string) =>
-  invoke<ColorLabel>('get_or_create_ad_hoc_color_label', { hex });
+  hostCall('get_or_create_ad_hoc_color_label', { hex });
 
 export const updateColorLabel = (label: ColorLabel) =>
   hostCall('update_color_label', { label });
@@ -780,16 +764,6 @@ export type {
   AccountFormField,
   AccountFormOauth,
   AccountFormSpec,
-} from '@aperio/shared';
-import type {
-  AccountFormSpec,
-  EventGroup,
-  FeedbackDraft,
-  FeedbackFailure,
-  FeedbackInfo,
-  FeedbackOutcome,
-  Reminder,
-  SuggestionDecline,
 } from '@aperio/shared';
 
 /** Every adapter this build can connect an account for.
@@ -980,10 +954,7 @@ export const clearContainerNameOverride = (
   container_id: string,
   kind: ContainerKind,
 ) =>
-  invoke<void>('clear_container_name_override', {
-    containerId: container_id,
-    kind,
-  });
+  hostCall('clear_container_name_override', { container_id, kind });
 
 /** Bind (or, with `color_label_id = null`, unbind) a container's color to
  *  a color-label (DESIGN §6.5/§8.2). Local calendars/lists store it on
@@ -1503,7 +1474,7 @@ export const compactNow = () =>
  *  wizard: no external account, no sync target configured, and an empty local
  *  store. DATA-based (not a stored flag), so an established install is never
  *  prompted; the frontend pairs it with a device-local "already shown" marker. */
-export const isFreshInstance = () => invoke<boolean>('is_fresh_instance');
+export const isFreshInstance = () => hostCall('is_fresh_instance');
 
 // The three onboarding calls, asked with an adapter kind and the values the
 // shared schema form produced. What joining and starting fresh leave behind on
@@ -1682,7 +1653,7 @@ export const logsDirPath = () => invoke<string>('logs_dir_path');
 // ── Feedback (host_core::feedback) ──
 
 /** Whether this build can send feedback, and the system line that goes along. */
-export const feedbackInfo = () => hostCall('feedback_info', { details: {} });
+export const feedbackInfo = () => hostCall('feedback_info');
 
 /** The redacted log text a message would carry, for the form to show. */
 export const feedbackLogs = () => hostCall('feedback_logs');
@@ -1694,7 +1665,7 @@ export const feedbackCheck = (draft: FeedbackDraft) =>
 
 /** Send one message. Every ending is an outcome, never a thrown error. */
 export const sendFeedback = (draft: FeedbackDraft) =>
-  hostCall('send_feedback', { draft, details: {} });
+  hostCall('send_feedback', { draft });
 
 // ── SFTP host-key trust dialog (§19.5) ──
 
@@ -1817,4 +1788,4 @@ export const listFailedPlugins = () =>
   invoke<FailedPluginInfo[]>('list_failed_plugins');
 
 /** The tzdata release the host's zones were built from (decision 104a). */
-export const hostTzdataVersion = () => invoke<string>('tzdata_version');
+export const hostTzdataVersion = () => hostCall('tzdata_version');

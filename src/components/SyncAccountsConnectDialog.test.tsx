@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 
-import type { Account } from '../api/types';
+import type { AccountRow } from '../api/types';
 
 const answer = vi.hoisted(() => ({ reconnect: null as unknown }));
 const invokeMock = vi.hoisted(() =>
@@ -46,7 +46,7 @@ const GOOGLE = {
   adapter_kind: 'google',
   config_json: '{}',
   plugin_loaded: true,
-} as Account;
+} as AccountRow;
 
 afterEach(() => {
   document.body.innerHTML = '';

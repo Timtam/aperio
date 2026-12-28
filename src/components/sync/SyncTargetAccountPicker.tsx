@@ -5,6 +5,9 @@ import {
   joinDatasetQuestion,
   needsDatasetPassphrase,
   needsFingerprint,
+  type AdapterKindInfo,
+  type HostKeyPinInfo,
+  type HostKeyPreview,
 } from '@aperio/shared';
 
 import { useAnnouncer } from '../../a11y/announcerContext';
@@ -19,11 +22,8 @@ import {
   selectSyncAccount,
   syncAccountHostKeyPin,
   trustSftpHostKey,
-  type AdapterKindInfo,
-  type HostKeyPinInfo,
-  type HostKeyPreview,
 } from '../../api/client';
-import type { Account } from '../../api/types';
+import type { AccountRow } from '../../api/types';
 import { useDateFormat } from '../../intl/dateFormat';
 import { useDialogState } from '../../state/dialogStateContext';
 import { useSettingsNav } from '../../state/settingsNavContext';
@@ -128,8 +128,8 @@ export interface SyncTargetAccountPickerProps {
 }
 
 /** Module scope so the memos inside the shared selector stay stable. */
-const accountId = (account: Account): string => account.id;
-const accountName = (account: Account): string => account.display_name;
+const accountId = (account: AccountRow): string => account.id;
+const accountName = (account: AccountRow): string => account.display_name;
 
 export function SyncTargetAccountPicker({
   currentAccountId,
@@ -143,7 +143,7 @@ export function SyncTargetAccountPicker({
   const { openAccounts, dataVersion } = useDialogState();
   const settingsNav = useSettingsNav();
 
-  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [accounts, setAccounts] = useState<AccountRow[]>([]);
   const [syncKinds, setSyncKinds] = useState<AdapterKindInfo[]>([]);
   /** False until the first load has answered — one way or the other. Without
    *  it the empty list on the first render is stated as a FACT ("none of your
@@ -262,7 +262,7 @@ export function SyncTargetAccountPicker({
    *  `optionLabel`, so the kind is spoken without a second column — and it is
    *  the plugin's own name (translated when this build ships a translation for
    *  it), never a table in here. */
-  const groups: SettingsSelectorGroup<Account>[] = useMemo(
+  const groups: SettingsSelectorGroup<AccountRow>[] = useMemo(
     () =>
       syncKinds
         .map((kind) => ({
@@ -279,7 +279,7 @@ export function SyncTargetAccountPicker({
   /** A refusal of a preview or a select, in words or as the gesture that
    *  repairs it. */
   const failSelect = useCallback(
-    (err: unknown, account: Account, passphrase?: string) => {
+    (err: unknown, account: AccountRow, passphrase?: string) => {
       console.warn('select_sync_account failed', err);
       if (isCommandError(err) && needsFingerprint(err.code)) {
         // Not a dead end: the account connect flow never probes, so this is
@@ -308,7 +308,7 @@ export function SyncTargetAccountPicker({
   );
 
   const runSelect = useCallback(
-    async (account: Account, passphrase?: string, announced = false) => {
+    async (account: AccountRow, passphrase?: string, announced = false) => {
       setError(null);
       setUntrustedId(null);
       setKeyMismatchId(null);
@@ -398,7 +398,7 @@ export function SyncTargetAccountPicker({
    * yes.
    */
   const chooseAccount = useCallback(
-    async (account: Account) => {
+    async (account: AccountRow) => {
       setError(null);
       setUntrustedId(null);
       setKeyMismatchId(null);
@@ -454,7 +454,7 @@ export function SyncTargetAccountPicker({
    *  existing trust dialog. Which fields hold the host and the port is the
    *  adapter's own declaration — the command resolves them, not this file. */
   const onCheckHostKey = useCallback(
-    async (account: Account) => {
+    async (account: AccountRow) => {
       setError(null);
       setBusyId(account.id);
       // Same live round trip, same silence without this — see `runSelect`.
@@ -647,7 +647,7 @@ export function SyncTargetAccountPicker({
           {t('dialogs.settings.sync.targetEmpty')}
         </FocusableNote>
       ) : (
-        <SettingsSelectorDetail<Account>
+        <SettingsSelectorDetail<AccountRow>
           groups={groups}
           getItemId={accountId}
           getItemName={accountName}

@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { Contact, ContactList } from '../api/types';
+import type { Contact, ContactListRow } from '../api/types';
 import '../i18n';
 import { AttendeePicker } from './AttendeePicker';
 import { ContactsView } from './views/ContactsView';
@@ -40,7 +40,7 @@ vi.mock('../state/dialogStateContext', () => ({
   }),
 }));
 
-const BOOK = { id: 'book', name: 'Freunde', read_only: false } as unknown as ContactList;
+const BOOK = { id: 'book', name: 'Freunde', read_only: false } as unknown as ContactListRow;
 const STORE = { contactLists: [BOOK], selectedContactListIds: new Set(['book']) };
 const NOBODY: Contact[] = [];
 const BOOKS = new Map([['book', BOOK]]);

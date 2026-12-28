@@ -28,7 +28,7 @@ import { ConfirmDialog } from '../ConfirmDialog';
 import { PendingGlyph } from '../PendingGlyph';
 import { useAutoFocus } from '../../hooks/useAutoFocus';
 import { useDeferredLoading } from '../../hooks/useDeferredLoading';
-import type { Contact, ContactList } from '../../api/types';
+import type { Contact, ContactListRow } from '../../api/types';
 import { getContactListDisplayName } from '../../intl/contactList';
 import { useCalendarStore } from '../../state/calendarStoreContext';
 import { useContacts } from '../../state/useContacts';
@@ -649,7 +649,7 @@ type Entry =
 
 function buildEntries(
   contacts: Contact[],
-  contactLists: ContactList[],
+  contactLists: ContactListRow[],
   t: (key: string, values?: Record<string, unknown>) => string,
 ): { entries: Entry[]; flatContacts: Contact[] } {
   // Group contacts by list_id. The hook already sorts the global
@@ -716,7 +716,7 @@ function buildEntries(
 
 function buildAriaLabel(
   c: Contact,
-  list: ContactList | undefined,
+  list: ContactListRow | undefined,
   t: (key: string, values?: Record<string, unknown>) => string,
 ): string {
   // Stack: name → org → primary email → list → a change that waits. Each is

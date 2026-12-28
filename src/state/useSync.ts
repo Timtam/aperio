@@ -1,17 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { syncErrorText } from '@aperio/shared';
-import { listen } from '@tauri-apps/api/event';
-
 import {
-  getSyncConflictsCount,
-  getSyncStatus,
-  syncNow,
+  syncErrorText,
+  type SyncRoundReport,
   type SyncStatus,
   type SyncStatusPayload,
-  type SyncRoundReport,
-} from '../api/client';
+} from '@aperio/shared';
+import { listen } from '@tauri-apps/api/event';
+
+import { getSyncConflictsCount, getSyncStatus, syncNow } from '../api/client';
 import { useSyncErrorMessage } from '../components/sync/syncErrorMessage';
 import { nudgeDataReload } from './dataReloadBus';
 import { useDialogState } from './dialogStateContext';

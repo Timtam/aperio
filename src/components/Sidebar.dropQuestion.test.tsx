@@ -11,7 +11,7 @@ import {
 
 import { DEFAULT_TASK_CAPABILITIES, markShownInNotice } from '@aperio/shared';
 
-import type { Account, Calendar, CalendarEvent, Task, TaskList } from '../api/types';
+import type { AccountRow, Calendar, CalendarEvent, Task, TaskList } from '../api/types';
 import { familyMoved, moveAsked } from '../testing/taskFamily';
 
 /**
@@ -34,7 +34,7 @@ vi.mock('@tauri-apps/api/event', () => ({
 const ACCOUNTS = [
   { id: 'acc-ews', adapter_kind: 'ews', display_name: 'Exchange', config_json: '{}' },
   { id: 'acc-icloud', adapter_kind: 'icloud', display_name: 'iCloud', config_json: '{}' },
-] as unknown as Account[];
+] as unknown as AccountRow[];
 const CALENDARS = [
   {
     id: 'cal-work',
