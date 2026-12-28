@@ -17,8 +17,6 @@ import { whenStartupSettled } from '../state/startupGate';
 import { ringAppStartReminders } from './appStart';
 import { upcomingDayStartNotifications } from './dayStartSchedule';
 
-const DAY_MS = 86_400_000;
-
 /** The notification body for a trigger. An all-day event reads as "Ganztägig"
  *  (single day) or "Ganztägig · 24. Juni bis 26. Juni" (multi-day) — spelled-out,
  *  localized — instead of the bare "00:00" a midnight start would format to.
@@ -28,8 +26,10 @@ function notificationBody(r: UpcomingReminder): string {
   const days = allDayReminderDays(r.start, r.end);
   if (days <= 1) return i18n.t('dialogs.reminders.allDay');
   // `end` is exclusive (the next midnight), so step back one day for the
-  // inclusive last day the user sees.
-  const lastDay = new Date(new Date(r.end).getTime() - DAY_MS);
+  // inclusive last day the user sees: a day of the calendar, not 24 hours, for
+  // the day the clocks go forward has 23.
+  const lastDay = new Date(r.end);
+  lastDay.setDate(lastDay.getDate() - 1);
   const fmt = new Intl.DateTimeFormat(i18n.language, {
     day: 'numeric',
     month: 'long',

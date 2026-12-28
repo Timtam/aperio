@@ -43,11 +43,12 @@ impl CacheStore {
         }
         let mut search = Search::of(fts_query);
         search.one_of("e.calendar_id", &filters.calendar_ids);
-        if let Some(since) = &filters.since {
-            search.add(" AND e.start_utc >= ?", since.clone());
+        let (first, too_late) = filters.starts();
+        if let Some(first) = first {
+            search.add(" AND e.start_utc >= ?", first);
         }
-        if let Some(until) = &filters.until {
-            search.add(" AND e.start_utc <= ?", until.clone());
+        if let Some(too_late) = too_late {
+            search.add(" AND e.start_utc < ?", too_late);
         }
         // `json_extract` maps JSON true/false onto 1/0, so the
         // comparisons below work for the serialized booleans.
@@ -79,18 +80,18 @@ impl CacheStore {
         }
         let mut search = Search::of(fts_query);
         search.one_of("e.list_id", &filters.list_ids);
-        if let Some(since) = &filters.since {
+        if let Some(since) = filters.since {
             search.add(
                 " AND COALESCE(json_extract(e.payload, '$.scheduled_date'), \
                                json_extract(e.payload, '$.deadline_date')) >= ?",
-                iso_date_part(since),
+                since.to_string(),
             );
         }
-        if let Some(until) = &filters.until {
+        if let Some(until) = filters.until {
             search.add(
                 " AND COALESCE(json_extract(e.payload, '$.scheduled_date'), \
                                json_extract(e.payload, '$.deadline_date')) <= ?",
-                iso_date_part(until),
+                until.to_string(),
             );
         }
         let status = "json_extract(e.payload, '$.status')";
@@ -271,10 +272,4 @@ fn beside<T: Searched>(c: &Connection, items: &[Placed<T>]) -> DbResult<Connecti
 fn in_placeholders(column: &str, n: usize) -> String {
     let placeholders = std::iter::repeat_n("?", n).collect::<Vec<_>>().join(",");
     format!(" AND {column} IN ({placeholders})")
-}
-
-/// Truncate an ISO 8601 datetime to its YYYY-MM-DD prefix so it compares
-/// against the date-only task fields.
-fn iso_date_part(iso: &str) -> String {
-    iso.get(..10).unwrap_or(iso).to_string()
 }

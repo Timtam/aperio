@@ -20,7 +20,9 @@ export interface SearchFilters {
   kind?: SearchKind;
   calendar_ids?: string[];
   list_ids?: string[];
+  /** The first day, `YYYY-MM-DD`; the core reads it on the device's clock. */
   since?: string | null;
+  /** The last day, included. */
   until?: string | null;
   event_type?: EventTypeFilter;
   task_statuses?: string[];

@@ -687,6 +687,7 @@ export function EventDialog({
   // combobox's `aria-labelledby` so the input announces "Teilnehmer,
   // Combobox" with the right name on every screen reader.
   const attendeesLabelId = useId();
+  const descriptionFieldId = useId();
   // The message under a time its clock skips, which the time field names as
   // its description.
   const startGapId = useId();
@@ -1228,6 +1229,12 @@ export function EventDialog({
         opts.keepCalendar === true,
       );
       setForm((prev) => {
+        // The signature this editor put in goes with the text it stands in:
+        // the offer replaces it, the user does not take it out. An offer that
+        // ends with the same block leaves it standing as this editor's.
+        if (signatureIn(fill.description ?? '') !== autoSignature.current) {
+          autoSignature.current = null;
+        }
         const filled: FormState = {
           ...prev,
           title: fill.title,
@@ -2069,6 +2076,9 @@ export function EventDialog({
    *  change can SWAP it — and so anything the user wrote or deleted is left
    *  alone. */
   const autoSignature = useRef<string | null>(null);
+  /** Whether the user took out the block this editor had put in: it does not
+   *  put in another one before the dialog opens again. */
+  const signatureTakenOut = useRef(false);
   /** The reminder rows this editor offered from the calendar's defaults, so a
    *  calendar change can swap them — and so anything the user changed or
    *  deleted is left alone. The signature's twin, for the same reason. */
@@ -2132,6 +2142,10 @@ export function EventDialog({
     appliedInitialRef.current = formBaseline;
     landedPrivateSeedRef.current = privateSeed.reminders;
     setForm(formBaseline);
+    autoSignature.current = null;
+    // Not at a later reset: a form back at its baseline is also one whose
+    // signature the user took out.
+    if (firstHydrate) signatureTakenOut.current = false;
       // Whatever the prefill put on top of the baseline is gone with it, so
       // it has to be allowed to land again. Without this the prefill latched
       // itself off after its first run and a SECOND reset simply won.
@@ -2271,23 +2285,33 @@ export function EventDialog({
    */
   const fromFile = imported !== null;
   useEffect(() => {
-    if (!isOpen || isEdit) return;
+    if (autoSignature.current !== null && signatureIn(form.description) === null) {
+      signatureTakenOut.current = true;
+    }
+  }, [form.description]);
+  useEffect(() => {
+    if (!isOpen || isEdit || signatureTakenOut.current) return;
     const target = fromFile ? null : boundSignature?.body?.trim() || null;
+    // Read before the update, which React may run twice.
+    const mine = autoSignature.current;
     setForm((prev) => {
       const current = signatureIn(prev.description);
-      const mine = autoSignature.current;
       if (target === null) {
         // This calendar has none. Remove ours, leave anything else standing.
         if (current === null || current !== mine) return prev;
         autoSignature.current = null;
         return { ...prev, description: applySignature(prev.description, '') };
       }
-      if (current === target) return prev; // already right
+      if (current === target) {
+        // Already right, from an earlier appointment on this calendar.
+        autoSignature.current = target;
+        return prev;
+      }
       if (current !== null && current !== mine) return prev; // theirs, not ours
       autoSignature.current = target;
       return { ...prev, description: applySignature(prev.description, target) };
     });
-  }, [isOpen, isEdit, boundSignature, fromFile]);
+  }, [isOpen, isEdit, boundSignature, fromFile, baselineResets]);
 
   /**
    * The calendar's ATTACHED default reminders, put on a NEW appointment by
@@ -5244,23 +5268,25 @@ export function EventDialog({
             />
           )
         ) : (
-        <label className="form__field">
-          <span className="form__label">
+        <div className="form__field">
+          <label className="form__label" htmlFor={descriptionFieldId}>
             {t('dialogs.event.fields.description')}
-          </span>
+          </label>
           <textarea
+            id={descriptionFieldId}
             value={form.description}
             onChange={(e) => update('description', e.target.value)}
             rows={4}
           />
           {/* Beside the field, not inside it: a signature is an addition at
-              the end, and the text above stays the user's. */}
+              the end, and the text above stays the user's. Outside its label
+              too, or the field is called by the button's name as well. */}
           <SignatureButton
             boundTo={form.calendarId}
             description={form.description}
             onChange={(next) => update('description', next)}
           />
-        </label>
+        </div>
         )}
         <DescriptionLinks text={form.description} />
         {/* Any conference in this event, whoever created it — an Outlook or

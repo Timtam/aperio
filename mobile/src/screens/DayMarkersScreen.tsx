@@ -96,6 +96,7 @@ export default function DayMarkersScreen() {
       await refresh();
       announce(t('dialogs.settings.dayMarkers.added', { name }));
     } catch (err) {
+      focus.forget();
       showSaid(setError, errorMessage(err));
     }
   }, [newName, newSymbol, refresh, announce, t, focus]);
@@ -139,6 +140,7 @@ export default function DayMarkersScreen() {
         await refresh();
         announce(t('dialogs.settings.dayMarkers.deleted', { name: marker.name }));
       } catch (err) {
+        focus.forget();
         showSaid(setError, errorMessage(err));
       }
     },

@@ -93,6 +93,15 @@ export function parseSignatures(raw: string | null): Signature[] {
   }
 }
 
+/** The list with `edited` in the place of the one it is an edit of, or at its
+ *  end where another device deleted that one meanwhile: what somebody just
+ *  typed is never dropped. */
+export function withEditedSignature(stored: Signature[], edited: Signature): Signature[] {
+  return stored.some((s) => s.id === edited.id)
+    ? stored.map((s) => (s.id === edited.id ? edited : s))
+    : [...stored, edited];
+}
+
 /** Changes the list as it is stored, one change after the other, and answers
  *  the list it wrote. */
 export type SignatureWriter = (

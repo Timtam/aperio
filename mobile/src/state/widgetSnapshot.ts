@@ -109,10 +109,11 @@ async function computeSnapshot(): Promise<SnapshotPass> {
     calendars: calendars
       .filter((c) => !c.read_only && !hidden.has(c.id))
       .map((c) => ({ id: c.id, name: c.name })),
-    // All lists, unlike calendars. The task view's list selection is a focus
-    // control inside one screen, not a statement about what exists — the same
-    // distinction `collectTasks` above is built on.
-    taskLists: lists.map((l) => ({ id: l.id, name: l.name })),
+    // Every list that takes a task, shown or not, unlike calendars. The task
+    // view's list selection is a focus control inside one screen, not a
+    // statement about what exists — the same distinction `collectTasks` above
+    // is built on.
+    taskLists: lists.filter((l) => !l.read_only).map((l) => ({ id: l.id, name: l.name })),
   });
 
   const snapshot = JSON.stringify(

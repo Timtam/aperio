@@ -85,11 +85,11 @@ export async function refreshSignatures(): Promise<void> {
 // unsubscribed: the store lives as long as the app does.
 subscribeCacheReload('calendar', () => void refreshSignatures());
 
-/** Change the stored list and tell every listener. Rejects, with nothing
- *  written, where the list could not be read. */
+/** Change the stored list, tell every listener and answer the list as it now
+ *  stands. Rejects, with nothing written, where the list could not be read. */
 export async function saveSignatures(
   change: (stored: Signature[]) => Signature[],
-): Promise<void> {
+): Promise<Signature[]> {
   const next = await changeStored(change);
   writeGeneration += 1;
   cache = next;
@@ -98,6 +98,7 @@ export async function saveSignatures(
   // A synced setting: push it now rather than at the next periodic round, the
   // way every other mobile mutation does.
   scheduleBackgroundPush();
+  return next;
 }
 
 export function useSignatures(): { signatures: Signature[]; loading: boolean } {

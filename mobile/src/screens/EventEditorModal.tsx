@@ -893,6 +893,12 @@ export default function EventEditorModal({
       const fill = eventPrefillFrom(source);
       setTitle(fill.title);
       setDescription(fill.description ?? '');
+      // The signature this editor put in went with the text it stood in: the
+      // offer replaced it, the user did not take it out. An offer that ends
+      // with the same block leaves it standing as this editor's.
+      if (signatureIn(fill.description ?? '') !== autoSignature.current) {
+        autoSignature.current = null;
+      }
       setLocation(fill.location ?? '');
       // A new event's end is the day it reaches on the earlier one's clock,
       // settled on its calendar, and spelled when it is saved (`asTypedEnd`,
@@ -1040,6 +1046,14 @@ export default function EventEditorModal({
 
   const { signatures } = useSignatures();
   const autoSignature = useRef<string | null>(null);
+  /** Whether the user took out the block this editor had put in: it does not
+   *  put in another one. */
+  const signatureTakenOut = useRef(false);
+  useEffect(() => {
+    if (autoSignature.current !== null && signatureIn(description) === null) {
+      signatureTakenOut.current = true;
+    }
+  }, [description]);
   // The bound colour-label id ('' = none). Only LOCAL events carry it on their
   // own row; on an external calendar the colour is a host-local override (the
   // OverridesRepo path, deferred on mobile), so the picker is gated to local.
@@ -1865,17 +1879,22 @@ export default function EventEditorModal({
     if (editing || !calId || loading) return;
     let cancelled = false;
     void signatureForCalendar(calId, signatures).then((sig) => {
-      if (cancelled) return;
+      if (cancelled || signatureTakenOut.current) return;
       const target = fromFile ? null : sig?.body?.trim() || null;
+      // Read before the update, which React may run twice.
+      const mine = autoSignature.current;
       setDescription((prev) => {
         const current = signatureIn(prev);
-        const mine = autoSignature.current;
         if (target === null) {
           if (current === null || current !== mine) return prev;
           autoSignature.current = null;
           return applySignature(prev, '');
         }
-        if (current === target) return prev;
+        if (current === target) {
+          // Already right, from an earlier appointment on this calendar.
+          autoSignature.current = target;
+          return prev;
+        }
         if (current !== null && current !== mine) return prev;
         autoSignature.current = target;
         return applySignature(prev, target);

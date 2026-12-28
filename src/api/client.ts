@@ -713,9 +713,9 @@ export interface SearchFilters {
   kind?: SearchKind;
   calendar_ids?: string[];
   list_ids?: string[];
-  /** ISO 8601 lower bound (date or datetime). */
+  /** The first day, `YYYY-MM-DD`; the core reads it on the device's clock. */
   since?: string | null;
-  /** ISO 8601 upper bound (date or datetime). */
+  /** The last day, included. */
   until?: string | null;
   /** Event-type filter — ignored when `kind = 'tasks'`. */
   event_type?: EventTypeFilter;

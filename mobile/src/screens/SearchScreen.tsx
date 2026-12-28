@@ -23,6 +23,7 @@ import {
   pendingSuffix,
   readErrorMessage,
   statusI18nKey,
+  typedDayKey,
   type TaskStatus,
 } from '@aperio/shared';
 
@@ -129,20 +130,21 @@ export default function SearchScreen({ navigation }: RootStackScreenProps<'Searc
       (allDay ? dateOnly : dateTime).format(new Date(iso));
   }, [i18n.language]);
 
+  const sinceDay = typedDayKey(since);
+  const untilDay = typedDayKey(until);
   // The active filter set; identity stable so the search effect only re-runs
-  // when a filter actually changes. The desktop sends the date range as
-  // start-of-day / end-of-day UTC instants.
+  // when a filter actually changes.
   const filters = useMemo<SearchFilters>(
     () => ({
       kind,
       calendar_ids: [...calendarIds],
       list_ids: [...listIds],
-      since: since.trim() ? `${since.trim()}T00:00:00Z` : null,
-      until: until.trim() ? `${until.trim()}T23:59:59Z` : null,
+      since: sinceDay,
+      until: untilDay,
       event_type: eventType,
       task_statuses: [...taskStatuses],
     }),
-    [kind, calendarIds, listIds, since, until, eventType, taskStatuses],
+    [kind, calendarIds, listIds, sinceDay, untilDay, eventType, taskStatuses],
   );
 
   // Debounced search with a request-token stale-result guard (the latest

@@ -96,6 +96,7 @@ export default function ColorLabelsScreen() {
       await load();
       announce(t('dialogs.colorLabels.created', { name }));
     } catch (err) {
+      focus.forget();
       const message = writeErrorMessage(err, t);
       setError(message);
       announce(t('mobile.error', { message }));
@@ -145,6 +146,7 @@ export default function ColorLabelsScreen() {
         await load();
         announce(t('dialogs.colorLabels.deleted', { name: label.name }));
       } catch (err) {
+        focus.forget();
         const message = writeErrorMessage(err, t);
         setError(message);
         announce(t('mobile.error', { message }));
