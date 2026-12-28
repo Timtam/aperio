@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { joinDatasetQuestion } from '@aperio/shared';
+import {
+  fingerprintDeclined,
+  joinDatasetQuestion,
+  needsDatasetPassphrase,
+  needsFingerprint,
+} from '@aperio/shared';
 
 import { useAnnouncer } from '../../a11y/announcerContext';
 import { FocusableNote } from '../../a11y/FocusableNote';
@@ -276,29 +281,25 @@ export function SyncTargetAccountPicker({
   const failSelect = useCallback(
     (err: unknown, account: Account, passphrase?: string) => {
       console.warn('select_sync_account failed', err);
-      if (isCommandError(err) && err.code === 'host_key_not_trusted') {
+      if (isCommandError(err) && needsFingerprint(err.code)) {
         // Not a dead end: the account connect flow never probes, so this is
         // the ordinary state of an SFTP account, and the §19.5 gesture is
-        // offered right here.
+        // offered right here. For another key than the one confirmed it
+        // shows both.
         setUntrustedId(account.id);
-        showError(t('dialogs.settings.sync.targetHostKeyUntrusted'));
+        showError(messageForError(err));
         return;
       }
-      if (
-        isCommandError(err) &&
-        (err.code === 'encryption_key_mismatch' ||
-          // A passphrase was offered and did not open the dataset either.
-          // Same gesture, so the field stays rather than disappearing under
-          // the user with only a sentence left behind.
-          (err.code === 'decryption_failed' && passphrase))
-      ) {
+      // Where the passphrase just given does not open it either, the field stays rather
+      // than disappearing under the user with only a sentence left behind.
+      if (isCommandError(err) && needsDatasetPassphrase(err.code, passphrase)) {
         setKeyMismatchId(account.id);
         setPassphraseDraft('');
         showError(messageForError(err));
         return;
       }
       if (isCommandError(err) && err.code === 'plugin_missing') {
-        showError(t('dialogs.settings.sync.targetPluginMissing'));
+        showError(messageForError(err));
         return;
       }
       showError(`${t('dialogs.settings.sync.errorPrefix')}: ${messageForError(err)}`);
@@ -555,12 +556,8 @@ export function SyncTargetAccountPicker({
   // effect. `showError` says and focuses the same text, in that order.
   const onTrustCancel = useCallback(() => {
     setTrustPreview(null);
-    showError(
-      `${t('dialogs.settings.sync.sftpTrustCancelled')} ${t(
-        'dialogs.settings.sync.targetHostKeyUntrusted',
-      )}`,
-    );
-  }, [showError, t]);
+    showError(fingerprintDeclined(trustPreview?.status.kind === 'changed', t));
+  }, [showError, t, trustPreview]);
 
   // A refusal belongs to the account it was raised for, and its repair button
   // lives on that account's detail pane. Arrowing to another option takes the

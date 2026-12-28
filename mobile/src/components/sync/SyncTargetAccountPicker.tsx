@@ -1,13 +1,20 @@
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { joinDatasetQuestion, readErrorMessage } from '@aperio/shared';
+import {
+  fingerprintDeclined,
+  joinDatasetQuestion,
+  needsDatasetPassphrase,
+  needsFingerprint,
+  readErrorMessage,
+} from '@aperio/shared';
 import {
   AccessibilityInfo,
   findNodeHandle,
   Pressable,
   StyleSheet,
   Text,
+  TextInput,
   View,
   type TextInstance,
 } from 'react-native';
@@ -28,7 +35,7 @@ import {
   type HostKeyPinInfo,
   type HostKeyPreview,
 } from '../../api/sync';
-import { useSyncErrorMessage } from '../../api/syncErrorMessage';
+import { syncErrorCode, useSyncErrorMessage } from '../../api/syncErrorMessage';
 import { useThemedStyles, type ThemeColors } from '../../theme';
 import { formatLongDateTime } from '../../intl/dateFormat';
 import { askHostKeyTrust } from './askHostKeyTrust';
@@ -142,6 +149,10 @@ export function SyncTargetAccountPicker({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Set when this device's key does not open the dataset, so the passphrase
+   *  field appears on that account — the only way out of that state. */
+  const [keyMismatchId, setKeyMismatchId] = useState<string | null>(null);
+  const [passphraseDraft, setPassphraseDraft] = useState('');
   /** The §19.5 gesture, offered for exactly the account that was refused
    *  instead of a message the user has no way to act on: asks whether to
    *  trust the freshly-probed fingerprint (`askTrust`, set below; a ref, as
@@ -262,9 +273,10 @@ export function SyncTargetAccountPicker({
   const currentBroken = currentAccount != null && active === false;
 
   const runSelect = useCallback(
-    async (account: Account) => {
+    async (account: Account, passphrase?: string) => {
       let trust: HostKeyPreview | null = null;
       setError(null);
+      setKeyMismatchId(null);
       setBusyId(account.id);
       // Say that the probe STARTED — see the component doc. On iOS this is
       // the ONLY signal there is: the row is one accessible element, so the
@@ -280,22 +292,25 @@ export function SyncTargetAccountPicker({
         // devices get it too: asked first in a native alert (Toni,
         // 2026-11-30: "Sync-Konto wechseln fragt", "Zusammenführen
         // erfragen"). Every way into a choice comes here, the return from
-        // the fingerprint gesture included. Mirrors the desktop.
-        const preview = await previewSyncAccount(account.id);
-        const question = joinDatasetQuestion(preview, {
-          mode: 'merge',
-          account: account.display_name,
-          when: (iso) => {
-            try {
-              return formatLongDateTime(new Date(iso), i18n.language);
-            } catch {
-              return iso;
-            }
-          },
-          t,
-        });
+        // the fingerprint gesture included; only the passphrase follows a yes.
+        // Mirrors the desktop.
+        const question =
+          passphrase == null
+            ? joinDatasetQuestion(await previewSyncAccount(account.id), {
+                mode: 'merge',
+                account: account.display_name,
+                when: (iso) => {
+                  try {
+                    return formatLongDateTime(new Date(iso), i18n.language);
+                  } catch {
+                    return iso;
+                  }
+                },
+                t,
+              })
+            : null;
         if (question && !(await askNative(question, t('dialogs.confirm.cancel')))) return;
-        await selectSyncAccount(account.id);
+        await selectSyncAccount(account.id, passphrase);
         await onChanged();
         announce(
           t('dialogs.settings.sync.targetSelected', {
@@ -308,22 +323,29 @@ export function SyncTargetAccountPicker({
         // above triggered has committed and the note reads out its NEW text.
         requestAnimationFrame(() => focusOn(statusRef.current));
       } catch (err) {
-        // No error CODE crosses this boundary — a `StoreError` arrives as a
-        // sentence. So the one refusal whose repair is a GESTURE is identified
-        // by ASKING: an account whose adapter pins host keys and whose
-        // fingerprint is not confirmed on this device is the §19.5 case, and
-        // the probe answers `null` without touching the network for every
-        // adapter that cannot produce it.
-        const preview = await previewSyncAccountHostKey(account.id).catch(
-          () => null,
-        );
-        if (preview != null && preview.status.kind !== 'unchanged') {
-          // No error text here on purpose: the question IS the message, and
-          // a second assertive announcement fired underneath it would talk
+        const code = syncErrorCode(err);
+        if (needsFingerprint(code)) {
+          // Not a dead end: adding an account never probes, so this is the
+          // ordinary state of an SFTP account, and the §19.5 question is asked
+          // right here. No error text on purpose: the question IS the message,
+          // and a second assertive announcement fired underneath it would talk
           // over it. The sentence appears if the user declines — see
           // `cancelTrust`.
-          trust = preview;
+          try {
+            trust = await previewSyncAccountHostKey(account.id);
+          } catch (probe) {
+            showError(messageForError(code === 'host_key_changed' ? err : probe));
+          }
+          // The confirmed key after all: whatever refused was not this.
+          if (trust?.status.kind === 'unchanged') {
+            trust = null;
+            showError(messageForError(err));
+          }
         } else {
+          if (needsDatasetPassphrase(code, passphrase)) {
+            setKeyMismatchId(account.id);
+            setPassphraseDraft('');
+          }
           showError(messageForError(err));
         }
       } finally {
@@ -381,7 +403,7 @@ export function SyncTargetAccountPicker({
     [pins, runForget, t],
   );
 
-  const cancelTrust = useCallback(() => {
+  const cancelTrust = useCallback((preview: HostKeyPreview) => {
     // Declining the fingerprint means the account still cannot hold the
     // dataset, and the dialog that said so is gone — so say it on the screen,
     // where it stays re-readable and next to the button that retries.
@@ -391,11 +413,7 @@ export function SyncTargetAccountPicker({
     // reading "this server's fingerprint has not been confirmed" — two
     // different sentences racing, and the focus move reliably wins on iOS, so
     // the user never heard that the cancel took effect.
-    showError(
-      `${t('dialogs.settings.sync.sftpTrustCancelled')} ${t(
-        'dialogs.settings.sync.targetHostKeyUntrusted',
-      )}`,
-    );
+    showError(fingerprintDeclined(preview.status.kind === 'changed', t));
   }, [showError, t]);
 
   // The fingerprint question, natively (Toni, 2026-11-30); the account
@@ -405,7 +423,7 @@ export function SyncTargetAccountPicker({
       if (await askHostKeyTrust(preview.host_port, preview, t)) {
         await acceptTrust(account, preview);
       } else {
-        cancelTrust();
+        cancelTrust(preview);
       }
     },
     [acceptTrust, cancelTrust, t],
@@ -595,6 +613,46 @@ export function SyncTargetAccountPicker({
                         </Pressable>
                       )}
                     </View>
+                    {/* A SIBLING of the row for the same reason as the
+                        fingerprint below. */}
+                    {keyMismatchId === account.id && (
+                      <View style={styles.pinBlock}>
+                        <Text style={styles.rowNote} aria-hidden>
+                          {t('dialogs.settings.sync.targetKeyPassphraseLabel')}
+                        </Text>
+                        <TextInput
+                          value={passphraseDraft}
+                          onChangeText={setPassphraseDraft}
+                          secureTextEntry
+                          autoCapitalize="none"
+                          autoCorrect={false}
+                          accessibilityLabel={t('dialogs.settings.sync.targetKeyPassphraseLabel')}
+                          style={styles.input}
+                        />
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityState={{
+                            disabled: blocked || !passphraseDraft.trim(),
+                            busy,
+                          }}
+                          accessibilityLabel={t('dialogs.settings.sync.targetKeyPassphraseUse', {
+                            name: account.display_name,
+                          })}
+                          disabled={blocked || !passphraseDraft.trim()}
+                          onPress={() => void runSelect(account, passphraseDraft.trim())}
+                          style={({ pressed }) => [
+                            styles.smallButton,
+                            pressed && styles.pressed,
+                          ]}
+                        >
+                          <Text style={styles.smallButtonText}>
+                            {t('dialogs.settings.sync.targetKeyPassphraseUse', {
+                              name: account.display_name,
+                            })}
+                          </Text>
+                        </Pressable>
+                      </View>
+                    )}
                     {/* §19.5 — what this device confirmed about this
                         account's server, and the way back out of it.
 
@@ -682,6 +740,16 @@ const makeStyles = (c: ThemeColors) =>
     rowNote: { fontSize: 13, color: c.textSecondary },
     rowGroup: { gap: 8 },
     pinBlock: { gap: 8, paddingHorizontal: 16 },
+    input: {
+      fontSize: 17,
+      color: c.textPrimary,
+      paddingVertical: 12,
+      paddingHorizontal: 14,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: c.border,
+      backgroundColor: c.surface,
+    },
     smallButton: {
       paddingVertical: 12,
       paddingHorizontal: 14,

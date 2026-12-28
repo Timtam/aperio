@@ -51,6 +51,7 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use chrono::{DateTime, Timelike, Utc};
 use sync_core::{DeviceCursor, DeviceId, LogFile, SyncAdapter, SyncError, SyncResult};
+use tokio::sync::Notify;
 use tracing::{debug, info, warn};
 
 use crate::{
@@ -467,6 +468,8 @@ pub struct SyncOrchestrator {
     /// [`SyncError::AlreadyRunning`](sync_core::SyncError::AlreadyRunning)
     /// instead of starting a parallel push that would race.
     in_flight: Mutex<bool>,
+    /// Told when a [`RoundHold`] ends ([`Self::hold_ended`]).
+    hold_ended: Notify,
     /// Timestamp of THIS process launch. Used by the push loop
     /// to tell apart "leftover empty session file from a prior
     /// run" (safe to delete) and "current writer's session file
@@ -550,6 +553,7 @@ impl SyncOrchestrator {
             stale_device_since: Mutex::new(None),
             tails_written: Mutex::new(HashSet::new()),
             in_flight: Mutex::new(false),
+            hold_ended: Notify::new(),
             boot_at,
         }
     }
@@ -646,16 +650,36 @@ impl SyncOrchestrator {
     }
 
     /// Holds rounds and pushes off while something outside a round reads and
-    /// writes what they do — the manual stale resume (review round 14 of
-    /// #130): beside a round, its later snapshot apply reverted changes the
-    /// round had applied, which its earlier listing could not bring back, and
-    /// it marked the device exact. Waits for a running round to end, up to
+    /// writes what they do. Beside a round, the manual stale resume (review
+    /// round 14 of #130) reverted changes the round had applied, which its
+    /// earlier listing could not bring back, and marked the device exact; and
+    /// a round keeps the adapter it began with, so beside a switch of the
+    /// encryption or of the target it wrote the accounts' secrets readable, or
+    /// logs of the old kind. Waits for a running round to end, up to
     /// [`HOLD_ROUNDS_WAIT`].
     pub async fn hold_rounds(&self) -> SyncResult<RoundHold<'_>> {
+        Ok(RoundHold {
+            guard: Some(self.no_round().await?),
+            ended: &self.hold_ended,
+        })
+    }
+
+    /// Wait until no round runs and none is held, [`HOLD_ROUNDS_WAIT`] at the longest.
+    pub async fn round_over(&self) -> SyncResult<()> {
+        self.no_round().await.map(drop)
+    }
+
+    /// The next end of a [`RoundHold`], or the last one where nobody was told of it yet.
+    /// [`Self::status`] calls a hold a round, and no round that ends says otherwise.
+    pub async fn hold_ended(&self) {
+        self.hold_ended.notified().await;
+    }
+
+    async fn no_round(&self) -> SyncResult<InFlightGuard<'_>> {
         let deadline = tokio::time::Instant::now() + HOLD_ROUNDS_WAIT;
         loop {
             match InFlightGuard::acquire(&self.in_flight) {
-                Ok(guard) => return Ok(RoundHold { _guard: guard }),
+                Ok(guard) => return Ok(guard),
                 Err(err) if tokio::time::Instant::now() >= deadline => return Err(err),
                 Err(_) => tokio::time::sleep(std::time::Duration::from_millis(250)).await,
             }
@@ -1145,6 +1169,7 @@ impl SyncOrchestrator {
     /// downgrades to a warning + counter rather than aborting the
     /// shutdown round.
     pub async fn push_now(&self) -> SyncResult<usize> {
+        let _guard = InFlightGuard::acquire(&self.in_flight)?;
         self.push_gated(true).await
     }
 
@@ -1152,12 +1177,12 @@ impl SyncOrchestrator {
     /// has cleared the local E2E flag while this orchestrator's adapter
     /// still encrypts: what is pending goes up encrypted, to be rewritten
     /// as plaintext with the rest of the dataset. Every other gate holds.
-    pub async fn flush_before_e2e_downgrade(&self) -> SyncResult<usize> {
+    /// It is part of what the caller holds the rounds for.
+    pub async fn flush_before_e2e_downgrade(&self, _held: &RoundHold<'_>) -> SyncResult<usize> {
         self.push_gated(false).await
     }
 
     async fn push_gated(&self, encryption_gate: bool) -> SyncResult<usize> {
-        let _guard = InFlightGuard::acquire(&self.in_flight)?;
         let adapter = match self.adapter.lock().expect("adapter mutex poison").clone() {
             Some(a) => a,
             None => {
@@ -2137,7 +2162,16 @@ pub const HOLD_ROUNDS_WAIT: std::time::Duration = std::time::Duration::from_secs
 
 /// No round or push runs while this is held ([`SyncOrchestrator::hold_rounds`]).
 pub struct RoundHold<'a> {
-    _guard: InFlightGuard<'a>,
+    guard: Option<InFlightGuard<'a>>,
+    ended: &'a Notify,
+}
+
+impl Drop for RoundHold<'_> {
+    fn drop(&mut self) {
+        // Free first: whoever is told looks at the status.
+        self.guard = None;
+        self.ended.notify_one();
+    }
 }
 
 impl<'a> InFlightGuard<'a> {

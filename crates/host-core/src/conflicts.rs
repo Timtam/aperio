@@ -2,19 +2,22 @@
 //!
 //! Storage layer for the `sync_conflicts` table introduced in
 //! migration 0013. The applier writes a row here every time it
-//! detects a true field-level divergence; the Tauri command layer
-//! reads them out + dispatches the user's resolution choice.
+//! detects a true field-level divergence; the shells read them out and hand
+//! over the user's choice, which [`ConflictsRepo::resolve`] carries out.
 //!
-//! See [`ConflictRecord`] for the full row shape. The repo is a
-//! thin SQLite wrapper — no business logic lives here, just
-//! type-safe CRUD on the table.
+//! See [`ConflictRecord`] for the full row shape.
 
+use adapter_local::LocalAdapter;
 use chrono::{DateTime, Utc};
 use rusqlite::params;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sync_core::{EventPayload, SyncEvent};
 use thiserror::Error;
 
 use crate::db::SharedConn;
+use crate::event_log::EventLogWriter;
 
 /// `ConflictKind` (which synchronisable table a conflict belongs to) and
 /// its `as_str`/`from_str` round-trip are defined in the `sync-engine`
@@ -97,12 +100,22 @@ pub enum ConflictsError {
 
 pub type ConflictsResult<T> = Result<T, ConflictsError>;
 
-/// SQLite-backed repository for the `sync_conflicts` table.
-///
-/// Thin — no policy decisions live here. The applier calls
-/// `record` when it can't auto-merge; the command layer calls
-/// `list_unresolved` to render the dialog and `mark_resolved` /
-/// `delete` to finalise the user's choice.
+impl From<ConflictsError> for cal_core::Error {
+    fn from(err: ConflictsError) -> Self {
+        let text = err.to_string();
+        match err {
+            ConflictsError::NotFound(_) => Self::NotFound(text),
+            ConflictsError::InvalidKind(_) | ConflictsError::InvalidResolution(_) => {
+                Self::InvalidInput(text)
+            }
+            ConflictsError::Sqlite(_) => Self::internal(text),
+        }
+    }
+}
+
+/// SQLite-backed repository for the `sync_conflicts` table. The applier calls
+/// `record` when it can't auto-merge; the shells call `list_unresolved` to
+/// render the dialog and `resolve` with the user's choice.
 pub struct ConflictsRepo<'a> {
     db: &'a SharedConn,
 }
@@ -224,11 +237,26 @@ impl<'a> ConflictsRepo<'a> {
             })?
     }
 
+    /// Settle conflict `id` as the user chose. Keeping the local value changes no
+    /// row: the merge kept it already. Taking the other device's writes its value
+    /// into the row and tells the other devices, under a new time, so that a patch
+    /// still on its way does not raise the same conflict again.
+    pub fn resolve(
+        &self,
+        id: i64,
+        choice: ResolutionChoice,
+        store: &LocalAdapter,
+        log: &EventLogWriter,
+    ) -> cal_core::Result<()> {
+        let record = self.get(id)?;
+        if choice == ResolutionChoice::TakeRemote {
+            log.append(take_remote(store, &record)?);
+        }
+        Ok(self.mark_resolved(id, choice)?)
+    }
+
     /// Flip `resolved = 1` and record the choice + timestamp.
-    /// The caller has already executed whatever side-effect the
-    /// choice implies (no-op for `KeepLocal`, an upsert for
-    /// `TakeRemote`).
-    pub fn mark_resolved(&self, id: i64, choice: ResolutionChoice) -> ConflictsResult<()> {
+    fn mark_resolved(&self, id: i64, choice: ResolutionChoice) -> ConflictsResult<()> {
         let conn = self.db.lock().expect("db mutex poisoned");
         let affected = conn.execute(
             "UPDATE sync_conflicts
@@ -255,6 +283,91 @@ impl<'a> ConflictsRepo<'a> {
         )?;
         Ok(n as usize)
     }
+}
+
+/// Write the other device's value into the row the conflict is about, and say
+/// what to tell the other devices of it.
+fn take_remote(store: &LocalAdapter, record: &ConflictRecord) -> cal_core::Result<SyncEvent> {
+    // Null where the other device cleared the field.
+    let value: Value = match &record.remote_value {
+        Some(raw) => serde_json::from_str(raw).map_err(unreadable)?,
+        None => Value::Null,
+    };
+    let (id, field) = (record.row_id.as_str(), record.field.as_str());
+    match record.row_kind {
+        ConflictKind::Event => {
+            let row = there(store.get_event_by_id(id)?, "event")?;
+            let mine = record.local_value.as_deref();
+            let mut row = sync_engine::take_remote_event_field(&row, field, mine, &value)
+                .map_err(unreadable)?;
+            row.updated_at = Utc::now();
+            store.upsert_event_from_sync(&row)?;
+            Ok(SyncEvent::EventUpdated(told(id, &row)))
+        }
+        ConflictKind::Task => {
+            let row = there(store.get_task_by_id(id)?, "task")?;
+            let moved = record.remote_moved.as_deref();
+            let mut row = sync_engine::take_remote_task_field(&row, field, &value, moved)
+                .map_err(unreadable)?;
+            row.updated_at = Utc::now();
+            store.upsert_task_from_sync(&row)?;
+            Ok(SyncEvent::TaskUpdated(told(id, &row)))
+        }
+        ConflictKind::TaskList => {
+            let row = patched(
+                &there(store.get_task_list_by_id(id)?, "task list")?,
+                field,
+                value,
+            )?;
+            store.upsert_task_list_from_sync(&row)?;
+            Ok(SyncEvent::TaskListUpdated(told(id, &row)))
+        }
+        ConflictKind::Calendar => {
+            let row = patched(
+                &there(store.get_calendar_by_id(id)?, "calendar")?,
+                field,
+                value,
+            )?;
+            store.upsert_calendar_from_sync(&row)?;
+            Ok(SyncEvent::CalendarUpdated(told(id, &row)))
+        }
+        ConflictKind::ColorLabel => {
+            let label = store.get_color_label_by_id(id)?;
+            let row = patched(&there(label, "color label")?, field, value)?;
+            store.upsert_color_label_from_sync(&row)?;
+            Ok(SyncEvent::ColorLabelUpdated(told(id, &row)))
+        }
+    }
+}
+
+fn there<T>(row: Option<T>, what: &str) -> cal_core::Result<T> {
+    row.ok_or_else(|| {
+        cal_core::Error::NotFound(format!("the {what} of the conflict no longer exists"))
+    })
+}
+
+fn unreadable(err: impl std::fmt::Display) -> cal_core::Error {
+    cal_core::Error::internal(format!("the other device's value: {err}"))
+}
+
+fn told<T: Serialize>(id: &str, row: &T) -> EventPayload {
+    EventPayload {
+        id: id.to_owned(),
+        fields: serde_json::to_value(row).unwrap_or_default(),
+    }
+}
+
+/// `row` with one field of its JSON form replaced.
+fn patched<T: Serialize + DeserializeOwned>(
+    row: &T,
+    field: &str,
+    value: Value,
+) -> cal_core::Result<T> {
+    let mut json = serde_json::to_value(row).map_err(unreadable)?;
+    if let Some(fields) = json.as_object_mut() {
+        fields.insert(field.to_owned(), value);
+    }
+    serde_json::from_value(json).map_err(unreadable)
 }
 
 fn row_to_conflict(row: &rusqlite::Row<'_>) -> rusqlite::Result<ConflictsResult<ConflictRecord>> {

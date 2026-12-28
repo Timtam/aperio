@@ -1034,9 +1034,9 @@ impl AdapterRegistry {
     /// instance from (kind + config + secret) — the same per-kind config the
     /// `register_*` paths build — run the kind's read probe (list_calendars /
     /// list_task_lists), then drop it. `Ok(())` = the credentials work.
-    /// `Unsupported` for kinds with no credential probe (Local / OAuth); the
-    /// caller treats that as "nothing to smoke". Behind the desktop
-    /// `test_account` and the phone's `test_account_values_json`.
+    /// `Unsupported` for kinds with no credential probe: the callers report it
+    /// as an error, and the forms offer no test for such a kind
+    /// ([`crate::account_setup::supports_credential_test`]).
     pub async fn probe_account(
         &self,
         adapter_kind: &AdapterKind,
@@ -1363,9 +1363,8 @@ impl AdapterRegistry {
             |slot| self.secret_store.retrieve(&account.id, slot),
         )
         .map_err(|e| match e {
-            crate::account_setup::AccountSetupError::Config(m)
-            | crate::account_setup::AccountSetupError::InvalidInput(m) => RegistryError::Config(m),
             crate::account_setup::AccountSetupError::Secret(m) => RegistryError::Secret(m),
+            other => RegistryError::Config(other.to_string()),
         })?;
 
         // A writable directory of its own, for an adapter that asked for one.

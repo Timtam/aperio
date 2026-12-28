@@ -227,13 +227,15 @@ Unter **Einstellungen → Kontakte** steuerst du:
   bleiben sie dort außen vor, weil sie sehr groß sein können; Aperio liest sie
   trotzdem beim Start, wenn du von Hand aktualisierst und wenn du ein Konto
   hinzufügst oder änderst, und die Suche erreicht sie ohnehin, bei Bedarf;
-- **Cache leeren**, was die Momentaufnahmen der externen Adressbücher im
-  Arbeitsspeicher verwirft. Deine eigenen lokalen Kontakte bleiben unberührt;
-  der nächste Sync holt den Rest wieder.
+- **Cache leeren**, was löscht, was Aperio auf diesem Gerät von den
+  Kontaktbüchern deiner Konten gespeichert hat. Beim Anbieter ändert sich
+  nichts. Deine eigenen Kontaktbücher auf diesem Gerät bleiben, ebenso Kontakte
+  mit einer Änderung, die noch aussteht. Der nächste Abgleich holt die übrigen
+  neu, ebenso das Öffnen eines Kontaktbuchs.
 
 Aperio synchronisiert deine Kontakte **direkt mit den verbundenen Anbietern**
-und hält Namen, Adressen, Nummern, Geburtstage und Organisationsfelder im
-Arbeitsspeicher, damit Suche und Teilnehmerauswahl flüssig bleiben. Was ein
+und speichert Namen, Adressen, Nummern, Geburtstage und Organisationsfelder auf
+diesem Gerät, damit Suche und Teilnehmerauswahl flüssig bleiben. Was ein
 Anbieter selbst erhebt und wie lange er es aufbewahrt, regelt dessen eigene
 Datenschutzerklärung; die Einstellungsseite verlinkt die von Google und
 Microsoft, und für CardDAV-, iCloud- und Exchange-Server gilt die Erklärung des

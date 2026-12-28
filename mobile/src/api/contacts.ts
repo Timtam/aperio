@@ -216,7 +216,8 @@ export const setContactsIncludeReadOnlyOnSync = (
   enabled: boolean,
 ): Promise<void> => CalFfi.setContactsIncludeReadOnlyOnSync(enabled);
 
-/** Drop every external book's contact cache + reset "last synced" to never.
- *  Resolves to the number of accounts the invalidate succeeded against. */
+/** Delete what this device stores of the external address books, but for a
+ *  contact with a change that has not arrived, and reset "last synced" to never.
+ *  Resolves to the number of accounts contacts were deleted of. */
 export const clearContactsCache = (): Promise<number> =>
   CalFfi.clearContactsCache();

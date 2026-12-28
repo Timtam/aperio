@@ -67,6 +67,16 @@ pub enum OverridesError {
     EmptyName,
 }
 
+impl From<OverridesError> for cal_core::Error {
+    fn from(err: OverridesError) -> Self {
+        let text = err.to_string();
+        match err {
+            OverridesError::EmptyName => Self::InvalidInput(text),
+            OverridesError::Sqlite(_) => Self::internal(text),
+        }
+    }
+}
+
 pub struct OverridesRepo<'a> {
     pub(crate) db: &'a SharedConn,
 }

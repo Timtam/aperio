@@ -5,10 +5,9 @@
 //! of every external `ContactsFeature` adapter alongside the calendars and task
 //! lists, on the one refresh interval (`sync.intervalMinutes`). "Sync contacts
 //! now" is a contacts-only pass of the same refresher
-//! ([`crate::cache::CacheRefresher::warm_contacts`]). A pass does **not**
-//! persist contacts into our own SQLite — each adapter owns its own cache; the
-//! frontend re-reads via `get_contacts` after the [`ContactSyncObserver`]
-//! fires.
+//! ([`crate::cache::CacheRefresher::warm_contacts`]). A pass
+//! writes what it read into the cache ([`crate::cache`]); the frontend re-reads
+//! via `get_contacts` after the [`ContactSyncObserver`] fires.
 //!
 //! This module keeps what is the contacts' own: the "last synced" time, the
 //! in-flight flag the contacts view shows, the read-only-directories pref, and

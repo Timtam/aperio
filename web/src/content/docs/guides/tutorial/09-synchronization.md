@@ -60,11 +60,13 @@ it right there. **Disconnect** stays available as well.
 
 Protocols that identify a server by its key — SFTP, for one — ask you to
 confirm its fingerprint the first time, and refuse anything that does not
-match afterwards. The confirmed fingerprint is shown on that account, with
-**Forget pin** next to it. Drop it when you know the server's key has
-changed for a legitimate reason, such as a reinstall: the next connection
-then asks you to confirm the new one. The pin belongs to this device alone
-and is never sent anywhere.
+match afterwards. Where the server shows another key than the confirmed one,
+Aperio does not sync and says so. **Try … again** then leads to the question
+with the old and the new fingerprint. Accept the new one only if you know
+why it changed, such as a reinstall of the server. The confirmed fingerprint
+is shown on that account, with **Forget pin** next to it: after that, the
+next connection asks as it did the first time. The pin belongs to this
+device alone and is never sent anywhere.
 
 Which account a device uses is a **device-local** decision: the accounts
 themselves travel between your devices, the choice of target does not. So a

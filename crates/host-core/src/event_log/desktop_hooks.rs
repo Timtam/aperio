@@ -99,41 +99,7 @@ impl SyncRoundHooks for DesktopSyncRoundHooks {
     }
 
     fn record_compaction(&self, result: &Result<CompactionReport, SyncError>, duration_ms: u64) {
-        use crate::sync_log::{SyncLogCounters, SyncLogRepo, SyncTrigger};
-        let (success, counters, error) = match result {
-            Ok(report) => {
-                let success = report.failed_deletes == 0;
-                let error = if success {
-                    None
-                } else {
-                    Some(format!(
-                        "{} of {} log deletions failed",
-                        report.failed_deletes,
-                        report.deleted_logs + report.failed_deletes,
-                    ))
-                };
-                (
-                    success,
-                    SyncLogCounters {
-                        pushed_logs: None,
-                        fetched_logs: None,
-                        applied: Some(u32::try_from(report.deleted_logs).unwrap_or(u32::MAX)),
-                        conflicts: None,
-                    },
-                    error,
-                )
-            }
-            Err(err) => (false, SyncLogCounters::default(), Some(err.to_string())),
-        };
-        let repo = SyncLogRepo::new(&self.db);
-        if let Err(err) = repo.record(
-            SyncTrigger::Compaction,
-            success,
-            &counters,
-            Some(duration_ms),
-            error.as_deref(),
-        ) {
-            warn!(?err, "couldn't persist compaction sync_log entry");
-        }
+        let took = std::time::Duration::from_millis(duration_ms);
+        crate::sync_log::SyncLogRepo::new(&self.db).compaction(result, took);
     }
 }

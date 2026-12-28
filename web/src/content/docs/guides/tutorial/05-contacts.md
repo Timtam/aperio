@@ -215,13 +215,15 @@ Under **Settings → Contacts** you control:
   be very large; Aperio still reads them when it starts, when you refresh by
   hand and when you add or change an account, and search reaches them either
   way, on demand;
-- **Clear cache**, which drops the in-memory snapshots of external address
-  books. Your own local contacts are untouched; the next sync re-pulls the
-  rest.
+- **Clear cache**, which deletes what Aperio has stored on this device from
+  your accounts' address books. Nothing changes at the provider. Your own
+  address books on this device stay, and so do contacts with a change that is
+  still pending. The next sync fetches the rest again, as does opening an
+  address book.
 
-Aperio syncs your contacts **directly with the connected providers** and keeps
-names, addresses, numbers, birthdays and organisation fields in memory so that
-search and the attendee picker stay responsive. What a provider itself collects
+Aperio syncs your contacts **directly with the connected providers** and stores
+names, addresses, numbers, birthdays and organisation fields on this device so
+that search and the attendee picker stay responsive. What a provider itself collects
 and how long it keeps it is governed by that provider's own privacy policy; the
 settings page links to Google's and Microsoft's, and for CardDAV, iCloud and
 Exchange servers the policy of that server applies.

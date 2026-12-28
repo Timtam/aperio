@@ -124,99 +124,10 @@ fn container_refresh(
     }
 }
 
-/// Spawn a deduplicated, fire-and-forget background refresh: `fetch`
-/// pulls fresh data from the adapter, `write` persists it into the
-/// snapshot cache, then the observer is notified — but ONLY when the
-/// write reports that cached content actually changed, so no-op refreshes
-/// don't trigger frontend reload waves. On a fetch failure the error is
-/// recorded through `mark_failure` with `Attempt::Read` — a busy answer does
-/// not count and pauses the container — and the stale snapshot is left in
-/// place.
-/// Deduplicated through the [`RefreshCoordinator`] so concurrent reads of
-/// the same container don't stack refreshes.
-pub fn spawn_refresh<T, Fut, Fetch, Write>(
-    rt: &tokio::runtime::Handle,
-    observer: Arc<dyn CacheObserver>,
-    cache: Arc<CacheStore>,
-    coord: Arc<RefreshCoordinator>,
-    scope: SyncScope,
-    account: String,
-    container: String,
-    fetch: Fetch,
-    write: Write,
-) where
-    T: Send + 'static,
-    Fut: Future<Output = cal_core::Result<Vec<T>>> + Send + 'static,
-    Fetch: FnOnce() -> Fut + Send + 'static,
-    Write: FnOnce(&CacheStore, &[T]) -> DbResult<bool> + Send + 'static,
-{
-    // Not while the OS withholds this family: the attempt would fail the same
-    // way at once, on every read (bursts of dozens a second after a phone
-    // move). The warm pass still asks, and a grant lifts this. Nor, for an
-    // old snapshot, while the provider is busy for this container (decision
-    // 271); a listing never loaded is asked once anyway.
-    if cache.access_withheld(&account, scope) {
-        return;
-    }
-    // Nor while a wait the provider named holds this family (G1): not for
-    // an old snapshot, not for what was never loaded. It records nothing.
-    if cache.held(&account, scope).is_some() {
-        return;
-    }
-    let why = container_refresh(&cache, &account, scope, &container);
-    let paused = match why {
-        ReadRefresh::Stale => cache.busy_paused(&account, scope, &container),
-        ReadRefresh::Uncovered(range) => !cache.ask_uncovered(&account, scope, &container, range),
-    };
-    if paused {
-        return;
-    }
-    let key = format!("{}:{}:{}", scope.as_str(), account, container);
-    // Claim against the CURRENT generation: a refresh already running for an
-    // older one was started before the change and cannot answer for it.
-    let generation = cache.refresh_generation(&account, scope, &container);
-    if !coord.try_claim(&key, generation) {
-        return; // an equally fresh refresh for this container is already in flight
-    }
-    rt.spawn(async move {
-        match why.ask(fetch()).await {
-            // Changed here meanwhile, or read from an adapter that is gone: the
-            // next read asks again.
-            Ok(_) if cache.refresh_generation(&account, scope, &container) != generation => {}
-            Ok(items) => match write(&cache, &items) {
-                Ok(true) => tell_refreshed(&*observer, &cache, scope, &account, &container),
-                Ok(false) => {} // content identical — nothing for the UI to reload
-                Err(err) => {
-                    tracing::warn!(target: "aperio::cache", ?err, "background refresh: cache write failed")
-                }
-            },
-            Err(err) => {
-                // Logged when it is news, not on every identical retry.
-                let news = cache
-                    .mark_failure(&account, scope, &container, &err, Attempt::Read { generation })
-                    .unwrap_or(true);
-                if let (ReadRefresh::Uncovered(range), true) = (why, err.is_provider_busy()) {
-                    cache.note_uncovered_busy(&account, scope, &container, generation, range);
-                }
-                if news {
-                    tracing::warn!(
-                        target: "aperio::cache",
-                        scope = scope.as_str(),
-                        account = %account,
-                        container = %container,
-                        ?err,
-                        "background refresh failed",
-                    );
-                }
-            }
-        }
-        coord.release(&key);
-    });
-}
-
 /// [`spawn_read_refresh`] for a read of a whole container — tasks,
-/// sections, contacts: an old snapshot ([`ReadRefresh::Stale`]), or none at
-/// all, asked once while the provider is busy.
+/// sections, contacts, or the containers of an account: an old snapshot
+/// ([`ReadRefresh::Stale`]), or none at all, asked once while the provider is
+/// busy.
 #[allow(clippy::too_many_arguments)]
 pub fn spawn_item_refresh<F, Fut>(
     rt: &tokio::runtime::Handle,
@@ -237,11 +148,14 @@ pub fn spawn_item_refresh<F, Fut>(
     );
 }
 
-/// Spawn a deduplicated background refresh whose body already writes the
-/// cache (the delta-aware `refresh_*` helpers below). Notifies the
+/// Spawn a deduplicated, fire-and-forget background refresh whose body writes the
+/// cache (as the delta-aware `refresh_*` helpers below do). Notifies the
 /// observer only when the refresh reports changed content (no-op
-/// refreshes stay UI-silent); on a genuine provider failure records it
-/// through `mark_failure` with `Attempt::Read`, as [`spawn_refresh`] does.
+/// refreshes stay UI-silent). On a genuine provider failure the error is
+/// recorded through `mark_failure` with `Attempt::Read` — a busy answer does not
+/// count and pauses the container — and the stale snapshot is left in place.
+/// Deduplicated through the [`RefreshCoordinator`], so concurrent reads of the
+/// same container don't stack refreshes.
 pub fn spawn_read_refresh<F, Fut>(
     rt: &tokio::runtime::Handle,
     observer: Arc<dyn CacheObserver>,
@@ -256,13 +170,16 @@ pub fn spawn_read_refresh<F, Fut>(
     F: FnOnce() -> Fut + Send + 'static,
     Fut: Future<Output = cal_core::Result<bool>> + Send + 'static,
 {
-    // See spawn_refresh: not while the OS withholds this family, nor, for an
-    // old snapshot, while the provider is busy for this container. What was
-    // never loaded is asked once anyway (Toni, 2026-10-23).
+    // Not while the OS withholds this family: the attempt would fail the same
+    // way at once, on every read (bursts of dozens a second after a phone
+    // move). The warm pass still asks, and a grant lifts this. Nor, for an
+    // old snapshot, while the provider is busy for this container (decision
+    // 271). What was never loaded is asked once anyway (Toni, 2026-10-23).
     if cache.access_withheld(&account, scope) {
         return;
     }
-    // Nor while a wait the provider named holds this family (G1).
+    // Nor while a wait the provider named holds this family (G1): not for
+    // an old snapshot, not for what was never loaded. It records nothing.
     if cache.held(&account, scope).is_some() {
         return;
     }
@@ -274,9 +191,11 @@ pub fn spawn_read_refresh<F, Fut>(
         return;
     }
     let key = format!("{}:{}:{}", scope.as_str(), account, container);
+    // Claim against the CURRENT generation: a refresh already running for an
+    // older one was started before the change and cannot answer for it.
     let generation = cache.refresh_generation(&account, scope, &container);
     if !coord.try_claim(&key, generation) {
-        return;
+        return; // an equally fresh refresh for this container is already in flight
     }
     rt.spawn(async move {
         match why.ask(refresh()).await {
@@ -319,7 +238,7 @@ pub fn spawn_read_refresh<F, Fut>(
                         account = %account,
                         container = %container,
                         ?err,
-                        "background item refresh failed",
+                        "background refresh failed",
                     );
                 }
             }
@@ -944,9 +863,8 @@ mod tests {
     }
 
     /// How many times a per-read refresh actually fetched for an Events read
-    /// of a container that failed with `failure`: through `spawn_refresh`
-    /// (lists) or `spawn_item_refresh` (the day views' event reads).
-    async fn fetches_with(failure: cal_core::Error, item: bool) -> usize {
+    /// of a container that failed with `failure`.
+    async fn fetches_with(failure: cal_core::Error) -> usize {
         let db = DbHandle::open_in_memory().unwrap();
         db.with_conn(|c| {
             c.execute(
@@ -976,46 +894,28 @@ mod tests {
             )
         })
         .unwrap();
-        fetches_from(cache, item).await
+        fetches_from(cache).await
     }
 
-    /// How often a list refresh (`item` false) or an item refresh of cal-1
-    /// at acc-1 asks.
-    async fn fetches_from(cache: Arc<CacheStore>, item: bool) -> usize {
+    /// How often a refresh of cal-1 at acc-1 asks.
+    async fn fetches_from(cache: Arc<CacheStore>) -> usize {
         use std::sync::atomic::{AtomicUsize, Ordering};
         let fetched = Arc::new(AtomicUsize::new(0));
         let counter = Arc::clone(&fetched);
         let observer = Arc::new(RecordingObserver::default()) as Arc<dyn CacheObserver>;
-        if item {
-            spawn_item_refresh(
-                &tokio::runtime::Handle::current(),
-                observer,
-                cache,
-                Arc::new(RefreshCoordinator::new()),
-                SyncScope::Events,
-                "acc-1".to_string(),
-                "cal-1".to_string(),
-                move || {
-                    counter.fetch_add(1, Ordering::SeqCst);
-                    async { Ok(false) }
-                },
-            );
-        } else {
-            spawn_refresh::<cal_core::Event, _, _, _>(
-                &tokio::runtime::Handle::current(),
-                observer,
-                cache,
-                Arc::new(RefreshCoordinator::new()),
-                SyncScope::Events,
-                "acc-1".to_string(),
-                "cal-1".to_string(),
-                move || {
-                    counter.fetch_add(1, Ordering::SeqCst);
-                    async { Ok(Vec::new()) }
-                },
-                |_, _| Ok(false),
-            );
-        }
+        spawn_item_refresh(
+            &tokio::runtime::Handle::current(),
+            observer,
+            cache,
+            Arc::new(RefreshCoordinator::new()),
+            SyncScope::Events,
+            "acc-1".to_string(),
+            "cal-1".to_string(),
+            move || {
+                counter.fetch_add(1, Ordering::SeqCst);
+                async { Ok(false) }
+            },
+        );
         tokio::task::yield_now().await;
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         fetched.load(Ordering::SeqCst)
@@ -1025,14 +925,11 @@ mod tests {
     async fn a_withheld_os_grant_stops_the_per_read_refreshes() {
         // After a phone move every read of the device account retried at
         // once and failed the same way, dozens a second.
-        // Both paths: the lists' and the day views' event reads.
-        for item in [false, true] {
-            let withheld = cal_core::Error::AccessNotGranted("calendars: Denied".into());
-            assert_eq!(fetches_with(withheld, item).await, 0, "item: {item}");
-            // Any other failure still retries on the next read.
-            let down = cal_core::Error::Network("down".into());
-            assert_eq!(fetches_with(down, item).await, 1, "item: {item}");
-        }
+        let withheld = cal_core::Error::AccessNotGranted("calendars: Denied".into());
+        assert_eq!(fetches_with(withheld).await, 0);
+        // Any other failure still retries on the next read.
+        let down = cal_core::Error::Network("down".into());
+        assert_eq!(fetches_with(down).await, 1);
     }
 
     /// A store with the account the cache rows hang on.
@@ -1098,9 +995,7 @@ mod tests {
     /// is asked anyway (Toni, 2026-10-23).
     #[tokio::test]
     async fn a_busy_container_pauses_its_reads_but_not_what_was_never_loaded() {
-        for item in [false, true] {
-            assert_eq!(fetches_with(busy(), item).await, 0, "item: {item}");
-        }
+        assert_eq!(fetches_with(busy()).await, 0);
         let cache = store_with_account();
         assert_eq!(
             read_fetches(&cache, ReadRefresh::Stale, Some(busy()), |_| {}).await,
@@ -1184,22 +1079,16 @@ mod tests {
     /// named wait holds the family (G1).
     #[tokio::test]
     async fn a_named_wait_holds_the_list_and_item_refreshes() {
-        for item in [false, true] {
-            let held = store_with_account();
-            held.gates
-                .note(
-                    "acc-1",
-                    Some(cal_core::account_gate::Family::Calendars),
-                    &named_wait(),
-                )
-                .unwrap();
-            assert_eq!(fetches_from(held, item).await, 0, "item: {item}");
-            assert_eq!(
-                fetches_from(store_with_account(), item).await,
-                1,
-                "item: {item}"
-            );
-        }
+        let held = store_with_account();
+        held.gates
+            .note(
+                "acc-1",
+                Some(cal_core::account_gate::Family::Calendars),
+                &named_wait(),
+            )
+            .unwrap();
+        assert_eq!(fetches_from(held).await, 0);
+        assert_eq!(fetches_from(store_with_account()).await, 1);
     }
 
     /// A container never loaded — a list whose first read met the busy
@@ -1209,57 +1098,38 @@ mod tests {
     #[tokio::test]
     async fn a_container_never_loaded_is_asked_once_while_busy() {
         use std::sync::atomic::{AtomicUsize, Ordering};
-        for item in [false, true] {
-            let cache = store_with_account();
-            cache
-                .mark_failure(
-                    "acc-1",
-                    SyncScope::Tasks,
-                    "L1",
-                    &busy(),
-                    Attempt::Background { generation: 0 },
-                )
-                .unwrap();
-            assert!(cache.busy_paused("acc-1", SyncScope::Tasks, "L1"));
-            let fetched = Arc::new(AtomicUsize::new(0));
-            for _ in 0..2 {
-                let counter = Arc::clone(&fetched);
-                let observer = Arc::new(RecordingObserver::default()) as Arc<dyn CacheObserver>;
-                if item {
-                    spawn_item_refresh(
-                        &tokio::runtime::Handle::current(),
-                        observer,
-                        Arc::clone(&cache),
-                        Arc::new(RefreshCoordinator::new()),
-                        SyncScope::Tasks,
-                        "acc-1".to_string(),
-                        "L1".to_string(),
-                        move || {
-                            counter.fetch_add(1, Ordering::SeqCst);
-                            async { Err(busy()) }
-                        },
-                    );
-                } else {
-                    spawn_refresh::<cal_core::Task, _, _, _>(
-                        &tokio::runtime::Handle::current(),
-                        observer,
-                        Arc::clone(&cache),
-                        Arc::new(RefreshCoordinator::new()),
-                        SyncScope::Tasks,
-                        "acc-1".to_string(),
-                        "L1".to_string(),
-                        move || {
-                            counter.fetch_add(1, Ordering::SeqCst);
-                            async { Err(busy()) }
-                        },
-                        |_, _| Ok(false),
-                    );
-                }
-                tokio::task::yield_now().await;
-                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-            }
-            assert_eq!(fetched.load(Ordering::SeqCst), 1, "item: {item}");
+        let cache = store_with_account();
+        cache
+            .mark_failure(
+                "acc-1",
+                SyncScope::Tasks,
+                "L1",
+                &busy(),
+                Attempt::Background { generation: 0 },
+            )
+            .unwrap();
+        assert!(cache.busy_paused("acc-1", SyncScope::Tasks, "L1"));
+        let fetched = Arc::new(AtomicUsize::new(0));
+        for _ in 0..2 {
+            let counter = Arc::clone(&fetched);
+            let observer = Arc::new(RecordingObserver::default()) as Arc<dyn CacheObserver>;
+            spawn_item_refresh(
+                &tokio::runtime::Handle::current(),
+                observer,
+                Arc::clone(&cache),
+                Arc::new(RefreshCoordinator::new()),
+                SyncScope::Tasks,
+                "acc-1".to_string(),
+                "L1".to_string(),
+                move || {
+                    counter.fetch_add(1, Ordering::SeqCst);
+                    async { Err(busy()) }
+                },
+            );
+            tokio::task::yield_now().await;
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }
+        assert_eq!(fetched.load(Ordering::SeqCst), 1);
     }
 
     /// A pause stored before a restart outlives it, and the ranges never

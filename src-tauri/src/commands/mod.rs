@@ -36,9 +36,8 @@ mod user_prefs;
 mod videoconference;
 mod writes;
 
-use plugin_core::manager::{DiscoverError, InteractiveAuthError, ProbeHostKeyError};
+use plugin_core::manager::{DiscoverError, InteractiveAuthError};
 use plugin_core::PluginManager;
-use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -153,26 +152,6 @@ pub fn interactive_auth_error_to_command(err: InteractiveAuthError) -> CommandEr
     }
 }
 
-/// Run a service-discovery cascade via the plugin manager and
-/// deserialise the result into the caller's `T` (the host stays
-/// adapter-crate-agnostic — only the plugin knows the discovery
-/// protocol's response shape; the host names the JSON layout it
-/// expects via `T`).
-pub async fn run_plugin_discover<T: DeserializeOwned>(
-    plugin_manager: &PluginManager,
-    plugin_id: &str,
-    args_json: Value,
-) -> Result<T, CommandError> {
-    let bytes = plugin_manager
-        .discover(plugin_id, &args_json.to_string())
-        .await
-        .map_err(discover_error_to_command)?;
-    serde_json::from_slice(&bytes).map_err(|e| CommandError {
-        code: "protocol",
-        message: format!("plugin {plugin_id} returned non-JSON discover blob: {e}"),
-    })
-}
-
 pub fn discover_error_to_command(err: DiscoverError) -> CommandError {
     match err {
         DiscoverError::PluginMissing(id) => CommandError {
@@ -193,45 +172,6 @@ pub fn discover_error_to_command(err: DiscoverError) -> CommandError {
         // the actionable text.
         DiscoverError::Plugin(msg) => CommandError {
             code: "not_found",
-            message: msg,
-        },
-    }
-}
-
-/// Run a TOFU host-key probe via the plugin manager and
-/// deserialise the result into the caller's `T` (typically
-/// `{"fingerprint": "SHA256:..."}`). Same shape as
-/// [`run_plugin_discover`].
-pub async fn run_plugin_probe_host_key<T: DeserializeOwned>(
-    plugin_manager: &PluginManager,
-    plugin_id: &str,
-    args_json: Value,
-) -> Result<T, CommandError> {
-    let bytes = plugin_manager
-        .probe_host_key(plugin_id, &args_json.to_string())
-        .await
-        .map_err(probe_host_key_error_to_command)?;
-    serde_json::from_slice(&bytes).map_err(|e| CommandError {
-        code: "protocol",
-        message: format!("plugin {plugin_id} returned non-JSON probe blob: {e}"),
-    })
-}
-
-pub fn probe_host_key_error_to_command(err: ProbeHostKeyError) -> CommandError {
-    match err {
-        ProbeHostKeyError::PluginMissing(id) => CommandError {
-            code: "plugin_missing",
-            message: format!("plugin {id} is not loaded"),
-        },
-        ProbeHostKeyError::Unsupported(id) => CommandError {
-            code: "unsupported",
-            message: format!("plugin {id} doesn't support probe_host_key"),
-        },
-        // Probe failures land under `network` — most are
-        // connection problems (dead host, TLS handshake, …). The
-        // plugin's own message text carries the actionable bits.
-        ProbeHostKeyError::Plugin(msg) => CommandError {
-            code: "network",
             message: msg,
         },
     }

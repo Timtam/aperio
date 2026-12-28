@@ -35,137 +35,89 @@
 //! tutorial).
 
 use serde_json::{Map, Value};
-use sync_core::{AccountPayload, SyncEvent};
-use sync_engine::{EventLogWriter, SecretError, SecretSlot, SecretStore};
+use sync_engine::{SecretError, SecretSlot, SecretStore};
 
-use plugin_core::PluginManager;
-
+use crate::account_host::{AccountError, AccountHost};
 use crate::account_local;
 use crate::account_setup::{host_slot, plan_new_account, AccountSetupError};
-use crate::accounts::{Account, AccountsRepo};
-use crate::credential_sync;
-use crate::db::SharedConn;
-use crate::registry::AdapterRegistry;
-use crate::user_prefs::UserPrefsRepo;
+use crate::accounts::Account;
 
-/// Apply an edit to `account_id` from schema-keyed `values` (the same shape
-/// the connect form collects). Returns the updated row; the caller kicks its
-/// platform's refresher afterwards.
-#[allow(clippy::too_many_arguments)]
-pub fn update_account_values(
-    conn: &SharedConn,
-    registry: &AdapterRegistry,
-    plugin_manager: &PluginManager,
-    secrets: &dyn SecretStore,
-    event_log: &EventLogWriter,
-    account_id: &str,
-    display_name: Option<&str>,
-    values: &Map<String, Value>,
-) -> Result<Account, AccountSetupError> {
-    let repo = AccountsRepo::new(conn);
-    let account = repo
-        .get(account_id)
-        .map_err(|e| AccountSetupError::Config(e.to_string()))?
-        .ok_or_else(|| {
-            AccountSetupError::InvalidInput(format!("account '{account_id}' not found"))
-        })?;
-    if account.adapter_kind.is_host_internal() {
-        return Err(AccountSetupError::InvalidInput(
-            "this account is built in and has nothing to edit".into(),
-        ));
-    }
-    let plugin = plugin_manager
-        .plugin_for_adapter_kind(account.adapter_kind.as_str())
-        .ok_or_else(|| AccountSetupError::Config("no plugin serves this adapter kind".into()))?;
-    let schema = plugin.manifest.account.clone().ok_or_else(|| {
-        AccountSetupError::Config("this adapter declares no account schema".into())
-    })?;
+impl AccountHost<'_> {
+    /// Apply an edit to `account_id` from schema-keyed `values` (the same shape
+    /// the connect form collects). Returns the updated row; the caller kicks its
+    /// platform's refresher afterwards.
+    pub fn update(
+        &self,
+        account_id: &str,
+        display_name: Option<&str>,
+        values: &Map<String, Value>,
+    ) -> Result<Account, AccountError> {
+        let config_err = |err: String| AccountError::from(AccountSetupError::Config(err));
+        let account = self.account(account_id)?;
+        let (_, schema) = self.served(account.adapter_kind.as_str())?;
 
-    // Inherit every stored credential whose field the form left blank, and
-    // remember the slot so it is not written back below.
-    let (merged, inherited) = inherit_stored_secrets(secrets, &account.id, &schema, values)?;
+        // Inherit every stored credential whose field the form left blank, and
+        // remember the slot so it is not written back below.
+        let (merged, inherited) =
+            inherit_stored_secrets(self.secrets, &account.id, &schema, values)?;
 
-    // No OAuth choice: the posture keys carry over from the stored config
-    // below, and the client pair is not this flow's to change.
-    let plan = plan_new_account(&schema, &merged, None)?;
+        // No OAuth choice: the posture keys carry over from the stored config
+        // below, and the client pair is not this flow's to change.
+        let plan = plan_new_account(&schema, &merged, None)?;
 
-    let config_json = merged_config(&schema, &plan.config_json, &account.config_json);
+        let config_json = merged_config(&schema, &plan.config_json, &account.config_json);
 
-    // Persist: name first (cheap, reversible), then config, then the local
-    // half, then the keychain — the same order connect uses.
-    if let Some(name) = display_name {
-        let name = name.trim();
-        if !name.is_empty() && name != account.display_name {
-            repo.rename(&account.id, name)
-                .map_err(|e| AccountSetupError::Config(e.to_string()))?;
+        // Persist: name first (cheap, reversible), then config, then the local
+        // half, then the keychain — the same order connect uses.
+        if let Some(name) = display_name {
+            let name = name.trim();
+            if !name.is_empty() && name != account.display_name {
+                self.repo().rename(&account.id, name)?;
+            }
         }
-    }
-    let updated = repo
-        .set_config(&account.id, &config_json, Some(&schema))
-        .map_err(|e| AccountSetupError::Config(e.to_string()))?;
+        let updated = self
+            .repo()
+            .set_config(&account.id, &config_json, Some(&schema))?;
 
-    let prefs = UserPrefsRepo::new(conn);
-    let device_local_fields: Vec<String> = schema
-        .fields
-        .iter()
-        .filter(|f| f.device_local && !f.is_secret())
-        .map(|f| f.key.clone())
-        .collect();
-    account_local::store(
-        &prefs,
-        &account.id,
-        &device_local_fields,
-        &plan.device_local,
-    )
-    .map_err(|e| AccountSetupError::Config(e.to_string()))?;
-
-    for (slot, value) in &plan.secrets {
-        if inherited.contains(slot) {
-            continue;
-        }
-        secrets
-            .store(&account.id, *slot, value)
-            .map_err(|e| AccountSetupError::Secret(e.to_string()))?;
-        credential_sync::emit_credential_set(
-            event_log,
-            conn,
-            plugin_manager,
+        let device_local_fields: Vec<String> = schema
+            .fields
+            .iter()
+            .filter(|f| f.device_local && !f.is_secret())
+            .map(|f| f.key.clone())
+            .collect();
+        account_local::store(
+            &self.prefs(),
             &account.id,
-            *slot,
-            value,
-        );
+            &device_local_fields,
+            &plan.device_local,
+        )
+        .map_err(|err| config_err(err.to_string()))?;
+
+        for (slot, value) in &plan.secrets {
+            if inherited.contains(slot) {
+                continue;
+            }
+            self.keeps(&account.id, *slot, value)?;
+            self.offers(&account.id, *slot, value);
+        }
+
+        // Told BEFORE the registration attempt, not after: the row is already
+        // committed either way, and a registration hiccup (a locked keychain, a
+        // plugin refusing to open) used to leave the other devices holding the
+        // OLD config while this one held the new — with the changed credential
+        // already on the wire above, silently divergent forever. Registration
+        // itself is retried by the fingerprint sweep every round.
+        self.told_changed(&updated);
+
+        // Live immediately: re-registering the id replaces the running adapter
+        // (no unregister, the maps overwrite). A failure here still surfaces to
+        // the caller, but everything persisted above stands.
+        self.registry
+            .register(&updated)
+            .map_err(AccountError::Adapter)?;
+
+        Ok(updated)
     }
-
-    // The config change travels as a full-row update — the applier upserts all
-    // columns, so the payload carries the complete row. Gated on the kind
-    // actually travelling, like every account.* emit.
-    //
-    // Emitted BEFORE the registration attempt, not after: the row is already
-    // committed either way, and a registration hiccup (a locked keychain, a
-    // plugin refusing to open) used to leave the other devices holding the
-    // OLD config while this one held the new — with the changed credential
-    // already on the wire above, silently divergent forever. Registration
-    // itself is retried by the fingerprint sweep every round.
-    if crate::accounts::travels_between_devices(plugin_manager, updated.adapter_kind.as_str()) {
-        event_log.append(SyncEvent::AccountUpdated(AccountPayload {
-            id: updated.id.clone(),
-            adapter_kind: updated.adapter_kind.as_str().to_string(),
-            display_name: updated.display_name.clone(),
-            config_json: updated.config_json.clone(),
-            created_at: updated.created_at.clone(),
-            updated_at: updated.updated_at.clone(),
-        }));
-    }
-
-    // Live immediately: re-registering the id replaces the running adapter
-    // (reconnect's precedent — no unregister, the maps overwrite). A failure
-    // here still surfaces to the caller, but everything persisted above
-    // stands — the sweep retries the registration.
-    registry
-        .register(&updated)
-        .map_err(|e| AccountSetupError::Config(e.to_string()))?;
-
-    Ok(updated)
 }
 
 /// The edited config: the plan's config (what the form said) plus every

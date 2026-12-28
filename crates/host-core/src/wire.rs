@@ -76,6 +76,18 @@ pub struct CalendarRow {
 }
 
 impl CalendarRow {
+    /// The row of a calendar of the local store, which takes every repeat rule and keeps
+    /// every reminder.
+    pub fn local(calendar: Calendar) -> Self {
+        Self::new(
+            calendar,
+            crate::registry::LOCAL_ID.to_owned(),
+            RecurrenceCapabilities::default(),
+            crate::builtin_adapters::local_reminder_capabilities(),
+            false,
+        )
+    }
+
     pub fn new(
         inner: Calendar,
         account_id: String,

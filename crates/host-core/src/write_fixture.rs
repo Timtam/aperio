@@ -40,6 +40,12 @@ impl WriteNotice for Heard {
     fn external_calendar_written(&self, calendar_id: &str) {
         self.push(format!("written {calendar_id}"));
     }
+    fn external_list_removed(&self, list_id: &str) {
+        self.push(format!("removed {list_id}"));
+    }
+    fn external_calendar_removed(&self, calendar_id: &str) {
+        self.push(format!("removed calendar {calendar_id}"));
+    }
     fn contacts_changed(&self) {
         self.push("contacts changed".into());
     }

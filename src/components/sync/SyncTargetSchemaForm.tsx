@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { collectValues, firstMissingField, joinDatasetQuestion } from '@aperio/shared';
+import {
+  collectValues,
+  fingerprintDeclined,
+  firstMissingField,
+  joinDatasetQuestion,
+  serverToConfirm,
+} from '@aperio/shared';
 
 import { useAnnouncer } from '../../a11y/announcerContext';
 import {
@@ -294,14 +300,12 @@ export function SyncTargetSchemaForm({
       announce(t('dialogs.settings.sync.onboardCreateOk'), 'assertive');
       onConnected({ joined: false, accountsNeedingConnect: [] });
     } catch (err) {
-      if (isCommandError(err) && err.code === 'host_key_not_trusted') {
-        // Not a dead end and not a message: the fingerprint has to be looked
-        // at and accepted, so the gesture is offered right here.
-        const hostPort = String(err.message).match(/for (\S+) has not/)?.[1];
-        if (hostPort) {
-          void onCheckHostKey(hostPort);
-          return;
-        }
+      // Not a dead end and not a message: the fingerprint has to be looked at
+      // and accepted, so the gesture is offered right here.
+      const hostPort = isCommandError(err) ? serverToConfirm(err.code, err.message) : null;
+      if (hostPort) {
+        void onCheckHostKey(hostPort);
+        return;
       }
       showError(messageForError(err));
     } finally {
@@ -449,7 +453,7 @@ export function SyncTargetSchemaForm({
             setTrust(null);
             // Restate the reason: the dialog closing is not an answer, and
             // leaving the form silent would look like the attempt succeeded.
-            showError(t('dialogs.settings.sync.targetHostKeyUntrusted'));
+            showError(fingerprintDeclined(trust.preview.status.kind === 'changed', t));
           }}
         />
       )}

@@ -368,11 +368,7 @@ impl SftpSyncAdapter {
                     ..
                 }) = recorded_outcome
                 {
-                    return Err(SyncError::auth(format!(
-                        "host key mismatch — stored {stored}, server \
-                         presented {presented}; verify the server \
-                         out-of-band before re-connecting",
-                    )));
+                    return Err(SyncError::host_key_changed(&host_port, &stored, &presented));
                 }
                 return Err(SyncError::network(format!("ssh connect: {err}",)));
             }

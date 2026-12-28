@@ -98,6 +98,9 @@ pub enum SyncError {
     Internal(String),
 }
 
+/// How the words of [`SyncError::host_key_changed`] begin; the server follows.
+const HOST_KEY_CHANGED: &str = "host key mismatch for ";
+
 impl SyncError {
     pub fn io(msg: impl Into<String>) -> Self {
         Self::Io(msg.into())
@@ -127,6 +130,17 @@ impl SyncError {
         Self::NotFound(msg.into())
     }
 
+    /// The server shows another host key than the one the user confirmed
+    /// (§19.5). An [`Self::Auth`] by its class, and told apart by its words
+    /// ([`Self::code`]): they are all of a sync failure that crosses the plugin
+    /// border.
+    pub fn host_key_changed(host_port: &str, stored: &str, presented: &str) -> Self {
+        Self::Auth(format!(
+            "{HOST_KEY_CHANGED}{host_port} — stored {stored}, server presented {presented}; \
+             verify the server out-of-band before re-connecting",
+        ))
+    }
+
     /// Stable identifier for the variant, matching the strings the
     /// frontend's `CommandError.code` discriminator uses. Lets
     /// non-command paths (scheduler emits, status surfaces) carry
@@ -139,6 +153,8 @@ impl SyncError {
         match self {
             Self::Io(_) => "io",
             Self::Network(_) => "network",
+            // No wrong password: the answer to it is the fingerprint question.
+            Self::Auth(words) if words.starts_with(HOST_KEY_CHANGED) => "host_key_changed",
             Self::Auth(_) => "auth",
             Self::Protocol(_) => "protocol",
             Self::EncryptionRequired => "encryption_required",
@@ -165,5 +181,22 @@ impl From<serde_json::Error> for SyncError {
     // adapters give them.
     fn from(err: serde_json::Error) -> Self {
         Self::Protocol(format!("json: {err}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A changed host key is no wrong password, though both are refused sign-ins. The
+    /// surfaces take the server out of the words (`serverToConfirm`).
+    #[test]
+    fn a_changed_host_key_has_its_own_code() {
+        let changed = SyncError::host_key_changed("nas:22", "SHA256:a", "SHA256:b");
+        assert_eq!(changed.code(), "host_key_changed");
+        assert!(changed
+            .to_string()
+            .contains("host key mismatch for nas:22 "));
+        assert_eq!(SyncError::auth("wrong password").code(), "auth");
     }
 }

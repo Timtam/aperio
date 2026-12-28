@@ -1,34 +1,28 @@
 //! Calendar and event commands.
 
-use adapter_local::LocalAdapter;
 use cal_core::{AttendeeStatus, DateRange, Event, FreeBusy};
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use std::sync::Arc;
-use sync_core::{EventPayload, IdPayload, SyncEvent};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, State};
 
 use crate::cache::{own_address, CacheStore, Lookup, SeriesRows};
 
-use host_core::builtin_adapters::local_reminder_capabilities;
 use host_core::event_save::{
     self, Answered, Detach, EventCreate, EventSave, SeriesSplit, SeriesSplitOutcome,
 };
-use plugin_core::{PluginManager, RecurrenceCapabilities};
+use plugin_core::PluginManager;
 
 use super::reads::read_host;
 use super::videoconference::meetings;
-use super::writes::{event_links, event_writes};
+use super::writes::{containers, event_writes};
 use super::CommandResult;
-use crate::event_log::EventLogWriter;
-use host_core::operations::Operations;
 use host_core::series_read::{KeptSeries, WholeSeries};
 // The row shape is declared once, in host-core, so the desktop and the mobile
 // bridge cannot answer with different fields — see `host_core::wire`.
 use host_core::wire::CalendarRow;
 
 use crate::registry::{AdapterRegistry, LOCAL_ID};
-use crate::reminders::SchedulerHandle;
 
 /// Frontend-supplied payload for creating a local calendar.
 #[derive(Debug, Deserialize)]
@@ -52,49 +46,17 @@ pub async fn list_calendars(
 
 #[tauri::command]
 pub async fn create_calendar(
-    adapter: State<'_, LocalAdapter>,
-    event_log: State<'_, Arc<EventLogWriter>>,
+    app: AppHandle,
     request: CreateCalendarRequest,
 ) -> CommandResult<CalendarRow> {
-    let color_label = request.color_label.map(cal_core::ColorLabelId);
-    let cal = adapter.create_calendar(&request.name, None, color_label, None)?;
-    // Local creates always belong to the implicit local account.
-    // Mint a CalendarCreated event so other devices in the sync
-    // mesh learn about the new container.
-    if let Ok(fields) = serde_json::to_value(&cal) {
-        event_log.append(SyncEvent::CalendarCreated(EventPayload {
-            id: cal.id.clone(),
-            fields,
-        }));
-    }
-    // Local calendars live in the host's own SQLite store, which has no
-    // recurrence restrictions — full RFC-5545 — and keeps any reminder.
-    Ok(CalendarRow::new(
-        cal,
-        LOCAL_ID.to_string(),
-        RecurrenceCapabilities::default(),
-        local_reminder_capabilities(),
-        false,
-    ))
+    let colour = request.color_label.map(cal_core::ColorLabelId);
+    let calendar = containers(&app).create_calendar(&request.name, colour)?;
+    Ok(CalendarRow::local(calendar))
 }
 
 #[tauri::command]
-pub async fn delete_calendar(
-    app: AppHandle,
-    adapter: State<'_, LocalAdapter>,
-    event_log: State<'_, Arc<EventLogWriter>>,
-    scheduler: State<'_, SchedulerHandle>,
-    id: String,
-) -> CommandResult<()> {
-    adapter.delete_calendar(&id)?;
-    // The worker sleeps until the next reminder it planned; one of this
-    // calendar's would still ring. Wake it to plan again.
-    scheduler.invalidate();
-    event_log.append(SyncEvent::CalendarDeleted(IdPayload { id: id.clone() }));
-    // The calendar's events went with it, and their meetings may be told.
-    event_links(&app).forget_calendar(&id);
-    app.state::<Arc<Operations>>().look_again();
-    Ok(())
+pub async fn delete_calendar(app: AppHandle, id: String) -> CommandResult<()> {
+    Ok(containers(&app).delete_calendar(&id)?)
 }
 
 #[derive(Debug, Deserialize)]

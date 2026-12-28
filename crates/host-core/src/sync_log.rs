@@ -23,9 +23,13 @@
 //! serialises them. No write happens inside a `.await`, so the
 //! lock window is microseconds.
 
+use std::time::Duration;
+
 use chrono::{DateTime, Utc};
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
+use sync_core::{SyncError, SyncResult};
+use sync_engine::{CompactionReport, SyncRoundReport};
 use thiserror::Error;
 
 use crate::db::SharedConn;
@@ -105,11 +109,11 @@ pub struct SyncLogEntry {
 /// rejects at step zero, so most failures still carry partial
 /// counts (e.g. push succeeded → pushed_logs is `Some`).
 #[derive(Debug, Clone, Default)]
-pub struct SyncLogCounters {
-    pub pushed_logs: Option<u32>,
-    pub fetched_logs: Option<u32>,
-    pub applied: Option<u32>,
-    pub conflicts: Option<u32>,
+struct SyncLogCounters {
+    pushed_logs: Option<u32>,
+    fetched_logs: Option<u32>,
+    applied: Option<u32>,
+    conflicts: Option<u32>,
 }
 
 #[derive(Debug, Error)]
@@ -120,8 +124,7 @@ pub enum SyncLogError {
 
 pub type SyncLogResult<T> = Result<T, SyncLogError>;
 
-/// SQLite-backed repository for `sync_log`. Thin wrapper: no
-/// policy lives here, just CRUD.
+/// SQLite-backed repository for `sync_log`.
 pub struct SyncLogRepo<'a> {
     db: &'a SharedConn,
 }
@@ -131,18 +134,89 @@ impl<'a> SyncLogRepo<'a> {
         Self { db }
     }
 
-    /// Append one sync-round entry + prune to the retention cap.
-    /// Returns the new row id so the scheduler can correlate the
-    /// insert with the `sync-log-changed` event it emits to
-    /// trigger a frontend refresh.
-    pub fn record(
+    /// Write down how a sync round ended.
+    pub fn round(
+        &self,
+        trigger: SyncTrigger,
+        result: &SyncResult<SyncRoundReport>,
+        took: Duration,
+    ) {
+        self.note(trigger, result, took, |report| {
+            let counters = SyncLogCounters {
+                pushed_logs: Some(count(report.pushed_logs)),
+                fetched_logs: Some(count(report.fetched_logs)),
+                applied: Some(count(report.applied)),
+                conflicts: Some(count(report.conflicts)),
+            };
+            (counters, None)
+        });
+    }
+
+    /// Write down how it ended to send what waited here, without fetching anything.
+    pub fn push(&self, trigger: SyncTrigger, result: &SyncResult<usize>, took: Duration) {
+        self.note(trigger, result, took, |pushed| {
+            let counters = SyncLogCounters {
+                pushed_logs: Some(count(*pushed)),
+                ..Default::default()
+            };
+            (counters, None)
+        });
+    }
+
+    /// Write down how a compaction ended (§19.10). It counts the old logs it removed as
+    /// `applied` and nothing else, and one that could not remove them all failed in part.
+    pub fn compaction(&self, result: &SyncResult<CompactionReport>, took: Duration) {
+        self.note(SyncTrigger::Compaction, result, took, |report| {
+            let counters = SyncLogCounters {
+                applied: Some(count(report.deleted_logs)),
+                ..Default::default()
+            };
+            let (failed, all) = (
+                report.failed_deletes,
+                report.deleted_logs + report.failed_deletes,
+            );
+            let error = (failed > 0).then(|| format!("{failed} of {all} log deletions failed"));
+            (counters, error)
+        });
+    }
+
+    /// Write a result down as `said` sums it up. One that found a round running did
+    /// nothing, and that round reports for itself. A row that cannot be written is only
+    /// logged: the sync itself is over.
+    fn note<T>(
+        &self,
+        trigger: SyncTrigger,
+        result: &SyncResult<T>,
+        took: Duration,
+        said: impl FnOnce(&T) -> (SyncLogCounters, Option<String>),
+    ) {
+        let (counters, error) = match result {
+            Ok(report) => said(report),
+            Err(SyncError::AlreadyRunning) => return,
+            Err(err) => (SyncLogCounters::default(), Some(err.to_string())),
+        };
+        let took = u64::try_from(took.as_millis()).unwrap_or(u64::MAX);
+        let written = self.record(
+            trigger,
+            error.is_none(),
+            &counters,
+            Some(took),
+            error.as_deref(),
+        );
+        if let Err(err) = written {
+            tracing::warn!(?err, "couldn't persist sync_log entry");
+        }
+    }
+
+    /// Append one entry + prune to the retention cap.
+    fn record(
         &self,
         trigger: SyncTrigger,
         success: bool,
         counters: &SyncLogCounters,
         duration_ms: Option<u64>,
         error: Option<&str>,
-    ) -> SyncLogResult<i64> {
+    ) -> SyncLogResult<()> {
         let conn = self.db.lock().expect("db mutex poisoned");
         conn.execute(
             "INSERT INTO sync_log (
@@ -162,7 +236,6 @@ impl<'a> SyncLogRepo<'a> {
                 error,
             ],
         )?;
-        let id = conn.last_insert_rowid();
 
         // Prune to the retention cap. The subquery picks the oldest
         // rows by recorded_at; the outer DELETE drops them. Doing
@@ -178,7 +251,7 @@ impl<'a> SyncLogRepo<'a> {
               )",
             params![MAX_LOG_ROWS],
         )?;
-        Ok(id)
+        Ok(())
     }
 
     /// Read entries newest-first. `limit` caps the returned set;
@@ -210,6 +283,10 @@ impl<'a> SyncLogRepo<'a> {
         conn.execute("DELETE FROM sync_log", [])?;
         Ok(())
     }
+}
+
+fn count(n: usize) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
 }
 
 /// Convert one SQLite row into a [`SyncLogEntry`]. Mirrors the
@@ -265,6 +342,62 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let db = DbHandle::open(dir.path().join("test.sqlite")).unwrap();
         (dir, db)
+    }
+
+    /// Each kind of round leaves what it counted; one that found another running leaves
+    /// nothing, and a compaction that left logs behind names them.
+    #[test]
+    fn a_round_leaves_what_it_counted() {
+        let (_tmp, db) = fresh_db();
+        let shared = db.shared();
+        let repo = SyncLogRepo::new(&shared);
+        let took = Duration::from_millis(420);
+        let line = || {
+            let row = repo.list(1).unwrap().remove(0);
+            assert_eq!(row.duration_ms, Some(420));
+            let counted = [
+                row.pushed_logs,
+                row.fetched_logs,
+                row.applied,
+                row.conflicts,
+            ];
+            (row.trigger, row.success, counted, row.error)
+        };
+
+        let report = SyncRoundReport {
+            pushed_logs: 1,
+            fetched_logs: 2,
+            applied: 3,
+            conflicts: 4,
+            ..Default::default()
+        };
+        repo.round(SyncTrigger::Periodic, &Ok(report), took);
+        let counted = [Some(1), Some(2), Some(3), Some(4)];
+        assert_eq!(line(), ("periodic".into(), true, counted, None));
+
+        repo.push(SyncTrigger::Kick, &Ok(5), took);
+        let counted = [Some(5), None, None, None];
+        assert_eq!(line(), ("kick".into(), true, counted, None));
+
+        let report = CompactionReport {
+            deleted_logs: 6,
+            failed_deletes: 2,
+            ..Default::default()
+        };
+        repo.compaction(&Ok(report), took);
+        let (counted, left) = (
+            [None, None, Some(6), None],
+            "2 of 8 log deletions failed".into(),
+        );
+        assert_eq!(line(), ("compaction".into(), false, counted, Some(left)));
+
+        let lost = SyncError::Network("reset".into());
+        let said = lost.to_string();
+        repo.push(SyncTrigger::Kick, &Err(lost), took);
+        assert_eq!(line(), ("kick".into(), false, [None; 4], Some(said)));
+
+        repo.push(SyncTrigger::Kick, &Err(SyncError::AlreadyRunning), took);
+        assert_eq!(repo.list(50).unwrap().len(), 4);
     }
 
     #[test]

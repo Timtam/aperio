@@ -32,9 +32,10 @@
 //!
 //! The orchestrator already has its own in-flight guard
 //! (`SyncOrchestrator::sync_now` returns `SyncError::AlreadyRunning`
-//! when called concurrently). The scheduler doesn't double up
-//! on that — it just lets the orchestrator reject the duplicate.
-//! Concurrent kicks coalesce in the debounce window instead.
+//! when called concurrently). A round of the scheduler waits for the
+//! end of the one that runs, or of a hold (`round_over`): what asked
+//! for it may have come too late for that one. Concurrent kicks
+//! coalesce in the debounce window.
 //!
 //! ## What the scheduler does NOT do
 //!
@@ -52,6 +53,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use host_core::operations::Operations;
+use host_core::sync::FailureStreak;
 use serde::Serialize;
 use sync_core::{SyncError, SyncResult};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
@@ -63,7 +65,7 @@ use crate::cache::{CacheRefresher, CacheUpdatedPayload, SyncScope};
 use crate::db::SharedConn;
 use crate::event_log::{SyncOrchestrator, SyncRoundReport, SyncStatus};
 use crate::registry::AdapterRegistry;
-use crate::sync_log::{SyncLogCounters, SyncLogRepo, SyncTrigger};
+use crate::sync_log::{SyncLogRepo, SyncTrigger};
 use crate::user_prefs::UserPrefsRepo;
 
 /// The sync-interval pref key + its default now live in the reusable
@@ -94,13 +96,6 @@ const DEBOUNCE_WINDOW: Duration = Duration::from_secs(2);
 /// large enough to noticeably back off, short enough that a
 /// recovered network gets picked up within "one coffee break".
 const MAX_BACKOFF: Duration = Duration::from_secs(30 * 60);
-
-/// Threshold (consecutive failures) before we flip the SyncStatus
-/// `sustained_failure` flag. Two-in-a-row is normal transient
-/// noise; three signals "something's actually wrong" — the status
-/// indicator can shift tone and a Settings reader gets a hint
-/// without the user having to read the log.
-const SUSTAINED_FAILURE_THRESHOLD: u32 = 3;
 
 /// Frontend payload emitted on the `sync-status` channel. Sent
 /// before + after every sync round so the status indicator can flip
@@ -147,23 +142,9 @@ pub struct SyncScheduler {
     /// app-start kick. Used by tests so they don't have to wait the
     /// `APP_START_DELAY` to assert behaviour.
     started: Arc<Mutex<bool>>,
-    /// Count of consecutive failed rounds (since the last success).
-    /// Drives exponential backoff (`interval << min(n, cap)`) and
-    /// the `sustained_failure` flag on `SyncStatus`. Reset to 0 by
-    /// every successful round — including the manual `sync_now`
-    /// command path so the user clicking "Sync now" after a hiccup
-    /// gets immediate back-to-normal cadence.
-    consecutive_failures: Arc<Mutex<u32>>,
-    /// Stable identifier of the most recent failure ([`SyncError::code`]
-    /// strings: `"auth"`, `"network"`, `"io"`, …). Latched on every
-    /// failed round; cleared on the next success. Surfaced on
-    /// `SyncStatus.last_error_code` so the frontend can branch on
-    /// the failure kind — most notably an auth failure that points
-    /// the user straight at the sync settings panel.
-    ///
-    /// Same lifecycle as `consecutive_failures` — the manual
-    /// `sync_now` path clears it via `reset_failures` on success.
-    last_error_code: Arc<Mutex<Option<String>>>,
+    /// How the last rounds ended, a manual one too: it drives the backoff and the
+    /// `sustained_failure` / `last_error_code` of `SyncStatus`.
+    streak: FailureStreak,
     /// Ends the loop's wait so it is measured again, without a round: the
     /// refresh interval changed ([`interval_changed`]).
     retime: Arc<Notify>,
@@ -192,8 +173,7 @@ impl SyncScheduler {
             registry,
             cache_refresher,
             started: Arc::new(Mutex::new(false)),
-            consecutive_failures: Arc::new(Mutex::new(0)),
-            last_error_code: Arc::new(Mutex::new(None)),
+            streak: FailureStreak::default(),
             retime: Arc::new(Notify::new()),
         });
 
@@ -217,7 +197,8 @@ impl SyncScheduler {
                 debug!("app-start sync skipped — no adapter configured");
             }
 
-            // Main loop. tokio::select! gives us three wake-up paths:
+            // Main loop. tokio::select! wakes up when the rounds are no
+            // longer held, when the interval changes, and for a round:
             //   - the periodic timer fires → full round
             //   - the kick `Notify` fires → debounce, then round
             //   - both fire close together → handle the first one;
@@ -234,6 +215,11 @@ impl SyncScheduler {
                         }
                         debug!(?interval, "periodic sync tick");
                         worker.run_round(&app, SyncTrigger::Periodic).await;
+                    }
+                    // Whoever read the status meanwhile was told of a
+                    // round, and none ends to say otherwise.
+                    _ = worker.orchestrator.hold_ended() => {
+                        worker.emit_status(&app, None, None);
                     }
                     _ = worker.retime.notified() => {
                         // The refresh interval changed: measure the
@@ -265,11 +251,10 @@ impl SyncScheduler {
     /// `sync-status` event before + after. Errors don't bubble — the
     /// status emit carries the message instead.
     ///
-    /// Maintains the `consecutive_failures` counter that drives the
-    /// exponential backoff + `sustained_failure` status latch. A
-    /// successful round resets it; a failed one bumps it. Where a
-    /// round is running already (`SyncError::AlreadyRunning`), this
-    /// one did nothing, so it neither counts nor is it logged.
+    /// Where a round runs already or the rounds are held, this one waits
+    /// for the end: what asked for it may have come too late for that one.
+    /// Where another began first after all (`SyncError::AlreadyRunning`),
+    /// this one did nothing, so it neither counts nor is it logged.
     ///
     /// Also appends one row to the §19.9 Sync-Protokoll table —
     /// the Settings → Synchronisation → Protokoll list reads from
@@ -277,6 +262,10 @@ impl SyncScheduler {
     /// filter manual / periodic / startup attempts apart in the
     /// rare bug-report scenario where it matters.
     async fn run_round<R: Runtime>(&self, app: &AppHandle<R>, trigger: SyncTrigger) {
+        if self.orchestrator.round_over().await.is_err() || !self.orchestrator.status().configured {
+            debug!("no round now: one lasts too long, or the target is gone");
+            return;
+        }
         self.emit_status(app, None, None);
         let started = Instant::now();
         let interval_before = self.read_interval_minutes();
@@ -285,7 +274,8 @@ impl SyncScheduler {
             debug!("a sync round is running already");
             return;
         }
-        let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let took = started.elapsed();
+        self.streak.heard(&result);
         match &result {
             Ok(report) => {
                 info!(
@@ -295,8 +285,6 @@ impl SyncScheduler {
                     conflicts = report.conflicts,
                     "scheduled sync round completed",
                 );
-                self.reset_failures();
-                self.clear_last_error_code();
                 self.emit_status(app, Some(report.clone()), None);
                 // New conflicts landed during this round — kick
                 // the frontend's conflict-count fetch so the
@@ -331,15 +319,10 @@ impl SyncScheduler {
             }
             Err(err) => {
                 warn!(?err, "scheduled sync round failed");
-                self.bump_failure();
-                // Latch the error code so the next status
-                // emit (and `get_sync_status`) carries the
-                // kind alongside the human message.
-                self.set_last_error_code(err.code());
                 self.emit_status(app, None, Some(err.to_string()));
             }
         }
-        self.write_sync_log(app, trigger, &result, duration_ms);
+        self.write_sync_log(app, trigger, &result, took);
     }
 
     /// Bring up adapters for external accounts that arrived through sync, and
@@ -418,39 +401,14 @@ impl SyncScheduler {
         app: &AppHandle<R>,
         trigger: SyncTrigger,
         result: &SyncResult<SyncRoundReport>,
-        duration_ms: u64,
+        took: Duration,
     ) {
-        let (success, counters, error) = match result {
-            Ok(report) => (
-                true,
-                SyncLogCounters {
-                    pushed_logs: Some(u32::try_from(report.pushed_logs).unwrap_or(u32::MAX)),
-                    fetched_logs: Some(u32::try_from(report.fetched_logs).unwrap_or(u32::MAX)),
-                    applied: Some(u32::try_from(report.applied).unwrap_or(u32::MAX)),
-                    conflicts: Some(u32::try_from(report.conflicts).unwrap_or(u32::MAX)),
-                },
-                None,
-            ),
-            Err(err) => (false, SyncLogCounters::default(), Some(err.to_string())),
-        };
-        let repo = SyncLogRepo::new(&self.db);
-        if let Err(err) = repo.record(
-            trigger,
-            success,
-            &counters,
-            Some(duration_ms),
-            error.as_deref(),
-        ) {
-            // Persisting the protocol entry is best-effort; we
-            // already emitted `sync-status` so the user sees the
-            // outcome. Silently swallowing a sqlite hiccup beats
-            // crashing the scheduler loop.
-            warn!(?err, "couldn't persist sync_log entry");
-            return;
-        }
-        // Frontend listens for `sync-log-changed` to refresh the
-        // Protokoll list. No payload needed — the listener
-        // re-fetches via `list_sync_log_entries`.
+        SyncLogRepo::new(&self.db).round(trigger, result, took);
+        Self::emit_log_changed(app);
+    }
+
+    /// The Protokoll list reads itself anew.
+    pub fn emit_log_changed<R: Runtime>(app: &AppHandle<R>) {
         if let Err(err) = app.emit("sync-log-changed", ()) {
             warn!(?err, "failed to emit sync-log-changed event");
         }
@@ -543,9 +501,10 @@ impl SyncScheduler {
         app: &AppHandle<R>,
         trigger: SyncTrigger,
         result: &SyncResult<SyncRoundReport>,
-        duration_ms: u64,
+        took: Duration,
     ) {
-        self.write_sync_log(app, trigger, result, duration_ms);
+        self.streak.heard(result);
+        self.write_sync_log(app, trigger, result, took);
         // Mirror the scheduler-loop bookkeeping: emit a fresh
         // `sync-status` so the frontend's listener sees
         // `in_flight = false` and the matching `report` /
@@ -561,157 +520,6 @@ impl SyncScheduler {
             }
             Err(err) => self.emit_status(app, None, Some(err.to_string())),
         }
-    }
-
-    /// §19.10 — record a compaction outcome in the Protokoll so
-    /// the user can see when log files were GCed (and how many).
-    /// The `applied` column carries the deleted-log count for the
-    /// Protokoll viewer to surface as "N old logs removed";
-    /// `failed_deletes > 0` flags the row as partially-failed so
-    /// the user notices something didn't tear down.
-    ///
-    /// Called from both the manual `compact_now` Tauri command
-    /// path and the auto-compaction hook inside a sync round —
-    /// both produce a single row in the protocol so the user has
-    /// the same audit trail regardless of how compaction was
-    /// triggered.
-    pub fn record_compaction_outcome<R: Runtime>(
-        &self,
-        app: &AppHandle<R>,
-        result: &Result<crate::event_log::CompactionReport, sync_core::SyncError>,
-        duration_ms: u64,
-    ) {
-        let (success, counters, error) = match result {
-            Ok(report) => {
-                let success = report.failed_deletes == 0;
-                let error = if success {
-                    None
-                } else {
-                    Some(format!(
-                        "{} of {} log deletions failed",
-                        report.failed_deletes,
-                        report.deleted_logs + report.failed_deletes,
-                    ))
-                };
-                (
-                    success,
-                    SyncLogCounters {
-                        // No push / fetch on compaction — the
-                        // operation works against the existing
-                        // remote files. Keep these `None` so the
-                        // Protokoll view can render "N old logs
-                        // removed" without confusing the user
-                        // with bogus push/fetch counts.
-                        pushed_logs: None,
-                        fetched_logs: None,
-                        applied: Some(u32::try_from(report.deleted_logs).unwrap_or(u32::MAX)),
-                        conflicts: None,
-                    },
-                    error,
-                )
-            }
-            Err(err) => (false, SyncLogCounters::default(), Some(err.to_string())),
-        };
-        let repo = SyncLogRepo::new(&self.db);
-        if let Err(err) = repo.record(
-            SyncTrigger::Compaction,
-            success,
-            &counters,
-            Some(duration_ms),
-            error.as_deref(),
-        ) {
-            warn!(?err, "couldn't persist compaction sync_log entry");
-            return;
-        }
-        if let Err(err) = app.emit("sync-log-changed", ()) {
-            warn!(?err, "failed to emit sync-log-changed after compaction");
-        }
-    }
-
-    /// Bump the consecutive-failures counter; caps at u32::MAX (we
-    /// only ever use the value to compute `1 << min(n, cap)` so the
-    /// raw size doesn't matter beyond the backoff cap).
-    fn bump_failure(&self) {
-        let mut guard = self
-            .consecutive_failures
-            .lock()
-            .expect("consecutive_failures mutex poison");
-        *guard = guard.saturating_add(1);
-    }
-
-    /// Reset the consecutive-failures counter to zero. Called after
-    /// every successful round; also exposed via [`Self::note_success`]
-    /// so the manual `sync_now` Tauri command can clear the latch
-    /// without going through the scheduler loop.
-    fn reset_failures(&self) {
-        let mut guard = self
-            .consecutive_failures
-            .lock()
-            .expect("consecutive_failures mutex poison");
-        *guard = 0;
-    }
-
-    /// Public accessor for the failure counter. Used by
-    /// [`SyncOrchestrator::status`] to surface `sustained_failure`
-    /// in the snapshot without coupling the orchestrator to the
-    /// scheduler's internals.
-    pub fn consecutive_failures(&self) -> u32 {
-        *self
-            .consecutive_failures
-            .lock()
-            .expect("consecutive_failures mutex poison")
-    }
-
-    /// Set the latched error code (the `SyncError::code` discriminator
-    /// — `"auth"`, `"network"`, `"io"`, …). Called on every failed
-    /// round so the status surface knows what kind of failure to
-    /// branch on; cleared by [`Self::clear_last_error_code`] on the
-    /// next success.
-    fn set_last_error_code(&self, code: &'static str) {
-        let mut guard = self
-            .last_error_code
-            .lock()
-            .expect("last_error_code mutex poison");
-        *guard = Some(code.to_string());
-    }
-
-    fn clear_last_error_code(&self) {
-        let mut guard = self
-            .last_error_code
-            .lock()
-            .expect("last_error_code mutex poison");
-        *guard = None;
-    }
-
-    /// Snapshot the latched error code. `None` once the next
-    /// successful round clears it.
-    pub fn last_error_code(&self) -> Option<String> {
-        self.last_error_code
-            .lock()
-            .expect("last_error_code mutex poison")
-            .clone()
-    }
-
-    /// Hook so the manual `sync_now` Tauri command (which runs
-    /// through the orchestrator directly, not via the scheduler
-    /// loop) can clear the latch after a successful round. Failure
-    /// is still tracked only by the scheduler so a user-driven
-    /// retry that fails doesn't keep them stuck in the warning
-    /// state — they get a fresh chance on the next periodic tick.
-    pub fn note_success(&self) {
-        self.reset_failures();
-        self.clear_last_error_code();
-    }
-
-    /// Hook for the manual-sync path to surface a failure into
-    /// the latched error code so the status banner picks up the
-    /// kind. The scheduler loop calls this internally via
-    /// `set_last_error_code` + `bump_failure`; the manual path
-    /// (which doesn't go through the loop) needs an explicit
-    /// entry point. Mirrors `note_success`.
-    pub fn note_failure(&self, err: &sync_core::SyncError) {
-        self.bump_failure();
-        self.set_last_error_code(err.code());
     }
 
     fn emit_status<R: Runtime>(
@@ -736,10 +544,7 @@ impl SyncScheduler {
     /// command so the frontend gets the same picture whether it
     /// polls or listens.
     pub fn current_status(&self) -> SyncStatus {
-        let mut status = self.orchestrator.status();
-        status.sustained_failure = self.consecutive_failures() >= SUSTAINED_FAILURE_THRESHOLD;
-        status.last_error_code = self.last_error_code();
-        status
+        self.streak.told(self.orchestrator.status())
     }
 
     /// Read the configured interval from `user_prefs`. Defaults to
@@ -764,13 +569,14 @@ impl SyncScheduler {
     /// any base interval we'd realistically configure.
     fn interval_duration(&self) -> Duration {
         let base = Duration::from_secs(u64::from(self.read_interval_minutes()) * 60);
-        backoff_duration(base, self.consecutive_failures())
+        backoff_duration(base, self.streak.failures())
     }
 
-    /// Wake the background loop. Used by `select_sync_account` and the
-    /// onboarding commands so a fresh adapter triggers an immediate first round
-    /// without the user having to click `sync_now` manually.
-    pub fn kick(&self) {
+    /// This device syncs through another target from now on: a first round at
+    /// once, instead of at the next interval, and what the last rounds met says
+    /// nothing of it.
+    pub fn another_target(&self) {
+        self.streak.starts_anew();
         self.kick.notify_one();
     }
 

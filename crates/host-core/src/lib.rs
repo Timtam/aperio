@@ -14,6 +14,7 @@
 
 pub mod account_form;
 pub mod account_gate;
+pub mod account_host;
 pub mod account_local;
 pub mod account_setup;
 pub mod account_traffic;
@@ -27,6 +28,7 @@ pub mod conflicts;
 pub mod contact_save;
 pub mod contact_sync;
 mod contact_versions;
+pub mod containers;
 pub mod credential_sync;
 pub mod db;
 pub mod device_names;
@@ -63,6 +65,7 @@ pub mod settings_backfill;
 pub mod sftp_host_keys;
 pub mod sound;
 pub mod sound_assets;
+pub mod startup;
 pub mod sync;
 pub mod sync_log;
 pub mod sync_target;

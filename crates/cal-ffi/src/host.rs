@@ -31,39 +31,37 @@
 //! What views show is read through [`host_core::reads::ReadHost`], as on the
 //! desktop: an external account from its snapshot cache.
 
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use adapter_device_calendar::{read_device_access, DeviceAdapter, DeviceCalendarProvider};
 use adapter_local::{LocalAdapter, SearchFilters};
-use base64::engine::general_purpose::STANDARD as BASE64;
-use base64::Engine;
 use cal_core::os_access::{ask_on_start, repair_for, AccessRepair, OsAccess, OsAccessReport};
-use cal_core::{CalendarFeature, ColorLabelId, ContactsFeature, DateRange, Event, TasksFeature};
+use cal_core::{CalendarFeature, ColorLabelId, DateRange, Event, TasksFeature};
+use host_core::account_host::{chosen_client, AccountError, AccountHost, SignedIn};
 use host_core::accounts::{AccountsRepo, AdapterKind};
 use host_core::cache::{
     CacheObserver, CacheRefresher, CacheStore, CacheUpdatedPayload, RefreshCoordinator, SyncScope,
 };
 use host_core::calendar_facts;
-use host_core::conflicts::{
-    ConflictKind, ConflictRecord, ConflictsError, ConflictsRepo, ResolutionChoice,
-};
+use host_core::conflicts::{ConflictsError, ConflictsRepo, ResolutionChoice};
 use host_core::contact_sync::{ContactSyncCore, ContactSyncObserver, ContactsSyncedPayload};
 use host_core::db::SharedConn;
 // The container row shapes are declared once, in host-core, so the desktop and
 // this bridge cannot answer with different fields.
 use host_core::contact_save;
+use host_core::containers::{ContainerHost, NewTaskList};
 use host_core::event_groups::{EventGroupsError, EventGroupsRepo, NewMember, Removal};
 use host_core::event_log::OnboardingService;
 use host_core::event_meetings::EventMeetings;
 use host_core::event_save::{self, Detach, EventCreate, EventSave, SeriesSplit};
 use host_core::operations::{Left, Operations};
-use host_core::overrides::{ContainerKind, OverridesError, OverridesRepo};
-use host_core::registry::{AdapterRegistry, LOCAL_ID};
+use host_core::overrides::{ContainerKind, OverridesError};
+use host_core::registry::{AdapterRegistry, RegistryError, LOCAL_ID};
 use host_core::series_read::KeptSeries;
-use host_core::sftp_host_keys::UserPrefsHostKeyVerifier;
-use host_core::sync::build_orchestrator;
-use host_core::sync_log::{SyncLogCounters, SyncLogRepo, SyncTrigger};
+use host_core::startup::Opened;
+use host_core::sync::FailureStreak;
+use host_core::sync_log::{SyncLogRepo, SyncTrigger};
+use host_core::sync_target::{Described, Refusal, SyncHost};
 use host_core::task_edit::{self, TaskEdit, TaskToCreate};
 use host_core::task_family::{self, FamilyMove, TaskToCopy};
 use host_core::task_status::{self, StatusChange, SubtaskToCreate, TaskToDelete};
@@ -71,65 +69,20 @@ use host_core::user_prefs::UserPrefsRepo;
 use host_core::wire::{CalendarRow, ContactListRow};
 use host_core::write_notice::NoNotice;
 use host_core::DbHandle;
-use plugin_core::manifest::RecurrenceCapabilities;
-use plugin_core::shim::FfiSyncAdapter;
 use plugin_core::PluginManager;
-use sync_core::{
-    derive_key, fresh_data_key, resolve_data_key, wrap_key, AccountPayload, EncryptingAdapter,
-    EncryptionParams, EventPayload, IdPayload, SettingsPayload, SyncAdapter, SyncError, SyncEvent,
-    KEY_LEN,
-};
+use sync_core::{EventPayload, IdPayload, SettingsPayload, SyncError, SyncEvent};
 use sync_engine::{EventLogWriter, SecretError, SecretSlot, SecretStore, SyncOrchestrator};
 
-/// The account this device syncs through, for the Settings "connected" card.
-/// Serializes to `null` (Option::None) when it points at no account, or at one
-/// that is gone. Mirrors the desktop `SyncAdapterSummary`.
-#[derive(serde::Serialize)]
-struct SyncAdapterSummary {
-    /// The account's display name.
-    detail: String,
-    /// The account row this device syncs through. The sync settings need the
-    /// ID rather than the name: they render a list of the accounts that could
-    /// hold the dataset and have to mark the one that does, and two accounts
-    /// may legitimately carry the same display name.
-    account_id: String,
-    /// Whether disconnecting deletes the account, so the question before it
-    /// can say so: false for the built-in store and for an account that also
-    /// holds calendars.
-    removes_account: bool,
-}
-/// The sync-target names, owned by `host_core::sync_target` so this host and
-/// the other one cannot drift apart.
-use host_core::sync_target::{PLUGIN_ID_SFTP, SECRET_ACCOUNT_E2E as E2E_SECRET_ACCOUNT};
-
-/// Why a sync target could not be built from a form, in a shape the phone can
-/// act on.
-///
-/// The host-key refusal keeps a code, because its repair is a GESTURE: the
-/// fingerprint has to be shown and accepted, and a screen that only printed the
-/// sentence would leave the user with nothing to press. It rides the same
-/// `Sync` variant the engine's own failures use, so the mobile frontend maps it
-/// through one function rather than two.
-///
-/// Everything else carries the error's own text — it names the field or repeats
-/// the plugin's complaint, which is more than a code could say.
-fn connect_err(e: host_core::sync_target::ConnectError) -> StoreError {
-    use host_core::sync_target::ConnectError as E;
-    match &e {
-        E::HostKeyNotTrusted { .. } => StoreError::Sync {
-            code: "host_key_not_trusted".to_string(),
-            detail: e.to_string(),
-        },
-        _ => StoreError::Storage {
-            detail: e.to_string(),
-        },
-    }
-}
-
 fn sync_err(e: SyncError) -> StoreError {
+    refused(e.into())
+}
+
+/// Why the sync target was not set up or changed, with its code: the screens answer some
+/// with a gesture.
+fn refused(e: Refusal) -> StoreError {
     StoreError::Sync {
-        code: e.code().to_string(),
-        detail: e.to_string(),
+        code: e.code.to_string(),
+        detail: e.message,
     }
 }
 
@@ -138,73 +91,6 @@ fn sync_err(e: SyncError) -> StoreError {
 fn storage_err(e: impl std::fmt::Display) -> StoreError {
     StoreError::Storage {
         detail: e.to_string(),
-    }
-}
-
-// ── E2E sync encryption (§19.7) ──────────────────────────────────────────────
-//
-// The data key (DEK) is a 32-byte AES-256 key kept device-local in the keychain
-// (base64 under E2E_SECRET_ACCOUNT / SyncEncryptionKey) — NEVER synced. A
-// SyncAdapter is wrapped in `EncryptingAdapter` when the dataset is E2E. The
-// crypto + the onboarding key-derivation are the shared sync-core/host-core code
-// the desktop uses (faithful reuse, no bespoke crypto here).
-
-/// Read the device-local E2E data key from the keychain (base64-decoded), or
-/// `None` when absent / malformed.
-fn load_e2e_key(secret_store: &dyn SecretStore) -> Option<[u8; KEY_LEN]> {
-    let raw = secret_store
-        .retrieve(E2E_SECRET_ACCOUNT, SecretSlot::SyncEncryptionKey)
-        .ok()?;
-    let bytes = BASE64.decode(raw.trim()).ok()?;
-    if bytes.len() != KEY_LEN {
-        return None;
-    }
-    let mut out = [0u8; KEY_LEN];
-    out.copy_from_slice(&bytes);
-    Some(out)
-}
-
-/// Persist the E2E data key (base64) in the device-local keychain slot.
-fn store_e2e_key(secret_store: &dyn SecretStore, key: &[u8; KEY_LEN]) -> Result<(), StoreError> {
-    secret_store
-        .store(
-            E2E_SECRET_ACCOUNT,
-            SecretSlot::SyncEncryptionKey,
-            &BASE64.encode(key),
-        )
-        .map_err(|e| StoreError::Storage {
-            detail: format!("store E2E key: {e}"),
-        })
-}
-
-/// Drop the device-local E2E data key from the keychain (best-effort) — used by
-/// the disable-encryption downgrade. Mirrors the desktop `delete_e2e_key`.
-fn delete_e2e_key(secret_store: &dyn SecretStore) {
-    let _ = secret_store.delete(E2E_SECRET_ACCOUNT, SecretSlot::SyncEncryptionKey);
-}
-
-/// Wrap `plain` in an `EncryptingAdapter` when a key is present; otherwise pass
-/// it through untouched. Mirrors the desktop `wrap_if_encrypted`.
-fn wrap_if_encrypted(
-    plain: Arc<dyn SyncAdapter>,
-    key: Option<[u8; KEY_LEN]>,
-) -> Arc<dyn SyncAdapter> {
-    match key {
-        Some(k) => Arc::new(EncryptingAdapter::new(plain, k)),
-        None => plain,
-    }
-}
-
-/// Error for an external task list operation that mobile keeps local-only.
-/// Task + section CONTENT writes (create/update/delete task, create/update/
-/// delete section) DO route to the provider; only re-parenting an external list
-/// stays unsupported (nesting is provider-specific + needs move semantics the
-/// mobile signature doesn't carry). A clear `Unsupported` beats a confusing
-/// local NotFound.
-fn external_reparent_unsupported() -> StoreError {
-    StoreError::Unsupported {
-        detail: "reparenting a task list from an external account is not supported on mobile yet"
-            .to_string(),
     }
 }
 
@@ -268,51 +154,12 @@ fn parse_member_right(s: &str) -> Result<cal_core::MemberRight, StoreError> {
 /// Map a `ConflictsRepo` failure into the bridge's `StoreError`: a missing row
 /// is `NotFound`, a bad kind/resolution is an `InvalidField`, the rest SQLite.
 fn map_conflicts_err(e: ConflictsError) -> StoreError {
-    match e {
-        ConflictsError::NotFound(_) => StoreError::NotFound,
-        ConflictsError::Sqlite(err) => StoreError::Storage {
-            detail: err.to_string(),
-        },
-        other => StoreError::InvalidField {
-            field: "conflict".to_string(),
-            detail: other.to_string(),
-        },
-    }
+    map_store_err(e.into())
 }
 
-/// Generic single-field patch via serde — round-trips the row through `Value`,
-/// overwrites the one field with the (JSON-decoded) remote value, deserialises
-/// back. Mirrors the desktop `patch_field` so every `apply_take_remote` branch
-/// stays boilerplate-free.
-fn patch_field<T>(row: &mut T, field: &str, value: &serde_json::Value) -> Result<(), StoreError>
-where
-    T: serde::Serialize + serde::de::DeserializeOwned,
-{
-    let mut serialised = serde_json::to_value(&*row).map_err(|err| StoreError::Storage {
-        detail: format!("serialise row for patch: {err}"),
-    })?;
-    if let Some(obj) = serialised.as_object_mut() {
-        obj.insert(field.to_string(), value.clone());
-    }
-    *row = serde_json::from_value(serialised).map_err(|err| StoreError::Storage {
-        detail: format!("deserialise patched row: {err}"),
-    })?;
-    Ok(())
-}
-
-/// Map an `OverridesRepo` failure into the bridge's `StoreError` (the generic
-/// `map_store_err` only covers `cal_core::Error`). An empty name is the one
-/// user-facing validation; everything else is a SQLite-layer failure.
+/// Map an `OverridesRepo` failure into the bridge's `StoreError`.
 fn map_overrides_err(e: OverridesError) -> StoreError {
-    match e {
-        OverridesError::EmptyName => StoreError::InvalidField {
-            field: "name".to_string(),
-            detail: "name must not be empty".to_string(),
-        },
-        OverridesError::Sqlite(err) => StoreError::Storage {
-            detail: err.to_string(),
-        },
-    }
+    map_store_err(e.into())
 }
 
 /// Parse the FFI `kind` string into a `ContainerKind`, or a clear
@@ -322,77 +169,6 @@ fn parse_container_kind(kind: &str) -> Result<ContainerKind, StoreError> {
         field: "kind".to_string(),
         detail: format!("unknown container kind '{kind}'"),
     })
-}
-
-/// Consecutive-failure count at which sync is reported as `sustained_failure`.
-/// Matches the desktop `SyncScheduler` latch threshold.
-const SUSTAINED_FAILURE_THRESHOLD: u32 = 3;
-
-/// The mobile failure latch. The orchestrator's `SyncStatus` always reports
-/// `sustained_failure: false` / `last_error_code: None` — on the desktop the
-/// `SyncScheduler` decorates those across rounds, but mobile has no scheduler.
-/// This tiny driver does the same job: `sync_now`/`push_now` record each round's
-/// outcome and `sync_status_json` reads the latch to decorate the status, so a
-/// blind user learns when sync has been failing repeatedly (not just once).
-#[derive(Default)]
-struct SyncProgressDriver {
-    consecutive_failures: AtomicU32,
-    last_error_code: Mutex<Option<String>>,
-}
-
-impl SyncProgressDriver {
-    /// A clean round resets the latch.
-    fn record_success(&self) {
-        self.consecutive_failures.store(0, Ordering::Relaxed);
-        *self.last_error_code.lock().expect("latch poison") = None;
-    }
-
-    /// A failed round bumps the streak and latches the stable error code.
-    fn record_failure(&self, code: &str) {
-        self.consecutive_failures.fetch_add(1, Ordering::Relaxed);
-        *self.last_error_code.lock().expect("latch poison") = Some(code.to_string());
-    }
-
-    /// Whether the failure streak has reached the sustained threshold.
-    fn sustained(&self) -> bool {
-        self.consecutive_failures.load(Ordering::Relaxed) >= SUSTAINED_FAILURE_THRESHOLD
-    }
-
-    /// The most recently latched error code (cleared on success).
-    fn last_code(&self) -> Option<String> {
-        self.last_error_code.lock().expect("latch poison").clone()
-    }
-}
-
-/// Build the non-secret `AccountPayload` an `account.*` sync event carries
-/// (mirrors the desktop `account_payload`). Secrets never travel here — they go
-/// through the credential-sync gate (E2E only).
-fn account_payload(acc: &host_core::accounts::Account) -> AccountPayload {
-    AccountPayload {
-        id: acc.id.clone(),
-        adapter_kind: acc.adapter_kind.as_str().to_string(),
-        display_name: acc.display_name.clone(),
-        config_json: acc.config_json.clone(),
-        created_at: acc.created_at.clone(),
-        updated_at: acc.updated_at.clone(),
-    }
-}
-
-/// Append an `account.*` event unless this adapter's accounts stay on the
-/// device that made them.
-///
-/// Every emit site goes through here so the rule is stated once; the reasoning
-/// is in [`host_core::accounts::travels_between_devices`]. The desktop twin
-/// sits next to its own `account_payload`.
-fn append_account_event(
-    writer: &EventLogWriter,
-    plugin_manager: &PluginManager,
-    adapter_kind: &str,
-    event: SyncEvent,
-) {
-    if host_core::accounts::travels_between_devices(plugin_manager, adapter_kind) {
-        writer.append(event);
-    }
 }
 
 use crate::{from_json, map_store_err, to_json, StoreError};
@@ -468,25 +244,6 @@ impl SecretStore for BridgeSecretStore {
             .delete_all(account_id.to_string())
             .map_err(to_secret_err)
     }
-}
-
-/// Account-creation request from the foreign side. Same wire shape as the
-/// desktop's `CreateAccountRequest` (snake-case `adapter_kind`), so the
-/// shared TS domain logic emits one payload for both backends.
-#[derive(serde::Deserialize)]
-struct NewAccountRequest {
-    adapter_kind: AdapterKind,
-    display_name: String,
-    #[serde(default = "default_config_json")]
-    config_json: String,
-    /// Secret half of the credentials (CalDAV password, API token, …).
-    /// Stored only via the keychain bridge, never in the SQLite file.
-    #[serde(default)]
-    secret: Option<String>,
-}
-
-fn default_config_json() -> String {
-    "{}".into()
 }
 
 /// Create-calendar request (the desktop `CreateCalendarRequest` shape, minus
@@ -669,9 +426,8 @@ pub struct Host {
     /// The static plugin registry — the registry holds an `Arc` clone for
     /// per-account adapters; the Host also opens the sync-adapter plugin here.
     plugin_manager: Arc<PluginManager>,
-    /// Failure latch for `sustained_failure` / `last_error_code` in the sync
-    /// status (the desktop scheduler's job; mobile has no scheduler).
-    progress: SyncProgressDriver,
+    /// How the last sync rounds ended, for the sync status.
+    streak: FailureStreak,
     /// The external-adapter snapshot cache (CACHE-1/2). External reads serve the
     /// cached snapshot instantly and queue a deduplicated background refresh —
     /// the desktop SWR behaviour, now shared via host-core.
@@ -1057,16 +813,6 @@ impl Host {
         }
     }
 
-    /// Whether `calendar_id` belongs to the local account (an unknown id is
-    /// treated as local, matching `route`). Drives the append-to-event-log
-    /// decision: only LOCAL mutations are logged for sync; external accounts
-    /// self-sync via their provider.
-    fn is_local_calendar(&self, calendar_id: &str) -> bool {
-        self.registry
-            .account_for_calendar(calendar_id)
-            .is_none_or(|a| a == LOCAL_ID)
-    }
-
     /// The read path both hosts share (`host_core::reads`).
     fn reads(&self) -> host_core::reads::ReadHost<'_> {
         host_core::reads::ReadHost {
@@ -1085,6 +831,43 @@ impl Host {
     /// reminders after every write itself, so it hears of nothing here.
     fn task_writes(&self) -> host_core::task_write::TaskWriteHost<'_> {
         host_core::task_write::TaskWriteHost {
+            db: &self.db,
+            local: &self.adapter,
+            registry: &self.registry,
+            cache: &self.cache,
+            event_log: &self.writer,
+            operations: &self.operations,
+            notice: &NoNotice,
+        }
+    }
+
+    /// For `host_core::account_host`.
+    fn accounts<'a>(&'a self, shared: &'a SharedConn) -> AccountHost<'a> {
+        AccountHost {
+            db: shared,
+            secrets: self.secret_store.as_ref(),
+            plugins: &self.plugin_manager,
+            registry: &self.registry,
+            event_log: &self.writer,
+        }
+    }
+
+    /// For `host_core::sync_target`.
+    fn sync_target<'a>(&'a self, shared: &'a SharedConn) -> SyncHost<'a> {
+        SyncHost {
+            db: shared,
+            secrets: self.secret_store.as_ref(),
+            plugins: &self.plugin_manager,
+            orchestrator: &self.orchestrator,
+            onboarding: &self.onboarding,
+            event_log: &self.writer,
+        }
+    }
+
+    /// What a change of a calendar, a list or a section needs ([`Self::task_writes`] on
+    /// the notice).
+    fn containers(&self) -> ContainerHost<'_> {
+        ContainerHost {
             db: &self.db,
             local: &self.adapter,
             registry: &self.registry,
@@ -1173,160 +956,6 @@ impl Host {
         });
     }
 
-    /// Invalidate the SECTIONS snapshot for `list_id` after a section's
-    /// colour changed, so the next `sections_json` sees it as cold and
-    /// re-fetches; a create, rename or delete writes through instead
-    /// ([`Self::write_through_section`]). A no-op for the local account (no
-    /// cache row). Sections share the list's account.
-    fn invalidate_sections_cache(&self, list_id: &str) {
-        let account = self
-            .registry
-            .account_for_task_list(list_id)
-            .unwrap_or_else(|| LOCAL_ID.to_string());
-        let _ = self
-            .cache
-            .invalidate(&account, SyncScope::Sections, list_id);
-    }
-
-    /// After a section was created or renamed at the provider: written
-    /// through to what the cache keeps, the list marked stale, so a read the
-    /// account gate holds serves it as written
-    /// (`CacheStore::write_through_section`, as the desktop does).
-    fn write_through_section(&self, list_id: &str, section: &cal_core::Section) {
-        let account = self
-            .registry
-            .account_for_task_list(list_id)
-            .unwrap_or_else(|| LOCAL_ID.to_string());
-        let _ = self.cache.write_through_section(&account, list_id, section);
-    }
-
-    /// Delete-side twin of [`Self::write_through_section`].
-    fn write_through_section_removal(&self, list_id: &str, id: &str) {
-        let account = self
-            .registry
-            .account_for_task_list(list_id)
-            .unwrap_or_else(|| LOCAL_ID.to_string());
-        let _ = self
-            .cache
-            .write_through_section_removal(&account, list_id, id);
-    }
-
-    /// Invalidate an account's CALENDAR-listing snapshot after an external
-    /// calendar's listing metadata changes (a provider-side rename), so the next
-    /// `list_calendars_json` re-fetches the catalogue and shows the new name.
-    /// The listing scope has no per-container id (it's the account's whole
-    /// catalogue), so the container key is `""` — same key the listing SWR
-    /// reads/writes. A no-op for the local account (no cache row).
-    fn invalidate_calendars_listing(&self, account: &str) {
-        let _ = self.cache.invalidate(account, SyncScope::Calendars, "");
-    }
-
-    /// Invalidate an account's TASK-LIST-listing snapshot after an external task
-    /// list's listing metadata changes (a provider-side rename). Mirrors
-    /// `invalidate_calendars_listing`.
-    fn invalidate_task_lists_listing(&self, account: &str) {
-        let _ = self.cache.invalidate(account, SyncScope::TaskLists, "");
-    }
-
-    /// Invalidate an account's CONTACT-LIST-listing snapshot after an external
-    /// address book's listing metadata changes (a provider-side rename). Mirrors
-    /// `invalidate_calendars_listing`.
-    fn invalidate_contact_lists_listing(&self, account: &str) {
-        let _ = self.cache.invalidate(account, SyncScope::ContactLists, "");
-    }
-
-    /// Append one `sync_log` row (best-effort: a logging failure must never sink
-    /// a sync round, and cal-ffi has no logger, so the error is swallowed).
-    fn record_sync_round(
-        &self,
-        trigger: SyncTrigger,
-        success: bool,
-        counters: &SyncLogCounters,
-        duration_ms: Option<u64>,
-        error: Option<&str>,
-    ) {
-        let shared = self.db.shared();
-        let repo = SyncLogRepo::new(&shared);
-        let _ = repo.record(trigger, success, counters, duration_ms, error);
-    }
-
-    /// E2E gate for a freshly-built sync adapter, run between `test_connection`
-    /// and `orchestrator.configure` wherever this device starts syncing through
-    /// a target (the desktop's `probe_activate_and_persist` does the same,
-    /// src-tauri/src/commands/sync.rs). Inspect the
-    /// target's `meta.json`: when it's an end-to-end-encrypted dataset, wrap the
-    /// adapter in `EncryptingAdapter` with this device's data key. We do NOT
-    /// re-derive the key here (that needs the passphrase) — if the target is
-    /// encrypted but this device holds no key, we REFUSE rather than configure a
-    /// plaintext adapter against an encrypted dataset (which would push readable
-    /// logs into it and corrupt/leak the dataset). The passphrase-join flow is
-    /// the only way to obtain the key for a foreign encrypted target. Keeps
-    /// `PREF_E2E_ENABLED` in step with what the target actually is, so the next
-    /// boot's restore wraps (or doesn't) to match.
-    fn wrap_for_target(
-        &self,
-        adapter: Arc<dyn SyncAdapter>,
-    ) -> Result<Arc<dyn SyncAdapter>, StoreError> {
-        let meta = self
-            .runtime
-            .block_on(async { adapter.fetch_meta().await })
-            .map_err(sync_err)?;
-        // Refuse a dataset that needs a newer Aperio than this build, before
-        // anything is written. The desktop has always checked here; this host
-        // only checked on the JOIN path (`preview_sync_target_values`, which the form
-        // reads as `app_too_old`), so SWAPPING to a too-new target was accepted
-        // and only surfaced later, at round time, where nobody is looking.
-        //
-        // It goes ahead of the E2E branch deliberately: that branch WRITES
-        // `PREF_E2E_ENABLED` as a side effect, and refusing after it would leave
-        // the flag set for a target this device just declined.
-        //
-        // The same version string the orchestrator was built with (host.rs's
-        // `build_orchestrator` call), so the two cannot disagree about what is
-        // running.
-        if let Some(m) = meta.as_ref() {
-            sync_core::ensure_compatible(m, env!("CARGO_PKG_VERSION")).map_err(sync_err)?;
-        }
-        let e2e_target = meta.as_ref().map(|m| m.e2e_enabled).unwrap_or(false);
-        let shared = self.db.shared();
-        let prefs = UserPrefsRepo::new(&shared);
-        if e2e_target {
-            let key = load_e2e_key(self.secret_store.as_ref()).ok_or_else(|| StoreError::Auth {
-                detail: "this sync target is end-to-end encrypted; join it with the \
-                         passphrase on this device before configuring it"
-                    .to_string(),
-            })?;
-            prefs
-                .set(host_core::credential_sync::PREF_E2E_ENABLED, "true")
-                .map_err(storage_err)?;
-            Ok(wrap_if_encrypted(adapter, Some(key)))
-        } else {
-            // Plaintext target: clear any stale "encrypted" flag from a prior
-            // target so boot-time restore doesn't wrap a plaintext adapter.
-            let _ = prefs.delete(host_core::credential_sync::PREF_E2E_ENABLED);
-            Ok(adapter)
-        }
-    }
-
-    /// Run the registry's ephemeral credential probe (block_on the async
-    /// fan-out) and map the outcome: a non-credential kind (Local / OAuth) is a
-    /// silent skip, a missing/invalid field is an InvalidField, anything else
-    /// surfaces its message. Shared by `test_account_values_json` + the
-    /// create-time smoke-test.
-    fn probe_account(
-        &self,
-        adapter_kind: &AdapterKind,
-        config_json: &str,
-        secret: Option<&str>,
-    ) -> Result<(), StoreError> {
-        probe_outcome(
-            self.runtime.block_on(
-                self.registry
-                    .probe_account(adapter_kind, config_json, secret),
-            ),
-        )
-    }
-
     /// Task-list twin of [`Host::route`]: `None` is the local branch (the
     /// `LocalAdapter`), `Some(ext)` an external task provider. An unknown id is
     /// treated as local (the desktop `account_for_task_list().unwrap_or(LOCAL)`
@@ -1361,275 +990,6 @@ impl Host {
             .ok_or_else(|| StoreError::Unsupported {
                 detail: "member management is only available on external task lists".to_string(),
             })
-    }
-
-    /// Whether `list_id` belongs to the local account (unknown → local, matching
-    /// `route_task_list`). Gates the append-to-event-log decision for task/list/
-    /// section mutations: only LOCAL ones are logged for sync; external
-    /// providers self-sync.
-    fn is_local_task_list(&self, list_id: &str) -> bool {
-        self.registry
-            .account_for_task_list(list_id)
-            .is_none_or(|a| a == LOCAL_ID)
-    }
-
-    /// Contacts twin of [`Host::route_task_list`]: `None` is the local address
-    /// book, `Some(ext)` an external contacts provider. Unknown id → local;
-    /// a non-local id whose adapter isn't live is `NotFound`. Contacts are NOT
-    /// event-logged (no `Contact*` SyncEvent), so there's no is_local gate —
-    /// local contacts are device-local, external ones self-sync via the provider.
-    /// [`Host::contact_lists_json`] primes the list→account route map.
-    fn route_contact_list(
-        &self,
-        list_id: &str,
-    ) -> Result<Option<Arc<dyn ContactsFeature>>, StoreError> {
-        let account = self
-            .registry
-            .account_for_contact_list(list_id)
-            .unwrap_or_else(|| LOCAL_ID.to_string());
-        if account == LOCAL_ID {
-            Ok(None)
-        } else {
-            self.registry
-                .contact_adapter(&account)
-                .map(Some)
-                .ok_or_else(|| {
-                    map_store_err(host_core::registry::contact_list_not_routable(list_id))
-                })
-        }
-    }
-
-    /// Apply the `TakeRemote` conflict resolution: write the stored
-    /// `remote_value` into the local row + emit the matching `*Updated`
-    /// SyncEvent so other devices converge. Mirrors the desktop
-    /// `apply_take_remote` (against `self.adapter` + `self.writer`).
-    fn apply_take_remote(&self, record: &ConflictRecord) -> Result<(), StoreError> {
-        // `remote_value` is JSON-encoded — Null when the remote cleared the field.
-        let remote_value: serde_json::Value = match &record.remote_value {
-            Some(raw) => serde_json::from_str(raw).map_err(|err| StoreError::Storage {
-                detail: format!("decode remote value: {err}"),
-            })?,
-            None => serde_json::Value::Null,
-        };
-        match record.row_kind {
-            ConflictKind::Event => {
-                let mut row = self
-                    .adapter
-                    .get_event_by_id(&record.row_id)
-                    .map_err(map_store_err)?
-                    .ok_or(StoreError::NotFound)?;
-                row = sync_engine::take_remote_event_field(
-                    &row,
-                    &record.field,
-                    record.local_value.as_deref(),
-                    &remote_value,
-                )
-                .map_err(|err| StoreError::Storage {
-                    detail: format!("patch event row: {err}"),
-                })?;
-                row.updated_at = chrono::Utc::now();
-                self.adapter
-                    .upsert_event_from_sync(&row)
-                    .map_err(map_store_err)?;
-                self.writer.append(SyncEvent::EventUpdated(EventPayload {
-                    id: row.id.clone(),
-                    fields: serde_json::to_value(&row).unwrap_or_default(),
-                }));
-            }
-            ConflictKind::Task => {
-                let mut row = self
-                    .adapter
-                    .get_task_by_id(&record.row_id)
-                    .map_err(map_store_err)?
-                    .ok_or(StoreError::NotFound)?;
-                let moved = record.remote_moved.as_deref();
-                row =
-                    sync_engine::take_remote_task_field(&row, &record.field, &remote_value, moved)
-                        .map_err(|err| StoreError::Storage {
-                            detail: format!("patch task row: {err}"),
-                        })?;
-                row.updated_at = chrono::Utc::now();
-                self.adapter
-                    .upsert_task_from_sync(&row)
-                    .map_err(map_store_err)?;
-                self.writer.append(SyncEvent::TaskUpdated(EventPayload {
-                    id: row.id.clone(),
-                    fields: serde_json::to_value(&row).unwrap_or_default(),
-                }));
-            }
-            ConflictKind::TaskList => {
-                let mut row = self
-                    .adapter
-                    .get_task_list_by_id(&record.row_id)
-                    .map_err(map_store_err)?
-                    .ok_or(StoreError::NotFound)?;
-                patch_field(&mut row, &record.field, &remote_value)?;
-                self.adapter
-                    .upsert_task_list_from_sync(&row)
-                    .map_err(map_store_err)?;
-                self.writer.append(SyncEvent::TaskListUpdated(EventPayload {
-                    id: row.id.clone(),
-                    fields: serde_json::to_value(&row).unwrap_or_default(),
-                }));
-            }
-            ConflictKind::Calendar => {
-                let mut row = self
-                    .adapter
-                    .get_calendar_by_id(&record.row_id)
-                    .map_err(map_store_err)?
-                    .ok_or(StoreError::NotFound)?;
-                patch_field(&mut row, &record.field, &remote_value)?;
-                self.adapter
-                    .upsert_calendar_from_sync(&row)
-                    .map_err(map_store_err)?;
-                self.writer.append(SyncEvent::CalendarUpdated(EventPayload {
-                    id: row.id.clone(),
-                    fields: serde_json::to_value(&row).unwrap_or_default(),
-                }));
-            }
-            ConflictKind::ColorLabel => {
-                let mut row = self
-                    .adapter
-                    .get_color_label_by_id(&record.row_id)
-                    .map_err(map_store_err)?
-                    .ok_or(StoreError::NotFound)?;
-                patch_field(&mut row, &record.field, &remote_value)?;
-                self.adapter
-                    .upsert_color_label_from_sync(&row)
-                    .map_err(map_store_err)?;
-                self.writer
-                    .append(SyncEvent::ColorLabelUpdated(EventPayload {
-                        id: row.id.0.clone(),
-                        fields: serde_json::to_value(&row).unwrap_or_default(),
-                    }));
-            }
-        }
-        Ok(())
-    }
-}
-
-/// Open a statically-embedded sync-adapter plugin instance + wrap it as a
-/// `SyncAdapter` (the desktop `open_sync_plugin` pattern), for
-/// [`HostSyncPlugins`]. A free fn because the restore-on-open path runs before
-/// `Host` exists.
-fn open_sync_plugin(
-    plugin_manager: &PluginManager,
-    plugin_id: &str,
-    config_json: String,
-) -> Result<Arc<dyn SyncAdapter>, StoreError> {
-    // The built-in store's sync half is linked in, not loaded. Every path that
-    // opens a sync adapter comes through here (a chosen account, the
-    // onboarding preview), so this is the one gate it needs.
-    if let Some(built) = host_core::builtin_adapters::open_sync(plugin_id, &config_json) {
-        return built.map_err(|detail| StoreError::InvalidField {
-            field: "remote_root".to_string(),
-            detail,
-        });
-    }
-    let plugin = plugin_manager
-        .get(plugin_id)
-        .ok_or_else(|| StoreError::Storage {
-            detail: format!("sync plugin {plugin_id} is not loaded"),
-        })?;
-    let instance = plugin_manager
-        .open_instance(plugin, &config_json)
-        .map_err(|e| StoreError::Storage {
-            detail: format!("open sync plugin {plugin_id}: {e}"),
-        })?;
-    let adapter = FfiSyncAdapter::new(instance).ok_or_else(|| StoreError::Storage {
-        detail: format!("plugin {plugin_id} has no SyncAdapter surface"),
-    })?;
-    Ok(Arc::new(adapter))
-}
-
-/// How this host answers `host_core`'s two questions about a sync plugin: which
-/// one serves a kind and what its account schema says, and how to open an
-/// instance of it.
-///
-/// A free struct rather than a method, because the restore below runs in
-/// [`Host::open`] before `Self` exists.
-struct HostSyncPlugins<'a>(&'a PluginManager);
-
-impl host_core::sync_target::SyncPlugins for HostSyncPlugins<'_> {
-    fn resolve(
-        &self,
-        adapter_kind: &str,
-    ) -> Option<(String, plugin_core::account_schema::AccountSchema)> {
-        // The built-in store first. It declares that it can hold the dataset
-        // and has no vtable to do it with, so its execution is a plugin's —
-        // see `host_core::builtin_adapters::sync_plugin_for`. Asked first
-        // because no plugin declares its kind, so the lookup below would
-        // simply miss and the built-in account could never be a sync target.
-        if let Some(found) = host_core::builtin_adapters::sync_plugin_for(adapter_kind) {
-            return Some(found);
-        }
-        let plugin = self.0.plugin_for_adapter_kind(adapter_kind)?;
-        let schema = plugin.manifest.account.clone()?;
-        Some((plugin.manifest.id.clone(), schema))
-    }
-
-    fn open(&self, plugin_id: &str, config_json: String) -> Result<Arc<dyn SyncAdapter>, String> {
-        open_sync_plugin(self.0, plugin_id, config_json).map_err(|err| err.to_string())
-    }
-
-    fn single_instance(&self, adapter_kind: &str) -> bool {
-        host_core::builtin_adapters::single_instance(self.0, adapter_kind)
-    }
-}
-
-/// Restore what this device syncs through, for [`Host::open`] on app start —
-/// the mobile twin of the desktop `restore_sync_adapter`.
-///
-/// The build and the log line are `host_core::sync_target`'s, shared with the
-/// desktop and tested there; this
-/// host contributes the four arguments only it can produce — its database, its
-/// keychain bridge, its host-key pin store, and [`HostSyncPlugins`]. Runs before
-/// `Self` exists, so it takes the plugin manager and the secret store by
-/// reference.
-///
-/// The returned adapter is already wrapped for encryption where this device
-/// encrypts, so the caller configures it exactly as it stands.
-fn restore_sync_adapter(
-    shared: &SharedConn,
-    prefs: &UserPrefsRepo,
-    plugin_manager: &PluginManager,
-    secret_store: &dyn SecretStore,
-) -> Option<Arc<dyn SyncAdapter>> {
-    host_core::sync_target::restore_sync_target(
-        prefs,
-        &AccountsRepo::new(shared),
-        secret_store,
-        &UserPrefsHostKeyVerifier::new(shared.clone()),
-        &HostSyncPlugins(plugin_manager),
-    )
-}
-
-/// Rebuild the sync adapter this device points at, without the start-up log
-/// line: the mobile twin of the desktop `rebuild_selected_adapter`.
-///
-/// The two encryption paths need a second handle to the target the
-/// orchestrator already holds, at a moment where a second "restored the sync
-/// target" line would be a lie about what just happened. Best-effort: a
-/// refusal yields `None` and is logged.
-fn rebuild_selected_adapter(
-    shared: &SharedConn,
-    prefs: &UserPrefsRepo,
-    plugin_manager: &PluginManager,
-    secret_store: &dyn SecretStore,
-) -> Option<Arc<dyn SyncAdapter>> {
-    match host_core::sync_target::build_selected(
-        prefs,
-        &AccountsRepo::new(shared),
-        secret_store,
-        &UserPrefsHostKeyVerifier::new(shared.clone()),
-        &HostSyncPlugins(plugin_manager),
-    ) {
-        Ok(adapter) => Some(adapter),
-        Err(host_core::sync_target::Unbuildable::NotConfigured) => None,
-        Err(err) => {
-            tracing::warn!(%err, "could not rebuild the configured sync target");
-            None
-        }
     }
 }
 
@@ -1828,30 +1188,6 @@ fn parse_day_key(day: &str) -> Result<chrono::NaiveDate, StoreError> {
     })
 }
 
-/// A credential probe's outcome as the phone reads it: a non-credential kind
-/// (Local / OAuth) is a silent skip, a missing/invalid field is an
-/// InvalidField, the adapter's own failure keeps its kind and the text the
-/// core writes for it (a busy provider, decision 273), and anything else
-/// surfaces its message.
-fn probe_outcome(result: Result<(), host_core::registry::RegistryError>) -> Result<(), StoreError> {
-    use host_core::registry::RegistryError as Re;
-    match result {
-        Ok(()) | Err(Re::Unsupported(_)) => Ok(()),
-        Err(Re::Secret(detail)) => Err(StoreError::InvalidField {
-            field: "secret".to_string(),
-            detail,
-        }),
-        Err(Re::Config(detail)) => Err(StoreError::InvalidField {
-            field: "config".to_string(),
-            detail,
-        }),
-        Err(Re::Probe(err)) => Err(map_store_err(err)),
-        Err(other) => Err(StoreError::Storage {
-            detail: other.to_string(),
-        }),
-    }
-}
-
 #[uniffi::export]
 impl Host {
     /// Open the on-device database at `db_path`, register every bundled
@@ -1920,151 +1256,19 @@ impl Host {
         // the sync round (which already push/fetches it via build_orchestrator's
         // DesktopSyncRoundHooks) and the desktop SoundsDir.
         let sounds_dir = host_core::sound_assets::sounds_dir_under(&data_dir);
-        // Install the plugin→host channel BEFORE any instance is opened — see
-        // the desktop side for why the ordering matters.
-        host_core::plugin_channel::HostChannel::install(Arc::clone(&secret_store));
-        let registry = Arc::new(AdapterRegistry::with_data_dir(
-            Arc::clone(&plugin_manager),
-            Arc::clone(&secret_store),
-            Some(data_dir.clone()),
-            host_core::account_gate::AccountGates::new(db.clone()),
-        ));
-        // Before bootstrap, so the first registration already sees this
-        // device's half of every account. Registering first and wiring after
-        // would open every adapter once with the travelling half alone.
-        registry.set_device_local_store(Arc::new(host_core::account_local::PrefsDeviceLocal::new(
-            db.shared(),
-        )));
-        // Same moment, same reason. An adapter that pins host keys cannot be
-        // opened at all until this is set, which is the safe direction to fail
-        // in: refusing to connect is recoverable, connecting unverified is not.
-        registry.set_host_key_pins(Arc::new(
-            host_core::sftp_host_keys::UserPrefsHostKeyVerifier::new(db.shared()),
-        ));
-        {
-            let shared = db.shared();
-            let repo = AccountsRepo::new(&shared);
-            registry.bootstrap(&repo);
-        }
-
-        // The sync graph — the SAME assembly the desktop builds
-        // (host_core::sync::build_orchestrator), over our keychain-bridged
-        // SecretStore. Built inside the runtime so the writer's drain task has
-        // a context. ONE boot_at, shared by writer + orchestrator.
-        let boot_at = chrono::Utc::now();
-        let graph = runtime.block_on(async {
-            build_orchestrator(
-                db.shared(),
-                data_dir,
-                Arc::clone(&secret_store),
-                Arc::clone(&plugin_manager),
-                env!("CARGO_PKG_VERSION"),
-                boot_at,
-            )
-        });
-
-        // Restore a previously-configured sync target so `sync_now` works
-        // without a re-configure step (the desktop's restore_sync_adapter, and
-        // the same shared decision underneath): the account row this device
-        // points at is opened, and the account id is logged there.
-        //
-        // Best-effort: a missing/unbuildable target just leaves sync
-        // unconfigured (the user re-configures from the Sync screen).
-        //
-        // After `registry.bootstrap` above, deliberately, as on the desktop: the
-        // account path asks the loaded manifests which plugin serves the kind,
-        // so it cannot run before registration.
-        //
-        // §19.7's encryption wrap is NOT applied here any more. It lives in the
-        // shared reader, which is the only place that can decide it once —
-        // wrapping again on top of an already-wrapped adapter encrypted every
-        // upload twice, which no other device could read. The refusal that used
-        // to live here is still there, in that same reader: the flag set with
-        // the key gone (keychain wiped / fresh OS install on the same data dir)
-        // refuses rather than pushing plaintext to an encrypted dataset.
-        {
-            let shared = db.shared();
-            let prefs = UserPrefsRepo::new(&shared);
-            if let Some(adapter) =
-                restore_sync_adapter(&shared, &prefs, &plugin_manager, secret_store.as_ref())
-            {
-                graph.orchestrator.configure(adapter);
-            }
-        }
-
-        // Credentials that predate their own syncability — the desktop twin
-        // sits beside the settings backfill in lib.rs. E2E-gated and
-        // versioned inside; a no-op everywhere but the first launch after an
-        // upgrade that widened the syncable slots.
-        host_core::credential_sync::backfill_new_syncable_slots(
-            &graph.writer,
-            &db.shared(),
-            &plugin_manager,
-            secret_store.as_ref(),
-        );
-        // Settings that joined the sync whitelist after they were written
-        // (the signature list) — the desktop's twin sits beside its
-        // credential backfill in lib.rs. Versioned inside.
-        host_core::settings_backfill::backfill_newly_synced_settings(&graph.writer, &db.shared());
-
-        // The external-adapter snapshot cache. Construct it (+ the refresh dedup
-        // coordinator + the swappable observer + the refresher), mirroring the
-        // desktop lib.rs. The periodic warm loop is NOT started — mobile drives
-        // warm passes manually + on foreground (refresh_external_cache /
-        // warm_cache_on_foreground). The observer is a no-op until the JS layer
-        // registers its bridge; background refreshes populate the cache anyway.
-        let cache = Arc::new(CacheStore::new(db.clone()));
-        let coord = Arc::new(RefreshCoordinator::new());
-
-        // One-time auto re-bootstrap on a cache-generation bump (same as the
-        // desktop lib.rs): on upgrade to a version whose event mapping changed
-        // (e.g. the recurrence-timezone fix), already-cached payloads are stale
-        // and a delta sync won't re-fetch unchanged events. Clear every external
-        // account's sync state ONCE so the next warm pass re-bootstraps + re-maps.
-        // Idempotent (a `user_prefs` marker); best-effort — logs and continues.
-        {
-            let shared = db.shared();
-            let prefs = UserPrefsRepo::new(&shared);
-            match AccountsRepo::new(&shared).list() {
-                Ok(accts) => {
-                    match host_core::cache::reconcile_cache_generation(&cache, &accts, &prefs) {
-                        Ok(0) => {}
-                        Ok(n) => tracing::info!(
-                            target: "aperio::cache",
-                            containers = n,
-                            generation = host_core::cache::CACHE_GENERATION,
-                            "cache generation upgrade: cleared external sync state for a one-time re-bootstrap",
-                        ),
-                        Err(err) => tracing::warn!(
-                            %err,
-                            "cache generation reconcile failed; will retry next boot",
-                        ),
-                    }
-                }
-                Err(err) => {
-                    tracing::warn!(?err, "cache generation reconcile: couldn't list accounts")
-                }
-            }
-        }
-
-        // The cache of a family an account's adapter no longer serves (a plugin
-        // update that dropped it), discarded as on the desktop (lib.rs), with
-        // the same shared code. Best-effort, retried next boot.
-        {
-            let shared = db.shared();
-            match AccountsRepo::new(&shared).list() {
-                Ok(accts) => {
-                    if let Err(err) =
-                        host_core::cache::drop_unserved_caches(&cache, &registry, &accts)
-                    {
-                        tracing::warn!(%err, "dropping unserved caches failed; will retry next boot");
-                    }
-                }
-                Err(err) => {
-                    tracing::warn!(?err, "dropping unserved caches: couldn't list accounts")
-                }
-            }
-        }
+        // The accounts, their cache and the sync, as the desktop opens them. The writer in it
+        // starts a task, which needs the runtime.
+        let Opened {
+            registry,
+            cache,
+            coord,
+            sync: graph,
+            ..
+        } = {
+            let _inside = runtime.enter();
+            let version = env!("CARGO_PKG_VERSION");
+            host_core::startup::open(&db, &data_dir, &secret_store, &plugin_manager, version)
+        };
 
         let cache_observer = Arc::new(BridgeCacheObserver::new());
         let cache_refresher = CacheRefresher::new(
@@ -2104,7 +1308,7 @@ impl Host {
             orchestrator: graph.orchestrator,
             onboarding: graph.onboarding,
             plugin_manager,
-            progress: SyncProgressDriver::default(),
+            streak: FailureStreak::default(),
             cache,
             coord,
             cache_observer,
@@ -2131,199 +1335,34 @@ impl Host {
     /// fail, and hides disabled plugins, and a row drawn without a name reads
     /// out its kind string instead. Empty `lang` means English.
     pub fn accounts_json(&self, lang: Option<String>) -> Result<String, StoreError> {
-        let lang = lang.as_deref().unwrap_or(plugin_core::FALLBACK_LANG);
         let shared = self.db.shared();
-        let repo = AccountsRepo::new(&shared);
-        let accounts = repo.list().map_err(acc_err)?;
-        let enriched: Vec<serde_json::Value> = accounts
-            .into_iter()
-            .map(|account| {
-                let plugin = self
-                    .plugin_manager
-                    .plugin_for_adapter_kind(account.adapter_kind.as_str());
-                let is_videoconference = plugin.as_ref().is_some_and(|p| {
-                    p.manifest
-                        .has_capability(&plugin_core::Capability::Videoconference)
-                });
-                let plugin_loaded = account.adapter_kind.is_host_internal() || plugin.is_some();
-                let (kind_name, kind_short_name) = host_core::builtin_adapters::kind_name_for(
-                    &self.plugin_manager,
-                    account.adapter_kind.as_str(),
-                    lang,
-                );
-                let mut value = serde_json::to_value(&account).unwrap_or(serde_json::Value::Null);
-                if let Some(obj) = value.as_object_mut() {
-                    obj.insert("plugin_loaded".into(), plugin_loaded.into());
-                    obj.insert("is_videoconference".into(), is_videoconference.into());
-                    obj.insert("kind_name".into(), kind_name.into());
-                    obj.insert("kind_short_name".into(), kind_short_name.into());
-                }
-                value
-            })
-            .collect();
-        to_json(&enriched)
+        let rows = self.accounts(&shared).rows(lang.as_deref());
+        to_json(&rows.map_err(account_err)?)
     }
 
-    /// Create an external (or local) account: persist the row, store the
-    /// secret via the keychain bridge, and register the adapter so
-    /// subsequent reads/writes route through it. Returns the created
-    /// account as JSON.
-    ///
-    /// Mirrors the desktop `create_account` minus the pre-persist
-    /// credential smoke-test + the cross-device credential/account
-    /// sync-log events (those need the event log + a tokio runtime and
-    /// arrive with the read/write/sync phases). Like the desktop, a
-    /// secret-store or registration failure tears the row back down so
-    /// the DB, keychain, and registry never drift.
-    pub fn create_account_json(&self, request_json: String) -> Result<String, StoreError> {
-        let req: NewAccountRequest = from_json("account", &request_json)?;
-
-        // This path builds a row from values the caller already has. Two kinds
-        // of account cannot come through it, and neither is decided by name:
-        // one whose adapter is not loaded (nothing would register), and one
-        // whose adapter signs in through the provider (the row would persist
-        // without the grant that makes it work). Everything else — including a
-        // host-internal kind like the device calendar, whose "auth" is the OS
-        // permission prompt — is fine.
-        let schema = host_core::account_setup::schema_for_kind(
-            &self.plugin_manager,
-            req.adapter_kind.as_str(),
-        );
-        if !req.adapter_kind.is_host_internal() {
-            let Some(schema) = schema.as_ref() else {
-                return Err(StoreError::InvalidField {
-                    field: "adapter_kind".to_string(),
-                    detail: format!(
-                        "no loaded adapter declares accounts of kind {}",
-                        req.adapter_kind.as_str()
-                    ),
-                });
-            };
-            if host_core::account_setup::signs_in_with_oauth(schema) {
-                return Err(StoreError::InvalidField {
-                    field: "adapter_kind".to_string(),
-                    detail: format!(
-                        "adapter '{}' signs in through its provider; use the connect flow",
-                        req.adapter_kind.as_str()
-                    ),
-                });
-            }
-        }
-
-        // The device-calendar account is host-internal: it carries no remote
-        // credential (access is the OS permission prompt, run via
-        // `request_device_calendar_access` before this call) and needs the native
-        // bridge to register. Bail early if the bridge isn't installed (e.g. the
-        // kind was requested on a platform without one) so we never persist a row
-        // that can't come up.
-        let is_device = req.adapter_kind == host_core::builtin_adapters::device_calendar_kind();
-        let device_provider = if is_device {
-            Some(
-                self.device_provider()
-                    .ok_or_else(|| StoreError::InvalidField {
-                        field: "adapter_kind".to_string(),
-                        detail: "device calendar is not available on this platform".to_string(),
-                    })?,
-            )
-        } else {
-            None
-        };
-
-        // Pre-persist credential smoke-test (desktop parity): probe the entered
-        // creds with an ephemeral adapter BEFORE writing any row, so a bad
-        // password / unreachable host fails here instead of leaving a
-        // saved-but-broken account. Local has no remote → probe_account skips it.
-        // Gated out of unit-test builds: the probe does live network (an
-        // on-device concern); the no-network validation branches stay covered.
-        // Production always smoke-tests.
-        // The device adapter has no remote endpoint to probe (access is the OS
-        // permission grant, already obtained); every other non-local kind smoke-
-        // tests its credentials here.
-        #[cfg(not(test))]
-        if !is_device {
-            self.probe_account(&req.adapter_kind, &req.config_json, req.secret.as_deref())?;
-        }
-
+    /// Add the device's own calendars as an account: no plugin, no credential, only the OS
+    /// permission the app asked for before. It stays on this device, so nothing is told to
+    /// the others. Returns the account as JSON.
+    pub fn add_device_calendar_json(&self, display_name: String) -> Result<String, StoreError> {
+        // Asked before the row is written: an account whose adapter can never open is worse
+        // than a refusal.
+        let provider = self
+            .device_provider()
+            .ok_or_else(|| StoreError::InvalidField {
+                field: "adapter_kind".to_string(),
+                detail: "device calendar is not available on this platform".to_string(),
+            })?;
         let shared = self.db.shared();
-        let repo = AccountsRepo::new(&shared);
-        // A second "This device" is refused here (decision 183): the account
-        // screen leads to the existing one before it gets this far.
-        let created = host_core::accounts::create_account(
+        let account = host_core::accounts::create_account(
             &self.plugin_manager,
-            &repo,
-            req.adapter_kind.clone(),
-            req.display_name.trim(),
-            &req.config_json,
+            &AccountsRepo::new(&shared),
+            AdapterKind::new(AdapterKind::DEVICE_CALENDAR),
+            display_name.trim(),
+            "{}",
         )
         .map_err(acc_err)?;
-
-        // Persist the secret right after the row so the keychain and DB stay
-        // aligned. Which slot is the adapter's own statement — the same one the
-        // registry reads back at open time, so the two cannot disagree. A write
-        // failure is fatal: tear the row down.
-        if let Some(secret) = req.secret {
-            let Some(slot) = schema
-                .as_ref()
-                .and_then(host_core::account_setup::repair_slot)
-            else {
-                let _ = repo.delete(&created.id);
-                return Err(StoreError::InvalidField {
-                    field: "secret".to_string(),
-                    detail: format!(
-                        "adapter kind {} declares no single credential field",
-                        req.adapter_kind.as_str()
-                    ),
-                });
-            };
-            if let Err(err) = self.secret_store.store(&created.id, slot, &secret) {
-                let _ = repo.delete(&created.id);
-                return Err(StoreError::Storage {
-                    detail: format!("failed to store credential: {err}"),
-                });
-            }
-            // E2E only: also push the secret to the user's other devices via the
-            // encrypted log so the account works there without re-entry. A no-op
-            // (gated) when E2E is off — credentials then stay device-local.
-            host_core::credential_sync::emit_credential_set(
-                &self.writer,
-                &shared,
-                &self.plugin_manager,
-                &created.id,
-                slot,
-                &secret,
-            );
-        }
-
-        // Register the freshly created adapter. A failure is fatal: drop the
-        // secrets + row so keychain/DB/registry stay in step.
-        if let Some(provider) = device_provider {
-            // Host-internal device adapter — insert directly (no plugin, no
-            // secret, can't fail). The provider's presence was checked above.
-            self.register_device_adapter(&created.id, provider);
-        } else if req.adapter_kind != "local" {
-            if let Err(err) = self.registry.register(&created) {
-                let _ = self.secret_store.delete_all(&created.id);
-                let _ = repo.delete(&created.id);
-                return Err(StoreError::Storage {
-                    detail: format!("adapter registration failed: {err}"),
-                });
-            }
-        }
-
-        // Sync the new account row to other devices (non-secret metadata only;
-        // the receiver surfaces the "reconnect" wizard for the device-local
-        // secret). Mirrors the desktop create_account. The device-calendar
-        // exception (Option A) is no longer spelled out here: `device_calendar`
-        // is host-internal, so the predicate already keeps it home, along with
-        // every other account that belongs to the device that made it.
-        append_account_event(
-            &self.writer,
-            &self.plugin_manager,
-            created.adapter_kind.as_str(),
-            SyncEvent::AccountCreated(account_payload(&created)),
-        );
-
-        to_json(&created)
+        self.register_device_adapter(&account.id, provider);
+        to_json(&account)
     }
 
     /// Probe an adapter that declares a schema, from the form's own values.
@@ -2333,41 +1372,11 @@ impl Host {
     /// cannot disagree about what a field means.
     pub fn test_account_values_json(&self, request_json: String) -> Result<(), StoreError> {
         let req: SchemaFormRequest = from_json("test account", &request_json)?;
-        let (_, schema) = self.schema_for(&req.adapter_kind)?;
-        // No OAuth client choice: a probe never signs in, so an adapter
-        // reachable only with a token the sign-in produces has nothing to test
-        // before the account exists, and says so by failing the probe.
-        let values = match req.account_id.as_deref() {
-            Some(account_id) => {
-                host_core::account_update::inherit_stored_secrets(
-                    self.secret_store.as_ref(),
-                    account_id,
-                    &schema,
-                    &req.values,
-                )
-                .map_err(|err| StoreError::InvalidField {
-                    field: "values".to_string(),
-                    detail: err.to_string(),
-                })?
-                .0
-            }
-            None => req.values.clone(),
-        };
-        let plan =
-            host_core::account_setup::plan_new_account(&schema, &values, None).map_err(|err| {
-                StoreError::InvalidField {
-                    field: "values".to_string(),
-                    detail: err.to_string(),
-                }
-            })?;
-        // At most one credential reaches a probe; a schema with several would
-        // need the registry to take them all, which no adapter has asked for.
-        let secret = plan.secrets.first().map(|(_, value)| value.as_str());
-        self.probe_account(
-            &AdapterKind::new(&req.adapter_kind),
-            &plan.probe_config_json(),
-            secret,
-        )
+        let shared = self.db.shared();
+        let host = self.accounts(&shared);
+        let kind = AdapterKind::new(req.adapter_kind);
+        let tested = host.test(&kind, req.account_id.as_deref(), &req.values);
+        self.runtime.block_on(tested).map_err(account_err)
     }
 
     /// Run one action an adapter declared on its connect form, and return the
@@ -2379,138 +1388,28 @@ impl Host {
     /// results land back in which fields.
     pub fn run_account_action_json(&self, request_json: String) -> Result<String, StoreError> {
         let req: AccountActionRequest = from_json("run account action", &request_json)?;
-        let (plugin_id, schema) = self.schema_for(&req.adapter_kind)?;
-        let action =
-            schema
-                .action(&req.action_key)
-                .cloned()
-                .ok_or_else(|| StoreError::InvalidField {
-                    field: "action_key".to_string(),
-                    detail: "this adapter declares no such action".to_string(),
-                })?;
-
-        // Checked here as well as in the frontend: that copy saves a pointless
-        // round trip, this one is the gate.
-        for requirement in &action.requires {
-            let filled = req
-                .values
-                .get(&requirement.field)
-                .and_then(serde_json::Value::as_str)
-                .is_some_and(|v| !v.trim().is_empty());
-            if !filled {
-                return Err(StoreError::InvalidField {
-                    field: requirement.field.clone(),
-                    detail: requirement.message.clone(),
-                });
-            }
-        }
-
-        let mut args = serde_json::Map::new();
-        for (arg, field) in &action.inputs {
-            if let Some(value) = req.values.get(field) {
-                args.insert(arg.clone(), value.clone());
-            }
-        }
-
-        let payload: serde_json::Map<String, serde_json::Value> = match action.entry {
-            plugin_core::account_schema::AccountActionEntry::Discover => {
-                let bytes = self
-                    .runtime
-                    .block_on(
-                        self.plugin_manager
-                            .discover(&plugin_id, &serde_json::Value::Object(args).to_string()),
-                    )
-                    .map_err(discover_err)?;
-                serde_json::from_slice(&bytes).map_err(|err| StoreError::InvalidField {
-                    field: "action_key".to_string(),
-                    detail: format!("the plugin's answer was not a JSON object: {err}"),
-                })?
-            }
-        };
-
-        let mut filled = serde_json::Map::new();
-        for (field, result_key) in &action.fills {
-            if let Some(value) = payload.get(result_key) {
-                filled.insert(field.clone(), value.clone());
-            }
-        }
-        to_json(&filled)
+        let shared = self.db.shared();
+        let host = self.accounts(&shared);
+        let kind = AdapterKind::new(req.adapter_kind);
+        let filled = host.run_action(&kind, &req.action_key, &req.values);
+        to_json(&self.runtime.block_on(filled).map_err(account_err)?)
     }
 
     /// Delete an account: unregister its adapter, clear its secrets, and
     /// remove the row. The local account cannot be deleted
     /// ([`StoreError::InvalidField`]).
     pub fn delete_account(&self, account_id: String) -> Result<(), StoreError> {
-        let shared = self.db.shared();
-        let repo = AccountsRepo::new(&shared);
-        // Whether the deletion travels is a question about the adapter, and the
-        // only place the adapter is recorded is the row we are about to remove —
-        // so read the kind before it is gone.
-        let adapter_kind = repo
-            .get(&account_id)
-            .map_err(acc_err)?
-            .map(|account| account.adapter_kind)
-            .ok_or(StoreError::NotFound)?;
-        // See the desktop twin: deleting the row this device syncs through
-        // strands the pointer and leaves the orchestrator pushing to a target
-        // the user thinks is gone. Asked before anything is removed: the
-        // adapter and the credentials used to go first, so a refused deletion
-        // still left the sync target without its password.
-        if host_core::sync_target::selected_account_id(&UserPrefsRepo::new(&shared)).as_deref()
-            == Some(account_id.as_str())
-        {
-            return Err(StoreError::InvalidField {
-                field: "account_id".to_string(),
-                detail: concat!(
-                    "this account is the sync target for this device; ",
-                    "disconnect it in the sync settings before deleting it"
-                )
-                .to_string(),
-            });
-        }
-        // The row first: a refusal there (the implicit local account) leaves
-        // the adapter and the credentials as they were.
-        repo.delete(&account_id).map_err(acc_err)?;
-        self.registry.unregister(&account_id);
-        self.operations.account_gone();
-        let _ = self.secret_store.delete_all(&account_id);
-        // This device's half goes with it. The row's removal syncs and this
-        // does not — another device deleting the account cannot tell this one
-        // where its key file was, so nothing else would ever clean these up.
-        let _ = host_core::account_local::forget_all(&UserPrefsRepo::new(&shared), &account_id);
-        // Propagate the deletion to other devices (cascades secrets there too).
-        append_account_event(
-            &self.writer,
-            &self.plugin_manager,
-            adapter_kind.as_str(),
-            SyncEvent::AccountDeleted(IdPayload { id: account_id }),
-        );
-        Ok(())
+        self.accounts(&self.db.shared())
+            .delete(&account_id, &self.operations)
+            .map_err(account_err)
     }
 
     /// Rename an account's display name. Persists the row + syncs the change
     /// (non-secret metadata only). Mirrors the desktop `rename_account`.
     pub fn rename_account_json(&self, id: String, new_name: String) -> Result<String, StoreError> {
-        let trimmed = new_name.trim();
-        if trimmed.is_empty() {
-            return Err(StoreError::InvalidField {
-                field: "name".to_string(),
-                detail: "account name must not be empty".to_string(),
-            });
-        }
         let shared = self.db.shared();
-        let account = AccountsRepo::new(&shared)
-            .rename(&id, trimmed)
-            .map_err(acc_err)?;
-        // An account that never travelled must not receive an update either:
-        // no other device has the row to apply it to.
-        append_account_event(
-            &self.writer,
-            &self.plugin_manager,
-            account.adapter_kind.as_str(),
-            SyncEvent::AccountUpdated(account_payload(&account)),
-        );
-        to_json(&account)
+        let renamed = self.accounts(&shared).rename(&id, &new_name);
+        to_json(&renamed.map_err(account_err)?)
     }
 
     /// External accounts whose required keychain secret is absent — the data
@@ -2528,68 +1427,11 @@ impl Host {
         &self,
         lang: Option<String>,
     ) -> Result<String, StoreError> {
-        let lang = lang.as_deref().unwrap_or(plugin_core::FALLBACK_LANG);
         let shared = self.db.shared();
-        let repo = AccountsRepo::new(&shared);
-        let all = repo.list().map_err(acc_err)?;
-        let mut out = Vec::new();
-        for acc in all {
-            if acc.id == "local" || acc.adapter_kind == "local" {
-                continue;
-            }
-            // What "connected" means is the ADAPTER's own statement — the
-            // required secret fields of the schema it declares, plus a refresh
-            // token when it keeps one. Asking the manifest is what keeps this
-            // from being a table of kind names that has to be edited (and, as
-            // it turned out, forgotten) every time an adapter arrives.
-            let slots = host_core::account_setup::required_slots_for_kind(
-                &self.plugin_manager,
-                acc.adapter_kind.as_str(),
-            );
-            if slots
-                .iter()
-                .any(|slot| self.secret_store.retrieve(&acc.id, *slot).is_err())
-            {
-                out.push(acc);
-                continue;
-            }
-            // Per-ACCOUNT, exactly as on the desktop: a bring-your-own OAuth
-            // account whose client secret is on none of this device's paths
-            // cannot construct its adapter, however healthy its refresh token
-            // looks — the account that synced in before the client secret
-            // became syncable.
-            let missing_client = host_core::account_setup::schema_for_kind(
-                &self.plugin_manager,
-                acc.adapter_kind.as_str(),
-            )
-            .is_some_and(|schema| {
-                host_core::account_setup::missing_own_oauth_client_secret(
-                    &schema,
-                    &acc.config_json,
-                    |slot| self.secret_store.retrieve(&acc.id, slot).is_ok(),
-                )
-            });
-            if missing_client {
-                out.push(acc);
-            }
-        }
-        let named: Vec<serde_json::Value> = out
-            .into_iter()
-            .map(|account| {
-                let (kind_name, kind_short_name) = host_core::builtin_adapters::kind_name_for(
-                    &self.plugin_manager,
-                    account.adapter_kind.as_str(),
-                    lang,
-                );
-                let mut value = serde_json::to_value(&account).unwrap_or(serde_json::Value::Null);
-                if let Some(obj) = value.as_object_mut() {
-                    obj.insert("kind_name".into(), kind_name.into());
-                    obj.insert("kind_short_name".into(), kind_short_name.into());
-                }
-                value
-            })
-            .collect();
-        to_json(&named)
+        let rows = self
+            .accounts(&shared)
+            .rows_without_credentials(lang.as_deref());
+        to_json(&rows.map_err(account_err)?)
     }
 
     /// (Re-)store the secret half of a NON-OAuth account's credentials — the
@@ -2601,76 +1443,9 @@ impl Host {
     /// secret also propagates to the user's other devices via the encrypted log.
     /// Mirrors the desktop `set_account_secret`.
     pub fn set_account_secret(&self, account_id: String, secret: String) -> Result<(), StoreError> {
-        let shared = self.db.shared();
-        let repo = AccountsRepo::new(&shared);
-        let account = repo
-            .get(&account_id)
-            .map_err(acc_err)?
-            .ok_or(StoreError::NotFound)?;
-        if account.adapter_kind == "local" {
-            return Err(StoreError::InvalidField {
-                field: "account_id".to_string(),
-                detail: "the local account has no credential slot".to_string(),
-            });
-        }
-        // Where a pasted credential goes, and whether pasting one is even the
-        // right repair, are both the adapter's own statement. The two `match`es
-        // this replaces named six adapters between them and answered `Password`
-        // for everything they had not heard of — so a new OAuth adapter got a
-        // password written into a slot its plugin never reads.
-        let Some(schema) = host_core::account_setup::schema_for_kind(
-            &self.plugin_manager,
-            account.adapter_kind.as_str(),
-        ) else {
-            return Err(StoreError::InvalidField {
-                field: "account_id".to_string(),
-                detail: format!(
-                    "no loaded adapter declares accounts of kind {}",
-                    account.adapter_kind.as_str()
-                ),
-            });
-        };
-        if host_core::account_setup::signs_in_with_oauth(&schema) {
-            return Err(StoreError::InvalidField {
-                field: "account_id".to_string(),
-                detail: format!(
-                    "OAuth accounts (kind={}) must reconnect via the OAuth flow",
-                    account.adapter_kind.as_str()
-                ),
-            });
-        }
-        let Some(slot) = host_core::account_setup::repair_slot(&schema) else {
-            return Err(StoreError::InvalidField {
-                field: "account_id".to_string(),
-                detail: format!(
-                    "adapter kind {} declares no single credential to replace",
-                    account.adapter_kind.as_str()
-                ),
-            });
-        };
-        self.secret_store
-            .store(&account_id, slot, &secret)
-            .map_err(|err| StoreError::Storage {
-                detail: format!("failed to store credential: {err}"),
-            })?;
-        // E2E only: propagate the (re-)entered secret to the user's other
-        // devices (gated no-op when E2E is off — credentials stay device-local).
-        host_core::credential_sync::emit_credential_set(
-            &self.writer,
-            &shared,
-            &self.plugin_manager,
-            &account_id,
-            slot,
-            &secret,
-        );
-        // Register so the adapter is live this session. A failure leaves the
-        // secret in place — the user can retry without re-typing it.
-        self.registry
-            .register(&account)
-            .map_err(|err| StoreError::Storage {
-                detail: format!("adapter registration failed: {err}"),
-            })?;
-        Ok(())
+        self.accounts(&self.db.shared())
+            .set_secret(&account_id, &secret)
+            .map_err(account_err)
     }
 
     // ─── Calendars ───────────────────────────────────────────────────────────
@@ -2686,46 +1461,21 @@ impl Host {
         to_json(&rows.map_err(map_store_err)?)
     }
 
-    /// Create a local calendar; returns it as a `CalendarRow`. Stamps the new
-    /// id's route immediately so a following event op routes without a
-    /// re-list. Local-only (the adapter surface has no external-calendar
-    /// creation); colour/sound are deferred (always `None` here).
+    /// Create a calendar of the local store; returns it as a `CalendarRow`.
     pub fn create_calendar_json(&self, request_json: String) -> Result<String, StoreError> {
-        let req: CreateCalendarRequest = from_json("calendar", &request_json)?;
-        // Pass the name verbatim — the desktop `create_calendar` does not trim,
-        // and neither does LocalAdapter; trimming here would diverge the stored
-        // value from the desktop for the same input.
-        let created = self
-            .adapter
-            .create_calendar(&req.name, None, req.color_label.map(ColorLabelId), None)
+        let new: CreateCalendarRequest = from_json("calendar", &request_json)?;
+        let made = self
+            .containers()
+            .create_calendar(&new.name, new.color_label.map(ColorLabelId))
             .map_err(map_store_err)?;
-        self.registry.note_calendar_route(&created.id, LOCAL_ID);
-        // Local-only → always log for sync.
-        if let Ok(fields) = serde_json::to_value(&created) {
-            self.writer.append(SyncEvent::CalendarCreated(EventPayload {
-                id: created.id.clone(),
-                fields,
-            }));
-        }
-        to_json(&CalendarRow::new(
-            created,
-            LOCAL_ID.to_string(),
-            RecurrenceCapabilities::default(),
-            host_core::builtin_adapters::local_reminder_capabilities(),
-            false,
-        ))
+        to_json(&CalendarRow::local(made))
     }
 
-    /// Delete a local calendar (its events cascade away). Mirrors the desktop
-    /// local-only `delete_calendar`.
+    /// Delete a calendar of the local store, and its events with it.
     pub fn delete_calendar(&self, id: String) -> Result<(), StoreError> {
-        self.adapter.delete_calendar(&id).map_err(map_store_err)?;
-        // The calendar's events went with it, and their meetings may be told.
-        self.event_links().forget_calendar(&id);
-        self.operations.look_again();
-        self.writer
-            .append(SyncEvent::CalendarDeleted(IdPayload { id }));
-        Ok(())
+        self.containers()
+            .delete_calendar(&id)
+            .map_err(map_store_err)
     }
 
     // ─── Events ──────────────────────────────────────────────────────────────
@@ -2982,88 +1732,37 @@ impl Host {
         to_json(&rows.map_err(map_store_err)?)
     }
 
-    /// Create a top-level LOCAL task list; returns the created `TaskList` as JSON
-    /// and appends `TaskListCreated`. (Always local: this signature carries no
-    /// account/parent, so external list creation — which needs both + capability
-    /// gating — is a later phase.)
+    /// Create a task list of the local store on the top level; returns the `TaskList` as
+    /// JSON.
     pub fn create_task_list_json(&self, name: String) -> Result<String, StoreError> {
-        let list = self
-            .adapter
-            .create_task_list(&name, None, None, None, None)
+        let new = NewTaskList {
+            name,
+            ..Default::default()
+        };
+        let made = self
+            .runtime
+            .block_on(self.containers().create_task_list(new))
             .map_err(map_store_err)?;
-        if let Ok(fields) = serde_json::to_value(&list) {
-            self.writer.append(SyncEvent::TaskListCreated(EventPayload {
-                id: list.id.clone(),
-                fields,
-            }));
-        }
-        to_json(&list)
+        to_json(&made)
     }
 
-    /// Set or clear a list's parent (`parent_id = None` promotes to top level)
-    /// and append `TaskListUpdated`.
-    ///
-    /// Answers with nothing, deliberately — see the desktop command of the same
-    /// name: the row it used to return was the bare `cal_core::TaskList`, which
-    /// says less about itself than every other list the app hands out, and no
-    /// caller ever read it.
+    /// Put a task list of the local store below another one, or on the top level
+    /// (`parent_id = None`). Answers with nothing: the callers read the lists again.
     pub fn reparent_task_list(
         &self,
         id: String,
         parent_id: Option<String>,
     ) -> Result<(), StoreError> {
-        if !self.is_local_task_list(&id) {
-            return Err(external_reparent_unsupported());
-        }
-        let list = self
-            .adapter
+        self.containers()
             .reparent_task_list(&id, parent_id.as_deref())
-            .map_err(map_store_err)?;
-        if let Ok(fields) = serde_json::to_value(&list) {
-            self.writer.append(SyncEvent::TaskListUpdated(EventPayload {
-                id: list.id.clone(),
-                fields,
-            }));
-        }
-        Ok(())
+            .map_err(map_store_err)
     }
 
-    /// Delete a task list (its tasks cascade away), routed by the list's account.
-    /// LOCAL: store delete + `TaskListDeleted`. EXTERNAL: routed to the provider
-    /// (which `Unsupported`s unless its manifest allows list deletion) and
-    /// self-syncs (no event log).
+    /// Delete a task list, and its tasks with it.
     pub fn delete_task_list(&self, id: String) -> Result<(), StoreError> {
-        match self.route_task_list(&id)? {
-            None => {
-                self.adapter.delete_task_list(&id).map_err(map_store_err)?;
-                self.writer
-                    .append(SyncEvent::TaskListDeleted(IdPayload { id }));
-                Ok(())
-            }
-            Some(ext) => {
-                // Capture the owning account BEFORE the delete — the provider
-                // round-trip may self-sync and prune the registry mapping, so
-                // re-resolving afterward (as the invalidate_* helpers do) could
-                // fall back to LOCAL_ID and skip the real account's rows.
-                let account = self
-                    .registry
-                    .account_for_task_list(&id)
-                    .unwrap_or_else(|| LOCAL_ID.to_string());
-                self.runtime
-                    .block_on(async { ext.delete_task_list(&id).await })
-                    .map_err(map_store_err)?;
-                // The list is gone — drop its cached listing / tasks / sections
-                // snapshots (against the captured account) so nothing stale is
-                // served if the provider ever reuses the id. Mirrors the desktop
-                // delete_task_list write-through (commands/tasks.rs) plus the
-                // mobile-only Sections scope. Best-effort: a failed invalidate
-                // only costs a stale read, never the delete's correctness.
-                let _ = self.cache.invalidate(&account, SyncScope::TaskLists, "");
-                let _ = self.cache.invalidate(&account, SyncScope::Tasks, &id);
-                let _ = self.cache.invalidate(&account, SyncScope::Sections, &id);
-                Ok(())
-            }
-        }
+        self.runtime
+            .block_on(self.containers().delete_task_list(&id))
+            .map_err(map_store_err)
     }
 
     /// Tasks in a list as a JSON array (`cal_core::Task[]`), routed to the list's
@@ -3210,11 +1909,8 @@ impl Host {
         to_json(&self.reads().sections(&list_id).map_err(map_store_err)?)
     }
 
-    /// Create a section in a list; returns the created `Section` as JSON, routed
-    /// by `list_id`. LOCAL: store create (with position + colour) + appends
-    /// `SectionCreated`. EXTERNAL: routed to the provider, which takes only
-    /// `(list_id, name)` — position + colour are local-only concerns (colour is a
-    /// local override) — and self-syncs (no event log).
+    /// Create a section in a list; returns it as JSON. `position` and `color_label` count in
+    /// a list of the local store.
     pub fn create_section_json(
         &self,
         list_id: String,
@@ -3222,434 +1918,91 @@ impl Host {
         position: u32,
         color_label: Option<String>,
     ) -> Result<String, StoreError> {
-        match self.route_task_list(&list_id)? {
-            None => {
-                let section = self
-                    .adapter
-                    .create_section(&list_id, &name, position, color_label.map(ColorLabelId))
-                    .map_err(map_store_err)?;
-                if let Ok(fields) = serde_json::to_value(&section) {
-                    self.writer.append(SyncEvent::SectionCreated(EventPayload {
-                        id: section.id.clone(),
-                        fields,
-                    }));
-                }
-                to_json(&section)
-            }
-            Some(ext) => {
-                let section = self
-                    .runtime
-                    .block_on(async { ext.create_section(&list_id, &name).await })
-                    .map_err(map_store_err)?;
-                self.write_through_section(&list_id, &section);
-                to_json(&section)
-            }
-        }
+        let colour = color_label.map(ColorLabelId);
+        let containers = self.containers();
+        let made = containers.create_section(&list_id, &name, position, colour);
+        to_json(&self.runtime.block_on(made).map_err(map_store_err)?)
     }
 
-    /// Update a section from a JSON `cal_core::Section`; returns it as JSON,
-    /// routed by the section's `list_id`. LOCAL: store update + `SectionUpdated`.
-    /// EXTERNAL: routed to the provider, which renames only (`list_id`, `id`,
-    /// `name`) — colour is a local override, never sent — and self-syncs.
+    /// Save a section from a JSON `cal_core::Section`; returns it as JSON. A provider is told
+    /// its name alone.
     pub fn update_section_json(&self, section_json: String) -> Result<String, StoreError> {
         let section: cal_core::Section = from_json("section", &section_json)?;
-        match self.route_task_list(&section.list_id)? {
-            None => {
-                let updated = self
-                    .adapter
-                    .update_section(section)
-                    .map_err(map_store_err)?;
-                if let Ok(fields) = serde_json::to_value(&updated) {
-                    self.writer.append(SyncEvent::SectionUpdated(EventPayload {
-                        id: updated.id.clone(),
-                        fields,
-                    }));
-                }
-                to_json(&updated)
-            }
-            Some(ext) => {
-                let updated = self
-                    .runtime
-                    .block_on(async {
-                        ext.update_section(&section.list_id, &section.id, &section.name)
-                            .await
-                    })
-                    .map_err(map_store_err)?;
-                self.write_through_section(&section.list_id, &updated);
-                to_json(&updated)
-            }
-        }
+        let saved = self
+            .runtime
+            .block_on(self.containers().update_section(section))
+            .map_err(map_store_err)?;
+        to_json(&saved)
     }
 
-    /// Delete a section (its tasks fall back to ungrouped), routed by the
-    /// optional `list_id`. LOCAL (or `list_id` omitted): store delete +
-    /// `SectionDeleted`. EXTERNAL: routed to the provider (which needs the
-    /// `list_id` to scope the delete) and self-syncs (no event log).
+    /// Delete a section; its tasks stay, in no section. Without `list_id` it is one of the
+    /// local store.
     pub fn delete_section(&self, id: String, list_id: Option<String>) -> Result<(), StoreError> {
-        let route = match list_id.as_deref() {
-            Some(lid) => self.route_task_list(lid)?,
-            None => None,
-        };
-        match route {
-            None => {
-                self.adapter.delete_section(&id).map_err(map_store_err)?;
-                self.writer
-                    .append(SyncEvent::SectionDeleted(IdPayload { id }));
-                Ok(())
-            }
-            Some(ext) => {
-                // `route` is Some only when `list_id` was Some.
-                let lid = list_id.unwrap_or_default();
-                self.runtime
-                    .block_on(async { ext.delete_section(&lid, &id).await })
-                    .map_err(map_store_err)?;
-                self.write_through_section_removal(&lid, &id);
-                Ok(())
-            }
-        }
+        // Without its list it is one of this device.
+        let list_id = list_id.unwrap_or_default();
+        self.runtime
+            .block_on(self.containers().delete_section(&list_id, &id))
+            .map_err(map_store_err)
     }
 
-    /// The orchestrator's status as JSON (the desktop `SyncStatus` shape:
-    /// configured / in_flight / last_synced_at / interval / e2e / …), decorated
-    /// with this host's failure latch. The orchestrator always returns
-    /// `sustained_failure: false` / `last_error_code: None` (the desktop
-    /// scheduler fills those in); here the `SyncProgressDriver` does, so the UI
-    /// can warn on a sustained failure. Reads without a sync round.
+    /// The desktop's `SyncStatus` as JSON, with how the last rounds here ended. Reads
+    /// without a sync round.
     pub fn sync_status_json(&self) -> Result<String, StoreError> {
-        let mut value = serde_json::to_value(self.orchestrator.status()).map_err(storage_err)?;
-        if let Some(obj) = value.as_object_mut() {
-            obj.insert(
-                "sustained_failure".to_string(),
-                serde_json::Value::Bool(self.progress.sustained()),
-            );
-            obj.insert(
-                "last_error_code".to_string(),
-                match self.progress.last_code() {
-                    Some(code) => serde_json::Value::String(code),
-                    None => serde_json::Value::Null,
-                },
-            );
-            // E2E is transparent above the orchestrator, so report it from the
-            // device-local pref (the source of truth the wrap path consults).
-            obj.insert(
-                "e2e_enabled".to_string(),
-                serde_json::Value::Bool(host_core::credential_sync::e2e_enabled(&self.db.shared())),
-            );
-        }
-        Ok(value.to_string())
+        to_json(&self.streak.told(self.orchestrator.status()))
     }
 
-    /// Enable end-to-end encryption on the configured sync target (§19.7). Mints
-    /// fresh v2 key material (a random data key wrapped by a passphrase-derived
-    /// KEK, recorded in the plaintext `meta.json`), then branches on the target:
-    /// a FRESH target (no `meta.json`) takes the `adopt_local` path (start an
-    /// encrypted dataset); an already-populated PLAINTEXT target is RE-ENCRYPTED
-    /// in place — every existing log + snapshot is rewritten as ciphertext before
-    /// the `meta.json` flip (mirrors the desktop `enable_sync_encryption`).
-    /// Either way the data key is stored device-locally and `PREF_E2E_ENABLED`
-    /// flips. Other devices must then JOIN with the passphrase
-    /// ([`Self::accept_remote_dataset_values_json`]) or adopt
-    /// ([`Self::adopt_remote_encryption_json`]). Returns a JSON report. Rejects an
-    /// already-encrypted target + an empty passphrase.
+    /// Turn on end-to-end encryption for the dataset this device syncs through (§19.7). The
+    /// other devices are asked for the passphrase at their next round. Returns
+    /// `{logs_rewritten, snapshot_rewritten}`.
     pub fn enable_sync_encryption_json(&self, passphrase: String) -> Result<String, StoreError> {
-        let pp = passphrase.trim();
-        if pp.is_empty() {
-            return Err(StoreError::InvalidField {
-                field: "passphrase".to_string(),
-                detail: "passphrase must not be empty".to_string(),
-            });
-        }
         let shared = self.db.shared();
-        if host_core::credential_sync::e2e_enabled(&shared) {
-            return Err(StoreError::InvalidField {
-                field: "e2e".to_string(),
-                detail: "end-to-end encryption is already enabled".to_string(),
-            });
-        }
-        // Rebuild the currently-configured (plaintext) adapter from the account
-        // this device points at. E2E is still off here, so it comes back
-        // unwrapped.
-        let prefs = UserPrefsRepo::new(&shared);
-        let plain = rebuild_selected_adapter(
-            &shared,
-            &prefs,
-            &self.plugin_manager,
-            self.secret_store.as_ref(),
-        )
-        .ok_or_else(|| StoreError::InvalidField {
-            field: "sync".to_string(),
-            detail: "configure a sync target before enabling encryption".to_string(),
-        })?;
-        // Mint v2 material (both paths need it): fresh DEK + a KEK from the
-        // passphrase + fresh params; wrap the DEK and record it in the params
-        // written to meta.json.
-        let mut params = EncryptionParams::fresh();
-        let kek = derive_key(pp, &params).map_err(sync_err)?;
-        let dek = fresh_data_key();
-        let wrapped = wrap_key(&kek, &dek).map_err(sync_err)?;
-        params.wrapped_data_key = Some(wrapped);
-        // Probe the target to choose the path (also surfaces an unreachable
-        // target before we touch any state).
-        let meta = self
+        let answer = self
             .runtime
-            .block_on(async { plain.fetch_meta().await })
-            .map_err(sync_err)?;
-        match meta {
-            // A dataset that already declares encryption — another device beat us
-            // to it. Joining/adopting is the right path, not re-keying.
-            Some(m) if m.e2e_enabled => Err(StoreError::Conflict {
-                detail: "this sync target is already encrypted; join it with the \
-                         passphrase instead"
-                    .to_string(),
-            }),
-            // FRESH target: adopt a brand-new encrypted dataset. adopt_local
-            // writes the E2E meta.json + adopts this device; the pending logs
-            // push encrypted on the next round. (No concurrent scheduler on
-            // mobile, so the key-after-adopt order is crash-safest: a failure
-            // leaves neither key nor flag set.)
-            None => {
-                let adapter = wrap_if_encrypted(plain, Some(dek));
-                let report = self
-                    .runtime
-                    .block_on(async {
-                        self.onboarding
-                            .adopt_local(adapter.as_ref(), None, Some(params))
-                            .await
-                    })
-                    .map_err(sync_err)?;
-                self.orchestrator.configure(adapter);
-                store_e2e_key(self.secret_store.as_ref(), &dek)?;
-                prefs
-                    .set(host_core::credential_sync::PREF_E2E_ENABLED, "true")
-                    .map_err(storage_err)?;
-                to_json(&report)
-            }
-            // POPULATED PLAINTEXT target: re-encrypt every existing log + snapshot
-            // in place, then flip meta.json (mirrors desktop enable_sync_encryption).
-            Some(meta_before) => {
-                let encrypting = wrap_if_encrypted(Arc::clone(&plain), Some(dek));
-                let mut logs_rewritten = 0usize;
-                let mut snapshot_rewritten = false;
-                self.runtime
-                    .block_on(async {
-                        // Fetch each plaintext log via `plain`, push it back
-                        // ciphertext via `encrypting` (same path → overwrite).
-                        let logs = plain
-                            .fetch_new_logs(&sync_core::DeviceCursor::epoch())
-                            .await?;
-                        for log in &logs {
-                            encrypting.push_log(log).await?;
-                            logs_rewritten += 1;
-                        }
-                        if let Some(snapshot) = plain.fetch_snapshot().await? {
-                            encrypting.push_snapshot(&snapshot).await?;
-                            snapshot_rewritten = true;
-                        }
-                        Ok::<(), SyncError>(())
-                    })
-                    .map_err(sync_err)?;
-                // Flip local state + swap the orchestrator to encrypting BEFORE
-                // publishing the encrypted meta — same ordering rationale as the
-                // desktop (a concurrent round must never see "meta encrypted +
-                // not-encrypting locally"). Roll back on a meta-push failure.
-                store_e2e_key(self.secret_store.as_ref(), &dek)?;
-                prefs
-                    .set(host_core::credential_sync::PREF_E2E_ENABLED, "true")
-                    .map_err(storage_err)?;
-                self.orchestrator.configure(Arc::clone(&encrypting));
-                let mut updated = meta_before;
-                updated.e2e_enabled = true;
-                updated.e2e_params = Some(params);
-                if let Err(err) = self
-                    .runtime
-                    .block_on(async { plain.push_meta(&updated).await })
-                {
-                    let _ = prefs.delete(host_core::credential_sync::PREF_E2E_ENABLED);
-                    self.orchestrator.configure(plain);
-                    return Err(sync_err(err));
-                }
-                // E2E is on: push pre-encryption local account secrets into the
-                // now-encrypted log so the user's other devices pick them up.
-                host_core::credential_sync::emit_all_local_credentials(
-                    &self.writer,
-                    &shared,
-                    &self.plugin_manager,
-                    self.secret_store.as_ref(),
-                );
-                to_json(&serde_json::json!({
-                    "logs_rewritten": logs_rewritten,
-                    "snapshot_rewritten": snapshot_rewritten,
-                }))
-            }
-        }
+            .block_on(self.sync_target(&shared).enable_encryption(&passphrase));
+        to_json(&answer.map_err(refused)?)
     }
 
-    /// Disable end-to-end encryption on the configured dataset (§19.7) — the
-    /// in-place downgrade. Verify `passphrase`, then rewrite every log + snapshot
-    /// as PLAINTEXT (decrypting via the data key, stripping the `credential.*`
-    /// events/blocks so secrets never reach the now-plaintext storage), flip
-    /// `meta.json` to `e2e_enabled = false`, swap the orchestrator to the plain
-    /// adapter, and drop the device-local key. Other devices must re-onboard
-    /// afterwards (their local state still says encrypted). Mirrors the desktop
-    /// `disable_sync_encryption`. Returns `{logs_rewritten, snapshot_rewritten}`.
+    /// Turn end-to-end encryption off on the dataset (§19.7). The other devices have to join
+    /// anew afterwards. Returns `{logs_rewritten, snapshot_rewritten}`.
     pub fn disable_sync_encryption_json(&self, passphrase: String) -> Result<String, StoreError> {
-        let pp = passphrase.trim();
-        if pp.is_empty() {
-            return Err(StoreError::InvalidField {
-                field: "passphrase".to_string(),
-                detail: "passphrase must not be empty".to_string(),
-            });
-        }
-        // The active adapter is the encrypting one (E2E is on). Reads decrypt
-        // through it; meta.json is plaintext either way.
-        let encrypting =
-            self.orchestrator
-                .adapter_handle()
-                .ok_or_else(|| StoreError::InvalidField {
-                    field: "sync".to_string(),
-                    detail: "no sync adapter is configured".to_string(),
-                })?;
-        let meta_before = self
-            .runtime
-            .block_on(async { encrypting.fetch_meta().await })
-            .map_err(sync_err)?
-            .ok_or(StoreError::NotFound)?;
-        if !meta_before.e2e_enabled {
-            return Err(StoreError::InvalidField {
-                field: "e2e".to_string(),
-                detail: "this sync target is not encrypted; nothing to disable".to_string(),
-            });
-        }
-        let params = meta_before
-            .e2e_params
-            .clone()
-            .ok_or_else(|| StoreError::Storage {
-                detail: "meta.json says e2e but carries no params".to_string(),
-            })?;
-        // Verify the passphrase + recover the key (wrong passphrase fails here).
-        let verified_dek = resolve_data_key(pp, &params).map_err(sync_err)?;
         let shared = self.db.shared();
-        let prefs = UserPrefsRepo::new(&shared);
-        // Clear the local E2E flag FIRST: it gates credential emits (so none can
-        // leak mid-downgrade) and makes `rebuild_selected_adapter` rebuild a
-        // genuinely PLAIN adapter below. The orchestrator still holds the
-        // encrypting adapter, so the flush stays encrypted.
-        let _ = prefs.delete(host_core::credential_sync::PREF_E2E_ENABLED);
-        // Flush pending logs via the still-encrypting orchestrator so anything
-        // queued just before the flag-clear goes up ciphertext (then gets
-        // rewritten plaintext below) rather than plaintext after the swap.
-        self.runtime
-            .block_on(async { self.orchestrator.flush_before_e2e_downgrade().await })
-            .map_err(sync_err)?;
-        // Rebuild the now-genuinely-plain adapter (pref cleared above).
-        let plain = rebuild_selected_adapter(
-            &shared,
-            &prefs,
-            &self.plugin_manager,
-            self.secret_store.as_ref(),
-        )
-        .ok_or_else(|| StoreError::Storage {
-            detail: "couldn't rebuild the underlying plain adapter".to_string(),
-        })?;
-        let mut logs_rewritten = 0usize;
-        let mut snapshot_rewritten = false;
-        self.runtime
-            .block_on(async {
-                // Fetch RAW via plain + decrypt ourselves with a plaintext
-                // fallback (so a retried/interrupted downgrade is idempotent),
-                // strip credential events, push plaintext (same path → overwrite).
-                let raw_logs = plain
-                    .fetch_new_logs(&sync_core::DeviceCursor::epoch())
-                    .await?;
-                for raw in raw_logs {
-                    let log =
-                        host_core::credential_sync::downgrade_log_to_plaintext(&verified_dek, raw);
-                    let stripped = host_core::credential_sync::strip_credential_events(&log)?;
-                    plain.push_log(&stripped).await?;
-                    logs_rewritten += 1;
-                }
-                // The snapshot can carry account secrets in its credentials
-                // block — strip them before the plaintext re-upload.
-                if let Some(mut snapshot) = encrypting.fetch_snapshot().await? {
-                    host_core::credential_sync::strip_credentials_from_snapshot(&mut snapshot);
-                    plain.push_snapshot(&snapshot).await?;
-                    snapshot_rewritten = true;
-                }
-                Ok::<(), SyncError>(())
-            })
-            .map_err(sync_err)?;
-        // Commit the downgrade by overwriting meta.json (plaintext, e2e off).
-        let mut updated = meta_before;
-        updated.e2e_enabled = false;
-        updated.e2e_params = None;
-        self.runtime
-            .block_on(async { plain.push_meta(&updated).await })
-            .map_err(sync_err)?;
-        // Swap to the plain adapter + drop the device-local key.
-        self.orchestrator.configure(plain);
-        delete_e2e_key(self.secret_store.as_ref());
-        to_json(&serde_json::json!({
-            "logs_rewritten": logs_rewritten,
-            "snapshot_rewritten": snapshot_rewritten,
-        }))
+        let answer = self
+            .runtime
+            .block_on(self.sync_target(&shared).disable_encryption(&passphrase));
+        to_json(&answer.map_err(refused)?)
     }
 
-    /// Probe a sync target WITHOUT committing to it (§19.11 onboarding), asked
-    /// with an adapter kind and the shared schema form's values — the mobile
-    /// twin of the desktop `preview_sync_target_values`. Reads the target's
-    /// `meta.json` and returns a `SyncPreview` JSON — `{"kind":"empty"}` for a
-    /// fresh target, or `{"kind":"existing", e2e_enabled, devices, …}` for one
-    /// that already holds a dataset. Side-effect-free (nothing is persisted or
-    /// activated), so the UI can join a dataset that is there, start one on an
-    /// empty target, or let the user back out.
+    /// Probe a sync target WITHOUT committing to it (§19.11 onboarding), asked with an adapter
+    /// kind and the shared schema form's values. Returns a `SyncPreview` JSON —
+    /// `{"kind":"empty"}` for a fresh target, or `{"kind":"existing", e2e_enabled, devices, …}`
+    /// for one that already holds a dataset.
     ///
-    /// Refuses with the host-key error for a target whose fingerprint this
-    /// device has not confirmed. That is a step in the flow rather than a
-    /// fault — the caller answers it with the fingerprint probe and the trust
-    /// gesture, exactly as the account picker does.
+    /// Refuses with `host_key_not_trusted` for a target whose fingerprint this device has not
+    /// confirmed: a step in the flow rather than a fault.
     pub fn preview_sync_target_values_json(
         &self,
         request_json: String,
     ) -> Result<String, StoreError> {
         let req: SchemaFormRequest = from_json("sync target form", &request_json)?;
+        let target = Described {
+            kind: &req.adapter_kind,
+            values: &req.values,
+        };
         let shared = self.db.shared();
-        let adapter = host_core::sync_target::preview_adapter(
-            &HostSyncPlugins(&self.plugin_manager),
-            &UserPrefsHostKeyVerifier::new(shared),
-            &req.adapter_kind,
-            &req.values,
-        )
-        .map_err(connect_err)?;
-        let preview = self
+        let answer = self
             .runtime
-            .block_on(async { self.onboarding.preview(adapter.as_ref()).await })
-            .map_err(sync_err)?;
-        to_json(&preview)
+            .block_on(self.sync_target(&shared).preview_described(target));
+        to_json(&answer.map_err(refused)?)
     }
 
-    /// Resume a device flagged STALE (§19.10): it fell so far behind the dataset
-    /// that incremental sync can't safely catch up, so re-onboard from the
-    /// configured target, then drop the latched stale flag (subsequent rounds run
-    /// normally + the status clears). Mirrors the desktop `resume_stale_device`
-    /// minus its Tauri status-emit — the mobile status hook polls. Returns the
-    /// OnboardingReport JSON. Rejects when no sync target is configured.
+    /// Bring a device that was away too long up to date again (§19.10). Returns the
+    /// OnboardingReport JSON.
     pub fn resume_stale_device_json(&self) -> Result<String, StoreError> {
-        let adapter =
-            self.orchestrator
-                .adapter_handle()
-                .ok_or_else(|| StoreError::Unsupported {
-                    detail: "no sync adapter configured".to_string(),
-                })?;
-        // No round beside it: a round's changes would be reverted by this
-        // resume's later snapshot apply (review round 14 of #130).
+        let shared = self.db.shared();
         let report = self
             .runtime
-            .block_on(async {
-                let _hold = self.orchestrator.hold_rounds().await?;
-                self.onboarding.resume_from_stale(adapter.as_ref()).await
-            })
-            .map_err(sync_err)?;
-        self.orchestrator.clear_stale_device();
+            .block_on(self.sync_target(&shared).resume())
+            .map_err(refused)?;
         // A stale-resume re-onboards from the target, so it can materialise
         // accounts this device never saw — same registration gap as a join
         // (and the snapshot path doesn't show up in `report.applied` either).
@@ -3657,23 +2010,9 @@ impl Host {
         to_json(&report)
     }
 
-    /// Join an EXISTING remote dataset (§19.11 "Datensatz übernehmen") reached
-    /// through the shared schema form's own values — the mobile twin of the
-    /// desktop `accept_remote_dataset_values`.
-    ///
-    /// When the target is end-to-end encrypted, derive the data key from
-    /// `passphrase` + the dataset's `meta.json` params BEFORE pulling (the
-    /// applier needs decrypted bytes), wrap the adapter, pull + apply the remote
-    /// snapshot + logs, register this device in `meta.json`, then activate and
-    /// commit (storing the derived E2E key device-locally). This is how a SECOND
-    /// device obtains the key for a foreign encrypted dataset —
-    /// [`Self::wrap_for_target`] deliberately REFUSES to configure one without
-    /// it, so this passphrase-join is the only way in.
-    ///
-    /// The commit goes through [`host_core::sync_target::connect`], so the
-    /// target becomes an ACCOUNT ROW plus this device's pointer at it. A phone
-    /// onboarded here is afterwards indistinguishable from one that picked the
-    /// account on the sync screen. Returns the OnboardingReport JSON.
+    /// Join an EXISTING remote dataset (§19.11 "Datensatz übernehmen") reached through the
+    /// shared schema form's own values, with the passphrase where it is encrypted. Returns the
+    /// OnboardingReport JSON.
     pub fn accept_remote_dataset_values_json(
         &self,
         request_json: String,
@@ -3681,88 +2020,15 @@ impl Host {
         passphrase: Option<String>,
     ) -> Result<String, StoreError> {
         let req: SchemaFormRequest = from_json("sync target form", &request_json)?;
+        let target = Described {
+            kind: &req.adapter_kind,
+            values: &req.values,
+        };
         let shared = self.db.shared();
-        let plugins = HostSyncPlugins(&self.plugin_manager);
-        let plain = host_core::sync_target::preview_adapter(
-            &plugins,
-            &UserPrefsHostKeyVerifier::new(shared.clone()),
-            &req.adapter_kind,
-            &req.values,
-        )
-        .map_err(connect_err)?;
-        self.runtime
-            .block_on(async { plain.test_connection().await })
-            .map_err(sync_err)?;
-        // Peek at meta.json first: an encrypted dataset needs its key derived
-        // from the passphrase + the dataset's own params BEFORE anything reads a
-        // snapshot or a log, because the applier needs plaintext bytes.
-        let meta = self
-            .runtime
-            .block_on(async { plain.fetch_meta().await })
-            .map_err(sync_err)?;
-        let e2e_active = meta.as_ref().map(|m| m.e2e_enabled).unwrap_or(false);
-        let key: Option<[u8; KEY_LEN]> = if e2e_active {
-            let pp = passphrase
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| StoreError::Auth {
-                    detail: "this dataset is encrypted; a passphrase is required".to_string(),
-                })?;
-            let params = meta
-                .as_ref()
-                .and_then(|m| m.e2e_params.clone())
-                .ok_or_else(|| StoreError::Storage {
-                    detail: "meta.json says e2e but carries no params".to_string(),
-                })?;
-            Some(resolve_data_key(pp, &params).map_err(sync_err)?)
-        } else {
-            None
-        };
-        let adapter = wrap_if_encrypted(plain, key);
-        let prefs = UserPrefsRepo::new(&shared);
-        // Set before applying, reverted on failure: the snapshot's credential
-        // restore is gated on this flag, so an E2E dataset applied while it is
-        // still false drops every account's password and re-asks for all of them.
-        if e2e_active {
-            prefs
-                .set(host_core::credential_sync::PREF_E2E_ENABLED, "true")
-                .map_err(storage_err)?;
-        }
-        let trimmed = device_name
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty());
-        let report = match self.runtime.block_on(async {
-            self.onboarding
-                .accept_remote(adapter.as_ref(), trimmed)
-                .await
-        }) {
-            Ok(report) => report,
-            Err(err) => {
-                if e2e_active {
-                    let _ = prefs.delete(host_core::credential_sync::PREF_E2E_ENABLED);
-                }
-                return Err(sync_err(err));
-            }
-        };
-        self.orchestrator.configure(adapter);
-        // The account row, its secrets, this device's half of the fields and the
-        // pointer — the same write the sync screen makes.
-        host_core::sync_target::connect(
-            &prefs,
-            &AccountsRepo::new(&shared),
-            self.secret_store.as_ref(),
-            &plugins,
-            &req.adapter_kind,
-            &req.values,
-        )
-        .map_err(connect_err)?;
-        if let Some(k) = key {
-            store_e2e_key(self.secret_store.as_ref(), &k)?;
-        } else {
-            let _ = prefs.delete(host_core::credential_sync::PREF_E2E_ENABLED);
-        }
+        let host = self.sync_target(&shared);
+        let joined = host.accept(target, device_name.as_deref(), passphrase.as_deref());
+        let report = self.runtime.block_on(joined).map_err(refused)?;
+        self.streak.starts_anew();
         // Joining just materialised this device's external accounts; a compacted
         // dataset restores them through the SNAPSHOT, which `report.applied`
         // never sees. Self-gating, so calling it unconditionally is free.
@@ -3770,18 +2036,9 @@ impl Host {
         to_json(&report)
     }
 
-    /// "Start fresh" (§19.11) on a target reached through the shared schema
-    /// form's values — the mobile twin of the desktop
-    /// `adopt_local_dataset_values`. Overwrites the target's `meta.json` so it
-    /// names only THIS device, optionally minting end-to-end encryption from a
-    /// passphrase; the unified Connect button uses it to INITIALISE an empty
-    /// target.
-    ///
-    /// Same committing step as [`Self::accept_remote_dataset_values_json`]: an
-    /// account row plus a pointer, not a preference. Unlike
-    /// `enable_sync_encryption_json` (which always enables E2E), a blank
-    /// passphrase means a PLAINTEXT fresh dataset rather than an error —
-    /// encryption can be turned on afterwards.
+    /// "Start fresh" (§19.11) on a target reached through the shared schema form's values,
+    /// encrypted where a passphrase is given; the unified Connect button uses it to INITIALISE
+    /// an empty target. Returns the OnboardingReport JSON.
     pub fn adopt_local_dataset_values_json(
         &self,
         request_json: String,
@@ -3789,224 +2046,50 @@ impl Host {
         passphrase: Option<String>,
     ) -> Result<String, StoreError> {
         let req: SchemaFormRequest = from_json("sync target form", &request_json)?;
-        let shared = self.db.shared();
-        let plugins = HostSyncPlugins(&self.plugin_manager);
-        let plain = host_core::sync_target::preview_adapter(
-            &plugins,
-            &UserPrefsHostKeyVerifier::new(shared.clone()),
-            &req.adapter_kind,
-            &req.values,
-        )
-        .map_err(connect_err)?;
-        self.runtime
-            .block_on(async { plain.test_connection().await })
-            .map_err(sync_err)?;
-        let (key, e2e_params): (Option<[u8; KEY_LEN]>, Option<EncryptionParams>) = match passphrase
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
-            Some(pp) => {
-                let mut params = EncryptionParams::fresh();
-                let kek = derive_key(pp, &params).map_err(sync_err)?;
-                let dek = fresh_data_key();
-                let wrapped = wrap_key(&kek, &dek).map_err(sync_err)?;
-                params.wrapped_data_key = Some(wrapped);
-                (Some(dek), Some(params))
-            }
-            None => (None, None),
+        let target = Described {
+            kind: &req.adapter_kind,
+            values: &req.values,
         };
-        let adapter = wrap_if_encrypted(plain, key);
-        let trimmed = device_name
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty());
-        // adopt_local writes the fresh meta.json + registers this device FIRST;
-        // only then do we activate, commit and store the key, so a mid-failure
-        // leaves neither key nor flag set.
-        let report = self
-            .runtime
-            .block_on(async {
-                self.onboarding
-                    .adopt_local(adapter.as_ref(), trimmed, e2e_params)
-                    .await
-            })
-            .map_err(sync_err)?;
-        self.orchestrator.configure(adapter);
-        let prefs = UserPrefsRepo::new(&shared);
-        host_core::sync_target::connect(
-            &prefs,
-            &AccountsRepo::new(&shared),
-            self.secret_store.as_ref(),
-            &plugins,
-            &req.adapter_kind,
-            &req.values,
-        )
-        .map_err(connect_err)?;
-        if let Some(k) = key {
-            store_e2e_key(self.secret_store.as_ref(), &k)?;
-            prefs
-                .set(host_core::credential_sync::PREF_E2E_ENABLED, "true")
-                .map_err(storage_err)?;
-        } else {
-            let _ = prefs.delete(host_core::credential_sync::PREF_E2E_ENABLED);
-        }
+        let shared = self.db.shared();
+        let answer = self.runtime.block_on(self.sync_target(&shared).adopt(
+            target,
+            device_name.as_deref(),
+            passphrase.as_deref(),
+        ));
+        let report = answer.map_err(refused)?;
+        self.streak.starts_anew();
         to_json(&report)
     }
 
-    /// Rotate the dataset's E2E passphrase (§19.7): verify `old_passphrase`
-    /// against the dataset's `meta.json` params (recovering the UNCHANGED data
-    /// key), then mint a fresh KEK from `new_passphrase` over a freshly-rotated
-    /// salt and re-wrap the same data key, pushing the updated `meta.json`. The
-    /// data key never changes, so every already-onboarded device keeps working
-    /// (its keychain DEK is untouched) — only devices that JOIN from here on need
-    /// the new passphrase. The `meta.json` push is the single committing step.
-    /// Mirrors the desktop `change_sync_passphrase`, incl. the silent v1→v2
-    /// migration (the re-wrap writes `wrapped_data_key` even on a legacy dataset
-    /// that lacked it).
+    /// Give the dataset another passphrase (§19.7).
     pub fn change_sync_passphrase_json(
         &self,
         old_passphrase: String,
         new_passphrase: String,
     ) -> Result<(), StoreError> {
-        let new_pp = new_passphrase.trim();
-        if new_pp.is_empty() {
-            return Err(StoreError::InvalidField {
-                field: "new_passphrase".to_string(),
-                detail: "new passphrase must not be empty".to_string(),
-            });
-        }
-        let old_pp = old_passphrase.trim();
-        if old_pp.is_empty() {
-            return Err(StoreError::InvalidField {
-                field: "old_passphrase".to_string(),
-                detail: "current passphrase must not be empty".to_string(),
-            });
-        }
-        let adapter =
-            self.orchestrator
-                .adapter_handle()
-                .ok_or_else(|| StoreError::InvalidField {
-                    field: "sync".to_string(),
-                    detail: "no sync adapter is configured".to_string(),
-                })?;
-        // meta.json is always plaintext (§19.7), so fetch_meta passes through the
-        // encrypting wrapper unchanged.
-        let meta = self
-            .runtime
-            .block_on(async { adapter.fetch_meta().await })
-            .map_err(sync_err)?
-            .ok_or(StoreError::NotFound)?;
-        if !meta.e2e_enabled {
-            return Err(StoreError::InvalidField {
-                field: "e2e".to_string(),
-                detail: "this sync target is not encrypted; nothing to rotate".to_string(),
-            });
-        }
-        let current_params = meta.e2e_params.clone().ok_or_else(|| StoreError::Storage {
-            detail: "meta.json says e2e but carries no params".to_string(),
-        })?;
-        // Verify the old passphrase + recover the data key (v1: the passphrase
-        // IS the key; v2: a KEK that unwraps the stored DEK). A wrong passphrase
-        // fails here, before anything is written.
-        let dek = resolve_data_key(old_pp, &current_params).map_err(sync_err)?;
-        // Defence in depth: re-assert the recovered DEK in the keychain so the
-        // next boot loads the right key even if the slot had drifted.
-        store_e2e_key(self.secret_store.as_ref(), &dek)?;
-        // Fresh salt → a precomputed table against the old wrap is worthless;
-        // re-wrap the SAME DEK with the new-passphrase KEK.
-        let mut new_params = current_params;
-        new_params.rotate_salt();
-        new_params.wrapped_data_key = None;
-        let new_kek = derive_key(new_pp, &new_params).map_err(sync_err)?;
-        let new_wrap = wrap_key(&new_kek, &dek).map_err(sync_err)?;
-        new_params.wrapped_data_key = Some(new_wrap);
-        let mut updated = meta;
-        updated.e2e_params = Some(new_params);
-        // The single committing step: once this lands, the new passphrase is
-        // authoritative for future joins.
-        self.runtime
-            .block_on(async { adapter.push_meta(&updated).await })
-            .map_err(sync_err)?;
-        Ok(())
-    }
-
-    /// Adopt encryption a PEER turned on (§19.7): this device was syncing the
-    /// dataset in PLAINTEXT, a peer enabled E2E, and the next round failed with
-    /// `encryption_required` (the orchestrator's encryption gate). Pure unlock —
-    /// derive the dataset's data key from `passphrase` + the `meta.json` params,
-    /// swap the orchestrator onto an encrypting adapter, flip the local E2E pref,
-    /// store the key device-locally, and re-emit any pre-encryption account
-    /// secrets into the now-encrypted log so the other devices pick them up. No
-    /// re-encryption / device registration (the enabling device already did
-    /// those). After this, the next `sync_now` passes the gate and applies the
-    /// dataset decrypted. Mirrors the desktop `adopt_remote_encryption`.
-    pub fn adopt_remote_encryption_json(&self, passphrase: String) -> Result<(), StoreError> {
-        let pp = passphrase.trim();
-        if pp.is_empty() {
-            return Err(StoreError::InvalidField {
-                field: "passphrase".to_string(),
-                detail: "passphrase must not be empty".to_string(),
-            });
-        }
-        // The configured adapter is plain (we're here precisely because local
-        // e2e is off). meta.json is always plaintext, so fetch_meta passes
-        // through unchanged.
-        let plain = self
-            .orchestrator
-            .adapter_handle()
-            .ok_or_else(|| StoreError::InvalidField {
-                field: "sync".to_string(),
-                detail: "no sync adapter is configured".to_string(),
-            })?;
-        let meta = self
-            .runtime
-            .block_on(async { plain.fetch_meta().await })
-            .map_err(sync_err)?
-            .ok_or(StoreError::NotFound)?;
-        if !meta.e2e_enabled {
-            return Err(StoreError::InvalidField {
-                field: "e2e".to_string(),
-                detail: "this sync target is not encrypted; nothing to adopt".to_string(),
-            });
-        }
-        let params = meta.e2e_params.clone().ok_or_else(|| StoreError::Storage {
-            detail: "meta.json says e2e but carries no params".to_string(),
-        })?;
-        // Verify the passphrase + recover the dataset key (a wrong passphrase
-        // fails here, before any state changes).
-        let dek = resolve_data_key(pp, &params).map_err(sync_err)?;
-        let encrypting = wrap_if_encrypted(plain, Some(dek));
         let shared = self.db.shared();
-        let prefs = UserPrefsRepo::new(&shared);
-        // Store the key, flip the pref, then swap the adapter — the same order
-        // as the desktop so the next-boot restore wraps to match.
-        store_e2e_key(self.secret_store.as_ref(), &dek)?;
-        prefs
-            .set(host_core::credential_sync::PREF_E2E_ENABLED, "true")
-            .map_err(storage_err)?;
-        self.orchestrator.configure(encrypting);
-        // E2E is now on for this device too. Push any local account secret that
-        // predates the encryption (created while syncing in plaintext, so it
-        // never got a `credential.set`) into the now-encrypted log so those
-        // accounts reach the other devices without re-entry. Idempotent + gated
-        // on the E2E pref we just set.
-        host_core::credential_sync::emit_all_local_credentials(
-            &self.writer,
-            &shared,
-            &self.plugin_manager,
-            self.secret_store.as_ref(),
-        );
-        Ok(())
+        self.runtime
+            .block_on(
+                self.sync_target(&shared)
+                    .change_passphrase(&old_passphrase, &new_passphrase),
+            )
+            .map_err(refused)
     }
 
-    /// Probe an SFTP server's SHA256 host-key fingerprint WITHOUT pinning it, and
-    /// classify it against the device's pin store (§19.5 TOFU). `args_json`
-    /// carries `{host, port}`; returns `{host_port, fingerprint, status}` where
-    /// `status` is `{kind:"new"}` (nothing pinned) / `{kind:"unchanged"}` /
-    /// `{kind:"changed", stored}`. The UI shows the trust dialog accordingly,
-    /// then calls [`Self::trust_sftp_host_key`] before configuring. Mirrors the
-    /// desktop `preview_sftp_host_key`; the SSH probe is verified on-device.
+    /// Go along with an encryption a PEER turned on (§19.7), after a round here failed with
+    /// `encryption_required`.
+    pub fn adopt_remote_encryption_json(&self, passphrase: String) -> Result<(), StoreError> {
+        let shared = self.db.shared();
+        self.runtime
+            .block_on(self.sync_target(&shared).adopt_encryption(&passphrase))
+            .map_err(refused)
+    }
+
+    /// The SHA256 fingerprint an SFTP server presents, WITHOUT pinning it, beside what this
+    /// device has pinned (§19.5). `args_json` carries `{host, port}`; returns `{host_port,
+    /// fingerprint, status}` where `status` is `{kind:"new"}` / `{kind:"unchanged"}` /
+    /// `{kind:"changed", stored}`. The UI shows the trust question accordingly, then calls
+    /// [`Self::trust_sftp_host_key`].
     pub fn preview_sftp_host_key_json(&self, args_json: String) -> Result<String, StoreError> {
         #[derive(serde::Deserialize)]
         struct PreviewArgs {
@@ -4018,181 +2101,49 @@ impl Host {
             22
         }
         let args: PreviewArgs = from_json("sftp preview", &args_json)?;
-        let host = args.host.trim();
-        if host.is_empty() {
-            return Err(StoreError::InvalidField {
-                field: "host".to_string(),
-                detail: "SFTP host must not be empty".to_string(),
-            });
-        }
-        let probe_args = serde_json::json!({ "host": host, "port": args.port });
-        let bytes = self
+        let shared = self.db.shared();
+        let answer = self
             .runtime
-            .block_on(async {
-                self.plugin_manager
-                    .probe_host_key(PLUGIN_ID_SFTP, &probe_args.to_string())
-                    .await
-            })
-            .map_err(map_probe_err)?;
-        #[derive(serde::Deserialize)]
-        struct ProbeResult {
-            fingerprint: String,
-        }
-        let probe: ProbeResult =
-            serde_json::from_slice(&bytes).map_err(|e| StoreError::Protocol {
-                detail: format!("host-key probe blob: {e}"),
-            })?;
-        let host_port = format!("{host}:{}", args.port);
-        Ok(classify_host_key(&self.db.shared(), host_port, probe.fingerprint)?.to_string())
+            .block_on(self.sync_target(&shared).host_key(&args.host, args.port));
+        to_json(&answer.map_err(refused)?)
     }
 
-    /// The §19.5 trust gesture for an ACCOUNT the user is about to sync
-    /// through — the mobile twin of the desktop `preview_sync_account_host_key`.
-    ///
-    /// [`Self::select_sync_account`] refuses an account whose protocol pins host
-    /// keys until this device has confirmed the server's fingerprint, which is
-    /// the ordinary state of an SFTP account added under Settings → Accounts:
-    /// that path never probes. Without this the refusal is a dead end, because
-    /// the only other way to pin a fingerprint is the connect form and the sync
-    /// screen no longer shows one.
-    ///
-    /// Answers `null` — no error — for an account whose adapter declares no
-    /// `host_key_pin`. The desktop refuses that with an `invalid_input` CODE the
-    /// panel branches on; this boundary has no code channel (a `StoreError`
-    /// crosses as a message), so "this account has no fingerprint to check" is a
-    /// VALUE here. It is also what lets the screen ask the question after any
-    /// refusal without a network round-trip for the adapters that cannot
-    /// produce this one.
-    ///
-    /// Nothing here names a protocol: WHICH fields hold the host and the port
-    /// come from the schema's own `host_key_pin` declaration — the same one
-    /// [`host_core::sync_target::from_account`] refuses on.
+    /// As [`Self::preview_sftp_host_key_json`], for the server of an ACCOUNT the user is about
+    /// to sync through, which [`Self::select_sync_account`] refused with
+    /// `host_key_not_trusted`.
     pub fn preview_sync_account_host_key_json(
         &self,
         account_id: String,
     ) -> Result<String, StoreError> {
-        let account_id = account_id.trim().to_string();
         let shared = self.db.shared();
-        let account = AccountsRepo::new(&shared)
-            .get(&account_id)
-            .map_err(storage_err)?
-            .ok_or(StoreError::NotFound)?;
-        let Some((plugin_id, schema)) = host_core::sync_target::SyncPlugins::resolve(
-            &HostSyncPlugins(&self.plugin_manager),
-            account.adapter_kind.as_str(),
-        ) else {
-            return Err(StoreError::Storage {
-                detail: format!("no loaded plugin serves `{}`", account.adapter_kind),
-            });
-        };
-        // No pin declared → nothing to confirm. `null`, not an error: see above.
-        let Some(pin) = schema.host_key_pin else {
-            return Ok("null".to_string());
-        };
-        // WHICH server, resolved the one way both hosts resolve it — the row
-        // plus this device's half, port as text either way.
-        let Some(info) = host_core::sync_target::account_host_key_pin(
-            &account,
-            &UserPrefsRepo::new(&shared),
-            &UserPrefsHostKeyVerifier::new(shared.clone()),
-            &HostSyncPlugins(&self.plugin_manager),
-        ) else {
-            return Ok("null".to_string());
-        };
-        let host = info.host.clone();
-        let port = info.port.clone();
-        let parsed_port: u16 = port.parse().unwrap_or_default();
-        if host.is_empty() || parsed_port == 0 {
-            return Err(StoreError::InvalidField {
-                field: pin.host_field.clone(),
-                detail: "this account does not say which server to probe".to_string(),
-            });
-        }
-        // Under the plugin's own field names, and built by hand rather than
-        // through `json!` because the keys are the declaration's, not literals.
-        let mut args = serde_json::Map::new();
-        args.insert(
-            pin.host_field.clone(),
-            serde_json::Value::String(host.clone()),
-        );
-        args.insert(pin.port_field.clone(), serde_json::Value::from(parsed_port));
-        let bytes = self
+        let answer = self
             .runtime
-            .block_on(async {
-                self.plugin_manager
-                    .probe_host_key(&plugin_id, &serde_json::Value::Object(args).to_string())
-                    .await
-            })
-            .map_err(map_probe_err)?;
-        #[derive(serde::Deserialize)]
-        struct ProbeResult {
-            fingerprint: String,
-        }
-        let probe: ProbeResult =
-            serde_json::from_slice(&bytes).map_err(|e| StoreError::Protocol {
-                detail: format!("host-key probe blob: {e}"),
-            })?;
-        // The same key `merge_pin` looks the pin up under, or a fingerprint the
-        // user confirms here stays invisible to the build that needs it.
-        Ok(classify_host_key(&shared, format!("{host}:{port}"), probe.fingerprint)?.to_string())
+            .block_on(self.sync_target(&shared).host_key_of(&account_id));
+        to_json(&answer.map_err(refused)?)
     }
 
     /// What this device has confirmed about an account's server — no network.
     ///
-    /// The counterpart to [`Self::preview_sync_account_host_key_json`], which
-    /// dials the server to see what it is presenting NOW. This one reports the
-    /// decision the user already made, so the sync screen can show it and offer
-    /// to revoke it while the server is unreachable — which is exactly when
-    /// revoking matters.
-    ///
-    /// `null` for an account that is gone or whose adapter declares no
-    /// `host_key_pin`; a `host_port` of `null` INSIDE a value means the row does
-    /// not say which server, which is a different thing with a different repair.
+    /// `null` for an account that is gone or whose adapter declares no `host_key_pin`; a
+    /// `host_port` of `null` INSIDE a value means the row does not say which server, which is a
+    /// different thing with a different repair.
     pub fn sync_account_host_key_pin_json(&self, account_id: String) -> Result<String, StoreError> {
-        let account_id = account_id.trim().to_string();
-        let shared = self.db.shared();
-        let Some(account) = AccountsRepo::new(&shared)
-            .get(&account_id)
-            .map_err(storage_err)?
-        else {
-            return Ok("null".to_string());
-        };
-        match host_core::sync_target::account_host_key_pin(
-            &account,
-            &UserPrefsRepo::new(&shared),
-            &UserPrefsHostKeyVerifier::new(shared.clone()),
-            &HostSyncPlugins(&self.plugin_manager),
-        ) {
-            Some(info) => to_json(&info),
-            None => Ok("null".to_string()),
-        }
+        let pin = self
+            .sync_target(&self.db.shared())
+            .host_key_pin_of(&account_id);
+        to_json(&pin.map_err(refused)?)
     }
 
-    /// Pin a user-confirmed SFTP host-key fingerprint for `host_port` (§19.5 —
-    /// always an explicit user gesture, for first-use AND key-change). The UI
-    /// calls this after the trust dialog, then configures. Mirrors the desktop
-    /// `trust_sftp_host_key`.
+    /// Pin a user-confirmed host-key fingerprint for `host_port` (§19.5 — always an explicit
+    /// user gesture, for first-use AND key-change).
     pub fn trust_sftp_host_key(
         &self,
         host_port: String,
         fingerprint: String,
     ) -> Result<(), StoreError> {
-        let host_port = host_port.trim();
-        let fingerprint = fingerprint.trim();
-        if host_port.is_empty() {
-            return Err(StoreError::InvalidField {
-                field: "host_port".to_string(),
-                detail: "host_port must not be empty".to_string(),
-            });
-        }
-        if fingerprint.is_empty() {
-            return Err(StoreError::InvalidField {
-                field: "fingerprint".to_string(),
-                detail: "fingerprint must not be empty".to_string(),
-            });
-        }
-        UserPrefsHostKeyVerifier::new(self.db.shared()).record(host_port, fingerprint);
-        Ok(())
+        self.sync_target(&self.db.shared())
+            .trust_host_key(&host_port, &fingerprint)
+            .map_err(refused)
     }
 
     /// What this device calls itself in every other device's list, as JSON:
@@ -4232,194 +2183,63 @@ impl Host {
     /// array of `DeviceSummary`. A live read of `meta.json`, so it needs a
     /// configured target.
     pub fn list_sync_devices_json(&self) -> Result<String, StoreError> {
-        let adapter =
-            self.orchestrator
-                .adapter_handle()
-                .ok_or_else(|| StoreError::Unsupported {
-                    detail: "no sync adapter configured".to_string(),
-                })?;
-        let devices = self
-            .runtime
-            .block_on(async { self.onboarding.list_devices(adapter.as_ref()).await })
-            .map_err(sync_err)?;
-        to_json(&devices)
+        let shared = self.db.shared();
+        let answer = self.runtime.block_on(self.sync_target(&shared).devices());
+        to_json(&answer.map_err(refused)?)
     }
 
-    /// Drop a device's registry entry.
-    ///
-    /// Not a revocation and not a delete: it removes the claim that the device
-    /// is still participating, which is what frees the compactor to collect
-    /// logs nobody will read. The log FILES stay, and a device that still runs
-    /// re-registers on its next round. Refuses this device's own id — the next
-    /// heartbeat would undo it.
+    /// Drop a device's registry entry: a tidy-up, not a revocation. A device that still runs
+    /// re-registers on its next round; this device's own id is refused.
     pub fn forget_sync_device(&self, device_id: String) -> Result<(), StoreError> {
-        let device_id = device_id.trim().to_string();
-        if device_id.is_empty() {
-            return Err(StoreError::InvalidField {
-                field: "device_id".to_string(),
-                detail: "device_id must not be empty".to_string(),
-            });
-        }
-        let adapter =
-            self.orchestrator
-                .adapter_handle()
-                .ok_or_else(|| StoreError::Unsupported {
-                    detail: "no sync adapter configured".to_string(),
-                })?;
+        let shared = self.db.shared();
         self.runtime
-            .block_on(async {
-                self.onboarding
-                    .forget_device(adapter.as_ref(), &device_id)
-                    .await
-            })
-            .map_err(sync_err)
+            .block_on(self.sync_target(&shared).forget_device(&device_id))
+            .map_err(refused)
     }
 
     /// Drop the pinned SFTP fingerprint for `host_port` (the "forget pin"
     /// gesture; the next connect re-runs the first-use trust dialog).
     pub fn forget_sftp_host_key(&self, host_port: String) -> Result<(), StoreError> {
-        let host_port = host_port.trim();
-        if host_port.is_empty() {
-            return Err(StoreError::InvalidField {
-                field: "host_port".to_string(),
-                detail: "host_port must not be empty".to_string(),
-            });
-        }
-        UserPrefsHostKeyVerifier::new(self.db.shared()).forget(host_port);
+        self.sync_target(&self.db.shared())
+            .forget_host_key(&host_port)
+            .map_err(refused)
+    }
+
+    /// Point this device at an account it ALREADY has, and sync through it. Refuses with the
+    /// codes of [`host_core::sync_target::SyncHost::select`]; `passphrase` is only sent as the
+    /// answer to an `encryption_key_mismatch`.
+    pub fn select_sync_account(
+        &self,
+        account_id: String,
+        passphrase: Option<String>,
+    ) -> Result<(), StoreError> {
+        let shared = self.db.shared();
+        self.runtime
+            .block_on(
+                self.sync_target(&shared)
+                    .select(&account_id, passphrase.as_deref()),
+            )
+            .map_err(refused)?;
+        self.streak.starts_anew();
         Ok(())
     }
 
-    /// Point this device at an account it ALREADY has, and sync through it —
-    /// the mobile twin of the desktop `select_sync_account`.
-    ///
-    /// The sync screen's whole question, in one call. The account was added
-    /// under Settings → Accounts, or arrived with a restored dataset; nothing
-    /// here takes a form, a host or a password, because none of that is being
-    /// decided — the row already holds it.
-    ///
-    /// [`host_core::sync_target::from_account`] opens the row through the
-    /// plugin's own schema, so the ways it can refuse are the ways the user can
-    /// fix, and each fix is different: an unconfirmed host key (§19.5) is
-    /// repaired with [`Self::preview_sync_account_host_key_json`] then
-    /// [`Self::trust_sftp_host_key`]; a credential that is not in this device's
-    /// keychain is repaired on the accounts screen; a kind no loaded plugin
-    /// serves is asked about BEFORE the builder, because `PluginRefused` also
-    /// covers a plugin that IS installed and disliked the config, and "install
-    /// the plugin" is the wrong instruction for that.
-    ///
-    /// Nothing is written down until the target has been probed AND the §19.13
-    /// compatibility and E2E gates have passed ([`Self::wrap_for_target`]), so a
-    /// refusal leaves this device syncing exactly where it did before: a
-    /// rejected target must not be what the next launch comes up on.
-    pub fn select_sync_account(&self, account_id: String) -> Result<(), StoreError> {
-        let account_id = account_id.trim().to_string();
-        if account_id.is_empty() {
-            return Err(StoreError::InvalidField {
-                field: "account_id".to_string(),
-                detail: "no account id supplied".to_string(),
-            });
-        }
-        let shared = self.db.shared();
-        let prefs = UserPrefsRepo::new(&shared);
-        let account = AccountsRepo::new(&shared)
-            .get(&account_id)
-            .map_err(storage_err)?
-            .ok_or(StoreError::NotFound)?;
-        let plugins = HostSyncPlugins(&self.plugin_manager);
-        if host_core::sync_target::SyncPlugins::resolve(&plugins, account.adapter_kind.as_str())
-            .is_none()
-        {
-            return Err(StoreError::Unsupported {
-                detail: format!("no loaded plugin serves `{}`", account.adapter_kind),
-            });
-        }
-        // A different backend invalidates every remote-missing sound verdict
-        // (mirrors the orchestrator clearing its per-session pushed lengths).
-        host_core::sound_assets::reset_missing_cache();
-        let adapter = host_core::sync_target::from_account(
-            &account,
-            &prefs,
-            self.secret_store.as_ref(),
-            &UserPrefsHostKeyVerifier::new(shared.clone()),
-            &plugins,
-        )
-        .map_err(unbuildable_err)?;
-        // Probe before keeping it active so a bad address / credential fails
-        // here rather than on the first silent sync round.
-        self.runtime
-            .block_on(async { adapter.test_connection().await })
-            .map_err(sync_err)?;
-        let adapter = self.wrap_for_target(adapter)?;
-        self.orchestrator.configure(adapter);
-        // The one thing this call writes: which account this device syncs
-        // through. The row itself is the user's, added elsewhere and untouched
-        // here — moving off it must not disturb it, which is exactly what
-        // separates this from the connect path.
-        host_core::sync_target::select_account(&prefs, Some(&account.id)).map_err(storage_err)
-    }
-
-    /// What is on the target `account_id` reaches, as a JSON `SyncPreview`,
-    /// before the user chooses it as the sync target: empty, or a dataset with
-    /// its snapshot time, its devices and whether this version can read it —
-    /// so the choice can ask before merging with a dataset that is already
-    /// there (Toni, 2026-11-30). Mirrors the desktop `preview_sync_account`.
-    ///
-    /// Writes nothing: no pointer, no orchestrator, not even the sound cache
-    /// [`Self::select_sync_account`] resets. Refuses the way the selection
-    /// would, so its repairs happen before the question.
+    /// What is on the target `account_id` reaches, as a JSON `SyncPreview`, before the user
+    /// chooses it as the sync target. Writes nothing.
     pub fn preview_sync_account_json(&self, account_id: String) -> Result<String, StoreError> {
-        let account_id = account_id.trim().to_string();
-        if account_id.is_empty() {
-            return Err(StoreError::InvalidField {
-                field: "account_id".to_string(),
-                detail: "no account id supplied".to_string(),
-            });
-        }
         let shared = self.db.shared();
-        let prefs = UserPrefsRepo::new(&shared);
-        let account = AccountsRepo::new(&shared)
-            .get(&account_id)
-            .map_err(storage_err)?
-            .ok_or(StoreError::NotFound)?;
-        let plugins = HostSyncPlugins(&self.plugin_manager);
-        if host_core::sync_target::SyncPlugins::resolve(&plugins, account.adapter_kind.as_str())
-            .is_none()
-        {
-            return Err(StoreError::Unsupported {
-                detail: format!("no loaded plugin serves `{}`", account.adapter_kind),
-            });
-        }
-        let adapter = host_core::sync_target::from_account(
-            &account,
-            &prefs,
-            self.secret_store.as_ref(),
-            &UserPrefsHostKeyVerifier::new(shared.clone()),
-            &plugins,
-        )
-        .map_err(unbuildable_err)?;
-        let preview = self
+        let answer = self
             .runtime
-            .block_on(async { self.onboarding.preview(adapter.as_ref()).await })
-            .map_err(sync_err)?;
-        to_json(&preview)
+            .block_on(self.sync_target(&shared).preview(&account_id));
+        to_json(&answer.map_err(refused)?)
     }
 
-    /// Disconnect the configured sync target: deconfigure the orchestrator and
-    /// clear the pointer, so no restore path can act on it. A sync-only account
-    /// goes with its credentials and device-local half; the built-in store
-    /// keeps its row and its folder, and an account that also holds calendars
-    /// stays as it is (`host_core::sync_target::disconnect`). The
-    /// dataset's encryption key stays; it is not a property of the target.
-    /// Mirrors the desktop `disconnect_sync`.
+    /// Stop syncing on this device and let go of the target: a sync-only account goes, the
+    /// built-in store and an account that also holds calendars stay.
     pub fn disconnect_sync(&self) -> Result<(), StoreError> {
-        self.orchestrator.deconfigure();
-        let shared = self.db.shared();
-        host_core::sync_target::disconnect(
-            &UserPrefsRepo::new(&shared),
-            &AccountsRepo::new(&shared),
-            self.secret_store.as_ref(),
-        )
-        .map_err(storage_err)
+        self.sync_target(&self.db.shared())
+            .disconnect()
+            .map_err(refused)
     }
 
     /// The account this device syncs through as JSON: `null` when it points at
@@ -4428,185 +2248,58 @@ impl Host {
     /// secret. Mirrors the desktop `get_sync_adapter_summary`.
     pub fn get_sync_adapter_summary_json(&self) -> Result<String, StoreError> {
         let shared = self.db.shared();
-        to_json(
-            &host_core::sync_target::summary(
-                &UserPrefsRepo::new(&shared),
-                &AccountsRepo::new(&shared),
-            )
-            .map(|summary| SyncAdapterSummary {
-                detail: summary.display_name,
-                account_id: summary.account_id,
-                removes_account: summary.removes_account,
-            }),
-        )
+        let (prefs, accounts) = (UserPrefsRepo::new(&shared), AccountsRepo::new(&shared));
+        to_json(&host_core::sync_target::summary(&prefs, &accounts))
     }
 
-    /// Run one sync round (push local pending logs, fetch + apply foreign ones,
-    /// compaction audit) and return the `SyncRoundReport` as JSON. Errors with
-    /// "not configured" until a sync target is configured. Records the
-    /// round's outcome in the failure latch (success resets it) AND appends a
-    /// `sync_log` row (the desktop scheduler's job; mobile has no scheduler, so
-    /// the round records itself here). `trigger` is the wire SyncTrigger string
-    /// (`"manual"` for the Settings button, `"app_start"`/`"periodic"` for the
-    /// launch/foreground rounds — unknown ⇒ `manual`).
+    /// Run one sync round (push local pending logs, fetch + apply foreign ones, compaction
+    /// audit) and return the `SyncRoundReport` as JSON. Errors with "not configured" until a
+    /// sync target is configured. How it ended is written down for the status and for the
+    /// Protokoll. `trigger` is the wire SyncTrigger string (`"manual"` for the Settings
+    /// button, `"app_start"`/`"periodic"` for the launch/foreground rounds — unknown ⇒
+    /// `manual`).
     pub fn sync_now_json(&self, trigger: String) -> Result<String, StoreError> {
         let started = std::time::Instant::now();
-        let result = self
-            .runtime
-            .block_on(async { self.orchestrator.sync_now().await });
-        let duration_ms = Some(started.elapsed().as_millis() as u64);
-        let trig = parse_sync_trigger(&trigger);
-        match result {
-            Ok(report) => {
-                self.progress.record_success();
-                self.record_sync_round(
-                    trig,
-                    true,
-                    &SyncLogCounters {
-                        pushed_logs: Some(report.pushed_logs as u32),
-                        fetched_logs: Some(report.fetched_logs as u32),
-                        applied: Some(report.applied as u32),
-                        conflicts: Some(report.conflicts as u32),
-                    },
-                    duration_ms,
-                    None,
-                );
-                // The round may have created external ACCOUNTS (an account
-                // added on another device). The applier only writes rows —
-                // bringing their adapters up is the host's job, or they stay
-                // dead until the next app start.
-                //
-                // Deliberately UNconditional: `report.applied` counts only
-                // applied LOG events, while the §19.10 inline auto-resume
-                // restores accounts from a SNAPSHOT (its report is discarded
-                // before the round's is built), so `applied` can be 0 with
-                // brand-new accounts on disk. The call is self-gating —
-                // one indexed query, immediate return when nothing is new.
-                self.register_synced_accounts();
-                to_json(&report)
-            }
-            // The running round reports for itself.
-            Err(e @ SyncError::AlreadyRunning) => Err(sync_err(e)),
-            Err(e) => {
-                self.progress.record_failure(e.code());
-                let err = sync_err(e);
-                self.record_sync_round(
-                    trig,
-                    false,
-                    &SyncLogCounters::default(),
-                    duration_ms,
-                    Some(&err.to_string()),
-                );
-                Err(err)
-            }
-        }
+        let result = self.runtime.block_on(self.orchestrator.sync_now());
+        self.streak.heard(&result);
+        let trigger = parse_sync_trigger(&trigger);
+        SyncLogRepo::new(&self.db.shared()).round(trigger, &result, started.elapsed());
+        let report = result.map_err(sync_err)?;
+        // The round may have created external ACCOUNTS (an account added on
+        // another device). The applier only writes rows — bringing their
+        // adapters up is the host's job, or they stay dead until the next app
+        // start.
+        //
+        // Deliberately UNconditional: `report.applied` counts only applied LOG
+        // events, while the §19.10 inline auto-resume restores accounts from a
+        // SNAPSHOT (its report is discarded before the round's is built), so
+        // `applied` can be 0 with brand-new accounts on disk. The call is
+        // self-gating — one indexed query, immediate return when nothing is new.
+        self.register_synced_accounts();
+        to_json(&report)
     }
 
-    /// Manually trigger a compaction round (§19.10): snapshot the local state,
-    /// push `snapshot.json`, advance `meta.json`'s snapshot timestamp, and GC
-    /// every log file older than the new horizon. Mirrors the desktop
-    /// `compact_now`; the scheduler runs this same path automatically at the
-    /// §19.10 thresholds, so this is the "user got impatient" override. Rejects
-    /// when no sync adapter is configured. Records the outcome in the `sync_log`
-    /// (success or partial-failure) like the desktop's `record_compaction_outcome`
-    /// — no push/fetch counts on a compaction, so `applied` carries the
-    /// deleted-log count and the Protokoll renders "N old logs removed".
+    /// Manually trigger a compaction round (§19.10): snapshot the local state, push
+    /// `snapshot.json`, advance `meta.json`'s snapshot timestamp, and GC every log file older
+    /// than the new horizon. A round runs the same at the §19.10 thresholds. Rejects when no
+    /// sync adapter is configured. How it ended is a row of the Protokoll.
     pub fn compact_now_json(&self) -> Result<String, StoreError> {
-        let Some(adapter) = self.orchestrator.adapter_handle() else {
-            return Err(StoreError::Unsupported {
-                detail: "no sync adapter configured".into(),
-            });
-        };
-        let started = std::time::Instant::now();
-        let result = self.runtime.block_on(async {
-            self.orchestrator
-                .compactor()
-                .compact_now(adapter.as_ref())
-                .await
-        });
-        let duration_ms = Some(started.elapsed().as_millis() as u64);
-        match result {
-            Ok(report) => {
-                // A compaction succeeds even with some failed deletes; flag the
-                // partial failure so the Protokoll shows it, mirroring desktop.
-                let success = report.failed_deletes == 0;
-                let error = (!success).then(|| {
-                    format!(
-                        "{} of {} log deletions failed",
-                        report.failed_deletes,
-                        report.deleted_logs + report.failed_deletes,
-                    )
-                });
-                self.record_sync_round(
-                    SyncTrigger::Compaction,
-                    success,
-                    &SyncLogCounters {
-                        pushed_logs: None,
-                        fetched_logs: None,
-                        applied: Some(u32::try_from(report.deleted_logs).unwrap_or(u32::MAX)),
-                        conflicts: None,
-                    },
-                    duration_ms,
-                    error.as_deref(),
-                );
-                to_json(&report)
-            }
-            Err(e) => {
-                let err = sync_err(e);
-                self.record_sync_round(
-                    SyncTrigger::Compaction,
-                    false,
-                    &SyncLogCounters::default(),
-                    duration_ms,
-                    Some(&err.to_string()),
-                );
-                Err(err)
-            }
-        }
+        let shared = self.db.shared();
+        let answer = self.runtime.block_on(self.sync_target(&shared).compact());
+        to_json(&answer.map_err(refused)?)
     }
 
-    /// Push the local pending logs without fetching (call from RN AppState
-    /// "background"). Returns the number of logs pushed. Records the outcome in
-    /// the failure latch AND a `sync_log` row, like `sync_now`. `trigger` is the
-    /// wire SyncTrigger string (`"kick"` for the debounced push, `"app_exit"`
-    /// for the background flush — unknown ⇒ `kick`).
+    /// Push the local pending logs without fetching (call from RN AppState "background").
+    /// Returns the number of logs pushed; how it ended is written down like a round's.
+    /// `trigger` is the wire SyncTrigger string (`"kick"` for the debounced push,
+    /// `"app_exit"` for the background flush — unknown ⇒ `kick`).
     pub fn push_now(&self, trigger: String) -> Result<u32, StoreError> {
         let started = std::time::Instant::now();
-        let result = self
-            .runtime
-            .block_on(async { self.orchestrator.push_now().await });
-        let duration_ms = Some(started.elapsed().as_millis() as u64);
-        let trig = parse_push_trigger(&trigger);
-        match result {
-            Ok(pushed) => {
-                self.progress.record_success();
-                self.record_sync_round(
-                    trig,
-                    true,
-                    &SyncLogCounters {
-                        pushed_logs: Some(pushed as u32),
-                        ..SyncLogCounters::default()
-                    },
-                    duration_ms,
-                    None,
-                );
-                Ok(pushed as u32)
-            }
-            // The running round reports for itself.
-            Err(e @ SyncError::AlreadyRunning) => Err(sync_err(e)),
-            Err(e) => {
-                self.progress.record_failure(e.code());
-                let err = sync_err(e);
-                self.record_sync_round(
-                    trig,
-                    false,
-                    &SyncLogCounters::default(),
-                    duration_ms,
-                    Some(&err.to_string()),
-                );
-                Err(err)
-            }
-        }
+        let result = self.runtime.block_on(self.orchestrator.push_now());
+        self.streak.heard(&result);
+        let trigger = parse_push_trigger(&trigger);
+        SyncLogRepo::new(&self.db.shared()).push(trigger, &result, started.elapsed());
+        Ok(result.map_err(sync_err)? as u32)
     }
 
     /// Recent `sync_log` rows as a JSON `SyncLogEntry[]` (newest first), capped
@@ -4870,7 +2563,7 @@ impl Host {
     //
     // Mobile-only, host-internal: the adapter wraps a native bridge the OS module
     // installs after open. Its account is DEVICE-LOCAL — create/delete/rename do
-    // NOT emit `account.*` sync events (see `create_account_json`), so it never
+    // NOT emit `account.*` sync events (see `add_device_calendar_json`), so it never
     // appears on the user's other devices, and the cross-device applier never
     // sees a kind it can't construct.
 
@@ -5051,25 +2744,12 @@ impl Host {
         Ok(())
     }
 
-    /// Drop every external adapter's in-memory contact cache + reset
-    /// `contacts.lastSyncedAt` to "never" (the "Cache leeren" action). Returns
-    /// the number of accounts the invalidate succeeded against — partial success
-    /// is the right outcome when one account's server is unreachable. Per-adapter
-    /// errors are swallowed (cal-ffi has no logger), mirroring the desktop body
-    /// minus the warn.
+    /// Forget what this device keeps of the external address books (the "Cache leeren"
+    /// button), and answer of how many accounts.
     pub fn clear_contacts_cache(&self) -> Result<u32, StoreError> {
-        let succeeded = self.runtime.block_on(async {
-            let mut n = 0u32;
-            for (_account, adapter) in self.registry.snapshot_contact_adapters() {
-                if adapter.invalidate_contacts_cache().await.is_ok() {
-                    n += 1;
-                }
-            }
-            n
-        });
-        let shared = self.db.shared();
-        let _ = UserPrefsRepo::new(&shared).delete(host_core::contact_sync::PREF_LAST_SYNCED_AT);
-        Ok(succeeded)
+        let reads = self.reads();
+        let accounts = self.runtime.block_on(reads.clear_contacts());
+        Ok(accounts.map_err(map_store_err)? as u32)
     }
 
     // ─── Diagnostics / logs (§ Diagnostics) ──────────────────────────────────────
@@ -5232,18 +2912,9 @@ impl Host {
                 detail: format!("unknown resolution choice '{choice}'"),
             })?;
         let shared = self.db.shared();
-        let repo = ConflictsRepo::new(&shared);
-        let record = repo.get(id).map_err(map_conflicts_err)?;
-        match parsed {
-            ResolutionChoice::KeepLocal => {
-                repo.mark_resolved(id, parsed).map_err(map_conflicts_err)?;
-            }
-            ResolutionChoice::TakeRemote => {
-                self.apply_take_remote(&record)?;
-                repo.mark_resolved(id, parsed).map_err(map_conflicts_err)?;
-            }
-        }
-        Ok(())
+        ConflictsRepo::new(&shared)
+            .resolve(id, parsed, &self.adapter, &self.writer)
+            .map_err(map_store_err)
     }
 
     /// Upcoming reminder triggers within `horizon_minutes` from now, as a JSON
@@ -6236,269 +3907,46 @@ impl Host {
         to_json(&groups)
     }
 
-    /// Set or clear a container's bound colour label (DESIGN §8.2). Mirrors the
-    /// desktop `set_container_color_label`: a LOCAL calendar / task list carries
-    /// the binding on its own (synced) row (update + emit the matching sync
-    /// event); an EXTERNAL container — and EVERY contact list, even local ones —
-    /// stores a host-local `OverridesRepo` colour override (the read paths stamp
-    /// it back on). `kind` is `"calendar"` | `"task_list"` | `"contact_list"`;
-    /// `color_label_id` `None` clears it.
+    /// Give a container a colour label, or take it away (`None`; DESIGN §8.2). `kind` is
+    /// `"calendar"` | `"task_list"` | `"contact_list"`.
     pub fn set_container_color_label(
         &self,
         container_id: String,
         kind: String,
         color_label_id: Option<String>,
     ) -> Result<(), StoreError> {
-        match kind.as_str() {
-            "calendar" if self.is_local_calendar(&container_id) => {
-                if let Some(mut cal) = self
-                    .adapter
-                    .get_calendar_by_id(&container_id)
-                    .map_err(map_store_err)?
-                {
-                    cal.color_label = color_label_id.map(ColorLabelId);
-                    let updated = self.adapter.update_calendar(cal).map_err(map_store_err)?;
-                    if let Ok(fields) = serde_json::to_value(&updated) {
-                        self.writer.append(SyncEvent::CalendarUpdated(EventPayload {
-                            id: updated.id.clone(),
-                            fields,
-                        }));
-                    }
-                }
-                Ok(())
-            }
-            "task_list" if self.is_local_task_list(&container_id) => {
-                if let Some(mut list) = self
-                    .adapter
-                    .get_task_list_by_id(&container_id)
-                    .map_err(map_store_err)?
-                {
-                    list.color_label = color_label_id.map(ColorLabelId);
-                    let updated = self.adapter.update_task_list(list).map_err(map_store_err)?;
-                    if let Ok(fields) = serde_json::to_value(&updated) {
-                        self.writer.append(SyncEvent::TaskListUpdated(EventPayload {
-                            id: updated.id.clone(),
-                            fields,
-                        }));
-                    }
-                }
-                Ok(())
-            }
-            // External calendar / task list, or any contact list → host-local
-            // colour override (the read paths stamp it back).
-            _ => {
-                let ck = parse_container_kind(&kind)?;
-                let shared = self.db.shared();
-                let repo = OverridesRepo::new(&shared);
-                match color_label_id {
-                    Some(id) => repo
-                        .set_color_label(&container_id, ck, &id)
-                        .map_err(map_overrides_err)?,
-                    None => repo
-                        .clear_color_label(&container_id, ck)
-                        .map_err(map_overrides_err)?,
-                }
-                Ok(())
-            }
-        }
+        let kind = parse_container_kind(&kind)?;
+        self.containers()
+            .set_colour(&container_id, kind, color_label_id.map(ColorLabelId))
+            .map_err(map_store_err)
     }
 
-    /// Rename a container (DESIGN §6.5). Mirrors the desktop `set_container_name`:
-    /// a LOCAL calendar / task list is renamed on its own (synced) row (+ emits
-    /// the sync event); an EXTERNAL container's rename is pushed to its provider
-    /// first and, only if the provider declares it `Unsupported`, falls back to a
-    /// host-local name override (cleared on a successful provider rename so the
-    /// source name stays the single truth). A contact list renames its own row
-    /// at the source instead — the local store or the provider (every adapter
-    /// implements `rename_contact_list`); contacts aren't event-logged, so there
-    /// is no sync event or override. `kind` is `"calendar"` | `"task_list"` |
-    /// `"contact_list"`.
+    /// Rename a container (DESIGN §6.5); a calendar or list whose provider takes no names is
+    /// called so on this device. `kind` as in [`Self::set_container_color_label`].
     pub fn rename_container(
         &self,
         container_id: String,
         kind: String,
         name: String,
     ) -> Result<(), StoreError> {
-        let trimmed = name.trim();
-        if trimmed.is_empty() {
-            return Err(StoreError::InvalidField {
-                field: "name".to_string(),
-                detail: "name must not be empty".to_string(),
-            });
-        }
-        match kind.as_str() {
-            "calendar" if self.is_local_calendar(&container_id) => {
-                if let Some(mut cal) = self
-                    .adapter
-                    .get_calendar_by_id(&container_id)
-                    .map_err(map_store_err)?
-                {
-                    cal.name = trimmed.to_string();
-                    let updated = self.adapter.update_calendar(cal).map_err(map_store_err)?;
-                    if let Ok(fields) = serde_json::to_value(&updated) {
-                        self.writer.append(SyncEvent::CalendarUpdated(EventPayload {
-                            id: updated.id.clone(),
-                            fields,
-                        }));
-                    }
-                }
-                Ok(())
-            }
-            "task_list" if self.is_local_task_list(&container_id) => {
-                if let Some(mut list) = self
-                    .adapter
-                    .get_task_list_by_id(&container_id)
-                    .map_err(map_store_err)?
-                {
-                    list.name = trimmed.to_string();
-                    let updated = self.adapter.update_task_list(list).map_err(map_store_err)?;
-                    if let Ok(fields) = serde_json::to_value(&updated) {
-                        self.writer.append(SyncEvent::TaskListUpdated(EventPayload {
-                            id: updated.id.clone(),
-                            fields,
-                        }));
-                    }
-                }
-                Ok(())
-            }
-            // Address book (local or external): rename its own row at the source.
-            // Routed by list id — the local store, else the provider adapter; both
-            // implement `rename_contact_list`. Contacts aren't event-logged, so no
-            // sync event / override (the source name is the single truth, seen on
-            // the next read on every device).
-            "contact_list" => {
-                let route = self.route_contact_list(&container_id)?;
-                let is_external = route.is_some();
-                self.runtime
-                    .block_on(async {
-                        match route {
-                            None => {
-                                self.adapter
-                                    .rename_contact_list(&container_id, trimmed)
-                                    .await
-                            }
-                            Some(ext) => ext.rename_contact_list(&container_id, trimmed).await,
-                        }
-                    })
-                    .map_err(map_store_err)?;
-                // An EXTERNAL book's catalogue row now carries the new name at the
-                // source, so the cached contact-list listing is stale — invalidate
-                // it so the next `contact_lists_json` re-fetches the new name. (A
-                // LOCAL book is read live, never cached, so nothing to invalidate.)
-                if is_external {
-                    if let Some(account) = self.registry.account_for_contact_list(&container_id) {
-                        self.invalidate_contact_lists_listing(&account);
-                    }
-                }
-                Ok(())
-            }
-            // External calendar / task list: push to the provider first, override
-            // only on Unsupported.
-            _ => {
-                let ck = parse_container_kind(&kind)?;
-                let account = match ck {
-                    ContainerKind::Calendar => self.registry.account_for_calendar(&container_id),
-                    ContainerKind::TaskList => self.registry.account_for_task_list(&container_id),
-                    ContainerKind::ContactList => {
-                        self.registry.account_for_contact_list(&container_id)
-                    }
-                }
-                .unwrap_or_else(|| LOCAL_ID.to_string());
-                let push_result: cal_core::Result<()> = self.runtime.block_on(async {
-                    match ck {
-                        ContainerKind::Calendar => match self.registry.calendar_adapter(&account) {
-                            Some(ext) => ext.rename_calendar(&container_id, trimmed).await,
-                            None => Err(host_core::registry::calendar_not_routable(&container_id)),
-                        },
-                        ContainerKind::TaskList => match self.registry.task_adapter(&account) {
-                            Some(ext) => ext.rename_task_list(&container_id, trimmed).await,
-                            None => Err(host_core::registry::task_list_not_routable(&container_id)),
-                        },
-                        // Address books have no source-rename path.
-                        ContainerKind::ContactList => Err(cal_core::Error::Unsupported(
-                            "renaming address books is not supported".to_string(),
-                        )),
-                    }
-                });
-                let shared = self.db.shared();
-                let repo = OverridesRepo::new(&shared);
-                match push_result {
-                    // Source accepted it — drop any stale override (non-fatal) and
-                    // invalidate the cached catalogue so the next listing re-fetches
-                    // the new name (the provider's listing row changed, but the
-                    // cached row still has the old name; the read-time override is
-                    // cleared, so without this the stale cached name would win).
-                    Ok(()) => {
-                        let _ = repo.clear(&container_id, ck);
-                        match ck {
-                            ContainerKind::Calendar => self.invalidate_calendars_listing(&account),
-                            ContainerKind::TaskList => self.invalidate_task_lists_listing(&account),
-                            // Address books never reach this arm (the source-rename
-                            // path above returns Unsupported for them).
-                            ContainerKind::ContactList => {
-                                self.invalidate_contact_lists_listing(&account)
-                            }
-                        }
-                        Ok(())
-                    }
-                    // Read-only source — the new name can only live as an override.
-                    Err(cal_core::Error::Unsupported(_)) => {
-                        repo.set(&container_id, ck, trimmed)
-                            .map_err(map_overrides_err)?;
-                        Ok(())
-                    }
-                    Err(other) => Err(map_store_err(other)),
-                }
-            }
-        }
+        let kind = parse_container_kind(&kind)?;
+        let containers = self.containers();
+        self.runtime
+            .block_on(containers.rename(&container_id, kind, &name))
+            .map_err(map_store_err)?;
+        Ok(())
     }
 
-    /// Set or clear a SECTION's colour label (DESIGN §8.2). Routed by the owning
-    /// list's account: a LOCAL section carries the binding on its own (synced)
-    /// row (+ `SectionUpdated`); an EXTERNAL section (Todoist / Vikunja — no
-    /// provider colour field) stores a host-local `OverridesRepo` override.
+    /// Give a section a colour label, or take it away (`None`).
     pub fn set_section_color(
         &self,
         section_id: String,
         list_id: String,
         color_label_id: Option<String>,
     ) -> Result<(), StoreError> {
-        if self.is_local_task_list(&list_id) {
-            if let Some(mut section) = self
-                .adapter
-                .get_section_by_id(&section_id)
-                .map_err(map_store_err)?
-            {
-                section.color_label = color_label_id.map(ColorLabelId);
-                let updated = self
-                    .adapter
-                    .update_section(section)
-                    .map_err(map_store_err)?;
-                if let Ok(fields) = serde_json::to_value(&updated) {
-                    self.writer.append(SyncEvent::SectionUpdated(EventPayload {
-                        id: updated.id.clone(),
-                        fields,
-                    }));
-                }
-            }
-            return Ok(());
-        }
-        let shared = self.db.shared();
-        let repo = OverridesRepo::new(&shared);
-        match color_label_id {
-            Some(id) => repo
-                .set_section_color_label(&section_id, &id)
-                .map_err(map_overrides_err)?,
-            None => repo
-                .clear_section_color_label(&section_id)
-                .map_err(map_overrides_err)?,
-        }
-        // The colour is a host-local override stamped at read-time by
-        // `apply_color_to_sections`, so it surfaces on the next read regardless
-        // of the section cache — but invalidate anyway to stay consistent with
-        // the other section mutations (and any future provider-side colour).
-        self.invalidate_sections_cache(&list_id);
-        Ok(())
+        self.containers()
+            .set_section_colour(&list_id, &section_id, color_label_id.map(ColorLabelId))
+            .map_err(map_store_err)
     }
 
     /// Give an external event a colour on this device, or take it away again
@@ -6524,7 +3972,7 @@ impl Host {
     // ── Contacts (JSON bridge, routed) ────────────────────────────────────────
     //
     // Address books + contacts, routed local (the device SQLite store) vs
-    // external (CardDAV / Google / EWS providers) by `route_contact_list`.
+    // external (CardDAV / Google / EWS providers) by the registry.
     // Contacts are NOT on the sync event log (no `Contact*` SyncEvent) — local
     // contacts are device-local; external ones self-sync via their provider — so
     // no `writer.append` here (unlike tasks/events). All the read/write adapter
@@ -6662,25 +4110,23 @@ impl Host {
         deleted.map_err(map_store_err)
     }
 
-    /// Create a top-level LOCAL address book; returns it as a `ContactListRow`.
-    /// Local-only: external contact-list creation isn't a `ContactsFeature`
-    /// capability (the desktop `create_contact_list` is local-only too).
+    /// Create an address book of the local store; returns it as a `ContactListRow`.
     pub fn create_contact_list_json(&self, name: String) -> Result<String, StoreError> {
-        let list = self
-            .adapter
-            .create_contact_list(&name, None, None)
+        let made = self
+            .containers()
+            .create_contact_list(&name, None)
             .map_err(map_store_err)?;
-        self.registry.note_contact_list_route(&list.id, LOCAL_ID);
         to_json(&ContactListRow {
-            inner: list,
+            inner: made,
             account_id: LOCAL_ID.to_string(),
         })
     }
 
-    /// Delete a LOCAL address book. Local-only (the inherent store method, which
-    /// forbids deleting the seeded default list); matches the desktop.
+    /// Delete an address book of the local store; the one Aperio came with stays.
     pub fn delete_contact_list(&self, id: String) -> Result<(), StoreError> {
-        self.adapter.delete_contact_list(&id).map_err(map_store_err)
+        self.containers()
+            .delete_contact_list(&id)
+            .map_err(map_store_err)
     }
 
     // ── File import (DESIGN-file-import.md) ─────────────────────────────────
@@ -6842,7 +4288,11 @@ impl Host {
         adapter_kind: String,
         values_json: String,
     ) -> Result<String, StoreError> {
-        let (plugin_id, schema) = self.schema_for(&adapter_kind)?;
+        let shared = self.db.shared();
+        let (plugin_id, schema) = self
+            .accounts(&shared)
+            .served(&adapter_kind)
+            .map_err(account_err)?;
         let oauth = schema
             .oauth
             .as_ref()
@@ -6851,8 +4301,8 @@ impl Host {
                 detail: "this adapter does not sign in via OAuth".to_string(),
             })?;
         let values: serde_json::Map<String, serde_json::Value> = from_json("values", &values_json)?;
-        let client = self.oauth_client_for(oauth, &values)?;
-        let args = Self::auth_args(oauth, &values, &client, "authorize", &[]);
+        let choice = chosen_client(oauth, &values).map_err(|err| account_err(err.into()))?;
+        let args = Self::auth_args(oauth, &values, &choice.client, "authorize", &[]);
         let bytes = self.sign_in(&plugin_id, &args)?;
         String::from_utf8(bytes).map_err(|e| StoreError::Protocol {
             detail: format!("authorize response was not UTF-8: {e}"),
@@ -6868,18 +4318,18 @@ impl Host {
     /// anything that was not Google or Microsoft Graph — so a Webex account
     /// whose grant expired could be created but never repaired.
     pub fn begin_account_reconnect_json(&self, account_id: String) -> Result<String, StoreError> {
-        let (account, plugin_id, schema) = self.oauth_account(&account_id)?;
-        let oauth = schema.oauth.as_ref().expect("checked in oauth_account");
-        let values = self.reconnect_values(&account, oauth);
-        // The AUTHORIZE step never carries the client secret — only the token
-        // exchange does. On a device that does not hold the secret (a second
-        // device, before a sync round delivers it), refusing here would block
-        // the consent screen the user can perfectly well complete; the
-        // missing secret is felt at the exchange, and
-        // `complete_account_reconnect_json` can be handed it there.
-        let client = match self.oauth_client_for(oauth, &values) {
-            Ok(client) => client,
-            Err(_) => match supplied_value(&values, &oauth.client_id_field) {
+        let shared = self.db.shared();
+        let renewal = self
+            .accounts(&shared)
+            .renewal(&account_id, None)
+            .map_err(account_err)?;
+        let (oauth, values) = (renewal.oauth(), &renewal.values);
+        let client = match renewal.choice() {
+            Ok(choice) => choice.client,
+            Err(_) => match values
+                .get(&oauth.client_id_field)
+                .and_then(serde_json::Value::as_str)
+            {
                 Some(id) if !id.trim().is_empty() => host_core::account_setup::OauthClient {
                     id: id.trim().to_string(),
                     secret: None,
@@ -6895,8 +4345,8 @@ impl Host {
                 }
             },
         };
-        let args = Self::auth_args(oauth, &values, &client, "authorize", &[]);
-        let bytes = self.sign_in(&plugin_id, &args)?;
+        let args = Self::auth_args(oauth, values, &client, "authorize", &[]);
+        let bytes = self.sign_in(&renewal.plugin_id, &args)?;
         String::from_utf8(bytes).map_err(|e| StoreError::Protocol {
             detail: format!("authorize blob: {e}"),
         })
@@ -6914,168 +4364,24 @@ impl Host {
         request_json: String,
     ) -> Result<String, StoreError> {
         let req: AccountReconnectRequest = from_json("account reconnect", &request_json)?;
-        let (account, plugin_id, schema) = self.oauth_account(&account_id)?;
-        let oauth = schema.oauth.as_ref().expect("checked in oauth_account");
-        let mut values = self.reconnect_values(&account, oauth);
-        let supplied_secret = req
-            .client_secret
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string);
-        if let (Some(field), Some(secret)) =
-            (oauth.client_secret_field.as_deref(), &supplied_secret)
-        {
-            values.insert(field.to_string(), serde_json::Value::String(secret.clone()));
-        }
-        // The whole choice, not just the client: `config` records WHICH
-        // registration this account is now linked to, and a reconnect that
-        // drops it cannot clear a stale one. See the write below.
-        let choice = host_core::account_setup::choose_oauth_client(
-            oauth,
-            supplied_value(&values, &oauth.client_id_field).as_deref(),
-            oauth
-                .client_secret_field
-                .as_deref()
-                .and_then(|k| supplied_value(&values, k))
-                .as_deref(),
-        )
-        .map_err(|err| {
-            // The one refusal the caller can answer: type the client secret and
-            // sign in again. A CODE, not prose — the JS side matches `error.code`,
-            // and prose breaks the day it is reworded.
-            if matches!(
-                &err,
-                host_core::account_setup::AccountSetupError::InvalidInput(m)
-                    if m.contains("required alongside the client ID")
-            ) {
-                StoreError::Sync {
-                    code: "client_secret_required".into(),
-                    detail: err.to_string(),
-                }
-            } else {
-                setup_err(err)
-            }
-        })?;
-        let client = &choice.client;
-
-        let exchange = Self::auth_args(
-            oauth,
-            &values,
-            client,
-            "exchange",
-            &[
-                ("code", serde_json::Value::String(req.code.clone())),
-                (
-                    "pkce_verifier",
-                    serde_json::Value::String(req.pkce_verifier.clone()),
-                ),
-                ("state", serde_json::Value::String(req.state.clone())),
-                (
-                    "returned_state",
-                    serde_json::Value::String(req.returned_state.clone()),
-                ),
-            ],
-        );
-        let bytes = self.sign_in(&plugin_id, &exchange)?;
-        let tokens: serde_json::Value =
-            serde_json::from_slice(&bytes).map_err(|e| StoreError::Protocol {
-                detail: format!("token blob: {e}"),
-            })?;
-
-        // Only the tokens the plugin asked to be handed back. A provider that
-        // returns no refresh token on a re-consent has left the account no
-        // better off, so that is an error rather than a silent half-repair.
-        let mut writes: Vec<(SecretSlot, String)> = Vec::new();
-        // A typed client secret that just carried a successful exchange is
-        // proven right — keep it, and offer it to credential sync so the next
-        // device never has to ask.
-        if let Some(secret) = &supplied_secret {
-            writes.push((SecretSlot::OauthClientSecret, secret.clone()));
-        }
-        if oauth.refresh_token_field.is_some() {
-            let refresh = tokens
-                .get("refresh_token")
-                .and_then(serde_json::Value::as_str)
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| StoreError::Protocol {
-                    detail: "the provider returned no refresh token — the account could not be \
-                             kept signed in"
-                        .to_string(),
-                })?
-                .to_string();
-            writes.push((SecretSlot::RefreshToken, refresh));
-        }
-        if oauth.access_token_field.is_some() {
-            if let Some(access) = tokens
-                .get("access_token")
-                .and_then(serde_json::Value::as_str)
-            {
-                writes.push((SecretSlot::AccessToken, access.to_string()));
-            }
-        }
-
         let shared = self.db.shared();
-        for (slot, value) in &writes {
-            self.secret_store
-                .store(&account.id, *slot, value)
-                .map_err(|err| StoreError::Storage {
-                    detail: format!("store {}: {err}", slot.wire_name()),
-                })?;
-            // E2E only: the user's other devices get the refreshed grant too.
-            host_core::credential_sync::emit_credential_set(
-                &self.writer,
-                &shared,
-                &self.plugin_manager,
-                &account.id,
-                *slot,
-                value,
-            );
+        let host = self.accounts(&shared);
+        let renewal = host
+            .renewal(&account_id, req.client_secret.as_deref())
+            .map_err(account_err)?;
+        let choice = renewal.choice().map_err(|err| account_err(err.into()))?;
+        let signed_in = self.exchanged(
+            &renewal.plugin_id,
+            renewal.oauth(),
+            &renewal.values,
+            choice,
+            req.redirect,
+        )?;
+        let renewed = host.renewed(renewal, &signed_in);
+        if let Err(AccountError::Adapter(_)) = &renewed {
+            self.tell_listings_changed();
         }
-        // Record which registration the account is linked to NOW. Without this
-        // a built-in-posture account survives a build whose OAuth client was
-        // rotated only until the next open: the stored fingerprint no longer
-        // matches, `resolve_oauth_client` refuses with "sign in again", and
-        // signing in again wrote tokens while leaving the fingerprint stale —
-        // an instruction that could never be carried out.
-        let mut config: serde_json::Map<String, serde_json::Value> =
-            serde_json::from_str(&account.config_json).unwrap_or_default();
-        for (key, value) in &choice.config {
-            config.insert(key.clone(), value.clone());
-        }
-        // A bring-your-own account keeps its own id in the row; a built-in one
-        // must NOT, or it would be pinned to whatever the build carried today.
-        if choice.config.iter().any(|(k, _)| k == "client_source") {
-            config.remove(&oauth.client_id_field);
-        }
-        let account = AccountsRepo::new(&shared)
-            .set_config(
-                &account.id,
-                &serde_json::Value::Object(config).to_string(),
-                Some(&schema),
-            )
-            .map_err(acc_err)?;
-
-        // The re-sign-in changed the stored config (the recorded OAuth client
-        // posture) — say so on the wire like every other config write, or the
-        // other devices keep a row that contradicts this one. BEFORE the
-        // registration attempt: the row is committed either way, and a
-        // registration hiccup must not leave the devices silently divergent.
-        append_account_event(
-            &self.writer,
-            &self.plugin_manager,
-            account.adapter_kind.as_str(),
-            SyncEvent::AccountUpdated(account_payload(&account)),
-        );
-        // Live for the rest of the session without a restart. A failure leaves
-        // the fresh tokens in place — retrying costs no second sign-in.
-        self.registry
-            .register(&account)
-            .map_err(|err| StoreError::Storage {
-                detail: format!("adapter registration failed: {err}"),
-            })?;
-        to_json(&account)
+        to_json(&renewed.map_err(account_err)?)
     }
 
     /// Finish a schema-driven connect: exchange the code if there is an OAuth
@@ -7086,201 +4392,30 @@ impl Host {
     /// Returns the created account as JSON.
     pub fn connect_account_json(&self, request_json: String) -> Result<String, StoreError> {
         let req: ConnectAccountRequest = from_json("connect account", &request_json)?;
-        let name = req.display_name.trim();
-        if name.is_empty() {
-            return Err(StoreError::InvalidField {
-                field: "display_name".to_string(),
-                detail: "display name must not be empty".to_string(),
-            });
-        }
-        // EDIT of an existing account: the shared host-core implementation
-        // (blank secret fields inherit the stored credential, non-form config
-        // keys carry over, the live adapter re-registers, account.updated +
-        // credential.set go on the wire). No OAuth exchange here — the client
-        // pair stays the reconnect flow's job.
-        if let Some(account_id) = req.account_id.as_deref() {
-            let shared = self.db.shared();
-            let updated = host_core::account_update::update_account_values(
-                &shared,
-                &self.registry,
-                &self.plugin_manager,
-                self.secret_store.as_ref(),
-                &self.writer,
-                account_id,
-                Some(name),
-                &req.values,
-            )
-            .map_err(|e| {
-                // New settings that do not open leave it without an adapter:
-                // what it served goes from the views, its reminders with it.
-                self.tell_listings_changed();
-                StoreError::InvalidField {
-                    field: "account".to_string(),
-                    detail: e.to_string(),
-                }
-            })?;
-            // No warm kick here: like the create path, the JS layer follows a
-            // successful connect/edit with its own refreshAccountCache(id),
-            // forced for that account only (decision 271) — the one owner of
-            // that trigger on mobile.
-            return to_json(&updated);
-        }
-
-        let (plugin_id, schema) = self.schema_for(&req.adapter_kind)?;
-        let kind = AdapterKind::new(req.adapter_kind.clone());
-        // Before the sign-in: a kind that allows one account must not run a
-        // provider consent only to be refused at the insert.
-        if host_core::accounts::kind_taken(
-            &self.plugin_manager,
-            &AccountsRepo::new(&self.db.shared()),
-            kind.as_str(),
-        )
-        .map_err(acc_err)?
-        .is_some()
-        {
-            return Err(StoreError::Conflict {
-                detail: format!("an account of kind '{}' already exists", kind.as_str()),
-            });
-        }
-
-        // 1. Exchange FIRST, so a failed sign-in never leaves an orphaned row.
-        let mut choice = None;
-        let mut tokens = None;
-        if let Some(oauth) = &schema.oauth {
-            let client = self.oauth_client_for(oauth, &req.values)?;
-            let exchange = Self::auth_args(
-                oauth,
-                &req.values,
-                &client,
-                "exchange",
-                &[
-                    ("code", serde_json::Value::String(req.code.clone())),
-                    (
-                        "pkce_verifier",
-                        serde_json::Value::String(req.pkce_verifier.clone()),
-                    ),
-                    ("state", serde_json::Value::String(req.state.clone())),
-                    (
-                        "returned_state",
-                        serde_json::Value::String(req.returned_state.clone()),
-                    ),
-                ],
-            );
-            let bytes = self.sign_in(&plugin_id, &exchange)?;
-            tokens = Some(
-                serde_json::from_slice::<serde_json::Value>(&bytes).map_err(|e| {
-                    StoreError::Protocol {
-                        detail: format!("token blob: {e}"),
-                    }
-                })?,
-            );
-            choice = Some(
-                host_core::account_setup::choose_oauth_client(
-                    oauth,
-                    supplied_value(&req.values, &oauth.client_id_field).as_deref(),
-                    oauth
-                        .client_secret_field
-                        .as_deref()
-                        .and_then(|k| supplied_value(&req.values, k))
-                        .as_deref(),
-                )
-                .map_err(setup_err)?,
-            );
-        }
-
-        // 2. Split the form into the row and the keychain writes.
-        let mut plan =
-            host_core::account_setup::plan_new_account(&schema, &req.values, choice.as_ref())
-                .map_err(setup_err)?;
-
-        // 3. The sign-in's tokens join the keychain writes, but only the ones
-        //    the plugin asked to be handed back.
-        let mut refresh_for_sync = None;
-        if let (Some(oauth), Some(tokens)) = (&schema.oauth, &tokens) {
-            if oauth.refresh_token_field.is_some() {
-                let refresh = tokens
-                    .get("refresh_token")
-                    .and_then(serde_json::Value::as_str)
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .ok_or_else(|| StoreError::Protocol {
-                        detail: "the provider returned no refresh token — the account could not \
-                                 be kept signed in"
-                            .to_string(),
-                    })?
-                    .to_string();
-                plan.secrets
-                    .push((SecretSlot::RefreshToken, refresh.clone()));
-                refresh_for_sync = Some(refresh);
-            }
-            if oauth.access_token_field.is_some() {
-                if let Some(access) = tokens
-                    .get("access_token")
-                    .and_then(serde_json::Value::as_str)
-                {
-                    plan.secrets
-                        .push((SecretSlot::AccessToken, access.to_string()));
-                }
-            }
-        }
-
-        // 4. Persist: row, secrets, registration — unwinding all of it on any
-        //    failure so a retry starts clean.
         let shared = self.db.shared();
-        let repo = AccountsRepo::new(&shared);
-        let created = host_core::accounts::create_account(
-            &self.plugin_manager,
-            &repo,
-            kind,
-            name,
-            &plan.config_json,
-        )
-        .map_err(acc_err)?;
-        // This device's half, keyed by the id the row just got. A failure here
-        // unwinds the row, the same way a failed secret write does below.
-        if !plan.device_local.is_empty() {
-            let prefs = UserPrefsRepo::new(&shared);
-            let fields: Vec<String> = plan.device_local.keys().cloned().collect();
-            if let Err(err) =
-                host_core::account_local::store(&prefs, &created.id, &fields, &plan.device_local)
-            {
-                let _ = repo.delete(&created.id);
-                return Err(storage_err(err));
+        let host = self.accounts(&shared);
+        // With an id it is the edit form, which has the same fields.
+        if let Some(account_id) = req.account_id.as_deref() {
+            let updated = host.update(account_id, Some(&req.display_name), &req.values);
+            if updated.is_err() {
+                self.tell_listings_changed();
             }
+            return to_json(&updated.map_err(account_err)?);
         }
-        for (slot, value) in &plan.secrets {
-            if let Err(err) = self.secret_store.store(&created.id, *slot, value) {
-                let _ = self.secret_store.delete_all(&created.id);
-                let _ = repo.delete(&created.id);
-                return Err(StoreError::Storage {
-                    detail: format!("store {}: {err}", slot.wire_name()),
-                });
+        let kind = AdapterKind::new(req.adapter_kind);
+        let (plugin_id, schema) = host.addable(&kind).map_err(account_err)?;
+        // The sign-in's second half before anything is written: a code that is no longer
+        // good leaves nothing behind.
+        let signed_in = match &schema.oauth {
+            Some(oauth) => {
+                let choice =
+                    chosen_client(oauth, &req.values).map_err(|err| account_err(err.into()))?;
+                Some(self.exchanged(&plugin_id, oauth, &req.values, choice, req.redirect)?)
             }
-        }
-        if let Some(refresh) = refresh_for_sync {
-            host_core::credential_sync::emit_credential_set(
-                &self.writer,
-                &shared,
-                &self.plugin_manager,
-                &created.id,
-                SecretSlot::RefreshToken,
-                &refresh,
-            );
-        }
-        if let Err(err) = self.registry.register(&created) {
-            let _ = self.secret_store.delete_all(&created.id);
-            let _ = repo.delete(&created.id);
-            return Err(StoreError::Storage {
-                detail: format!("adapter registration failed: {err}"),
-            });
-        }
-        append_account_event(
-            &self.writer,
-            &self.plugin_manager,
-            created.adapter_kind.as_str(),
-            SyncEvent::AccountCreated(account_payload(&created)),
-        );
-        to_json(&created)
+            None => None,
+        };
+        let connected = host.connect(kind, &req.display_name, &req.values, signed_in);
+        to_json(&connected.map_err(account_err)?)
     }
 }
 
@@ -7302,6 +4437,35 @@ impl Host {
                     .interactive_auth(plugin_id, &args.to_string()),
             )
             .map_err(sign_in_err)
+    }
+
+    /// The second half of a sign-in: the code the app's redirect brought, for the tokens.
+    fn exchanged(
+        &self,
+        plugin_id: &str,
+        oauth: &plugin_core::account_schema::AccountOauth,
+        values: &serde_json::Map<String, serde_json::Value>,
+        choice: host_core::account_setup::OauthClientChoice,
+        redirect: Redirect,
+    ) -> Result<SignedIn, StoreError> {
+        let Redirect {
+            code,
+            pkce_verifier,
+            state,
+            returned_state,
+        } = redirect;
+        let extra = [
+            ("code", code.into()),
+            ("pkce_verifier", pkce_verifier.into()),
+            ("state", state.into()),
+            ("returned_state", returned_state.into()),
+        ];
+        let args = Self::auth_args(oauth, values, &choice.client, "exchange", &extra);
+        let bytes = self.sign_in(plugin_id, &args)?;
+        let tokens = serde_json::from_slice(&bytes).map_err(|e| StoreError::Protocol {
+            detail: format!("token blob: {e}"),
+        })?;
+        Ok(SignedIn { choice, tokens })
     }
 
     /// The argument object a plugin's auth phase receives.
@@ -7358,135 +4522,29 @@ impl Host {
         }
         serde_json::Value::Object(args)
     }
-
-    /// The values a RECONNECT signs in with.
-    ///
-    /// A reconnect needs no form: the account already holds everything the
-    /// original sign-in settled. The non-secret half is its `config_json`; the
-    /// client secret, if this account brought its own registration, is in the
-    /// keychain. An account on the build's own registration has neither — and
-    /// that is the point, because `choose_oauth_client` reads the empty pair as
-    /// "use whatever this build carries", which is exactly what it did the first
-    /// time.
-    fn reconnect_values(
-        &self,
-        account: &host_core::accounts::Account,
-        oauth: &plugin_core::account_schema::AccountOauth,
-    ) -> serde_json::Map<String, serde_json::Value> {
-        let mut values: serde_json::Map<String, serde_json::Value> =
-            serde_json::from_str(&account.config_json).unwrap_or_default();
-        if let Some(field) = oauth.client_secret_field.as_deref() {
-            if let Ok(secret) = self
-                .secret_store
-                .retrieve(&account.id, SecretSlot::OauthClientSecret)
-            {
-                values.insert(field.to_string(), serde_json::Value::String(secret));
-            }
-        }
-        values
-    }
-
-    /// Look an account up and resolve the schema its adapter declares, refusing
-    /// early when that adapter does not sign in through a provider.
-    fn oauth_account(
-        &self,
-        account_id: &str,
-    ) -> Result<
-        (
-            host_core::accounts::Account,
-            String,
-            plugin_core::account_schema::AccountSchema,
-        ),
-        StoreError,
-    > {
-        let shared = self.db.shared();
-        let account = AccountsRepo::new(&shared)
-            .get(account_id)
-            .map_err(acc_err)?
-            .ok_or(StoreError::NotFound)?;
-        let (plugin_id, schema) = self.schema_for(account.adapter_kind.as_str())?;
-        if schema.oauth.is_none() {
-            return Err(StoreError::InvalidField {
-                field: "account_id".to_string(),
-                detail: format!(
-                    "account kind {} does not sign in through a provider",
-                    account.adapter_kind.as_str()
-                ),
-            });
-        }
-        Ok((account, plugin_id, schema))
-    }
-
-    /// The plugin id + account schema for an adapter kind, or a typed error.
-    fn schema_for(
-        &self,
-        adapter_kind: &str,
-    ) -> Result<(String, plugin_core::account_schema::AccountSchema), StoreError> {
-        let plugin = self
-            .plugin_manager
-            .plugin_for_adapter_kind(adapter_kind)
-            .ok_or_else(|| StoreError::InvalidField {
-                field: "adapter_kind".to_string(),
-                detail: format!("no plugin serves adapter kind `{adapter_kind}`"),
-            })?;
-        let schema = plugin
-            .manifest
-            .account
-            .clone()
-            .ok_or_else(|| StoreError::InvalidField {
-                field: "adapter_kind".to_string(),
-                detail: "this adapter declares no account schema".to_string(),
-            })?;
-        Ok((plugin.manifest.id.clone(), schema))
-    }
-
-    /// Resolve the OAuth client from the form's values + this build's posture.
-    fn oauth_client_for(
-        &self,
-        oauth: &plugin_core::account_schema::AccountOauth,
-        values: &serde_json::Map<String, serde_json::Value>,
-    ) -> Result<host_core::account_setup::OauthClient, StoreError> {
-        host_core::account_setup::choose_oauth_client(
-            oauth,
-            supplied_value(values, &oauth.client_id_field).as_deref(),
-            oauth
-                .client_secret_field
-                .as_deref()
-                .and_then(|k| supplied_value(values, k))
-                .as_deref(),
-        )
-        .map(|choice| choice.client)
-        .map_err(setup_err)
-    }
 }
 
-/// Request body for [`Host::connect_account_json`] — the form's values plus,
-/// for an adapter that signs in via OAuth, the redirect's outcome.
-///
-/// The OAuth fields are absent for an adapter with no OAuth block, which is why
-/// they all default: one request shape serves both, so the mobile UI has one
-/// call to make either way.
 #[derive(serde::Deserialize)]
 struct ConnectAccountRequest {
     adapter_kind: String,
     display_name: String,
-    /// When set, EDIT this existing account instead of creating one — the
-    /// Accounts screen's edit form. Optional and absent on every create, so
-    /// old callers are untouched; carried in the JSON body precisely so the
-    /// UniFFI method signature (and thus the committed Kotlin bindings) stays
-    /// unchanged.
+    /// Set by the edit form.
     #[serde(default)]
     account_id: Option<String>,
-    /// Keyed by the schema's field keys.
     #[serde(default)]
     values: serde_json::Map<String, serde_json::Value>,
-    #[serde(default)]
+    #[serde(flatten)]
+    redirect: Redirect,
+}
+
+/// What came back from the provider's page, and what the app sent it with. Empty for an
+/// account without a sign-in.
+#[derive(Default, serde::Deserialize)]
+#[serde(default)]
+struct Redirect {
     code: String,
-    #[serde(default)]
     pkce_verifier: String,
-    #[serde(default)]
     state: String,
-    #[serde(default)]
     returned_state: String,
 }
 
@@ -7512,35 +4570,6 @@ struct AccountActionRequest {
     values: serde_json::Map<String, serde_json::Value>,
 }
 
-/// A form value as a trimmed string, or `None` when absent or not a string.
-fn supplied_value(
-    values: &serde_json::Map<String, serde_json::Value>,
-    key: &str,
-) -> Option<String> {
-    values
-        .get(key)
-        .and_then(serde_json::Value::as_str)
-        .map(str::to_string)
-}
-
-/// Map an account-setup failure onto the FFI error, keeping the three meanings
-/// apart: something the user can fix, a row that no longer makes sense, and a
-/// credential store that would not answer.
-fn setup_err(err: host_core::account_setup::AccountSetupError) -> StoreError {
-    use host_core::account_setup::AccountSetupError as E;
-    match err {
-        E::InvalidInput(detail) => StoreError::InvalidField {
-            field: "account".to_string(),
-            detail,
-        },
-        E::Config(detail) => StoreError::InvalidField {
-            field: "config_json".to_string(),
-            detail,
-        },
-        E::Secret(detail) => StoreError::Storage { detail },
-    }
-}
-
 /// A sign-in phase's failure ([`Host::sign_in`]): one that says more than its
 /// kind (a busy token endpoint) is the core error it is, as on the desktop
 /// (`interactive_auth_error_to_command`); any other a refused sign-in in the
@@ -7554,30 +4583,11 @@ fn sign_in_err(err: plugin_core::InteractiveAuthError) -> StoreError {
     }
 }
 
-/// A discovery's failure, as [`sign_in_err`]: one that says more than its
-/// kind is the core error it is; any other names the action that failed.
-fn discover_err(err: plugin_core::DiscoverError) -> StoreError {
-    match err {
-        plugin_core::DiscoverError::Provider(core) => crate::map_store_err(core),
-        other => StoreError::InvalidField {
-            field: "action_key".to_string(),
-            detail: other.to_string(),
-        },
-    }
-}
-
-/// What a re-sign-in sends back. No client fields: the account already holds
-/// them, and asking the caller to resend a client secret it had to read out of
-/// the keychain first is a round trip that can only go wrong.
 #[derive(serde::Deserialize)]
 struct AccountReconnectRequest {
-    code: String,
-    pkce_verifier: String,
-    state: String,
-    returned_state: String,
-    /// The bring-your-own OAuth client secret, typed on a device that does not
-    /// hold it. `serde(default)`, so every older caller stays valid — no
-    /// signature and therefore no binding changes.
+    #[serde(flatten)]
+    redirect: Redirect,
+    /// The secret of the account's own OAuth registration, where this device lacks it.
     #[serde(default)]
     client_secret: Option<String>,
 }
@@ -7606,6 +4616,42 @@ fn parse_push_trigger(s: &str) -> SyncTrigger {
     }
 }
 
+/// Why something with an account did not work, for the app.
+fn account_err(err: AccountError) -> StoreError {
+    use host_core::account_setup::AccountSetupError as Setup;
+    let detail = err.to_string();
+    let field = match err {
+        AccountError::Row(err) => return acc_err(err),
+        // The provider's own error keeps its kind and its facts (decision 273).
+        AccountError::Probe(RegistryError::Probe(err))
+        | AccountError::Action(plugin_core::DiscoverError::Provider(err)) => {
+            return map_store_err(err)
+        }
+        // The one refusal the app answers: it asks for the secret and signs in again.
+        AccountError::Setup(Setup::ClientSecretRequired(_)) => {
+            return StoreError::Sync {
+                code: "client_secret_required".to_string(),
+                detail,
+            }
+        }
+        AccountError::Protocol(_) => return StoreError::Protocol { detail },
+        AccountError::Setup(Setup::Secret(_)) | AccountError::Adapter(_) => {
+            return StoreError::Storage { detail }
+        }
+        AccountError::Setup(Setup::InvalidInput(_)) => "account",
+        AccountError::Setup(Setup::Config(_)) => "config_json",
+        AccountError::Unserved(_) => "adapter_kind",
+        AccountError::SyncTarget => "account_id",
+        AccountError::Action(_) => "action_key",
+        AccountError::Probe(RegistryError::Secret(_)) => "secret",
+        AccountError::Probe(_) => "config",
+    };
+    StoreError::InvalidField {
+        field: field.to_string(),
+        detail,
+    }
+}
+
 /// Map an accounts-repo error to the FFI store error, preserving the
 /// NotFound / forbidden-local-delete distinctions for the UI.
 fn acc_err(e: host_core::accounts::AccountsError) -> StoreError {
@@ -7627,87 +4673,6 @@ fn acc_err(e: host_core::accounts::AccountsError) -> StoreError {
         e @ AccountsError::KindTaken { .. } => StoreError::Conflict {
             detail: e.to_string(),
         },
-    }
-}
-
-/// Map a plugin host-key-probe error to the FFI store error. A failed probe
-/// (DNS / connect / SSH handshake) carries the plugin's own message so the UI
-/// can show why the fingerprint couldn't be fetched and offer a retry.
-fn map_probe_err(e: plugin_core::manager::ProbeHostKeyError) -> StoreError {
-    use plugin_core::manager::ProbeHostKeyError as P;
-    match e {
-        P::PluginMissing(id) => StoreError::Unsupported {
-            detail: format!("plugin {id} is not loaded"),
-        },
-        P::Unsupported(id) => StoreError::Unsupported {
-            detail: format!("plugin {id} does not support host-key probing"),
-        },
-        P::Plugin(msg) => StoreError::Network { detail: msg },
-    }
-}
-
-/// Compare a freshly-observed fingerprint against this device's pin store and
-/// build the `HostKeyPreview` wire shape.
-///
-/// Split out so the account-based probe reaches the SAME three-way verdict as
-/// the form-based one. A second copy of this comparison is the one place a bug
-/// would be invisible: it would classify a CHANGED key as first use, and the
-/// user would be shown the benign prompt for what is the alarm case.
-fn classify_host_key(
-    shared: &SharedConn,
-    host_port: String,
-    fingerprint: String,
-) -> Result<serde_json::Value, StoreError> {
-    // `try_peek`, not `peek`: this is the one place the pin is COMPARED. A read
-    // failure folded into `None` would classify a host key that CHANGED as
-    // first use — the user sees the benign TOFU prompt instead of the §19.5
-    // alarm, confirms, and `trust_sftp_host_key` writes the presented
-    // fingerprint over a pin we could not read. Refuse the preview instead;
-    // nothing is pinned and nothing is connected until the user retries.
-    let stored = UserPrefsHostKeyVerifier::new(shared.clone())
-        .try_peek(&host_port)
-        .map_err(|err| StoreError::Storage {
-            detail: format!("read the pinned host key for {host_port}: {err}"),
-        })?;
-    let status = match stored {
-        None => serde_json::json!({ "kind": "new" }),
-        Some(ref s) if *s == fingerprint => serde_json::json!({ "kind": "unchanged" }),
-        Some(s) => serde_json::json!({ "kind": "changed", "stored": s }),
-    };
-    Ok(serde_json::json!({
-        "host_port": host_port,
-        "fingerprint": fingerprint,
-        "status": status,
-    }))
-}
-
-/// Why an account could not be opened as this device's sync target, as the
-/// `StoreError` this boundary speaks.
-///
-/// Every variant carries [`host_core::sync_target::Unbuildable`]'s own text: it
-/// names the field or repeats the plugin's complaint — "no password stored for
-/// the sync target", "sync plugin refused: …" — which is more than a
-/// re-worded stand-in could say. The VARIANT is chosen for what the user has to
-/// do about it, which is the only distinction this boundary can carry: a
-/// credential to re-enter is `Auth`, a row that is gone is `NotFound`,
-/// everything else is a rejected field.
-fn unbuildable_err(err: host_core::sync_target::Unbuildable) -> StoreError {
-    use host_core::sync_target::Unbuildable as U;
-    match &err {
-        // Both are "this device is missing something only it can supply". The
-        // host key is not a credential, but the repair is the same shape — a
-        // gesture on this device — and the sync screen offers it through
-        // `preview_sync_account_host_key_json` rather than by reading this.
-        U::MissingCredential { .. } | U::HostKeyNotTrusted { .. } => StoreError::Auth {
-            detail: err.to_string(),
-        },
-        U::AccountMissing { .. } => StoreError::NotFound,
-        U::NotConfigured | U::Incomplete { .. } | U::PluginRefused { .. } => {
-            StoreError::InvalidField {
-                field: "sync_target".to_string(),
-                detail: err.to_string(),
-            }
-        }
     }
 }
 
@@ -7836,23 +4801,24 @@ mod tests {
     /// field error.
     #[test]
     fn a_busy_probe_keeps_its_refusal() {
-        use host_core::registry::RegistryError as Re;
         let busy = cal_core::Error::provider_busy(
             cal_core::BusyDetail::TooManyRequests,
             cal_core::BusyReach::Account,
         );
-        match super::probe_outcome(Err(Re::Probe(busy))) {
-            Err(err) => assert_eq!(core_object(&err), ("forbidden", busy_object())),
-            Ok(_) => panic!("the probe failed"),
-        }
+        let probed = |err| super::account_err(super::AccountError::Probe(err));
+        let busy = probed(super::RegistryError::Probe(busy));
+        assert_eq!(core_object(&busy), ("forbidden", busy_object()));
         assert!(matches!(
-            super::probe_outcome(Err(Re::Secret("x".into()))),
-            Err(StoreError::InvalidField { .. })
+            probed(super::RegistryError::Secret("x".into())),
+            StoreError::InvalidField { .. }
         ));
-        assert!(matches!(super::probe_outcome(Ok(())), Ok(())));
     }
     use super::*;
     use cal_core::NewEvent;
+    use host_core::conflicts::ConflictKind;
+    use host_core::overrides::OverridesRepo;
+    use host_core::sftp_host_keys::UserPrefsHostKeyVerifier;
+    use host_core::sync_target::LoadedPlugins;
     use std::collections::HashMap;
     use std::sync::Mutex;
 
@@ -7909,12 +4875,24 @@ mod tests {
             &UserPrefsRepo::new(&shared),
             &AccountsRepo::new(&shared),
             host.secret_store.as_ref(),
-            &HostSyncPlugins(&host.plugin_manager),
+            &LoadedPlugins(&host.plugin_manager),
             "local",
             values.as_object().unwrap(),
         )
         .unwrap();
-        host.select_sync_account("local".to_string()).unwrap();
+        host.select_sync_account("local".to_string(), None).unwrap();
+    }
+
+    /// Adds an account at a task server that is never reached, and answers its id.
+    fn with_tasks(host: &Host, name: &str) -> String {
+        let request = serde_json::json!({
+            "adapter_kind": "vikunja",
+            "display_name": name,
+            "values": { "server_url": "https://vikunja.example.invalid/", "token": "tok_123" },
+        });
+        let added = host.connect_account_json(request.to_string()).unwrap();
+        let account: serde_json::Value = serde_json::from_str(&added).unwrap();
+        account["id"].as_str().unwrap().to_string()
     }
 
     fn open_host() -> (tempfile::TempDir, Arc<Host>, Arc<FakeKeychain>) {
@@ -8040,112 +5018,9 @@ mod tests {
     }
 
     #[test]
-    fn create_caldav_account_persists_row_and_secret_and_registers() {
-        let (_dir, host, kc) = open_host();
-        let req = r#"{
-            "adapter_kind": "caldav",
-            "display_name": "Work CalDAV",
-            "config_json": "{\"server_url\":\"https://dav.example.invalid/\",\"username\":\"alice\",\"auth_kind\":\"basic\"}",
-            "secret": "hunter2"
-        }"#;
-        let created = host.create_account_json(req.to_string()).unwrap();
-        assert!(created.contains("\"adapter_kind\":\"caldav\""));
-        assert!(created.contains("\"display_name\":\"Work CalDAV\""));
-
-        // The account is listed.
-        let listed = host.accounts_json(None).unwrap();
-        assert!(listed.contains("Work CalDAV"));
-
-        // The secret reached the keychain bridge under the password slot.
-        let stored = kc.map.lock().unwrap();
-        assert!(stored
-            .iter()
-            .any(|((_, slot), v)| slot == "password" && v == "hunter2"));
-    }
-
-    #[test]
-    fn editing_an_account_updates_config_and_keeps_a_blank_secret() {
-        let (_dir, host, kc) = open_host();
-        let created = host
-            .create_account_json(
-                r#"{
-                    "adapter_kind": "caldav",
-                    "display_name": "Work CalDAV",
-                    "config_json": "{\"server_url\":\"https://old.example.invalid/\",\"username\":\"alice\",\"auth_kind\":\"basic\"}",
-                    "secret": "hunter2"
-                }"#
-                .to_string(),
-            )
-            .unwrap();
-        let id: serde_json::Value = serde_json::from_str(&created).unwrap();
-        let account_id = id["id"].as_str().unwrap().to_string();
-
-        // EDIT: new URL + name, secret field left BLANK — the stored password
-        // must survive byte for byte, and the undeclared `auth_kind` key must
-        // carry over (the form owns only the schema's declared fields).
-        let edit = format!(
-            r#"{{
-                "adapter_kind": "caldav",
-                "display_name": "Renamed CalDAV",
-                "account_id": "{account_id}",
-                "values": {{
-                    "server_url": "https://new.example.invalid/",
-                    "username": "alice"
-                }}
-            }}"#
-        );
-        let updated = host.connect_account_json(edit).unwrap();
-        let row: serde_json::Value = serde_json::from_str(&updated).unwrap();
-        assert_eq!(row["display_name"], "Renamed CalDAV");
-        let config: serde_json::Value =
-            serde_json::from_str(row["config_json"].as_str().unwrap()).unwrap();
-        assert_eq!(config["server_url"], "https://new.example.invalid/");
-        assert_eq!(
-            config["auth_kind"], "basic",
-            "undeclared config keys must carry over"
-        );
-        {
-            let stored = kc.map.lock().unwrap();
-            assert!(
-                stored
-                    .iter()
-                    .any(|((_, slot), v)| slot == "password" && v == "hunter2"),
-                "a blank secret field must keep the stored credential"
-            );
-        }
-
-        // EDIT with a NEW secret replaces the stored one.
-        let edit2 = format!(
-            r#"{{
-                "adapter_kind": "caldav",
-                "display_name": "Renamed CalDAV",
-                "account_id": "{account_id}",
-                "values": {{
-                    "server_url": "https://new.example.invalid/",
-                    "username": "alice",
-                    "secret": "hunter3"
-                }}
-            }}"#
-        );
-        host.connect_account_json(edit2).unwrap();
-        let stored = kc.map.lock().unwrap();
-        assert!(stored
-            .iter()
-            .any(|((_, slot), v)| slot == "password" && v == "hunter3"));
-    }
-
-    #[test]
     fn create_then_delete_account_round_trips() {
         let (_dir, host, kc) = open_host();
-        let req = r#"{
-            "adapter_kind": "vikunja",
-            "display_name": "Tasks",
-            "config_json": "{\"server_url\":\"https://vikunja.example.invalid/\"}",
-            "secret": "tok_123"
-        }"#;
-        let created = host.create_account_json(req.to_string()).unwrap();
-        let id: serde_json::Value = serde_json::from_str(&created).unwrap();
-        let account_id = id["id"].as_str().unwrap().to_string();
+        let account_id = with_tasks(&host, "Tasks");
 
         // API-token slot for Vikunja.
         assert!(kc
@@ -8168,106 +5043,6 @@ mod tests {
     }
 
     #[test]
-    fn oauth_kind_is_rejected_until_a_later_phase() {
-        let (_dir, host, _kc) = open_host();
-        let req = r#"{"adapter_kind":"google","display_name":"G"}"#;
-        let err = host.create_account_json(req.to_string()).unwrap_err();
-        assert!(matches!(err, StoreError::InvalidField { .. }));
-    }
-
-    #[test]
-    fn rename_account_trims_and_persists_and_rejects_empty() {
-        let (_dir, host, _kc) = open_host();
-        let req = r#"{
-            "adapter_kind": "caldav",
-            "display_name": "Old Name",
-            "config_json": "{\"server_url\":\"https://dav.example.invalid/\",\"username\":\"a\",\"auth_kind\":\"basic\"}",
-            "secret": "pw"
-        }"#;
-        let created = host.create_account_json(req.to_string()).unwrap();
-        let id: serde_json::Value = serde_json::from_str(&created).unwrap();
-        let account_id = id["id"].as_str().unwrap().to_string();
-
-        let renamed = host
-            .rename_account_json(account_id.clone(), "  New Name  ".to_string())
-            .unwrap();
-        assert!(
-            renamed.contains("\"display_name\":\"New Name\""),
-            "name is trimmed + persisted",
-        );
-        assert!(host.accounts_json(None).unwrap().contains("New Name"));
-
-        // Empty name → InvalidField.
-        assert!(matches!(
-            host.rename_account_json(account_id, "   ".to_string()).unwrap_err(),
-            StoreError::InvalidField { ref field, .. } if field == "name"
-        ));
-    }
-
-    #[test]
-    fn missing_credentials_flags_a_lost_secret_and_set_account_secret_restores_it() {
-        let (_dir, host, kc) = open_host();
-        let req = r#"{
-            "adapter_kind": "caldav",
-            "display_name": "Work",
-            "config_json": "{\"server_url\":\"https://dav.example.invalid/\",\"username\":\"a\",\"auth_kind\":\"basic\"}",
-            "secret": "pw"
-        }"#;
-        let account_id = serde_json::from_str::<serde_json::Value>(
-            &host.create_account_json(req.to_string()).unwrap(),
-        )
-        .unwrap()["id"]
-            .as_str()
-            .unwrap()
-            .to_string();
-
-        // With its password present, the account is NOT flagged.
-        let missing: serde_json::Value =
-            serde_json::from_str(&host.list_accounts_missing_credentials_json(None).unwrap())
-                .unwrap();
-        assert!(missing.as_array().unwrap().is_empty());
-
-        // Simulate the keychain losing the secret (token expiry / a row synced
-        // from another device without its device-local secret).
-        kc.map
-            .lock()
-            .unwrap()
-            .remove(&(account_id.clone(), "password".to_string()));
-        let missing: serde_json::Value =
-            serde_json::from_str(&host.list_accounts_missing_credentials_json(None).unwrap())
-                .unwrap();
-        assert!(missing
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|a| a["id"] == serde_json::json!(account_id)));
-
-        // Re-enter the credential → stored under the password slot + no longer flagged.
-        host.set_account_secret(account_id.clone(), "newpw".to_string())
-            .unwrap();
-        assert!(kc
-            .map
-            .lock()
-            .unwrap()
-            .iter()
-            .any(|((acc, slot), v)| acc == &account_id && slot == "password" && v == "newpw"));
-        let missing: serde_json::Value =
-            serde_json::from_str(&host.list_accounts_missing_credentials_json(None).unwrap())
-                .unwrap();
-        assert!(missing.as_array().unwrap().is_empty());
-    }
-
-    #[test]
-    fn set_account_secret_rejects_an_unknown_account() {
-        let (_dir, host, _kc) = open_host();
-        assert!(matches!(
-            host.set_account_secret("nope".to_string(), "x".to_string())
-                .unwrap_err(),
-            StoreError::NotFound
-        ));
-    }
-
-    #[test]
     fn a_reconnect_refuses_an_unknown_account_and_one_that_types_its_credential() {
         let (_dir, host, _kc) = open_host();
         let req = r#"{"code":"c","pkce_verifier":"v","state":"s","returned_state":"s"}"#;
@@ -8277,22 +5052,10 @@ mod tests {
                 .unwrap_err(),
             StoreError::NotFound
         ));
-        // A CalDAV account signs in with a password, so the sign-in path must
+        // This account signs in with a token that is typed, so the sign-in path must
         // send it back to set_account_secret rather than open a browser. This
         // is now decided by the adapter's schema, not by its name.
-        let caldav = r#"{
-            "adapter_kind": "caldav",
-            "display_name": "Work",
-            "config_json": "{\"server_url\":\"https://dav.example.invalid/\",\"username\":\"a\",\"auth_kind\":\"basic\"}",
-            "secret": "pw"
-        }"#;
-        let id = serde_json::from_str::<serde_json::Value>(
-            &host.create_account_json(caldav.to_string()).unwrap(),
-        )
-        .unwrap()["id"]
-            .as_str()
-            .unwrap()
-            .to_string();
+        let id = with_tasks(&host, "Tasks");
         assert!(matches!(
             host.complete_account_reconnect_json(id.clone(), req.to_string())
                 .unwrap_err(),
@@ -8626,49 +5389,9 @@ mod tests {
     }
 
     #[test]
-    fn deleting_the_sync_target_is_refused_and_keeps_its_password() {
-        let (_dir, host, kc) = open_host();
-        let req = r#"{
-            "adapter_kind": "vikunja",
-            "display_name": "Tasks",
-            "config_json": "{\"server_url\":\"https://vikunja.example.invalid/\"}",
-            "secret": "tok_123"
-        }"#;
-        let created = host.create_account_json(req.to_string()).unwrap();
-        let id: serde_json::Value = serde_json::from_str(&created).unwrap();
-        let account_id = id["id"].as_str().unwrap().to_string();
-        host_core::sync_target::select_account(
-            &UserPrefsRepo::new(&host.db.shared()),
-            Some(&account_id),
-        )
-        .unwrap();
-
-        let err = host.delete_account(account_id.clone()).unwrap_err();
-        assert!(matches!(err, StoreError::InvalidField { .. }));
-        assert!(host.accounts_json(None).unwrap().contains("Tasks"));
-        assert!(
-            kc.map
-                .lock()
-                .unwrap()
-                .keys()
-                .any(|(acc, _)| acc == &account_id),
-            "a refused deletion keeps the password",
-        );
-        assert!(host.registry.has_adapter(&account_id), "and the adapter");
-    }
-
-    #[test]
     fn an_account_deleted_through_sync_loses_its_adapter() {
         let (_dir, host, _kc) = open_host();
-        let req = r#"{
-            "adapter_kind": "vikunja",
-            "display_name": "Tasks",
-            "config_json": "{\"server_url\":\"https://vikunja.example.invalid/\"}",
-            "secret": "tok_123"
-        }"#;
-        let created = host.create_account_json(req.to_string()).unwrap();
-        let id: serde_json::Value = serde_json::from_str(&created).unwrap();
-        let account_id = id["id"].as_str().unwrap().to_string();
+        let account_id = with_tasks(&host, "Tasks");
         assert!(host.registry.has_adapter(&account_id));
         // The applier removed the row: deleted on another device.
         AccountsRepo::new(&host.db.shared())
@@ -8730,15 +5453,7 @@ mod tests {
         host.set_cache_observer(Arc::clone(&listens) as Arc<dyn CacheObserverBridge>);
         let told = || listens.0.swap(0, std::sync::atomic::Ordering::SeqCst);
         for here in [true, false] {
-            let req = r#"{
-                "adapter_kind": "vikunja",
-                "display_name": "Tasks",
-                "config_json": "{\"server_url\":\"https://vikunja.example.invalid/\"}",
-                "secret": "tok_123"
-            }"#;
-            let created = host.create_account_json(req.to_string()).unwrap();
-            let id: serde_json::Value = serde_json::from_str(&created).unwrap();
-            let account_id = id["id"].as_str().unwrap().to_string();
+            let account_id = with_tasks(&host, "Tasks");
             assert_eq!(told(), 0);
             let refused = "INSERT INTO write_operations
                 (id, account_id, kind, state, list_id, item_id, title, version, base_json,
@@ -8769,15 +5484,7 @@ mod tests {
     #[test]
     fn an_account_arrived_through_sync_is_warmed_in_an_automatic_round() {
         let (_dir, host, _kc) = open_host();
-        let req = r#"{
-            "adapter_kind": "vikunja",
-            "display_name": "Tasks",
-            "config_json": "{\"server_url\":\"https://vikunja.example.invalid/\"}",
-            "secret": "tok_123"
-        }"#;
-        let created = host.create_account_json(req.to_string()).unwrap();
-        let id: serde_json::Value = serde_json::from_str(&created).unwrap();
-        let account_id = id["id"].as_str().unwrap().to_string();
+        let account_id = with_tasks(&host, "Tasks");
         // The row arrived through sync: no adapter yet.
         host.registry.unregister(&account_id);
         host.register_synced_accounts();
@@ -8817,19 +5524,8 @@ mod tests {
             .refresh_accounts_cache_json("device-1".to_string())
             .is_err());
         host.refresh_accounts_cache_json("[]".to_string()).unwrap();
-        let create = |name: &str| {
-            let req = serde_json::json!({
-                "adapter_kind": "vikunja",
-                "display_name": name,
-                "config_json": "{\"server_url\":\"https://vikunja.example.invalid/\"}",
-                "secret": "tok_123",
-            });
-            let created = host.create_account_json(req.to_string()).unwrap();
-            let id: serde_json::Value = serde_json::from_str(&created).unwrap();
-            id["id"].as_str().unwrap().to_string()
-        };
-        let named = [create("First"), create("Second")];
-        let other = create("Other");
+        let named = [with_tasks(&host, "First"), with_tasks(&host, "Second")];
+        let other = with_tasks(&host, "Other");
         host.refresh_accounts_cache_json(serde_json::to_string(&named).unwrap())
             .unwrap();
         // Every account is read once (bounded, so a stall fails loudly) ...
@@ -8865,15 +5561,7 @@ mod tests {
     #[test]
     fn the_own_person_of_a_held_account_waits_unless_the_user_asks() {
         let (_dir, host, _kc) = open_host();
-        let req = r#"{
-            "adapter_kind": "vikunja",
-            "display_name": "Tasks",
-            "config_json": "{\"server_url\":\"https://vikunja.example.invalid/\"}",
-            "secret": "tok_123"
-        }"#;
-        let created = host.create_account_json(req.to_string()).unwrap();
-        let id: serde_json::Value = serde_json::from_str(&created).unwrap();
-        let account_id = id["id"].as_str().unwrap().to_string();
+        let account_id = with_tasks(&host, "Tasks");
         host.registry.note_task_list_route("list-x", &account_id);
         let wait = cal_core::Error::provider_busy_waiting(
             cal_core::BusyDetail::TooManyRequests,
@@ -9371,7 +6059,7 @@ mod tests {
         };
         for got in [
             super::sign_in_err(InteractiveAuthError::Provider(busy())),
-            super::discover_err(DiscoverError::Provider(busy())),
+            super::account_err(AccountError::Action(DiscoverError::Provider(busy()))),
         ] {
             assert_eq!(core_object(&got), ("forbidden", busy_object()));
         }
@@ -9381,7 +6069,8 @@ mod tests {
             StoreError::Auth { detail } => assert_eq!(detail, "plugin status 3: invalid_grant"),
             other => panic!("{other:?}"),
         }
-        match super::discover_err(DiscoverError::Plugin("plugin status 5: no endpoint".into())) {
+        let none = DiscoverError::Plugin("plugin status 5: no endpoint".into());
+        match super::account_err(AccountError::Action(none)) {
             StoreError::InvalidField { field, detail } => assert_eq!(
                 (field.as_str(), detail.as_str()),
                 ("action_key", "plugin status 5: no endpoint")
@@ -10699,70 +7388,10 @@ mod tests {
 
         // And selecting it again by id is the sync screen's own verb, which has
         // to reach the same row.
-        host.select_sync_account("local".to_string()).unwrap();
+        host.select_sync_account("local".to_string(), None).unwrap();
         let again: serde_json::Value =
             serde_json::from_str(&host.get_sync_adapter_summary_json().unwrap()).unwrap();
         assert_eq!(again["account_id"], summary["account_id"]);
-    }
-
-    /// Looking at what an account's target holds writes nothing. It refuses
-    /// as the selection would — the built-in store without a folder, an
-    /// account that is not there — and leaves the device syncing nowhere; on
-    /// a target it already syncs through, it reports the dataset with this
-    /// device on it and changes nothing.
-    #[test]
-    fn previewing_an_account_writes_nothing() {
-        let remote = tempfile::tempdir().unwrap();
-        let dir = tempfile::tempdir().unwrap();
-        let host = open_named(&dir, "preview");
-        assert!(matches!(
-            host.preview_sync_account_json("local".to_string()),
-            Err(StoreError::InvalidField { .. })
-        ));
-        assert!(matches!(
-            host.preview_sync_account_json("nope".to_string()),
-            Err(StoreError::NotFound)
-        ));
-        assert!(host.preview_sync_account_json("  ".to_string()).is_err());
-        assert_eq!(host.get_sync_adapter_summary_json().unwrap(), "null");
-
-        host.adopt_local_dataset_values_json(
-            serde_json::json!({
-                "adapter_kind": "local",
-                "values": { "remote_root": remote.path().to_string_lossy() },
-            })
-            .to_string(),
-            Some("This device".to_string()),
-            None,
-        )
-        .unwrap();
-        let summary = host.get_sync_adapter_summary_json().unwrap();
-        let preview: serde_json::Value =
-            serde_json::from_str(&host.preview_sync_account_json("local".to_string()).unwrap())
-                .unwrap();
-        assert_eq!(preview["kind"], "existing", "{preview}");
-        assert!(
-            preview["devices"]
-                .as_array()
-                .is_some_and(|devices| devices.iter().any(|d| d["is_this_device"] == true)),
-            "{preview}"
-        );
-        assert_eq!(host.get_sync_adapter_summary_json().unwrap(), summary);
-    }
-
-    /// A refusal must leave this device syncing exactly where it did, which for
-    /// a device that syncs nowhere means still nowhere — the pointer is written
-    /// last, after the probe.
-    #[test]
-    fn selecting_an_account_that_is_not_there_writes_nothing() {
-        let dir = tempfile::tempdir().unwrap();
-        let host = open_named(&dir, "missing");
-        assert!(matches!(
-            host.select_sync_account("nope".to_string()),
-            Err(StoreError::NotFound)
-        ));
-        assert!(host.select_sync_account("   ".to_string()).is_err());
-        assert_eq!(host.get_sync_adapter_summary_json().unwrap(), "null");
     }
 
     fn open_named(dir: &tempfile::TempDir, name: &str) -> Arc<Host> {
@@ -11299,7 +7928,7 @@ mod tests {
             "the next launch came back up syncing into the folder",
         );
 
-        host.select_sync_account("local".to_string())
+        host.select_sync_account("local".to_string(), None)
             .expect("the folder it had is still there");
         assert_eq!(configured(&host), true);
     }
@@ -11309,15 +7938,7 @@ mod tests {
     #[test]
     fn disconnecting_an_account_that_holds_more_keeps_it() {
         let (_dir, host, kc) = open_host();
-        let req = r#"{
-            "adapter_kind": "vikunja",
-            "display_name": "Tasks",
-            "config_json": "{\"server_url\":\"https://vikunja.example.invalid/\"}",
-            "secret": "tok_123"
-        }"#;
-        let created = host.create_account_json(req.to_string()).unwrap();
-        let id: serde_json::Value = serde_json::from_str(&created).unwrap();
-        let account_id = id["id"].as_str().unwrap().to_string();
+        let account_id = with_tasks(&host, "Tasks");
         host_core::sync_target::select_account(
             &UserPrefsRepo::new(&host.db.shared()),
             Some(&account_id),
@@ -11488,274 +8109,6 @@ mod tests {
     }
 
     #[test]
-    fn reconfiguring_an_e2e_target_keeps_it_encrypted() {
-        use std::fs;
-        let dir = tempfile::tempdir().unwrap();
-        let db_path = dir
-            .path()
-            .join("aperio.sqlite")
-            .to_string_lossy()
-            .into_owned();
-        let remote = tempfile::tempdir().unwrap();
-        let folder = remote.path();
-        let kc = Arc::new(FakeKeychain::default());
-        const TITLE1: &str = "FirstSecretMeeting";
-        const TITLE2: &str = "SecondSecretMeeting";
-
-        let host = Host::open(db_path, kc as Arc<dyn KeychainBridge>).unwrap();
-        sync_into_folder(&host, folder);
-        let cal = calendar_id(
-            &host
-                .create_calendar_json(r#"{"name":"Secret"}"#.to_string())
-                .unwrap(),
-        );
-        host.create_event_json(new_event_json(&cal, TITLE1))
-            .unwrap();
-        host.enable_sync_encryption_json("correct horse battery".to_string())
-            .unwrap();
-        wait_for_pending(&dir);
-        host.sync_now_json("manual".to_string()).unwrap();
-
-        // Re-point at the SAME (now-encrypted) target — the regression guard:
-        // wrap_for_target must read the target meta, see it's E2E, and re-wrap
-        // with the device-local key. Before the fix this configured a PLAINTEXT
-        // adapter, leaking every subsequent log into the encrypted dataset.
-        sync_into_folder(&host, folder);
-        let status: serde_json::Value =
-            serde_json::from_str(&host.sync_status_json().unwrap()).unwrap();
-        assert_eq!(
-            status["e2e_enabled"],
-            serde_json::json!(true),
-            "reconfiguring an encrypted target must keep it encrypted"
-        );
-
-        // A fresh event pushed AFTER the reconfigure must also be ciphertext.
-        host.create_event_json(new_event_json(&cal, TITLE2))
-            .unwrap();
-        wait_for_pending(&dir);
-        host.sync_now_json("manual".to_string()).unwrap();
-
-        fn collect(dir: &std::path::Path, out: &mut Vec<u8>) {
-            for entry in fs::read_dir(dir).unwrap().flatten() {
-                let p = entry.path();
-                if p.is_dir() {
-                    collect(&p, &mut *out);
-                } else if let Ok(bytes) = fs::read(&p) {
-                    out.extend_from_slice(&bytes);
-                }
-            }
-        }
-        let mut all = Vec::new();
-        collect(remote.path(), &mut all);
-        for title in [TITLE1, TITLE2] {
-            assert!(
-                !all.windows(title.len()).any(|w| w == title.as_bytes()),
-                "{title} leaked in plaintext on the E2E target after a reconfigure",
-            );
-        }
-    }
-
-    #[test]
-    fn enable_e2e_reencrypts_an_already_populated_plaintext_target() {
-        use std::fs;
-        let dir = tempfile::tempdir().unwrap();
-        let db_path = dir
-            .path()
-            .join("aperio.sqlite")
-            .to_string_lossy()
-            .into_owned();
-        let remote = tempfile::tempdir().unwrap();
-        let folder = remote.path();
-        let kc = Arc::new(FakeKeychain::default());
-        const TITLE: &str = "PopulatedPlaintextSecret";
-
-        let host = Host::open(db_path, kc as Arc<dyn KeychainBridge>).unwrap();
-        sync_into_folder(&host, folder);
-        let cal = calendar_id(
-            &host
-                .create_calendar_json(r#"{"name":"Diary"}"#.to_string())
-                .unwrap(),
-        );
-        host.create_event_json(new_event_json(&cal, TITLE)).unwrap();
-        // Sync FIRST → the event lands on the remote as PLAINTEXT.
-        wait_for_pending(&dir);
-        host.sync_now_json("manual".to_string()).unwrap();
-
-        fn collect(dir: &std::path::Path, out: &mut Vec<u8>) {
-            for entry in fs::read_dir(dir).unwrap().flatten() {
-                let p = entry.path();
-                if p.is_dir() {
-                    collect(&p, &mut *out);
-                } else if let Ok(bytes) = fs::read(&p) {
-                    out.extend_from_slice(&bytes);
-                }
-            }
-        }
-        let mut before = Vec::new();
-        collect(remote.path(), &mut before);
-        assert!(
-            before.windows(TITLE.len()).any(|w| w == TITLE.as_bytes()),
-            "precondition: the title is plaintext on the remote before enabling",
-        );
-
-        // Enable on the now-POPULATED plaintext target → re-encrypt in place.
-        let report: serde_json::Value = serde_json::from_str(
-            &host
-                .enable_sync_encryption_json("correct horse battery".to_string())
-                .unwrap(),
-        )
-        .unwrap();
-        assert!(
-            report["logs_rewritten"].as_u64().unwrap() >= 1,
-            "at least the event log must be rewritten as ciphertext; got: {report}",
-        );
-        let status: serde_json::Value =
-            serde_json::from_str(&host.sync_status_json().unwrap()).unwrap();
-        assert_eq!(status["e2e_enabled"], serde_json::json!(true));
-
-        // The previously-plaintext title must now be ciphertext everywhere.
-        let mut after = Vec::new();
-        collect(remote.path(), &mut after);
-        assert!(
-            !after.windows(TITLE.len()).any(|w| w == TITLE.as_bytes()),
-            "the title must no longer appear in plaintext after re-encrypting",
-        );
-    }
-
-    #[test]
-    fn disable_e2e_rewrites_the_dataset_back_to_plaintext() {
-        use std::fs;
-        let dir = tempfile::tempdir().unwrap();
-        let db_path = dir
-            .path()
-            .join("aperio.sqlite")
-            .to_string_lossy()
-            .into_owned();
-        let remote = tempfile::tempdir().unwrap();
-        let folder = remote.path();
-        let kc = Arc::new(FakeKeychain::default());
-        const TITLE: &str = "DowngradeMeBackToPlaintext";
-
-        let host = Host::open(db_path, kc as Arc<dyn KeychainBridge>).unwrap();
-        sync_into_folder(&host, folder);
-        let cal = calendar_id(
-            &host
-                .create_calendar_json(r#"{"name":"Diary"}"#.to_string())
-                .unwrap(),
-        );
-        host.create_event_json(new_event_json(&cal, TITLE)).unwrap();
-        // Enable E2E (fresh adopt) + push → ciphertext on the remote.
-        host.enable_sync_encryption_json("correct horse battery".to_string())
-            .unwrap();
-        wait_for_pending(&dir);
-        host.sync_now_json("manual".to_string()).unwrap();
-
-        fn collect(dir: &std::path::Path, out: &mut Vec<u8>) {
-            for entry in fs::read_dir(dir).unwrap().flatten() {
-                let p = entry.path();
-                if p.is_dir() {
-                    collect(&p, &mut *out);
-                } else if let Ok(bytes) = fs::read(&p) {
-                    out.extend_from_slice(&bytes);
-                }
-            }
-        }
-        let mut encrypted = Vec::new();
-        collect(remote.path(), &mut encrypted);
-        assert!(
-            !encrypted
-                .windows(TITLE.len())
-                .any(|w| w == TITLE.as_bytes()),
-            "precondition: the title is ciphertext on the remote while E2E is on",
-        );
-
-        // Disable with the passphrase → rewrite the dataset as plaintext.
-        let report: serde_json::Value = serde_json::from_str(
-            &host
-                .disable_sync_encryption_json("correct horse battery".to_string())
-                .unwrap(),
-        )
-        .unwrap();
-        assert!(
-            report["logs_rewritten"].as_u64().unwrap() >= 1,
-            "got: {report}"
-        );
-        let status: serde_json::Value =
-            serde_json::from_str(&host.sync_status_json().unwrap()).unwrap();
-        assert_eq!(status["e2e_enabled"], serde_json::json!(false));
-
-        // The title is readable plaintext on the remote again.
-        let mut plain = Vec::new();
-        collect(remote.path(), &mut plain);
-        assert!(
-            plain.windows(TITLE.len()).any(|w| w == TITLE.as_bytes()),
-            "the title must be plaintext on the remote after disabling",
-        );
-        // A follow-up round still works on the now-plaintext dataset.
-        host.sync_now_json("manual".to_string()).unwrap();
-    }
-
-    #[test]
-    fn disable_e2e_rejects_empty_and_unencrypted() {
-        let (_dir, host, _kc) = open_host();
-        // Empty passphrase rejected before touching the adapter.
-        assert!(matches!(
-            host.disable_sync_encryption_json("   ".to_string()).unwrap_err(),
-            StoreError::InvalidField { ref field, .. } if field == "passphrase"
-        ));
-        // No sync target configured → InvalidField{field:"sync"}.
-        assert!(matches!(
-            host.disable_sync_encryption_json("pp".to_string()).unwrap_err(),
-            StoreError::InvalidField { ref field, .. } if field == "sync"
-        ));
-    }
-
-    #[test]
-    fn preview_reports_empty_then_existing_for_an_e2e_dataset() {
-        let remote = tempfile::tempdir().unwrap();
-        let folder = remote.path();
-        let dir = tempfile::tempdir().unwrap();
-        let host = Host::open(
-            dir.path().join("a.sqlite").to_string_lossy().into_owned(),
-            Arc::new(FakeKeychain::default()) as Arc<dyn KeychainBridge>,
-        )
-        .unwrap();
-
-        // The wizard's question, asked with the built-in store's own field.
-        let form = serde_json::json!({
-            "adapter_kind": "local",
-            "values": { "remote_root": remote.path().to_string_lossy() },
-        })
-        .to_string();
-
-        // A pristine target previews as Empty (no meta.json yet).
-        let pv: serde_json::Value =
-            serde_json::from_str(&host.preview_sync_target_values_json(form.clone()).unwrap())
-                .unwrap();
-        assert_eq!(pv["kind"], serde_json::json!("empty"));
-
-        // Adopt a fresh E2E dataset, then push so meta.json lands.
-        sync_into_folder(&host, folder);
-        let cal = calendar_id(
-            &host
-                .create_calendar_json(r#"{"name":"Secret"}"#.to_string())
-                .unwrap(),
-        );
-        host.create_event_json(new_event_json(&cal, "JoinSecret"))
-            .unwrap();
-        host.enable_sync_encryption_json("correct horse battery".to_string())
-            .unwrap();
-        wait_for_pending(&dir);
-        host.sync_now_json("manual".to_string()).unwrap();
-
-        // Now it previews as Existing + encrypted (side-effect-free probe).
-        let pv2: serde_json::Value =
-            serde_json::from_str(&host.preview_sync_target_values_json(form).unwrap()).unwrap();
-        assert_eq!(pv2["kind"], serde_json::json!("existing"));
-        assert_eq!(pv2["e2e_enabled"], serde_json::json!(true));
-    }
-
-    #[test]
     fn second_device_joins_an_encrypted_dataset_via_passphrase() {
         const PASSPHRASE: &str = "correct horse battery";
         let remote = tempfile::tempdir().unwrap();
@@ -11837,93 +8190,6 @@ mod tests {
     }
 
     #[test]
-    fn changing_the_passphrase_lets_a_new_device_join_with_the_new_one_only() {
-        const OLD: &str = "old correct horse";
-        const NEW: &str = "new battery staple";
-        let remote = tempfile::tempdir().unwrap();
-        let folder = remote.path();
-
-        // Device A adopts a fresh E2E dataset with the OLD passphrase + pushes.
-        let dir_a = tempfile::tempdir().unwrap();
-        let host_a = open_named(&dir_a, "a");
-        sync_into_folder(&host_a, folder);
-        let cal = calendar_id(
-            &host_a
-                .create_calendar_json(r#"{"name":"Shared"}"#.to_string())
-                .unwrap(),
-        );
-        let created = host_a
-            .create_event_json(new_event_json(&cal, "Rotate me"))
-            .unwrap();
-        let event_id = serde_json::from_str::<serde_json::Value>(&created).unwrap()["id"]
-            .as_str()
-            .unwrap()
-            .to_string();
-        host_a.enable_sync_encryption_json(OLD.to_string()).unwrap();
-        wait_for_pending(&dir_a);
-        host_a.sync_now_json("manual".to_string()).unwrap();
-
-        // Rotate the passphrase; A keeps working (its keychain DEK is unchanged).
-        host_a
-            .change_sync_passphrase_json(OLD.to_string(), NEW.to_string())
-            .unwrap();
-        host_a.sync_now_json("manual".to_string()).unwrap();
-
-        // The OLD passphrase no longer unwraps the (re-wrapped) key.
-        let form = serde_json::json!({
-            "adapter_kind": "local",
-            "values": { "remote_root": remote.path().to_string_lossy() },
-        })
-        .to_string();
-        let dir_old = tempfile::tempdir().unwrap();
-        let host_old = open_named(&dir_old, "old");
-        assert!(
-            host_old
-                .accept_remote_dataset_values_json(form.clone(), None, Some(OLD.to_string()))
-                .is_err(),
-            "joining with the rotated-away passphrase must fail",
-        );
-
-        // The NEW passphrase joins and decrypts A's event.
-        let dir_b = tempfile::tempdir().unwrap();
-        let host_b = open_named(&dir_b, "b");
-        host_b
-            .accept_remote_dataset_values_json(
-                form,
-                Some("Phone B".to_string()),
-                Some(NEW.to_string()),
-            )
-            .unwrap();
-        let events: serde_json::Value =
-            serde_json::from_str(&host_b.get_events_json(covering_range(&cal)).unwrap()).unwrap();
-        assert!(
-            events
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|e| e["id"] == serde_json::json!(event_id)),
-            "the new device must decrypt A's event after the passphrase change; got: {events}",
-        );
-    }
-
-    #[test]
-    fn change_passphrase_rejects_empty_and_unconfigured() {
-        let (_dir, host, _kc) = open_host();
-        // Empty new passphrase is rejected before touching the adapter.
-        assert!(matches!(
-            host.change_sync_passphrase_json("old".to_string(), "  ".to_string())
-                .unwrap_err(),
-            StoreError::InvalidField { ref field, .. } if field == "new_passphrase"
-        ));
-        // No sync target configured → InvalidField{field:"sync"}.
-        assert!(matches!(
-            host.change_sync_passphrase_json("old".to_string(), "new".to_string())
-                .unwrap_err(),
-            StoreError::InvalidField { ref field, .. } if field == "sync"
-        ));
-    }
-
-    #[test]
     fn a_plaintext_device_adopts_encryption_a_peer_turned_on() {
         const PASS: &str = "correct horse battery";
         let remote = tempfile::tempdir().unwrap();
@@ -11999,19 +8265,6 @@ mod tests {
     }
 
     #[test]
-    fn adopt_remote_encryption_rejects_empty_and_unconfigured() {
-        let (_dir, host, _kc) = open_host();
-        assert!(matches!(
-            host.adopt_remote_encryption_json("  ".to_string()).unwrap_err(),
-            StoreError::InvalidField { ref field, .. } if field == "passphrase"
-        ));
-        assert!(matches!(
-            host.adopt_remote_encryption_json("pp".to_string()).unwrap_err(),
-            StoreError::InvalidField { ref field, .. } if field == "sync"
-        ));
-    }
-
-    #[test]
     fn color_labels_crud_round_trips() {
         let (_dir, host, _kc) = open_host();
         // Create a named label.
@@ -12072,7 +8325,7 @@ mod tests {
             serde_json::from_str(&host.create_task_list_json("Inbox".to_string()).unwrap())
                 .unwrap();
         let list_id = list["id"].as_str().unwrap().to_string();
-        // Prime the route map so is_local_task_list resolves.
+        // Prime the route map so the list's account is known.
         let _ = host.task_lists_json().unwrap();
 
         host.set_container_color_label(
@@ -12184,12 +8437,10 @@ mod tests {
             .unwrap();
         assert_eq!(renamed_cal["name"], "Work");
 
-        // Empty name → InvalidField.
-        assert!(matches!(
-            host.rename_container(list_id, "task_list".to_string(), "   ".to_string())
-                .unwrap_err(),
-            StoreError::InvalidField { ref field, .. } if field == "name"
-        ));
+        // Empty name → invalid input.
+        let unnamed = host.rename_container(list_id, "task_list".to_string(), "   ".to_string());
+        let refused = unnamed.unwrap_err().to_string();
+        assert!(refused.contains("name must not be empty"), "{refused}");
 
         // A local address book renames its own row (no override / sync event).
         let book: serde_json::Value = serde_json::from_str(
@@ -12495,18 +8746,6 @@ mod tests {
     }
 
     #[test]
-    fn enable_e2e_rejects_an_empty_passphrase() {
-        let (_dir, host, _kc) = open_host();
-        let err = host
-            .enable_sync_encryption_json("   ".to_string())
-            .unwrap_err();
-        assert!(
-            matches!(err, StoreError::InvalidField { ref field, .. } if field == "passphrase"),
-            "got: {err:?}"
-        );
-    }
-
-    #[test]
     fn sftp_host_key_trust_round_trips_through_the_host() {
         // The pin store is the shared host-core verifier over user_prefs — no
         // network. trust → pinned → forget round-trips.
@@ -12518,18 +8757,6 @@ mod tests {
         assert_eq!(pinned(), Some("SHA256:abc".to_string()));
         host.forget_sftp_host_key("nas:22".to_string()).unwrap();
         assert_eq!(pinned(), None);
-    }
-
-    #[test]
-    fn trust_sftp_host_key_rejects_empty_fingerprint() {
-        let (_dir, host, _kc) = open_host();
-        let err = host
-            .trust_sftp_host_key("nas:22".to_string(), "  ".to_string())
-            .unwrap_err();
-        assert!(
-            matches!(err, StoreError::InvalidField { ref field, .. } if field == "fingerprint"),
-            "got: {err:?}"
-        );
     }
 
     #[test]
@@ -12560,30 +8787,6 @@ mod tests {
             "got: {err:?}"
         );
         assert_eq!(host.get_sync_adapter_summary_json().unwrap(), "null");
-    }
-
-    #[test]
-    fn sync_progress_driver_latches_after_three_failures_and_resets() {
-        let driver = SyncProgressDriver::default();
-        assert!(!driver.sustained());
-        assert_eq!(driver.last_code(), None);
-
-        driver.record_failure("network");
-        driver.record_failure("network");
-        assert!(!driver.sustained(), "two failures is below the threshold");
-        assert_eq!(driver.last_code().as_deref(), Some("network"));
-
-        driver.record_failure("io");
-        assert!(
-            driver.sustained(),
-            "three consecutive failures latch sustained"
-        );
-        assert_eq!(driver.last_code().as_deref(), Some("io"));
-
-        // A clean round clears both the streak and the latched code.
-        driver.record_success();
-        assert!(!driver.sustained());
-        assert_eq!(driver.last_code(), None);
     }
 
     #[test]
@@ -13189,7 +9392,8 @@ mod tests {
     /// builder every schema-driven sign-in on the phone shares (connect,
     /// reconnect, both phases) and the bundled plugin.
     fn google_consent(host: &Host, client: host_core::account_setup::OauthClient) -> String {
-        let (plugin_id, schema) = host.schema_for("google").unwrap();
+        let shared = host.db.shared();
+        let (plugin_id, schema) = host.accounts(&shared).served("google").unwrap();
         let oauth = schema.oauth.as_ref().unwrap();
         let args = Host::auth_args(oauth, &serde_json::Map::new(), &client, "authorize", &[]);
         let bytes = host
@@ -13259,7 +9463,8 @@ mod tests {
         assert!(url.contains("directory.readonly"), "{url}");
 
         let builtin = row(r#"{"client_source":"builtin"}"#);
-        let (_, schema) = host.schema_for("google").unwrap();
+        let shared = host.db.shared();
+        let (_, schema) = host.accounts(&shared).served("google").unwrap();
         let carried = host_core::account_setup::has_builtin_client(schema.oauth.as_ref().unwrap());
         match host.begin_account_reconnect_json(builtin) {
             Ok(out) => {
@@ -13341,7 +9546,7 @@ mod tests {
             .run_account_action_json(request.to_string())
             .unwrap_err();
         assert!(
-            matches!(&err, StoreError::InvalidField { field, .. } if field == "username"),
+            matches!(&err, StoreError::InvalidField { detail, .. } if detail.contains("e-mail")),
             "got: {err:?}"
         );
     }
@@ -14049,10 +10254,9 @@ mod tests {
         host.set_device_event_store(Arc::new(AccessBridge(
             r#"{"events":"full_access","reminders":"full_access"}"#,
         )));
-        let request = r#"{"adapter_kind":"device_calendar","display_name":"Dieses Gerät"}"#;
-        host.create_account_json(request.into())
-            .expect("the first one");
-        match host.create_account_json(request.into()) {
+        let add = || host.add_device_calendar_json("Dieses Gerät".into());
+        add().expect("the first one");
+        match add() {
             Err(StoreError::Conflict { detail }) => {
                 assert!(detail.contains("device_calendar"), "{detail}")
             }

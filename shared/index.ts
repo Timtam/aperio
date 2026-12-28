@@ -112,6 +112,7 @@ export * from './groupCarryRun';
 export * from './groupSuggestions';
 export * from './deviceRegistry';
 export * from './syncDisconnect';
+export * from './syncErrors';
 export * from './syncJoin';
 export * from './widgetSnapshot';
 export * from './movedOriginals';

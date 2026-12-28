@@ -24,7 +24,7 @@
 //! written has to show it. The phone's come from the cache
 //! ([`ReadHost::sections`]).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::sync::Arc;
 
@@ -49,9 +49,10 @@ use crate::builtin_adapters::{
 };
 use crate::cache::{
     event_self_warm, is_stale, refresh_contacts, refresh_events, refresh_sections, refresh_tasks,
-    same_contact, spawn_item_refresh, spawn_read_refresh, spawn_refresh, CacheObserver, CacheStore,
-    RefreshCoordinator, SyncScope, SWR_TTL_SECS,
+    same_contact, spawn_item_refresh, spawn_read_refresh, tell_refreshed, CacheObserver,
+    CacheStore, RefreshCoordinator, SyncScope, SWR_TTL_SECS,
 };
+use crate::contact_sync::PREF_LAST_SYNCED_AT;
 use crate::db::{DbHandle, DbResult};
 use crate::event_groups::{heal_event_group_anchors, EventGroupsRepo};
 use crate::event_log::EventLogWriter;
@@ -66,6 +67,7 @@ use crate::overrides::{
 };
 use crate::registry::{AdapterRegistry, LOCAL_ID};
 use crate::series_read::{seen_otherwise, whole_series, WholeSeries};
+use crate::user_prefs::UserPrefsRepo;
 use crate::wire::{CalendarRow, ContactListRow, TaskListRow};
 
 /// What a read needs from its host.
@@ -513,6 +515,30 @@ impl ReadHost<'_> {
         rows.filter(|row| row.matches(needle)).collect()
     }
 
+    /// Forgets what this device keeps of the external address books: what is stored, and
+    /// what an adapter holds in memory (Exchange its company directory). The address books
+    /// on this device are no copy and stay. The next refresh reads the others again, as does
+    /// opening one. Answers of how many accounts something was forgotten.
+    pub async fn clear_contacts(&self) -> cal_core::Result<usize> {
+        for (account, adapter) in self.registry.snapshot_contact_adapters() {
+            if let Err(err) = adapter.invalidate_contacts_cache().await {
+                tracing::warn!(account_id = %account, ?err, "an adapter kept its contacts");
+            }
+        }
+        let books = self.cache.forget_contacts();
+        let books = books.map_err(|err| cal_core::Error::internal(err.to_string()))?;
+        let shared = self.db.shared();
+        if let Err(err) = UserPrefsRepo::new(&shared).delete(PREF_LAST_SYNCED_AT) {
+            tracing::warn!(?err, "contacts.lastSyncedAt stays");
+        }
+        for (account, book) in &books {
+            let scope = SyncScope::Contacts;
+            tell_refreshed(self.observer.as_ref(), self.cache, scope, account, book);
+        }
+        let accounts: HashSet<_> = books.into_iter().map(|(account, _)| account).collect();
+        Ok(accounts.len())
+    }
+
     /// A series to be written anew — moved to another calendar, copied or
     /// duplicated — with every changed occurrence, or an error where nobody can
     /// vouch for them ([`crate::series_read`]). `live` asks the provider even
@@ -647,30 +673,29 @@ impl ReadHost<'_> {
         let (replace, route) = (kind.replace, kind.route);
         let mut out = Vec::new();
         for (account, adapter) in adapters {
-            let state = self.state(&account, kind.scope, "");
             let rows = rows_or_logged_empty((kind.read)(self.cache, &account), kind.what, &account);
             for row in &rows {
                 route(self.registry, row, &account);
             }
-            if is_stale(&state, SWR_TTL_SECS) {
-                let (registry, acc) = (Arc::clone(self.registry), account.clone());
-                spawn_refresh(
-                    &self.runtime,
-                    Arc::clone(&self.observer),
-                    Arc::clone(self.cache),
-                    Arc::clone(self.coord),
-                    kind.scope,
-                    account,
-                    String::new(),
-                    move || list(adapter),
-                    move |cache, rows: &[T]| {
-                        for row in rows {
-                            route(&registry, row, &acc);
-                        }
-                        replace(cache, &acc, rows)
-                    },
-                );
-            }
+            let (registry, cache) = (Arc::clone(self.registry), Arc::clone(self.cache));
+            let acc = account.clone();
+            // Taken before the listing is asked for: one read from an adapter that is
+            // gone by then, or changed here meanwhile, is not written.
+            let generation = cache.refresh_generation(&acc, kind.scope, "");
+            let scope = kind.scope;
+            self.refresh_if_old(scope, account, "", move || async move {
+                let rows = list(adapter).await?;
+                if cache.refresh_generation(&acc, scope, "") != generation {
+                    return Ok(false);
+                }
+                for row in &rows {
+                    route(&registry, row, &acc);
+                }
+                Ok(replace(&cache, &acc, &rows).unwrap_or_else(|err| {
+                    tracing::warn!(target: "aperio::cache", ?err, "background refresh: cache write failed");
+                    false
+                }))
+            });
             out.extend(rows);
         }
         out

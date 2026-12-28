@@ -1510,7 +1510,11 @@ export const deleteContactList = (id: string) =>
   invoke<void>('delete_contact_list', { id });
 
 export const renameContactList = (id: string, newName: string) =>
-  invoke<void>('rename_contact_list', { id, newName });
+  invoke<RenameOutcome>('rename_container', {
+    containerId: id,
+    kind: 'contact_list',
+    name: newName,
+  });
 
 export const getContacts = (listId: string) =>
   invoke<Contact[]>('get_contacts', { listId });
@@ -1646,13 +1650,11 @@ export const setContactsIncludeReadOnlyOnSync = (enabled: boolean) =>
 export const getContactsSyncStatus = () =>
   invoke<ContactsSyncStatus>('get_contacts_sync_status');
 
-/** Wipe every external adapter's in-memory contact cache and reset
- *  the persisted "last synced" timestamp to never. Backs the
- *  "Cache leeren" button in Settings → Kontakte (DESIGN.md §10.6).
- *  Returns the number of adapters whose invalidate succeeded;
- *  failed ones log on the backend but don't sink the call. Local
- *  contact rows are user data, not a cache — this never touches
- *  the SQLite `contacts` table. */
+/** Delete what this device stores of the external address books, but
+ *  for a contact with a change that has not arrived, and reset "last
+ *  synced" to never. Backs the "Cache leeren" button in Settings →
+ *  Kontakte (DESIGN.md §10.6). Answers of how many accounts contacts
+ *  were deleted. The books on this device stay. */
 export const clearContactsCache = () =>
   invoke<number>('clear_contacts_cache');
 

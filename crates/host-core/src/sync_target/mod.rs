@@ -27,7 +27,10 @@
 mod build;
 mod connect;
 mod from_account;
+mod host;
 mod kinds;
+mod plugins;
+mod refusal;
 mod restore;
 
 pub use build::Unbuildable;
@@ -40,6 +43,11 @@ pub use from_account::{
     account_host_key_pin, build_selected, from_account, select_account, selected_account_id,
     HostKeyPinInfo, SyncPlugins, PREF_SELECTED_ACCOUNT,
 };
+
+/// What the user does with the target, in one order of steps for both hosts.
+pub use host::{Described, HostKeyPreview, HostKeyPreviewStatus, Rewritten, SyncHost};
+pub use plugins::LoadedPlugins;
+pub use refusal::Refusal;
 
 /// What both hosts call once at start-up: open whatever this device syncs
 /// through, and say in the log what happened.

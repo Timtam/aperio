@@ -409,6 +409,11 @@ async fn a_sync_error_crosses_as_the_host_has_always_read_it() {
             SyncError::Auth("nope".into()),
             SyncError::Auth("nope".into()),
         ),
+        // Its code goes by its words, which arrive as they are.
+        (
+            SyncError::host_key_changed("nas:22", "a", "b"),
+            SyncError::host_key_changed("nas:22", "a", "b"),
+        ),
         (
             SyncError::Network("reset".into()),
             SyncError::Network("reset".into()),
@@ -453,6 +458,7 @@ async fn a_sync_error_crosses_as_the_host_has_always_read_it() {
         *SYNC_NEXT.lock().unwrap() = Some(sent);
         let got = sync.test_connection().await.unwrap_err();
         assert_eq!(format!("{got:?}"), format!("{expected:?}"), "{was}");
+        assert_eq!(got.code(), expected.code(), "{was}");
     }
 }
 

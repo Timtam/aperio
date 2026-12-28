@@ -105,10 +105,7 @@ interface ReparentDrag {
 
 /**
  * Sidebar-local extension of `ContainerKind` to include contact
- * lists. The backend rename/override surface still only knows
- * `calendar` / `task_list`; contacts have their own dedicated
- * commands (`rename_contact_list`, `delete_contact_list`) and
- * bypass the override path entirely. Threading a distinct
+ * lists, which have no names of this device's. Threading a distinct
  * `'contact_list'` discriminator through the editing state lets
  * `commitEdit` branch cleanly without smuggling a contacts code
  * path through the override-aware `renameContainer`.
@@ -376,11 +373,8 @@ export function Sidebar({
       const { kind, id } = editing;
       const trimmed = draft.trim();
       try {
-        // Contact lists don't participate in the override system —
-        // there's only `rename_contact_list`, which routes through
-        // the registry the same way `renameContainer` does for
-        // calendars / tasks. An empty draft is rejected: clearing
-        // a name has no local-override fallback to land in.
+        // An address book has no name of this device's to fall back to, so
+        // an empty draft is rejected.
         if (kind === 'account') {
           // Accounts always store their name locally + sync it via the
           // event log; there's no source round-trip and no empty-name
@@ -694,8 +688,7 @@ export function Sidebar({
       position?: { x: number; y: number },
     ) => {
       // Two kinds end up writing back through the override system
-      // (`calendar` / `task_list`); contacts have their own
-      // `rename_contact_list` write path. The `editKind` value the
+      // (`calendar` / `task_list`), contacts do not. The `editKind` value the
       // rest of this function passes around is the
       // sidebar-local `LeafEditKind` so the editing-state
       // discriminator and the rename router agree.

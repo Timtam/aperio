@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { syncErrorText } from '@aperio/shared';
 import { listen } from '@tauri-apps/api/event';
 
 import {
@@ -151,7 +152,7 @@ export function useSync() {
         }
       }
       if (error) {
-        setLastError(error);
+        setLastError(syncErrorText(rest.last_error_code, error, t));
       } else {
         // Clear the last-error on a successful round-end emit.
         if (report) setLastError(null);

@@ -39,6 +39,7 @@ use crate::account_gate::AccountGates;
 use crate::db::{DbError, DbHandle, DbResult};
 use crate::operations::{Operations, WaitingChanges};
 use cal_core::account_gate::{Family, GateEntry, GateScope};
+use cal_core::operation::OperationState;
 
 mod event_rows;
 mod observer;
@@ -248,8 +249,8 @@ pub(crate) use series::prefix_end;
 pub use series::{series_rows, SeriesReach, SeriesRows};
 pub use swr::{
     event_self_warm, has_snapshot, is_stale, refresh_contacts, refresh_events, refresh_sections,
-    refresh_tasks, sections_unless_held, spawn_item_refresh, spawn_read_refresh, spawn_refresh,
-    ReadRefresh, SWR_TTL_SECS,
+    refresh_tasks, sections_unless_held, spawn_item_refresh, spawn_read_refresh, ReadRefresh,
+    SWR_TTL_SECS,
 };
 pub(crate) use swr::{reread_contacts, reread_tasks};
 
@@ -2493,10 +2494,42 @@ impl CacheStore {
     // ── Pruning ──────────────────────────────────────────────────────
 
     /// Drop every cached row + sync-state for one account (credential
-    /// reset, manual "clear cache", or belt-and-braces on account
+    /// reset, or belt-and-braces on account
     /// removal — the FK cascade already handles the delete path).
     pub fn prune_account(&self, account: &str) -> DbResult<()> {
         self.db.with_tx(|tx| Ok(drop_account(tx, account)?))
+    }
+
+    /// Drop the contacts stored of every external address book, as if none had been read
+    /// yet, and answer which books that were. The books themselves stay listed. A contact
+    /// with a change that has not arrived stays too: the change is told by it.
+    pub(crate) fn forget_contacts(&self) -> DbResult<Vec<(String, String)>> {
+        let books = self.db.with_tx(|tx| {
+            let books = "SELECT account_id, list_id FROM cache_contacts
+                         UNION
+                         SELECT account_id, container_id FROM cache_sync_state WHERE scope = ?1";
+            let scope = SyncScope::Contacts.as_str();
+            let books = tx
+                .prepare(books)?
+                .query_map([scope], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<rusqlite::Result<Vec<(String, String)>>>()?;
+            tx.execute(
+                "DELETE FROM cache_contacts WHERE NOT EXISTS (
+                     SELECT 1 FROM write_operations AS op
+                      WHERE op.account_id = cache_contacts.account_id
+                        AND op.list_id = cache_contacts.list_id
+                        AND op.item_id = cache_contacts.native_id
+                        AND op.state <> ?1)",
+                [OperationState::Landed.word()],
+            )?;
+            tx.execute("DELETE FROM cache_sync_state WHERE scope = ?1", [scope])?;
+            Ok(books)
+        })?;
+        // A read that is under way must not bring back what it began with.
+        for (account, book) in &books {
+            self.bump_refresh_generation(account, SyncScope::Contacts, book);
+        }
+        Ok(books)
     }
 
     /// Drop every cached row and sync-state row of the families `served`

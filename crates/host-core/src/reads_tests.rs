@@ -614,6 +614,75 @@ async fn a_contact_search_reads_what_is_stored_of_the_books() {
     }
 }
 
+/// What is stored of the external address books goes, and the views hear of it: but for a
+/// contact with a change that has not arrived. The books stay listed, those on this device
+/// stay whole, and opening one reads it again.
+#[tokio::test]
+async fn the_stored_contacts_are_forgotten_but_for_what_waits() {
+    let provider = Provider {
+        contacts: vec![contact("anew")],
+        ..Provider::default()
+    };
+    let f = Fixture::new("caldav", provider);
+    let own = f.local.create_contact_list("Own", None, None).unwrap();
+    let kept = serde_json::json!({
+        "display_name": "Kept", "emails": [], "phone_numbers": [], "addresses": [],
+    });
+    let kept = serde_json::from_value(kept).unwrap();
+    f.local.create_contact(&own.id, kept).await.unwrap();
+    f.cache
+        .replace_contact_lists(ACC, &[contact_list(LIST)])
+        .unwrap();
+    // A change is noted under the part of the id that stays (`native_id`).
+    let stored = [
+        contact("/book/waits.vcf|uid"),
+        contact("arrived"),
+        contact("goes"),
+    ];
+    f.cache.replace_list_contacts(ACC, LIST, &stored).unwrap();
+    for (item, state) in [("/book/waits.vcf", "refused"), ("arrived", "landed")] {
+        f.db.with_conn(|c| {
+            c.execute(
+                "INSERT INTO write_operations
+                    (id, account_id, kind, state, list_id, item_id, title, version, base_json,
+                     fields_json, queued, announced, created_at_ms, changed_at_ms)
+                 VALUES (?3, ?1, 'edit_contact', ?4, ?2, ?3, 'W', 1, '{}', '[]', 1, 1, 0, 0)",
+                params![ACC, LIST, item, state],
+            )
+        })
+        .unwrap();
+    }
+    let shared = f.db.shared();
+    let prefs = UserPrefsRepo::new(&shared);
+    prefs
+        .set(PREF_LAST_SYNCED_AT, "2026-01-01T00:00:00Z")
+        .unwrap();
+
+    // One that is being read meanwhile does not come back with what it began with.
+    let began = f.cache.refresh_generation(ACC, SyncScope::Contacts, LIST);
+    assert_eq!(f.reads().clear_contacts().await.unwrap(), 1);
+    let late = f
+        .cache
+        .replace_list_contacts_if_current(ACC, LIST, &stored, began);
+    assert_eq!(late.unwrap(), None);
+
+    let left = f.cache.read_contacts(ACC, LIST).unwrap();
+    assert_eq!(ids(&left, |c| c.id.as_str()), ["/book/waits.vcf|uid"]);
+    assert_eq!(f.cache.read_contact_lists(ACC).unwrap().len(), 1);
+    assert_eq!(f.local.get_contacts(&own.id).await.unwrap().len(), 1);
+    assert_eq!(prefs.get(PREF_LAST_SYNCED_AT).unwrap(), None);
+    let heard = f.heard.0.lock().unwrap().clone();
+    assert!(heard.contains(&format!("contacts {LIST}")), "{heard:?}");
+
+    f.registry.note_contact_list_route(LIST, ACC);
+    f.reads().contacts(LIST).await.unwrap();
+    settled().await;
+    let read = f.cache.read_contacts(ACC, LIST).unwrap();
+    assert_eq!(ids(&read, |c| c.id.as_str()), ["anew"]);
+    assert_eq!(f.reads().clear_contacts().await.unwrap(), 1);
+    assert_eq!(f.reads().clear_contacts().await.unwrap(), 0, "nothing left");
+}
+
 /// A move, a copy and a duplicate write the series anew with the label this
 /// names: that of the colour the series has now, not of the one it had when
 /// the view read it.

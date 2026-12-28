@@ -50,33 +50,14 @@ export interface Account {
   kind_short_name?: string;
 }
 
-/** Create-account request — the desktop `CreateAccountRequest` wire shape. */
-export interface CreateAccountRequest {
-  adapter_kind: AdapterKind;
-  display_name: string;
-  /** Adapter-specific non-secret config as a JSON string (default `{}`). */
-  config_json?: string;
-  /** The secret half (CalDAV password, API token, …); stored only in the
-   *  platform keychain, never in SQLite. Omit for the local account. */
-  secret?: string | null;
-}
-
 /** All persisted accounts, in creation order. */
 export const listAccounts = async (lang?: string): Promise<Account[]> =>
   JSON.parse(await CalFfi.accountsJson(lang ?? null)) as Account[];
 
-/** Create an account: persists the row, stores the secret via the keychain
- *  bridge, and registers the adapter. Rejects (typed store error) for OAuth
- *  kinds (a later phase) and on bad config / registration failure. */
-export const createAccount = async (
-  request: CreateAccountRequest,
-): Promise<Account> => {
-  const created = JSON.parse(
-    await CalFfi.createAccountJson(JSON.stringify(request)),
-  ) as Account;
-  scheduleBackgroundPush();
-  return created;
-};
+/** Add the device's own calendars as an account. The permission is asked for
+ *  before; the account stays on this device, so nothing is pushed. */
+export const addDeviceCalendar = async (displayName: string): Promise<Account> =>
+  JSON.parse(await CalFfi.addDeviceCalendarJson(displayName)) as Account;
 
 /** Run the OS calendar/reminders permission prompt — the add-account "grant
  *  access" step, and the start check's question. Resolves `true` iff every

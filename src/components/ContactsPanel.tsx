@@ -26,11 +26,11 @@ import { useGoToSettingsTab } from '../state/useGoToSettingsTab';
  *      interval (`sync.intervalMinutes`) lives
  *      (`useGoToSettingsTab('general')`).
  *
- *   3. **Cache management.** "Cache leeren" wipes every external
- *      adapter's in-memory contact snapshot + resets the persisted
- *      "last synced" timestamp. Local contact rows are user data
- *      (not a cache) and never get touched. A subsequent "Jetzt
- *      synchronisieren" rebuilds the snapshots from each provider.
+ *   3. **Cache management.** "Cache leeren" deletes what this device
+ *      stores of the external address books, but for a contact with a
+ *      change that has not arrived, and resets "last synced". The
+ *      books on this device are user data and stay. The next sync, or
+ *      opening a book, reads it again.
  *
  * Layout follows the existing panel siblings (`TasksPanel`,
  * `CalendarsPanel`): one `<section>` per concern, each with its

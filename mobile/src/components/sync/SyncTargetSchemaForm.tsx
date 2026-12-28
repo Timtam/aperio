@@ -14,8 +14,10 @@ import {
 
 import {
   collectValues,
+  fingerprintDeclined,
   firstMissingField,
   joinDatasetQuestion,
+  serverToConfirm,
   type AccountFormSpec,
 } from '@aperio/shared';
 
@@ -33,7 +35,7 @@ import {
   type HostKeyPreview,
   type SyncPreview,
 } from '../../api/sync';
-import { useSyncErrorMessage } from '../../api/syncErrorMessage';
+import { syncErrorCode, useSyncErrorMessage } from '../../api/syncErrorMessage';
 import { formatLongDateTime } from '../../intl/dateFormat';
 import { useThemedStyles, type ThemeColors } from '../../theme';
 import { AccountSchemaForm } from '../AccountSchemaForm';
@@ -317,18 +319,13 @@ export function SyncTargetSchemaForm({
       // The one refusal whose repair is a GESTURE rather than a sentence. The
       // code crosses this boundary now (`StoreError::Sync` → a coded native
       // exception), so it is asked by CODE and not by matching prose.
-      const code =
-        err && typeof err === 'object' && 'code' in err
-          ? (err as { code?: unknown }).code
-          : null;
-      if (code === 'host_key_not_trusted') {
-        const hostPort = String(
-          err instanceof Error ? err.message : err,
-        ).match(/for (\S+) has not/)?.[1];
-        if (hostPort) {
-          void openTrustFor(hostPort);
-          return;
-        }
+      const hostPort = serverToConfirm(
+        syncErrorCode(err),
+        err instanceof Error ? err.message : String(err),
+      );
+      if (hostPort) {
+        void openTrustFor(hostPort);
+        return;
       }
       showError(messageForError(err));
     } finally {
@@ -362,15 +359,11 @@ export function SyncTargetSchemaForm({
     [connect, messageForError, showError],
   );
 
-  const cancelTrust = useCallback(() => {
+  const cancelTrust = useCallback((preview: HostKeyPreview) => {
     // Declining the fingerprint means the target still cannot be reached, and
     // the dialog that said so is gone — so say it on the screen, in ONE
     // sentence carrying both halves (two racing announcements lose one).
-    showError(
-      `${t('dialogs.settings.sync.sftpTrustCancelled')} ${t(
-        'dialogs.settings.sync.targetHostKeyUntrusted',
-      )}`,
-    );
+    showError(fingerprintDeclined(preview.status.kind === 'changed', t));
   }, [showError, t]);
 
   // §19.5 — the fingerprint question, natively (Toni, 2026-11-30): shared
@@ -380,7 +373,7 @@ export function SyncTargetSchemaForm({
   const askTrust = useCallback(
     async (hostPort: string, preview: HostKeyPreview) => {
       if (await askHostKeyTrust(hostPort, preview, t)) acceptTrust(hostPort, preview);
-      else cancelTrust();
+      else cancelTrust(preview);
     },
     [acceptTrust, cancelTrust, t],
   );
