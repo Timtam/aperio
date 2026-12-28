@@ -17,13 +17,12 @@ const CACHE_SETTLE_CAP_MS = 60_000;
  *  The warm kick returns before the pass does anything, so an immediate
  *  status read says `refreshing: false` — indistinguishable from
  *  "finished". After the grace, "not refreshing" is taken at face value,
- *  which is also the honest answer on a device with no external accounts.
- *  (Same reasoning, constants and shape as backgroundSync's
- *  waitForExternalRefresh.) */
+ *  which is also the honest answer on a device with no external accounts. */
 const WARM_START_GRACE_MS = 2_000;
 
 /** Poll cadence for the settle — a bridge read per half-second for at most a
- *  minute, only on the passes that actually need settled data. */
+ *  minute, only on the passes that actually need settled data (the background
+ *  round has a budget and a cadence of its own). */
 const CACHE_SETTLE_POLL_MS = 500;
 
 /**
@@ -40,8 +39,7 @@ const CACHE_SETTLE_POLL_MS = 500;
  * fresh containers cost nothing) guarantees every registered account has
  * been offered one refresh before anything is decided.
  *
- * The wait POLLS the native status (`cacheRefreshStatus`, the proven shape
- * of backgroundSync's waitForExternalRefresh) instead of trusting the JS
+ * The wait POLLS the native status (`cacheRefreshStatus`) instead of trusting the JS
  * push mirror: at a cold start — and opening the app from the day-start
  * notification is exactly that — the first refresh_status push can arrive
  * seconds late, and a push that fired while JS was suspended leaves the
@@ -55,6 +53,7 @@ export async function settleExternalCaches(
   // (forced for the device's accounts, `refreshDeviceAccountCaches`) and
   // passes a kick that starts nothing.
   kick: () => Promise<void> = warmCacheOnInterval,
+  { capMs = CACHE_SETTLE_CAP_MS, pollMs = CACHE_SETTLE_POLL_MS } = {},
 ): Promise<'confirmed' | 'capped'> {
   try {
     await kick();
@@ -62,7 +61,7 @@ export async function settleExternalCaches(
     // The kick itself failed — no pass will ever report back.
     return 'capped';
   }
-  const deadline = Date.now() + CACHE_SETTLE_CAP_MS;
+  const deadline = Date.now() + capMs;
   const startedBy = Date.now() + WARM_START_GRACE_MS;
   let seenRunning = false;
   while (Date.now() < deadline) {
@@ -80,7 +79,7 @@ export async function settleExternalCaches(
       // fresh / no external accounts), so the caches are as warm as they get.
       return 'confirmed';
     }
-    await new Promise((resolve) => setTimeout(resolve, CACHE_SETTLE_POLL_MS));
+    await new Promise((resolve) => setTimeout(resolve, pollMs));
   }
   return 'capped';
 }

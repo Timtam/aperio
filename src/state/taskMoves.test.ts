@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
+import { canAssignSection, DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
 
 import type { TaskCapabilities, TaskList } from '../api/types';
 import {
-  canAssignSection,
   canMoveTaskBetweenLists,
   canRecur,
   canReparentList,

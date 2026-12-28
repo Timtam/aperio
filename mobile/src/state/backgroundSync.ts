@@ -6,10 +6,8 @@ import * as TaskManager from 'expo-task-manager';
 
 import CalFfi from '../../modules/cal-ffi';
 
-import { getUserPref } from '../api/prefs';
 import { applyLanguageChoice, readLanguageChoice } from '../settings/language';
 import {
-  cacheRefreshStatus,
   refreshExternalCacheInBackground,
   syncNow,
   syncStatus,
@@ -21,6 +19,7 @@ import {
   markExternalCachesSettled,
   rescheduleReminders,
 } from '../reminders/scheduler';
+import { settleExternalCaches } from './cacheSettle';
 import { noticePendingAfterRound } from './pendingNotice';
 import { drainQueuedActions } from './queuedActions';
 import { refreshWidgetSnapshot } from './widgetSnapshot';
@@ -48,9 +47,6 @@ const KEY = 'aperio.backgroundSync.enabled';
 // enqueued worker; iOS keeps its request).
 const MINUTES_KEY = 'aperio.backgroundSync.minutes';
 const DEFAULT_ENABLED = true;
-// The synced foreground interval doubles as the requested background cadence,
-// clamped to the WorkManager floor (iOS ignores fine-grained values anyway).
-const PREF_SYNC_INTERVAL_MINUTES = 'sync.intervalMinutes';
 const MIN_BACKGROUND_INTERVAL_MINUTES = 15;
 
 let cached = DEFAULT_ENABLED;
@@ -124,7 +120,13 @@ async function backgroundRound(): Promise<BackgroundTask.BackgroundTaskResult> {
         );
       }
     }
-    const refreshFinished = await waitForExternalRefresh();
+    // Whether the pass FINISHED within the budget. Running out is not a failure,
+    // but it is the difference between "the providers had nothing new" and "we
+    // stopped asking" — and without it in the log those two look identical.
+    const settled = await settleExternalCaches(async () => {}, {
+      capMs: EXTERNAL_REFRESH_BUDGET_MS,
+      pollMs: EXTERNAL_REFRESH_POLL_MS,
+    });
     await sent;
     // A pull may have added/changed events → reschedule the local reminders so
     // their notifications still fire on time. Best-effort: a reminder hiccup
@@ -154,7 +156,7 @@ async function backgroundRound(): Promise<BackgroundTask.BackgroundTaskResult> {
     await logLine(
       'info',
       `background round: applied=${applied}${syncFailed ? ' (sync failed)' : ''}, providers=${
-        refreshFinished ? 'complete' : 'budget'
+        settled === 'confirmed' ? 'complete' : 'budget'
       }, widget=${snapshotWritten ? 'written' : 'failed'}, ${
         Date.now() - started
       }ms`,
@@ -197,15 +199,6 @@ const DRAIN_BUDGET_MS = Platform.OS === 'android' ? 60_000 : 5_000;
 /** Coarser where the wait is long: the status read crosses the bridge, and two
  *  minutes at twice a second is a few hundred calls to learn one boolean. */
 const EXTERNAL_REFRESH_POLL_MS = Platform.OS === 'android' ? 1_000 : 500;
-/** How long "not refreshing" still means "has not started yet".
- *
- *  The kick returns before the pass does anything, so an immediate status read
- *  says `refreshing: false` — which is indistinguishable from "finished" and
- *  would make the wait a no-op. After this, "not refreshing" is taken at face
- *  value, which is also the honest answer on a device with no external accounts
- *  at all. */
-const EXTERNAL_REFRESH_START_GRACE_MS = 2_000;
-
 /** What `work` comes to; `undefined` where it takes longer than `budget`. It goes on
  *  then. */
 async function within<T>(budget: number, work: Promise<T>): Promise<T | undefined> {
@@ -240,45 +233,14 @@ async function sayWhatCameLate(drain: Promise<unknown>): Promise<void> {
   }
 }
 
-/** Wait for the warm pass to finish, or for the budget to run out.
- *
- *  Returns whether the pass actually FINISHED. Running out is not a failure,
- *  but it is the difference between "the providers had nothing new" and "we
- *  stopped asking" — and without it in the log those two look identical from
- *  the outside. Never throws; a status read that fails ends the wait. */
-async function waitForExternalRefresh(): Promise<boolean> {
-  const deadline = Date.now() + EXTERNAL_REFRESH_BUDGET_MS;
-  const startedBy = Date.now() + EXTERNAL_REFRESH_START_GRACE_MS;
-  let seenRunning = false;
-  while (Date.now() < deadline) {
-    let refreshing: boolean;
-    try {
-      refreshing = (await cacheRefreshStatus()).refreshing;
-    } catch {
-      return false;
-    }
-    if (refreshing) {
-      seenRunning = true;
-    } else if (seenRunning || Date.now() > startedBy) {
-      return true;
-    }
-    await new Promise((resolve) => setTimeout(resolve, EXTERNAL_REFRESH_POLL_MS));
-  }
-  return false;
-}
-
+/** The refresh interval, at least what WorkManager takes (iOS ignores finer values
+ *  anyway); that floor too where it cannot be read. */
 async function backgroundIntervalMinutes(): Promise<number> {
-  let minutes = MIN_BACKGROUND_INTERVAL_MINUTES;
-  try {
-    const raw = await getUserPref(PREF_SYNC_INTERVAL_MINUTES);
-    const parsed = raw != null ? Number.parseInt(raw, 10) : NaN;
-    if (Number.isFinite(parsed)) {
-      minutes = Math.max(MIN_BACKGROUND_INTERVAL_MINUTES, parsed);
-    }
-  } catch {
-    // Pref read failed — fall back to the floor.
-  }
-  return minutes;
+  const minutes = await syncStatus().then(
+    (status) => status.interval_minutes,
+    () => MIN_BACKGROUND_INTERVAL_MINUTES,
+  );
+  return Math.max(MIN_BACKGROUND_INTERVAL_MINUTES, minutes);
 }
 
 /** Register the OS background-sync task (idempotent). No-op when the OS reports

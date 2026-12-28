@@ -16,8 +16,12 @@ import {
 
 import { showEventScopeDialog } from './eventScopeDialog';
 import { CalendarEvent } from '../api/calendar';
-import { deleteEventByUser, skipOccurrenceByUser } from './invitationSendOffers';
-import { deleteThisAndFuture, meetingOfFollowing } from './deleteSeriesFromOccurrence';
+import {
+  deleteEventByUser,
+  deleteThisAndFuture,
+  meetingOfFollowing,
+  skipOccurrenceByUser,
+} from './eventDeletion';
 import { meetingToo } from './meetingToo';
 import { deletedOrWaiting, followingDeletedOrWaiting } from './waitingWords';
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { CalendarEvent } from '../../api/types';
@@ -17,12 +17,9 @@ import {
   type CollapsedRow,
   collapseEventGroups,
   eventInstanceKey,
-  eventWriteErrorMessage,
   expandToDayOccurrences,
   groupBadge,
-  isSeriesOccurrence,
   localDateKey,
-  occurrenceIsoOf,
   pendingSuffix,
   seriesIdOf,
   weekOpenings,
@@ -31,24 +28,14 @@ import { type DayOccurrence } from '../../intl/multiDay';
 import { useCalendarStore } from '../../state/calendarStoreContext';
 import { useChipContextMenu } from '../../state/useChipContextMenu';
 import { useDialogState } from '../../state/dialogStateContext';
+import { useEventDeleteRequest } from '../../state/useEventDeleteRequest';
 import { useEvents } from '../../state/useEvents';
 import { useEventGroups } from '../../state/useEventGroups';
 import { useViewState } from '../../state/viewStateContext';
 import { visibleRange } from '../../state/viewMath';
 import { DayCheckInButton } from '../DayCheckInButton';
 import { useDuplicateEvent } from '../useDuplicateEvent';
-import { DeleteEventConfirm } from '../DeleteEventConfirm';
-import { DeleteEventScopeDialog } from '../DeleteEventScopeDialog';
 import { PendingGlyph } from '../PendingGlyph';
-import {
-  deleteEventByUser,
-  skipOccurrenceByUser,
-} from '../../state/invitationSendOffers';
-import { deleteThisAndFuture } from '../../state/deleteSeriesFromOccurrence';
-import {
-  deletedOrWaiting,
-  followingDeletedOrWaiting,
-} from '../../state/waitingWords';
 
 /**
  * Agenda — flat, chronologically ordered listbox of events with visual
@@ -67,28 +54,18 @@ import {
  * `aria-hidden` — purely sighted-user affordance.
  */
 export function AgendaView() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const announce = useAnnouncer();
   const { anchor, weekStartsOn, weekNumbers } = useViewState();
   const fmt = useDateFormat();
-  const { openEventDialog, openMoveCopy, invalidateData } = useDialogState();
+  const { openEventDialog, openMoveCopy } = useDialogState();
   const { duplicate, duplicateDialog } = useDuplicateEvent();
 
   const range = useMemo(() => visibleRange('agenda', anchor), [anchor]);
   const { events: allEvents, calendarById, loading } = useEvents(range);
-  // The chip menu hands a locked invitation's delete to this view's own
-  // flow, which asks first (83b). The view defines it further down, so the
-  // menu gets a stable wrapper.
-  const requestDeleteRef = useRef<(event: CalendarEvent, tellGuests?: boolean) => void>(
-    () => {},
-  );
-  const requestDeleteFromMenu = useCallback(
-    (event: CalendarEvent, tellGuests?: boolean) =>
-      requestDeleteRef.current(event, tellGuests),
-    [],
-  );
+  const { requestDelete, eventDeleteDialogs } = useEventDeleteRequest(calendarById);
   const { openForEvent: openEventMenu } = useChipContextMenu({
-    requestDelete: requestDeleteFromMenu,
+    requestDelete,
   });
   const { colorLabels } = useCalendarStore();
   const labelById = useMemo(() => labelsLookup(colorLabels), [colorLabels]);
@@ -207,94 +184,6 @@ export function AgendaView() {
     listRef,
     { focusNameSays: true },
   );
-
-  const [confirmTarget, setConfirmTarget] = useState<CalendarEvent | null>(
-    null,
-  );
-  const [scopeTarget, setScopeTarget] = useState<CalendarEvent | null>(null);
-  /** What the menu entry already said of the guests of the event to delete. */
-  const [tellGuests, setTellGuests] = useState<boolean>();
-
-  const performDelete = useCallback(
-    async (
-      ev: CalendarEvent,
-      scope: 'occurrence' | 'this_and_future' | 'series',
-      sendCancellations = false,
-      withMeeting = false,
-    ) => {
-      try {
-        const occIso = occurrenceIsoOf(ev);
-        if (scope === 'occurrence' && occIso) {
-          const kept = await skipOccurrenceByUser(
-            seriesIdOf(ev),
-            occIso,
-            ev.calendar_id,
-            sendCancellations,
-            ev,
-            { withMeeting },
-          );
-          const said = t(
-            sendCancellations
-              ? 'dialogs.event.occurrenceCancelled'
-              : 'dialogs.event.occurrenceDeleted',
-            { title: ev.title },
-          );
-          announce(await deletedOrWaiting(said, kept, t));
-        } else if (scope === 'this_and_future' && occIso) {
-          const done = await deleteThisAndFuture(ev, occIso, sendCancellations, withMeeting);
-          announce(
-            await followingDeletedOrWaiting(done, ev.title, sendCancellations, t, i18n.language),
-          );
-        } else {
-          const kept = await deleteEventByUser(
-            seriesIdOf(ev),
-            ev.calendar_id,
-            sendCancellations,
-            { withMeeting },
-          );
-          const said = t(
-            sendCancellations ? 'dialogs.event.meetingCancelled' : 'dialogs.event.deleted',
-            { title: ev.title },
-          );
-          announce(await deletedOrWaiting(said, kept, t));
-        }
-        // Local view-state dialogs don't go through DialogState.close(),
-        // so the dataVersion bump has to be explicit here.
-        invalidateData();
-      } catch (err) {
-        // A delete that failed may have landed in part — a series cut short —
-        // so the list reads again, as the grids do (decision 277).
-        invalidateData();
-        // In words, as the editors say it: a provider's refusal included, such
-        // as a cut on a clock Aperio cannot read (decision 256).
-        announce(eventWriteErrorMessage(err, t));
-      }
-    },
-    [announce, t, i18n.language, invalidateData],
-  );
-
-  const requestDelete = useCallback((ev: CalendarEvent, tell?: boolean) => {
-    // A calendar Aperio cannot write to: said, and nothing asked (the Delete
-    // key; editor and menu offer no Delete there).
-    if (calendarById.get(ev.calendar_id)?.read_only === true) {
-      announce(t('views.readOnlyCalendar.deleteRefused', { title: ev.title }));
-      return;
-    }
-    // Recurring-aware delete prompt: ask "this occurrence vs whole
-    // Only a synthetic EXPANDED occurrence has a single instance to delete, so
-    // only it gets the occurrence-vs-series choice. A bare recurring master row
-    // (an unexpandable RRULE) has no single occurrence — offering "this
-    // occurrence" there would fall through to a full-series delete — so it takes
-    // the plain confirm (which deletes the series).
-    setTellGuests(tell);
-    if (isSeriesOccurrence(ev)) {
-      setScopeTarget(ev);
-    } else {
-      setConfirmTarget(ev);
-    }
-  }, [calendarById, announce, t]);
-  // The menu's hand-off points at this view's flow.
-  requestDeleteRef.current = requestDelete;
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
@@ -450,32 +339,7 @@ export function AgendaView() {
       </ul>
 
       {duplicateDialog}
-      <DeleteEventConfirm
-        event={confirmTarget}
-        tellGuests={tellGuests}
-        onClose={() => setConfirmTarget(null)}
-        onDelete={(ev, send, withMeeting) =>
-          void performDelete(ev, 'series', send, withMeeting)
-        }
-      />
-
-      <DeleteEventScopeDialog
-        isOpen={scopeTarget !== null}
-        onClose={() => setScopeTarget(null)}
-        title={scopeTarget?.title ?? ''}
-        event={scopeTarget}
-        tellGuests={tellGuests}
-        onOccurrence={(send, withMeeting) => {
-          if (scopeTarget) void performDelete(scopeTarget, 'occurrence', send, withMeeting);
-        }}
-        onThisAndFuture={(send, withMeeting) => {
-          if (scopeTarget)
-            void performDelete(scopeTarget, 'this_and_future', send, withMeeting);
-        }}
-        onSeries={(send, withMeeting) => {
-          if (scopeTarget) void performDelete(scopeTarget, 'series', send, withMeeting);
-        }}
-      />
+      {eventDeleteDialogs}
     </section>
   );
 }

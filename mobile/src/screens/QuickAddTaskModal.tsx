@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { eventWriteLeftover, writeErrorMessage } from '@aperio/shared';
+import { eventWriteLeftover, rankTaskSuggestions, writeErrorMessage } from '@aperio/shared';
 import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
@@ -25,10 +25,7 @@ import { QuickDateButton } from '../components/QuickDateButton';
 import { FormScrollView } from '../components/FormScrollView';
 import { TitleField } from '../components/TitleField';
 import { TitleSuggestions } from '../components/TitleSuggestions';
-import {
-  rankTaskSuggestions,
-  useTitleSuggestions,
-} from '../state/useTitleSuggestions';
+import { useTitleSuggestions } from '../state/useTitleSuggestions';
 import { SelectFieldButton } from '../components/SelectFieldButton';
 import { CloseOnlyNotice } from '../components/CloseOnlyNotice';
 import { useCancelHeader } from '../components/useCancelHeader';

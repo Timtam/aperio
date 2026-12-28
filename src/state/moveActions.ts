@@ -5,39 +5,30 @@
 import { differenceInCalendarDays } from 'date-fns';
 
 import {
-  type AnewOptions,
-  type AnewReads,
-  type AnewWrite,
   carriedEnd,
-  changedOccurrencesOf,
-  createsInSteps,
   colourOf,
   droppedOnDay,
   type EndsByDateCalendar,
   endsByDateOf,
+  eventAnew,
   type ExceptionCalendar,
   invitationLocked,
   inviteWayOf,
   isSeriesOccurrence,
-  movesInSteps,
+  type MoveCopyScope,
   movedSeriesUntil,
   moveSeriesInstant,
   type NoticeCalendar,
-  occurrenceIsoOf,
   occurrenceWrite,
   occurrenceZonesToSave,
   openedCopy,
   organizerOf,
-  prepareAnew,
-  type PreparedAnew,
   seriesDayKey,
   seriesIdOf,
+  SeriesNotLoadedError,
   seriesZoneOf,
   type ShiftRefusal,
-  SeriesNotLoadedError,
   shiftSeriesRule,
-  writeWithoutWaiting,
-  zonesWrittenInto,
 } from '@aperio/shared';
 
 import {
@@ -202,184 +193,15 @@ export async function moveTaskToBacklog(task: Task): Promise<Task> {
   );
 }
 
-const anewReads: AnewReads<CalendarEvent> = { getEventById, getWholeSeries };
-
-/**
- * Make ready what a move, a copy or a duplicate of `event` writes, with what
- * it loses, for the question before it; hand the answer on as
- * `steps.prepared`, so the write sends exactly that row (`prepareAnew`).
- */
-export function prepareWrite(
-  event: CalendarEvent,
-  as: AnewWrite,
-): Promise<PreparedAnew<CalendarEvent>> {
-  return prepareAnew(event, as, anewReads);
-}
-
-/**
- * Move an event to a different **calendar**. For a recurring series we move
- * the master (never a single occurrence); the previous `calendar_id` is the
- * cross-adapter move hint, so external adapters reroute as create+delete
- * rather than PUT-to-a-nonexistent-resource.
- *
- * A row of a series (an expanded occurrence, or a provider override) is not the
- * master: its start is that occurrence's, and an override carries no rule.
- * Written as the series it moved the series start to that occurrence, and could
- * drop the rule, so the master is loaded and moved as it is, with its real
- * deletions only (`prepareWrite`).
- *
- * Returns the moved row: where its original is still there, it carries
- * `original_left_in` (decision 277), for the surface to say.
- *
- * `steps.source` is the calendar the series is moved from: its end is settled
- * on that calendar's facts before it goes (`carriedEnd`, 140a).
- *
- * `steps.target` is the calendar it goes to: it takes the zones the core
- * gives for it (`zonesWrittenInto`; a row with times none where the calendar
- * stores none, K7); where it
- * cannot store them this throws `IntoCalendarRefusedError` and writes
- * nothing (K2).
- */
-export async function moveEventToCalendar(
-  event: CalendarEvent,
-  targetCalendarId: string,
-  steps: AnewOptions<CalendarEvent> = {},
-): Promise<CalendarEvent> {
-  const { row, changed, kept } =
-    steps.prepared ?? (await prepareWrite(event, { ...steps, mode: 'move' }));
-  const zones = zonesWrittenInto(row, steps.target);
-  // The other calendar creates the series anew: in steps where it writes its
-  // deleted and changed occurrences so (decisions 227, 265) and the account
-  // does not move it itself.
-  return (steps.wait ?? writeWithoutWaiting)(
-    movesInSteps(row, steps.source, steps.target, changed),
-    () =>
-      apiUpdateEvent(
-        { ...row, ...zones, calendar_id: targetCalendarId },
-        row.calendar_id,
-        { changed, kept },
-      ),
-  );
-}
-
-export type MoveCopyMode = 'move' | 'copy';
-/** For a recurring event: act on just the focused occurrence, or the whole
- *  series. Ignored for non-recurring events. */
-export type MoveCopyScope = 'occurrence' | 'series';
-
-/**
- * Move or copy an event to another calendar, honouring the recurrence scope
- * (DESIGN.md §7.5 — "Nur diesen Termin" vs. "Gesamte Serie").
- *
- *  - **series** → move the master row, or copy it with its recurrence rule.
- *  - **occurrence** → create a STANDALONE single event (no recurrence) at the
- *    occurrence's concrete time on the target. A MOVE detaches it: the core
- *    takes its slot out of the series once the event stands
- *    (`detachOccurrence`).
- *
- * `occurrence` scope only takes effect for an actual expanded occurrence; a
- * plain master row falls back to whole-series behaviour. The whole series is
- * moved or copied as the series: from a row of a series the master is loaded
- * (see `moveEventToCalendar`), so a copy starts where the series starts.
- *
- * Returns the row as it stands in the target, or waits for it (`pending`): of a
- * whole-series move see `moveEventToCalendar`, of a moved occurrence
- * `detachOccurrence`.
- *
- * The row written takes the zones the core gives for `steps.target`
- * (`zonesWrittenInto`); where the target cannot store them this throws
- * `IntoCalendarRefusedError` before anything is written, an occurrence's
- * deletion included (K2).
- */
-export async function moveOrCopyEvent(
-  event: CalendarEvent,
-  targetCalendarId: string,
-  mode: MoveCopyMode,
-  scope: MoveCopyScope = 'series',
-  steps: AnewOptions<CalendarEvent> = {},
-): Promise<CalendarEvent> {
-  const asOccurrence = scope === 'occurrence' && isSeriesOccurrence(event);
-
-  // Whole-series move is the only path that updates the existing row in place
-  // (and lets external adapters reroute via the move hint). Everything else
-  // creates a row on the target.
-  if (mode === 'move' && !asOccurrence) {
-    return moveEventToCalendar(event, targetCalendarId, steps);
-  }
-
-  const { row: source, changed } =
-    steps.prepared ?? (await prepareWrite(event, { ...steps, mode, scope }));
-  // Judged before anything is written (K2): one occurrence as the single it
-  // becomes, on the zones it stood on (E6, T9); a series with the zones it
-  // repeats on (T1).
-  const zones = zonesWrittenInto(source, steps.target, asOccurrence);
-  const anew = {
-    calendar_id: targetCalendarId,
-    title: source.title,
-    description: source.description,
-    location: source.location,
-    start: source.start,
-    end: source.end,
-    all_day: source.all_day,
-    // Occurrence scope detaches into a single event; series keeps the rule.
-    recurrence: asOccurrence ? null : source.recurrence,
-    ...changedOccurrencesOf(changed),
-    ...zones,
-    ...colourOf(source),
-    reminders: source.reminders,
-    sound: source.sound,
-    attendees: source.attendees,
-    ...organizerOf(source),
-    ...inviteWayOf(source),
-    may_wait: true,
-  };
-  const slot = mode === 'move' ? occurrenceIsoOf(event) : null;
-  if (slot != null) {
-    return detachOccurrence({
-      calendar_id: event.calendar_id,
-      series: seriesIdOf(event),
-      occurrence: slot,
-      event: anew,
-    });
-  }
-  return (steps.wait ?? writeWithoutWaiting)(
-    !asOccurrence && createsInSteps(steps.target, source.recurrence, changed),
-    () => apiCreateEvent(anew),
-  );
-}
-
-/**
- * Move an event to another calendar DAY (drag-and-drop in the week /
- * month planners): `moveEventToSlot` with no time of day. A timed event
- * keeps its time of day on its own clock (E13): a single or one occurrence
- * lands on the dropped day (K1, `droppedOnDay`), a whole series moves by the
- * days dragged (K6), and on this device either can start at another time;
- * `onLanded` reports where. Only a single or occurrence without a zone, and
- * an all-day event, keep the device's time of day (`setDate`); a whole
- * series without a zone moves on UTC.
- *
- * Recurrence scope mirrors §7.5:
- *  - **series** — move every occurrence by the same distance: the master's
- *    start, end and exceptions, and its rule through `cal_core::series_shift`
- *    (see `moveSeries`). A rule that cannot move by whole days throws
- *    `SeriesShiftRefusedError`.
- *  - **occurrence** — detach: a STANDALONE event on the target day, whose
- *    slot leaves the series once it stands (`detachOccurrence`). A provider
- *    override — an occurrence changed before — moves in place instead, by
- *    its own id, as the editor saves it.
- *
- * Returns false for a same-day drop (no-op — matches the task DnD
- * behaviour for the "dragged a few pixels" misfire).
- */
-export async function moveEventToDay(
-  event: CalendarEvent,
-  targetDayKey: string,
-  scope: MoveCopyScope = 'series',
-  sourceCalendar?: (NoticeCalendar & ExceptionCalendar & { read_only?: boolean }) | null,
-  options: MoveOptions = {},
-): Promise<boolean> {
-  return moveEventToSlot(event, targetDayKey, null, scope, sourceCalendar, options);
-}
+/** Moving, copying and duplicating an event (`eventAnew`): the Move/Copy dialog, a drop on
+ *  a calendar and "Duplicate". */
+export const { prepareWrite, moveOrCopyEvent } = eventAnew({
+  getEventById,
+  getWholeSeries,
+  create: apiCreateEvent,
+  update: apiUpdateEvent,
+  detach: detachOccurrence,
+});
 
 /** How a move of a whole series goes out, and what the caller hears back. */
 export interface MoveOptions {
@@ -414,14 +236,23 @@ export interface MoveOptions {
  * dropped day where this device shows it there (K1, `droppedOnDay`), a whole
  * series moves by the days dragged (K6); the end keeps the time that passes
  * after the start (102a). An all-day one moves by the device's days. A number
- * moves the start
- * to that minute and carries the DURATION with it, which is what a drop inside
+ * moves the start to that minute and carries the DURATION with it, which is what a drop inside
  * the hour grid means: the user aimed at a time, and an event that changed
  * length because it was dragged would be a bug, not a feature.
  *
  * All-day events ignore the minute. They have no time to place, their bar
  * lives in a different lane, and turning one into a timed event because it was
  * dropped over the grid would be a much bigger decision than a drag can carry.
+ *
+ * Recurrence scope mirrors §7.5:
+ *  - **series** — move every occurrence by the same distance: the master's
+ *    start, end and exceptions, and its rule through `cal_core::series_shift`
+ *    (see `moveSeries`). A rule that cannot move by whole days throws
+ *    `SeriesShiftRefusedError`.
+ *  - **occurrence** — written in place, inside its series, where the calendar
+ *    can hold a changed occurrence or the row already is one
+ *    (`occurrenceWrite`); else detached: a STANDALONE event at the target,
+ *    whose slot leaves the series once it stands (`detachOccurrence`).
  *
  * Returns false when nothing would change — same day, same time — so a
  * "dragged a few pixels" misfire stays silent instead of writing a no-op to

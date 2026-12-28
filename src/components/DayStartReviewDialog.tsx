@@ -22,7 +22,6 @@ import {
   pendingSuffix,
   priorityI18nKey,
   priorityMarker,
-  taskLane,
   writeAfterLanded,
   writeAll,
   writeErrorMessage,
@@ -126,12 +125,6 @@ export function DayStartReviewDialog({
     loading: tasksLoading,
     fetchedVersion,
   } = useTasks();
-  // A busy provider holds back the rest of its account's writes in a bulk
-  // action, never another account's (`writeAll`).
-  const laneOf = useMemo(
-    () => taskLane((listId) => taskListById.get(listId)?.account_id),
-    [taskListById],
-  );
   const { invalidateData, openTaskDialog, dataVersion } = useDialogState();
   // The data version the review opened at. The rows it mounts with come from
   // the shared cache and may predate the pass's last write (its re-read is
@@ -681,7 +674,6 @@ export function DayStartReviewDialog({
             },
             { before: task },
           ),
-        { laneOf, canWait: () => true },
       );
       await sayBatch(
         landed,
@@ -694,7 +686,7 @@ export function DayStartReviewDialog({
     } finally {
       setBusy(false);
     }
-  }, [remainingOverdue, laneOf, t, sayBatch]);
+  }, [remainingOverdue, t, sayBatch]);
 
   // ── Carry-over section actions ──────────────────────────────────────
 
@@ -870,7 +862,6 @@ export function DayStartReviewDialog({
             },
             { before: task },
           ),
-        { laneOf, canWait: () => true },
       );
       await sayBatch(
         landed,
@@ -883,7 +874,7 @@ export function DayStartReviewDialog({
     } finally {
       setBusy(false);
     }
-  }, [remainingSlipped, collectBulkCarryTargets, laneOf, t, sayBatch]);
+  }, [remainingSlipped, collectBulkCarryTargets, t, sayBatch]);
 
   const allCarryToBacklog = useCallback(async () => {
     lastSaid.current = null;
@@ -903,7 +894,6 @@ export function DayStartReviewDialog({
             },
             { before: task },
           ),
-        { laneOf, canWait: () => true },
       );
       await sayBatch(
         landed,
@@ -916,7 +906,7 @@ export function DayStartReviewDialog({
     } finally {
       setBusy(false);
     }
-  }, [remainingSlipped, collectBulkCarryTargets, laneOf, t, sayBatch]);
+  }, [remainingSlipped, collectBulkCarryTargets, t, sayBatch]);
 
   // ── Snooze + empty state ────────────────────────────────────────────
 

@@ -4,19 +4,20 @@ import { AppState } from 'react-native';
 import {
   carriedCount,
   DAY_START_TAP_DATA,
+  errorWireText,
   filterDeadlinePinTargets,
   planDayStart,
   reminderCount,
   shouldFireToday,
   silentCarryBatches,
-  taskLane,
   todayIsoKey,
+  writeSilentBatch,
 } from '@aperio/shared';
-import type { Task, TaskUser } from '@aperio/shared';
+import type { SilentBatchDeps, Task } from '@aperio/shared';
 import i18n from '../../i18n';
 
 import { announceAround, whenNothingHeld } from '../a11y/speechHold';
-import { getTaskById, getTasks, listTaskLists, updateTask } from '../api/client';
+import { getTaskById, getTasks, updateTask } from '../api/client';
 import { logLine } from '../api/logs';
 import { navigationRef } from '../navigation/navigationRef';
 import { taskOpenIn } from '../navigation/taskOpenIn';
@@ -24,7 +25,7 @@ import { dayStartPreschedulesOsNotification } from '../reminders/dayStartSchedul
 import { useAppLockLocked } from './appLockContext';
 import { settleExternalCaches } from './cacheSettle';
 import { notify } from './notify';
-import { currentUserForList } from './currentUser';
+import { meForTasks } from './currentUser';
 import { readFiredDayKey, writeFiredDayKey } from './dayStartFired';
 import { onDayStartReviewRequests } from './dayStartRequest';
 import { isDayStartReviewSnoozed } from './dayStartSnooze';
@@ -32,7 +33,6 @@ import { whenDeviceAccessSettled } from './deviceAccessGate';
 import { whenStartupSettled } from './startupGate';
 import { effectiveForList, readTaskBehaviour } from './taskBehaviour';
 import { useTaskStore } from './taskStoreContext';
-import { writeSilentBatch, type SilentBatchDeps } from './silentTaskBatch';
 import { withWaiting } from './waitingWords';
 
 // The mobile day-start checks — the screen-reader-first twin of the desktop's
@@ -51,13 +51,6 @@ async function loadTasksForLists(ids: string[]): Promise<Task[]> {
   return per.flat();
 }
 
-/** The lane of each task in a silent batch: its account (`writeAll`). */
-async function taskLanes(): Promise<(task: Task) => string> {
-  const lists = await listTaskLists().catch(() => []);
-  const accountOf = new Map(lists.map((list) => [list.id, list.account_id]));
-  return taskLane((listId) => accountOf.get(listId));
-}
-
 /** Whether a screen anywhere in the navigation has the task open
  *  (`taskOpenIn`), as the desktop asks its dialog frames; none before the
  *  container is ready. */
@@ -65,15 +58,28 @@ function taskOpenNow(task: Task): boolean {
   return navigationRef.isReady() && taskOpenIn(navigationRef.getRootState(), task);
 }
 
-/** The silent batches' reads and writes: the bridge, the screens, the log. */
-async function silentBatchDeps(): Promise<SilentBatchDeps> {
-  return {
-    laneOf: await taskLanes(),
-    current: (task) => getTaskById(task.id, task.list_id),
-    isOpen: taskOpenNow,
-    write: (task, before) => updateTask(task, { before, by: 'aperio' }),
-    log: (level, line) => void logLine(level, line),
-  };
+/** The silent batches' reads and writes: the bridge and the screens. */
+const SILENT_BATCH: SilentBatchDeps = {
+  current: (task) => getTaskById(task.id, task.list_id),
+  isOpen: taskOpenNow,
+  write: (task, before) => updateTask(task, { before, by: 'aperio' }),
+};
+
+/** Write a silent batch (`writeSilentBatch`) and log what failed and what it
+ *  left alone. */
+async function writeBatch(what: string, targets: readonly Task[], change: (task: Task) => Task) {
+  const batch = await writeSilentBatch(targets, change, SILENT_BATCH);
+  const { written, left, failure } = batch;
+  if (failure !== null) {
+    void logLine(
+      'warn',
+      `day-start: ${what} wrote ${written.length} of ${targets.length}: ${errorWireText(failure)}`,
+    );
+  }
+  if (left > 0) {
+    void logLine('info', `day-start: ${what} left ${left} task(s) alone (open or changed)`);
+  }
+  return batch;
 }
 
 /** The tasks of a silent batch open on a screen now. The desktop holds the
@@ -115,20 +121,6 @@ function joinSentences(...parts: Array<string | null>): string | null {
 /** What the pass says, with what waits of the tasks it `saved`. */
 async function sayWaiting(said: string | null, saved: readonly Task[]): Promise<string | null> {
   return said === null ? null : withWaiting(said, saved, i18n.t, { many: true });
-}
-
-/** Resolve "me" per list for `tasks` (session-cached) as a sync lookup for the
- *  day-start ownership filter — only my own / unassigned tasks are offered or
- *  auto-acted-on; a colleague's task is theirs to handle (DESIGN §9.7). */
-async function meForTasks(
-  tasks: Task[],
-): Promise<(listId: string) => TaskUser | null> {
-  const ids = Array.from(new Set(tasks.map((task) => task.list_id)));
-  const entries = await Promise.all(
-    ids.map(async (id) => [id, await currentUserForList(id)] as const),
-  );
-  const map = Object.fromEntries(entries) as Record<string, TaskUser | null>;
-  return (listId: string) => map[listId] ?? null;
 }
 
 /**
@@ -182,11 +174,10 @@ async function runDeadlinePin(
   // Mark BEFORE applying (idempotent — a partial run isn't re-fired).
   await writeFiredDayKey('deadlinePin', todayKey);
   // Pin to today; leave scheduled_time untouched ("by 14:30" ≠ "at 14:30").
-  const { written, saved, failure } = await writeSilentBatch(
+  const { written, saved, failure } = await writeBatch(
     'pin',
     targets,
     (task) => ({ ...task, scheduled_date: todayKey }),
-    await silentBatchDeps(),
   );
   if (written.length > 0) invalidateData();
   // Said only when no write failed, as on the desktop, and with the review's
@@ -222,11 +213,10 @@ async function runAutoCarryOverBatch(
   const none: StepOutcome = { sentence: null, saved: [] };
   if (targets.length === 0) return none;
   const newDate = action === 'today' ? todayKey : null;
-  const { written, saved, failure } = await writeSilentBatch(
+  const { written, saved, failure } = await writeBatch(
     `carry-over to ${action}`,
     targets,
     (task) => ({ ...task, scheduled_date: newDate }),
-    await silentBatchDeps(),
   );
   // Said only when no write failed, as on the desktop. The list of the pending
   // changes says a failure, which is also in the log, and the review that

@@ -110,7 +110,8 @@ describe('a view’s map of your own person', () => {
   it('is the same hook on the phone', () => {
     const hook = (path: string) => {
       const text = readFileSync(path, 'utf8').replace(/\r\n/g, '\n');
-      return text.slice(text.indexOf('export function useCurrentUserByList'));
+      const from = text.indexOf('export function useCurrentUserByList');
+      return text.slice(from, text.indexOf('\n}\n', from));
     };
     expect(hook('mobile/src/state/currentUser.ts')).toBe(hook('src/state/currentUser.ts'));
   });
@@ -124,6 +125,6 @@ describe('the task editors', () => {
   ])('ask as the user’s own act on the %s', (_, path, asks) => {
     const editor = readFileSync(path, 'utf8');
     expect(editor).toMatch(asks);
-    expect(editor).not.toMatch(/currentUserForList/);
+    expect(editor).not.toMatch(/currentUsers?ForLists?/);
   });
 });

@@ -1,10 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import type { Task, TaskUser } from '@aperio/shared';
+import type { Task } from '@aperio/shared';
 import { planDayStart, todayIsoKey } from '@aperio/shared';
 
 import { getTasks } from '../api/client';
-import { currentUserForList } from '../state/currentUser';
+import { meForTasks } from '../state/currentUser';
 import { readDayStartSnoozeUntil } from '../state/dayStartSnooze';
 import { STORAGE_KEY, type PersistedSelection } from '../state/selection';
 import { effectiveForList, readTaskBehaviour } from '../state/taskBehaviour';
@@ -66,17 +66,6 @@ async function readSelectedListIds(): Promise<string[]> {
   } catch {
     return [];
   }
-}
-
-/** Resolve "me" per list (session-cached) for the ownership filter — only my
- *  own / unassigned tasks are counted. Mirrors useDayStartChecks.meForTasks. */
-async function meForTasks(tasks: Task[]): Promise<(listId: string) => TaskUser | null> {
-  const ids = Array.from(new Set(tasks.map((task) => task.list_id)));
-  const entries = await Promise.all(
-    ids.map(async (id) => [id, await currentUserForList(id)] as const),
-  );
-  const map = Object.fromEntries(entries) as Record<string, TaskUser | null>;
-  return (listId: string) => map[listId] ?? null;
 }
 
 /** `YYYY-MM-DD` for `offsetDays` after today (local calendar). */

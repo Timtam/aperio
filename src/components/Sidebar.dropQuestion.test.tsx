@@ -160,7 +160,7 @@ hooks.dialogs = {
   openTaskMembers: () => {},
   openSectionDialog: () => {},
   invalidateData: () => {},
-  stepWriteWait: () => undefined,
+  stepWriteWait: () => (_inSteps: boolean, write: () => Promise<unknown>) => write(),
   // The dialog stack's own wait is tested with it (StepWriteDialog.test).
   readWait: (failure: (err: unknown) => string) => async (read: () => Promise<unknown>) => {
     waits.push('up');

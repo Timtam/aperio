@@ -31,11 +31,9 @@ vi.mock('../../mobile/src/api/accounts', () => ({
 vi.mock('../../mobile/src/api/pendingChanges', () => ({
   pendingChanges: () => Promise.resolve({ accounts: [], changes: facts.changes }),
 }));
-vi.mock('../../mobile/src/state/invitationSendOffers', () => ({
+vi.mock('../../mobile/src/state/eventDeletion', () => ({
   deleteEventByUser: sends.deleteEventByUser,
   skipOccurrenceByUser: sends.skipOccurrenceByUser,
-}));
-vi.mock('../../mobile/src/state/deleteSeriesFromOccurrence', () => ({
   deleteThisAndFuture: sends.deleteThisAndFuture,
   meetingOfFollowing: () => Promise.resolve(facts.meeting),
 }));

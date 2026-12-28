@@ -107,7 +107,7 @@ async function duplicate(
     },
     copy: (row, prepared) =>
       moveOrCopyEvent(row, prepared.row.calendar_id, 'copy', 'series', {
-        wait,
+        wait: wait ?? ((_inSteps, write) => write()),
         target: calendar,
         source: calendar,
         prepared,

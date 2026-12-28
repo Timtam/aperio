@@ -8,14 +8,14 @@ import {
   offerOptions,
   offerUsable,
   pickedOverOffer,
-  prefillTarget,
-  rankTitleSuggestions,
-  taskPrefillFrom,
   type PrefillableEvent,
   type PrefillableTask,
+  prefillTarget,
+  rankEventSuggestions,
+  rankTitleSuggestions,
+  taskPrefillFrom,
 } from '@aperio/shared';
 import type { CalendarEvent } from '../api/types';
-import { rankEventSuggestions } from '../state/useTitleSuggestions';
 
 const item = (id: string, title: string, at: string) => ({ id, title, at });
 const recency = (i: { at: string }) => i.at;

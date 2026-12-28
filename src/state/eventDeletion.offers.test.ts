@@ -65,8 +65,8 @@ const meeting = (extra: Partial<CalendarEvent> = {}): CalendarEvent =>
     ...extra,
   }) as CalendarEvent;
 
-async function offersOf(run: (m: typeof import('./invitationSendOffers')) => Promise<unknown>) {
-  const offers = await import('./invitationSendOffers');
+async function offersOf(run: (m: typeof import('./eventDeletion')) => Promise<unknown>) {
+  const offers = await import('./eventDeletion');
   const seen: unknown[] = [];
   const stop = offers.onInvitationSendOffer((offer) => seen.push(offer));
   try {

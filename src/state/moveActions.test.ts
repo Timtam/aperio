@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { SeriesNotLoadedError } from '@aperio/shared';
+import { type MoveCopySteps, SeriesNotLoadedError } from '@aperio/shared';
 
 import type { CalendarEvent, Task } from '../api/types';
 
@@ -10,10 +10,10 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 import {
   EVENT_DND_TYPE,
   SeriesShiftRefusedError,
-  moveEventToDay,
   moveEventToSlot,
-  moveOrCopyEvent,
+  moveOrCopyEvent as writeMoveOrCopy,
   moveTaskToBacklog,
+  prepareWrite,
   readEventDrag,
   readTaskDrag,
   scheduleTaskOnDay,
@@ -23,6 +23,32 @@ import {
   InvitationLockedError,
   CalendarReadOnlyError,
 } from './moveActions';
+
+/** Dropped on a day: its time of day stays. */
+const moveEventToDay = (
+  event: CalendarEvent,
+  dayKey: string,
+  scope?: 'occurrence' | 'series',
+  calendar?: Parameters<typeof moveEventToSlot>[4],
+  options?: Parameters<typeof moveEventToSlot>[5],
+) => moveEventToSlot(event, dayKey, null, scope, calendar, options);
+
+/** Made ready and written, as the surfaces do, without a "please wait" dialog. */
+async function moveOrCopyEvent(
+  event: CalendarEvent,
+  targetCalendarId: string,
+  mode: 'move' | 'copy',
+  scope: 'occurrence' | 'series',
+  source?: MoveCopySteps['source'],
+): Promise<CalendarEvent> {
+  const prepared = await prepareWrite(event, { mode, scope, source });
+  return writeMoveOrCopy(event, targetCalendarId, mode, scope, {
+    prepared,
+    source,
+    target: null,
+    wait: (_inSteps, write) => write(),
+  });
+}
 
 /** An expanded recurring occurrence (what the views/dialog hand in). */
 function occurrence(): CalendarEvent {
@@ -1073,7 +1099,7 @@ describe('a legacy end at the blind spot moves as its calendar reads it', () => 
   });
 
   it('copies it from an ends-by-date calendar through its own date', async () => {
-    await moveOrCopyEvent(legacy, 'c2', 'copy', 'series', { source: endsByDate });
+    await moveOrCopyEvent(legacy, 'c2', 'copy', 'series', endsByDate);
     expect(callsTo('create_event')[0][1].request.recurrence.rrule).toBe('FREQ=DAILY;UNTIL=20261111T045959Z');
   });
 });

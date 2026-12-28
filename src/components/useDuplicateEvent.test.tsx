@@ -35,9 +35,10 @@ const invalidateData = vi.hoisted(() => vi.fn());
 /** The "please wait" around the read; the dialog stack's own is tested with it
  *  (StepWriteDialog.test). */
 const readWait = vi.hoisted(() => vi.fn(() => (read: () => Promise<unknown>) => read()));
+const stepWriteWait = vi.hoisted(() => () => (_: boolean, write: () => Promise<unknown>) => write());
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
 vi.mock('../state/dialogStateContext', () => ({
-  useDialogState: () => ({ invalidateData, readWait, stepWriteWait: () => undefined }),
+  useDialogState: () => ({ invalidateData, readWait, stepWriteWait }),
 }));
 vi.mock('../a11y/announcerContext', () => ({
   useAnnouncer: () => (message: string) => announced.push(message),

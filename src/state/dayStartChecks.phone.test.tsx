@@ -175,7 +175,7 @@ vi.mock('../../mobile/src/state/cacheSettle', () => ({
 }));
 vi.mock('../../mobile/src/state/notify', () => ({ notify: () => Promise.resolve() }));
 vi.mock('../../mobile/src/state/currentUser', () => ({
-  currentUserForList: () => Promise.resolve(null),
+  meForTasks: () => Promise.resolve(() => null),
 }));
 vi.mock('../../mobile/src/state/dayStartFired', () => ({
   readFiredDayKey: (slot: string) => {

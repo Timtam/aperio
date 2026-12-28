@@ -66,8 +66,8 @@ const TASKS = { rows: [] as Task[], fetched: 0, version: 0 };
 const LISTS = new Map([
   ['L1', { id: 'L1', name: 'Haushalt', account_id: 'a', task_capabilities: {} }],
   ['L2', { id: 'L2', name: 'Arbeit', account_id: 'b', task_capabilities: {} }],
-  // A second list on L1's account: a busy provider holds back what cannot wait
-  // of its account, not only of its list.
+  // A second list on L1's account: a busy provider holds back nothing of its
+  // account, every task is still sent.
   ['L3', { id: 'L3', name: 'Garten', account_id: 'a', task_capabilities: {} }],
 ]);
 vi.mock('../state/useTasks', () => ({

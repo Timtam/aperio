@@ -14,7 +14,6 @@ import {
   familyNotAllSentence,
   landedOf,
   metBusyProvider,
-  taskLane,
   LEFT_ALONE,
   writeAll,
   writeErrorMessage,
@@ -1087,7 +1086,7 @@ describe('a provider that is busy (decisions 270, 276, 277)', () => {
 describe('the writes of one action (decision 277)', () => {
   const busy = coreError(Facts.busy());
   const lost = coreError(Facts.plain('network', 'connection reset'));
-  const run = (answers: unknown[], lanes?: string[]) => {
+  const run = (answers: unknown[]) => {
     const sent: number[] = [];
     let running = 0;
     let overlapped = false;
@@ -1104,7 +1103,6 @@ describe('the writes of one action (decision 277)', () => {
         running -= 1;
         if (answers[i] !== 'ok') throw answers[i];
       },
-      lanes ? { laneOf: (i) => lanes[i] } : undefined,
     );
     return done.then((result) => ({ ...result, sent, overlapped }));
   };
@@ -1136,30 +1134,17 @@ describe('the writes of one action (decision 277)', () => {
     expect(saved).toEqual(['saved 2', 'saved 3']);
   });
 
-  it('goes on after a busy refusal with what can wait, and holds back only the rest', async () => {
-    const sent: number[] = [];
-    const { landed, failure } = await writeAll(
-      'batch',
-      [0, 1, 2],
-      async (i) => {
-        sent.push(i);
-        if (i === 0) throw busy;
-      },
-      { canWait: (i) => i === 2 },
-    );
-    expect(sent).toEqual([0, 2]);
-    expect(landed).toEqual([2]);
+  it('goes on after a busy provider, whose answer is the failure to say', async () => {
+    const { landed, failure, sent } = await run([busy, 'ok', 'ok']);
+    expect(sent).toEqual([0, 1, 2]);
+    expect(landed).toEqual([1, 2]);
     // The busy provider is said, and that the rest is saved.
     expect(writeNeverLanded(failure)).toBe(false);
-    expect(eventWriteLeftover(failure)?.leftover).toBe('partly-saved');
-  });
-
-  it('says a busy refusal as nothing written, and sends nothing after it', async () => {
-    const { landed, failure, sent } = await run([busy, 'ok', 'ok']);
-    expect(sent).toEqual([0]);
-    expect(landed).toEqual([]);
-    expect(failure).toBe(busy);
-    expect(writeNeverLanded(failure)).toBe(true);
+    expect(eventWriteLeftover(failure)).toMatchObject({
+      leftover: 'partly-saved',
+      cause: Facts.busy(),
+    });
+    expect((await run([busy])).failure).toBe(busy);
   });
 
   it('goes on after any other failure', async () => {
@@ -1169,60 +1154,25 @@ describe('the writes of one action (decision 277)', () => {
   });
 
   it('never says nothing was changed while another write may have landed', async () => {
-    // The lost answer comes first and may stand; the busy refusal after it
-    // ends the batch.
+    // The lost answer comes first and may stand.
     const { landed, failure } = await run([lost, busy]);
     expect(landed).toEqual([]);
     expect(writeNeverLanded(failure)).toBe(false);
     expect(eventWriteErrorMessage(failure, t)).not.toMatch(/Es wurde nichts geändert/);
   });
 
-  it('says the rest as partly saved where another write landed', async () => {
-    const { landed, failure, sent } = await run(['ok', busy, 'ok']);
-    expect(sent).toEqual([0, 1]);
-    expect(landed).toEqual([0]);
-    expect(eventWriteLeftover(failure)?.leftover).toBe('partly-saved');
-  });
-
-  it("holds back only the busy provider's lane", async () => {
-    const { landed, failure, sent } = await run([busy, 'ok', 'ok', 'ok'], ['a', 'a', 'b', 'a']);
-    expect(sent).toEqual([0, 2]);
-    expect(landed).toEqual([2]);
-    // Another account's task landed: the rest stands in part, try later.
-    expect(eventWriteLeftover(failure)).toMatchObject({
-      leftover: 'partly-saved',
-      cause: Facts.busy(),
-    });
-  });
-
-  it('holds back the lane of a save a busy provider left in part', async () => {
+  it('knows a save a busy provider left in part', () => {
     const partly = coreError(Facts.partlySaved('status', Facts.busy()));
     expect(metBusyProvider(partly)).toBe(true);
     expect(
       metBusyProvider(coreError(Facts.partlySaved('status', Facts.plain('not_found', 'gone')))),
     ).toBe(false);
-    const { sent } = await run([partly, 'ok', 'ok'], ['a', 'a', 'b']);
-    expect(sent).toEqual([0, 2]);
   });
 
-  it('says the busy provider first where it held writes back', async () => {
-    const refused = coreError(Facts.plain('forbidden', 'no access'));
-    const { failure, sent } = await run([refused, busy, 'ok']);
-    expect(sent).toEqual([0, 1]);
-    expect(failure).toBe(busy);
-    expect(writeErrorMessage(failure, t)).toMatch(/später/);
-  });
-
-  it('keeps the first failure first where nothing was held back', async () => {
+  it('keeps the first failure first', async () => {
     const refused = coreError(Facts.plain('forbidden', 'no access'));
     const { failure } = await run([refused, busy]);
     expect(failure).toBe(refused);
-  });
-
-  it('gives each task its account as its lane, else its list', () => {
-    const laneOf = taskLane((listId) => (listId === 'l1' ? 'acc' : undefined));
-    expect(laneOf({ list_id: 'l1' })).toBe('account:acc');
-    expect(laneOf({ list_id: 'l2' })).toBe('list:l2');
   });
 });
 

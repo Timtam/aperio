@@ -42,8 +42,8 @@ const h = vi.hoisted(() => {
   const events = { events: [] as unknown[], calendarById: new Map(), loading: false };
   const tasks = { tasks: [], taskListById: new Map() };
   const announce = vi.fn();
-  const moveEventToDay = vi.fn();
-  return { viewState, store, dialogState, events, tasks, announce, moveEventToDay };
+  const moveEventToSlot = vi.fn();
+  return { viewState, store, dialogState, events, tasks, announce, moveEventToSlot };
 });
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: () => Promise.resolve([]) }));
@@ -53,7 +53,7 @@ vi.mock('@tauri-apps/api/event', () => ({
 }));
 vi.mock('../../state/moveActions', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../state/moveActions')>()),
-  moveEventToDay: h.moveEventToDay,
+  moveEventToSlot: h.moveEventToSlot,
 }));
 vi.mock('../../state/viewStateContext', () => ({ useViewState: () => h.viewState }));
 vi.mock('../../state/useEvents', () => ({ useEvents: () => h.events }));
@@ -91,7 +91,7 @@ vi.mock('../ExceptionsLossQuestion', () => ({
 afterEach(() => {
   document.body.innerHTML = '';
   h.announce.mockReset();
-  h.moveEventToDay.mockReset();
+  h.moveEventToSlot.mockReset();
 });
 
 const call = {
@@ -106,10 +106,11 @@ const call = {
 
 /** A drop of `event` on 20 May, the move reporting `landed` and `back`. */
 async function dropOn20May(landed: string, back?: string[], fail?: Error) {
-  h.moveEventToDay.mockImplementation(
+  h.moveEventToSlot.mockImplementation(
     async (
       _event: CalendarEvent,
       _dayKey: string,
+      _minute: null,
       _scope: string,
       _calendar: unknown,
       options: {
@@ -139,7 +140,7 @@ async function dropOn20May(landed: string, back?: string[], fail?: Error) {
   await act(async () => {
     fireEvent.drop(cell, { dataTransfer });
   });
-  expect(h.moveEventToDay).toHaveBeenCalledTimes(1);
+  expect(h.moveEventToSlot).toHaveBeenCalledTimes(1);
   return h.announce.mock.calls.at(-1)?.[0] as string;
 }
 

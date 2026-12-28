@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  type AnewOptions,
   type AnewWrite,
+  type eventAnew,
   IntoCalendarRefusedError,
+  type MoveCopySteps,
   NOTHING_LOST,
   type PreparedAnew,
   SeriesNotLoadedError,
-  type StepWriteOptions,
   type StepWriteWait,
 } from '@aperio/shared';
 
@@ -27,12 +27,18 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 vi.mock('../../mobile/src/api/calendar', () => phone);
 vi.mock('../../mobile/src/api/client', () => ({ updateTask: vi.fn() }));
 
-import {
-  moveEventToDay,
-  moveOrCopyEvent as desktopMoveOrCopy,
-  OriginalKeptError,
-  prepareWrite as desktopPrepareWrite,
-} from './moveActions';
+import * as desktop from './moveActions';
+
+const { moveEventToSlot, OriginalKeptError, prepareWrite: desktopPrepareWrite } = desktop;
+
+/** Dropped on a day: its time of day stays. */
+const moveEventToDay = (
+  event: CalendarEvent,
+  dayKey: string,
+  scope: 'occurrence' | 'series',
+  calendar: Parameters<typeof moveEventToSlot>[4],
+  options?: Parameters<typeof moveEventToSlot>[5],
+) => moveEventToSlot(event, dayKey, null, scope, calendar, options);
 
 /**
  * The phone's module, loaded through a path the type checker does not follow,
@@ -42,19 +48,29 @@ import {
  * to this file at run time.
  */
 const PHONE_MOVE_ACTIONS = '../../mobile/src/state/moveActions';
-type MoveOrCopy = (
+type Surface = Pick<ReturnType<typeof eventAnew>, 'moveOrCopyEvent' | 'prepareWrite'>;
+const loadPhone = async () => (await import(/* @vite-ignore */ PHONE_MOVE_ACTIONS)) as Surface;
+
+/** Made ready and written, as the surfaces do, without a "please wait" dialog. */
+async function moveOrCopy(
+  { prepareWrite, moveOrCopyEvent }: Surface,
   event: CalendarEvent,
   targetCalendarId: string,
   mode: 'move' | 'copy',
   scope: 'occurrence' | 'series',
-  steps?: AnewOptions<CalendarEvent>,
-) => Promise<CalendarEvent | null>;
-async function phoneMoveOrCopy(...args: Parameters<MoveOrCopy>): Promise<CalendarEvent | null> {
-  const phoneModule = (await import(/* @vite-ignore */ PHONE_MOVE_ACTIONS)) as {
-    moveOrCopyEvent: MoveOrCopy;
-  };
-  return phoneModule.moveOrCopyEvent(...args);
+  { prepared, source, target, wait = (_inSteps, write) => write() }: Partial<MoveCopySteps> = {},
+): Promise<CalendarEvent> {
+  return moveOrCopyEvent(event, targetCalendarId, mode, scope, {
+    prepared: prepared ?? (await prepareWrite(event, { mode, scope, source, target })),
+    source,
+    target,
+    wait,
+  });
 }
+type Tail<A extends unknown[]> = A extends [unknown, ...infer R] ? R : never;
+type MoveOrCopyArgs = Tail<Parameters<typeof moveOrCopy>>;
+const desktopMoveOrCopy = (...args: MoveOrCopyArgs) => moveOrCopy(desktop, ...args);
+const phoneMoveOrCopy = async (...args: MoveOrCopyArgs) => moveOrCopy(await loadPhone(), ...args);
 
 /**
  * Moving and copying a whole series, on both surfaces (decisions 224, 259,
@@ -460,12 +476,7 @@ describe('an occurrence moved or copied keeps its zones, on the desktop and the 
  */
 describe('prepareWrite', () => {
   type Prepare = (event: CalendarEvent, as: AnewWrite) => Promise<PreparedAnew<CalendarEvent>>;
-  async function phonePrepareWrite(...args: Parameters<Prepare>) {
-    const phoneModule = (await import(/* @vite-ignore */ PHONE_MOVE_ACTIONS)) as {
-      prepareWrite: Prepare;
-    };
-    return phoneModule.prepareWrite(...args);
-  }
+  const phonePrepareWrite: Prepare = async (...args) => (await loadPhone()).prepareWrite(...args);
   const move = (scope: AnewWrite['scope'], target?: AnewWrite['target']): AnewWrite => ({
     mode: 'move',
     scope,
@@ -582,7 +593,7 @@ describe('a move or copy into a calendar that cannot store its zones, on the des
     start: '2026-06-08T09:00:00.000Z',
     end: '2026-06-08T09:30:00.000Z',
   });
-  const steps = (target: StepWriteOptions['target']): StepWriteOptions => ({ target });
+  const steps = (target: MoveCopySteps['target']) => ({ target });
   const berlinOnly = { time_zones: ['Europe/Berlin'], end_zone: true };
   const desktopWrites = () =>
     invokeMock.mock.calls.map((c) => c[0]).filter((cmd) => cmd !== 'get_event_by_id' && cmd !== 'get_whole_series');

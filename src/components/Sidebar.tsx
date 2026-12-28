@@ -39,7 +39,7 @@ import { useCalendarStore } from '../state/calendarStoreContext';
 import { useDialogState } from '../state/dialogStateContext';
 import {
   EVENT_DND_TYPE,
-  moveEventToCalendar,
+  moveOrCopyEvent,
   prepareWrite,
   readEventDrag,
   readTaskDrag,
@@ -58,7 +58,6 @@ import {
 } from '../state/sidebarTree';
 import {
   canReparentList,
-  canSetTaskTime,
   createCapableAccounts,
   reparentCandidates,
 } from '../state/taskMoves';
@@ -70,23 +69,24 @@ import { fetchAccountsNeedingConnect } from './accountsNeedingConnect';
 import { refreshErrorRowKey } from '../intl/refreshErrorKeys';
 import { useRefreshErrors } from '../state/useRefreshErrors';
 import {
+  canSetTaskTime,
   containerDeleteKeys,
-  eventWriteErrorMessage,
   eventMoveQuestion,
+  eventWriteErrorMessage,
+  eventWriteLeftover,
+  familyMovedSentence,
+  familyTimeLossQuestion,
   intoCalendarFailureText,
   intoCalendarRefusalText,
   invitationMoveQuestion,
   isBirthdayCalendarId,
   isSeriesOccurrence,
-  eventWriteLeftover,
-  familyMovedSentence,
   originalKeptSentence,
-  shownInNotice,
-  familyTimeLossQuestion,
-  tasksThere,
-  writeErrorMessage,
   type PreparedAnew,
   SeriesNotLoadedError,
+  shownInNotice,
+  tasksThere,
+  writeErrorMessage,
 } from '@aperio/shared';
 import type { AccountRefreshErrors } from '../api/types';
 
@@ -2107,7 +2107,7 @@ function LeafRow({
       }
       dropping.current = true;
       try {
-        const moved = await moveEventToCalendar(event, calendarId, {
+        const moved = await moveOrCopyEvent(event, calendarId, 'move', 'series', {
           wait: stepWriteWait(failure),
           target: destination,
           source: origin,

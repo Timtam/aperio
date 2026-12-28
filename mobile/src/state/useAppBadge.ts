@@ -12,7 +12,7 @@ import type { Task } from '@aperio/shared';
 
 import { getEvents, listCalendars, type CalendarEvent } from '../api/calendar';
 import { getTasks, listTaskLists } from '../api/client';
-import { currentUserForList } from './currentUser';
+import { currentUsersForLists } from './currentUser';
 import { useCurrentDayKey } from '../hooks/useCurrentDayKey';
 import { appBadgeEnabled, loadAppBadgePref, subscribeAppBadge } from './appBadge';
 import { useCacheReload, whenPassSettled } from './cacheObserver';
@@ -39,12 +39,11 @@ import { useTaskStore } from './taskStoreContext';
 /** Open tasks (across every list) that land on today. */
 async function countTodayTasks(today: string): Promise<number> {
   const lists = await listTaskLists();
-  const [per, me] = await Promise.all([
+  const [per, meByList] = await Promise.all([
     Promise.all(lists.map((l) => getTasks(l.id).catch(() => [] as Task[]))),
     // `list_id → connected user`, for the ownership filter below.
-    Promise.all(lists.map(async (l) => [l.id, await currentUserForList(l.id)] as const)),
+    currentUsersForLists(lists.map((l) => l.id)),
   ]);
-  const meByList = Object.fromEntries(me);
   // isCompletedVisible => false so completed (and cancelled) never count; the
   // helper also drops subtasks (parent_id set). The fourth argument applies the
   // OWNERSHIP rule (DESIGN §9.7): a task assigned to a concrete other person is

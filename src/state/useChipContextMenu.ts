@@ -27,7 +27,7 @@ import {
   updateEvent as apiUpdateEvent,
   type ContextMenuItemRequest,
 } from '../api/client';
-import { deleteEventByUser } from './invitationSendOffers';
+import { deleteEventByUser } from './eventDeletion';
 import type {
   CalendarEvent,
   Task,

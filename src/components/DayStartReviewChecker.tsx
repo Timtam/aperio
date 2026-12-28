@@ -9,9 +9,10 @@ import {
   LEFT_ALONE,
   planDayStart,
   sameTaskDay,
+  type SilentBatchDeps,
   silentCarryBatches,
-  taskLane,
   writeAll,
+  writeSilentBatch,
 } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
@@ -34,7 +35,7 @@ import { withWaiting } from '../state/waitingWords';
 import { isDayStartReviewSnoozed } from './dayStartReview';
 import { todayIsoKey } from '../intl/taskDay';
 import { pinToToday } from './deadlinePin';
-import { silentBatchReads, writeSilentBatch, type SilentBatchReads } from './silentTaskBatch';
+import { silentBatchDeps } from './silentTaskBatch';
 
 /**
  * Day-start gate for the morning's pass: the silent deadline pin first
@@ -81,7 +82,7 @@ import { silentBatchReads, writeSilentBatch, type SilentBatchReads } from './sil
  * (`writeSilentBatch`).
  */
 export function DayStartReviewChecker() {
-  const { tasks, loading, taskListById } = useTasks();
+  const { tasks, loading } = useTasks();
   const currentUserByList = useCurrentUserByList(tasks);
   const {
     mode: dialogMode,
@@ -101,10 +102,6 @@ export function DayStartReviewChecker() {
   useEffect(() => {
     dialogNow.current = openFrames;
   }, [openFrames]);
-  const laneOf = useMemo(
-    () => taskLane((listId) => taskListById.get(listId)?.account_id),
-    [taskListById],
-  );
   // The review the pass could not open: a dialog was open when it ended.
   const reviewWaits = useRef(false);
   // The review came up while the pass ran: a click on the day-start
@@ -193,14 +190,14 @@ export function DayStartReviewChecker() {
     // A review the user opens while the pass runs (a click on its
     // notification) is the day's: the pass opens none after it.
     if (reviewDue) reviewShown.current = false;
-    const reads = silentBatchReads(dialogNow, laneOf);
+    const deps = silentBatchDeps(dialogNow, invalidateData);
     passRunning.current = true;
     void (async () => {
       try {
-        const pin = await pinToToday(pinTargets, passDay, reads, t, invalidateData);
+        const pin = await pinToToday(pinTargets, passDay, deps, t);
         if (!reviewDue) {
           if (pin.sentence !== null) {
-            announce(await withWaiting(pin.sentence, pin.sent, t, { many: true }));
+            announce(await withWaiting(pin.sentence, pin.saved, t, { many: true }));
           }
           return;
         }
@@ -212,7 +209,7 @@ export function DayStartReviewChecker() {
         writeFiredDayKey('dayStartReview', todayKey);
         // The review plans from the tasks as the pin left them: the store
         // catches up only once its refetch lands.
-        const planned = withCopies(tasks, pin.written, pin.sent);
+        const planned = withCopies(tasks, pin.written, pin.saved);
         // The whole morning in one question to the core: the overdue tasks, the
         // slipped rows split by each list's carry-over default (tasks in lists
         // set to 'ask' end up in the dialog; 'today' / 'backlog' lists run
@@ -307,12 +304,12 @@ export function DayStartReviewChecker() {
         const carried: string[] = [];
         const toasts: Array<() => void> = [];
         // What the pass saved: some may wait, which is said once for all of it.
-        const saved = pin.sentence === null ? [] : [...pin.sent];
+        const saved = pin.sentence === null ? [] : [...pin.saved];
         for (const batch of batches) {
           const done = await runAutoCarryOverBatch({
             ...batch,
             day: passDay,
-            reads,
+            deps,
             stays,
             announce,
             t,
@@ -364,7 +361,6 @@ export function DayStartReviewChecker() {
     deadlineCountdownDays,
     todayKey,
     dialogMode.kind,
-    laneOf,
     openDayStartReview,
     invalidateData,
     announce,
@@ -376,16 +372,16 @@ export function DayStartReviewChecker() {
 }
 
 /** `tasks` with each written task (`written`) replaced by the copy its write
- *  left (`sent`, in the same order), whose id may be new. */
+ *  left (`saved`, in the same order), whose id may be new. */
 function withCopies(
   tasks: readonly Task[],
   written: readonly Task[],
-  sent: readonly Task[],
+  saved: readonly Task[],
 ): Task[] {
   if (written.length === 0) return [...tasks];
   return tasks.map((task) => {
     const at = written.findIndex((w) => w.id === task.id && w.list_id === task.list_id);
-    return at < 0 ? task : sent[at];
+    return at < 0 ? task : saved[at];
   });
 }
 
@@ -419,8 +415,8 @@ async function runAutoCarryOverBatch(args: {
   targets: Task[];
   /** The pass's day: where 'today' carries to. */
   day: string;
-  /** What each write reads right before it goes out. */
-  reads: SilentBatchReads;
+  /** What each write reads right before it goes out, and how it does. */
+  deps: SilentBatchDeps;
   /** What the undo leaves where the batch put it: tasks due today the pin
    *  could not write, which the batch carried to today in its stead. */
   stays: readonly Task[];
@@ -452,13 +448,11 @@ async function runAutoCarryOverBatch(args: {
   }));
   // One after the other, as the phone does: side by side, a long batch sets
   // off the provider's throttling by itself. A failure lets the other tasks
-  // go; a busy provider holds back the rest of its account.
-  // Each write that lands has the window read its tasks again.
-  const { written, sent, failure } = await writeSilentBatch(
+  // go.
+  const { written, saved, failure } = await writeSilentBatch(
     targets,
     (task) => ({ ...task, scheduled_date: newDate, updated_at: now }),
-    args.reads,
-    args.invalidateData,
+    args.deps,
   );
   if (failure !== null) {
     console.warn('day-start review carry-over batch failed', failure);
@@ -491,12 +485,12 @@ async function runAutoCarryOverBatch(args: {
   // the provider gave it, which Exchange changes on every save.
   const restore = originalSchedules
     .filter(({ task }) => written.includes(task) && !args.stays.includes(task))
-    .map((entry) => ({ ...entry, saved: sent[written.indexOf(entry.task)] }));
+    .map((entry) => ({ ...entry, saved: saved[written.indexOf(entry.task)] }));
   const message = args.t(toastKey, { count: roots });
   if (restore.length === 0) {
     return {
       sentence,
-      saved: sent,
+      saved,
       toast: () => {
         args.showToast({ message });
       },
@@ -506,7 +500,7 @@ async function runAutoCarryOverBatch(args: {
     // Replay the snapshot, one write after the other, onto a fresh read of
     // each task. We restore only the single `scheduled_date` field; anything
     // else the user may have edited in the meantime stays as-is. Every write
-    // is tried; a busy provider holds back the rest of its account. One that
+    // is tried. One that
     // fails after others landed leaves the undo partly saved, never "nothing
     // was changed" (277), and what landed shows either way.
     const undoNow = new Date().toISOString();
@@ -514,8 +508,8 @@ async function runAutoCarryOverBatch(args: {
     const { saved: undoSaved, failure: undoFailure } = await writeAll<(typeof restore)[number], Task>(
       'undo',
       restore,
-      async ({ task, saved, previousScheduledDate }) => {
-        const now = await args.reads.current(saved);
+      async ({ task, saved: written, previousScheduledDate }) => {
+        const now = await args.deps.current(written);
         if (
           now == null ||
           now.list_id !== task.list_id ||
@@ -534,7 +528,6 @@ async function runAutoCarryOverBatch(args: {
         undone.push(task);
         return row;
       },
-      { laneOf: ({ task }) => args.reads.laneOf(task), canWait: () => true },
     );
     args.invalidateData();
     if (undoFailure != null) throw undoFailure;
@@ -555,7 +548,7 @@ async function runAutoCarryOverBatch(args: {
   };
   return {
     sentence,
-    saved: sent,
+    saved,
     toast: () => {
       args.showToast({ message, undo: { action: undo } });
     },

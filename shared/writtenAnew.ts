@@ -44,7 +44,6 @@ import {
 } from './seriesSplit';
 import {
   createsInSteps,
-  type StepWriteOptions,
   type StepWriteRecurrence,
   type StepWriteTarget,
 } from './stepWrite';
@@ -130,15 +129,6 @@ export interface AnewWrite {
   scope?: 'occurrence' | 'series';
   source?: AnewSource | null;
   target?: AnewTarget | null;
-}
-
-/** What a surface hands to a write it prepared itself. */
-export interface AnewOptions<E> extends StepWriteOptions {
-  source?: AnewSource | null;
-  target?: AnewTarget | null;
-  /** The row as it was made ready for the question (`prepareAnew`). Absent, the
-   *  write makes it ready itself. */
-  prepared?: PreparedAnew<E>;
 }
 
 /** The reads of the frontend that writes. */

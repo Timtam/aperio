@@ -311,20 +311,3 @@ export { withListOverride } from '@aperio/shared';
 export function canStoreInProgress(list: TaskList | undefined): boolean {
   return list?.task_capabilities?.supports_in_progress ?? true;
 }
-
-/** Whether tasks in `list` can be filed into a section (a Vikunja bucket, a
- *  Todoist section). The desktop twin lives in `src/state/taskMoves.ts`; both
- *  read the adapter's own `sections` capability, which defaults to false —
- *  offering a picker a provider cannot store would lose the choice on save. */
-export function canAssignSection(list: TaskList | undefined): boolean {
-  return list?.task_capabilities?.sections ?? false;
-}
-
-/** Whether a task in `list` can carry a time of day at all. The desktop twin is
- *  `canSetTaskTime` in `src/state/taskMoves.ts`. Google Tasks and Exchange
- *  keep whole days and drop anything finer without complaining, so
- *  the editor stops offering a time rather than losing it on the round trip. */
-export function canSetTaskTime(list: TaskList | undefined): boolean {
-  return list?.task_capabilities?.task_time_of_day ?? true;
-}
-

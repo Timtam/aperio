@@ -14,26 +14,27 @@ import { useTranslation } from 'react-i18next';
 import {
   allDayDefaultKind,
   applySignature,
+  attendeeNotice,
+  type AttendeeNotice,
+  importEditorPeople,
   importInto,
   importIntoSentence,
   importOwner,
-  importEditorPeople,
-  madeNoReminderChoice,
-  attendeeNotice,
-  notifierSentence,
-  silentSentence,
-  type AttendeeNotice,
-  sendsInvitations as sendsInvitationsFor,
-  providerWayLabel,
-  savesInvitesByFile,
-  switchConfirmation,
   type InvitationSendOffer,
+  madeNoReminderChoice,
+  notifierSentence,
   occurrenceUpdateOffer,
+  organizerOf,
+  providerWayLabel,
+  rankEventSuggestions,
+  savesInvitesByFile,
   sendsAfterSave,
   sendsByFile,
-  organizerOf,
-  signatureIn,
+  sendsInvitations as sendsInvitationsFor,
   type ShiftRefusal,
+  signatureIn,
+  silentSentence,
+  switchConfirmation,
   type WholeSeriesPlan,
 } from '@aperio/shared';
 
@@ -43,7 +44,12 @@ import { timeInputStep } from '../state/timeStep';
 import { useSignatures } from '../state/useSignatures';
 import { useInvitationWay } from '../state/useInvitationWay';
 import { GuestAnswers } from './GuestAnswers';
-import { deleteEventByUser, skipOccurrenceByUser } from '../state/invitationSendOffers';
+import {
+  deleteEventByUser,
+  deleteThisAndFuture,
+  meetingOfFollowing,
+  skipOccurrenceByUser,
+} from '../state/eventDeletion';
 import { FocusableNote } from '../a11y/FocusableNote';
 import { keepingCaret } from '../a11y/keepingCaret';
 import { DescriptionLinks } from './DescriptionLinks';
@@ -128,7 +134,6 @@ import {
 } from '@aperio/shared';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useDialogState } from '../state/dialogStateContext';
-import { deleteThisAndFuture, meetingOfFollowing } from '../state/deleteSeriesFromOccurrence';
 import { seriesContent, type EventContent } from '../state/seriesContent';
 import { useCalendarDefaultReminders } from '../state/useCalendarDefaultReminders';
 import { useEventLocalReminders } from '../state/useEventLocalReminders';
@@ -303,10 +308,7 @@ import {
 } from '@aperio/shared';
 import { EventRsvp } from './EventRsvp';
 import { TitleSuggestBox } from './TitleSuggestBox';
-import {
-  rankEventSuggestions,
-  useTitleSuggestions,
-} from '../state/useTitleSuggestions';
+import { useTitleSuggestions } from '../state/useTitleSuggestions';
 import { readLastUsedCalendar, writeLastUsedCalendar } from './lastUsedCalendar';
 import { Modal } from './Modal';
 import { ReadOnlyText } from './ReadOnlyText';

@@ -30,7 +30,6 @@ import {
   priorityMarker,
   prioritySuffix,
   reminderCount,
-  taskLane,
   todayIsoKey,
   writeAfterLanded,
   writeAll,
@@ -112,12 +111,6 @@ export default function DayStartReviewModal({
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const { tasks, loading, taskListById, fetchedVersion } = useTasks();
-  // A busy provider holds back the rest of its account's writes in a bulk
-  // action, never another account's (`writeAll`) — as on the desktop.
-  const laneOf = useMemo(
-    () => taskLane((listId) => taskListById.get(listId)?.account_id),
-    [taskListById],
-  );
   const { invalidateData, dataVersion } = useTaskStore();
 
   const tr = useCallback(
@@ -748,7 +741,6 @@ export default function DayStartReviewModal({
             },
             { before: task },
           ),
-        { laneOf, canWait: () => true },
       );
       await sayBatch(
         landed,
@@ -761,7 +753,7 @@ export default function DayStartReviewModal({
     } finally {
       setBusy(false);
     }
-  }, [laneOf, queueFocusAfter, remainingOverdue, sayBatch, t]);
+  }, [queueFocusAfter, remainingOverdue, sayBatch, t]);
 
   // ── Carry-over section actions ──────────────────────────────────────────────
 
@@ -893,7 +885,6 @@ export default function DayStartReviewModal({
           targets,
           (task) =>
             updateTask({ ...task, scheduled_date: newDate }, { before: task }),
-          { laneOf, canWait: () => true },
         );
         await sayBatch(
           landed,
@@ -905,7 +896,7 @@ export default function DayStartReviewModal({
         setBusy(false);
       }
     },
-    [collectBulkCarryTargets, laneOf, queueFocusAfter, remainingSlipped, sayBatch, t],
+    [collectBulkCarryTargets, queueFocusAfter, remainingSlipped, sayBatch, t],
   );
 
   const allCarryToToday = useCallback(

@@ -90,7 +90,7 @@ afterEach(() => {
 describe('deleteThisAndFuture', () => {
   it('deletes the whole series at its first occurrence', async () => {
     onFile.master = MASTER;
-    const { deleteThisAndFuture } = await import('./deleteSeriesFromOccurrence');
+    const { deleteThisAndFuture } = await import('./eventDeletion');
     const outcome = await deleteThisAndFuture(occurrenceAt(MASTER.start), MASTER.start, true);
     expect(outcome).toEqual({ outcome: 'deleted', shown: null });
     expect(calls('update_event')).toHaveLength(0);
@@ -101,7 +101,7 @@ describe('deleteThisAndFuture', () => {
 
   it('ends the series before a later occurrence', async () => {
     onFile.master = MASTER;
-    const { deleteThisAndFuture } = await import('./deleteSeriesFromOccurrence');
+    const { deleteThisAndFuture } = await import('./eventDeletion');
     const cut = '2026-08-24T09:00:00.000Z';
     const outcome = await deleteThisAndFuture(occurrenceAt(cut), cut, false);
     expect(outcome).toMatchObject({ outcome: 'truncated', shown: { id: 'series-1' } });
@@ -120,7 +120,7 @@ describe('deleteThisAndFuture', () => {
     // whole series cuts nothing.
     onFile.master = MASTER;
     onFile.saved = { ...MASTER, deletions_not_restored: ['2026-08-17T09:00:00Z'] };
-    const { deleteThisAndFuture } = await import('./deleteSeriesFromOccurrence');
+    const { deleteThisAndFuture } = await import('./eventDeletion');
     const cut = '2026-08-24T09:00:00.000Z';
     const done = await deleteThisAndFuture(occurrenceAt(cut), cut, false);
     expect(done.shown?.deletions_not_restored).toEqual(['2026-08-17T09:00:00Z']);
@@ -132,7 +132,7 @@ describe('deleteThisAndFuture', () => {
   it('hands a cut that waits to the caller, with its mark', async () => {
     onFile.master = MASTER;
     onFile.saved = { ...MASTER, pending: 'not_sent' };
-    const { deleteThisAndFuture } = await import('./deleteSeriesFromOccurrence');
+    const { deleteThisAndFuture } = await import('./eventDeletion');
     const cut = '2026-08-24T09:00:00.000Z';
     const done = await deleteThisAndFuture(occurrenceAt(cut), cut, false);
     expect(done.shown?.pending).toBe('not_sent');
@@ -155,7 +155,7 @@ describe('deleteThisAndFuture', () => {
         recurrence: null,
       },
     ];
-    const { deleteThisAndFuture } = await import('./deleteSeriesFromOccurrence');
+    const { deleteThisAndFuture } = await import('./eventDeletion');
     const cut = '2026-08-10T09:00:00.000Z';
     expect(await deleteThisAndFuture(occurrenceAt(cut), cut, false)).toMatchObject({
       outcome: 'truncated',
@@ -172,7 +172,7 @@ describe('deleteThisAndFuture', () => {
       ...MASTER,
       recurrence: { ...MASTER.recurrence, exceptions: [MASTER.start] },
     };
-    const { deleteThisAndFuture } = await import('./deleteSeriesFromOccurrence');
+    const { deleteThisAndFuture } = await import('./eventDeletion');
     const cut = '2026-08-10T09:00:00.000Z';
     expect(await deleteThisAndFuture(occurrenceAt(cut), cut, false)).toMatchObject({
       outcome: 'deleted',
@@ -183,7 +183,7 @@ describe('deleteThisAndFuture', () => {
     // A cut would keep its start, and take back the deletion that waits.
     onFile.master = { ...MASTER, pending: 'deleting' };
     onFile.deleted = onFile.master;
-    const { deleteThisAndFuture } = await import('./deleteSeriesFromOccurrence');
+    const { deleteThisAndFuture } = await import('./eventDeletion');
     const cut = '2026-08-24T09:00:00.000Z';
     const done = await deleteThisAndFuture(occurrenceAt(cut), cut, false);
     expect(done).toEqual({ outcome: 'deleted', shown: onFile.master });
@@ -194,7 +194,7 @@ describe('deleteThisAndFuture', () => {
     // Deleting it whole would say yes, and take what you mean to keep. The host
     // refuses the cut until you have decided.
     onFile.master = { ...MASTER, pending: 'deletion_question' };
-    const { deleteThisAndFuture } = await import('./deleteSeriesFromOccurrence');
+    const { deleteThisAndFuture } = await import('./eventDeletion');
     const cut = '2026-08-24T09:00:00.000Z';
     await deleteThisAndFuture(occurrenceAt(cut), cut, false);
     expect(calls('delete_event')).toHaveLength(0);
@@ -204,7 +204,7 @@ describe('deleteThisAndFuture', () => {
   it('writes nothing when the cut cannot be read', async () => {
     // Written anyway, the unreadable instant became the series' end.
     onFile.master = MASTER;
-    const { deleteThisAndFuture } = await import('./deleteSeriesFromOccurrence');
+    const { deleteThisAndFuture } = await import('./eventDeletion');
     await expect(
       deleteThisAndFuture(occurrenceAt(MASTER.start), 'not a date', false),
     ).rejects.toThrow();
@@ -220,7 +220,7 @@ describe('the meeting of a series that is ended (S5)', () => {
     onFile.master = MASTER;
     onFile.meeting = MEETING;
     const { deleteThisAndFuture, meetingOfFollowing } = await import(
-      './deleteSeriesFromOccurrence'
+      './eventDeletion'
     );
     const first = occurrenceAt(MASTER.start);
     expect(await meetingOfFollowing(first, MASTER.start)).toMatchObject({ service: 'Webex' });
@@ -231,7 +231,7 @@ describe('the meeting of a series that is ended (S5)', () => {
   it('stays with a series that keeps its start, and where that cannot be read', async () => {
     onFile.master = MASTER;
     onFile.meeting = MEETING;
-    const { meetingOfFollowing } = await import('./deleteSeriesFromOccurrence');
+    const { meetingOfFollowing } = await import('./eventDeletion');
     const cut = '2026-08-24T09:00:00.000Z';
     expect(await meetingOfFollowing(occurrenceAt(cut), cut)).toBeNull();
     onFile.master = null;
@@ -256,11 +256,11 @@ describe('deleteThisAndFuture → a series invited by file (2026-11-30)', () => 
       attendees: ['dora@example.org'],
     };
     onFile.rows = [kept, cut];
-    const offers = await import('./invitationSendOffers');
+    const offers = await import('./eventDeletion');
     const seen: unknown[] = [];
     const stop = offers.onInvitationSendOffer((offer) => seen.push(offer));
     try {
-      const { deleteThisAndFuture } = await import('./deleteSeriesFromOccurrence');
+      const { deleteThisAndFuture } = await import('./eventDeletion');
       await deleteThisAndFuture(occurrenceAt('2026-08-17T09:00:00.000Z'), '2026-08-17T09:00:00.000Z', false);
       await new Promise((resolve) => setTimeout(resolve, 5));
     } finally {
@@ -280,11 +280,11 @@ describe('deleteThisAndFuture → a series invited by file (2026-11-30)', () => 
       attendees: ['dora@example.org'],
     };
     onFile.provider = [far];
-    const offers = await import('./invitationSendOffers');
+    const offers = await import('./eventDeletion');
     const seen: unknown[] = [];
     const stop = offers.onInvitationSendOffer((offer) => seen.push(offer));
     try {
-      const { deleteThisAndFuture } = await import('./deleteSeriesFromOccurrence');
+      const { deleteThisAndFuture } = await import('./eventDeletion');
       await deleteThisAndFuture(occurrenceAt('2026-08-17T09:00:00.000Z'), '2026-08-17T09:00:00.000Z', false);
       await new Promise((resolve) => setTimeout(resolve, 5));
     } finally {
@@ -299,7 +299,7 @@ describe('deleteThisAndFuture → a series invited by file (2026-11-30)', () => 
     onFile.providerFails = true;
     const again = offers.onInvitationSendOffer((offer) => seen.push(offer));
     try {
-      const { deleteThisAndFuture } = await import('./deleteSeriesFromOccurrence');
+      const { deleteThisAndFuture } = await import('./eventDeletion');
       await deleteThisAndFuture(occurrenceAt('2026-08-17T09:00:00.000Z'), '2026-08-17T09:00:00.000Z', false);
       await new Promise((resolve) => setTimeout(resolve, 5));
     } finally {
