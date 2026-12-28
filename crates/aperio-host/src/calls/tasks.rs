@@ -1,0 +1,155 @@
+//! Task lists, their sections and tasks, and the search over everything.
+
+use cal_core::operation::Asked;
+use cal_core::operation::SavedBy;
+use cal_core::{ColorLabelId, NewTask, Section, Task};
+use host_core::builtin_adapters::task_capabilities_for_account;
+use host_core::containers::NewTaskList;
+use host_core::overrides::ContainerKind;
+use host_core::search::{SearchFilters, SearchResults};
+use host_core::task_edit::{self, TaskEdit, TaskSaved, TaskToCreate};
+use host_core::task_family::{self, FamilyMove, FamilyThere, TaskToCopy};
+use host_core::task_status::{
+    self, StatusChange, StatusChanged, SubtaskCreated, SubtaskToCreate, TaskDeleted, TaskToDelete,
+};
+use host_core::task_write::{self, TaskSave};
+use host_core::wire::TaskListRow;
+
+use crate::call::host_calls;
+use crate::{Host, HostResult};
+
+host_calls! { TaskCalls, host;
+    /// Every task list with its account and what can be done in it. Asked before
+    /// any task or section is.
+    Read list_task_lists() -> Vec<TaskListRow> =
+        host.reads().task_lists(&host.plugin_manager).await;
+    /// Create a task list, on this device where no account is named, below the
+    /// list `parent_id` where one is.
+    Send create_task_list(
+        name: String,
+        account_id: Option<String>,
+        parent_id: Option<String>,
+        embedded_in_calendar: Option<String>,
+        color_label: Option<String>,
+    ) -> TaskListRow =
+        host.create_task_list(NewTaskList {
+            name,
+            account: account_id,
+            parent: parent_id,
+            embedded_in_calendar,
+            colour: color_label.map(ColorLabelId),
+        })
+        .await;
+    /// Put a list of this device below another one, or on the top level.
+    Send reparent_task_list(id: String, parent_id: Option<String>) -> () =
+        host.containers().reparent_task_list(&id, parent_id.as_deref());
+    /// Delete a task list, and its tasks with it.
+    Send delete_task_list(id: String) -> () = host.containers().delete_task_list(&id).await;
+
+    /// The tasks of one list.
+    Read get_tasks(list_id: String) -> Vec<Task> = host.reads().tasks(&list_id).await;
+    /// One task of this device by its id.
+    Read get_task_by_id(id: String) -> Option<Task> = host.adapter.get_task_by_id(&id);
+    /// The subtasks a task takes along when it moves.
+    Read task_family(id: String, list_id: String) -> Vec<Task> =
+        task_family::task_family(&host.task_writes(), &list_id, &id).await;
+    /// Create a task. `asked` is who asks for it, and as what. The task says so
+    /// where its provider cannot take it now.
+    Send create_task(list_id: String, task: NewTask, asked: Asked) -> Task =
+        task_write::create_task(&host.task_writes(), &list_id, task, asked).await;
+    /// Save a task. `before` is the task as it was shown when the change began,
+    /// `by` who saves: where they hear nothing of it, a save that is turned away
+    /// stays among the pending changes.
+    Send update_task(task: Task, before: Task, by: SavedBy) -> Task =
+        task_write::update_task(&host.task_writes(), TaskSave { task, before, may_wait: true, by })
+            .await;
+    /// Save a task as its editor has it, with everything that goes along.
+    Send save_task(edit: TaskEdit) -> TaskSaved =
+        task_edit::save_task(&host.task_writes(), edit).await;
+    /// Create a task as its editor has it, with the subtasks entered there.
+    Send create_task_with_subtasks(new: TaskToCreate) -> TaskSaved =
+        task_edit::create_with_subtasks(&host.task_writes(), new).await;
+    /// Create a subtask, and have the tasks above it follow.
+    Send create_subtask(subtask: SubtaskToCreate) -> SubtaskCreated =
+        task_status::create_subtask(&host.task_writes(), subtask).await;
+    /// Change the status of a task, and its family's with it.
+    Send change_task_status(change: StatusChange) -> StatusChanged =
+        task_status::change_status(&host.task_writes(), change).await;
+    /// Delete a task, and have those above it follow.
+    Send delete_task(deletion: TaskToDelete) -> TaskDeleted =
+        task_status::delete_task(&host.task_writes(), deletion).await;
+    /// Move a task to another list, with its subtasks.
+    Send move_family(family: FamilyMove) -> FamilyThere =
+        task_family::move_family(&host.task_writes(), family).await;
+    /// Copy a task: into another list with its subtasks, or beside itself.
+    Send copy_task(copy: TaskToCopy) -> FamilyThere =
+        task_family::copy_task(&host.task_writes(), copy).await;
+
+    /// The sections of one list.
+    Read get_sections(list_id: String) -> Vec<Section> = host.reads().sections(&list_id);
+    /// Create a section. `position` and `color_label` count in a list of this
+    /// device; a provider is told the name alone.
+    Send create_section(
+        list_id: String,
+        name: String,
+        position: u32,
+        color_label: Option<String>,
+    ) -> Section =
+        host.containers()
+            .create_section(&list_id, &name, position, color_label.map(ColorLabelId))
+            .await;
+    Send update_section(section: Section) -> Section =
+        host.containers().update_section(section).await;
+    /// Delete a section; its tasks stay, in none.
+    Send delete_section(id: String, list_id: String) -> () =
+        host.containers().delete_section(&list_id, &id).await;
+    /// Give a section a colour, or take it away.
+    Write set_section_color(
+        section_id: String,
+        list_id: String,
+        color_label_id: Option<String>,
+    ) -> () =
+        host.containers()
+            .set_section_colour(&list_id, &section_id, color_label_id.map(ColorLabelId));
+
+    /// Rename a calendar, a task list or an address book. One whose provider
+    /// takes no name is called so on this device.
+    Send rename_container(container_id: String, kind: ContainerKind, name: String) -> () =
+        host.containers().rename(&container_id, kind, &name).await.map(|_| ());
+    /// Give a calendar, a task list or an address book a colour, or take it away.
+    Write set_container_color_label(
+        container_id: String,
+        kind: ContainerKind,
+        color_label_id: Option<String>,
+    ) -> () =
+        host.containers().set_colour(&container_id, kind, color_label_id.map(ColorLabelId));
+
+    /// The events and tasks of every account that match.
+    Read search(query: String, filters: Option<SearchFilters>) -> SearchResults =
+        host.reads().search(&query, &filters.unwrap_or_default());
+}
+
+impl Host {
+    async fn create_task_list(&self, new: NewTaskList) -> HostResult<TaskListRow> {
+        let account = new.account.clone();
+        let list = self.containers().create_task_list(new).await?;
+        let account =
+            account.unwrap_or_else(|| host_core::registry::LOCAL_ID.to_string());
+        let shared = self.db.shared();
+        let kinds = host_core::accounts::AccountsRepo::new(&shared)
+            .list()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|a| (a.id, a.adapter_kind))
+            .collect();
+        Ok(TaskListRow {
+            inner: list,
+            task_capabilities: task_capabilities_for_account(
+                &self.plugin_manager,
+                &account,
+                &kinds,
+            ),
+            account_id: account,
+        })
+    }
+}

@@ -1,0 +1,163 @@
+//! Settings, the sounds you imported, the log, and feedback.
+
+use std::path::PathBuf;
+
+use host_core::feedback::{
+    self, FeedbackDraft, FeedbackFailure, FeedbackInfo, FeedbackOutcome, HostDetails,
+};
+use host_core::logging::{self, DEFAULT_LEVEL, PREF_LOG_LEVEL};
+use host_core::sound_assets::{import_sound, list_local_sounds, local_sound_path};
+use host_core::user_prefs::UserPrefsRepo;
+use serde::Serialize;
+use sync_core::{SettingsPayload, SyncEvent};
+
+use crate::call::host_calls;
+use crate::{Host, HostError, HostResult};
+
+/// How much of the log a bundle to share holds at most: its newest part.
+const SHARED_LOG_BYTES: usize = 2 * 1024 * 1024;
+
+host_calls! { SettingCalls, host;
+    /// A setting as it was stored, or `null`.
+    Short get_user_pref(key: String) -> Option<String> =
+        UserPrefsRepo::new(&host.db.shared()).get(&key).map_err(HostError::internal);
+    /// Store a setting. One that is the same on all your devices goes along with
+    /// the next sync round.
+    Short set_user_pref(key: String, value: String) -> () = host.set_pref(key, Some(value));
+    Short delete_user_pref(key: String) -> () = host.set_pref(key, None);
+
+    /// Copy an audio file in, for reminders to play.
+    Short import_sound(path: String) -> CustomSound = host.import_sound(&path);
+    Read list_custom_sounds() -> Vec<CustomSound> = host.sounds();
+    /// The file of an imported sound; `null` where it is not on this device yet,
+    /// or not any more.
+    Short custom_sound_path(sha256: String) -> Option<String> =
+        Ok::<_, HostError>(host.sound_file(&sha256).map(|p| p.to_string_lossy().into_owned()));
+    /// Delete an imported sound. What still asks for it plays the system's.
+    Short delete_custom_sound(sha256: String) -> () = match host.sound_file(&sha256) {
+        Some(file) => std::fs::remove_file(&file).map_err(HostError::internal),
+        None => Ok(()),
+    };
+
+    /// How much is written to the log on this device.
+    Short get_log_level() -> String = host.log_level();
+    Short set_log_level(level: String) -> () = host.set_log_level(&level);
+    /// Write a line to the log: what a frontend does where nobody sees it.
+    Short log_line(level: String, message: String) -> () =
+        Ok::<_, HostError>(host.log_line(&level, &message));
+    /// The end of the log, 500 lines where `lines` is left out.
+    Short get_recent_logs(lines: Option<u32>) -> String =
+        host.log_dir().map(|dir| logging::recent_lines(&dir, lines.unwrap_or(500) as usize));
+    /// The log to share, without what is private unless `redact` is off.
+    Short collect_logs(redact: Option<bool>) -> String =
+        host.log_dir()
+            .map(|dir| logging::collect(&dir, redact.unwrap_or(true), Some(SHARED_LOG_BYTES)));
+    /// Delete the log but for the file that is written to.
+    Short clear_logs() -> () = host.log_dir().map(|dir| logging::clear(&dir));
+
+    /// Whether this build can send feedback, and the line about the system the
+    /// form shows. `details` is what only the frontend knows of its device.
+    Short feedback_info(details: HostDetails) -> FeedbackInfo =
+        Ok::<_, HostError>(feedback::info(&details));
+    /// The log a message would take along, without what is private.
+    Lookup feedback_logs() -> String = host.log_dir().map(|dir| feedback::logs(&dir));
+    /// What a send would refuse at once; `null` where the draft can go.
+    Short feedback_check(draft: FeedbackDraft) -> Option<FeedbackFailure> =
+        Ok::<_, HostError>(feedback::check(&draft));
+    /// Send a message. However that ends, the outcome says so.
+    Lookup send_feedback(draft: FeedbackDraft, details: HostDetails) -> FeedbackOutcome =
+        Ok::<_, HostError>(feedback::send(&draft, &details).await);
+}
+
+/// A sound you imported.
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct CustomSound {
+    /// What is in it, which is what a setting names it by.
+    pub sha256: String,
+    pub ext: String,
+    /// Its file on this device.
+    pub path: String,
+}
+
+impl Host {
+    /// The one place a setting is written, for the sync to hear of it. A
+    /// deleted one travels as `null`.
+    fn set_pref(&self, key: String, value: Option<String>) -> HostResult<()> {
+        let shared = self.db.shared();
+        let prefs = UserPrefsRepo::new(&shared);
+        match &value {
+            Some(value) => prefs.set(&key, value),
+            None => prefs.delete(&key),
+        }
+        .map_err(HostError::internal)?;
+        if sync_engine::whitelist::is_synced_key(&key) {
+            // Stored as text: what is JSON travels as such, and the rest as a
+            // JSON string.
+            let value = value.map_or(serde_json::Value::Null, |text| {
+                serde_json::from_str(&text).unwrap_or(serde_json::Value::String(text))
+            });
+            self.writer
+                .append(SyncEvent::SettingsUpdated(SettingsPayload { key, value }));
+        }
+        Ok(())
+    }
+
+    fn sound(&self, sha256: String, ext: String) -> CustomSound {
+        let file = self.sounds_dir.join(format!("{sha256}.{ext}"));
+        CustomSound {
+            path: file.to_string_lossy().into_owned(),
+            sha256,
+            ext,
+        }
+    }
+
+    fn import_sound(&self, path: &str) -> HostResult<CustomSound> {
+        let imported = import_sound(&self.sounds_dir, std::path::Path::new(path))?;
+        Ok(self.sound(imported.sha256, imported.ext))
+    }
+
+    fn sounds(&self) -> HostResult<Vec<CustomSound>> {
+        let sounds = list_local_sounds(&self.sounds_dir).map_err(HostError::internal)?;
+        let sounds = sounds.into_iter();
+        Ok(sounds.map(|(sha256, ext)| self.sound(sha256, ext)).collect())
+    }
+
+    fn sound_file(&self, sha256: &str) -> Option<PathBuf> {
+        local_sound_path(&self.sounds_dir, sha256)
+    }
+
+    /// Write a line of the frontend's to the log. A level nobody knows counts as
+    /// `info`: better there than lost.
+    pub fn log_line(&self, level: &str, message: &str) {
+        match level {
+            "error" => tracing::error!(target: "aperio::app", "{message}"),
+            "warn" => tracing::warn!(target: "aperio::app", "{message}"),
+            "debug" => tracing::debug!(target: "aperio::app", "{message}"),
+            "trace" => tracing::trace!(target: "aperio::app", "{message}"),
+            _ => tracing::info!(target: "aperio::app", "{message}"),
+        }
+    }
+
+    fn log_dir(&self) -> HostResult<PathBuf> {
+        let dir = self.logs.dir();
+        dir.ok_or_else(|| HostError::internal("logging not initialised"))
+    }
+
+    fn log_level(&self) -> HostResult<String> {
+        let level = UserPrefsRepo::new(&self.db.shared()).get(PREF_LOG_LEVEL);
+        let level = level.map_err(HostError::internal)?;
+        Ok(level.unwrap_or_else(|| DEFAULT_LEVEL.to_string()))
+    }
+
+    fn set_log_level(&self, level: &str) -> HostResult<()> {
+        // One that is no level would silence the log.
+        if !matches!(level, "error" | "warn" | "info" | "debug" | "trace") {
+            return Err(HostError::invalid(format!("unknown log level {level:?}")));
+        }
+        self.logs.set_level(level);
+        UserPrefsRepo::new(&self.db.shared())
+            .set(PREF_LOG_LEVEL, level)
+            .map_err(HostError::internal)
+    }
+}

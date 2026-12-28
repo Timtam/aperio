@@ -1,0 +1,526 @@
+use std::time::Duration;
+
+use host_core::cache::SyncScope;
+use host_core::conflicts::{ConflictKind, ConflictsRepo, NewConflict};
+use host_core::sftp_host_keys::UserPrefsHostKeyVerifier;
+use host_core::sync_target::select_account;
+
+use super::*;
+
+const PASSPHRASE: &str = "correct horse battery";
+
+/// A device with a folder of its own. The folder goes last.
+struct Device {
+    host: Opened,
+    dir: tempfile::TempDir,
+}
+
+impl std::ops::Deref for Device {
+    type Target = Opened;
+
+    fn deref(&self) -> &Opened {
+        &self.host
+    }
+}
+
+impl Device {
+    fn new() -> Self {
+        let (dir, host) = open_host();
+        Self { host, dir }
+    }
+
+    /// One that syncs into `folder`.
+    fn into_folder(folder: &tempfile::TempDir) -> Self {
+        let device = Self::new();
+        sync_into_folder(&device, folder.path());
+        device
+    }
+
+    /// The app is closed and opened again.
+    fn reopened(self) -> Self {
+        let Self { host, dir } = self;
+        let secrets = Arc::clone(&host.secrets);
+        drop(host);
+        let host = open_at(&dir.path().join("aperio.sqlite"), secrets);
+        Self { host, dir }
+    }
+
+    fn round(&self) -> Result<Value, Refused> {
+        self.ask("sync_now", json!({ "trigger": "manual" }))
+    }
+
+    /// A round that sends what was changed here.
+    fn send(&self) {
+        wait_for_pending(&self.dir);
+        self.round().unwrap();
+    }
+
+    fn status(&self) -> Value {
+        self.ask("get_sync_status", json!({})).unwrap()
+    }
+
+    fn target(&self) -> Value {
+        self.ask("get_sync_adapter_summary", json!({})).unwrap()
+    }
+
+    fn log(&self) -> Value {
+        self.ask("list_sync_log_entries", json!({ "limit": 50 }))
+            .unwrap()
+    }
+
+    fn make_list(&self) -> String {
+        let list = json!({ "name": "Shared" });
+        id_of(&self.ask("create_task_list", list).unwrap())
+    }
+
+    fn make_task(&self, list: &str, title: &str) -> String {
+        let task = json!({
+            "title": title, "description": null, "status": "open", "priority": "medium",
+            "scheduled_date": null, "scheduled_time": null, "deadline_date": null,
+            "deadline_time": null, "recurrence": null, "parent_id": null, "color_label": null,
+            "reminders": [], "sound": null
+        });
+        let new = json!({ "list_id": list, "task": task, "asked": { "by": "you" } });
+        id_of(&self.ask("create_task", new).unwrap())
+    }
+
+    fn make_event(&self, title: &str) -> Value {
+        let request = new_event(&make_calendar(self), title);
+        self.ask("create_event", json!({ "request": request }))
+            .unwrap()
+    }
+
+    /// How often it has the event.
+    fn has_event(&self, event: &Value) -> usize {
+        let calendar = event["calendar_id"].as_str().unwrap();
+        let events = self.ask("get_events", covering_range(calendar)).unwrap();
+        let events = events.as_array().unwrap().iter();
+        events.filter(|e| e["id"] == event["id"]).count()
+    }
+}
+
+/// The form of the built-in store, as the wizard fills it in for `folder`.
+fn folder_form(folder: &tempfile::TempDir) -> Value {
+    json!({ "kind": "local", "values": { "remote_root": folder.path() } })
+}
+
+#[test]
+fn a_new_device_syncs_nowhere_and_has_failed_nothing() {
+    let device = Device::new();
+    let status = device.status();
+    assert_eq!(status["configured"], false);
+    assert_eq!(status["sustained_failure"], false);
+    assert!(status["last_error_code"].is_null(), "{status}");
+    // What is changed here is noted all the same, for a sync chosen later.
+    device.make_event("Logged");
+    wait_for_pending(&device.dir);
+    let noted = std::fs::read_dir(device.dir.path().join("sync/log/pending"));
+    assert!(noted.unwrap().count() > 0);
+}
+
+#[test]
+fn a_round_is_in_the_log_until_that_is_cleared() {
+    let folder = tempfile::tempdir().unwrap();
+    let device = Device::into_folder(&folder);
+    assert_eq!(device.log(), json!([]));
+    device.round().unwrap();
+    let log = device.log();
+    assert_eq!(log.as_array().unwrap().len(), 1, "{log}");
+    assert_eq!((&log[0]["trigger"], &log[0]["success"]), (&json!("manual"), &json!(true)));
+    assert!(log[0]["duration_ms"].is_number());
+    device.ask("clear_sync_log", json!({})).unwrap();
+    assert_eq!(device.log(), json!([]));
+}
+
+/// While a round runs, another one and a push say so and do nothing: no
+/// failure to report, and no row in the log.
+#[test]
+fn a_round_beside_a_running_one_is_no_failure() {
+    let folder = tempfile::tempdir().unwrap();
+    let device = Device::into_folder(&folder);
+    let running = device
+        .runtime
+        .block_on(device.orchestrator.hold_rounds())
+        .expect("held");
+    for call in ["sync_now", "push_now"] {
+        let refused = device.ask(call, json!({ "trigger": "manual" }));
+        assert_eq!(refused.unwrap_err().code, "already_running", "{call}");
+    }
+    drop(running);
+    assert_eq!(device.log(), json!([]));
+    assert!(device.status()["last_error_code"].is_null());
+}
+
+#[test]
+fn an_account_deleted_through_sync_loses_its_adapter() {
+    let (_dir, host) = open_host();
+    let account_id = with_tasks(&host, "Tasks");
+    assert!(host.registry.has_adapter(&account_id));
+    // Deleted on another device: its row is gone.
+    AccountsRepo::new(&host.db.shared())
+        .delete(&account_id)
+        .unwrap();
+    host.register_synced_accounts();
+    assert!(!host.registry.has_adapter(&account_id));
+}
+
+/// An account that arrived through sync is read at once, as an automatic round
+/// does it: a provider that cannot be reached is asked once, and not reported
+/// after that one time (decision 271).
+#[test]
+fn an_account_arrived_through_sync_is_warmed_in_an_automatic_round() {
+    let (_dir, host) = open_host();
+    let account_id = with_tasks(&host, "Tasks");
+    // Its row arrived, and no adapter yet.
+    host.registry.unregister(&account_id);
+    host.register_synced_accounts();
+    assert!(host.registry.has_adapter(&account_id));
+    let read = || {
+        let state = host
+            .cache
+            .get_sync_state(&account_id, SyncScope::TaskLists, "")
+            .unwrap();
+        let status = host.ask("get_cache_refresh_status", json!({})).unwrap();
+        state.is_some_and(|state| state.last_error.is_some()) && status["refreshing"] == false
+    };
+    let waited = (0..600).any(|_| {
+        std::thread::sleep(Duration::from_millis(50));
+        read()
+    });
+    assert!(waited, "the account that arrived was not read");
+    let errors = host.ask("get_refresh_errors", json!({})).unwrap();
+    assert!(!errors.to_string().contains(&account_id), "{errors}");
+}
+
+/// The built-in store as the place: the folder is what is chosen, and no second
+/// account is made for it.
+#[test]
+fn choosing_the_built_in_store_makes_it_the_target() {
+    let folder = tempfile::tempdir().unwrap();
+    let device = Device::new();
+    let accounts = || device.ask("list_accounts", json!({})).unwrap();
+    let before = accounts();
+    let mut form = folder_form(&folder);
+    form["device_name"] = json!("This device");
+    device.ask("adopt_local_dataset_values", form).unwrap();
+    assert_eq!(accounts(), before);
+    let target = device.target();
+    assert_eq!(target["account_id"], "local");
+    // Disconnecting would keep it.
+    assert_eq!(target["removes_account"], false);
+    device.round().unwrap();
+    // Chosen again by its id, as the sync screen does.
+    device
+        .ask("select_sync_account", json!({ "account_id": "local" }))
+        .unwrap();
+    assert_eq!(device.target(), target);
+}
+
+#[test]
+fn what_one_device_makes_is_on_the_other_once() {
+    let folder = tempfile::tempdir().unwrap();
+    let [a, b] = [(); 2].map(|()| Device::into_folder(&folder));
+    assert_eq!(a.status()["configured"], true);
+    let event = a.make_event("Across devices");
+    let list = a.make_list();
+    let task = a.make_task(&list, "Across devices");
+    a.send();
+    // A second round takes nothing over again.
+    for _ in 0..2 {
+        b.round().unwrap();
+        assert_eq!(b.has_event(&event), 1);
+        let lists = b.ask("list_task_lists", json!({})).unwrap();
+        assert_eq!(row(&lists, &list)["name"], "Shared");
+        let tasks = b.ask("get_tasks", json!({ "list_id": list })).unwrap();
+        let ids: Vec<_> = tasks.as_array().unwrap().iter().map(id_of).collect();
+        assert_eq!(ids, [task.as_str()]);
+    }
+}
+
+/// Deleted on one device, an event loses its private reminders on the other
+/// too: left there with title and start, they would be given to another event
+/// that has the same.
+#[test]
+fn a_deleted_event_retires_its_private_reminders_on_every_device() {
+    let folder = tempfile::tempdir().unwrap();
+    let [a, b] = [(); 2].map(|()| Device::into_folder(&folder));
+    let event = a.make_event("Zahnarzt");
+    let reminder = json!({ "kind": { "type": "relative", "minutes_before": 60 }, "sound": null });
+    let set = json!({
+        "calendar_id": event["calendar_id"], "event_id": event["id"],
+        "reminders": [reminder], "title": "Zahnarzt", "starts_at": event["start"]
+    });
+    a.ask("set_event_local_reminders", set).unwrap();
+    let on_b = || {
+        a.send();
+        b.round().unwrap();
+        let rows = b.ask("list_event_local_reminders", json!({})).unwrap();
+        let mut rows = rows.as_array().unwrap().iter();
+        let of_event = rows.find(|r| r["event_id"] == event["id"]);
+        of_event.cloned().unwrap_or_default()
+    };
+    assert_eq!(on_b()["title"], "Zahnarzt");
+
+    let deletion = json!({ "id": event["id"], "calendar_id": event["calendar_id"] });
+    a.ask("delete_event", deletion).unwrap();
+    let retired = on_b();
+    assert_eq!(retired["reminders"], json!([]), "{retired}");
+    assert_eq!((&retired["title"], &retired["starts_at"]), (&json!(""), &json!("")));
+}
+
+/// Once one device has written the dataset anew, another that has everything
+/// goes on as before: it is not taken for one that was away too long.
+#[test]
+fn compacting_leaves_a_device_that_has_everything_alone() {
+    let folder = tempfile::tempdir().unwrap();
+    let [a, b] = [(); 2].map(|()| Device::into_folder(&folder));
+    let list = a.make_list();
+    a.make_task(&list, "t");
+    a.send();
+    b.round().unwrap();
+    // And the other way round: both have all there is.
+    b.make_task(&list, "t");
+    b.send();
+    a.round().unwrap();
+    a.ask("compact_now", json!({})).unwrap();
+    for device in [&b, &a] {
+        device.round().unwrap();
+        assert!(device.status()["stale_device_since"].is_null());
+    }
+}
+
+/// One that was away too long takes the whole dataset over by itself with its
+/// next round, and asks nobody.
+#[test]
+fn a_device_away_for_too_long_comes_back_by_itself() {
+    let folder = tempfile::tempdir().unwrap();
+    let [a, b] = [(); 2].map(|()| Device::into_folder(&folder));
+    let list = a.make_list();
+    a.make_task(&list, "t");
+    a.send();
+    b.round().unwrap();
+    a.ask("compact_now", json!({})).unwrap();
+    // As compacting marks a device that is behind.
+    let path = folder.path().join("meta.json");
+    let mut meta: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    for device in meta["devices"].as_object_mut().unwrap().values_mut() {
+        device["stale"] = json!(true);
+    }
+    std::fs::write(&path, meta.to_string()).unwrap();
+
+    b.round().unwrap();
+    assert!(b.status()["stale_device_since"].is_null());
+    let lists = b.ask("list_task_lists", json!({})).unwrap();
+    assert_eq!(row(&lists, &list)["name"], "Shared");
+}
+
+/// What a build of long ago left in the settings is no target: the device comes
+/// up syncing nowhere, with no account made of it.
+#[test]
+fn old_preferences_alone_restore_nothing() {
+    let folder = tempfile::tempdir().unwrap();
+    let device = Device::new();
+    let accounts = |device: &Device| device.ask("list_accounts", json!({})).unwrap();
+    let before = accounts(&device);
+    let path = folder.path().to_string_lossy();
+    for (key, value) in [("kind", "local"), ("local.path", &path)] {
+        UserPrefsRepo::new(&device.db.shared())
+            .set(&format!("sync.adapter.{key}"), value)
+            .unwrap();
+    }
+    let device = device.reopened();
+    assert_eq!(device.status()["configured"], false);
+    assert!(device.target().is_null());
+    assert_eq!(accounts(&device), before);
+}
+
+/// Disconnected, the built-in store stays and the next start syncs nowhere;
+/// chosen again, it goes on into the folder it had.
+#[test]
+fn a_disconnected_folder_stays_so_until_it_is_chosen_again() {
+    let folder = tempfile::tempdir().unwrap();
+    let device = Device::into_folder(&folder).reopened();
+    assert_eq!(device.status()["configured"], true, "it is there again");
+    device.ask("disconnect_sync", json!({})).unwrap();
+    assert!(device.target().is_null());
+    let accounts = device.ask("list_accounts", json!({})).unwrap();
+    assert_eq!(row(&accounts, "local")["adapter_kind"], "local");
+
+    let device = device.reopened();
+    assert_eq!(device.status()["configured"], false);
+    device
+        .ask("select_sync_account", json!({ "account_id": "local" }))
+        .unwrap();
+    assert_eq!(device.status()["configured"], true);
+}
+
+/// An account that is there for more than the sync stays, with its credential,
+/// where the sync is disconnected.
+#[test]
+fn disconnecting_an_account_that_holds_more_keeps_it() {
+    let device = Device::new();
+    let account_id = with_tasks(&device, "Tasks");
+    select_account(
+        &UserPrefsRepo::new(&device.db.shared()),
+        Some(&account_id),
+    )
+    .unwrap();
+    let target = device.target();
+    assert_eq!(target["account_id"], json!(account_id));
+    assert_eq!(target["removes_account"], false);
+    device.ask("disconnect_sync", json!({})).unwrap();
+    assert!(device.target().is_null());
+    let accounts = device.ask("list_accounts", json!({})).unwrap();
+    assert_eq!(row(&accounts, &account_id)["display_name"], "Tasks");
+    let token = device.secrets.retrieve(&account_id, SecretSlot::ApiToken);
+    assert!(token.is_ok());
+}
+
+/// Every byte of the files below `dir`.
+fn bytes_below(dir: &Path) -> Vec<u8> {
+    let entries = std::fs::read_dir(dir).unwrap().flatten();
+    entries
+        .flat_map(|entry| match entry.path() {
+            path if path.is_dir() => bytes_below(&path),
+            path => std::fs::read(path).unwrap(),
+        })
+        .collect()
+}
+
+/// Encrypted, nothing that was sent can be read in the folder, and the device
+/// still has its key after a restart.
+#[test]
+fn an_encrypted_dataset_shows_nothing_and_outlives_a_restart() {
+    const TITLE: &str = "TopSecretRendezvous";
+    let folder = tempfile::tempdir().unwrap();
+    let device = Device::into_folder(&folder);
+    device.make_event(TITLE);
+    let passphrase = json!({ "new_passphrase": PASSPHRASE });
+    device.ask("enable_sync_encryption", passphrase).unwrap();
+    assert_eq!(device.status()["e2e_enabled"], true);
+    device.send();
+    let sent = bytes_below(folder.path());
+    assert!(!sent.is_empty());
+    let mut windows = sent.windows(TITLE.len());
+    assert!(!windows.any(|bytes| bytes == TITLE.as_bytes()));
+
+    let device = device.reopened();
+    let status = device.status();
+    assert_eq!((&status["configured"], &status["e2e_enabled"]), (&json!(true), &json!(true)));
+    device.round().unwrap();
+}
+
+/// A device joins an encrypted dataset with its passphrase, and with no other.
+#[test]
+fn a_second_device_joins_an_encrypted_dataset_by_its_passphrase() {
+    let folder = tempfile::tempdir().unwrap();
+    let a = Device::into_folder(&folder);
+    let event = a.make_event("Across encrypted devices");
+    let passphrase = json!({ "new_passphrase": PASSPHRASE });
+    a.ask("enable_sync_encryption", passphrase).unwrap();
+    a.send();
+    let join = |device: &Device, passphrase: &str| {
+        let mut form = folder_form(&folder);
+        form["passphrase"] = json!(passphrase);
+        device.ask("accept_remote_dataset_values", form)
+    };
+    assert!(join(&Device::new(), "not the passphrase").is_err());
+    let b = Device::new();
+    join(&b, PASSPHRASE).unwrap();
+    assert_eq!(b.status()["e2e_enabled"], true);
+    assert_eq!(b.has_event(&event), 1);
+    b.round().unwrap();
+}
+
+/// Where another device switched the encryption on, a round is refused, the
+/// status says why, and it goes on once the passphrase is given.
+#[test]
+fn a_device_goes_along_with_an_encryption_another_switched_on() {
+    let folder = tempfile::tempdir().unwrap();
+    let [a, b] = [(); 2].map(|()| Device::into_folder(&folder));
+    let event = a.make_event("Adopt me");
+    let passphrase = json!({ "new_passphrase": PASSPHRASE });
+    a.ask("enable_sync_encryption", passphrase).unwrap();
+    a.send();
+    assert_eq!(b.round().unwrap_err().code, "encryption_required");
+    assert_eq!(b.status()["last_error_code"], "encryption_required");
+
+    let passphrase = json!({ "passphrase": PASSPHRASE });
+    b.ask("adopt_remote_encryption", passphrase).unwrap();
+    b.round().unwrap();
+    let status = b.status();
+    assert_eq!(status["e2e_enabled"], true);
+    assert!(status["last_error_code"].is_null(), "{status}");
+    assert_eq!(b.has_event(&event), 1);
+}
+
+#[test]
+fn a_conflict_decided_for_the_other_device_changes_the_task() {
+    let device = Device::new();
+    let list = device.make_list();
+    let task = device.make_task(&list, "Local");
+    ConflictsRepo::new(&device.db.shared())
+        .record(NewConflict {
+            row_kind: ConflictKind::Task,
+            row_id: task.clone(),
+            field: "title".into(),
+            local_value: Some(r#""Local""#.into()),
+            remote_value: Some(r#""Remote""#.into()),
+            remote_device_id: "device-2".into(),
+            remote_timestamp: chrono::Utc::now(),
+            remote_moved: None,
+        })
+        .unwrap();
+    let count = || device.ask("get_sync_conflicts_count", json!({})).unwrap();
+    assert_eq!(count(), 1);
+    let conflicts = device.ask("list_sync_conflicts", json!({})).unwrap();
+    assert_eq!(conflicts[0]["field"], "title");
+    let decided = json!({ "id": conflicts[0]["id"], "choice": "take_remote" });
+    device.ask("resolve_sync_conflict", decided).unwrap();
+    let tasks = device.ask("get_tasks", json!({ "list_id": list })).unwrap();
+    assert_eq!(row(&tasks, &task)["title"], "Remote");
+    assert_eq!(count(), 0);
+}
+
+/// A setting that is one of yours goes to the other device; one of how this
+/// device looks stays.
+#[test]
+fn a_setting_syncs_only_where_it_is_not_this_devices() {
+    let folder = tempfile::tempdir().unwrap();
+    let [a, b] = [(); 2].map(|()| Device::into_folder(&folder));
+    for (key, value) in [("locale", "de"), ("sidebar.expansion", "open")] {
+        a.ask("set_user_pref", json!({ "key": key, "value": value }))
+            .unwrap();
+    }
+    a.send();
+    b.round().unwrap();
+    let on_b = |key: &str| b.ask("get_user_pref", json!({ "key": key })).unwrap();
+    assert_eq!(on_b("locale"), "de");
+    assert!(on_b("sidebar.expansion").is_null());
+}
+
+/// A server is trusted only by its confirmed fingerprint. Without one, nothing
+/// is sent to it, a password least of all.
+#[test]
+fn a_server_is_trusted_only_once_confirmed() {
+    let device = Device::new();
+    let pinned = || UserPrefsHostKeyVerifier::new(device.db.shared()).peek("nas:22");
+    let form = json!({
+        "kind": "sftp",
+        "values": {
+            "host": "nas", "port": 22, "user": "u", "path": "/p",
+            "auth_method": "password", "password": "pw"
+        }
+    });
+    let refused = device.ask("preview_sync_target_values", form).unwrap_err();
+    assert_eq!(refused.code, "host_key_not_trusted");
+    assert!(device.target().is_null());
+
+    let confirmed = json!({ "host_port": "nas:22", "fingerprint": "SHA256:abc" });
+    device.ask("trust_sftp_host_key", confirmed).unwrap();
+    assert_eq!(pinned().as_deref(), Some("SHA256:abc"));
+    device
+        .ask("forget_sftp_host_key", json!({ "host_port": "nas:22" }))
+        .unwrap();
+    assert_eq!(pinned(), None);
+}

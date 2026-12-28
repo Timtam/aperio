@@ -1,0 +1,64 @@
+//! The tables of what a frontend asks for, one file per area, and what stands
+//! behind the calls that take more than a line.
+
+use crate::call::Call;
+
+pub(crate) mod accounts;
+mod contacts;
+mod device;
+mod events;
+mod invitations;
+mod labels;
+mod people;
+mod refresh;
+pub(crate) mod reminders;
+mod settings;
+mod sync;
+mod tasks;
+
+pub(crate) const TABLES: &[&[Call]] = &[
+    accounts::CALLS,
+    contacts::CALLS,
+    device::CALLS,
+    events::CALLS,
+    invitations::CALLS,
+    labels::CALLS,
+    people::CALLS,
+    refresh::CALLS,
+    reminders::CALLS,
+    settings::CALLS,
+    sync::CALLS,
+    tasks::CALLS,
+];
+
+/// Every call a frontend can make, with what it takes and answers.
+#[cfg(feature = "ts-export")]
+#[derive(ts_rs::TS)]
+#[ts(export)]
+#[allow(dead_code)]
+pub struct HostCalls {
+    #[ts(flatten)]
+    accounts: accounts::AccountCalls,
+    #[ts(flatten)]
+    contacts: contacts::ContactCalls,
+    #[ts(flatten)]
+    device: device::DeviceCalls,
+    #[ts(flatten)]
+    events: events::EventCalls,
+    #[ts(flatten)]
+    invitations: invitations::InvitationCalls,
+    #[ts(flatten)]
+    labels: labels::LabelCalls,
+    #[ts(flatten)]
+    people: people::PeopleCalls,
+    #[ts(flatten)]
+    refresh: refresh::RefreshCalls,
+    #[ts(flatten)]
+    reminders: reminders::ReminderCalls,
+    #[ts(flatten)]
+    settings: settings::SettingCalls,
+    #[ts(flatten)]
+    sync: sync::SyncCalls,
+    #[ts(flatten)]
+    tasks: tasks::TaskCalls,
+}

@@ -99,7 +99,11 @@ members = [
     # a PluginManager without dlopen (the mobile/iOS path).
     "crates/host-plugins",
 
-    # Mobile engine-reuse: UniFFI wrapper exposing cal-core to Swift/Kotlin.
+    # The whole engine behind one handle, asked by name: what every frontend
+    # talks to, whatever binding it has.
+    "crates/aperio-host",
+
+    # The phone's binding: UniFFI over aperio-host and the core's rules.
     "crates/cal-ffi",
 
     # Developer tool: dump this machine's own account credentials so the
@@ -158,6 +162,7 @@ oauth-loopback = { path = "crates/oauth-loopback" }
 builtin-oauth = { path = "crates/builtin-oauth" }
 adapter-local = { path = "crates/adapter-local" }
 adapter-device-calendar = { path = "crates/adapter-device-calendar" }
+aperio-host = { path = "crates/aperio-host" }
 host-core = { path = "crates/host-core" }
 # default-features off: the sole consumer (cal-ffi) selects adapters per-feature
 # so the mobile build can drop adapters it does not ship.
