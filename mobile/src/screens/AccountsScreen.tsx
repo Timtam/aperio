@@ -17,6 +17,7 @@ import {
 import { useThemedStyles, type ThemeColors } from '../theme';
 import {
   Account,
+  AccountRow,
   AdapterKind,
   AdapterKindInfo,
   accountFormSpec,
@@ -183,7 +184,7 @@ export default function AccountsScreen() {
   // (`askGrant`, set below; a ref, as the pick that asks for it comes first).
   const askGrantRef = useRef<() => Promise<void>>(async () => {});
 
-  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [accounts, setAccounts] = useState<AccountRow[]>([]);
   // Ids of external accounts whose required keychain secret is absent — the
   // credential-repair set (a token expired, or the row synced from another
   // device without its device-local secret).

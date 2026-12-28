@@ -13,7 +13,7 @@ import {
 } from '@aperio/shared';
 import { AccessibilityInfo, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { listAccounts, type Account } from '../api/accounts';
+import { listAccounts, type AccountRow } from '../api/accounts';
 import { getEventById, type CalendarEvent } from '../api/calendar';
 import {
   adoptMeeting,
@@ -50,7 +50,7 @@ export function MeetingControls({
   const event = place?.event ?? null;
   const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
-  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [accounts, setAccounts] = useState<AccountRow[]>([]);
   const [found, setFound] = useState<EventMeetingInspection | null>(null);
   // Whether it is known what the event has. Until then no meeting is made for it: a
   // second one would stand beside the first, whose link this may be.
