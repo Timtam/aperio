@@ -1,4 +1,3 @@
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use host_core::cache::SyncScope;
@@ -35,23 +34,8 @@ fn what_is_left_of_the_pending_changes_is_said_at_once() {
 /// the pending changes is another one then: here and through sync.
 #[test]
 fn the_pending_changes_are_told_when_an_account_goes() {
-    #[derive(Default)]
-    struct Listens(AtomicUsize);
-    impl HostObserver for Listens {
-        fn told(&self, event: HostEvent) {
-            if matches!(event, HostEvent::PendingChanges) {
-                self.0.fetch_add(1, Ordering::SeqCst);
-            }
-        }
-    }
-    let dir = tempfile::tempdir().unwrap();
-    let listens = Arc::new(Listens::default());
-    let host = open_telling(
-        &dir.path().join("aperio.sqlite"),
-        Arc::default(),
-        Arc::clone(&listens) as _,
-    );
-    let told = || listens.0.swap(0, Ordering::SeqCst);
+    let (_dir, host) = open_host();
+    let told = || host.told("pending_changes").len();
     for here in [true, false] {
         let account_id = with_tasks(&host, "Tasks");
         assert_eq!(told(), 0);

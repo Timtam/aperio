@@ -10,8 +10,8 @@ use super::*;
 const PASSPHRASE: &str = "correct horse battery";
 
 /// A device with a folder of its own. The folder goes last.
-struct Device {
-    host: Opened,
+pub(super) struct Device {
+    pub host: Opened,
     dir: tempfile::TempDir,
 }
 
@@ -30,7 +30,7 @@ impl Device {
     }
 
     /// One that syncs into `folder`.
-    fn into_folder(folder: &tempfile::TempDir) -> Self {
+    pub fn into_folder(folder: &tempfile::TempDir) -> Self {
         let device = Self::new();
         sync_into_folder(&device, folder.path());
         device
@@ -45,12 +45,12 @@ impl Device {
         Self { host, dir }
     }
 
-    fn round(&self) -> Result<Value, Refused> {
+    pub fn round(&self) -> Result<Value, Refused> {
         self.ask("sync_now", json!({ "trigger": "manual" }))
     }
 
     /// A round that sends what was changed here.
-    fn send(&self) {
+    pub fn send(&self) {
         wait_for_pending(&self.dir);
         self.round().unwrap();
     }
@@ -63,12 +63,12 @@ impl Device {
         self.ask("get_sync_adapter_summary", json!({})).unwrap()
     }
 
-    fn log(&self) -> Value {
+    pub fn log(&self) -> Value {
         self.ask("list_sync_log_entries", json!({ "limit": 50 }))
             .unwrap()
     }
 
-    fn make_list(&self) -> String {
+    pub fn make_list(&self) -> String {
         let list = json!({ "name": "Shared" });
         id_of(&self.ask("create_task_list", list).unwrap())
     }

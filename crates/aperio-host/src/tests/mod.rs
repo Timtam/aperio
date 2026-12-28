@@ -2,12 +2,12 @@
 //! file per table of calls.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use host_core::accounts::AccountsRepo;
 use host_core::sync_target::LoadedPlugins;
 use host_core::user_prefs::UserPrefsRepo;
-use host_core::write_notice::NoNotice;
+use host_core::write_notice::WriteNotice;
 use plugin_core::PluginManager;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
@@ -26,6 +26,7 @@ mod labels;
 mod people;
 mod refresh;
 mod reminders;
+mod rounds;
 mod settings;
 mod sync;
 mod tables;
@@ -44,6 +45,7 @@ struct Opened {
     runtime: tokio::runtime::Runtime,
     secrets: Arc<FakeSecrets>,
     logs: Arc<Log>,
+    heard: Arc<Heard>,
 }
 
 impl std::ops::Deref for Opened {
@@ -71,13 +73,25 @@ impl Opened {
         self.ask(name, arguments)
             .map(|answer| serde_json::from_value(answer).unwrap())
     }
+
+    /// What it told of `kind` since this was last asked for anything.
+    fn told(&self, kind: &str) -> Vec<Value> {
+        let events = std::mem::take(&mut *self.heard.events.lock().unwrap());
+        let of_kind = events.into_iter().filter(|event| event["kind"] == kind);
+        of_kind.map(|mut event| event["of"].take()).collect()
+    }
+
+    /// What it asked of the reminders since this was last asked.
+    fn noticed(&self) -> Vec<&'static str> {
+        std::mem::take(&mut *self.heard.notices.lock().unwrap())
+    }
 }
 
 /// The log of the tests: a folder, and the level last set.
 #[derive(Default)]
 struct Log {
     dir: PathBuf,
-    level: std::sync::Mutex<Option<String>>,
+    level: Mutex<Option<String>>,
 }
 
 impl LogSink for Log {
@@ -90,18 +104,39 @@ impl LogSink for Log {
     }
 }
 
-struct Unheard;
-
-impl HostObserver for Unheard {
-    fn told(&self, _: HostEvent) {}
+/// All the host told by itself, and what it asked of the reminders.
+#[derive(Default)]
+struct Heard {
+    events: Mutex<Vec<Value>>,
+    notices: Mutex<Vec<&'static str>>,
 }
 
-/// The host over the database at `db_path`, telling `observer`.
-fn open_telling(
-    db_path: &Path,
-    secrets: Arc<FakeSecrets>,
-    observer: Arc<dyn HostObserver>,
-) -> Opened {
+impl HostObserver for Heard {
+    fn told(&self, event: HostEvent) {
+        let event = serde_json::to_value(event).unwrap();
+        self.events.lock().unwrap().push(event);
+    }
+}
+
+impl WriteNotice for Heard {
+    fn external_list_written(&self, _: &str) {}
+    fn external_calendar_written(&self, _: &str) {}
+    fn external_list_removed(&self, _: &str) {}
+    fn external_calendar_removed(&self, _: &str) {}
+    fn contacts_changed(&self) {}
+    fn changed(&self) {
+        self.notices.lock().unwrap().push("changed");
+    }
+    fn accounts_changed(&self) {
+        self.notices.lock().unwrap().push("accounts");
+    }
+    fn settings_changed(&self) {
+        self.notices.lock().unwrap().push("settings");
+    }
+}
+
+/// The host over the database at `db_path`.
+fn open_at(db_path: &Path, secrets: Arc<FakeSecrets>) -> Opened {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -113,6 +148,7 @@ fn open_telling(
         dir: db_path.with_file_name("logs"),
         ..Log::default()
     });
+    let heard = Arc::new(Heard::default());
     let host = {
         let _inside = runtime.enter();
         Host::open(Setup {
@@ -121,8 +157,8 @@ fn open_telling(
             secrets: Arc::clone(&secrets) as _,
             plugins,
             logs: Arc::clone(&logs) as _,
-            observer,
-            notice: Arc::new(NoNotice),
+            observer: Arc::clone(&heard) as _,
+            notice: Arc::clone(&heard) as _,
         })
         .unwrap()
     };
@@ -131,11 +167,8 @@ fn open_telling(
         runtime,
         secrets,
         logs,
+        heard,
     }
-}
-
-fn open_at(db_path: &Path, secrets: Arc<FakeSecrets>) -> Opened {
-    open_telling(db_path, secrets, Arc::new(Unheard))
 }
 
 /// The folder goes last: bind it before the host.
