@@ -111,9 +111,12 @@ export const getSyncAdapterSummary = async (): Promise<SyncAdapterSummary | null
  *  writing anything down, so a refusal leaves this device syncing exactly where
  *  it did. An account whose protocol pins host keys is refused until this
  *  device has confirmed the server's fingerprint —
- *  {@link previewSyncAccountHostKey} + {@link trustSftpHostKey} are the repair. */
-export const selectSyncAccount = (accountId: string): Promise<void> =>
-  CalFfi.selectSyncAccount(accountId);
+ *  {@link previewSyncAccountHostKey} + {@link trustSftpHostKey} are the repair.
+ *
+ *  `passphrase` answers an `encryption_key_mismatch`: this device holds a key
+ *  from an earlier setup that does not open the dataset. */
+export const selectSyncAccount = (accountId: string, passphrase?: string): Promise<void> =>
+  CalFfi.selectSyncAccount(accountId, passphrase ?? null);
 
 /** What is on the target an account reaches, before it is chosen as the sync
  *  target: empty, or a dataset with its snapshot time and devices. Writes
@@ -122,24 +125,18 @@ export const selectSyncAccount = (accountId: string): Promise<void> =>
 export const previewSyncAccount = async (accountId: string): Promise<SyncPreview> =>
   JSON.parse(await CalFfi.previewSyncAccountJson(accountId)) as SyncPreview;
 
-/** The §19.5 probe for an account the user is about to sync through, for when
- *  {@link selectSyncAccount} refused.
+/** The §19.5 probe for an account the user is about to sync through, which
+ *  {@link selectSyncAccount} refused with `host_key_not_trusted`.
  *
  *  Takes an account id rather than a host and a port because the sync settings
  *  have neither: the row holds them, and WHICH of its fields they are is the
  *  adapter's own `host_key_pin` declaration.
  *
- *  Resolves `null` — without touching the network — for an account whose
- *  adapter pins no host key, which is the answer to "did the refusal even have
- *  this shape". Accepting commits through the same {@link trustSftpHostKey} as
+ *  Accepting commits through the same {@link trustSftpHostKey} as
  *  the connect form: one pin store keyed by `host:port`, so a fingerprint
  *  confirmed on either path is confirmed for both. */
-export const previewSyncAccountHostKey = async (
-  accountId: string,
-): Promise<HostKeyPreview | null> =>
-  JSON.parse(
-    await CalFfi.previewSyncAccountHostKeyJson(accountId),
-  ) as HostKeyPreview | null;
+export const previewSyncAccountHostKey = async (accountId: string): Promise<HostKeyPreview> =>
+  JSON.parse(await CalFfi.previewSyncAccountHostKeyJson(accountId)) as HostKeyPreview;
 
 /** One account's host-key pin, as this device holds it. */
 export interface HostKeyPinInfo {

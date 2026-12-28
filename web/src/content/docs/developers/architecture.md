@@ -42,7 +42,9 @@ The repository is one Cargo workspace. Key members:
 - **`crates/adapter-*`** — one crate per provider (`-local`,
   `-google`, `-caldav`, `-microsoft-graph`, `-ews`, `-vikunja`,
   `-todoist`, `-ical`). Each is a normal Rust library implementing the
-  relevant `cal-core` traits.
+  relevant `cal-core` traits. The sync targets (`-webdav`, `-ftp`, `-sftp`,
+  `-dropbox`) implement `sync-core`'s trait, `-webex` implements `vc-core`'s.
+  `-device-calendar` reads the calendars the phone itself holds.
 - **`crates/ical-mapping`** — iCalendar text to `cal-core` events and back,
   shared by the CalDAV and iCal adapters and by Exchange's invitations, so
   no adapter depends on another.
@@ -57,15 +59,39 @@ The repository is one Cargo workspace. Key members:
   the take-back, on top of `cal-core`'s step rules. An adapter brings its
   requests and the reading of its answers (`series_steps::Provider`), as
   Google's and Microsoft 365's do.
+- **`crates/oauth-loopback`** — the browser sign-in of an OAuth provider as far
+  as it is the same for all: PKCE, the state, and on a desktop the listener on
+  this computer that the browser is sent back to. Google, Microsoft 365,
+  Dropbox and Webex use it; their addresses, scopes and the exchange of the
+  code stay in each adapter.
 - **`crates/adapter-*-plugin`** — a thin wrapper that exposes an
-  adapter over the C ABI as a loadable plugin (see below).
+  adapter over the C ABI as a plugin (see below); `adapter-*-cdylib` builds the
+  same wrapper as a library that can be loaded at run time.
 - **`crates/plugin-core`** — the ABI contract: the `#[repr(C)]` vtable
   layouts, the call/marshalling shim, and the C header.
 - **`crates/plugin-sdk`** — helper macros so a plugin author writes safe
   Rust, not raw FFI.
 - **`crates/sync-core`** — the sync event log types (`SyncEvent`,
   `EventEnvelope`) shared between host and the sync machinery.
+- **`crates/sync-engine`** — the machinery itself: writing, applying and
+  compacting the event log, and the sync round.
+- **`crates/vc-core`** — the types and the trait of a meeting provider.
+- **`crates/host-core`** — everything a host does that desktop and phone share:
+  accounts, reads and their cache, writes and the list of pending changes,
+  reminders, the sync target. Neither Tauri nor UniFFI appears in it.
+- **`crates/aperio-db`** — the SQLite schema and its migrations.
+- **`crates/host-plugins`** — links the bundled plugins into a host.
+- **`crates/builtin-oauth`** — Aperio's own OAuth clients, put in at build time.
+- **`crates/cal-zone`** and **`crates/rrule`** — time zones and the expansion of
+  repeat rules.
+- **`crates/cal-core-wasm`** and **`crates/cal-ffi`** — the doors to the two user
+  interfaces: the core's rules as WebAssembly for the desktop's webview, and the
+  whole host as a UniFFI library for the phone.
 - **`src-tauri`** (crate `aperio`) — the Tauri application/host.
+
+Beside the crates: `src/` is the desktop's React interface, `mobile/` the React
+Native app, `shared/` the TypeScript both use, `locales/` the texts, and `web/`
+this documentation and the landing page.
 
 ## Frontend ↔ host communication
 

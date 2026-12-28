@@ -1,4 +1,4 @@
-//! The rows of the waiting changes (migrations 0056 to 0062). Every function works
+//! The rows of the waiting changes. Every function works
 //! on the connection it is given, so that reading a change, deciding and writing
 //! it back stay one transaction of the caller's.
 

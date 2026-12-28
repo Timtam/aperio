@@ -699,9 +699,9 @@ public class CalFfiModule: Module {
       }
     }.runOnQueue(readQueue)
 
-    AsyncFunction("createAccountJson") { (requestJson: String) -> String in
+    AsyncFunction("addDeviceCalendarJson") { (displayName: String) -> String in
       try self.hostCoded {
-        try self.host.createAccountJson(requestJson: requestJson)
+        try self.host.addDeviceCalendarJson(displayName: displayName)
       }
     }
 
@@ -907,8 +907,10 @@ public class CalFfiModule: Module {
     // The sync SCREEN's verb: point this device at an account it already has.
     // Probes the target before it commits, so it belongs on the slow queue with
     // the other network-touching calls.
-    AsyncFunction("selectSyncAccount") { (accountId: String) in
-      try self.hostCoded { try self.host.selectSyncAccount(accountId: accountId) }
+    AsyncFunction("selectSyncAccount") { (accountId: String, passphrase: String?) in
+      try self.hostCoded {
+        try self.host.selectSyncAccount(accountId: accountId, passphrase: passphrase)
+      }
     }.runOnQueue(slowQueue)
 
     AsyncFunction("syncStatusJson") { () -> String in

@@ -74,8 +74,7 @@ import type { RootStackScreenProps } from '../navigation/types';
 // helpers come from @aperio/shared, exactly as the desktop calls them. Group
 // headers (Backlog / per-list / per-section / Upcoming / Done) are collapsible
 // buttons; task rows carry the rich shared label + complete/edit/delete (and a
-// subtask-collapse action for parents). The rich editor is sub-4, section/list
-// management sub-5.
+// subtask-collapse action for parents).
 
 // Only Done + Upcoming collapse state persists (per the desktop); per-list,
 // per-section and subtask twisties stay session-local.

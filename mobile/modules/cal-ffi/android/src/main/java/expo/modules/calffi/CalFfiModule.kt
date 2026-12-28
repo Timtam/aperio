@@ -798,9 +798,7 @@ class CalFfiModule : Module() {
   private fun ModuleDefinitionBuilder.accountFunctions() {
     // ─── Accounts (the full engine: external adapters + secrets) ─────────────
     // JSON passthrough in the cal_core/desktop wire shape, same convention as
-    // the task bridge. create_account_json persists the row, stores the secret
-    // via the keychain bridge, and registers the adapter; a thrown
-    // StoreException rejects the JS promise.
+    // the task bridge; a thrown StoreException rejects the JS promise.
 
     AsyncFunction("accountsJson") { lang: String? ->
       hostCoded {
@@ -808,9 +806,9 @@ class CalFfiModule : Module() {
       }
     }.runOnQueue(readScope)
 
-    AsyncFunction("createAccountJson") { requestJson: String ->
+    AsyncFunction("addDeviceCalendarJson") { displayName: String ->
       hostCoded {
-        host.createAccountJson(requestJson)
+        host.addDeviceCalendarJson(displayName)
       }
     }
 
@@ -1452,8 +1450,8 @@ class CalFfiModule : Module() {
     // The sync SCREEN's verb: point this device at an account it already has.
     // Probes the target before it commits, so it belongs on the slow queue with
     // the other network-touching calls.
-    AsyncFunction("selectSyncAccount") { accountId: String ->
-      hostCoded { host.selectSyncAccount(accountId) }
+    AsyncFunction("selectSyncAccount") { accountId: String, passphrase: String? ->
+      hostCoded { host.selectSyncAccount(accountId, passphrase) }
     }.runOnQueue(slowScope)
 
     AsyncFunction("syncStatusJson") {

@@ -1,0 +1,29 @@
+[package]
+name = "oauth-loopback"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The browser sign-in the OAuth adapters share: PKCE, the state and the listener on this computer that takes the redirect (Google, Microsoft 365, Dropbox and Webex)."
+
+[dependencies]
+base64 = "0.22"
+hex = "0.4"
+# Opens the user's browser: `start` on Windows, `xdg-open` on Linux, `open` on
+# macOS.
+open = "5"
+rand = "0.8"
+serde.workspace = true
+sha2 = "0.10"
+thiserror.workspace = true
+tokio = { workspace = true, features = ["io-util", "net", "time"] }
+tracing.workspace = true
+url = "2"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
+
+[lints]
+workspace = true

@@ -24,11 +24,11 @@
 //!  - `UID` → reused as the resource UID on write; parsed but the
 //!    caller does its own id juggling.
 //!  - `REV` → reused as `updated_at` when present.
-//!  - `KIND` / `X-ADDRESSBOOKSERVER-KIND` (Phase 10f) → group flag.
-//!  - `MEMBER` / `X-ADDRESSBOOKSERVER-MEMBER` (Phase 10f) → the
+//!  - `KIND` / `X-ADDRESSBOOKSERVER-KIND` → group flag.
+//!  - `MEMBER` / `X-ADDRESSBOOKSERVER-MEMBER` → the
 //!    distribution-list member list, both vCard 4.0 spec form and
 //!    Apple CardDAV variant.
-//!  - `PHOTO` (Phase 10g): inline base64 bodies in both the vCard
+//!  - `PHOTO`: inline base64 bodies in both the vCard
 //!    3.0 (`PHOTO;ENCODING=b;TYPE=JPEG:<b64>`) and vCard 4.0
 //!    (`PHOTO:data:image/jpeg;base64,<b64>`) shapes. URI-only
 //!    PHOTOs (`PHOTO:http://…`) flip `has_photo` to `true` so the
@@ -40,7 +40,6 @@
 //!
 //!  - Logo / sound binary blobs.
 //!  - Categories, other X-* extensions.
-//!  - Addresses (`ADR`) — planned for Phase 10h.
 //!  - Property parameters beyond `TYPE`, `CN`, `ENCODING`, `VALUE`
 //!    — we round-trip the value without trying to preserve
 //!    `LANGUAGE`, `LABEL`, etc.
@@ -96,7 +95,7 @@ pub fn parse_vcard(
     // both on write so round-trips survive between server kinds.
     let mut is_group = false;
     let mut members: Vec<GroupMember> = Vec::new();
-    // Postal addresses (Phase 10l). vCard ADR has 7 semicolon-
+    // Postal addresses. vCard ADR has 7 semicolon-
     // separated components: po-box; extended; street; locality;
     // region; postal-code; country-name. We fold po-box +
     // extended into the street line so the cal-core model stays
@@ -855,7 +854,7 @@ pub fn build_vcard(uid: &str, contact: &NewContact) -> String {
     if let Some(note) = contact.notes.as_deref().filter(|s| !s.is_empty()) {
         out.push_str(&format!("NOTE:{}\r\n", escape(note)));
     }
-    // Postal addresses (Phase 10l). One ADR property per address.
+    // Postal addresses. One ADR property per address.
     // We pack the (possibly multi-line) street into the third
     // component, leaving po-box (0) and extended-address (1) empty
     // — vCard parsers treat consecutive `;;` as "absent" so this
@@ -890,7 +889,7 @@ pub fn build_vcard(uid: &str, contact: &NewContact) -> String {
             escape(address.country.as_deref().unwrap_or("")),
         ));
     }
-    // PHOTO (Phase 10g): emit the vCard 3.0 base64 form because
+    // PHOTO: emit the vCard 3.0 base64 form because
     // every CardDAV server in the wild — iCloud, Nextcloud,
     // Radicale, Baikal, Fastmail — round-trips it cleanly. The
     // data: URI variant requires the server to be on vCard 4.0,

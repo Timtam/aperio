@@ -1,15 +1,9 @@
-//! Google Calendar adapter (DESIGN.md §6.2, Phase 6d).
+//! Google adapter (DESIGN.md §6.2): calendars, tasks and contacts, and Drive as
+//! a sync target of the same account.
 //!
-//! Implements OAuth 2.0 PKCE for the desktop flow plus the read half
-//! of Google's Calendar API v3. Write paths (`create_event` /
-//! `update_event` / `delete_event` / `rename_calendar`) return
-//! `Unsupported` in 6d.1 and land in 6d.2.
-//!
-//! **Setup requirement.** The user provides their own OAuth client id
-//! out of the Google Cloud Console (Desktop app type). Aperio's
-//! production registration / verification is a release-phase concern
-//! and not bundled here. See the AccountsDialog help text for the
-//! step-by-step.
+//! The sign-in is OAuth 2.0 with PKCE. The client is Aperio's own, put in at
+//! build time (`builtin-oauth`), or one the user registered in the Google
+//! Cloud Console.
 
 pub mod api;
 pub mod auth;
@@ -40,16 +34,21 @@ pub struct GoogleAdapter {
     state: ApiState,
 }
 
+/// The client every request of an account goes out with.
+fn http_client() -> GoogleResult<reqwest::Client> {
+    reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(30))
+        .build()
+        .map_err(|err| GoogleError::Io(err.to_string()))
+}
+
 impl GoogleAdapter {
     /// Construct an adapter from a previously-obtained [`TokenSet`].
     /// Use [`Self::authenticate_interactive`] to run the OAuth dance
     /// first when creating a fresh account.
     pub fn new(client_id: String, client_secret: String, tokens: TokenSet) -> Self {
-        let http = reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(30))
-            .build()
-            .expect("reqwest client");
+        let http = http_client().expect("reqwest client");
         Self {
             state: ApiState::new(tokens, client_id, client_secret, http),
         }
@@ -64,12 +63,7 @@ impl GoogleAdapter {
         client_secret: &str,
         registration: ClientRegistration,
     ) -> GoogleResult<TokenSet> {
-        let http = reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(30))
-            .build()
-            .map_err(|e| GoogleError::Io(e.to_string()))?;
-        auth::run_default(client_id, client_secret, registration, &http).await
+        auth::run(client_id, client_secret, registration, &http_client()?).await
     }
 
     /// Host-driven OAuth **authorize** phase (mobile): build the consent URL +
@@ -82,7 +76,7 @@ impl GoogleAdapter {
         client_id: &str,
         redirect_uri: &str,
         registration: ClientRegistration,
-    ) -> GoogleResult<auth::AuthorizeResponse> {
+    ) -> GoogleResult<oauth_loopback::AuthorizeResponse> {
         auth::authorize(client_id, redirect_uri, auth::GOOGLE_AUTH_URL, registration)
     }
 
@@ -96,13 +90,8 @@ impl GoogleAdapter {
         verifier: &str,
         redirect_uri: &str,
     ) -> GoogleResult<TokenSet> {
-        let http = reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(30))
-            .build()
-            .map_err(|e| GoogleError::Io(e.to_string()))?;
         auth::exchange_code(
-            &http,
+            &http_client()?,
             auth::GOOGLE_TOKEN_URL,
             client_id,
             client_secret,
@@ -606,20 +595,7 @@ fn to_core_error(err: GoogleError) -> CoreError {
     match err {
         Network(m) | NotBuilt(m) => CoreError::Network(m),
         Unreached(m) => CoreError::unreached(m),
-        NotKept {
-            undone: true,
-            why,
-            invited,
-            wait,
-            answer,
-        } => CoreError::deletions_not_kept(&why, invited, wait).with_wait_busy(answer),
-        NotKept {
-            undone: false,
-            why,
-            invited,
-            wait,
-            answer,
-        } => CoreError::created_may_stand(&why, invited, wait).with_wait_busy(answer),
+        NotKept(told) => told.into(),
         Unfinished(err) => err,
         // Throttling: nothing was done, try later (decision 270), and not
         // before the wait Google named (DESIGN-write-operations.md §9.4.5a).
@@ -1401,72 +1377,10 @@ mod delta_tests {
         );
     }
 
-    /// The error keeps only the first 300 characters of an answer, so a
-    /// realistic envelope arrives cut: its reason is still read.
+    /// A request that never left is unreached: a network error's code, nothing
+    /// that may stand.
     #[test]
-    fn a_series_not_kept_is_a_refusal_or_a_leftover() {
-        let calendars = cal_core::Busy {
-            detail: cal_core::BusyDetail::RateLimit,
-            reach: cal_core::BusyReach::Family,
-        };
-        // Deleted again: nothing stands, a refusal the shells read as such.
-        // Its wait has passed, so the answer behind it holds nothing.
-        let core = to_core_error(GoogleError::NotKept {
-            undone: true,
-            why: "time".into(),
-            invited: true,
-            wait: None,
-            answer: Some(calendars),
-        });
-        assert_eq!(core.wait_busy(), None);
-        assert_eq!(
-            (core.code(), core.message()),
-            ("forbidden", "deletions-not-kept: invited time")
-        );
-        assert_eq!(
-            core.refusal(),
-            Some(cal_core::WriteRefusal::DeletionsNotKept)
-        );
-        assert!(core.never_landed());
-        // Deleted again while the wait still runs: the answer behind it
-        // comes along, and the outcome stays the run's refusal.
-        let core = to_core_error(GoogleError::NotKept {
-            undone: true,
-            why: "time".into(),
-            invited: false,
-            wait: Some(std::time::Duration::from_secs(5)),
-            answer: Some(calendars),
-        });
-        assert_eq!(core.wait_busy(), Some(calendars));
-        assert_eq!(core.busy(), None, "never a busy refusal");
-        assert_eq!(
-            core.refusal(),
-            Some(cal_core::WriteRefusal::DeletionsNotKept)
-        );
-        // Not deleted again: it may stand, never a refusal, with the wait
-        // Google named in whole seconds and the answer that named it, which
-        // the log text leaves out.
-        let core = to_core_error(GoogleError::NotKept {
-            undone: false,
-            why: "create-answer-lost".into(),
-            invited: false,
-            wait: Some(std::time::Duration::from_millis(4_200)),
-            answer: Some(calendars),
-        });
-        assert_eq!(
-            (core.code(), core.message()),
-            ("network", "created-may-stand: create-answer-lost wait=5")
-        );
-        assert_eq!(core.wait_busy(), Some(calendars));
-        assert_eq!(core.busy(), None, "a leftover is never a busy refusal");
-        assert_eq!(core.refusal(), None, "{core:?}");
-        assert_eq!(
-            core.facts().and_then(|facts| facts.leftover),
-            Some(cal_core::WriteLeftover::CreatedMayStand)
-        );
-        assert!(!core.never_landed());
-        // A request that never left is unreached: a network error's code,
-        // nothing that may stand.
+    fn a_request_that_never_left_leaves_nothing_standing() {
         let never_sent = to_core_error(GoogleError::Unreached("refused".into()));
         assert_eq!(never_sent.class(), cal_core::ErrorClass::Unreached);
         assert_eq!(never_sent.code(), "network");

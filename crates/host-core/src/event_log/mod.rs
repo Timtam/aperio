@@ -1,4 +1,4 @@
-//! Event log for the cross-device sync layer (Phase Sb, DESIGN.md §19).
+//! Event log for the cross-device sync layer (DESIGN.md §19).
 //!
 //! The writer itself ([`EventLogWriter`]) now lives in the reusable
 //! `sync-engine` crate so the same engine serves desktop and mobile; it's

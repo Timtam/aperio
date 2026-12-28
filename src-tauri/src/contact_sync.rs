@@ -30,9 +30,7 @@ use crate::db::SharedConn;
 // Re-export the moved types/consts so existing desktop imports
 // (`crate::contact_sync::…` in commands/contacts.rs) keep resolving — the same
 // shim pattern host-core's lib.rs uses for its own re-exports.
-pub use host_core::contact_sync::{
-    ContactsSyncStatus, PREF_INCLUDE_READ_ONLY_ON_SYNC, PREF_LAST_SYNCED_AT,
-};
+pub use host_core::contact_sync::{ContactsSyncStatus, PREF_INCLUDE_READ_ONLY_ON_SYNC};
 
 /// Desktop observer: forwards the core's broadcast to the Tauri
 /// `contacts-synced` event the frontend listens for. Mirrors

@@ -3,7 +3,7 @@
 //!
 //! Wire format: one JSON-Lines file per device per "session"
 //! (where session is loosely "until the writer rotates" — see the
-//! event-log writer in Phase Sb). The file name encodes the
+//! event-log writer in `sync-engine`). The file name encodes the
 //! timestamp and the originator's device id so a directory listing
 //! sorts chronologically and two devices never write to the same
 //! path:

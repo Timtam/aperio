@@ -1,9 +1,7 @@
 //! Adapter registry — routing layer between Tauri commands and the
 //! concrete adapter crates.
 //!
-//! Phase 6a parked every adapter assumption inside the local
-//! adapter. With CalDAV (and later Google / MS Graph) coming
-//! online we need a layer that:
+//! It:
 //!
 //!   1. Constructs one adapter instance per persisted account (its
 //!      `CalendarFeature` / `TasksFeature` / `ContactsFeature` surfaces)
@@ -34,10 +32,10 @@
 //! `FfiContactsAdapter` so the rest of the host sees the same
 //! `Arc<dyn CalendarFeature>` trait surface as before.
 //!
-//! Single-binary plugin registration uses
-//! [`plugin_core::PluginManager::register_static`] so we avoid
-//! the dlopen pipeline for now — DESIGN.md §22.2's `plugins/
-//! bundled/` build step lands in a later phase.
+//! The desktop loads the bundled plugins and the ones a user installed from
+//! folders ([`plugin_core::PluginManager::scan_dir`]); the phone links the bundled
+//! ones in and registers them with
+//! [`plugin_core::PluginManager::register_static`].
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
@@ -218,12 +216,6 @@ struct Registered {
 }
 
 impl AdapterRegistry {
-    /// Construct a registry against the host's plugin manager.
-    /// Production callers pass the `Arc<PluginManager>` built at
-    /// app startup (after `register_static` ran for every
-    /// bundled plugin); tests can pass an empty
-    /// `PluginManager::new("0.1.0")` when they don't exercise the
-    /// register / bootstrap path.
     /// Give the registry a way to read this device's half of an account.
     ///
     /// Safe to call before or after accounts are registered: an adapter already
@@ -315,6 +307,11 @@ impl AdapterRegistry {
         }
     }
 
+    /// Construct a registry against the host's plugin manager.
+    /// Production callers pass the `Arc<PluginManager>` built at
+    /// app startup, with the plugins loaded; tests can pass an empty
+    /// `PluginManager::new("0.1.0")` when they don't exercise the
+    /// register / bootstrap path.
     pub fn new(plugin_manager: Arc<PluginManager>, secret_store: Arc<dyn SecretStore>) -> Self {
         Self::build(plugin_manager, secret_store, None, None)
     }
@@ -1034,9 +1031,9 @@ impl AdapterRegistry {
     /// instance from (kind + config + secret) — the same per-kind config the
     /// `register_*` paths build — run the kind's read probe (list_calendars /
     /// list_task_lists), then drop it. `Ok(())` = the credentials work.
-    /// `Unsupported` for kinds with no credential probe (Local / OAuth); the
-    /// caller treats that as "nothing to smoke". Behind the desktop
-    /// `test_account` and the phone's `test_account_values_json`.
+    /// `Unsupported` for kinds with no credential probe: the callers report it
+    /// as an error, and the forms offer no test for such a kind
+    /// ([`crate::account_setup::supports_credential_test`]).
     pub async fn probe_account(
         &self,
         adapter_kind: &AdapterKind,
@@ -1363,9 +1360,8 @@ impl AdapterRegistry {
             |slot| self.secret_store.retrieve(&account.id, slot),
         )
         .map_err(|e| match e {
-            crate::account_setup::AccountSetupError::Config(m)
-            | crate::account_setup::AccountSetupError::InvalidInput(m) => RegistryError::Config(m),
             crate::account_setup::AccountSetupError::Secret(m) => RegistryError::Secret(m),
+            other => RegistryError::Config(other.to_string()),
         })?;
 
         // A writable directory of its own, for an adapter that asked for one.

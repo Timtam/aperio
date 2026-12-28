@@ -4,7 +4,7 @@
  * Recurrence rule per RFC 5545 (RRULE).
  *
  * Stored as a string so adapters can pass it through verbatim; evaluation
- * happens centrally in the backend with a dedicated crate (Phase 4).
+ * happens centrally in the backend with a dedicated crate.
  */
 export type EventRecurrence = { rrule: string, 
 /**

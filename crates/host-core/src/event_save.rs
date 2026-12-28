@@ -6,8 +6,8 @@
 //! counts as old from then on, whether the write succeeded or not, because one
 //! that failed may have landed in part (decision 277).
 //!
-//! A change or a deletion of a whole event that its provider cannot take now waits
-//! ([`Operations`]), and where its guests would get mail you are asked before it goes out. One that cannot wait
+//! What its provider cannot take now waits ([`Operations`]), and where guests would get
+//! mail you are asked before it goes out. A change that cannot wait
 //! ([`cal_core::event_change::can_wait`]) was made over those that do, so they go out
 //! first: no guest hears of a time that is about to change.
 //!

@@ -49,8 +49,9 @@ use std::collections::BTreeMap;
 use std::future::Future;
 use std::time::Duration;
 
-use cal_core::{Event, NewEvent, SettleBudget};
+use cal_core::{Event, NewEvent, NotKept, SettleBudget};
 use chrono::{DateTime, TimeZone, Utc};
+use series_steps::{Failure, Pacing};
 use tokio::time::Instant;
 
 use crate::api::EwsClient;
@@ -71,32 +72,11 @@ impl Mailbox for EwsClient {
     }
 }
 
-/// How the adapter paces the steps on Exchange's clock.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Pacing {
-    /// The first wait after a busy answer that names no back-off, doubled for
-    /// each one after it…
-    pub first_wait: Duration,
-    /// …up to this.
-    pub max_wait: Duration,
-    /// What the reads that prove the result may take past the budget's end,
-    /// out of the time kept to take the series back (critique 9): the proof
-    /// read, and with invitees the read after the invitation; no write. They
-    /// must not throw finished work away.
-    pub proof_borrow: Duration,
-    /// The least time the first request of a take-back, and the read that
-    /// confirms it, are given, whatever is left (226).
-    pub undo_floor: Duration,
-}
-
-impl Pacing {
-    pub(crate) const EXCHANGE: Self = Self {
-        first_wait: Duration::from_millis(500),
-        max_wait: Duration::from_secs(4),
-        proof_borrow: Duration::from_secs(5),
-        undo_floor: Duration::from_secs(5),
-    };
-}
+/// The pace on Exchange's clock.
+pub(crate) const EXCHANGE: Pacing = Pacing {
+    first_wait: Duration::from_millis(500),
+    ..Pacing::DOUBLING
+};
 
 /// Two instants this close name the same slot: the tolerance the single
 /// occurrence delete has always used ([`crate::api::delete_series_occurrence`]),
@@ -169,7 +149,7 @@ const CHANGE_KEY_CODES: &[&str] = &[
 /// caller gave the key and sends the same creation again. `device`, `now`,
 /// `budget` and `pacing` are seams for the tests; [`crate::api::create_event`]
 /// passes the device's clock, [`NewEvent::settle_budget`] and
-/// [`Pacing::EXCHANGE`].
+/// [`EXCHANGE`].
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn create<M, D>(
     mailbox: &M,
@@ -383,51 +363,11 @@ struct Deleted {
     stood: DateTime<Utc>,
 }
 
-/// Why the steps stopped, for the log and the detail.
-#[derive(Debug, Clone)]
-struct Failure {
-    why: String,
-    step: &'static str,
-    /// A look at the series brought nothing to judge it by. Says nothing
-    /// against the series; as in `series_steps`.
-    unseen: bool,
-    /// Whether it may be gone by the next try.
-    later: bool,
-}
-
-impl Failure {
-    /// One the next try would meet as well.
-    fn new(step: &'static str, why: impl Into<String>) -> Self {
-        Self {
-            why: why.into(),
-            step,
-            unseen: false,
-            later: false,
-        }
-    }
-
-    /// One that may be gone by the next try.
-    fn for_now(step: &'static str, why: impl Into<String>) -> Self {
-        Self {
-            later: true,
-            ..Self::new(step, why)
-        }
-    }
-
-    /// An answer that was an error.
-    fn of(step: &'static str, err: &EwsError) -> Self {
-        Self {
-            later: may_pass(err),
-            ..Self::new(step, why_of(err))
-        }
-    }
-
-    /// The same failure, of a look that showed nothing.
-    fn of_a_look(self) -> Self {
-        Self {
-            unseen: true,
-            ..self
-        }
+/// The failure of a step whose answer was an error.
+fn failed(step: &'static str, err: &EwsError) -> Failure {
+    Failure {
+        later: may_pass(err),
+        ..Failure::new(step, why_of(err))
     }
 }
 
@@ -552,7 +492,7 @@ fn why_of(err: &EwsError) -> String {
         EwsError::Config(_) | EwsError::DiscoveryFailed(_) => "config".to_string(),
         EwsError::Conflict(_) => "changed".to_string(),
         EwsError::Gone(_) => "gone".to_string(),
-        EwsError::NotKept { .. } => "not-kept".to_string(),
+        EwsError::NotKept(_) => "not-kept".to_string(),
         EwsError::PartlySaved { step, .. } => format!("partly-saved-{step}"),
         EwsError::TakenBack { step, .. } => format!("taken-back-{step}"),
         EwsError::Unfinished { .. } => "unfinished".to_string(),
@@ -929,13 +869,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
                 }
                 None => {
                     self.log_lost(&why_of(&fault_in(&err).unwrap_or(err)));
-                    return Err(EwsError::NotKept {
-                        undone: false,
-                        why: "create-answer-lost".to_owned(),
-                        invited: false,
-                        wait: self.wait_left(),
-                        answer: self.named.answer(),
-                    });
+                    return Err(self.not_kept(false, "create-answer-lost".to_owned()));
                 }
             },
         };
@@ -1294,7 +1228,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
     ) -> Result<ParsedItem, Failure> {
         let body = crate::soap::get_calendar_items_with_recurrence(&[(self.master.clone(), None)]);
         let failed = |err: EwsError| {
-            let failure = Failure::of(step, &err);
+            let failure = failed(step, &err);
             if says_gone(&err) {
                 failure
             } else {
@@ -1327,7 +1261,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
                 .and_then(|xml| crate::soap::check_for_fault(&xml))
                 .err();
             if let Some(err) = err.filter(|err| !may_pass(err)) {
-                return Err(Failure::of("probe", &err));
+                return Err(failed("probe", &err));
             }
         }
         if !matches!(answer, Answer::Busy(_) | Answer::Unreadable) {
@@ -1436,7 +1370,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
     ) -> Result<Option<String>, Failure> {
         let step = "change";
         let body = crate::soap::get_occurrence_content(&self.master, placed.index);
-        let failed = |err: EwsError| Failure::of(step, &err);
+        let failed = |err: EwsError| failed(step, &err);
         // What cannot be written now cannot be next time either.
         let refused = |err: EwsError| Failure::new(step, why_of(&err));
         let xml = self
@@ -1531,7 +1465,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
                 Err(err) => {
                     let key_moved = matches!(&err, EwsError::Soap { code, .. }
                         if CHANGE_KEY_CODES.contains(&bare_code(code)));
-                    let failure = Failure::of(step, &err);
+                    let failure = failed(step, &err);
                     if !key_moved && !write_may_be_made(&err) {
                         return Err(failure);
                     }
@@ -1600,7 +1534,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
                     }
                 }
                 self.single_lost = lost;
-                Err(Failure::of(step, &err))
+                Err(failed(step, &err))
             }
         }
     }
@@ -1616,7 +1550,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
         let body = crate::soap::find_item_by_key(&folder.id, folder.change_key.as_deref(), key);
         let answer = self.send(Soap::Read(&body), until, step, false).await?;
         let found = answer.and_then(|xml| found_item(&xml));
-        let found = found.map_err(|err| Failure::of(step, &err))?;
+        let found = found.map_err(|err| failed(step, &err))?;
         Ok(found.map(|item| item.id))
     }
 
@@ -1663,7 +1597,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
                             self.retries += 1;
                             self.answers.remove(&index);
                         }
-                        _ => return Err(Failure::of("delete", &err)),
+                        _ => return Err(failed("delete", &err)),
                     }
                 }
                 // Somebody deleted it since it was read: as asked. In a series just
@@ -1673,7 +1607,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
                 {
                     break
                 }
-                Err(err) => return Err(Failure::of("delete", &err)),
+                Err(err) => return Err(failed("delete", &err)),
             }
         }
         self.answers.insert(index, Answer::Deleted);
@@ -1813,13 +1747,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
         if !goes_on {
             return EwsError::Unfinished { why: failure.why };
         }
-        EwsError::NotKept {
-            undone: false,
-            why: failure.why,
-            invited: self.invited,
-            wait: self.wait_left(),
-            answer: self.named.answer(),
-        }
+        self.not_kept(false, failure.why)
     }
 
     /// Delete the new series again (203), inside the time kept for it, and
@@ -1920,13 +1848,17 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
             elapsed_ms = self.started.elapsed().as_millis() as u64,
             "exchange series taken back: a step failed",
         );
-        EwsError::NotKept {
+        self.not_kept(undone, failure.why)
+    }
+
+    fn not_kept(&self, undone: bool, why: String) -> EwsError {
+        EwsError::NotKept(NotKept {
             undone,
-            why: failure.why,
+            why,
             invited: self.invited,
             wait: self.wait_left(),
             answer: self.named.answer(),
-        }
+        })
     }
 
     /// The create's answer was lost: nothing is taken back, so this is the
@@ -3079,10 +3011,10 @@ mod tests {
     /// shells read of it.
     fn not_kept(result: EwsResult<Event>) -> (bool, cal_core::Error) {
         let err = result.expect_err("expected NotKept");
-        let EwsError::NotKept { undone, .. } = &err else {
+        let EwsError::NotKept(NotKept { undone, .. }) = err else {
             panic!("expected NotKept, got {err:?}");
         };
-        (*undone, crate::to_core_error_for_tests(err))
+        (undone, crate::to_core_error_for_tests(err))
     }
 
     use Kind::*;

@@ -7,35 +7,28 @@
 //!     `local-default-contacts` list is seeded by migration 0007,
 //!     so the implicit local-only flow has a destination from
 //!     day one.
-//!   - External adapters with `ContactsFeature` (still none in
-//!     Phase 10a — CardDAV, Google People, MS Graph Contacts
-//!     come in 10b+) sit behind the `AdapterRegistry`. Routes
+//!   - External adapters with `ContactsFeature` sit behind the
+//!     `AdapterRegistry`. Routes
 //!     are filled lazily during `list_contact_lists` and
 //!     re-resolved per command from the `list_id`.
 
-use adapter_local::LocalAdapter;
 use cal_core::contact_limits::ContactLoss;
-use cal_core::{Contact, ContactPhoto, ContactsFeature, NewContact};
+use cal_core::{Contact, ContactPhoto, NewContact};
 use serde::Deserialize;
 use std::sync::Arc;
 use tauri::{AppHandle, State};
-use tracing::warn;
 
 use super::reads::read_host;
-use super::writes::contact_writes;
+use super::writes::{contact_writes, containers};
 use super::{CommandError, CommandResult};
-use crate::cache::{CacheStore, SyncScope};
-use crate::contact_sync::{
-    ContactSync, ContactsSyncStatus, PREF_INCLUDE_READ_ONLY_ON_SYNC, PREF_LAST_SYNCED_AT,
-};
+use crate::contact_sync::{ContactSync, ContactsSyncStatus, PREF_INCLUDE_READ_ONLY_ON_SYNC};
 use crate::db::DbHandle;
 // The row shape is declared once, in host-core, so the desktop and the mobile
 // bridge cannot answer with different fields — see `host_core::wire`.
 use host_core::contact_save;
 use host_core::wire::ContactListRow;
 
-use crate::registry::{AdapterRegistry, LOCAL_ID};
-use crate::reminders::SchedulerHandle;
+use crate::registry::LOCAL_ID;
 use crate::user_prefs::UserPrefsRepo;
 
 /// Every address book with its account
@@ -132,52 +125,19 @@ pub struct CreateContactListRequest {
 
 #[tauri::command]
 pub async fn create_contact_list(
-    adapter: State<'_, LocalAdapter>,
+    app: AppHandle,
     request: CreateContactListRequest,
 ) -> CommandResult<ContactListRow> {
-    let color_label = request.color_label.map(cal_core::ColorLabelId);
-    let list = adapter.create_contact_list(&request.name, None, color_label)?;
+    let colour = request.color_label.map(cal_core::ColorLabelId);
     Ok(ContactListRow {
-        inner: list,
+        inner: containers(&app).create_contact_list(&request.name, colour)?,
         account_id: LOCAL_ID.to_string(),
     })
 }
 
 #[tauri::command]
-pub async fn delete_contact_list(
-    adapter: State<'_, LocalAdapter>,
-    scheduler: State<'_, SchedulerHandle>,
-    id: String,
-) -> CommandResult<()> {
-    adapter.delete_contact_list(&id)?;
-    // Its birthday calendar, and the reminders on it, go with it.
-    scheduler.contacts_changed();
-    Ok(())
-}
-
-#[tauri::command]
-pub async fn rename_contact_list(
-    adapter: State<'_, LocalAdapter>,
-    registry: State<'_, Arc<AdapterRegistry>>,
-    cache: State<'_, Arc<CacheStore>>,
-    id: String,
-    new_name: String,
-) -> CommandResult<()> {
-    let account = registry
-        .account_for_contact_list(&id)
-        .unwrap_or_else(|| LOCAL_ID.to_string());
-    if account == LOCAL_ID {
-        adapter.rename_contact_list(&id, &new_name).await?;
-    } else {
-        let Some(ext) = registry.contact_adapter(&account) else {
-            return Err(CommandError::from(
-                host_core::registry::contact_list_not_routable(&id),
-            ));
-        };
-        ext.rename_contact_list(&id, &new_name).await?;
-        let _ = cache.invalidate(&account, SyncScope::ContactLists, "");
-    }
-    Ok(())
+pub async fn delete_contact_list(app: AppHandle, id: String) -> CommandResult<()> {
+    Ok(containers(&app).delete_contact_list(&id)?)
 }
 
 /// Pull the avatar bytes for a contact. Returns `None` when the
@@ -243,51 +203,11 @@ pub async fn get_contacts_sync_status(
     Ok(contacts.status())
 }
 
-/// Have every external adapter forget the contacts it keeps in memory (Exchange
-/// its company directory) and reset `contacts.lastSyncedAt` to "never". Backs the
-/// "Cache leeren" button in Settings → Kontakte (DESIGN.md §10.6).
-///
-/// Local contact rows are user data, NOT a cache — this command
-/// leaves the SQLite `contacts` / `contact_lists` tables alone.
-/// The next sync pass (auto or manual) reads the rest again.
-///
-/// Returns the number of accounts the invalidate succeeded
-/// against; failed adapters log warnings but don't sink the
-/// command — partial-success is the right outcome when one
-/// account's server is unreachable but others are fine.
+/// Forget what this device keeps of the external address books, and answer of how many
+/// accounts. Backs the "Cache leeren" button in Settings → Kontakte (DESIGN.md §10.6).
 #[tauri::command]
-pub async fn clear_contacts_cache(
-    registry: State<'_, Arc<AdapterRegistry>>,
-    db: State<'_, DbHandle>,
-) -> CommandResult<usize> {
-    let mut succeeded = 0usize;
-    for (account_id, adapter) in registry.snapshot_contact_adapters() {
-        match adapter.invalidate_contacts_cache().await {
-            Ok(()) => {
-                succeeded += 1;
-            }
-            Err(err) => {
-                warn!(
-                    account_id = %account_id,
-                    ?err,
-                    "invalidate_contacts_cache failed for adapter",
-                );
-            }
-        }
-    }
-    // Reset the persisted "last synced" timestamp so the panel
-    // footer flips back to "no sync run yet" until the next pass
-    // completes. The in-memory state on `ContactSync`
-    // isn't reset here on purpose — the next `contacts-synced`
-    // event will overwrite it. Keeping the in-memory value avoids
-    // a brief window where the footer flickers before the prefs
-    // round-trip lands.
-    let shared = db.shared();
-    let repo = UserPrefsRepo::new(&shared);
-    if let Err(err) = repo.delete(PREF_LAST_SYNCED_AT) {
-        warn!(?err, "failed to delete contacts.lastSyncedAt");
-    }
-    Ok(succeeded)
+pub async fn clear_contacts_cache(app: AppHandle) -> CommandResult<usize> {
+    Ok(read_host(&app).clear_contacts().await?)
 }
 
 /// Persist the "also pull read-only directories" toggle from

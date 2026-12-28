@@ -2,13 +2,15 @@
 
 use adapter_local::LocalAdapter;
 use cal_core::operation::SavedBy;
-use cal_core::{MemberRight, NewTask, Section, Task, TaskListShare, TaskUser, TasksFeature};
+use cal_core::{
+    ColorLabelId, MemberRight, NewTask, Section, Task, TaskListShare, TaskUser, TasksFeature,
+};
 use serde::Deserialize;
 use std::sync::Arc;
-use sync_core::{EventPayload, IdPayload, SyncEvent};
 use tauri::{AppHandle, State};
 
 use host_core::builtin_adapters::task_capabilities_for_account;
+use host_core::containers::NewTaskList;
 use host_core::task_edit::{self, TaskEdit, TaskSaved, TaskToCreate};
 use host_core::task_family::{self, FamilyMove, FamilyThere, TaskToCopy};
 use host_core::task_status::{
@@ -22,15 +24,13 @@ use host_core::wire::TaskListRow;
 
 use super::cache_swr;
 use super::reads::read_host;
-use super::writes::task_writes;
+use super::writes::{containers, task_writes};
 use super::{CommandError, CommandResult};
 use crate::accounts::{AccountsRepo, AdapterKind};
-use crate::cache::{own_person, CacheStore, Lookup, SyncScope};
+use crate::cache::{own_person, CacheStore, Lookup};
 use crate::db::DbHandle;
-use crate::event_log::EventLogWriter;
 use crate::overrides::{apply_color_to_sections, OverridesRepo};
 use crate::registry::{AdapterRegistry, LOCAL_ID};
-use crate::reminders::SchedulerHandle;
 
 #[derive(Debug, Deserialize)]
 pub struct CreateTaskListRequest {
@@ -65,64 +65,20 @@ pub async fn list_task_lists(
 
 #[tauri::command]
 pub async fn create_task_list(
-    adapter: State<'_, LocalAdapter>,
-    registry: State<'_, Arc<AdapterRegistry>>,
-    cache: State<'_, Arc<CacheStore>>,
+    app: AppHandle,
     plugin_manager: State<'_, Arc<PluginManager>>,
     db: State<'_, DbHandle>,
-    event_log: State<'_, Arc<EventLogWriter>>,
     request: CreateTaskListRequest,
 ) -> CommandResult<TaskListRow> {
-    let account = request
-        .account_id
-        .clone()
-        .unwrap_or_else(|| LOCAL_ID.to_string());
-
-    // Local SQLite store — the typed adapter handle keeps the richer
-    // create signature (embedded_in_calendar) and emits a sync event.
-    if account == LOCAL_ID {
-        let color_label = request.color_label.clone().map(cal_core::ColorLabelId);
-        let list = adapter.create_task_list(
-            &request.name,
-            None,
-            color_label,
-            None,
-            request.embedded_in_calendar,
-        )?;
-        if let Ok(fields) = serde_json::to_value(&list) {
-            event_log.append(SyncEvent::TaskListCreated(EventPayload {
-                id: list.id.clone(),
-                fields,
-            }));
-        }
-        return Ok(TaskListRow {
-            inner: list,
-            account_id: LOCAL_ID.to_string(),
-            task_capabilities: task_capabilities_for_account(
-                &plugin_manager,
-                LOCAL_ID,
-                &Default::default(),
-            ),
-        });
-    }
-
-    // External provider — route through the registry like the read /
-    // rename paths. The provider owns its own sync, so no event-log
-    // entry. We stamp the new route immediately so a follow-up op
-    // reaches the right adapter before the next full refresh.
-    let Some(ext) = registry.task_adapter(&account) else {
-        return Err(CommandError::from(
-            host_core::registry::account_not_routable(&account),
-        ));
+    let account = request.account_id.unwrap_or_else(|| LOCAL_ID.to_string());
+    let new = NewTaskList {
+        name: request.name,
+        account: Some(account.clone()),
+        parent: request.parent_id,
+        embedded_in_calendar: request.embedded_in_calendar,
+        colour: request.color_label.map(ColorLabelId),
     };
-    let list = ext
-        .create_task_list(&request.name, request.parent_id.as_deref())
-        .await?;
-    registry.note_task_list_route(&list.id, &account);
-    // Write-through: drop the listing snapshot so the sidebar's refresh
-    // re-fetches and shows the new list.
-    let _ = cache.invalidate(&account, SyncScope::TaskLists, "");
-
+    let list = containers(&app).create_task_list(new).await?;
     let shared = db.shared();
     let account_kinds: std::collections::HashMap<String, AdapterKind> = AccountsRepo::new(&shared)
         .list()
@@ -133,58 +89,16 @@ pub async fn create_task_list(
                 .collect()
         })
         .unwrap_or_default();
-    let task_capabilities =
-        task_capabilities_for_account(&plugin_manager, &account, &account_kinds);
     Ok(TaskListRow {
         inner: list,
+        task_capabilities: task_capabilities_for_account(&plugin_manager, &account, &account_kinds),
         account_id: account,
-        task_capabilities,
     })
 }
 
 #[tauri::command]
-pub async fn delete_task_list(
-    adapter: State<'_, LocalAdapter>,
-    registry: State<'_, Arc<AdapterRegistry>>,
-    cache: State<'_, Arc<CacheStore>>,
-    event_log: State<'_, Arc<EventLogWriter>>,
-    scheduler: State<'_, SchedulerHandle>,
-    id: String,
-) -> CommandResult<()> {
-    let account = registry
-        .account_for_task_list(&id)
-        .unwrap_or_else(|| LOCAL_ID.to_string());
-
-    if account == LOCAL_ID {
-        adapter.delete_task_list(&id)?;
-        event_log.append(SyncEvent::TaskListDeleted(IdPayload { id: id.clone() }));
-        // The worker sleeps until the next reminder it planned; one of this
-        // list's would still ring. Wake it to plan again.
-        scheduler.invalidate();
-        return Ok(());
-    }
-
-    let Some(ext) = registry.task_adapter(&account) else {
-        return Err(CommandError::from(
-            host_core::registry::task_list_not_routable(&id),
-        ));
-    };
-    ext.delete_task_list(&id).await?;
-    // Write-through: the list is gone — drop the snapshot so the next
-    // listing re-fetches without it, plus its cached task rows.
-    let _ = cache.invalidate(&account, SyncScope::TaskLists, "");
-    let _ = cache.invalidate(&account, SyncScope::Tasks, &id);
-    // Its tasks' reminders go at once, without a read of a list that is gone.
-    scheduler.external_task_list_removed(&id);
-    // A CalDAV collection can be a calendar as well: the DELETE took its
-    // events with it, and their reminders go too.
-    if registry.account_for_calendar(&id).as_deref() == Some(account.as_str()) {
-        let _ = cache.invalidate(&account, SyncScope::Calendars, "");
-        let _ = cache.invalidate(&account, SyncScope::Events, &id);
-        scheduler.external_calendar_removed(&id);
-    }
-    scheduler.invalidate();
-    Ok(())
+pub async fn delete_task_list(app: AppHandle, id: String) -> CommandResult<()> {
+    Ok(containers(&app).delete_task_list(&id).await?)
 }
 
 #[derive(Debug, Deserialize)]
@@ -194,62 +108,14 @@ pub struct ReparentTaskListRequest {
     pub parent_id: Option<String>,
 }
 
-/// Reparent a local task list under another (or to the top level).
-/// Local-store only — external-provider projects are reparented in
-/// their own UI; the frontend gates the gesture to local lists. The
-/// backend independently enforces the no-self / no-cycle invariant so a
-/// buggy caller can't corrupt the tree, then emits a `task_list.updated`
-/// event so the move propagates cross-device.
+/// Put a local task list below another one, or on the top level
+/// (`host_core::containers`). Answers with nothing: the callers read the lists again.
 #[tauri::command]
 pub async fn reparent_task_list(
-    adapter: State<'_, LocalAdapter>,
-    event_log: State<'_, Arc<EventLogWriter>>,
+    app: AppHandle,
     request: ReparentTaskListRequest,
 ) -> CommandResult<()> {
-    if let Some(parent) = &request.parent_id {
-        if parent == &request.id {
-            return Err(CommandError {
-                code: "invalid",
-                message: "a task list cannot be its own parent".into(),
-            });
-        }
-        // Walk up the prospective parent's ancestor chain; reaching the
-        // moved list means the move would form a cycle.
-        let mut seen = std::collections::HashSet::new();
-        let mut cursor = Some(parent.clone());
-        while let Some(cur) = cursor {
-            if cur == request.id {
-                return Err(CommandError {
-                    code: "invalid",
-                    message: "reparenting would create a cycle".into(),
-                });
-            }
-            if !seen.insert(cur.clone()) {
-                break;
-            }
-            cursor = adapter.get_task_list_by_id(&cur)?.and_then(|l| l.parent_id);
-        }
-    }
-
-    let updated = adapter.reparent_task_list(&request.id, request.parent_id.as_deref())?;
-    if let Ok(fields) = serde_json::to_value(&updated) {
-        event_log.append(SyncEvent::TaskListUpdated(EventPayload {
-            id: updated.id.clone(),
-            fields,
-        }));
-    }
-    // Nothing comes back, deliberately.
-    //
-    // The row this used to answer with was the BARE `cal_core::TaskList` — no
-    // `account_id`, no capabilities — while `list_task_lists` stamps both onto
-    // every row it hands over. Two shapes for one thing, and the half-shaped one
-    // told a caller something that was not true about it.
-    //
-    // Neither caller ever read it (the desktop sidebar and the mobile list
-    // editor both refetch), so the honest fix is to stop answering rather than
-    // to stamp a row nobody wanted. A caller that one day needs the list back
-    // asks `list_task_lists`, which has always told the whole truth.
-    Ok(())
+    Ok(containers(&app).reparent_task_list(&request.id, request.parent_id.as_deref())?)
 }
 
 /// The tasks of one list (`host_core::reads::ReadHost::tasks`, the phone's
@@ -597,106 +463,22 @@ pub struct CreateSectionRequest {
 
 #[tauri::command]
 pub async fn create_section(
-    adapter: State<'_, LocalAdapter>,
-    registry: State<'_, Arc<AdapterRegistry>>,
-    cache: State<'_, Arc<CacheStore>>,
-    event_log: State<'_, Arc<EventLogWriter>>,
+    app: AppHandle,
     request: CreateSectionRequest,
 ) -> CommandResult<Section> {
-    let account = registry
-        .account_for_task_list(&request.list_id)
-        .unwrap_or_else(|| LOCAL_ID.to_string());
-    if account != LOCAL_ID {
-        // External provider — create at the source (no colour, no event
-        // log). The frontend sets any colour afterwards via the override.
-        let Some(ext) = registry.task_adapter(&account) else {
-            return Err(CommandError::from(
-                host_core::registry::task_list_not_routable(&request.list_id),
-            ));
-        };
-        let section = ext.create_section(&request.list_id, &request.name).await?;
-        // Kept as written, so a read the account gate holds shows the new
-        // section, also when the read after the create failed (decision 277).
-        let _ = cache.write_through_section(&account, &request.list_id, &section);
-        return Ok(section);
-    }
-    let section = adapter.create_section(
-        &request.list_id,
-        &request.name,
-        request.position,
-        request.color_label.clone().map(cal_core::ColorLabelId),
-    )?;
-    if let Ok(fields) = serde_json::to_value(&section) {
-        event_log.append(SyncEvent::SectionCreated(EventPayload {
-            id: section.id.clone(),
-            fields,
-        }));
-    }
-    Ok(section)
+    let colour = request.color_label.map(ColorLabelId);
+    let containers = containers(&app);
+    Ok(containers
+        .create_section(&request.list_id, &request.name, request.position, colour)
+        .await?)
 }
 
 #[tauri::command]
-pub async fn update_section(
-    adapter: State<'_, LocalAdapter>,
-    registry: State<'_, Arc<AdapterRegistry>>,
-    cache: State<'_, Arc<CacheStore>>,
-    event_log: State<'_, Arc<EventLogWriter>>,
-    section: Section,
-) -> CommandResult<Section> {
-    let account = registry
-        .account_for_task_list(&section.list_id)
-        .unwrap_or_else(|| LOCAL_ID.to_string());
-    if account != LOCAL_ID {
-        // External provider — rename at the source. The colour is a local
-        // override applied via `set_section_color`, never sent here.
-        let Some(ext) = registry.task_adapter(&account) else {
-            return Err(CommandError::from(
-                host_core::registry::task_list_not_routable(&section.list_id),
-            ));
-        };
-        let updated = ext
-            .update_section(&section.list_id, &section.id, &section.name)
-            .await?;
-        // Kept as written, so a read the account gate holds serves the new
-        // name, also after a restart (decision 277).
-        let _ = cache.write_through_section(&account, &section.list_id, &updated);
-        return Ok(updated);
-    }
-    let updated = adapter.update_section(section)?;
-    if let Ok(fields) = serde_json::to_value(&updated) {
-        event_log.append(SyncEvent::SectionUpdated(EventPayload {
-            id: updated.id.clone(),
-            fields,
-        }));
-    }
-    Ok(updated)
+pub async fn update_section(app: AppHandle, section: Section) -> CommandResult<Section> {
+    Ok(containers(&app).update_section(section).await?)
 }
 
 #[tauri::command]
-pub async fn delete_section(
-    adapter: State<'_, LocalAdapter>,
-    registry: State<'_, Arc<AdapterRegistry>>,
-    cache: State<'_, Arc<CacheStore>>,
-    event_log: State<'_, Arc<EventLogWriter>>,
-    id: String,
-    list_id: String,
-) -> CommandResult<()> {
-    let account = registry
-        .account_for_task_list(&list_id)
-        .unwrap_or_else(|| LOCAL_ID.to_string());
-    if account != LOCAL_ID {
-        let Some(ext) = registry.task_adapter(&account) else {
-            return Err(CommandError::from(
-                host_core::registry::task_list_not_routable(&list_id),
-            ));
-        };
-        ext.delete_section(&list_id, &id).await?;
-        // Gone from what the cache keeps too, so a read the account gate
-        // holds cannot bring it back.
-        let _ = cache.write_through_section_removal(&account, &list_id, &id);
-        return Ok(());
-    }
-    adapter.delete_section(&id)?;
-    event_log.append(SyncEvent::SectionDeleted(IdPayload { id: id.clone() }));
-    Ok(())
+pub async fn delete_section(app: AppHandle, id: String, list_id: String) -> CommandResult<()> {
+    Ok(containers(&app).delete_section(&list_id, &id).await?)
 }

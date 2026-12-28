@@ -1,4 +1,4 @@
-//! End-to-end encryption primitives (DESIGN.md §19.7, Phase Sk).
+//! End-to-end encryption primitives (DESIGN.md §19.7).
 //!
 //! Authenticated symmetric encryption for the sync layer's
 //! payloads. The user supplies a passphrase; we derive a 32-byte

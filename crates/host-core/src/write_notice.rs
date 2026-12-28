@@ -3,14 +3,19 @@
 //! again and scans at once; the phone's JavaScript schedules its own pass
 //! after every write, so its notice does nothing.
 
-/// Who hears of the writes of [`crate::task_write`], [`crate::event_save`] and
-/// [`crate::contact_save`].
+/// Who hears of the writes of [`crate::task_write`], [`crate::event_save`],
+/// [`crate::contact_save`] and [`crate::containers`].
 pub trait WriteNotice: Send + Sync {
     /// An external task list was written, or may have been: its reminders
     /// are read again at the next scan, not when their cache runs out.
     fn external_list_written(&self, list_id: &str);
     /// [`Self::external_list_written`] for an external calendar.
     fn external_calendar_written(&self, calendar_id: &str);
+    /// An external task list was deleted: its reminders go at the next scan, without
+    /// a read of a list that is gone.
+    fn external_list_removed(&self, list_id: &str);
+    /// [`Self::external_list_removed`] for an external calendar.
+    fn external_calendar_removed(&self, calendar_id: &str);
     /// A contact of the local store was written: a birthday, or the name it is
     /// announced with, may have changed. The next reminder scan runs now.
     fn contacts_changed(&self);
@@ -27,6 +32,8 @@ pub struct NoNotice;
 impl WriteNotice for NoNotice {
     fn external_list_written(&self, _list_id: &str) {}
     fn external_calendar_written(&self, _calendar_id: &str) {}
+    fn external_list_removed(&self, _list_id: &str) {}
+    fn external_calendar_removed(&self, _calendar_id: &str) {}
     fn contacts_changed(&self) {}
     fn changed(&self) {}
 }

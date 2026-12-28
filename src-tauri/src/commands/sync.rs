@@ -1,4 +1,4 @@
-//! Cross-device sync commands (DESIGN.md §19, Phases Sd–Sf).
+//! Cross-device sync commands (DESIGN.md §19).
 //!
 //! Verbs exposed to the frontend, among others:
 //!
@@ -16,17 +16,16 @@
 //!     (Einstellungen → Allgemein, "Aktualisierungs-Intervall"): the sync
 //!     loop, the refresh of external data, contacts and the reminder
 //!     planner.
-//!   - `preview_sync_target_values(kind, values)` — Phase Sf. Reads
+//!   - `preview_sync_target_values(kind, values)`. Reads
 //!     `meta.json` at the target the wizard's form describes WITHOUT touching
 //!     the live orchestrator. Frontend uses the result to drive the
 //!     onboarding dialog.
 //!   - `accept_remote_dataset_values(kind, values, deviceName, passphrase)` —
-//!     Phase Sf.
 //!     "Datensatz übernehmen". Configures the adapter, pulls every log,
 //!     applies, registers this device in meta.json, and only then writes the
 //!     account row this device syncs through.
 //!   - `adopt_local_dataset_values(kind, values, deviceName, passphrase)` —
-//!     Phase Sf. "Neu beginnen". Starts a fresh dataset that names only this
+//!     "Neu beginnen". Starts a fresh dataset that names only this
 //!     device. The wizard calls it only after the preview found an empty
 //!     target; on one that holds a dataset it would delete that dataset's
 //!     logs.
@@ -40,76 +39,27 @@
 
 use std::sync::Arc;
 
-use base64::engine::general_purpose::STANDARD as BASE64;
-use base64::Engine;
+use adapter_local::LocalAdapter;
+use cal_core::CalendarFeature;
 use host_core::operations::Operations;
-use plugin_core::shim::FfiSyncAdapter;
-use plugin_core::PluginManager;
-use serde::{Deserialize, Serialize};
-use sync_core::{
-    derive_key, fresh_data_key, resolve_data_key, wrap_key, EncryptingAdapter, EncryptionParams,
-    SyncAdapter, KEY_LEN,
+use host_core::sync_target::{
+    Described, HostKeyPinInfo, HostKeyPreview, Refusal, Rewritten, SyncTargetSummary,
 };
+use serde::Serialize;
 use tauri::State;
 
-use super::{run_plugin_probe_host_key, CommandError, CommandResult};
+use super::writes::sync_target;
+use super::{CommandError, CommandResult};
 use crate::accounts::AccountsRepo;
 use crate::cache::CacheRefresher;
 use crate::db::{DbHandle, SharedConn};
 use crate::event_log::{
-    CompactionReport, DeviceSummary, OnboardingReport, OnboardingService, SyncOrchestrator,
-    SyncPreview, SyncRoundReport, SyncScheduler, SyncStatus,
+    CompactionReport, DeviceSummary, OnboardingReport, SyncOrchestrator, SyncPreview,
+    SyncRoundReport, SyncScheduler, SyncStatus,
 };
 use crate::registry::AdapterRegistry;
-use crate::secrets::{self, SecretSlot};
-use crate::sftp_host_keys::UserPrefsHostKeyVerifier;
 use crate::sync_log::{SyncLogEntry, SyncLogRepo, MAX_LOG_ROWS};
 use crate::user_prefs::UserPrefsRepo;
-use adapter_local::LocalAdapter;
-use cal_core::CalendarFeature;
-
-/// Open an instance of the named sync plugin with the supplied
-/// JSON config + wrap the result in a `Arc<dyn SyncAdapter>` the
-/// orchestrator can store. Centralises the four error paths
-/// (plugin missing, malformed config, instance open, missing
-/// sync vtable) behind [`HostSyncPlugins`], through which this host
-/// opens every sync adapter.
-fn open_sync_plugin(
-    plugin_manager: &PluginManager,
-    plugin_id: &str,
-    config_json: String,
-) -> CommandResult<Arc<dyn SyncAdapter>> {
-    // The built-in store's sync half is linked in, not loaded. Every path that
-    // opens a sync adapter comes through here (a chosen account, the
-    // onboarding preview), so this is the one gate it needs.
-    if let Some(built) = host_core::builtin_adapters::open_sync(plugin_id, &config_json) {
-        return built.map_err(|message| CommandError {
-            code: "invalid_input",
-            message,
-        });
-    }
-    let plugin = plugin_manager.get(plugin_id).ok_or(CommandError {
-        code: "plugin_missing",
-        message: format!("plugin {plugin_id} is not loaded"),
-    })?;
-    let instance = plugin_manager
-        .open_instance(plugin, &config_json)
-        .map_err(|err| match err {
-            plugin_core::error::PluginError::InstanceOpen { message, .. } => CommandError {
-                code: "invalid_input",
-                message,
-            },
-            other => CommandError {
-                code: "internal",
-                message: other.to_string(),
-            },
-        })?;
-    let adapter = FfiSyncAdapter::new(instance).ok_or(CommandError {
-        code: "internal",
-        message: format!("plugin {plugin_id} doesn't expose a SyncAdapter vtable surface",),
-    })?;
-    Ok(Arc::new(adapter))
-}
 
 /// Whether this looks like a FRESH instance that should be offered the
 /// first-launch wizard (§19.11): no EXTERNAL account configured, no sync
@@ -151,118 +101,26 @@ pub async fn is_fresh_instance(
     Ok(true)
 }
 
-/// `user_prefs` key flagging whether the current sync dataset is
-/// E2E-encrypted. Now owned by `host_core::credential_sync` (the single
-/// auditable home for the credential-sync gate, shared with the mobile
-/// host); re-exported here so existing `commands::PREF_E2E_ENABLED`
-/// references + the `pub use sync::*` surface keep resolving.
-pub use host_core::credential_sync::PREF_E2E_ENABLED;
-
-/// How this host answers `host_core`'s two questions about a sync plugin:
-/// which one serves a kind and what its account schema says, and how to open an
-/// instance of it.
-///
-/// One trait rather than the bare opener the restore path used to take, because
-/// the account path needs the schema — which of the form's values are secret,
-/// which stay on this device — and a host should have to supply one thing.
-struct HostSyncPlugins<'a>(&'a PluginManager);
-
-impl host_core::sync_target::SyncPlugins for HostSyncPlugins<'_> {
-    fn resolve(
-        &self,
-        adapter_kind: &str,
-    ) -> Option<(String, plugin_core::account_schema::AccountSchema)> {
-        // The built-in store first. It declares that it can hold the dataset
-        // and has no vtable to do it with, so its execution is a plugin's —
-        // see `host_core::builtin_adapters::sync_plugin_for`. Asked first
-        // because no plugin declares its kind, so the lookup below would
-        // simply miss and the built-in account could never be a sync target.
-        if let Some(found) = host_core::builtin_adapters::sync_plugin_for(adapter_kind) {
-            return Some(found);
-        }
-        let plugin = self.0.plugin_for_adapter_kind(adapter_kind)?;
-        let schema = plugin.manifest.account.clone()?;
-        Some((plugin.manifest.id.clone(), schema))
-    }
-
-    fn open(&self, plugin_id: &str, config_json: String) -> Result<Arc<dyn SyncAdapter>, String> {
-        open_sync_plugin(self.0, plugin_id, config_json).map_err(|err| err.message)
-    }
-
-    fn single_instance(&self, adapter_kind: &str) -> bool {
-        host_core::builtin_adapters::single_instance(self.0, adapter_kind)
-    }
-}
-
-fn connect_err(err: host_core::sync_target::ConnectError) -> CommandError {
-    use host_core::sync_target::ConnectError as E;
-    match err {
-        E::UnknownKind(_) | E::NoPlugin(_) | E::Invalid(_) => CommandError {
-            code: "invalid_input",
-            message: err.to_string(),
-        },
-        E::Prefs(_) | E::Accounts(_) | E::Secret(_) => CommandError {
-            code: "internal",
-            message: err.to_string(),
-        },
-        // Its own code, because the repair is a GESTURE rather than a message:
-        // an unconfirmed host key is fixed by looking at a fingerprint and
-        // accepting it, and printing the sentence alone leaves the user with
-        // nothing to press. Same reasoning as `unbuildable_err`'s.
-        E::HostKeyNotTrusted { .. } => CommandError {
-            code: "host_key_not_trusted",
-            message: err.to_string(),
-        },
-        // The plugin's own complaint, kept verbatim: it names what it disliked,
-        // which is more than a code could, and NOT `plugin_missing` — a plugin
-        // that rejected a config is installed, and telling someone to install
-        // it would send them looking for something they have.
-        E::PluginRefused(_) => CommandError {
-            code: "invalid_input",
-            message: err.to_string(),
-        },
-    }
-}
-
-/// Why an account could not be opened as this device's sync target, in a code
-/// the frontend can act on.
-///
-/// One refusal gets a code of its own, because its repair is a GESTURE rather
-/// than a message: an unconfirmed host key is fixed by looking at a fingerprint
-/// and accepting it, and a settings panel that only printed the sentence would
-/// leave the user with nothing to press.
-///
-/// The rest carry `Unbuildable`'s own text. It names the field or the plugin's
-/// own complaint — "no password stored for the sync target", "sync plugin
-/// refused: …" — which is more than a code could, and a translated stand-in
-/// would say less. `plugin_missing` is NOT decided here: `PluginRefused` also
-/// covers a plugin that is installed and rejected the config, and telling
-/// someone to install a plugin they already have is worse than saying nothing.
-/// [`select_sync_account`] asks that question directly instead.
-fn unbuildable_err(err: host_core::sync_target::Unbuildable) -> CommandError {
-    use host_core::sync_target::Unbuildable as U;
-    let code: &'static str = match &err {
-        U::HostKeyNotTrusted { .. } => "host_key_not_trusted",
-        U::MissingCredential { .. } => "auth",
-        U::AccountMissing { .. } => "not_found",
-        U::NotConfigured | U::Incomplete { .. } | U::PluginRefused { .. } => "invalid_input",
-    };
-    CommandError {
-        code,
-        message: err.to_string(),
-    }
-}
-
 /// Translate a [`sync_core::SyncError`] into a [`CommandError`]
 /// with a stable code the frontend can pattern-match.
 ///
-/// Critical mapping for Phase Sf: `NotFound` becomes `not_found`,
+/// Critical mapping for the onboarding: `NotFound` becomes `not_found`,
 /// which the onboarding dialog uses to decide whether to flip from
 /// "übernehmen" to "neu beginnen" without surfacing a stack trace.
 fn sync_err(err: sync_core::SyncError) -> CommandError {
     CommandError {
         code: err.code(),
         message: err.to_string(),
+    }
+}
+
+/// A refusal keeps its code: the panels answer some with a gesture.
+impl From<Refusal> for CommandError {
+    fn from(refusal: Refusal) -> Self {
+        CommandError {
+            code: refusal.code,
+            message: refusal.message,
+        }
     }
 }
 
@@ -273,384 +131,43 @@ fn internal(err: impl std::fmt::Display) -> CommandError {
     }
 }
 
-/// Read the persisted 32-byte AES key from the keychain. Base64
-/// is the on-disk encoding because the keyring crate's backend
-/// rejects null bytes on some platforms.
-fn load_e2e_key() -> Option<[u8; KEY_LEN]> {
-    let raw = secrets::retrieve(E2E_SECRET_ACCOUNT, SecretSlot::SyncEncryptionKey).ok()?;
-    let bytes = BASE64.decode(raw).ok()?;
-    if bytes.len() != KEY_LEN {
-        return None;
-    }
-    let mut out = [0u8; KEY_LEN];
-    out.copy_from_slice(&bytes);
-    Some(out)
+/// Stop syncing on this device and let go of the target: a sync-only account goes, the
+/// built-in store and an account that also holds calendars stay.
+#[tauri::command]
+pub async fn disconnect_sync(app: tauri::AppHandle, db: State<'_, DbHandle>) -> CommandResult<()> {
+    Ok(sync_target(&app, &db.shared()).disconnect()?)
 }
 
-/// Persist the 32-byte AES key in the keychain.
-fn store_e2e_key(key: &[u8; KEY_LEN]) -> CommandResult<()> {
-    let encoded = BASE64.encode(key);
-    secrets::store(E2E_SECRET_ACCOUNT, SecretSlot::SyncEncryptionKey, &encoded).map_err(|err| {
-        CommandError {
-            code: "internal",
-            message: format!("keychain store sync key: {err}"),
-        }
-    })
-}
-
-/// Drop the keychain entry for the sync key. Used by
-/// `disable_sync_encryption` after the dataset has been
-/// transitioned to plaintext, and reserved for any future
-/// "disconnect + wipe keychain" flow.
-fn delete_e2e_key() {
-    let _ = secrets::delete(E2E_SECRET_ACCOUNT, SecretSlot::SyncEncryptionKey);
-}
-
-/// If `key` is present, wrap the plain adapter in
-/// `EncryptingAdapter`. Otherwise return the plain adapter
-/// unchanged. Consolidates the "did we just configure E2E" check
-/// at every call site (choosing an account, joining, starting a dataset).
-fn wrap_if_encrypted(
-    plain: Arc<dyn SyncAdapter>,
-    key: Option<[u8; KEY_LEN]>,
-) -> Arc<dyn SyncAdapter> {
-    match key {
-        Some(k) => Arc::new(EncryptingAdapter::new(plain, k)),
-        None => plain,
-    }
-}
-
-/// Whether a key out of this device's keychain actually opens the dataset on
-/// the target.
+/// Point this device at an account it ALREADY has, and sync through it. The settings panel's
+/// whole question, in one call; [`SyncHost::select`] says what it refuses and with which
+/// code. `passphrase` is only ever sent as the answer to an `encryption_key_mismatch`.
 ///
-/// The keychain outlives the data folder — it belongs to the operating system,
-/// not to Aperio — so a device whose data was wiped, or one that used to sync
-/// somewhere else entirely, still holds a key. Reusing it is right when it is
-/// the same dataset and wrong when it is not, and nothing about `meta.json`
-/// says which: there is no dataset identifier in it, and the salt cannot stand
-/// in for one because it rotates on every passphrase change while the data key
-/// stays put.
-///
-/// So the key is tried rather than reasoned about. AES-GCM authenticates, so a
-/// wrong key fails to open the object rather than yielding rubbish.
-///
-/// Three answers, and the third is the honest one: a dataset that carries
-/// neither a snapshot nor a log has nothing to try the key against. Saying so
-/// beats claiming a match — the caller proceeds, and the failure, if there is
-/// one, surfaces later where it always did.
-enum StoredKeyVerdict {
-    Opens,
-    Mismatch,
-    NothingToTry,
-}
-
-async fn verify_stored_key(plain: &Arc<dyn SyncAdapter>, key: [u8; KEY_LEN]) -> StoredKeyVerdict {
-    let probe = EncryptingAdapter::new(Arc::clone(plain), key);
-    match probe.fetch_snapshot().await {
-        Ok(Some(_)) => return StoredKeyVerdict::Opens,
-        Err(_) => return StoredKeyVerdict::Mismatch,
-        // No snapshot yet — a young dataset. Its logs are encrypted too, so
-        // they answer the same question.
-        Ok(None) => {}
-    }
-    match probe
-        .fetch_new_logs(&sync_core::DeviceCursor::epoch())
-        .await
-    {
-        Ok(logs) if !logs.is_empty() => StoredKeyVerdict::Opens,
-        Ok(_) => StoredKeyVerdict::NothingToTry,
-        Err(_) => StoredKeyVerdict::Mismatch,
-    }
-}
-
-/// Everything between "this device has an adapter" and "the scheduler is
-/// running on it": probe, meta, the §19.13 compatibility gate, the E2E
-/// decision, activation — and only once all of that has passed, `persist`.
-///
-/// [`select_sync_account`] reaches the live orchestrator this way; `persist` is
-/// what it writes down afterwards, a pointer at a row that is already there.
-///
-/// `persist` runs AFTER the probe and after `orchestrator.configure`, so a
-/// target that was rejected leaves nothing written down, and the next restart
-/// cannot come up on a configuration the user was told had failed.
-async fn probe_activate_and_persist(
-    plain: Arc<dyn SyncAdapter>,
-    shared: &SharedConn,
-    orchestrator: &SyncOrchestrator,
-    scheduler: &SyncScheduler,
-    onboarding: &OnboardingService,
-    // Supplied only when the caller is answering an `encryption_key_mismatch`
-    // — see the E2E block below.
-    passphrase: Option<&str>,
-    persist: impl FnOnce() -> CommandResult<()>,
+/// [`SyncHost::select`]: host_core::sync_target::SyncHost::select
+#[tauri::command]
+pub async fn select_sync_account(
+    app: tauri::AppHandle,
+    db: State<'_, DbHandle>,
+    scheduler: State<'_, Arc<SyncScheduler>>,
+    account_id: String,
+    passphrase: Option<String>,
 ) -> CommandResult<()> {
-    // Probe the connection before keeping the adapter active —
-    // misconfigurations should surface immediately at the settings dialog, not
-    // hours later when the first sync_now runs.
-    plain.test_connection().await.map_err(sync_err)?;
-    // Phase Sk: inspect the target's `meta.json` to decide whether to wrap with
-    // `EncryptingAdapter`. We don't re-derive the key here — that requires the
-    // passphrase. If the target is E2E and we already have the key in our
-    // keychain (same logical dataset across adapter swap), reuse it. Otherwise
-    // refuse — the onboarding flow is the right path for "I'm joining a new
-    // encrypted dataset".
-    let target_meta = plain.fetch_meta().await.map_err(sync_err)?;
-    // Phase Sl: refuse the swap if the target dataset requires a newer Aperio
-    // than the running build. The Settings dialog gets the `schema_too_old`
-    // error code and renders the §19.13 update prompt; the user can either
-    // update or pick a different target.
-    if let Some(m) = target_meta.as_ref() {
-        sync_core::ensure_compatible(m, onboarding.app_version()).map_err(sync_err)?;
-    }
-    let e2e_target = target_meta.as_ref().map(|m| m.e2e_enabled).unwrap_or(false);
-    let key = if e2e_target {
-        let k = load_e2e_key().ok_or(CommandError {
-            code: "encryption_required",
-            message: "target dataset is encrypted; join it with its passphrase first".into(),
-        })?;
-        // The key came out of the keychain, not out of a passphrase the user
-        // just typed. Establish that it opens THIS dataset before handing it to
-        // the orchestrator: used against the wrong one it does not fail here,
-        // it fails on the next round with a message about an unreadable record,
-        // and nothing connects that to a key left behind by an earlier install.
-        match verify_stored_key(&plain, k).await {
-            StoredKeyVerdict::Opens | StoredKeyVerdict::NothingToTry => Some(k),
-            // The way out, and the only one that exists: the passphrase for
-            // THIS dataset. Deriving from it replaces the stale key rather
-            // than sitting beside it, because two keys for one slot is the
-            // state that produced this refusal in the first place.
-            StoredKeyVerdict::Mismatch => {
-                let pp = passphrase
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .ok_or(CommandError {
-                        code: "encryption_key_mismatch",
-                        message: "this device holds an encryption key from an earlier setup,                                   and it does not open this dataset"
-                            .into(),
-                    })?;
-                let params = target_meta
-                    .as_ref()
-                    .and_then(|m| m.e2e_params.clone())
-                    .ok_or(CommandError {
-                        code: "protocol",
-                        message: "meta.json says e2e but carries no params".into(),
-                    })?;
-                let dek = resolve_data_key(pp, &params).map_err(sync_err)?;
-                // Checked the same way the stored one was, so a passphrase that
-                // is merely wrong is refused here rather than at the next round.
-                if matches!(
-                    verify_stored_key(&plain, dek).await,
-                    StoredKeyVerdict::Mismatch
-                ) {
-                    return Err(CommandError {
-                        code: "decryption_failed",
-                        message: "that passphrase does not open this dataset".into(),
-                    });
-                }
-                store_e2e_key(&dek)?;
-                Some(dek)
-            }
-        }
-    } else {
-        None
-    };
-    let adapter = wrap_if_encrypted(plain, key);
-    orchestrator.configure(adapter);
-    // Now it is real: probed, wrapped and active.
-    persist()?;
-    // Keep PREF_E2E_ENABLED in sync with what we just discovered on the target
-    // meta. The keychain key stays either way; the flag is the source of truth
-    // for "should we wrap on next boot".
-    let prefs = UserPrefsRepo::new(shared);
-    if e2e_target {
-        prefs.set(PREF_E2E_ENABLED, "true").map_err(internal)?;
-    } else {
-        let _ = prefs.delete(PREF_E2E_ENABLED);
-    }
-    // Kick the scheduler so the user sees data flow immediately instead of
-    // waiting up to one interval for the periodic loop. The debounce window
-    // swallows any pile of mutations the writer queued while the adapter was
-    // unconfigured.
-    scheduler.kick();
+    let shared = db.shared();
+    let target = sync_target(&app, &shared);
+    target.select(&account_id, passphrase.as_deref()).await?;
+    scheduler.another_target();
     Ok(())
 }
 
-/// Stop syncing on this device and let go of the target.
-///
-/// The pointer goes, so no restore path can act on it. A sync-only account
-/// goes with its credentials; the built-in store (with its folder) and an
-/// account that also holds calendars stay
-/// (`host_core::sync_target::disconnect`). The dataset's encryption key stays
-/// either way: it is not a property of the target. The phone's twin is
-/// `Host::disconnect_sync`.
-#[tauri::command]
-pub async fn disconnect_sync(
-    db: State<'_, DbHandle>,
-    orchestrator: State<'_, Arc<SyncOrchestrator>>,
-) -> CommandResult<()> {
-    // Leaving the backend invalidates every remote-missing sound verdict
-    // (mirrors the orchestrator clearing its per-session pushed lengths).
-    host_core::sound_assets::reset_missing_cache();
-    orchestrator.deconfigure();
-    let shared = db.shared();
-    host_core::sync_target::disconnect(
-        &UserPrefsRepo::new(&shared),
-        &AccountsRepo::new(&shared),
-        &crate::secrets::KeyringSecretStore,
-    )
-    .map_err(connect_err)
-}
-
-/// Point this device at an account it ALREADY has, and sync through it.
-///
-/// The settings panel's whole question, in one call. The account was added
-/// under Settings → Accounts, or arrived with a restored dataset; nothing here
-/// takes a form, a host, or a password, because none of that is being decided —
-/// the row already holds it.
-///
-/// ## What it refuses, and why each refusal has its own code
-///
-/// [`host_core::sync_target::from_account`] opens the row through the plugin's
-/// own schema, so the three ways it can fail are the three the user can fix, and
-/// each fix is different:
-///
-/// - `host_key_not_trusted` — the protocol pins host keys (§19.5) and this
-///   device has not confirmed this server's fingerprint. The panel offers the
-///   trust gesture through [`preview_sync_account_host_key`].
-/// - `plugin_missing` — no loaded plugin serves the account's kind. The account
-///   came from another device that has a plugin this one does not.
-/// - `auth` — the credential is not in this device's keychain.
-///
-/// Nothing is written down until the target has been probed AND the
-/// compatibility and encryption gates have passed, so a refusal leaves this
-/// device syncing exactly where it did before.
-#[tauri::command]
-pub async fn select_sync_account(
-    db: State<'_, DbHandle>,
-    orchestrator: State<'_, Arc<SyncOrchestrator>>,
-    scheduler: State<'_, Arc<SyncScheduler>>,
-    onboarding: State<'_, Arc<OnboardingService>>,
-    plugin_manager: State<'_, Arc<PluginManager>>,
-    account_id: String,
-    // Only ever sent as the answer to an `encryption_key_mismatch`: the
-    // passphrase for the dataset ON THE TARGET, which replaces the stale key
-    // this device was holding. Absent on a first attempt.
-    passphrase: Option<String>,
-) -> CommandResult<()> {
-    let account_id = account_id.trim().to_string();
-    if account_id.is_empty() {
-        return Err(CommandError {
-            code: "invalid_input",
-            message: "no account id supplied".into(),
-        });
-    }
-    let shared = db.shared();
-    let prefs = UserPrefsRepo::new(&shared);
-    let accounts = AccountsRepo::new(&shared);
-    let account = accounts.get(&account_id)?.ok_or(CommandError {
-        code: "not_found",
-        message: format!("no account {account_id}"),
-    })?;
-    // Asked here rather than read off the builder's refusal: `PluginRefused`
-    // is also what a plugin that IS installed says when it dislikes the
-    // config, and "install the plugin" is the wrong instruction for that.
-    let plugins = HostSyncPlugins(plugin_manager.inner());
-    if host_core::sync_target::SyncPlugins::resolve(&plugins, account.adapter_kind.as_str())
-        .is_none()
-    {
-        return Err(CommandError {
-            code: "plugin_missing",
-            message: format!(
-                "no loaded plugin serves `{}`",
-                account.adapter_kind.as_str()
-            ),
-        });
-    }
-    // A different backend invalidates every remote-missing sound verdict —
-    // same reason as `disconnect_sync`.
-    host_core::sound_assets::reset_missing_cache();
-    let plain = host_core::sync_target::from_account(
-        &account,
-        &prefs,
-        &crate::secrets::KeyringSecretStore,
-        &UserPrefsHostKeyVerifier::new(shared.clone()),
-        &plugins,
-    )
-    .map_err(unbuildable_err)?;
-
-    probe_activate_and_persist(
-        plain,
-        &shared,
-        &orchestrator,
-        &scheduler,
-        &onboarding,
-        passphrase.as_deref(),
-        || {
-            // The one thing this command writes: which account this device
-            // syncs through. The row itself is the user's, added elsewhere and
-            // untouched here — moving off it must not disturb it, which is
-            // exactly what separates this from the connect path.
-            host_core::sync_target::select_account(&prefs, Some(&account.id)).map_err(internal)
-        },
-    )
-    .await
-}
-
-/// What is on the target `account_id` reaches, before the user chooses it
-/// as the sync target: empty, or a dataset with its snapshot time, its
-/// devices and whether this version can read it — so the choice can ask
-/// before merging with a dataset that is already there (Toni, 2026-11-30:
-/// "Sync-Konto wechseln fragt").
-///
-/// Side-effect free, like [`preview_sync_target_values`]: it reaches the
-/// target and reports what is there, and writes nothing — no pointer, no
-/// orchestrator, not even the sound cache [`select_sync_account`] resets.
-/// It refuses the way the selection would (`not_found`, `plugin_missing`,
-/// an unconfirmed host key, a missing credential), so those repairs happen
-/// before the question.
+/// What is on the target `account_id` reaches, before the user chooses it as the sync
+/// target.
 #[tauri::command]
 pub async fn preview_sync_account(
+    app: tauri::AppHandle,
     db: State<'_, DbHandle>,
-    onboarding: State<'_, Arc<OnboardingService>>,
-    plugin_manager: State<'_, Arc<PluginManager>>,
     account_id: String,
 ) -> CommandResult<SyncPreview> {
-    let account_id = account_id.trim().to_string();
-    if account_id.is_empty() {
-        return Err(CommandError {
-            code: "invalid_input",
-            message: "no account id supplied".into(),
-        });
-    }
     let shared = db.shared();
-    let prefs = UserPrefsRepo::new(&shared);
-    let account = AccountsRepo::new(&shared)
-        .get(&account_id)?
-        .ok_or(CommandError {
-            code: "not_found",
-            message: format!("no account {account_id}"),
-        })?;
-    let plugins = HostSyncPlugins(plugin_manager.inner());
-    if host_core::sync_target::SyncPlugins::resolve(&plugins, account.adapter_kind.as_str())
-        .is_none()
-    {
-        return Err(CommandError {
-            code: "plugin_missing",
-            message: format!(
-                "no loaded plugin serves `{}`",
-                account.adapter_kind.as_str()
-            ),
-        });
-    }
-    let adapter = host_core::sync_target::from_account(
-        &account,
-        &prefs,
-        &crate::secrets::KeyringSecretStore,
-        &UserPrefsHostKeyVerifier::new(shared.clone()),
-        &plugins,
-    )
-    .map_err(unbuildable_err)?;
-    onboarding.preview(adapter.as_ref()).await.map_err(sync_err)
+    Ok(sync_target(&app, &shared).preview(&account_id).await?)
 }
 
 /// Set the one refresh interval (in minutes; "Aktualisierungs-Intervall",
@@ -717,24 +234,9 @@ pub async fn sync_now(
     if let Err(err @ sync_core::SyncError::AlreadyRunning) = result {
         return Err(sync_err(err));
     }
-    let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-    scheduler.record_manual_outcome(
-        &app,
-        crate::sync_log::SyncTrigger::Manual,
-        &result,
-        duration_ms,
-    );
-    // Mirror the scheduler-loop bookkeeping: on a manual-sync
-    // failure we latch the error code so the StatusBar's auth
-    // banner picks up; on success we clear both counters.
-    let report = match result {
-        Ok(r) => r,
-        Err(err) => {
-            scheduler.note_failure(&err);
-            return Err(sync_err(err));
-        }
-    };
-    scheduler.note_success();
+    let manual = crate::sync_log::SyncTrigger::Manual;
+    scheduler.record_manual_outcome(&app, manual, &result, started.elapsed());
+    let report = result.map_err(sync_err)?;
     // A refresh interval that arrived through a snapshot names no key.
     scheduler.follow_interval(&app, interval_before, &report);
     // A manual round applies foreign events (and can auto-resume a stale
@@ -768,111 +270,50 @@ pub async fn get_sync_status(
     Ok(scheduler.current_status())
 }
 
-/// What this device syncs through, for the Settings → Sync panel's compact
-/// "Verbunden mit X" card. Without it the full editable form would stay
-/// visible, which reads as "you can have multiple adapters".
-///
-/// Never a secret: the detail is the account's display name.
-#[derive(Debug, Serialize)]
-pub struct SyncAdapterSummary {
-    /// The account's display name.
-    pub detail: String,
-    /// The account row this device syncs through. The settings panel needs
-    /// the ID rather than the name: it renders a list of the accounts that
-    /// could hold the dataset and has to mark the one that does, and two
-    /// accounts may legitimately carry the same display name.
-    pub account_id: String,
-    /// Whether disconnecting deletes the account, so the question before it
-    /// can say so: false for the built-in store and for an account that
-    /// also holds calendars.
-    pub removes_account: bool,
-}
-
-/// The account this device points at, or `None` when it points at nothing or
-/// at a row that is gone.
+/// The account this device syncs through, for the Settings → Sync panel's compact
+/// "Verbunden mit X" card, or `None` when it points at nothing or at a row that is gone.
 #[tauri::command]
 pub fn get_sync_adapter_summary(
     db: State<'_, DbHandle>,
-) -> CommandResult<Option<SyncAdapterSummary>> {
+) -> CommandResult<Option<SyncTargetSummary>> {
     let shared = db.shared();
-    Ok(
-        host_core::sync_target::summary(&UserPrefsRepo::new(&shared), &AccountsRepo::new(&shared))
-            .map(|summary| SyncAdapterSummary {
-                detail: summary.display_name,
-                account_id: summary.account_id,
-                removes_account: summary.removes_account,
-            }),
-    )
+    let (prefs, accounts) = (UserPrefsRepo::new(&shared), AccountsRepo::new(&shared));
+    Ok(host_core::sync_target::summary(&prefs, &accounts))
 }
 
-/// Manually trigger a compaction round (Phase Sg, §19.10). Snapshots
-/// the current local state, pushes `snapshot.json`, advances
-/// `meta.json.snapshot_timestamp`, and GCs log files below the GC
-/// cutoff `max(lowest device held horizon, snapshot_ts - retention)`,
-/// publishing the resulting monotonic `gc_horizon`.
-///
-/// Returns counters the Settings UI can render directly. The
-/// scheduler also dispatches this same code path automatically when
-/// the thresholds (§19.10) fire — the command is the "user got
-/// impatient" override.
+/// Compact the dataset now (§19.10), as a round does at the thresholds: the
+/// "user got impatient" override. Returns counters the Settings UI can render directly.
 #[tauri::command]
 pub async fn compact_now(
     app: tauri::AppHandle,
-    orchestrator: State<'_, Arc<SyncOrchestrator>>,
-    scheduler: State<'_, Arc<SyncScheduler>>,
+    db: State<'_, DbHandle>,
 ) -> CommandResult<CompactionReport> {
-    // Borrow the adapter handle for the duration of the compaction.
-    // If none is configured, fail fast with a clear code rather than
-    // letting the compactor panic later.
-    let adapter = {
-        let inner = orchestrator.adapter_handle();
-        match inner {
-            Some(a) => a,
-            None => {
-                return Err(CommandError {
-                    code: "not_configured",
-                    message: "no sync adapter configured".into(),
-                });
-            }
-        }
-    };
-    let started = std::time::Instant::now();
-    let result = orchestrator.compactor().compact_now(adapter.as_ref()).await;
-    let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-    // §19.10 — surface the outcome in the Protokoll regardless of
-    // success/failure so the user has an audit trail of every
-    // compaction run. Mirrors the manual-sync_now bookkeeping.
-    scheduler.record_compaction_outcome(&app, &result, duration_ms);
-    result.map_err(sync_err)
+    let result = sync_target(&app, &db.shared()).compact().await;
+    SyncScheduler::emit_log_changed(&app);
+    Ok(result?)
 }
 
 // ---------------------------------------------------------------------------
-// Phase Sf — onboarding commands.
+// Onboarding commands.
 // ---------------------------------------------------------------------------
 
 /// Probe a target without committing to it, asked with a kind and the shared
 /// schema form's values. Reads `meta.json` and returns a [`SyncPreview`] the
 /// onboarding dialog renders ("found existing data — join it?").
-///
-/// Side-effect free: this reaches the target and reports what is there, and a
-/// wizard that then does nothing has changed nothing.
 #[tauri::command]
 pub async fn preview_sync_target_values(
+    app: tauri::AppHandle,
     db: State<'_, DbHandle>,
-    onboarding: State<'_, Arc<OnboardingService>>,
-    plugin_manager: State<'_, Arc<PluginManager>>,
     kind: String,
     values: serde_json::Map<String, serde_json::Value>,
 ) -> CommandResult<SyncPreview> {
     let shared = db.shared();
-    let adapter = host_core::sync_target::preview_adapter(
-        &HostSyncPlugins(plugin_manager.inner()),
-        &UserPrefsHostKeyVerifier::new(shared.clone()),
-        &kind,
-        &values,
-    )
-    .map_err(connect_err)?;
-    onboarding.preview(adapter.as_ref()).await.map_err(sync_err)
+    let target = Described {
+        kind: &kind,
+        values: &values,
+    };
+    let host = sync_target(&app, &shared);
+    Ok(host.preview_described(target).await?)
 }
 
 /// Bring up adapters for external accounts an onboarding pass just
@@ -938,27 +379,14 @@ fn register_onboarded_accounts<R: tauri::Runtime>(
 }
 
 /// "Datensatz übernehmen" path of the §19.11 onboarding flow, asked with a kind
-/// and the shared form's values.
-///
-/// Reach the target, read `meta.json`, derive the key if the dataset is
-/// encrypted, pull every remote log and apply it, register this device in
-/// `meta.json`, and only then commit: an account row and this device's pointer
-/// at it, so a device onboarded through the wizard looks afterwards exactly
-/// like one set up later in the settings. On success the scheduler is kicked so
-/// the next round emits the post-onboarding heartbeat.
-///
-/// The commit runs after `accept_remote` has succeeded, deliberately: a join
-/// that fails must leave a device exactly as it was, and a row written first
-/// would survive it.
+/// and the shared form's values. On success the scheduler is kicked so the next
+/// round emits the post-onboarding heartbeat.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn accept_remote_dataset_values(
     app: tauri::AppHandle,
     db: State<'_, DbHandle>,
-    orchestrator: State<'_, Arc<SyncOrchestrator>>,
     scheduler: State<'_, Arc<SyncScheduler>>,
-    onboarding: State<'_, Arc<OnboardingService>>,
-    plugin_manager: State<'_, Arc<PluginManager>>,
     refresher: State<'_, Arc<CacheRefresher>>,
     registry: State<'_, Arc<AdapterRegistry>>,
     kind: String,
@@ -967,82 +395,14 @@ pub async fn accept_remote_dataset_values(
     passphrase: Option<String>,
 ) -> CommandResult<OnboardingReport> {
     let shared = db.shared();
-    let plugins = HostSyncPlugins(plugin_manager.inner());
-    let plain = host_core::sync_target::preview_adapter(
-        &plugins,
-        &UserPrefsHostKeyVerifier::new(shared.clone()),
-        &kind,
-        &values,
-    )
-    .map_err(connect_err)?;
-    plain.test_connection().await.map_err(sync_err)?;
-
-    let meta = plain.fetch_meta().await.map_err(sync_err)?;
-    let e2e_active = meta.as_ref().map(|m| m.e2e_enabled).unwrap_or(false);
-    let key: Option<[u8; KEY_LEN]> = if e2e_active {
-        let pp = passphrase
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .ok_or(CommandError {
-                code: "encryption_required",
-                message: "this dataset is encrypted; a passphrase is required".into(),
-            })?;
-        let params = meta
-            .as_ref()
-            .and_then(|m| m.e2e_params.clone())
-            .ok_or(CommandError {
-                code: "protocol",
-                message: "meta.json says e2e but carries no params".into(),
-            })?;
-        Some(resolve_data_key(pp, &params).map_err(sync_err)?)
-    } else {
-        None
+    let target = Described {
+        kind: &kind,
+        values: &values,
     };
-    let adapter = wrap_if_encrypted(Arc::clone(&plain), key);
-    let prefs = UserPrefsRepo::new(&shared);
-
-    // Set before applying, and reverted on failure. The snapshot's credential
-    // restore is gated on this device's flag, so an E2E dataset applied while
-    // it is still false drops every account's password on the floor and
-    // re-prompts for all of them.
-    if e2e_active {
-        prefs.set(PREF_E2E_ENABLED, "true").map_err(internal)?;
-    }
-
-    let trimmed = device_name
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    let report = match onboarding.accept_remote(adapter.as_ref(), trimmed).await {
-        Ok(report) => report,
-        Err(err) => {
-            if e2e_active {
-                let _ = prefs.delete(PREF_E2E_ENABLED);
-            }
-            return Err(sync_err(err));
-        }
-    };
-
-    orchestrator.configure(Arc::clone(&adapter));
-    // The account row, its secrets and the pointer — the same write the
-    // settings path makes, so a device onboarded here is indistinguishable
-    // afterwards from one set up later.
-    host_core::sync_target::connect(
-        &prefs,
-        &AccountsRepo::new(&shared),
-        &crate::secrets::KeyringSecretStore,
-        &plugins,
-        &kind,
-        &values,
-    )
-    .map_err(connect_err)?;
-    if let Some(k) = key {
-        store_e2e_key(&k)?;
-    } else {
-        let _ = prefs.delete(PREF_E2E_ENABLED);
-    }
-    scheduler.kick();
+    let report = sync_target(&app, &shared)
+        .accept(target, device_name.as_deref(), passphrase.as_deref())
+        .await?;
+    scheduler.another_target();
     register_onboarded_accounts(&app, &shared, &registry, &refresher);
     // The joined dataset's refresh interval came in with its snapshot,
     // which names no key: re-time every loop to it.
@@ -1053,962 +413,137 @@ pub async fn accept_remote_dataset_values(
 /// "Neu beginnen" path of the §19.11 onboarding flow, asked with a kind and the
 /// shared form's values.
 ///
-/// Pushes this device's state as the snapshot and a fresh `meta.json` naming
-/// only this device, then wires the orchestrator + scheduler so the
-/// already-queued pending logs push on the next round. The commit writes an
-/// account row and this device's pointer at it, like the accept path.
-///
 /// The wizard calls it only after the preview found an empty target. On a
-/// target that holds a dataset it OVERWRITES it: the old dataset's log files
-/// are deleted and its snapshot replaced (`OnboardingService::adopt_local`).
-///
-/// It mints a fresh v2 key pair when a passphrase is given. Lists and tasks
-/// made before sync was on need no replay: the snapshot carries every one.
+/// target that holds a dataset it OVERWRITES it.
 #[tauri::command]
-#[allow(clippy::too_many_arguments)]
 pub async fn adopt_local_dataset_values(
+    app: tauri::AppHandle,
     db: State<'_, DbHandle>,
-    orchestrator: State<'_, Arc<SyncOrchestrator>>,
     scheduler: State<'_, Arc<SyncScheduler>>,
-    onboarding: State<'_, Arc<OnboardingService>>,
-    plugin_manager: State<'_, Arc<PluginManager>>,
     kind: String,
     values: serde_json::Map<String, serde_json::Value>,
     device_name: Option<String>,
     passphrase: Option<String>,
 ) -> CommandResult<OnboardingReport> {
     let shared = db.shared();
-    let plugins = HostSyncPlugins(plugin_manager.inner());
-    let plain = host_core::sync_target::preview_adapter(
-        &plugins,
-        &UserPrefsHostKeyVerifier::new(shared.clone()),
-        &kind,
-        &values,
-    )
-    .map_err(connect_err)?;
-    plain.test_connection().await.map_err(sync_err)?;
-
-    let trimmed_pp = passphrase
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    let (key, e2e_params) = match trimmed_pp {
-        Some(pp) => {
-            let mut params = EncryptionParams::fresh();
-            let kek = derive_key(pp, &params).map_err(sync_err)?;
-            let dek = fresh_data_key();
-            let wrapped = wrap_key(&kek, &dek).map_err(sync_err)?;
-            params.wrapped_data_key = Some(wrapped);
-            (Some(dek), Some(params))
-        }
-        None => (None, None),
+    let target = Described {
+        kind: &kind,
+        values: &values,
     };
-    let adapter = wrap_if_encrypted(Arc::clone(&plain), key);
-
-    let trimmed = device_name
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    let report = onboarding
-        .adopt_local(adapter.as_ref(), trimmed, e2e_params)
-        .await
-        .map_err(sync_err)?;
-
-    orchestrator.configure(Arc::clone(&adapter));
-    let prefs = UserPrefsRepo::new(&shared);
-    host_core::sync_target::connect(
-        &prefs,
-        &AccountsRepo::new(&shared),
-        &crate::secrets::KeyringSecretStore,
-        &plugins,
-        &kind,
-        &values,
-    )
-    .map_err(connect_err)?;
-    if let Some(k) = key {
-        store_e2e_key(&k)?;
-        prefs.set(PREF_E2E_ENABLED, "true").map_err(internal)?;
-    } else {
-        let _ = prefs.delete(PREF_E2E_ENABLED);
-    }
-    scheduler.kick();
+    let report = sync_target(&app, &shared)
+        .adopt(target, device_name.as_deref(), passphrase.as_deref())
+        .await?;
+    scheduler.another_target();
     Ok(report)
 }
 
-/// §19.7 — rotate the dataset's E2E passphrase.
-///
-/// Verifies the **old passphrase** against the dataset's
-/// current wrap (or, on a legacy v1 dataset, against the
-/// keychain-stored direct key), then rewraps the long-term
-/// data-encryption key (DEK) under a fresh key-encryption key
-/// (KEK) derived from the new passphrase + a freshly-rotated
-/// salt. The DEK itself never changes — so no log files,
-/// snapshots, or sound assets need to be re-encrypted, and
-/// other devices that already have the DEK in their keychain
-/// keep syncing without interruption.
-///
-/// On the first successful change on a legacy v1 dataset this
-/// silently migrates it to v2: the meta.json that lands on the
-/// remote carries `wrapped_data_key`, and subsequent passphrase
-/// changes on any device benefit from the cheap re-wrap flow.
-///
-/// Error mapping:
-///   - wrong old passphrase → `auth`
-///   - adapter not configured or not E2E → `not_configured`
-///   - meta.json missing or malformed → `protocol`
-///   - network / IO errors during the meta read or write →
-///     `io` / `network`
-///
-/// Atomicity: the meta.json `push_meta` is the single committing
-/// step. A failure before that leaves the dataset on the old
-/// passphrase; a failure after it commits but before we return
-/// the user still sees the change, because the DEK in their
-/// keychain didn't change.
+/// §19.7 — give the dataset another passphrase.
 #[tauri::command]
 pub async fn change_sync_passphrase(
-    orchestrator: State<'_, Arc<SyncOrchestrator>>,
+    app: tauri::AppHandle,
+    db: State<'_, DbHandle>,
     old_passphrase: String,
     new_passphrase: String,
 ) -> CommandResult<()> {
-    let new_pp = new_passphrase.trim();
-    if new_pp.is_empty() {
-        return Err(CommandError {
-            code: "invalid_input",
-            message: "new passphrase must not be empty".into(),
-        });
-    }
-    let old_pp = old_passphrase.trim();
-    if old_pp.is_empty() {
-        return Err(CommandError {
-            code: "invalid_input",
-            message: "current passphrase must not be empty".into(),
-        });
-    }
-
-    let adapter = orchestrator.adapter_handle().ok_or(CommandError {
-        code: "not_configured",
-        message: "no sync adapter is configured".into(),
-    })?;
-
-    // Pull current meta.json. The EncryptingAdapter wraps reads,
-    // but meta.json is always plaintext (§19.7) so the
-    // `fetch_meta` path is a pass-through either way.
-    let meta = adapter
-        .fetch_meta()
-        .await
-        .map_err(sync_err)?
-        .ok_or(CommandError {
-            code: "not_found",
-            message: "remote has no meta.json — onboard first".into(),
-        })?;
-    if !meta.e2e_enabled {
-        return Err(CommandError {
-            code: "not_configured",
-            message: "dataset is not encrypted; nothing to rotate".into(),
-        });
-    }
-    let current_params = meta.e2e_params.clone().ok_or(CommandError {
-        code: "protocol",
-        message: "meta.json says e2e but carries no params".into(),
-    })?;
-
-    // Verify the old passphrase. On v2 datasets this unwraps
-    // `wrapped_data_key` with the derived KEK; on v1 it derives
-    // the direct key. Either way the returned bytes are the DEK
-    // we should be encrypting blobs with.
-    let dek = resolve_data_key(old_pp, &current_params).map_err(sync_err)?;
-
-    // Defence in depth — the keychain on this device should
-    // already hold the DEK. If it doesn't (someone forced-
-    // restored a backup, or the keychain entry got corrupted),
-    // we still proceed: the user typed the correct passphrase
-    // and we just recovered a usable DEK from the wrap.
-    // Re-write the keychain to be sure the next boot loads
-    // the right key.
-    store_e2e_key(&dek)?;
-
-    // Derive the new KEK with a fresh salt — same Argon2
-    // parameters as before so the cost profile doesn't drift,
-    // but the new salt means an old precomputed table buys
-    // the attacker nothing on the new wrap.
-    let mut new_params = current_params;
-    new_params.rotate_salt();
-    new_params.wrapped_data_key = None;
-    let new_kek = derive_key(new_pp, &new_params).map_err(sync_err)?;
-    let new_wrap = wrap_key(&new_kek, &dek).map_err(sync_err)?;
-    new_params.wrapped_data_key = Some(new_wrap);
-
-    // Build the updated meta.json and push it. After this
-    // returns successfully the new passphrase is the
-    // authoritative one — other devices that re-onboard from
-    // here on will need it; existing devices keep working
-    // because the DEK in their keychain is unchanged.
-    let mut updated = meta;
-    updated.e2e_params = Some(new_params);
-    adapter.push_meta(&updated).await.map_err(sync_err)?;
-
-    Ok(())
+    let shared = db.shared();
+    let host = sync_target(&app, &shared);
+    Ok(host
+        .change_passphrase(&old_passphrase, &new_passphrase)
+        .await?)
 }
 
-/// Outcome counters for [`disable_sync_encryption`]. Surfaced to
-/// the user so the success message can read "12 logs rewritten,
-/// snapshot rewritten" rather than a generic "done".
-#[derive(Debug, Default, serde::Serialize)]
-pub struct DisableE2eReport {
-    pub logs_rewritten: usize,
-    pub snapshot_rewritten: bool,
-}
-
-/// §19.7 — turn off end-to-end encryption on the dataset.
-///
-/// In-place migration: verify the user's current passphrase,
-/// fetch every encrypted log + snapshot via the encrypting
-/// wrapper (which decrypts on the way), then push the plaintext
-/// bytes through the bare adapter (overwriting the encrypted
-/// originals at the same paths). The meta.json update is the
-/// last step and the atomic commit — a crash before it leaves
-/// the encrypted view authoritative, a crash after it
-/// completes makes the plaintext view authoritative.
-///
-/// **Other devices need to re-onboard** after this completes.
-/// Their local config still says e2e_enabled=true and their
-/// keychain holds the DEK — they'll try to decrypt the new
-/// plaintext bytes, get garbage, and fail the sync. The UI
-/// gates this command behind a strong confirmation so the user
-/// understands the cluster-wide impact.
-///
-/// Sound assets are intentionally NOT re-pushed here. Custom
-/// sounds the user has locally can be re-uploaded by the next
-/// sync round once disable completes (clearing the pushed
-/// marker would force exactly that re-push); sounds that exist
-/// only on the remote in encrypted form stay encrypted — they
-/// were already inaccessible to fresh devices, and disabling
-/// E2E doesn't change that.
-///
-/// Error mapping mirrors `change_sync_passphrase`:
-///   - wrong current passphrase → `auth`
-///   - adapter not configured or not E2E → `not_configured`
-///   - meta.json missing or malformed → `protocol`
+/// §19.7 — turn off end-to-end encryption on the dataset. The other devices have to join
+/// anew afterwards; the UI asks before.
 #[tauri::command]
 pub async fn disable_sync_encryption(
+    app: tauri::AppHandle,
     db: State<'_, DbHandle>,
-    orchestrator: State<'_, Arc<SyncOrchestrator>>,
-    plugin_manager: State<'_, Arc<PluginManager>>,
     current_passphrase: String,
-) -> CommandResult<DisableE2eReport> {
-    let pp = current_passphrase.trim();
-    if pp.is_empty() {
-        return Err(CommandError {
-            code: "invalid_input",
-            message: "current passphrase must not be empty".into(),
-        });
-    }
-
-    // 1. Borrow the active (encrypting) adapter so we can decrypt
-    //    on the way down.
-    let encrypting = orchestrator.adapter_handle().ok_or(CommandError {
-        code: "not_configured",
-        message: "no sync adapter is configured".into(),
-    })?;
-
-    // 2. Verify the current passphrase against the dataset's wrap.
-    //    Same logic as change_sync_passphrase — `resolve_data_key`
-    //    handles both v1 (direct key) and v2 (KEK + wrapped DEK)
-    //    layouts.
-    let meta_before = encrypting
-        .fetch_meta()
-        .await
-        .map_err(sync_err)?
-        .ok_or(CommandError {
-            code: "not_found",
-            message: "remote has no meta.json — nothing to disable".into(),
-        })?;
-    if !meta_before.e2e_enabled {
-        return Err(CommandError {
-            code: "not_configured",
-            message: "dataset is not encrypted; nothing to disable".into(),
-        });
-    }
-    let current_params = meta_before.e2e_params.clone().ok_or(CommandError {
-        code: "protocol",
-        message: "meta.json says e2e but carries no params".into(),
-    })?;
-    let verified_dek = resolve_data_key(pp, &current_params).map_err(sync_err)?;
-
-    // 2b. Stop credential sync immediately by clearing the local E2E pref.
-    //     This does three things at once: (1) no new `credential.*` event can
-    //     be emitted for the rest of the downgrade — the emit gate reads this
-    //     pref, so a concurrent account action no-ops instead of leaking;
-    //     (2) a concurrent compaction dumps no credentials (same gate); and
-    //     (3) the adapter we build in step 3 is genuinely unwrapped, because
-    //     `rebuild_selected_adapter` wraps in `EncryptingAdapter` only while
-    //     this pref says E2E is on. The orchestrator still holds the
-    //     encrypting adapter until step 7, so the flush below stays encrypted.
+) -> CommandResult<Rewritten> {
     let shared = db.shared();
-    let prefs = UserPrefsRepo::new(&shared);
-    let _ = prefs.delete(PREF_E2E_ENABLED);
-
-    // 2c. Flush the pending local log via the orchestrator's still-encrypting
-    //     adapter, so any credential event emitted just before 2b goes up
-    //     ENCRYPTED and is then caught by the log strip below — rather than
-    //     being pushed plaintext after the step-7 swap.
-    orchestrator
-        .flush_before_e2e_downgrade()
-        .await
-        .map_err(sync_err)?;
-
-    // 3. Build the now-genuinely-PLAIN adapter from the persisted config —
-    //    an unwrapped handle to push plaintext bytes (the pref was cleared in
-    //    2b, so the builder doesn't wrap it). Same builder the app-start path
-    //    uses, so the auth + config bits are guaranteed to match.
-    let plain = rebuild_selected_adapter(&shared, plugin_manager.inner()).ok_or(CommandError {
-        code: "not_configured",
-        message: "couldn't rebuild the underlying plain adapter".into(),
-    })?;
-
-    let mut report = DisableE2eReport::default();
-
-    // 4. Rewrite every log as stripped plaintext. We fetch the RAW bytes via
-    //    the plain (unwrapped) adapter and decrypt each log ourselves, with a
-    //    PLAINTEXT FALLBACK. This makes a retried disable idempotent: a run
-    //    that was interrupted (e.g. a network blip) after rewriting some logs
-    //    as plaintext can be re-run, whereas the strict
-    //    `encrypting.fetch_new_logs` would choke trying to decrypt the
-    //    already-plaintext ones and leave the dataset stuck half-converted.
-    //    The fallback is safe — AES-GCM authenticates, so a plaintext (non-
-    //    ciphertext) log fails to decrypt and is passed through verbatim,
-    //    while a genuinely encrypted log decrypts. Normal-operation tamper
-    //    detection is unaffected: that path still uses the strict encrypting
-    //    fetch; only this downgrade, where a mixed state is expected, is
-    //    lenient. `push_log` overwrites at the same path, so no orphans.
-    let raw_logs = plain
-        .fetch_new_logs(&sync_core::DeviceCursor::epoch())
-        .await
-        .map_err(sync_err)?;
-    for raw in raw_logs {
-        // Decrypt the log, tolerating ones a prior interrupted disable already
-        // left as plaintext (see `downgrade_log_to_plaintext`).
-        let log = crate::credential_sync::downgrade_log_to_plaintext(&verified_dek, raw);
-        // SECURITY: strip any `credential.*` events before writing the
-        // plaintext log. Those events only ever existed because E2E was on;
-        // on the way down to plaintext their secrets must NOT reach the
-        // remote. The secrets stay in this device's keychain — they are
-        // simply purged from the (now plaintext) sync storage, which is the
-        // "remove from remote on E2E off" behaviour by design.
-        let stripped = crate::credential_sync::strip_credential_events(&log).map_err(sync_err)?;
-        plain.push_log(&stripped).await.map_err(sync_err)?;
-        report.logs_rewritten += 1;
-    }
-
-    // 5. Same for the snapshot, if one exists. Brand-new datasets that
-    //    never compacted skip this branch. SECURITY: an E2E snapshot can
-    //    carry account secrets in its `credentials` block — strip them
-    //    before the plaintext re-upload, exactly like the log strip above.
-    if let Some(mut snapshot) = encrypting.fetch_snapshot().await.map_err(sync_err)? {
-        crate::credential_sync::strip_credentials_from_snapshot(&mut snapshot);
-        plain.push_snapshot(&snapshot).await.map_err(sync_err)?;
-        report.snapshot_rewritten = true;
-    }
-
-    // 6. Commit the disable atomically by overwriting meta.json
-    //    with e2e_enabled=false + clearing e2e_params. After
-    //    this lands, the cluster is officially plaintext.
-    let mut updated = meta_before;
-    updated.e2e_enabled = false;
-    updated.e2e_params = None;
-    plain.push_meta(&updated).await.map_err(sync_err)?;
-
-    // 7. Swap the orchestrator to the plain adapter and drop the keychain
-    //    key. The E2E pref was already cleared back in step 2b, so for the
-    //    whole body of this command "the orchestrator is plain" has implied
-    //    "no credential was emitted or dumped" — closing the windows the
-    //    security review flagged (concurrent compaction, in-flight emits).
-    orchestrator.configure(Arc::clone(&plain));
-    delete_e2e_key();
-
-    Ok(report)
+    let host = sync_target(&app, &shared);
+    Ok(host.disable_encryption(&current_passphrase).await?)
 }
 
-/// Outcome counters for [`enable_sync_encryption`]. Mirrors
-/// [`DisableE2eReport`] so the UI can render the same "N logs
-/// rewritten, snapshot rewritten" line in either direction.
-#[derive(Debug, Default, serde::Serialize)]
-pub struct EnableE2eReport {
-    pub logs_rewritten: usize,
-    pub snapshot_rewritten: bool,
-}
-
-/// §19.7 — turn on end-to-end encryption for an already-configured
-/// dataset that was originally onboarded without it.
-///
-/// Mirror image of [`disable_sync_encryption`]: fetch every log
-/// + snapshot via the plain adapter (they're plaintext on the
-/// wire today), then push them back via an `EncryptingAdapter`
-/// wrapping the same plain adapter (which AES-GCM-encrypts on
-/// the way up, overwriting the plaintext originals at the same
-/// paths). The meta.json update is the atomic commit: it lands
-/// last with `e2e_enabled = true` + the v2 `e2e_params` (KEK
-/// salt + wrapped DEK). A crash before that commit leaves the
-/// remote half-encrypted but still flagged plaintext — the next
-/// successful round on this device would push plaintext copies
-/// back, restoring consistency. A crash after the commit means
-/// the dataset is officially encrypted; the few remaining
-/// plaintext logs (if any) get overwritten on the next sync
-/// round.
-///
-/// **Other devices need to re-onboard with the new passphrase**
-/// after this completes. They'll detect the flip on their next
-/// preview (`e2e_enabled` flips false → true) and the standard
-/// `E2ePassphrasePrompt` flow takes over; the UI also surfaces
-/// a dedicated banner so they understand why the prompt
-/// suddenly appeared.
-///
-/// Error mapping:
-///   - empty passphrase → `invalid_input`
-///   - adapter not configured → `not_configured`
-///   - meta.json missing → `not_found`
-///   - meta.json already says `e2e_enabled = true` → `conflict`
-///   - network / IO errors during the bulk re-push → `io` /
-///     `network`
+/// §19.7 — turn on end-to-end encryption for the dataset this device syncs through. The
+/// other devices are asked for the passphrase at their next round.
 #[tauri::command]
 pub async fn enable_sync_encryption(
-    orchestrator: State<'_, Arc<SyncOrchestrator>>,
+    app: tauri::AppHandle,
     db: State<'_, DbHandle>,
-    plugin_manager: State<'_, Arc<PluginManager>>,
-    event_log: State<'_, Arc<crate::event_log::EventLogWriter>>,
     new_passphrase: String,
-) -> CommandResult<EnableE2eReport> {
-    let pp = new_passphrase.trim();
-    if pp.is_empty() {
-        return Err(CommandError {
-            code: "invalid_input",
-            message: "passphrase must not be empty".into(),
-        });
-    }
-
-    // 1. Borrow the currently-configured (plain) adapter. Reads
-    //    pass through unmodified — this is the plaintext source
-    //    of truth right now.
-    let plain = orchestrator.adapter_handle().ok_or(CommandError {
-        code: "not_configured",
-        message: "no sync adapter is configured".into(),
-    })?;
-
-    // 2. Fetch meta.json and refuse if encryption is already on.
-    //    Two reasons it might say `e2e_enabled = true` already:
-    //    (a) another device flipped it since our last round, in
-    //    which case the user wants the `E2ePassphrasePrompt`
-    //    flow, not this command; (b) local state is stale. Either
-    //    way, surfacing as `conflict` makes the situation explicit
-    //    instead of silently re-keying.
-    let meta_before = plain
-        .fetch_meta()
-        .await
-        .map_err(sync_err)?
-        .ok_or(CommandError {
-            code: "not_found",
-            message: "remote has no meta.json — onboard first".into(),
-        })?;
-    if meta_before.e2e_enabled {
-        return Err(CommandError {
-            code: "conflict",
-            message: "dataset is already encrypted; nothing to enable".into(),
-        });
-    }
-
-    // 3. Mint v2 key material: fresh DEK + wrapping params, KEK
-    //    derived from the passphrase, wrap the DEK. Same shape
-    //    `adopt_local_dataset_values` produces for a brand-new dataset.
-    let mut e2e_params = EncryptionParams::fresh();
-    let kek = derive_key(pp, &e2e_params).map_err(sync_err)?;
-    let dek = fresh_data_key();
-    let wrapped = wrap_key(&kek, &dek).map_err(sync_err)?;
-    e2e_params.wrapped_data_key = Some(wrapped);
-
-    // 4. Build the encrypting wrapper around the plain adapter.
-    //    Pushes through this re-encrypt blobs in flight; reads
-    //    decrypt — but we read via `plain` (step 5) so the
-    //    wrapper is only used for the write path here.
-    let encrypting: Arc<dyn SyncAdapter> =
-        Arc::new(EncryptingAdapter::new(Arc::clone(&plain), dek));
-
-    let mut report = EnableE2eReport::default();
-
-    // 5. Re-encrypt every log: fetch via plain (no decrypt
-    //    needed — it's already plaintext), push via encrypting
-    //    (writes ciphertext at the same path).
-    let logs = plain
-        .fetch_new_logs(&sync_core::DeviceCursor::epoch())
-        .await
-        .map_err(sync_err)?;
-    for log in logs {
-        encrypting.push_log(&log).await.map_err(sync_err)?;
-        report.logs_rewritten += 1;
-    }
-
-    // 6. Same for the snapshot, if one exists.
-    if let Some(snapshot) = plain.fetch_snapshot().await.map_err(sync_err)? {
-        encrypting
-            .push_snapshot(&snapshot)
-            .await
-            .map_err(sync_err)?;
-        report.snapshot_rewritten = true;
-    }
-
-    // 7. Flip this device's local E2E state + swap the orchestrator onto the
-    //    encrypting adapter BEFORE publishing the encrypted meta.json. Once the
-    //    remote meta says e2e_enabled, a concurrent scheduler round
-    //    (`sync_now`, which doesn't take this command's lock) must see both:
-    //      (a) PREF_E2E_ENABLED already true — so the §19.7 sync_now encryption
-    //          gate (`meta.e2e_enabled && !store.e2e_enabled()`) PASSES instead
-    //          of mis-latching `encryption_required` on the very device that is
-    //          enabling, which would pop the "adopt encryption" prompt for a
-    //          passphrase the user just set; and
-    //      (b) an already-encrypting orchestrator — so the round can't push
-    //          plaintext into the now-encrypted dataset.
-    //    The re-encrypt loop above ran while meta still said plaintext, so a
-    //    round overlapping it pushes plaintext into a still-plaintext dataset
-    //    (harmless). meta.json itself is always plaintext (§19.7), so it's
-    //    pushed via the plain adapter (the wrapper would second-guess the bytes).
+) -> CommandResult<Rewritten> {
     let shared = db.shared();
-    let prefs = UserPrefsRepo::new(&shared);
-    store_e2e_key(&dek)?;
-    prefs.set(PREF_E2E_ENABLED, "true").map_err(internal)?;
-    orchestrator.configure(Arc::clone(&encrypting));
-
-    // 8. Commit the enable: overwrite meta.json (the single atomic commit). If
-    //    it fails, roll the local state back so this device isn't left wrapping
-    //    against a still-plaintext remote (which would fail every later round).
-    let mut updated = meta_before;
-    updated.e2e_enabled = true;
-    updated.e2e_params = Some(e2e_params);
-    if let Err(err) = plain.push_meta(&updated).await {
-        let _ = prefs.delete(PREF_E2E_ENABLED);
-        orchestrator.configure(Arc::clone(&plain));
-        return Err(sync_err(err));
-    }
-
-    // 10. E2E is now on. Push every existing local account secret into the
-    //     (now-encrypted) log so the user's OTHER devices pick them up
-    //     without re-entry — the late-enable counterpart to the disable
-    //     strip. Routes through the same E2E + slot gate as live emits, so
-    //     it's safe even if state shifted underneath us.
-    crate::credential_sync::emit_all_local_credentials(
-        &event_log,
-        &shared,
-        plugin_manager.inner(),
-        &crate::secrets::KeyringSecretStore,
-    );
-
-    Ok(report)
+    let host = sync_target(&app, &shared);
+    Ok(host.enable_encryption(&new_passphrase).await?)
 }
 
-/// §19.7 — adopt encryption that was activated on another
-/// device. Pure unlock flow: derive the dataset's DEK from the
-/// passphrase + meta's `e2e_params`, stash it in the keychain,
-/// flip the local pref, swap the orchestrator over to an
-/// encrypting adapter. No re-encryption, no device registration
-/// — those already ran on the device that called
-/// [`enable_sync_encryption`].
-///
-/// Triggered from the UI banner that appears when `sync_now`
-/// fails with `last_error_code = encryption_required` on a
-/// dataset this device was previously syncing without
-/// encryption.
-///
-/// Error mapping:
-///   - empty passphrase → `invalid_input`
-///   - adapter not configured → `not_configured`
-///   - meta.json missing → `not_found`
-///   - meta.json says `e2e_enabled = false` → `not_configured`
-///     (the user clicked the banner from a stale state — the
-///     remote is plaintext again)
-///   - wrong passphrase → `auth` (via `resolve_data_key`)
+/// §19.7 — go along with an encryption that was activated on another device. Triggered from
+/// the UI banner that appears when `sync_now` fails with
+/// `last_error_code = encryption_required`.
 #[tauri::command]
 pub async fn adopt_remote_encryption(
-    orchestrator: State<'_, Arc<SyncOrchestrator>>,
+    app: tauri::AppHandle,
     db: State<'_, DbHandle>,
-    plugin_manager: State<'_, Arc<PluginManager>>,
-    event_log: State<'_, Arc<crate::event_log::EventLogWriter>>,
     passphrase: String,
 ) -> CommandResult<()> {
-    let pp = passphrase.trim();
-    if pp.is_empty() {
-        return Err(CommandError {
-            code: "invalid_input",
-            message: "passphrase must not be empty".into(),
-        });
-    }
-
-    // The currently-configured adapter is plain (we entered this
-    // path precisely because local thinks e2e is off).
-    let plain = orchestrator.adapter_handle().ok_or(CommandError {
-        code: "not_configured",
-        message: "no sync adapter is configured".into(),
-    })?;
-
-    let meta = plain
-        .fetch_meta()
-        .await
-        .map_err(sync_err)?
-        .ok_or(CommandError {
-            code: "not_found",
-            message: "remote has no meta.json".into(),
-        })?;
-    if !meta.e2e_enabled {
-        return Err(CommandError {
-            code: "not_configured",
-            message: "remote is not encrypted; nothing to adopt".into(),
-        });
-    }
-    let params = meta.e2e_params.clone().ok_or(CommandError {
-        code: "protocol",
-        message: "meta.json says e2e but carries no params".into(),
-    })?;
-
-    let dek = resolve_data_key(pp, &params).map_err(sync_err)?;
-    let encrypting: Arc<dyn SyncAdapter> =
-        Arc::new(EncryptingAdapter::new(Arc::clone(&plain), dek));
-
     let shared = db.shared();
-    let prefs = UserPrefsRepo::new(&shared);
-    store_e2e_key(&dek)?;
-    prefs.set(PREF_E2E_ENABLED, "true").map_err(internal)?;
-    orchestrator.configure(encrypting);
-
-    // E2E is now on for this device too. Push any local account secret that
-    // predates the encryption — created while syncing in plaintext, so it
-    // never got a `credential.set` — into the now-encrypted log, so those
-    // accounts reach the other devices without re-entry. Mirrors step 10 of
-    // `enable_sync_encryption`; idempotent and routed through the same E2E +
-    // slot gate as live emits.
-    crate::credential_sync::emit_all_local_credentials(
-        &event_log,
-        &shared,
-        plugin_manager.inner(),
-        &crate::secrets::KeyringSecretStore,
-    );
-
-    Ok(())
-}
-
-/// Restore what this device syncs through, for `lib.rs::setup` on app start.
-///
-/// The build and the log line are `host_core::sync_target`'s, shared with the
-/// mobile host and tested there;
-/// this host contributes the four arguments only it can produce — its database,
-/// its keyring, its host-key pin store, and `HostSyncPlugins`.
-///
-/// The returned adapter is already wrapped for encryption where this device
-/// encrypts, so the caller configures it exactly as it stands.
-pub fn restore_sync_adapter(
-    db: &SharedConn,
-    plugin_manager: &PluginManager,
-) -> Option<Arc<dyn SyncAdapter>> {
-    host_core::sync_target::restore_sync_target(
-        &UserPrefsRepo::new(db),
-        &AccountsRepo::new(db),
-        &crate::secrets::KeyringSecretStore,
-        &UserPrefsHostKeyVerifier::new(db.clone()),
-        &HostSyncPlugins(plugin_manager),
-    )
-}
-
-/// Rebuild the sync adapter this device points at, without the start-up log
-/// line.
-///
-/// The encryption downgrade needs a second handle to the target the
-/// orchestrator already holds, at a moment where a second "restored the sync
-/// target" line would be a lie about what just happened. Everything else is
-/// `host_core::sync_target::build_selected`'s, shared with the mobile host;
-/// what remains here is how THIS host opens a plugin and where it keeps its
-/// host-key pins.
-///
-/// It returns `None` rather than the reason it failed because its caller has
-/// nowhere to put one; the reason is logged instead.
-pub fn rebuild_selected_adapter(
-    db: &SharedConn,
-    plugin_manager: &PluginManager,
-) -> Option<Arc<dyn SyncAdapter>> {
-    let prefs = UserPrefsRepo::new(db);
-    match host_core::sync_target::build_selected(
-        &prefs,
-        &AccountsRepo::new(db),
-        &crate::secrets::KeyringSecretStore,
-        &UserPrefsHostKeyVerifier::new(db.clone()),
-        &HostSyncPlugins(plugin_manager),
-    ) {
-        Ok(adapter) => Some(adapter),
-        Err(host_core::sync_target::Unbuildable::NotConfigured) => None,
-        Err(err) => {
-            tracing::warn!(%err, "could not rebuild the configured sync target");
-            None
-        }
-    }
+    let host = sync_target(&app, &shared);
+    Ok(host.adopt_encryption(&passphrase).await?)
 }
 
 // ---------------------------------------------------------------------------
-// Phase Sm — SFTP host-key trust dialog support.
+// SFTP host-key trust dialog support.
 // ---------------------------------------------------------------------------
 
-/// Probe an SFTP server's SHA256 host-key fingerprint WITHOUT
-/// committing the pin. The first-launch wizard calls this when
-/// `preview_sync_target_values` refuses an SFTP target with
-/// `host_key_not_trusted`, so it can:
-///
-/// - On `New` — show the §19.5 "first-use; verify the fingerprint
-///   out-of-band" trust dialog before any TOFU happens.
-/// - On `Changed` — show the §19.5 "host key changed; verify
-///   before accepting" warning, with both stored + presented
-///   fingerprints side-by-side.
-/// - On `Unchanged` — skip the dialog and proceed straight to
-///   configure.
-///
-/// The TCP+SSH probe runs inside the SFTP plugin via
-/// `aperio_plugin_probe_host_key`; the host then compares the
-/// presented fingerprint against its own user_prefs-backed pin
-/// store to decide between the three outcomes. This split keeps
-/// the trust-store responsibility host-side (the plugin never
-/// reads/writes user_prefs) while the network probe stays
-/// adapter-local.
+/// The SHA256 fingerprint an SFTP server presents, WITHOUT pinning it. The first-launch
+/// wizard asks when `preview_sync_target_values` refuses a target with
+/// `host_key_not_trusted`, and shows the §19.5 question the status calls for.
 #[tauri::command]
 pub async fn preview_sftp_host_key(
+    app: tauri::AppHandle,
     db: State<'_, DbHandle>,
-    plugin_manager: State<'_, Arc<PluginManager>>,
     host: String,
     port: u16,
 ) -> CommandResult<HostKeyPreview> {
-    let trimmed_host = host.trim();
-    if trimmed_host.is_empty() {
-        return Err(CommandError {
-            code: "invalid_input",
-            message: "SFTP host must not be empty".into(),
-        });
-    }
-    let probe: HostKeyProbeResult = run_plugin_probe_host_key(
-        plugin_manager.inner(),
-        PLUGIN_ID_SFTP,
-        serde_json::json!({ "host": trimmed_host, "port": port }),
-    )
-    .await?;
-    classify_host_key(
-        &db.shared(),
-        format!("{trimmed_host}:{port}"),
-        probe.fingerprint,
-    )
+    let shared = db.shared();
+    Ok(sync_target(&app, &shared).host_key(&host, port).await?)
 }
 
-/// Compare a freshly-observed fingerprint against this device's pin store.
-///
-/// Split out so the account-based probe below reaches the SAME three-way
-/// verdict. A second copy of this comparison is the one place a bug would be
-/// invisible: it would classify a CHANGED key as first use, and the user would
-/// be shown the benign prompt for what is the alarm case.
-fn classify_host_key(
-    db: &SharedConn,
-    host_port: String,
-    fingerprint: String,
-) -> CommandResult<HostKeyPreview> {
-    let verifier = UserPrefsHostKeyVerifier::new(db.clone());
-    // `try_peek`, not `peek`: this is the one place the pin is COMPARED. A
-    // read failure folded into `None` would classify a host key that CHANGED
-    // as first use — the user sees the benign TOFU prompt instead of the
-    // §19.5 alarm, confirms, and `trust_sftp_host_key` writes the presented
-    // fingerprint over a pin we could not read. Refuse the preview instead;
-    // nothing is pinned and nothing is connected until the user retries.
-    let stored = verifier.try_peek(&host_port).map_err(|err| CommandError {
-        code: "internal",
-        message: format!("read the pinned host key for {host_port}: {err}"),
-    })?;
-    let status = match stored {
-        None => HostKeyPreviewStatus::New,
-        Some(s) if s == fingerprint => HostKeyPreviewStatus::Unchanged,
-        Some(s) => HostKeyPreviewStatus::Changed { stored: s },
-    };
-    Ok(HostKeyPreview {
-        host_port,
-        fingerprint,
-        status,
-    })
-}
-
-/// The §19.5 trust gesture for an account the user is about to sync through.
-///
-/// [`select_sync_account`] refuses with `host_key_not_trusted` when the
-/// account's protocol pins host keys and this device has never confirmed the
-/// server's fingerprint — which is the normal state of an SFTP account added
-/// under Settings → Accounts, because that path never probes. Without this
-/// command the refusal is a dead end: the only other way to pin a fingerprint
-/// is the connect form, and the settings panel no longer shows one.
-///
-/// Nothing here names a protocol. WHICH fields hold the host and the port, and
-/// whether the account has a host key at all, come from the schema's
-/// `host_key_pin` declaration — the same one
-/// [`host_core::sync_target::from_account`] refuses on — so an adapter that
-/// starts pinning host keys tomorrow is served by writing it into its own
-/// manifest.
-///
-/// Reads the row's config with this device's half layered on top, in that
-/// order, because a device-local field is this device's answer and the row's is
-/// every other device's.
+/// The §19.5 trust gesture for an account the user is about to sync through, which
+/// [`select_sync_account`] refused with `host_key_not_trusted`.
 #[tauri::command]
 pub async fn preview_sync_account_host_key(
+    app: tauri::AppHandle,
     db: State<'_, DbHandle>,
-    plugin_manager: State<'_, Arc<PluginManager>>,
     account_id: String,
 ) -> CommandResult<HostKeyPreview> {
-    let account_id = account_id.trim().to_string();
     let shared = db.shared();
-    let account = AccountsRepo::new(&shared)
-        .get(&account_id)?
-        .ok_or(CommandError {
-            code: "not_found",
-            message: format!("no account {account_id}"),
-        })?;
-    let plugins = HostSyncPlugins(plugin_manager.inner());
-    let (plugin_id, schema) =
-        host_core::sync_target::SyncPlugins::resolve(&plugins, account.adapter_kind.as_str())
-            .ok_or_else(|| CommandError {
-                code: "plugin_missing",
-                message: format!(
-                    "no loaded plugin serves `{}`",
-                    account.adapter_kind.as_str()
-                ),
-            })?;
-    let pin = schema.host_key_pin.clone().ok_or(CommandError {
-        code: "invalid_input",
-        message: "this account's protocol does not pin host keys".into(),
-    })?;
-    // WHICH server, resolved the one way both hosts resolve it — row plus this
-    // device's half, port as text either way. See `account_host_key_pin`.
-    let info = host_core::sync_target::account_host_key_pin(
-        &account,
-        &UserPrefsRepo::new(&shared),
-        &UserPrefsHostKeyVerifier::new(shared.clone()),
-        &plugins,
-    )
-    .ok_or(CommandError {
-        code: "invalid_input",
-        message: "this account's protocol does not pin host keys".into(),
-    })?;
-    let parsed_port: u16 = info.port.parse().unwrap_or_default();
-    if info.host.is_empty() || parsed_port == 0 {
-        return Err(CommandError {
-            code: "invalid_input",
-            message: "this account does not say which server to probe".into(),
-        });
-    }
-    let host = info.host.clone();
-    let port = info.port.clone();
-    // Under the plugin's own field names, and built by hand rather than through
-    // `json!` because the keys are the declaration's, not literals.
-    let mut args = serde_json::Map::new();
-    args.insert(
-        pin.host_field.clone(),
-        serde_json::Value::String(host.clone()),
-    );
-    args.insert(pin.port_field.clone(), serde_json::Value::from(parsed_port));
-    let probe: HostKeyProbeResult = run_plugin_probe_host_key(
-        plugin_manager.inner(),
-        &plugin_id,
-        serde_json::Value::Object(args),
-    )
-    .await?;
-    // The same key `merge_pin` looks the pin up under, or a fingerprint the
-    // user confirms here stays invisible to the build that needs it.
-    classify_host_key(&shared, format!("{host}:{port}"), probe.fingerprint)
+    Ok(sync_target(&app, &shared).host_key_of(&account_id).await?)
 }
 
-/// What this device has confirmed about an account's server — no network.
-///
-/// The counterpart to [`preview_sync_account_host_key`], which dials the server
-/// to see what it is presenting NOW. This one reports the decision the user
-/// already made, so Settings can show it and offer to revoke it while the
-/// server is unreachable — which is exactly when revoking matters.
-///
-/// `null` for an account whose adapter declares no `host_key_pin`; a
-/// `host_port` of `null` inside a value means the row does not say which
-/// server, which is a different thing and has a different repair.
+/// What this device has confirmed about an account's server — no network. `null` for an
+/// account whose adapter pins no host keys; a `host_port` of `null` inside a value means the
+/// row does not say which server, which has a different repair.
 #[tauri::command]
 pub async fn sync_account_host_key_pin(
+    app: tauri::AppHandle,
     db: State<'_, DbHandle>,
-    plugin_manager: State<'_, Arc<PluginManager>>,
     account_id: String,
-) -> CommandResult<Option<host_core::sync_target::HostKeyPinInfo>> {
-    let account_id = account_id.trim().to_string();
-    let shared = db.shared();
-    let Some(account) = AccountsRepo::new(&shared).get(&account_id)? else {
-        return Ok(None);
-    };
-    Ok(host_core::sync_target::account_host_key_pin(
-        &account,
-        &UserPrefsRepo::new(&shared),
-        &UserPrefsHostKeyVerifier::new(shared.clone()),
-        &HostSyncPlugins(plugin_manager.inner()),
-    ))
+) -> CommandResult<Option<HostKeyPinInfo>> {
+    Ok(sync_target(&app, &db.shared()).host_key_pin_of(&account_id)?)
 }
 
-/// JSON shape the SFTP plugin returns from
-/// `aperio_plugin_probe_host_key`. Mirrors
-/// `adapter_sftp_plugin::ProbeResult`.
-#[derive(Debug, Deserialize)]
-struct HostKeyProbeResult {
-    fingerprint: String,
-}
-
-/// The wire shape the frontends read when they show a host key:
-/// `{ host_port, fingerprint, status }` (`src/api/client.ts`). The
-/// phone gets the same shape from cal-ffi's `classify_host_key`.
-/// The adapter crate has no twin of it.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct HostKeyPreview {
-    pub host_port: String,
-    pub fingerprint: String,
-    pub status: HostKeyPreviewStatus,
-}
-
-/// What the freshly-observed fingerprint means relative to
-/// whatever the user_prefs trust store has pinned. Tagged by
-/// `kind`, which is the discriminator the frontends switch on.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum HostKeyPreviewStatus {
-    New,
-    Unchanged,
-    Changed { stored: String },
-}
-
-/// Commit a TOFU acceptance the user has explicitly confirmed in
-/// the trust dialog. The orchestrator never calls this on its
-/// own — pinning a fingerprint is always a user gesture (§19.5).
-///
-/// Used both for first-use ("New") and for key-change
-/// ("Changed") flows; in the second case the new fingerprint
-/// overwrites the stored one.
+/// Commit a trust the user has explicitly confirmed in the dialog, for a first key and for a
+/// changed one. Pinning a fingerprint is always a user gesture (§19.5).
 #[tauri::command]
 pub async fn trust_sftp_host_key(
+    app: tauri::AppHandle,
     db: State<'_, DbHandle>,
     host_port: String,
     fingerprint: String,
 ) -> CommandResult<()> {
-    let trimmed_host_port = host_port.trim();
-    let trimmed_fp = fingerprint.trim();
-    if trimmed_host_port.is_empty() {
-        return Err(CommandError {
-            code: "invalid_input",
-            message: "host_port must not be empty".into(),
-        });
-    }
-    if trimmed_fp.is_empty() {
-        return Err(CommandError {
-            code: "invalid_input",
-            message: "fingerprint must not be empty".into(),
-        });
-    }
-    let shared = db.shared();
-    let verifier = UserPrefsHostKeyVerifier::new(shared);
-    verifier.record(trimmed_host_port, trimmed_fp);
-    Ok(())
+    Ok(sync_target(&app, &db.shared()).trust_host_key(&host_port, &fingerprint)?)
 }
 
 // ---------------------------------------------------------------------------
@@ -2028,30 +563,15 @@ pub async fn trust_sftp_host_key(
 pub async fn resume_stale_device(
     app: tauri::AppHandle,
     db: State<'_, DbHandle>,
-    orchestrator: State<'_, Arc<SyncOrchestrator>>,
-    onboarding: State<'_, Arc<OnboardingService>>,
+    scheduler: State<'_, Arc<SyncScheduler>>,
     registry: State<'_, Arc<AdapterRegistry>>,
     refresher: State<'_, Arc<CacheRefresher>>,
 ) -> CommandResult<OnboardingReport> {
-    let adapter = orchestrator.adapter_handle().ok_or(CommandError {
-        code: "not_configured",
-        message: "no sync adapter configured".into(),
-    })?;
-    // No round beside it: a round's changes would be reverted by this
-    // resume's later snapshot apply (review round 14 of #130).
-    let hold = orchestrator.hold_rounds().await.map_err(sync_err)?;
-    let report = onboarding
-        .resume_from_stale(adapter.as_ref())
-        .await
-        .map_err(sync_err)?;
-    drop(hold);
-    // Drop the latched stale flag so subsequent sync rounds run
-    // normally + the status badge clears.
-    orchestrator.clear_stale_device();
+    let report = sync_target(&app, &db.shared()).resume().await?;
     // Frontend listens to `sync-status` to refresh its `stale_device_since`
     // mirror. Emit a synthetic status update so the resume dialog
     // closes promptly without waiting for the next periodic round.
-    let status = orchestrator.status();
+    let status = scheduler.current_status();
     if let Err(err) = tauri::Emitter::emit(
         &app,
         "sync-status",
@@ -2070,7 +590,7 @@ pub async fn resume_stale_device(
 }
 
 // ---------------------------------------------------------------------------
-// Phase Sm follow-up — §19.9 "Detailliertes Sync-Protokoll".
+// §19.9 "Detailliertes Sync-Protokoll".
 // ---------------------------------------------------------------------------
 
 /// Read recent sync rounds from the `sync_log` table, newest
@@ -2111,18 +631,12 @@ pub async fn clear_sync_log(db: State<'_, DbHandle>) -> CommandResult<()> {
 /// with a mismatch dialog. The next connect goes through the
 /// first-use trust dialog again.
 #[tauri::command]
-pub async fn forget_sftp_host_key(db: State<'_, DbHandle>, host_port: String) -> CommandResult<()> {
-    let trimmed = host_port.trim();
-    if trimmed.is_empty() {
-        return Err(CommandError {
-            code: "invalid_input",
-            message: "host_port must not be empty".into(),
-        });
-    }
-    let shared = db.shared();
-    let verifier = UserPrefsHostKeyVerifier::new(shared);
-    verifier.forget(trimmed);
-    Ok(())
+pub async fn forget_sftp_host_key(
+    app: tauri::AppHandle,
+    db: State<'_, DbHandle>,
+    host_port: String,
+) -> CommandResult<()> {
+    Ok(sync_target(&app, &db.shared()).forget_host_key(&host_port)?)
 }
 
 /// The name this device publishes to the rest of the dataset.
@@ -2175,49 +689,20 @@ pub async fn set_sync_device_name(db: State<'_, DbHandle>, name: String) -> Comm
 /// panel renders as "no target chosen" rather than as a failure.
 #[tauri::command]
 pub async fn list_sync_devices(
-    orchestrator: State<'_, Arc<SyncOrchestrator>>,
-    onboarding: State<'_, Arc<OnboardingService>>,
+    app: tauri::AppHandle,
+    db: State<'_, DbHandle>,
 ) -> CommandResult<Vec<DeviceSummary>> {
-    let adapter = orchestrator.adapter_handle().ok_or(CommandError {
-        code: "not_configured",
-        message: "this device syncs through no target".into(),
-    })?;
-    onboarding
-        .list_devices(adapter.as_ref())
-        .await
-        .map_err(sync_err)
+    let shared = db.shared();
+    Ok(sync_target(&app, &shared).devices().await?)
 }
 
-/// Drop a device's registry entry.
-///
-/// See `OnboardingService::forget_device` for what this does and does not
-/// touch. Two things the panel relies on: the device's log files stay (they are
-/// dataset content, and the compactor collects them once the snapshot covers
-/// them), and a device that is still running comes back on its next round — so
-/// this is a tidy-up, not a revocation, and the UI says so.
+/// Drop a device's registry entry: a tidy-up, not a revocation, and the UI says so.
 #[tauri::command]
 pub async fn forget_sync_device(
-    orchestrator: State<'_, Arc<SyncOrchestrator>>,
-    onboarding: State<'_, Arc<OnboardingService>>,
+    app: tauri::AppHandle,
+    db: State<'_, DbHandle>,
     device_id: String,
 ) -> CommandResult<()> {
-    let device_id = device_id.trim().to_string();
-    if device_id.is_empty() {
-        return Err(CommandError {
-            code: "invalid_input",
-            message: "no device id supplied".into(),
-        });
-    }
-    let adapter = orchestrator.adapter_handle().ok_or(CommandError {
-        code: "not_configured",
-        message: "this device syncs through no target".into(),
-    })?;
-    onboarding
-        .forget_device(adapter.as_ref(), &device_id)
-        .await
-        .map_err(sync_err)
+    let shared = db.shared();
+    Ok(sync_target(&app, &shared).forget_device(&device_id).await?)
 }
-
-/// The sync-target names, owned by `host_core::sync_target` so this host and
-/// the other one cannot drift apart.
-use host_core::sync_target::{PLUGIN_ID_SFTP, SECRET_ACCOUNT_E2E as E2E_SECRET_ACCOUNT};

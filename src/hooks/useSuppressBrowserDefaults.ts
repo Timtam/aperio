@@ -4,8 +4,8 @@ import { useEffect } from 'react';
  * Suppress browser shortcuts that don't belong in a native-feeling app.
  *
  * DESIGN.md section 15.2 calls these out specifically:
- *  - Right-click context menu → handled by our own native menu plugin
- *    (Phase 4); the browser version must not show up.
+ *  - Right-click context menu → handled by our own native menu;
+ *    the browser version must not show up.
  *  - `Ctrl+R` / `F5` → page reload, in text fields as well: it would lose what
  *    was typed. `F5` refreshes the external data (`CacheRefreshIndicator`),
  *    `Ctrl+R` does nothing.

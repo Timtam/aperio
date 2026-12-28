@@ -801,7 +801,20 @@ async fn no_round_runs_while_rounds_are_held() {
     let hold = orchestrator.hold_rounds().await.expect("held");
 
     assert!(orchestrator.sync_now().await.is_err());
-    drop(hold);
+    assert!(orchestrator.status().in_flight);
+    let (waited, ended, ()) = tokio::join!(
+        orchestrator.round_over(),
+        async {
+            // Told once it is over: whoever hears it reads the status.
+            orchestrator.hold_ended().await;
+            orchestrator.status().in_flight
+        },
+        async move {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            drop(hold);
+        }
+    );
+    assert!(waited.is_ok() && !ended);
     orchestrator.sync_now().await.expect("a round once let go");
 }
 

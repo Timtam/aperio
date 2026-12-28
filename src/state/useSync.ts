@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { syncErrorText } from '@aperio/shared';
 import { listen } from '@tauri-apps/api/event';
 
 import {
@@ -151,7 +152,7 @@ export function useSync() {
         }
       }
       if (error) {
-        setLastError(error);
+        setLastError(syncErrorText(rest.last_error_code, error, t));
       } else {
         // Clear the last-error on a successful round-end emit.
         if (report) setLastError(null);
@@ -176,7 +177,7 @@ export function useSync() {
     // translator.
   }, [t]);
 
-  // Phase Sl: when the backend latches `schema_too_old`, pop the
+  // When the backend latches `schema_too_old`, pop the
   // §19.13 update modal exactly once per session. The user can
   // dismiss the modal with "Offline fortfahren"; we don't re-pop
   // unless the latched state cycles (e.g. dataset rolled back,

@@ -1,5 +1,4 @@
-//! Schema versioning + version-gating helpers (DESIGN.md §19.13,
-//! Phase Sl).
+//! Schema versioning + version-gating helpers (DESIGN.md §19.13).
 //!
 //! The sync dataset's `meta.json` carries two version fields:
 //!

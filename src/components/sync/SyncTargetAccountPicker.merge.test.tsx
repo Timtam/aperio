@@ -13,9 +13,10 @@ import { SyncTargetAccountPicker } from './SyncTargetAccountPicker';
  */
 
 const { invokeMock, target } = vi.hoisted(() => {
-  const target: { preview: unknown; untrusted: boolean } = {
+  const target: { preview: unknown; untrusted: boolean; changedKey: boolean } = {
     preview: { kind: 'empty' },
     untrusted: false,
+    changedKey: false,
   };
   const invokeMock = vi.fn((command: string, _payload?: unknown) => {
     void _payload;
@@ -34,8 +35,18 @@ const { invokeMock, target } = vi.hoisted(() => {
           target.untrusted = false;
           return Promise.reject({ code: 'host_key_not_trusted', message: 'not trusted' });
         }
+        if (target.changedKey) {
+          return Promise.reject({ code: 'host_key_changed', message: 'another key' });
+        }
         return Promise.resolve(target.preview);
       case 'preview_sync_account_host_key':
+        if (target.changedKey) {
+          return Promise.resolve({
+            host_port: 'nc.example:22',
+            fingerprint: 'SHA256:new',
+            status: { kind: 'changed', stored: 'SHA256:old' },
+          });
+        }
         return Promise.resolve({ host_port: 'nc.example:22', status: { kind: 'unchanged' } });
       case 'select_sync_account':
         return Promise.resolve(null);
@@ -85,6 +96,7 @@ afterEach(() => {
   invokeMock.mockClear();
   target.preview = { kind: 'empty' };
   target.untrusted = false;
+  target.changedKey = false;
 });
 
 describe('SyncTargetAccountPicker → a dataset already on the target', () => {
@@ -133,6 +145,23 @@ describe('SyncTargetAccountPicker → a dataset already on the target', () => {
     await waitFor(() =>
       expect(document.activeElement).toBe(screen.getByRole('button', { name: /Nextcloud/ })),
     );
+    expect(called('select_sync_account')).toHaveLength(0);
+  });
+
+  it('shows the old and the new fingerprint where the key changed', async () => {
+    target.changedKey = true;
+    const { use } = await show();
+    fireEvent.click(use);
+    const check = await screen.findByRole('button', { name: 'Fingerabdruck von Nextcloud prüfen' });
+    fireEvent.click(check);
+    const question = await screen.findByRole('dialog');
+    expect(question.textContent).toContain('SHA256:old');
+    expect(question.textContent).toContain('SHA256:new');
+    // Declined: the warning stays, not "never confirmed".
+    fireEvent.click(within(question).getByRole('button', { name: /Abbrechen|Nicht/ }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.body.textContent).toContain('Der Host-Schlüssel des Servers hat sich');
+    expect(document.body.textContent).not.toContain('noch nicht bestätigt');
     expect(called('select_sync_account')).toHaveLength(0);
   });
 

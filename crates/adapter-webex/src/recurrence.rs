@@ -5,23 +5,23 @@
 //! A meeting on other days than its event is worse than none, so what Webex cannot do is
 //! refused here, before anything is sent.
 
-use cal_core::{ErrorClass, WriteRefusal};
+use cal_core::{Error, ErrorClass, Result, WriteRefusal};
 use chrono::{DateTime, Datelike, Days, Months, NaiveDateTime, Utc};
 use tracing::info;
-use vc_core::{MeetingRepeat, VcError, VcResult};
+use vc_core::MeetingRepeat;
 
 /// How many years ahead of now Webex plans a series.
 const YEARS_AHEAD: u32 = 5;
 
 /// The rule Webex is told for `repeat`, whose first date is `start`. A series that ends
 /// later than Webex plans one, or after more dates, has no end there.
-pub fn told(repeat: &MeetingRepeat, start: DateTime<Utc>, now: DateTime<Utc>) -> VcResult<String> {
+pub fn told(repeat: &MeetingRepeat, start: DateTime<Utc>, now: DateTime<Utc>) -> Result<String> {
     let cannot = |what: &str| {
-        VcError::Provider(cal_core::Error::refused(
+        Error::refused(
             ErrorClass::Unsupported,
             WriteRefusal::MeetingRuleNotStorable,
             what,
-        ))
+        )
     };
     let mut parts = Vec::new();
     for part in repeat.rrule.split(';') {
@@ -131,12 +131,12 @@ mod tests {
     use super::*;
     use chrono::TimeZone;
 
-    fn asked(rrule: &str) -> VcResult<String> {
+    fn asked(rrule: &str) -> Result<String> {
         asked_from(rrule, 2026)
     }
 
     /// Asked for on 8 September 2026, for a series that begins on that day of `year`.
-    fn asked_from(rrule: &str, year: i32) -> VcResult<String> {
+    fn asked_from(rrule: &str, year: i32) -> Result<String> {
         let repeat = MeetingRepeat {
             rrule: rrule.into(),
             timezone: "Europe/Berlin".into(),
@@ -180,7 +180,7 @@ mod tests {
             "FREQ=DAILY;INTERVAL=0",
             "every day",
         ] {
-            let err = asked(rrule).expect_err(rrule).into_core();
+            let err = asked(rrule).expect_err(rrule);
             assert_eq!(
                 err.refusal(),
                 Some(WriteRefusal::MeetingRuleNotStorable),

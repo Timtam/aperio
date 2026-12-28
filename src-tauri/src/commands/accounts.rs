@@ -1,14 +1,18 @@
 //! Account management commands (DESIGN.md §6.2 + §6.4).
 
 use host_core::account_form::AccountFormSpec;
+use host_core::account_host::{chosen_client, AccountError, AccountRow, SignedIn};
+use host_core::account_setup::AccountSetupError;
 use host_core::operations::Operations;
+use host_core::registry::RegistryError;
 use plugin_core::PluginManager;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
 use tauri::State;
 
-use super::{run_plugin_auth, run_plugin_discover, CommandError, CommandResult};
+use super::writes::accounts;
+use super::{discover_error_to_command, run_plugin_auth, CommandError, CommandResult};
 use crate::accounts::{Account, AccountsError, AccountsRepo, AdapterKind};
 use crate::cache::CacheRefresher;
 use crate::db::DbHandle;
@@ -16,39 +20,7 @@ use crate::event_log::EventLogWriter;
 use crate::registry::AdapterRegistry;
 use crate::reminders::SchedulerHandle;
 use crate::secrets::{self, SecretSlot};
-use sync_core::{AccountPayload, IdPayload, SyncEvent};
-
-/// Build an `AccountPayload` from a freshly-created or updated
-/// `Account` row. Centralised so create / Google connect /
-/// Microsoft connect emit the same shape — the applier on
-/// receiving devices then upserts a row that's byte-identical
-/// to what the snapshot path would produce.
-fn account_payload(acc: &Account) -> AccountPayload {
-    AccountPayload {
-        id: acc.id.clone(),
-        adapter_kind: acc.adapter_kind.as_str().to_string(),
-        display_name: acc.display_name.clone(),
-        config_json: acc.config_json.clone(),
-        created_at: acc.created_at.clone(),
-        updated_at: acc.updated_at.clone(),
-    }
-}
-
-/// Append an `account.*` event unless this adapter's accounts stay on the
-/// device that made them.
-///
-/// Every emit site goes through here so the rule is stated once; the reasoning
-/// is in [`crate::accounts::travels_between_devices`].
-fn append_account_event(
-    event_log: &EventLogWriter,
-    plugin_manager: &PluginManager,
-    adapter_kind: &str,
-    event: SyncEvent,
-) {
-    if crate::accounts::travels_between_devices(plugin_manager, adapter_kind) {
-        event_log.append(event);
-    }
-}
+use sync_core::SyncEvent;
 
 // ── Plugin-id constants ──────────────────────────────────────
 //
@@ -57,295 +29,53 @@ fn append_account_event(
 const PLUGIN_ID_GOOGLE: &str = "com.aperio.cal-adapter-google";
 const PLUGIN_ID_GRAPH: &str = "com.aperio.cal-adapter-microsoft-graph";
 
-/// Wire-shape entry returned by [`list_accounts`]. Wraps the
-/// persisted [`Account`] with derived per-row status the
-/// AccountsPanel renders without a second round-trip:
-///
-///   - `plugin_loaded` — `true` when the plugin id this
-///     account's adapter_kind maps to is currently loaded in
-///     the host's [`PluginManager`] (and not disabled).
-///     `false` triggers the §20.8 "Plugin fehlt" indicator
-///     pointing the user at Settings → Plugins. Local
-///     accounts always return `true` — they're host-internal.
-///
-/// The wrapper keeps the persisted [`Account`] struct free of
-/// runtime-derived noise + lets future iterations add more
-/// status fields (e.g. "credentials present") without
-/// changing the storage layer.
-#[derive(Debug, Serialize)]
-pub struct AccountListEntry {
-    #[serde(flatten)]
-    pub account: Account,
-    /// What the adapter behind this row calls itself, resolved in the language
-    /// asked for.
-    ///
-    /// It rides on the ROW rather than being looked up from the adapter-kind
-    /// listing, and that is the whole point. The listing is fetched separately,
-    /// arrives later than the rows, can fail, and hides disabled plugins — three
-    /// ways for a row to be drawn with no name, and a row with no name reads out
-    /// its kind string. `host_core::builtin_adapters::kind_name_for` reaches the
-    /// manifest of a disabled plugin too; only a genuinely uninstalled one is
-    /// nameless, and that row already says so.
-    pub kind_name: String,
-    /// The compact form, for surfaces listing many accounts at once.
-    pub kind_short_name: String,
-    pub plugin_loaded: bool,
-    /// Whether this account can mint meetings — i.e. its plugin declares itself
-    /// a `videoconference-adapter`. Read from the manifest rather than from a
-    /// list of provider names, so an adapter added later is offered without a
-    /// change here or in the UI.
-    pub is_videoconference: bool,
-}
-
 #[tauri::command]
 pub async fn list_accounts(
+    app: tauri::AppHandle,
     db: State<'_, DbHandle>,
-    plugin_manager: State<'_, Arc<PluginManager>>,
     // The language to name each row's adapter in. Absent means English.
     lang: Option<String>,
-) -> CommandResult<Vec<AccountListEntry>> {
-    let lang = lang.as_deref().unwrap_or(plugin_core::FALLBACK_LANG);
-    let shared = db.shared();
-    let repo = AccountsRepo::new(&shared);
-    let accounts = repo.list()?;
-    let out = accounts
-        .into_iter()
-        .map(|account| {
-            // A host-internal kind has no plugin to look up and is always
-            // available; anything else is loaded iff a plugin declares it.
-            let plugin_loaded = account.adapter_kind.is_host_internal()
-                || plugin_manager
-                    .plugin_for_adapter_kind(account.adapter_kind.as_str())
-                    .is_some();
-            let is_videoconference = plugin_manager
-                .plugin_for_adapter_kind(account.adapter_kind.as_str())
-                .is_some_and(|p| {
-                    p.manifest
-                        .has_capability(&plugin_core::Capability::Videoconference)
-                });
-            let (kind_name, kind_short_name) = host_core::builtin_adapters::kind_name_for(
-                plugin_manager.inner(),
-                account.adapter_kind.as_str(),
-                lang,
-            );
-            AccountListEntry {
-                account,
-                kind_name,
-                kind_short_name,
-                plugin_loaded,
-                is_videoconference,
-            }
-        })
-        .collect();
-    Ok(out)
+) -> CommandResult<Vec<AccountRow>> {
+    Ok(accounts(&app, &db.shared()).rows(lang.as_deref())?)
 }
 
-/// §19.11 step 8 — list accounts whose keychain credentials are
-/// absent on this device. After `accept_remote_dataset_values` on a
-/// fresh device, the snapshot has populated the `accounts` table
-/// (config + adapter kind) but the OS keychain is empty for
-/// every entry — credentials never travel through the sync
-/// store. The onboarding wizard reads this list to render the
-/// "Konten verbinden" UI.
-///
-/// The `local` account is always skipped: it has no credentials
-/// to begin with.
-///
-/// The credentials check is per-`adapter_kind`:
-///
-/// - `caldav`, `ews`: needs a `Password` slot.
-/// - `vikunja`, `todoist`: needs an `ApiToken` slot.
-/// - `google`, `microsoft_graph`: needs a `RefreshToken` slot
-///   (the access token is short-lived and the registry can
-///   re-mint it from the refresh token; an account with only
-///   an access token would shortly need re-auth anyway).
-/// - `ical`, `local`: no secret required — iCal feeds are
-///   typically public HTTP(S) URLs, and the rare Basic-auth
-///   private feed surfaces a clear 401 on the first fetch
-///   instead of nagging the user up front.
-///
-/// A `NotFound` from the keychain → missing credential; any
-/// other error → log + treat as missing (better to prompt the
-/// user than to silently leave them disconnected).
+/// §19.11 step 8 — the accounts this device cannot open for want of a credential. After
+/// joining a dataset the rows are there and the keychain is empty; the onboarding wizard
+/// renders its "Konten verbinden" step from this.
 #[tauri::command]
 pub async fn list_accounts_missing_credentials(
+    app: tauri::AppHandle,
     db: State<'_, DbHandle>,
-    plugin_manager: State<'_, Arc<PluginManager>>,
-    // Same as `list_accounts`: these rows are drawn, one per account, in the
-    // reconnect dialog the first-launch restore opens — so they carry the name
-    // of their own adapter rather than leaving the dialog to look one up.
     lang: Option<String>,
-) -> CommandResult<Vec<AccountListEntry>> {
-    let lang = lang.as_deref().unwrap_or(plugin_core::FALLBACK_LANG);
+) -> CommandResult<Vec<AccountRow>> {
     let shared = db.shared();
-    let repo = AccountsRepo::new(&shared);
-    let all = repo.list()?;
-    let mut out = Vec::new();
-    for acc in all {
-        if acc.id == "local" || acc.adapter_kind == "local" {
-            continue;
-        }
-        // What "connected" means is the ADAPTER's own statement: the required
-        // secret fields of the schema it declares. A kind no loaded plugin
-        // claims — the local store, the device calendar — needs nothing, which
-        // is why the empty answer is the right one rather than a guess.
-        let slots = host_core::account_setup::required_slots_for_kind(
-            &plugin_manager,
-            acc.adapter_kind.as_str(),
-        );
-        if slots.iter().any(|slot| !secret_present(&acc.id, *slot)) {
-            out.push(needs_connect_entry(&plugin_manager, acc, lang));
-            continue;
-        }
-        // Per-ACCOUNT: a bring-your-own OAuth account whose client secret is
-        // on none of this device's paths (keychain, legacy config row) cannot
-        // construct its adapter — it is "not signed in here", however healthy
-        // its refresh token looks. This is exactly the account that synced in
-        // from another device before the client secret became syncable.
-        let missing_client =
-            host_core::account_setup::schema_for_kind(&plugin_manager, acc.adapter_kind.as_str())
-                .is_some_and(|schema| {
-                    host_core::account_setup::missing_own_oauth_client_secret(
-                        &schema,
-                        &acc.config_json,
-                        |slot| secret_present(&acc.id, slot),
-                    )
-                });
-        if missing_client {
-            out.push(needs_connect_entry(&plugin_manager, acc, lang));
-        }
-    }
-    Ok(out)
-}
-
-/// One row for the reconnect dialog, named like every other account row.
-///
-/// `plugin_loaded` and `is_videoconference` are what [`list_accounts`] derives;
-/// neither means anything to this dialog, and both are cheap and honest to
-/// carry rather than inventing a second wire shape for the same row.
-fn needs_connect_entry(
-    plugin_manager: &PluginManager,
-    account: Account,
-    lang: &str,
-) -> AccountListEntry {
-    let plugin = plugin_manager.plugin_for_adapter_kind(account.adapter_kind.as_str());
-    let (kind_name, kind_short_name) = host_core::builtin_adapters::kind_name_for(
-        plugin_manager,
-        account.adapter_kind.as_str(),
-        lang,
-    );
-    AccountListEntry {
-        plugin_loaded: account.adapter_kind.is_host_internal() || plugin.is_some(),
-        is_videoconference: plugin.is_some_and(|p| {
-            p.manifest
-                .has_capability(&plugin_core::Capability::Videoconference)
-        }),
-        account,
-        kind_name,
-        kind_short_name,
-    }
-}
-
-/// Best-effort check for a keychain entry's presence. Treats any
-/// error other than `NotFound` as a soft "missing" so the
-/// wizard always errs on the side of letting the user
-/// re-authenticate.
-fn secret_present(account_id: &str, slot: SecretSlot) -> bool {
-    secrets::retrieve(account_id, slot).is_ok()
+    Ok(accounts(&app, &shared).rows_without_credentials(lang.as_deref())?)
 }
 
 #[tauri::command]
 pub async fn delete_account(
+    app: tauri::AppHandle,
     db: State<'_, DbHandle>,
-    registry: State<'_, Arc<AdapterRegistry>>,
-    plugin_manager: State<'_, Arc<PluginManager>>,
-    event_log: State<'_, Arc<EventLogWriter>>,
     scheduler: State<'_, SchedulerHandle>,
     operations: State<'_, Arc<Operations>>,
     id: String,
 ) -> CommandResult<()> {
-    let shared = db.shared();
-    let repo = AccountsRepo::new(&shared);
-    // Whether the deletion travels is a question about the adapter, and the
-    // only place the adapter is recorded is the row we are about to remove —
-    // so read the kind first. A missing row answers `not_found` here instead of
-    // one line further down, which is the same answer the caller already got.
-    let adapter_kind = repo
-        .get(&id)?
-        .map(|account| account.adapter_kind)
-        .ok_or_else(|| AccountsError::NotFound(id.clone()))?;
-    // Deleting the account this device syncs through would leave the pointer
-    // naming a row that is gone: the orchestrator keeps pushing to that target
-    // for the rest of the session, and the next launch comes up not syncing at
-    // all, with a log line and nothing the user could have predicted. Refused
-    // rather than silently deconfigured — stopping someone's sync is a decision
-    // they should make in the place that says "sync". Asked before anything is
-    // removed: a refusal that had already deleted the row would be no refusal.
-    let prefs_for_guard = host_core::user_prefs::UserPrefsRepo::new(&shared);
-    if host_core::sync_target::selected_account_id(&prefs_for_guard).as_deref() == Some(id.as_str())
-    {
-        return Err(CommandError {
-            code: "active_sync_conflict",
-            message: concat!(
-                "This account is the sync target for this device. ",
-                "Disconnect it in Settings → Sync before deleting it."
-            )
-            .into(),
-        });
-    }
-    repo.delete(&id)?;
-    // This device's half goes with it. The row's removal syncs and this does
-    // not — another device deleting the account cannot tell this one where its
-    // key file was, so nothing else would ever clean these up.
-    let _ = host_core::account_local::forget_all(&prefs_for_guard, &id);
-    registry.unregister(&id);
+    accounts(&app, &db.shared()).delete(&id, &operations)?;
     // Its reminders go now: the planner may be asleep until one of them.
     scheduler.accounts_changed();
-    operations.account_gone();
-    // Best-effort credential cleanup — leaves no Aperio entry behind in
-    // the keychain for that account id.
-    if let Err(err) = secrets::delete_all(&id) {
-        tracing::warn!(?err, account_id = %id, "secrets cleanup failed");
-    }
-    append_account_event(
-        &event_log,
-        &plugin_manager,
-        adapter_kind.as_str(),
-        SyncEvent::AccountDeleted(IdPayload { id }),
-    );
     Ok(())
 }
 
-/// Rename an account — change its user-visible `display_name`. Writes
-/// the new name to the local row and emits `AccountUpdated` so other
-/// synced devices pick it up (the applier upserts the row, leaving the
-/// account's calendars/lists/secrets untouched). The local account can
-/// be renamed too; only deletion is forbidden for it. Returns the
-/// updated row so the caller can refresh without a round-trip.
+/// Rename an account, also the local one. Returns the updated row so the caller can refresh
+/// without a round-trip.
 #[tauri::command]
 pub async fn rename_account(
+    app: tauri::AppHandle,
     db: State<'_, DbHandle>,
-    plugin_manager: State<'_, Arc<PluginManager>>,
-    event_log: State<'_, Arc<EventLogWriter>>,
     id: String,
     new_name: String,
 ) -> CommandResult<Account> {
-    let trimmed = new_name.trim();
-    if trimmed.is_empty() {
-        return Err(CommandError {
-            code: "invalid_input",
-            message: "Account name must not be empty.".into(),
-        });
-    }
-    let shared = db.shared();
-    let account = AccountsRepo::new(&shared).rename(&id, trimmed)?;
-    append_account_event(
-        &event_log,
-        &plugin_manager,
-        account.adapter_kind.as_str(),
-        SyncEvent::AccountUpdated(account_payload(&account)),
-    );
-    Ok(account)
+    Ok(accounts(&app, &db.shared()).rename(&id, &new_name)?)
 }
 
 impl From<AccountsError> for CommandError {
@@ -503,12 +233,7 @@ pub async fn connect_google_account(
             message: format!("adapter registration failed: {err}"),
         });
     }
-    append_account_event(
-        &event_log,
-        &plugin_manager,
-        created.adapter_kind.as_str(),
-        SyncEvent::AccountCreated(account_payload(&created)),
-    );
+    event_log.append(SyncEvent::AccountCreated((&created).into()));
     // The boot warm pass may already have run; kick a warm so the new account's
     // calendars/lists load now instead of only after the next pass / restart.
     // Forced for this account only (decision 271).
@@ -625,12 +350,7 @@ pub async fn connect_microsoft_account(
             message: format!("adapter registration failed: {err}"),
         });
     }
-    append_account_event(
-        &event_log,
-        &plugin_manager,
-        created.adapter_kind.as_str(),
-        SyncEvent::AccountCreated(account_payload(&created)),
-    );
+    event_log.append(SyncEvent::AccountCreated((&created).into()));
     // The boot warm pass may already have run; kick a warm so the new account's
     // calendars/lists load now instead of only after the next pass / restart.
     // Forced for this account only (decision 271).
@@ -722,84 +442,21 @@ pub struct RunAccountActionRequest {
 }
 
 /// Run one action a plugin declared on its connect form, and hand back what the
-/// form should now contain.
-///
-/// The last place the host named an adapter was a `kind == "ews"` branch
-/// rendering an Autodiscover button, with its labels in the app's own
-/// translations. This is that button, generalised: the manifest says which entry
-/// point to drive, which fields must be filled first, which form values become
-/// which arguments, and which result keys land back in which fields. Nothing
-/// here knows what Autodiscover is.
-///
-/// The returned map is keyed by FIELD key, ready to merge into the form. A
-/// result the action did not produce is simply absent rather than blanking a
-/// field the user had already typed into.
+/// form should now contain, keyed by FIELD key.
 #[tauri::command]
 pub async fn run_account_action(
-    plugin_manager: State<'_, Arc<PluginManager>>,
+    app: tauri::AppHandle,
+    db: State<'_, DbHandle>,
     request: RunAccountActionRequest,
 ) -> CommandResult<serde_json::Map<String, Value>> {
-    let plugin = plugin_manager
-        .plugin_for_adapter_kind(request.adapter_kind.as_str())
-        .ok_or(CommandError {
-            code: "unsupported",
-            message: "no plugin serves this adapter kind".into(),
-        })?;
-    let schema = plugin.manifest.account.clone().ok_or(CommandError {
-        code: "unsupported",
-        message: "this adapter declares no account schema".into(),
-    })?;
-    let action = schema
-        .action(&request.action_key)
-        .cloned()
-        .ok_or(CommandError {
-            code: "not_found",
-            message: "this adapter declares no such action".into(),
-        })?;
-
-    // The requirements are checked HERE as well as in the frontend, because the
-    // frontend's copy is a courtesy that keeps the user from a pointless round
-    // trip and this one is the actual gate.
-    for requirement in &action.requires {
-        let filled = request
-            .values
-            .get(&requirement.field)
-            .and_then(Value::as_str)
-            .is_some_and(|v| !v.trim().is_empty());
-        if !filled {
-            return Err(CommandError {
-                code: "invalid_input",
-                message: requirement.message.clone(),
-            });
-        }
-    }
-
-    let mut args = serde_json::Map::new();
-    for (arg, field) in &action.inputs {
-        if let Some(value) = request.values.get(field) {
-            args.insert(arg.clone(), value.clone());
-        }
-    }
-
-    let payload = match action.entry {
-        plugin_core::account_schema::AccountActionEntry::Discover => {
-            run_plugin_discover::<serde_json::Map<String, Value>>(
-                plugin_manager.inner(),
-                &plugin.manifest.id,
-                Value::Object(args),
-            )
-            .await?
-        }
-    };
-
-    // Back into the form, under the FIELD keys the manifest paired them with.
-    let mut filled = serde_json::Map::new();
-    for (field, result_key) in &action.fills {
-        if let Some(value) = payload.get(result_key) {
-            filled.insert(field.clone(), value.clone());
-        }
-    }
-    Ok(filled)
+    let shared = db.shared();
+    let host = accounts(&app, &shared);
+    let RunAccountActionRequest {
+        adapter_kind,
+        action_key,
+        values,
+    } = &request;
+    Ok(host.run_action(adapter_kind, action_key, values).await?)
 }
 
 #[derive(Debug, Deserialize)]
@@ -818,79 +475,18 @@ pub struct TestAccountRequest {
 }
 
 /// Round-trip the entered credentials without persisting anything.
-///
-/// The one test path that does not grow a branch per adapter, and the desktop
-/// twin of the mobile `test_account_values_json`. It splits the form's values exactly
-/// as `connect_account` would — same schema, same code — and hands the result to
-/// the registry's probe. Testing and connecting can therefore not disagree about
-/// what a field means, which five separate per-kind commands could and did.
-///
-/// Nothing here names a provider. An adapter Aperio has never seen is testable
-/// the moment it declares a schema.
 #[tauri::command]
 pub async fn test_account(
-    registry: State<'_, Arc<AdapterRegistry>>,
-    plugin_manager: State<'_, Arc<PluginManager>>,
+    app: tauri::AppHandle,
+    db: State<'_, DbHandle>,
     request: TestAccountRequest,
 ) -> CommandResult<()> {
-    let plugin = plugin_manager
-        .plugin_for_adapter_kind(request.adapter_kind.as_str())
-        .ok_or(CommandError {
-            code: "unsupported",
-            message: "no plugin serves this adapter kind".into(),
-        })?;
-    let schema = plugin.manifest.account.clone().ok_or(CommandError {
-        code: "unsupported",
-        message: "this adapter declares no account schema".into(),
-    })?;
-    // No OAuth client choice: a probe never signs in. An adapter that can only
-    // be reached with a token the sign-in produces has nothing to test before
-    // the account exists, and says so by failing the probe rather than by a
-    // special case here.
-    let values = match request.account_id.as_deref() {
-        Some(account_id) => {
-            let secrets = crate::secrets::KeyringSecretStore;
-            host_core::account_update::inherit_stored_secrets(
-                &secrets,
-                account_id,
-                &schema,
-                &request.values,
-            )
-            .map_err(|err| CommandError {
-                code: "invalid_input",
-                message: err.to_string(),
-            })?
-            .0
-        }
-        None => request.values.clone(),
-    };
-    let plan =
-        host_core::account_setup::plan_new_account(&schema, &values, None).map_err(|err| {
-            CommandError {
-                code: "invalid_input",
-                message: err.to_string(),
-            }
-        })?;
-    // At most one credential reaches a probe. A schema with several would need
-    // the registry to take them all, which no adapter has asked for yet.
-    let secret = plan.secrets.first().map(|(_, value)| value.as_str());
-    registry
-        .probe_account(&request.adapter_kind, &plan.probe_config_json(), secret)
-        .await
-        .map_err(probe_error)
-}
-
-/// A failed credential probe as the shells read it: the adapter's own error
-/// keeps its kind and its object (a busy provider, decision 273); a
-/// failure before the adapter was asked stays `probe_failed`.
-fn probe_error(err: host_core::registry::RegistryError) -> CommandError {
-    match err {
-        host_core::registry::RegistryError::Probe(err) => CommandError::from(err),
-        other => CommandError {
-            code: "probe_failed",
-            message: other.to_string(),
-        },
-    }
+    let shared = db.shared();
+    let host = accounts(&app, &shared);
+    let account_id = request.account_id.as_deref();
+    Ok(host
+        .test(&request.adapter_kind, account_id, &request.values)
+        .await?)
 }
 
 /// What a plugin's loopback sign-in is handed for a NEW account: the client
@@ -931,210 +527,73 @@ fn reconnect_auth_args(
     Value::Object(args)
 }
 
-/// Create an account for any plugin that declares an account schema.
-///
-/// The one connect path that does not grow a branch per adapter. It reads the
-/// schema, runs the OAuth sign-in if there is one, splits the collected values
-/// into the non-secret row and the keychain writes the schema asked for, and
-/// registers the adapter. Nothing in this function names a provider.
-///
-/// Best-effort transactional in the same way the older per-adapter commands
-/// are: any failure after the row exists tears down everything written so far,
-/// so a retry starts clean rather than from a half-connected account that fails
-/// later for an unrelated-looking reason.
+/// Create an account for any plugin that declares an account schema: the sign-in, if its
+/// provider has one, before anything is written, so an abandoned consent leaves nothing
+/// behind, and then what the form and the sign-in brought. Nothing here names a provider.
 #[tauri::command]
 pub async fn connect_account(
+    app: tauri::AppHandle,
     db: State<'_, DbHandle>,
-    registry: State<'_, Arc<AdapterRegistry>>,
     plugin_manager: State<'_, Arc<PluginManager>>,
-    event_log: State<'_, Arc<EventLogWriter>>,
     refresher: State<'_, Arc<CacheRefresher>>,
     request: ConnectAccountRequest,
 ) -> CommandResult<Account> {
-    let name = request.display_name.trim();
-    if name.is_empty() {
-        return Err(CommandError {
-            code: "invalid_input",
-            message: "display_name must not be empty".into(),
-        });
-    }
-    let plugin = plugin_manager
-        .plugin_for_adapter_kind(request.adapter_kind.as_str())
-        .ok_or(CommandError {
-            code: "invalid_input",
-            message: "no plugin serves this adapter kind".into(),
-        })?;
-    let plugin_id = plugin.manifest.id.clone();
-    let schema = plugin.manifest.account.clone().ok_or(CommandError {
-        code: "unsupported",
-        message: "this adapter declares no account schema".into(),
-    })?;
-
-    // A kind that allows one account must not run a provider consent only to
-    // be refused at the insert (decision 183).
-    if host_core::accounts::kind_taken(
-        &plugin_manager,
-        &AccountsRepo::new(&db.shared()),
-        request.adapter_kind.as_str(),
-    )?
-    .is_some()
-    {
-        return Err(CommandError {
-            code: "conflict",
-            message: format!(
-                "an account of kind '{}' already exists",
-                request.adapter_kind.as_str()
-            ),
-        });
-    }
-
-    // 1) The OAuth sign-in, if the schema has one — before anything persistent
-    //    is touched, so a denied or abandoned consent leaves nothing behind.
-    let mut oauth_choice = None;
-    let mut tokens: Option<Value> = None;
-    if let Some(oauth) = &schema.oauth {
-        let supplied = |key: &str| -> Option<String> {
-            request
-                .values
-                .get(key)
-                .and_then(Value::as_str)
-                .map(str::to_string)
-        };
-        let supplied_id = supplied(&oauth.client_id_field);
-        let supplied_secret = oauth.client_secret_field.as_deref().and_then(supplied);
-        let choice = host_core::account_setup::choose_oauth_client(
-            oauth,
-            supplied_id.as_deref(),
-            supplied_secret.as_deref(),
-        )
-        .map_err(account_setup_error)?;
-        let args = connect_auth_args(&choice.client);
-        tokens = Some(run_plugin_auth(plugin_manager.inner(), &plugin_id, args).await?);
-        oauth_choice = Some(choice);
-    }
-
-    // 2) Split the form into the row and the keychain writes.
-    let mut plan =
-        host_core::account_setup::plan_new_account(&schema, &request.values, oauth_choice.as_ref())
-            .map_err(account_setup_error)?;
-
-    // 3) Tokens the sign-in produced join the keychain writes. The refresh
-    //    token is the durable credential; an access token is kept only when the
-    //    plugin asked to be handed one.
-    if let (Some(oauth), Some(tokens)) = (&schema.oauth, &tokens) {
-        if oauth.refresh_token_field.is_some() {
-            let refresh = tokens
-                .get("refresh_token")
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .ok_or(CommandError {
-                    code: "protocol",
-                    message: "the provider returned no refresh token — the account could not be \
-                              kept signed in"
-                        .into(),
-                })?
-                .to_string();
-            plan.secrets
-                .push((SecretSlot::RefreshToken, refresh.clone()));
-        }
-        if oauth.access_token_field.is_some() {
-            if let Some(access) = tokens.get("access_token").and_then(Value::as_str) {
-                plan.secrets
-                    .push((SecretSlot::AccessToken, access.to_string()));
-            }
-        }
-    }
-
-    // 4) Persist: row, then secrets, then registration — unwinding all of it on
-    //    any failure.
     let shared = db.shared();
-    let repo = AccountsRepo::new(&shared);
-    let created = host_core::accounts::create_account(
-        &plugin_manager,
-        &repo,
-        request.adapter_kind.clone(),
-        name,
-        &plan.config_json,
-    )?;
-    // This device's half, keyed by the id the row just got. Written before the
-    // secrets so the same unwinding below covers it: a failure after this point
-    // deletes the account, and `forget` runs from the delete path.
-    if !plan.device_local.is_empty() {
-        let prefs = host_core::user_prefs::UserPrefsRepo::new(&shared);
-        let fields: Vec<String> = plan.device_local.keys().cloned().collect();
-        if let Err(err) =
-            host_core::account_local::store(&prefs, &created.id, &fields, &plan.device_local)
-        {
-            let _ = repo.delete(&created.id);
-            return Err(CommandError {
-                code: "internal",
-                message: format!("failed to store this device's settings: {err}"),
-            });
+    let host = accounts(&app, &shared);
+    let ConnectAccountRequest {
+        adapter_kind,
+        display_name,
+        values,
+    } = request;
+    let (plugin_id, schema) = host.addable(&adapter_kind)?;
+    let signed_in = match &schema.oauth {
+        Some(oauth) => {
+            let choice = chosen_client(oauth, &values).map_err(AccountError::from)?;
+            let args = connect_auth_args(&choice.client);
+            let tokens = run_plugin_auth(plugin_manager.inner(), &plugin_id, args).await?;
+            Some(SignedIn { choice, tokens })
         }
-    }
-    for (slot, value) in &plan.secrets {
-        if let Err(err) = secrets::store(&created.id, *slot, value) {
-            let _ = secrets::delete_all(&created.id);
-            let _ = repo.delete(&created.id);
-            return Err(CommandError {
-                code: "internal",
-                message: format!("failed to store {}: {err}", slot.wire_name()),
-            });
-        }
-        // Offer every stored secret to the sync gate. The gate itself decides:
-        // non-syncable slots (the access token) are refused there, everything
-        // is E2E-only, and the bring-your-own OAuth client secret now travels —
-        // it exists on exactly this device, and the refresh token beside it is
-        // unusable without it on any other.
-        crate::credential_sync::emit_credential_set(
-            &event_log,
-            &shared,
-            &plugin_manager,
-            &created.id,
-            *slot,
-            value,
-        );
-    }
-    if let Err(err) = registry.register(&created) {
-        let _ = secrets::delete_all(&created.id);
-        let _ = repo.delete(&created.id);
-        return Err(CommandError {
-            code: "internal",
-            message: format!("adapter registration failed: {err}"),
-        });
-    }
-    append_account_event(
-        &event_log,
-        &plugin_manager,
-        created.adapter_kind.as_str(),
-        SyncEvent::AccountCreated(account_payload(&created)),
-    );
+        None => None,
+    };
+    let created = host.connect(adapter_kind, &display_name, &values, signed_in)?;
 
     // A warm pass only has something to fetch when the account owns containers.
     // A videoconference account owns none, and the catalog calls have a
     // blocking cold path.
-    let owns_containers = plugin.manifest.has_data_family();
+    let owns_containers = plugin_manager
+        .plugin_for_adapter_kind(created.adapter_kind.as_str())
+        .is_some_and(|plugin| plugin.manifest.has_data_family());
     if owns_containers {
         refresher.trigger_account(&created.id);
     }
     Ok(created)
 }
 
-/// Map a setup failure onto the command envelope, keeping the three meanings
-/// apart: something the user can fix, a row that no longer makes sense, and a
-/// credential store that would not answer.
-fn account_setup_error(err: host_core::account_setup::AccountSetupError) -> CommandError {
-    use host_core::account_setup::AccountSetupError as E;
-    match err {
-        E::InvalidInput(message) | E::Config(message) => CommandError {
-            code: "invalid_input",
-            message,
-        },
-        E::Secret(message) => CommandError {
-            code: "internal",
-            message,
-        },
+/// What an account action refused, by codes the dialogs can act on.
+impl From<AccountError> for CommandError {
+    fn from(err: AccountError) -> Self {
+        let code = match err {
+            AccountError::Row(err) => return err.into(),
+            // The adapter's own error keeps its kind and its object (a busy provider,
+            // decision 273).
+            AccountError::Probe(RegistryError::Probe(err)) => return err.into(),
+            AccountError::Action(err) => return discover_error_to_command(err),
+            AccountError::Probe(_) => "probe_failed",
+            AccountError::Setup(AccountSetupError::ClientSecretRequired(_)) => {
+                "client_secret_required"
+            }
+            AccountError::Setup(AccountSetupError::Secret(_)) | AccountError::Adapter(_) => {
+                "internal"
+            }
+            AccountError::Setup(_) => "invalid_input",
+            AccountError::Unserved(_) => "unsupported",
+            AccountError::SyncTarget => "active_sync_conflict",
+            AccountError::Protocol(_) => "protocol",
+        };
+        CommandError {
+            code,
+            message: err.to_string(),
+        }
     }
 }
 
@@ -1159,311 +618,42 @@ fn account_setup_error(err: host_core::account_setup::AccountSetupError) -> Comm
 // onboarding wizard ("Konten verbinden") drives these.
 // ---------------------------------------------------------------------------
 
-/// Re-attach a password / API token to an existing account row.
-/// Used by the onboarding wizard for password-based backends
-/// (CalDAV, iCal-with-auth, EWS, Vikunja, Todoist). The
-/// `account_id` MUST already exist in the `accounts` table —
-/// snapshots populate it; this command only fills in the
-/// missing keychain slot.
-///
-/// Which slot the secret lands in comes from the adapter's declared schema, so
-/// this and the registry's read-back cannot disagree.
-///
-/// After the secret lands we register the adapter so subsequent
-/// reads / writes route through it without an app restart.
+/// Re-attach a password / API token to an account whose keychain slot is empty here, and
+/// open it. The onboarding wizard's way for the accounts that type their credential.
 #[tauri::command]
 pub async fn set_account_secret(
+    app: tauri::AppHandle,
     db: State<'_, DbHandle>,
-    registry: State<'_, Arc<AdapterRegistry>>,
-    event_log: State<'_, Arc<EventLogWriter>>,
-    plugin_manager: State<'_, Arc<PluginManager>>,
     account_id: String,
     secret: String,
 ) -> CommandResult<()> {
-    let shared = db.shared();
-    let repo = AccountsRepo::new(&shared);
-    let account = repo.get(&account_id)?.ok_or(CommandError {
-        code: "not_found",
-        message: format!("account {account_id} not found"),
-    })?;
-    if account.adapter_kind == "local" {
-        return Err(CommandError {
-            code: "invalid_input",
-            message: "the local account has no credential slot".into(),
-        });
-    }
-    // Whether pasting a credential is the right repair at all, and where it
-    // goes, are both the adapter's own statement. The two `match`es this
-    // replaces named six adapters between them and answered `Password` for
-    // anything else — so a new OAuth adapter got a password written into a slot
-    // its plugin never reads. The mobile half asks the same two questions of
-    // the same helpers.
-    let Some(schema) =
-        host_core::account_setup::schema_for_kind(&plugin_manager, account.adapter_kind.as_str())
-    else {
-        return Err(CommandError {
-            code: "invalid_input",
-            message: format!(
-                "no loaded adapter declares accounts of kind {}",
-                account.adapter_kind.as_str(),
-            ),
-        });
-    };
-    if host_core::account_setup::signs_in_with_oauth(&schema) {
-        return Err(CommandError {
-            code: "invalid_input",
-            message: format!(
-                "OAuth accounts (kind={}) must use the dedicated reconnect command",
-                account.adapter_kind.as_str(),
-            ),
-        });
-    }
-    let Some(slot) = host_core::account_setup::repair_slot(&schema) else {
-        return Err(CommandError {
-            code: "invalid_input",
-            message: format!(
-                "adapter kind {} declares no single credential to replace",
-                account.adapter_kind.as_str(),
-            ),
-        });
-    };
-    secrets::store(&account_id, slot, &secret).map_err(|err| CommandError {
-        code: "internal",
-        message: format!("failed to store credential: {err}"),
-    })?;
-    // E2E only: propagate the (re-)entered secret to other devices.
-    crate::credential_sync::emit_credential_set(
-        &event_log,
-        &shared,
-        &plugin_manager,
-        &account_id,
-        slot,
-        &secret,
-    );
-    // Register so the adapter is live for the rest of this
-    // session. A registration failure leaves the secret in place
-    // — the user can retry without re-typing the password.
-    if let Err(err) = registry.register(&account) {
-        return Err(CommandError {
-            code: "internal",
-            message: format!("adapter registration failed: {err}"),
-        });
-    }
-    Ok(())
+    Ok(accounts(&app, &db.shared()).set_secret(&account_id, &secret)?)
 }
 
-/// Re-run the provider sign-in for an existing account whose grant expired.
-///
-/// Nothing here names a provider. The account already holds everything the
-/// original sign-in settled — the non-secret half in `config_json`, the client
-/// secret (if it brought its own registration) in the keychain — so a reconnect
-/// needs no form and no per-provider command. Fresh tokens are written under
-/// the EXISTING account id, preserving the calendars, task lists and event rows
-/// that reference it, and the adapter is re-registered so reads and writes
-/// route through it without a restart.
-///
-/// This replaces `reconnect_google_account` and `reconnect_microsoft_account`,
-/// which differed only in a hard-coded kind, plugin id and a closure that built
-/// two or three provider-shaped fields — and which meant an adapter added later
-/// (Webex) could be connected but never repaired.
+/// Re-run the provider sign-in for an account whose grant expired. The account holds what
+/// the first sign-in settled, so this needs no form; `client_secret` is the secret of its
+/// own OAuth registration where this device does not have it, asked for after a
+/// `client_secret_required`.
 #[tauri::command]
 pub async fn reconnect_account(
     app: tauri::AppHandle,
     db: State<'_, DbHandle>,
-    registry: State<'_, Arc<AdapterRegistry>>,
-    event_log: State<'_, Arc<EventLogWriter>>,
     plugin_manager: State<'_, Arc<PluginManager>>,
     scheduler: State<'_, SchedulerHandle>,
     account_id: String,
-    // The bring-your-own OAuth client secret, when this device does not hold
-    // it. A SECOND device is exactly that device: the secret exists where the
-    // account was first connected, and until a sync round carries it over
-    // (E2E only), reconnect used to dead-end here with nothing the user could
-    // do about it. Ignored when empty; on success it is stored and offered to
-    // credential sync so the third device never has to ask.
     client_secret: Option<String>,
 ) -> CommandResult<()> {
     let shared = db.shared();
-    let repo = AccountsRepo::new(&shared);
-    let account = repo.get(&account_id)?.ok_or(CommandError {
-        code: "not_found",
-        message: format!("account {account_id} not found"),
-    })?;
-    let plugin = plugin_manager
-        .plugin_for_adapter_kind(account.adapter_kind.as_str())
-        .ok_or_else(|| CommandError {
-            code: "invalid_input",
-            message: format!(
-                "no loaded adapter declares accounts of kind {}",
-                account.adapter_kind.as_str()
-            ),
-        })?;
-    let plugin_id = plugin.manifest.id.clone();
-    let schema = plugin
-        .manifest
-        .account
-        .clone()
-        .ok_or_else(|| CommandError {
-            code: "invalid_input",
-            message: "this adapter declares no account schema".into(),
-        })?;
-    let oauth = schema.oauth.as_ref().ok_or_else(|| CommandError {
-        code: "invalid_input",
-        message: format!(
-            "account kind {} does not sign in through a provider",
-            account.adapter_kind.as_str()
-        ),
-    })?;
-
-    // The account's own values: its stored config, plus the client secret it
-    // kept in the keychain when the user supplied their own registration. An
-    // account on the build's own client has neither, which `choose_oauth_client`
-    // reads as "use whatever this build carries" — the same answer it gave the
-    // first time.
-    let mut values: serde_json::Map<String, Value> = serde_json::from_str(&account.config_json)
-        .map_err(|err| CommandError {
-            code: "internal",
-            message: format!("parse account config: {err}"),
-        })?;
-    let supplied_secret = client_secret
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string);
-    if let Some(field) = oauth.client_secret_field.as_deref() {
-        if let Some(secret) = &supplied_secret {
-            values.insert(field.to_string(), Value::String(secret.clone()));
-        } else if let Ok(secret) = secrets::retrieve(&account.id, SecretSlot::OauthClientSecret) {
-            values.insert(field.to_string(), Value::String(secret));
-        }
-    }
-    // The whole choice, not just the client: `config` records WHICH
-    // registration the account is linked to, and a reconnect that drops it
-    // cannot clear a stale one. See the write after the exchange.
-    let choice = host_core::account_setup::choose_oauth_client(
-        oauth,
-        values.get(&oauth.client_id_field).and_then(Value::as_str),
-        oauth
-            .client_secret_field
-            .as_deref()
-            .and_then(|k| values.get(k))
-            .and_then(Value::as_str),
-    )
-    .map_err(|err| {
-        // The one failure the caller can actually answer: a bring-your-own
-        // client id with no secret on this device. A DISTINCT code, so the
-        // dialog can ask for the secret and retry instead of showing a dead
-        // end — the message alone is prose, and matching prose breaks the day
-        // it is reworded.
-        let missing_secret = matches!(
-            &err,
-            host_core::account_setup::AccountSetupError::InvalidInput(m)
-                if m.contains("required alongside the client ID")
-        );
-        CommandError {
-            code: if missing_secret {
-                "client_secret_required"
-            } else {
-                "invalid_input"
-            },
-            message: err.to_string(),
-        }
-    })?;
-    let args = reconnect_auth_args(oauth, &values, &choice.client);
-    let tokens = run_plugin_auth(&plugin_manager, &plugin_id, args).await?;
-
-    // Collect the writes BEFORE performing any of them. A provider that returns
-    // no refresh token has left the account no better off, and writing the new
-    // access token first would leave the keychain half-updated on an exchange
-    // that is about to be rejected. The mobile twin already worked this way.
-    let mut writes: Vec<(SecretSlot, String)> = Vec::new();
-    // A user-supplied client secret that just carried a successful sign-in is
-    // proven right — keep it, so the next reconnect (and, through the sync
-    // gate, the next device) does not have to ask again.
-    if let Some(secret) = &supplied_secret {
-        writes.push((SecretSlot::OauthClientSecret, secret.clone()));
-    }
-    if oauth.refresh_token_field.is_some() {
-        let refresh = tokens
-            .get("refresh_token")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .ok_or(CommandError {
-                code: "protocol",
-                message: "the provider returned no refresh token — the account could not \
-                          be kept signed in"
-                    .into(),
-            })?;
-        writes.push((SecretSlot::RefreshToken, refresh.to_string()));
-    }
-    if oauth.access_token_field.is_some() {
-        if let Some(access) = tokens.get("access_token").and_then(Value::as_str) {
-            writes.push((SecretSlot::AccessToken, access.to_string()));
-        }
-    }
-    for (slot, value) in &writes {
-        secrets::store(&account.id, *slot, value).map_err(|err| CommandError {
-            code: "internal",
-            message: format!("failed to store {}: {err}", slot.wire_name()),
-        })?;
-        // E2E only, and the gate refuses the short-lived access token itself:
-        // the refreshed durable token AND a just-proven client secret both
-        // travel, so the user's other devices heal without re-entry.
-        crate::credential_sync::emit_credential_set(
-            &event_log,
-            &shared,
-            &plugin_manager,
-            &account.id,
-            *slot,
-            value,
-        );
-    }
-
-    // Record which registration the account is linked to NOW — same reason as
-    // the mobile twin. Without it a built-in-posture account whose build
-    // rotated its client is told to sign in again, does so, and is told again.
-    let mut config = values.clone();
-    for (key, value) in &choice.config {
-        config.insert(key.clone(), value.clone());
-    }
-    if choice.config.iter().any(|(k, _)| k == "client_source") {
-        config.remove(&oauth.client_id_field);
-    }
-    // The client secret was merged in for the sign-in and must NOT be written
-    // back: config_json is appended to the sync log unencrypted without E2E.
-    if let Some(field) = oauth.client_secret_field.as_deref() {
-        config.remove(field);
-    }
-    let account = repo
-        .set_config(
-            &account.id,
-            &Value::Object(config).to_string(),
-            Some(&schema),
-        )
-        .map_err(|err| CommandError {
-            code: "internal",
-            message: format!("failed to record the OAuth client: {err}"),
-        })?;
-
-    // The re-sign-in changed the stored config (the recorded OAuth client
-    // posture) — say so on the wire like every other config write, or the
-    // other devices keep a row that contradicts this one. BEFORE the
-    // registration attempt: the row is committed either way, and a
-    // registration hiccup must not leave the devices silently divergent.
-    append_account_event(
-        &event_log,
-        &plugin_manager,
-        account.adapter_kind.as_str(),
-        SyncEvent::AccountUpdated(account_payload(&account)),
-    );
-    if let Err(err) = registry.register(&account) {
+    let host = accounts(&app, &shared);
+    let renewal = host.renewal(&account_id, client_secret.as_deref())?;
+    let choice = renewal.choice().map_err(AccountError::from)?;
+    let args = reconnect_auth_args(renewal.oauth(), &renewal.values, &choice.client);
+    let tokens = run_plugin_auth(&plugin_manager, &renewal.plugin_id, args).await?;
+    let renewed = host.renewed(renewal, &SignedIn { choice, tokens });
+    if let Err(AccountError::Adapter(_)) = &renewed {
         adapter_went(&app, &scheduler);
-        return Err(CommandError {
-            code: "internal",
-            message: format!("adapter registration failed: {err}"),
-        });
     }
+    renewed?;
     Ok(())
 }
 
@@ -1488,37 +678,21 @@ fn adapter_went(app: &tauri::AppHandle, scheduler: &SchedulerHandle) {
     crate::event_log::scheduler::broadcast_account_listings(app);
 }
 
-#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn update_account(
     app: tauri::AppHandle,
     db: State<'_, DbHandle>,
-    registry: State<'_, Arc<AdapterRegistry>>,
-    event_log: State<'_, Arc<EventLogWriter>>,
-    plugin_manager: State<'_, Arc<PluginManager>>,
     refresher: State<'_, Arc<CacheRefresher>>,
     scheduler: State<'_, SchedulerHandle>,
     request: UpdateAccountRequest,
 ) -> CommandResult<()> {
     let shared = db.shared();
-    let secrets = crate::secrets::KeyringSecretStore;
-    host_core::account_update::update_account_values(
-        &shared,
-        &registry,
-        &plugin_manager,
-        &secrets,
-        &event_log,
-        &request.account_id,
-        request.display_name.as_deref(),
-        &request.values,
-    )
-    .map_err(|err| {
+    let name = request.display_name.as_deref();
+    let updated = accounts(&app, &shared).update(&request.account_id, name, &request.values);
+    if updated.is_err() {
         adapter_went(&app, &scheduler);
-        CommandError {
-            code: "invalid_input",
-            message: err.to_string(),
-        }
-    })?;
+    }
+    updated?;
     // The reminders of the server before go now, not when they are read next.
     scheduler.accounts_changed();
     // New endpoint, new data: refresh so the views reflect the edited account
@@ -1540,11 +714,12 @@ mod tests {
             cal_core::BusyDetail::TooManyRequests,
             cal_core::BusyReach::Account,
         );
-        let err = probe_error(host_core::registry::RegistryError::Probe(busy));
+        let probed = |err| CommandError::from(AccountError::Probe(err));
+        let err = probed(RegistryError::Probe(busy));
         assert_eq!(err.code, "forbidden");
         let facts: cal_core::WriteError = serde_json::from_str(&err.message).unwrap();
         assert_eq!(facts.refusal, Some(cal_core::WriteRefusal::ProviderBusy));
-        let other = probe_error(host_core::registry::RegistryError::Construct("x".into()));
+        let other = probed(RegistryError::Construct("x".into()));
         assert_eq!(other.code, "probe_failed");
     }
 

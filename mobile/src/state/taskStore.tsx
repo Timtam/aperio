@@ -44,8 +44,7 @@ export interface TaskStoreState {
   selectedTaskListIds: Set<string>;
   toggleTaskList: (id: string) => void;
   refreshTaskLists: () => Promise<void>;
-  /** Cached sections per list id, populated lazily by `loadSections`. Empty in
-   *  2b (the flat list doesn't group yet); the grouped screen (sub-3) fills it. */
+  /** Cached sections per list id, filled lazily by `loadSections`. */
   sectionsByList: Record<string, Section[]>;
   /** Read one list's sections into the cache. After a section write that
    *  landed, `afterWrite` names it, and it shows until the list's refresh

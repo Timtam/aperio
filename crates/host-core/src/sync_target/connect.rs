@@ -539,13 +539,16 @@ pub fn summary(
 }
 
 /// The account this device syncs through, as the sync panel shows it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct SyncTargetSummary {
+    /// The id beside the name: the panel marks this row in a list of the accounts that
+    /// could hold the dataset, and two may carry the same name.
     pub account_id: String,
     /// The account's display name rather than a re-assembled
     /// `user@host:port/path`. It is derived from the target when the account
     /// is created and the user can change it afterwards, so two SFTP targets
     /// on one server do not read as one string repeated twice.
+    #[serde(rename = "detail")]
     pub display_name: String,
     /// Whether [`disconnect`] deletes the account, so the question before it
     /// can say so. False for the built-in store and for an account that holds

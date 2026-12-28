@@ -253,9 +253,85 @@ pub fn deletions_from_today<D: TimeZone>(
     parted
 }
 
+/// A new series its steps did not bring to its end (decisions 202, 203): what stands,
+/// and what is told of it.
+#[derive(Debug, Clone, thiserror::Error)]
+#[error("the new series did not take its deleted or changed occurrences ({why})")]
+pub struct NotKept {
+    /// Deleted again; otherwise it may stand: taking it back failed, its create's answer was
+    /// lost, or it was left as far as it got for the same creation, sent again, to go on with.
+    pub undone: bool,
+    /// The step's reason.
+    pub why: String,
+    /// Whether the invitees may have heard of it.
+    pub invited: bool,
+    /// What is left of the wait the provider named that ends last…
+    pub wait: Option<Duration>,
+    /// …and the busy answer that named it: the account's gate holds as far as it reached.
+    pub answer: Option<crate::Busy>,
+}
+
+/// Taken back, nothing stands: a refusal (203). Where the series may stand, a network error
+/// naming the leftover, which no surface reads as "never landed" (210).
+impl From<NotKept> for crate::Error {
+    fn from(told: NotKept) -> Self {
+        let tell = match told.undone {
+            true => Self::deletions_not_kept,
+            false => Self::created_may_stand,
+        };
+        tell(&told.why, told.invited, told.wait).with_wait_busy(told.answer)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_series_not_kept_is_a_refusal_or_a_leftover() {
+        let busy = crate::Busy {
+            detail: crate::BusyDetail::RateLimit,
+            reach: crate::BusyReach::Family,
+        };
+        let told = |undone, wait| {
+            crate::Error::from(NotKept {
+                undone,
+                why: "control".into(),
+                invited: true,
+                wait,
+                answer: Some(busy),
+            })
+        };
+        let left = Some(Duration::from_millis(4_200));
+
+        // Deleted again: nothing stands. The answer behind the wait comes along while the
+        // wait still runs, and never makes it a busy refusal.
+        let undone = told(true, left);
+        assert_eq!(undone.code(), "forbidden");
+        assert_eq!(
+            undone.message(),
+            "deletions-not-kept: invited control wait=5"
+        );
+        let refusal = Some(crate::WriteRefusal::DeletionsNotKept);
+        assert_eq!(undone.refusal(), refusal);
+        assert_eq!((undone.wait_busy(), undone.busy()), (Some(busy), None));
+        assert!(undone.never_landed());
+        assert_eq!(told(true, None).wait_busy(), None);
+
+        // Not deleted again: it may stand, never a refusal, which the surfaces would read as
+        // never landed.
+        let stands = told(false, left);
+        assert_eq!(stands.code(), "network");
+        assert_eq!(
+            stands.message(),
+            "created-may-stand: invited control wait=5"
+        );
+        let leftover = stands.facts().and_then(|facts| facts.leftover);
+        assert_eq!(leftover, Some(crate::WriteLeftover::CreatedMayStand));
+        assert_eq!(stands.refusal(), None);
+        assert_eq!((stands.wait_busy(), stands.busy()), (Some(busy), None));
+        assert!(!stands.never_landed());
+    }
 
     #[test]
     fn a_series_is_left_only_where_a_later_try_goes_on_with_it() {

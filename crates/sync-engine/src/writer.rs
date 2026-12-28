@@ -1,4 +1,4 @@
-//! Event-log writer for the cross-device sync layer (Phase Sb, DESIGN.md §19).
+//! Event-log writer for the cross-device sync layer (DESIGN.md §19).
 //!
 //! Every local mutation that participates in sync funnels through this writer:
 //!

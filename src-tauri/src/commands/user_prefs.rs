@@ -11,7 +11,7 @@
 //! needs structure (sidebar tree state, view defaults, …); the
 //! command layer doesn't interpret the content.
 //!
-//! ## Sync integration (Phase Sb)
+//! ## Sync integration
 //!
 //! Not every preference is meaningful across devices. Window size,
 //! local-only state (e.g. last-opened-view), and adapter
@@ -22,8 +22,7 @@
 //!
 //! When a write or delete lands against a whitelisted key, this
 //! module emits a `settings.updated` sync event so the change
-//! ripples to the user's other devices once Phase Sd's adapter
-//! ships the log entries.
+//! reaches the user's other devices with the next sync round.
 
 use std::sync::Arc;
 

@@ -103,7 +103,7 @@ members: Array<GroupMember> | null,
  */
 has_photo: boolean, 
 /**
- * Postal addresses (DESIGN.md §10, Phase 10l / vCard ADR).
+ * Postal addresses (DESIGN.md §10, vCard ADR).
  * Maps to vCard `ADR`, EWS `PhysicalAddresses/Entry`, Google
  * People `addresses[]`, and MS Graph
  * `homeAddress` / `businessAddress` / `otherAddress`. Empty

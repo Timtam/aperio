@@ -30,7 +30,7 @@ const PREFIX: &str = "sync.adapter.sftp.knownHosts.";
 
 /// Concrete pin store backed by the SQLite-backed `user_prefs`
 /// table. Wraps a `SharedConn` clone.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct UserPrefsHostKeyVerifier {
     db: SharedConn,
 }

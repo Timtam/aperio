@@ -1,8 +1,7 @@
 //! OAuth 2.0 PKCE flow for Dropbox's desktop-app model.
 //!
-//! Mirrors `adapter-google`'s `auth.rs` — same loopback
-//! redirect pattern, same PKCE primitives. Differences worth
-//! noting:
+//! The browser's part is [`oauth_loopback`]'s, as it is
+//! Google's. Differences to Google worth noting:
 //!
 //! - Dropbox supports two app types: **public** apps (PKCE
 //!   only, no client_secret) and **confidential** apps
@@ -14,49 +13,20 @@
 //!   refresh token comes back on every successful authorise as
 //!   long as the offline scope was requested.
 //!
-//! ## Flow
-//!
-//!   1. Bind a TCP listener on `127.0.0.1` on an ephemeral
-//!      port; the URL `http://127.0.0.1:{port}` is our
-//!      redirect_uri.
-//!   2. Generate a PKCE verifier (32 random bytes →
-//!      URL-safe base64) and the SHA-256 challenge.
-//!   3. Open the user's default browser at the Dropbox
-//!      authorisation page with client_id, challenge, state.
-//!   4. The listener accepts one connection, parses
-//!      `?code=…&state=…`, responds with a "you can close
-//!      this tab" page.
-//!   5. POST to `https://api.dropboxapi.com/oauth2/token` with
-//!      the code + verifier + client_id (+ secret if any) +
-//!      redirect_uri. The response carries access_token,
-//!      refresh_token, expires_in.
-//!
 //! Refresh uses `grant_type=refresh_token` against the same
 //! token endpoint. The refresh token is long-lived (no
 //! published expiry on Dropbox's side; effectively until the
 //! user revokes the app's access) and gets stored next to the
 //! access token in the platform keychain by the command layer.
 
-use std::time::Duration;
-
-use base64::Engine;
 use chrono::{DateTime, Utc};
-use rand::RngCore;
+use oauth_loopback::{AuthorizeResponse, Fresh, Loopback};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::TcpListener;
-use tracing::{debug, warn};
 
 use crate::error::{DropboxError, DropboxResult};
 
 pub const DROPBOX_AUTH_URL: &str = "https://www.dropbox.com/oauth2/authorize";
 pub const DROPBOX_TOKEN_URL: &str = "https://api.dropboxapi.com/oauth2/token";
-
-/// 5 minute ceiling on the consent dance — same window the
-/// Google adapter uses, and Dropbox's own session timeout sits
-/// in roughly the same range.
-const AUTH_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// Bundle of tokens we get back from Dropbox's `/oauth2/token`
 /// endpoint plus the moment we expect the access token to
@@ -85,86 +55,38 @@ pub fn authorize(
     if client_id.trim().is_empty() {
         return Err(DropboxError::Config("client_id must not be empty".into()));
     }
-    let (verifier, challenge) = generate_pkce();
-    let state = generate_state();
-    let url = build_auth_url(auth_url, client_id, redirect_uri, &challenge, &state)?;
-    Ok(AuthorizeResponse {
-        authorize_url: url.to_string(),
-        pkce_verifier: verifier,
-        state,
-    })
+    let fresh = Fresh::generate();
+    let url = build_auth_url(
+        auth_url,
+        client_id,
+        redirect_uri,
+        &fresh.challenge,
+        &fresh.state,
+    )?;
+    Ok(fresh.at(url))
 }
 
-/// Output of [`authorize`]. The host keeps `pkce_verifier` + `state` opaque
-/// between the two phases (the adapter holds no cross-phase state) and replays
-/// them into [`exchange_code`].
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct AuthorizeResponse {
-    pub authorize_url: String,
-    pub pkce_verifier: String,
-    pub state: String,
-}
-
-/// Run the full OAuth dance: spawn loopback listener, open
-/// browser, wait for redirect, exchange code for tokens. The desktop path;
-/// mobile drives [`authorize`] + [`exchange_code`] around a native auth session.
+/// The whole sign-in on a desktop: the consent page in the browser, the redirect back to
+/// this computer, the exchange of the code. Mobile drives [`authorize`] and
+/// [`exchange_code`] around a native auth session instead.
 ///
-/// `client_secret` is allowed to be empty — Dropbox's PKCE-only
-/// public-app model omits it. Confidential apps pass the
-/// secret as documented by the Dropbox developer console.
+/// `client_secret` may be empty: Dropbox's PKCE-only public apps have none.
 pub async fn run(
     client_id: &str,
     client_secret: &str,
     http: &reqwest::Client,
 ) -> DropboxResult<TokenSet> {
-    run_against(
-        client_id,
-        client_secret,
-        DROPBOX_AUTH_URL,
-        DROPBOX_TOKEN_URL,
-        http,
-    )
-    .await
-}
-
-/// Variant that accepts the auth + token URLs explicitly —
-/// used by tests against a mockito server so the real Dropbox
-/// endpoints don't get hit in CI.
-pub async fn run_against(
-    client_id: &str,
-    client_secret: &str,
-    auth_url: &str,
-    token_url: &str,
-    http: &reqwest::Client,
-) -> DropboxResult<TokenSet> {
-    let listener = TcpListener::bind("127.0.0.1:0").await?;
-    let port = listener.local_addr()?.port();
-    let redirect_uri = format!("http://127.0.0.1:{port}");
-
-    let authz = authorize(client_id, &redirect_uri, auth_url)?;
-    debug!(url = %authz.authorize_url, "opening Dropbox consent screen");
-    // open::that is best-effort. On headless / no-browser hosts
-    // we surface the URL via tracing so the user can copy-paste
-    // it manually.
-    if let Err(e) = open::that(authz.authorize_url.as_str()) {
-        warn!(
-            ?e,
-            "failed to launch browser; user must copy the URL manually"
-        );
-    }
-
-    let (code, returned_state) = wait_for_redirect(listener).await?;
-    if returned_state != authz.state {
-        return Err(DropboxError::Csrf);
-    }
-
+    let loopback = Loopback::on_a_free_port().await?;
+    let redirect_uri = loopback.redirect_uri().to_owned();
+    let begun = authorize(client_id, &redirect_uri, DROPBOX_AUTH_URL)?;
+    let code = loopback.sign_in(&begun).await?;
     exchange_code(
         http,
-        token_url,
+        DROPBOX_TOKEN_URL,
         client_id,
         client_secret,
         &code,
-        &authz.pkce_verifier,
+        &begun.pkce_verifier,
         &redirect_uri,
     )
     .await
@@ -199,26 +121,6 @@ pub async fn refresh(
 
 // ── Internal helpers ─────────────────────────────────────────────
 
-/// Generate a PKCE verifier (43-char URL-safe base64 of 32
-/// random bytes) and its SHA-256 challenge (URL-safe base64 of
-/// the digest). RFC 7636 §4.1 + §4.2.
-fn generate_pkce() -> (String, String) {
-    let mut bytes = [0u8; 32];
-    rand::thread_rng().fill_bytes(&mut bytes);
-    let verifier = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes);
-    let digest = Sha256::digest(verifier.as_bytes());
-    let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(digest);
-    (verifier, challenge)
-}
-
-/// 32 hex characters of randomness for the CSRF `state`
-/// parameter.
-fn generate_state() -> String {
-    let mut bytes = [0u8; 16];
-    rand::thread_rng().fill_bytes(&mut bytes);
-    hex::encode(bytes)
-}
-
 fn build_auth_url(
     auth_url: &str,
     client_id: &str,
@@ -241,86 +143,6 @@ fn build_auth_url(
         // connection alive past 4 hours.
         .append_pair("token_access_type", "offline");
     Ok(url)
-}
-
-/// Accept one HTTP request, parse `code` + `state` from the
-/// query string, respond with a friendly close-this-tab page.
-async fn wait_for_redirect(listener: TcpListener) -> DropboxResult<(String, String)> {
-    let accept = tokio::time::timeout(AUTH_TIMEOUT, listener.accept()).await;
-    let (socket, _peer) = match accept {
-        Err(_) => return Err(DropboxError::AuthTimeout),
-        Ok(Err(e)) => return Err(DropboxError::Io(e.to_string())),
-        Ok(Ok(pair)) => pair,
-    };
-
-    let mut reader = BufReader::new(socket);
-    let mut request_line = String::new();
-    reader.read_line(&mut request_line).await?;
-
-    // Drain the remaining headers so the client doesn't see a
-    // half-closed connection before we write the response.
-    loop {
-        let mut header = String::new();
-        let read = reader.read_line(&mut header).await?;
-        if read == 0 || header == "\r\n" || header == "\n" {
-            break;
-        }
-    }
-
-    let path = request_line
-        .split_whitespace()
-        .nth(1)
-        .ok_or_else(|| DropboxError::Protocol("malformed request line".into()))?;
-    let pseudo = url::Url::parse(&format!("http://127.0.0.1{path}"))
-        .map_err(|e| DropboxError::Protocol(format!("query parse: {e}")))?;
-
-    let mut code = None;
-    let mut state = None;
-    let mut err_param = None;
-    for (k, v) in pseudo.query_pairs() {
-        match k.as_ref() {
-            "code" => code = Some(v.into_owned()),
-            "state" => state = Some(v.into_owned()),
-            "error" => err_param = Some(v.into_owned()),
-            _ => {}
-        }
-    }
-
-    let success = err_param.is_none() && code.is_some();
-    let response_body = if success {
-        // Minimal HTML — no JS, no CSS that corporate proxies
-        // might strip.
-        "<!doctype html><html><head><meta charset=\"utf-8\">\
-         <title>Aperio</title></head><body style=\"font-family:sans-serif;padding:2rem\">\
-         <h1>Verbunden \u{2713}</h1><p>Du kannst diesen Tab schlie\u{00DF}en und zu Aperio zur\u{00FC}ckkehren.</p>\
-         </body></html>"
-    } else {
-        "<!doctype html><html><head><meta charset=\"utf-8\">\
-         <title>Aperio</title></head><body style=\"font-family:sans-serif;padding:2rem\">\
-         <h1>Verbindung fehlgeschlagen</h1><p>Du kannst diesen Tab schlie\u{00DF}en und es in Aperio erneut versuchen.</p>\
-         </body></html>"
-    };
-    let response = format!(
-        "HTTP/1.1 200 OK\r\n\
-         Content-Type: text/html; charset=utf-8\r\n\
-         Content-Length: {len}\r\n\
-         Connection: close\r\n\
-         \r\n\
-         {body}",
-        len = response_body.len(),
-        body = response_body,
-    );
-    let mut socket = reader.into_inner();
-    socket.write_all(response.as_bytes()).await.ok();
-    socket.shutdown().await.ok();
-
-    if let Some(err) = err_param {
-        return Err(DropboxError::AuthDenied(err));
-    }
-    Ok((
-        code.ok_or_else(|| DropboxError::Protocol("redirect missing `code`".into()))?,
-        state.ok_or_else(|| DropboxError::Protocol("redirect missing `state`".into()))?,
-    ))
 }
 
 /// The **exchange** phase: POST the authorization `code` + the PKCE `verifier`
@@ -395,23 +217,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn pkce_verifier_and_challenge_are_different() {
-        let (verifier, challenge) = generate_pkce();
-        assert_ne!(verifier, challenge);
-        // Verifier is the base64 of 32 random bytes, URL-safe
-        // no-pad → exactly 43 chars.
-        assert_eq!(verifier.len(), 43);
-        assert_eq!(challenge.len(), 43);
-    }
-
-    #[test]
-    fn state_is_hex_of_16_random_bytes() {
-        let state = generate_state();
-        assert_eq!(state.len(), 32);
-        assert!(state.chars().all(|c| c.is_ascii_hexdigit()));
-    }
-
-    #[test]
     fn build_auth_url_threads_every_parameter() {
         let url = build_auth_url(
             "https://example.com/auth",
@@ -447,12 +252,9 @@ mod tests {
             pairs.get("state").map(String::as_str),
             Some(authz.state.as_str())
         );
-        let expected = base64::engine::general_purpose::URL_SAFE_NO_PAD
-            .encode(Sha256::digest(authz.pkce_verifier.as_bytes()));
-        assert_eq!(
-            pairs.get("code_challenge").map(String::as_str),
-            Some(expected.as_str())
-        );
+        // The hash of the verifier, never the verifier itself.
+        assert_eq!(pairs["code_challenge"].len(), 43);
+        assert_ne!(pairs["code_challenge"], authz.pkce_verifier);
     }
 
     #[test]

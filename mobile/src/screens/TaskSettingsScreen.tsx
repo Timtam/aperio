@@ -332,8 +332,8 @@ export default function TaskSettingsScreen() {
       </View>
 
       {/* Day-start reminders. Three independent switches + the shared
-          "X days before" lead time. Prefs only — the reminder LOGIC that
-          consumes them lands in a later step. */}
+          "X days before" lead time, which the day start reads
+          (`cal_core::day_start`). */}
       <View style={styles.section}>
         <Text style={styles.heading} accessibilityRole="header">
           {t('dialogs.tasks.reminders.heading')}

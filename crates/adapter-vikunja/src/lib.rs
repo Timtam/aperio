@@ -1,4 +1,4 @@
-//! Vikunja tasks adapter — Phase 6g.
+//! Vikunja tasks adapter.
 //!
 //! Vikunja is a self-hosted Open-Source task manager (AGPLv3) with a
 //! REST API. The adapter serves only tasks — Vikunja has no
@@ -13,16 +13,9 @@
 //! crate cleanly under Aperio's own licence terms despite Vikunja
 //! itself being AGPLv3.
 //!
-//! Scope of Phase 6g.1:
-//!
-//!   - List the user's Vikunja projects as Aperio task lists
-//!   - Read every task in a project, paginated
-//!   - Create / update / delete tasks
-//!   - Rename a project
-//!
 //! See `tasks.rs` for the mapping decisions (status, dates, priority,
 //! recurrence, subtask relations) and the list of fields that are
-//! intentionally not round-tripped yet (reminders, labels).
+//! intentionally not round-tripped (reminders, labels).
 
 pub mod api;
 pub mod error;

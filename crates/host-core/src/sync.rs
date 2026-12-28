@@ -10,14 +10,14 @@
 //! vs. the mobile JS-driven triggers).
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use adapter_local::LocalAdapter;
 use chrono::{DateTime, Utc};
-use sync_core::DeviceId;
+use sync_core::{DeviceId, SyncError, SyncResult};
 use sync_engine::{
     Compactor, EventLogApplier, EventLogWriter, SecretStore, SnapshotBuilder, SyncOrchestrator,
-    SyncStore,
+    SyncStatus, SyncStore,
 };
 use tokio::sync::Notify;
 
@@ -153,6 +153,49 @@ pub fn build_orchestrator(
     }
 }
 
+/// How many failures in a row make one that lasts. Two are ordinary noise; at the third
+/// the surfaces say so.
+const LASTING: u32 = 3;
+
+/// How the last rounds ended: how many failed in a row, and why the last one did. The
+/// engine knows one round at a time, so its status says nothing of it.
+#[derive(Debug, Default)]
+pub struct FailureStreak(Mutex<(u32, Option<&'static str>)>);
+
+impl FailureStreak {
+    /// A round is over. One that worked ends the streak; one that found another running
+    /// did nothing and counts for nothing.
+    pub fn heard<T>(&self, result: &SyncResult<T>) {
+        let mut streak = self.0.lock().expect("sync streak poisoned");
+        match result {
+            Ok(_) => *streak = (0, None),
+            Err(SyncError::AlreadyRunning) => {}
+            Err(err) => *streak = (streak.0.saturating_add(1), Some(err.code())),
+        }
+    }
+
+    /// Another target: what the last rounds met says nothing of it.
+    pub fn starts_anew(&self) {
+        *self.0.lock().expect("sync streak poisoned") = (0, None);
+    }
+
+    pub fn failures(&self) -> u32 {
+        self.0.lock().expect("sync streak poisoned").0
+    }
+
+    /// `status` with what is known of the last rounds. Where nothing is synced any more,
+    /// they say nothing.
+    pub fn told(&self, mut status: SyncStatus) -> SyncStatus {
+        let (failures, code) = match status.configured {
+            true => *self.0.lock().expect("sync streak poisoned"),
+            false => (0, None),
+        };
+        status.sustained_failure = failures >= LASTING;
+        status.last_error_code = code.map(str::to_owned);
+        status
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -189,5 +232,59 @@ mod tests {
                 || err.to_string().to_lowercase().contains("configured"),
             "expected a no-adapter error, got: {err}",
         );
+    }
+
+    fn status() -> SyncStatus {
+        SyncStatus {
+            configured: true,
+            in_flight: false,
+            last_synced_at: None,
+            interval_minutes: 5,
+            e2e_enabled: false,
+            schema_too_old: false,
+            min_app_version_required: None,
+            sustained_failure: false,
+            stale_device_since: None,
+            last_error_code: None,
+        }
+    }
+
+    /// The third failure in a row lasts, a round that found another running counts for
+    /// nothing, and one that works ends it all.
+    #[test]
+    fn three_failures_in_a_row_last() {
+        let streak = FailureStreak::default();
+        let told = || {
+            let status = streak.told(status());
+            (status.sustained_failure, status.last_error_code)
+        };
+        let lost = || Err::<(), _>(SyncError::Network("reset".into()));
+        assert_eq!(told(), (false, None));
+
+        streak.heard(&lost());
+        streak.heard(&lost());
+        streak.heard(&Err::<(), _>(SyncError::AlreadyRunning));
+        assert_eq!(streak.failures(), 2);
+        assert_eq!(told(), (false, Some("network".into())));
+
+        streak.heard(&Err::<(), _>(SyncError::Io("disk".into())));
+        assert_eq!(told(), (true, Some("io".into())));
+
+        let gone = SyncStatus {
+            configured: false,
+            ..status()
+        };
+        let gone = streak.told(gone);
+        assert_eq!(
+            (gone.sustained_failure, gone.last_error_code),
+            (false, None)
+        );
+
+        streak.heard(&Ok(()));
+        assert_eq!(streak.failures(), 0);
+        streak.heard(&lost());
+        streak.starts_anew();
+        assert_eq!(streak.failures(), 0);
+        assert_eq!(told(), (false, None));
     }
 }

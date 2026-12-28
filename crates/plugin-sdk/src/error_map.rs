@@ -1,7 +1,7 @@
 //! Project plugin-side errors onto the error object the host reads.
 //!
-//! When a trait method returns `cal_core::Error`,
-//! `sync_core::SyncError` or `vc_core::VcError`, the FFI fn turns it into
+//! When a trait method returns `cal_core::Error` or
+//! `sync_core::SyncError`, the FFI fn turns it into
 //! a [`PluginCallResult`] carrying one error object
 //! (`cal_core::WriteError`, plugin ABI 6) under the status of its kind.
 //! The host's shim wrappers ([`plugin_core::shim`]) read it back so the
@@ -16,7 +16,6 @@ use cal_core::error::Error as CalError;
 use cal_core::{ErrorClass, WriteError};
 use plugin_core::PluginCallResult;
 use sync_core::error::SyncError;
-use vc_core::VcError;
 
 use crate::response::write_error_response;
 
@@ -25,7 +24,7 @@ use crate::response::write_error_response;
 /// holds an OS permission today; if one ever does, it
 /// crosses as the refusal it is, a fact of its object, so the plugin ABI
 /// needs no new kind. Used by every CalendarFeature /
-/// TasksFeature / ContactsFeature FFI fn the SDK generates.
+/// TasksFeature / ContactsFeature / VcAdapter FFI fn the SDK generates.
 pub fn cal_error_to_response(err: CalError) -> PluginCallResult {
     write_error_response(&err.to_write_error())
 }
@@ -76,25 +75,6 @@ pub fn sync_error_to_response(err: SyncError) -> PluginCallResult {
             ErrorClass::Protocol,
             format!("stale device; snapshot at {snapshot_at}"),
         ),
-    };
-    write_error_response(&WriteError::new(class, detail))
-}
-
-/// Map a `vc_core::VcError` into a [`PluginCallResult`]. One-to-
-/// one mapping — the VC trait error enum was modelled on the
-/// same variant set, so each maps cleanly to a kind; a provider's error
-/// that says more crosses as the core error it carries, facts and all.
-pub fn vc_error_to_response(err: VcError) -> PluginCallResult {
-    let (class, detail) = match err {
-        VcError::Provider(core) => return write_error_response(&core.to_write_error()),
-        VcError::Authentication(m) => (ErrorClass::Auth, m),
-        VcError::Forbidden(m) => (ErrorClass::Forbidden, m),
-        VcError::NotFound(m) => (ErrorClass::NotFound, m),
-        VcError::Network(m) => (ErrorClass::Network, m),
-        VcError::Protocol(m) => (ErrorClass::Protocol, m),
-        VcError::InvalidInput(m) => (ErrorClass::InvalidInput, m),
-        VcError::Unsupported(m) => (ErrorClass::Unsupported, m),
-        VcError::Internal(m) => (ErrorClass::Internal, m),
     };
     write_error_response(&WriteError::new(class, detail))
 }
@@ -318,37 +298,6 @@ mod tests {
         ] {
             assert_eq!(
                 read(sync_error_to_response(err)),
-                (status, WriteError::new(class, message)),
-                "{message}"
-            );
-        }
-    }
-
-    /// Every meeting error crosses as the object of its kind.
-    #[test]
-    fn every_meeting_error_crosses_as_the_object_of_its_kind() {
-        for (err, status, class, message) in [
-            (
-                VcError::Authentication("expired token".into()),
-                PLUGIN_CALL_ERR_AUTH,
-                ErrorClass::Auth,
-                "expired token",
-            ),
-            (
-                VcError::Unsupported("no recording on free tier".into()),
-                PLUGIN_CALL_ERR_UNSUPPORTED,
-                ErrorClass::Unsupported,
-                "no recording on free tier",
-            ),
-            (
-                VcError::Forbidden("room locked".into()),
-                PLUGIN_CALL_ERR_FORBIDDEN,
-                ErrorClass::Forbidden,
-                "room locked",
-            ),
-        ] {
-            assert_eq!(
-                read(vc_error_to_response(err)),
                 (status, WriteError::new(class, message)),
                 "{message}"
             );

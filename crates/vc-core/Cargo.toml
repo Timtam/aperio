@@ -17,12 +17,8 @@ serde.workspace = true
 # Scheduled meetings carry start/end timestamps; same chrono the
 # rest of the workspace uses.
 chrono.workspace = true
-# Error variants implement std::error::Error via thiserror so the
-# command layer + per-provider adapters share a single error type.
-thiserror.workspace = true
-# A provider's error that says more than its kind (a busy provider and the
-# wait it named) is the core's error as it is (`VcError::Provider`). Pure,
-# and it knows nothing of meetings, so no cycle.
+# A provider's failure is the core's error. The core knows nothing of
+# meetings' providers, so no cycle.
 cal-core.workspace = true
 
 [lints]

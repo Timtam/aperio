@@ -179,14 +179,7 @@ impl CalendarFeature for VcCalendar {
         if account_for_calendar(calendar_id) != Some(self.account_id.as_str()) {
             return Ok(Vec::new());
         }
-        let meetings = self
-            .vc
-            .list_meetings(range.start, range.end)
-            .await
-            // The core error of its kind, its text kept, or the one it
-            // carries: a busy provider reads as busy by its facts — paused,
-            // not counted, never "sign in again" (decisions 270, 271).
-            .map_err(vc_core::VcError::into_core)?;
+        let meetings = self.vc.list_meetings(range.start, range.end).await?;
         Ok(meetings
             .into_iter()
             .filter_map(|m| self.to_event(m))
@@ -233,28 +226,25 @@ mod tests {
         meetings: Vec<Meeting>,
         listed: Mutex<Vec<(chrono::DateTime<Utc>, chrono::DateTime<Utc>)>>,
         /// What the next listing fails with, when a test says so.
-        fails: Mutex<Option<vc_core::VcError>>,
+        fails: Mutex<Option<cal_core::Error>>,
     }
 
     #[async_trait]
     impl VcAdapter for FakeVc {
-        async fn create_meeting(&self, _spec: vc_core::NewMeeting) -> vc_core::VcResult<Meeting> {
+        async fn create_meeting(&self, _spec: vc_core::NewMeeting) -> cal_core::Result<Meeting> {
             unreachable!("read path only")
         }
-        async fn get_meeting(
-            &self,
-            _id: &vc_core::MeetingId,
-        ) -> vc_core::VcResult<Option<Meeting>> {
+        async fn get_meeting(&self, _id: &vc_core::MeetingId) -> cal_core::Result<Option<Meeting>> {
             Ok(None)
         }
-        async fn delete_meeting(&self, _removal: vc_core::MeetingRemoval) -> vc_core::VcResult<()> {
+        async fn delete_meeting(&self, _removal: vc_core::MeetingRemoval) -> cal_core::Result<()> {
             unreachable!("read path only")
         }
         async fn list_meetings(
             &self,
             start: chrono::DateTime<Utc>,
             end: chrono::DateTime<Utc>,
-        ) -> vc_core::VcResult<Vec<Meeting>> {
+        ) -> cal_core::Result<Vec<Meeting>> {
             self.listed.lock().unwrap().push((start, end));
             if let Some(err) = self.fails.lock().unwrap().take() {
                 return Err(err);
@@ -444,11 +434,9 @@ mod tests {
             Arc::new(FakeVc {
                 meetings: Vec::new(),
                 listed: Mutex::new(Vec::new()),
-                fails: Mutex::new(Some(vc_core::VcError::from_core(
-                    cal_core::Error::provider_busy(
-                        cal_core::BusyDetail::TooManyRequests,
-                        cal_core::BusyReach::Account,
-                    ),
+                fails: Mutex::new(Some(cal_core::Error::provider_busy(
+                    cal_core::BusyDetail::TooManyRequests,
+                    cal_core::BusyReach::Account,
                 ))),
             }),
         );
@@ -463,7 +451,7 @@ mod tests {
             Arc::new(FakeVc {
                 meetings: Vec::new(),
                 listed: Mutex::new(Vec::new()),
-                fails: Mutex::new(Some(vc_core::VcError::Authentication("expired".into()))),
+                fails: Mutex::new(Some(cal_core::Error::Authentication("expired".into()))),
             }),
         );
         let err = signed_out
@@ -478,7 +466,7 @@ mod tests {
             Arc::new(FakeVc {
                 meetings: Vec::new(),
                 listed: Mutex::new(Vec::new()),
-                fails: Mutex::new(Some(vc_core::VcError::Forbidden("room locked".into()))),
+                fails: Mutex::new(Some(cal_core::Error::Forbidden("room locked".into()))),
             }),
         );
         let err = locked

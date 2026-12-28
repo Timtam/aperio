@@ -52,7 +52,7 @@ const toTri = (v: boolean | undefined): TriState =>
 const fromTri = (s: TriState): boolean | undefined =>
   s === 'inherit' ? undefined : s === 'on';
 
-// Manage a single task list (the sub-5 piece of the tasks port): reparent it
+// Manage a single task list: reparent it
 // (nest under another list / promote to top level), manage its sections (create
 // / rename / delete), and delete the list.
 //

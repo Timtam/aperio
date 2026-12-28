@@ -37,6 +37,7 @@
 //! trait method.
 
 use async_trait::async_trait;
+use cal_core::{Error, Result};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
@@ -363,141 +364,6 @@ pub struct MeetingChange {
     pub notify_attendees: bool,
 }
 
-/// Error variants every provider-specific adapter has to map
-/// its underlying API errors onto. Mirrors the shape of
-/// `cal_core::Error` + `sync_core::SyncError` so the command
-/// layer can pattern-match consistently across all three.
-#[derive(Debug, thiserror::Error)]
-pub enum VcError {
-    /// Provider rejected the credentials (expired access
-    /// token, revoked OAuth grant, …). The host surfaces this
-    /// to the UI as "Sign in to the provider again" rather
-    /// than a generic error.
-    #[error("authentication: {0}")]
-    Authentication(String),
-
-    /// Authenticated but the user lacks the necessary scope
-    /// (Zoom basic-tier accounts can't create meetings, Teams
-    /// users without a Teams licence, …).
-    #[error("forbidden: {0}")]
-    Forbidden(String),
-
-    /// The meeting id passed to `get_meeting` / `update_meeting` /
-    /// `delete_meeting` doesn't exist (already deleted, never created, wrong
-    /// account, …).
-    #[error("not found: {0}")]
-    NotFound(String),
-
-    /// Network problem (DNS, TLS handshake, connection
-    /// refused). Treated as transient by the UI — the user can
-    /// retry.
-    #[error("network: {0}")]
-    Network(String),
-
-    /// Provider responded but the response shape didn't match
-    /// what we expect (API version drift, unsupported
-    /// regional variant). Tends to be a bug we need to fix on
-    /// the adapter side rather than something the user can
-    /// recover from.
-    #[error("protocol: {0}")]
-    Protocol(String),
-
-    /// The supplied [`NewMeeting`] was rejected before the
-    /// provider was even reached (empty title, end before
-    /// start, …).
-    #[error("invalid input: {0}")]
-    InvalidInput(String),
-
-    /// Provider returned a response indicating the requested
-    /// operation isn't supported on the current plan / region
-    /// (e.g. recording on free Zoom). Distinct from
-    /// `Forbidden` because retrying with the same account
-    /// won't help — the user has to upgrade or pick a
-    /// different provider.
-    #[error("unsupported: {0}")]
-    Unsupported(String),
-
-    /// Catch-all for anything else — the adapter couldn't put
-    /// it in any of the more specific buckets. The message
-    /// gets surfaced to the user verbatim.
-    #[error("internal: {0}")]
-    Internal(String),
-
-    /// A provider's error that says more than its kind (stage 2-2c): a busy
-    /// provider, how far its refusal reaches and the wait it named. The
-    /// core's error as it is, so a host hands its object on to the shells;
-    /// its own text names its kind in this error's words.
-    /// Built with [`VcError::from_core`].
-    #[error("{}: {}", kind_word(.0.class()), .0.message())]
-    Provider(cal_core::Error),
-}
-
-/// The words in front of a [`VcError`]'s text, by the kind of the core
-/// error it carries.
-fn kind_word(class: cal_core::ErrorClass) -> &'static str {
-    use cal_core::ErrorClass as C;
-    match class {
-        C::Auth => "authentication",
-        C::Forbidden => "forbidden",
-        C::NotFound => "not found",
-        C::Conflict => "conflict",
-        C::Network | C::Unreached => "network",
-        C::Protocol => "protocol",
-        C::InvalidInput => "invalid input",
-        C::Unsupported => "unsupported",
-        C::Internal | C::Io => "internal",
-    }
-}
-
-impl VcError {
-    /// A core error as a meeting provider's: one that says nothing beyond
-    /// its kind as the variant of that kind with its text (a conflict, which
-    /// has none, as a protocol error that says so), any other as
-    /// [`VcError::Provider`], facts and all.
-    pub fn from_core(err: cal_core::Error) -> Self {
-        use cal_core::ErrorClass as C;
-        if err.has_facts() {
-            return Self::Provider(err);
-        }
-        let message = err.message().to_owned();
-        match err.class() {
-            C::Auth => Self::Authentication(message),
-            C::Forbidden => Self::Forbidden(message),
-            C::NotFound => Self::NotFound(message),
-            C::Conflict => Self::Protocol(format!("conflict: {message}")),
-            // An unreached error has facts, so it is carried above.
-            C::Network | C::Unreached => Self::Network(message),
-            C::Protocol => Self::Protocol(message),
-            C::InvalidInput => Self::InvalidInput(message),
-            C::Unsupported => Self::Unsupported(message),
-            C::Internal | C::Io => Self::Internal(message),
-        }
-    }
-
-    /// The core error a meeting provider's error is: the core error it
-    /// carries, or the plain one of its kind with its text. Both shells hand
-    /// a meeting error on through it, under the core's code with its object
-    /// as the message (`cal_core::Error::code`, `shell_message`).
-    pub fn into_core(self) -> cal_core::Error {
-        use cal_core::Error as E;
-        match self {
-            Self::Authentication(m) => E::Authentication(m),
-            Self::Forbidden(m) => E::Forbidden(m),
-            Self::NotFound(m) => E::NotFound(m),
-            Self::Network(m) => E::Network(m),
-            Self::Protocol(m) => E::Protocol(m),
-            Self::InvalidInput(m) => E::InvalidInput(m),
-            Self::Unsupported(m) => E::Unsupported(m),
-            Self::Internal(m) => E::Internal(m),
-            Self::Provider(core) => core,
-        }
-    }
-}
-
-/// Convenience alias to match the cal-core / sync-core
-/// pattern.
-pub type VcResult<T> = Result<T, VcError>;
-
 /// What a single provider-specific adapter has to implement.
 /// One instance per configured account (a user might have two
 /// Zoom accounts; the host opens two plugin instances against
@@ -506,29 +372,30 @@ pub type VcResult<T> = Result<T, VcError>;
 /// All methods are async — every provider's API is HTTP-bound,
 /// so the implementations end up `.await`-ing reqwest calls.
 /// The host's plugin runtime (`tokio` current-thread, set up
-/// by `plugin-sdk`) drives them inside the FFI fn bodies.
+/// by `plugin-sdk`) drives them inside the FFI fn bodies. A
+/// provider's failure is the core's error of its kind.
 #[async_trait]
 pub trait VcAdapter: Send + Sync {
     /// Create a fresh meeting on the provider side and return
     /// the populated [`Meeting`]. The host stores the returned
     /// `id` against the event so a later `delete_meeting` /
     /// `get_meeting` can address it.
-    async fn create_meeting(&self, spec: NewMeeting) -> VcResult<Meeting>;
+    async fn create_meeting(&self, spec: NewMeeting) -> Result<Meeting>;
 
     /// Re-fetch an existing meeting by its provider-side id.
     /// `None` means the meeting was deleted on the provider
     /// side between this call and whenever the host last knew
     /// about it (treat as a soft delete + drop the host's
     /// binding for that event).
-    async fn get_meeting(&self, id: &MeetingId) -> VcResult<Option<Meeting>>;
+    async fn get_meeting(&self, id: &MeetingId) -> Result<Option<Meeting>>;
 
     /// Drop the meeting on the provider side. Called when the user removes the
     /// meeting from an event, and when they delete the event and chose that its
     /// meeting goes too. That second call comes once the event is gone, which can
     /// be long after they asked.
     ///
-    /// A meeting that is gone already ([`VcError::NotFound`]) and one the provider
-    /// cannot delete, such as a permanent room ([`VcError::Unsupported`]), are
+    /// A meeting that is gone already ([`Error::NotFound`]) and one the provider
+    /// cannot delete, such as a permanent room ([`Error::Unsupported`]), are
     /// both let go by the host.
     ///
     /// [`MeetingRemoval::notify_attendees`] says whether the provider should
@@ -536,7 +403,7 @@ pub trait VcAdapter: Send + Sync {
     /// own calendar — see [`NewMeeting::notify_attendees`] for the same
     /// reasoning in the other direction — and an adapter whose provider cannot
     /// notify simply ignores it.
-    async fn delete_meeting(&self, removal: MeetingRemoval) -> VcResult<()>;
+    async fn delete_meeting(&self, removal: MeetingRemoval) -> Result<()>;
 
     /// Give a meeting the title, the time and the repeat its event has now, and the dates
     /// of a series that are different ([`MeetingChange`]). Called once the event itself is
@@ -545,13 +412,13 @@ pub trait VcAdapter: Send + Sync {
     /// The join link stays: it is in the event, and in every copy of it. One that has
     /// neither title nor time of its own, such as a permanent room, has nothing to change:
     /// that is `Ok`. Any error is told to the user, a meeting that is gone
-    /// ([`VcError::NotFound`]) as well.
+    /// ([`Error::NotFound`]) as well.
     ///
-    /// Defaults to [`VcError::Unsupported`]: a provider that cannot change a meeting keeps
+    /// Defaults to [`Error::Unsupported`]: a provider that cannot change a meeting keeps
     /// it as it was made.
-    async fn update_meeting(&self, change: MeetingChange) -> VcResult<()> {
+    async fn update_meeting(&self, change: MeetingChange) -> Result<()> {
         let _ = change;
-        Err(VcError::Unsupported(
+        Err(Error::Unsupported(
             "this provider cannot change a meeting".into(),
         ))
     }
@@ -566,11 +433,11 @@ pub trait VcAdapter: Send + Sync {
     /// of — not one made in the provider's own web UI, not one made on the
     /// user's other device, not one an invitation brought in.
     ///
-    /// Defaults to [`VcError::Unsupported`]: not every provider offers a lookup
+    /// Defaults to [`Error::Unsupported`]: not every provider offers a lookup
     /// by link, and one that does not is not broken.
-    async fn resolve_meeting(&self, join_url: &str) -> VcResult<Option<Meeting>> {
+    async fn resolve_meeting(&self, join_url: &str) -> Result<Option<Meeting>> {
         let _ = join_url;
-        Err(VcError::Unsupported(
+        Err(Error::Unsupported(
             "this provider cannot look a meeting up by its join link".into(),
         ))
     }
@@ -595,81 +462,16 @@ pub trait VcAdapter: Send + Sync {
     /// created straight in the provider's web UI, which otherwise exist only
     /// there. The host surfaces them as read-only events.
     ///
-    /// Defaults to [`VcError::Unsupported`]; a provider that cannot enumerate
+    /// Defaults to [`Error::Unsupported`]; a provider that cannot enumerate
     /// simply gets no such view.
     async fn list_meetings(
         &self,
         start: DateTime<Utc>,
         end: DateTime<Utc>,
-    ) -> VcResult<Vec<Meeting>> {
+    ) -> Result<Vec<Meeting>> {
         let _ = (start, end);
-        Err(VcError::Unsupported(
+        Err(Error::Unsupported(
             "this provider cannot list meetings".into(),
         ))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A meeting error is the core error of its kind with its text, under
-    /// the code the desktop always gave it; one that carries a core error
-    /// is that error.
-    #[test]
-    fn a_meeting_error_is_the_core_error_of_its_kind() {
-        for (err, code, text) in [
-            (VcError::Authentication("a".into()), "auth", "a"),
-            (VcError::Forbidden("b".into()), "forbidden", "b"),
-            (VcError::NotFound("c".into()), "not_found", "c"),
-            (VcError::Network("d".into()), "network", "d"),
-            (VcError::Protocol("e".into()), "protocol", "e"),
-            (VcError::InvalidInput("f".into()), "invalid_input", "f"),
-            (VcError::Unsupported("g".into()), "unsupported", "g"),
-            (VcError::Internal("h".into()), "internal", "h"),
-            (
-                VcError::Provider(cal_core::Error::provider_busy(
-                    cal_core::BusyDetail::TooManyRequests,
-                    cal_core::BusyReach::Account,
-                )),
-                "forbidden",
-                "provider-busy: http-429",
-            ),
-        ] {
-            let was = format!("{err:?}");
-            let core = err.into_core();
-            assert_eq!(
-                (core.code(), core.to_write_error().text().as_str()),
-                (code, text),
-                "{was}"
-            );
-        }
-    }
-
-    /// A core error that says nothing beyond its kind is the variant of that
-    /// kind with its text; one that says more keeps it all.
-    #[test]
-    fn a_core_error_is_a_meeting_error_of_its_kind_or_carried_whole() {
-        let plain = VcError::from_core(cal_core::Error::Authentication("no".into()));
-        assert!(matches!(&plain, VcError::Authentication(m) if m == "no"));
-        let conflict = VcError::from_core(cal_core::Error::Conflict("etag".into()));
-        assert!(matches!(&conflict, VcError::Protocol(m) if m == "conflict: etag"));
-        let busy = VcError::from_core(cal_core::Error::provider_busy_waiting(
-            cal_core::BusyDetail::TooManyRequests,
-            cal_core::BusyReach::Account,
-            Some(std::time::Duration::from_secs(120)),
-        ));
-        let VcError::Provider(core) = &busy else {
-            panic!("{busy:?}");
-        };
-        assert!(core.is_provider_busy());
-        assert_eq!(
-            core.provider_wait(),
-            Some(std::time::Duration::from_secs(120))
-        );
-        assert_eq!(
-            busy.to_string(),
-            "forbidden: provider-busy: http-429 wait=120"
-        );
     }
 }

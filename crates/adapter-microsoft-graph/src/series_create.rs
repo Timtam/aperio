@@ -30,8 +30,8 @@ use chrono::{DateTime, NaiveDate, TimeZone, Utc};
 use reqwest::Method;
 use serde::Deserialize;
 use series_steps::{
-    Adjustments, Answer, Cause, Failure, NoAnswer, NotKept, Occurrence, Pacing, Page, Provider,
-    Request, Run, Slot, Stopped,
+    Adjustments, Answer, Cause, Failure, NoAnswer, Occurrence, Pacing, Page, Provider, Request,
+    Run, Slot, Stopped,
 };
 
 use crate::api::{answer_error, throttled, urlencoding, ApiState};
@@ -150,18 +150,6 @@ impl From<Stopped> for GraphError {
         match stopped {
             Stopped::NotKept(told) => told.into(),
             Stopped::Unfinished(why) => GraphError::Unfinished(why),
-        }
-    }
-}
-
-impl From<NotKept> for GraphError {
-    fn from(told: NotKept) -> Self {
-        GraphError::NotKept {
-            undone: told.undone,
-            why: told.why,
-            invited: told.invited,
-            wait: told.wait,
-            answer: told.answer,
         }
     }
 }
@@ -1518,12 +1506,7 @@ mod tests {
     /// invitees may have heard of it.
     fn not_kept(result: GraphResult<Event>) -> (bool, String, bool) {
         match result.expect_err("expected NotKept") {
-            GraphError::NotKept {
-                undone,
-                why,
-                invited,
-                ..
-            } => (undone, why, invited),
+            GraphError::NotKept(told) => (told.undone, told.why, told.invited),
             err => panic!("expected NotKept, got {err:?}"),
         }
     }
@@ -2507,11 +2490,9 @@ mod tests {
                 assert_eq!(fake.deleted_slots(), [shape[1], shape[3]], "{label}");
                 assert_eq!(fake.mails(), ["invitation"], "{label}");
             }
-            Err(GraphError::NotKept {
-                undone, invited, ..
-            }) => {
-                assert!(!undone || standing.is_empty(), "{label}");
-                assert!(invited || fake.mails().is_empty(), "{label}");
+            Err(GraphError::NotKept(told)) => {
+                assert!(!told.undone || standing.is_empty(), "{label}");
+                assert!(told.invited || fake.mails().is_empty(), "{label}");
             }
             Err(err) => assert!(standing.is_empty(), "{label}: {err:?}"),
         }
@@ -2828,8 +2809,8 @@ mod tests {
         assert!(!(taken_back && may_pass), "{label}: {answer:?}");
         match answer {
             // Left as it got, not one whose take-back failed.
-            Err(GraphError::NotKept { undone: false, .. })
-                if fake.requests(DeleteSeries).is_empty() => {}
+            Err(GraphError::NotKept(told))
+                if !told.undone && fake.requests(DeleteSeries).is_empty() => {}
             _ => return (0, 0),
         }
         if fake.standing().is_empty() {

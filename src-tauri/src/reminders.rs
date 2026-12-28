@@ -843,6 +843,14 @@ impl host_core::write_notice::WriteNotice for ReminderScheduler {
         self.external_calendar_written(calendar_id);
     }
 
+    fn external_list_removed(&self, list_id: &str) {
+        self.external_task_list_removed(list_id);
+    }
+
+    fn external_calendar_removed(&self, calendar_id: &str) {
+        self.external_calendar_removed(calendar_id);
+    }
+
     fn contacts_changed(&self) {
         self.contacts_changed();
     }

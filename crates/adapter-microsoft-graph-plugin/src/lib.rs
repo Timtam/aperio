@@ -244,29 +244,6 @@ unsafe extern "C" fn ffi_get_free_busy(h: *mut c_void, a: *const u8, l: usize) -
 }
 
 #[derive(Debug, Deserialize)]
-struct AddExdateArgs {
-    series: ItemRef,
-    occurrence: DateTime<Utc>,
-    #[serde(default)]
-    send_cancellations: bool,
-}
-
-unsafe extern "C" fn ffi_add_event_exdate(
-    h: *mut c_void,
-    a: *const u8,
-    l: usize,
-) -> PluginCallResult {
-    let args: AddExdateArgs = match decode_args(a, l) {
-        Ok(v) => v,
-        Err(r) => return r,
-    };
-    dispatch_unit(h, move |p| async move {
-        p.add_event_exdate(&args.series, args.occurrence, args.send_cancellations)
-            .await
-    })
-}
-
-#[derive(Debug, Deserialize)]
 struct RenameCalendarArgs {
     calendar_id: String,
     new_name: String,
@@ -490,7 +467,6 @@ pub static CALENDAR_VTABLE: CalendarVtable = CalendarVtable {
     update_event: Some(ffi_update_event),
     delete_event: Some(ffi_delete_event),
     get_free_busy: Some(ffi_get_free_busy),
-    add_event_exdate: Some(ffi_add_event_exdate),
     rename_calendar: Some(ffi_rename_calendar),
     get_events_delta: Some(ffi_get_events_delta),
     current_user_email: Some(ffi_current_user_email),

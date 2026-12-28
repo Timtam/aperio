@@ -38,8 +38,16 @@ const ENVELOPE_PRELUDE: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 const ENVELOPE_EPILOGUE: &str = r#"  </soap:Body>
 </soap:Envelope>"#;
 
-fn wrap(body: &str) -> String {
+/// `body` in the envelope every request to Exchange goes in.
+pub(crate) fn wrap(body: &str) -> String {
     format!("{ENVELOPE_PRELUDE}\n{body}\n{ENVELOPE_EPILOGUE}")
+}
+
+/// The change of an `UpdateItem` that empties a field.
+pub(crate) fn delete_field_xml(field_uri: &str) -> String {
+    format!(
+        "            <t:DeleteItemField>\n              <t:FieldURI FieldURI=\"{field_uri}\"/>\n            </t:DeleteItemField>\n",
+    )
 }
 
 /// SOAP body for `GetServerTimeZones` without the full definitions: the

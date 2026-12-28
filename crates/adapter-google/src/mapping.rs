@@ -6,9 +6,6 @@
 //!
 //!   CalendarListEntry  → cal_core::Calendar
 //!   Event              → cal_core::Event
-//!
-//! Reminders (`reminders.overrides[]`) and VTODO-equivalent
-//! (`tasks` API, not Calendar API) land in Phase 6d.2.
 
 use cal_core::{
     AttendeeStatus, Calendar, ColorSource, ContainerColor, Event, EventRecurrence, NewEvent,

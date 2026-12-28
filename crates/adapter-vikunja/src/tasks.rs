@@ -61,8 +61,7 @@
 //! arriving from elsewhere is dropped with a `tracing::warn` rather than
 //! approximated. See `recurrence_from_vikunja` / `recurrence_to_vikunja`.
 //!
-//! Out of scope for Phase 6g.1 (logged with `tracing::warn` on
-//! write so we know the field is being dropped):
+//! Not sent (logged with `tracing::warn` on write):
 //!
 //!   - Reminders (Vikunja's `reminders[]` is rich enough — relative
 //!     periods, multiple reminders — but Aperio's per-task reminder

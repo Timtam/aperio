@@ -205,7 +205,7 @@ impl ApiState {
     }
 
     /// GET a binary blob and return it together with the
-    /// `Content-Type` header. Used by Phase 10i for contact photo
+    /// `Content-Type` header. Used for contact photo
     /// downloads (`/me/contacts/{id}/photo/$value` returns raw
     /// image bytes, not JSON).
     pub async fn get_bytes(&self, path: &str) -> GraphResult<(Vec<u8>, Option<String>)> {

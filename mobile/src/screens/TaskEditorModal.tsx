@@ -101,11 +101,9 @@ import { editorSaved } from '../state/waitingWords';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useThemedStyles, type ThemeColors } from '../theme';
 
-// The rich task editor — a faithful RN port of the desktop TaskDialog, sub-4
-// CORE: title, list, section, status, priority, scheduled + deadline date/time,
-// description (+ a read-only "completed on" line). Recurrence and reminders are
-// sub-4b; assignees (the same field states as the desktop, `assigneeField`),
-// per-task sound and colour label came later. Saving is pure JS: it assembles
+// The rich task editor — the RN port of the desktop TaskDialog, with the same
+// fields and the same states of the assignee field (`assigneeField`), plus a
+// read-only "completed on" line. Saving is pure JS: it assembles
 // a full CreateTaskRequest / Task that round-trips through the existing JSON
 // bridge. The assignee pool's read is not quite: its refusal
 // (`cal_core::ReadRefusal`, a fact of the core error's object) reaches the

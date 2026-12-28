@@ -27,7 +27,7 @@ import { SyncTargetAccountPicker } from './sync/SyncTargetAccountPicker';
 import { useSyncErrorMessage } from './sync/syncErrorMessage';
 
 /**
- * Settings → Synchronisation panel (DESIGN.md §19, Phase Si).
+ * Settings → Synchronisation panel (DESIGN.md §19).
  *
  *   1. **State** — connection state + last successful sync + manual
  *      `Sync now` / `Compact now`.
@@ -117,20 +117,50 @@ export function SyncPanel() {
   const [enableNewPpDraft, setEnableNewPpDraft] = useState('');
   const [busyEnable, setBusyEnable] = useState(false);
   const [enableError, setEnableError] = useState<string | null>(null);
-  const [enableOk, setEnableOk] = useState(false);
   // §19.7 cross-device adoption banner.
   const [adoptRemotePpDraft, setAdoptRemotePpDraft] = useState('');
   const [busyAdoptRemote, setBusyAdoptRemote] = useState(false);
   const [adoptRemoteError, setAdoptRemoteError] = useState<string | null>(null);
+  // One change of the dataset at a time: each waits for the one before it, and
+  // for a round that runs, which may take minutes.
+  const changing =
+    busyCompact ||
+    busyPassphraseChange ||
+    busyDisable ||
+    busyEnable ||
+    busyAdoptRemote;
+  // Switching the encryption swaps the section below, and the button that did
+  // it goes with the old one. The focus it held lands on the line that says how
+  // it is now. Where the encryption went but the switch failed after that, the
+  // error stands there too: its section is gone.
+  const encryptionNoteRef = useRef<HTMLParagraphElement>(null);
+  const encrypted = status?.e2e_enabled;
+  const wasEncrypted = useRef(encrypted);
+  useEffect(() => {
+    const before = wasEncrypted.current;
+    wasEncrypted.current = encrypted;
+    if (before === undefined || encrypted === undefined || before === encrypted) return;
+    if (document.activeElement === document.body) encryptionNoteRef.current?.focus();
+  }, [encrypted]);
   // The account this device syncs through, for the compact card. `null` when
   // it points at none (the picker takes over).
   const [adapterSummary, setAdapterSummary] =
     useState<SyncAdapterSummary | null>(null);
 
+  // What went wrong at one target says nothing of the next.
+  const targetGone = useCallback(() => {
+    setPassphraseChangeError(null);
+    setPassphraseChangeOk(false);
+    setDisableError(null);
+    setEnableError(null);
+    setAdoptRemoteError(null);
+  }, []);
+
   const onDisconnect = useCallback(async () => {
     setBusyDisconnect(true);
     try {
       await disconnectSync();
+      targetGone();
       setAdapterSummary(null);
       // The summary is only half of what this panel renders. "Encrypted
       // dataset", "Sync now" and "Compact now" all hang off the sync STATUS,
@@ -156,7 +186,7 @@ export function SyncPanel() {
     } finally {
       setBusyDisconnect(false);
     }
-  }, [announce, messageForError, refreshStatus, t]);
+  }, [announce, messageForError, refreshStatus, t, targetGone]);
 
   const onCompact = useCallback(async () => {
     setBusyCompact(true);
@@ -241,6 +271,7 @@ export function SyncPanel() {
       const report = await disableSyncEncryption(oldPp);
       setOldPassphraseDraft('');
       setNewPassphraseDraft('');
+      await refreshStatus();
       announce(
         t('dialogs.settings.sync.disableE2eOkAnnouncement', {
           logs: report.logs_rewritten,
@@ -256,12 +287,12 @@ export function SyncPanel() {
     } finally {
       setBusyDisable(false);
     }
-  }, [announce, messageForError, oldPassphraseDraft, t]);
+  }, [announce, messageForError, oldPassphraseDraft, refreshStatus, t]);
 
   // §19.7 — turn ON encryption for a dataset adopted without it.
   const onEnableEncryption = useCallback(async () => {
     setEnableError(null);
-    setEnableOk(false);
+    setDisableError(null);
     const newPp = enableNewPpDraft.trim();
     if (!newPp) {
       setEnableError(t('dialogs.settings.sync.enableE2eErrorNeedsPassphrase'));
@@ -275,7 +306,7 @@ export function SyncPanel() {
     try {
       const report = await enableSyncEncryption(newPp);
       setEnableNewPpDraft('');
-      setEnableOk(true);
+      await refreshStatus();
       announce(
         t('dialogs.settings.sync.enableE2eOkAnnouncement', {
           logs: report.logs_rewritten,
@@ -291,11 +322,12 @@ export function SyncPanel() {
     } finally {
       setBusyEnable(false);
     }
-  }, [announce, enableNewPpDraft, messageForError, t]);
+  }, [announce, enableNewPpDraft, messageForError, refreshStatus, t]);
 
   // §19.7 — adopt encryption activated on another device.
   const onAdoptRemoteEncryption = useCallback(async () => {
     setAdoptRemoteError(null);
+    setDisableError(null);
     const pp = adoptRemotePpDraft.trim();
     if (!pp) {
       setAdoptRemoteError(
@@ -357,9 +389,16 @@ export function SyncPanel() {
   // naming the account the dataset used to be on. Both awaited before the
   // picker moves focus — see above.
   const onTargetChanged = useCallback(async () => {
+    targetGone();
     await refreshAdapterSummary();
     await refreshStatus();
-  }, [refreshAdapterSummary, refreshStatus]);
+  }, [refreshAdapterSummary, refreshStatus, targetGone]);
+
+  const disableErrorLine = disableError && (
+    <p className="sync-panel__error" role="alert">
+      {t('dialogs.settings.sync.errorPrefix')}: {disableError}
+    </p>
+  );
 
   return (
     <div className="sync-panel">
@@ -379,12 +418,13 @@ export function SyncPanel() {
               : t('dialogs.settings.sync.stateUnconfigured')}
         </FocusableNote>
         {status?.configured && (
-          <FocusableNote className="sync-panel__hint">
+          <FocusableNote className="sync-panel__hint" ref={encryptionNoteRef}>
             {status.e2e_enabled
               ? t('dialogs.settings.sync.e2eActive')
               : t('dialogs.settings.sync.e2eInactive')}
           </FocusableNote>
         )}
+        {status?.configured && !status.e2e_enabled && disableErrorLine}
         {status?.configured && (
           <FocusableNote className="sync-panel__hint">
             {status.e2e_enabled
@@ -412,6 +452,11 @@ export function SyncPanel() {
         {status?.last_error_code === 'auth' && (
           <p className="sync-panel__warning" role="status">
             {t('dialogs.settings.sync.authFailureBanner')}
+          </p>
+        )}
+        {status?.last_error_code === 'host_key_changed' && !lastError && (
+          <p className="sync-panel__warning" role="status">
+            {t('dialogs.settings.sync.adapterSftpHostKeyMismatch')}
           </p>
         )}
         {status?.sustained_failure && (
@@ -442,7 +487,7 @@ export function SyncPanel() {
             );
           })()}
           {(() => {
-            const busy = !status?.configured || busyCompact;
+            const busy = !status?.configured || changing;
             return (
               <button
                 type="button"
@@ -538,7 +583,11 @@ export function SyncPanel() {
           // tell "this account holds the dataset" from "this account is
           // supposed to and nothing is syncing". `null` until the status has
           // arrived, so it accuses nothing on the first render.
-          active={status ? status.configured : null}
+          // Behind a changed host key nothing syncs either, and trying again
+          // leads to the fingerprint question.
+          active={
+            status ? status.configured && status.last_error_code !== 'host_key_changed' : null
+          }
           onChanged={onTargetChanged}
         />
       </section>
@@ -583,8 +632,11 @@ export function SyncPanel() {
             <div className="sync-panel__actions">
               <button
                 type="button"
-                disabled={busyAdoptRemote}
-                onClick={() => void onAdoptRemoteEncryption()}
+                aria-disabled={changing}
+                aria-busy={busyAdoptRemote}
+                onClick={() => {
+                  if (!changing) void onAdoptRemoteEncryption();
+                }}
               >
                 {busyAdoptRemote
                   ? t('dialogs.settings.sync.adoptRemoteE2eRunning')
@@ -622,16 +674,14 @@ export function SyncPanel() {
               {t('dialogs.settings.sync.errorPrefix')}: {enableError}
             </p>
           )}
-          {enableOk && (
-            <p className="sync-panel__hint" role="status">
-              {t('dialogs.settings.sync.enableE2eOk')}
-            </p>
-          )}
           <div className="sync-panel__actions">
             <button
               type="button"
-              disabled={busyEnable}
-              onClick={() => void onEnableEncryption()}
+              aria-disabled={changing}
+              aria-busy={busyEnable}
+              onClick={() => {
+                if (!changing) void onEnableEncryption();
+              }}
             >
               {busyEnable
                 ? t('dialogs.settings.sync.enableE2eRunning')
@@ -682,16 +732,15 @@ export function SyncPanel() {
               {t('dialogs.settings.sync.passphraseChangeOk')}
             </p>
           )}
-          {disableError && (
-            <p className="sync-panel__error" role="alert">
-              {t('dialogs.settings.sync.errorPrefix')}: {disableError}
-            </p>
-          )}
+          {disableErrorLine}
           <div className="sync-panel__actions">
             <button
               type="button"
-              disabled={busyPassphraseChange || busyDisable}
-              onClick={() => void onChangePassphrase()}
+              aria-disabled={changing}
+              aria-busy={busyPassphraseChange}
+              onClick={() => {
+                if (!changing) void onChangePassphrase();
+              }}
             >
               {busyPassphraseChange
                 ? t('dialogs.settings.sync.passphraseChangeRunning')
@@ -699,8 +748,11 @@ export function SyncPanel() {
             </button>
             <button
               type="button"
-              disabled={busyPassphraseChange || busyDisable}
-              onClick={() => void onDisableEncryption()}
+              aria-disabled={changing}
+              aria-busy={busyDisable}
+              onClick={() => {
+                if (!changing) void onDisableEncryption();
+              }}
             >
               {busyDisable
                 ? t('dialogs.settings.sync.disableE2eRunning')

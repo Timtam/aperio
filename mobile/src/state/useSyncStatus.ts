@@ -119,9 +119,11 @@ export function useSyncStatus(): SyncStatusInfo {
           ? t('syncStatus.authFailed')
           : isAdoptRequired
             ? t('syncStatus.adoptEncryptionRequired')
-            : status?.sustained_failure
-              ? t('syncStatus.sustainedFailure')
-              : t('syncStatus.noConnection');
+            : status?.last_error_code === 'host_key_changed'
+              ? t('syncStatus.hostKeyChanged')
+              : status?.sustained_failure
+                ? t('syncStatus.sustainedFailure')
+                : t('syncStatus.noConnection');
       case 'uploading':
         return t('syncStatus.uploading');
       case 'synced':

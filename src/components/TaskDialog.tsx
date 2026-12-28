@@ -117,11 +117,6 @@ const DEADLINE_REMINDER_DEFAULT = 0;
 
 /**
  * Task create / edit dialog (DESIGN.md section 9.9).
- *
- * Phase 4a fields: title, list, status, priority, deadline type
- * (none/scheduled/on/by), date, optional time, description. Sub-tasks,
- * recurrence, color labels, reminders, and sound overrides land in
- * later waves.
  */
 export interface TaskDialogProps {
   isOpen: boolean;

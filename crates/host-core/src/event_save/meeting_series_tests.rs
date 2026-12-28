@@ -259,11 +259,11 @@ async fn the_guests_hear_of_a_change_after_two_that_were_turned_away() {
 #[tokio::test]
 async fn nothing_is_told_anew_after_a_repeat_the_service_cannot_do() {
     let cannot = |why: String| {
-        VcError::Provider(Error::refused(
+        Error::refused(
             ErrorClass::Unsupported,
             WriteRefusal::MeetingRuleNotStorable,
             &why,
-        ))
+        )
     };
     let mut office = Office::with(&mondays(), Provider::default(), Rooms::default());
     office.skips(10).await;

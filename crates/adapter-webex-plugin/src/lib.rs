@@ -44,7 +44,7 @@ use plugin_sdk::vc_core::{MeetingChange, MeetingId, MeetingRemoval, NewMeeting, 
 use plugin_sdk::{decode_args, open_instance_with, PluginInstance};
 use serde::Deserialize;
 
-plugin_sdk::vc_dispatch_helpers!(WebexAdapter);
+plugin_sdk::cal_dispatch_helpers!(WebexAdapter);
 
 /// Bridges the adapter's credential reports onto the plugin host channel.
 ///
@@ -62,7 +62,8 @@ impl adapter_webex::api::CredentialSink for HostChannelSink {
             tracing::warn!(
                 slot,
                 status,
-                "the host did not accept a rotated Webex credential; it stays in memory                  until this instance closes"
+                "the host did not accept a rotated Webex credential; it stays in memory \
+                until this instance closes"
             );
         }
     }
@@ -319,34 +320,17 @@ async fn plugin_interactive_auth(args_json: String) -> Result<Vec<u8>, plugin_sd
                 &redirect_uri,
             )
             .await
-            .map_err(|e| auth_failure("Webex exchange", e))?;
+            .map_err(|e| plugin_sdk::auth_error("Webex exchange", e))?;
             serde_json::to_vec(&tokens).map_err(|e| format!("serialise TokenSet: {e}").into())
         }
         None | Some("full") => {
             let secret = require_secret(args.client_secret.as_deref(), "full")?;
-            let tokens = oauth::run_loopback(
-                &client_id,
-                Some(secret.as_str()),
-                oauth::WEBEX_AUTH_URL,
-                oauth::WEBEX_TOKEN_URL,
-                &http,
-            )
-            .await
-            .map_err(|e| auth_failure("Webex OAuth", e))?;
+            let tokens = oauth::run(&client_id, Some(secret.as_str()), &http)
+                .await
+                .map_err(|e| plugin_sdk::auth_error("Webex OAuth", e))?;
             serde_json::to_vec(&tokens).map_err(|e| format!("serialise TokenSet: {e}").into())
         }
         Some(other) => Err(format!("unknown interactive_auth phase: {other}").into()),
-    }
-}
-
-/// A sign-in phase's failure: a busy token endpoint the busy provider it is
-/// (decision 270), as the Google and Graph plugins say it
-/// (`plugin_sdk::auth_error`); anything else a refused sign-in named by its
-/// phase, in the meeting error's own words.
-fn auth_failure(phase: &str, err: plugin_sdk::vc_core::VcError) -> plugin_sdk::cal_core::Error {
-    match err {
-        plugin_sdk::vc_core::VcError::Provider(core) => core,
-        other => plugin_sdk::cal_core::Error::Authentication(format!("{phase}: {other}")),
     }
 }
 
@@ -373,41 +357,6 @@ plugin_sdk::declare_lifecycle! {
 
 #[cfg(test)]
 mod tests {
-    /// A busy token endpoint is the busy provider it is in the auth failure
-    /// the host carries, so the surfaces say the provider is busy, not "sign
-    /// in again" (decision 270), and the wait it named goes along
-    /// (DESIGN-write-operations.md §9.4.5a); any other failure is a refused
-    /// sign-in named by its phase, in the meeting error's own words.
-    #[test]
-    fn a_busy_sign_in_is_the_busy_provider_it_is() {
-        for (retry_after, said) in [
-            (None, "provider-busy: http-429"),
-            (Some("30"), "provider-busy: http-429 wait=30"),
-        ] {
-            let busy = adapter_webex::api::busy(retry_after);
-            let err = super::auth_failure("Webex OAuth", busy);
-            assert!(err.is_provider_busy(), "{err:?}");
-            assert_eq!(err.message(), said);
-        }
-        for (other, said) in [
-            (
-                plugin_sdk::vc_core::VcError::Network("reset".into()),
-                "Webex OAuth: network: reset",
-            ),
-            (
-                plugin_sdk::vc_core::VcError::Authentication("invalid_grant".into()),
-                "Webex OAuth: authentication: invalid_grant",
-            ),
-        ] {
-            let err = super::auth_failure("Webex OAuth", other);
-            assert!(
-                matches!(err, plugin_sdk::cal_core::Error::Authentication(_)),
-                "{err:?}"
-            );
-            assert_eq!(err.message(), said);
-        }
-    }
-
     /// The manifest ships beside this crate and is the ONLY thing that tells
     /// the host how to set up a Webex account. Parsing it here means a typo
     /// fails the build rather than the first user who tries to connect.

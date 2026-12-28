@@ -316,12 +316,10 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
   /** All persisted accounts as a JSON `Account[]` (the desktop wire shape). */
   accountsJson(lang: string | null): Promise<string>;
   /**
-   * Create an account from a JSON request (`adapter_kind`, `display_name`,
-   * `config_json`, optional `secret`); persists the row, stores the secret via
-   * the platform keychain, and registers the adapter. Returns the created
-   * `Account` as JSON. Rejects for OAuth kinds (a later phase) + on bad config.
+   * Add the device's own calendars as an account, under this name. Returns the
+   * `Account` as JSON; rejects a second one.
    */
-  createAccountJson(requestJson: string): Promise<string>;
+  addDeviceCalendarJson(displayName: string): Promise<string>;
   /** Probe an adapter that declares a schema, from the form's own values. */
   testAccountValuesJson(requestJson: string): Promise<void>;
   /** Run a declared connect-form action; resolves to the fills as JSON. */
@@ -485,8 +483,9 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
    *  sync screen's one verb. Nothing here carries a host, a path or a password;
    *  the account row holds them. Probes the target and clears the compatibility
    *  + encryption gates before writing anything down, so a rejection leaves this
-   *  device syncing exactly where it did. */
-  selectSyncAccount(accountId: string): Promise<void>;
+   *  device syncing exactly where it did, and carries a code. `passphrase` is only
+   *  sent as the answer to an `encryption_key_mismatch`. */
+  selectSyncAccount(accountId: string, passphrase: string | null): Promise<void>;
   /** The orchestrator status as JSON (configured / in_flight / last_synced_at /
    *  e2e_enabled / …). */
   syncStatusJson(): Promise<string>;
@@ -1067,14 +1066,9 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
    *  or `{kind:"changed", stored}`). The caller shows the trust dialog. */
   previewSftpHostKeyJson(argsJson: string): Promise<string>;
   /** The same probe for an ACCOUNT the user is about to sync through, when
-   *  `selectSyncAccount` refused. Takes an account id rather than a host and a
+   *  `selectSyncAccount` refused with `host_key_not_trusted`. Takes an account id rather than a host and a
    *  port because the sync screen has neither: the row holds them, and WHICH of
-   *  its fields they are is the adapter's own `host_key_pin` declaration.
-   *
-   *  Resolves the JSON `null` — no rejection — for an account whose adapter
-   *  declares no host-key pin, and does no network in that case. That is how a
-   *  boundary with no error CODE answers "is there a fingerprint to check here
-   *  at all". */
+   *  its fields they are is the adapter's own `host_key_pin` declaration. */
   previewSyncAccountHostKeyJson(accountId: string): Promise<string>;
   /** What is on the target an account reaches, as a JSON `SyncPreview`
    *  (empty, or a dataset with its snapshot time, devices and compatibility),

@@ -108,11 +108,16 @@ fn every_bundled_plugin_declares_the_family_it_serves() {
 /// manifest means there is one statement per adapter, made by the adapter.
 #[test]
 fn every_bundled_adapter_says_where_its_credential_lives() {
-    use host_core::account_setup::{repair_slot, required_slots_for_kind, schema_for_kind};
+    use host_core::account_setup::{repair_slot, required_slots};
     use sync_engine::SecretSlot;
 
     let manager = PluginManager::new("0.1.0");
     host_plugins::register_all_static(&manager).expect("all bundled plugins register");
+
+    let asks = |kind: &str| {
+        let plugin = manager.plugin_for_adapter_kind(kind)?;
+        plugin.manifest.account.clone()
+    };
 
     // Typed credentials: the slot is the one the schema names, and a repair can
     // replace it by pasting.
@@ -122,10 +127,10 @@ fn every_bundled_adapter_says_where_its_credential_lives() {
         ("vikunja", SecretSlot::ApiToken),
         ("todoist", SecretSlot::ApiToken),
     ] {
-        let schema = schema_for_kind(&manager, kind).unwrap_or_else(|| panic!("{kind} schema"));
+        let schema = asks(kind).unwrap_or_else(|| panic!("{kind} schema"));
         assert_eq!(repair_slot(&schema), Some(slot), "{kind} repair slot");
         assert!(
-            required_slots_for_kind(&manager, kind).contains(&slot),
+            required_slots(&schema).contains(&slot),
             "{kind} must require {slot:?}",
         );
     }
@@ -133,14 +138,14 @@ fn every_bundled_adapter_says_where_its_credential_lives() {
     // Sign-in adapters: a refresh token is required, and there is nothing to
     // paste — offering a credential field for these is the bug this prevents.
     for kind in ["google", "microsoft_graph", "webex"] {
-        let schema = schema_for_kind(&manager, kind).unwrap_or_else(|| panic!("{kind} schema"));
+        let schema = asks(kind).unwrap_or_else(|| panic!("{kind} schema"));
         assert!(
             host_core::account_setup::signs_in_with_oauth(&schema),
             "{kind} signs in through its provider",
         );
         assert_eq!(repair_slot(&schema), None, "{kind} has nothing to paste");
         assert!(
-            required_slots_for_kind(&manager, kind).contains(&SecretSlot::RefreshToken),
+            required_slots(&schema).contains(&SecretSlot::RefreshToken),
             "{kind} must require a refresh token",
         );
     }
@@ -153,26 +158,21 @@ fn every_bundled_adapter_says_where_its_credential_lives() {
     // from the loaded manifests rather than from a guess. Any future name list
     // would break this assert.
     assert!(
-        schema_for_kind(&manager, "zoom").is_none(),
+        asks("zoom").is_none(),
         "zoom is not bundled, so no schema can be found for it",
-    );
-    assert!(
-        required_slots_for_kind(&manager, "zoom").is_empty(),
-        "an unserved kind must answer nothing rather than a guess",
     );
 
     // An iCal feed is a URL. Requiring a secret here reported every working
     // feed as needing to be reconnected, which is how the old table failed.
     assert!(
-        required_slots_for_kind(&manager, "ical").is_empty(),
+        required_slots(&asks("ical").unwrap()).is_empty(),
         "an iCal feed needs no credential",
     );
 
     // Host-internal kinds have no plugin at all, and the empty answer is the
     // right one rather than a guess: their auth is an OS permission grant.
     for kind in ["local", "device_calendar"] {
-        assert!(schema_for_kind(&manager, kind).is_none(), "{kind}");
-        assert!(required_slots_for_kind(&manager, kind).is_empty(), "{kind}");
+        assert!(asks(kind).is_none(), "{kind}");
     }
 }
 

@@ -1,4 +1,4 @@
-//! Google People API client — Phase 10h.
+//! Google People API client.
 //!
 //! Wraps the REST endpoints at `https://people.googleapis.com/v1/`
 //! through the same `ApiState` plumbing the Calendar and Tasks
@@ -1468,7 +1468,7 @@ fn person_body_from_fields(
             serde_json::json!([{ "value": notes }]),
         );
     }
-    // Postal addresses (Phase 10l). One entry per ContactAddress;
+    // Postal addresses. One entry per ContactAddress;
     // empty slots get omitted from the JSON so Google doesn't see
     // a payload full of "" values it then tries to round-trip.
     // The `type` key holds our `label` — Google accepts arbitrary
@@ -1660,7 +1660,7 @@ struct Person {
     biographies: Option<Vec<PersonBiography>>,
     memberships: Option<Vec<PersonMembership>>,
     photos: Option<Vec<PersonPhoto>>,
-    /// Postal addresses (Phase 10l). Each entry carries a small
+    /// Postal addresses. Each entry carries a small
     /// flat shape: type + street + city + region + postal +
     /// country. We round-trip the `type` string verbatim onto our
     /// `ContactAddress.label`.

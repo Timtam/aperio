@@ -11,15 +11,13 @@
 //! `host_core` implements [`SyncStore`] and [`SyncRoundHooks`] once for both
 //! apps; only [`SecretStore`] has one implementation per platform:
 //!
-//! - [`SyncStore`] — the local SQLite store + sync metadata *(added with the
-//!   applier; see DESIGN-sync-engine.md §3.1)*.
+//! - [`SyncStore`] — the local SQLite store + sync metadata.
 //! - [`SecretStore`] — the platform credential store (keychain / keystore).
 //! - [`SyncRoundHooks`] — the round's steps the engine does not own: the meta
 //!   heartbeat, the sound-asset sync, the stale resume and catch-up, the
 //!   device names and the compaction audit.
 //!
-//! This is built up incrementally, desktop-first, keeping the desktop test
-//! suite green at every step (DESIGN-sync-engine.md §5).
+//! DESIGN.md §19.14 describes them and what the engine must keep.
 
 use std::collections::BTreeMap;
 
@@ -416,7 +414,7 @@ pub trait SyncStore: Send + Sync {
     /// device — gates whether account secrets ride along in the body.
     fn e2e_enabled(&self) -> bool;
 
-    // --- applier seam (DESIGN-sync-engine.md §3.1) -----------------------
+    // --- applier seam ----------------------------------------------------
 
     /// Has the event with this id already been integrated? Backed by the
     /// `sync_applied_events` idempotency table — re-fetches and

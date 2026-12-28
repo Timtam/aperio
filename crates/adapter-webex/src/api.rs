@@ -11,7 +11,7 @@
 //!
 //! **Errors.** Webex answers with a `trackingId` that is the only handle Cisco
 //! support accepts, so it is carried into every message and every log line.
-//! Statuses are sorted into the [`VcError`] variants by what the user can do
+//! Statuses are sorted into the [`Error`] variants by what the user can do
 //! about them, not by what they are: a 503 is transient and retryable, a 403 on
 //! a meeting scope means the licence is wrong and retrying will never help.
 //!
@@ -25,11 +25,11 @@
 use std::sync::Mutex;
 use std::time::Duration;
 
+use cal_core::{Error, Result};
 use chrono::{DateTime, Utc};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use tracing::{debug, warn};
-use vc_core::{VcError, VcResult};
 
 use crate::oauth::{self, TokenSet};
 
@@ -120,7 +120,7 @@ impl ApiState {
 
     /// Refresh if the access token is spent (or nearly). Returns whether a
     /// refresh actually happened, so a 401 retry can avoid refreshing twice.
-    async fn refresh_if_needed(&self) -> VcResult<bool> {
+    async fn refresh_if_needed(&self) -> Result<bool> {
         let (needed, refresh_token) = {
             let tokens = self.tokens.lock().expect("token mutex poisoned");
             (
@@ -132,7 +132,7 @@ impl ApiState {
             return Ok(false);
         }
         let Some(refresh_token) = refresh_token else {
-            return Err(VcError::Authentication(
+            return Err(Error::Authentication(
                 "the Webex access token has expired and there is no refresh token to renew it \
                  with — sign in to Webex again"
                     .into(),
@@ -142,7 +142,7 @@ impl ApiState {
         Ok(true)
     }
 
-    async fn force_refresh(&self, refresh_token: &str) -> VcResult<()> {
+    async fn force_refresh(&self, refresh_token: &str) -> Result<()> {
         debug!("refreshing the Webex access token");
         let fresh = oauth::refresh(
             &self.http,
@@ -192,7 +192,7 @@ impl ApiState {
         method: reqwest::Method,
         path: &str,
         body: Option<&B>,
-    ) -> VcResult<(reqwest::StatusCode, String)> {
+    ) -> Result<(reqwest::StatusCode, String)> {
         self.request_paged(method, path, body)
             .await
             .map(|(status, text, _)| (status, text))
@@ -205,7 +205,7 @@ impl ApiState {
         method: reqwest::Method,
         path: &str,
         body: Option<&B>,
-    ) -> VcResult<(reqwest::StatusCode, String, Option<String>)> {
+    ) -> Result<(reqwest::StatusCode, String, Option<String>)> {
         let refreshed = self.refresh_if_needed().await.map_err(never_sent)?;
         // A cursor from the Link header is already absolute; a caller-built
         // path is relative to the API base.
@@ -248,7 +248,7 @@ impl ApiState {
         method: &reqwest::Method,
         url: &str,
         body: Option<&B>,
-    ) -> VcResult<(reqwest::StatusCode, String, Option<String>)> {
+    ) -> Result<(reqwest::StatusCode, String, Option<String>)> {
         let mut req = self
             .http
             .request(method.clone(), url)
@@ -257,7 +257,7 @@ impl ApiState {
             req = req.json(body);
         }
         let response = req.send().await.map_err(|e| {
-            let lost = VcError::Network(e.to_string());
+            let lost = Error::Network(e.to_string());
             if e.is_connect() {
                 never_sent(lost)
             } else {
@@ -288,7 +288,7 @@ impl ApiState {
         let text = response
             .text()
             .await
-            .map_err(|e| VcError::Network(e.to_string()))?;
+            .map_err(|e| Error::Network(e.to_string()))?;
 
         if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
             return Err(rate_limited(&text, retry_after.as_deref()));
@@ -297,7 +297,7 @@ impl ApiState {
     }
 
     /// GET a path and decode it, mapping the failure statuses.
-    pub async fn get_json<T: DeserializeOwned>(&self, path: &str) -> VcResult<T> {
+    pub async fn get_json<T: DeserializeOwned>(&self, path: &str) -> Result<T> {
         let (status, text) = self.request::<()>(reqwest::Method::GET, path, None).await?;
         if !status.is_success() {
             return Err(map_status(status, &text, path));
@@ -306,7 +306,7 @@ impl ApiState {
     }
 
     /// GET a path, treating 404 as "not there" rather than as an error.
-    pub async fn get_json_opt<T: DeserializeOwned>(&self, path: &str) -> VcResult<Option<T>> {
+    pub async fn get_json_opt<T: DeserializeOwned>(&self, path: &str) -> Result<Option<T>> {
         let (status, text) = self.request::<()>(reqwest::Method::GET, path, None).await?;
         if status == reqwest::StatusCode::NOT_FOUND {
             return Ok(None);
@@ -324,7 +324,7 @@ impl ApiState {
     pub async fn get_json_paged<T: DeserializeOwned>(
         &self,
         path: &str,
-    ) -> VcResult<(T, Option<String>)> {
+    ) -> Result<(T, Option<String>)> {
         let (status, text, next) = self
             .request_paged::<()>(reqwest::Method::GET, path, None)
             .await?;
@@ -338,7 +338,7 @@ impl ApiState {
         &self,
         path: &str,
         body: &B,
-    ) -> VcResult<T> {
+    ) -> Result<T> {
         let (status, text) = self
             .request(reqwest::Method::POST, path, Some(body))
             .await?;
@@ -350,7 +350,7 @@ impl ApiState {
 
     /// Change something and leave the rest of it as it is. The answer is not read: what
     /// Webex says about the meeting then is nothing Aperio did not just send.
-    pub async fn patch_json<B: Serialize>(&self, path: &str, body: &B) -> VcResult<()> {
+    pub async fn patch_json<B: Serialize>(&self, path: &str, body: &B) -> Result<()> {
         let (status, text) = self
             .request(reqwest::Method::PATCH, path, Some(body))
             .await?;
@@ -360,7 +360,7 @@ impl ApiState {
         Err(map_status(status, &text, path))
     }
 
-    pub async fn delete(&self, path: &str) -> VcResult<()> {
+    pub async fn delete(&self, path: &str) -> Result<()> {
         let (status, text) = self
             .request::<()>(reqwest::Method::DELETE, path, None)
             .await?;
@@ -374,16 +374,16 @@ impl ApiState {
 /// A failure from before the request itself: there was no connection for it, or what it
 /// needs first (a new token, the site) could not be had. It changed nothing, and the host
 /// must not take it for a lost answer, which may have left a meeting behind.
-pub(crate) fn never_sent(err: VcError) -> VcError {
+pub(crate) fn never_sent(err: Error) -> Error {
     match err {
-        VcError::Network(text) | VcError::Protocol(text) | VcError::Internal(text) => {
-            VcError::Provider(cal_core::Error::unreached(text))
+        Error::Network(text) | Error::Protocol(text) | Error::Internal(text) => {
+            Error::unreached(text)
         }
         err => err,
     }
 }
 
-fn decode<T: DeserializeOwned>(text: &str, path: &str) -> VcResult<T> {
+fn decode<T: DeserializeOwned>(text: &str, path: &str) -> Result<T> {
     serde_json::from_str(text).map_err(|e| {
         // Carry a bounded excerpt. On a CREATE this is the difference between
         // an orphan and a recoverable one: Webex emits the meeting id first, so
@@ -392,46 +392,46 @@ fn decode<T: DeserializeOwned>(text: &str, path: &str) -> VcResult<T> {
         // response we could not read is not evidence about what exists.
         let excerpt: String = text.trim().chars().take(300).collect();
         warn!(path, error = %e, "could not decode a Webex response");
-        VcError::Protocol(format!(
+        Error::Protocol(format!(
             "Webex answered with something Aperio could not read. {e} (response began: {excerpt})"
         ))
     })
 }
 
 /// Sort a failure into the variant that matches what the user can DO.
-fn map_status(status: reqwest::StatusCode, body: &str, path: &str) -> VcError {
+fn map_status(status: reqwest::StatusCode, body: &str, path: &str) -> Error {
     let detail = describe(body);
     // The path — percent-encoded id, query flags and all — belongs in the log,
     // not in a sentence a screen reader reads out. It is genuinely useful here:
     // it records which meeting and, on a delete, which notify flag.
     warn!(status = status.as_u16(), path, detail = %detail, "a Webex request failed");
     match status.as_u16() {
-        400 => VcError::InvalidInput(format!("Webex rejected the request: {detail}")),
-        401 => VcError::Authentication(format!(
+        400 => Error::InvalidInput(format!("Webex rejected the request: {detail}")),
+        401 => Error::Authentication(format!(
             "Webex no longer accepts this account's credentials: {detail}"
         )),
         // A 403 on a meeting scope is nearly always a licence, not a
         // permission the user can grant — retrying is pointless, so say so
         // through the variant that means "this will not work here".
-        403 => VcError::Forbidden(format!(
+        403 => Error::Forbidden(format!(
             "This Webex account is not allowed to do that: {detail}. Meetings need a Webex \
              Meetings subscription on a site backed by Cisco Common Identity."
         )),
         // No path and no id in the message: both are opaque blobs a screen
         // reader spells out character by character, and neither tells the user
         // anything they can act on.
-        404 => VcError::NotFound(format!(
+        404 => Error::NotFound(format!(
             "Webex could not find what this request asked for; it may already have been \
              deleted on Webex's side. {detail}"
         )),
         // Transient. `Network` is the variant the UI offers a retry for.
-        408 | 500..=599 => VcError::Network(format!(
+        408 | 500..=599 => Error::Network(format!(
             "Webex is not responding just now — this usually passes. {detail}"
         )),
         // Turned away with an answer, so nothing was made or changed: a conflict, a
         // resource that is gone for good, a meeting that is running.
-        refused @ 402..=499 => VcError::Provider(cal_core::Error::server_refused(refused, &detail)),
-        _ => VcError::Protocol(format!(
+        refused @ 402..=499 => Error::server_refused(refused, &detail),
+        _ => Error::Protocol(format!(
             "Webex answered in a way Aperio did not expect. {detail}"
         )),
     }
@@ -470,7 +470,7 @@ fn next_link(header: &str) -> Option<String> {
     None
 }
 
-fn rate_limited(body: &str, retry_after: Option<&str>) -> VcError {
+fn rate_limited(body: &str, retry_after: Option<&str>) -> Error {
     // Deliberately NOT slept through. A vtable call has no cancellation, so a
     // silent multi-minute sleep inside one is indistinguishable from a hang.
     // The wait Webex asks for travels with the busy refusal, for the
@@ -491,13 +491,13 @@ fn rate_limited(body: &str, retry_after: Option<&str>) -> VcError {
 /// work. With the wait a `Retry-After` names (seconds or an HTTP date), for
 /// the account's gate (§9.4.5a). Webex throttles per account and serves
 /// meetings alone, so its refusal reaches the account (G7).
-pub fn busy(retry_after: Option<&str>) -> VcError {
+pub fn busy(retry_after: Option<&str>) -> Error {
     let wait = retry_after.and_then(|value| cal_core::retry_after(value, Utc::now()));
-    VcError::from_core(cal_core::Error::provider_busy_waiting(
+    Error::provider_busy_waiting(
         cal_core::BusyDetail::TooManyRequests,
         cal_core::BusyReach::Account,
         wait,
-    ))
+    )
 }
 
 /// Human-readable summary of a Webex error body, keeping the tracking id.
@@ -607,25 +607,25 @@ mod tests {
         let body = r#"{"message":"m"}"#;
         assert!(matches!(
             map_status(reqwest::StatusCode::BAD_REQUEST, body, "/meetings"),
-            VcError::InvalidInput(_)
+            Error::InvalidInput(_)
         ));
         assert!(matches!(
             map_status(reqwest::StatusCode::FORBIDDEN, body, "/meetings"),
-            VcError::Forbidden(_)
+            Error::Forbidden(_)
         ));
         assert!(matches!(
             map_status(reqwest::StatusCode::NOT_FOUND, body, "/meetings/x"),
-            VcError::NotFound(_)
+            Error::NotFound(_)
         ));
         // Transient, so it must be the retryable variant rather than one that
         // reads as "this adapter is broken".
         assert!(matches!(
             map_status(reqwest::StatusCode::SERVICE_UNAVAILABLE, body, "/meetings"),
-            VcError::Network(_)
+            Error::Network(_)
         ));
         assert!(matches!(
             map_status(reqwest::StatusCode::REQUEST_TIMEOUT, body, "/meetings"),
-            VcError::Network(_)
+            Error::Network(_)
         ));
     }
 
@@ -662,9 +662,7 @@ mod tests {
         use cal_core::Landed;
         let landed = |status: u16| {
             let status = reqwest::StatusCode::from_u16(status).expect("a status");
-            map_status(status, r#"{"message":"m"}"#, "/meetings")
-                .into_core()
-                .landed()
+            map_status(status, r#"{"message":"m"}"#, "/meetings").landed()
         };
         for status in [400, 401, 403, 404, 409, 410, 423] {
             assert_eq!(landed(status), Landed::Never, "{status}");
@@ -672,10 +670,12 @@ mod tests {
         for status in [408, 500, 502, 503] {
             assert_eq!(landed(status), Landed::Maybe, "{status}");
         }
-        assert!(matches!(
-            map_status(reqwest::StatusCode::CONFLICT, r#"{"message":"m"}"#, "/meetings"),
-            VcError::Provider(core) if core.message().contains("HTTP 409: m")
-        ));
+        let conflict = map_status(
+            reqwest::StatusCode::CONFLICT,
+            r#"{"message":"m"}"#,
+            "/meetings",
+        );
+        assert!(conflict.message().contains("HTTP 409: m"), "{conflict:?}");
     }
 
     /// Nothing went out where there was no connection, and where the token it needs could
@@ -693,8 +693,7 @@ mod tests {
         let err = closed
             .post_json::<_, serde_json::Value>("/meetings", &body)
             .await
-            .expect_err("nobody listens there")
-            .into_core();
+            .expect_err("nobody listens there");
         assert_eq!(err.landed(), Landed::Never, "got {err}");
         assert_eq!(err.class().code(), "network", "got {err}");
 
@@ -712,8 +711,7 @@ mod tests {
         let err = state(&server.url(), 0)
             .post_json::<_, serde_json::Value>("/meetings", &body)
             .await
-            .expect_err("no token")
-            .into_core();
+            .expect_err("no token");
         assert_eq!(err.landed(), Landed::Never, "got {err}");
         made.assert_async().await;
 
@@ -726,8 +724,7 @@ mod tests {
         let err = state(&server.url(), 100_000)
             .post_json::<_, serde_json::Value>("/meetings", &body)
             .await
-            .expect_err("not to be read")
-            .into_core();
+            .expect_err("not to be read");
         assert_eq!(err.landed(), Landed::Maybe, "got {err}");
     }
 
@@ -756,16 +753,12 @@ mod tests {
             (Some("soon"), "provider-busy: http-429"),
             (None, "provider-busy: http-429"),
         ] {
-            match rate_limited(r#"{"message":"slow down"}"#, retry_after) {
-                VcError::Provider(core) => {
-                    assert_eq!((core.code(), core.message()), ("forbidden", said));
-                    assert_eq!(
-                        core.busy().map(|busy| busy.reach),
-                        Some(cal_core::BusyReach::Account)
-                    );
-                }
-                other => panic!("{other:?}"),
-            }
+            let core = rate_limited(r#"{"message":"slow down"}"#, retry_after);
+            assert_eq!((core.code(), core.message()), ("forbidden", said));
+            assert_eq!(
+                core.busy().map(|busy| busy.reach),
+                Some(cal_core::BusyReach::Account)
+            );
         }
     }
 
@@ -972,7 +965,7 @@ mod tests {
         // A busy provider (decision 270), the wait behind its word for the
         // account's gate (§9.4.5a); no surface says it (278).
         assert!(
-            matches!(&err, VcError::Provider(core) if core.message() == "provider-busy: http-429 wait=30"),
+            err.message() == "provider-busy: http-429 wait=30",
             "got {err}"
         );
         m.assert_async().await;

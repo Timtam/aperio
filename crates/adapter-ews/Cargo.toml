@@ -39,6 +39,8 @@ ical-mapping.workspace = true
 # cal-core's.
 microsoft-zones.workspace = true
 microsoft-patterns.workspace = true
+# The pace and the failure of a run in steps; the steps are this adapter's own.
+series-steps.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]

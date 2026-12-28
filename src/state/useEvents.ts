@@ -11,10 +11,7 @@ import { useViewState } from './viewStateContext';
  * Pull events from every selected calendar in a given UTC range and
  * return the aggregated, chronologically sorted list.
  *
- * Phase 3 fans out one `get_events` per calendar in parallel. With local
- * calendars this is fast enough; when external adapters arrive in
- * Phase 6 each one already does its own range fetch, so the shape stays
- * the same.
+ * One `get_events` per calendar, all of them at the same time.
  *
  * Stale-while-revalidate cache:
  *

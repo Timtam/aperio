@@ -21,7 +21,7 @@ import {
   AdapterKindInfo,
   accountFormSpec,
   connectAccount,
-  createAccount,
+  addDeviceCalendar,
   listAdapterKinds,
   deleteAccount,
   listAccounts,
@@ -694,11 +694,7 @@ export default function AccountsScreen() {
         announce(message);
         return;
       }
-      const created = await createAccount({
-        adapter_kind: 'device_calendar',
-        display_name: t('dialogs.accounts.deviceDefaultName'),
-        config_json: '{}',
-      });
+      const created = await addDeviceCalendar(t('dialogs.accounts.deviceDefaultName'));
       setMode('list');
       await load();
       pendingFocusId.current = created.id;

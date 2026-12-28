@@ -6,8 +6,7 @@ const REF = new Date('2026-05-19T12:00:00Z');
 describe('viewMath', () => {
   it('exposes the DESIGN.md views in stable order', () => {
     // Order matters: Ctrl+1..7 in `ViewState.tsx` is index-based, so a
-    // shuffle here would silently re-map every shortcut. Contacts
-    // joined the lineup in Phase 10a-3 (§10).
+    // shuffle here would silently re-map every shortcut.
     expect(VIEWS).toEqual([
       'day',
       'week',

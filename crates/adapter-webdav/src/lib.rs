@@ -30,17 +30,11 @@
 //! table but parking them until we see a real server that needs
 //! Digest (Nextcloud / ownCloud both accept Basic over HTTPS).
 //!
-//! ## Atomic writes
+//! ## Writes
 //!
-//! `meta.json` + `snapshot.json` use the same write-temp-then-MOVE
-//! pattern the local FS adapter uses, just with WebDAV `MOVE` as
-//! the rename verb. The temp file lives next to the target with a
-//! `.tmp` suffix. WebDAV's `MOVE` with `Overwrite: T` atomically
-//! replaces the destination per RFC 4918 §9.9.
-//!
-//! Log files don't need atomic writes — their filenames embed the
-//! device id + timestamp, so a partial upload can be retried
-//! verbatim.
+//! Every file is written with a plain `PUT` over the target. A log file's name
+//! holds the device id and a timestamp, so a broken upload is sent again as it
+//! was.
 //!
 //! ## What this crate does NOT do
 //!
@@ -50,7 +44,7 @@
 //!   tolerate last-write-wins per §19.5. Without locking, two
 //!   devices syncing simultaneously can lose one device's
 //!   heartbeat; the next round restores it.
-//! - **MOVE for atomic rename in v1.** We use straight `PUT` over
+//! - **MOVE for atomic rename.** We use straight `PUT` over
 //!   the target. Half-written meta files are tolerated by the
 //!   reader (parses the latest complete bytes once the upload
 //!   finishes). A future revision can upgrade to PUT-tmp + MOVE if

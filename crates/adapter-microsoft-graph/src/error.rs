@@ -83,22 +83,11 @@ pub enum GraphError {
         retry_after: Option<std::time::Duration>,
     },
 
-    /// A new series was created, its deleted occurrences could not all be
-    /// deleted or its invitees not be invited (decisions 202, 203, 225), and
-    /// it was deleted again (`undone`) or could not be (`!undone`, it may
-    /// stand). `why` is the step's reason, `invited` whether an invitation may
-    /// have gone out, `wait` what is left of the wait Graph named that ends
-    /// last, if any, and `answer` the busy answer that named it. Mapped to a
-    /// refusal or a leftover, never to an error a caller reads as "never
-    /// landed" when something may stand.
-    #[error("the new series did not take its deleted or changed occurrences ({why})")]
-    NotKept {
-        undone: bool,
-        why: String,
-        invited: bool,
-        wait: Option<std::time::Duration>,
-        answer: Option<cal_core::Busy>,
-    },
+    /// A new series was created and its steps did not bring it to its end.
+    /// Mapped to a refusal or a leftover, never to an error a caller reads as
+    /// "never landed" when something may stand.
+    #[error(transparent)]
+    NotKept(#[from] cal_core::NotKept),
 
     /// A new series stands as far as its steps got, for the same creation to
     /// bring to its end ([`cal_core::Error::left_unfinished`]).
@@ -116,6 +105,18 @@ impl From<reqwest::Error> for GraphError {
             GraphError::NotBuilt(err.to_string())
         } else {
             GraphError::Network(err.to_string())
+        }
+    }
+}
+
+impl From<oauth_loopback::SignInError> for GraphError {
+    fn from(err: oauth_loopback::SignInError) -> Self {
+        use oauth_loopback::SignInError;
+        match err {
+            SignInError::TimedOut => Self::AuthTimeout,
+            SignInError::Denied(why) => Self::AuthDenied(why),
+            SignInError::OtherSignIn => Self::Csrf,
+            SignInError::Io(err) => Self::Io(err.to_string()),
         }
     }
 }

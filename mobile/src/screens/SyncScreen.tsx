@@ -49,7 +49,7 @@ import {
 import { clampErrorText, useRefreshErrors } from '../state/useRefreshErrors';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import CalFfi from '../../modules/cal-ffi';
-import { showSaid } from '../a11y/said';
+import { sayAfterFocusMoveEverywhere, showSaid } from '../a11y/said';
 import { SaidText } from '../components/SaidText';
 
 // Cross-device sync — a full desktop peer (same engine, statically-embedded
@@ -69,6 +69,12 @@ import { SaidText } from '../components/SaidText';
 // The form itself is unchanged and still rendered by the first-launch wizard,
 // which is the one place that legitimately has no accounts yet AND has to decide
 // between joining an existing dataset and starting a new one.
+
+/** Moves the screen reader's cursor onto a line. */
+function landOn(line: TextInstance | null) {
+  const tag = line ? findNodeHandle(line) : null;
+  if (tag != null) AccessibilityInfo.setAccessibilityFocus(tag);
+}
 
 export default function SyncScreen() {
   const { t, i18n } = useTranslation();
@@ -176,6 +182,12 @@ export default function SyncScreen() {
     }, []),
   );
 
+  // What went wrong at one target says nothing of the next.
+  const onTargetChanged = useCallback(async () => {
+    setError(null);
+    await refresh();
+  }, [refresh]);
+
   const refreshCache = useCallback(async () => {
     try {
       await refreshExternalCache();
@@ -227,7 +239,7 @@ export default function SyncScreen() {
               setBusy(true);
               try {
                 await disconnectSync();
-                await refresh();
+                await onTargetChanged();
                 announce(t('dialogs.settings.sync.adapterDisconnected'));
                 // The pressed button is gone with the card it lived in; land on
                 // the status line, which now says this device is not syncing.
@@ -235,12 +247,7 @@ export default function SyncScreen() {
                 // committed and the line reads out its NEW text — moving focus
                 // in the same tick landed on the sentence that was there
                 // before the disconnect.
-                requestAnimationFrame(() => {
-                  const tag = statusLineRef.current
-                    ? findNodeHandle(statusLineRef.current)
-                    : null;
-                  if (tag != null) AccessibilityInfo.setAccessibilityFocus(tag);
-                });
+                requestAnimationFrame(() => landOn(statusLineRef.current));
               } catch (err) {
                 const message = errorMessage(err);
                 setError(message);
@@ -253,7 +260,7 @@ export default function SyncScreen() {
         },
       ],
     );
-  }, [adapterSummary, announce, refresh, t, errorMessage]);
+  }, [adapterSummary, announce, onTargetChanged, t, errorMessage]);
 
   const runSync = useCallback(async () => {
     setError(null);
@@ -273,30 +280,63 @@ export default function SyncScreen() {
       const message = errorMessage(err);
       setError(message);
       announce(t('mobile.error', { message }));
+      // What failed may ask for something: a changed host key, a passphrase.
+      await refresh();
     } finally {
       setBusy(false);
     }
   }, [announce, refresh, t, errorMessage]);
+
+  // Switching the encryption swaps the block below, and the button that did it
+  // goes with the old one. The cursor lands on the line that says how it is now,
+  // one frame later, so it reads the new text. What came of it is said after
+  // that: the read-out would cut it off. Where nothing was switched in the end,
+  // the cursor stays; where this screen is no longer in front, it is only said.
+  const encryptionLineRef = useRef<TextInstance>(null);
+  const encryptionSettled = useCallback(
+    async (was: boolean, outcome: string) => {
+      await refresh();
+      const now = await syncStatus().catch(() => null);
+      if (now == null || now.e2e_enabled === was) {
+        if (outcome) announce(outcome);
+        return;
+      }
+      requestAnimationFrame(() => {
+        const line = navigation.isFocused() ? encryptionLineRef.current : null;
+        if (line == null) {
+          const state = now.e2e_enabled
+            ? t('dialogs.settings.sync.e2eActive')
+            : t('dialogs.settings.sync.e2eInactive');
+          announce(outcome || state);
+          return;
+        }
+        landOn(line);
+        sayAfterFocusMoveEverywhere(outcome);
+      });
+    },
+    [announce, navigation, refresh, t],
+  );
 
   // §19.7 — enable E2E (irreversible without the passphrase, gated by a confirm).
   const runEnableE2e = useCallback(
     async (pp: string) => {
       setError(null);
       setBusy(true);
+      // The line the cursor lands on says all there is to say of a success.
+      let outcome = '';
       try {
         await enableSyncEncryption(pp);
         setE2ePassphrase('');
-        await refresh();
-        announce(t('dialogs.settings.sync.e2eActive'));
       } catch (err) {
         const message = errorMessage(err);
         setError(message);
-        announce(t('mobile.error', { message }));
+        outcome = t('mobile.error', { message });
       } finally {
         setBusy(false);
+        await encryptionSettled(false, outcome);
       }
     },
-    [announce, refresh, t, errorMessage],
+    [encryptionSettled, t, errorMessage],
   );
 
   const enableE2e = useCallback(() => {
@@ -354,24 +394,23 @@ export default function SyncScreen() {
     async (pp: string) => {
       setError(null);
       setBusy(true);
+      let outcome = '';
       try {
         const report = await disableSyncEncryption(pp);
         setDisablePp('');
-        announce(
-          t('dialogs.settings.sync.disableE2eOkAnnouncement', {
-            logs: report.logs_rewritten,
-          }),
-        );
+        outcome = t('dialogs.settings.sync.disableE2eOkAnnouncement', {
+          logs: report.logs_rewritten,
+        });
       } catch (err) {
         const message = errorMessage(err);
         setError(message);
-        announce(t('mobile.error', { message }));
+        outcome = t('mobile.error', { message });
       } finally {
         setBusy(false);
-        await refresh();
+        await encryptionSettled(true, outcome);
       }
     },
-    [announce, refresh, t, errorMessage],
+    [encryptionSettled, t, errorMessage],
   );
 
   const disableE2e = useCallback(() => {
@@ -405,20 +444,22 @@ export default function SyncScreen() {
     }
     setError(null);
     setBusy(true);
+    let outcome = '';
     try {
       await adoptRemoteEncryption(adoptPp);
       setAdoptPp('');
+      // Said before the round, which may take a while.
       announce(t('dialogs.settings.sync.adoptRemoteE2eOk'));
       await syncNow();
     } catch (err) {
       const message = errorMessage(err);
       setError(message);
-      announce(t('mobile.error', { message }));
+      outcome = t('mobile.error', { message });
     } finally {
       setBusy(false);
-      await refresh();
+      await encryptionSettled(false, outcome);
     }
-  }, [adoptPp, announce, refresh, t, errorMessage]);
+  }, [adoptPp, announce, encryptionSettled, t, errorMessage]);
 
   // §19.10 — re-onboard a device that fell behind the compaction window.
   const resumeStale = useCallback(async () => {
@@ -440,12 +481,9 @@ export default function SyncScreen() {
   // Move SR focus onto the adopt banner when it appears.
   const adoptRequired = status?.last_error_code === 'encryption_required';
   useEffect(() => {
-    if (!adoptRequired) return;
-    const tag = adoptBannerRef.current
-      ? findNodeHandle(adoptBannerRef.current)
-      : null;
-    if (tag != null) AccessibilityInfo.setAccessibilityFocus(tag);
+    if (adoptRequired) landOn(adoptBannerRef.current);
   }, [adoptRequired, errorMessage]);
+
 
   const lastSynced =
     status?.last_synced_at != null
@@ -569,6 +607,12 @@ export default function SyncScreen() {
         </View>
       )}
 
+      {status?.last_error_code === 'host_key_changed' && !error && (
+        <Text style={styles.error} accessibilityRole="text">
+          {t('dialogs.settings.sync.adapterSftpHostKeyMismatch')}
+        </Text>
+      )}
+
       {/* §19.7 — adopt encryption a peer turned on. */}
       {adoptRequired && (
         <View style={styles.field}>
@@ -685,16 +729,16 @@ export default function SyncScreen() {
       )}
 
       {/* End-to-end encryption (§19.7) — only meaningful once a target is set. */}
+      {status?.configured && (
+        <Text ref={encryptionLineRef} style={styles.status} accessibilityRole="text">
+          {status.e2e_enabled
+            ? t('dialogs.settings.sync.e2eActive')
+            : t('dialogs.settings.sync.e2eInactive')}
+        </Text>
+      )}
       {status?.configured &&
         (status.e2e_enabled ? (
           <>
-            <Text
-              style={styles.status}
-              accessibilityRole="text"
-              accessibilityLiveRegion="polite"
-            >
-              {t('dialogs.settings.sync.e2eActive')}
-            </Text>
             <View style={styles.field}>
               <Text style={styles.label} accessibilityRole="header">
                 {t('dialogs.settings.sync.passphraseChangeTitle')}
@@ -822,8 +866,14 @@ export default function SyncScreen() {
           // tell "this account holds the dataset" from "this account is
           // supposed to and nothing is syncing". `null` until the status has
           // arrived, so it accuses nothing on the first render.
-          active={status != null ? status.configured : null}
-          onChanged={refresh}
+          // Behind a changed host key nothing syncs either, and trying again
+          // leads to the fingerprint question.
+          active={
+            status != null
+              ? status.configured && status.last_error_code !== 'host_key_changed'
+              : null
+          }
+          onChanged={onTargetChanged}
         />
       </View>
 

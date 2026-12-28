@@ -1,0 +1,333 @@
+//! Containers against the real local store, cache and sync log, with a provider that says
+//! what it was asked and a recording notice.
+
+use std::sync::Mutex;
+
+use async_trait::async_trait;
+use cal_core::{
+    CalendarFeature, Contact, DateRange, Event, FreeBusy, ItemRef, NewContact, NewEvent, NewTask,
+    Task,
+};
+
+use super::*;
+use crate::write_fixture::Store;
+
+const ACC: &str = "acc-x";
+
+/// Serves one collection, "both", as a calendar and as a task list, and the address book
+/// "book". Where it takes `no_names`, a rename is not supported.
+#[derive(Default)]
+struct Provider {
+    asked: Mutex<Vec<String>>,
+    no_names: bool,
+}
+
+impl Provider {
+    fn wrote(&self, asked: String) {
+        self.asked.lock().unwrap().push(asked);
+    }
+
+    fn renamed(&self, id: &str, name: &str) -> Result<()> {
+        self.wrote(format!("rename {id} to {name}"));
+        match self.no_names {
+            true => Err(Error::Unsupported("no names".into())),
+            false => Ok(()),
+        }
+    }
+
+    fn asked(&self) -> Vec<String> {
+        std::mem::take(&mut *self.asked.lock().unwrap())
+    }
+}
+
+#[async_trait]
+impl CalendarFeature for Provider {
+    async fn list_calendars(&self) -> Result<Vec<Calendar>> {
+        unreachable!()
+    }
+    async fn get_events(&self, _: &str, _: DateRange) -> Result<Vec<Event>> {
+        unreachable!()
+    }
+    async fn create_event(&self, _: &str, _: NewEvent) -> Result<Event> {
+        unreachable!()
+    }
+    async fn update_event(&self, _: Event) -> Result<Event> {
+        unreachable!()
+    }
+    async fn delete_event(&self, _: &ItemRef, _: bool) -> Result<()> {
+        unreachable!()
+    }
+    async fn get_free_busy(&self, _: &[&str], _: DateRange) -> Result<Vec<FreeBusy>> {
+        unreachable!()
+    }
+    async fn rename_calendar(&self, id: &str, name: &str) -> Result<()> {
+        self.renamed(id, name)
+    }
+}
+
+#[async_trait]
+impl TasksFeature for Provider {
+    async fn list_task_lists(&self) -> Result<Vec<TaskList>> {
+        unreachable!()
+    }
+    async fn get_tasks(&self, _: &str) -> Result<Vec<Task>> {
+        unreachable!()
+    }
+    async fn create_task(&self, _: &str, _: NewTask) -> Result<Task> {
+        unreachable!()
+    }
+    async fn update_task(&self, _: Task) -> Result<Task> {
+        unreachable!()
+    }
+    async fn delete_task(&self, _: &ItemRef) -> Result<()> {
+        unreachable!()
+    }
+    async fn rename_task_list(&self, id: &str, name: &str) -> Result<()> {
+        self.renamed(id, name)
+    }
+    async fn delete_task_list(&self, id: &str) -> Result<()> {
+        self.wrote(format!("delete {id}"));
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl ContactsFeature for Provider {
+    async fn list_contact_lists(&self) -> Result<Vec<ContactList>> {
+        unreachable!()
+    }
+    async fn get_contacts(&self, _: &str) -> Result<Vec<Contact>> {
+        unreachable!()
+    }
+    async fn search_contacts(&self, _: &str) -> Result<Vec<Contact>> {
+        unreachable!()
+    }
+    async fn create_contact(&self, _: &str, _: NewContact) -> Result<Contact> {
+        unreachable!()
+    }
+    async fn update_contact(&self, _: Contact) -> Result<Contact> {
+        unreachable!()
+    }
+    async fn delete_contact(&self, _: &ItemRef) -> Result<()> {
+        unreachable!()
+    }
+    async fn rename_contact_list(&self, id: &str, name: &str) -> Result<()> {
+        self.renamed(id, name)
+    }
+}
+
+const KINDS: [(&str, ContainerKind, SyncScope); 3] = [
+    ("both", ContainerKind::Calendar, SyncScope::Calendars),
+    ("both", ContainerKind::TaskList, SyncScope::TaskLists),
+    ("book", ContainerKind::ContactList, SyncScope::ContactLists),
+];
+
+fn with(provider: Provider) -> (Arc<Provider>, Store) {
+    let (provider, store) = (Arc::new(provider), Store::new());
+    store.account_row(ACC, "caldav");
+    let registry = &store.registry;
+    registry.register_host_adapter(ACC, Some(provider.clone()), Some(provider.clone()));
+    registry.register_host_contacts(ACC, provider.clone());
+    registry.note_calendar_route("both", ACC);
+    registry.note_task_list_route("both", ACC);
+    registry.note_contact_list_route("book", ACC);
+    (provider, store)
+}
+
+impl Store {
+    fn containers(&self) -> ContainerHost<'_> {
+        ContainerHost {
+            db: &self.db,
+            local: &self.local,
+            registry: &self.registry,
+            cache: &self.cache,
+            event_log: &self.log,
+            operations: &self.operations,
+            notice: &self.heard,
+        }
+    }
+
+    /// How often what the cache keeps of it was dropped.
+    fn dropped(&self, scope: SyncScope, container: &str) -> u64 {
+        self.cache.refresh_generation(ACC, scope, container)
+    }
+
+    fn name_here(&self, id: &str, kind: ContainerKind) -> Option<String> {
+        let shared = self.db.shared();
+        let names = OverridesRepo::new(&shared).list().unwrap();
+        let named = names
+            .into_iter()
+            .find(|n| n.container_id == id && n.kind == kind);
+        named.map(|named| named.name)
+    }
+}
+
+/// A name and a colour given to a calendar or a list of the local store reach the other
+/// devices.
+#[tokio::test]
+async fn a_local_container_tells_its_name_and_colour() {
+    let store = Store::new();
+    let containers = store.containers();
+    let calendar = containers.create_calendar("Work", None).unwrap().id;
+    let new = NewTaskList {
+        name: "Work".into(),
+        ..Default::default()
+    };
+    let list = containers.create_task_list(new).await.unwrap().id;
+    let label = store.local.create_color_label("Red", "#ff0000").unwrap().id;
+    for (id, kind) in [
+        (&calendar, ContainerKind::Calendar),
+        (&list, ContainerKind::TaskList),
+    ] {
+        assert!(containers.rename(id, kind, "  Office ").await.unwrap());
+        let colour = Some(label.clone());
+        containers.set_colour(id, kind, colour).unwrap();
+    }
+    let kept = store.local.get_calendar_by_id(&calendar).unwrap().unwrap();
+    assert_eq!(kept.name, "Office");
+    assert_eq!(kept.color_label, Some(label.clone()));
+    let kept = store.local.get_task_list_by_id(&list).unwrap().unwrap();
+    assert_eq!(kept.name, "Office");
+    assert_eq!(kept.color_label, Some(label.clone()));
+    assert_eq!(
+        store.told().await,
+        [
+            format!("calendar.created {calendar}"),
+            format!("task_list.created {list}"),
+            format!("calendar.updated {calendar}"),
+            format!("calendar.updated {calendar}"),
+            format!("task_list.updated {list}"),
+            format!("task_list.updated {list}"),
+        ]
+    );
+    let gone = containers.rename("gone", ContainerKind::Calendar, "Office");
+    assert!(matches!(gone.await, Err(Error::NotFound(_))));
+}
+
+/// A name the provider took is the container's own: one given on this device goes, and
+/// the listing is read anew.
+#[tokio::test]
+async fn a_name_the_provider_took_is_read_anew() {
+    let (provider, store) = with(Provider::default());
+    let containers = store.containers();
+    for (id, kind, listing) in KINDS {
+        let shared = store.db.shared();
+        if kind != ContainerKind::ContactList {
+            OverridesRepo::new(&shared).set(id, kind, "Here").unwrap();
+        }
+        let before = store.dropped(listing, "");
+        assert!(containers.rename(id, kind, " Office ").await.unwrap());
+        assert_eq!(provider.asked(), [format!("rename {id} to Office")]);
+        assert_eq!(store.name_here(id, kind), None, "{kind:?}");
+        assert!(store.dropped(listing, "") > before, "{kind:?}");
+        let empty = containers.rename(id, kind, "  ").await;
+        assert!(matches!(empty, Err(Error::InvalidInput(_))), "{empty:?}");
+    }
+    assert_eq!(provider.asked(), [""; 0]);
+    assert_eq!(store.told().await, [""; 0]);
+}
+
+/// Where the provider takes no names, a calendar and a list are called so on this device;
+/// an address book has no name of this device's.
+#[tokio::test]
+async fn a_name_no_provider_takes_stays_on_this_device() {
+    let (_, store) = with(Provider {
+        no_names: true,
+        ..Default::default()
+    });
+    let containers = store.containers();
+    for (id, kind, _) in KINDS {
+        let renamed = containers.rename(id, kind, "Office").await;
+        if kind == ContainerKind::ContactList {
+            assert!(matches!(renamed, Err(Error::Unsupported(_))));
+            assert_eq!(store.name_here(id, kind), None);
+        } else {
+            assert!(!renamed.unwrap(), "{kind:?}");
+            assert_eq!(store.name_here(id, kind).as_deref(), Some("Office"));
+        }
+    }
+}
+
+/// A list goes below another one, never below itself or one of its own, and one of an
+/// account not at all.
+#[tokio::test]
+async fn a_list_never_goes_below_itself() {
+    let (_, store) = with(Provider::default());
+    let containers = store.containers();
+    let mut lists = Vec::new();
+    for name in ["a", "b", "c"] {
+        let new = NewTaskList {
+            name: name.into(),
+            ..Default::default()
+        };
+        lists.push(containers.create_task_list(new).await.unwrap().id);
+    }
+    let [a, b, c] = &lists[..] else {
+        unreachable!()
+    };
+    containers.reparent_task_list(b, Some(a)).unwrap();
+    containers.reparent_task_list(c, Some(b)).unwrap();
+    for below in [a, b, c] {
+        let refused = containers.reparent_task_list(a, Some(below));
+        assert!(
+            matches!(refused, Err(Error::InvalidInput(_))),
+            "{refused:?}"
+        );
+    }
+    containers.reparent_task_list(c, None).unwrap();
+    let kept = store.local.get_task_list_by_id(c).unwrap().unwrap();
+    assert_eq!(kept.parent_id, None);
+    let refused = containers.reparent_task_list("both", Some(a));
+    assert!(matches!(refused, Err(Error::Unsupported(_))));
+}
+
+/// A deleted collection takes its calendar along, and the scheduling hears of both.
+#[tokio::test]
+async fn a_deleted_list_takes_its_calendar_along() {
+    let (provider, store) = with(Provider::default());
+    let gone = [
+        (SyncScope::TaskLists, ""),
+        (SyncScope::Tasks, "both"),
+        (SyncScope::Sections, "both"),
+        (SyncScope::Calendars, ""),
+        (SyncScope::Events, "both"),
+    ];
+    let before = gone.map(|(scope, id)| store.dropped(scope, id));
+    store.containers().delete_task_list("both").await.unwrap();
+    assert_eq!(provider.asked(), ["delete both"]);
+    for ((scope, id), before) in gone.into_iter().zip(before) {
+        assert!(store.dropped(scope, id) > before, "{scope:?}");
+    }
+    assert_eq!(
+        store.heard.take(),
+        ["removed both", "removed calendar both", "changed"]
+    );
+    assert_eq!(store.told().await, [""; 0]);
+}
+
+/// The scheduling hears of a deleted container of the local store too.
+#[tokio::test]
+async fn a_deleted_local_container_is_told_and_heard() {
+    let store = Store::new();
+    let containers = store.containers();
+    let calendar = containers.create_calendar("Work", None).unwrap().id;
+    let list = containers.create_task_list(NewTaskList {
+        name: "Work".into(),
+        ..Default::default()
+    });
+    let list = list.await.unwrap().id;
+    let book = containers.create_contact_list("Work", None).unwrap().id;
+    containers.delete_calendar(&calendar).unwrap();
+    assert_eq!(store.heard.take(), ["changed"]);
+    containers.delete_task_list(&list).await.unwrap();
+    assert_eq!(store.heard.take(), ["changed"]);
+    containers.delete_contact_list(&book).unwrap();
+    assert_eq!(store.heard.take(), ["contacts changed"]);
+    assert_eq!(
+        store.told().await[2..],
+        [
+            format!("calendar.deleted {calendar}"),
+            format!("task_list.deleted {list}"),
+        ]
+    );
+}

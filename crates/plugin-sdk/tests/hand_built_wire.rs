@@ -21,7 +21,7 @@ use plugin_sdk::plugin_core::{
     PLUGIN_ERR_INIT,
 };
 use plugin_sdk::sync_core::{SyncAdapter, SyncError};
-use plugin_sdk::vc_core::{MeetingChange, MeetingWindow, Repeats, VcAdapter, VcError};
+use plugin_sdk::vc_core::{MeetingChange, MeetingWindow, Repeats, VcAdapter};
 
 /// A status and the bytes a slot answers with next. One per family and
 /// hook, so tests running side by side never take each other's.
@@ -397,7 +397,7 @@ async fn a_changed_meeting_reaches_a_slot_of_its_own() {
         br#"{"class":"not_found","detail":"gone"}"#,
     );
     let got = vc.update_meeting(change).await.unwrap_err();
-    assert!(matches!(got, VcError::NotFound(_)), "{got:?}");
+    assert!(matches!(got, cal_core::Error::NotFound(_)), "{got:?}");
     assert_eq!(handed()["title"], "Review");
 }
 
@@ -411,10 +411,7 @@ async fn a_hand_written_meeting_and_sync_error_take_the_kind_they_name() {
     let got = vc.get_meeting(&"m-1".to_string()).await.unwrap_err();
     assert_eq!(
         format!("{got:?}"),
-        format!(
-            "{:?}",
-            VcError::InvalidInput("plugin rejected args: bad".into())
-        )
+        format!("{:?}", cal_core::Error::InvalidInput("bad".into()))
     );
     let sync = FfiSyncAdapter::new(instance(&manager)).expect("sync slot");
     set(&SYNC_NEXT, 10, br#"{"class":"io","detail":"disk"}"#);

@@ -844,7 +844,7 @@ impl Event {
 /// Recurrence rule per RFC 5545 (RRULE).
 ///
 /// Stored as a string so adapters can pass it through verbatim; evaluation
-/// happens centrally in the backend with a dedicated crate (Phase 4).
+/// happens centrally in the backend with a dedicated crate.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct EventRecurrence {
@@ -1590,7 +1590,7 @@ pub struct Contact {
     /// haul a megabyte of JPEGs across the wire.
     #[serde(default)]
     pub has_photo: bool,
-    /// Postal addresses (DESIGN.md §10, Phase 10l / vCard ADR).
+    /// Postal addresses (DESIGN.md §10, vCard ADR).
     /// Maps to vCard `ADR`, EWS `PhysicalAddresses/Entry`, Google
     /// People `addresses[]`, and MS Graph
     /// `homeAddress` / `businessAddress` / `otherAddress`. Empty
@@ -1874,9 +1874,6 @@ pub struct NewContact {
     pub department: Option<String>,
     pub notes: Option<String>,
     /// Postal addresses, same shape as `Contact::addresses`.
-    /// Defaults to empty so the existing call sites that build
-    /// a `NewContact` without thinking about addresses still
-    /// compile after the Phase 10l field is added.
     #[serde(default)]
     pub addresses: Vec<ContactAddress>,
     /// See `Contact::members`. `Some(empty vec)` creates a new

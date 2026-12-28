@@ -57,75 +57,21 @@ use crate::error::{PluginError, PluginResult};
 ///   a version number cannot tell "appended a method" from "changed what
 ///   an existing slot means". [`check_min_app_version`] is the lever for a
 ///   plugin that needs a newer Aperio.
-/// - **v5** — slots nobody called are gone. `authenticate` and
-///   `capabilities` left the calendar, tasks and contacts vtables,
-///   `calendar_color` left the calendar vtable, and `test_connection` left
-///   `VcVtable`. The host never called any of them: a plugin signs in when
-///   its instance opens, and its capabilities are the manifest's. Removing
-///   a slot moves every slot after it, so this one could not be an append,
-///   and [`ABI_VERSION_MIN`] rose with it.
-/// - **v6** — a failed call answers with one error object. Its payload, and
-///   the error buffer of a failed `open_instance`, is the JSON object
-///   `{"class": "not_found", "detail": "…"}` (`cal_core::WriteError`) instead
-///   of bare text: the class is what the host reads, and the status names the
-///   same kind ([`crate::ffi::status_of`]). Members a host does not know are
-///   ignored, so a later revision can add one without moving this number as
-///   long as an older host loses nothing by skipping it; one that changes
-///   what a failure means moves it. Before 6 shipped, the object gained the
-///   members a failure says beyond its kind (`refusal`, `busy`, `wait_ms`
-///   and the rest), and the host stopped reading a busy answer or a refusal
-///   from `detail`; then a save that stands in part (`step`, `cause`) and
-///   the class `unreached` (status `NETWORK`), and the host stopped reading a
-///   save that stands in part from `detail` too. A plugin built from 6
-///   before them still loads, but those read as plain failures, a save that
-///   stands in part as a lost answer (to the surfaces too, which read the
-///   object since stage 2-3d; a recurring task checked off in part gets no
-///   completion record or next turn), and a busy sign-in as a failed one.
-///   One success changed with it: `move_event`'s `read_error`
-///   (`cal_core::MovedEvent`) is that object too, where it was a
-///   `code: text` string. No slot moved, and a 5's failures still read, as
-///   the text of the kind their status names; but a 5's `read_error`
-///   string would fail the whole answer of a move that landed, so
-///   [`ABI_VERSION_MIN`] rose with it. Within 6, a task's
-///   `left_out[].cause` (`cal_core::LeftOut`) became that object too
-///   (stage 2-3d), where it was `{code, message}`: a plugin built from 6
-///   before it still loads, but a cause in the older shape reads as none,
-///   as if the provider had filed the part elsewhere. Within 6 too, the
-///   object gained `loss` and `zone` beside the refusals they belong to
-///   (stage 2-3f), where `detail` held them (`slot:2:1`, `UTC
-///   not-on-server`): a plugin built from 6 before them still loads, but
-///   such a refusal reads without them — no question before a rewrite that
-///   would lose occurrences, a zone said without its name. Within 6 too, a
-///   step run's outcome that names a wait gained `wait_busy`, the busy
-///   answer behind it (stage 1b-1b-3b): a plugin built before it still
-///   loads, and its wait holds only the kind of data of the call.
-/// - **v7** — a call that changes or deletes one event or contact without
-///   sending the whole of it names its calendar or address book too. Where
-///   `delete_event`, `add_event_exdate`, `respond_to_event` and
-///   `respond_to_occurrence` took an `event_id` or `series_id`, and
-///   `set_contact_photo` a `contact_id`, they take `event`, `series` or
-///   `contact`: the object `{"id": "…", "container_id": "…"}`
-///   (`cal_core::ItemRef`), which `delete_contact` and `delete_contact_photo`
-///   take in place of a bare id. A plugin looks for it there and nowhere else.
-///   `delete_event` and `delete_contact` may name the `version` the user saw as
-///   well: a plugin that holds another by now deletes nothing and answers
-///   `Conflict`, as for the `etag` of what `update_event` and `update_contact`
-///   get.
-///   No slot moved, but a 6 finds none of its arguments, so
-///   [`ABI_VERSION_MIN`] rose with it.
-///
-///   Within 7, `create_event`'s event gained `key`, the name of that one
-///   creation, and the calendar vtable the slot `created_event_id`, which
-///   finds an event by it (stage 7-4). A plugin built from 7 before them
-///   still loads: it creates as before, and an event whose answer got lost
-///   is not looked for by its key. The event gained `resumes` with it (stage
-///   9-1): the event an earlier try under that key made and did not finish.
-///   The contacts vtable gained the slot `whole_contact` (stage 8-19): of a
-///   plugin without it a contact is moved as its book was last read.
-///   `create_task`'s task and `create_contact`'s contact gained `key` as well,
-///   and the vtables of both the slot that finds one by it, `created_task_id`
-///   and `created_contact_id` (stage 10-7): of a plugin without them, one whose
-///   answer got lost is looked for among what its list or book shows.
+/// - **v5** — slots nobody called are gone: `authenticate` and `capabilities` of
+///   the calendar, tasks and contacts vtables, `calendar_color`, and
+///   `VcVtable`'s `test_connection`.
+/// - **v6** — a failed call answers with one error object
+///   (`cal_core::WriteError`) instead of bare text: its class is what the host
+///   reads, and the status names the same kind ([`crate::ffi::status_of`]).
+///   Members a host does not know are ignored, so a later revision can add one
+///   without moving this number as long as an older host loses nothing by
+///   skipping it; one that changes what a failure means moves it.
+/// - **v7** — a call that changes or deletes one event, task or contact without
+///   sending the whole of it names its container too (`cal_core::ItemRef`), and
+///   the deletion of an event or contact may name the `version` the user saw.
+///   A creation carries a `key`, and the slots `created_event_id`,
+///   `created_task_id` and `created_contact_id` find by it what was made;
+///   `whole_contact` answers with a contact as the provider has it.
 ///
 ///   Named exports (`aperio_plugin_set_host_channel`,
 ///   `aperio_plugin_strings`) never move this number: the host looks them
@@ -142,7 +88,7 @@ pub const ABI_VERSION: u32 = 7;
 /// which the host knows each layout well enough to read it safely. A later
 /// revision that only APPENDS keeps it where it is; one that removes,
 /// reorders or resizes a slot, or changes what a payload means, raises it to
-/// itself, as revisions 5, 6 and 7 did.
+/// itself.
 pub const ABI_VERSION_MIN: u32 = 7;
 
 /// Three-component semantic version. Only the (major, minor, patch)
@@ -225,16 +171,13 @@ pub fn check_min_app_version(min_app_version: &str, app_version: &str) -> Plugin
 }
 
 /// Check that the manifest's ABI version is one this host can read:
-/// `ABI_VERSION_MIN..=ABI_VERSION`, currently just 6.
+/// `ABI_VERSION_MIN..=ABI_VERSION`.
 ///
 /// A RANGE, not equality, so that a later revision which only appends a slot
 /// can keep loading the plugins built before it.
 ///
 /// The range is a statement about safety, not politeness. Its floor is the
-/// oldest revision whose layout matches this host's slot for slot; dropping it
-/// lower would admit revision 4, whose slots after a removed one sit one to
-/// three places further on, and older ones whose vtable shape this host no
-/// longer describes at all. Its ceiling is this host's own revision, and it
+/// oldest revision whose layout and payloads this host reads. Its ceiling is this host's own revision, and it
 /// does not move: a host cannot tell a later revision that
 /// merely appended a slot from one that changed what an existing slot means, so
 /// it must refuse both. [`check_min_app_version`] is the lever for a plugin

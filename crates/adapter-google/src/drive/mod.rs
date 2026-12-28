@@ -5,9 +5,8 @@
 //! plugin, still two crates — and this is the rest of it. Nothing about the
 //! Drive API moved; only where it lives.
 //!
-//! What it shares with the rest of the crate now that they are neighbours:
-//! Google's OAuth endpoints, which both halves had their own copy of. See
-//! [`oauth`](crate::drive::oauth). (DESIGN.md §19.6.)
+//! Its tokens are the account's, renewed as everywhere in this crate
+//! ([`auth`](crate::auth)). (DESIGN.md §19.6.)
 //!
 //! Pure-Rust HTTP client built on `reqwest` (rustls) +
 //! Google's OAuth 2.0 PKCE installed-app flow with the
@@ -68,7 +67,6 @@
 
 pub mod error;
 pub mod files;
-pub mod oauth;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex as StdMutex};
@@ -84,7 +82,9 @@ use tokio::sync::Mutex;
 use tracing::debug;
 
 pub use error::{GoogleDriveError, GoogleDriveResult};
-pub use oauth::{TokenSet, GOOGLE_AUTH_URL, GOOGLE_TOKEN_URL, SCOPE_DRIVE_FILE};
+
+use crate::auth::{self, TokenSet};
+use crate::error::GoogleError;
 
 /// Persisted, non-secret Drive configuration. `folder_name`
 /// is the human-friendly label the user enters in the
@@ -215,14 +215,15 @@ impl DriveSyncAdapter {
             }
         };
         if needs_refresh {
-            let refreshed = oauth::refresh(
+            let refreshed = auth::refresh(
                 &self.client_id,
                 &self.client_secret,
+                auth::GOOGLE_TOKEN_URL,
                 &self.refresh_token,
                 &self.http,
             )
             .await
-            .map_err(drive_to_sync)?;
+            .map_err(token_to_sync)?;
             *guard = Some(refreshed);
         }
         Ok(guard.as_ref().unwrap().access_token.clone())
@@ -787,6 +788,21 @@ fn dispose_log_download(
     }
 }
 
+/// What a refused or failed renewal of the token is to the sync. Google answers a sign-in
+/// it has withdrawn with 400, which is told in its words like every other status.
+fn token_to_sync(err: GoogleError) -> SyncError {
+    match err {
+        GoogleError::Http { status, message } => {
+            SyncError::network(format!("HTTP {status}: {message}"))
+        }
+        GoogleError::Protocol(msg) => SyncError::protocol(msg),
+        GoogleError::Network(msg) | GoogleError::Unreached(msg) | GoogleError::NotBuilt(msg) => {
+            SyncError::network(msg)
+        }
+        other => SyncError::network(other.to_string()),
+    }
+}
+
 /// Map a [`GoogleDriveError`] into the [`SyncError`] vocabulary.
 fn drive_to_sync(err: GoogleDriveError) -> SyncError {
     match err {
@@ -796,12 +812,6 @@ fn drive_to_sync(err: GoogleDriveError) -> SyncError {
         GoogleDriveError::Protocol(msg) => SyncError::protocol(msg),
         GoogleDriveError::Http { status, message } => {
             SyncError::network(format!("HTTP {status}: {message}"))
-        }
-        GoogleDriveError::Io(msg) => SyncError::io(msg),
-        GoogleDriveError::Csrf => SyncError::auth("OAuth state mismatch (CSRF)"),
-        GoogleDriveError::AuthTimeout => SyncError::auth("OAuth dance timed out"),
-        GoogleDriveError::AuthDenied(msg) => {
-            SyncError::auth(format!("OAuth consent denied: {msg}"))
         }
     }
 }

@@ -197,18 +197,15 @@ struct Captured {
 /// Run the consent phase and keep the code instead of exchanging it, so the two
 /// token postures can be driven separately against one flow.
 async fn capture_code(client_id: &str) -> Result<Captured, String> {
-    let (listener, authz) = oauth::begin_loopback(client_id, oauth::WEBEX_AUTH_URL)
-        .await
-        .map_err(|e| e.to_string())?;
-    println!("{}", authz.authorize_url);
-    oauth::open_consent_screen(&authz);
-    let code = oauth::capture_loopback_code(listener, &authz)
+    let (loopback, begun) = oauth::begin(client_id).await.map_err(|e| e.to_string())?;
+    println!("{}", begun.authorize_url);
+    let code = oauth::finish(loopback, &begun)
         .await
         .map_err(|e| e.to_string())?;
     Ok(Captured {
         code,
-        verifier: authz.pkce_verifier,
-        redirect_uri: authz.redirect_uri,
+        verifier: begun.pkce_verifier,
+        redirect_uri: oauth::loopback_redirect_uri(),
     })
 }
 

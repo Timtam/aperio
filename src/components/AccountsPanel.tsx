@@ -77,9 +77,6 @@ const CONTACTS_CAPABLE_KINDS: ReadonlySet<AdapterKind> = new Set([
  * Two halves stacked vertically:
  *   - top: existing accounts with a Delete button each
  *   - bottom: "add account" form
- *
- * The kind picker shows every adapter the spec lists, with the
- * not-yet-implemented entries disabled and labelled "coming soon".
  */
 
 /** The kinds this screen must not offer even though the host lists them.
@@ -390,7 +387,7 @@ export function AccountsPanel() {
           throw new Error(`no plugin serves adapter kind ${kind}`);
         }
         announce(t('dialogs.accounts.created', { name: created.display_name }));
-        // Phase 10k privacy notice (DESIGN.md §10.6): show the
+        // Privacy notice (DESIGN.md §10.6): show the
         // one-shot modal the first time the user connects an
         // account whose ContactsFeature impl will pull remote
         // address-book data. Skipped on the local kind (no

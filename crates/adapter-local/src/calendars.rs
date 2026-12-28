@@ -367,9 +367,8 @@ impl CalendarFeature for LocalAdapter {
         range: DateRange,
     ) -> cal_core::Result<Vec<Event>> {
         self.read(|conn| {
-            // Phase 1: simple temporal filter. Recurrence expansion (RRULE)
-            // happens in Phase 4 once we wire up an evaluator — for now we
-            // return rows whose stored start/end intersect the requested range.
+            // Rows whose stored start/end intersect the range, and every series
+            // that begins before its end: the host expands the repeat rules.
             let mut stmt = conn.prepare(EVENT_SELECT_PREFIX).map_err(map_sql_err)?;
 
             let start_s = fmt_utc(&range.start);

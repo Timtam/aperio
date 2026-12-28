@@ -1,4 +1,4 @@
-//! Todoist tasks adapter — Phase 6h.
+//! Todoist tasks adapter.
 //!
 //! Todoist is a hosted SaaS task manager with a REST API. The
 //! adapter serves only tasks and authenticates with
@@ -11,18 +11,10 @@
 //! Todoist API base URL is fixed (`https://api.todoist.com/rest/v2`)
 //! — the plugin's config carries no URL, only the API token.
 //!
-//! Scope of Phase 6h.1:
-//!
-//!   - List the user's projects as Aperio task lists (with named-
-//!     palette colour mapped to hex)
-//!   - Read active tasks per project
-//!   - Create / update / delete tasks
-//!   - Rename a project
-//!
 //! See `tasks.rs` for the mapping decisions (status via `/close` +
 //! `/reopen`, priority inversion, due / deadline fields, named
-//! colours) and the list of fields not yet round-tripped
-//! (recurrence, reminders, labels, cross-project moves).
+//! colours, sections and moves through the Sync API) and the fields that
+//! Todoist does not get (reminders, labels).
 
 pub mod api;
 pub mod error;

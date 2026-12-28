@@ -78,7 +78,8 @@ pub fn reset_account_sync(
     if !registry.has_adapter(&account_id) {
         return Err(CommandError {
             code: "not_registered",
-            message: "this account is not signed in on this device, so there is                       nothing to re-sync — reconnect it under Settings, Accounts"
+            message: "this account is not signed in on this device, so there is \
+            nothing to re-sync — reconnect it under Settings, Accounts"
                 .into(),
         });
     }

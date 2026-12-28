@@ -17,10 +17,9 @@
 //!      [`crate::ffi::PluginBytes::free`] function pointer.
 //!
 //! The kind a failure names (its class, which wins over its status) maps to
-//! the error type of the family: calendar, tasks and contacts share
-//! `call::cal_error` into `cal_core::Error`, the videoconference shim has
-//! `vc_error` into `vc_core::VcError`, the sync shim `sync_error` into
-//! `sync_core::SyncError`.
+//! the error type of the family: calendar, tasks, contacts and
+//! videoconference share `call::cal_error` into `cal_core::Error`, the sync
+//! shim has `sync_error` into `sync_core::SyncError`.
 
 use tracing::warn;
 

@@ -27,7 +27,7 @@ import { Modal } from './Modal';
 
 /**
  * Conflict-resolution dialog for the cross-device sync layer
- * (DESIGN.md §19.3, Phase Sh + Si).
+ * (DESIGN.md §19.3).
  *
  * The applier records ONE conflict per differing FIELD, so a task edited on two
  * devices surfaces as several rows (status + scheduled_date + completed_at …).

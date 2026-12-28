@@ -1,5 +1,5 @@
 //! Upsert helpers for the cross-device event-log applier
-//! (DESIGN.md §19, Phase Sc).
+//! (DESIGN.md §19).
 //!
 //! Each method takes a fully-typed cal-core row (an `Event`,
 //! `Task`, …) and writes it to SQLite preserving the **wire id**

@@ -167,7 +167,7 @@ export interface CommandError {
     | 'invalid_input'
     | 'unsupported'
     | 'internal'
-    // Phase Sd onwards — cross-device sync error codes. The Rust
+    // Cross-device sync error codes. The Rust
     // side maps `SyncError` variants into these so the frontend can
     // pattern-match on a stable string.
     | 'io'
@@ -206,6 +206,9 @@ export interface CommandError {
     // Its own code because the repair is its own gesture: the sync settings
     // offer the trust dialog rather than a message the user cannot act on.
     | 'host_key_not_trusted'
+    // The server shows another host key than the confirmed one: the same
+    // dialog, with both fingerprints.
+    | 'host_key_changed'
     // `group_events` refuses to merge two existing groups. Its own code
     // because the answer is a sentence only the user can act on ("take one of
     // them out first"), not a failure to report.

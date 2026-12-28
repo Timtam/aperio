@@ -1,8 +1,8 @@
 /*
  * Aperio — global styles.
  *
- * The native-feel defaults from DESIGN.md section 15 plus the Phase 2
- * design-token surface.
+ * The native-feel defaults from DESIGN.md section 15 plus the
+ * design tokens.
  *
  * Tokens are declared as CSS custom properties under `:root` (light),
  * overridden under `:root[data-theme='dark']` (the resolved device-local
@@ -2342,7 +2342,7 @@ button[aria-disabled='true'] {
 }
 
 /* ────────────────────────────────────────────────────────────────────
- * Sidebar tree (Phase 6 follow-up: account → section → container)
+ * Sidebar tree (account → section → container)
  *
  * The tree owns a single tab stop; the visible "focus" inside it is
  * the row with `data-focused="true"`. We use an outline rather than

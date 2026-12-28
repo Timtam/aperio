@@ -776,7 +776,7 @@ pub async fn create_event(
         &chrono::Local,
         Utc::now(),
         budget,
-        crate::series_create::Pacing::EXCHANGE,
+        crate::series_create::EXCHANGE,
     )
     .await
 }

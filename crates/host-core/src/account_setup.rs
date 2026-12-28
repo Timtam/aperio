@@ -99,12 +99,15 @@ fn value_left_out(field: &AccountField) -> Option<Value> {
 
 /// Why an account could not be set up or opened.
 ///
-/// Three variants because they mean three different things to whoever is
-/// looking: something the user can fix in the form they are looking at, a
-/// persisted row that no longer makes sense, and a credential store that would
-/// not answer.
+/// The variants mean different things to whoever is looking: something the user
+/// can fix in the form they are looking at, a persisted row that no longer makes
+/// sense, and a credential store that would not answer.
 #[derive(Debug)]
 pub enum AccountSetupError {
+    /// An account with an OAuth registration of its own, whose secret this device
+    /// does not have. The one refusal of a new sign-in the user can answer: the
+    /// surfaces ask for it and try again.
+    ClientSecretRequired(String),
     /// Bad or missing input, at the moment the user is being asked for it.
     InvalidInput(String),
     /// The stored row does not describe an account this build can open.
@@ -116,7 +119,10 @@ pub enum AccountSetupError {
 impl std::fmt::Display for AccountSetupError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::InvalidInput(m) | Self::Config(m) | Self::Secret(m) => f.write_str(m),
+            Self::ClientSecretRequired(m)
+            | Self::InvalidInput(m)
+            | Self::Config(m)
+            | Self::Secret(m) => f.write_str(m),
         }
     }
 }
@@ -236,7 +242,7 @@ pub fn choose_oauth_client(
 
     if !id.is_empty() {
         if wants_secret && secret.is_empty() {
-            return Err(AccountSetupError::InvalidInput(format!(
+            return Err(AccountSetupError::ClientSecretRequired(format!(
                 "`{}` is required alongside the client ID — this provider issues no token \
                  without it",
                 oauth
@@ -424,20 +430,8 @@ pub fn required_slots(schema: &AccountSchema) -> Vec<SecretSlot> {
     slots
 }
 
-/// The account schema of the adapter that owns this kind, when a loaded plugin
-/// declares one.
-///
-/// `None` covers two cases that both mean "no adapter holds a credential for
-/// this": a host-internal kind (the local store, the device calendar, whose auth
-/// is an OS permission grant), and a kind whose plugin is absent or disabled.
-pub fn schema_for_kind(manager: &plugin_core::PluginManager, kind: &str) -> Option<AccountSchema> {
-    manager
-        .plugin_for_adapter_kind(kind)
-        .and_then(|p| p.manifest.account.clone())
-}
-
-/// [`schema_for_kind`], of a plugin that is switched off too: what an account's
-/// settings mean does not change with that.
+/// The account schema of the adapter that owns this kind, of a plugin that is
+/// switched off too: what an account's settings mean does not change with that.
 pub(crate) fn declared_schema(
     manager: &plugin_core::PluginManager,
     kind: &str,
@@ -445,31 +439,6 @@ pub(crate) fn declared_schema(
     manager
         .any_plugin_for_adapter_kind(kind)
         .and_then(|plugin| plugin.manifest.account.clone())
-}
-
-/// The keychain slots an account of this kind must have populated to count as
-/// connected — [`required_slots`], resolved through the plugin that owns the
-/// kind.
-///
-/// Empty for a kind no loaded plugin claims, which is the honest answer: a
-/// credential-repair banner cannot ask the user to fix a credential that no
-/// adapter wants.
-///
-/// Both hosts call this. They used to keep a `match` on kind names each, which
-/// drifted exactly as one would expect — the desktop's table listed the four
-/// videoconference kinds and the mobile one did not, so a Webex account with no
-/// refresh token was flagged for repair on one platform and silently ignored on
-/// the other. Those tables defaulted to `Password`, so an unrecognised OAuth
-/// kind was probed for a password it never had and every working account of
-/// that kind was reported as needing to be reconnected. Answering nothing is
-/// the honest answer and no longer a guess.
-pub fn required_slots_for_kind(
-    manager: &plugin_core::PluginManager,
-    kind: &str,
-) -> Vec<SecretSlot> {
-    schema_for_kind(manager, kind)
-        .map(|schema| required_slots(&schema))
-        .unwrap_or_default()
 }
 
 /// Whether connecting this adapter means a provider sign-in rather than a
@@ -1802,17 +1771,15 @@ mod tests {
     fn half_a_pair_is_refused_rather_than_quietly_completed() {
         let schema = oauth_schema();
         let oauth = schema.oauth.as_ref().unwrap();
-        for (id, secret) in [
-            (Some("C-mine"), Some("")),
-            (Some("C-mine"), Some("  ")),
-            (Some("C-mine"), None),
-            (Some(""), Some("s3cr3t")),
-            (None, Some("s3cr3t")),
-        ] {
-            match choose_oauth_client(oauth, id, secret) {
-                Ok(_) => panic!("({id:?}, {secret:?}) must not resolve"),
-                Err(err) => assert!(matches!(err, AccountSetupError::InvalidInput(_))),
-            }
+        for secret in [Some(""), Some("  "), None] {
+            let refused = choose_oauth_client(oauth, Some("C-mine"), secret).err();
+            let asks = matches!(refused, Some(AccountSetupError::ClientSecretRequired(_)));
+            assert!(asks, "{secret:?}: {refused:?}");
+        }
+        for id in [Some(""), None] {
+            let refused = choose_oauth_client(oauth, id, Some("s3cr3t")).err();
+            let invalid = matches!(refused, Some(AccountSetupError::InvalidInput(_)));
+            assert!(invalid, "{id:?}: {refused:?}");
         }
     }
 
