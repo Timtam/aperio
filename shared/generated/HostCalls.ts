@@ -227,7 +227,8 @@ get_contacts_sync_status: CallShape<Record<symbol, never>, ContactsSyncStatus>,
 set_contacts_include_read_only_on_sync: CallShape<{ enabled: boolean, }, null>, 
 /**
  * Forget the contacts that were read, but for those with a change that
- * waits. The next look, or pass, reads them anew. How many rows that were.
+ * waits. The next look, or pass, reads them anew. Of how many accounts
+ * something was forgotten.
  */
 clear_contacts_cache: CallShape<Record<symbol, never>, number>, 
 /**

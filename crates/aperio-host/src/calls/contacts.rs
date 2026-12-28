@@ -65,7 +65,8 @@ host_calls! { ContactCalls, host;
             .set(PREF_INCLUDE_READ_ONLY_ON_SYNC, if enabled { "true" } else { "false" })
             .map_err(HostError::internal);
     /// Forget the contacts that were read, but for those with a change that
-    /// waits. The next look, or pass, reads them anew. How many rows that were.
+    /// waits. The next look, or pass, reads them anew. Of how many accounts
+    /// something was forgotten.
     Short clear_contacts_cache() -> usize = host.reads().clear_contacts().await;
 }
 

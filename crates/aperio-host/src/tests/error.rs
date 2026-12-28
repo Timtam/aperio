@@ -71,8 +71,8 @@ fn a_failure_without_facts_keeps_its_words() {
     assert_eq!(missing.code, "probe_failed");
 }
 
-/// The codes a screen acts on: it asks for a secret, or says what to do. They
-/// are compared as text there, so nothing else notices one that changes.
+/// Codes that say more than their kind. A screen that asks for a secret or says
+/// what to do compares them as text, and nothing else notices one that changes.
 #[test]
 fn the_refusals_a_screen_answers_keep_their_codes() {
     let secret = || AccountSetupError::ClientSecretRequired("Google".into());
