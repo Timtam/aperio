@@ -1005,12 +1005,10 @@ plugin_sdk::declare_lifecycle! {
 // Interactive auth (OAuth 2.0 PKCE flow)
 // ─────────────────────────────────────────────────────────────
 //
-// The host's `connect_google_account` Tauri command calls
-// `PluginManager::interactive_auth` with the Cloud Console
-// credentials; this handler runs the loopback OAuth dance via
-// the adapter crate's existing runner + returns the resulting
-// `TokenSet` as JSON bytes the host can persist into the
-// keychain.
+// The host calls `PluginManager::interactive_auth` with the Cloud
+// Console credentials; this handler runs the loopback OAuth dance
+// via the adapter crate's runner and returns the resulting
+// `TokenSet` as JSON bytes the host can persist into the keychain.
 
 // The handler supports the desktop "full" loopback dance (no `phase`, the
 // historical contract — backward compatible) AND a host-driven split for
@@ -1048,8 +1046,7 @@ struct InteractiveAuthArgs {
 
 impl InteractiveAuthArgs {
     /// Whose registration this sign-in uses. Anything but `"builtin"` is a
-    /// client the user brought: the historical contract, under which the
-    /// desktop's own Google command still sends a typed pair and nothing else.
+    /// client the user brought; the host names no source for that one.
     fn registration(&self) -> ClientRegistration {
         match self.client_source.as_deref() {
             Some("builtin") => ClientRegistration::Builtin,

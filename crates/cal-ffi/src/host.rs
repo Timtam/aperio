@@ -37,7 +37,7 @@ use adapter_device_calendar::{read_device_access, DeviceAdapter, DeviceCalendarP
 use adapter_local::{LocalAdapter, SearchFilters};
 use cal_core::os_access::{ask_on_start, repair_for, AccessRepair, OsAccess, OsAccessReport};
 use cal_core::{CalendarFeature, ColorLabelId, DateRange, Event, TasksFeature};
-use host_core::account_host::{chosen_client, AccountError, AccountHost, SignedIn};
+use host_core::account_host::{chosen_client, sign_in_args, AccountError, AccountHost, SignedIn};
 use host_core::accounts::{AccountsRepo, AdapterKind};
 use host_core::cache::{
     CacheObserver, CacheRefresher, CacheStore, CacheUpdatedPayload, RefreshCoordinator, SyncScope,
@@ -4463,21 +4463,8 @@ impl Host {
         Ok(SignedIn { choice, tokens })
     }
 
-    /// The argument object a plugin's auth phase receives.
-    ///
-    /// Starts from the values the account or the form actually holds, so
-    /// EVERYTHING the adapter declared travels — Microsoft's tenant, Webex's
-    /// site — and overwrites only the client, which the host resolved and the
-    /// caller may not know (a built-in-posture account has no client id of its
-    /// own). The hand-written objects this replaces listed two or three fields
-    /// each and silently dropped the rest, which is invisible right up until a
-    /// single-tenant Azure registration is rejected for being asked at
-    /// `/common`.
-    ///
-    /// It also says whose registration the client is
-    /// ([`host_core::account_setup::OauthClient::write_source`]): a plugin may
-    /// ask for less on the build's own, and the row's own `client_source` does
-    /// not outvote the client resolved here.
+    /// The argument object a plugin's auth phase receives: that of every sign-in
+    /// ([`host_core::account_host::sign_in_args`]), and where the app takes it up again.
     fn auth_args(
         oauth: &plugin_core::account_schema::AccountOauth,
         values: &serde_json::Map<String, serde_json::Value>,
@@ -4485,25 +4472,7 @@ impl Host {
         phase: &str,
         extra: &[(&str, serde_json::Value)],
     ) -> serde_json::Value {
-        let mut args = values.clone();
-        // Under the name the SCHEMA gave the field, and under the protocol's
-        // own, so an adapter that calls it something else is still understood.
-        for key in [oauth.client_id_field.as_str(), "client_id"] {
-            args.insert(
-                key.to_string(),
-                serde_json::Value::String(client.id.clone()),
-            );
-        }
-        let secret = client
-            .secret
-            .clone()
-            .map(serde_json::Value::String)
-            .unwrap_or(serde_json::Value::Null);
-        if let Some(field) = oauth.client_secret_field.as_deref() {
-            args.insert(field.to_string(), secret.clone());
-        }
-        args.insert("client_secret".to_string(), secret);
-        client.write_source(&mut args);
+        let mut args = sign_in_args(oauth, values, client);
         args.insert(
             "phase".to_string(),
             serde_json::Value::String(phase.to_string()),

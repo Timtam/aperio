@@ -26,8 +26,6 @@ import {
   accountFormSpec,
   connectAccount,
   listAdapterKinds,
-  connectGoogleAccount,
-  connectMicrosoftAccount,
   deleteAccount,
   getUserPref,
   listAccounts,
@@ -345,47 +343,17 @@ export function AccountsPanel() {
       setSubmitting(true);
       setError(null);
       try {
-        let created;
-        if (kind === 'google') {
-          // Google takes its own path: the backend opens the system
-          // browser, runs the PKCE dance and only then writes the
-          // account row + secrets. Returns the same Account shape
-          // as createAccount so the rest of the flow is identical.
-          //
-          // The INPUTS come from whichever form is on screen. Google now
-          // declares a schema, so the generic form owns the two client fields
-          // and the legacy state is never filled; reading it here would send
-          // two empty strings into the sign-in. Moving the whole flow onto
-          // `connectAccount` — which already runs OAuth from the schema, as it
-          // does for Webex — is the next step and wants a live test first.
-          const clientId = String(formValues.client_id ?? '').trim();
-          const clientSecret = String(formValues.client_secret ?? '').trim();
-          created = await connectGoogleAccount(clientId, clientSecret, name);
-        } else if (kind === 'microsoft_graph') {
-          // Same OAuth-then-persist flow as Google, minus the
-          // client_secret (Microsoft honours PKCE for public clients).
-          const clientId = String(formValues.client_id ?? '').trim();
-          const authority = String(formValues.authority ?? '').trim();
-          created = await connectMicrosoftAccount(
-            clientId,
-            name,
-            authority || undefined,
-          );
-        } else if (formSpec) {
-          // The adapter declared its own form, so creating the account is one
-          // generic call. Which values are secrets, where they are kept and
-          // whether an OAuth sign-in runs first are all decided by the schema,
-          // on the Rust side, from what this adapter published.
-          created = await connectAccount({
-            adapter_kind: kind,
-            display_name: name,
-            values: collectValues(formSpec, formValues),
-          });
-        } else {
-          // No schema means no plugin serves this kind, so there is nothing to
-          // connect TO. The picker does not offer it either.
-          throw new Error(`no plugin serves adapter kind ${kind}`);
-        }
+        // No schema means no plugin serves this kind, so there is nothing to
+        // connect TO. The picker does not offer it either.
+        if (!formSpec) throw new Error(`no plugin serves adapter kind ${kind}`);
+        // Which values are secrets, where they are kept and whether a sign-in
+        // runs first are all decided by what the adapter declared, on the Rust
+        // side.
+        const created = await connectAccount({
+          adapter_kind: kind,
+          display_name: name,
+          values: collectValues(formSpec, formValues),
+        });
         announce(t('dialogs.accounts.created', { name: created.display_name }));
         // Privacy notice (DESIGN.md §10.6): show the
         // one-shot modal the first time the user connects an
