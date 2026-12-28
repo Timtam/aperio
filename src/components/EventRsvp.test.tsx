@@ -154,7 +154,7 @@ describe('EventRsvp → the scope the editor was opened on', () => {
   });
 
   // Read by its code (`codeOf`), which the core error's object names on
-  // every carrier, on iOS too, where Expo drops the code.
+  // every carrier.
   const unsupported = Facts.plain('unsupported', 'answering a single occurrence is not supported');
   it.each([
     ["the desktop's error", coreError(unsupported)],

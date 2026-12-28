@@ -22,8 +22,9 @@ host_calls! { TaskCalls, host;
     /// any task or section is.
     Read list_task_lists() -> Vec<TaskListRow> =
         host.reads().task_lists(&host.plugin_manager).await;
-    /// Create a task list, on this device where no account is named, below the
-    /// list `parent_id` where one is.
+    /// Create a task list, on this device where no account is named. `parent_id`
+    /// counts at an account whose lists nest; one of this device is put below
+    /// another with `reparent_task_list`.
     Send create_task_list(
         name: String,
         account_id: Option<String>,

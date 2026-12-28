@@ -40,7 +40,7 @@ import { settleExternalCaches } from './cacheSettle';
  * device" account exists (decision 166). A phone Aperio was moved to brings
  * the account and its cache along, but not the grant: iOS never asked there,
  * every read of the account failed, and its cache froze. Whether to ask is the
- * core's rule (`device_calendar_access_json` carries its answer); this runs the
+ * core's rule (`device_calendar_access` carries its answer); this runs the
  * prompt, reads the answer back, reloads the account when something was
  * granted, and says one sentence about it.
  *

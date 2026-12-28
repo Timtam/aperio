@@ -50,7 +50,7 @@ import { showSaid } from '../a11y/said';
 const TASK_STATUSES: TaskStatus[] = ['open', 'in_progress', 'completed', 'cancelled'];
 
 // Global local search — a faithful port of the desktop SearchDialog's core flow
-// (events + tasks, FTS via the Host's search_json). Screen-reader-first: a
+// (events + tasks, FTS through the host's `search`). Screen-reader-first: a
 // search field, a polite live-region result-count, and a list grouped by kind
 // (accessible headers) whose rows announce "Event/Task: title, secondary" and
 // open the matching editor. Filters (kind/calendar/list/date/status) + the

@@ -10,11 +10,11 @@ import type { UpcomingReminder } from '../api/reminders';
 export interface AppStartDeps {
   /** Notifications may be shown. */
   permitted: () => Promise<boolean>;
-  /** What is due at this opening (`appStartRemindersJson`). */
+  /** What is due at this opening (`app_start_reminders`). */
   due: () => Promise<UpcomingReminder[]>;
   /** Show one now, as a scheduled reminder would have rung. */
   show: (reminder: UpcomingReminder) => Promise<void>;
-  /** Remember what was shown (`markAppStartRung`). */
+  /** Remember what was shown (`mark_app_start_rung`). */
   mark: (shown: UpcomingReminder[]) => Promise<void>;
 }
 

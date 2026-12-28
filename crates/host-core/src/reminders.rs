@@ -124,8 +124,8 @@ pub struct TapData {
     pub item_id: String,
     pub item_kind: ItemKind,
     pub container_id: String,
-    /// The occurrence's start in RFC 3339, the way the phone's scheduler
-    /// payload spells it.
+    /// The occurrence's start in RFC 3339. Read as an instant: the two apps do
+    /// not spell it alike.
     pub start: String,
     pub title: String,
 }
@@ -944,24 +944,15 @@ pub async fn enumerate_birthday_triggers(
 }
 
 /// Combined local + external enumeration within `[earliest, latest]`, for
-/// callers without the desktop scheduler's external TTL cache (the mobile
-/// host). External triggers use their own fixed horizon then get filtered to
-/// the window. The desktop instead calls the local + external collectors
-/// separately so it can wrap the external fetch in its TTL cache.
-pub async fn enumerate_triggers(
-    db: &SharedConn,
-    registry: &Arc<AdapterRegistry>,
-    cache: &CacheStore,
-    earliest: DateTime<Utc>,
-    latest: DateTime<Utc>,
-) -> Vec<Trigger> {
-    enumerate_scan(db, registry, cache, earliest, latest, None).await
-}
-
-/// [`enumerate_triggers`], and with a `sink` the occurrences of every event the
-/// SAME pass read. The Live Activity plan and the notification list then come
-/// from one reading: two passes read every account live and could see two
-/// different states, and a reminder would be doubled or lost between them.
+/// callers without the desktop scheduler's external TTL cache (the phone).
+/// External triggers use their own fixed horizon then get filtered to the
+/// window. The desktop instead calls the local + external collectors separately
+/// so it can wrap the external fetch in its TTL cache.
+///
+/// With a `sink`, also the occurrences of every event the SAME pass read. The
+/// Live Activity plan and the notification list then come from one reading: two
+/// passes read every account live and could see two different states, and a
+/// reminder would be doubled or lost between them.
 pub async fn enumerate_scan(
     db: &SharedConn,
     registry: &Arc<AdapterRegistry>,

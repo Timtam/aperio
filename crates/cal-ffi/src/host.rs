@@ -107,7 +107,7 @@ impl Host {
                 observer: Arc::clone(&cache_observer) as _,
                 contacts_observer: Arc::clone(&contacts_observer) as _,
             })
-            .map_err(BridgeError::open)?
+            .map_err(|err| BridgeError::open(err.message))?
         };
         Ok(Arc::new(Self {
             host,

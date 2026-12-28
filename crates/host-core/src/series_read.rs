@@ -32,8 +32,7 @@ pub(crate) enum Trust {
 
 /// A series to be written anew somewhere else.
 ///
-/// Only serialized, as [`crate::cache::SeriesRows`]: the surfaces declare it
-/// themselves, generic over their own event type.
+/// Only serialized, as [`crate::cache::SeriesRows`].
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct WholeSeries {

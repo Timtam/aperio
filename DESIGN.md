@@ -5199,9 +5199,8 @@ Schreiben landete in dem Konto, das den Kalender zuletzt beansprucht hatte. Die
 Regel steht einmal im Kern (`builtin_adapters::single_instance`, gefragt über
 `accounts::create_account` bzw. `accounts::kind_taken`); jede Tür, die Konten
 anlegt, fragt sie — `AccountHost::connect` für beide Apps,
-`add_device_calendar_json` am Handy, die älteren Google-/Microsoft-Befehle am
-Desktop, das
-Sync-Ziel-Formular über `SyncPlugins::single_instance` —, und das Einfügen ist in
+`add_device_calendar` am Handy, die älteren Google-/Microsoft-Befehle am
+Desktop, das Sync-Ziel-Formular über `SyncPlugins::single_instance` —, und das Einfügen ist in
 SQL bedingt (`AccountsRepo::create_sole`), sodass zwei gleichzeitige Versuche
 nicht beide durchkommen. Die generischen Verbinden-Wege fragen schon vor einer
 Anbieter-Anmeldung (`kind_taken`); die OAuth-Anmeldung am Handy und die älteren

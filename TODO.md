@@ -1499,7 +1499,7 @@ Vorschläge sind nicht aufgenommen.
       zurücklesen und einmal wiederholen soll; vorher klären, ob der Effekt
       auch ohne künstliche Last auftritt.
 - [ ] **Handy-Brücke wartet in Tests geschätzt auf die Logdatei.**
-      `wait_for_pending` in crates/cal-ffi/src/host.rs (17 Aufrufer) wartet,
+      `wait_for_pending` in crates/aperio-host/src/tests/mod.rs wartet,
       bis die Größe des Pending-Ordners einige Proben lang gleich bleibt; auf
       einem langsamen Rechner kann der Schreiber dazwischen stehen, und der
       Test schiebt ein halbes Log. Seit `EventLogWriter::flush` gibt es ein
@@ -2154,7 +2154,7 @@ Vorteil.
 - Live Activities: überholt durch A12. Ab iOS 26 plant Aperio sie ohne Push
   im Voraus ein (`Activity.request(..., start:)`).
 - Einstieg: `mobile/plugins/`, `mobile/modules/cal-ffi/ios/CalFfiModule.swift`
-  (Datenbankpfad), `crates/cal-ffi/src/host.rs` (Lesepfad).
+  (Datenbankpfad), `crates/aperio-host/src/calls/` (Lesepfad).
 
 
 - [x] **Schritt 1** — beweisen, dass App-Target-Swift Siri überhaupt erreicht:  

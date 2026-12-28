@@ -2,12 +2,7 @@ import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { errorMessageText, syncErrorText } from '@aperio/shared';
 
-/**
- * The stable code a sync failure carries across the FFI boundary.
- *
- * Expo surfaces a `CodedException` (Android) / an `Exception` with a `code` (iOS) as
- * `error.code`, and the native modules re-throw `StoreError::Sync` as one.
- */
+/** The stable code a sync failure carries, as the host answered it (`hostCall`). */
 export function syncErrorCode(err: unknown): string | null {
   if (err && typeof err === 'object' && 'code' in err) {
     const code = (err as { code?: unknown }).code;
@@ -17,7 +12,7 @@ export function syncErrorCode(err: unknown): string | null {
 }
 
 /** A sync failure in the user's words ({@link syncErrorText}), as the desktop says it, and
- *  without Expo's English sentence in front of the engine's. */
+ *  never in the engine's English. */
 export function useSyncErrorMessage(): (err: unknown) => string {
   const { t } = useTranslation();
   return useCallback(

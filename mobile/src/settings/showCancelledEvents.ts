@@ -5,7 +5,7 @@ import { getUserPref, setUserPref } from '../api/prefs';
 // twin of the desktop ViewState's `showCancelledEvents`. When ON (the default,
 // for Outlook consistency) cancelled meetings stay visible in the calendar;
 // when OFF they're hidden. Either way the host suppresses their reminders. The
-// host reads this pref directly in `get_events_json`, so toggling it takes
+// host reads this pref directly in `get_events`, so toggling it takes
 // effect on the next calendar read; GeneralSettingsScreen is the toggle.
 
 const SHOW_CANCELLED_PREF = 'view.showCancelledEvents';

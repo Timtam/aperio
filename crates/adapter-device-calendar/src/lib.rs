@@ -11,7 +11,7 @@
 //! domain objects back to the host.
 //!
 //! It is therefore **mobile-only** by construction — there is no desktop EventKit
-//! — and is wired up in the `cal-ffi` host (which injects the native provider),
+//! — and is wired up in `aperio-host` over the provider the phone hands in,
 //! never loaded through the plugin manager. Its account is **device-local**: the
 //! host never writes its `account.*` rows to the sync log, so it stays on the one
 //! device that created it.

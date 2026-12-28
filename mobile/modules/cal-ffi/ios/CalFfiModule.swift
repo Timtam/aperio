@@ -66,6 +66,10 @@ public class CalFfiModule: Module {
     .short: CalFfiModule.lane("short"),
   ]
 
+  // Where a call comes in, only to be handed to its queue. Without it, every one
+  // would wait on Expo's queue behind what else runs there.
+  private let door = CalFfiModule.lane("door")
+
   private static func lane(
     _ name: String, qos: DispatchQoS = .userInitiated, side: DispatchQueue.Attributes = []
   ) -> DispatchQueue {
@@ -128,8 +132,7 @@ public class CalFfiModule: Module {
   private let heldTime = HeldBackgroundTime()
 
   /// Ask the host for `name` on the queue it belongs to. The answer is JSON
-  /// either way, what went wrong in it as well: Expo keeps only the message of
-  /// an error it rejects with on iOS, and the code would be lost.
+  /// either way, what went wrong in it as well.
   ///
   /// A change that may go to a provider runs as an iOS background task (decision
   /// 229): a new series writes its deleted and changed occurrences one by one
@@ -189,7 +192,7 @@ public class CalFfiModule: Module {
     // `shared/hostCall.ts` is the one caller.
     AsyncFunction("hostCall") { (name: String, argumentsJson: String, promise: Promise) in
       self.ask(name, argumentsJson, promise)
-    }
+    }.runOnQueue(door)
 
     // Where the host writes the files of an invitation for the mail composer.
     Function("cacheDirectory") { () -> String in

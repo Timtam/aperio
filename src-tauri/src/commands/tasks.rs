@@ -54,7 +54,7 @@ pub struct CreateTaskListRequest {
 }
 
 /// Every task list with its account and what it keeps
-/// (`host_core::reads::ReadHost::task_lists`, the phone's `task_lists_json`).
+/// (`host_core::reads::ReadHost::task_lists`).
 #[tauri::command]
 pub async fn list_task_lists(
     app: AppHandle,
@@ -118,8 +118,7 @@ pub async fn reparent_task_list(
     Ok(containers(&app).reparent_task_list(&request.id, request.parent_id.as_deref())?)
 }
 
-/// The tasks of one list (`host_core::reads::ReadHost::tasks`, the phone's
-/// `tasks_json`).
+/// The tasks of one list (`host_core::reads::ReadHost::tasks`).
 #[tauri::command]
 pub async fn get_tasks(app: AppHandle, list_id: String) -> CommandResult<Vec<Task>> {
     Ok(read_host(&app).tasks(&list_id).await?)
@@ -336,8 +335,8 @@ pub async fn get_task_by_id(
 }
 
 /// Create a task: the one write path both hosts share
-/// (`host_core::task_write::create_task`, the phone's `create_task_json`). It says
-/// so (`pending`) where the provider cannot take it now. `by` as for [`update_task`].
+/// (`host_core::task_write::create_task`). It says so (`pending`) where the
+/// provider cannot take it now. `by` as for [`update_task`].
 #[tauri::command]
 pub async fn create_task(
     app: AppHandle,

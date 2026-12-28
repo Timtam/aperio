@@ -32,23 +32,20 @@ use crate::registry::LOCAL_ID;
 use crate::user_prefs::UserPrefsRepo;
 
 /// Every address book with its account
-/// (`host_core::reads::ReadHost::contact_lists`, the phone's
-/// `contact_lists_json`).
+/// (`host_core::reads::ReadHost::contact_lists`).
 #[tauri::command]
 pub async fn list_contact_lists(app: AppHandle) -> CommandResult<Vec<ContactListRow>> {
     Ok(read_host(&app).contact_lists().await?)
 }
 
-/// The contacts of one address book (`host_core::reads::ReadHost::contacts`,
-/// the phone's `contacts_json`).
+/// The contacts of one address book (`host_core::reads::ReadHost::contacts`).
 #[tauri::command]
 pub async fn get_contacts(app: AppHandle, list_id: String) -> CommandResult<Vec<Contact>> {
     Ok(read_host(&app).contacts(&list_id).await?)
 }
 
 /// Contacts of every account that match a query
-/// (`host_core::reads::ReadHost::search_contacts`, the phone's
-/// `search_contacts_json`). The local store caps its own hits at 50; each
+/// (`host_core::reads::ReadHost::search_contacts`). The local store caps its own hits at 50; each
 /// provider does what it does.
 #[tauri::command]
 pub async fn search_contacts(app: AppHandle, query: String) -> CommandResult<Vec<Contact>> {
@@ -62,8 +59,7 @@ pub struct CreateContactRequest {
     pub contact: NewContact,
 }
 
-/// Create a contact (`host_core::contact_save::create_contact`, the phone's
-/// `create_contact_json`).
+/// Create a contact (`host_core::contact_save::create_contact`).
 #[tauri::command]
 pub async fn create_contact(
     app: AppHandle,
@@ -73,10 +69,10 @@ pub async fn create_contact(
     Ok(contact_save::create_contact(&host, &request.list_id, request.contact).await?)
 }
 
-/// Save an edited contact (`host_core::contact_save::update_contact`, the
-/// phone's `update_contact_json`). `before` is the contact as the editor opened it, and
-/// `photo` what the save makes of its picture: taken along where the contact is still to be
-/// created, `set_contact_photo`'s to write otherwise.
+/// Save an edited contact (`host_core::contact_save::update_contact`). `before` is
+/// the contact as the editor opened it, and `photo` what the save makes of its
+/// picture: taken along where the contact is still to be created,
+/// `set_contact_photo`'s to write otherwise.
 #[tauri::command]
 pub async fn update_contact(
     app: AppHandle,
@@ -89,7 +85,7 @@ pub async fn update_contact(
 }
 
 /// What would be lost of `contact`, saved over `before`, by moving it to its book
-/// (`host_core::contact_save::contact_losses`, the phone's `contact_losses_json`).
+/// (`host_core::contact_save::contact_losses`).
 #[tauri::command]
 pub async fn contact_losses(
     app: AppHandle,

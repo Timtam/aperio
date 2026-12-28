@@ -540,12 +540,10 @@ impl Error {
     /// The message a host hands this error to a shell with, under
     /// [`Self::code`] (stage 2-3d, G10): its object
     /// ([`Self::to_write_error`]) as compact JSON, on the desktop
-    /// (`CommandError`) and on the phone (`StoreError::Core`) alike. The
+    /// (`CommandError`) and on the phone (`aperio_host::HostError`) alike. The
     /// shells read it with the core's rules ([`crate::shell_error`]), never
-    /// its text: the class crosses even where Expo drops the code on iOS,
-    /// and a detail that happens to be JSON sits inside `detail`, so it is
-    /// never read as an error of its own. Compact JSON holds no raw new
-    /// line, so Expo's `\n→ Caused by: ` before it is never inside it.
+    /// its text. A detail that happens to be JSON sits inside `detail`, so it
+    /// is never read as an error of its own.
     pub fn shell_message(&self) -> String {
         // An object of strings, words, numbers and flags always serializes;
         // its log text stands in where it would not.
