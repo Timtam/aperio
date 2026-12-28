@@ -488,3 +488,40 @@ async fn a_test_and_an_action_ask_for_what_they_need_first() {
     assert!(matches!(none.unwrap_err(), AccountError::Unserved(_)));
     assert_eq!(device.added(), 0);
 }
+
+/// Everything the form or the account says arrives at the provider: without its tenant a
+/// Microsoft registration for one organisation could not sign in. Whose registration it is
+/// says the one that was settled on, not the row.
+#[test]
+fn a_sign_in_is_handed_the_whole_form_and_the_settled_registration() {
+    let oauth: AccountOauth = serde_json::from_value(json!({
+        "client_id_field": "app",
+        "client_secret_field": "app_secret",
+        "builtin_provider": "google",
+    }))
+    .unwrap();
+    let client = |secret: Option<&str>, builtin| OauthClient {
+        id: "C".into(),
+        secret: secret.map(str::to_owned),
+        builtin,
+    };
+    let values = object(json!({
+        "authority": "contoso",
+        "app": "typed",
+        "app_secret": "typed",
+        "client_source": "builtin",
+    }));
+    let own = Value::Object(sign_in_args(&oauth, &values, &client(Some("s"), false)));
+    let expected = json!({
+        "authority": "contoso",
+        "app": "C",
+        "client_id": "C",
+        "app_secret": "s",
+        "client_secret": "s",
+    });
+    assert_eq!(own, expected);
+    let builtin = sign_in_args(&oauth, &values, &client(None, true));
+    assert_eq!(builtin["client_source"], "builtin");
+    assert!(!builtin.contains_key("client_secret"));
+    assert!(!builtin.contains_key("app_secret"));
+}

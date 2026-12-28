@@ -846,45 +846,6 @@ export const testAccount = (
     request: { adapter_kind, values, account_id: account_id ?? null },
   });
 
-/** Kick off the Google OAuth dance. The backend opens the system
- *  browser to Google's consent screen and blocks until the user
- *  completes the flow (or hits the 5-min timeout). On success the
- *  refresh + access tokens land in the keychain and the new account
- *  is registered with the adapter registry — the resolved
- *  `Account` row is returned just like a `createAccount` call.
- *
- *  `client_id` and `client_secret` are the matching pair from the
- *  user's Desktop-app OAuth client in their Google Cloud Console.
- *  Google requires both on the token endpoint even though PKCE is
- *  in use — their own docs concede the "secret" isn't actually a
- *  secret for installed apps. See AccountsDialog help text for the
- *  setup walkthrough. */
-export const connectGoogleAccount = (
-  client_id: string,
-  client_secret: string,
-  display_name: string,
-) =>
-  invoke<Account>('connect_google_account', {
-    request: { client_id, client_secret, display_name },
-  });
-
-/** Kick off the Microsoft OAuth dance. Same shape as Google, but:
- *  - No client_secret (Microsoft honours PKCE-public-client semantics).
- *  - `authority` selects which Microsoft accounts may sign in:
- *    `common` (any), `consumers` (personal MS accounts only),
- *    `organizations` (work/school only), or a specific tenant
- *    GUID. Defaults to `common` when omitted.
- *  - The Azure portal app registration must have the same
- *    "supported account types" setting as the authority you pass. */
-export const connectMicrosoftAccount = (
-  client_id: string,
-  display_name: string,
-  authority?: string,
-) =>
-  invoke<Account>('connect_microsoft_account', {
-    request: { client_id, display_name, authority: authority ?? null },
-  });
-
 /** The wire shapes for a schema-driven connect form live in `@aperio/shared`:
  *  the mobile app renders the same declaration from the same types. */
 export type {

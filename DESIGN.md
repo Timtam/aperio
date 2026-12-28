@@ -5197,14 +5197,12 @@ Schreiben landete in dem Konto, das den Kalender zuletzt beansprucht hatte. Die
 Regel steht einmal im Kern (`builtin_adapters::single_instance`, gefragt über
 `accounts::create_account` bzw. `accounts::kind_taken`); jede Tür, die Konten
 anlegt, fragt sie — `AccountHost::connect` für beide Apps,
-`add_device_calendar_json` am Handy, die älteren Google-/Microsoft-Befehle am
-Desktop, das
-Sync-Ziel-Formular über `SyncPlugins::single_instance` —, und das Einfügen ist in
-SQL bedingt (`AccountsRepo::create_sole`), sodass zwei gleichzeitige Versuche
-nicht beide durchkommen. Die generischen Verbinden-Wege fragen schon vor einer
-Anbieter-Anmeldung (`kind_taken`); die OAuth-Anmeldung am Handy und die älteren
-Google-/Microsoft-Befehle werden erst beim Einfügen abgewiesen — keine Art mit
-Anbieter-Anmeldung setzt das Feld. Sie gilt nur fürs Anlegen: vorhandene oder per Sync
+`add_device_calendar_json` am Handy, das Sync-Ziel-Formular über
+`SyncPlugins::single_instance` —, und das Einfügen ist in SQL bedingt
+(`AccountsRepo::create_sole`), sodass zwei gleichzeitige Versuche nicht beide
+durchkommen. Der Desktop fragt schon vor einer Anbieter-Anmeldung
+(`AccountHost::addable`), das Handy erst, wenn der Nutzer von der Seite des
+Anbieters zurückkommt — keine Art mit Anbieter-Anmeldung setzt das Feld. Sie gilt nur fürs Anlegen: vorhandene oder per Sync
 ankommende Zeilen werden weder zusammengeführt noch abgewiesen. Die Kontenauswahl am
 Handy führt bei vorhandenem Gerätekonto zu dessen Reparatur bzw. zur Zeile
 (Entscheidung 182).

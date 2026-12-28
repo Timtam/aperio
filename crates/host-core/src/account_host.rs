@@ -15,7 +15,7 @@ use sync_engine::{EventLogWriter, SecretSlot, SecretStore};
 use crate::account_local;
 use crate::account_setup::{
     choose_oauth_client, missing_own_oauth_client_secret, plan_new_account, repair_slot,
-    required_slots, signs_in_with_oauth, AccountSetupError, OauthClientChoice,
+    required_slots, signs_in_with_oauth, AccountSetupError, OauthClient, OauthClientChoice,
 };
 use crate::account_update::inherit_stored_secrets;
 use crate::accounts::{
@@ -140,6 +140,28 @@ pub fn chosen_client(
         text(values, &oauth.client_id_field),
         secret.and_then(|field| text(values, field)),
     )
+}
+
+/// What a plugin's sign-in is handed: everything the form or the account says, so that
+/// Microsoft's tenant and Webex's site arrive, and the registration the host settled on, with
+/// whose it is ([`OauthClient::write_source`]). What the values say of either does not
+/// outvote it.
+pub fn sign_in_args(oauth: &AccountOauth, values: &Values, client: &OauthClient) -> Values {
+    let mut args = values.clone();
+    // Under the name the schema gave the field and under the protocol's own, so an adapter
+    // that calls it something else is understood as well.
+    for key in [oauth.client_id_field.as_str(), "client_id"] {
+        args.insert(key.to_string(), client.id.clone().into());
+    }
+    let secret_field = oauth.client_secret_field.as_deref();
+    for key in secret_field.into_iter().chain(["client_secret"]) {
+        match &client.secret {
+            Some(secret) => args.insert(key.to_string(), secret.clone().into()),
+            None => args.remove(key),
+        };
+    }
+    client.write_source(&mut args);
+    args
 }
 
 fn text<'v>(values: &'v Values, key: &str) -> Option<&'v str> {
