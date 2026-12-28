@@ -178,11 +178,9 @@ pub trait SyncAdapter: Send + Sync {
 
     /// Write the entire `meta.json` content back atomically. The
     /// adapter is responsible for the write-temp + rename dance
-    /// so a half-written meta never wins a race. Callers ensure
-    /// only one device updates the registry at a time via
-    /// optimistic-locking on the file's etag (where the backend
-    /// supports it; local FS and FTPS don't, so the spec
-    /// tolerates last-write-wins on this file specifically).
+    /// so a half-written meta never wins a race. No backend locks:
+    /// where two devices write it at a time, the last write wins,
+    /// which the spec tolerates for this file.
     async fn push_meta(&self, meta: &crate::meta::MetaJson) -> SyncResult<()>;
 
     /// Enumerate log files newer than `since`. The return order

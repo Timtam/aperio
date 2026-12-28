@@ -1,8 +1,5 @@
-//! Sync scheduler — Phase Se's automatic-trigger layer for the
-//! orchestrator built in Phase Sd.
-//!
-//! Phase Sd shipped a manual `sync_now` command. Phase Se covers the
-//! other four triggers DESIGN.md §19.8 names:
+//! Sync scheduler — what makes the orchestrator run by itself. The triggers of
+//! DESIGN.md §19.8:
 //!
 //! | Trigger     | How this module fires it                                 |
 //! |-------------|----------------------------------------------------------|
@@ -43,11 +40,7 @@
 //!   vorhanden" (§19.8) is honoured implicitly: the adapter's
 //!   `push_log` returns an `Io` error when the path is unreachable,
 //!   the scheduler logs + moves on, and the next kick / periodic tick
-//!   retries. A proper online/offline indicator lives in Phase Si.
-//! - **Backoff.** Failed rounds don't slow the next attempt. Phase Sj
-//!   (WebDAV) needs proper exponential backoff against rate limits;
-//!   the LocalFsSyncAdapter doesn't.
-//! - **Snapshot generation.** Phase Sg.
+//!   retries.
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};

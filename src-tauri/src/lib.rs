@@ -1,8 +1,9 @@
 //! Aperio — Tauri backend.
 //!
-//! Phase 1 wires up the local SQLite store, the local calendar/task
-//! adapter, and a first round of Tauri commands for CRUD. The plugin
-//! manager, sync engine, and external adapters arrive in later phases.
+//! Opens what `host-core` provides (the database, the accounts and their
+//! adapters, the pending changes, the sync), offers it to the webview as Tauri
+//! commands and runs the background work of a desktop: reminders, refreshes,
+//! the tray.
 
 pub mod audio;
 pub mod bundled_plugins;
@@ -114,11 +115,10 @@ pub fn run() {
     // reminder scheduler's background task. Both call the same
     // adapters.
     // Plugin manager — every external calendar/tasks/contacts
-    // adapter is registered as a static plugin before the
-    // registry's bootstrap walk so the per-account `open_instance`
+    // adapter is a plugin, loaded from `plugins/bundled/` or, where
+    // a user installed it, from `plugins/user/`: before the
+    // registry's bootstrap walk, so the per-account `open_instance`
     // calls have a populated PluginManager to look up against.
-    // The eventual dlopen pipeline (DESIGN.md §22.2) replaces
-    // this with a `scan_dir("plugins/bundled/")` round.
     let plugin_manager = bundled_plugins::build_manager(env!("CARGO_PKG_VERSION"), &data_dir.path);
     info!(
         plugin_count = plugin_manager.len(),
@@ -197,7 +197,7 @@ pub fn run() {
     let cache_for_scheduler = Arc::clone(&cache_store);
     let cache_for_operations = Arc::clone(&cache_store);
     let db_for_operations = db.clone();
-    // Phase 10j: the contacts' status ("last synced") for the contact
+    // The contacts' status ("last synced") for the contact
     // sync, which the cache refresher's passes run.
     let db_for_contact_sync = db.shared();
 
@@ -218,7 +218,7 @@ pub fn run() {
     let sounds_dir = crate::sound_assets::sounds_dir_under(&data_dir.path);
     let sounds_dir_for_scheduler = sounds_dir.clone();
     let sounds_dir_for_commands = sounds_dir;
-    // Phase Se: hold a separate clone for the app-exit hook below.
+    // Hold a separate clone for the app-exit hook below.
     // The `RunEvent::ExitRequested` callback is `FnMut`, not async,
     // so it captures this Arc and blocks on a final `push_now()`
     // before the process dies.
@@ -451,10 +451,7 @@ pub fn run() {
             commands::set_user_pref,
             commands::delete_user_pref,
             commands::show_context_menu,
-            // Phase 10a-2: contacts. The local adapter is always
-            // present; external CardDAV-class adapters wire
-            // themselves in via the registry's `external_contacts`
-            // slot once they land (Phase 10b onward).
+            // Contacts.
             commands::list_contact_lists,
             commands::create_contact_list,
             commands::delete_contact_list,
@@ -464,7 +461,7 @@ pub fn run() {
             commands::update_contact,
             commands::contact_losses,
             commands::delete_contact,
-            // Phase 10g: contact photo CRUD. Each command takes
+            // Contact photo CRUD. Each command takes
             // an optional `list_id` routing hint that the
             // frontend supplies from the rendered contact row;
             // missing hints fall back to the local adapter the
@@ -472,18 +469,18 @@ pub fn run() {
             commands::get_contact_photo,
             commands::set_contact_photo,
             commands::delete_contact_photo,
-            // Phase 10j: contact sync. `ContactSync` is registered into
+            // Contact sync. `ContactSync` is registered into
             // State during setup() below; "sync now" is a contacts-only
             // pass of the cache refresher.
             commands::sync_contacts_now,
             commands::get_contacts_sync_status,
-            // Phase 10k: Settings → Kontakte. Cache management; how often
+            // Settings → Kontakte. Cache management; how often
             // contacts refresh is the one refresh interval
             // (`set_sync_interval`, Settings → General). The privacy notice
             // is a frontend-only concern routed through user_prefs.
             commands::clear_contacts_cache,
             commands::set_contacts_include_read_only_on_sync,
-            // Phase Sd (DESIGN.md §19): cross-device sync. The
+            // Cross-device sync (DESIGN.md §19). The
             // orchestrator is registered in setup; these commands
             // are the user-facing surface.
             commands::disconnect_sync,
@@ -500,7 +497,7 @@ pub fn run() {
             commands::get_sync_status,
             commands::get_sync_adapter_summary,
             commands::set_sync_interval,
-            // Phase Sf (DESIGN.md §19.11): onboarding flow.
+            // Onboarding (DESIGN.md §19.11).
             commands::preview_sync_target_values,
             commands::accept_remote_dataset_values,
             commands::adopt_local_dataset_values,
@@ -518,19 +515,19 @@ pub fn run() {
             commands::adopt_remote_encryption,
             // §19.10: stale-device resume.
             commands::resume_stale_device,
-            // Phase Sg (DESIGN.md §19.10): snapshot + log
-            // compaction. The auto-trigger lives inside
+            // Snapshot + log compaction (DESIGN.md §19.10).
+            // The auto-trigger lives inside
             // `sync_now`; this is the manual override.
             commands::compact_now,
-            // Phase Sh (DESIGN.md §19.3): conflict surfacing +
-            // resolution. The merge logic in the applier records
+            // Conflict surfacing + resolution (DESIGN.md
+            // §19.3). The merge logic in the applier records
             // conflicts; these commands let the frontend read and
             // resolve them.
             commands::list_sync_conflicts,
             commands::get_sync_conflicts_count,
             commands::resolve_sync_conflict,
-            // Phase Sm (DESIGN.md §19.5): SFTP host-key trust
-            // dialog. Preview reads the server's fingerprint
+            // SFTP host-key trust dialog (DESIGN.md §19.5).
+            // Preview reads the server's fingerprint
             // without authenticating; trust commits a user-
             // confirmed pin.
             commands::preview_sftp_host_key,
@@ -542,8 +539,8 @@ pub fn run() {
             commands::set_sync_device_name,
             commands::list_sync_devices,
             commands::forget_sync_device,
-            // Phase Sm follow-up (DESIGN.md §19.9): the detailed
-            // sync protocol. `list_sync_log_entries` reads the
+            // The detailed sync protocol (DESIGN.md §19.9).
+            // `list_sync_log_entries` reads the
             // history, `clear_sync_log` scrubs it.
             commands::list_sync_log_entries,
             commands::clear_sync_log,
@@ -670,7 +667,7 @@ pub fn run() {
                 app.handle().clone(),
             );
             cache_refresher.set_operations(operations);
-            // Phase 10j: the contact sync is the refresher's passes (the
+            // The contact sync is the refresher's passes (the
             // contact lists ride along on the one refresh interval); this
             // installs its status and `contacts-synced` signal into them —
             // before the worker starts, so the very first pass reports too.
@@ -696,7 +693,7 @@ pub fn run() {
             let refresher_for_sync_scheduler = Arc::clone(&cache_refresher);
             app.manage(cache_refresher);
 
-            // Phase Se: sync scheduler. Spawns the periodic worker
+            // Sync scheduler. Spawns the periodic worker
             // + listens on the kick `Notify` shared with the event-
             // log writer, so any local mutation triggers a debounced
             // push round. Registered into State so the
@@ -789,7 +786,7 @@ pub fn run() {
         .build(context)
         .expect("failed to build the Tauri app");
 
-    // Phase Se: app-exit hook. DESIGN.md §19.8 mandates pushing
+    // App-exit hook. DESIGN.md §19.8 mandates pushing
     // pending logs before the process terminates so the next device
     // doesn't see a multi-day-old view of this one. We use the
     // push-only variant (`push_now`) rather than `sync_now` because
@@ -808,8 +805,7 @@ pub fn run() {
             info!("running app-exit sync push");
             let orchestrator = Arc::clone(&orchestrator_for_exit);
             // 10s ceiling matches the user's patience window for
-            // "I just clicked X" — Phase Sj's network adapters
-            // will tune this per-adapter.
+            // "I just clicked X".
             tauri::async_runtime::block_on(async move {
                 let push = orchestrator.push_now();
                 match tokio::time::timeout(std::time::Duration::from_secs(10), push).await {

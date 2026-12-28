@@ -126,7 +126,7 @@ export function installShellErrorRules(rules: ShellErrorRules): void {
 function rules(): ShellErrorRules {
   if (installedRules === null) {
     // Loud, not a local fallback: a copy of the rules here is the copy the
-    // core exists to replace (DESIGN-write-operations.md, O1).
+    // core exists to replace (DESIGN-write-operations.md §9.5, stage 2).
     throw new Error(
       'shell error rules used before installShellErrorRules() — the surface must bind ' +
         'its door into cal_core::shell_error at startup',

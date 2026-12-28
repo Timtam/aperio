@@ -938,7 +938,7 @@ export function Sidebar({
         exitFocus();
         announce(t('sidebar.focus.exitedAnnouncement'));
       } else if (selected === 'toggle-show-completed') {
-        // Per-list preference (Phase 9.4 follow-up). The hook
+        // Per-list preference. The hook
         // persists via user_prefs; WeekView and DayView observe the
         // same store, so the calendar grids refresh on the next
         // render once the toggle lands.

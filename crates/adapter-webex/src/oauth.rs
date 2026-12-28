@@ -579,7 +579,8 @@ mod tests {
         let refresh_secs = (refresh_at - before).num_seconds();
         assert!(
             (7_776_000 - 5..=7_776_000).contains(&refresh_secs),
-            "refresh_expires_at must come from refresh_token_expires_in (7776000 s),              got {refresh_secs}"
+            "refresh_expires_at must come from refresh_token_expires_in (7776000 s), \
+            got {refresh_secs}"
         );
         m.assert_async().await;
     }

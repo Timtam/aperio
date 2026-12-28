@@ -1,4 +1,4 @@
-//! Read-only iCal feed adapter (DESIGN.md §6.2 — Phase 6c).
+//! Read-only iCal feed adapter (DESIGN.md §6.2).
 //!
 //! Subscribes to a static `.ics` URL served over HTTP(S). Typical
 //! examples: public holiday calendars, school timetables, sports

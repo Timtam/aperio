@@ -78,7 +78,7 @@ encodes results for you.
 ## When a call fails
 
 A failed call returns a non-zero status and, as its payload, one JSON error
-object (since ABI 6):
+object:
 
 ```json
 { "class": "forbidden", "busy": { "detail": "http-429" }, "wait_ms": 600000 }
@@ -198,6 +198,65 @@ object of that read's failure. There a class the host does not know reads as
 does not hold there: a `read_error` that is not an error object (a string, an
 object without `class`) fails the whole answer, and the host reports a move
 that landed as failed.
+
+### An item and where it lies
+
+A call that changes or deletes one event, task or contact without sending the
+whole of it names where that lies. The item is an object, `cal_core::ItemRef`
+(`&ItemRef` in Rust):
+
+```json
+{ "id": "ev-1", "container_id": "work" }
+```
+
+`container_id` is the calendar, task list or address book the user saw it in.
+Look for the item there and nowhere else: at Google a guest's copy of a meeting
+has the same id, and a search through every calendar could delete the wrong one.
+Where the item is not in its container, answer `not_found`.
+
+| Call | The object is |
+|---|---|
+| `delete_event`, `respond_to_event` | `event` |
+| `add_event_exdate`, `respond_to_occurrence` | `series` |
+| `set_contact_photo` | `contact` |
+| `delete_task`, `delete_contact`, `delete_contact_photo` | the whole argument |
+
+Where your provider can tell versions apart, change and delete an event or a
+contact only over the one the user saw: the `etag` of what `update_event` and
+`update_contact` get, the `version` in the object of what `delete_event` and
+`delete_contact` get. Where the provider holds another by now, write nothing and
+answer `conflict`. Aperio then reads the event again with `get_series_rows`, or the
+contact's book with `get_contacts`, lays the change over what it finds and calls
+you once more, or tells the user that somebody else changed the same thing.
+Without a version, go ahead.
+
+### The key of a creation
+
+`create_event`'s `event`, `create_task`'s `task` and `create_contact`'s `contact`
+can carry a `key`. It is a UUID and names that one creation: Aperio draws it once
+and hands in the same one with every further try, so that something whose answer
+got lost does not come to stand twice. It is absent where nobody will ask later.
+Give it to your provider wherever that can keep it: as the event's id, its `UID`,
+a transaction id or a property of your own.
+
+`created_event_id` takes the arguments of `create_event` and answers with the id
+of the event made under that key, or `null` where there is none.
+`created_task_id` and `created_contact_id` do the same for `list_id` and `key`.
+Find it by the key alone, never by title or time, and answer with an error where
+you could not look. Leave the slot empty if your provider keeps no key: Aperio
+then does not send an event whose answer got lost again by itself, looks for a
+task or contact among what your listing shows, by its contents, and asks the user
+where it cannot tell.
+
+### A contact as a whole
+
+`whole_contact` takes the contact as Aperio last read it and answers with the
+contact as your provider has it now, including what your listings leave out, such
+as postal addresses that are only told contact by contact. Aperio asks for it
+before it moves the contact to another address book, where it creates a copy and
+deletes the original. Answer `null` where a listing tells everything, `not_found`
+where the contact is gone, and an error where you could not look: the contact then
+stays where it is. Leave the slot empty if your listings leave nothing out.
 
 ### A creation that stops halfway
 
@@ -328,18 +387,13 @@ The rules:
 - **Never reorder or remove** a vtable slot, and never change the size of an
   existing field, without a new ABI revision: the host reads slots by
   position, so a revision that moves one stops loading the plugins built before
-  it. ABI 5 removed slots, which is why ABI 4 plugins no longer load; ABI 6
-  made `move_event`'s `read_error` an error object, where a 5 sends a string,
-  which is why ABI 5 plugins no longer load; ABI 7 names the calendar or
-  address book beside the id in the calls that change or delete one event or
-  contact, which is why ABI 6 plugins no longer load. New
+  it. New
   methods are **appended** to the end, so existing offsets stay stable.
-- **Appending a slot to an existing vtable needs no ABI bump** (as of ABI 4).
+- **Appending a slot to an existing vtable needs no ABI bump.**
   The host copies `struct_size` bytes of your vtable into a zeroed one of its
   own, so a slot appended after you built arrives as `None` and is reported as
   unsupported — the same as a slot you deliberately left `NULL`. Your plugin
-  keeps loading. Before ABI 4 the host had no per-vtable length and had to
-  refuse anything whose revision did not match exactly.
+  keeps loading.
 - Adding a whole **new** vtable for a **new** plugin type needs no bump:
   nothing reads it unless that type exists.
 - Because data is serde JSON, adding a `#[serde(default)]` field to a
@@ -352,9 +406,8 @@ The rules:
 `plugin-core` has a compile-time assertion that the vtable struct sizes
 match the C header, so the Rust and C views can't drift.
 
-See [ABI versions and how to migrate](/plugins/abi-versions/) for what the
-current revision changed and what moving to it costs; the doc comment on
-`ABI_VERSION` in `crates/plugin-core/src/version.rs` lists every revision.
+See [ABI versions](/plugins/abi-versions/) for what decides whether the number
+moves; the doc comment on `ABI_VERSION` in `crates/plugin-core/src/version.rs` lists every revision.
 
 ## Other surfaces
 

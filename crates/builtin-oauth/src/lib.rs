@@ -255,7 +255,8 @@ mod tests {
                 if p.requires_secret() {
                     assert!(
                         c.client_secret.is_some_and(|s| !s.is_empty()),
-                        "{} needs a secret, so a half-configured build must not                          be offered as built-in",
+                        "{} needs a secret, so a half-configured build must not \
+                        be offered as built-in",
                         p.as_str()
                     );
                 }

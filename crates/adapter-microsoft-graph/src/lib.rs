@@ -1,4 +1,4 @@
-//! Microsoft Graph adapter (DESIGN.md §6.2, Phase 6e).
+//! Microsoft Graph adapter (DESIGN.md §6.2).
 //!
 //! OAuth 2.0 PKCE against the Microsoft Identity Platform v2.0 endpoint
 //! + the Graph Calendar API. Same architectural shape as the Google

@@ -322,14 +322,10 @@ import type { Reminder } from '../api/types';
 /**
  * Event create / edit dialog.
  *
- * Phase 4a covers the core fields from DESIGN.md section 7.2: title
- * (required), start/end (date + time), all-day toggle, location,
- * description, calendar. Recurrence, color labels, reminders, attendees,
- * and video-conference links land in subsequent waves.
- *
- * Pass `event=null` to create a new event; pass an existing event to
+ * The fields are those of DESIGN.md section 7.2. Pass `event=null` to create a new event; pass an existing event to
  * edit it. The dialog handles both with the same form.
  */
+
 /**
  * Pull the bare email out of an attendee entry. The AttendeePicker
  * stores catalog picks as `"Name <email>"`; free-form entries are the

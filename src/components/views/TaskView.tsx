@@ -76,16 +76,13 @@ import {
  * Why a listbox: a plain `tabIndex=-1` section is inert from NVDA's
  * point of view, which would let it fall back to browse mode and lose
  * arrow navigation. The listbox + `aria-activedescendant` pattern
- * mirrors the other Phase 3 views; the screen reader stays in focus
+ * mirrors the other views; the screen reader stays in focus
  * mode and reads the active option as it changes.
  *
  * Keyboard:
  *  - Arrow Up/Down move between tasks (separators are skipped).
  *  - Home/End jump to first/last task.
  *  - Space toggles the focused task's completion state.
- *
- * Filtering, sorting, and the wochenplan drag-and-drop arrive with
- * Phase 4.
  */
 export function TaskView() {
   const { t } = useTranslation();

@@ -1,4 +1,4 @@
-//! Log compaction (DESIGN.md §19.10, Phase Sg).
+//! Log compaction (DESIGN.md §19.10).
 //!
 //! Long-running datasets accumulate one JSONL file per app session
 //! per device. Without compaction a year of daily use would leave
@@ -47,9 +47,8 @@
 //!
 //! Multiple devices could compact simultaneously. Last-write-wins
 //! on `snapshot.json` and `meta.json` is tolerated by the §19.5
-//! design — at worst one of the runs is redundant work. The
-//! local-FS adapter offers no etag locking; WebDAV (Phase Sj) will
-//! upgrade this to optimistic concurrency.
+//! design — at worst one of the runs is redundant work. No sync
+//! target locks, WebDAV included.
 //!
 //! ## Trigger thresholds (§19.10)
 //!

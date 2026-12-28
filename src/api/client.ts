@@ -207,9 +207,8 @@ export const createEvent = (request: CreateEventRequest) =>
  *
  *  Callers pass `previousCalendarId` whenever they captured the
  *  event's original location (EventDialog reads it from the loaded
- *  event; MoveCopyDialog has it explicitly). Omit it for true
- *  in-place updates where there's no candidate "previous" — the
- *  AgendaView drag handlers, recurrence-occurrence edits, etc.
+ *  event; MoveCopyDialog has it explicitly). Omit it for an update in
+ *  place, where there is no other calendar the event could come from.
  *
  *  `changed` are the changed occurrences a series brings into a calendar that
  *  takes them with it (`PreparedAnew.changed`, `SavedMove.changed`). `before` is
@@ -1598,7 +1597,7 @@ export const deleteContactPhoto = (id: string, listId?: string) =>
     listId: listId ?? null,
   });
 
-// ── Contact sync (Phase 10j, DESIGN.md §10.5) ──────────────────────────
+// ── Contact sync (DESIGN.md §10.5) ──────────────────────────
 
 /** Snapshot of the backend's contact sync (the external-data refresh's
  *  passes, which read the address books). `lastSyncedAt`
@@ -1698,7 +1697,7 @@ export const getRefreshErrors = () =>
 export const resetAccountSync = (accountId: string) =>
   invoke<void>('reset_account_sync', { accountId });
 
-// ── Cross-device sync (Phase Sd–Si, DESIGN.md §19) ───────────────────
+// ── Cross-device sync (DESIGN.md §19) ───────────────────
 
 /** Read-only status snapshot. The state indicator polls this on a
  *  short cadence + refreshes on `sync-status` events. */
@@ -1713,11 +1712,11 @@ export interface SyncStatus {
    *  (per §19.8); the Settings → Synchronisation slider edits it
    *  via `setSyncInterval`. */
   interval_minutes: number;
-  /** Phase Sk — whether the current dataset is end-to-end
+  /** Whether the current dataset is end-to-end
    *  encrypted. Surfaced so the Settings panel can render a
    *  "🔒 verschlüsselt" badge without a separate fetch. */
   e2e_enabled: boolean;
-  /** Phase Sl — latched `true` when the last sync round failed
+  /** Latched `true` when the last sync round failed
    *  with `SchemaTooOld`. Triggers the non-dismissible §19.13
    *  update modal. Cleared on the next successful round. */
   schema_too_old: boolean;
@@ -1809,7 +1808,7 @@ export type SyncPreview =
       snapshot_timestamp: string | null;
       e2e_enabled: boolean;
       devices: SyncDeviceSummary[];
-      /** Phase Sl — version compatibility verdict. The accept
+      /** Version compatibility verdict. The accept
        *  buttons gate on this; `app_too_old` pops the update
        *  modal instead of letting the user proceed. */
       compatibility: SyncCompatibility;

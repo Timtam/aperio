@@ -27,7 +27,7 @@ import { SyncTargetAccountPicker } from './sync/SyncTargetAccountPicker';
 import { useSyncErrorMessage } from './sync/syncErrorMessage';
 
 /**
- * Settings → Synchronisation panel (DESIGN.md §19, Phase Si).
+ * Settings → Synchronisation panel (DESIGN.md §19).
  *
  *   1. **State** — connection state + last successful sync + manual
  *      `Sync now` / `Compact now`.

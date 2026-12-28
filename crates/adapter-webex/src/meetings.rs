@@ -671,7 +671,9 @@ fn fit(
     if shift > Duration::zero() {
         warn!(
             shift_seconds = shift.num_seconds(),
-            "the event has already started and Webex refuses a meeting that starts in the              past; the meeting window is moved forward at both ends (the event itself is              unchanged)"
+            "the event has already started and Webex refuses a meeting that starts in the \
+            past; the meeting window is moved forward at both ends (the event itself is \
+            unchanged)"
         );
     }
     fit_length((requested_start + shift, requested_end + shift))
@@ -684,14 +686,16 @@ fn fit_length((start, end): (DateTime<Utc>, DateTime<Utc>)) -> (DateTime<Utc>, D
     if requested < MIN_DURATION {
         warn!(
             requested_seconds = requested.num_seconds(),
-            "the event is shorter than Webex's 10-minute minimum; the meeting window is              stretched to fit (the event itself is unchanged)"
+            "the event is shorter than Webex's 10-minute minimum; the meeting window is \
+            stretched to fit (the event itself is unchanged)"
         );
         return (start, start + MIN_DURATION);
     }
     if requested > MAX_DURATION {
         warn!(
             requested_seconds = requested.num_seconds(),
-            "the event is longer than Webex's 23h59m maximum; the meeting window is              shortened to fit (the event itself is unchanged)"
+            "the event is longer than Webex's 23h59m maximum; the meeting window is \
+            shortened to fit (the event itself is unchanged)"
         );
         return (start, start + MAX_DURATION);
     }

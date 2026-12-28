@@ -123,7 +123,7 @@ interface FormState {
    *  email addresses are also accepted; the name defaults to null
    *  on parse. */
   membersText: string;
-  /** Postal addresses (Phase 10l / vCard ADR). Each entry is a
+  /** Postal addresses (vCard ADR). Each entry is a
    *  flat record edited via a repeating-row sub-form. We keep
    *  them structured in the form state (rather than CSV-shaped
    *  like emails) because addresses have six sub-fields per row
@@ -1269,7 +1269,7 @@ export function ContactDialog({
   );
 }
 
-/** Repeating-row editor for one postal address (Phase 10l).
+/** Repeating-row editor for one postal address.
  *  Lives as a sub-component so the parent dialog's render tree
  *  stays manageable and the address row can hold its own onChange
  *  fan-out without leaking field handlers up. */

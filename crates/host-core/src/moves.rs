@@ -1,5 +1,5 @@
-//! A move to another calendar or list, as both hosts make it: the copy is
-//! created at the target, then the original deleted at the source.
+//! What is said of the original of a move to another calendar or list that its
+//! provider did not delete. The copy at the target is created first.
 
 use cal_core::{OriginalDeletion, OriginalLeft};
 

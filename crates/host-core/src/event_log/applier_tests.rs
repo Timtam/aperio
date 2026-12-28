@@ -566,7 +566,7 @@ fn apply_section_created_then_deleted() {
 }
 
 // -----------------------------------------------------------------
-// Phase Sh — field-level merge + conflict detection.
+// Field-level merge + conflict detection.
 // -----------------------------------------------------------------
 
 use crate::conflicts::ConflictsRepo;

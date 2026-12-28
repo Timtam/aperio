@@ -29,10 +29,6 @@ import { PendingGlyph } from './PendingGlyph';
  * on a hit closes the search dialog and opens the matching event or
  * task in its full edit dialog.
  *
- * Phase 4d ships the core flow only. Filters (type / range / list)
- * land in a follow-up — the listbox is already complete enough on its
- * own to find any term across the database.
- *
  * The 200 ms debounce matches the spec's "Ergebnisse erscheinen live
  * während der Eingabe" and keeps the backend out of every keystroke.
  */

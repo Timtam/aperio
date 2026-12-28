@@ -1,4 +1,4 @@
-//! Cross-device sync commands (DESIGN.md §19, Phases Sd–Sf).
+//! Cross-device sync commands (DESIGN.md §19).
 //!
 //! Verbs exposed to the frontend, among others:
 //!
@@ -16,17 +16,16 @@
 //!     (Einstellungen → Allgemein, "Aktualisierungs-Intervall"): the sync
 //!     loop, the refresh of external data, contacts and the reminder
 //!     planner.
-//!   - `preview_sync_target_values(kind, values)` — Phase Sf. Reads
+//!   - `preview_sync_target_values(kind, values)`. Reads
 //!     `meta.json` at the target the wizard's form describes WITHOUT touching
 //!     the live orchestrator. Frontend uses the result to drive the
 //!     onboarding dialog.
 //!   - `accept_remote_dataset_values(kind, values, deviceName, passphrase)` —
-//!     Phase Sf.
 //!     "Datensatz übernehmen". Configures the adapter, pulls every log,
 //!     applies, registers this device in meta.json, and only then writes the
 //!     account row this device syncs through.
 //!   - `adopt_local_dataset_values(kind, values, deviceName, passphrase)` —
-//!     Phase Sf. "Neu beginnen". Starts a fresh dataset that names only this
+//!     "Neu beginnen". Starts a fresh dataset that names only this
 //!     device. The wizard calls it only after the preview found an empty
 //!     target; on one that holds a dataset it would delete that dataset's
 //!     logs.
@@ -105,7 +104,7 @@ pub async fn is_fresh_instance(
 /// Translate a [`sync_core::SyncError`] into a [`CommandError`]
 /// with a stable code the frontend can pattern-match.
 ///
-/// Critical mapping for Phase Sf: `NotFound` becomes `not_found`,
+/// Critical mapping for the onboarding: `NotFound` becomes `not_found`,
 /// which the onboarding dialog uses to decide whether to flip from
 /// "übernehmen" to "neu beginnen" without surfacing a stack trace.
 fn sync_err(err: sync_core::SyncError) -> CommandError {
@@ -282,7 +281,7 @@ pub fn get_sync_adapter_summary(
     Ok(host_core::sync_target::summary(&prefs, &accounts))
 }
 
-/// Compact the dataset now (Phase Sg, §19.10), as a round does at the thresholds: the
+/// Compact the dataset now (§19.10), as a round does at the thresholds: the
 /// "user got impatient" override. Returns counters the Settings UI can render directly.
 #[tauri::command]
 pub async fn compact_now(
@@ -295,7 +294,7 @@ pub async fn compact_now(
 }
 
 // ---------------------------------------------------------------------------
-// Phase Sf — onboarding commands.
+// Onboarding commands.
 // ---------------------------------------------------------------------------
 
 /// Probe a target without committing to it, asked with a kind and the shared
@@ -494,7 +493,7 @@ pub async fn adopt_remote_encryption(
 }
 
 // ---------------------------------------------------------------------------
-// Phase Sm — SFTP host-key trust dialog support.
+// SFTP host-key trust dialog support.
 // ---------------------------------------------------------------------------
 
 /// The SHA256 fingerprint an SFTP server presents, WITHOUT pinning it. The first-launch
@@ -591,7 +590,7 @@ pub async fn resume_stale_device(
 }
 
 // ---------------------------------------------------------------------------
-// Phase Sm follow-up — §19.9 "Detailliertes Sync-Protokoll".
+// §19.9 "Detailliertes Sync-Protokoll".
 // ---------------------------------------------------------------------------
 
 /// Read recent sync rounds from the `sync_log` table, newest

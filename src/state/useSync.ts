@@ -177,7 +177,7 @@ export function useSync() {
     // translator.
   }, [t]);
 
-  // Phase Sl: when the backend latches `schema_too_old`, pop the
+  // When the backend latches `schema_too_old`, pop the
   // §19.13 update modal exactly once per session. The user can
   // dismiss the modal with "Offline fortfahren"; we don't re-pop
   // unless the latched state cycles (e.g. dataset rolled back,

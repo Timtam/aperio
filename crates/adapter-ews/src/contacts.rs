@@ -1,5 +1,4 @@
-//! EWS Contacts (`IPF.Contact` folder class + `<t:Contact>` items) —
-//! Phase 10e.
+//! EWS Contacts (`IPF.Contact` folder class + `<t:Contact>` items).
 //!
 //! Contacts are Exchange's standalone address-book item type, living
 //! in their own folder class (`IPF.Contact`) parallel to
@@ -48,7 +47,7 @@
 //!     `PhysicalAddresses` (`Home`, `Business`, `Other`), which are not
 //!     written yet, so a listing leaves them out ([`whole_contact`]).
 //!
-//! Phase 10g.x adds **GAL access**. The Global Address List
+//! **GAL access.** The Global Address List
 //! lives in Active Directory, not in the user's mailbox, so the
 //! standard `FindItem` against an `IPF.Contact` folder doesn't
 //! see it. Exchange Online exposes the GAL via `FindPeople`
@@ -61,7 +60,7 @@
 //! dispatches on the sentinel so the regular folder-based path
 //! stays untouched.
 //!
-//! Phase 10g adds **photos**. EWS files the avatar as a hidden
+//! **Photos.** EWS files the avatar as a hidden
 //! `FileAttachment` on the contact item — `IsContactPhoto="true"`,
 //! `Name="ContactPicture.jpg"` — so the CRUD path is:
 //!

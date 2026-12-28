@@ -11,7 +11,7 @@
 //!   carries a partial diff as `serde_json::Value` rather than a
 //!   strongly-typed `TaskFieldsDiff`. Reason: the source-of-truth
 //!   field set lives in `cal-core::Task` which has its own evolution
-//!   trajectory (Phase 10l added `addresses` for example). Keeping
+//!   trajectory. Keeping
 //!   the diff loose at the sync layer means we don't have to bump
 //!   `schema_version` every time a `cal-core` struct grows a field —
 //!   forward-compatible by construction.
@@ -29,8 +29,8 @@
 //! ## What this module does NOT do
 //!
 //! It defines the data shape only. Writing events into a log file
-//! is the writer's job (Phase Sb); applying them to the local SQLite
-//! cache is the applier's job (Phase Sc); generating them from user
+//! is the writer's job; applying them to the local SQLite
+//! cache is the applier's job; generating them from user
 //! mutations is wired in at the command layer.
 
 use chrono::{DateTime, Utc};
@@ -537,7 +537,7 @@ pub struct PluginPayload {
     pub version: String,
     /// Optional source — distribution URL, registry name, …
     /// Free-form for now; later the registry contract will pin a
-    /// schema (Phase 20.7).
+    /// schema.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
     /// Human-readable plugin name from the manifest. Optional

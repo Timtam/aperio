@@ -18,6 +18,7 @@ import {
   effortSizeModifier,
   effortSuffix,
   isTaskDeferred,
+  parseDayKey,
   pendingSuffix,
   priorityMarker,
   prioritySuffix,
@@ -56,12 +57,6 @@ import { withWaiting } from '../state/waitingWords';
 import { useCurrentDayKey } from '../hooks/useCurrentDayKey';
 import { backlogSectionNames } from '../intl/backlogSections';
 import { PendingGlyph } from './PendingGlyph';
-
-/** Parse a `YYYY-MM-DD` day key into a LOCAL Date (no UTC drift). */
-function parseDayKey(key: string): Date {
-  const [y, m, d] = key.split('-').map(Number);
-  return new Date(y, m - 1, d);
-}
 
 /**
  * The rail's body is either the list or its "empty" line, and one takes the
@@ -612,9 +607,10 @@ export function BacklogList({
       ? effortSizeModifier(task.effort)
       : '';
     const parentTitle = subtaskParentTitle(task, tasks);
-    const due = task.deadline_date
-      ? fmt.format(parseDayKey(task.deadline_date), 'P')
+    const deadline = task.deadline_date
+      ? parseDayKey(task.deadline_date)
       : null;
+    const due = deadline ? fmt.format(deadline, 'P') : null;
     const overdue = !!task.deadline_date && task.deadline_date < todayKey;
     const ariaLabel =
       due

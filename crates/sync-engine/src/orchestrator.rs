@@ -1,6 +1,6 @@
-//! Sync orchestrator — Phase Sd's "one round of sync" coordinator.
+//! Sync orchestrator — one round of sync.
 //!
-//! Pulls together the three Sa/Sb/Sc components into a single
+//! Pulls the writer, the adapter and the applier together into a single
 //! `sync_now()` operation:
 //!
 //! ```text
@@ -26,23 +26,9 @@
 //!      ▼  5. Return a SyncRoundReport summarising what happened.
 //! ```
 //!
-//! ## What's deliberately NOT in this orchestrator yet
-//!
-//! - **Periodic clock.** Phase Sd is manual-trigger-only. The
-//!   scheduler that fires `sync_now()` every N minutes lives in
-//!   Phase Se alongside app-start + on-mutation auto-push.
-//! - **Snapshot generation + compaction.** Phase Sg. We pass
-//!   `fetch_snapshot` through but never produce one.
-//! - **Conflict resolution UI.** The applier's last-write-wins
-//!   already produces a coherent state; surfacing field-level
-//!   collisions for the user to choose between is Phase Sh.
-//! - **Meta.json device registration.** Phase Sf — the
-//!   onboarding flow does the upsert of our own DeviceRecord.
-//! - **E2E encryption layer.** Phase Sk wraps the adapter calls
-//!   with AES-256-GCM before bytes hit the SyncAdapter trait.
-//! - **Multiple adapter kinds at once.** v1 picks one
-//!   configured adapter; switching adapters requires a manual
-//!   "clear cursor, re-onboard" gesture.
+//! What the round leaves to others: when it runs is the host's scheduler's, the steps
+//! outside the engine are the [`SyncRoundHooks`]', and an encrypted dataset is the
+//! adapter's (`EncryptingAdapter`). One device syncs through one target at a time.
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -343,7 +329,7 @@ impl SyncRoundReport {
 }
 
 /// Platform-coordination hooks the sync round invokes but doesn't own —
-/// the steps that live outside the reusable engine (DESIGN-sync-engine.md).
+/// the steps that live outside the reusable engine (DESIGN.md §19.14).
 /// Desktop wraps the onboarding service (meta heartbeat + app version),
 /// the sound-asset sync, and the sync-log audit; mobile provides its own.
 /// The two optional steps default to no-ops so a mobile target can adopt
@@ -428,7 +414,7 @@ pub struct SyncOrchestrator {
     /// onboarding service + `sound_assets` + `sync_log`; the round itself
     /// stays platform-agnostic.
     hooks: Arc<dyn SyncRoundHooks>,
-    /// Phase Sg: snapshot generator + log compactor. Polled at
+    /// Snapshot generator + log compactor. Polled at
     /// the end of every sync round; if the configured thresholds
     /// (age / log-count / byte size since last snapshot) are
     /// breached, a compaction round runs inside the same flow.
@@ -436,7 +422,7 @@ pub struct SyncOrchestrator {
     /// Currently-configured adapter. `None` when the app hasn't
     /// been set up yet.
     adapter: Mutex<Option<Arc<dyn SyncAdapter>>>,
-    /// Phase Sl: latched schema-too-old state. Set when a sync
+    /// Latched schema-too-old state. Set when a sync
     /// round (or `compatibility_state` probe) encounters a
     /// dataset whose `min_app_version` exceeds our running
     /// build; cleared on the next successful round. Stored as
@@ -713,7 +699,7 @@ impl SyncOrchestrator {
             }
         };
 
-        // Phase Sl + §19.10: read `meta.json` ONCE for the whole round.
+        // §19.10: read `meta.json` ONCE for the whole round.
         // The gates below consume it, and the same copy is threaded into
         // the heartbeat + compaction-threshold steps at the end — those
         // used to each re-fetch it, making meta.json 3 GETs of a no-change
@@ -1100,7 +1086,7 @@ impl SyncOrchestrator {
             warn!(?err, "sound asset sync failed");
         }
 
-        // 6. (Phase Sg) Evaluate compaction thresholds. We run
+        // 6. Evaluate compaction thresholds. We run
         // inline so the snapshot + log GC happens before the next
         // scheduler tick re-pushes; missing this window once
         // doesn't break correctness, but firing inside the same

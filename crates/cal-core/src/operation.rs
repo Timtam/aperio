@@ -6,12 +6,13 @@
 //!
 //! These are the rules; they read no clock and keep nothing. The host stores
 //! the changes, one journal per device, and carries them out
-//! (`host_core::operations`). What waits so far is the edit and the deletion of
-//! a task, a contact or an event ([`crate::event_change`]), a new task or contact, what
-//! a completed turn of a repeating task leaves to create, and the deletion of a meeting
-//! whose event is gone ([`crate::booked_meeting`]). What of a change is the
-//! same for all is [`crate::change`]'s; here stands what only a task knows, above all
-//! its turns.
+//! (`host_core::operations`). Nearly every change to a task, a contact or an event can
+//! wait: a new one, an edit, a deletion, a move, an answer to an invitation, a split of a
+//! series, what a completed turn of a repeating task leaves to create, and what a meeting
+//! needs ([`crate::booked_meeting`]). Which changes of an event cannot, says
+//! [`crate::event_change::can_wait`], and which new ones,
+//! [`crate::NewEvent::can_wait_to_be_made`]. What of a change is the same for all is
+//! [`crate::change`]'s; here stands what only a task knows, above all its turns.
 
 use std::time::Duration;
 

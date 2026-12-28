@@ -8,23 +8,22 @@
 //! stopped growing, but on-premise installs still rely on it as
 //! their default external interface.
 //!
-//! Feature surface (built up incrementally across phases):
+//! Feature surface:
 //!
-//!   - **Calendar** (Phase 6f.1a/1b/1c): `IPF.Appointment` folders,
+//!   - **Calendar**: `IPF.Appointment` folders,
 //!     `SyncFolderItems` deltas into a local cache, enriched by
 //!     `GetItem` (series are cached as masters with their recurrence),
 //!     full CRUD including recurring-master series editing.
-//!   - **Tasks** (Phase 6f.2): `IPF.Task` folders, `<t:Task>` items,
-//!     full CRUD without recurrence (recurring tasks are out of
-//!     scope for the first cut).
-//!   - **Contacts** (Phase 10e): `IPF.Contact` folders,
+//!   - **Tasks**: `IPF.Task` folders, `<t:Task>` items, full CRUD
+//!     including the repeat rule (see [`tasks`]).
+//!   - **Contacts**: `IPF.Contact` folders,
 //!     `<t:Contact>` items, full CRUD with indexed property
 //!     handling for emails / phone numbers, and a search of the
 //!     company directory.
 //!
 //! Auth + transport:
 //!
-//!   - Manual server URL (no `Autodiscover.svc` resolution yet)
+//!   - The server URL typed in or found by Autodiscover ([`autodiscover`])
 //!   - Basic auth (no NTLM, no OAuth-against-EWS for Online)
 
 pub mod api;

@@ -7,12 +7,9 @@
 //! client id, calendar root path, …). Secrets live in the platform
 //! keychain via the `secrets` module.
 //!
-//! This phase only models the storage layer + the account CRUD
-//! commands. The actual adapter instances per account, and the
-//! aggregation of multiple adapters into the existing
-//! calendar/event commands, arrive in Phase 6b when the first
-//! external adapter (CalDAV) lands and there is a meaningful
-//! "more than one adapter" scenario to route over.
+//! Only the rows are kept here. What a user does with an account is
+//! [`crate::account_host`]'s, the adapter instances are
+//! [`crate::registry`]'s.
 
 use chrono::Utc;
 use plugin_core::account_schema::AccountSchema;

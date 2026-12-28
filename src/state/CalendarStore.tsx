@@ -61,9 +61,8 @@ function withResolvedColors<
  * (`useEvents`, `useTasks`) live next door and consume the selection
  * from here.
  *
- * The selection is persisted to `localStorage` so it survives reloads.
- * Once the event-log sync is in place (Phase 7), this can move into the
- * settings sync — but the surface stays the same.
+ * The selection is persisted to `localStorage` so it survives reloads; it
+ * belongs to this device and is not synced.
  */
 
 const STORAGE_KEY = 'aperio.selection.v1';

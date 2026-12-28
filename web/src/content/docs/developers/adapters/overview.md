@@ -481,11 +481,6 @@ starts with a token or names a wait; text built from pieces it cannot see.
   the sign-in was never granted, it stays `Authentication`. Map every write
   through one function of the adapter (`to_write_error` in all of Aperio's),
   every read through another.
-- **A request that never left** — no connection could be made — is
-  `Error::unreached`, not a network error: a lost answer may have been carried
-  out, this one was not. Only where no request of the same write went out
-  before it: once an earlier attempt or step was sent, the failure is a
-  network error, or the step's `after_landed`.
 - **A read a write depends on** that got no answer (busy, no connection, a
   gateway's 502 to 504) fails the write, or leaves it in part where something
   landed. Read as "there is none", it reported a step as done that never
@@ -518,11 +513,13 @@ starts with a token or names a wait; text built from pieces it cannot see.
   as a record of the turn, unless a completed task of that title stands on those
   days: the task itself after its last turn, or a copy the provider made.
 - **A request that never left** (no connection could be made) is
-  `Error::unreached(detail)`, of the kind `ErrorClass::Unreached`. It reads as
-  "nothing was changed", so an editor stays open and a change to a task waits
-  and is sent again: say it only where the provider carried nothing out, and
-  after an earlier request of the same save through `Error::after_landed` like
-  any other failure. A request that could not be built never left either, but
+  `Error::unreached(detail)`, of the kind `ErrorClass::Unreached`, not a network
+  error: a lost answer may have been carried out, this one was not. It reads as
+  "nothing was changed", so an editor stays open and the change waits and is
+  sent again: say it only where the provider carried nothing out. Once an
+  earlier attempt of the same request was sent, the failure is a network error;
+  after an earlier request of the same save it goes through
+  `Error::after_landed` like any other failure. A request that could not be built never left either, but
   would fail the same way again: a plain network error. Exchange, Google and
   Microsoft 365 tell the two apart (`Unreached`, `NotBuilt`); a step run reads
   both as nothing sent. A meeting provider says unreached for a new meeting

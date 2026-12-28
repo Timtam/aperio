@@ -1498,7 +1498,8 @@ pub fn configured_calendar_default_reminders(
             warn!(
                 ?err,
                 calendar_id = %calendar_id,
-                "couldn't read the calendar's default reminders;                  treating this pass as if none were configured",
+                "couldn't read the calendar's default reminders; \
+            treating this pass as if none were configured",
             );
             // Deliberately `Some(empty)`, not `None`: a failed READ must not
             // be mistaken for "never configured" and conjure a built-in

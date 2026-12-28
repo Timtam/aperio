@@ -177,10 +177,8 @@ linked build registers the hook with `register!(your_crate, import_file)`.
   (e.g. `search_users` → empty, `add_task_list_member` → `Unsupported`), so
   you only wire the slots you actually support.
 - **Forward compatibility:** when the host adds a new trait method/slot, an
-  unrecompiled plugin simply has `None` there and the host falls back. This is
-  true as of ABI 4 and was not before it: the host had no way to tell how long
-  your vtable was, so it refused anything built against an older revision
-  outright. The SDK stamps the `struct_size` that makes it work.
+  unrecompiled plugin simply has `None` there and the host falls back. The SDK
+  stamps the `struct_size` that makes it work.
 - **A panic costs the call, not the app:** every entry point the SDK emits or
   wraps catches, so an `unwrap` that goes wrong comes back as
   `PLUGIN_CALL_ERR_INTERNAL` with the panic's own message instead of aborting

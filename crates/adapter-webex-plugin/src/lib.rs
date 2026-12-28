@@ -62,7 +62,8 @@ impl adapter_webex::api::CredentialSink for HostChannelSink {
             tracing::warn!(
                 slot,
                 status,
-                "the host did not accept a rotated Webex credential; it stays in memory                  until this instance closes"
+                "the host did not accept a rotated Webex credential; it stays in memory \
+                until this instance closes"
             );
         }
     }

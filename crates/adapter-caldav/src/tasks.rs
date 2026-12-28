@@ -8,7 +8,7 @@
 //! VTODO; the iCal payload uses BEGIN:VTODO/END:VTODO instead of
 //! VEVENT.
 //!
-//! Phase 6b.3 ships a minimal-but-correct subset:
+//! The requests:
 //!   - list_task_lists: PROPFIND depth 1 on the calendar-home,
 //!     keeping only VTODO-capable collections
 //!   - get_tasks: REPORT calendar-query with a VTODO comp-filter
@@ -23,9 +23,8 @@
 //! default RELTYPE=PARENT; see `resolve_parent_ids` for how the bare
 //! UID becomes a composite task id) all round-trip. A rule that says more
 //! than Aperio reads keeps its text. Per-occurrence
-//! overrides (`EXDATE`) aren't surfaced for tasks yet. Reminders
-//! (VALARM) and sound overrides come with the later wave that
-//! addresses VALARM mapping in general.
+//! overrides (`EXDATE`), reminders (VALARM) and sound overrides aren't
+//! read or written for tasks.
 
 use cal_core::{
     apply_task_extras, decode_payload, encode_payload, extras_for_task, keep_moved, moved_on,

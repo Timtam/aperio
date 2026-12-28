@@ -1,6 +1,6 @@
 # Einladungen als Datei verschicken
 
-Stand: Entwurf, 2026-11-28.
+Stand: gebaut (#216, 2026-11-29); Entwurf vom 2026-11-28.
 
 ## Anlass
 

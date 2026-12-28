@@ -1,8 +1,4 @@
-//! Onboarding for the cross-device sync layer (Phase Sf, DESIGN.md
-//! §19.11).
-//!
-//! Phase Sd configured a working adapter and Phase Se gave us
-//! automatic sync triggers. Phase Sf is the missing first step:
+//! Onboarding for the cross-device sync layer (DESIGN.md §19.11):
 //! **what happens when a brand-new device points at a remote that
 //! already contains another device's data.**
 //!
@@ -29,20 +25,8 @@
 //! can drive the service against a fake `SyncAdapter` without
 //! involving the Tauri runtime.
 //!
-//! ## What this module deliberately does NOT do
-//!
-//! - **E2E password prompt.** §19.11 Step 4. Lives in Phase Sk; the
-//!   meta.json `e2e_enabled` flag is surfaced to the frontend so it
-//!   can refuse to onboard if E2E is on and we don't have the key.
-//! - **Snapshot consumption.** §19.11 Step 5. Phase Sg will both
-//!   produce and consume snapshots; until then, the onboarding flow
-//!   falls back to "fetch every log and apply chronologically",
-//!   which is correct (just slower) for any dataset that hasn't
-//!   been compacted yet.
-//! - **Sound asset pull.** §19.11 Step 7. Sounds aren't synced yet
-//!   anyway (Phase Sk dependency).
-//! - **Account re-connect prompt.** §19.11 Step 8. UI in Phase Si.
-//! - **Plugin gap detection.** §19.11 Step 9. Plugins land in §20.
+//! The passphrase of an encrypted dataset, the accounts that need a sign-in here and
+//! missing plugins are the caller's to ask about ([`crate::sync_target`]).
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -110,7 +94,7 @@ pub enum SyncPreview {
         snapshot_timestamp: Option<String>,
         e2e_enabled: bool,
         devices: Vec<DeviceSummary>,
-        /// Phase Sl: how the running build relates to the
+        /// How the running build relates to the
         /// dataset's version requirements. `Ok` is the happy
         /// path; `AppTooOld` / `SchemaAhead` let the frontend
         /// gate the accept button and pop the §19.13 update
@@ -197,7 +181,7 @@ pub struct OnboardingService {
     db: SharedConn,
     local_device_id: DeviceId,
     applier: Arc<EventLogApplier>,
-    /// Phase Sg: used to consume `snapshot.json` before pulling
+    /// Used to consume `snapshot.json` before pulling
     /// logs so a freshly-onboarded device pays one snapshot read
     /// + a tiny log backlog instead of replaying months of logs
     /// from epoch.
@@ -422,13 +406,13 @@ impl OnboardingService {
             SyncError::not_found("remote has no meta.json — use adopt_local for a fresh dataset")
         })?;
 
-        // Phase Sl: refuse to pull from a dataset our build can't
+        // Refuse to pull from a dataset our build can't
         // safely read. Surfaces as `SchemaTooOld` so the frontend
         // can render the §19.13 "update required" modal instead of
         // a generic error.
         sync_core::ensure_compatible(&meta, &self.app_version)?;
 
-        // Phase Sg: consume the snapshot first if one exists, then every log
+        // Consume the snapshot first if one exists, then every log
         // file on top. A snapshot that names the events it holds records them
         // as applied (DESIGN-sync-snapshot-coverage.md).
         let mut starting_cursor: DateTime<Utc> = DateTime::<Utc>::MIN_UTC;
@@ -1171,7 +1155,7 @@ impl OnboardingService {
 
         let mut meta = MetaJson::fresh(&self.app_version);
         meta.snapshot_timestamp = snapshot_ts;
-        // Phase Sk: bake the E2E flag + params into the fresh
+        // Bake the E2E flag + params into the fresh
         // meta so devices joining later can derive the same key
         // from the user's passphrase. The key itself is NEVER
         // written here — it lives only in each device's keychain.
@@ -1197,7 +1181,7 @@ impl OnboardingService {
     /// Refresh this device's `last_seen_log` + `app_version` in
     /// meta.json. Called by the orchestrator after every successful
     /// sync round so other devices see a heartbeat and the
-    /// compaction algorithm (Phase Sg) has accurate cursors.
+    /// compaction algorithm has accurate cursors.
     ///
     /// `round_meta` — the copy the round fetched at its START — is used
     /// ONLY to decide whether a push is needed at all. When our device

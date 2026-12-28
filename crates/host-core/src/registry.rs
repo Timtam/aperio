@@ -1,9 +1,7 @@
 //! Adapter registry — routing layer between Tauri commands and the
 //! concrete adapter crates.
 //!
-//! Phase 6a parked every adapter assumption inside the local
-//! adapter. With CalDAV (and later Google / MS Graph) coming
-//! online we need a layer that:
+//! It:
 //!
 //!   1. Constructs one adapter instance per persisted account (its
 //!      `CalendarFeature` / `TasksFeature` / `ContactsFeature` surfaces)
@@ -34,10 +32,10 @@
 //! `FfiContactsAdapter` so the rest of the host sees the same
 //! `Arc<dyn CalendarFeature>` trait surface as before.
 //!
-//! Single-binary plugin registration uses
-//! [`plugin_core::PluginManager::register_static`] so we avoid
-//! the dlopen pipeline for now — DESIGN.md §22.2's `plugins/
-//! bundled/` build step lands in a later phase.
+//! The desktop loads the bundled plugins and the ones a user installed from
+//! folders ([`plugin_core::PluginManager::scan_dir`]); the phone links the bundled
+//! ones in and registers them with
+//! [`plugin_core::PluginManager::register_static`].
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
@@ -218,12 +216,6 @@ struct Registered {
 }
 
 impl AdapterRegistry {
-    /// Construct a registry against the host's plugin manager.
-    /// Production callers pass the `Arc<PluginManager>` built at
-    /// app startup (after `register_static` ran for every
-    /// bundled plugin); tests can pass an empty
-    /// `PluginManager::new("0.1.0")` when they don't exercise the
-    /// register / bootstrap path.
     /// Give the registry a way to read this device's half of an account.
     ///
     /// Safe to call before or after accounts are registered: an adapter already
@@ -315,6 +307,11 @@ impl AdapterRegistry {
         }
     }
 
+    /// Construct a registry against the host's plugin manager.
+    /// Production callers pass the `Arc<PluginManager>` built at
+    /// app startup, with the plugins loaded; tests can pass an empty
+    /// `PluginManager::new("0.1.0")` when they don't exercise the
+    /// register / bootstrap path.
     pub fn new(plugin_manager: Arc<PluginManager>, secret_store: Arc<dyn SecretStore>) -> Self {
         Self::build(plugin_manager, secret_store, None, None)
     }

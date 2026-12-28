@@ -167,7 +167,7 @@ export interface CommandError {
     | 'invalid_input'
     | 'unsupported'
     | 'internal'
-    // Phase Sd onwards — cross-device sync error codes. The Rust
+    // Cross-device sync error codes. The Rust
     // side maps `SyncError` variants into these so the frontend can
     // pattern-match on a stable string.
     | 'io'

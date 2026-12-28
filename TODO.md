@@ -49,10 +49,8 @@
 
 ### A2 · System-Integration: Datei-/URL-Verknüpfungen (§17) — nahezu vollständig offen
 - [~] `.ics`-Dateiverknüpfung + Import-Dialog (Vorschau Titel/Datum/Beschreibung, Kalenderwahl, Batch- oder Einzelauswahl) (§17.1)
-  ↳ Der Import selbst ist im Bau, ohne Verknüpfung (Toni, 2026-10-25):
-  `DESIGN-file-import.md`, Branch `feat/ics-import`. Adapter melden ihre
-  Formate an; ein Termin öffnet den Editor vorausgefüllt, mehrere eine
-  Liste. Die Verknüpfung an Mac und Windows kommt später.
+  ↳ Der Import selbst ist gebaut (`DESIGN-file-import.md`, #129). Offen ist
+  die Verknüpfung der Dateien mit Aperio an Mac und Windows.
   ↳ Offen aus I4 (UID): Der Gerätekalender liest keine UID (iOS
   `calendarItemExternalIdentifier`, Android `UID_2445`), dort erkennt der
   Import keine Doppelten. Graph `uid` ist ungemessen (ohne sie hat eine
@@ -128,8 +126,9 @@ führen: drei leere Crates sind keine Roadmap. WebEx ist echt implementiert
   nicht, dass die Übersicht am Handy auf eine offene Aufgabe wartet.
 - [ ] **Beschäftigten Anbieter über Durchläufe hinweg pausieren** (bei 1
   Minute Intervall fragt Aperio einen Anbieter, der „zu viele Anfragen“
-  meldet, jede Minute; heute pausiert nur innerhalb eines Durchlaufs). Erst
-  angehen, wenn das wirklich auftritt.
+  meldet, jede Minute). Eine Wartezeit, die der Anbieter nennt, gilt schon
+  über Durchläufe hinweg; ohne sie pausiert Aperio nur innerhalb eines
+  Durchlaufs. Erst angehen, wenn das wirklich auftritt.
 - [ ] **Stufe 2: Klicks aus dem Benachrichtigungscenter und nach dem Beenden**
   (Win+N, Eingabe auf einem Aperio-Eintrag; Stufe 1 erreicht nur das Banner,
   solange Aperio läuft). Ohne COM-Aktivator stellt Windows diese Klicks nicht
@@ -196,13 +195,6 @@ zur Aktivität. Entscheidungen, Plattformgrenzen und Begründungen:
   `SystemFormatStyle.DateReference` nimmt keine Sprache, und die Sprache der
   Ansicht erreicht sie nicht. Ein Ausweg bräuchte eigene Zeittexte, die iOS
   ohne die App nicht mitlaufen lässt; erst entscheiden, ob es das wert ist.
-
-### A6 · Offline-Queue für externe APIs (§18.2)
-- Aufgegangen in „Ausstehende Änderungen: takten, anhalten, weitermachen“
-  (2026-12-17, beim Bogen „Vorgänge mit Schritten“,
-  `DESIGN-write-operations.md` §9). Der alte Stand hier war veraltet: Der
-  Einstieg ist nicht nur der Desktop, und bedingte Schreibvorgänge schicken
-  heute nur CalDAV, CardDAV und Google People.
 
 ### A10 · Adapter in eigene Repositories herauslösen (§20) `[~]`
 
@@ -286,10 +278,10 @@ Siehe DESIGN §4.2.
       damit der Kern später von selbst weitermacht. Jeder Vorgang trägt das
       Element im Zielzustand; die Oberfläche warnt, und weitere Änderungen
       hängen sich dahinter. Recherchiert 2026-10-19: machbar, etwa 25 bis 30
-      PRs (Bogen O1-O13), Grenzen und 28 Korrekturen aus der Kritik in
+      PRs (Stufen in §9.5), Grenzen und 28 Korrekturen aus der Kritik in
       `DESIGN-write-operations.md`. Toni 2026-10-23: als eigener Bogen nach
-      PR 7, 9 und 10; 2026-12-19 begonnen, die Fragen aus §8 sind
-      beantwortet (§10). Die Stufen stehen im Eintrag darunter.
+      PR 7, 9 und 10; 2026-12-19 begonnen, die Fragen sind beantwortet
+      (§10). Die Stufen stehen im Eintrag darunter.
     - [~] **Ausstehende Änderungen: takten, anhalten, weitermachen** (Toni,
       2026-12-17): Viele Vorgänge brechen ab, wenn der Anbieter mittendrin
       nicht mehr antwortet. Eine haltbare Liste soll Aufrufe je Konto
@@ -305,10 +297,9 @@ Siehe DESIGN §4.2.
       Datenordner kann ihn noch einmal senden, F8), kein später Schritt
       überschreibt still eine Änderung eines anderen Geräts. Das ergänzt den Bogen „Vorgänge mit
       Schritten“ (Eintrag darüber) und ist kein eigener Bau. Entwurf, Stufen
-      0-10, betroffene TODO-Punkte und die Fragen E1-E15:
-      `DESIGN-write-operations.md` §9 (Kartierung `wf_b492ad03-37b`).
-      Ersetzt A6. Toni beantwortete am 2026-12-19 alle Fragen aus §8 und
-      §9.6 (§10): Stufen 0 bis 2 jetzt, ab Stufe 4 nach PR 9 und 10; auch
+      0-10: `DESIGN-write-operations.md` §9 (Kartierung
+      `wf_b492ad03-37b`). Ersetzt A6. Toni beantwortete am 2026-12-19 alle
+      Fragen (§10): Stufen 0 bis 2 jetzt, ab Stufe 4 nach PR 9 und 10; auch
       Lesen läuft über den Planer. Stufe 0 (Doku) ist gebaut.
       - [x] Stufe 1: Sammelaktionen schreiben nacheinander; die Wartezeit
         des Anbieters reist bis in den Kern und wird beim Lesen und in den
@@ -796,23 +787,7 @@ Eltern-Beziehung liest) und etwa 0,4 s bei einer wiederkehrenden (dazu die
 nächste Runde anlegen und in ihre Kanban-Spalte legen). Auf dieses Schreiben
 wartet die Ansage bewusst, sie ist nicht optimistisch.
 
-Der Rest war Warten in der Schlange. `upcomingRemindersJson`, der
-Erinnerungs-Durchlauf, läuft auf der gemeinsamen seriellen
-Standard-Warteschlange von Expo (`CalFfiModule.swift` und `.kt`, ohne
-`runOnQueue`). Er
-liest live alle Konten, meist in 3,4 bis 4 s, einmal in 5,2 s. Solange er
-läuft, warten `updateTaskJson` und die Einstellungs-Lesungen, die das Abhaken
-vor dem Schreiben macht. Den Durchlauf, auf den das zweite Abhaken wartete
-(09:33:57 bis 09:34:01 UTC, 4,0 s), hatte das erste Abhaken selbst ausgelöst:
-Nach dem Schreiben lädt die Liste neu, `cacheObserver.ts` fasst die
-Cache-Meldungen 700 ms zusammen und ruft dann `refreshRemindersSoon` auf. Das
-startet seine 2,5 s bei jedem Aufruf neu und verschiebt so den früheren Aufruf
-aus `scheduleBackgroundPush`; der Durchlauf begann etwa 3,8 s nach dem
-Schreiben. Das PATCH des zweiten Abhakens kam 32 ms nach der letzten Antwort
-dieses Durchlaufs. Die Aufteilung der Warteschlangen (49f7a9c) hatte diese
-Funktion ausgelassen. Der Desktop ist nicht betroffen (eigener
-tokio-Arbeiter). Die Lücke von etwa 0,9 s nach dem Nachladen der Liste ist
-gewollt (dieselben 700 ms) und kommt nach der Ansage.
+Der Rest war Warten in der Schlange; das ist behoben (218, siehe Erledigt).
 
 - [ ] **220 · Nur Geändertes senden.** `TasksFeature::update_task`
   (`cal-core`) bekommt die vorige Zeile als optionalen, allgemeinen Parameter;
@@ -1036,10 +1011,10 @@ Vorschläge sind nicht aufgenommen.
       Bearbeiten einer ganzen Serie die Zone verlor (seit dem Wächter in
       `src/components/EventDialog.seriesZone.test.tsx` behoben). Eine Serie
       ohne Zone lässt Aperio absichtlich so (sie könnte in UTC gemeint sein).
-      Abhilfe in Aperio gibt es erst mit der Zeitzonen-Auswahl im Editor
-      (DESIGN-series-time-zone.md, Stufen 8 bis 14, noch nicht gebaut); bis
-      dahin im Kalender des iPhones neu speichern. Vorher prüfen: wie viele
-      Serien ohne Zone in Tonis Daten liegen.
+      Abhilfe von Hand gibt es seit der Zeitzonen-Auswahl im Editor
+      (DESIGN-series-time-zone.md): Serie öffnen, Zone wählen, speichern.
+      Offen ist, ob Aperio solche Serien von sich aus zeigen soll. Vorher
+      prüfen: wie viele Serien ohne Zone in Tonis Daten liegen.
       ↳ Geprüft 2026-11-21: drei von 89 Serien mit Uhrzeit, alle CalDAV, alle
       mit Kennungen im Apple-Stil; Aperios eigene Serien tragen alle eine Zone.
       Der Bogen läuft wieder, streng nach Stufenliste (93b bis 96a im Entwurf).
@@ -1065,12 +1040,6 @@ Vorschläge sind nicht aufgenommen.
       (Entscheidungen 202-213, 263-269). Messen; beachtet Google sie nicht, die
       Löschungen der importierten Serie danach absagen wie `series_create`.
       Aus dem Merge von main in PR 7 (#128, Prüfrunde 15, 2026-10-31).
-- [x] **Eine Zone, die nur die Datei kennt, wiederholt sich in UTC.** Gebaut
-      mit F5 (DESIGN-event-time-zone.md, 2026-12-05): Der iCal-Leser benennt
-      eine solche Zone nach der tzdata-Zone, die ihre Uhr fährt, die
-      Gerätezone zuerst (`ZoneDefinitions::zone_with_clock`), für CalDAV,
-      iCal-Abos und den Datei-Import. Die Sync-Marke der CalDAV-Termine nennt
-      Gerätezone und Lesart. Aus I2b des Datei-Imports (2026-10-26).
 - [ ] **iPhone: Deckblatt der App-Sperre über einem Blatt.** Ein RN-Modal
       erscheint auf iOS über dem Bildschirm, in dem es steht
       (`reactViewController`). Die Editoren, Verschieben/Kopieren und das
@@ -1179,25 +1148,6 @@ Vorschläge sind nicht aufgenommen.
       „voll“, statt erst beim Speichern abgelehnt zu werden (vorhersagbar
       statt geraten). Ob Vikunjas Eimer eine Anzahl mitliefert, ist
       ungeprüft. Aus dem Bau (2026-12-17).
-- [x] **Handy: eine Berechtigung erzwingt alle Konten.** Erlaubt man Aperio
-      den Zugriff auf die Kalender des Geräts, ruft `reloadAndSay`
-      (mobile/src/state/deviceAccessGate.ts) `refreshExternalCache()` auf,
-      also eine erzwungene Runde über alle Konten (`warm_all_queued(true)`,
-      `Forcing::All`): beim Start-Check, beim Vordergrund-Check und bei
-      „Zugriff erlauben …“ am Gerätekonto. Seit PR 7 erzwingt eine
-      Kontoänderung nur ihr eigenes Konto (Toni, 2026-10-23); eine
-      Berechtigung zählt dort nicht dazu. Folge: Ist ein anderes Konto
-      gerade ausgelastet, steht seine Meldung nach dieser einen Öffnung
-      schon da (ein erzwungener Fehler zählt sofort), statt erst nach einer
-      zweiten automatischen Runde. Abhilfe: nur die Gerätekonten erzwingen
-      (`refreshAccountCache(id)` je Gerätekonto; `OsAccessReport` trägt
-      bisher nur Namen, also Ids ergänzen oder über `listAccounts` mit
-      `adapter_kind` `device_calendar` suchen). Älter als PR 7, gefunden in
-      der neunten Prüfrunde von #128 (2026-10-24); auf Tonis Wunsch hier.
-      Seit 1b-1b-4 fragt die erzwungene Runde so auch Konten, die gerade
-      eine genannte Wartezeit abwarten. Gebaut in 1b-1b-5c (2026-12-20):
-      `refreshDeviceAccountCaches` erzwingt nur die Gerätekonten, ohne
-      Gerätekonto läuft eine automatische Runde.
 - [ ] **Zusagen fehlt, wenn die eigene Adresse ausgelastet ist.** Die
       Zu-/Absage im Termin (`EventRsvp`, beide Geräte) fragt zuerst die
       eigene Adresse des Kontos ab (`resolveCalendarUserEmail`). Scheitert
@@ -1334,26 +1284,12 @@ Vorschläge sind nicht aufgenommen.
       groupSyncConflicts) und Erfolg oder Fehler mit
       dialogs.syncConflicts.copied/copyFailed ansagen. Vorschlag vom
       2026-06-30, aus der Vorschlagsliste gefallen.
-- [ ] **Teilzählung beim Abhaken auch am Handy.** Seit PR 7 sagen alle
-      Aufgaben-Änderungen am Desktop, die eine Person auslöst, ihr Scheitern
-      (Tagesstart, Ziehen, Abschnitte, Abschnitts- und Behälterfarbe, Liste
-      umhängen und löschen) und lesen nach einem Teilerfolg neu. Offen ist
-      nur, die Teilzählung des Desktops beim Abhaken
-      (`views.tasks.cascadePartial`: „2 von 3 weiteren Aufgaben mit
-      aktualisiert“) auch mobil nachzuziehen. Vorschlag vom 2026-09-09.
-- [ ] **YYYY-MM-DD-Schlüssel überall über parseDayKey.** Mehrere Stellen
-      zerlegen YYYY-MM-DD-Schlüssel noch von Hand mit split('-').map(Number)
-      und prüfen nicht: shared/eventDateTime.ts, multiDay.ts, taskDay.ts,
-      widgetSnapshot.ts, src/state/moveActions.ts,
-      src/components/dayStart.contractSupport.ts und mobile
-      (dayStartSchedule.ts, PlanTaskModal, QuickAddTaskModal,
-      TaskEditorModal). Besonders src/components/BacklogRail.tsx:55 hat einen
-      eigenen, nicht prüfenden parseDayKey für deadline_date aus gespeicherten
-      Daten. Das ist derselbe latente Fehler, den shared/dateKey.ts
-      parseDayKey behebt. Stelle für Stelle entscheiden: Kommt der Schlüssel
-      aus Daten, auf parseDayKey umstellen und null behandeln; kommt er aus
-      localDateKey, begründet so lassen. Außerdem prüfen, ob parseDayKey in
-      shared überhaupt noch einen Aufrufer hat.
+- [ ] **YYYY-MM-DD-Schlüssel aus Daten über parseDayKey** (niedrig). Etliche
+      Stellen zerlegen Schlüssel noch von Hand mit split('-').map(Number) und
+      prüfen nicht (`git grep "split('-').map(Number)"`). Stelle für Stelle
+      entscheiden: Kommt der Schlüssel aus gespeicherten Daten, auf
+      `parseDayKey` (shared/dateKey.ts) umstellen und null behandeln; kommt er
+      aus `localDateKey`, so lassen. Die Backlog-Leiste ist umgestellt.
 - [ ] **Seitenleiste und Strg+D sagen Ablehnungen nur dem Screenreader.**
       Wer einen Termin auf einen Kalender der Seitenleiste zieht oder ihn mit
       Strg+D dupliziert, hört eine Ablehnung (Kalender nur lesbar, Zeitzone
@@ -1712,6 +1648,14 @@ Pakete, je ein PR, mit Prüfrunden nach der Abbruchregel; der Plan der Prüfer
 gilt, nicht der erste Entwurf der Kartierer. Alle neun Pakete sind gebaut
 (siehe Erledigt).
 
+Zweite Runde nach dem Bogen „Ausstehende Änderungen“ (Toni, 2026-12-28):
+Kartierung wf_82d485c7-892, 80 Funde, 77 bestätigt, zwölf davon echte Fehler.
+Neun Pakete, je ein PR (siehe Erledigt).
+
+- [ ] **Paket 9: Google und Microsoft am Desktop über denselben Weg wie jedes
+      andere Konto.** Der PR wartet, bis Toni sich am Desktop je einmal bei
+      Google und bei Microsoft angemeldet hat.
+
 - [ ] **Aufräumen als Routine** (Toni: Skript und Termin). Nach jedem großen
       Bogen, spätestens alle zwei Monate: `npm run scout:unused -- --keep
       scripts/scout-unused.keep.json`, die neuen Kandidaten mit einem kleinen
@@ -1807,9 +1751,8 @@ zeigt. Die LICENSE-Datei im cal-ffi-Modul bleibt.
   Datenschutzerklärung und Store-Angaben (keine Server, kein Push) müssen
   dann mit.
 - [ ] `.ics`-**Export** (§25, §17)
-  ↳ In Arbeit als Einladung per Datei: `DESIGN-invitation-file.md`
-  (Toni, 2026-11-28). M1 gemessen: iCloud bleibt still, wenn der Termin
-  ohne Organisator-Zeile gespeichert ist.
+  ↳ Als Einladung per Datei gebaut (`DESIGN-invitation-file.md`, #216).
+  Offen ist der Export beliebiger Termine und ganzer Kalender.
 - [ ] Einladung per Datei, Stufe 7, Lücken: „dieses und alle folgenden
   ändern“ teilt die Serie, der neue Teil ist ein neuer Termin mit neuer UID
   (braucht eine Einladung, der alte Teil eine Aktualisierung); ein Vorkommen,
@@ -1869,7 +1812,6 @@ zeigt. Die LICENSE-Datei im cal-ffi-Modul bleibt.
   verschieben.
 - [ ] Druckfreundliche Kalenderansichten (§25)
 - [ ] Visual Design / Farbpalette / Theming / Icon-Set — wird vom Auftraggeber nachgeliefert (§25)
-- [ ] Mobile Companion App (Szenario A) — strategisch verschoben (§25.1)
 - [ ] Thunderbird-Integration — optional, via CalDAV möglich (§25)
 - [ ] 🚩 **iCloud-Erinnerungen als Aufgabenadapter** (Recherche 2026-10-15,
       Toni): Home Assistant 2026.10 (2026-10-07) zeigt iCloud-Kalender und
@@ -4541,7 +4483,8 @@ Vorteil.
       (Herauslösen, Kontaktfoto ersetzen) laufen über
       `Error::after_landed` denselben Weg; das Foto eines neuen Kontakts
       bleibt bei Graph und Exchange wie bei Google verschluckt. Der volle Wunsch („Editor
-      bleibt auf dem Angelegten“ überall) kommt mit O1 des Bogens unten.
+      bleibt auf dem Angelegten“ überall) ist überholt: Seit 2026-12-16 zählt
+      jeder spätere Fehler als zum Teil gespeichert, und der Editor schließt.
       ✅ Die Oberflächen beider Seiten sind gebaut: Aufgaben-Editor,
       Schnell-Anlegen, Einplanen, Verschieben/Kopieren und Kontakt-Editor
       zeigen den Hinweis, der sich nur schließen lässt (Desktop
@@ -5669,6 +5612,34 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
 
 #### B14 · Folgeaufgaben aus Prüfungen und Nebenbefunden — erledigte Punkte
 
+- [x] **Eine Zone, die nur die Datei kennt, wiederholt sich in UTC.** Gebaut
+      mit F5 (DESIGN-event-time-zone.md, 2026-12-05): Der iCal-Leser benennt
+      eine solche Zone nach der tzdata-Zone, die ihre Uhr fährt, die
+      Gerätezone zuerst (`ZoneDefinitions::zone_with_clock`), für CalDAV,
+      iCal-Abos und den Datei-Import. Die Sync-Marke der CalDAV-Termine nennt
+      Gerätezone und Lesart. Aus I2b des Datei-Imports (2026-10-26).
+- [x] **Handy: eine Berechtigung erzwingt alle Konten.** Erlaubt man Aperio
+      den Zugriff auf die Kalender des Geräts, ruft `reloadAndSay`
+      (mobile/src/state/deviceAccessGate.ts) `refreshExternalCache()` auf,
+      also eine erzwungene Runde über alle Konten (`warm_all_queued(true)`,
+      `Forcing::All`): beim Start-Check, beim Vordergrund-Check und bei
+      „Zugriff erlauben …“ am Gerätekonto. Seit PR 7 erzwingt eine
+      Kontoänderung nur ihr eigenes Konto (Toni, 2026-10-23); eine
+      Berechtigung zählt dort nicht dazu. Folge: Ist ein anderes Konto
+      gerade ausgelastet, steht seine Meldung nach dieser einen Öffnung
+      schon da (ein erzwungener Fehler zählt sofort), statt erst nach einer
+      zweiten automatischen Runde. Abhilfe: nur die Gerätekonten erzwingen
+      (`refreshAccountCache(id)` je Gerätekonto; `OsAccessReport` trägt
+      bisher nur Namen, also Ids ergänzen oder über `listAccounts` mit
+      `adapter_kind` `device_calendar` suchen). Älter als PR 7, gefunden in
+      der neunten Prüfrunde von #128 (2026-10-24); auf Tonis Wunsch hier.
+      Seit 1b-1b-4 fragt die erzwungene Runde so auch Konten, die gerade
+      eine genannte Wartezeit abwarten. Gebaut in 1b-1b-5c (2026-12-20):
+      `refreshDeviceAccountCaches` erzwingt nur die Gerätekonten, ohne
+      Gerätekonto läuft eine automatische Runde.
+- [x] **Teilzählung beim Abhaken auch am Handy.** Seit dem gemeinsamen
+      Statuswechsel im Kern sagt auch das Handy „2 von 3 weiteren Aufgaben
+      mit aktualisiert“ (`shared/taskStatusChange.ts`).
 - [x] **Die Wartezeit des Anbieters bleibt ungenutzt.** Nennt ein
       ausgelasteter Anbieter, wie lange zu warten ist (`Retry-After`), steht
       das nur im Protokoll. Die Aktualisierung im Hintergrund hält an, bis
@@ -6811,6 +6782,20 @@ Entschieden (Toni, 2026-11-01):
   „Diese Woche (3) · KW 45“.
 
 #### B16 · Aufräumrunde: alte Zöpfe abschneiden — erledigte Punkte
+
+- [x] **Zweite Runde, 2026-12-28.** Weg oder zusammengelegt:
+  (2) Türen, Felder und Schalter ohne Nutzer (#430); (3) der Schalter
+  `mayWait`: jede Änderung des Nutzers darf warten (#431); (4) was Desktop
+  und Handy in TypeScript doppelt hatten, steht in `shared/`; (5) die eigenen
+  Zwischenspeicher der Adapter für Listen und Kontakte und das Suchen einer
+  Aufgabe durch alle Listen; (6) doppelte Wege in den Adaptern, die
+  Browser-Anmeldung einmal in `oauth-loopback`; (7) der eigene Fehlertyp der
+  Meetings; (8) Konten, Sync-Ziel, Behälter und Start einmal in `host-core`;
+  (1) veraltete Texte: dieses Kapitel, die alten Pläne in `DESIGN*.md`, die
+  Umzugsanleitungen des Plugin-ABI und Kommentare, die „spätere Phasen“
+  ankündigten.
+  Bewusst geblieben: `max_subtask_depth`, `TailExceptions.carried_by`,
+  `GroupClock.next_at`, `SeriesClockChange.fit`, `OriginalDeletion::Busy`.
 
 - [x] **A · Tote Befehle und Brücken.**
   ↳ Gebaut 2026-12-17 (chore/cleanup-a-dead-commands). Weg sind die

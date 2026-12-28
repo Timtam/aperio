@@ -55,7 +55,7 @@ import { deletedOrWaiting, taskDeleted, withWaiting } from './waitingWords';
 
 /**
  * Native context menu for event chips and task rows. Mirrors the
- * sidebar's per-row menu (Phase 6f follow-up) but spans every
+ * sidebar's per-row menu but spans every
  * calendar surface — WeekView, DayView, MonthView, AgendaView, plus
  * the dedicated TaskView.
  *

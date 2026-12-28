@@ -45,7 +45,7 @@ pub const SCOPE_CALENDAR_FREEBUSY: &str =
 /// — the listing/CRUD flows both need write so we may as well ask
 /// up front.
 pub const SCOPE_TASKS: &str = "https://www.googleapis.com/auth/tasks";
-/// Read + write People API access (Phase 10h). Covers `people` +
+/// Read + write People API access. Covers `people` +
 /// `contactGroups` — full CRUD on the user's own address book.
 pub const SCOPE_CONTACTS: &str = "https://www.googleapis.com/auth/contacts";
 /// Read-only access to "Other contacts" — the auto-collected
@@ -102,10 +102,9 @@ pub enum ClientRegistration {
 /// surface of the app — Drive included, since one Google account can
 /// now also hold the sync dataset.
 ///
-/// **Re-consent note:** tokens keep the scopes they were granted with. Users
-/// with tokens minted before Phase 10h have `calendar tasks`; tokens minted
-/// between 10h-1 and 10h-2 have `calendar tasks contacts` but not the two
-/// read-only additions. Either way, the next call against a missing scope
+/// **Re-consent note:** tokens keep the scopes they were granted with, and
+/// older ones lack the contacts or their read-only additions. The next call
+/// against a missing scope
 /// fails with 403; the wrapping command should surface the standard
 /// "reconnect this account" affordance rather than silently degrading.
 /// Tokens minted before the four narrow Calendar scopes hold the full

@@ -19,8 +19,8 @@
 //! ## Scope
 //!
 //! Account CRUD, the calendar/event surface, and cross-device sync. The async
-//! `CalendarFeature` methods + the sync orchestrator are driven by a single
-//! one-worker multi-thread tokio runtime via `block_on` (the worker keeps the
+//! `CalendarFeature` methods + the sync orchestrator are driven by one
+//! multi-thread tokio runtime via `block_on` (its workers keep the
 //! event-log writer's drain task advancing); account CRUD stays synchronous.
 //! Every LOCAL mutation (calendars, events, accounts) is logged to the shared
 //! event log so the next sync round carries it; account secrets also flow when
@@ -420,8 +420,7 @@ pub struct Host {
     /// selected, onboarded or restored; `sync_now` then errors "not configured".
     orchestrator: Arc<SyncOrchestrator>,
     /// The onboarding engine (snapshot consume/produce + meta heartbeats) —
-    /// drives the E2E establishment (`enable_sync_encryption_json` adopts a fresh
-    /// encrypted dataset; join-existing is a later phase).
+    /// starts a dataset, joins one and switches its encryption on.
     onboarding: Arc<OnboardingService>,
     /// The static plugin registry — the registry holds an `Arc` clone for
     /// per-account adapters; the Host also opens the sync-adapter plugin here.
@@ -1488,9 +1487,8 @@ impl Host {
     /// snapshot — empty on a never-warmed calendar — and background-refresh),
     /// mirroring the desktop `get_events`.
     ///
-    /// The local adapter currently returns rows whose stored start/end
-    /// intersect the range (RRULE occurrence expansion is its own later phase),
-    /// so a recurring master is returned only when its stored span overlaps.
+    /// A series comes as its master; its dates are expanded from the rule by the
+    /// surface that shows them.
     pub fn get_events_json(&self, request_json: String) -> Result<String, StoreError> {
         let req: EventRangeRequest = from_json("request", &request_json)?;
         if let Some(series_id) = req.series_id.as_deref() {
@@ -1713,10 +1711,7 @@ impl Host {
     // and `reparent_task_list` is a local-store concept (external lists →
     // `Unsupported`); the reminder-scheduler kick is the desktop worker's job
     // (mobile reschedules via its own JS scheduler). An edit, a move included,
-    // runs the one write path both hosts share (`host_core::task_write`); a new
-    // task on an external list with a repeat the provider cannot hold (on
-    // demand, from the backlog) still gets no series id here, unlike the
-    // desktop (TODO.md). External mutations invalidate the SWR cache
+    // runs the one write path both hosts share (`host_core::task_write`). External mutations invalidate the SWR cache
     // (`invalidate_*_cache`).
 
     /// All task lists (local + external) as a JSON [`TaskListRow`][host_core::wire::TaskListRow]
@@ -2546,7 +2541,9 @@ impl Host {
         // wipe nothing, fetch nothing and report success.
         if !self.registry.has_adapter(&account_id) {
             return Err(StoreError::Unsupported {
-                detail: "this account is not signed in on this device, so there                          is nothing to re-sync — reconnect it under Settings,                          Accounts"
+                detail: "this account is not signed in on this device, so there \
+                is nothing to re-sync — reconnect it under Settings, \
+                Accounts"
                     .to_string(),
             });
         }
@@ -3978,9 +3975,7 @@ impl Host {
     // no `writer.append` here (unlike tasks/events). All the read/write adapter
     // methods are async `ContactsFeature`, driven via `block_on`; contact-LIST
     // create/delete are local-only inherent (sync) methods. The JSON wire is the
-    // `cal_core` serde shape. (Photo bytes + search + the rich address/member
-    // fields are a later phase; the first mobile screen covers name/emails/
-    // phones/org.)
+    // `cal_core` serde shape.
 
     /// All contact lists (local + external) as a JSON `ContactListRow[]` (each
     /// `ContactList` flattened + its `account_id`), external ones from the

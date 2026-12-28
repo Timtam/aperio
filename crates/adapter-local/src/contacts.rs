@@ -31,15 +31,12 @@ use crate::mapping::{
 };
 use crate::{map_sql_err, LocalAdapter, SOURCE_ID};
 
-/// Hard-coded id of the seed local contact list (see migration
-/// 0007). Exposed so the eventual command layer can land
-/// newly-created local contacts in it without a name lookup.
+/// The id of the first local address book (migration 0007).
 pub const LOCAL_DEFAULT_CONTACT_LIST_ID: &str = "local-default-contacts";
 
 impl LocalAdapter {
     /// Insert a new contact list under the local account. Mirrors
-    /// `create_task_list`; useful for tests and for a future
-    /// "add address book" UI surface.
+    /// `create_task_list`.
     pub fn create_contact_list(
         &self,
         name: &str,

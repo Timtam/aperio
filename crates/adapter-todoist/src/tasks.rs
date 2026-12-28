@@ -9,8 +9,8 @@
 //!     resource (`GET /sections?project_id=…`); we map them to Aperio
 //!     `Section`s (`list_sections`) and a task's `section_id` to
 //!     `Task.section_id`. A task can be filed into a section on create;
-//!     moving it between sections later needs the Sync API (same
-//!     limitation as cross-project moves), so the update body omits it.
+//!     moving it to another section or project later goes through the
+//!     Sync API's `item_move`, because the update body takes neither.
 //!   - **Tasks** carry `content` (title), `description`, `due`,
 //!     `deadline` (added to the API in late 2024), `priority` (1-4,
 //!     INVERTED from the UI labelling — see priority mapper),
@@ -38,18 +38,15 @@
 //!     We map it to `deadline_date` and accept that `deadline_time`
 //!     drops on write (Todoist has no time slot for deadlines).
 //!
-//! Out of scope for Phase 6h.1 (logged with `tracing::warn` on
-//! write so we know the field is being dropped):
+//! A repeat rule is kept in the extras block of the description: Todoist's own
+//! is a sentence ("every monday"), which would need a parser of its own.
 //!
-//!   - Recurrence (Todoist uses natural-language `due_string` like
-//!     "every monday"; mapping to/from Aperio's RRULE enum would
-//!     need a parser pair)
+//! Not sent (logged with `tracing::warn` on write):
+//!
 //!   - Reminders (Todoist has a separate `/reminders` endpoint that
 //!     Aperio's per-task editor doesn't surface yet)
 //!   - Labels (Aperio's color labels are local-only; Todoist labels
 //!     are workspace-wide strings — different mental model)
-//!   - Moving a task between projects (Todoist REST v2's PUT doesn't
-//!     accept `project_id` either — would need the Sync API)
 
 use std::collections::HashMap;
 

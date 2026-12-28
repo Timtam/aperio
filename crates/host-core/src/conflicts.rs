@@ -1,4 +1,4 @@
-//! Sync-conflict repository (DESIGN.md §19.3, Phase Sh).
+//! Sync-conflict repository (DESIGN.md §19.3).
 //!
 //! Storage layer for the `sync_conflicts` table introduced in
 //! migration 0013. The applier writes a row here every time it

@@ -462,9 +462,9 @@ export function TasksPanel() {
       </section>
 
       {/* Day-start reminders. Three independent on/off toggles + the
-          shared "X days before" lead time. These only configure the
-          prefs — the reminder LOGIC that consumes them lands in a later
-          step. Grouped here with the other day-start behaviours. */}
+          shared "X days before" lead time, which the day start reads
+          (`cal_core::day_start`). Grouped here with the other day-start
+          behaviours. */}
       <section
         aria-labelledby={remindersHeadingId}
         className="tasks-settings__section"

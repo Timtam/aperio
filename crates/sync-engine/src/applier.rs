@@ -1,4 +1,4 @@
-//! Event-log applier — the consumer side of Phase Sc.
+//! Event-log applier — the consumer side of the event log.
 //!
 //! Integrates [`sync_core::EventEnvelope`]s, decoded by the caller
 //! from a [`sync_core::LogFile`] or a snapshot's tail, into the local
@@ -26,25 +26,17 @@
 //!         └─ record event_id in sync_applied_events
 //! ```
 //!
-//! ## What the applier deliberately does NOT do (yet)
+//! An `*Updated` event is merged field by field; where both sides changed the same
+//! field, the conflict is recorded (DESIGN.md §19.3).
 //!
-//! - **Field-level merge with conflict detection.** Phase Sb's
-//!   writer emits the full row on update, so the applier
-//!   currently does last-write-wins by event timestamp. Real
-//!   diff-based merge + conflict surfacing lands with the
-//!   conflict-UI work in Phase Sh.
-//! - **Cross-device cursor management.** That's the sync
-//!   scheduler's job (Phase Se / Sd) — knowing which files we
-//!   already fetched. The applier just acts on whatever envelope
-//!   list it's handed.
-//! - **Snapshot application.** Snapshots are a Phase-Sg artefact;
-//!   the applier handles the per-event path only.
-//! - **plugin.* / shortcut.*** event variants. Phase Sb defines
-//!   them in the SyncEvent enum but doesn't yet emit them
-//!   (plugin manager + shortcut overrides aren't wired). The
-//!   applier mirrors that — those variants log a debug line and
-//!   no-op rather than failing, so a forward-compat dataset
-//!   from a future Aperio doesn't break us.
+//! ## What the applier does NOT do
+//!
+//! - **Cursor management.** Which files were fetched already is the
+//!   orchestrator's business; the applier acts on the envelopes it is handed.
+//! - **Snapshots** are [`crate::snapshot`]'s.
+//! - **shortcut.*** event variants are defined, but nothing emits them. They log a
+//!   debug line and change nothing, so a dataset from a later Aperio does not
+//!   break this one.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -289,8 +281,8 @@ pub struct ApplyReport {
     /// `sync_applied_events`. Re-fetches and overlapping log
     /// files both end up here.
     pub skipped_already_applied: usize,
-    /// Variants we don't have a handler for yet (plugin.*,
-    /// shortcut.*). Logged at debug.
+    /// Variants we don't have a handler for (shortcut.*). Logged at
+    /// debug.
     pub skipped_unsupported: usize,
     /// Envelopes older than their row's clock (`sync_row_clock`): a newer
     /// change already reached the row, so this one does not win — a change
@@ -596,15 +588,15 @@ impl EventLogApplier {
 
     /// Dispatch one envelope to its variant handler. Returns
     /// `Ok(true)` when something was actually applied,
-    /// `Ok(false)` when the variant is one we don't handle yet
-    /// (plugin.*, shortcut.*), `Err` on a real failure.
+    /// `Ok(false)` when the variant is one we don't handle
+    /// (shortcut.*), `Err` on a real failure.
     fn apply_one(&self, env: &EventEnvelope, merge: Merge) -> SyncResult<bool> {
         match &env.event {
             SyncEvent::EventCreated(payload) => {
                 self.apply_event_upsert(payload)?;
                 Ok(true)
             }
-            // Phase Sh: `*Updated` events go through the field-level
+            // `*Updated` events go through the field-level
             // merge path. The envelope timestamp + device id steer
             // conflict detection.
             SyncEvent::EventUpdated(payload) => {
@@ -919,7 +911,7 @@ impl EventLogApplier {
     }
 
     // -----------------------------------------------------------------
-    // Phase Sh: field-level merge handlers for `*Updated` variants.
+    // Field-level merge handlers for `*Updated` variants.
     //
     // Each handler:
     //   1. Loads the live local row.
@@ -1235,7 +1227,7 @@ impl EventLogApplier {
         Ok(Value::Object(merged))
     }
 
-    /// Settings live in `user_prefs`. Phase Sb's whitelist
+    /// Settings live in `user_prefs`. The writer's whitelist
     /// already gates which keys propagate; the applier writes
     /// whatever it receives (the whitelist on the writer side is
     /// the producer's responsibility, not the consumer's). Value

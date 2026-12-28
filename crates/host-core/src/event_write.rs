@@ -5,9 +5,8 @@
 //! module only feeds them what a host has and a frontend does not: the event as
 //! the cache last read it, and whether the cache has been read from the
 //! provider since this app last wrote there — which the ticket it hands out
-//! keeps true while the write is in flight. It runs before any adapter or the
-//! local store sees an event: for a change in [`crate::event_save`], for a new
-//! event still in each host, the desktop commands and the mobile `Host`.
+//! keeps true while the write is in flight. [`crate::event_save`] asks it before
+//! any adapter or the local store sees an event.
 
 use cal_core::{Event, EventRecurrence, NewEvent};
 

@@ -1,15 +1,9 @@
-//! Google Calendar adapter (DESIGN.md §6.2, Phase 6d).
+//! Google adapter (DESIGN.md §6.2): calendars, tasks and contacts, and Drive as
+//! a sync target of the same account.
 //!
-//! Implements OAuth 2.0 PKCE for the desktop flow plus the read half
-//! of Google's Calendar API v3. Write paths (`create_event` /
-//! `update_event` / `delete_event` / `rename_calendar`) return
-//! `Unsupported` in 6d.1 and land in 6d.2.
-//!
-//! **Setup requirement.** The user provides their own OAuth client id
-//! out of the Google Cloud Console (Desktop app type). Aperio's
-//! production registration / verification is a release-phase concern
-//! and not bundled here. See the AccountsDialog help text for the
-//! step-by-step.
+//! The sign-in is OAuth 2.0 with PKCE. The client is Aperio's own, put in at
+//! build time (`builtin-oauth`), or one the user registered in the Google
+//! Cloud Console.
 
 pub mod api;
 pub mod auth;

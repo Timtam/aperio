@@ -1,4 +1,4 @@
-//! Conflict-resolution Tauri commands (DESIGN.md §19.3, Phase Sh).
+//! Conflict-resolution Tauri commands (DESIGN.md §19.3).
 //!
 //! Three verbs:
 //!

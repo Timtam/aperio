@@ -1,5 +1,5 @@
 //! Snapshot dump + restore helpers for the cross-device sync layer
-//! (DESIGN.md §19.10, Phase Sg).
+//! (DESIGN.md §19.10).
 //!
 //! The snapshot is a JSON document carrying every row from the
 //! local SQLite tables that participate in sync. Its purpose is two-
@@ -45,8 +45,7 @@
 //! - Contacts (local CardDAV). Contacts are §10.5 territory and
 //!   ride a separate sync path; including them would require
 //!   double-encoding photos as base64 + ballooning the snapshot
-//!   size. Phase Sj adds a `contacts` section if the design ever
-//!   pulls them in.
+//!   size.
 //! - Account configs / credentials. §19.2.1 always-local.
 
 use cal_core::operation::is_own_name;

@@ -407,48 +407,6 @@ macro_rules! declare_strings {
     };
 }
 
-/// Emit the optional `aperio_plugin_probe_host_key` symbol —
-/// the TOFU-transport host-key probe entry point the host's
-/// [`plugin_core::PluginManager::probe_host_key`] looks up via
-/// libloading.
-///
-/// Sibling of [`declare_discover!`] /
-/// [`declare_interactive_auth!`]: the plugin author writes a
-/// single typed handler, the macro emits the crate-mangled typed
-/// twin that bridges the raw FFI args to a fresh tokio runtime
-/// via [`crate::probe_host_key::probe_host_key_with`]. The
-/// matching `#[no_mangle] aperio_plugin_probe_host_key` C-ABI
-/// export is emitted by [`declare_cdylib_exports!`](crate::declare_cdylib_exports) in the
-/// companion `*-cdylib` crate.
-///
-/// ```ignore
-/// async fn run_probe(json: String) -> Result<Vec<u8>, String> {
-///     let cfg: MyProbeConfig = serde_json::from_str(&json)
-///         .map_err(|e| e.to_string())?;
-///     let fingerprint = my_probe(&cfg.host, cfg.port)
-///         .await
-///         .map_err(|e| e.to_string())?;
-///     Ok(serde_json::to_vec(&serde_json::json!({
-///         "fingerprint": fingerprint,
-///     })).unwrap())
-/// }
-///
-/// plugin_sdk::declare_probe_host_key! {
-///     handler: run_probe,
-/// }
-/// ```
-///
-/// At most one `declare_probe_host_key!` invocation per crate —
-/// the cdylib shell would otherwise emit two copies of
-/// `aperio_plugin_probe_host_key` and collide at link time.
-///
-/// ## Memory ownership
-///
-/// Same contract as the other declare_* macros: `args_ptr` +
-/// `args_len` is a host-owned byte buffer valid for the
-/// duration of the call; the returned payload bytes are plugin-
-/// allocated and the host drains them via the response's `free`
-/// fn-pointer right after copying.
 /// Emit the per-adapter `instance` / `dispatch` /
 /// `dispatch_unit` wrapper triplet specialised on a calendar /
 /// tasks / contacts / meeting adapter type.
@@ -561,6 +519,48 @@ macro_rules! sync_dispatch_helpers {
     };
 }
 
+/// Emit the optional `aperio_plugin_probe_host_key` symbol —
+/// the TOFU-transport host-key probe entry point the host's
+/// [`plugin_core::PluginManager::probe_host_key`] looks up via
+/// libloading.
+///
+/// Sibling of [`declare_discover!`] /
+/// [`declare_interactive_auth!`]: the plugin author writes a
+/// single typed handler, the macro emits the crate-mangled typed
+/// twin that bridges the raw FFI args to a fresh tokio runtime
+/// via [`crate::probe_host_key::probe_host_key_with`]. The
+/// matching `#[no_mangle] aperio_plugin_probe_host_key` C-ABI
+/// export is emitted by [`declare_cdylib_exports!`](crate::declare_cdylib_exports) in the
+/// companion `*-cdylib` crate.
+///
+/// ```ignore
+/// async fn run_probe(json: String) -> Result<Vec<u8>, String> {
+///     let cfg: MyProbeConfig = serde_json::from_str(&json)
+///         .map_err(|e| e.to_string())?;
+///     let fingerprint = my_probe(&cfg.host, cfg.port)
+///         .await
+///         .map_err(|e| e.to_string())?;
+///     Ok(serde_json::to_vec(&serde_json::json!({
+///         "fingerprint": fingerprint,
+///     })).unwrap())
+/// }
+///
+/// plugin_sdk::declare_probe_host_key! {
+///     handler: run_probe,
+/// }
+/// ```
+///
+/// At most one `declare_probe_host_key!` invocation per crate —
+/// the cdylib shell would otherwise emit two copies of
+/// `aperio_plugin_probe_host_key` and collide at link time.
+///
+/// ## Memory ownership
+///
+/// Same contract as the other declare_* macros: `args_ptr` +
+/// `args_len` is a host-owned byte buffer valid for the
+/// duration of the call; the returned payload bytes are plugin-
+/// allocated and the host drains them via the response's `free`
+/// fn-pointer right after copying.
 #[macro_export]
 macro_rules! declare_probe_host_key {
     (handler: $handler:path $(,)?) => {

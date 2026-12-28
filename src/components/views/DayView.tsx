@@ -208,11 +208,8 @@ function OutsideBand({
 /**
  * Day view — flat listbox of the focused day's events.
  *
- * Phase 3 keeps it deliberately simple: the events of the active day are
- * rendered as `role="option"` items inside a `role="listbox"`, with
- * keyboard navigation via `aria-activedescendant`. The 15-minute slot
- * grid + slot focus from DESIGN.md section 3.3 returns alongside the
- * event-creation dialog in a later phase.
+ * The events of the active day are rendered as `role="option"` items inside a
+ * `role="listbox"`, with keyboard navigation via `aria-activedescendant`.
  *
  * Why listbox rather than a non-interactive list: with the listbox
  * pattern the screen reader stays in focus mode and reads the active

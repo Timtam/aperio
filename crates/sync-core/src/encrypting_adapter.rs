@@ -1,5 +1,5 @@
 //! [`EncryptingAdapter`] — transparent E2E layer on top of any
-//! [`SyncAdapter`] (DESIGN.md §19.7, Phase Sk).
+//! [`SyncAdapter`] (DESIGN.md §19.7).
 //!
 //! Wraps an inner adapter and adds AES-256-GCM encryption to
 //! every payload that crosses the network. The orchestrator and

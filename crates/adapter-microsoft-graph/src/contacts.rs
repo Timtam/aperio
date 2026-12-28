@@ -1,4 +1,4 @@
-//! Microsoft Graph Contacts client — Phase 10i.
+//! Microsoft Graph Contacts client.
 //!
 //! Wraps the REST endpoints under `/me/contactFolders` and `/me/people`
 //! through the same `ApiState` plumbing the calendar code uses, so a
@@ -34,7 +34,7 @@
 //! Outlook calls them "Contact Groups" but Microsoft never exposed
 //! a clean REST shape for them through Graph (the legacy EWS
 //! `<t:DistributionList>` shape is *not* round-tripped to /me/contacts).
-//! We deliberately don't surface them in Phase 10i — every Graph
+//! We deliberately don't surface them: every Graph
 //! contact lands with `members = None` and the dialog renders it
 //! as a regular person.
 
@@ -892,7 +892,7 @@ fn contact_body(
             serde_json::Value::String(notes.to_string()),
         );
     }
-    // Postal addresses (Phase 10l). Graph's three flat slots map
+    // Postal addresses. Graph's three flat slots map
     // 1:1 to our `label`:
     //   - "home"  → homeAddress
     //   - "work"  → businessAddress

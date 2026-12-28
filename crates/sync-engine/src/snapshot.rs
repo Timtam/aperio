@@ -1,5 +1,5 @@
 //! Snapshot builder + applier for the cross-device sync layer
-//! (DESIGN.md §19.10, Phase Sg).
+//! (DESIGN.md §19.10).
 //!
 //! Pulls the calendar / event / task / task-list / colour-label rows
 //! (via [`SyncStore::dump_for_snapshot`]) together with the whitelisted

@@ -171,13 +171,9 @@ impl std::fmt::Debug for AdapterVtable {
 ///
 /// The accepted set is a range, `ABI_VERSION_MIN..=ABI_VERSION`, so that a
 /// later revision which only appends can keep reading the one before it.
-/// Today both ends are 6. Everything older stays out, and no length would
-/// let it in: revisions 1 and 2 predate [`AdapterVtable`], revision 3 wrote
-/// no `struct_size`, revision 4 still carried the slots revision 5
-/// removed — a removed slot moves every slot after it — and revision 5 has
-/// this layout but answers a moved event's failed read back as a
-/// `code: text` string, which fails the whole answer of a move that landed
-/// where a 6 sends an error object.
+/// Today both ends are the same. Everything older stays out, and no length would
+/// let it in: a removed slot moves every slot after it, and a payload that means
+/// something else fails the call.
 ///
 /// # Appending a slot
 ///

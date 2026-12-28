@@ -11,7 +11,7 @@
  * ───────────────
  * - This header is versioned by `APERIO_PLUGIN_ABI_VERSION`. Aperio
  *   loads a plugin whose `abi_version` is in the range the host
- *   supports — currently just 6, the low end being the oldest
+ *   supports — currently just 7, the low end being the oldest
  *   revision whose layout and payloads it still reads. Anything ABOVE the
  *   host's own is refused, because a host cannot know whether a
  *   revision it has never seen merely added something or changed
@@ -98,39 +98,8 @@ extern "C" {
  * to the user as "Plugin XY needs a newer/older Aperio" so they know
  * to update one side or the other.
  *
- * History
- * - v1: initial release; one process-singleton instance per loaded
- *       library; descriptor carried `init(config_json)` and
- *       `destroy()` hooks.
- * - v2: instance handles. Descriptor lost `init`/`destroy`, gained
- *       `open_instance` / `close_instance`. Every vtable method now
- *       takes the opaque instance handle as its first argument.
- * - v3: one outer vtable for every plugin (AperioAdapterVtable, one
- *       pointer per feature family) instead of a cast that depended
- *       on `plugin_type`; `vtable_version` actually read; two slots
- *       appended to AperioVcVtable, and `delete_meeting` took an
- *       object instead of a bare id.
- * - v4: every vtable carries its own `struct_size`, in the padding
- *       that already followed `vtable_version` on 64-bit targets.
- *       This is the revision that makes appending free — see the
- *       stability rules above.
- * - v5: slots the host never called are gone: `authenticate` and
- *       `capabilities` from the calendar, tasks and contacts
- *       vtables, `calendar_color` from the calendar vtable and
- *       `test_connection` from AperioVcVtable. Every slot after a
- *       removed one moved, so v3 and v4 plugins no longer load.
- * - v6: a failed call answers with one JSON error object instead of
- *       bare text (see `PluginCallResult`), and so does the `error`
- *       of a failed `open_instance`. The `read_error` of
- *       `move_event`'s answer is that object too, where it was a
- *       `code: text` string. No slot moved, but a v5 plugin's
- *       `read_error` would fail the answer of a move that landed,
- *       so v5 plugins no longer load.
- * - v7: a call that changes or deletes one event or contact without
- *       sending the whole of it names its calendar or address book
- *       too: { "id", "container_id" } where the bare id was (see
- *       the vtables). No slot moved, but a v6 plugin finds none of
- *       its arguments, so v6 plugins no longer load.
+ * What each revision changed is listed at `ABI_VERSION` in
+ * crates/plugin-core/src/version.rs.
  */
 #define APERIO_PLUGIN_ABI_VERSION 7u
 

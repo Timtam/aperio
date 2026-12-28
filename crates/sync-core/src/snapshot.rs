@@ -5,7 +5,7 @@
 //! New devices pull the snapshot first (one HTTP GET / file copy)
 //! and then replay only the more recent logs — much cheaper than
 //! replaying years of history from event one. The compaction
-//! algorithm (Phase Sg) regenerates the snapshot periodically and
+//! algorithm regenerates the snapshot periodically and
 //! GCs the logs it folds in.
 //!
 //! ## What's in a snapshot

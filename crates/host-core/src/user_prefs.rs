@@ -8,7 +8,7 @@
 //! Current consumers:
 //!
 //!   - `sidebar.expansion` — tree-node expansion state for the
-//!     account-grouped sidebar (Phase 6 follow-up).
+//!     account-grouped sidebar.
 //!
 //! The repo deliberately does not interpret values — that's the
 //! caller's job. Keeping serialisation out of the storage layer

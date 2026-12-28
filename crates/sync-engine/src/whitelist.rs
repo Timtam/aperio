@@ -58,7 +58,7 @@ pub const SYNC_WHITELIST: &[&str] = &[
     // user_prefs, so it isn't affected by this prefix.
     "tasks.",
     "reminders.defaults.",
-    // Sound configuration (Phase 14.4 — container/event/task
+    // Sound configuration (container/event/task
     // overrides + the global default). Asset files themselves
     // sync via the SyncAdapter's push_sound_asset path; the
     // user_prefs values reference them by hash.

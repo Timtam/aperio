@@ -7,9 +7,8 @@
 //!     `local-default-contacts` list is seeded by migration 0007,
 //!     so the implicit local-only flow has a destination from
 //!     day one.
-//!   - External adapters with `ContactsFeature` (still none in
-//!     Phase 10a — CardDAV, Google People, MS Graph Contacts
-//!     come in 10b+) sit behind the `AdapterRegistry`. Routes
+//!   - External adapters with `ContactsFeature` sit behind the
+//!     `AdapterRegistry`. Routes
 //!     are filled lazily during `list_contact_lists` and
 //!     re-resolved per command from the `list_id`.
 

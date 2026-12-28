@@ -30,10 +30,10 @@ pub const DEFAULT_AUTHORITY: &str = "common";
 ///
 ///   - `Calendars.ReadWrite` — full read/write on the user's
 ///     calendars + events
-///   - `Contacts.ReadWrite` — Phase 10i. Full read/write on the
+///   - `Contacts.ReadWrite`. Full read/write on the
 ///     user's Outlook contact folders + items. Surfaces the
 ///     `/me/contactFolders` and `/me/contacts` endpoint families.
-///   - `People.Read` — Phase 10i. Read-only access to `/me/people`,
+///   - `People.Read`. Read-only access to `/me/people`,
 ///     Microsoft's relevance-ranked "people you interact with"
 ///     endpoint (Outlook traffic + Azure AD suggestions). We surface
 ///     that as a single read-only "Suggested People" ContactList —

@@ -82,8 +82,8 @@ const CALENDAR_DAY_END_MIN_KEY = 'calendar.dayEndMin';
 // Day-start reminder knobs (synced). Three on/off booleans (default ON,
 // only a literal stored 'false' disables) + a numeric "X days before"
 // value stored as a string like dayStartTrigger (parsed + clamped 1..30
-// on hydrate, fallback 3 on garbage). The reminder LOGIC that consumes
-// these lands in a later step; this provider only owns the prefs.
+// on hydrate, fallback 3 on garbage). The day start reads them
+// (`cal_core::day_start`); this provider only owns the prefs.
 const REMIND_UNTIMED_TODAY_KEY = 'tasks.remindUntimedToday';
 const REMIND_DEADLINE_ARRIVED_KEY = 'tasks.remindDeadlineArrived';
 const REMIND_DEADLINE_COUNTDOWN_KEY = 'tasks.remindDeadlineCountdown';

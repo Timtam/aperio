@@ -47,10 +47,6 @@ import { SoundPicker } from './SoundPicker';
  * days before, N days after) and a clock time (the day-start time or one of
  * its own), the reading the planner gives its own reminders.
  *
- * E-mail reminders are an adapter-side feature and land with Phase 6.
- * Per-reminder sound overrides land with the asset store in the sync
- * wave.
- *
  * The component is uncontrolled by design: the parent dialog owns the
  * `reminders` array and rebuilds it on every change. Reminders are a
  * short list (typically 0–3 entries) so the cost of cloning is

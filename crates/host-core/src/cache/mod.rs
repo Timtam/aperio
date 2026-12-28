@@ -467,7 +467,7 @@ pub struct SyncState {
 /// material of the per-account error surface (a container that silently
 /// serves stale cached data, e.g. after an iCloud app-password revoke,
 /// is invisible to the user without this). `last_error` is written by
-/// `mark_error` on every failed refresh and cleared by every successful
+/// `mark_failure` on every failed refresh and cleared by every successful
 /// write, so presence == "the latest attempt failed".
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]

@@ -915,31 +915,13 @@ in Code, den dieselbe Änderung gerade erst geschrieben hatte.
 
 Jeder Adapter wird als **eigenständiges Crate** in einem Cargo-Workspace entwickelt. Das ermöglicht unabhängige Versionierung, separate Tests und spätere Auskopplung als öffentliche Crates auf crates.io oder in separate Repositories – ohne Änderung an der Aperio-Architektur.
 
-```
-Aperio/
-├── Cargo.toml                        # Workspace-Root
-├── crates/
-│   ├── cal-core/                     # Gemeinsame Typen & Traits
-│   ├── plugin-core/                  # Plugin-ABI (C-Header), Plugin-Manager
-│   ├── plugin-sdk/                   # Rust-SDK für Plugin-Entwickler
-│   ├── sync-core/                    # Sync-Adapter-Trait & Event-Log-Typen
-│   ├── adapter-google/           # Google Calendar + Tasks + Contacts (nativ gebundelt)
-│   ├── adapter-microsoft-graph/  # Outlook-Kalender + Contacts (nativ gebundelt)
-│   ├── adapter-ews/              # Exchange on-premise (Kalender + Tasks + Contacts, nativ gebundelt)
-│   ├── adapter-caldav/           # CalDAV + CardDAV, inkl. iCloud (nativ gebundelt)
-│   ├── adapter-ical/             # .ics-Dateien (nativ gebundelt)
-│   ├── adapter-local/            # Lokaler Kalender (host-intern, kein Plugin — siehe §20.2)
-│   ├── adapter-vikunja/          # Vikunja REST API (nativ gebundelt)
-│   ├── adapter-todoist/          # Todoist REST API (nativ gebundelt)
-│   ├── adapter-webdav/          # WebDAV (nativ gebundelt)
-│   ├── adapter-ftp/             # FTPS (nativ gebundelt)
-│   ├── adapter-sftp/            # SFTP (nativ gebundelt)
-│   ├── adapter-dropbox/         # Dropbox API v2 (nativ gebundelt)
-│   └── adapter-webex/           # Cisco WebEx (nativ gebundelt)
-└── src-tauri/                        # Tauri-App
-```
+Die Crates im Überblick (jedes einzeln beschrieben in `web/src/content/docs/developers/architecture.md`):
 
-> **Vollständige Projektstruktur** inkl. Frontend-Komponenten, Plugin-Erweiterungen und Dokumentation: siehe Abschnitt 23.
+- **Adapter:** `adapter-google`, `adapter-microsoft-graph`, `adapter-ews`, `adapter-caldav`, `adapter-ical`, `adapter-vikunja`, `adapter-todoist` (Kalender, Aufgaben, Kontakte), `adapter-webdav`, `adapter-ftp`, `adapter-sftp`, `adapter-dropbox` (Sync) und `adapter-webex` (Videokonferenz). Zu jedem gehören `…-plugin` (die Hülle für das Plugin-ABI) und `…-cdylib` (dieselbe Hülle als ladbare Bibliothek). `adapter-local` und `adapter-device-calendar` (die Kalender des Handys) sind host-intern und keine Plugins (Abschnitt 20.2)
+- **Verträge:** `cal-core`, `vc-core`, `sync-core` (Typen, Traits, Regeln), `plugin-core` und `plugin-sdk` (Plugin-ABI)
+- **Host:** `host-core` (alles, was Desktop und Handy gemeinsam tun), `sync-engine`, `aperio-db`, `host-plugins`, `builtin-oauth`
+- **Türen zu den Oberflächen:** `src-tauri` (Desktop), `cal-core-wasm` (Kernregeln im Webview), `cal-ffi` (Handy)
+- **Von Adaptern geteilt:** siehe unten bei den strikten Regeln
 
 #### Bundling-Strategie und Auskopplungsfähigkeit
 
@@ -948,7 +930,7 @@ Alle Adapter, die in diesem Dokument spezifiziert sind, werden **mit der Haupt-A
 Damit gilt:
 
 - **Einheitliche Wartung:** Adapter-Updates erfolgen mit App-Releases; kein Drift zwischen Aperio-Version und Adapter-Version
-- **Mobile-tauglich:** Für eine spätere Mobile-Portierung (Abschnitt 25.1) werden alle gebundelten Adapter statisch in die App einkompiliert (über die Adapter-Features von `host-plugins`, siehe Abschnitt 20.6) – dynamisches Plugin-Laden ist auf Mobile nicht möglich. Da alle relevanten Adapter gebundelt sind, fehlt auf Mobile keine Funktionalität
+- **Mobile-tauglich:** In die Handy-App (Abschnitt 25.1) werden alle gebundelten Adapter statisch in die App einkompiliert (über die Adapter-Features von `host-plugins`, siehe Abschnitt 20.6) – dynamisches Plugin-Laden ist auf Mobile nicht möglich. Da alle relevanten Adapter gebundelt sind, fehlt auf Mobile keine Funktionalität
 - **Crates.io-Wiederverwendbarkeit:** Jeder Adapter ist eine reine Rust-Crate und kann unabhängig auf crates.io veröffentlicht werden
 - **Auskopplung ohne Architektur-Bruch:** Soll ein Adapter später aus dem Workspace in ein eigenes Repository wandern (z.B. weil die Wartung an einen externen Maintainer übergeht), genügt:
   1. Crate-Verzeichnis in das neue Repo verschieben
@@ -4422,7 +4404,7 @@ pub trait SyncAdapter: Send + Sync {
 
 ### 19.7 Ende-zu-Ende-Verschlüsselung (optional)
 
-Konfigurierbar pro Sync-Adapter: Der Nutzer kann ein Passwort (oder einen Schlüssel) festlegen, mit dem alle Log-Dateien und Snapshots **vor dem Hochladen** verschlüsselt werden. Der Sync-Speicher sieht nur verschlüsselte Blobs.
+Konfigurierbar pro Sync-Adapter: Der Nutzer kann ein Passwort (oder einen Schlüssel) festlegen, mit dem alle Log-Dateien und Snapshots **vor dem Hochladen** verschlüsselt werden, ebenso die Töne. Lesbar bleiben `meta.json` (mit den Namen der Geräte), der Kopf des Snapshots und die Dateinamen.
 
 - Algorithmus: **AES-256-GCM** (authentifizierte Verschlüsselung)
 - Schlüsselableitung: **Argon2id** aus dem Nutzer-Passwort
@@ -4755,7 +4737,7 @@ Dieser Ansatz wurde verworfen, weil er ein Problem löst, das bereits gelöst is
 
 #### Gewählter Ansatz: Direkte API-Synchronisation mit ETag-Konfliktschutz
 
-Jede App-Instanz kommuniziert direkt mit den externen APIs. Konflikte sollen durch den in den APIs eingebauten ETag-Mechanismus (`412 Precondition Failed`) erkannt und durch die in Abschnitt 19.3 beschriebene Konfliktauflösung behandelt werden. Heute senden nur CalDAV, CardDAV und Google People eine Vorbedingung (Abschnitt 18.2). Geplant ist sie für Google Kalender und Aufgaben und für Graph (`ETag`) sowie für Exchange (der `ChangeKey` der Basis); Vikunja und Todoist kennen keine, dort liest Aperio vor einem fortgesetzten Schreiben über die Kennung und vergleicht (Bogen „Ausstehende Änderungen“, `DESIGN-write-operations.md` §9.4.8).
+Jede App-Instanz kommuniziert direkt mit den externen APIs. Konflikte sollen durch den in den APIs eingebauten ETag-Mechanismus (`412 Precondition Failed`) erkannt und durch die in Abschnitt 19.3 beschriebene Konfliktauflösung behandelt werden. Welche Anbieter eine Vorbedingung kennen und welche Aperio sendet, steht in Abschnitt 18.2; wo es keine gibt, liest Aperio vor einem fortgesetzten Schreiben über die Kennung und vergleicht (`DESIGN-write-operations.md` §9.4.8).
 
 **Vorteile:**
 - Kein Single Point of Failure (Primary offline = kein Push)
@@ -4854,6 +4836,26 @@ Wird die App auf eine Version aktualisiert, die ein neues Schema einführt, füh
 #### Rückwärtskompatible Änderungen
 
 Nicht jede Änderung erfordert eine Schema-Versionserhöhung. Neue optionale Felder in Log-Ereignissen sind rückwärtskompatibel: ältere App-Versionen ignorieren unbekannte Felder (`#[serde(flatten)]` / `serde(deny_unknown_fields)` wird bewusst **nicht** verwendet). Nur strukturelle Brüche (umbenannte Pflichtfelder, geänderter Ereignistyp-Katalog, neues Snapshot-Format) erhöhen `schema_version`.
+
+### 19.14 Die Engine und ihre Nahtstellen (`crates/sync-engine`)
+
+Die Runde selbst (Writer, Applier, Orchestrator, Compactor, Snapshot) steht in `sync-engine` und weiß nichts von Tauri oder React Native. Die Plattform erreicht sie nur über drei Traits. `host_core` implementiert `SyncStore` und `SyncRoundHooks` einmal für beide Apps, nur den `SecretStore` bringt jede Plattform selbst mit.
+
+- **`SyncStore`** (Datenbank und lokale Daten; synchron, nur Adapter und Dateisystem sind async):
+  - **Idempotenz:** `is_event_applied(id)`, `mark_event_applied(id, now)` (Tabelle `sync_applied_events`); dazu `mark_events_applied` für Schnappschüsse, die ihre Ereignisse nennen (DESIGN-sync-snapshot-coverage.md).
+  - **Zeilen-Uhr:** `row_clock(key)` und `advance_row_clock(key, at, whole)` (Tabelle `sync_row_clock`): die neueste Änderung je Zeile und die neueste Schreibung der ganzen Zeile, nie zurück.
+  - Dazu Cursor, Geräte-ID, synchronisierte Einstellungen, Konflikte, die lokalen Zeilen je Typ, Konten ohne Geheimnisse, Snapshot, Zähler der Kompaktierung und das Sync-Protokoll.
+- **`SecretStore`** (Schlüsselbund): Welche Zugangsdaten über Ereignisse reisen dürfen, entscheidet eine Liste an einer Stelle, `SecretSlot::syncable_from_wire`: Passwort, Refresh-Token, API-Token und das Client-Secret einer eigenen OAuth-Registrierung. Nie reisen das kurzlebige Access-Token, der E2E-Schlüssel und die Passphrase einer Schlüsseldatei.
+- **`SyncRoundHooks`** (Schritte der Runde außerhalb der Engine): `app_version()`, `heartbeat(...)`, `sync_sound_assets(adapter)`, `resume_from_stale(adapter)`, `catch_up(adapter)`, `cache_device_names(meta)`, `record_compaction(result, duration_ms)`. Ohne Implementierung tun `sync_sound_assets`, `cache_device_names` und `record_compaction` nichts. `resume_from_stale` meldet einen Fehler; dann endet die Runde mit `StaleDevice`, und der Dialog zum Fortsetzen übernimmt. `catch_up` meldet ebenfalls einen Fehler; die Runde läuft weiter und versucht es nach einer Stunde (`CATCH_UP_RETRY`) erneut.
+
+Was dabei gewahrt bleiben muss:
+
+1. Der Zeitstempel der Session-Datei ist `boot_at` des Orchestrators; sonst löscht die Runde unter Windows eine leere Datei, die der Writer noch offen hält.
+2. Leere Alt-Dateien werden auf die Sekunde genau erkannt; Nanosekunden werden abgeschnitten.
+3. Idempotenz kommt allein aus `sync_applied_events`: Überlappendes Nachladen wendet nichts zweimal an.
+4. Konflikte entstehen feldweise (Abschnitt 19.3).
+5. Die Verschlüsselung liegt zwischen Engine und Adapter (`EncryptingAdapter`): Ist sie an, liegen die Logs, der Inhalt des Snapshots und die Töne nur verschlüsselt am Sync-Ziel. `meta.json` (mit den Namen der Geräte), der Kopf des Snapshots und die Dateinamen bleiben lesbar (Abschnitt 19.7); mehr Privates darf dort nicht stehen.
+6. Was das Sync-Ziel oder die Verschlüsselung umstellt, hält vorher die Runden an (`hold_rounds`): Eine laufende Runde behält den Adapter, mit dem sie begann.
 
 ---
 
@@ -5818,7 +5820,7 @@ Dieser Ablauf stellt sicher, dass bei einem Update keine Nutzerdaten verloren ge
 
 ### 22.1 GitHub Actions CI/CD
 
-#### Dokumentations-Workflow (bei Änderungen unter `docs/`)
+#### Dokumentations-Workflow (bei Änderungen unter `web/`)
 
 Separater Workflow – siehe Abschnitt 24.5 für vollständige Konfiguration. Baut die Astro-Starlight-Site (`web/`) und deployt sie auf GitHub Pages.
 
@@ -5988,106 +5990,7 @@ Semantische Versionierung (SemVer): `MAJOR.MINOR.PATCH`
 
 ## 23. Dateistruktur (Projektlayout)
 
-```
-Aperio/
-├── Cargo.toml                             # Workspace-Root
-├── crates/
-│   │
-│   │── # Kern-Bibliotheken
-│   ├── cal-core/                          # Gemeinsame Typen, Traits, Fehlertypen
-│   │   └── src/
-│   │       ├── lib.rs
-│   │       ├── adapter.rs                 # Feature-Traits (CalendarFeature, TasksFeature, ContactsFeature)
-│   │       ├── types.rs                   # Event, Calendar, DateRange, Task, TaskList, Contact, etc.
-│   │       └── color.rs                   # ContainerColor, ColorLabelId
-│   ├── plugin-core/                       # Plugin-ABI (C-Header), Plugin-Manager
-│   │   ├── src/lib.rs
-│   │   └── aperio_plugin.h              # C-ABI-Schnittstellenvertrag
-│   ├── plugin-sdk/                        # Rust-SDK für Plugin-Entwickler
-│   │   └── src/lib.rs
-│   ├── sync-core/                         # Sync-Adapter-Trait & Event-Log-Typen
-│   │   └── src/lib.rs
-│   │
-│   │── # Kalender- und Aufgaben-Adapter (nativ gebundelt)
-│   ├── adapter-google/                # Google Calendar API v3 + Google Tasks
-│   │   └── src/lib.rs
-│   ├── adapter-microsoft-graph/       # Outlook / Exchange Online (Kalender + Kontakte)
-│   │   └── src/lib.rs
-│   ├── adapter-ews/                   # Exchange on-premise (SOAP/EWS)
-│   │   └── src/
-│   │       ├── lib.rs
-│   │       ├── soap.rs                    # SOAP-Envelope-Builder
-│   │       └── xml.rs                     # XML-Parsing via quick-xml
-│   ├── adapter-caldav/                # CalDAV + CardDAV (inkl. iCloud, Nextcloud)
-│   │   └── src/lib.rs
-│   ├── adapter-ical/                  # Lokale / URL-basierte .ics-Dateien
-│   │   └── src/lib.rs
-│   ├── adapter-local/                 # Lokaler Kalender (kein externes Protokoll)
-│   │   └── src/lib.rs
-│   ├── adapter-vikunja/               # Vikunja (REST API, nur tasks)
-│   │   └── src/lib.rs
-│   ├── adapter-todoist/               # Todoist (REST API, nur tasks)
-│   │   └── src/lib.rs
-│   │
-│   │── # Sync-Adapter (nativ gebundelt)
-│   ├── adapter-webdav/               # WebDAV (verschlüsselt & unverschlüsselt)
-│   │   └── src/lib.rs
-│   ├── adapter-ftp/                  # FTPS
-│   │   └── src/lib.rs
-│   ├── adapter-sftp/                 # SFTP
-│   │   └── src/lib.rs
-│   ├── adapter-dropbox/              # Dropbox API v2
-│   │   └── src/lib.rs
-│   │   └── src/lib.rs
-│   │   └── src/lib.rs
-│   │
-│   │── # Videokonferenz-Adapter (nativ gebundelt)
-│   │   └── src/lib.rs
-│   │   └── src/lib.rs
-│   │   └── src/lib.rs
-│   └── adapter-webex/                  # Cisco WebEx API
-│       └── src/lib.rs
-│
-├── src-tauri/                             # Tauri-App (Rust Backend)
-│   ├── src/
-│   │   ├── main.rs
-│   │   ├── commands/                      # Tauri-Commands (API zu Frontend)
-│   │   ├── db/                            # SQLite-Datenbankschicht
-│   │   ├── sync/                          # Sync Engine, Queue & Event Log
-│   │   └── updater/                       # Self-Update-Logik
-│   └── Cargo.toml
-├── src/                                   # React Frontend (TypeScript)
-│   ├── components/
-│   │   ├── views/                         # Kalenderansichten
-│   │   │   ├── DayView.tsx
-│   │   │   ├── WeekView.tsx
-│   │   │   ├── MonthView.tsx
-│   │   │   ├── YearView.tsx
-│   │   │   └── AgendaView.tsx
-│   │   ├── tasks/
-│   │   │   ├── TaskView.tsx               # Dedizierte Aufgaben-Ansicht
-│   │   │   └── Backlog.tsx                # Backlog-Sidebar
-│   │   ├── EventDialog.tsx                # Termin erstellen/bearbeiten
-│   │   ├── TaskDialog.tsx                 # Aufgabe erstellen/bearbeiten
-│   │   ├── QuickAdd.tsx                   # Schnellerstellungs-Dialog
-│   │   ├── Sidebar.tsx                    # Mini-Kalender, Kalender- und Aufgabenlisten-Filter
-│   │   ├── PluginManager.tsx              # Plugin-Verwaltung (Einstellungen)
-│   │   └── Settings.tsx                   # Einstellungen
-│   ├── locales/
-│   │   ├── de/translation.json
-│   │   └── en/translation.json
-│   └── App.tsx
-├── .github/
-│   └── workflows/
-│       ├── ci.yml
-│       ├── release.yml
-│       └── docs.yml                           # Dokumentation → GitHub Pages
-├── docs/
-│   ├── dev/                               # Entwickler-Dokumentation (Englisch)
-│   ├── plugin-dev/                        # Plugin-Entwickler-Dokumentation (Englisch)
-│   └── user/                              # Nutzer-Dokumentation (Deutsch)
-└── README.md
-```
+Welche Ordner und Crates es gibt und was darin steht, beschreibt `web/src/content/docs/developers/architecture.md`. In Kürze: `crates/` (Rust), `src-tauri/` (Desktop-Host), `src/` (Desktop-Oberfläche), `mobile/` (Handy-App), `shared/` (TypeScript, das beide Oberflächen benutzen), `locales/` (Texte), `web/` (Landing Page und Dokumentation).
 
 > **Community-Plugins** (Drittentwickler-Erweiterungen für proprietäre oder Nischen-Systeme, die nicht im Aperio-Kern enthalten sind) liegen in **separaten Repositories** außerhalb dieses Workspace und werden vom Nutzer als `.aperio`-Archiv manuell installiert (siehe Abschnitt 20.7). Alle in diesem Dokument spezifizierten Adapter sind hingegen **Aperio-eigene, gebundelte Adapter** – sie sind Teil dieses Workspaces und werden mit jeder App-Version mitgeliefert.
 
@@ -6121,121 +6024,6 @@ web/src/content/docs/
 ```
 
 > **Hinweis:** Inhalte sind Markdown/MDX mit `title`-Frontmatter; Navigation (Sidebar, Reihenfolge, Gruppen) steuert `web/astro.config.mjs`. Zweisprachigkeit, Volltextsuche und Theming liefert Starlight (Abschnitt 24.5).
-
-### 24.2 Entwickler-Dokumentation (Englisch)
-
-Zielgruppe: Entwickler, die an der App mitentwickeln möchten.
-
-#### `dev/src/getting-started.md`
-
-Schnellstart für neue Mitwirkende:
-
-- Voraussetzungen (Rust, Node.js, Tauri CLI)
-- Repository klonen und Workspace aufsetzen
-- Entwicklungs-Build starten (`cargo tauri dev`)
-- Übersicht der wichtigsten `cargo`-Befehle
-- Wo fange ich an? (Wegweiser zu relevanten Crates je nach Interesse)
-
-#### `dev/src/architecture.md`
-
-- Architektur-Diagramm (Tauri Backend ↔ Frontend ↔ Plugin-System)
-- Erklärung des Cargo-Workspace-Aufbaus
-- Kommunikationsfluss: Tauri-Commands, Event-System
-- Datenpfad-Logik (portabel vs. Fallback)
-- Event-Log-Architektur (Abschnitt 19) in Kurzform
-
-#### `dev/src/contributing.md`
-
-- Branching-Strategie (z.B. `feature/`, `fix/`, `docs/`)
-- Commit-Konventionen (Conventional Commits empfohlen)
-- PR-Prozess & Review-Erwartungen
-- Barrierefreiheit als Pflicht-Kriterium bei jedem PR
-- Code-Style (rustfmt, clippy, ESLint)
-
-#### `dev/src/testing.md`
-
-- Unit-Tests je Crate (`cargo test`)
-- Integration-Tests für Adapter (Mock-Server)
-- Barrierefreiheits-Tests (welche Screen-Reader-Kombinationen müssen getestet werden)
-- CI-Matrix (welche Plattformen, welche Tests)
-
-#### `dev/src/adapters/`
-
-Pro Adapter eine Datei mit:
-- Protokoll-Übersicht
-- Authentifizierungsablauf
-- Besonderheiten / bekannte Eigenheiten des Anbieters
-- Testanleitung (Sandbox-Zugänge, Mock-Server)
-
-### 24.3 Plugin-Entwickler-Dokumentation (Englisch)
-
-Zielgruppe: Entwickler, die ein eigenes Plugin schreiben möchten.
-
-#### `plugin-dev/src/getting-started.md`
-
-Ziel: Ein funktionierendes Minimal-Plugin in unter 15 Minuten.
-
-1. Voraussetzungen (Rust empfohlen, C/C++/Zig möglich)
-2. Rust-SDK einbinden (`plugin-sdk` als Dependency)
-3. Plugin-Typ-spezifisches Trait implementieren (z.B. `CalendarAdapterPlugin`, `SyncAdapterPlugin` etc. – je nach gewähltem Plugin-Typ)
-4. `plugin.json`-Manifest erstellen
-5. Build & Test
-6. Als `.aperio`-Archiv paketieren
-7. In der App installieren und ausprobieren
-
-#### `plugin-dev/src/abi-reference.md`
-
-Vollständige Spezifikation des C-ABI:
-- Haupt-Plugin-Struktur (`AperioPlugin`)
-- Lifecycle-Funktionen (`init`, `destroy`)
-- Vtable-Layout je Plugin-Typ
-- Fehlerbehandlung & Rückgabewerte
-- Speicherverwaltung (wer alloziert, wer gibt frei)
-- ABI-Versionsgarantien
-
-#### `plugin-dev/src/manifest.md`
-
-Alle Felder von `plugin.json` mit Typen, Pflichtfeldern und Beispielen.
-
-#### `plugin-dev/src/examples/`
-
-- `hello-world/`: Minimales Plugin, das nur `list_calendars` implementiert und eine leere Liste zurückgibt – perfekter Ausgangspunkt
-- `calendar-adapter-template/`: Vollständiges Template für einen Kalender-Adapter mit allen Methoden als Stubs und inline-Kommentaren
-
-### 24.4 Nutzer-Dokumentation (Deutsch)
-
-Zielgruppe: Endnutzer, insbesondere auch Screen-Reader-Nutzer. Geschrieben in einfacher, klarer Sprache ohne Entwickler-Jargon.
-
-#### Schritt-für-Schritt-Tutorial
-
-Das Tutorial führt neue Nutzer linear durch alle Kernfunktionen der App. Jedes Kapitel baut auf dem vorherigen auf:
-
-| Kapitel | Inhalt |
-|---|---|
-| **01 – Installation & Start** | ZIP entpacken, App starten, Erststart-Assistent durchlaufen, Systemintegration einrichten |
-| **02 – Kalender und Aufgabenlisten verbinden** | Google-Konto verbinden, iCloud einrichten, lokalen Kalender anlegen, reine Aufgabenlisten anbinden (Vikunja, Todoist), mehrere Konten verwalten |
-| **03 – Termine** | Termin erstellen (Schnellerstellung & vollständiges Formular), bearbeiten, löschen, verschieben, wiederkehrende Termine |
-| **04 – Aufgaben** | Aufgabe erstellen, Aufgabenliste wählen, Backlog verstehen, Aufgabe einplanen, Wochenplanung, wiederkehrende Aufgaben |
-| **05 – Ansichten** | Alle Ansichten im Überblick: Tages-, Wochen-, Monats-, Jahres-, Agenda- und Aufgaben-Ansicht; Ansicht wechseln, KW-Anzeige, Wochenplanung nutzen |
-| **06 – Benachrichtigungen** | Erinnerungen konfigurieren, Sounds einstellen, Snooze nutzen |
-| **07 – Suche** | Termine und Aufgaben suchen, Filter verwenden |
-| **08 – Synchronisation** | Geräteübergreifende Sync einrichten (WebDAV, Dropbox etc.), Konfliktauflösung verstehen |
-| **09 – Tastaturkürzel** | Übersicht der wichtigsten Kürzel, Kürzel anpassen |
-
-Jedes Kapitel enthält:
-- Eine kurze Einleitung was in diesem Kapitel gelernt wird
-- Schritt-für-Schritt-Anleitungen mit konkreten Tastenkombinationen
-- Einen Screen-Reader-Hinweis-Kasten, wo das Verhalten für NVDA/JAWS/VoiceOver explizit beschrieben wird
-- Eine Zusammenfassung am Ende
-
-#### `user/src/barrierefreiheit.md`
-
-Dedizierte Seite für Screen-Reader-Nutzer:
-- Welche Screen Reader werden unterstützt und wie gut
-- Warum kein Wechsel in den Browse-Modus nötig ist (`role="application"`)
-- Navigationsmuster (Outlook-Modell) erklärt
-- Tipps für NVDA, JAWS, VoiceOver und Narrator jeweils separat
-- Bekannte Einschränkungen und Workarounds
 
 ### 24.5 Hosting: GitHub Pages mit Astro Starlight
 
@@ -6293,57 +6081,15 @@ Alte Links auf `timtam.github.io/aperio/…` leitet GitHub auf die Domain um; da
 
 Die folgenden Punkte sind noch nicht vollständig spezifiziert und werden in zukünftigen Iterationen ergänzt:
 
-| Punkt | Status | Notiz |
-|---|---|---|
-| **Visuelles Design / Layout** | ⏳ Ausstehend | Wird vom Auftraggeber nachgeliefert |
-| **Farbpalette & Theming** | ⏳ Ausstehend | Abhängig von Design-Spezifikation |
-| **Icon-Set** | ⏳ Ausstehend | Barrierefreie Icons (alle mit `aria-label` oder `aria-hidden`) |
-| **App-Name & Plugin-Dateiendung** | ✅ Festgelegt | App heißt **Aperio**, Plugin-Endung `.aperio` |
-| **Barrierefreiheit** | ✅ Spezifiziert | Siehe Abschnitt 3 |
-| **Architektur & Tech-Stack** | ✅ Spezifiziert | Siehe Abschnitte 2 & 4 |
-| **Adapter-Architektur** | ✅ Spezifiziert | Siehe Abschnitt 6 – Kalender-, Aufgaben-, Kontakt-Adapter |
-| **Videokonferenz-Integration** | ✅ Spezifiziert | Siehe Abschnitt 11 |
-| **Feiertage** | ✅ Spezifiziert | Über iCal-Abonnement abgedeckt — siehe Abschnitt 12 |
-| **Self-Update** | ✅ Spezifiziert | Siehe Abschnitt 21 |
-| **Benachrichtigungs-System** | ✅ Spezifiziert | Siehe Abschnitt 14 |
-| **Systemintegration (.ics, webcal://, .aperio)** | ✅ Spezifiziert | Siehe Abschnitt 17 |
-| **Suchfunktion** | ✅ Spezifiziert | Siehe Abschnitt 13 |
-| **Aufgaben-Management** | ✅ Spezifiziert | Siehe Abschnitt 9 – Kern-Feature gleichrangig mit Kalendern |
-| **Geräteübergreifende Synchronisation** | ✅ Spezifiziert | Siehe Abschnitt 19 |
-| **Plugin-System** | ✅ Spezifiziert | Siehe Abschnitt 20 |
-| **Kontakte & CardDAV** | ✅ Spezifiziert | Siehe Abschnitt 10 |
-| **Tastaturkürzel & Anpassung** | ✅ Spezifiziert | Siehe Abschnitt 15.7 (Referenz) und 15.10 (Anpassung) |
-| **Dokumentation** | ✅ Spezifiziert | Siehe Abschnitt 24 |
-| **Import / Export (.ics)** | 🔲 Geplant | Import: Abschnitt 17.1; Export noch auszuarbeiten |
-| **Drucken** | 🔲 Geplant | Druckfreundliche Kalenderansichten |
-| **Mobile Companion App** | ❓ Optional | Siehe Abschnitt 25.1 – strategische Abwägung dokumentiert |
-| **Thunderbird-Integration** | ❓ Optional | Via CalDAV möglich |
+| Punkt | Notiz |
+|---|---|
+| **Visuelles Design, Farbpalette, Theming, Icon-Set** | Wird vom Auftraggeber nachgeliefert; Icons barrierefrei (alle mit `aria-label` oder `aria-hidden`) |
+| **Export (.ics)** | Noch auszuarbeiten; der Import steht in Abschnitt 17.1 |
+| **Drucken** | Druckfreundliche Kalenderansichten |
+| **Thunderbird-Integration** | Optional, über CalDAV möglich |
 
-### 25.1 Mobile-Strategie (strategische Abwägung)
+### 25.1 Mobile-Strategie
 
-Eine spätere Portierung auf iOS und/oder Android ist denkbar, aber noch nicht Teil des aktuellen Scopes. Die folgende Abwägung hält den Stand der Evaluierung fest.
+Entschieden und gebaut: Das Handy hat eine eigene App in React Native (`mobile/`, iOS und Android) mit nativen Bedienelementen, weil nur sie mit VoiceOver und TalkBack so arbeiten, wie die App es braucht. Tauri Mobile (das Web-Frontend auf dem Handy) und Flutter wurden erwogen und verworfen.
 
-#### Tauri Mobile (Stand Mai 2026)
-
-Tauri 2.x ist seit Ende 2024 stabil und unterstützt iOS und Android als reguläre Build-Targets. Damit wäre eine Wiederverwendung von Rust-Backend und Web-Frontend grundsätzlich möglich. Folgende Einschränkungen sind jedoch zu beachten:
-
-- Nicht alle offiziellen Tauri-Plugins sind vollumfänglich auf Mobile portiert; Funktionsumfang sollte vor einer Mobile-Portierung pro genutztem Plugin verifiziert werden
-- Barrierefreiheit über VoiceOver (iOS) und TalkBack (Android) ist mit Tauri-Apps noch wenig in der Breite erprobt – für die Kernanforderung dieses Projekts ein kritischer Punkt
-- Die Mobile-spezifischen UI-Anpassungen (Touch-Bedienung, Bildschirmgrößen) müssen vollständig neu entwickelt werden – das Web-Frontend ist auf Desktop-Tastatur und -Maus optimiert
-- `tauri-action` (offizielle CI/CD-Integration) unterstützt mittlerweile auch Mobile-Builds
-
-#### Szenarien für eine spätere Mobile-Portierung
-
-| Szenario | Ansatz | Aufwand | Bewertung |
-|---|---|---|---|
-| **A – Tauri Mobile abwarten** | Mobile-Plugin-Reife für relevante Funktionen abwarten; Rust-Backend vollständig wiederverwendbar, UI für Mobile neu entwickeln | Gering (wenn Plugins stabil) | Bevorzugt, falls Mobile kein kurzfristiges Ziel |
-| **B – Flutter-Frontend** | Flutter ersetzt das Web-Frontend; Rust-Backend bleibt via FFI/IPC erhalten | Hoch (Frontend-Neuentwicklung) | Sinnvoll bei ernsthafter Mobile-Priorisierung |
-| **C – Separate Mobile-App** | Desktop bleibt Tauri; Mobile wird als eigenständige React-Native- oder Flutter-App gebaut, die dasselbe Rust-Backend über eine gemeinsame API nutzt | Sehr hoch | Sauberste Trennung, größter Aufwand |
-
-#### Entscheidung (aktuell)
-
-Es wird vorerst **Szenario A** verfolgt: Die Desktop-App wird mit Tauri entwickelt, ohne Kompromisse für Mobile einzugehen. Die saubere Workspace-Architektur mit unabhängigen Crates stellt sicher, dass das gesamte Rust-Backend unabhängig vom gewählten Mobile-Ansatz wiederverwendet werden kann.
-
-Diese Entscheidung wird mit dem Reifegrad der Mobile-Tauri-Plugins für die für dieses Projekt relevanten Funktionen (Barrierefreiheit, Updater, Filesystem) regelmäßig neu bewertet.
-
----
+Der Rust-Kern ist derselbe: `cal-ffi` macht `host-core` und `cal-core` über UniFFI für Swift und Kotlin zugänglich, die Adapter sind statisch einkompiliert (Abschnitt 20.6). Was beide Oberflächen in TypeScript gemeinsam haben, steht in `shared/`. Desktop und Handy sollen dasselbe können.
