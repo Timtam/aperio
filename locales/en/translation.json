@@ -97,6 +97,7 @@
     "expandedState": "expanded",
     "collapsedState": "collapsed",
     "invalidDateTime": "Please use YYYY-MM-DD for the date and HH:MM for the time.",
+    "invalidDate": "This date does not exist, so it does not limit the search. Please use YYYY-MM-DD.",
     "eventsTitle": "Calendar",
     "eventsButtonLabel": "Calendar",
     "prevDay": "Previous day",

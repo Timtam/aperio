@@ -1230,9 +1230,13 @@ export function EventDialog({
       );
       setForm((prev) => {
         // The signature this editor put in goes with the text it stands in:
-        // the offer replaces it, the user does not take it out. An offer that
-        // ends with the same block leaves it standing as this editor's.
-        if (signatureIn(fill.description ?? '') !== autoSignature.current) {
+        // the offer replaces it, the user does not take it out. An offer from
+        // this calendar that ends with the same block leaves it standing as
+        // this editor's; one that brings its own calendar brings its text.
+        if (
+          (target.kind === 'offer' && target.id !== prev.calendarId) ||
+          signatureIn(fill.description ?? '') !== autoSignature.current
+        ) {
           autoSignature.current = null;
         }
         const filled: FormState = {
@@ -2072,9 +2076,9 @@ export function EventDialog({
    *  ahead of the effects' updates — find the form still pristine, and queue
    *  the baseline behind the prefill (Toni's release log, 2026-10-31). */
   const [baselineResets, setBaselineResets] = useState(0);
-  /** The signature body this editor last put in by itself, so a calendar
-   *  change can SWAP it — and so anything the user wrote or deleted is left
-   *  alone. */
+  /** The signature body that stands in as the calendar's own: put in by this
+   *  editor, or found there and equal to it. A calendar change SWAPS it;
+   *  anything else the user wrote or deleted is left alone. */
   const autoSignature = useRef<string | null>(null);
   /** Whether the user took out the block this editor had put in: it does not
    *  put in another one before the dialog opens again. */
@@ -2292,9 +2296,13 @@ export function EventDialog({
   useEffect(() => {
     if (!isOpen || isEdit || signatureTakenOut.current) return;
     const target = fromFile ? null : boundSignature?.body?.trim() || null;
+    const calendarId = form.calendarId;
     // Read before the update, which React may run twice.
     const mine = autoSignature.current;
     setForm((prev) => {
+      // Another calendar was chosen meanwhile (an offer that brought its own):
+      // this runs again for that one.
+      if (prev.calendarId !== calendarId) return prev;
       const current = signatureIn(prev.description);
       if (target === null) {
         // This calendar has none. Remove ours, leave anything else standing.
@@ -2303,7 +2311,7 @@ export function EventDialog({
         return { ...prev, description: applySignature(prev.description, '') };
       }
       if (current === target) {
-        // Already right, from an earlier appointment on this calendar.
+        // Already there, whoever put it in: it goes with the calendar.
         autoSignature.current = target;
         return prev;
       }
@@ -2311,7 +2319,7 @@ export function EventDialog({
       autoSignature.current = target;
       return { ...prev, description: applySignature(prev.description, target) };
     });
-  }, [isOpen, isEdit, boundSignature, fromFile, baselineResets]);
+  }, [isOpen, isEdit, boundSignature, form.calendarId, fromFile, baselineResets]);
 
   /**
    * The calendar's ATTACHED default reminders, put on a NEW appointment by

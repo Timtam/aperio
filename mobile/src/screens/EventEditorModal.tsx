@@ -893,12 +893,6 @@ export default function EventEditorModal({
       const fill = eventPrefillFrom(source);
       setTitle(fill.title);
       setDescription(fill.description ?? '');
-      // The signature this editor put in went with the text it stood in: the
-      // offer replaced it, the user did not take it out. An offer that ends
-      // with the same block leaves it standing as this editor's.
-      if (signatureIn(fill.description ?? '') !== autoSignature.current) {
-        autoSignature.current = null;
-      }
       setLocation(fill.location ?? '');
       // A new event's end is the day it reaches on the earlier one's clock,
       // settled on its calendar, and spelled when it is saved (`asTypedEnd`,
@@ -933,6 +927,16 @@ export default function EventEditorModal({
         opts.keepCalendar === true,
       );
       if (target.kind === 'offer') setCalId(target.id);
+      // The signature this editor put in went with the text it stood in: the
+      // offer replaced it, the user did not take it out. An offer from this
+      // calendar that ends with the same block leaves it standing as this
+      // editor's; one that brings its own calendar brings its text.
+      if (
+        (target.kind === 'offer' && target.id !== calId) ||
+        signatureIn(fill.description ?? '') !== autoSignature.current
+      ) {
+        autoSignature.current = null;
+      }
       // The DAY stays exactly as it is — only the LENGTH travels, laid onto
       // whatever day the editor was opened on. The filled form is a switch
       // (H8): the fields go where the core puts them, as a switch of all-day,
@@ -1891,7 +1895,7 @@ export default function EventEditorModal({
           return applySignature(prev, '');
         }
         if (current === target) {
-          // Already right, from an earlier appointment on this calendar.
+          // Already there, whoever put it in: it goes with the calendar.
           autoSignature.current = target;
           return prev;
         }

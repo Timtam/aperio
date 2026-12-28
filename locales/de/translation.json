@@ -97,6 +97,7 @@
     "expandedState": "ausgeklappt",
     "collapsedState": "eingeklappt",
     "invalidDateTime": "Bitte das Datum als JJJJ-MM-TT und die Zeit als HH:MM eingeben.",
+    "invalidDate": "Dieses Datum gibt es nicht, es schränkt die Suche nicht ein. Bitte als JJJJ-MM-TT eingeben.",
     "eventsTitle": "Kalender",
     "eventsButtonLabel": "Kalender",
     "prevDay": "Vorheriger Tag",
