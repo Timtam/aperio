@@ -76,10 +76,11 @@ use cal_core::{
 use crate::api::{created_item, EwsClient};
 use crate::error::{EwsError, EwsResult};
 use crate::mapping::{
-    created_under_property_xml, parse_ews_recurrence, parse_first_item_id, rrule_to_ews_recurrence,
-    split_calendar_id, EwsRecurrence, RecurrenceWalker,
+    created_under_property_xml, format_ews_datetime, parse_ews_datetime, parse_ews_recurrence,
+    parse_first_item_id, rrule_to_ews_recurrence, split_calendar_id, EwsRecurrence,
+    RecurrenceWalker,
 };
-use crate::soap::{delete_task_item, escape_xml};
+use crate::soap::{delete_field_xml, delete_task_item, escape_xml, wrap};
 
 /// DESIGN §9.12: the Aperio-Extras blob rides an invisible EWS extended
 /// property (a custom named property — `PropertySetId` + `PropertyName`),
@@ -299,22 +300,6 @@ pub async fn delete_task_list(client: &EwsClient, list_id: &str) -> EwsResult<()
 }
 
 // ── SOAP envelope helpers (task-specific) ──────────────────────────────
-
-const ENVELOPE_PRELUDE: &str = r#"<?xml version="1.0" encoding="utf-8"?>
-<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"
-               xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types"
-               xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages">
-  <soap:Header>
-    <t:RequestServerVersion Version="Exchange2013_SP1"/>
-  </soap:Header>
-  <soap:Body>"#;
-
-const ENVELOPE_EPILOGUE: &str = r#"  </soap:Body>
-</soap:Envelope>"#;
-
-fn wrap(body: &str) -> String {
-    format!("{ENVELOPE_PRELUDE}\n{body}\n{ENVELOPE_EPILOGUE}")
-}
 
 /// SOAP body for `FindFolder`: walk every folder under the user's
 /// mailbox root, restricted to `IPF.Task`. `Deep` traversal pulls in
@@ -1302,18 +1287,6 @@ fn combine_date_time(date: Option<NaiveDate>, time: Option<NaiveTime>) -> Option
     ))
 }
 
-/// EWS serialises timestamps as `YYYY-MM-DDTHH:MM:SSZ` (with optional
-/// fractional seconds). RFC 3339 parsing handles both shapes.
-fn parse_ews_datetime(s: &str) -> Option<DateTime<Utc>> {
-    DateTime::parse_from_rfc3339(s)
-        .ok()
-        .map(|d| d.with_timezone(&Utc))
-}
-
-fn format_ews_datetime(ts: DateTime<Utc>) -> String {
-    ts.format("%Y-%m-%dT%H:%M:%SZ").to_string()
-}
-
 fn first_absolute_reminder(reminders: &[cal_core::Reminder]) -> Option<DateTime<Utc>> {
     reminders.iter().find_map(|r| match &r.kind {
         cal_core::ReminderKind::Absolute { at } => Some(*at),
@@ -1378,12 +1351,6 @@ fn push_set_task_body(out: &mut String, value: &str) {
         "            <t:SetItemField>\n              <t:FieldURI FieldURI=\"item:Body\"/>\n              <t:Task>\n                <t:Body BodyType=\"Text\">{value}</t:Body>\n              </t:Task>\n            </t:SetItemField>\n",
         value = escape_xml(value),
     ));
-}
-
-fn delete_field_xml(field_uri: &str) -> String {
-    format!(
-        "            <t:DeleteItemField>\n              <t:FieldURI FieldURI=\"{field_uri}\"/>\n            </t:DeleteItemField>\n",
-    )
 }
 
 fn build_task_from_new(

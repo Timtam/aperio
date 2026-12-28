@@ -13,18 +13,15 @@ async-trait.workspace = true
 # `zones`: a zoned date-time is read and written with cal_core::Zone.
 cal-core = { workspace = true, features = ["zones"] }
 chrono.workspace = true
+# The browser sign-in the OAuth adapters share. A path dependency, as cal-core is.
+oauth-loopback.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json = "1"
-sha2 = "0.10"
-hex = "0.4"
-base64 = "0.22"
 thiserror.workspace = true
-tokio = { workspace = true, features = ["net", "io-util", "macros", "rt", "time", "sync"] }
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 tracing.workspace = true
 url = "2"
-rand = "0.8"
-open = "5"
 # Windows zone ids read, the rules Exchange shares (DESIGN-event-time-zone.md,
 # G1). A path dependency: an extracted adapter repository needs its own
 # `microsoft-zones = { path = "../crates/microsoft-zones" }` line beside

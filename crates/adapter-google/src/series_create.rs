@@ -24,8 +24,8 @@ use cal_core::{Event, NewEvent, SettleBudget};
 use chrono::{DateTime, TimeZone, Utc};
 use reqwest::Method;
 use series_steps::{
-    Adjustments, Cause, Failure, NoAnswer, NotKept, Occurrence, Pacing, Page, Provider, Request,
-    Run, Slot, Stopped,
+    Adjustments, Cause, Failure, NoAnswer, Occurrence, Pacing, Page, Provider, Request, Run, Slot,
+    Stopped,
 };
 
 use crate::api::{error_reason, urlencoding, Answer, ApiState};
@@ -135,18 +135,6 @@ impl From<Stopped> for GoogleError {
         match stopped {
             Stopped::NotKept(told) => told.into(),
             Stopped::Unfinished(why) => GoogleError::Unfinished(why),
-        }
-    }
-}
-
-impl From<NotKept> for GoogleError {
-    fn from(told: NotKept) -> Self {
-        GoogleError::NotKept {
-            undone: told.undone,
-            why: told.why,
-            invited: told.invited,
-            wait: told.wait,
-            answer: told.answer,
         }
     }
 }
@@ -1414,10 +1402,9 @@ mod tests {
     /// A series not kept: whether it was taken back, and what it tells.
     fn not_kept(result: GoogleResult<Event>) -> (bool, Told) {
         let err = result.expect_err("expected NotKept");
-        let GoogleError::NotKept { undone, .. } = &err else {
+        let GoogleError::NotKept(cal_core::NotKept { undone, .. }) = err else {
             panic!("expected NotKept, got {err:?}");
         };
-        let undone = *undone;
         let core = crate::core_error(err);
         let token = if undone {
             "deletions-not-kept: "
@@ -2637,14 +2624,12 @@ mod tests {
                                     "{case}"
                                 );
                             }
-                            Err(GoogleError::NotKept {
-                                undone, invited, ..
-                            }) => {
-                                if undone {
+                            Err(GoogleError::NotKept(told)) => {
+                                if told.undone {
                                     assert!(fake.standing().is_none(), "{case}");
                                 }
                                 // Invited exactly where a create told them.
-                                assert_eq!(invited, notify && inserted, "{case}");
+                                assert_eq!(told.invited, notify && inserted, "{case}");
                             }
                             Err(err) => {
                                 // Only the create's own refusal: nothing stands.
@@ -2752,13 +2737,11 @@ mod tests {
                                     "{case}"
                                 );
                             }
-                            Err(GoogleError::NotKept {
-                                undone, invited, ..
-                            }) => {
-                                if undone {
+                            Err(GoogleError::NotKept(told)) => {
+                                if told.undone {
                                     assert!(fake.standing().is_none(), "{case}");
                                 }
-                                assert_eq!(invited, notify && inserted, "{case}");
+                                assert_eq!(told.invited, notify && inserted, "{case}");
                             }
                             Err(err) => {
                                 assert!(fake.standing().is_none(), "{case}: {err:?}");
@@ -3057,9 +3040,9 @@ mod tests {
         assert!(!taken_back || notify || !may_pass, "{case}: {first:?}");
         match first {
             // Left as it got, not one whose take-back failed.
-            Err(GoogleError::NotKept { undone: false, .. }) if fake.requests(Delete).is_empty() => {
+            Err(GoogleError::NotKept(told)) if !told.undone && fake.requests(Delete).is_empty() => {
             }
-            Err(GoogleError::NotKept { undone: true, .. }) => {
+            Err(GoogleError::NotKept(told)) if told.undone => {
                 assert!(fake.standing().is_none(), "{case}");
                 return (0, 0);
             }

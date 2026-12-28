@@ -29,6 +29,7 @@ members = [
     # A new series that keeps its deleted occurrences, written in steps: the
     # run the REST adapters share on top of the core's step rules.
     "crates/series-steps",
+    "crates/oauth-loopback",
     # RFC 5545 recurrence expansion: rrule 0.14.0, forked so its zones are
     # cal-zone's (see crates/rrule/SOURCE).
     "crates/rrule",
@@ -153,6 +154,7 @@ ical-mapping = { path = "crates/ical-mapping" }
 microsoft-zones = { path = "crates/microsoft-zones" }
 microsoft-patterns = { path = "crates/microsoft-patterns" }
 series-steps = { path = "crates/series-steps" }
+oauth-loopback = { path = "crates/oauth-loopback" }
 builtin-oauth = { path = "crates/builtin-oauth" }
 adapter-local = { path = "crates/adapter-local" }
 adapter-device-calendar = { path = "crates/adapter-device-calendar" }

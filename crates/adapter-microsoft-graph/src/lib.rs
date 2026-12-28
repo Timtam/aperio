@@ -39,13 +39,18 @@ pub struct MicrosoftGraphAdapter {
     state: ApiState,
 }
 
+/// The client every request of an account goes out with.
+fn http_client() -> GraphResult<reqwest::Client> {
+    reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(30))
+        .build()
+        .map_err(|err| GraphError::Io(err.to_string()))
+}
+
 impl MicrosoftGraphAdapter {
     pub fn new(client_id: String, authority: String, tokens: TokenSet) -> Self {
-        let http = reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(30))
-            .build()
-            .expect("reqwest client");
+        let http = http_client().expect("reqwest client");
         Self {
             state: ApiState::new(tokens, client_id, auth::token_url(&authority), http),
         }
@@ -55,12 +60,7 @@ impl MicrosoftGraphAdapter {
         client_id: &str,
         authority: &str,
     ) -> GraphResult<TokenSet> {
-        let http = reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(30))
-            .build()
-            .map_err(|e| GraphError::Io(e.to_string()))?;
-        auth::run_default(client_id, authority, &http).await
+        auth::run(client_id, authority, &http_client()?).await
     }
 
     /// Host-driven OAuth **authorize** phase (mobile): build the consent URL +
@@ -74,7 +74,7 @@ impl MicrosoftGraphAdapter {
         client_id: &str,
         authority: &str,
         redirect_uri: &str,
-    ) -> GraphResult<auth::AuthorizeResponse> {
+    ) -> GraphResult<oauth_loopback::AuthorizeResponse> {
         auth::authorize(client_id, redirect_uri, &auth::authorize_url(authority))
     }
 
@@ -90,13 +90,8 @@ impl MicrosoftGraphAdapter {
         verifier: &str,
         redirect_uri: &str,
     ) -> GraphResult<TokenSet> {
-        let http = reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(30))
-            .build()
-            .map_err(|e| GraphError::Io(e.to_string()))?;
         auth::exchange_code(
-            &http,
+            &http_client()?,
             &auth::token_url(authority),
             client_id,
             code,
@@ -360,28 +355,6 @@ impl CalendarFeature for MicrosoftGraphAdapter {
             .await
             .map_err(to_write_error)
     }
-
-    async fn add_event_exdate(
-        &self,
-        _series: &ItemRef,
-        _occurrence: chrono::DateTime<chrono::Utc>,
-        _send_cancellations: bool,
-    ) -> CoreResult<()> {
-        // Graph exposes per-occurrence cancellation through its
-        // "event series exception" endpoint, which works against
-        // an instance id of an expanded series. Since we read via
-        // `/calendarView` (server-side expansion) the instance ids
-        // are stable per occurrence — but the API also accepts a
-        // PATCH on the master event with a structured cancellation
-        // shape that's distinct from RRULE EXDATE. Keep it
-        // `Unsupported` until the per-occurrence cancellation
-        // endpoint is wired up properly in a follow-up; the
-        // frontend's "delete only this occurrence" still works for
-        // CalDAV / iCal / Google / local.
-        Err(CoreError::Unsupported(
-            "Microsoft Graph per-occurrence delete lands in a follow-up commit".into(),
-        ))
-    }
 }
 
 #[async_trait]
@@ -546,20 +519,7 @@ fn to_core_error(err: GraphError) -> CoreError {
     match err {
         Network(m) | NotBuilt(m) => CoreError::Network(m),
         Unreached(m) => CoreError::unreached(m),
-        NotKept {
-            undone: true,
-            why,
-            invited,
-            wait,
-            answer,
-        } => CoreError::deletions_not_kept(&why, invited, wait).with_wait_busy(answer),
-        NotKept {
-            undone: false,
-            why,
-            invited,
-            wait,
-            answer,
-        } => CoreError::created_may_stand(&why, invited, wait).with_wait_busy(answer),
+        NotKept(told) => told.into(),
         Unfinished(err) => err,
         // Throttling: nothing was done, try later (decision 270), and not
         // before the wait Graph named (DESIGN-write-operations.md §9.4.5a).
@@ -613,48 +573,6 @@ mod delta_tests {
             Some(cal_core::WriteRefusal::DayZoneUnreadable)
         );
         assert!(core.never_landed());
-    }
-
-    /// A new series that could not keep its deletions: taken back, a refusal;
-    /// not taken back, something that may stand, never a refusal.
-    #[test]
-    fn a_series_not_kept_is_a_refusal_or_a_leftover() {
-        let mailbox = cal_core::Busy {
-            detail: cal_core::BusyDetail::TooManyRequests,
-            reach: cal_core::BusyReach::Account,
-        };
-        let core = to_core_error(GraphError::NotKept {
-            undone: true,
-            why: "time".into(),
-            invited: false,
-            wait: Some(Duration::from_secs(5)),
-            answer: Some(mailbox),
-        });
-        assert_eq!(core.code(), "forbidden");
-        assert_eq!(
-            core.refusal(),
-            Some(cal_core::WriteRefusal::DeletionsNotKept)
-        );
-        assert_eq!(core.wait_busy(), Some(mailbox));
-        assert_eq!(core.busy(), None, "never a busy refusal");
-        assert!(core.never_landed());
-        let core = to_core_error(GraphError::NotKept {
-            undone: false,
-            why: "create-answer-lost".into(),
-            invited: true,
-            wait: None,
-            answer: None,
-        });
-        assert_eq!(
-            (core.code(), core.message()),
-            ("network", "created-may-stand: invited create-answer-lost")
-        );
-        assert_eq!(core.refusal(), None, "{core:?}");
-        assert_eq!(
-            core.facts().and_then(|facts| facts.leftover),
-            Some(cal_core::WriteLeftover::CreatedMayStand)
-        );
-        assert!(!core.never_landed());
     }
 
     /// A connection that could not be made is a request never sent; one

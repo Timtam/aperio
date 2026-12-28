@@ -1,48 +1,16 @@
-//! OAuth 2.0 PKCE flow for Google's "installed app" model.
-//!
-//! Google's recommended OAuth pattern for desktop apps is the
-//! authorisation-code flow with PKCE (RFC 7636) and a loopback
-//! redirect:
-//!
-//!   1. Aperio binds a TCP listener on 127.0.0.1 on an ephemeral
-//!      port and remembers the URL `http://127.0.0.1:{port}`.
-//!   2. Aperio constructs an authorisation URL with the user's
-//!      Google Cloud Console OAuth client id, a freshly generated
-//!      PKCE challenge, a CSRF `state` nonce, and the loopback
-//!      redirect URI, then opens the user's default browser at it
-//!      via the `open` crate.
-//!   3. The user signs in / chooses an account / consents in the
-//!      browser. Google redirects to the loopback URI with `?code=…
-//!      &state=…` (or `?error=…` on failure).
-//!   4. The listener accepts one connection, parses the request
-//!      line, extracts the code, verifies the state matches, and
-//!      responds with a "you can close this tab" page.
-//!   5. Aperio POSTs to `https://oauth2.googleapis.com/token` with
-//!      the code, the PKCE verifier, the client id and the same
-//!      redirect URI. Google returns `access_token`,
-//!      `refresh_token`, `expires_in`.
+//! OAuth 2.0 PKCE flow for Google's "installed app" model: the user signs in at Google in
+//! the browser, which comes back with a code, and the code is exchanged at
+//! `https://oauth2.googleapis.com/token` for the tokens. The browser's part is
+//! [`oauth_loopback`]'s.
 //!
 //! Refresh uses `grant_type=refresh_token` against the same token
 //! endpoint. The refresh token is long-lived (≈ 6 months) and gets
 //! stored next to the access token in the platform keychain.
-//!
-//! `oauth2`-the-crate was considered and rejected: its default
-//! pulls in reqwest with `native-tls`, which would force Aperio to
-//! link against OpenSSL on Linux. PKCE is ~20 lines of code and
-//! the token POST is one more, so a manual implementation keeps
-//! the dependency tree tight and aligned with the rest of the app
-//! (rustls-only).
 
-use std::time::Duration;
-
-use base64::Engine;
 use chrono::{DateTime, Utc};
-use rand::RngCore;
+use oauth_loopback::{AuthorizeResponse, Fresh, Loopback};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::TcpListener;
-use tracing::{debug, warn};
+use tracing::warn;
 
 use crate::error::{GoogleError, GoogleResult};
 
@@ -162,11 +130,6 @@ pub fn scopes(registration: ClientRegistration) -> String {
     scopes.join(" ")
 }
 
-/// 5 minute ceiling on the consent dance. Google rejects unused
-/// codes after a similar window anyway and waiting longer means
-/// Aperio is hung holding a TCP port.
-const AUTH_TIMEOUT: Duration = Duration::from_secs(300);
-
 /// Bundle of tokens we get back from Google's `/token` endpoint plus
 /// the moment we expect the access token to expire. Everything except
 /// `access_token` is optional because Google only returns
@@ -198,113 +161,51 @@ pub fn authorize(
     if client_id.trim().is_empty() {
         return Err(GoogleError::Config("client_id must not be empty".into()));
     }
-    let (verifier, challenge) = generate_pkce();
-    let state = generate_state();
+    let fresh = Fresh::generate();
     let url = build_auth_url(
         auth_url,
         client_id,
         redirect_uri,
         registration,
-        &challenge,
-        &state,
+        &fresh.challenge,
+        &fresh.state,
     )?;
-    Ok(AuthorizeResponse {
-        authorize_url: url.to_string(),
-        pkce_verifier: verifier,
-        state,
-    })
+    Ok(fresh.at(url))
 }
 
-/// Output of [`authorize`]. The host keeps `pkce_verifier` + `state` opaque
-/// between the two phases (the adapter holds no cross-phase state) and replays
-/// them into [`exchange_code`].
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct AuthorizeResponse {
-    pub authorize_url: String,
-    pub pkce_verifier: String,
-    pub state: String,
-}
-
-/// Run the full OAuth dance: spawn listener, open browser, wait
-/// for redirect, exchange code for tokens. Returns the resulting
-/// [`TokenSet`] on success. The desktop path; mobile drives [`authorize`] +
+/// The whole sign-in on a desktop: the consent page in the browser, the redirect back to
+/// this computer, the exchange of the code. Mobile drives [`authorize`] and
 /// [`exchange_code`] around a native auth session instead.
 ///
-/// `client_id` and `client_secret` are both issued together when
-/// the user creates a Desktop-app OAuth client in their Google
-/// Cloud Console. PKCE on its own (RFC 7636) would obviate the
-/// secret; Google's implementation still requires it on the token
-/// endpoint regardless. Their own docs concede the point —
-/// "Desktop apps store the client secret in the source code. In
-/// this context, the client secret is not treated as a secret."
-///
-/// `token_url` and `auth_url` are exposed as parameters for tests;
-/// production callers pass the constants above via [`run_default`].
-/// `registration` decides the scopes (see [`scopes`]).
+/// Google issues `client_id` and `client_secret` together with a Desktop-app OAuth client,
+/// and its token endpoint wants the secret although PKCE would do without: "Desktop apps
+/// store the client secret in the source code. In this context, the client secret is not
+/// treated as a secret." `registration` decides the scopes (see [`scopes`]).
 pub async fn run(
     client_id: &str,
     client_secret: &str,
-    auth_url: &str,
-    token_url: &str,
     registration: ClientRegistration,
     http: &reqwest::Client,
 ) -> GoogleResult<TokenSet> {
-    if client_id.trim().is_empty() {
-        return Err(GoogleError::Config("client_id must not be empty".into()));
-    }
     if client_secret.trim().is_empty() {
         return Err(GoogleError::Config(
             "client_secret must not be empty — Google's token endpoint rejects requests without it"
                 .into(),
         ));
     }
-    let listener = TcpListener::bind("127.0.0.1:0").await?;
-    let port = listener.local_addr()?.port();
-    let redirect_uri = format!("http://127.0.0.1:{port}");
-
-    let authz = authorize(client_id, &redirect_uri, auth_url, registration)?;
-    debug!(url = %authz.authorize_url, "opening Google consent screen");
-    // open::that is best-effort. On the rare host where it fails (no
-    // default browser, headless container) we surface the URL via the
-    // error so the user can copy-paste it manually.
-    if let Err(e) = open::that(authz.authorize_url.as_str()) {
-        warn!(
-            ?e,
-            "failed to launch browser; user must copy the URL manually"
-        );
-    }
-
-    let (code, returned_state) = wait_for_redirect(listener).await?;
-    if returned_state != authz.state {
-        return Err(GoogleError::Csrf);
-    }
-
+    let loopback = Loopback::on_a_free_port().await?;
+    let redirect_uri = loopback.redirect_uri().to_owned();
+    let begun = authorize(client_id, &redirect_uri, GOOGLE_AUTH_URL, registration)?;
+    let code = loopback.sign_in(&begun).await?;
+    let verifier = &begun.pkce_verifier;
     exchange_code(
         http,
-        token_url,
+        GOOGLE_TOKEN_URL,
         client_id,
         client_secret,
         &code,
-        &authz.pkce_verifier,
+        verifier,
         &redirect_uri,
-    )
-    .await
-}
-
-/// Convenience wrapper that hits the Google production endpoints.
-pub async fn run_default(
-    client_id: &str,
-    client_secret: &str,
-    registration: ClientRegistration,
-    http: &reqwest::Client,
-) -> GoogleResult<TokenSet> {
-    run(
-        client_id,
-        client_secret,
-        GOOGLE_AUTH_URL,
-        GOOGLE_TOKEN_URL,
-        registration,
-        http,
     )
     .await
 }
@@ -337,25 +238,6 @@ pub async fn refresh(
 
 // ── Internal helpers ─────────────────────────────────────────────────────
 
-/// Generate a PKCE verifier (43-char URL-safe base64 of 32 random
-/// bytes) and its SHA-256 challenge (URL-safe base64 of the digest).
-/// RFC 7636 §4.1 + §4.2.
-fn generate_pkce() -> (String, String) {
-    let mut bytes = [0u8; 32];
-    rand::thread_rng().fill_bytes(&mut bytes);
-    let verifier = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes);
-    let digest = Sha256::digest(verifier.as_bytes());
-    let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(digest);
-    (verifier, challenge)
-}
-
-/// 32 hex characters of randomness for the CSRF `state` parameter.
-fn generate_state() -> String {
-    let mut bytes = [0u8; 16];
-    rand::thread_rng().fill_bytes(&mut bytes);
-    hex::encode(bytes)
-}
-
 fn build_auth_url(
     auth_url: &str,
     client_id: &str,
@@ -383,88 +265,6 @@ fn build_auth_url(
         // omits it after the first grant and we lose the chance.
         .append_pair("prompt", "consent");
     Ok(url)
-}
-
-/// Accept one HTTP request, parse `code` + `state` from the query,
-/// respond with a friendly close-this-tab page.
-async fn wait_for_redirect(listener: TcpListener) -> GoogleResult<(String, String)> {
-    let accept = tokio::time::timeout(AUTH_TIMEOUT, listener.accept()).await;
-    let (socket, _peer) = match accept {
-        Err(_) => return Err(GoogleError::AuthTimeout),
-        Ok(Err(e)) => return Err(GoogleError::Io(e.to_string())),
-        Ok(Ok(pair)) => pair,
-    };
-
-    let mut reader = BufReader::new(socket);
-    let mut request_line = String::new();
-    reader.read_line(&mut request_line).await?;
-
-    // Drain the remaining headers so the client doesn't see a half-
-    // closed connection before we write the response. We don't need
-    // the values for anything.
-    loop {
-        let mut header = String::new();
-        let read = reader.read_line(&mut header).await?;
-        if read == 0 || header == "\r\n" || header == "\n" {
-            break;
-        }
-    }
-
-    let path = request_line
-        .split_whitespace()
-        .nth(1)
-        .ok_or_else(|| GoogleError::Protocol("malformed request line".into()))?;
-    let pseudo = url::Url::parse(&format!("http://127.0.0.1{path}"))
-        .map_err(|e| GoogleError::Protocol(format!("query parse: {e}")))?;
-
-    let mut code = None;
-    let mut state = None;
-    let mut err_param = None;
-    for (k, v) in pseudo.query_pairs() {
-        match k.as_ref() {
-            "code" => code = Some(v.into_owned()),
-            "state" => state = Some(v.into_owned()),
-            "error" => err_param = Some(v.into_owned()),
-            _ => {}
-        }
-    }
-
-    let success = err_param.is_none() && code.is_some();
-    let response_body = if success {
-        // The body is plain HTML so it renders nicely if the user
-        // sees it; we keep the markup minimal so corporate proxies
-        // that strip scripts / styles don't make it weird.
-        "<!doctype html><html><head><meta charset=\"utf-8\">\
-         <title>Aperio</title></head><body style=\"font-family:sans-serif;padding:2rem\">\
-         <h1>Verbunden ✓</h1><p>Du kannst diesen Tab schließen und zu Aperio zurückkehren.</p>\
-         </body></html>"
-    } else {
-        "<!doctype html><html><head><meta charset=\"utf-8\">\
-         <title>Aperio</title></head><body style=\"font-family:sans-serif;padding:2rem\">\
-         <h1>Verbindung fehlgeschlagen</h1><p>Du kannst diesen Tab schließen und es in Aperio erneut versuchen.</p>\
-         </body></html>"
-    };
-    let response = format!(
-        "HTTP/1.1 200 OK\r\n\
-         Content-Type: text/html; charset=utf-8\r\n\
-         Content-Length: {len}\r\n\
-         Connection: close\r\n\
-         \r\n\
-         {body}",
-        len = response_body.len(),
-        body = response_body,
-    );
-    let mut socket = reader.into_inner();
-    socket.write_all(response.as_bytes()).await.ok();
-    socket.shutdown().await.ok();
-
-    if let Some(err) = err_param {
-        return Err(GoogleError::AuthDenied(err));
-    }
-    Ok((
-        code.ok_or_else(|| GoogleError::Protocol("redirect missing `code`".into()))?,
-        state.ok_or_else(|| GoogleError::Protocol("redirect missing `state`".into()))?,
-    ))
 }
 
 /// The **exchange** phase: POST the authorization `code` + the PKCE `verifier`
@@ -547,25 +347,6 @@ async fn parse_token_response(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn pkce_verifier_matches_challenge_via_sha256() {
-        let (verifier, challenge) = generate_pkce();
-        // Length sanity: 32 bytes base64-no-pad → 43 chars.
-        assert_eq!(verifier.len(), 43);
-        assert_eq!(challenge.len(), 43);
-        // The challenge is the URL-safe base64 of SHA-256(verifier).
-        let digest = Sha256::digest(verifier.as_bytes());
-        let expected = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(digest);
-        assert_eq!(challenge, expected);
-    }
-
-    #[test]
-    fn state_is_32_hex_chars() {
-        let s = generate_state();
-        assert_eq!(s.len(), 32);
-        assert!(s.chars().all(|c| c.is_ascii_hexdigit()));
-    }
 
     /// The two lists, spelled out. A scope that joins or leaves either one is
     /// a change to what Google's verification reviews (the built-in
@@ -708,14 +489,9 @@ mod tests {
             pairs.get("state").map(String::as_str),
             Some(authz.state.as_str())
         );
-        // The challenge is the SHA-256 of the returned verifier (the pieces
-        // are consistent so a later exchange validates).
-        let expected_challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD
-            .encode(Sha256::digest(authz.pkce_verifier.as_bytes()));
-        assert_eq!(
-            pairs.get("code_challenge").map(String::as_str),
-            Some(expected_challenge.as_str()),
-        );
+        // The hash of the verifier, never the verifier itself.
+        assert_eq!(pairs["code_challenge"].len(), 43);
+        assert_ne!(pairs["code_challenge"], authz.pkce_verifier);
     }
 
     #[test]

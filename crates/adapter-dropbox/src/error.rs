@@ -80,6 +80,18 @@ impl DropboxError {
     }
 }
 
+impl From<oauth_loopback::SignInError> for DropboxError {
+    fn from(err: oauth_loopback::SignInError) -> Self {
+        use oauth_loopback::SignInError;
+        match err {
+            SignInError::TimedOut => Self::AuthTimeout,
+            SignInError::Denied(why) => Self::AuthDenied(why),
+            SignInError::OtherSignIn => Self::Csrf,
+            SignInError::Io(err) => Self::Io(err.to_string()),
+        }
+    }
+}
+
 impl From<std::io::Error> for DropboxError {
     fn from(err: std::io::Error) -> Self {
         Self::Io(err.to_string())

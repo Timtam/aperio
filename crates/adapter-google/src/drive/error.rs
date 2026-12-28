@@ -29,36 +29,15 @@ pub enum GoogleDriveError {
 
     #[error("Google Drive protocol error: {0}")]
     Protocol(String),
-
-    #[error("Google Drive IO error: {0}")]
-    Io(String),
-
-    #[error("OAuth state mismatch (CSRF)")]
-    Csrf,
-
-    #[error("OAuth dance timed out")]
-    AuthTimeout,
-
-    #[error("OAuth denied: {0}")]
-    AuthDenied(String),
 }
 
 impl GoogleDriveError {
     pub fn is_auth(&self) -> bool {
-        matches!(
-            self,
-            Self::Auth(_) | Self::Csrf | Self::AuthTimeout | Self::AuthDenied(_)
-        )
+        matches!(self, Self::Auth(_))
     }
 
     pub fn is_not_found(&self) -> bool {
         matches!(self, Self::NotFound(_))
-    }
-}
-
-impl From<std::io::Error> for GoogleDriveError {
-    fn from(err: std::io::Error) -> Self {
-        Self::Io(err.to_string())
     }
 }
 

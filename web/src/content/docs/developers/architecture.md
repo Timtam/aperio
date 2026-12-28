@@ -57,6 +57,11 @@ The repository is one Cargo workspace. Key members:
   the take-back, on top of `cal-core`'s step rules. An adapter brings its
   requests and the reading of its answers (`series_steps::Provider`), as
   Google's and Microsoft 365's do.
+- **`crates/oauth-loopback`** — the browser sign-in of an OAuth provider as far
+  as it is the same for all: PKCE, the state, and on a desktop the listener on
+  this computer that the browser is sent back to. Google, Microsoft 365,
+  Dropbox and Webex use it; their addresses, scopes and the exchange of the
+  code stay in each adapter.
 - **`crates/adapter-*-plugin`** — a thin wrapper that exposes an
   adapter over the C ABI as a loadable plugin (see below).
 - **`crates/plugin-core`** — the ABI contract: the `#[repr(C)]` vtable

@@ -47,7 +47,8 @@
 //! past half the way to its neighbours.
 //!
 //! Exchange has a run of its own: it deletes an occurrence by its index in
-//! the series, which nothing here knows.
+//! the series, which nothing here knows. It takes the [`Pacing`] and the
+//! [`Failure`] of this one.
 
 mod slots;
 
@@ -55,7 +56,7 @@ use std::collections::HashSet;
 use std::future::Future;
 use std::time::Duration;
 
-use cal_core::{Busy, ErrorClass, Event, NewEvent, SettleBudget, WriteRefusal};
+use cal_core::{Busy, ErrorClass, Event, NewEvent, NotKept, SettleBudget, WriteRefusal};
 use chrono::{DateTime, Utc};
 use tokio::time::Instant;
 
@@ -253,9 +254,9 @@ pub struct Pacing {
     pub first_wait: Duration,
     /// …up to this.
     pub max_wait: Duration,
-    /// What the listing that checks the result may take past the budget's
-    /// end, out of the time kept to take the series back: a read, no write;
-    /// it must not throw finished work away.
+    /// What the reads that check the result may take past the budget's end,
+    /// out of the time kept to take the series back: reads, no writes; they
+    /// must not throw finished work away.
     pub proof_borrow: Duration,
     /// The least time the first request of a take-back, and the read that
     /// confirms it, are given, whatever is left (226). No read is cut off
@@ -294,9 +295,9 @@ pub struct Failure {
     pub step: &'static str,
     /// A look at the series brought nothing to judge it by: no answer in time,
     /// a refused one, one that cannot be read. Says nothing against the series.
-    unseen: bool,
+    pub unseen: bool,
     /// Nothing says the step cannot be done: it may go through later.
-    later: bool,
+    pub later: bool,
 }
 
 impl Failure {
@@ -311,7 +312,7 @@ impl Failure {
     }
 
     /// A step that may go through later.
-    fn for_now(step: &'static str, why: impl Into<String>) -> Self {
+    pub fn for_now(step: &'static str, why: impl Into<String>) -> Self {
         Self {
             later: true,
             ..Self::new(step, why)
@@ -356,28 +357,12 @@ impl Failure {
     }
 
     /// The same failure, of a look that showed nothing.
-    fn of_a_look(self) -> Self {
+    pub fn of_a_look(self) -> Self {
         Self {
             unseen: true,
             ..self
         }
     }
-}
-
-/// A series the steps did not bring to its end: what stands, and what the core
-/// is to say of it.
-#[derive(Debug, Clone)]
-pub struct NotKept {
-    /// Deleted again; otherwise it may stand: taking it back failed, or it was
-    /// left as far as it got for the same creation, sent again, to go on with.
-    pub undone: bool,
-    pub why: String,
-    /// Whether the invitees may have heard of it.
-    pub invited: bool,
-    /// What is left of the wait the provider named that ends last…
-    pub wait: Option<Duration>,
-    /// …and the busy answer that named it.
-    pub answer: Option<Busy>,
 }
 
 /// How a series whose steps stopped ends.

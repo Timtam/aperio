@@ -1486,7 +1486,7 @@ pub(crate) fn names_sign_in_or_gone(err: &EwsError) -> bool {
         | EwsError::ExceptionsWouldBeLost { .. }
         | EwsError::ZoneNotStorable { .. }
         | EwsError::Config(_)
-        | EwsError::NotKept { .. }
+        | EwsError::NotKept(_)
         | EwsError::PartlySaved { .. }
         | EwsError::TakenBack { .. }
         | EwsError::Unfinished { .. } => false,
@@ -1570,23 +1570,7 @@ fn to_core_error(err: EwsError) -> CoreError {
         },
         Network(m) | NotBuilt(m) => CoreError::Network(m),
         Unreached(m) => CoreError::unreached(m),
-        // Taken back, nothing stands: a refusal (203). Not taken back, the
-        // series may stand: a network error naming the leftover, which no
-        // surface reads as "never landed" (210).
-        NotKept {
-            undone: true,
-            why,
-            invited,
-            wait,
-            answer,
-        } => CoreError::deletions_not_kept(&why, invited, wait).with_wait_busy(answer),
-        NotKept {
-            undone: false,
-            why,
-            invited,
-            wait,
-            answer,
-        } => CoreError::created_may_stand(&why, invited, wait).with_wait_busy(answer),
+        NotKept(told) => told.into(),
         Unfinished { why } => CoreError::left_unfinished(CoreError::refused(
             cal_core::ErrorClass::Forbidden,
             cal_core::WriteRefusal::ServerRefused,
@@ -1747,82 +1731,6 @@ mod create_error_tests {
             code: code.into(),
             message: "no".into(),
             back_off: None,
-        }
-    }
-
-    /// A new series deleted again after its deletions failed: nothing
-    /// stands, a refusal the surfaces read back (203).
-    #[test]
-    fn a_series_taken_back_is_a_refusal() {
-        let core = to_write_error(EwsError::NotKept {
-            undone: true,
-            why: "after-control".into(),
-            invited: true,
-            wait: None,
-            answer: None,
-        });
-        assert_eq!(
-            (core.code(), core.message()),
-            ("forbidden", "deletions-not-kept: invited after-control")
-        );
-        assert_eq!(
-            core.refusal(),
-            Some(cal_core::WriteRefusal::DeletionsNotKept)
-        );
-        assert!(core.never_landed());
-        // While the wait still runs, the answer behind it comes along, and
-        // the outcome stays the run's refusal.
-        let mailbox = cal_core::Busy {
-            detail: cal_core::BusyDetail::ServerBusy,
-            reach: cal_core::BusyReach::Account,
-        };
-        let core = to_write_error(EwsError::NotKept {
-            undone: true,
-            why: "after-control".into(),
-            invited: false,
-            wait: Some(std::time::Duration::from_secs(5)),
-            answer: Some(mailbox),
-        });
-        assert_eq!(core.wait_busy(), Some(mailbox));
-        assert_eq!(core.busy(), None, "never a busy refusal");
-        assert_eq!(
-            core.refusal(),
-            Some(cal_core::WriteRefusal::DeletionsNotKept)
-        );
-    }
-
-    /// One that could not be deleted again may stand: never a refusing
-    /// error — the surfaces would read it as never landed and undo the rest
-    /// of the split — but a network error naming the leftover (210).
-    #[test]
-    fn a_series_that_may_stand_is_never_a_refusal() {
-        for why in ["no-occurrence", "create-answer-lost"] {
-            let mailbox = cal_core::Busy {
-                detail: cal_core::BusyDetail::ServerBusy,
-                reach: cal_core::BusyReach::Account,
-            };
-            let core = to_write_error(EwsError::NotKept {
-                undone: false,
-                why: why.into(),
-                invited: false,
-                wait: Some(std::time::Duration::from_millis(29_001)),
-                answer: Some(mailbox),
-            });
-            // The answer behind the wait goes along, never into the text.
-            assert_eq!(
-                (core.code(), core.message()),
-                (
-                    "network",
-                    format!("created-may-stand: {why} wait=30").as_str()
-                )
-            );
-            assert_eq!(core.wait_busy(), Some(mailbox));
-            assert_eq!(core.refusal(), None, "{core:?}");
-            assert_eq!(
-                core.facts().and_then(|facts| facts.leftover),
-                Some(cal_core::WriteLeftover::CreatedMayStand)
-            );
-            assert!(!core.never_landed());
         }
     }
 

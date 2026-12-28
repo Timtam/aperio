@@ -90,8 +90,10 @@ use cal_core::{Contact, ContactList, ContactPhoto, GroupMember, NewContact};
 
 use crate::api::{created_item, EwsClient};
 use crate::error::{EwsError, EwsResult};
-use crate::mapping::{created_under_property_xml, parse_first_item_id, split_calendar_id};
-use crate::soap::{delete_calendar_item, escape_xml};
+use crate::mapping::{
+    created_under_property_xml, parse_ews_datetime, parse_first_item_id, split_calendar_id,
+};
+use crate::soap::{delete_calendar_item, delete_field_xml, escape_xml, wrap};
 
 /// Sentinel id for the synthetic "Globale Adressliste" entry the
 /// adapter surfaces alongside the user's personal contact folders.
@@ -641,22 +643,6 @@ async fn contact_folder_change_key(
 }
 
 // ── SOAP envelope helpers ──────────────────────────────────────────────
-
-const ENVELOPE_PRELUDE: &str = r#"<?xml version="1.0" encoding="utf-8"?>
-<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"
-               xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types"
-               xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages">
-  <soap:Header>
-    <t:RequestServerVersion Version="Exchange2013_SP1"/>
-  </soap:Header>
-  <soap:Body>"#;
-
-const ENVELOPE_EPILOGUE: &str = r#"  </soap:Body>
-</soap:Envelope>"#;
-
-fn wrap(body: &str) -> String {
-    format!("{ENVELOPE_PRELUDE}\n{body}\n{ENVELOPE_EPILOGUE}")
-}
 
 /// SOAP body for `FindFolder` restricted to `IPF.Contact`. `Deep`
 /// traversal matches the calendar / tasks pattern so subfolders
@@ -1983,15 +1969,6 @@ fn pick_website(urls: &[cal_core::ContactValue]) -> Option<&str> {
     main_website(urls).map(|url| url.value.as_str())
 }
 
-/// EWS serialises timestamps as `YYYY-MM-DDTHH:MM:SSZ`. Same parser
-/// the task adapter uses — RFC 3339 handles the fractional-seconds
-/// variant too.
-fn parse_ews_datetime(s: &str) -> Option<DateTime<Utc>> {
-    DateTime::parse_from_rfc3339(s)
-        .ok()
-        .map(|d| d.with_timezone(&Utc))
-}
-
 /// Format a `NaiveDate` as a midnight-UTC `xs:dateTime`. EWS does
 /// not accept date-only literals for `Birthday` — the field type
 /// is `xs:dateTime` per the WSDL.
@@ -2030,12 +2007,6 @@ fn push_set_indexed(out: &mut String, field_uri: &str, collection: &str, key: &s
         "            <t:SetItemField>\n              <t:IndexedFieldURI FieldURI=\"{field_uri}\" FieldIndex=\"{key}\"/>\n              <t:Contact>\n                <t:{collection}>\n                  <t:Entry Key=\"{key}\">{value}</t:Entry>\n                </t:{collection}>\n              </t:Contact>\n            </t:SetItemField>\n",
         value = escape_xml(value),
     ));
-}
-
-fn delete_field_xml(field_uri: &str) -> String {
-    format!(
-        "            <t:DeleteItemField>\n              <t:FieldURI FieldURI=\"{field_uri}\"/>\n            </t:DeleteItemField>\n",
-    )
 }
 
 fn delete_indexed_xml(field_uri: &str, key: &str) -> String {

@@ -1293,7 +1293,7 @@ pub fn resolve_parent_ids(tasks: &mut [Task], index: &std::collections::HashMap<
 /// Unfold RFC 5545 §3.1 line continuations: a line break followed by a
 /// space or tab continues the previous line. Handles CRLF and bare-LF
 /// input (servers emit both).
-fn unfold_ical(raw: &str) -> String {
+pub(crate) fn unfold_ical(raw: &str) -> String {
     raw.replace("\r\n ", "")
         .replace("\r\n\t", "")
         .replace("\n ", "")

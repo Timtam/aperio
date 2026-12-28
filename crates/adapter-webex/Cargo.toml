@@ -14,16 +14,13 @@ vc-core.workspace = true
 # for every adapter.
 cal-core.workspace = true
 async-trait.workspace = true
-base64 = "0.22"
 chrono.workspace = true
-hex = "0.4"
-open = "5"
-rand = "0.8"
+# The browser sign-in the OAuth adapters share. A path dependency, as cal-core is.
+oauth-loopback.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json = "1"
-sha2 = "0.10"
-tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 tracing.workspace = true
 url = "2"
 

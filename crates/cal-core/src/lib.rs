@@ -244,8 +244,8 @@ pub use spawn::{
 };
 pub use step_write::{
     all_day_deletion_day, busy_used_up, deletions_from_today, left_for_later, may_send,
-    out_of_time_reason, take_back_wait, DeletionsFromToday, SettleBudget, INVITATION, INVITED,
-    NO_CONNECTION, OCCURRENCES_STEP, OUT_OF_TIME, PROVIDER_BUSY, SERIES_WITH_DELETIONS,
+    out_of_time_reason, take_back_wait, DeletionsFromToday, NotKept, SettleBudget, INVITATION,
+    INVITED, NO_CONNECTION, OCCURRENCES_STEP, OUT_OF_TIME, PROVIDER_BUSY, SERIES_WITH_DELETIONS,
 };
 pub use suggestion_decline::SuggestionDecline;
 pub use tail_exceptions::{

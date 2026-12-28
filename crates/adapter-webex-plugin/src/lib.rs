@@ -324,15 +324,9 @@ async fn plugin_interactive_auth(args_json: String) -> Result<Vec<u8>, plugin_sd
         }
         None | Some("full") => {
             let secret = require_secret(args.client_secret.as_deref(), "full")?;
-            let tokens = oauth::run_loopback(
-                &client_id,
-                Some(secret.as_str()),
-                oauth::WEBEX_AUTH_URL,
-                oauth::WEBEX_TOKEN_URL,
-                &http,
-            )
-            .await
-            .map_err(|e| auth_failure("Webex OAuth", e))?;
+            let tokens = oauth::run(&client_id, Some(secret.as_str()), &http)
+                .await
+                .map_err(|e| auth_failure("Webex OAuth", e))?;
             serde_json::to_vec(&tokens).map_err(|e| format!("serialise TokenSet: {e}").into())
         }
         Some(other) => Err(format!("unknown interactive_auth phase: {other}").into()),

@@ -61,16 +61,12 @@ name = "adapter-dropbox"
 version = "0.3.0"
 dependencies = [
  "async-trait",
- "base64 0.22.1",
  "chrono",
  "futures",
- "hex",
- "open",
- "rand 0.8.6",
+ "oauth-loopback",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
- "sha2",
  "sync-core",
  "thiserror 1.0.69",
  "tokio",
@@ -117,6 +113,7 @@ dependencies = [
  "rrule",
  "serde",
  "serde_json",
+ "series-steps",
  "thiserror 1.0.69",
  "tokio",
  "tracing",
@@ -185,15 +182,12 @@ dependencies = [
  "cal-core",
  "chrono",
  "futures",
- "hex",
  "mockito",
- "open",
- "rand 0.8.6",
+ "oauth-loopback",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
  "series-steps",
- "sha2",
  "sync-core",
  "thiserror 1.0.69",
  "tokio",
@@ -286,20 +280,16 @@ name = "adapter-microsoft-graph"
 version = "0.3.0"
 dependencies = [
  "async-trait",
- "base64 0.22.1",
  "cal-core",
  "chrono",
- "hex",
  "microsoft-patterns",
  "microsoft-zones",
  "mockito",
- "open",
- "rand 0.8.6",
+ "oauth-loopback",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
  "series-steps",
- "sha2",
  "thiserror 1.0.69",
  "tokio",
  "tracing",
@@ -472,17 +462,13 @@ name = "adapter-webex"
 version = "0.3.0"
 dependencies = [
  "async-trait",
- "base64 0.22.1",
  "cal-core",
  "chrono",
- "hex",
  "mockito",
- "open",
- "rand 0.8.6",
+ "oauth-loopback",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
- "sha2",
  "tokio",
  "tracing",
  "url",
@@ -4434,6 +4420,22 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.117",
+]
+
+[[package]]
+name = "oauth-loopback"
+version = "0.3.0"
+dependencies = [
+ "base64 0.22.1",
+ "hex",
+ "open",
+ "rand 0.8.6",
+ "serde",
+ "sha2",
+ "thiserror 1.0.69",
+ "tokio",
+ "tracing",
+ "url",
 ]
 
 [[package]]

@@ -1568,7 +1568,7 @@ pub fn parse_get_calendar_items_response(xml: &str) -> EwsResult<Vec<ParsedItem>
 /// EWS serialises timestamps as `YYYY-MM-DDTHH:MM:SSZ` (or
 /// `YYYY-MM-DDTHH:MM:SS.fffZ`). Both parse cleanly through
 /// `DateTime::parse_from_rfc3339`.
-fn parse_ews_datetime(s: &str) -> Option<DateTime<Utc>> {
+pub(crate) fn parse_ews_datetime(s: &str) -> Option<DateTime<Utc>> {
     DateTime::parse_from_rfc3339(s)
         .ok()
         .map(|d| d.with_timezone(&Utc))
@@ -3358,7 +3358,7 @@ pub(crate) fn kept_reminder(reminders: &[Reminder]) -> Option<i64> {
 /// Format a `DateTime<Utc>` as `YYYY-MM-DDTHH:MM:SSZ`. EWS accepts
 /// the optional fractional-second form too, but the no-fraction form
 /// is what Outlook itself sends, so we stay on the well-trodden path.
-fn format_ews_datetime(ts: DateTime<Utc>) -> String {
+pub(crate) fn format_ews_datetime(ts: DateTime<Utc>) -> String {
     ts.format("%Y-%m-%dT%H:%M:%SZ").to_string()
 }
 

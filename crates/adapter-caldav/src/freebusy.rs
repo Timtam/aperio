@@ -38,6 +38,7 @@ use crate::auth::auth_header;
 use crate::config::Credentials;
 use crate::error::{CaldavError, CaldavResult};
 use crate::http::SendRetrying;
+use crate::tasks::unfold_ical;
 use crate::xml::local_name_eq;
 
 /// Query the free/busy schedule of `emails` over `range` by POSTing an
@@ -328,15 +329,6 @@ fn parse_iso_duration(s: &str) -> Option<Duration> {
         }
     }
     Some(total)
-}
-
-/// Undo iCalendar line folding: a CRLF (or bare LF) followed by a space
-/// or tab is a continuation of the previous line.
-fn unfold_ical(s: &str) -> String {
-    s.replace("\r\n ", "")
-        .replace("\r\n\t", "")
-        .replace("\n ", "")
-        .replace("\n\t", "")
 }
 
 /// Lower-case, `mailto:`-stripped form of an address for matching a

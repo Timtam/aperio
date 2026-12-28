@@ -8,10 +8,10 @@
 //! bind port 0 and use whatever the OS hands out. Webex compares the
 //! `redirect_uri` against the registered list verbatim, path included — the URL
 //! its own portal generates is `http://127.0.0.1:8080/oauth/webex`. So the
-//! listener binds 8080, and "port already in use" is a real, reportable
-//! condition rather than something the OS papers over. There is deliberately no
-//! fallback to the `localhost` form, even though it is registered too — see
-//! `bind_loopback` for why a fallback there would be worse than failing.
+//! listener ([`oauth_loopback`]) binds 8080, and "port already in use" is a real,
+//! reportable condition rather than something the OS papers over. There is
+//! deliberately no fallback to the `localhost` form, even though it is registered
+//! too — see [`begin`] for why a fallback there would be worse than failing.
 //!
 //! **The refresh token's CLOCK restarts on every use.** Measured against a live
 //! account on 2026-07-28: the access token lasts 14 days, the refresh token 90,
@@ -42,17 +42,11 @@
 //! `spark:all`, which grants far more than a calendar app has any business
 //! holding and is an automatic App Hub rejection.
 
-use std::net::{Ipv4Addr, SocketAddr};
 use std::time::Duration;
 
-use base64::Engine;
 use chrono::{DateTime, Utc};
-use rand::RngCore;
+use oauth_loopback::{AuthorizeResponse, Fresh, Loopback, SignInError};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::TcpListener;
-use tracing::{debug, warn};
 use vc_core::{VcError, VcResult};
 
 pub const WEBEX_AUTH_URL: &str = "https://webexapis.com/v1/authorize";
@@ -78,17 +72,6 @@ pub const REDIRECT_PATH: &str = "/oauth/webex";
 pub fn loopback_redirect_uri() -> String {
     format!("http://127.0.0.1:{REDIRECT_PORT}{REDIRECT_PATH}")
 }
-
-/// Ceiling on the consent dance. Webex expires unused authorization codes on a
-/// similar scale, and waiting longer means holding port 8080 hostage.
-const AUTH_TIMEOUT: Duration = Duration::from_secs(300);
-/// How long ONE connection may take to say what it wants. Short, because the
-/// only connection that matters is a browser redirect that arrives complete.
-/// Clamped by [`AUTH_TIMEOUT`], so a stalled probe costs seconds out of the
-/// overall budget rather than the whole of it.
-const PER_CONNECTION_TIMEOUT: Duration = Duration::from_secs(5);
-/// Byte ceiling on one request's line plus headers.
-const MAX_REQUEST_BYTES: usize = 16 * 1024;
 
 /// Tokens from Webex's `/access_token` endpoint.
 ///
@@ -121,17 +104,20 @@ impl TokenSet {
 
 /// The pure **authorize** phase: build the consent URL plus the PKCE verifier
 /// and CSRF state. No I/O — the caller opens the URL and captures the redirect,
-/// via [`run_loopback`] on the desktop or a native auth session on mobile, then
+/// via [`run`] on the desktop or a native auth session on mobile, then
 /// replays `code` + `state` + `pkce_verifier` into [`exchange_code`].
 ///
 /// `redirect_uri` must be one of the values registered on the integration and
 /// must be byte-identical at exchange time.
-pub fn authorize(client_id: &str, redirect_uri: &str, auth_url: &str) -> VcResult<Authorization> {
+pub fn authorize(
+    client_id: &str,
+    redirect_uri: &str,
+    auth_url: &str,
+) -> VcResult<AuthorizeResponse> {
     if client_id.trim().is_empty() {
         return Err(VcError::InvalidInput("client_id must not be empty".into()));
     }
-    let (verifier, challenge) = generate_pkce();
-    let state = generate_state();
+    let fresh = Fresh::generate();
     let mut url = url::Url::parse(auth_url)
         .map_err(|e| VcError::InvalidInput(format!("invalid auth_url: {e}")))?;
     url.query_pairs_mut()
@@ -139,133 +125,77 @@ pub fn authorize(client_id: &str, redirect_uri: &str, auth_url: &str) -> VcResul
         .append_pair("response_type", "code")
         .append_pair("redirect_uri", redirect_uri)
         .append_pair("scope", SCOPES)
-        .append_pair("state", &state)
+        .append_pair("state", &fresh.state)
         // PKCE even though Webex also wants the secret: it costs one hash and
         // it stops a stolen authorization code from being redeemed elsewhere.
-        .append_pair("code_challenge", &challenge)
+        .append_pair("code_challenge", &fresh.challenge)
         .append_pair("code_challenge_method", "S256");
-    Ok(Authorization {
-        authorize_url: url.to_string(),
-        pkce_verifier: verifier,
-        state,
-        redirect_uri: redirect_uri.to_string(),
-    })
+    Ok(fresh.at(url))
 }
 
-/// Output of [`authorize`]. The adapter keeps no cross-phase state, so the
-/// caller holds these opaquely between the two steps.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Authorization {
-    pub authorize_url: String,
-    pub pkce_verifier: String,
-    pub state: String,
-    /// Echoed back so the caller cannot accidentally exchange against a
-    /// different redirect than it authorized with — Webex rejects that, and the
-    /// resulting error names neither value.
-    pub redirect_uri: String,
-}
-
-/// The full desktop dance: bind the loopback listener, open the browser, wait
-/// for the redirect, exchange the code.
-///
-/// Binding comes FIRST, before the browser opens: if port 8080 is taken there
-/// is no point sending the user to a consent screen whose redirect will land
-/// nowhere.
-pub async fn run_loopback(
+/// The whole sign-in on a desktop: the consent page in the browser, the redirect back to
+/// this computer, the exchange of the code.
+pub async fn run(
     client_id: &str,
     client_secret: Option<&str>,
-    auth_url: &str,
-    token_url: &str,
     http: &reqwest::Client,
 ) -> VcResult<TokenSet> {
-    let (listener, authz) = begin_loopback(client_id, auth_url).await?;
-    open_consent_screen(&authz);
-    let code = capture_loopback_code(listener, &authz).await?;
+    let (loopback, begun) = begin(client_id).await?;
+    let code = finish(loopback, &begun).await?;
     exchange_code(
         http,
-        token_url,
+        WEBEX_TOKEN_URL,
         client_id,
         client_secret,
         &code,
-        &authz.pkce_verifier,
-        &authz.redirect_uri,
+        &begun.pkce_verifier,
+        &loopback_redirect_uri(),
     )
     .await
 }
 
-/// Bind the loopback listener and build the consent URL that matches it.
+/// Take the registered address and build the consent page that goes with it. In this
+/// order: if port 8080 is taken there is no point sending the user to a consent screen
+/// whose redirect will land nowhere. Apart from [`run`] for the `webex-auth` example,
+/// which tries two token postures.
 ///
-/// Binding comes FIRST on purpose: if port 8080 is taken there is no point
-/// sending the user to a consent screen whose redirect will land nowhere. Split
-/// out from [`run_loopback`] so a caller can drive the phases itself — the
-/// `webex-auth` example does, to try two token postures against one flow.
-pub async fn begin_loopback(
-    client_id: &str,
-    auth_url: &str,
-) -> VcResult<(TcpListener, Authorization)> {
-    let (listener, redirect_uri) = bind_loopback().await?;
-    let authz = authorize(client_id, &redirect_uri, auth_url)?;
-    Ok((listener, authz))
+/// **Only `127.0.0.1`.** `http://localhost:8080/oauth/webex` is registered too, but
+/// falling back to it would be worse than failing: the only situation in which this bind
+/// fails is one where something else already answers on 127.0.0.1:8080. Binding `::1`
+/// under the name `localhost` would then succeed while the browser — which resolves the
+/// same name by its own rules, IPv4-first on most systems — hands the authorization code
+/// to that other process instead. A confusing success is worse than an honest failure.
+pub async fn begin(client_id: &str) -> VcResult<(Loopback, AuthorizeResponse)> {
+    let taken = |e| {
+        VcError::Network(format!(
+            "Port {REDIRECT_PORT} on 127.0.0.1 is not available ({e}). Webex only \
+             accepts the exact redirect address its integration is registered for, so \
+             this port cannot be swapped for a free one — close whatever is listening \
+             on it and start the sign-in again."
+        ))
+    };
+    let loopback = Loopback::on(REDIRECT_PORT, REDIRECT_PATH).await;
+    let loopback = loopback.map_err(taken)?;
+    let begun = authorize(client_id, loopback.redirect_uri(), WEBEX_AUTH_URL)?;
+    Ok((loopback, begun))
 }
 
-/// Open the user's browser at the consent screen. Best effort: on a machine
-/// with no default browser the caller has already printed the URL, so a failure
-/// is logged rather than fatal.
-pub fn open_consent_screen(authz: &Authorization) {
-    debug!(url = %authz.authorize_url, "opening the Webex consent screen");
-    if let Err(e) = open::that(authz.authorize_url.as_str()) {
-        warn!(
-            ?e,
-            "could not launch a browser; the URL must be opened by hand"
-        );
-    }
-}
-
-/// Wait for the redirect and return the authorization code, having verified
-/// that the `state` is the one we issued.
-pub async fn capture_loopback_code(
-    listener: TcpListener,
-    authz: &Authorization,
-) -> VcResult<String> {
-    let (code, returned_state) = wait_for_redirect(listener).await?;
-    if returned_state != authz.state {
-        return Err(VcError::Authentication(
+/// Open the browser at the consent page of `begun` and wait for the code.
+pub async fn finish(loopback: Loopback, begun: &AuthorizeResponse) -> VcResult<String> {
+    loopback.sign_in(begun).await.map_err(|err| match err {
+        SignInError::TimedOut => {
+            VcError::Authentication("The Webex sign-in was not completed in time.".into())
+        }
+        SignInError::Denied(why) => {
+            VcError::Authentication(format!("Webex declined the sign-in: {why}"))
+        }
+        SignInError::OtherSignIn => VcError::Authentication(
             "the redirect carried a different state than we issued; \
              the sign-in was not the one this app started"
                 .into(),
-        ));
-    }
-    Ok(code)
-}
-
-/// Bind the registered loopback address, returning the listener and the exact
-/// redirect URI that goes with it.
-///
-/// **Only `127.0.0.1`.** `http://localhost:8080/oauth/webex` is registered too,
-/// but falling back to it would be worse than failing: `localhost` is a NAME,
-/// and the only situation in which the IPv4 bind fails is one where something
-/// else already answers on 127.0.0.1:8080. Binding `::1` under the name
-/// `localhost` would then succeed while the browser — which resolves the same
-/// name by its own rules, IPv4-first on most systems — hands the authorization
-/// code to that other process instead. A confusing success is worse than an
-/// honest failure, so the fallback is deliberately absent.
-///
-/// The address is built as an explicit `SocketAddr` rather than a `(&str, u16)`
-/// tuple so no name resolution happens at all.
-async fn bind_loopback() -> VcResult<(TcpListener, String)> {
-    let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, REDIRECT_PORT));
-    match TcpListener::bind(addr).await {
-        Ok(listener) => Ok((listener, loopback_redirect_uri())),
-        Err(e) => {
-            debug!(%addr, ?e, "loopback bind failed");
-            Err(VcError::Network(format!(
-                "Port {REDIRECT_PORT} on 127.0.0.1 is not available ({e}). Webex only \
-                 accepts the exact redirect address its integration is registered for, so \
-                 this port cannot be swapped for a free one — close whatever is listening \
-                 on it and start the sign-in again."
-            )))
-        }
-    }
+        ),
+        SignInError::Io(err) => VcError::Network(err.to_string()),
+    })
 }
 
 /// Exchange an authorization code for tokens.
@@ -506,230 +436,9 @@ fn summarise_error(body: &str) -> String {
     }
 }
 
-// ── PKCE + state ─────────────────────────────────────────────────────────
-
-/// RFC 7636 §4.1 + §4.2: a 43-character verifier and its S256 challenge.
-fn generate_pkce() -> (String, String) {
-    let mut bytes = [0u8; 32];
-    rand::thread_rng().fill_bytes(&mut bytes);
-    let verifier = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes);
-    let digest = Sha256::digest(verifier.as_bytes());
-    let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(digest);
-    (verifier, challenge)
-}
-
-fn generate_state() -> String {
-    let mut bytes = [0u8; 16];
-    rand::thread_rng().fill_bytes(&mut bytes);
-    hex::encode(bytes)
-}
-
-// ── Loopback listener ────────────────────────────────────────────────────
-
-/// Wait for the redirect, returning its `code` and `state`.
-///
-/// The listener has to survive company on its port. Anything that is not the
-/// registered path — a browser preload, a favicon fetch, a security agent's
-/// probe — is answered with 404 and the loop re-arms, because there is exactly
-/// one connection that matters and it must not be spent on noise.
-///
-/// Three rules make that robust rather than merely intended:
-///
-/// * **Every read is inside a deadline.** A peer that completes the handshake
-///   and then says nothing would otherwise park the flow in `read_line` with no
-///   timeout at all — the overall ceiling only ever wrapped `accept`. Each
-///   connection gets a short budget of its own, clamped by the absolute
-///   ceiling, so a silent probe costs a few seconds and the real callback still
-///   lands inside the window.
-/// * **A broken connection is noise, not a failure.** A reset, a TLS handshake
-///   sent to an HTTP port, a request line that is not UTF-8 — none of these
-///   come from Webex, so none of them may end the sign-in the user is in the
-///   middle of. They are logged and the loop re-arms.
-/// * **The headers are bounded.** A peer that streams headers forever is cut
-///   off by both the byte budget and the per-connection deadline.
-async fn wait_for_redirect(listener: TcpListener) -> VcResult<(String, String)> {
-    let deadline = tokio::time::Instant::now() + AUTH_TIMEOUT;
-    loop {
-        let accept = tokio::time::timeout_at(deadline, listener.accept()).await;
-        let (socket, peer) = match accept {
-            Err(_) => {
-                return Err(VcError::Authentication(
-                    "The Webex sign-in was not completed in time.".into(),
-                ))
-            }
-            // The listener itself failing is terminal — there is nothing left
-            // to accept on.
-            Ok(Err(e)) => return Err(VcError::Network(e.to_string())),
-            Ok(Ok(pair)) => pair,
-        };
-
-        let conn_deadline = std::cmp::min(
-            deadline,
-            tokio::time::Instant::now() + PER_CONNECTION_TIMEOUT,
-        );
-        let mut reader = BufReader::new(socket);
-        let request_line =
-            match tokio::time::timeout_at(conn_deadline, read_request(&mut reader)).await {
-                // Silent peer: drop it and keep waiting for the real callback.
-                Err(_) => {
-                    debug!(%peer, "a connection sent nothing in time; ignoring it");
-                    continue;
-                }
-                // Reset, TLS to an HTTP port, non-UTF-8 — not Webex, so not fatal.
-                Ok(Err(e)) => {
-                    debug!(%peer, ?e, "a connection could not be read; ignoring it");
-                    continue;
-                }
-                Ok(Ok(line)) => line,
-            };
-
-        let target = request_line.split_whitespace().nth(1).unwrap_or("/");
-        // A request line we cannot parse is more noise, not a protocol error on
-        // Webex's part.
-        let Ok(pseudo) = url::Url::parse(&format!("http://127.0.0.1{target}")) else {
-            debug!(%peer, "a request target could not be parsed; ignoring it");
-            respond(reader, 404, NOT_FOUND_BODY).await;
-            continue;
-        };
-
-        if pseudo.path() != REDIRECT_PATH {
-            debug!(path = pseudo.path(), "ignoring a request to another path");
-            respond(reader, 404, NOT_FOUND_BODY).await;
-            continue;
-        }
-
-        let mut code = None;
-        let mut state = None;
-        let mut err_param = None;
-        let mut err_description = None;
-        for (k, v) in pseudo.query_pairs() {
-            match k.as_ref() {
-                "code" => code = Some(v.into_owned()),
-                "state" => state = Some(v.into_owned()),
-                "error" => err_param = Some(v.into_owned()),
-                "error_description" => err_description = Some(v.into_owned()),
-                _ => {}
-            }
-        }
-
-        // The browser is told the outcome of the REDIRECT, not of the sign-in:
-        // the state check still has to run, and it runs in the caller. Saying
-        // "Verbunden" here and then failing that check would leave the user
-        // reading a success page about a sign-in that did not happen, so the
-        // wording is about the hand-off being received.
-        let received = err_param.is_none() && code.is_some();
-        respond(
-            reader,
-            200,
-            if received {
-                RECEIVED_BODY
-            } else {
-                FAILURE_BODY
-            },
-        )
-        .await;
-
-        if let Some(err) = err_param {
-            // Everything in this query came over an unauthenticated loopback
-            // port, so it is attacker-reachable by RFC 8252's own design. Cap
-            // it and strip control characters before it reaches a message the
-            // host renders.
-            let err = sanitize_redirect_text(&err);
-            let detail = err_description.map(|d| sanitize_redirect_text(&d));
-            return Err(VcError::Authentication(match detail {
-                Some(d) if !d.is_empty() => format!("Webex declined the sign-in: {err} — {d}"),
-                _ => format!("Webex declined the sign-in: {err}"),
-            }));
-        }
-        return Ok((
-            code.ok_or_else(|| VcError::Protocol("the redirect carried no code".into()))?,
-            state.ok_or_else(|| VcError::Protocol("the redirect carried no state".into()))?,
-        ));
-    }
-}
-
-/// Read the request line and drain the headers, bounded.
-///
-/// The byte budget is the belt to the deadline's braces: a peer that streams
-/// headers slowly enough to keep resetting a per-read timeout still runs out of
-/// budget. 16 KiB is far more than any real redirect and far less than memory.
-async fn read_request(reader: &mut BufReader<tokio::net::TcpStream>) -> std::io::Result<String> {
-    let mut request_line = String::new();
-    let mut budget = MAX_REQUEST_BYTES;
-    budget = budget.saturating_sub(reader.read_line(&mut request_line).await?);
-    loop {
-        let mut header = String::new();
-        let read = reader.read_line(&mut header).await?;
-        budget = budget.saturating_sub(read);
-        // End of headers, peer closed, or it has said more than enough.
-        if read == 0 || header == "\r\n" || header == "\n" || budget == 0 {
-            break;
-        }
-    }
-    Ok(request_line)
-}
-
-/// Cap and de-control a value that came off the redirect query.
-fn sanitize_redirect_text(s: &str) -> String {
-    s.chars().filter(|c| !c.is_control()).take(200).collect()
-}
-
-/// Minimal markup on purpose: corporate proxies that strip scripts and styles
-/// leave this readable, and a screen reader gets a heading and a sentence.
-const RECEIVED_BODY: &str = "<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\">\
-     <title>Aperio</title></head><body style=\"font-family:sans-serif;padding:2rem\">\
-     <h1>Anmeldung empfangen</h1><p>Du kannst diesen Tab schließen. Aperio schließt die Verbindung ab.</p>\
-     </body></html>";
-
-const FAILURE_BODY: &str = "<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\">\
-     <title>Aperio</title></head><body style=\"font-family:sans-serif;padding:2rem\">\
-     <h1>Verbindung fehlgeschlagen</h1><p>Du kannst diesen Tab schließen und es in Aperio \
-     erneut versuchen.</p></body></html>";
-
-const NOT_FOUND_BODY: &str = "<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\">\
-     <title>Aperio</title></head><body style=\"font-family:sans-serif;padding:2rem\">\
-     <p>Diese Adresse gehört nicht zur Anmeldung.</p></body></html>";
-
-async fn respond(reader: BufReader<tokio::net::TcpStream>, status: u16, body: &str) {
-    let reason = if status == 200 { "OK" } else { "Not Found" };
-    let response = format!(
-        "HTTP/1.1 {status} {reason}\r\n\
-         Content-Type: text/html; charset=utf-8\r\n\
-         Content-Length: {len}\r\n\
-         Connection: close\r\n\
-         \r\n\
-         {body}",
-        len = body.len(),
-    );
-    let mut socket = reader.into_inner();
-    socket.write_all(response.as_bytes()).await.ok();
-    socket.shutdown().await.ok();
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn pkce_verifier_and_challenge_follow_rfc_7636() {
-        let (verifier, challenge) = generate_pkce();
-        assert_eq!(verifier.len(), 43, "32 random bytes, base64url unpadded");
-        assert!(!verifier.contains('=') && !verifier.contains('+') && !verifier.contains('/'));
-        assert!(!challenge.contains('=') && !challenge.contains('+') && !challenge.contains('/'));
-        // The challenge must be the digest OF THE VERIFIER STRING, not of the
-        // random bytes — getting that wrong fails only at the token endpoint.
-        let expected = base64::engine::general_purpose::URL_SAFE_NO_PAD
-            .encode(Sha256::digest(verifier.as_bytes()));
-        assert_eq!(challenge, expected);
-    }
-
-    #[test]
-    fn two_authorizations_never_share_a_verifier_or_state() {
-        let a = authorize("c", &loopback_redirect_uri(), WEBEX_AUTH_URL).unwrap();
-        let b = authorize("c", &loopback_redirect_uri(), WEBEX_AUTH_URL).unwrap();
-        assert_ne!(a.pkce_verifier, b.pkce_verifier);
-        assert_ne!(a.state, b.state);
-    }
 
     #[test]
     fn the_authorize_url_carries_everything_webex_expects() {
@@ -764,7 +473,7 @@ mod tests {
         assert!(!q["scope"].contains("spark:all"));
         // The challenge, never the verifier — sending the verifier would defeat
         // the whole point of PKCE.
-        assert!(q.contains_key("code_challenge"));
+        assert_eq!(q["code_challenge"].len(), 43);
         assert!(!authz.authorize_url.contains(&authz.pkce_verifier));
     }
 
@@ -969,17 +678,6 @@ mod tests {
         assert_eq!(checked_seconds(-1), chrono::Duration::zero());
         assert_eq!(checked_seconds(0), chrono::Duration::zero());
         assert_eq!(checked_seconds(60), chrono::Duration::seconds(60));
-    }
-
-    #[test]
-    fn redirect_text_is_capped_and_stripped_of_control_characters() {
-        // The loopback port is unauthenticated by RFC 8252's own design, so
-        // anything in that query is attacker-reachable before it reaches a
-        // message the host renders.
-        let hostile = format!("a\nb\r\x07{}", "x".repeat(500));
-        let clean = sanitize_redirect_text(&hostile);
-        assert!(clean.chars().count() <= 200);
-        assert!(!clean.contains('\n') && !clean.contains('\r') && !clean.contains('\x07'));
     }
 
     #[tokio::test]
