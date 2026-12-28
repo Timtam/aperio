@@ -132,6 +132,18 @@ export default function SearchScreen({ navigation }: RootStackScreenProps<'Searc
 
   const sinceDay = typedDayKey(since);
   const untilDay = typedDayKey(until);
+  // What a left field holds that is no day: it limits nothing, and that is
+  // said once the field is left, not while it is being typed.
+  const [dayError, setDayError] = useState<string | null>(null);
+  const changeDay = (set: (text: string) => void) => (text: string) => {
+    set(text);
+    setDayError(null);
+  };
+  const leaveDay = (text: string) => {
+    if (text.trim() !== '' && typedDayKey(text) === null) {
+      showSaid(setDayError, t('mobile.invalidDate'));
+    }
+  };
   // The active filter set; identity stable so the search effect only re-runs
   // when a filter actually changes.
   const filters = useMemo<SearchFilters>(
@@ -240,7 +252,8 @@ export default function SearchScreen({ navigation }: RootStackScreenProps<'Searc
               <TextInput
                 style={styles.rangeInput}
                 value={since}
-                onChangeText={setSince}
+                onChangeText={changeDay(setSince)}
+                onBlur={() => leaveDay(since)}
                 placeholder="YYYY-MM-DD"
                 accessibilityLabel={`${t('dialogs.search.rangeLabel')}, ${t('dialogs.search.sinceLabel')}`}
                 autoCapitalize="none"
@@ -252,7 +265,8 @@ export default function SearchScreen({ navigation }: RootStackScreenProps<'Searc
               <TextInput
                 style={styles.rangeInput}
                 value={until}
-                onChangeText={setUntil}
+                onChangeText={changeDay(setUntil)}
+                onBlur={() => leaveDay(until)}
                 placeholder="YYYY-MM-DD"
                 accessibilityLabel={`${t('dialogs.search.rangeLabel')}, ${t('dialogs.search.untilLabel')}`}
                 autoCapitalize="none"
@@ -260,6 +274,15 @@ export default function SearchScreen({ navigation }: RootStackScreenProps<'Searc
               />
             </View>
           </View>
+          {dayError != null && (
+            <Text
+              style={styles.error}
+              accessibilityRole="text"
+              accessibilityLiveRegion="assertive"
+            >
+              {dayError}
+            </Text>
+          )}
 
           {/* Event-only filters (hidden when searching tasks only). */}
           {kind !== 'tasks' && calendars.length > 0 && (

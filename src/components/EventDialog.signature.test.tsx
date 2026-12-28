@@ -26,6 +26,7 @@ const STORE = {
 const VIEW_STATE = { showHiddenCalendarTargets: false, anchor: new Date() };
 const DIALOG_STATE = { openEventGroupCarry: () => {}, invalidateData: () => {} };
 const REMINDERS = { getDefaultsFor: () => [] };
+const OFFERS: { events: CalendarEvent[] } = { events: [] };
 const SIGNATURES = {
   'cal-work': { id: 's1', name: 'Büro', body: 'Raum 12' },
   'cal-home': { id: 's2', name: 'Zuhause', body: 'Bitte klingeln' },
@@ -52,12 +53,30 @@ vi.mock('../state/useTitleSuggestions', async () => ({
   ...(await vi.importActual<typeof import('../state/useTitleSuggestions')>(
     '../state/useTitleSuggestions',
   )),
-  useTitleSuggestions: () => [],
+  useTitleSuggestions: () => OFFERS.events,
 }));
 
 afterEach(() => {
   document.body.innerHTML = '';
+  OFFERS.events = [];
 });
+
+/** An earlier appointment that ends with the signature of `cal-work`. */
+const earlier = (calendarId: string) =>
+  ({
+    id: 'ev-earlier',
+    calendar_id: calendarId,
+    title: 'Zahnarzt',
+    description: 'Karte mitbringen\n\n-- \nRaum 12',
+    location: null,
+    start: '2026-06-15T09:00:00.000Z',
+    end: '2026-06-15T10:00:00.000Z',
+    all_day: false,
+    recurrence: null,
+    color_label: null,
+    reminders: [],
+    attendees: [],
+  }) as unknown as CalendarEvent;
 
 const description = () =>
   screen.getByRole('textbox', { name: 'Beschreibung' }) as HTMLTextAreaElement;
@@ -112,24 +131,33 @@ describe('EventDialog → the signature of a new appointment', () => {
   });
 
   it('goes with the calendar when an earlier appointment brought the same one', async () => {
-    await openNew({
-      id: 'ev-earlier',
-      calendar_id: 'cal-work',
-      title: 'Zahnarzt',
-      description: 'Karte mitbringen\n\n-- \nRaum 12',
-      location: null,
-      start: '2026-06-15T09:00:00.000Z',
-      end: '2026-06-15T10:00:00.000Z',
-      all_day: false,
-      recurrence: null,
-      color_label: null,
-      reminders: [],
-      attendees: [],
-    } as unknown as CalendarEvent);
+    await openNew(earlier('cal-work'));
     await waitFor(() => expect(description().value).toContain('Karte mitbringen'));
     await pickCalendar('cal-home');
     expect(description().value).toContain('Karte mitbringen');
     expect(description().value).toContain('Bitte klingeln');
     expect(description().value).not.toContain('Raum 12');
+  });
+
+  it('stays with an earlier appointment that brought it from another calendar', async () => {
+    await openNew(earlier('cal-home'));
+    await waitFor(() => expect(description().value).toContain('Karte mitbringen'));
+    expect(screen.getByRole('combobox', { name: /kalender/i })).toHaveValue('cal-home');
+    expect(description().value).toBe(earlier('cal-home').description);
+  });
+
+  it('stays with an offer taken in the editor that brought it from another calendar', async () => {
+    OFFERS.events = [earlier('cal-home')];
+    await openNew();
+    const title = screen.getByRole('combobox', { name: /titel/i });
+    await act(async () => {
+      fireEvent.focus(title);
+      fireEvent.change(title, { target: { value: 'Zahn' } });
+    });
+    await act(async () => {
+      fireEvent.mouseDown(screen.getByRole('option', { name: /Zahnarzt/ }));
+    });
+    expect(screen.getByRole('combobox', { name: /kalender/i })).toHaveValue('cal-home');
+    expect(description().value).toBe(earlier('cal-home').description);
   });
 });
