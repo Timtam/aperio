@@ -30,11 +30,10 @@ pub mod oauth;
 mod recurrence;
 
 use async_trait::async_trait;
+use cal_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 use tokio::sync::OnceCell;
-use vc_core::{
-    Meeting, MeetingChange, MeetingId, MeetingRemoval, NewMeeting, VcAdapter, VcError, VcResult,
-};
+use vc_core::{Meeting, MeetingChange, MeetingId, MeetingRemoval, NewMeeting, VcAdapter};
 
 use crate::api::ApiState;
 use crate::oauth::TokenSet;
@@ -147,16 +146,16 @@ impl WebexAdapter {
     /// It starts with an access token that is already expired, so the very
     /// first call refreshes. One extra round trip, in exchange for never
     /// holding an access token the host would have to keep fresh.
-    async fn state(&self) -> VcResult<&ApiState> {
+    async fn state(&self) -> Result<&ApiState> {
         self.state
             .get_or_try_init(|| async {
                 if self.config.client_id.trim().is_empty() {
-                    return Err(VcError::InvalidInput(
+                    return Err(Error::InvalidInput(
                         "this Webex account has no client id".into(),
                     ));
                 }
                 if self.refresh_token.trim().is_empty() {
-                    return Err(VcError::Authentication(
+                    return Err(Error::Authentication(
                         "this Webex account has no refresh token — sign in to Webex again".into(),
                     ));
                 }
@@ -191,7 +190,7 @@ impl WebexAdapter {
 
     /// The site to create on: the configured override, else the account's
     /// default, resolved once.
-    async fn site_url(&self) -> VcResult<Option<String>> {
+    async fn site_url(&self) -> Result<Option<String>> {
         if self.config.site_url.is_some() {
             return Ok(self.config.site_url.clone());
         }
@@ -204,7 +203,7 @@ impl WebexAdapter {
     }
 
     /// The always-on room, described as a [`Meeting`].
-    async fn personal_room(&self) -> VcResult<Meeting> {
+    async fn personal_room(&self) -> Result<Meeting> {
         let state = self.state().await?;
         meetings::create_meeting(
             state,
@@ -229,7 +228,7 @@ impl WebexAdapter {
 
 #[async_trait]
 impl VcAdapter for WebexAdapter {
-    async fn create_meeting(&self, spec: NewMeeting) -> VcResult<Meeting> {
+    async fn create_meeting(&self, spec: NewMeeting) -> Result<Meeting> {
         // Neither the room nor the site makes anything: where it cannot be had, there is
         // no meeting to look for.
         if self.config.use_personal_room {
@@ -251,7 +250,7 @@ impl VcAdapter for WebexAdapter {
         .await
     }
 
-    async fn get_meeting(&self, id: &MeetingId) -> VcResult<Option<Meeting>> {
+    async fn get_meeting(&self, id: &MeetingId) -> Result<Option<Meeting>> {
         // The personal room is not a meeting Webex knows by id — it is a
         // property of the account, so re-reading it means re-reading that.
         if meetings::is_personal_room(id) {
@@ -261,12 +260,12 @@ impl VcAdapter for WebexAdapter {
         meetings::get_meeting(state, id).await
     }
 
-    async fn delete_meeting(&self, removal: MeetingRemoval) -> VcResult<()> {
+    async fn delete_meeting(&self, removal: MeetingRemoval) -> Result<()> {
         // Deleting the personal room is not something that can happen: it
         // belongs to the account, not to any event. Silently succeeding would
         // be a lie the caller acts on, so say what is true.
         if meetings::is_personal_room(&removal.id) {
-            return Err(VcError::Unsupported(
+            return Err(Error::Unsupported(
                 "The Personal Meeting Room belongs to the Webex account, not to this event, so \
                  it cannot be deleted. Remove the link from the event instead."
                     .into(),
@@ -285,7 +284,7 @@ impl VcAdapter for WebexAdapter {
         .await
     }
 
-    async fn update_meeting(&self, change: MeetingChange) -> VcResult<()> {
+    async fn update_meeting(&self, change: MeetingChange) -> Result<()> {
         // The room keeps its name and has no time: nothing of it follows an event.
         if meetings::is_personal_room(&change.id) {
             return Ok(());
@@ -300,7 +299,7 @@ impl VcAdapter for WebexAdapter {
         true
     }
 
-    async fn resolve_meeting(&self, join_url: &str) -> VcResult<Option<Meeting>> {
+    async fn resolve_meeting(&self, join_url: &str) -> Result<Option<Meeting>> {
         let state = self.state().await?;
         meetings::resolve_meeting(state, join_url).await
     }
@@ -309,7 +308,7 @@ impl VcAdapter for WebexAdapter {
         &self,
         start: chrono::DateTime<chrono::Utc>,
         end: chrono::DateTime<chrono::Utc>,
-    ) -> VcResult<Vec<Meeting>> {
+    ) -> Result<Vec<Meeting>> {
         let state = self.state().await?;
         meetings::list_meetings(state, start, end).await
     }
@@ -335,7 +334,7 @@ mod tests {
         .get_meeting(&"m1".to_string())
         .await
         .expect_err("must fail");
-        assert!(matches!(err, VcError::Authentication(_)), "got {err:?}");
+        assert!(matches!(err, Error::Authentication(_)), "got {err:?}");
     }
 
     #[tokio::test]
@@ -344,7 +343,7 @@ mod tests {
             .get_meeting(&"m1".to_string())
             .await
             .expect_err("must fail");
-        assert!(matches!(err, VcError::InvalidInput(_)), "got {err:?}");
+        assert!(matches!(err, Error::InvalidInput(_)), "got {err:?}");
     }
 
     #[tokio::test]
@@ -365,7 +364,7 @@ mod tests {
         )))
         .await
         .expect_err("must refuse");
-        assert!(matches!(err, VcError::Unsupported(_)), "got {err:?}");
+        assert!(matches!(err, Error::Unsupported(_)), "got {err:?}");
     }
 
     #[tokio::test]

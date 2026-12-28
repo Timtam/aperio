@@ -35,7 +35,7 @@ fn unreached(event: &Event) -> Provider {
     }
 }
 
-fn keeping(error: fn(String) -> VcError) -> Rooms {
+fn keeping(error: fn(String) -> Error) -> Rooms {
     Rooms {
         keeps: Some(error),
         ..Rooms::default()
@@ -352,11 +352,11 @@ async fn mail_of_a_service_waits_for_your_word() {
 /// and is no error of the deletion.
 #[tokio::test]
 async fn a_meeting_that_cannot_go_now_waits() {
-    let busy: fn(String) -> VcError = |_| {
+    let busy: fn(String) -> Error = |_| {
         let (detail, reach) = (BusyDetail::TooManyRequests, BusyReach::Account);
-        VcError::Provider(Error::provider_busy(detail, reach))
+        Error::provider_busy(detail, reach)
     };
-    let offline: fn(String) -> VcError = |text| VcError::Provider(Error::unreached(text));
+    let offline: fn(String) -> Error = |text| Error::unreached(text);
     for (error, hold) in [(busy, Hold::Busy), (offline, Hold::Offline)] {
         let mut office = Office::new(Provider::default(), keeping(error));
         let row = linked(event("ev-1", "cal-a"));
@@ -389,13 +389,12 @@ async fn a_meeting_that_cannot_go_now_waits() {
 /// already is gone.
 #[tokio::test]
 async fn a_meeting_its_service_keeps_is_said() {
-    let refuses: fn(String) -> VcError =
-        |text| VcError::Provider(Error::server_refused(403, &text));
+    let refuses: fn(String) -> Error = |text| Error::server_refused(403, &text);
     for (error, left) in [
         (refuses, Some(OperationState::Refused)),
-        (VcError::Forbidden, Some(OperationState::Refused)),
-        (VcError::NotFound, None),
-        (VcError::Unsupported, None),
+        (Error::Forbidden, Some(OperationState::Refused)),
+        (Error::NotFound, None),
+        (Error::Unsupported, None),
     ] {
         let office = Office::new(Provider::default(), keeping(error));
         let row = linked(event("ev-1", "cal-a"));

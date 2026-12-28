@@ -15,13 +15,13 @@
 //! Both produce a [`Meeting`]; the personal room simply has no start or end,
 //! the case `vc_core` already describes as "instant / always-on".
 
-use cal_core::WriteRefusal;
+use cal_core::{Error, Result, WriteRefusal};
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 use vc_core::{
     JoinDetail, JoinDetailKind, Meeting, MeetingChange, MeetingId, MeetingInvitee, NewMeeting,
-    OccurrenceApart, Repeats, VcError, VcResult,
+    OccurrenceApart, Repeats,
 };
 
 use crate::api::{wire_time, ApiState};
@@ -239,10 +239,10 @@ struct PersonalRoomResponse {
 /// personal room nor configured with a site, even when that create's own
 /// spec asks for the personal room (the site is resolved before the spec is
 /// read); `create_meeting` then targets the site.
-pub async fn default_site(state: &ApiState) -> VcResult<Option<String>> {
+pub async fn default_site(state: &ApiState) -> Result<Option<String>> {
     let sites: SitesResponse = state.get_json("/meetingPreferences/sites").await?;
     if sites.sites.is_empty() {
-        return Err(VcError::Unsupported(
+        return Err(Error::Unsupported(
             "This Webex account has no meeting site, so it cannot host meetings. That usually \
              means the account has no Webex Meetings subscription — ask whoever administers \
              your Webex organisation."
@@ -272,7 +272,7 @@ pub async fn create_meeting(
     use_personal_room: bool,
     send_webex_emails: bool,
     event_tag: Option<&str>,
-) -> VcResult<Meeting> {
+) -> Result<Meeting> {
     // The request decides; the account setting is only the fallback for a
     // caller that expresses no preference. A meeting is one or the other, and
     // that is not something a setup checkbox can know in advance.
@@ -280,9 +280,7 @@ pub async fn create_meeting(
         return personal_room(state).await;
     }
     if spec.title.trim().is_empty() {
-        return Err(VcError::InvalidInput(
-            "a Webex meeting needs a title".into(),
-        ));
+        return Err(Error::InvalidInput("a Webex meeting needs a title".into()));
     }
     let title = clamp(spec.title.trim(), MAX_TITLE, "title");
     let agenda = spec
@@ -330,7 +328,7 @@ pub async fn create_meeting(
 
 /// Re-fetch a meeting. `None` means Webex no longer knows it — deleted on their
 /// side, or never ours — which the trait defines as a soft delete.
-pub async fn get_meeting(state: &ApiState, id: &MeetingId) -> VcResult<Option<Meeting>> {
+pub async fn get_meeting(state: &ApiState, id: &MeetingId) -> Result<Option<Meeting>> {
     let path = format!("/meetings/{}", urlencode(id));
     match state.get_json_opt::<MeetingResponse>(&path).await? {
         Some(found) => {
@@ -353,7 +351,7 @@ pub async fn get_meeting(state: &ApiState, id: &MeetingId) -> VcResult<Option<Me
 ///
 /// `None` when Webex knows no meeting for the link, which is the normal answer
 /// for a colleague's meeting on a site this account cannot see.
-pub async fn resolve_meeting(state: &ApiState, join_url: &str) -> VcResult<Option<Meeting>> {
+pub async fn resolve_meeting(state: &ApiState, join_url: &str) -> Result<Option<Meeting>> {
     let join_url = join_url.trim();
     if join_url.is_empty() {
         return Ok(None);
@@ -402,9 +400,9 @@ pub async fn list_meetings(
     state: &ApiState,
     start: DateTime<Utc>,
     end: DateTime<Utc>,
-) -> VcResult<Vec<Meeting>> {
+) -> Result<Vec<Meeting>> {
     if end < start {
-        return Err(VcError::InvalidInput(
+        return Err(Error::InvalidInput(
             "the end of the window is before its start".into(),
         ));
     }
@@ -453,13 +451,9 @@ pub async fn update_meeting(
     change: &MeetingChange,
     send_webex_emails: bool,
     now: DateTime<Utc>,
-) -> VcResult<()> {
+) -> Result<()> {
     let title = match change.title.as_deref().map(str::trim) {
-        Some("") => {
-            return Err(VcError::InvalidInput(
-                "a Webex meeting needs a title".into(),
-            ))
-        }
+        Some("") => return Err(Error::InvalidInput("a Webex meeting needs a title".into())),
         title => title.map(|title| clamp(title, MAX_TITLE, "title")),
     };
     let window = match &change.window {
@@ -502,7 +496,7 @@ pub async fn update_meeting(
         match tell_occurrence(state, &change.id, apart, send_webex_emails).await {
             Ok(()) => {}
             // Webex does not know this date, or the user deleted it there.
-            Err(VcError::NotFound(why)) => {
+            Err(Error::NotFound(why)) => {
                 info!(%why, "a single date of a Webex series is not there");
             }
             // One date Webex does not take keeps none of the others from it.
@@ -516,12 +510,9 @@ pub async fn update_meeting(
 }
 
 /// Whether Webex read the request and turned it down for what it says.
-fn is_refusal(err: &VcError) -> bool {
-    match err {
-        VcError::InvalidInput(_) | VcError::Forbidden(_) => true,
-        VcError::Provider(err) => err.refusal() == Some(WriteRefusal::ServerRefused),
-        _ => false,
-    }
+fn is_refusal(err: &Error) -> bool {
+    matches!(err, Error::InvalidInput(_) | Error::Forbidden(_))
+        || err.refusal() == Some(WriteRefusal::ServerRefused)
 }
 
 /// Tell Webex of one date of a series that is different. A date has an id of its own: that
@@ -531,7 +522,7 @@ async fn tell_occurrence(
     series: &str,
     apart: &OccurrenceApart,
     send_webex_emails: bool,
-) -> VcResult<()> {
+) -> Result<()> {
     let id = format!("{series}_{}", apart.slot.format("%Y%m%dT%H%M%SZ"));
     let Some(held) = &apart.held else {
         return delete_meeting(state, &id, send_webex_emails).await;
@@ -563,7 +554,7 @@ pub async fn delete_meeting(
     state: &ApiState,
     id: &MeetingId,
     send_webex_emails: bool,
-) -> VcResult<()> {
+) -> Result<()> {
     let path = format!(
         "/meetings/{}?sendEmail={}",
         urlencode(id),
@@ -573,12 +564,12 @@ pub async fn delete_meeting(
 }
 
 /// The account's permanent Personal Meeting Room.
-async fn personal_room(state: &ApiState) -> VcResult<Meeting> {
+async fn personal_room(state: &ApiState) -> Result<Meeting> {
     let room: PersonalRoomResponse = state
         .get_json("/meetingPreferences/personalMeetingRoom")
         .await?;
     let Some(link) = room.link.filter(|l| !l.trim().is_empty()) else {
-        return Err(VcError::Unsupported(
+        return Err(Error::Unsupported(
             "This Webex account has no Personal Meeting Room link. Switch the account to \
              creating a meeting per event, or ask your Webex administrator to enable the \
              personal room."
@@ -741,9 +732,9 @@ fn urlencode(s: &str) -> String {
     out
 }
 
-fn to_meeting(raw: MeetingResponse) -> VcResult<Meeting> {
+fn to_meeting(raw: MeetingResponse) -> Result<Meeting> {
     let Some(join_url) = raw.web_link.clone().filter(|l| !l.trim().is_empty()) else {
-        return Err(VcError::Protocol(format!(
+        return Err(Error::Protocol(format!(
             "Webex returned meeting {} without a join link, so there is nothing to join",
             raw.id
         )));
@@ -1091,7 +1082,7 @@ mod tests {
             start: None,
             end: None,
         };
-        assert!(matches!(to_meeting(raw), Err(VcError::Protocol(_))));
+        assert!(matches!(to_meeting(raw), Err(Error::Protocol(_))));
     }
 
     #[test]
@@ -1361,7 +1352,7 @@ mod tests {
         let err = default_site(&state).await.expect_err("must fail");
         // Unsupported, not Forbidden: retrying will never help, and the user
         // needs to hear "subscription", not "permission".
-        assert!(matches!(err, VcError::Unsupported(_)), "got {err:?}");
+        assert!(matches!(err, Error::Unsupported(_)), "got {err:?}");
     }
 
     #[tokio::test]
@@ -1497,7 +1488,7 @@ mod tests {
         let err = create_meeting(&state, &series, None, false, false, None)
             .await
             .expect_err("refused");
-        let word = err.into_core().refusal();
+        let word = err.refusal();
         assert_eq!(word, Some(WriteRefusal::MeetingRuleNotStorable));
         m.assert_async().await;
     }
@@ -1581,7 +1572,7 @@ mod tests {
         let err = update_meeting(&state, &change, false, early())
             .await
             .expect_err("one date is refused");
-        assert!(matches!(err, VcError::InvalidInput(_)), "got {err:?}");
+        assert!(matches!(err, Error::InvalidInput(_)), "got {err:?}");
         for mock in mocks {
             mock.assert_async().await;
         }
@@ -1614,7 +1605,7 @@ mod tests {
         let err = update_meeting(&state, &change, false, early())
             .await
             .expect_err("no answer");
-        assert!(matches!(err, VcError::Network(_)), "got {err:?}");
+        assert!(matches!(err, Error::Network(_)), "got {err:?}");
         lost.assert_async().await;
     }
 
@@ -1659,7 +1650,7 @@ mod tests {
         let err = update_meeting(&state, &change(Some("Weekly"), None), false, early())
             .await
             .expect_err("gone");
-        assert!(matches!(err, VcError::NotFound(_)), "got {err:?}");
+        assert!(matches!(err, Error::NotFound(_)), "got {err:?}");
         // Without a title or a time there is nothing to ask Webex for.
         update_meeting(&state, &change(None, None), false, early())
             .await

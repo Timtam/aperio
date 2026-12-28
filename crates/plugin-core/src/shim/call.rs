@@ -8,7 +8,7 @@
 //!   response.
 //!
 //! The shims themselves turn the error object into their family's
-//! error (`cal_core::Error`, `VcError`, `SyncError`), so this
+//! error (`cal_core::Error`, `SyncError`), so this
 //! module stays type-agnostic + reusable by every shim family.
 
 use std::os::raw::c_void;
@@ -116,7 +116,7 @@ pub(crate) fn decode_payload<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Re
     serde_json::from_slice(bytes).map_err(|e| format!("decode payload: {e}"))
 }
 
-/// The core error a calendar, tasks or contacts plugin failed with: the
+/// The core error a calendar, tasks, contacts or meeting plugin failed with: the
 /// variant of its kind with its text, or the facts it carries
 /// (`cal_core::Error::from`). A storage failure, which only a sync backend
 /// should have, is an internal error that says it came from the plugin's IO.

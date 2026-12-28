@@ -47,9 +47,7 @@ use cal_core::{
     NewEvent, NewTask, Result, Section, Task, TaskList, TaskListShare, TaskUser, TasksFeature,
 };
 use chrono::{DateTime, Utc};
-use vc_core::{
-    Meeting, MeetingChange, MeetingId, MeetingRemoval, NewMeeting, VcAdapter, VcError, VcResult,
-};
+use vc_core::{Meeting, MeetingChange, MeetingId, MeetingRemoval, NewMeeting, VcAdapter};
 
 use crate::account_gate::{now_ms, AccountGates};
 use crate::account_traffic::{AccountTraffic, Rank, Turn};
@@ -160,26 +158,6 @@ impl Watch {
             tracing::warn!(account = %self.account, error = %db, "the changes of a list still stand back");
         }
         Ok(read)
-    }
-
-    /// [`Self::ask`] for a meeting provider's call: it has no family, so its
-    /// wait holds the whole account.
-    async fn ask_vc<T>(
-        &self,
-        answer: Answer,
-        call: impl Future<Output = VcResult<T>>,
-    ) -> VcResult<T> {
-        let turn = self.turn(None, answer).await.map_err(VcError::from_core)?;
-        let started = now_ms();
-        let result = call.await;
-        match &result {
-            Ok(_) if answer.is_the_providers() => self.lift(None, started, turn.began_ms),
-            Ok(_) => {}
-            // Only a carried core error can name a wait.
-            Err(VcError::Provider(err)) => self.note(None, err, Some(turn.began_ms)),
-            Err(_) => {}
-        }
-        result
     }
 
     /// A wait the error names is kept; a busy answer that names none drops
@@ -644,7 +622,8 @@ impl ContactsFeature for ObservedContacts {
     }
 }
 
-/// A meeting provider whose every call the gate watches.
+/// A meeting provider whose every call the gate watches. It has no family, so its wait
+/// holds the whole account.
 pub(crate) struct ObservedVc {
     inner: Arc<dyn VcAdapter>,
     watch: Watch,
@@ -661,29 +640,29 @@ impl ObservedVc {
 
 #[async_trait]
 impl VcAdapter for ObservedVc {
-    async fn create_meeting(&self, spec: NewMeeting) -> VcResult<Meeting> {
+    async fn create_meeting(&self, spec: NewMeeting) -> Result<Meeting> {
         let call = self.inner.create_meeting(spec);
-        self.watch.ask_vc(Answer::Write, call).await
+        self.watch.ask(None, Answer::Write, call).await
     }
 
-    async fn get_meeting(&self, id: &MeetingId) -> VcResult<Option<Meeting>> {
+    async fn get_meeting(&self, id: &MeetingId) -> Result<Option<Meeting>> {
         let call = self.inner.get_meeting(id);
-        self.watch.ask_vc(Answer::Maybe, call).await
+        self.watch.ask(None, Answer::Maybe, call).await
     }
 
-    async fn delete_meeting(&self, removal: MeetingRemoval) -> VcResult<()> {
+    async fn delete_meeting(&self, removal: MeetingRemoval) -> Result<()> {
         let call = self.inner.delete_meeting(removal);
-        self.watch.ask_vc(Answer::Write, call).await
+        self.watch.ask(None, Answer::Write, call).await
     }
 
-    async fn update_meeting(&self, change: MeetingChange) -> VcResult<()> {
+    async fn update_meeting(&self, change: MeetingChange) -> Result<()> {
         let call = self.inner.update_meeting(change);
-        self.watch.ask_vc(Answer::Write, call).await
+        self.watch.ask(None, Answer::Write, call).await
     }
 
-    async fn resolve_meeting(&self, join_url: &str) -> VcResult<Option<Meeting>> {
+    async fn resolve_meeting(&self, join_url: &str) -> Result<Option<Meeting>> {
         let call = self.inner.resolve_meeting(join_url);
-        self.watch.ask_vc(Answer::Maybe, call).await
+        self.watch.ask(None, Answer::Maybe, call).await
     }
 
     fn can_list_meetings(&self) -> bool {
@@ -694,9 +673,9 @@ impl VcAdapter for ObservedVc {
         &self,
         start: DateTime<Utc>,
         end: DateTime<Utc>,
-    ) -> VcResult<Vec<Meeting>> {
+    ) -> Result<Vec<Meeting>> {
         let call = self.inner.list_meetings(start, end);
-        self.watch.ask_vc(Answer::Provider, call).await
+        self.watch.ask(None, Answer::Provider, call).await
     }
 }
 
@@ -867,30 +846,26 @@ mod tests {
 
     #[async_trait]
     impl VcAdapter for Provider {
-        async fn create_meeting(&self, _: NewMeeting) -> VcResult<Meeting> {
-            self.unused().map_err(VcError::from_core)
+        async fn create_meeting(&self, _: NewMeeting) -> Result<Meeting> {
+            self.unused()
         }
-        async fn get_meeting(&self, _: &MeetingId) -> VcResult<Option<Meeting>> {
-            self.answer("get_meeting").map_err(VcError::from_core)
+        async fn get_meeting(&self, _: &MeetingId) -> Result<Option<Meeting>> {
+            self.answer("get_meeting")
         }
-        async fn delete_meeting(&self, _: MeetingRemoval) -> VcResult<()> {
-            self.answer("delete_meeting").map_err(VcError::from_core)
+        async fn delete_meeting(&self, _: MeetingRemoval) -> Result<()> {
+            self.answer("delete_meeting")
         }
-        async fn update_meeting(&self, _: MeetingChange) -> VcResult<()> {
-            self.answer("update_meeting").map_err(VcError::from_core)
+        async fn update_meeting(&self, _: MeetingChange) -> Result<()> {
+            self.answer("update_meeting")
         }
-        async fn resolve_meeting(&self, _: &str) -> VcResult<Option<Meeting>> {
-            self.answer("resolve_meeting").map_err(VcError::from_core)
+        async fn resolve_meeting(&self, _: &str) -> Result<Option<Meeting>> {
+            self.answer("resolve_meeting")
         }
         fn can_list_meetings(&self) -> bool {
             true
         }
-        async fn list_meetings(
-            &self,
-            _: DateTime<Utc>,
-            _: DateTime<Utc>,
-        ) -> VcResult<Vec<Meeting>> {
-            self.answer("list_meetings").map_err(VcError::from_core)
+        async fn list_meetings(&self, _: DateTime<Utc>, _: DateTime<Utc>) -> Result<Vec<Meeting>> {
+            self.answer("list_meetings")
         }
     }
 
@@ -1079,10 +1054,11 @@ mod tests {
         let queue = for_the_queue(false, a.tasks.delete_task(&ItemRef::new("list", "task"))).await;
         let meetings = a.vc.list_meetings(range().start, range().end);
         let meetings = for_a_refresh(false, meetings).await;
-        let Err(VcError::Provider(meetings)) = meetings else {
-            panic!("{meetings:?}");
-        };
-        for err in [refresh.unwrap_err(), queue.unwrap_err(), meetings] {
+        for err in [
+            refresh.unwrap_err(),
+            queue.unwrap_err(),
+            meetings.unwrap_err(),
+        ] {
             assert!(err.is_provider_busy(), "{err}");
             let left = err.provider_wait().expect("the wait it named");
             assert!(left <= TEN_MINUTES && left > TEN_MINUTES / 2, "{left:?}");

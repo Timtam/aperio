@@ -4,10 +4,7 @@
 use cal_core::event_anchor::override_id;
 use cal_core::operation::OperationKind;
 use cal_core::WriteLeftover;
-use vc_core::{
-    Meeting, MeetingChange, MeetingId, MeetingRemoval, NewMeeting, Repeats, VcAdapter, VcError,
-    VcResult,
-};
+use vc_core::{Meeting, MeetingChange, MeetingId, MeetingRemoval, NewMeeting, Repeats, VcAdapter};
 
 use super::*;
 use crate::cache::RefreshCoordinator;
@@ -35,8 +32,8 @@ const OTHER: &str = "https://acme.webex.com/acme/j.php?MTID=m10";
 struct Rooms {
     asked: Mutex<Vec<String>>,
     again: bool,
-    makes: Option<fn(String) -> VcError>,
-    keeps: Option<fn(String) -> VcError>,
+    makes: Option<fn(String) -> Error>,
+    keeps: Option<fn(String) -> Error>,
     meanwhile: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
@@ -65,7 +62,7 @@ fn telling(tells: bool) -> &'static str {
 
 #[async_trait]
 impl VcAdapter for Rooms {
-    async fn create_meeting(&self, new: NewMeeting) -> VcResult<Meeting> {
+    async fn create_meeting(&self, new: NewMeeting) -> cal_core::Result<Meeting> {
         let (guests, tell) = (new.attendees.join(" "), telling(new.notify_attendees));
         let repeat = new.repeat.map(|repeat| format!(" {}", repeat.rrule));
         let repeat = repeat.unwrap_or_default();
@@ -81,11 +78,11 @@ impl VcAdapter for Rooms {
             None => Ok(meeting()),
         }
     }
-    async fn get_meeting(&self, id: &MeetingId) -> VcResult<Option<Meeting>> {
+    async fn get_meeting(&self, id: &MeetingId) -> cal_core::Result<Option<Meeting>> {
         self.ask(format!("read {id}"));
         Ok(Some(meeting()))
     }
-    async fn update_meeting(&self, change: MeetingChange) -> VcResult<()> {
+    async fn update_meeting(&self, change: MeetingChange) -> cal_core::Result<()> {
         let title = change.title.map(|title| format!(" {title}"));
         let window = change.window.map(|window| {
             let clock = |at: DateTime<Utc>| at.format("%H:%M").to_string();
@@ -117,7 +114,7 @@ impl VcAdapter for Rooms {
             None => Ok(()),
         }
     }
-    async fn delete_meeting(&self, removal: MeetingRemoval) -> VcResult<()> {
+    async fn delete_meeting(&self, removal: MeetingRemoval) -> cal_core::Result<()> {
         let tell = telling(removal.notify_attendees);
         self.ask(format!("drop {}{tell}", removal.id));
         if let Some(happens) = self.meanwhile.lock().unwrap().take() {
@@ -128,7 +125,7 @@ impl VcAdapter for Rooms {
             None => Ok(()),
         }
     }
-    async fn resolve_meeting(&self, link: &str) -> VcResult<Option<Meeting>> {
+    async fn resolve_meeting(&self, link: &str) -> cal_core::Result<Option<Meeting>> {
         self.ask("find".into());
         Ok((link == LINK).then(meeting))
     }
@@ -429,8 +426,8 @@ async fn a_meeting_whose_event_was_not_saved_is_never_out_of_reach() {
         (refused(), Rooms::default(), true, false),
         (unreached(), Rooms::default(), true, false),
         // Gone already.
-        (refused(), keeps(VcError::NotFound), true, false),
-        (refused(), keeps(VcError::Network), true, true),
+        (refused(), keeps(Error::NotFound), true, false),
+        (refused(), keeps(Error::Network), true, true),
         (lost(), Rooms::default(), false, true),
     ] {
         let office = Office::new(provider, rooms);
@@ -451,12 +448,12 @@ async fn a_meeting_whose_event_was_not_saved_is_never_out_of_reach() {
 /// up a room.
 #[tokio::test]
 async fn a_lost_answer_says_that_the_meeting_may_stand() {
-    let unreached: fn(String) -> VcError = |text| VcError::Provider(Error::unreached(text));
-    let cases: [(fn(String) -> VcError, bool, bool); 5] = [
-        (VcError::Network, false, true),
-        (VcError::Protocol, false, true),
-        (VcError::Network, true, false),
-        (VcError::Forbidden, false, false),
+    let unreached: fn(String) -> Error = |text| Error::unreached(text);
+    let cases: [(fn(String) -> Error, bool, bool); 5] = [
+        (Error::Network, false, true),
+        (Error::Protocol, false, true),
+        (Error::Network, true, false),
+        (Error::Forbidden, false, false),
         (unreached, false, false),
     ];
     for (makes, use_personal_room, may_stand) in cases {
@@ -540,10 +537,10 @@ async fn a_meeting_that_is_being_made_is_waited_for() {
 /// failure leaves both as they are.
 #[tokio::test]
 async fn a_meeting_that_cannot_be_deleted_lets_go_of_its_event_only_where_it_is_gone() {
-    let cases: [(fn(String) -> VcError, bool); 3] = [
-        (VcError::NotFound, true),
-        (VcError::Unsupported, true),
-        (VcError::Network, false),
+    let cases: [(fn(String) -> Error, bool); 3] = [
+        (Error::NotFound, true),
+        (Error::Unsupported, true),
+        (Error::Network, false),
     ];
     for (error, gone) in cases {
         let rooms = Rooms {

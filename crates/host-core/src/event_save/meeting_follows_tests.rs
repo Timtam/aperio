@@ -48,16 +48,16 @@ fn noted(event: &Event, note: &str) -> Event {
     }
 }
 
-fn busy(_: String) -> VcError {
+fn busy(_: String) -> Error {
     let (detail, reach) = (BusyDetail::TooManyRequests, BusyReach::Account);
-    VcError::Provider(Error::provider_busy(detail, reach))
+    Error::provider_busy(detail, reach)
 }
 
-fn refuses(text: String) -> VcError {
-    VcError::Provider(Error::server_refused(403, &text))
+fn refuses(text: String) -> Error {
+    Error::server_refused(403, &text)
 }
 
-fn keeping(error: fn(String) -> VcError) -> Rooms {
+fn keeping(error: fn(String) -> Error) -> Rooms {
     Rooms {
         keeps: Some(error),
         ..Rooms::default()
@@ -323,9 +323,9 @@ async fn a_change_you_take_back_is_not_sent() {
 #[tokio::test]
 async fn a_meeting_its_service_does_not_change_is_said_once() {
     for error in [
-        refuses as fn(String) -> VcError,
-        VcError::NotFound,
-        VcError::Unsupported,
+        refuses as fn(String) -> Error,
+        Error::NotFound,
+        Error::Unsupported,
     ] {
         let row = to_come();
         let office = Office::with(&row, Provider::default(), keeping(error));
@@ -352,7 +352,7 @@ async fn a_meeting_its_service_does_not_change_is_said_once() {
 /// Discarded, the change leaves the meeting as it is. The next save does not bring it back.
 #[tokio::test]
 async fn a_change_you_discard_stays_away() {
-    for error in [busy as fn(String) -> VcError, refuses] {
+    for error in [busy as fn(String) -> Error, refuses] {
         let row = to_come();
         let mut office = Office::with(&row, Provider::default(), keeping(error));
         let later = moved(&row, 10);
@@ -495,7 +495,7 @@ async fn an_event_that_begins_takes_back_what_waited_for_its_meeting() {
 #[tokio::test]
 async fn a_change_that_may_have_arrived_is_set_right() {
     let row = to_come();
-    let lost = |_| VcError::Provider(Error::Network("timed out".into()));
+    let lost = |_| Error::Network("timed out".into());
     let mut office = Office::with(&row, Provider::default(), keeping(lost));
     office.saves(moved(&row, 10)).await;
     let sql = "UPDATE write_operations SET target_json = replace(target_json, '2099-', '2020-')";

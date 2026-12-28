@@ -19,7 +19,7 @@ use cal_core::{occurrence_of, override_id, series_master_id, split_override_id};
 use cal_core::{Event, WriteRefusal};
 use chrono::{DateTime, Utc};
 use rusqlite::Connection;
-use vc_core::{MeetingRemoval, VcError};
+use vc_core::MeetingRemoval;
 
 use super::journal::{self, Operation};
 use super::list::{PendingEdit, PendingWhat};
@@ -99,8 +99,7 @@ impl Waits for BookedMeeting {
         let had = sending.over.unwrap_or_default();
         let now = sending.item;
         if let Some(change) = told(&had, &now, sending.tells, instant(now_ms())) {
-            let done = service.update_meeting(change).await;
-            done.map_err(VcError::into_core)?;
+            service.update_meeting(change).await?;
         }
         Ok(Some(now))
     }

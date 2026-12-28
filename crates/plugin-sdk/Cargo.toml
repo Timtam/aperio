@@ -12,8 +12,8 @@ description = "Aperio — Rust SDK for plugin authors: ergonomic wrappers + macr
 # Plugin authors get the ABI types + manifest + ffi primitives
 # through a single dep on the SDK.
 plugin-core.workspace = true
-# The encoders write a cal-core::Error, sync-core::SyncError or
-# vc-core::VcError as the error object of plugin ABI 6.
+# The encoders write a cal-core::Error or a sync-core::SyncError as the
+# error object of plugin ABI 6.
 cal-core.workspace = true
 sync-core.workspace = true
 vc-core.workspace = true

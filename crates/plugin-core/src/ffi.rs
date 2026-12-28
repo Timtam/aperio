@@ -53,7 +53,7 @@ use tracing::warn;
 /// requires the header bump.
 pub const PLUGIN_CALL_OK: c_int = 0;
 /// Method isn't implemented on this adapter (cal_core's
-/// `Error::Unsupported`, vc_core's `VcError::Unsupported`; sync_core
+/// `Error::Unsupported`; sync_core
 /// has no such variant, so the sync shim reads it as
 /// `SyncError::Protocol("plugin missing method: …")`).
 pub const PLUGIN_CALL_ERR_UNSUPPORTED: c_int = 1;

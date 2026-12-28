@@ -97,8 +97,8 @@
 //!   expects, including the error object on failure.
 //! - [`response`] — build [`plugin_core::PluginCallResult`]s
 //!   (ok / error / empty payloads) the host can decode.
-//! - [`error_map`] — write a `cal_core::Error`,
-//!   `sync_core::SyncError` or `vc_core::VcError` as the error
+//! - [`error_map`] — write a `cal_core::Error` or
+//!   `sync_core::SyncError` as the error
 //!   object of its kind, under that kind's `PLUGIN_CALL_ERR_*`
 //!   status (plugin ABI 6).
 //! - [`args`] — decode the host's JSON-encoded args pointer pair
@@ -155,13 +155,8 @@ pub use vc_core;
 
 pub use args::decode_args;
 pub use discover::discover_with;
-pub use dispatch::{
-    cal_dispatch, cal_dispatch_unit, instance, sync_dispatch, sync_dispatch_unit, vc_dispatch,
-    vc_dispatch_unit,
-};
-pub use error_map::{
-    auth_error, cal_error_to_response, sync_error_to_response, vc_error_to_response,
-};
+pub use dispatch::{cal_dispatch, cal_dispatch_unit, instance, sync_dispatch, sync_dispatch_unit};
+pub use error_map::{auth_error, cal_error_to_response, sync_error_to_response};
 pub use import_file::{import_file_with, ImportRequest};
 pub use instance::{InitError, PluginInstance};
 pub use interactive_auth::{interactive_auth_with, verify_oauth_state, AuthFailure};

@@ -44,10 +44,10 @@
 
 use std::time::Duration;
 
+use cal_core::{Error, Result};
 use chrono::{DateTime, Utc};
 use oauth_loopback::{AuthorizeResponse, Fresh, Loopback, SignInError};
 use serde::{Deserialize, Serialize};
-use vc_core::{VcError, VcResult};
 
 pub const WEBEX_AUTH_URL: &str = "https://webexapis.com/v1/authorize";
 pub const WEBEX_TOKEN_URL: &str = "https://webexapis.com/v1/access_token";
@@ -109,17 +109,13 @@ impl TokenSet {
 ///
 /// `redirect_uri` must be one of the values registered on the integration and
 /// must be byte-identical at exchange time.
-pub fn authorize(
-    client_id: &str,
-    redirect_uri: &str,
-    auth_url: &str,
-) -> VcResult<AuthorizeResponse> {
+pub fn authorize(client_id: &str, redirect_uri: &str, auth_url: &str) -> Result<AuthorizeResponse> {
     if client_id.trim().is_empty() {
-        return Err(VcError::InvalidInput("client_id must not be empty".into()));
+        return Err(Error::InvalidInput("client_id must not be empty".into()));
     }
     let fresh = Fresh::generate();
     let mut url = url::Url::parse(auth_url)
-        .map_err(|e| VcError::InvalidInput(format!("invalid auth_url: {e}")))?;
+        .map_err(|e| Error::InvalidInput(format!("invalid auth_url: {e}")))?;
     url.query_pairs_mut()
         .append_pair("client_id", client_id)
         .append_pair("response_type", "code")
@@ -139,7 +135,7 @@ pub async fn run(
     client_id: &str,
     client_secret: Option<&str>,
     http: &reqwest::Client,
-) -> VcResult<TokenSet> {
+) -> Result<TokenSet> {
     let (loopback, begun) = begin(client_id).await?;
     let code = finish(loopback, &begun).await?;
     exchange_code(
@@ -165,9 +161,9 @@ pub async fn run(
 /// under the name `localhost` would then succeed while the browser — which resolves the
 /// same name by its own rules, IPv4-first on most systems — hands the authorization code
 /// to that other process instead. A confusing success is worse than an honest failure.
-pub async fn begin(client_id: &str) -> VcResult<(Loopback, AuthorizeResponse)> {
+pub async fn begin(client_id: &str) -> Result<(Loopback, AuthorizeResponse)> {
     let taken = |e| {
-        VcError::Network(format!(
+        Error::Network(format!(
             "Port {REDIRECT_PORT} on 127.0.0.1 is not available ({e}). Webex only \
              accepts the exact redirect address its integration is registered for, so \
              this port cannot be swapped for a free one — close whatever is listening \
@@ -181,20 +177,20 @@ pub async fn begin(client_id: &str) -> VcResult<(Loopback, AuthorizeResponse)> {
 }
 
 /// Open the browser at the consent page of `begun` and wait for the code.
-pub async fn finish(loopback: Loopback, begun: &AuthorizeResponse) -> VcResult<String> {
+pub async fn finish(loopback: Loopback, begun: &AuthorizeResponse) -> Result<String> {
     loopback.sign_in(begun).await.map_err(|err| match err {
         SignInError::TimedOut => {
-            VcError::Authentication("The Webex sign-in was not completed in time.".into())
+            Error::Authentication("The Webex sign-in was not completed in time.".into())
         }
         SignInError::Denied(why) => {
-            VcError::Authentication(format!("Webex declined the sign-in: {why}"))
+            Error::Authentication(format!("Webex declined the sign-in: {why}"))
         }
-        SignInError::OtherSignIn => VcError::Authentication(
+        SignInError::OtherSignIn => Error::Authentication(
             "the redirect carried a different state than we issued; \
              the sign-in was not the one this app started"
                 .into(),
         ),
-        SignInError::Io(err) => VcError::Network(err.to_string()),
+        SignInError::Io(err) => Error::Network(err.to_string()),
     })
 }
 
@@ -212,7 +208,7 @@ pub async fn exchange_code(
     code: &str,
     verifier: &str,
     redirect_uri: &str,
-) -> VcResult<TokenSet> {
+) -> Result<TokenSet> {
     let form = code_exchange_form(client_id, client_secret, code, verifier, redirect_uri);
     post_token_form(http, token_url, &form, client_secret.is_some()).await
 }
@@ -253,7 +249,7 @@ pub async fn refresh(
     client_id: &str,
     client_secret: Option<&str>,
     refresh_token: &str,
-) -> VcResult<TokenSet> {
+) -> Result<TokenSet> {
     let form = refresh_form(client_id, client_secret, refresh_token);
     post_token_form(http, token_url, &form, client_secret.is_some()).await
 }
@@ -280,14 +276,14 @@ async fn post_token_form(
     token_url: &str,
     form: &[(&str, &str)],
     sent_secret: bool,
-) -> VcResult<TokenSet> {
+) -> Result<TokenSet> {
     let now = Utc::now();
     let response = http
         .post(token_url)
         .form(form)
         .send()
         .await
-        .map_err(|e| VcError::Network(e.to_string()))?;
+        .map_err(|e| Error::Network(e.to_string()))?;
     parse_token_response(response, now, sent_secret).await
 }
 
@@ -310,7 +306,7 @@ async fn parse_token_response(
     response: reqwest::Response,
     now: DateTime<Utc>,
     sent_secret: bool,
-) -> VcResult<TokenSet> {
+) -> Result<TokenSet> {
     let status = response.status();
     let retry_after = response
         .headers()
@@ -320,7 +316,7 @@ async fn parse_token_response(
     let text = response
         .text()
         .await
-        .map_err(|e| VcError::Network(e.to_string()))?;
+        .map_err(|e| Error::Network(e.to_string()))?;
 
     if !status.is_success() {
         // Naming whether a secret was sent turns two indistinguishable
@@ -333,10 +329,10 @@ async fn parse_token_response(
         };
         let detail = summarise_error(&text);
         return Err(match status.as_u16() {
-            400 | 401 => VcError::Authentication(format!(
+            400 | 401 => Error::Authentication(format!(
                 "Webex refused the token request ({posture}): {detail}"
             )),
-            403 => VcError::Forbidden(format!("Webex refused the token request: {detail}")),
+            403 => Error::Forbidden(format!("Webex refused the token request: {detail}")),
             // A busy token endpoint: the token and the wait it names, which
             // travels with the refusal and no surface says (270, 278, §9.4.5a).
             429 => {
@@ -351,19 +347,19 @@ async fn parse_token_response(
             // understand. `Network` is what the UI treats as transient and
             // offers a retry for; `Protocol` reads as "this adapter is broken"
             // and is not retried.
-            408 | 500..=599 => VcError::Network(format!(
+            408 | 500..=599 => Error::Network(format!(
                 "the Webex token endpoint is unavailable ({status}): {detail}"
             )),
             // Anything left — a 404, a 415, an unfollowed redirect — means the
             // endpoint is not the one this adapter thinks it is talking to.
-            other => VcError::Protocol(format!("Webex token endpoint returned {other}: {detail}")),
+            other => Error::Protocol(format!("Webex token endpoint returned {other}: {detail}")),
         });
     }
 
     let raw: RawTokenResponse = serde_json::from_str(&text)
-        .map_err(|e| VcError::Protocol(format!("token response was not the expected JSON: {e}")))?;
+        .map_err(|e| Error::Protocol(format!("token response was not the expected JSON: {e}")))?;
     if raw.access_token.trim().is_empty() {
-        return Err(VcError::Protocol(
+        return Err(Error::Protocol(
             "Webex returned an empty access token".into(),
         ));
     }
@@ -505,7 +501,7 @@ mod tests {
     fn an_empty_client_id_is_refused_before_any_network_call() {
         assert!(matches!(
             authorize("   ", &loopback_redirect_uri(), WEBEX_AUTH_URL),
-            Err(VcError::InvalidInput(_))
+            Err(Error::InvalidInput(_))
         ));
     }
 
@@ -664,7 +660,7 @@ mod tests {
         .await
         .expect_err("must fail");
         assert!(
-            matches!(&err, VcError::Provider(core) if core.message() == "provider-busy: http-429 wait=45"),
+            err.message() == "provider-busy: http-429 wait=45",
             "got {err}"
         );
     }
@@ -700,7 +696,7 @@ mod tests {
         )
         .await
         .expect_err("must fail");
-        assert!(matches!(err, VcError::Network(_)), "got {err:?}");
+        assert!(matches!(err, Error::Network(_)), "got {err:?}");
     }
 
     #[tokio::test]

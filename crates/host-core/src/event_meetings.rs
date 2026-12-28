@@ -163,7 +163,7 @@ impl EventMeetings<'_> {
             notify_attendees: notify,
         });
         // A room is only looked up, so nothing can be left of it.
-        let meeting = made.await.map_err(|err| match err.into_core() {
+        let meeting = made.await.map_err(|err| match err {
             err if err.landed() == Landed::Maybe && !request.use_personal_room => {
                 err.meeting_may_stand()
             }
@@ -802,7 +802,6 @@ pub(crate) async fn take_down(vc: &dyn VcAdapter, removal: MeetingRemoval) -> ca
     let Err(err) = vc.delete_meeting(removal).await else {
         return Ok(());
     };
-    let err = err.into_core();
     tracing::info!(%err, "a meeting was not taken down");
     match err.class() {
         ErrorClass::NotFound | ErrorClass::Unsupported => Ok(()),

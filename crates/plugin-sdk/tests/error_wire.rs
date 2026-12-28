@@ -17,14 +17,14 @@ use plugin_sdk::plugin_core::{
     PLUGIN_ERR_INVALID_CONFIG,
 };
 use plugin_sdk::sync_core::{SyncAdapter, SyncError};
-use plugin_sdk::vc_core::{VcAdapter, VcError};
+use plugin_sdk::vc_core::VcAdapter;
 
 /// The error the next call of each family answers with. One slot per family,
 /// so tests running side by side never take each other's.
 static CAL_NEXT: Mutex<Option<cal_core::Error>> = Mutex::new(None);
 static TASKS_NEXT: Mutex<Option<cal_core::Error>> = Mutex::new(None);
 static CONTACTS_NEXT: Mutex<Option<cal_core::Error>> = Mutex::new(None);
-static VC_NEXT: Mutex<Option<VcError>> = Mutex::new(None);
+static VC_NEXT: Mutex<Option<cal_core::Error>> = Mutex::new(None);
 static SYNC_NEXT: Mutex<Option<SyncError>> = Mutex::new(None);
 
 /// The error set for a slot, taken; `None` where none was set.
@@ -54,7 +54,7 @@ unsafe extern "C" fn contacts_fails(_h: *mut c_void, _a: *const u8, _l: usize) -
 }
 
 unsafe extern "C" fn vc_fails(_h: *mut c_void, _a: *const u8, _l: usize) -> PluginCallResult {
-    take(&VC_NEXT).map_or_else(unset, plugin_sdk::vc_error_to_response)
+    take(&VC_NEXT).map_or_else(unset, plugin_sdk::cal_error_to_response)
 }
 
 unsafe extern "C" fn sync_fails(_h: *mut c_void, _a: *const u8, _l: usize) -> PluginCallResult {
@@ -350,7 +350,7 @@ fn fact_samples() -> Vec<cal_core::WriteError> {
     samples
 }
 
-/// Every core error a plugin's calendar, tasks or contacts method answers
+/// Every core error a plugin's calendar, tasks, contacts or meeting method answers
 /// with reaches the host as the same error: the same variant with the same
 /// text, an OS refusal as the refusal, and every fact it carries.
 #[tokio::test]
@@ -359,6 +359,7 @@ async fn a_core_error_crosses_every_family_as_it_was_sent() {
     let calendar = FfiCalendarAdapter::new(instance(&manager)).expect("calendar slot");
     let tasks = FfiTasksAdapter::new(instance(&manager)).expect("tasks slot");
     let contacts = FfiContactsAdapter::new(instance(&manager)).expect("contacts slot");
+    let meetings = FfiVcAdapter::new(instance(&manager)).expect("vc slot");
     let mut samples: Vec<(String, String, Option<cal_core::WriteError>)> = cal_samples()
         .into_iter()
         .map(|(code, message)| (code, message, None))
@@ -391,86 +392,10 @@ async fn a_core_error_crosses_every_family_as_it_was_sent() {
         *CONTACTS_NEXT.lock().unwrap() = Some(sent());
         let got = contacts.list_contact_lists().await.unwrap_err();
         assert_eq!(read(&got), read(&expected), "contacts {code}: {message:?}");
+        *VC_NEXT.lock().unwrap() = Some(sent());
+        let got = meetings.get_meeting(&"m-1".to_string()).await.unwrap_err();
+        assert_eq!(read(&got), read(&expected), "meetings {code}: {message:?}");
     }
-}
-
-/// A meeting provider's error reaches the host as the variant of its status,
-/// with the words the host has always put in front of some; Webex's busy
-/// answer keeps its token and its wait.
-#[tokio::test]
-async fn a_meeting_error_crosses_as_the_host_has_always_read_it() {
-    let manager = manager();
-    let vc = FfiVcAdapter::new(instance(&manager)).expect("vc slot");
-    let cases = [
-        (
-            VcError::Authentication("expired".into()),
-            VcError::Authentication("expired".into()),
-        ),
-        (
-            VcError::Forbidden("room locked".into()),
-            VcError::Forbidden("room locked".into()),
-        ),
-        (
-            VcError::NotFound("gone".into()),
-            VcError::NotFound("gone".into()),
-        ),
-        (
-            VcError::Network("reset".into()),
-            VcError::Network("reset".into()),
-        ),
-        (
-            VcError::Protocol("unreadable".into()),
-            VcError::Protocol("unreadable".into()),
-        ),
-        (
-            VcError::InvalidInput("bad".into()),
-            VcError::InvalidInput("plugin rejected args: bad".into()),
-        ),
-        (
-            VcError::Unsupported("no rooms".into()),
-            VcError::Unsupported("plugin missing method: no rooms".into()),
-        ),
-        (
-            VcError::Internal("oops".into()),
-            VcError::Internal("oops".into()),
-        ),
-        (
-            VcError::Internal(String::new()),
-            VcError::Internal(String::new()),
-        ),
-    ];
-    for (sent, expected) in cases {
-        let was = format!("{sent:?}");
-        *VC_NEXT.lock().unwrap() = Some(sent);
-        let got = vc.get_meeting(&"m-1".to_string()).await.unwrap_err();
-        assert_eq!(format!("{got:?}"), format!("{expected:?}"), "{was}");
-    }
-    // A busy provider crosses as the core error it carries, facts and all.
-    let busy = || {
-        VcError::from_core(cal_core::Error::provider_busy_waiting(
-            cal_core::BusyDetail::TooManyRequests,
-            cal_core::BusyReach::Account,
-            Some(std::time::Duration::from_secs(30)),
-        ))
-    };
-    *VC_NEXT.lock().unwrap() = Some(busy());
-    let got = vc.get_meeting(&"m-1".to_string()).await.unwrap_err();
-    assert_eq!(format!("{got:?}"), format!("{:?}", busy()));
-    assert_eq!(
-        got.to_string(),
-        "forbidden: provider-busy: http-429 wait=30"
-    );
-    // A request never sent crosses as the core error it carries, under a
-    // network error's code.
-    let never_sent = || VcError::from_core(cal_core::Error::unreached("reset"));
-    *VC_NEXT.lock().unwrap() = Some(never_sent());
-    let got = vc.get_meeting(&"m-1".to_string()).await.unwrap_err();
-    assert_eq!(format!("{got:?}"), format!("{:?}", never_sent()));
-    assert!(
-        matches!(&got, VcError::Provider(core)
-            if core.code() == "network" && core.to_write_error().text() == "reset"),
-        "{got:?}"
-    );
 }
 
 /// A sync backend's error reaches the host as the variant of its status,
