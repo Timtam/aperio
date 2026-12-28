@@ -21,7 +21,7 @@ Vermessen am 2026-12-28 (sechs Kartierungen, jede gegengeprüft):
 - **Lesen:** das Ausrollen von Serien (`shared/recurrence.ts` mit rrule.js), das Kalenderfenster mit Gruppen und Dubletten, Farben, Sichtbarkeit und Auswahl, die Zeitpläne für Abgleich und Erinnerungen am Desktop (`src-tauri`), die Seitenleiste, die Stundenraster-Rechnung.
 - **Schreiben:** die Abläufe von Speichern, Teilen einer Serie, Verschieben, Kopieren, Löschen, Gruppen-Übertrag, Import und Tagesstart, samt ihren Rückfragen und Fehlersätzen. Desktop und Handy haben sie je einmal gebaut.
 - **Formulare:** Aufgabe, Termin, Kontakt, Konto.
-- **Der Host des Handys** steckt in `cal-ffi`, der des Desktops in `src-tauri/src/commands`. Beide rufen `host-core`, jeder mit eigener Verdrahtung.
+- **Der Host des Handys** steckte in `cal-ffi`, der des Desktops steckt in `src-tauri/src/commands`. Beide rufen `host-core`, jeder mit eigener Verdrahtung.
 
 ## 3. Die Türen
 
@@ -35,9 +35,11 @@ Ein Aufruf für alle Regeln: `cal_core::call_rule(name, argumente)` nimmt den Na
 
 ### 3.2 Aufrufe mit Warten (Stufe 1-2 und 1-3)
 
-- Der `Host` zieht aus `cal-ffi` in eine eigene Kiste, `crates/aperio-host`, ohne UniFFI und ohne Tauri. Er bekommt die Laufzeit gereicht, kennt die ausgeschalteten Plugins vor dem Öffnen und den Geräte-Kalender danach. Er linkt keine Adapter: Eine gefüllte Plugin-Verwaltung kommt von außen.
-- Auch er wird mit Namen und JSON gerufen: ein Objekt mit benannten Argumenten hinein, die Antwort oder ein Fehler mit Code und Meldung heraus. Weil auch der Fehler eine Antwort ist, geht unterwegs keiner verloren (Expo verwirft auf dem iPhone den Code eines geworfenen Fehlers). Eine Tabelle je Bereich nennt jeden Aufruf unter dem Namen, den der Desktop schon benutzt, und dazu die Spur, in die er gehört (Lesen, Schreiben, Nachschlagen, Erinnerungen, Senden), damit das Handy ihn weiter auf die richtige Warteschlange legt.
-- Der Desktop ruft denselben Host statt eigener Befehle, und beide Oberflächen benutzen einen erzeugten TypeScript-Client.
+- Der `Host` steht in einer eigenen Kiste, `crates/aperio-host`, ohne UniFFI und ohne Tauri. Er läuft auf der Laufzeit, in der er geöffnet wird, und bekommt den Geräte-Kalender danach. Er linkt keine Adapter: Eine gefüllte Plugin-Verwaltung kommt von außen.
+- Auch er wird mit Namen und JSON gerufen: ein Objekt mit benannten Argumenten hinein, die Antwort oder ein Fehler mit Code und Meldung heraus. Weil auch der Fehler eine Antwort ist, geht unterwegs keiner verloren (Expo verwirft auf dem iPhone den Code eines geworfenen Fehlers). Eine Tabelle je Bereich nennt jeden Aufruf unter dem Namen, den der Desktop schon benutzt, und dazu die Spur, in die er gehört (`CallLane`), damit das Handy ihn auf die richtige Warteschlange legt.
+- Aus den Tabellen entsteht `shared/generated/HostCalls.ts`. TypeScript ruft mit `hostCall('get_tasks', { list_id })`; ein falscher Name oder ein falsches Argument ist ein Typfehler. Jede Oberfläche setzt ihre Tür beim Start (`installHost` in `shared/hostCall.ts`).
+- Die beiden nativen Module des Handys haben dafür je eine Funktion, `hostCall`. Daneben steht nur, was das Handy selbst tut: Widget, Live-Aktivitäten, Mitteilungen, Dateien und Links, die die App öffnen, und die Zeit im Hintergrund.
+- Der Desktop ruft als Nächstes denselben Host statt eigener Befehle (1-3).
 
 ### 3.3 Ereignisse (Stufe 1-4)
 

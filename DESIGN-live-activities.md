@@ -247,10 +247,10 @@ Android und iOS); im Zweifel bleibt die Benachrichtigung.
 
 ### Der Plan
 
-Die Tür (`live_activity_plan_json` in `crates/cal-ffi/src/host.rs`, am Handy
+Die Tür (der Aufruf `live_activity_plan` in `crates/aperio-host`, am Handy
 `liveActivityPlan` in `mobile/src/api/liveActivities.ts`) liefert **beides**
 aus einem Lesevorgang: die vollständige Liste der Benachrichtigungen (wie
-`upcoming_reminders_json`) und den Plan. Jeder Eintrag der Liste sagt dabei
+`upcoming_reminders`) und den Plan. Jeder Eintrag der Liste sagt dabei
 selbst, ob er in einem Abschnitt aufgeht (`absorbed`). Der Vergleich geschieht im
 Kern auf Zeitpunkten: Plan und Liste schreiben denselben Zeitpunkt verschieden
 (`Z` gegen `+00:00`), und ein Textvergleich in einer Oberfläche träfe nichts.
@@ -768,8 +768,8 @@ lässt.
 2. **Die Tür.** Eine öffentliche Aufklapp-Funktion in Rust (mit verschobenen und
    abgesagten Vorkommen) statt der privaten Kopie in `host-core/reminders.rs`;
    Auslöser mit Ort; Aufzählung schaut zurück; ein Lesevorgang liefert
-   Benachrichtigungen und Plan (`liveActivityPlanJson` in
-   `crates/cal-ffi/src/host.rs`); Brücken iOS und Android; TS-Typ und Hülle in
+   Benachrichtigungen und Plan (`live_activity_plan` in
+   `crates/aperio-host`); Brücken iOS und Android; TS-Typ und Hülle in
    `mobile/src/api/`.
 3. **Antippen öffnet den Termin** (Handy-Hälfte von A5), für Erinnerungen;
    die Route nimmt später die Aktivitäten auf.

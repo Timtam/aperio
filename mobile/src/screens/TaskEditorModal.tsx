@@ -104,11 +104,9 @@ import { useThemedStyles, type ThemeColors } from '../theme';
 // The rich task editor — the RN port of the desktop TaskDialog, with the same
 // fields and the same states of the assignee field (`assigneeField`), plus a
 // read-only "completed on" line. Saving is pure JS: it assembles
-// a full CreateTaskRequest / Task that round-trips through the existing JSON
-// bridge. The assignee pool's read is not quite: its refusal
-// (`cal_core::ReadRefusal`, a fact of the core error's object) reaches the
-// editor because both native modules
-// wrap every host call, `taskListMembersJson` among them, in `hostCoded`.
+// a full CreateTaskRequest / Task and hands it to the host. A refused read of
+// the assignee pool (`cal_core::ReadRefusal`) is a fact in the core error's
+// object, which the host's answer carries whole.
 // Every picker is a collapsed SelectFieldButton — one focus stop; the options
 // open in a dialog (RN has no native <select>).
 

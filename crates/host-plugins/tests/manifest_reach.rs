@@ -369,7 +369,7 @@ fn no_crate_embeds_a_file_from_outside_itself() {
 /// fix — a crate that owns the contracts and hands out their bytes — is the
 /// same move every `plugin.json` already made, and it is worth making once the
 /// mechanism is chosen rather than twice.
-const KNOWN_REACHES: [(&str, &str); 9] = [
+const KNOWN_REACHES: [(&str, &str); 8] = [
     // The app reading its own file: the near end of the chain, a stored pref
     // parsing into reminders.
     (
@@ -408,23 +408,18 @@ const KNOWN_REACHES: [(&str, &str); 9] = [
         "crates/host-core/src/reminders.rs",
         "shared/contracts/reminderTap.json",
     ),
-    // The same hop on the phone, where the Host applies the calendar's policy.
-    (
-        "crates/cal-ffi/src/host.rs",
-        "shared/contracts/calendarDefaultReminders.json",
-    ),
     // The device's access status, which the phone's two native bridges write
-    // and the device adapter reads (decision 187). Read here, through the
-    // provider the Host builds, and not in the adapter, which may leave this
-    // repository. Same crate, same reason as the hop above.
+    // and the device adapter reads (decision 187). Read by the host, through the
+    // provider it is handed, and not in the adapter, which may leave this
+    // repository. The host stays, as `host-core` does.
     (
-        "crates/cal-ffi/src/host.rs",
+        "crates/aperio-host/src/tests/device.rs",
         "shared/contracts/deviceAccessStatus.json",
     ),
     // A device event's zone keys, which the same two bridges write into a row
     // and read from a write (3e). Same crate, same reason.
     (
-        "crates/cal-ffi/src/host.rs",
+        "crates/aperio-host/src/tests/device.rs",
         "shared/contracts/deviceEventZones.json",
     ),
     // THE ONE THAT IS DEBT. The far end of the chain — a reminder becoming a

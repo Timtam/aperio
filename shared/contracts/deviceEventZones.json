@@ -7,7 +7,7 @@
   ],
   "readBy": [
     "crates/adapter-device-calendar/src/lib.rs (DeviceEvent, map_event, DeviceCalendar, map_calendar)",
-    "crates/cal-ffi/src/host.rs (reads_the_event_zones_contract, reads_the_calendar_zone_facts_of_the_contract, through the Host's provider)"
+    "crates/aperio-host/src/tests/device.rs (reads_the_event_zones_contract, reads_the_calendar_zone_facts_of_the_contract, through the host's provider)"
   ],
   "keys": {
     "ios": {

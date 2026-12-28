@@ -168,6 +168,33 @@ fn an_event_is_made_changed_moved_and_deleted() {
     );
 }
 
+/// Where nobody chose a reminder the calendar's own go onto the event, but for
+/// those that stay in Aperio. Chosen none is chosen.
+#[test]
+fn a_new_event_takes_the_reminders_of_its_calendar_where_nobody_chose() {
+    let (_dir, host) = open_host();
+    let calendar = make_calendar(&host);
+    let defaults = json!([
+        { "kind": { "type": "relative", "minutes_before": 60 }, "attach": true },
+        { "kind": { "type": "relative", "minutes_before": 1440 }, "attach": false },
+    ]);
+    let pref = json!({
+        "key": format!("calendar.{calendar}.defaultReminders"),
+        "value": defaults.to_string(),
+    });
+    host.ask("set_user_pref", pref).unwrap();
+
+    let mut event = new_event(&calendar, "Zahnarzt");
+    assert_eq!(create(&host, event.clone())["reminders"], json!([]));
+    event["use_calendar_defaults"] = json!(true);
+    let reminders = create(&host, event)["reminders"].take();
+    assert_eq!(reminders.as_array().map(Vec::len), Some(1), "{reminders}");
+    assert_eq!(
+        reminders[0]["kind"],
+        json!({ "type": "relative", "minutes_before": 60 })
+    );
+}
+
 #[test]
 fn an_occurrence_is_taken_out_of_a_series() {
     let (_dir, host) = open_host();

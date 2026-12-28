@@ -577,7 +577,7 @@ every pass reads the whole window, and no proof (`keep_fields`,
 `tzid` and, on Android, `end_tzid`, and the adapter reads them with
 `cal_core::read_edge_zones`, the rule Google reads with; every occurrence
 reads like a single. `shared/contracts/deviceEventZones.json` pins the keys,
-and a Rust test in `cal-ffi` and `mobile/scripts/check-ffi-bridges.mjs` hold
+and a Rust test in `aperio-host` and `mobile/scripts/check-ffi-bridges.mjs` hold
 both bridges to it. A write always sends both zones, `null` where Aperio
 knows none: the iPhone then keeps EventKit's zone and never sets `nil`,
 which would float the event; Android keeps the zone it stores (decision A1

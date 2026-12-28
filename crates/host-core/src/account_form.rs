@@ -3,7 +3,7 @@
 //! One builder, for the same reason [`crate::wire`] holds one container row:
 //! this was written twice — once in `src-tauri/src/commands/accounts.rs` for
 //! the desktop's Tauri command, once as a hand-built `serde_json::json!` in
-//! `crates/cal-ffi/src/host.rs` for the mobile bridge — and the two had drifted
+//! `crates/cal-ffi` for the mobile bridge — and the two had drifted
 //! in BOTH directions.
 //!
 //! What that cost: the mobile builder emitted no `options`, no `default_bool`,

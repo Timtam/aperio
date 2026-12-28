@@ -9,7 +9,7 @@
 //! # Why these live here and not beside each command
 //!
 //! They used to be declared twice: once in `src-tauri/src/commands/` for the
-//! desktop's Tauri commands, once in `crates/cal-ffi/src/host.rs` for the
+//! desktop's Tauri commands, once in `crates/cal-ffi` for the
 //! mobile bridge. Two structs, one wire format, kept in step by hand and by
 //! comments saying "mirrors the desktop `TaskListRow`".
 //!

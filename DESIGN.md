@@ -401,7 +401,7 @@ const events = await invoke<Event[]>('get_events', { start, end });
 ### 4.2 Die Domänentypen werden erzeugt, nicht abgeschrieben
 
 Beide Frontends parsen dieselbe JSON-Form — der Desktop die Antworten der
-Tauri-Commands, Mobile die Rückgaben der `CalFfi.*Json`-Brücke. Beschrieben hat
+Tauri-Commands, Mobile die Rückgaben seiner Brücke. Beschrieben hat
 diese Form lange eine **Handschrift**: `shared/types.ts`, 285 Zeilen, mit dem
 eigenen Satz im Kopf „die Kiste `cal-core` ist die Quelle der Wahrheit; ändert
 sich dort ein Feld, spiegle es hier". Geprüft hat das nichts.
@@ -444,7 +444,7 @@ die Frontends beim Auflisten bekommen, ist nicht der nackte `cal_core`-Typ,
 sondern er plus das, was nur der Host weiß: welches Konto den Behälter besitzt
 und was der zuständige Adapter laut Manifest speichern kann. Diese Zeilen lagen
 zweimal da — einmal in `src-tauri/src/commands/` für die Tauri-Befehle, einmal
-in `crates/cal-ffi/src/host.rs` für die Mobile-Brücke —, von Hand in Schritt
+in `crates/cal-ffi` für die Mobile-Brücke —, von Hand in Schritt
 gehalten und mit Kommentaren „spiegelt den Desktop".
 
 Sie waren auseinandergelaufen, und es hat etwas gekostet. Die mobile
@@ -540,10 +540,10 @@ kompiliert statt in einem anderen Prozess. `crates/cal-core-wasm` ist diese Tür
   hatte jede Regel eine eigene Tür, an zehn Stellen von Hand verdrahtet
   (DESIGN-core-frontends.md, Stufe 1). Die Kiste zieht später ins
   **Desktop-Repo** um (eine Tauri-App ist ohnehin eine Rust-Binärdatei), und
-  dabei darf **keine Domänenregel** den Kern verlassen. `cal-ffi` ist der
-  Gegenpol und der Grund für die Strenge — es heißt „mobile Bindung", enthält
-  aber den mobilen `Host` mit über 11.000 Zeilen Orchestrierung; es muss beim
-  Umzug **geteilt** werden, nicht verschoben.
+  dabei darf **keine Domänenregel** den Kern verlassen. Dasselbe gilt für
+  `cal-ffi`: Bis zum 28. Dezember 2026 hieß es „mobile Bindung", enthielt aber
+  den mobilen `Host` mit über 11.000 Zeilen Orchestrierung. Der liegt seitdem
+  in `aperio-host`.
 - **Das Modul wird gebaut, nicht eingecheckt** (`npm run build:wasm`, in CI im
   Frontend-Job). Anders als die erzeugten TypeScript-Typen, die als **Text**
   eingecheckt sind und im Diff lesbar bleiben, wären die `.wasm`-Bytes je
@@ -923,7 +923,7 @@ Die Crates im Überblick (jedes einzeln beschrieben in `web/src/content/docs/dev
 
 - **Adapter:** `adapter-google`, `adapter-microsoft-graph`, `adapter-ews`, `adapter-caldav`, `adapter-ical`, `adapter-vikunja`, `adapter-todoist` (Kalender, Aufgaben, Kontakte), `adapter-webdav`, `adapter-ftp`, `adapter-sftp`, `adapter-dropbox` (Sync) und `adapter-webex` (Videokonferenz). Zu jedem gehören `…-plugin` (die Hülle für das Plugin-ABI) und `…-cdylib` (dieselbe Hülle als ladbare Bibliothek). `adapter-local` und `adapter-device-calendar` (die Kalender des Handys) sind host-intern und keine Plugins (Abschnitt 20.2)
 - **Verträge:** `cal-core`, `vc-core`, `sync-core` (Typen, Traits, Regeln), `plugin-core` und `plugin-sdk` (Plugin-ABI)
-- **Host:** `host-core` (alles, was Desktop und Handy gemeinsam tun), `sync-engine`, `aperio-db`, `host-plugins`, `builtin-oauth`
+- **Host:** `aperio-host` (jeder Aufruf einer Oberfläche an den Host, mit Namen und JSON), `host-core` (alles, was Desktop und Handy gemeinsam tun), `sync-engine`, `aperio-db`, `host-plugins`, `builtin-oauth`
 - **Türen zu den Oberflächen:** `src-tauri` (Desktop), `cal-core-wasm` (Kernregeln im Webview), `cal-ffi` (Handy)
 - **Von Adaptern geteilt:** siehe unten bei den strikten Regeln
 
@@ -1749,12 +1749,10 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     (Tagesmarken, Tagesprotokoll, Antwortadresse eines Kalenders, am Handy
     auch Einstellungen und Protokoll). Farben und Signaturen sind
     Schreibvorgänge und nehmen auf beiden Geräten `writeErrorMessage`. Am
-    Handy reicht `hostCoded` jeden
-    Fehler des Rust-Hosts mit dem Code des Desktops weiter, einen Fehler des
-    Kerns seit 2-3a ganz, seit 2-3d als sein Objekt wie am Desktop
-    (`StoreError::Core`); auf iOS kommt in Expo nur die Meldung in
-    JavaScript an, und der Kern liest die Art eines Fehlers des Kerns aus
-    dem Objekt darin. Die eigenen Codes des Hosts fehlen dort weiter (TODO).
+    Handy steht jeder Fehler des Hosts in seiner Antwort
+    (`HostAnswer`, `{"error": {code, message}}`), einer des Kerns als sein
+    Objekt wie am Desktop; `hostCall` macht daraus einen `Error` mit `code`,
+    auf Android und iOS gleich.
 
 **Free/Busy-Abfrage (implementiert).** Im Termin-Dialog prüft „Verfügbarkeit
 prüfen" — sichtbar bei scheduling-fähigem Kalender und vorhandenen
@@ -6096,4 +6094,4 @@ Die folgenden Punkte sind noch nicht vollständig spezifiziert und werden in zuk
 
 Entschieden und gebaut: Das Handy hat eine eigene App in React Native (`mobile/`, iOS und Android) mit nativen Bedienelementen, weil nur sie mit VoiceOver und TalkBack so arbeiten, wie die App es braucht. Tauri Mobile (das Web-Frontend auf dem Handy) und Flutter wurden erwogen und verworfen.
 
-Der Rust-Kern ist derselbe: `cal-ffi` macht `host-core` und `cal-core` über UniFFI für Swift und Kotlin zugänglich, die Adapter sind statisch einkompiliert (Abschnitt 20.6). Was beide Oberflächen in TypeScript gemeinsam haben, steht in `shared/`. Desktop und Handy sollen dasselbe können.
+Der Rust-Kern ist derselbe: `cal-ffi` macht `aperio-host` und `cal-core` über UniFFI für Swift und Kotlin zugänglich, die Adapter sind statisch einkompiliert (Abschnitt 20.6). Was beide Oberflächen in TypeScript gemeinsam haben, steht in `shared/`. Desktop und Handy sollen dasselbe können.

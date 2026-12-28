@@ -209,7 +209,7 @@ fn reads_the_access_status_contract() {
     // holds the writers' key paths to the same samples; a key Rust does
     // not read is ignored without a word, so this is where a renamed one
     // shows on the reading side.
-    const CONTRACT: &str = include_str!("../../../shared/contracts/deviceAccessStatus.json");
+    const CONTRACT: &str = include_str!("../../../../shared/contracts/deviceAccessStatus.json");
     let contract: Value = serde_json::from_str(CONTRACT).unwrap();
     let samples = contract["samples"].as_array().unwrap();
     assert!(samples.len() >= 12, "the contract lost its samples");
@@ -308,7 +308,7 @@ fn reads_the_event_zones_contract() {
     // may leave this repository, the contract does not.
     // check-ffi-bridges.mjs holds each bridge's keys to the same file.
     use cal_core::CalendarFeature;
-    const CONTRACT: &str = include_str!("../../../shared/contracts/deviceEventZones.json");
+    const CONTRACT: &str = include_str!("../../../../shared/contracts/deviceEventZones.json");
     let contract: Value = serde_json::from_str(CONTRACT).unwrap();
     let samples = contract["samples"].as_array().unwrap();
     assert!(samples.len() >= 9, "the contract lost its samples");
@@ -383,7 +383,7 @@ fn reads_the_calendar_zone_facts_of_the_contract() {
     // end zone and every zone. check-ffi-bridges.mjs holds each bridge's
     // listing to the same file.
     use cal_core::CalendarFeature;
-    const CONTRACT: &str = include_str!("../../../shared/contracts/deviceEventZones.json");
+    const CONTRACT: &str = include_str!("../../../../shared/contracts/deviceEventZones.json");
     let contract: Value = serde_json::from_str(CONTRACT).unwrap();
     let facts = contract["calendar"]["facts"].as_object().unwrap();
     assert_eq!(
