@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Task } from '../api/types';
 import {
   assigneeSuffix,
+  coreRule,
   normalPriority,
   priorityMarker,
   prioritySuffix,
@@ -11,8 +12,6 @@ import {
   subtaskProgress,
   subtaskProgressSuffix,
 } from '@aperio/shared';
-import { priorityRank } from '../wasm/coreRules';
-
 const baseTask: Task = {
   id: 't',
   list_id: 'list',
@@ -163,10 +162,12 @@ describe('the two-level priority system', () => {
   it('sorts low and medium into ONE band', () => {
     // Ranking them apart would order a list by something the reader cannot
     // see — and would break the A→Z tiebreak inside the band.
-    expect(priorityRank('high', 'two')).toBeLessThan(priorityRank('medium', 'two'));
-    expect(priorityRank('medium', 'two')).toBe(priorityRank('low', 'two'));
+    const rank = (priority: 'high' | 'medium' | 'low', scale: 'two' | 'three') =>
+      coreRule('priority_rank', priority, scale);
+    expect(rank('high', 'two')).toBeLessThan(rank('medium', 'two'));
+    expect(rank('medium', 'two')).toBe(rank('low', 'two'));
     // Three levels keep their three ranks.
-    expect(priorityRank('medium', 'three')).toBeLessThan(priorityRank('low', 'three'));
+    expect(rank('medium', 'three')).toBeLessThan(rank('low', 'three'));
   });
 
   it('keeps the stored value when "important" is cleared', () => {

@@ -18,17 +18,12 @@
 //! A task whose deletion waits is still in the list, and no rule here picks it
 //! or counts it ([`is_leaving`]): writing it would take the deletion back.
 //!
-//! # One door, asked by rule
+//! # Four rules only the core asks
 //!
-//! Eight rules a surface asks one at a time share one door: a
-//! [`DayStartQuestion`] names its rule and carries what that rule reads, and
-//! [`day_start_json`] answers that rule alone. Eight doors would have been
-//! eight wirings on every surface for the same crossing. Four more rules have
-//! fixture rows of their own but no question: whether a task still has open
-//! work below it, which every selector but carry-over asks of its candidates
-//! inside the core, and the three reminder groups one by one, which the apps only ever take
-//! together through [`reminder_groups`]. Their questions went in the cleanup
-//! round of December 2026, with the TypeScript shells nobody called.
+//! Whether a task still has open work below it, which every selector but
+//! carry-over asks of its candidates, and the three reminder groups one by
+//! one, which the apps only ever take together through [`reminder_groups`],
+//! have fixture rows of their own but no name in [`crate::rule_call`].
 //!
 //! One rule also has a batch form, [`actionable_descendants_of`]: the
 //! carry-over batches ask the walk down for every slipped root, and a crossing
@@ -178,94 +173,6 @@ pub struct DayStartListSettings {
     /// The parent/subtask status coupling.
     pub cascade: bool,
     pub carry_over_default: CarryOverDefault,
-}
-
-/// One question to the day-start rules. `today` is the day asked about — the
-/// wall-clock day, or a future one the scheduler anchors to.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(tag = "rule", rename_all = "snake_case")]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub enum DayStartQuestion {
-    /// → positions, see [`overdue`].
-    Overdue {
-        tasks: Vec<DayStartTask>,
-        today: String,
-        #[serde(default)]
-        identities: Vec<DayStartIdentity>,
-    },
-    /// → positions, see [`carried_over`].
-    CarriedOver {
-        tasks: Vec<DayStartTask>,
-        today: String,
-        #[serde(default)]
-        identities: Vec<DayStartIdentity>,
-        /// The lists whose status coupling is on.
-        #[serde(default)]
-        coupled_lists: Vec<String>,
-    },
-    /// → positions, see [`actionable_descendants`].
-    ActionableDescendants {
-        tasks: Vec<DayStartTask>,
-        root_id: String,
-    },
-    /// → positions per root, see [`actionable_descendants_of`].
-    ActionableDescendantsOf {
-        tasks: Vec<DayStartTask>,
-        root_ids: Vec<String>,
-        /// With identities, only tasks that are mine or nobody's come along.
-        #[serde(default)]
-        identities: Vec<DayStartIdentity>,
-    },
-    /// → [`DayStartMoved`], see [`moved_to_today`].
-    MovedToToday {
-        today: String,
-        #[serde(default)]
-        scheduled_date: Option<String>,
-    },
-    /// → positions, see [`deadline_pin_targets`].
-    DeadlinePinTargets {
-        tasks: Vec<DayStartTask>,
-        today: String,
-        #[serde(default)]
-        identities: Vec<DayStartIdentity>,
-    },
-    /// → days or null, see [`days_until_deadline`].
-    DaysUntilDeadline {
-        #[serde(default)]
-        deadline_date: Option<String>,
-        from: String,
-    },
-    /// → [`DayStartReminderGroups`], see [`reminder_groups`].
-    ReminderGroups {
-        tasks: Vec<DayStartTask>,
-        today: String,
-        #[serde(default)]
-        identities: Vec<DayStartIdentity>,
-        settings: DayStartReminderSettings,
-    },
-    /// → yes/no, see [`should_fire_today`].
-    ShouldFire {
-        /// `app-start` or `HH:MM`.
-        trigger: String,
-        /// The day the checker last fired, if ever.
-        #[serde(default)]
-        last_fired: Option<String>,
-        today: String,
-        /// The local wall-clock time.
-        now_hour: u32,
-        now_minute: u32,
-    },
-    /// → [`DayStartPlan`], see [`plan`].
-    Plan {
-        tasks: Vec<DayStartTask>,
-        today: String,
-        #[serde(default)]
-        identities: Vec<DayStartIdentity>,
-        /// Every list the tasks live in.
-        #[serde(default)]
-        lists: Vec<DayStartListSettings>,
-        settings: DayStartReminderSettings,
-    },
 }
 
 /// A task's dates after "move to today": the deadline is today, and the plan
@@ -624,11 +531,11 @@ pub fn deadline_pin_targets(
 /// Whole days from `from` until the deadline: 0 on the day, negative when
 /// past, none without a deadline — or when either is not a day (see the
 /// module notes), rather than a confident wrong number.
-pub fn days_until_deadline(deadline_date: Option<&str>, from: &str) -> Option<i64> {
+pub fn days_until_deadline(deadline_date: Option<&str>, from: &str) -> Option<i32> {
     let deadline = deadline_date.filter(|d| !d.is_empty())?;
     let from = parse_day_key(from)?;
     let deadline = parse_day_key(deadline)?;
-    Some((deadline - from).num_days())
+    i32::try_from((deadline - from).num_days()).ok()
 }
 
 fn untimed_today_in(tasks: &Tasks, today: &str, owners: &Owners) -> Vec<usize> {
@@ -697,7 +604,7 @@ fn deadline_countdown_in(
         };
         // 1..=window: the deadline day itself is `deadline_arrived`.
         days >= 1
-            && (days as f64) <= window
+            && f64::from(days) <= window
             && !tasks.has_actionable_below(&row.id)
             && owners.mine(row)
     })
@@ -950,72 +857,6 @@ pub fn should_fire_today(
         return true;
     }
     now_hour > hours || (now_hour == hours && now_minute >= minutes)
-}
-
-/// The day-start rules over the wire: one [`DayStartQuestion`] in, its rule's
-/// answer out.
-pub fn day_start_json(input_json: &str) -> Result<String, serde_json::Error> {
-    let question: DayStartQuestion = serde_json::from_str(input_json)?;
-    match question {
-        DayStartQuestion::Overdue {
-            tasks,
-            today,
-            identities,
-        } => serde_json::to_string(&overdue(&tasks, &today, &identities)),
-        DayStartQuestion::CarriedOver {
-            tasks,
-            today,
-            identities,
-            coupled_lists,
-        } => serde_json::to_string(&carried_over(&tasks, &today, &identities, &coupled_lists)),
-        DayStartQuestion::ActionableDescendants { tasks, root_id } => {
-            serde_json::to_string(&actionable_descendants(&tasks, &root_id))
-        }
-        DayStartQuestion::ActionableDescendantsOf {
-            tasks,
-            root_ids,
-            identities,
-        } => serde_json::to_string(&actionable_descendants_of(&tasks, &root_ids, &identities)),
-        DayStartQuestion::MovedToToday {
-            today,
-            scheduled_date,
-        } => serde_json::to_string(&moved_to_today(&today, scheduled_date.as_deref())),
-        DayStartQuestion::DeadlinePinTargets {
-            tasks,
-            today,
-            identities,
-        } => serde_json::to_string(&deadline_pin_targets(&tasks, &today, &identities)),
-        DayStartQuestion::DaysUntilDeadline {
-            deadline_date,
-            from,
-        } => serde_json::to_string(&days_until_deadline(deadline_date.as_deref(), &from)),
-        DayStartQuestion::ReminderGroups {
-            tasks,
-            today,
-            identities,
-            settings,
-        } => serde_json::to_string(&reminder_groups(&tasks, &today, &identities, &settings)),
-        DayStartQuestion::ShouldFire {
-            trigger,
-            last_fired,
-            today,
-            now_hour,
-            now_minute,
-        } => serde_json::to_string(&should_fire_today(
-            &trigger,
-            last_fired.as_deref(),
-            &today,
-            now_hour,
-            now_minute,
-        )),
-        DayStartQuestion::Plan {
-            tasks,
-            today,
-            identities,
-            lists,
-            settings,
-        } => serde_json::to_string(&plan(&tasks, &today, &identities, &lists, &settings)),
-    }
 }
 
 /// What the fixture cannot hold: walks over parent cycles, which hung the
@@ -1450,21 +1291,6 @@ mod contract {
             assert_eq!(json!(got), case["expect"], "{}", case["name"]);
         }
     }
-
-    #[test]
-    fn the_door_answers_the_rule_it_was_asked() {
-        let answer = day_start_json(
-            r#"{"rule":"should_fire","trigger":"08:00","last_fired":null,"today":"2026-05-20","now_hour":9,"now_minute":30}"#,
-        )
-        .expect("a question");
-        assert_eq!(answer, "true");
-        let answer = day_start_json(
-            r#"{"rule":"moved_to_today","today":"2026-05-20","scheduled_date":"2026-05-25"}"#,
-        )
-        .expect("a question");
-        assert_eq!(answer, r#"{"deadline_date":"2026-05-20"}"#);
-        assert!(day_start_json(r#"{"rule":"tomorrow"}"#).is_err());
-    }
 }
 
 /// The contract for the day-start plan: `tests/fixtures/dayStartPlan.json`,
@@ -1730,20 +1556,22 @@ mod plan_contract {
     }
 
     #[test]
-    fn the_batch_walk_leaves_a_colleagues_task_behind_through_the_door() {
-        let question = |identities: &str| {
-            format!(
-                r#"{{"rule":"actionable_descendants_of","root_ids":["p"],{identities}"tasks":[
-                {{"id":"p","list_id":"list","status":"open"}},
-                {{"id":"m","list_id":"list","status":"open","parent_id":"p","assignees":["colleague"]}},
-                {{"id":"g","list_id":"list","status":"open","parent_id":"m"}}]}}"#
-            )
-        };
-        let mine = day_start_json(&question(r#""identities":[{"list_id":"list","me":"me"}],"#))
-            .expect("a question");
-        assert_eq!(mine, "[[2]]");
-        let anyone = day_start_json(&question("")).expect("a question");
-        assert_eq!(anyone, "[[1,2]]");
+    fn the_batch_walk_leaves_a_colleagues_task_behind() {
+        let tasks = [
+            task("p", None, None),
+            DayStartTask {
+                assignees: vec!["colleague".into()],
+                ..task("m", Some("p"), None)
+            },
+            task("g", Some("m"), None),
+        ];
+        let roots = ["p".to_string()];
+        let me = [DayStartIdentity {
+            list_id: "list".into(),
+            me: Some("me".into()),
+        }];
+        assert_eq!(actionable_descendants_of(&tasks, &roots, &me), [[2]]);
+        assert_eq!(actionable_descendants_of(&tasks, &roots, &[]), [[1, 2]]);
     }
 
     /// A task whose deletion waits is still in the list: nothing carries it,
@@ -1782,22 +1610,5 @@ mod plan_contract {
             assert_eq!(overdue(&rows, today, &[]), [0; 0]);
             assert_eq!(actionable_descendants(&rows, "parent"), [1]);
         }
-    }
-
-    #[test]
-    fn the_door_answers_the_plan() {
-        let answer = day_start_json(
-            r#"{"rule":"plan","tasks":[],"today":"2026-05-20","settings":{"remind_untimed_today":true,"remind_deadline_arrived":true,"remind_deadline_countdown":true,"deadline_countdown_days":3}}"#,
-        )
-        .expect("a question");
-        assert_eq!(
-            serde_json::from_str::<Value>(&answer).expect("an answer"),
-            json!({
-                "overdue": [], "ask": [], "today": [], "backlog": [],
-                "today_targets": [], "backlog_targets": [],
-                "reminders": { "untimed": [], "due_today": [], "countdown": [] },
-                "surfaced": 0
-            })
-        );
     }
 }

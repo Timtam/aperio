@@ -63,7 +63,7 @@ pub fn calendar_week(day: NaiveDate, week_starts_on: u32) -> CalendarWeek {
     }
 }
 
-/// The question [`calendar_weeks_json`] answers: the weeks of many days at
+/// The question the rule `calendar_weeks` answers: the weeks of many days at
 /// once, so a month grid or a list asks once per window.
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
@@ -91,13 +91,6 @@ pub fn calendar_weeks(days: &[NaiveDate], week_starts_on: u32) -> Vec<DayCalenda
             DayCalendarWeek { day, week }
         })
         .collect()
-}
-
-/// [`calendar_weeks`] over the wire, for the desktop's WebAssembly and the
-/// phone's UniFFI bridge.
-pub fn calendar_weeks_json(input_json: &str) -> Result<String, serde_json::Error> {
-    let input: CalendarWeeksInput = serde_json::from_str(input_json)?;
-    serde_json::to_string(&calendar_weeks(&input.days, input.week_starts_on))
 }
 
 #[cfg(test)]
@@ -146,7 +139,8 @@ mod contract {
             "weekStartsOn": batch["weekStartsOn"],
         });
         let answer: Value = serde_json::from_str(
-            &calendar_weeks_json(&input.to_string()).expect("the question parses"),
+            &crate::rule_call::ask("calendar_weeks", &input.to_string())
+                .expect("the question parses"),
         )
         .expect("the answer parses");
         assert_eq!(answer, batch["expect"]);
@@ -160,6 +154,6 @@ mod contract {
 
     #[test]
     fn a_broken_question_is_an_error() {
-        assert!(calendar_weeks_json("not json").is_err());
+        assert!(crate::rule_call::ask("calendar_weeks", "not json").is_err());
     }
 }

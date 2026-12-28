@@ -9,6 +9,7 @@
 
 import CalFfi from '../../modules/cal-ffi';
 import {
+  coreRule,
   type DetachOccurrence,
   localizeBirthdayCalendarName,
   noteSavedEvent,
@@ -295,7 +296,7 @@ export const splitSeries = async (split: SeriesSplit): Promise<SeriesSplitOutcom
  *  splits on the bracket pair — it does NOT validate, so a bare non-email string
  *  comes back whole as `email`; callers do their own email-shape check. */
 export const parseAttendee = (entry: string): { name: string | null; email: string } =>
-  CalFfi.parseAttendee(entry);
+  coreRule('parse_attendee', entry);
 
 // ── RSVP (§7.3) ──────────────────────────────────────────────────────────────
 

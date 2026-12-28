@@ -5,8 +5,8 @@ import {
   expansionClock,
   seriesClockZone,
   type ClockChangeAnswer,
+  type ExpansionClock,
   type SeriesClockChange,
-  type SeriesExpansionClock,
 } from './seriesClock';
 import { cutBefore, seriesEnd, untilThrough, wallOf, type SeriesEnd } from './wallClock';
 import type { FieldClock } from './clockFields';
@@ -195,7 +195,7 @@ function readsCalendarDays(event: ZonedSeriesLike): boolean {
  * expansion of every series on screen passes through here.
  */
 function zoneOfClock(
-  clock: SeriesExpansionClock,
+  clock: ExpansionClock,
   tzid: string | null | undefined,
 ): string | null {
   switch (clock) {
@@ -686,7 +686,7 @@ export function withTypedEnd(change: SeriesClockChange, until: string): SeriesCl
  * (`YYYY-MM-DD`) on its clock (`cal_core::until_through`): `DT235959Z` where
  * that reads through the day on these facts, else the day's last instant on
  * the series' clock. `null` where the core gives no answer: facts that name
- * no instant, or a door that fails (a library older than the op).
+ * no instant, or a call that fails (a library older than the op).
  */
 export function untilThroughText(day: string, rrule: string, facts: SeriesEndFacts): string | null {
   let at: string | undefined;
@@ -1024,7 +1024,7 @@ export function movedSeriesUntil(
  */
 export function localTimeZone(): string | null {
   let tz: string | undefined;
-  // Only the runtime's read is guarded. The rule below throws when its door is
+  // Only the runtime's read is guarded. The rule below throws when the core is
   // not installed, and swallowing that would quietly read every series of
   // days on UTC.
   try {
@@ -1782,7 +1782,7 @@ export function lastOccurrenceDayKey(event: RecurringEventLike): string | null {
   // where its days begin after this device's midnight, and an evening
   // occurrence on a timed bound's own day fell out by the zone's offset, while
   // the calendar showed both. Outside the `try`, as for `occurrenceCount`: an
-  // unreadable rule comes back `null`, and a missing series-clock door throws.
+  // unreadable rule comes back `null`, and a missing core throws.
   const built = wallRule({ ...event, recurrence: { ...event.recurrence, rrule: body } });
   if (!built) return null;
   const { rule, zone } = built;

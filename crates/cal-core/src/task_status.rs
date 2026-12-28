@@ -149,11 +149,6 @@ pub fn task_i18n_keys() -> TaskI18nKeys {
     }
 }
 
-/// [`task_i18n_keys`] over the wire.
-pub fn task_i18n_keys_json() -> String {
-    serde_json::to_string(&task_i18n_keys()).expect("a table of strings serializes")
-}
-
 /// What the progress reads of a task — by the same field names as `Task`, so
 /// a full task's JSON deserializes into it.
 #[derive(Debug, Clone, Deserialize)]
@@ -205,12 +200,6 @@ pub fn subtask_progress(tasks: &[ProgressTask]) -> BTreeMap<String, SubtaskProgr
         }
     }
     out
-}
-
-/// [`subtask_progress`] over the wire.
-pub fn subtask_progress_json(input_json: &str) -> Result<String, serde_json::Error> {
-    let input: SubtaskProgressInput = serde_json::from_str(input_json)?;
-    serde_json::to_string(&subtask_progress(&input.tasks))
 }
 
 /// The contract with the TypeScript this replaced.
@@ -306,10 +295,10 @@ mod contract {
             {"id": "c", "list_id": "L", "title": "C", "status": "completed", "priority": "medium",
              "parent_id": "p"}
         ]}"#;
-        let answer: BTreeMap<String, SubtaskProgress> =
-            serde_json::from_str(&subtask_progress_json(input).expect("the input is valid"))
-                .expect("the answer round-trips");
+        let answer: BTreeMap<String, SubtaskProgress> = serde_json::from_str(
+            &crate::rule_call::ask("subtask_progress", input).expect("the input is valid"),
+        )
+        .expect("the answer round-trips");
         assert_eq!(answer["p"], SubtaskProgress { done: 1, total: 1 });
-        assert!(!task_i18n_keys_json().is_empty());
     }
 }

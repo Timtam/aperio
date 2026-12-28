@@ -1,15 +1,15 @@
-// The zone part of an event's form — this surface's door into
+// The zone part of an event's form — the shell around
 // `cal_core::event_zone_form` (DESIGN-event-time-zone.md, Stufe 2).
 //
 // Every rule is the core's (H7): how an editor's two edges open and link
 // (E9), what each shows and which clock its fields stand on, what a save
 // writes and why it is refused, the device's default (E1, 117a), what a pick
 // and a switch do, and the series' clock change a save settles first (H8 to
-// H10). This module builds the questions from what an editor holds, sends
-// them through the door, and sequences what the shell does with the answers:
-// it moves the fields, asks the weekday question (`seriesClockChange`, 138a)
+// H10). This module builds the questions from what an editor holds,
+// asks them, and sequences what the shell does with the answers: it moves the fields, asks the weekday question (`seriesClockChange`, 138a)
 // and applies its answer. It decides nothing the core answers.
 
+import { coreRule } from './core';
 import {
   clocksOf,
   DEVICE_CLOCK,
@@ -29,6 +29,7 @@ import type { DeviceDefault } from './generated/DeviceDefault';
 import type { EdgeMoves } from './generated/EdgeMoves';
 import type { EdgePick } from './generated/EdgePick';
 import type { EdgeView } from './generated/EdgeView';
+import type { EventZoneAnswer } from './generated/EventZoneAnswer';
 import type { EventZoneCalendar } from './generated/EventZoneCalendar';
 import type { EventZoneDevice } from './generated/EventZoneDevice';
 import type { EventZoneEditor } from './generated/EventZoneEditor';
@@ -105,37 +106,14 @@ export type { ZoneSaveRefusal } from './generated/ZoneSaveRefusal';
 export type { ZoneSwitched } from './generated/ZoneSwitched';
 export type { ZoneWait } from './generated/ZoneWait';
 
-/** This surface's door into `cal_core::event_zone_form`. */
-export interface EventZoneFormRules {
-  /** One question as JSON in, the answer as JSON out; JSON `null` where an
-   *  instant is not RFC 3339, or a pick does not go through. */
-  eventZoneFormJson(questionJson: string): string;
+/** The answer to `question`, `null` where an instant is not RFC 3339 or a pick
+ *  does not go through. Which answer belongs to which question the core's type
+ *  does not say. */
+function ask<T extends EventZoneAnswer>(question: EventZoneQuestion): T | null {
+  return coreRule('event_zone_form', question) as T | null;
 }
 
-let installedRules: EventZoneFormRules | null = null;
-
-/** Bind this surface's door into the core. */
-export function installEventZoneFormRules(rules: EventZoneFormRules): void {
-  installedRules = rules;
-}
-
-function rules(): EventZoneFormRules {
-  if (installedRules === null) {
-    // Loud, not a local fallback: a copy of the rules here is the copy the
-    // core exists to replace (H7).
-    throw new Error(
-      'event zone form rules used before installEventZoneFormRules() — the surface ' +
-        'must bind its door into cal_core::event_zone_form at startup',
-    );
-  }
-  return installedRules;
-}
-
-function ask<T>(question: EventZoneQuestion): T | null {
-  return JSON.parse(rules().eventZoneFormJson(JSON.stringify(question))) as T | null;
-}
-
-/** An answer the core always gives; none is a door out of step with it. */
+/** An answer the core always gives; none is a binding out of step with it. */
 function given<T>(answer: T | null, op: string): T {
   if (answer === null) throw new Error(`the core gave no answer to "${op}", which it always answers`);
   return answer;

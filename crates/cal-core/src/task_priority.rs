@@ -10,17 +10,6 @@
 //! is the same one the day markers and the collation follow: the core answers
 //! with a state or an order, each surface picks its characters.
 //!
-//! # Why this is not in `cal-core-wasm`
-//!
-//! It was. `priority_rank` was written into `crates/cal-core-wasm/src/rules.rs`
-//! when the desktop first needed a synchronous road into Rust — and that crate
-//! is the DESKTOP's binding, so the rule was reachable from exactly one surface
-//! while the other two kept running the TypeScript copy. Three implementations
-//! of an order that must not differ.
-//!
-//! `cal-core` is the core: what a frontend calls synchronously lives here, and
-//! the bindings only translate.
-//!
 //! # The two-level scale is a LENS, not a migration
 //!
 //! [`PriorityScale::Two`] shows a task as important or normal. It does not

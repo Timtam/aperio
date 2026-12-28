@@ -18,8 +18,7 @@ import { moduleTzdataVersion } from '../wasm/coreRules';
  * `crates/cal-core/tests/fixtures/wallClock.json` (written from tzdata's rules
  * and checked against Node's ICU data). This replays every row through the
  * door this surface installs, the real WebAssembly module, which carries the
- * zones since stage 8 (decision 100a); the core and the phone's bridge read
- * the same file.
+ * zones since stage 8 (decision 100a); the core reads the same file.
  */
 describe('wallClock contract', () => {
   // Anti-silence: the rows the rule turns on, by name.

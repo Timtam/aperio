@@ -83,7 +83,7 @@ pub struct CommandError {
 
 /// The core's error as the shell reads it: its kind's code and its object
 /// as the message ([`cal_core::Error::shell_message`], G10), which the shell
-/// reads with the core's rules (`shellErrorRead`). The phone's
+/// reads with the core's rules (`read_shell_error`). The phone's
 /// `map_store_err` hands on the same two.
 impl From<cal_core::Error> for CommandError {
     fn from(err: cal_core::Error) -> Self {

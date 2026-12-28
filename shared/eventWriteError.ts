@@ -3,15 +3,15 @@
 // A core error crosses the hosts as its object (`cal_core::WriteError`,
 // stage 2-3d of DESIGN-write-operations.md): the desktop's command error and
 // the phone's coded error carry it as JSON in their message, beside the code
-// of its kind. Both surfaces read it with the core's own rules, through their
-// binding (`cal_core::shell_error`, installed with
-// {@link installShellErrorRules}), and look its sentence up by its facts — a
+// of its kind. Both surfaces read it with the core's own rules
+// (`cal_core::shell_error`), and look its sentence up by its facts — a
 // refusal, a leftover, a busy provider, a step-wise run's reason. A host's
 // own error (a sync error, an invitation's) is words under a code of its own,
 // which the same rules read by its code. Before refusals crossed as facts, a
 // blind user heard "forbidden: reply-only-invitation: title" read out in
 // English whatever language the app ran in.
 
+import { coreRule } from './core';
 import type { AfterLandedQuestion } from './generated/AfterLandedQuestion';
 import type { HandedError } from './generated/HandedError';
 import type { Landed } from './generated/Landed';
@@ -107,34 +107,6 @@ const INVITATION = 'invitation';
  */
 export const FAILED_WRITE_WATCH_MS = 15_000;
 
-/** This surface's door into `cal_core::shell_error`. */
-export interface ShellErrorRules {
-  /** A `HandedError` as JSON in, the `ShellError` read from it as JSON out. */
-  shellErrorReadJson(handedJson: string): string;
-  /** An `AfterLandedQuestion` as JSON in, the `HandedError` a host would hand
-   *  on as JSON out. */
-  shellAfterLandedJson(questionJson: string): string;
-}
-
-let installedRules: ShellErrorRules | null = null;
-
-/** Bind this surface's door into the core. */
-export function installShellErrorRules(rules: ShellErrorRules): void {
-  installedRules = rules;
-}
-
-function rules(): ShellErrorRules {
-  if (installedRules === null) {
-    // Loud, not a local fallback: a copy of the rules here is the copy the
-    // core exists to replace (DESIGN-write-operations.md §9.5, stage 2).
-    throw new Error(
-      'shell error rules used before installShellErrorRules() — the surface must bind ' +
-        'its door into cal_core::shell_error at startup',
-    );
-  }
-  return installedRules;
-}
-
 /** An error as the hosts hand it over: a code and a message. */
 export interface CodedError {
   code: string;
@@ -224,7 +196,7 @@ function asHanded(err: unknown): HandedError {
 
 /** What the core's rules read from an error as it was handed. */
 function readHanded(given: HandedError): ShellError {
-  return JSON.parse(rules().shellErrorReadJson(JSON.stringify(given))) as ShellError;
+  return coreRule('read_shell_error', given);
 }
 
 /** What the core's rules read from `err` (`cal_core::shell_error`). */
@@ -464,7 +436,7 @@ export function afterLanded(err: unknown, step: string): CodedError {
     step,
     others: OTHER_ITEMS_STEPS.has(step),
   };
-  const after = JSON.parse(rules().shellAfterLandedJson(JSON.stringify(question))) as HandedError;
+  const after = coreRule('after_landed', question);
   // The core hands every error it writes on under a code: `network` here.
   return { code: after.code ?? 'network', message: after.message };
 }

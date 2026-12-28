@@ -34,10 +34,8 @@
 //! terminal subtask under an open parent stays inline rather than being
 //! hoisted.
 //!
-//! The wire types live outside the `collation` feature gate so that
-//! `cargo xtask ts-types` (which builds with `ts-export` alone) can generate
-//! their TypeScript declarations; only the grouping itself, which collates,
-//! is behind the feature.
+//! Only the grouping itself, which collates, is behind the `collation` feature;
+//! the wire types are in every build.
 //!
 //! Every answer here is pinned by `tests/fixtures/taskGrouping.json`, measured
 //! by running the TypeScript this replaces; the `contract` module below reads
@@ -740,14 +738,6 @@ pub fn group_tasks(input: &GroupingInput) -> Vec<GroupingRow> {
     rows
 }
 
-/// [`group_tasks`] over the wire: a [`GroupingInput`] as JSON in, the rows as
-/// JSON out. The shape every door speaks.
-#[cfg(feature = "collation")]
-pub fn group_tasks_json(input_json: &str) -> Result<String, serde_json::Error> {
-    let input: GroupingInput = serde_json::from_str(input_json)?;
-    serde_json::to_string(&group_tasks(&input))
-}
-
 /// The contract with the TypeScript this replaced.
 ///
 /// Its other half is `src/components/views/taskGrouping.contract.test.ts`,
@@ -867,9 +857,10 @@ mod contract {
             }],
             "today": "2026-05-21"
         }"#;
-        let rows: Vec<GroupingRow> =
-            serde_json::from_str(&group_tasks_json(input).expect("the input is valid"))
-                .expect("rows round-trip");
+        let rows: Vec<GroupingRow> = serde_json::from_str(
+            &crate::rule_call::ask("group_tasks", input).expect("the input is valid"),
+        )
+        .expect("rows round-trip");
         let ids: Vec<&str> = rows.iter().map(|r| r.id.as_str()).collect();
         assert_eq!(ids, [BACKLOG_GROUP_ID, "grp:bl:list:L", "t"]);
     }

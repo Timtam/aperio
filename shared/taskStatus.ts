@@ -1,3 +1,4 @@
+import { coreRule } from './core';
 import type {
   SubtaskProgress,
   SubtaskProgressInput,
@@ -66,59 +67,16 @@ export function statusMarker(status: TaskStatus): string {
 export type { PriorityScale } from './generated/PriorityScale';
 import type { PriorityScale } from './generated/PriorityScale';
 
-/**
- * The priority RULES — installed by the surface, not implemented here.
- *
- * They live in `cal_core::task_priority`. What differs per surface is only how
- * Rust is reached: the desktop through WebAssembly compiled into its webview,
- * mobile through a synchronous Expo `Function`, a future native frontend by
- * linking it. Each installs its own door at startup and everything in this
- * package then ranks the same way.
- *
- * They were written here first, then copied into `crates/cal-core-wasm` when
- * the desktop needed a synchronous road into Rust — which left the rule
- * reachable from ONE surface while the other two ran this file. Two devices
- * showing one task list have to put the same task first, so the copy is gone
- * and this is the door.
- *
- * Note what did NOT move: the glyphs. The core answers with an order, a state
- * or a KEY; each surface picks its own characters, because an e-ink display
- * plausibly wants different ones.
- */
-export interface TaskPriorityRules {
-  /** The TOP priority — "important" in the two-level system. */
-  isImportantPriority(priority: TaskPriority): boolean;
-  /** What "important" clears to: what the task had, unless that was the top. */
-  normalPriority(previous?: TaskPriority | null): TaskPriority;
-}
-
-let installedPriority: TaskPriorityRules | null = null;
-
-/** Bind this surface's door into the core. */
-export function installTaskPriorityRules(rules: TaskPriorityRules): void {
-  installedPriority = rules;
-}
-
-function priorityRules(): TaskPriorityRules {
-  if (installedPriority === null) {
-    // Loud, not a local fallback. A fallback here would be a fourth copy of
-    // the ranking, and the failure it produces — one device ordering a list
-    // differently from another — is exactly what nobody reports and everybody
-    // trips over.
-    throw new Error(
-      'task priority rules used before installTaskPriorityRules() — the ' +
-        'surface must install its door into cal-core during startup',
-    );
-  }
-  return installedPriority;
-}
+// The priority RULES are `cal_core::task_priority`. The glyphs are not: the core
+// answers with an order, a state or a KEY, and each surface picks its own
+// characters, because an e-ink display plausibly wants different ones.
 
 /**
  * Whether the task carries the TOP priority — the one level that survives in
  * the two-level system, where it is called "important" rather than "high".
  */
 export function isImportantPriority(priority: TaskPriority): boolean {
-  return priorityRules().isImportantPriority(priority);
+  return coreRule('is_important', priority);
 }
 
 /**
@@ -132,7 +90,7 @@ export function isImportantPriority(priority: TaskPriority): boolean {
  * was marked important; `medium` is the neutral answer when there is none.
  */
 export function normalPriority(previous?: TaskPriority | null): TaskPriority {
-  return priorityRules().normalPriority(previous);
+  return coreRule('normal_priority', previous ?? null);
 }
 
 /**
@@ -163,63 +121,27 @@ export function priorityMarker(
   }
 }
 
-// ─────────────────── The state door: keys and progress ──────────────────────
+// ──────────────────────────── Keys and progress ─────────────────────────────
+//
+// The i18n KEY every state, effort and priority is announced with comes from
+// the core as ONE table, kept here: the views ask per chip, and the words never
+// change while the app runs. How far a parent's subtasks are is answered for
+// every parent of a list at once and remembered per task array, because the
+// views ask per row.
+//
+// Pinned by `crates/cal-core/tests/fixtures/taskStatus.json`;
+// `taskStatus.contract.test.ts` and the core's own contract test read it.
 
-/**
- * This surface's door into `cal_core::task_status`.
- *
- * Two answers cross it. The i18n KEY every state, effort and priority is
- * announced with — as ONE table, because the views ask per chip and on the
- * phone every ask is a trip across the native bridge for a word that never
- * changes while the app runs; the core publishes the whole table and this
- * shell reads it once. And how far a parent's subtasks are, answered for every
- * parent of a list in one crossing, remembered here per task array because
- * the views ask per row.
- *
- * Pinned by `crates/cal-core/tests/fixtures/taskStatus.json`, measured from
- * the TypeScript this replaced; `taskStatus.contract.test.ts` replays it
- * through this door, and the core's own contract test reads the same file.
- */
-export interface TaskStatusRules {
-  /** The whole key table, `cal_core::task_status::TaskI18nKeys`. */
-  taskI18nKeysJson(): string;
-  /** Parent id → `{done, total}` for every parent with children that count. */
-  subtaskProgressJson(inputJson: string): string;
-}
-
-let installedStatus: TaskStatusRules | null = null;
 let keyTable: TaskI18nKeys | null = null;
 // A Map, not the parsed object: ids are free text (a CalDAV UID is the id),
 // and a plain-object lookup would find `Object.prototype` behind a childless
 // parent called `constructor`.
-let progressByList: WeakMap<readonly Task[], Map<string, SubtaskProgress>> =
-  new WeakMap();
+const progressByList = new WeakMap<readonly Task[], Map<string, SubtaskProgress>>();
 
-/** Bind this surface's door into the core. */
-export function installTaskStatusRules(rules: TaskStatusRules): void {
-  installedStatus = rules;
-  // A re-install (tests) must not serve the previous door's answers.
-  keyTable = null;
-  progressByList = new WeakMap();
-}
-
-function statusRules(): TaskStatusRules {
-  if (installedStatus === null) {
-    // Loud, not a local fallback. A fallback here would be the TypeScript
-    // twin all over again, and its failure is one a screen-reader user meets
-    // head on: one device announcing a state the other one does not.
-    throw new Error(
-      'task status rules used before installTaskStatusRules() — the surface ' +
-        'must bind its door into cal_core::task_status at startup',
-    );
-  }
-  return installedStatus;
-}
-
-/** The key table, read through the door on the first ask and kept. */
+/** The key table, asked for once. */
 function keys(): TaskI18nKeys {
   if (keyTable === null) {
-    keyTable = JSON.parse(statusRules().taskI18nKeysJson()) as TaskI18nKeys;
+    keyTable = coreRule('task_i18n_keys');
   }
   return keyTable;
 }
@@ -323,10 +245,7 @@ export function subtaskProgress(
         parent_id: t.parent_id ?? null,
       })),
     };
-    const answer = JSON.parse(
-      statusRules().subtaskProgressJson(JSON.stringify(input)),
-    ) as Record<string, SubtaskProgress>;
-    byParent = new Map(Object.entries(answer));
+    byParent = new Map(Object.entries(coreRule('subtask_progress', input)));
     progressByList.set(allTasks, byParent);
   }
   return byParent.get(parentId) ?? null;

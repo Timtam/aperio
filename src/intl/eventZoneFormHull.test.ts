@@ -35,14 +35,8 @@ import {
   type ZoneSaveRefusal,
 } from '../../shared/eventZoneForm';
 import { fieldsAt, type ClockFields, type FieldClock } from '../../shared/clockFields';
-import { installSeriesClockRules } from '../../shared/seriesClock';
-import {
-  canonicalZoneThroughCore,
-  expansionClockThroughCore,
-  movedSlotsJson,
-  seriesClockChangeJson,
-  seriesClockZoneThroughCore,
-} from '../wasm/coreRules';
+import { coreDoor } from '../../shared/core';
+import { watchCore } from '../testing/watchCore';
 import type { EventZoneQuestion } from '../../shared/generated/EventZoneQuestion';
 
 /**
@@ -108,10 +102,11 @@ describe('eventZoneForm through the shell', () => {
     });
   }
 
-  it('throws where the core always answers and a door says nothing', async () => {
+  it('throws where the core always answers and a binding says nothing', async () => {
     vi.resetModules();
     const shell = await import('../../shared/eventZoneForm');
-    shell.installEventZoneFormRules({ eventZoneFormJson: () => 'null' });
+    const core = await import('../../shared/core');
+    core.installCore({ ...coreDoor(), rule: () => 'null' });
     expect(() => shell.openEventZones(null)).toThrow(/open/);
     expect(() => shell.zonesIntoCalendar({ all_day: false }, null)).toThrow(/intoCalendar/);
     expect(() =>
@@ -121,16 +116,6 @@ describe('eventZoneForm through the shell', () => {
       }),
     ).toThrow(/ontoCopy/);
     expect(shell.eventZoneView(formOf('view-a-new-single-takes-the-device-zone'))).toBeNull();
-  });
-});
-
-describe('eventZoneForm before its door is installed', () => {
-  // A module graph of its own, in which nothing has installed the door: the
-  // state a surface is in if it forgets to.
-  it('throws, naming the install function', async () => {
-    vi.resetModules();
-    const shell = await import('../../shared/eventZoneForm');
-    expect(() => shell.openEventZones(null)).toThrow(/installEventZoneFormRules/);
   });
 });
 
@@ -1069,20 +1054,10 @@ describe('a whole series opened from an occurrence (2d-2)', () => {
 
 describe('the weekday question with an end typed in this form (141a)', () => {
   it('asks the rule without it and gives every answer the typed day back', () => {
-    // The door the weekday question goes through, watched.
     const asked: string[] = [];
-    const install = (watch: boolean) =>
-      installSeriesClockRules({
-        seriesClockZone: seriesClockZoneThroughCore,
-        canonicalZone: canonicalZoneThroughCore,
-        expansionClock: expansionClockThroughCore,
-        seriesClockChangeJson: (question) => {
-          if (watch) asked.push(question);
-          return seriesClockChangeJson(question);
-        },
-        movedSlotsJson,
-      });
-    install(true);
+    const stop = watchCore((rule, args) => {
+      if (rule === 'series_clock_change') asked.push((args[0] as { rrule: string }).rrule);
+    });
     try {
       const rule: RuleFacts = {
         rrule: 'FREQ=WEEKLY;BYDAY=MO,TH;UNTIL=20271231',
@@ -1092,14 +1067,12 @@ describe('the weekday question with an end typed in this form (141a)', () => {
       };
       const ask = { fromTzid: 'Europe/Berlin', toTzid: 'Asia/Tokyo', typedEnd: true };
       const change = clockChangeOf(ask, '2026-12-07T20:00:00Z', rule);
-      expect(asked.map((question) => (JSON.parse(question) as { rrule: string }).rrule)).toEqual([
-        'FREQ=WEEKLY;BYDAY=MO,TH',
-      ]);
+      expect(asked).toEqual(['FREQ=WEEKLY;BYDAY=MO,TH']);
       expect(change?.asks).toBe(true);
       const rules = [change!.asNow, change!.asRule].map((answer) => (answer.outcome === 'changed' ? answer.rrule : null));
       expect(rules.every((written) => written !== null && written.includes('UNTIL=20271231'))).toBe(true);
     } finally {
-      install(false);
+      stop();
     }
   });
 });

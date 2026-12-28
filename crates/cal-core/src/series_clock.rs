@@ -36,8 +36,8 @@
 //! (DESIGN-series-time-zone.md, "Risiken").
 //!
 //! Pinned row by row in `tests/fixtures/seriesClock.json`; the `contract`
-//! module below reads it, and so do the phone's door tests in cal-ffi and the
-//! TypeScript contract test through the WebAssembly door.
+//! module below reads it, and so does the TypeScript contract test through the
+//! WebAssembly door.
 
 #[rustfmt::skip]
 mod zone_names;
@@ -222,7 +222,9 @@ pub fn written_zone(tzid: Option<&str>, all_day: bool) -> Option<&str> {
 }
 
 /// The clock a series' rule is read on — the answer [`expansion_clock`] gives.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub enum ExpansionClock {
     /// UTC: a series with no zone of its own repeats on it.
     Utc,
@@ -253,17 +255,6 @@ pub fn expansion_clock(all_day: bool, tzid: Option<&str>) -> ExpansionClock {
         ExpansionClock::Zone
     } else {
         ExpansionClock::Utc
-    }
-}
-
-impl ExpansionClock {
-    /// The name the doors carry: `device-days`, `zone` or `utc`.
-    pub fn as_token(self) -> &'static str {
-        match self {
-            ExpansionClock::Utc => "utc",
-            ExpansionClock::Zone => "zone",
-            ExpansionClock::DeviceDays => "device-days",
-        }
     }
 }
 
@@ -639,7 +630,7 @@ mod contract {
             let all_day = row["allDay"].as_bool().expect("every row says all-day");
             let tzid = row["tzid"].as_str();
             assert_eq!(
-                expansion_clock(all_day, tzid).as_token(),
+                serde_json::json!(expansion_clock(all_day, tzid)),
                 row["clock"].as_str().expect("every row names a clock"),
                 "all_day={all_day} {tzid:?}: {}",
                 row["note"].as_str().unwrap_or(""),

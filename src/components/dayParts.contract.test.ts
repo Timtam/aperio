@@ -7,8 +7,7 @@ import { dayParts } from '@aperio/shared';
  * The parts a repeat rule takes from the day a series starts on, pinned by
  * `crates/cal-core/tests/fixtures/dayParts.json` (computed with Python's
  * datetime). This replays every row through the door this surface installs
- * (the real WebAssembly module); the core and the phone's bridge read the
- * same file.
+ * (the real WebAssembly module); the core reads the same file.
  */
 describe('dayParts contract', () => {
   // Anti-silence: the rows the rule turns on, by name.

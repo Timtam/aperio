@@ -63,8 +63,8 @@
 //! reader matches.
 //!
 //! Pinned row by row in `tests/fixtures/tailExceptions.json`; the `contract`
-//! module below reads it, and so do the phone's door test in cal-ffi and the
-//! TypeScript contract test through the WebAssembly door.
+//! module below reads it, and so does the TypeScript contract test through the
+//! WebAssembly door.
 
 use chrono::{DateTime, Datelike, NaiveDate};
 use serde::{Deserialize, Serialize};
@@ -497,13 +497,6 @@ pub fn tail_exceptions(question: &TailExceptionsQuestion) -> TailExceptions {
         carried_by,
         dropped,
     }
-}
-
-/// [`tail_exceptions`] over JSON: the door the desktop's WebAssembly and the
-/// phone's UniFFI binding take.
-pub fn tail_exceptions_json(input_json: &str) -> Result<String, serde_json::Error> {
-    let question: TailExceptionsQuestion = serde_json::from_str(input_json)?;
-    serde_json::to_string(&tail_exceptions(&question))
 }
 
 #[cfg(test)]
@@ -1114,17 +1107,16 @@ mod tests {
 
     #[test]
     fn the_door_names_a_question_it_cannot_read() {
-        assert!(tail_exceptions_json("not json").is_err());
-        assert!(tail_exceptions_json("{}").is_err());
+        assert!(crate::rule_call::ask("tail_exceptions", "not json").is_err());
+        assert!(crate::rule_call::ask("tail_exceptions", "{}").is_err());
     }
 }
 
-/// The rows of `tests/fixtures/tailExceptions.json`, through the JSON door the
-/// surfaces take: the same file the phone's door test and the desktop's
-/// contract test read, so core and surfaces cannot drift apart.
+/// The rows of `tests/fixtures/tailExceptions.json`, asked by name as the
+/// surfaces ask it: the same file the desktop's contract test reads, so core and
+/// surfaces cannot drift apart.
 #[cfg(test)]
 mod contract {
-    use super::*;
     use serde_json::Value;
 
     const CONTRACT: &str = include_str!(concat!(
@@ -1155,7 +1147,7 @@ mod contract {
         }
         for row in rows {
             let name = row["name"].as_str().expect("a name");
-            let answered = tail_exceptions_json(&row["question"].to_string())
+            let answered = crate::rule_call::ask("tail_exceptions", &row["question"].to_string())
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
             let answered: Value = serde_json::from_str(&answered).expect("the answer parses");
             assert_eq!(answered, row["expected"], "{name}");

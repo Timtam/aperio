@@ -1,15 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
-  canonicalZoneThroughCore,
-  eventZoneFormJson,
-  expansionClockThroughCore,
-  movedSlotsJson,
-  seriesClockChangeJson,
-  seriesClockZoneThroughCore,
-} from '../wasm/coreRules';
-
-import {
   answeredTail,
   asNewSeries,
   firstOccurrenceFrom,
@@ -37,7 +28,6 @@ import {
   cutoffDay,
   deletedSlots,
   expandAll,
-  installSeriesClockRules,
   thisAndFutureDeletedKey,
   truncateRRuleBefore,
   type SeriesCutPlan,
@@ -45,8 +35,9 @@ import {
   type TailRecurrence,
   type TailRuleMove,
   type WholeSeriesPlan,
-  installEventZoneFormRules,
 } from '@aperio/shared';
+
+import { watchCore } from '../testing/watchCore';
 
 /** The tail's repeat with its zone in one object, as these cases read it.
  *  A case that names only the master's start zone stands for a stored row,
@@ -1748,11 +1739,8 @@ describe('tailRecurrenceFor: deleted occurrences follow the edit (152, 188, 189)
         all_day: true,
       };
       const asked: { op: string; calendar?: unknown }[] = [];
-      installEventZoneFormRules({
-        eventZoneFormJson: (question) => {
-          asked.push(JSON.parse(question) as { op: string; calendar?: unknown });
-          return eventZoneFormJson(question);
-        },
+      const stop = watchCore((rule, args) => {
+        if (rule === 'event_zone_form') asked.push(args[0] as { op: string; calendar?: unknown });
       });
       try {
         const calendar = { time_zones: 'none' as const, end_zone: true, occurrence_zone: true, clears_zone: true };
@@ -1771,7 +1759,7 @@ describe('tailRecurrenceFor: deleted occurrences follow the edit (152, 188, 189)
         // A calendar that stores no zones: the core gives none.
         expect(tail?.tzid ?? null).toBeNull();
       } finally {
-        installEventZoneFormRules({ eventZoneFormJson });
+        stop();
       }
     });
   });
@@ -2213,15 +2201,8 @@ describe('the slot rule, asked once per series', () => {
     // year of a daily series against sixty rows of its own asked it for every
     // comparison — tens of thousands of calls on the phone.
     let asked = 0;
-    installSeriesClockRules({
-      seriesClockZone: seriesClockZoneThroughCore,
-      canonicalZone: canonicalZoneThroughCore,
-      expansionClock: (allDay, tzid) => {
-        asked += 1;
-        return expansionClockThroughCore(allDay, tzid);
-      },
-      seriesClockChangeJson,
-      movedSlotsJson,
+    const stop = watchCore((rule) => {
+      if (rule === 'expansion_clock') asked += 1;
     });
     try {
       const daily = {
@@ -2253,13 +2234,7 @@ describe('the slot rule, asked once per series', () => {
       expect(deletedSlots(excepted, [...rows, ...cancelled])).toHaveLength(60);
       expect(asked).toBeLessThan(10);
     } finally {
-      installSeriesClockRules({
-        seriesClockZone: seriesClockZoneThroughCore,
-        canonicalZone: canonicalZoneThroughCore,
-        expansionClock: expansionClockThroughCore,
-        seriesClockChangeJson,
-        movedSlotsJson,
-      });
+      stop();
     }
   });
 });

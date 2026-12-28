@@ -225,17 +225,6 @@ pub fn expand_task_occurrences(
     out
 }
 
-/// [`expand_task_occurrences`] over the wire.
-pub fn expand_task_occurrences_json(input_json: &str) -> Result<String, serde_json::Error> {
-    let input: OccurrenceInput = serde_json::from_str(input_json)?;
-    serde_json::to_string(&expand_task_occurrences(
-        &input.tasks,
-        input.from,
-        input.to,
-        input.max_per_task,
-    ))
-}
-
 /// The next occurrence strictly after `scheduled` for a repeating task, or
 /// none when there is no rule, the rule has no next step, or that was the last
 /// turn of the series. One step of the same walk the projector uses.
@@ -252,12 +241,6 @@ pub fn next_task_occurrence(
         return None;
     }
     Some(next)
-}
-
-/// [`next_task_occurrence`] over the wire; the answer is the day or `null`.
-pub fn next_task_occurrence_json(input_json: &str) -> Result<String, serde_json::Error> {
-    let input: NextOccurrenceInput = serde_json::from_str(input_json)?;
-    serde_json::to_string(&next_task_occurrence(input.scheduled, input.rule.as_ref()))
 }
 
 /// What "move this task to `date`" can actually be, given what its source
@@ -293,17 +276,6 @@ pub fn occurrence_move_target(
         },
         None => as_asked,
     }
-}
-
-/// [`occurrence_move_target`] over the wire.
-pub fn occurrence_move_target_json(input_json: &str) -> Result<String, serde_json::Error> {
-    let input: MoveTargetInput = serde_json::from_str(input_json)?;
-    serde_json::to_string(&occurrence_move_target(
-        input.scheduled_date,
-        input.recurrence.as_ref(),
-        input.date,
-        input.can_reschedule_occurrence,
-    ))
 }
 
 /// The contract with the TypeScript this replaced.
@@ -500,17 +472,20 @@ mod contract {
                             "day_of_month": null, "end": {"type": "never"}},
              "assignees": [], "reminders": []}
         ], "from": "2026-05-01", "to": "2026-05-03"}"#;
-        let rows: Vec<OccurrenceRow> =
-            serde_json::from_str(&expand_task_occurrences_json(input).expect("valid"))
-                .expect("the answer round-trips");
+        let rows: Vec<OccurrenceRow> = serde_json::from_str(
+            &crate::rule_call::ask("expand_task_occurrences", input).expect("valid"),
+        )
+        .expect("the answer round-trips");
         assert_eq!(rows.len(), 3);
         assert!(!rows[0].projection && rows[1].projection);
         assert_eq!(
-            next_task_occurrence_json(r#"{"scheduled": "2026-05-01"}"#).expect("valid"),
+            crate::rule_call::ask("next_task_occurrence", r#"{"scheduled": "2026-05-01"}"#)
+                .expect("valid"),
             "null"
         );
         assert_eq!(
-            occurrence_move_target_json(
+            crate::rule_call::ask(
+                "occurrence_move_target",
                 r#"{"scheduled_date": null, "recurrence": null, "date": "2026-05-02",
                     "can_reschedule_occurrence": false}"#
             )

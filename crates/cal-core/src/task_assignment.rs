@@ -144,12 +144,6 @@ pub fn task_assignment_mode(capabilities: Option<&AssignmentCapabilities>) -> Ta
     capabilities.map(|c| c.task_assignment).unwrap_or_default()
 }
 
-/// [`task_assignment_mode`] over the wire.
-pub fn task_assignment_mode_json(input_json: &str) -> Result<String, serde_json::Error> {
-    let input: AssignmentModeInput = serde_json::from_str(input_json)?;
-    serde_json::to_string(&task_assignment_mode(input.capabilities.as_ref()))
-}
-
 /// The question [`clamp_assignees`] answers, over the wire.
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
@@ -172,12 +166,6 @@ pub fn clamp_assignees(mode: TaskAssignment, count: usize) -> Vec<usize> {
         TaskAssignment::None | TaskAssignment::Multiple => count,
     };
     (0..kept).collect()
-}
-
-/// [`clamp_assignees`] over the wire.
-pub fn clamp_assignees_json(input_json: &str) -> Result<String, serde_json::Error> {
-    let input: ClampAssigneesInput = serde_json::from_str(input_json)?;
-    serde_json::to_string(&clamp_assignees(input.mode, input.assignees.len()))
 }
 
 /// The contract with the TypeScript this replaced.
@@ -295,7 +283,8 @@ mod contract {
     fn the_wire_reads_a_full_capabilities_block() {
         // A full manifest block deserializes: the other fields are ignored.
         assert_eq!(
-            task_assignment_mode_json(
+            crate::rule_call::ask(
+                "task_assignment_mode",
                 r#"{"capabilities": {"nested_projects": true, "task_span": false,
                     "task_assignment": "multiple", "subtasks": true}}"#
             )
@@ -303,7 +292,11 @@ mod contract {
             r#""multiple""#
         );
         assert_eq!(
-            clamp_assignees_json(r#"{"mode": "single", "assignees": ["a", "b"]}"#).expect("valid"),
+            crate::rule_call::ask(
+                "clamp_assignees",
+                r#"{"mode": "single", "assignees": ["a", "b"]}"#
+            )
+            .expect("valid"),
             "[0]"
         );
     }

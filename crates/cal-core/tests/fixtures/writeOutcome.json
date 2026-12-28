@@ -1,5 +1,5 @@
 {
-  "_doc": "How a core error crosses to the shells (stage 2-3d, G10). `error` is an error object as an adapter or the core builds it (cal_core::WriteError); `wire` is the message a host hands it on with (cal_core::Error::shell_message: the object as the core reads it, as compact JSON), under `code` (cal_core::Error::code); `log` is its log text (cal_core::WriteError::text), which no surface reads. A loss and a zone are facts beside their own refusal only (stage 2-3f). The busy answer behind a wait (`wait_busy`) is one beside the wait of a run of steps only, at the reach it had (stage 1b-1b-3b). Words in a detail are no fact: a detail that starts like a token, holds JSON, quotes, a new line or Expo's `→ Caused by: ` stays a detail. Read, with the sections below, by crates/cal-core/src/write_error.rs, error.rs and shell_error.rs, crates/cal-ffi/src/lib.rs (the phone's doors), crates/plugin-sdk/tests/error_wire.rs and src/state/eventWriteError.test.ts, which hands each `wire` through the desktop's and the phone's carriers to the core's reader (`shellErrorRead`).",
+  "_doc": "How a core error crosses to the shells (stage 2-3d, G10). `error` is an error object as an adapter or the core builds it (cal_core::WriteError); `wire` is the message a host hands it on with (cal_core::Error::shell_message: the object as the core reads it, as compact JSON), under `code` (cal_core::Error::code); `log` is its log text (cal_core::WriteError::text), which no surface reads. A loss and a zone are facts beside their own refusal only (stage 2-3f). The busy answer behind a wait (`wait_busy`) is one beside the wait of a run of steps only, at the reach it had (stage 1b-1b-3b). Words in a detail are no fact: a detail that starts like a token, holds JSON, quotes, a new line or Expo's `→ Caused by: ` stays a detail. Read, with the sections below, by crates/cal-core/src/write_error.rs, error.rs and shell_error.rs, crates/plugin-sdk/tests/error_wire.rs and src/state/eventWriteError.test.ts, which hands each `wire` through the desktop's and the phone's carriers to the core's reader (`read_shell_error`).",
   "rows": [
     {
       "log": "deletions-not-kept: no-occurrence",
@@ -445,7 +445,7 @@
       "code": "invalid_input"
     }
   ],
-  "_doc_landed": "Whether a failed write changed anything at the provider (cal_core::Error::landed; the shells read it through `shellErrorRead`): `never` for a refusal, a refusing kind or a request never sent (class `unreached`), `partly` for a save that stands in part, else `maybe`. Other columns as in `rows`.",
+  "_doc_landed": "Whether a failed write changed anything at the provider (cal_core::Error::landed; the shells read it through `read_shell_error`): `never` for a refusal, a refusing kind or a request never sent (class `unreached`), `partly` for a save that stands in part, else `maybe`. Other columns as in `rows`.",
   "landed": [
     {
       "log": "connection reset",
@@ -762,7 +762,7 @@
       "landed": "partly"
     }
   ],
-  "_doc_after_landed": "What an error becomes when it met a later request of a save after an earlier one had landed (cal_core::Error::after_landed; the shells ask cal_core::shell_error::after_landed through `shellAfterLanded`): a save that stands in part at `step` with the input as its cause, a busy one without its wait; what already says something stands stays as it is, as a network error — except, where `others` says the step carries other items' writes (a surface's `cascade`, `subtasks`, `batch`, `undo`), another item's save made in part, which is said under `step` with its cause (review rounds 2 and 3 of #309). `after_error` is what it becomes, as the core reads it, `after_log` its log text. Other columns as in `rows`.",
+  "_doc_after_landed": "What an error becomes when it met a later request of a save after an earlier one had landed (cal_core::Error::after_landed; the shells ask the rule `after_landed`): a save that stands in part at `step` with the input as its cause, a busy one without its wait; what already says something stands stays as it is, as a network error — except, where `others` says the step carries other items' writes (a surface's `cascade`, `subtasks`, `batch`, `undo`), another item's save made in part, which is said under `step` with its cause (review rounds 2 and 3 of #309). `after_error` is what it becomes, as the core reads it, `after_log` its log text. Other columns as in `rows`.",
   "after_landed": [
     {
       "log": "provider-busy: http-429 wait=600",
@@ -1466,7 +1466,7 @@
       }
     }
   ],
-  "_doc_status_landed": "Whether a task save that failed still completed its status change (cal_core::Error::status_landed; the shells read it through `shellErrorRead`): it stands in part at a step other than cal_core::STATUS_STEP. Other columns as in `rows`.",
+  "_doc_status_landed": "Whether a task save that failed still completed its status change (cal_core::Error::status_landed; the shells read it through `read_shell_error`): it stands in part at a step other than cal_core::STATUS_STEP. Other columns as in `rows`.",
   "status_landed": [
     {
       "log": "partly-saved: assignees",

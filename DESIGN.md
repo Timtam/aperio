@@ -491,7 +491,7 @@ woran es hängt, ist nicht die Sprache, sondern **wann** eine Regel gebraucht
 wird.
 
 **Jede andere Oberfläche kann den Kern synchron rufen.** Mobile tut es schon:
-`Function("parseAttendee")` im Expo-Modul (statt `AsyncFunction`) ist ein
+`Function("coreRule")` im Expo-Modul (statt `AsyncFunction`) ist ein
 direkter Aufruf, der einen Wert zurückgibt, kein Promise, und er ist
 ausgeliefert. Eine native Oberfläche — der geplante reMarkable-Port — bekommt
 dasselbe geschenkt, weil nativer Code Rust linkt und aufruft.
@@ -508,7 +508,7 @@ Ergebnis, dann mit. Für einen Screenreader-Nutzer ist genau dieser
 Zwischenzustand das Problem, nicht die Millisekunden — die erste Runde sagt den
 bloßen Titel an, die zweite ändert den zugänglichen Namen unter dem Fokus.
 
-Und manche Aufrufe können prinzipiell nicht warten: `priorityRank` steckt in
+Und manche Aufrufe können prinzipiell nicht warten: `priority_rank` steckt in
 `Array.prototype.sort`-Vergleichern (`src/components/BacklogRail.tsx`). Ein
 asynchroner Vergleicher liefert Promises, und Promises sind für `<` alle
 gleich — die Liste käme in beliebiger Reihenfolge heraus.
@@ -531,8 +531,16 @@ kompiliert statt in einem anderen Prozess. `crates/cal-core-wasm` ist diese Tür
   Desktop-Build startete mit „Aperio konnte seine Kernregeln nicht laden“.
   Weder `tauri dev` (ohne diese Policy) noch die Tests (Node) sahen es.
   `src/wasm/csp.test.ts` wacht jetzt darüber.
-- **Die Kiste ist reines Marshalling.** Strings rein, Werte raus, jeder Rumpf
-  ein `match`. Das ist eine Regel, keine Vorliebe: die Kiste zieht später ins
+- **Die Kiste übersetzt nur.** Sie hat EINEN Aufruf für alle Regeln
+  (`coreRule`: der Name einer Regel und ihre Argumente als JSON hinein, die
+  Antwort als JSON heraus) und daneben die zwei Vergleiche von Text, die in
+  Sortierungen stehen. Welche Regeln es gibt, was sie nehmen und was sie
+  antworten, steht in der Tabelle `cal_core::rule_call`; aus ihr entsteht
+  `shared/generated/CoreRules.ts`, und `shared/core.ts` fragt damit. Das Handy
+  hat denselben einen Aufruf. Eine neue Regel ist eine Funktion im Kern und ein
+  Eintrag in der Tabelle, keine Bindung ändert sich. Bis zum 28. Dezember 2026
+  hatte jede Regel eine eigene Tür, an zehn Stellen von Hand verdrahtet
+  (DESIGN-core-frontends.md, Stufe 1). Die Kiste zieht später ins
   **Desktop-Repo** um (eine Tauri-App ist ohnehin eine Rust-Binärdatei), und
   dabei darf **keine Domänenregel** den Kern verlassen. `cal-ffi` ist der
   Gegenpol und der Grund für die Strenge — es heißt „mobile Bindung", enthält
@@ -552,8 +560,8 @@ vorher"). Seit es nur noch die Rust-Regel gibt, ist er gelöscht:
 `src/test-setup.ts` setzt das frisch gebaute Modul ein, und
 `src/intl/taskPriority.test.ts` geht dieselbe ganze Domäne mit ausgeschriebenen
 Werten durch — keine Stichprobe, und das ist nur möglich, weil die drei Regeln
-bewusst ohne Politik gewählt wurden — samt der Ablehnung eines unbekannten
-Werts. `src/intl/collation.test.ts` prüft an Beispielen, dass die Sortierung
+bewusst ohne Politik gewählt wurden. Dass ein unbekannter Wert abgelehnt wird,
+prüft `src/intl/core.test.ts`. `src/intl/collation.test.ts` prüft an Beispielen, dass die Sortierung
 des Desktops durch den Kern geht; ihre Regeln selbst stehen in
 `crates/cal-core/src/collation.rs` fest.
 
@@ -589,10 +597,8 @@ nicht unterscheiden darf. Zwei Geräte, die dieselbe Aufgabenliste zeigen, müss
 dieselbe Aufgabe zuerst zeigen.
 
 Jetzt liegen sie in `cal_core::task_priority`, und beide Oberflächen kommen
-durch ihre eigene Tür — genau wie bei der Kollation (§4.4). `shared/taskStatus.ts`
-hält die Tür (`installTaskPriorityRules`) für die zwei, die beide fragen; die
-Reihenfolge braucht nur der Desktop und fragt sie direkt. Die TypeScript-Kopie
-ist weg.
+durch ihre eigene Tür — genau wie bei der Kollation (§4.4). Die
+TypeScript-Kopie ist weg.
 
 **Die offene Frage nach den i18n-Schlüsseln ist inzwischen beantwortet,**
 und die Antwort folgt §4.5 (a): der Kern nennt den **Schlüssel**, nie das
@@ -611,7 +617,7 @@ Plattform. Eine Regel, die der Kern nicht in Worte fassen kann, sagt das
 
 Die Glyphen (○ ◐ ● ⊘, `!`/`★`) bleiben pro Oberfläche, genauso jede mit `t`
 gebaute Endung: das ist die Entscheidung vom 2026-09-09, ein E-Ink-Gerät will
-plausibel andere Zeichen. `shared/taskStatus.ts` hält beide Türen.
+plausibel andere Zeichen.
 
 **Der Paritätstest wurde gelöscht, nicht angepasst.** Er fragte „antwortet Rust
 dasselbe wie TypeScript?" — die richtige Frage, solange es beide gab. Mit einer
@@ -647,7 +653,7 @@ denn Mobile hat seine eigene (`Function("compareNames")` im Expo-Modul).
 2. **Es folgte der Sprache des SYSTEMS, nicht der App.** Jeder Aufruf übergab
    `undefined` als Locale. Wer Aperio auf Deutsch liest, auf einem englischen
    Windows, bekam englische Kollation. Jetzt entscheidet die Sprache, die in
-   Aperio gewählt ist, und die Oberfläche bindet sie beim Sprachwechsel neu.
+   Aperio gewählt ist, gelesen bei jeder Frage.
 3. **Es war nicht dieselbe Kollation je Oberfläche.** Das Desktop-Webview,
    Hermes auf iOS und Hermes auf Android bringen jeweils ihre eigene mit,
    unterschiedlichen Alters — und ob Hermes `{ numeric: true }` überhaupt
@@ -671,16 +677,16 @@ Sie zu benennen ist der Punkt: sonst entscheidet die nächste Person, die einen
 Vergleicher schreibt, das pro Aufrufstelle neu — und genau so ist es
 auseinandergelaufen.
 
-**Installiert, nicht durchgereicht.** `shared/ordering.ts` hält eine
-`TextCollation`, die jede Oberfläche beim Start setzt (`installTextCollation`);
-`sectionOrder` ruft sie über `compareTitles`; die Aufgaben-Ordnung selbst
+**Installiert, nicht durchgereicht.** Jede Oberfläche setzt beim Start ihre
+Tür zum Kern (`installCore`), und die Tür nennt bei jeder Frage die Sprache;
+`sectionOrder` fragt über `compareTitles`; die Aufgaben-Ordnung selbst
 (`task_order`: Prioritätsband, dann Titel) liegt im Kern.
 Der Grund ist praktisch: diese beiden werden aus neun Schichten Ansichtscode
 gerufen und aus `buildEntries`, das schon neun Parameter trägt. Eine Sprache
 durch all das zu fädeln hieße, die Wahl vor jeden künftigen Aufrufer zu
 stellen — und das ist, wie sie überhaupt erst gedriftet ist. (Seit die
 Gruppierung im Kern liegt, sortiert `buildEntries` selbst nicht mehr: es
-reicht die Sprache als `languageTag()` seines Installationsortes in
+reicht die Sprache (`languageTag()` der Tür) in
 `cal_core::task_grouping` hinein, und der Kern kollationiert; die
 Kalendertage fragen `cal_core::task_day` genauso. Über die installierte Tür
 geht noch `sectionOrder`, das die Stores zum Anzeigen rufen.)
@@ -733,7 +739,7 @@ zufällig mitbringt. Stattdessen greifen drei:
    Groß-/Kleinschreibung, und dass die Vergleichsfunktion ein sauberes
    Ordnungsverhältnis ist.
 2. **Die Kette**, in `src/intl/collation.test.ts`: `src/test-setup.ts`
-   installiert das echte WebAssembly-Modul als `TextCollation`, also läuft dort
+   installiert das echte WebAssembly-Modul über `installCore`, also läuft dort
    der Kern, keine Attrappe — und die zwei Listen, die ein Nutzer am meisten
    liest (Aufgaben, Tagesmarkierungen) kommen in der Reihenfolge heraus, die
    der Kern entschieden hat. Rot bewiesen: `numeric_ordering` in Rust
@@ -888,7 +894,7 @@ in Code, den dieselbe Änderung gerade erst geschrieben hatte.
 
 - Wochenanfang ist frei konfigurierbar (Montag / Sonntag / beliebig)
 - Kalenderwochen werden nach **ISO 8601** berechnet, in jeder Sprache gleich. Eine angezeigte Woche trägt die Nummer der ISO-Woche, in die ihr vierter Tag fällt, also die ISO-Woche mit den meisten ihrer sieben Tage. Bei Montag als Wochenanfang ist das genau die ISO-Woche jedes Tags; bei einem anderen Anfang trägt jeder Tag der angezeigten Woche dieselbe Nummer, sodass ein Tag in der App nie zwei Nummern hat. Ein Beispiel: Sonntag, 1. November 2026, liegt bei Montag als Anfang in KW 44, bei Sonntag als Anfang in KW 45.
-- Die Regel liegt einmal im Kern (`cal_core::calendar_week`, `calendar_weeks_json`); der Desktop fragt sie über WebAssembly, das Handy über UniFFI, beide über die Tür `shared/calendarWeek.ts`. Die Antwort nennt außer Nummer und Wochenjahr den ersten und letzten Tag der angezeigten Woche, ob beide im selben Monat liegen (wie der Bereich geschrieben wird) und ob die Woche zwei Kalenderjahre berührt (dann nennen die Texte das Wochenjahr), im Stapel je Tag auch, ob er eine Woche beginnt. Festgehalten in `crates/cal-core/tests/fixtures/calendarWeek.json`, unabhängig vom Code berechnet; Rust und TypeScript lesen dieselbe Datei.
+- Die Regel liegt einmal im Kern (`cal_core::calendar_week`, Regel `calendar_weeks`); der Desktop fragt sie über WebAssembly, das Handy über UniFFI, beide über die Tür `shared/calendarWeek.ts`. Die Antwort nennt außer Nummer und Wochenjahr den ersten und letzten Tag der angezeigten Woche, ob beide im selben Monat liegen (wie der Bereich geschrieben wird) und ob die Woche zwei Kalenderjahre berührt (dann nennen die Texte das Wochenjahr), im Stapel je Tag auch, ob er eine Woche beginnt. Festgehalten in `crates/cal-core/tests/fixtures/calendarWeek.json`, unabhängig vom Code berechnet; Rust und TypeScript lesen dieselbe Datei.
 - In der Wochenansicht steht die KW im Ansichts-Header, zusammen mit dem Datumsbereich: `KW 20 · 12. Mai 2025 – 18. Mai 2025`. In der Monatsansicht steht sie am Anfang jeder Zeile, im Datum der Symbolleiste hinter dem Tag (`Sonntag, 1. November 2026 · KW 44`), am Handy im Kopf der Wochenansicht und in der Monatsliste neben dem ersten Tag jeder Woche (`Montag, 2. November 2026 · KW 45`).
 - **Monat.** Zeilen- und Spaltenköpfe des Monatsrasters sind nur fürs Auge (`aria-hidden`): NVDA liest im Raster ohnehin nur die Zelle, und der feste deutsche Name „KW“ des Spaltenkopfs ist weg. Die Zelle, auf der ein Schritt landet, nennt ihre Woche, wenn der Schritt in eine andere führte (↓ immer, ← und → am Zeilenrand, ein Seitenwechsel mit dem Fokus im Raster): „Samstag, 7. November 2026, Kalenderwoche 45, 5 Einträge“, mit derselben Regel wie die Wochenzelle (`useDayStepCue`). Tab landet auf einem Eintrag, nicht auf der Zelle; führt Tab in eine andere Woche, nennt die Tab-Ansage sie („Montag, 25. Mai 2026, Kalenderwoche 22: Planung“), und der Hinweis in der Zelle fällt weg, damit Escape ihn nicht wiederholt. Blättert man von außerhalb des Rasters, sagt der Monat seinen Namen („Juni 2026“, Schritt 3), nicht die Woche. Die Auswahl eines Eintrags fällt beim Tageswechsel schon beim Rendern weg (`useEventTabNavigation`), damit das Bild, in dem der Tag wechselt, gleich auf die Zelle zeigt. Am Handy nennt in der Monatsliste der erste Tag jeder Woche sie in seiner Überschrift, und der erste Tag der Liste die Woche, in der sie beginnt (`weekOpenings` in `shared/calendarWeek.ts`, für Listen, die Tage überspringen, ebenso).
 - **Gesehen und gesprochen getrennt.** Sichtbar `KW 45`, gesprochen „Kalenderwoche 45“: Eine Sprachausgabe buchstabiert die Abkürzung. Bereiche sagen „bis“, nie einen Strich („2. bis 8. November 2026“, „26. Oktober bis 1. November 2026“, „28. Dezember 2026 bis 3. Januar 2027“), und auf die Nummer der Woche folgt nie ein Punkt, sonst liest die Sprachausgabe eine Ordnungszahl („46.“ als „sechsundvierzigste“); die Tage eines deutschen Bereichs sind Ordnungszahlen und behalten ihren. Das Jahr kommt nur dazu, wenn die Woche zwei Kalenderjahre berührt, und ist dann das Wochenjahr: „Kalenderwoche 53 des Jahres 2026“, sichtbar `KW 53 (2026)`. Die Texte baut `shared/calendarWeek.ts` einmal für beide Geräte aus der Antwort des Kerns (`calendarWeekName`, `calendarWeekLabel`, `calendarWeekRange`, `calendarWeekSentence`).

@@ -2,10 +2,10 @@ import ExpoModulesCore
 import Foundation
 import UIKit
 
-// Calls the Rust `cal_ffi::parse_attendee` through the UniFFI-generated Swift
-// bindings (cal_ffi.swift, compiled into this module) backed by
-// CalFfi.xcframework. Engine reuse: the same cal-core parser the desktop and
-// the Android build use. Mirrors the Android CalFfiModule.
+// Calls Rust (`cal_ffi`) through the UniFFI-generated Swift bindings
+// (cal_ffi.swift, compiled into this module) backed by CalFfi.xcframework: the
+// same core the desktop and the Android build use. Mirrors the Android
+// CalFfiModule.
 
 /// Adapts the UniFFI `CacheObserverBridge` callback to Expo events. A finished
 /// background refresh / warm pass calls back here (on a background thread);
@@ -173,7 +173,7 @@ public class CalFfiModule: Module {
 
   /// A failed host call, with the desktop's own code and its message: a core
   /// error's object as JSON (`Error::shell_message`), which the shells read
-  /// through `shellErrorRead`, or a host's own words. Without it an unmapped
+  /// through the rule `read_shell_error`, or a host's own words. Without it an unmapped
   /// Swift error reaches JS as its description and the shared readers match
   /// nothing.
   final class EventCodedError: Exception, @unchecked Sendable {
@@ -296,264 +296,19 @@ public class CalFfiModule: Module {
       }
     }
 
-    Function("parseAttendee") { (entry: String) -> [String: Any?] in
-      let parsed = parseAttendee(entry: entry)
-      return ["name": parsed.name, "email": parsed.email]
+    // ─── The core's rules, by name (`cal_core::rule_call`) ───
+    // `Function`, not `AsyncFunction`: a view asks while it is drawn, and a
+    // sort cannot wait. `shared/core.ts` is the one caller.
+    Function("coreRule") { (name: String, argumentsJson: String) -> String in
+      try coreRule(name: name, argumentsJson: argumentsJson)
     }
 
-    // ─── Text ordering (synchronous, and that is the point) ───
-    // The tiebreaker every list in this app ends in, from `cal_core::collation`
-    // via the Swift bindings. `Function`, not `AsyncFunction`: the callers are
-    // `Array.prototype.sort` comparators, which cannot await. Same reason the
-    // desktop reaches these through WebAssembly — see DESIGN §4.3 for the door,
-    // §4.4 for the rule that goes through it.
-    //
-    // `languageTag` is the language the USER chose in Aperio. Every
-    // `localeCompare` this replaces passed `undefined` and so followed the
-    // DEVICE, which meant German text ordered by English rules on an English
-    // phone.
     Function("compareNames") { (a: String, b: String, languageTag: String) -> Int32 in
       compareNames(a: a, b: b, languageTag: languageTag)
     }
 
     Function("compareTitles") { (a: String, b: String, languageTag: String) -> Int32 in
       compareTitles(a: a, b: b, languageTag: languageTag)
-    }
-
-    // ─── Task priority (synchronous, and that is the point) ───
-    // Which priority is the top one, and what clearing it leaves, from
-    // `cal_core::task_priority`. `Function`, not `AsyncFunction`: the callers
-    // ask while they render.
-    Function("isImportantPriority") { (priority: String) -> Bool in
-      try isImportantPriority(priority: priority)
-    }
-
-    Function("normalPriority") { (previous: String) -> String in
-      try normalPriority(previous: previous)
-    }
-
-    // ─── Conference detection ───
-    // Finding the online meeting in an event, from `cal_core::conferencing`.
-    // JSON in, JSON out — the same shape the desktop's WebAssembly door uses.
-    //
-    // This replaces `shared/conferencing.ts`, a second implementation of the
-    // same rule that ran here in production with nothing pinning the two
-    // together.
-    Function("detectConference") { (sourcesJson: String) -> String in
-      try detectConference(sourcesJson: sourcesJson)
-    }
-
-    // Recognising a copy — "these two rows look like one appointment".
-    //
-    // `Function`, not `AsyncFunction`, and that is the whole point: both
-    // callers ask during a render, where nothing can await.
-    Function("findGroupSuggestions") { (inputJson: String) -> String in
-      try findGroupSuggestions(inputJson: inputJson)
-    }
-
-    Function("suggestGroupMate") { (inputJson: String) -> String in
-      try suggestGroupMate(inputJson: inputJson)
-    }
-
-    // Hiding a provider-side meeting that already has a calendar entry.
-    Function("withoutDuplicateMeetings") { (eventsJson: String) -> String in
-      try withoutDuplicateMeetings(eventsJson: eventsJson)
-    }
-
-    // Pairing a meeting with its appointment.
-    Function("findMeetingLinkPairs") { (inputJson: String) -> String in
-      try findMeetingLinkPairs(inputJson: inputJson)
-    }
-
-    // The clock a series repeats on: the stored name, or "" for UTC.
-    Function("seriesClockZone") { (tzid: String) -> String in
-      seriesClockZone(tzid: tzid)
-    }
-
-    Function("canonicalZone") { (name: String) -> String in
-      canonicalZone(name: name)
-    }
-
-    // Which clock a series' rule is read on: an all-day series repeats on the
-    // device's calendar days (48a). Synchronous, for the same reason.
-    Function("expansionClock") { (allDay: Bool, tzid: String) -> String in
-      expansionClock(allDay: allDay, tzid: tzid)
-    }
-
-    // The world zone list: its names, the search, where a stored or device
-    // zone stands, and the offsets.
-    Function("zoneLabels") { () -> String in
-      try zoneLabels()
-    }
-
-    Function("zoneSearch") { (inputJson: String) -> String in
-      try zoneSearch(inputJson: inputJson)
-    }
-
-    Function("zoneChoice") { (inputJson: String) -> String in
-      try zoneChoice(inputJson: inputJson)
-    }
-
-    Function("zoneOffsets") { (inputJson: String) -> String in
-      try zoneOffsets(inputJson: inputJson)
-    }
-
-    Function("zoneGroups") { (inputJson: String) -> String in
-      try zoneGroups(inputJson: inputJson)
-    }
-
-    // Folding a group into one row — what a day actually looks like.
-    Function("collapseEventGroups") { (inputJson: String) -> String in
-      try collapseEventGroups(inputJson: inputJson)
-    }
-
-    // Carrying a change to the other copies.
-    Function("planCarry") { (inputJson: String) -> String in
-      try planCarry(inputJson: inputJson)
-    }
-
-    Function("occurrenceCarryFields") { (inputJson: String) -> String in
-      try occurrenceCarryFields(inputJson: inputJson)
-    }
-
-    Function("futureCarryFields") { (inputJson: String) -> String in
-      try futureCarryFields(inputJson: inputJson)
-    }
-
-    Function("carryOntoFields") { (inputJson: String) -> String in
-      try carryOntoFields(inputJson: inputJson)
-    }
-
-    // Grouping the task view. Asked while rendering.
-    Function("groupTasks") { (inputJson: String) -> String in
-      try groupTasks(inputJson: inputJson)
-    }
-
-    // The calendar-day task rules. Asked while rendering.
-    Function("tasksOnDays") { (inputJson: String) -> String in
-      try tasksOnDays(inputJson: inputJson)
-    }
-
-    Function("backlogWeeks") { (inputJson: String) -> String in
-      try backlogWeeks(inputJson: inputJson)
-    }
-
-    Function("splitDeadlinesByWeek") { (inputJson: String) -> String in
-      try splitDeadlinesByWeek(inputJson: inputJson)
-    }
-
-    // The task vocabulary's i18n keys (read once at install) and the subtask
-    // progress for a whole list.
-    Function("taskI18nKeys") { () -> String in
-      taskI18nKeys()
-    }
-
-    Function("subtaskProgress") { (inputJson: String) -> String in
-      try subtaskProgress(inputJson: inputJson)
-    }
-
-    // The recurring-task projection: occurrences in a window, one step of
-    // the walk, and what a move can be where the source owns the date.
-    Function("expandTaskOccurrences") { (inputJson: String) -> String in
-      try expandTaskOccurrences(inputJson: inputJson)
-    }
-
-    Function("nextTaskOccurrence") { (inputJson: String) -> String in
-      try nextTaskOccurrence(inputJson: inputJson)
-    }
-
-    Function("occurrenceMoveTarget") { (inputJson: String) -> String in
-      try occurrenceMoveTarget(inputJson: inputJson)
-    }
-
-    // The assignment rules: how many people a list can hold on one task, and
-    // what a list of assignees is trimmed to.
-    Function("taskAssignmentMode") { (inputJson: String) -> String in
-      try taskAssignmentMode(inputJson: inputJson)
-    }
-
-    Function("clampAssignees") { (inputJson: String) -> String in
-      try clampAssignees(inputJson: inputJson)
-    }
-
-    // The signature block of a description: read, apply.
-    Function("signatureIn") { (inputJson: String) -> String in
-      try signatureIn(inputJson: inputJson)
-    }
-
-    Function("applySignature") { (inputJson: String) -> String in
-      try applySignature(inputJson: inputJson)
-    }
-
-    // The day-start rules: one question, one answer.
-    Function("dayStart") { (inputJson: String) -> String in
-      try dayStart(inputJson: inputJson)
-    }
-
-    // The task settings: reading, effective settings per list, what a change stores.
-    Function("taskSettings") { (inputJson: String) -> String in
-      try taskSettings(inputJson: inputJson)
-    }
-
-    // Shifting a recurring series by whole days: one question, one answer.
-    Function("seriesShift") { (inputJson: String) -> String in
-      try seriesShift(inputJson: inputJson)
-    }
-
-    // The deleted occurrences a series keeps from a cut on: one question, one answer.
-    Function("tailExceptions") { (inputJson: String) -> String in
-      try tailExceptions(inputJson: inputJson)
-    }
-
-    // A repeat rule in words: keys and values the surface renders.
-    Function("recurrenceSummary") { (inputJson: String) -> String in
-      try recurrenceSummary(inputJson: inputJson)
-    }
-
-    // Changing the clock a series repeats on: the question and both answers.
-    Function("seriesClockChange") { (questionJson: String) -> String in
-      try seriesClockChange(questionJson: questionJson)
-    }
-
-    // Where a series' changed occurrences stand on its new clock.
-    Function("movedSlots") { (questionJson: String) -> String in
-      try movedSlots(questionJson: questionJson)
-    }
-
-    // What a copy gets when its series' zone change is carried to it.
-    Function("zoneCarry") { (questionJson: String) -> String in
-      try zoneCarry(questionJson: questionJson)
-    }
-
-    // The zone part of an event's form: open, view, save, the default, a
-    // pick, a switch, the series' zone, into a calendar, onto a copy.
-    Function("eventZoneForm") { (questionJson: String) -> String in
-      try eventZoneForm(questionJson: questionJson)
-    }
-
-    // A failed call as a shell reads it, and what a later call's error
-    // becomes once an earlier one landed: the core's rules (stage 2-3d).
-    Function("shellErrorRead") { (handedJson: String) -> String in
-      try shellErrorRead(handedJson: handedJson)
-    }
-
-    Function("shellAfterLanded") { (questionJson: String) -> String in
-      try shellAfterLanded(questionJson: questionJson)
-    }
-
-    // Dates and times on a series' clock: wallOf, instantOf, seriesEnd …
-    Function("wallClock") { (questionJson: String) -> String in
-      try wallClock(questionJson: questionJson)
-    }
-
-    // The parts a repeat rule takes from a day: weekday, nth weekday, month.
-    Function("dayParts") { (dayKey: String) -> String in
-      dayParts(dayKey: dayKey)
-    }
-
-    // The calendar week each day is shown in, with its ISO number.
-    Function("calendarWeeks") { (inputJson: String) -> String in
-      try calendarWeeks(inputJson: inputJson)
     }
 
     // ─── Tasks / lists / sections (JSON bridge, sync-logged) ───

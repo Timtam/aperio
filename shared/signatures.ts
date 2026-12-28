@@ -1,5 +1,5 @@
-/** Signature blocks for event and task descriptions — this surface's door
- *  into `cal_core::signatures`.
+/** Signature blocks for event and task descriptions — the shell
+ *  around `cal_core::signatures`.
  *
  *  The recurring work around a conference room is not creating it — a DFNconf
  *  room is permanent, and most people hold two or three. It is getting the
@@ -34,12 +34,13 @@
  *  Where a block starts, what it says, and how a body is applied is decided in
  *  the core now (`cal_core::signatures`), so two devices write the same bytes
  *  and a frontend that is not JavaScript writes them too. This file is the
- *  door: the two functions hand the strings through.
+ *  shell: the two functions hand the strings through.
  *  Pinned by `crates/cal-core/tests/fixtures/signatures.json`, measured from
  *  the TypeScript this replaced; `signatures.contract.test.ts` replays it
- *  through this door, and the core's own contract test reads the same file.
+ *  through this module, and the core's own contract test reads the same file.
  */
 
+import { coreRule } from './core';
 import type { ApplySignatureInput, SignatureTextInput } from './types';
 
 export interface Signature {
@@ -50,38 +51,10 @@ export interface Signature {
   body: string;
 }
 
-// ─────────────────────────────── The door ───────────────────────────────────
-
-/** This surface's door into `cal_core::signatures`. */
-export interface SignatureRules {
-  signatureInJson(inputJson: string): string;
-  applySignatureJson(inputJson: string): string;
-}
-
-let installedRules: SignatureRules | null = null;
-
-/** Bind this surface's door into the core. */
-export function installSignatureRules(rules: SignatureRules): void {
-  installedRules = rules;
-}
-
-function rules(): SignatureRules {
-  if (installedRules === null) {
-    // Loud, not a local fallback. A fallback here would be the copy all over
-    // again, and its failure is the one the marker exists to prevent: a block
-    // one device inserted and the other one doubled.
-    throw new Error(
-      'signature rules used before installSignatureRules() — the surface must ' +
-        'bind its door into cal_core::signatures at startup',
-    );
-  }
-  return installedRules;
-}
-
 /** What the description's signature block says, or `null` when it has none. */
 export function signatureIn(description: string): string | null {
   const input: SignatureTextInput = { description };
-  return JSON.parse(rules().signatureInJson(JSON.stringify(input))) as string | null;
+  return coreRule('signature_in', input);
 }
 
 /**
@@ -96,9 +69,9 @@ export function signatureIn(description: string): string | null {
  */
 export function applySignature(description: string, body: string): string {
   // The editors hand over `undefined` for a description that was never set;
-  // the TypeScript read that as an empty text, and so does the door.
+  // it reads as an empty text.
   const input: ApplySignatureInput = { description: description ?? '', body };
-  return JSON.parse(rules().applySignatureJson(JSON.stringify(input))) as string;
+  return coreRule('apply_signature', input);
 }
 
 /** The stored list; anything unreadable in it is left out, never a crash. */

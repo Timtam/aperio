@@ -1,9 +1,9 @@
-// Recognising a copy (DESIGN-event-groups.md, Stufe 3) — this surface's door
-// into `cal_core::group_suggestion`.
+// Recognising a copy (DESIGN-event-groups.md, Stufe 3) — the shell
+// around `cal_core::group_suggestion`.
 //
 // The design lists three ways membership could come about and picks one:
 // detected and SUGGESTED, confirmed once, then remembered. Two questions live
-// behind this door, and they are deliberately not the same one:
+// behind it, and they are deliberately not the same one:
 //
 //   - `suggestGroupMate` answers "which of these is a copy of THAT one" for a
 //     user who has already opened the grouping dialog.
@@ -19,26 +19,16 @@
 // commitment behind a copy of something else. So the rule is precision over
 // recall, and what it produces is never applied, only offered.
 //
-// # This used to be the rule, and now it carries it
-//
-// Both functions were TypeScript implementations of a decision the core also
-// had to make. They are one implementation now, and this file is what a
-// surface installs to reach it — the arrangement `collation.ts` and
-// `taskStatus.ts` already have, and for the same reason: both callers ask
-// during a RENDER (`useMemo` in the suggestion notice and in the grouping
-// dialog), so the door has to answer synchronously.
-//
-// The signatures are unchanged, deliberately. The door builds the request and
-// maps the answer back to the caller's own rows, so no caller had to learn
-// anything about JSON or about positions.
+// Both are asked while a view is drawn. They build the question and lay the
+// answer, positions, back over the caller's own rows.
 
+import { coreRule } from './core';
 import type { EventGroup } from './eventGroups';
 import type { SuggestionDecline } from './types';
-// What crosses the door, generated from `cal_core::group_suggestion`. The
+// What crosses, generated from `cal_core::group_suggestion`. The
 // caller-side `SuggestibleEvent` below is the least a row needs to take
 // part; the wire row carries the resolved series id instead of the event
-// id, and the answer is positions — hence the aliases.
-import type { GroupSuggestion as GroupSuggestionWire } from './generated/GroupSuggestion';
+// id, and the answer is positions — hence the alias.
 import type { SuggestibleEvent as SuggestibleEventWire } from './generated/SuggestibleEvent';
 
 /** The minimum a row needs to take part. */
@@ -54,41 +44,6 @@ export interface SuggestibleEvent {
 export interface GroupSuggestion<E> {
   first: E;
   second: E;
-}
-
-/**
- * This surface's door into `cal_core::group_suggestion`.
- *
- * JSON in, JSON out, both answers being POSITIONS in the input — the caller is
- * holding the rows already, and echoing them back across the boundary would
- * double the payload to say nothing new.
- */
-export interface GroupSuggestionRules {
-  /** `{events[], groups[], declines[]}` in, `[{first, second}]` out. */
-  findGroupSuggestionsJson(inputJson: string): string;
-  /** `{anchor, candidates[]}` in, a position or the string `"null"` out. */
-  suggestGroupMateJson(inputJson: string): string;
-}
-
-let installedRules: GroupSuggestionRules | null = null;
-
-/** Bind this surface's door into the core. */
-export function installGroupSuggestionRules(rules: GroupSuggestionRules): void {
-  installedRules = rules;
-}
-
-function rules(): GroupSuggestionRules {
-  if (installedRules === null) {
-    // Loud, not a local fallback. A fallback here would be the second
-    // implementation all over again, and the failure it produces is quiet:
-    // one surface offering a group the other never mentions, which nobody
-    // reports because each device looks self-consistent.
-    throw new Error(
-      'group suggestions used before installGroupSuggestionRules() — the ' +
-        'surface must bind its door into cal_core::group_suggestion at startup',
-    );
-  }
-  return installedRules;
 }
 
 /** The wire shape of one row, built here so no caller has to know it. */
@@ -114,13 +69,10 @@ export function suggestGroupMate<E extends SuggestibleEvent>(
   anchor: SuggestibleEvent,
   candidates: readonly E[],
 ): E | null {
-  const answer = rules().suggestGroupMateJson(
-    JSON.stringify({
-      anchor: wireEvent(anchor, anchor.id),
-      candidates: candidates.map((c) => wireEvent(c, c.id)),
-    }),
-  );
-  const at = JSON.parse(answer) as number | null;
+  const at = coreRule('suggest_group_mate', {
+    anchor: wireEvent(anchor, anchor.id),
+    candidates: candidates.map((c) => wireEvent(c, c.id)),
+  });
   return at == null ? null : (candidates[at] ?? null);
 }
 
@@ -141,14 +93,11 @@ export function findGroupSuggestions<E extends SuggestibleEvent>(
   declines: readonly SuggestionDecline[],
   seriesId: (event: E) => string,
 ): GroupSuggestion<E>[] {
-  const answer = rules().findGroupSuggestionsJson(
-    JSON.stringify({
-      events: events.map((ev) => wireEvent(ev, seriesId(ev))),
-      groups,
-      declines,
-    }),
-  );
-  const pairs = JSON.parse(answer) as GroupSuggestionWire[];
+  const pairs = coreRule('find_group_suggestions', {
+    events: events.map((ev) => wireEvent(ev, seriesId(ev))),
+    groups,
+    declines,
+  });
   return pairs.map(({ first, second }) => ({
     first: events[first],
     second: events[second],

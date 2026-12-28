@@ -7,7 +7,6 @@
   ],
   "readBy": [
     "crates/cal-core/src/series_clock.rs (the `contract` test module)",
-    "crates/cal-ffi/src/lib.rs (the door tests: every row through the phone's door)",
     "src/intl/seriesClock.contract.test.ts (every row through the WebAssembly door and the shared shell)"
   ],
   "whereItLives": {
@@ -17,8 +16,7 @@
   "shape": {
     "seriesClockZone": "[{tzid, zone, note}]: tzid as stored (null for none); zone is the stored spelling unchanged when the series repeats on it, null when it repeats on UTC",
     "canonicalZone": "[{name, canonical, note}]: canonical is tzdata's spelling of the zone the name resolves to, null when tzdata does not know the name",
-    "expansionClock": "[{allDay, tzid, clock, note}]: which clock the rule is read on — `device-days` for an all-day series (the reader's own days), `zone` for the stored zone's wall clock, `utc` otherwise. cal_core::expansion_clock; the device's zone itself is the caller's, because the core reads no clock.",
-    "doors": "the WebAssembly and phone doors write null as the empty string, in both directions; an empty name already means UTC, and no zone is named ''"
+    "expansionClock": "[{allDay, tzid, clock, note}]: which clock the rule is read on — `device-days` for an all-day series (the reader's own days), `zone` for the stored zone's wall clock, `utc` otherwise. cal_core::expansion_clock; the device's zone itself is the caller's, because the core reads no clock."
   },
   "seriesClockZone": [
     { "tzid": null, "zone": null, "note": "No zone: the series repeats on UTC." },

@@ -159,18 +159,6 @@ pub struct SignatureTextInput {
     pub description: String,
 }
 
-/// [`signature_in`] over the wire: the block's text, or `null`.
-pub fn signature_in_json(input_json: &str) -> Result<String, serde_json::Error> {
-    let input: SignatureTextInput = serde_json::from_str(input_json)?;
-    serde_json::to_string(&signature_in(&input.description))
-}
-
-/// [`apply_signature`] over the wire.
-pub fn apply_signature_json(input_json: &str) -> Result<String, serde_json::Error> {
-    let input: ApplySignatureInput = serde_json::from_str(input_json)?;
-    serde_json::to_string(&apply_signature(&input.description, &input.body))
-}
-
 /// The contract with the TypeScript this replaced.
 ///
 /// Its other half is `src/state/signatures.contract.test.ts`, reading this
@@ -272,12 +260,16 @@ mod contract {
     #[test]
     fn the_wire_round_trips() {
         assert_eq!(
-            apply_signature_json(r#"{"description": "Agenda.", "body": "Raum 42"}"#)
-                .expect("valid"),
+            crate::rule_call::ask(
+                "apply_signature",
+                r#"{"description": "Agenda.", "body": "Raum 42"}"#
+            )
+            .expect("valid"),
             r#""Agenda.\n\n-- \nRaum 42""#
         );
         assert_eq!(
-            signature_in_json(r#"{"description": "Nur Text."}"#).expect("valid"),
+            crate::rule_call::ask("signature_in", r#"{"description": "Nur Text."}"#)
+                .expect("valid"),
             "null"
         );
     }

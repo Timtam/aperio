@@ -79,6 +79,7 @@ pub struct CollapsedRow {
 
 /// Everything [`collapse_event_groups`] needs, in one JSON value.
 #[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct FoldInput {
     pub events: Vec<FoldableEvent>,
     #[serde(default)]
@@ -239,15 +240,6 @@ pub fn collapse_event_groups(events: &[FoldableEvent], groups: &[EventGroup]) ->
         });
     }
     out
-}
-
-/// Fold from JSON, and answer with JSON.
-///
-/// The door both frontends come through; the marshalling lives here so the two
-/// cannot drift in what they accept.
-pub fn collapse_event_groups_json(input_json: &str) -> Result<String, serde_json::Error> {
-    let input: FoldInput = serde_json::from_str(input_json)?;
-    serde_json::to_string(&collapse_event_groups(&input.events, &input.groups))
 }
 
 #[cfg(test)]

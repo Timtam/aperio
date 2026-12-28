@@ -15,6 +15,7 @@ import {
   assigneeSuffix,
   backlogWeeks,
   compareMachineStrings,
+  coreRule,
   effortSizeModifier,
   effortSuffix,
   isTaskDeferred,
@@ -31,7 +32,6 @@ import { useAnnouncer } from '../a11y/announcerContext';
 import type { Task } from '../api/types';
 import { duplicateTaskAndSay } from './duplicateActions';
 import { useDateFormat } from '../intl/dateFormat';
-import { priorityRank } from '../wasm/coreRules';
 import { labelsLookup, resolveTaskColor } from '../intl/eventColor';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useBacklogLists } from '../state/useBacklogLists';
@@ -187,7 +187,7 @@ export function BacklogRail() {
   );
   const hiddenCount = offeredLists.filter((l) => hiddenLists.has(l.id)).length;
   // Two-level priority collapses low+medium into one band, so the rail's two
-  // priority sorts have to ask which system is on (`priorityRank`, the
+  // priority sorts have to ask which system is on (`priority_rank`, the
   // same door `cal_core::task_grouping::task_order` ranks with).
   const { priorityScale } = useTaskCascadeEnabled();
   const headingId = useId();
@@ -264,8 +264,8 @@ export function BacklogRail() {
             // Deadline day and creation instant are machine strings; only the
             // priority in between is a domain rule.
             compareMachineStrings(a.deadline_date ?? '', b.deadline_date ?? '') ||
-            priorityRank(a.priority, priorityScale) -
-              priorityRank(b.priority, priorityScale) ||
+            coreRule('priority_rank', a.priority, priorityScale) -
+              coreRule('priority_rank', b.priority, priorityScale) ||
             compareMachineStrings(a.created_at, b.created_at),
         ),
     [tasks, priorityScale],
@@ -301,8 +301,8 @@ export function BacklogRail() {
         )
         .sort(
           (a, b) =>
-            priorityRank(a.priority, priorityScale) -
-            priorityRank(b.priority, priorityScale),
+            coreRule('priority_rank', a.priority, priorityScale) -
+            coreRule('priority_rank', b.priority, priorityScale),
         ),
     [tasks, todayKey, isTopLevel, priorityScale],
   );

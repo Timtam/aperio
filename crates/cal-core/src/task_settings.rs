@@ -243,63 +243,6 @@ pub struct DayWindowWrite {
     pub text: String,
 }
 
-/// One question to the task-settings rules.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(tag = "rule", rename_all = "snake_case")]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub enum TaskSettingsQuestion {
-    /// → [`TaskSettingsRead`], see [`read`]. Boxed: sixteen strings dwarf the
-    /// other questions.
-    Read { stored: Box<TaskSettingsStored> },
-    /// → [`TaskListEffective`], see [`effective`].
-    Effective {
-        globals: TaskListGlobals,
-        /// The list's own override, if it has one.
-        #[serde(default)]
-        list_override: Option<TaskListOverride>,
-    },
-    /// → days, see [`countdown_days_to_store`]. A number that is not finite
-    /// travels as null.
-    CountdownDaysToStore {
-        #[serde(default)]
-        value: Option<f64>,
-    },
-    /// → [`DayWindowEdited`], see [`day_window_edit`].
-    DayWindowEdit {
-        #[serde(default)]
-        start_min: Option<f64>,
-        #[serde(default)]
-        end_min: Option<f64>,
-        edge: DayWindowEdge,
-        #[serde(default)]
-        value: Option<f64>,
-    },
-    /// → [`DayWindowWrite`]s in the order to write them, see
-    /// [`day_window_writes`].
-    DayWindowWrites {
-        /// The start key's stored text; null when it is not stored.
-        #[serde(default)]
-        stored_start: Option<String>,
-        /// The end key's stored text; null when it is not stored.
-        #[serde(default)]
-        stored_end: Option<String>,
-        /// Whether the read of a key failed, so what it holds is not known.
-        #[serde(default)]
-        unread: bool,
-        #[serde(default)]
-        start_min: Option<f64>,
-        #[serde(default)]
-        end_min: Option<f64>,
-    },
-    /// → the override map, see [`with_list_override`].
-    WithListOverride {
-        #[serde(default)]
-        list_overrides: Vec<TaskListOverrideEntry>,
-        list_id: String,
-        list_override: TaskListOverride,
-    },
-}
-
 // ─────────────────────────────── Reading ────────────────────────────────────
 
 /// `parseInt(text, 10)`: leading JavaScript whitespace, an optional sign, then
@@ -689,45 +632,6 @@ pub fn with_list_override(
     js_key_order(entries)
 }
 
-/// The task-settings rules over the wire: one [`TaskSettingsQuestion`] in, its
-/// rule's answer out.
-pub fn task_settings_json(input_json: &str) -> Result<String, serde_json::Error> {
-    match serde_json::from_str::<TaskSettingsQuestion>(input_json)? {
-        TaskSettingsQuestion::Read { stored } => serde_json::to_string(&read(&stored)),
-        TaskSettingsQuestion::Effective {
-            globals,
-            list_override,
-        } => serde_json::to_string(&effective(&globals, list_override.as_ref())),
-        TaskSettingsQuestion::CountdownDaysToStore { value } => {
-            serde_json::to_string(&countdown_days_to_store(value))
-        }
-        TaskSettingsQuestion::DayWindowEdit {
-            start_min,
-            end_min,
-            edge,
-            value,
-        } => serde_json::to_string(&day_window_edit(start_min, end_min, edge, value)),
-        TaskSettingsQuestion::DayWindowWrites {
-            stored_start,
-            stored_end,
-            unread,
-            start_min,
-            end_min,
-        } => serde_json::to_string(&day_window_writes(
-            stored_start.as_deref(),
-            stored_end.as_deref(),
-            unread,
-            start_min,
-            end_min,
-        )),
-        TaskSettingsQuestion::WithListOverride {
-            list_overrides,
-            list_id,
-            list_override,
-        } => serde_json::to_string(&with_list_override(list_overrides, &list_id, list_override)),
-    }
-}
-
 #[cfg(test)]
 mod reading {
     use super::*;
@@ -767,9 +671,9 @@ mod reading {
     #[test]
     fn a_minute_reads_back_as_the_double_javascript_wrote() {
         // JSON.stringify's shortest spelling of the double one ULP below 105.
-        let question = r#"{"rule":"day_window_edit","start_min":104.99999999999999,"end_min":1440,"edge":"end","value":1200}"#;
+        let question = r#"[104.99999999999999,1440,"end",1200]"#;
         assert_eq!(
-            task_settings_json(question).expect("the door answers"),
+            crate::rule_call::call_rule("day_window_edit", question).expect("the rule answers"),
             r#"{"start_min":90,"end_min":1200,"moved":null}"#
         );
     }
@@ -1162,18 +1066,5 @@ mod contract {
                 case["name"]
             );
         }
-    }
-
-    #[test]
-    fn the_door_answers_the_rule_it_was_asked() {
-        assert_eq!(
-            task_settings_json(r#"{"rule":"countdown_days_to_store","value":null}"#)
-                .expect("a question"),
-            "3"
-        );
-        let read = task_settings_json(r#"{"rule":"read","stored":{"day_start_trigger":"07:00"}}"#)
-            .expect("a question");
-        assert!(read.contains(r#""day_start_trigger":"00:00""#), "{read}");
-        assert!(task_settings_json(r#"{"rule":"tomorrow"}"#).is_err());
     }
 }

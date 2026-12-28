@@ -1,3 +1,5 @@
+import { coreDoor } from './core';
+
 /**
  * Comparing strings that are not text.
  *
@@ -27,60 +29,18 @@ export function compareMachineStrings(a: string, b: string): number {
   return a < b ? -1 : 1;
 }
 
-/**
- * How TEXT a person reads is ordered — installed by the surface, not imported.
- *
- * The rule itself lives in `cal_core::collation`; what differs per surface is
- * only how Rust is reached. The desktop calls it through WebAssembly compiled
- * into its webview, mobile through a synchronous Expo `Function`, and a future
- * native frontend will link it directly. Each installs its own door here at
- * startup, and everything in this package then compares the same way.
- *
- * Installed rather than passed as a parameter for a practical reason:
- * `sectionOrder` (and, until they moved into the core, `taskOrder` and
- * `buildEntries`) are called from nine layers of view code and
- * from `buildEntries`, which already carries nine parameters. Threading a
- * language through all of that would put the choice in front of every future
- * caller, which is how it drifted in the first place.
- *
- * The LANGUAGE is bound at install time, and it is the language the user chose
- * in Aperio. Every `localeCompare` this replaces passed `undefined` and so
- * followed the operating system — German text ordered by English rules on an
- * English machine. A surface re-installs when the user changes language.
- */
-export interface TextCollation {
-  /** Names of things: accounts, containers, contacts, day markers. */
-  compareNames(a: string, b: string): number;
-  /** Text the user wrote: task titles, section names. */
-  compareTitles(a: string, b: string): number;
-}
-
-let installed: TextCollation | null = null;
-
-/** Bind this surface's door into the core. Call again to change language. */
-export function installTextCollation(collation: TextCollation): void {
-  installed = collation;
-}
-
-function active(): TextCollation {
-  if (installed === null) {
-    // Loud, not a codepoint fallback. A fallback here would be a second
-    // ordering rule that only shows up as "the list looks odd on one device",
-    // which is exactly what installing one shared rule is meant to end.
-    throw new Error(
-      'text collation used before installTextCollation() — the surface must ' +
-        'install its door into cal-core during startup',
-    );
-  }
-  return installed;
-}
+// TEXT a person reads is ordered by `cal_core::collation`, in the language the
+// user chose in Aperio: the language of the device would order a German list
+// by English rules on an English machine.
 
 /** Compare two NAMES. Case- and accent-insensitive. */
 export function compareNames(a: string, b: string): number {
-  return active().compareNames(a, b);
+  const door = coreDoor();
+  return door.compareNames(a, b, door.languageTag());
 }
 
 /** Compare two TITLES. Digit runs order by value; case separates. */
 export function compareTitles(a: string, b: string): number {
-  return active().compareTitles(a, b);
+  const door = coreDoor();
+  return door.compareTitles(a, b, door.languageTag());
 }

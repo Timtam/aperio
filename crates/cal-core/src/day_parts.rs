@@ -97,18 +97,6 @@ pub fn parse_day_key(key: &str) -> Result<NaiveDate, DayPartsError> {
     NaiveDate::parse_from_str(key, "%Y-%m-%d").map_err(|_| DayPartsError::NotADay(key.to_string()))
 }
 
-/// [`day_parts`] over the wire, for the desktop's WebAssembly and the phone's
-/// UniFFI bridge: a `YYYY-MM-DD` key in, the parts as JSON out, and JSON
-/// `null` for a key that names no day. A form whose date is being typed asks
-/// with such keys while it renders, so the answer is a value, not an error:
-/// whatever a door still throws is a fault of the door, and stays loud.
-pub fn day_parts_json(day_key: &str) -> String {
-    match parse_day_key(day_key) {
-        Ok(day) => serde_json::to_string(&day_parts(day)).expect("day parts serialize"),
-        Err(_) => "null".to_string(),
-    }
-}
-
 #[cfg(test)]
 mod contract {
     //! The shared fixture, computed with Python's `datetime`.
@@ -143,16 +131,23 @@ mod contract {
         }
         for row in rows {
             let key = row["day"].as_str().expect("a day");
-            let answer: Value = serde_json::from_str(&day_parts_json(key)).expect("json");
+            let answer: Value = json_parts(key);
             assert_eq!(answer, row["expect"], "{key}");
         }
+    }
+
+    /// The rule as a frontend asks it: by name, with the key as JSON.
+    fn json_parts(key: &str) -> Value {
+        let asked = serde_json::json!([key]).to_string();
+        let answer = crate::rule_call::call_rule("day_parts", &asked).expect("a rule");
+        serde_json::from_str(&answer).expect("json")
     }
 
     #[test]
     fn a_key_that_names_no_day_answers_null() {
         for key in fixture()["refused"].as_array().expect("refused") {
             let key = key.as_str().expect("a string");
-            assert_eq!(day_parts_json(key), "null", "{key:?}");
+            assert_eq!(json_parts(key), Value::Null, "{key:?}");
             assert_eq!(
                 parse_day_key(key),
                 Err(DayPartsError::NotADay(key.to_string())),

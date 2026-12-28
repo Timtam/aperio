@@ -156,7 +156,9 @@ pub struct ConferenceSources<'a> {
 /// The fields a detector looks at, as a frontend hands them over.
 ///
 /// [`ConferenceSources`] borrows, which a deserialiser cannot produce, so this
-/// is its owning twin — the shape that crosses a binding.
+/// is its owning twin — the shape that crosses a binding. Absent is the
+/// ordinary state of every one of them; a source that is not text at all is
+/// refused, because the caller built it.
 #[derive(Debug, Default, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
@@ -168,39 +170,20 @@ pub struct ConferenceSourcesInput {
     pub description: Option<String>,
 }
 
-/// Detect a meeting from JSON, and answer with JSON.
-///
-/// The door both frontends come through — the desktop compiled into its webview
-/// as WebAssembly, mobile over the UniFFI bridge. It lives HERE rather than in
-/// each binding because two copies of a marshalling step is how the rule itself
-/// came to exist twice, and the point of the move is to stop that happening
-/// again.
-///
-/// JSON on both sides rather than a generated record: `cal-ffi` already carries
-/// the whole task domain that way, `serde_json` is already in both graphs (this
-/// crate needs it for the extras codec), and one shape for both doors means the
-/// two cannot drift in what they accept.
-///
-/// `"null"` is the answer for "no meeting here", which is what an ordinary
-/// appointment gets and therefore the commonest answer of all. A malformed
-/// input is an `Err`, not a `None`: the caller built that JSON, so it is a bug
-/// in the binding rather than a fact about the event.
-pub fn detect_conference_json(sources_json: &str) -> Result<String, serde_json::Error> {
-    let input: ConferenceSourcesInput = serde_json::from_str(sources_json)?;
-    let icalendar: Vec<&str> = input
-        .icalendar_conference
-        .iter()
-        .map(String::as_str)
-        .collect();
-    let vendor: Vec<&str> = input.vendor_properties.iter().map(String::as_str).collect();
-    let found = detect_conference(&ConferenceSources {
-        provider_field: input.provider_field.as_deref(),
-        icalendar_conference: &icalendar,
-        vendor_properties: &vendor,
-        location: input.location.as_deref(),
-        description: input.description.as_deref(),
-    });
-    serde_json::to_string(&found)
+impl ConferenceSourcesInput {
+    /// [`detect_conference`] over the sources as they crossed.
+    pub fn detect(&self) -> Option<ConferenceLink> {
+        fn texts(values: &[String]) -> Vec<&str> {
+            values.iter().map(String::as_str).collect()
+        }
+        detect_conference(&ConferenceSources {
+            provider_field: self.provider_field.as_deref(),
+            icalendar_conference: &texts(&self.icalendar_conference),
+            vendor_properties: &texts(&self.vendor_properties),
+            location: self.location.as_deref(),
+            description: self.description.as_deref(),
+        })
+    }
 }
 
 /// Find the meeting, or decide there is none.

@@ -78,7 +78,7 @@ pub enum SeriesShift {
     Refused { reason: ShiftRefusal },
 }
 
-/// The question the door takes.
+/// The question [`series_shift`] answers.
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct SeriesShiftQuestion {
@@ -314,31 +314,6 @@ fn moved_bound(rrule: &str, days: i32, until: Option<&str>) -> Result<String, Sh
         _ => return Ok(trimmed.to_string()),
     };
     Ok(write(prefix, &parts, &[("UNTIL", moved)]))
-}
-
-/// The door: a [`SeriesShiftQuestion`] as JSON in, a [`SeriesShift`] as JSON out.
-pub fn series_shift_json(input_json: &str) -> Result<String, serde_json::Error> {
-    let question: SeriesShiftQuestion = serde_json::from_str(input_json)?;
-    let answer = match NaiveDate::parse_from_str(&question.start, "%Y-%m-%d") {
-        Ok(start) if question.begins_anew => begin_series_anew(
-            &question.rrule,
-            start,
-            question.days,
-            question.time_changes,
-            question.until.as_deref(),
-        ),
-        Ok(start) => shift_series(
-            &question.rrule,
-            start,
-            question.days,
-            question.time_changes,
-            question.until.as_deref(),
-        ),
-        Err(_) => SeriesShift::Refused {
-            reason: ShiftRefusal::Unreadable,
-        },
-    };
-    serde_json::to_string(&answer)
 }
 
 fn shift(
@@ -584,6 +559,28 @@ fn touches_end_of_february(a: NaiveDate, b: NaiveDate) -> bool {
         year += 1;
     }
     false
+}
+
+/// The rule after the move a [`SeriesShiftQuestion`] describes: a drag of
+/// every occurrence, or a series that begins anew.
+pub fn series_shift(question: &SeriesShiftQuestion) -> SeriesShift {
+    let Ok(start) = NaiveDate::parse_from_str(&question.start, "%Y-%m-%d") else {
+        return SeriesShift::Refused {
+            reason: ShiftRefusal::Unreadable,
+        };
+    };
+    let shift = if question.begins_anew {
+        begin_series_anew
+    } else {
+        shift_series
+    };
+    shift(
+        &question.rrule,
+        start,
+        question.days,
+        question.time_changes,
+        question.until.as_deref(),
+    )
 }
 
 #[cfg(test)]
@@ -929,35 +926,47 @@ mod tests {
     #[test]
     fn the_door_answers_in_json() {
         assert_eq!(
-            series_shift_json(r#"{"rrule":"FREQ=WEEKLY;BYDAY=MO","start":"2026-05-04","days":1}"#)
-                .unwrap(),
+            crate::rule_call::ask(
+                "series_shift",
+                r#"{"rrule":"FREQ=WEEKLY;BYDAY=MO","start":"2026-05-04","days":1}"#
+            )
+            .unwrap(),
             r#"{"outcome":"shifted","rrule":"FREQ=WEEKLY;BYDAY=TU"}"#
         );
         assert_eq!(
-            series_shift_json(r#"{"rrule":"FREQ=MONTHLY;BYDAY=2SU","start":"2026-05-10","days":1,"time_changes":false}"#)
+            crate::rule_call::ask("series_shift", r#"{"rrule":"FREQ=MONTHLY;BYDAY=2SU","start":"2026-05-10","days":1,"time_changes":false}"#)
                 .unwrap(),
             r#"{"outcome":"refused","reason":"ordinal_weekday"}"#
         );
         assert_eq!(
-            series_shift_json(r#"{"rrule":"FREQ=DAILY;UNTIL=20260328T075959Z","start":"2026-03-20","days":1,"time_changes":false,"until":"20260329T065959Z"}"#)
+            crate::rule_call::ask("series_shift", r#"{"rrule":"FREQ=DAILY;UNTIL=20260328T075959Z","start":"2026-03-20","days":1,"time_changes":false,"until":"20260329T065959Z"}"#)
                 .unwrap(),
             r#"{"outcome":"shifted","rrule":"FREQ=DAILY;UNTIL=20260329T065959Z"}"#
         );
         assert_eq!(
-            series_shift_json(r#"{"rrule":"FREQ=DAILY","start":"May 4","days":1}"#).unwrap(),
+            crate::rule_call::ask(
+                "series_shift",
+                r#"{"rrule":"FREQ=DAILY","start":"May 4","days":1}"#
+            )
+            .unwrap(),
             r#"{"outcome":"refused","reason":"unreadable"}"#
         );
         // A series that begins anew takes the monthly day from its new start;
         // a drag of the same rule refuses.
         assert_eq!(
-            series_shift_json(
+            crate::rule_call::ask(
+                "series_shift",
                 r#"{"rrule":"FREQ=MONTHLY","start":"2026-08-25","days":8,"begins_anew":true}"#
             )
             .unwrap(),
             r#"{"outcome":"shifted","rrule":"FREQ=MONTHLY"}"#
         );
         assert_eq!(
-            series_shift_json(r#"{"rrule":"FREQ=MONTHLY","start":"2026-08-25","days":8}"#).unwrap(),
+            crate::rule_call::ask(
+                "series_shift",
+                r#"{"rrule":"FREQ=MONTHLY","start":"2026-08-25","days":8}"#
+            )
+            .unwrap(),
             r#"{"outcome":"refused","reason":"month_end"}"#
         );
     }

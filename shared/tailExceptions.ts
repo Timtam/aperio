@@ -1,5 +1,5 @@
 // The deleted occurrences a series keeps when "this and all following" writes
-// it from the cut on — this surface's door into `cal_core::tail_exceptions`.
+// it from the cut on — the shell around `cal_core::tail_exceptions`.
 //
 // A deleted occurrence stays deleted only while an exception names its
 // instant, and an edit from the cut on can move every instant: a new date, a
@@ -10,31 +10,12 @@
 // because the device's zone is the shell's to know (`tailSeriesFor` in
 // `seriesSplit.ts`).
 
+import { coreRule } from './core';
 import type { TailExceptions, TailExceptionsQuestion } from './types';
 
 export type { TailExceptions, TailExceptionsQuestion };
 
-/** This surface's door into `cal_core::tail_exceptions`: one question, one answer. */
-export interface TailExceptionsRules {
-  tailExceptionsJson(inputJson: string): string;
-}
-
-let installedRules: TailExceptionsRules | null = null;
-
-/** Bind this surface's door into the core. */
-export function installTailExceptionsRules(rules: TailExceptionsRules): void {
-  installedRules = rules;
-}
-
 /** The new series' exceptions for this question. */
 export function tailExceptions(question: TailExceptionsQuestion): TailExceptions {
-  if (installedRules === null) {
-    // Loud, not a local fallback: a copy of the rule here is the copy the core
-    // exists to replace.
-    throw new Error(
-      'tail exception rules used before installTailExceptionsRules() — the ' +
-        'surface must bind its door into cal_core::tail_exceptions at startup',
-    );
-  }
-  return JSON.parse(installedRules.tailExceptionsJson(JSON.stringify(question))) as TailExceptions;
+  return coreRule('tail_exceptions', question);
 }

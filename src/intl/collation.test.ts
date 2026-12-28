@@ -12,8 +12,8 @@ import {
 /**
  * The text ordering, exercised through the door the desktop actually uses.
  *
- * `src/test-setup.ts` installs the real WebAssembly module as the surface's
- * `TextCollation`, so every assertion here runs `cal_core::collation` — the
+ * `src/test-setup.ts` installs the real WebAssembly module as the way to the
+ * core, so every assertion here runs `cal_core::collation` — the
  * same code the app runs, not a stand-in. The rules themselves are pinned in
  * Rust (`crates/cal-core/src/collation.rs`); what this file pins is the CHAIN:
  * that `@aperio/shared`'s comparators reach it, and that the two lists a user

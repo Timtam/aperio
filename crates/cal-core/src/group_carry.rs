@@ -496,6 +496,7 @@ pub fn future_carry_fields(
 
 /// Everything [`plan_carry`] needs, in one JSON value.
 #[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct PlanCarryInput {
     /// The group's membership, annotated with what only a surface knows.
     pub members: Vec<CarryTarget>,
@@ -507,6 +508,7 @@ pub struct PlanCarryInput {
 
 /// Everything the two row-shaped rules need, in one JSON value.
 #[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct CarryRowInput {
     /// The member's own current values.
     pub master: CarryableFields,
@@ -515,46 +517,6 @@ pub struct CarryRowInput {
     pub before: CarryableFields,
     pub after: CarryableFields,
     pub changed: Vec<CarryField>,
-}
-
-/// Plan from JSON, and answer with JSON.
-pub fn plan_carry_json(input_json: &str) -> Result<String, serde_json::Error> {
-    let input: PlanCarryInput = serde_json::from_str(input_json)?;
-    let plan = plan_carry(
-        &input.members,
-        (&input.anchor_calendar_id, &input.anchor_event_id),
-        &input.before,
-        &input.after,
-    );
-    serde_json::to_string(&plan)
-}
-
-/// The occurrence row's fields, from JSON. `"null"` when the instant cannot be
-/// read, which means this copy could not be carried.
-pub fn occurrence_carry_fields_json(input_json: &str) -> Result<String, serde_json::Error> {
-    let input: CarryRowInput = serde_json::from_str(input_json)?;
-    let fields = occurrence_carry_fields(&input.master, &input.at, &input.after, &input.changed);
-    serde_json::to_string(&fields)
-}
-
-/// The "and all following" row's fields, from JSON. `"null"` when the cut point
-/// cannot be read.
-pub fn future_carry_fields_json(input_json: &str) -> Result<String, serde_json::Error> {
-    let input: CarryRowInput = serde_json::from_str(input_json)?;
-    let fields = future_carry_fields(
-        &input.master,
-        &input.at,
-        &input.before,
-        &input.after,
-        &input.changed,
-    );
-    serde_json::to_string(&fields)
-}
-
-/// Lay the carried fields onto a member's own values, from JSON.
-pub fn carry_onto_json(input_json: &str) -> Result<String, serde_json::Error> {
-    let input: CarryRowInput = serde_json::from_str(input_json)?;
-    serde_json::to_string(&carry_onto(&input.master, &input.after, &input.changed))
 }
 
 #[cfg(test)]

@@ -1,4 +1,4 @@
-// Dates and times on the clock a series repeats on — this surface's door into
+// Dates and times on the clock a series repeats on — the shell around
 // `cal_core::wall_clock` (DESIGN-series-time-zone.md, stage 8, decision 100a).
 //
 // A series' start and end are typed and shown on its own clock: the zone its
@@ -9,14 +9,14 @@
 // through a date or as an instant (`seriesEnd`). Every end Aperio writes is
 // spelled here too: "through day D" (`untilThrough`) and "just before this
 // occurrence" (`cutBefore`), so no end Aperio writes needs the 105a guard to
-// be read right (DESIGN-series-time-zone.md, 142a). The desktop asks through
-// its WebAssembly module, which carries the zones; the phone through its
-// native core. Both answer synchronously, so a form can ask while it renders.
+// be read right (DESIGN-series-time-zone.md, 142a). It answers
+// synchronously, so a form can ask while it renders.
 //
 // Pinned by `crates/cal-core/tests/fixtures/wallClock.json`;
-// `wallClock.contract.test.ts` replays it through this door, and the core and
-// the phone's bridge read the same file.
+// `wallClock.contract.test.ts` replays it through this module, and the core
+// reads the same file.
 
+import { coreRule } from './core';
 import type { EndReading } from './generated/EndReading';
 import type { SeriesEnd } from './generated/SeriesEnd';
 import type { WallClockAnswer } from './generated/WallClockAnswer';
@@ -25,31 +25,10 @@ import type { WallReading } from './generated/WallReading';
 
 export type { EndReading, SeriesEnd, WallClockAnswer, WallClockQuestion, WallReading };
 
-/** This surface's door into the core: a question as JSON in, the answer as
- *  JSON out, JSON `null` for text that names no instant, date or time. */
-export interface WallClockRules {
-  wallClockJson(questionJson: string): string;
-}
-
-let installedRules: WallClockRules | null = null;
-
-/** Bind this surface's door into the core. */
-export function installWallClockRules(rules: WallClockRules): void {
-  installedRules = rules;
-}
-
 /** One question, its answer; `null` where its text names no instant, date or
- *  time (a field being typed). A door that throws is at fault and stays loud. */
+ *  time (a field being typed). A binding that throws is at fault and stays loud. */
 export function askWallClock(question: WallClockQuestion): WallClockAnswer | null {
-  if (installedRules === null) {
-    // Loud, not a local fallback: a copy of the rule here is the copy the core
-    // exists to replace.
-    throw new Error(
-      'wall clock rules used before installWallClockRules() — the surface must ' +
-        'bind its door into cal_core::wall_clock at startup',
-    );
-  }
-  return JSON.parse(installedRules.wallClockJson(JSON.stringify(question))) as WallClockAnswer | null;
+  return coreRule('wall_clock', question);
 }
 
 /** The date (`YYYY-MM-DD`) and time of day (`HH:MM`) the instant `at` shows on

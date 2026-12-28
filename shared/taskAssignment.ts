@@ -1,4 +1,4 @@
-// The assignment rules — this surface's door into `cal_core::task_assignment`.
+// The assignment rules — the shell around `cal_core::task_assignment`.
 //
 // How many people a list can hold on one task, and what a list of assignees is
 // trimmed to: that decision lives in the core, and both surfaces ask it when a
@@ -12,8 +12,9 @@
 //
 // Pinned by `crates/cal-core/tests/fixtures/taskAssignment.json`, measured
 // from the TypeScript this replaced; `taskAssignment.contract.test.ts` replays
-// it through this door, and the core's own contract test reads the same file.
+// it through this module, and the core's own contract test reads the same file.
 
+import { coreRule } from './core';
 import type {
   AssignmentModeInput,
   ClampAssigneesInput,
@@ -21,34 +22,6 @@ import type {
   TaskCapabilities,
   TaskUser,
 } from './types';
-
-// ─────────────────────────────── The door ───────────────────────────────────
-
-/** This surface's door into `cal_core::task_assignment`. */
-export interface TaskAssignmentRules {
-  taskAssignmentModeJson(inputJson: string): string;
-  clampAssigneesJson(inputJson: string): string;
-}
-
-let installedRules: TaskAssignmentRules | null = null;
-
-/** Bind this surface's door into the core. */
-export function installTaskAssignmentRules(rules: TaskAssignmentRules): void {
-  installedRules = rules;
-}
-
-function rules(): TaskAssignmentRules {
-  if (installedRules === null) {
-    // Loud, not a local fallback. A fallback here would be the copy all over
-    // again, and its failure is one nobody reports: a task taken on one
-    // device and not on the other.
-    throw new Error(
-      'task assignment rules used before installTaskAssignmentRules() — the ' +
-        'surface must bind its door into cal_core::task_assignment at startup',
-    );
-  }
-  return installedRules;
-}
 
 /**
  * How many people a task on `list` may be assigned to.
@@ -64,7 +37,7 @@ export function taskAssignmentMode(
   list: { task_capabilities?: TaskCapabilities } | undefined,
 ): TaskAssignment {
   const input: AssignmentModeInput = { capabilities: list?.task_capabilities ?? null };
-  return JSON.parse(rules().taskAssignmentModeJson(JSON.stringify(input))) as TaskAssignment;
+  return coreRule('task_assignment_mode', input);
 }
 
 /**
@@ -88,6 +61,6 @@ export function clampAssignees(
   assignees: TaskUser[],
 ): TaskUser[] {
   const input: ClampAssigneesInput = { mode, assignees: assignees.map((a) => a.id) };
-  const positions = JSON.parse(rules().clampAssigneesJson(JSON.stringify(input))) as number[];
+  const positions = coreRule('clamp_assignees', input);
   return positions.map((i) => assignees[i]);
 }

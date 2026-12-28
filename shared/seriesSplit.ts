@@ -817,8 +817,8 @@ export function movedTailRule({
  * never changes the rule. `endsByDate` is whether the series' own calendar
  * stores its end as a date: the series' own rule is settled on it before it
  * is carried (`carriedEnd`, D1, D4), and so is the user's where it is written
- * to another calendar (`intoAnotherCalendar`). Throws when the door into the core is
- * missing (a phone library older than it), before anything is written.
+ * to another calendar (`intoAnotherCalendar`). Throws where the core does not
+ * answer (a phone library older than the rule), before anything is written.
  */
 export function tailSeriesFor(input: {
   master: SplittableEvent;

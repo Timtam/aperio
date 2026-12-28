@@ -230,9 +230,8 @@ function callArity(source, pattern) {
  * A second family, and until this was added an unwatched one. Everything above
  * follows methods called on the host OBJECT (`host.foo(…)`); a free function is
  * called by bare name on both bridges, so none of those patterns can see it.
- * `parseAttendee` had been crossing that way since it was written, and the
- * synchronous collation functions the frontends now sort with cross the same
- * way — which is precisely the boundary this file exists to watch.
+ * The core's rules (`coreRule`) and the two comparisons a sort asks cross that
+ * way.
  *
  * What this half checks is Rust ↔ bindings. It caught the failure that
  * happened while the bindings were checked in: the vendoring step refreshed
@@ -262,7 +261,7 @@ function rustFreeArity(lib) {
  * A free function as the bindings declare it, looked up BY NAME.
  *
  * Only the backtick-quoted form counts: UniFFI writes the public API that way
- * (`` fun `parseAttendee`(…) ``) while its own plumbing is plain
+ * (`` fun `coreRule`(…) ``) while its own plumbing is plain
  * (`internal fun setValue(…)`), so the quoting is what separates the surface
  * from the machinery. A name that appears more than once with different
  * shapes is reported rather than resolved — picking one would be inventing an
@@ -458,10 +457,10 @@ const isReturnType = (text) =>
  * the events type above it is not callable.
  *
  * Everything above follows calls INTO Rust. A free function such as
- * `seriesShift` is registered in each native module and called there by bare
+ * `coreRule` is registered in each native module and called there by bare
  * name, which none of those patterns see: a module that forgot to register it
  * passed this check, and TypeScript trusts the declaration, so the gap showed
- * only on the phone, as "CalFfi.seriesShift is not a function".
+ * only on the phone, as "CalFfi.coreRule is not a function".
  *
  * A member has to be one this reads — a method, `name(args): Result;`, or a
  * property holding a function, `name: (args) => Result;`. Anything else goes
@@ -680,7 +679,7 @@ for (const { text } of declaredSurface.unreadable) {
  * the coder built on it (decision 273): an error of the Rust host would reach
  * JavaScript in its raw native shape, without the desktop's code, and a core
  * error's object would not be the message the core's reader
- * (`shellErrorRead`) reads. Read with comments and strings blanked.
+ * (`read_shell_error`) reads. Read with comments and strings blanked.
  */
 function unwrappedHostCalls(source, language) {
   const code = codeOnly(source);

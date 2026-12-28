@@ -61,13 +61,15 @@ pub mod reminder;
 // How an `RRULE` is read, once for the modules that ask. Only the words a
 // rule uses (`Weekday`, `Freq`) are public; the reading itself is in-crate.
 pub mod rrule_parts;
+/// The rules a frontend asks by name, through one function.
+pub mod rule_call;
 pub mod signatures;
 pub mod spawn;
 pub mod suggestion_decline;
 pub mod task_assignment;
 // The grouping itself is behind the same feature (it orders titles, section
 // names and list names, and an adapter never builds a task view); the wire
-// types are not, so `cargo xtask ts-types` can generate them.
+// types are not.
 pub mod task_cascade;
 pub mod task_day;
 pub mod task_diff;
@@ -139,17 +141,17 @@ mod zone_offsets_gate {
 
 pub use adapter::{CalendarFeature, ChangeSet, ContactsFeature, ItemRef, MovedEvent, TasksFeature};
 pub use calendar_week::{
-    calendar_week, calendar_weeks, calendar_weeks_json, first_day_of_week, CalendarWeek,
-    CalendarWeeksInput, DayCalendarWeek,
+    calendar_week, calendar_weeks, first_day_of_week, CalendarWeek, CalendarWeeksInput,
+    DayCalendarWeek,
 };
 #[cfg(feature = "collation")]
 pub use collation::{compare_names, compare_titles, CollationLanguage};
 pub use color::{ColorLabel, ColorLabelId, ColorSource, ContainerColor};
 pub use day_marker::{DayLog, DayMarker};
-pub use day_parts::{day_parts, day_parts_json, parse_day_key, DayParts, DayPartsError};
+pub use day_parts::{day_parts, parse_day_key, DayParts, DayPartsError};
 pub use day_start::{
-    day_start_json, CarryOverDefault, DayStartIdentity, DayStartListSettings, DayStartMoved,
-    DayStartPlan, DayStartQuestion, DayStartReminderGroups, DayStartReminderSettings, DayStartTask,
+    CarryOverDefault, DayStartIdentity, DayStartListSettings, DayStartMoved, DayStartPlan,
+    DayStartReminderGroups, DayStartReminderSettings, DayStartTask,
 };
 pub use error::{
     is_auth_shaped, Carried, Error, Result, ASSIGNEES_STEP, MEMBERS_STEP, PARENT_STEP,
@@ -160,19 +162,16 @@ pub use event_anchor::{
     series_master_id, slot_spelled, split_override_id, Anchored, Repair, OVERRIDE_ID_MARKER,
 };
 pub use event_group::{normalized_title, EventGroup, EventGroupMember};
-pub use event_group_fold::{
-    collapse_event_groups, collapse_event_groups_json, CollapsedRow, FoldableEvent,
-};
+pub use event_group_fold::{collapse_event_groups, CollapsedRow, FoldableEvent};
 pub use event_local_reminders::EventLocalReminders;
 pub use event_zone_form::{
-    choose_event_zone, device_default_zone, event_zone_form, event_zone_form_json, event_zone_view,
-    event_zones_to_save, keep_rule_zone, open_event_zones, switch_event_zones, DeviceDefault,
-    EdgeClock, EdgeMove, EdgeMoves, EdgePick, EdgePlacement, EdgeState, EdgeView, EditScope,
-    EventZoneAnswer, EventZoneCalendar, EventZoneDevice, EventZoneEditor, EventZoneForm,
-    EventZoneInstants, EventZoneNow, EventZoneOpened, EventZoneQuestion, EventZoneSituation,
-    EventZoneState, EventZoneView, KeepMode, OpenedRule, PickedZone, RepeatClock, SavedZones,
-    ZoneAsk, ZoneChanges, ZoneChosen, ZoneClockChange, ZoneEdge, ZoneFormKind, ZoneSaveRefusal,
-    ZoneSwitched, ZoneWait,
+    choose_event_zone, device_default_zone, event_zone_form, event_zone_view, event_zones_to_save,
+    keep_rule_zone, open_event_zones, switch_event_zones, DeviceDefault, EdgeClock, EdgeMove,
+    EdgeMoves, EdgePick, EdgePlacement, EdgeState, EdgeView, EditScope, EventZoneAnswer,
+    EventZoneCalendar, EventZoneDevice, EventZoneEditor, EventZoneForm, EventZoneInstants,
+    EventZoneNow, EventZoneOpened, EventZoneQuestion, EventZoneSituation, EventZoneState,
+    EventZoneView, KeepMode, OpenedRule, PickedZone, RepeatClock, SavedZones, ZoneAsk, ZoneChanges,
+    ZoneChosen, ZoneClockChange, ZoneEdge, ZoneFormKind, ZoneSaveRefusal, ZoneSwitched, ZoneWait,
 };
 pub use extras::{
     apply_task_extras, decode_payload, encode_payload, extras_for_task, keep_moved,
@@ -180,27 +179,22 @@ pub use extras::{
 };
 pub use file_import::{FileImport, ImportedEvent, InvitationReply, SkippedKind, SkippedPart};
 pub use group_carry::{
-    carry_onto, carry_onto_json, future_carry_fields, future_carry_fields_json,
-    occurrence_carry_fields, occurrence_carry_fields_json, plan_carry, plan_carry_json,
-    CarriedZone, CarryField, CarryPlan, CarryTarget, CarryableFields, ZoneCarryRefusal,
+    carry_onto, future_carry_fields, occurrence_carry_fields, plan_carry, CarriedZone, CarryField,
+    CarryPlan, CarryTarget, CarryableFields, ZoneCarryRefusal,
 };
 pub use group_copy_zones::{zones_onto_copy, CopyOccurrence, CopyZones};
 pub use group_suggestion::{
-    find_group_suggestions, find_group_suggestions_json, is_meeting_calendar, suggest_group_mate,
-    suggest_group_mate_json, GroupSuggestion, SuggestibleEvent, MEETINGS_CALENDAR_SUFFIX,
+    find_group_suggestions, is_meeting_calendar, suggest_group_mate, GroupSuggestion,
+    SuggestibleEvent, MEETINGS_CALENDAR_SUFFIX,
 };
 #[cfg(feature = "zones")]
-pub use group_zone_carry::{
-    zone_carry, zone_carry_json, CopyFacts, SeriesFacts, ZoneCarry, ZoneCarryQuestion,
-};
+pub use group_zone_carry::{zone_carry, CopyFacts, SeriesFacts, ZoneCarry, ZoneCarryQuestion};
 pub use invitation::{reply_only_change, reply_only_verdict, ReplyOnlyVerdict};
 pub use meeting_events::{
-    join_url_of, meeting_join_url, without_duplicate_meetings, without_duplicate_meetings_json,
-    MeetingFilterEvent,
+    join_url_of, meeting_join_url, without_duplicate_meetings, MeetingFilterEvent,
 };
 pub use meeting_link_grouping::{
-    find_meeting_link_pairs, find_meeting_link_pairs_json, normalize_join_url, LinkableEvent,
-    MeetingLinkPair,
+    find_meeting_link_pairs, normalize_join_url, LinkableEvent, MeetingLinkPair,
 };
 pub use provider_wait::{retry_after, NamedWait};
 pub use read_refusal::ReadRefusal;
@@ -208,11 +202,12 @@ pub use recurrence::{
     rrule_to_task_recurrence, rrule_until_instant, rule_beyond, task_recurrence_to_rrule,
 };
 pub use recurrence_summary::{
-    describe_recurrence, recurrence_summary_json, DaySet, Phrase, RecurrenceSummary,
-    RecurrenceSummaryQuestion, RepeatUnit, UndescribedReason, SUMMARY_KEYS,
+    describe_recurrence, DaySet, Phrase, RecurrenceSummary, RecurrenceSummaryQuestion, RepeatUnit,
+    UndescribedReason, SUMMARY_KEYS,
 };
 pub use reminder::{Reminder, ReminderKind, SoundConfig, SoundSource};
 pub use rrule_parts::{at_most_once_a_day, rule_until_text, with_until};
+pub use rule_call::{call_rule, RuleCallError};
 pub use series_clock::{
     canonical_zone, expansion_clock, listed_zones, named_clock, one_clock, read_edge_zones,
     read_zone, series_clock_zone, tzdata_spelling, written_zone, ExpansionClock, NameKind,
@@ -220,24 +215,20 @@ pub use series_clock::{
 };
 #[cfg(feature = "zones")]
 pub use series_clock_change::{
-    moved_slots, moved_slots_json, rule_names_day, series_clock_change, series_clock_change_json,
-    ClockChangeAnswer, ClockChangeQuestion, ClockChangeRefusal, RuleFit, SeriesClockChange,
-    SlotMove, SlotMoveQuestion,
+    moved_slots, rule_names_day, series_clock_change, ClockChangeAnswer, ClockChangeQuestion,
+    ClockChangeRefusal, RuleFit, SeriesClockChange, SlotMove, SlotMoveQuestion,
 };
 pub use series_end::{
     cut_before, last_day_through, read_series_end, utc_until, written_end_day, EndReading,
     SeriesEnd,
 };
 pub use series_shift::{
-    series_shift_json, shift_series, SeriesShift, SeriesShiftQuestion, ShiftRefusal,
+    series_shift, shift_series, SeriesShift, SeriesShiftQuestion, ShiftRefusal,
 };
-pub use shell_error::{
-    after_landed_json, read_shell_error, shell_error_json, AfterLandedQuestion, HandedError,
-    ShellError,
-};
+pub use shell_error::{read_shell_error, AfterLandedQuestion, HandedError, ShellError};
 pub use signatures::{
-    apply_signature, apply_signature_json, signature_in, signature_in_json, strip_signature,
-    ApplySignatureInput, SignatureTextInput, SIGNATURE_MARKER,
+    apply_signature, signature_in, strip_signature, ApplySignatureInput, SignatureTextInput,
+    SIGNATURE_MARKER,
 };
 pub use spawn::{
     advance, follows_completion, moved_on, next_recurrence_instance, stands_already, RuleDays,
@@ -249,46 +240,43 @@ pub use step_write::{
 };
 pub use suggestion_decline::SuggestionDecline;
 pub use tail_exceptions::{
-    tail_exceptions, tail_exceptions_json, TailCarry, TailExceptions, TailExceptionsQuestion,
-    TailSlot,
+    tail_exceptions, TailCarry, TailExceptions, TailExceptionsQuestion, TailSlot,
 };
 pub use task_assignment::{
-    clamp_assignees, clamp_assignees_json, is_mine_or_unassigned, self_assign_on_status_change,
-    task_assignment_mode, task_assignment_mode_json, AssignmentCapabilities, AssignmentModeInput,
-    ClampAssigneesInput, SelfAssignOutcome,
+    clamp_assignees, is_mine_or_unassigned, self_assign_on_status_change, task_assignment_mode,
+    AssignmentCapabilities, AssignmentModeInput, ClampAssigneesInput, SelfAssignOutcome,
 };
 pub use task_cascade::{
     auto_date_on_start, derive_status_from_children, next_status, plan_ancestor_recompute,
     plan_status_cascade, CascadeOptions, CascadeTask, StatusWrite,
 };
+#[cfg(feature = "collation")]
+pub use task_day::tasks_on_days;
 pub use task_day::{
-    backlog_weeks, backlog_weeks_json, end_time_on_day, is_deadline_chip, split_deadlines_by_week,
-    split_deadlines_by_week_json, time_on_day, BacklogWeeks, BacklogWeeksInput, DayInput, DayTask,
-    DayTaskRow, DeadlineSplit, DeadlineSplitInput,
+    backlog_weeks, end_time_on_day, is_deadline_chip, split_deadlines_by_week, time_on_day,
+    BacklogWeeks, BacklogWeeksInput, DayInput, DayTask, DayTaskRow, DeadlineSplit,
+    DeadlineSplitInput,
 };
 #[cfg(feature = "collation")]
-pub use task_day::{tasks_on_days, tasks_on_days_json};
-#[cfg(feature = "collation")]
-pub use task_grouping::{group_tasks, group_tasks_json};
+pub use task_grouping::group_tasks;
 pub use task_grouping::{
     is_task_deferred, GroupHead, GroupKind, GroupableTask, GroupingInput, GroupingRow, TaskGroupBy,
 };
 pub use task_occurrences::{
-    expand_task_occurrences, expand_task_occurrences_json, next_task_occurrence,
-    next_task_occurrence_json, occurrence_move_target, occurrence_move_target_json, MoveTarget,
+    expand_task_occurrences, next_task_occurrence, occurrence_move_target, MoveTarget,
     MoveTargetInput, NextOccurrenceInput, OccurrenceInput, OccurrenceRow, OccurrenceTask,
     DEFAULT_MAX_PER_TASK,
 };
 pub use task_priority::{normal_priority, priority_rank, PriorityScale};
 pub use task_settings::{
-    day_start_trigger, task_settings_json, CheckoffMode, DayViewMode, DayWindowEdge,
-    DayWindowEdited, DayWindowWrite, TaskListEffective, TaskListGlobals, TaskListOverride,
-    TaskListOverrideEntry, TaskSettingsQuestion, TaskSettingsRead, TaskSettingsStored,
+    day_start_trigger, CheckoffMode, DayViewMode, DayWindowEdge, DayWindowEdited, DayWindowWrite,
+    TaskListEffective, TaskListGlobals, TaskListOverride, TaskListOverrideEntry, TaskSettingsRead,
+    TaskSettingsStored,
 };
 pub use task_status::{
-    effort_i18n_key, priority_i18n_key, status_i18n_key, subtask_progress, subtask_progress_json,
-    task_i18n_keys, task_i18n_keys_json, EffortKeys, PriorityKeys, PriorityKeysByScale,
-    ProgressTask, StatusKeys, SubtaskProgress, SubtaskProgressInput, TaskI18nKeys,
+    effort_i18n_key, priority_i18n_key, status_i18n_key, subtask_progress, task_i18n_keys,
+    EffortKeys, PriorityKeys, PriorityKeysByScale, ProgressTask, StatusKeys, SubtaskProgress,
+    SubtaskProgressInput, TaskI18nKeys,
 };
 pub use types::{
     has_no_year, AttendeeResponse, AttendeeStatus, Calendar, Contact, ContactAddress, ContactList,
@@ -301,8 +289,8 @@ pub use types::{
 };
 #[cfg(feature = "zones")]
 pub use wall_clock::{
-    instant_of, series_end_instant, series_end_on_clock, until_through, wall_clock,
-    wall_clock_json, wall_of, WallClockAnswer, WallClockQuestion, WallReading,
+    instant_of, series_end_instant, series_end_on_clock, until_through, wall_clock, wall_of,
+    WallClockAnswer, WallClockQuestion, WallReading,
 };
 pub use write_error::{Busy, BusyReach, ErrorClass, Landed, WriteError};
 pub use write_leftover::WriteLeftover;
@@ -321,13 +309,12 @@ pub use cal_zone::{
 };
 pub use calendar_zones::CalendarZones;
 pub use zone_list::{
-    listed_zone_labels, zone_choice, zone_choice_json, zone_labels_json, zone_search,
-    zone_search_json, GroupClock, GroupPick, HeadEntry, HeadKind, ListedOffset, ListedZone,
-    ListingKind, MatchField, OffsetSign, PickSource, RegionName, ZoneAlias, ZoneChoice,
-    ZoneChoiceAnswer, ZoneChoiceQuestion, ZoneGroup, ZoneGroups, ZoneGroupsQuestion, ZoneHit,
-    ZoneOffset, ZoneOffsets, ZoneOffsetsQuestion, ZoneRef, ZoneRefusal, ZoneRegion,
-    ZoneSearchAnswer, ZoneSearchError, ZoneSearchQuestion, GROUP_HORIZON_DAYS, NAMED_CITIES,
-    STANDARD_YEAR_DAYS,
+    listed_zone_labels, zone_choice, zone_search, GroupClock, GroupPick, HeadEntry, HeadKind,
+    ListedOffset, ListedZone, ListingKind, MatchField, OffsetSign, PickSource, RegionName,
+    ZoneAlias, ZoneChoice, ZoneChoiceAnswer, ZoneChoiceQuestion, ZoneGroup, ZoneGroups,
+    ZoneGroupsQuestion, ZoneHit, ZoneOffset, ZoneOffsets, ZoneOffsetsQuestion, ZoneRef,
+    ZoneRefusal, ZoneRegion, ZoneSearchAnswer, ZoneSearchError, ZoneSearchQuestion,
+    GROUP_HORIZON_DAYS, NAMED_CITIES, STANDARD_YEAR_DAYS,
 };
 #[cfg(feature = "zones")]
-pub use zone_list::{zone_groups, zone_groups_json, zone_offsets, zone_offsets_json};
+pub use zone_list::{zone_groups, zone_offsets};

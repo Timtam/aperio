@@ -39,8 +39,8 @@ export type { TaskPart } from './generated/TaskPart';
 export type { MemberRight } from './generated/MemberRight';
 export type { TaskListShare } from './generated/TaskListShare';
 
-// A core error as the hosts hand it to the shells and the core's door reads
-// it (stage 2-3d of DESIGN-write-operations.md)
+// A core error as the hosts hand it to the shells and the core reads it
+// (stage 2-3d of DESIGN-write-operations.md)
 export type { AfterLandedQuestion } from './generated/AfterLandedQuestion';
 export type { Busy } from './generated/Busy';
 export type { BusyDetail } from './generated/BusyDetail';
@@ -107,8 +107,8 @@ export type { Weekday } from './generated/Weekday';
 
 // Grouping
 export type { SuggestionDecline } from './generated/SuggestionDecline';
-// The task view's grouping, `cal_core::task_grouping` — what the door is
-// asked with and what it answers. The shell in `shared/taskGrouping.ts`
+// The task view's grouping, `cal_core::task_grouping` — what it is asked
+// with and what it answers. The shell in `shared/taskGrouping.ts`
 // speaks these; nothing else builds them by hand.
 export type { GroupableTask } from './generated/GroupableTask';
 export type { GroupingInput } from './generated/GroupingInput';
@@ -157,12 +157,10 @@ export type { ApplySignatureInput } from './generated/ApplySignatureInput';
 export type { DayStartTask } from './generated/DayStartTask';
 export type { DayStartIdentity } from './generated/DayStartIdentity';
 export type { DayStartReminderSettings } from './generated/DayStartReminderSettings';
-export type { DayStartQuestion } from './generated/DayStartQuestion';
 export type { DayStartMoved } from './generated/DayStartMoved';
 export type { DayStartReminderGroups } from './generated/DayStartReminderGroups';
 export type { CarryOverDefault } from './generated/CarryOverDefault';
 export type { DayStartListSettings } from './generated/DayStartListSettings';
-export type { DayStartPlan as DayStartPlanWire } from './generated/DayStartPlan';
 // The task settings, `cal_core::task_settings`. The shell in
 // `shared/taskSettings.ts` speaks these.
 export type { DayWindowEdge } from './generated/DayWindowEdge';
@@ -172,7 +170,6 @@ export type { TaskListEffective } from './generated/TaskListEffective';
 export type { TaskListGlobals } from './generated/TaskListGlobals';
 export type { TaskListOverride } from './generated/TaskListOverride';
 export type { TaskListOverrideEntry } from './generated/TaskListOverrideEntry';
-export type { TaskSettingsQuestion } from './generated/TaskSettingsQuestion';
 export type { TaskSettingsRead } from './generated/TaskSettingsRead';
 export type { TaskSettingsStored } from './generated/TaskSettingsStored';
 export type { SeriesShift } from './generated/SeriesShift';

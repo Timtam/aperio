@@ -1,93 +1,14 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 
-import {
-  installConferenceDetector,
-  installGroupSuggestionRules,
-  installMeetingDuplicateFilter,
-  installMeetingLinkRules,
-  installEventGroupFold,
-  installGroupCarryRules,
-  installTaskGroupingRules,
-  installTaskDayRules,
-  installTaskStatusRules,
-  installTaskOccurrenceRules,
-  installTaskAssignmentRules,
-  installSignatureRules,
-  installDayStartRules,
-  installTaskSettingsRules,
-  installTaskPriorityRules,
-  installTextCollation,
-  installRecurrenceSummaryRules,
-  installCalendarWeekRules,
-  installDayPartsRules,
-  installWallClockRules,
-  installSeriesShiftRules,
-  installTailExceptionsRules,
-  installSeriesClockRules,
-  installZoneListRules,
-  installEventZoneFormRules,
-  installShellErrorRules,
-} from '@aperio/shared';
+import { installCore } from '@aperio/shared';
 
 import { hostTzdataVersion } from './api/client';
 import { App } from './App';
 import { installConsoleBridge } from './dev/consoleBridge';
 import { applyThemeMode, readThemeMode } from './state/themeMode';
 import { applyUiScale, readUiScale } from './state/uiScale';
-import {
-  compareNames,
-  compareTitles,
-  detectConferenceJson,
-  findGroupSuggestionsJson,
-  suggestGroupMateJson,
-  withoutDuplicateMeetingsJson,
-  findMeetingLinkPairsJson,
-  collapseEventGroupsJson,
-  planCarryJson,
-  occurrenceCarryFieldsJson,
-  futureCarryFieldsJson,
-  carryOntoFieldsJson,
-  zoneCarryJson,
-  groupTasksJson,
-  tasksOnDaysJson,
-  backlogWeeksJson,
-  splitDeadlinesByWeekJson,
-  taskI18nKeysJson,
-  subtaskProgressJson,
-  expandTaskOccurrencesJson,
-  nextTaskOccurrenceJson,
-  occurrenceMoveTargetJson,
-  taskAssignmentModeJson,
-  clampAssigneesJson,
-  signatureInJson,
-  applySignatureJson,
-  dayStartJson,
-  taskSettingsJson,
-  initCoreRules,
-  isImportantPriority,
-  normalPriority,
-  recurrenceSummaryJson,
-  calendarWeeksJson,
-  dayPartsJson,
-  wallClockJson,
-  moduleTzdataVersion,
-  seriesShiftJson,
-  tailExceptionsJson,
-  seriesClockZoneThroughCore,
-  canonicalZoneThroughCore,
-  expansionClockThroughCore,
-  seriesClockChangeJson,
-  movedSlotsJson,
-  zoneLabelsJson,
-  zoneSearchJson,
-  zoneChoiceJson,
-  zoneOffsetsJson,
-  zoneGroupsJson,
-  eventZoneFormJson,
-  shellErrorReadJson,
-  shellAfterLandedJson,
-} from './wasm/coreRules';
+import { initCoreRules, moduleTzdataVersion, wasmCoreDoor } from './wasm/coreRules';
 import i18n from './i18n';
 import './styles.css';
 
@@ -128,135 +49,10 @@ initCoreRules()
       );
     }
 
-    // The core's ordering rule, bound to the language the USER chose — not the
-    // one the operating system reports, which is what `localeCompare` followed
-    // before. Re-bound on every language change, so a switch reorders the
-    // lists it should.
-    const installCollation = () =>
-      installTextCollation({
-        compareNames: (a, b) => compareNames(a, b, i18n.language),
-        compareTitles: (a, b) => compareTitles(a, b, i18n.language),
-      });
-    installCollation();
-    i18n.on('languageChanged', installCollation);
-
-    // What counts as important, from `cal_core::task_priority`. No language in
-    // it, so it is installed once and never re-bound — unlike the collation above.
-    installTaskPriorityRules({
-      isImportantPriority,
-      normalPriority,
-    });
-
-    // Finding the online meeting in an event. No language in it either, so it
-    // is installed once — see `shared/conferencing.ts` for what it replaces.
-    installConferenceDetector({ detectConferenceJson });
-
-    // Recognising a copy. Also installed once, and also synchronous — both
-    // callers ask inside a `useMemo`, where nothing can await.
-    installGroupSuggestionRules({ findGroupSuggestionsJson, suggestGroupMateJson });
-
-    // Hiding a provider-side meeting that already has a calendar entry.
-    installMeetingDuplicateFilter({ withoutDuplicateMeetingsJson });
-
-    // Pairing a meeting with the appointment it belongs to.
-    installMeetingLinkRules({
-      findMeetingLinkPairsJson,
-    });
-
-    // Folding a group into one row — what a day actually looks like.
-    installEventGroupFold({ collapseEventGroupsJson });
-
-    // Carrying a change to the other copies.
-    installGroupCarryRules({
-      planCarryJson,
-      occurrenceCarryFieldsJson,
-      futureCarryFieldsJson,
-      carryOntoFieldsJson,
-      zoneCarryJson,
-    });
-
-    // Grouping the task view.
-    installTaskGroupingRules({ groupTasksJson, languageTag: () => i18n.language });
-
-    // The calendar-day task rules.
-    installTaskDayRules({
-      tasksOnDaysJson,
-      backlogWeeksJson,
-      splitDeadlinesByWeekJson,
-      languageTag: () => i18n.language,
-    });
-
-    // The task vocabulary's i18n keys, read once here, and the subtask
-    // progress.
-    installTaskStatusRules({ taskI18nKeysJson, subtaskProgressJson });
-
-    // The recurring-task projection: the days a repeating task shows on.
-    installTaskOccurrenceRules({
-      expandTaskOccurrencesJson,
-      nextTaskOccurrenceJson,
-      occurrenceMoveTargetJson,
-    });
-
-    // The assignment rules: what a list can hold.
-    installTaskAssignmentRules({
-      taskAssignmentModeJson,
-      clampAssigneesJson,
-    });
-
-    // The signature block of a description: read, apply.
-    installSignatureRules({ signatureInJson, applySignatureJson });
-
-    // The day-start rules: overdue, slipped, pinned, reminded, and the fire gate.
-    installDayStartRules({ dayStartJson });
-
-    // The task settings: how the stored preferences read, and what a change stores.
-    installTaskSettingsRules({ taskSettingsJson });
-    installSeriesShiftRules({ seriesShiftJson });
-    // Which deleted occurrences a series keeps when "this and all following"
-    // writes it from the cut on (decisions 152, 188).
-    installTailExceptionsRules({ tailExceptionsJson });
-
-    // A repeat rule in words (84a): the locked invitation shows it, and
-    // so does the editor when the picker cannot rebuild the stored rule.
-    installRecurrenceSummaryRules({ recurrenceSummaryJson });
-
-    // The calendar week a day is shown in, with its ISO number (DESIGN §5.2):
-    // the week and month views and, later, every place that names a week.
-    installCalendarWeekRules({ calendarWeeksJson });
-
-    // The parts a repeat rule takes from the day a series starts on.
-    installDayPartsRules({ dayPartsJson });
-
-    // Dates and times on a series' clock, with the zones this module carries.
-    installWallClockRules({ wallClockJson });
-
-    // The clock a series repeats on: which stored zone names are a zone.
-    installSeriesClockRules({
-      seriesClockZone: seriesClockZoneThroughCore,
-      canonicalZone: canonicalZoneThroughCore,
-      expansionClock: expansionClockThroughCore,
-      seriesClockChangeJson,
-      movedSlotsJson,
-    });
-
-    // The world zone list from the core in WebAssembly: names, search,
-    // offsets and groups, from the zones the module carries since stage 8.
-    installZoneListRules({
-      zoneLabelsJson,
-      zoneSearchJson,
-      zoneChoiceJson,
-      zoneOffsetsJson,
-      zoneGroupsJson,
-    });
-
-    // The zone part of an event's form: how its two edges open, show, save,
-    // and what a pick, a switch and keeping the series' zone do (H7).
-    installEventZoneFormRules({ eventZoneFormJson });
-
-    // How a failed call reads: its code, its object, whether it landed, and
-    // what a later call's error becomes once an earlier one landed (stage
-    // 2-3d). Every error sentence asks it.
-    installShellErrorRules({ shellErrorReadJson, shellAfterLandedJson });
+    // The one door every rule is asked through (`shared/core.ts`). It names
+    // the language at each question, so a change of language needs no second
+    // installation.
+    installCore(wasmCoreDoor(() => i18n.language));
 
     ReactDOM.createRoot(document.getElementById('root')!).render(
       <React.StrictMode>

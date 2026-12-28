@@ -1,4 +1,4 @@
-// The task view's grouping — this surface's door into
+// The task view's grouping — the shell around
 // `cal_core::task_grouping`.
 //
 // Which group a task lands in, in which order, under which header, at what
@@ -10,14 +10,14 @@
 //
 // Pinned by `crates/cal-core/tests/fixtures/taskGrouping.json`, measured from
 // the TypeScript this replaced; `taskGrouping.contract.test.ts` replays it
-// through this door, and the core's own contract test reads the same file.
+// through this module, and the core's own contract test reads the same file.
 
+import { coreDoor, coreRule } from './core';
 import type {
   GroupHead,
   GroupKind,
   GroupableTask,
   GroupingInput,
-  GroupingRow,
   Section,
   Task,
   TaskGroupBy,
@@ -37,7 +37,7 @@ export const CANCELLED_GROUP_ID = '__aperio_cancelled_group__';
 
 // `TaskGroupBy` (how the top level groups: 'state' by lifecycle, 'list' by
 // list) is generated from `cal_core::task_grouping::TaskGroupBy` and exported
-// by `./types`, like every other wire type of this door.
+// by `./types`, like every other wire type of these rules.
 
 /**
  * A backlog task is **deferred** when its `resurface_date` is strictly after
@@ -134,8 +134,7 @@ function groupTask(
 /** Natural (numeric-aware) ascending title compare: "Aufgabe 2" sorts before
  *  "Aufgabe 10", not after. */
 function naturalCompare(a: string, b: string): number {
-  // `cal_core::compare_titles` through the surface's door — see
-  // `installTextCollation`. Digit runs order by value, so "Kapitel 2" comes
+  // `cal_core::compare_titles`. Digit runs order by value, so "Kapitel 2" comes
   // before "Kapitel 10", and umlauts sort with their base letter instead of
   // behind every ASCII word.
   return compareTitles(a, b);
@@ -177,8 +176,6 @@ export function sortSections<T extends { name: string }>(sections: T[]): T[] {
   return [...sections].sort(sectionOrder);
 }
 
-// ─────────────────────────────── The door ───────────────────────────────────
-
 // What the rule reads of a task, and nothing else — `GroupableTask` from
 // `./types`. Sent instead of the whole row: a task carries twice as many
 // fields, and the core has no business knowing about the rest.
@@ -197,37 +194,6 @@ function onlyGroupable(task: Task): GroupableTask {
     updated_at: task.updated_at,
     completed_at: task.completed_at,
   };
-}
-
-/** This surface's door into `cal_core::task_grouping`. */
-export interface TaskGroupingRules {
-  groupTasksJson(inputJson: string): string;
-  /** The app's language tag, read when the view asks: the collation of
-   *  titles, section names and list names depends on it, and the user can
-   *  change it while the app runs. */
-  languageTag(): string;
-}
-
-let installedRules: TaskGroupingRules | null = null;
-
-/** Bind this surface's door into the core. */
-export function installTaskGroupingRules(rules: TaskGroupingRules): void {
-  installedRules = rules;
-}
-
-function rules(): TaskGroupingRules {
-  if (installedRules === null) {
-    // Loud, not a local fallback. A fallback here would be the second
-    // implementation all over again — and this one is asked on every render
-    // of the task list, on both surfaces, so a quiet divergence would be the
-    // most visible kind there is and still nobody would know which side is
-    // right.
-    throw new Error(
-      'task grouping used before installTaskGroupingRules() — the surface must ' +
-        'bind its door into cal_core::task_grouping at startup',
-    );
-  }
-  return installedRules;
 }
 
 /** The words for a header, from what the core answered. The only place the
@@ -291,7 +257,6 @@ export function buildEntries(
    *  original. */
   scale: PriorityScale = 'three',
 ): { entries: Entry[]; flatTasks: Task[] } {
-  const door = rules();
   const input: GroupingInput = {
     tasks: tasks.map(onlyGroupable),
     lists: Object.fromEntries(
@@ -303,9 +268,9 @@ export function buildEntries(
     groupBy,
     scale,
     collapsed: Array.from(collapsed),
-    language: door.languageTag(),
+    language: coreDoor().languageTag(),
   };
-  const rows = JSON.parse(door.groupTasksJson(JSON.stringify(input))) as GroupingRow[];
+  const rows = coreRule('group_tasks', input);
 
   // Ids are unique within a snapshot (they are the store's primary key, and
   // the views already key their rows by them), so last-wins is never asked
