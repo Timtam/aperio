@@ -28,8 +28,8 @@ use crate::db::DbHandle;
 use crate::event_log::EventLogWriter;
 use crate::moves::original_left;
 use crate::operations::{
-    delete_original_here, key_of_new, Along, Begun, ItemBegun, Meant, Operations, Replaces,
-    Stopped, Turn,
+    delete_original_here, key_of_new, still_to_come, Ahead, Along, Begun, CopyAhead, ItemBegun,
+    ItemSent, Meant, Operations, Replaces, Stopped, Turn,
 };
 use crate::registry::{AdapterRegistry, LOCAL_ID};
 use crate::write_notice::WriteNotice;
@@ -113,6 +113,13 @@ impl TaskWriteHost<'_> {
         Begun::Goes(operations.outside(account, list, id, next, before, by))
     }
 
+    /// Whether a task that goes from the account `source` to `target` can wait for that.
+    /// Nothing waits for this device, nor for a reminder list of the phone on either side.
+    pub(crate) fn can_wait_to_move(&self, source: &str, target: &str) -> bool {
+        let is_device = |account: &str| self.operations.is_device_account(account);
+        target != LOCAL_ID && !is_device(target) && !is_device(source)
+    }
+
     /// [`Operations::not_there_yet`] for a task.
     fn not_there_yet(&self, account: &str, list: &str, id: &str) -> Option<Error> {
         self.operations.not_there_yet::<Task>(account, list, id)
@@ -141,7 +148,12 @@ impl TaskWriteHost<'_> {
     }
 
     /// [`Self::still_here`], once a move of it that is on its way right now is over.
-    async fn moves_first(&self, account: &str, list: &str, id: &str) -> cal_core::Result<()> {
+    pub(crate) async fn moves_first(
+        &self,
+        account: &str,
+        list: &str,
+        id: &str,
+    ) -> cal_core::Result<()> {
         let then = self.operations.done_to(account, id);
         if self.operations.is_being_moved::<Task>(account, list, id) {
             drop(self.operations.turn(account, id).await);
@@ -154,6 +166,22 @@ impl TaskWriteHost<'_> {
             }
         }
         self.still_here(account, list, id)
+    }
+
+    /// Wait for the moves of single tasks of `family` that are on their way right now. Whether
+    /// there was one: the family is another one by now.
+    pub(crate) async fn moves_of_these_first(&self, family: &[Task]) -> bool {
+        let mut waited = false;
+        for one in family {
+            let account = self.account_of(&one.list_id);
+            let place = (account.as_str(), one.list_id.as_str());
+            let operations = self.operations;
+            if operations.is_being_moved::<Task>(place.0, place.1, &one.id) {
+                drop(operations.turn(&account, &one.id).await);
+                waited = true;
+            }
+        }
+        waited
     }
 
     /// A save of a task of `list_id` waits: the task shows it from here on, so
@@ -291,21 +319,23 @@ pub struct TaskSave {
 ///   now. One of a task no provider has yet is created in the other list instead
 ///   (`create_elsewhere`).
 pub async fn update_task(host: &TaskWriteHost<'_>, save: TaskSave) -> cal_core::Result<Task> {
-    let (mut saved, original) = save_and_leave(host, save).await?;
+    let (mut saved, original) = save_and_leave(host, save, &Ahead::default()).await?;
     if let Some(original) = original {
         saved.original_left_in = original.delete(host).await;
     }
     Ok(saved)
 }
 
-/// [`update_task`], but for the original of a move, which the caller deletes or keeps.
+/// [`update_task`], but for the original of a move, which the caller deletes or keeps. The
+/// task may be one of the family whose copies are kept `ahead`.
 pub(crate) async fn save_and_leave(
     host: &TaskWriteHost<'_>,
     save: TaskSave,
+    ahead: &Ahead,
 ) -> cal_core::Result<(Task, Option<Original>)> {
     // The surface goes on with the row it showed.
     let was = save.task.was.clone();
-    let (saved, original) = save_task(host, save).await?;
+    let (saved, original) = save_task(host, save, ahead).await?;
     let saved = Task {
         was: saved.was.or(was),
         ..saved
@@ -316,6 +346,7 @@ pub(crate) async fn save_and_leave(
 async fn save_task(
     host: &TaskWriteHost<'_>,
     save: TaskSave,
+    ahead: &Ahead,
 ) -> cal_core::Result<(Task, Option<Original>)> {
     let TaskSave {
         mut task,
@@ -356,10 +387,18 @@ async fn save_task(
             drop(turn);
             (task.id, before.id) = (now.clone(), now);
         }
+        let operations = host.operations;
+        if !ahead.brings(&task.id)
+            && operations.is_being_moved::<Task>(&source, &previous, &task.id)
+        {
+            // Aperio ended in that move, and what is left of it is still to follow. Or its
+            // family is being moved, and its turn is still to come.
+            return Err(still_to_come());
+        }
         if source != LOCAL_ID || target != LOCAL_ID {
             let places = (&*source, &*target);
             let how = (may_wait, by);
-            let moved = move_across(host, task, &before, previous, places, how).await?;
+            let moved = move_across(host, task, &before, previous, places, (how, ahead)).await?;
             return completed_there(host, moved, how).await;
         }
     }
@@ -397,6 +436,7 @@ pub async fn delete_task(
     let account = host.account_of(&list);
     let id = host.operations.named_now::<Task>(&account, &list, &id);
     host.moves_first(&account, &list, &id).await?;
+    host.operations.no_copy_comes(&account, &list, &id);
     let then = host.operations.done_to(&account, &id);
     if account == LOCAL_ID {
         let _turn = host.operations.turn(LOCAL_ID, &id).await;
@@ -566,10 +606,16 @@ async fn completed_there(
         may_wait,
         by,
     };
-    // The original stays where that fails: it stands in both rather than in none.
-    let done = Box::pin(update_task(host, save)).await;
-    let done = done.map_err(|err| err.after_others_landed("move"))?;
-    Ok((done, original))
+    match Box::pin(update_task(host, save)).await {
+        Ok(done) => Ok((done, original)),
+        Err(err) => {
+            // It stands in both rather than in none.
+            if let Some(original) = &original {
+                original.stays(host);
+            }
+            Err(err.after_others_landed("move"))
+        }
+    }
 }
 
 /// A move with at least one external side, across providers too. The copy is
@@ -592,22 +638,30 @@ async fn completed_there(
 /// Where a turn is completed with the move, the copy is created open ([`completed_there`]). So
 /// it is where one was completed before and the check-off still waits: that is left to the copy
 /// (`replaced::without_moved_turns`).
+///
+/// The copy may be one that was kept `ahead` ([`keep_ahead`]).
 async fn move_across(
     host: &TaskWriteHost<'_>,
     mut task: Task,
     before: &Task,
     previous: String,
     (source, target): (&str, &str),
-    (may_wait, by): (bool, SavedBy),
+    ((may_wait, by), ahead): ((bool, SavedBy), &Ahead),
 ) -> cal_core::Result<Moved> {
     let operations = host.operations;
-    let at_once = |account: &str| account == LOCAL_ID || operations.is_device_account(account);
-    let waits = may_wait && !at_once(target) && !operations.is_device_account(source);
+    let waits = may_wait && host.can_wait_to_move(source, target);
     let parent = task.parent_id.as_deref().filter(|_| !waits);
     let parent = parent.and_then(|id| host.not_there_yet(target, &task.list_id, id));
     if let Some(err) = parent {
         return Err(err);
     }
+    // Nothing of what waits for the original is left to send once its copy stands.
+    let left = |id: &str| {
+        if source != LOCAL_ID {
+            operations.item_left::<Task>(source, &previous, id);
+        }
+    };
+    let mut goes = Vec::new();
     let waiting = |task, done| Moved {
         task,
         original: None,
@@ -642,23 +696,21 @@ async fn move_across(
         };
         taken = Some(sent);
     }
-    let seen = operations.original((source, &previous), &task.id);
-    let seen = seen.unwrap_or_else(|| before.clone());
-    let done = completes_a_turn(&task, &seen).then_some((task.status, task.completed_at));
-    if done.is_some() {
-        task = Task::with(&task, &seen, &[TaskField::Status]);
-    }
+    let (seen, done);
+    (task, seen, done) = as_created(host, task, before, (source, &previous));
     let mut payload = crate::moves::moved_task(&task);
     let created = if target == LOCAL_ID {
         let created = host.local.create_task_sync(&task.list_id, payload)?;
         // Each local side logs its own change; an external provider syncs itself.
         host.log_created(&created);
+        left(&task.id);
         created
     } else {
         let ext = host.external(target, &task.list_id)?;
         let mut sent = None;
         if waits {
-            let copy = operations.new_task(target, &task.list_id, payload.clone(), None);
+            let request = operations.turn_of_copy(ahead, &task.id);
+            let copy = operations.new_task(target, &task.list_id, payload.clone(), request);
             payload.key = key_of_new(&copy.id);
             let along = Along {
                 replaces: Some(Replaces {
@@ -669,6 +721,7 @@ async fn move_across(
                     yours: &[],
                     unread: false,
                 }),
+                ahead: request.is_some(),
                 ..Along::default()
             };
             let meant = Meant { by, tells: false };
@@ -687,7 +740,8 @@ async fn move_across(
         let mut created = ext.create_task(&task.list_id, payload).await;
         match (&mut created, &sent) {
             (Ok(created), Some(sent)) => {
-                operations.copy_saved(sent, created);
+                left(&task.id);
+                goes = operations.copy_stands(sent, created, ahead);
                 created.was = sent.own_name();
             }
             (Err(err), Some(sent)) => {
@@ -697,7 +751,8 @@ async fn move_across(
                     return Ok(waiting(shown, done));
                 }
             }
-            (_, None) => {}
+            (Ok(_), None) => left(&task.id),
+            (Err(_), None) => {}
         }
         if let Err(err) = &created {
             if let Some(taken) = taken.take() {
@@ -716,14 +771,12 @@ async fn move_across(
         }
         created?
     };
-    if source != LOCAL_ID {
-        operations.item_left::<Task>(source, &previous, &task.id);
-    }
     let original = Original {
         account: source.to_owned(),
         list: previous,
         id: task.id,
         seen,
+        goes,
         _turn: turn,
     };
     Ok(Moved {
@@ -731,6 +784,63 @@ async fn move_across(
         original: Some(original),
         done,
     })
+}
+
+/// `task` as its copy is created, where it was opened as `before` in `place` (account and
+/// list), with the original as its store has it, and the turn that is to be completed once
+/// the copy stands.
+#[allow(clippy::type_complexity)]
+fn as_created(
+    host: &TaskWriteHost<'_>,
+    task: Task,
+    before: &Task,
+    place: (&str, &str),
+) -> (Task, Task, Option<(TaskStatus, Option<DateTime<Utc>>)>) {
+    let seen = host.operations.original(place, &task.id);
+    let seen = seen.unwrap_or_else(|| before.clone());
+    if !completes_a_turn(&task, &seen) {
+        return (task, seen, None);
+    }
+    let done = (task.status, task.completed_at);
+    let open = Task::with(&task, &seen, &[TaskField::Status]);
+    (open, seen, Some(done))
+}
+
+/// Keep what `moves` create in the list `list`, before the first of them goes out: each
+/// task as it stands there, how it was, and the request that names its copy. Aperio may end
+/// on the way: the rest follows after its next start then. An error where one of them is being
+/// moved already.
+pub(crate) fn keep_ahead(
+    host: &TaskWriteHost<'_>,
+    list: &str,
+    moves: Vec<(Task, &Task, String)>,
+) -> cal_core::Result<Ahead> {
+    let target = host.account_of(list);
+    let copies = moves.into_iter().map(|(mut there, before, request)| {
+        name_the_series(&mut there.series_id, there.recurrence.as_ref());
+        note_moves(&mut there, before);
+        let account = host.account_of(&before.list_id);
+        let place = (account.as_str(), before.list_id.as_str());
+        let (there, original, done) = as_created(host, there, before, place);
+        let copy = crate::moves::moved_task(&there);
+        let copy = host
+            .operations
+            .new_task(&target, list, copy, Some(&request));
+        CopyAhead {
+            done: done.map(|(status, completed_at)| Task {
+                status,
+                completed_at,
+                ..copy.clone()
+            }),
+            copy,
+            request,
+            account,
+            list: before.list_id.clone(),
+            original,
+        }
+    });
+    let copies: Vec<_> = copies.collect();
+    host.operations.keep_ahead(&target, &copies)
 }
 
 /// What a task was moved from that stands in another list by now. Nothing else is sent
@@ -745,6 +855,9 @@ pub(crate) struct Original {
     id: String,
     /// How it was when it was copied.
     seen: Task,
+    /// What may be deleted since its copy stands, itself maybe. Nobody else sends that as
+    /// long as this is held.
+    goes: Vec<ItemSent>,
     _turn: Turn,
 }
 
@@ -754,7 +867,7 @@ impl Original {
     /// The request names no version, as an original kept for a change made meanwhile would
     /// stand beside the task. Sent only later, it does: you may have changed the original by
     /// then because you want it.
-    pub(crate) async fn delete(self, host: &TaskWriteHost<'_>) -> Option<OriginalLeft> {
+    pub(crate) async fn delete(&self, host: &TaskWriteHost<'_>) -> Option<OriginalLeft> {
         let it = Replaces {
             account: &self.account,
             list: &self.list,
@@ -781,14 +894,25 @@ impl Original {
     }
 
     /// Leave it where it is, for a subtask below it that did not go along.
-    pub(crate) fn keep(self, host: &TaskWriteHost<'_>) -> OriginalLeft {
+    pub(crate) fn keep(&self, host: &TaskWriteHost<'_>) -> OriginalLeft {
+        self.stays(host);
         host.operations.did(&self.account, &self.id, Turns::lost);
         host.notice.changed();
         self.left(OriginalDeletion::Kept)
     }
 
+    /// Nobody deletes it later on, nor what is above it.
+    fn stays(&self, host: &TaskWriteHost<'_>) {
+        let place = (self.account.as_str(), self.list.as_str());
+        let operations = host.operations;
+        operations.original_is_through(place, &self.id, &self.goes);
+    }
+
     fn delete_here(&self, host: &TaskWriteHost<'_>) -> Option<OriginalLeft> {
-        match delete_original_here(host.local, host.event_log, &self.id) {
+        let deleted = delete_original_here(host.local, host.event_log, &self.id);
+        let place = (self.account.as_str(), self.list.as_str());
+        host.operations.original_is_through(place, &self.id, &[]);
+        match deleted {
             Ok(()) | Err(Error::NotFound(_)) => None,
             Err(err) => Some(self.still_there(&err)),
         }

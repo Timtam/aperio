@@ -768,7 +768,7 @@ fn stays_of_a_move<C>(op: &Operation<C>) -> bool {
 /// You drop `op`, and the one after it goes on without it. The meeting of an event you do
 /// not create after all, or do not delete, stays. What was to move below one that stays where
 /// it is stays there as well. Says which containers show again what was not shown there.
-fn drop_one<T: Waits>(
+pub(super) fn drop_one<T: Waits>(
     tx: &Connection,
     op: &Operation<Change<T>>,
     now: i64,

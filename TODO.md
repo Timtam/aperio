@@ -392,10 +392,9 @@ Siehe DESIGN §4.2.
       - [~] Stufe 11: Nachträge aus dem Abgleich von Plan und Code
         (2026-12-27). Gebaut: 11-1 (Knopf „Externe Daten“, Benachrichtigung
         am Computer, Ansage für die ganze Serie, F5), 11-2 (Satz über
-        zurückgebliebene Personen), 11-3 (das Teilen einer Serie übersteht
-        ein Ende von Aperio). Offen: das Verschieben einer Aufgabenfamilie
-        mit Verbindung ins Journal, damit nichts doppelt stehen bleibt, wenn
-        Aperio mittendrin endet; ein verschobener Einzeltermin bei
+        zurückgebliebene Personen), 11-3 und 11-4 (das Teilen einer Serie
+        und das Verschieben einer Aufgabe mit Unteraufgaben überstehen ein
+        Ende von Aperio). Offen: ein verschobener Einzeltermin bei
         ausgelastetem Exchange; das langsame Schreiben am Handy; ein
         aufgebrauchtes Kontingent mit genannter Zeit wartet bis dahin (E5).
       - [ ] Gruppe, eigene Erinnerungen und „nicht derselbe Termin“ gehen
@@ -1133,6 +1132,16 @@ Vorschläge sind nicht aufgenommen.
       Bereich gibt es dort nicht. Der Aufrufer sollte die Fähigkeit des Ziels
       mitgeben und dann einen Satz ohne den Editor-Weg sagen. Aus dem Bau von
       `moveStoppedSentence` (2026-12-17).
+- [ ] **Unteraufgabe allein verschoben, gleich danach ihre Familie.** Steht
+      eine Unteraufgabe in einer anderen Liste desselben Kontos als ihre
+      Elternaufgabe (Vikunja) und zieht die Familie in diese Liste um, bevor
+      Aperio sie neu gelesen hat, kennt der Umzug die Unteraufgabe noch
+      nicht (`task_family` liest den Cache, `move_across` macht die Liste nur
+      veraltet). Sie zeigt dann weiter auf die gelöschte Elternaufgabe statt
+      auf deren Kopie. Nichts geht verloren und nichts steht doppelt.
+      Abhilfe: die neue Zeile nach dem Verschieben mitnehmen oder die
+      Zielliste vor dem Umzug lesen. Gefunden in der dritten Prüfrunde von
+      11-4 (2026-12-28), war vorher schon so.
 - [ ] **Unteraufgabe einzeln verschieben: Desktop und Handy uneins.** Das
       Kontextmenü am Desktop verbirgt „Verschieben“ für Unteraufgaben,
       Umschalt+M und Ziehen in der Aufgaben-Ansicht nicht; das Handy bietet es

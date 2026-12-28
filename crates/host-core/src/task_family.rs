@@ -5,13 +5,16 @@
 
 use std::collections::{HashMap, HashSet};
 
-use cal_core::operation::{is_leaving, Asked, SavedBy};
+use cal_core::operation::{is_leaving, is_own_name, Asked, SavedBy};
 use cal_core::{Error, LeftOut, NewTask, Task, TaskPart, TaskStatus, TasksFeature, WriteError};
 use serde::{Deserialize, Serialize};
 
 use crate::db::DbError;
+use crate::operations::{name_for, Ahead};
 use crate::registry::LOCAL_ID;
-use crate::task_write::{create_task, save_and_leave, Original, TaskSave, TaskWriteHost};
+use crate::task_write::{
+    create_task, keep_ahead, save_and_leave, Original, TaskSave, TaskWriteHost,
+};
 
 /// Where a family goes.
 #[derive(Debug, Clone, Deserialize)]
@@ -182,7 +185,9 @@ pub async fn move_family(
     if target.list_id != task.list_id {
         return bring(host, Goes::Itself, &target, (task, there)).await;
     }
-    let (task, _) = Goes::Itself.to(host, task, there).await?;
+    let (task, _) = Goes::Itself
+        .to(host, task, there, &Ahead::default())
+        .await?;
     // It may have gone out under the name its provider gave it since: it did not move.
     let from = task.id.clone();
     let mut there = FamilyThere {
@@ -216,7 +221,8 @@ pub(crate) async fn section_follows(
     family.sort_by_key(|below| is_over(below.status));
     for (at, subtask) in family.iter().enumerate() {
         let from = subtask.id.clone();
-        let goes = Goes::Itself.to(host, subtask.clone(), target.holds(subtask));
+        let ahead = Ahead::default();
+        let goes = Goes::Itself.to(host, subtask.clone(), target.holds(subtask), &ahead);
         match goes.await {
             Ok((task, _)) => there.rows.push(FamilyRow { from, task }),
             Err(err) => {
@@ -256,7 +262,9 @@ pub async fn copy_task(
     }
     let from = task.id.clone();
     let there = on_its_own(task.clone());
-    let (task, _) = Goes::AsACopy.to(host, task, there).await?;
+    let (task, _) = Goes::AsACopy
+        .to(host, task, there, &Ahead::default())
+        .await?;
     Ok(FamilyThere {
         rows: vec![FamilyRow { from, task }],
         stopped: None,
@@ -271,12 +279,13 @@ enum Goes {
 
 impl Goes {
     /// Have `task` stand as `there` says, and what it was moved from, if that is still to
-    /// go.
+    /// go. Its copy may be one that is kept `ahead`.
     async fn to(
         self,
         host: &TaskWriteHost<'_>,
         task: Task,
         there: Task,
+        ahead: &Ahead,
     ) -> cal_core::Result<(Task, Option<Original>)> {
         match self {
             Self::Itself => {
@@ -287,7 +296,7 @@ impl Goes {
                     may_wait: true,
                     by: SavedBy::You,
                 };
-                let (mut task, original) = save_and_leave(host, save).await?;
+                let (mut task, original) = save_and_leave(host, save, ahead).await?;
                 task.left_out.extend(without);
                 Ok((task, original))
             }
@@ -323,42 +332,127 @@ fn leaves_others(host: &TaskWriteHost<'_>, task: &Task, there: &Task) -> Option<
     stays.then(|| LeftOut::unexplained(TaskPart::Assignees))
 }
 
+/// Whether `subtask` was deleted since its family was read: it does not come back in the other
+/// list.
+fn is_gone(host: &TaskWriteHost<'_>, subtask: &Task) -> bool {
+    let account = host.account_of(&subtask.list_id);
+    let place = (account.as_str(), subtask.list_id.as_str());
+    let now = || host.operations.original::<Task>(place, &subtask.id);
+    !is_own_name(&subtask.id) && now().is_none()
+}
+
+/// The copies of `task`, which is to stand in `target` as `there` says, and of its `family`,
+/// kept before the first of them goes out. Not those no provider has yet, nor what is below
+/// one of these: they wait in the old list.
+fn kept_ahead(
+    host: &TaskWriteHost<'_>,
+    target: &FamilyTarget,
+    (task, there): (&Task, &Task),
+    family: &[Task],
+) -> cal_core::Result<Ahead> {
+    let of = |list: &str| host.account_of(list);
+    if family.is_empty() || !host.can_wait_to_move(&of(&task.list_id), &of(&target.list_id)) {
+        return Ok(Ahead::default());
+    }
+    let mut names: HashMap<&str, String> = HashMap::new();
+    let mut moves = Vec::new();
+    for one in std::iter::once(task).chain(family) {
+        let mut there = match one.id == task.id {
+            true => there.clone(),
+            false => {
+                let parent = one.parent_id.as_deref().and_then(|id| names.get(id));
+                let Some(parent) = parent.cloned() else {
+                    continue;
+                };
+                Task {
+                    parent_id: Some(parent),
+                    ..target.holds(one)
+                }
+            }
+        };
+        if one.list_id == target.list_id {
+            // It is there already, and only changes its parent.
+            names.insert(&one.id, one.id.clone());
+        } else if !is_own_name(&one.id) {
+            let request = uuid::Uuid::new_v4().to_string();
+            names.insert(&one.id, name_for(Some(&request)));
+            there.id.clone_from(&one.id);
+            moves.push((there, one, request));
+        }
+    }
+    keep_ahead(host, &target.list_id, moves)
+}
+
 /// Bring a task to `target`, where it stands as `there` says, and every subtask below it
 /// after it, each under its own parent there.
 async fn bring(
     host: &TaskWriteHost<'_>,
     goes: Goes,
     target: &FamilyTarget,
-    (task, there): (Task, Task),
+    (mut task, mut there): (Task, Task),
 ) -> cal_core::Result<FamilyThere> {
-    // Read ahead of it: what is below a task that leaves this device's lists is let go.
-    let family = task_family(host, &task.list_id, &task.id).await?;
     let from = task.id.clone();
-    let (task, original) = goes.to(host, task, there).await?;
+    if matches!(goes, Goes::Itself) {
+        let account = host.account_of(&task.list_id);
+        // It may have been new when the surface read it, and stand since.
+        task.id = host
+            .operations
+            .named_now::<Task>(&account, &task.list_id, &task.id);
+        there.id.clone_from(&task.id);
+        // It may be on its way from another window.
+        host.moves_first(&account, &task.list_id, &task.id).await?;
+    }
+    // Read ahead of it: what is below a task that leaves this device's lists is let go.
+    let mut family = task_family(host, &task.list_id, &task.id).await?;
+    if matches!(goes, Goes::Itself) && host.moves_of_these_first(&family).await {
+        family = task_family(host, &task.list_id, &task.id).await?;
+    }
+    let ahead = match goes {
+        Goes::Itself => kept_ahead(host, target, (&task, &there), &family)?,
+        Goes::AsACopy => Ahead::default(),
+    };
+    let went = goes.to(host, task, there, &ahead).await;
+    let (task, original) = went.inspect_err(|_| {
+        host.operations.no_more_ahead(&ahead);
+    })?;
     let mut rows = vec![FamilyRow { from, task }];
     let mut originals = vec![original];
     let mut stopped = None;
-    for (gone, subtask) in family.iter().enumerate() {
+    let mut missing: &[Task] = &[];
+    // What was deleted meanwhile, and what is below that.
+    let mut gone = HashSet::new();
+    for (at, subtask) in family.iter().enumerate() {
+        let is_below = |id: &String| gone.contains(id.as_str());
+        let went_with_it = subtask.parent_id.as_ref().is_some_and(is_below);
+        if matches!(goes, Goes::Itself) && (went_with_it || is_gone(host, subtask)) {
+            gone.insert(subtask.id.as_str());
+            continue;
+        }
         let mut there = target.holds(subtask);
-        let parent = went(&rows, subtask).unwrap_or(&rows[0]);
+        let parent = parent_there(&rows, subtask).unwrap_or(&rows[0]);
         there.parent_id = Some(parent.task.id.clone());
         let from = subtask.id.clone();
-        match goes.to(host, subtask.clone(), there).await {
+        match goes.to(host, subtask.clone(), there, &ahead).await {
             Ok((task, original)) => {
                 rows.push(FamilyRow { from, task });
                 originals.push(original);
             }
             Err(err) => {
-                stopped = Some(stopped_at(&family, gone, err));
+                stopped = Some(stopped_at(&family, at, err));
+                missing = &family[at..];
                 break;
             }
         }
     }
-    let above = above_all(&family, &family[rows.len() - 1..]);
-    for (at, (row, original)) in rows.iter_mut().zip(originals).enumerate().rev() {
+    let is_taken_over = host.operations.no_more_ahead(&ahead);
+    let above = above_all(&family, missing);
+    // All of them are held until the last one is through.
+    for (at, (row, original)) in rows.iter_mut().zip(&originals).enumerate().rev() {
         let Some(original) = original else { continue };
         // Every missing one is below the task itself, which `family` does not name.
-        let stays = stopped.is_some() && (at == 0 || above.contains(row.from.as_str()));
+        let stays = at == 0 || above.contains(row.from.as_str());
+        // What was taken over still comes, and the originals above it go after that.
+        let stays = stays && stopped.is_some() && !is_taken_over;
         row.task.original_left_in = match stays {
             true => Some(original.keep(host)),
             false => original.delete(host).await,
@@ -386,7 +480,7 @@ fn above_all<'a>(family: &'a [Task], tasks: &[Task]) -> HashSet<&'a str> {
 }
 
 /// The subtask among `rows` that `task` was below.
-fn went<'a>(rows: &'a [FamilyRow], task: &Task) -> Option<&'a FamilyRow> {
+fn parent_there<'a>(rows: &'a [FamilyRow], task: &Task) -> Option<&'a FamilyRow> {
     let parent = task.parent_id.as_deref()?;
     rows.iter().skip(1).find(|row| row.from == parent)
 }
