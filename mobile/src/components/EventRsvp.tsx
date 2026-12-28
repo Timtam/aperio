@@ -162,7 +162,6 @@ export function EventRsvp({
       // In words, and said: the error line below is a live region on Android
       // only, so VoiceOver heard nothing at all. A calendar that cannot
       // answer one occurrence refuses; the series is never answered instead.
-      // Its kind is read from the error itself: Expo drops the code on iOS.
       const unsupported = codeOf(err) === 'unsupported';
       const message =
         oneOccurrence && unsupported

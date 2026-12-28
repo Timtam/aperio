@@ -35,7 +35,7 @@ pub struct CreateCalendarRequest {
 }
 
 /// Every calendar with its account and what it keeps
-/// (`host_core::reads::ReadHost::calendars`, the phone's `list_calendars_json`).
+/// (`host_core::reads::ReadHost::calendars`).
 #[tauri::command]
 pub async fn list_calendars(
     app: AppHandle,
@@ -67,7 +67,7 @@ pub struct EventRangeRequest {
 }
 
 /// The events of one calendar in a range
-/// (`host_core::reads::ReadHost::events`, the phone's `get_events_json`).
+/// (`host_core::reads::ReadHost::events`).
 #[tauri::command]
 pub async fn get_events(app: AppHandle, request: EventRangeRequest) -> CommandResult<Vec<Event>> {
     let range = DateRange::new(request.start, request.end);
@@ -86,9 +86,7 @@ pub struct SeriesRowsRequest {
 /// occurrences were changed or deleted.
 ///
 /// Unlike `get_events` it never warms, heals or hides cancelled rows: it only
-/// looks at what the cache holds. The phone answers the same question through
-/// `get_events_json` with a `series_id`; both go through
-/// `host_core::cache::series_rows`.
+/// looks at what the cache holds (`host_core::cache::series_rows`).
 #[tauri::command]
 pub async fn get_series_rows(
     registry: State<'_, Arc<AdapterRegistry>>,
@@ -105,8 +103,7 @@ pub async fn get_series_rows(
 
 /// A series to be written anew — moved to another calendar, copied or
 /// duplicated — with every changed occurrence
-/// (`host_core::reads::ReadHost::whole_series`, the phone's
-/// `whole_series_json`).
+/// (`host_core::reads::ReadHost::whole_series`).
 #[tauri::command]
 pub async fn get_whole_series(
     app: AppHandle,
@@ -120,15 +117,14 @@ pub async fn get_whole_series(
 }
 
 /// Create an event: the one write path both hosts share
-/// (`host_core::event_save::create_event`, the phone's `create_event_json`).
+/// (`host_core::event_save::create_event`).
 #[tauri::command]
 pub async fn create_event(app: AppHandle, request: EventCreate) -> CommandResult<Event> {
     Ok(event_save::create_event(&event_writes(&app), request).await?)
 }
 
 /// Save an edited event, a move to another calendar included: the one write
-/// path both hosts share (`host_core::event_save::update_event`, the phone's
-/// `update_event_json`).
+/// path both hosts share (`host_core::event_save::update_event`).
 #[tauri::command]
 pub async fn update_event(
     app: AppHandle,
@@ -258,8 +254,7 @@ async fn own_address_for(
 
 /// Answer the invitation `event_id`, or one occurrence of a series of them, with `status`;
 /// its organizer is told. `seen` is what you had before you: that event, or the occurrence
-/// you opened (`host_core::event_save::answer_event`, the phone's
-/// `respond_to_event_json`).
+/// you opened (`host_core::event_save::answer_event`).
 #[tauri::command]
 pub async fn respond_to_event(
     app: AppHandle,
@@ -274,7 +269,7 @@ pub async fn respond_to_event(
 }
 
 /// One event by its id, or by one it had before a save
-/// (`host_core::reads::ReadHost::event`, the phone's `get_event_by_id_json`).
+/// (`host_core::reads::ReadHost::event`).
 #[tauri::command]
 pub async fn get_event_by_id(
     app: AppHandle,
@@ -284,10 +279,10 @@ pub async fn get_event_by_id(
     Ok(read_host(&app).event(&id, calendar_id.as_deref())?)
 }
 
-/// "Delete only this occurrence" (`host_core::event_meetings::EventMeetings::skip_occurrence`,
-/// the phone's `add_event_exdate_json`). Only the organizer's cancel-this-occurrence
-/// choice passes `send_cancellations`; `with_meeting` and what comes back as for
-/// [`delete_event`].
+/// "Delete only this occurrence"
+/// (`host_core::event_meetings::EventMeetings::skip_occurrence`). Only the
+/// organizer's cancel-this-occurrence choice passes `send_cancellations`;
+/// `with_meeting` and what comes back as for [`delete_event`].
 #[tauri::command]
 pub async fn add_event_exdate(
     app: AppHandle,
@@ -305,14 +300,14 @@ pub async fn add_event_exdate(
 }
 
 /// One occurrence of a series becomes an event of its own
-/// (`host_core::event_save::detach_occurrence`, the phone's `detach_occurrence_json`).
+/// (`host_core::event_save::detach_occurrence`).
 #[tauri::command]
 pub async fn detach_occurrence(app: AppHandle, detach: Detach) -> CommandResult<Event> {
     Ok(event_save::detach_occurrence(&event_writes(&app), detach).await?)
 }
 
 /// "This and all following": a series ends ahead of an occurrence, and a new one goes on
-/// from there (`host_core::event_save::split_series`, the phone's `split_series_json`).
+/// from there (`host_core::event_save::split_series`).
 #[tauri::command]
 pub async fn split_series(app: AppHandle, split: SeriesSplit) -> CommandResult<SeriesSplitOutcome> {
     Ok(event_save::split_series(&event_writes(&app), split).await?)

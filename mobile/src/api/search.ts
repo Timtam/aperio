@@ -1,9 +1,9 @@
-// Full-text search api-client — events + tasks via the Host's search_json.
+// Full-text search api-client — events + tasks through the host (`search`).
 //
 // Covers BOTH halves, exactly as the desktop `search` command does: the local
 // tables' FTS and the external snapshot cache's mirrors, so an iCloud, Google
 // or Exchange item is found here too. (The comment that used to stand here said
-// otherwise; the cache half landed in cal-ffi and this was never updated.)
+// otherwise; the cache half landed later and this was never updated.)
 //
 // A READ path, so — unlike the mutating clients — it does NOT schedule a
 // background push. Types mirror the desktop search wire shape (src/api/client.ts).

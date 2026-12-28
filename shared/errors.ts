@@ -101,10 +101,7 @@ export function readFailureSentence(
  *
  * A refusal crosses the hosts as a fact of the core error's object
  * (`WriteError.refusal`), which the core's rules read on both surfaces.
- * Before, only the event editor and deletes looked it up; every other write
- * said it raw, in English, with Expo's wrapper in front — "Calling the
- * 'updateTaskJson' function has failed → Caused by: access-not-granted:
- * reminders: Denied". A request never sent says that nothing was changed, and
+ * A request never sent says that nothing was changed, and
  * so does one turned away because somebody else changed the same thing.
  * Anything else reads as {@link errorMessage} says it.
  */

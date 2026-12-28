@@ -27,12 +27,12 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import expo.modules.kotlin.exception.CodedException
+import uniffi.cal_ffi.BridgeException
 import uniffi.cal_ffi.Host
 import uniffi.cal_ffi.HostLane
 import uniffi.cal_ffi.compareNames as uniffiCompareNames
 import uniffi.cal_ffi.compareTitles as uniffiCompareTitles
 import uniffi.cal_ffi.coreRule as uniffiCoreRule
-import uniffi.cal_ffi.hostLane as uniffiHostLane
 
 /** One byte past the most an import reads (`host_core::file_import::
  *  MAX_IMPORT_BYTES`, 25 MiB): enough for the read to call a file too large. */
@@ -77,6 +77,11 @@ class CalFfiModule : Module() {
   // their order in the core. The rest goes one after another in the order
   // JavaScript sent it.
   private val slow = Lane("slow")
+
+  // Where a call comes in, only to be handed to its lane. Without it, every one
+  // would wait on Expo's thread behind what else runs there: a shared file that
+  // is copied, say, which its app may have to download first.
+  private val door = Lane("door")
   private val lanes: Map<HostLane, Lane> = mapOf(
     HostLane.READ to Lane("read", threads = 4),
     HostLane.WRITE to Lane("write"),
@@ -93,15 +98,21 @@ class CalFfiModule : Module() {
    * way, what went wrong in it as well; it rejects only where there is no host.
    */
   private fun ask(name: String, argumentsJson: String, promise: Promise) {
-    lanes.getValue(uniffiHostLane(name)).scope.launch {
+    val lane = runCatching { AperioHost.laneOf(name) }
+      .getOrElse { return promise.reject(noHost(it)) }
+    lanes.getValue(lane).scope.launch {
       try {
         promise.resolve(host.call(name, argumentsJson))
       } catch (error: Throwable) {
-        // The text of a failed open (`AperioHost`), which says why.
-        promise.reject(CodedException("internal", error.message, error))
+        promise.reject(noHost(error))
       }
     }
   }
+
+  /** Why there is no host, for a screen to say. UniFFI makes the message of an
+   *  error out of its fields' names as well. */
+  private fun noHost(error: Throwable): CodedException =
+    CodedException("internal", (error as? BridgeException.Open)?.detail ?: error.message, error)
 
   // The full on-device engine: tasks + lists + sections + accounts + the
   // statically-embedded adapter registry + cross-device sync, all over one
@@ -162,6 +173,7 @@ class CalFfiModule : Module() {
     }
 
     OnDestroy {
+      door.close()
       lanes.values.forEach { it.close() }
     }
 
@@ -184,7 +196,7 @@ class CalFfiModule : Module() {
     // `shared/hostCall.ts` is the one caller.
     AsyncFunction("hostCall") { name: String, argumentsJson: String, promise: Promise ->
       ask(name, argumentsJson, promise)
-    }
+    }.runOnQueue(door.scope)
 
     // Where the host writes the files of an invitation for the mail composer.
     Function("cacheDirectory") {

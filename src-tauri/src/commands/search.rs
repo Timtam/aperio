@@ -7,7 +7,7 @@ use super::reads::read_host;
 use super::CommandResult;
 
 /// Events and tasks of every account that match a query
-/// (`host_core::reads::ReadHost::search`, the phone's `search_json`).
+/// (`host_core::reads::ReadHost::search`).
 #[tauri::command]
 pub async fn search(
     app: AppHandle,

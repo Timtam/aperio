@@ -64,7 +64,6 @@ thiserror.workspace = true
 # The runtime every call is waited for on.
 tokio.workspace = true
 # The log file of the process; what reads it is in host-core's `logging`.
-tracing.workspace = true
 tracing-subscriber.workspace = true
 tracing-appender.workspace = true
 # Runtime only by default; the bindgen CLI is behind the `cli` feature above.

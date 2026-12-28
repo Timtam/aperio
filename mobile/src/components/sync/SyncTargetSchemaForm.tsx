@@ -316,9 +316,8 @@ export function SyncTargetSchemaForm({
       announce(t('dialogs.settings.sync.onboardCreateOk'));
       onConnected({ joined: false });
     } catch (err) {
-      // The one refusal whose repair is a GESTURE rather than a sentence. The
-      // code crosses this boundary now (`StoreError::Sync` → a coded native
-      // exception), so it is asked by CODE and not by matching prose.
+      // The one refusal whose repair is a GESTURE rather than a sentence, told
+      // by its code and not by its words.
       const hostPort = serverToConfirm(
         syncErrorCode(err),
         err instanceof Error ? err.message : String(err),

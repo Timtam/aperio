@@ -107,7 +107,7 @@ impl Host {
                 // JavaScript plans the reminders itself after what it did.
                 notice: Arc::new(NoNotice),
             })
-            .map_err(BridgeError::open)?
+            .map_err(|err| BridgeError::open(err.message))?
         };
         Ok(Arc::new(Self {
             host,

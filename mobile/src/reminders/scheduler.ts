@@ -410,7 +410,7 @@ async function fireAppStartRemindersOnce(): Promise<void> {
 
 /** Mount once near the app root: reschedule on launch + every foreground-resume
  *  (the latter catches reminders synced in from a peer while we were away).
- *  The LAUNCH run is startup-gated: `upcomingRemindersJson` is a heavy
+ *  The LAUNCH run is startup-gated: `upcoming_reminders` is a heavy
  *  trigger-enumeration pass that reads every account live, and the OS
  *  notifications it plans sit days ahead — running it ~1.5s after first
  *  paint changes nothing for the user but keeps the providers free for the
