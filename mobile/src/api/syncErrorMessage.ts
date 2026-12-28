@@ -11,8 +11,8 @@ export function syncErrorCode(err: unknown): string | null {
   return null;
 }
 
-/** A sync failure in the user's words ({@link syncErrorText}), as the desktop says it, and
- *  never in the engine's English. */
+/** A sync failure in the user's words where there are some ({@link syncErrorText}), otherwise
+ *  in the engine's own, as the desktop says it. */
 export function useSyncErrorMessage(): (err: unknown) => string {
   const { t } = useTranslation();
   return useCallback(

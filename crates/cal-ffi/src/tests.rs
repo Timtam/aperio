@@ -174,9 +174,10 @@ fn the_wait_until_the_next_change_goes_is_told_in_milliseconds() {
 }
 
 /// iOS may open a second host in one process, to look where the database is.
-/// The log is the process's: the first one made it, and both write to it.
+/// The log is the process's and there is one: the second neither makes it anew,
+/// which would panic, nor is without it.
 #[test]
-fn a_second_host_logs_where_the_first_does() {
+fn a_second_host_opens_on_the_log_that_is_there() {
     let dirs = [(); 2].map(|()| tempfile::tempdir().unwrap());
     let hosts = dirs.each_ref().map(|dir| {
         let db_path = dir.path().join("aperio.sqlite");
