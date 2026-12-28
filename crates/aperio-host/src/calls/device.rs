@@ -6,13 +6,12 @@
 
 use std::sync::Arc;
 
-use adapter_device_calendar::{DeviceAdapter, DeviceCalendarProvider};
+use adapter_device_calendar::{read_device_access, DeviceAdapter, DeviceCalendarProvider};
 use cal_core::os_access::{ask_on_start, repair_for, AccessRepair, OsAccess, OsAccessReport};
 use cal_core::{CalendarFeature, TasksFeature};
 use host_core::accounts::{Account, AccountsRepo, AdapterKind};
 use host_core::builtin_adapters::device_calendar_kind;
 use host_core::cache::SyncScope;
-use host_core::os_access::read_device_access;
 
 use crate::call::host_calls;
 use crate::{Host, HostError, HostResult};

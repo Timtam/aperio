@@ -1,6 +1,7 @@
 //! Address books and the people in them.
 
-use cal_core::{ColorLabelId, Contact, ContactLoss, ContactPhoto, NewContact};
+use cal_core::contact_limits::ContactLoss;
+use cal_core::{ColorLabelId, Contact, ContactPhoto, NewContact};
 use host_core::contact_save::{self, PhotoChange};
 use host_core::contact_sync::{ContactsSyncStatus, PREF_INCLUDE_READ_ONLY_ON_SYNC};
 use host_core::registry::LOCAL_ID;

@@ -1,12 +1,11 @@
 //! Task lists, their sections and tasks, and the search over everything.
 
-use cal_core::operation::Asked;
-use cal_core::operation::SavedBy;
+use adapter_local::{SearchFilters, SearchResults};
+use cal_core::operation::{Asked, SavedBy};
 use cal_core::{ColorLabelId, NewTask, Section, Task};
 use host_core::builtin_adapters::task_capabilities_for_account;
 use host_core::containers::NewTaskList;
 use host_core::overrides::ContainerKind;
-use host_core::search::{SearchFilters, SearchResults};
 use host_core::task_edit::{self, TaskEdit, TaskSaved, TaskToCreate};
 use host_core::task_family::{self, FamilyMove, FamilyThere, TaskToCopy};
 use host_core::task_status::{

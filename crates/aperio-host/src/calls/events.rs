@@ -7,10 +7,9 @@ use cal_core::{
 };
 use chrono::{DateTime, Utc};
 use host_core::cache::{series_rows, SeriesRows};
-use host_core::event_groups::{EventGroupsRepo, NewMember};
-use host_core::event_links::Removal;
+use host_core::event_groups::{EventGroupsRepo, NewMember, Removal};
 use host_core::event_meetings::{
-    AdoptMeetingRequest, AttachMeetingRequest, AttachedMeeting, EventMeeting,
+    AdoptMeetingRequest, AttachMeetingRequest, AttachedMeeting,
     EventMeetingInspection, MeetingEvent, MeetingToo,
 };
 use host_core::event_reminders::EventRemindersRepo;
@@ -18,7 +17,8 @@ use host_core::event_save::{
     self, Answered, Detach, EventCreate, EventSave, SeriesSplit, SeriesSplitOutcome,
 };
 use host_core::file_import::{import_file, import_formats, ImportFormat};
-use host_core::reads::{KeptSeries, WholeSeries};
+use host_core::meetings::EventMeeting;
+use host_core::series_read::{KeptSeries, WholeSeries};
 use host_core::user_prefs::UserPrefsRepo;
 use host_core::wire::CalendarRow;
 use serde::{Deserialize, Serialize};
