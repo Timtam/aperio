@@ -1,7 +1,7 @@
 //! Reminder scheduler (DESIGN.md §14) — the Tauri delivery shell.
 //!
 //! The trigger ENUMERATION (which reminders fire, and when) now lives in
-//! [`host_core::reminders`], shared with the mobile cal-ffi reminder surface.
+//! [`host_core::reminders`], shared with the phone's host (`aperio-host`).
 //! This module keeps the desktop-only delivery:
 //!   1. a single background tokio task that sleeps until the next trigger;
 //!   2. dispatch through [`crate::toast`] (+ custom-sound playback), whose
@@ -714,8 +714,8 @@ impl ReminderScheduler {
         // local SQLite and an external adapter — keep the first occurrence).
         // Of twins at one moment (a fixed-time reminder on a series rings from
         // every occurrence) the first that has not ended when it rings comes
-        // first, as on the phone (`reminder_dtos`); the sort is stable, so
-        // local still comes before external.
+        // first, as on the phone (`ringing` in aperio-host); the sort is
+        // stable, so local still comes before external.
         out.sort_by_key(|t| (t.trigger_at, t.relevant_until <= t.trigger_at));
         let mut seen: HashSet<(String, String)> = HashSet::new();
         out.retain(|t| seen.insert((t.item_id.clone(), t.trigger_at.to_rfc3339())));

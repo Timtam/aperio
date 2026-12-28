@@ -168,8 +168,7 @@ describe('EventRsvp → the scope the editor was opened on', () => {
   });
 
   it("reads the refusal on the phone the same way, never the error's raw code", () => {
-    // The phone's screens have no renderer here: its source is read. Expo
-    // drops the code on iOS; `codeOf` reads it from the object.
+    // The phone's screens have no renderer here: its source is read.
     const source = readFileSync(resolve(process.cwd(), 'mobile/src/components/EventRsvp.tsx'), 'utf8');
     expect(source.match(/codeOf\(err\) === 'unsupported'/g)?.length ?? 0).toBe(1);
     expect(source).not.toMatch(/\.code\b/);

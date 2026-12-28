@@ -10,8 +10,7 @@ import { syncStatus } from './sync';
  *
  * DATA-based on purpose, not a stored flag — an established install that already
  * has real data, or that already set up sync/accounts, is never re-prompted.
- * Composed from existing cal-ffi commands (no dedicated Rust call / no binding
- * regen). The implicit `local` account (migration 0003) is always present and
+ * Composed from the host's other calls. The implicit `local` account (migration 0003) is always present and
  * doesn't count. The caller pairs this with a device-local "already shown"
  * marker so an empty instance that dismissed the wizard isn't offered it again.
  */
