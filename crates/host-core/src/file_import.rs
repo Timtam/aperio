@@ -101,8 +101,21 @@ pub async fn import_file(manager: &PluginManager, path: &Path) -> Result<FileImp
 
 /// Read a file the surface already holds — one dropped on the desktop window,
 /// which comes without a path — through the plugin whose format names the
-/// extension of `file_name`. Errors as [`import_file`] has them.
-pub async fn import_content(
+/// extension of `file_name`. Errors as [`import_file`] has them. Its bytes are
+/// Base64, as they cross from a web view.
+pub async fn import_base64(
+    manager: &PluginManager,
+    file_name: &str,
+    content: &str,
+) -> Result<FileImport, Error> {
+    use base64::Engine as _;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(content)
+        .map_err(|err| Error::InvalidInput(format!("the file did not arrive: {err}")))?;
+    import_content(manager, file_name, &bytes).await
+}
+
+async fn import_content(
     manager: &PluginManager,
     file_name: &str,
     content: &[u8],

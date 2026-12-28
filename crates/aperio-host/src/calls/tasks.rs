@@ -5,7 +5,7 @@ use cal_core::operation::{Asked, SavedBy};
 use cal_core::{ColorLabelId, NewTask, Section, Task};
 use host_core::builtin_adapters::task_capabilities_for_account;
 use host_core::containers::NewTaskList;
-use host_core::overrides::ContainerKind;
+use host_core::overrides::{ContainerKind, OverridesRepo};
 use host_core::task_edit::{self, TaskEdit, TaskSaved, TaskToCreate};
 use host_core::task_family::{self, FamilyMove, FamilyThere, TaskToCopy};
 use host_core::task_status::{
@@ -13,6 +13,7 @@ use host_core::task_status::{
 };
 use host_core::task_write::{self, TaskSave};
 use host_core::wire::TaskListRow;
+use serde::Serialize;
 
 use crate::call::host_calls;
 use crate::{Host, HostResult};
@@ -85,8 +86,13 @@ host_calls! { TaskCalls, host;
     Send copy_task(copy: TaskToCopy) -> FamilyThere =
         task_family::copy_task(&host.task_writes(), copy).await;
 
-    /// The sections of one list.
+    /// The sections of one list, as they are stored on this device.
     Read get_sections(list_id: String) -> Vec<Section> = host.reads().sections(&list_id);
+    /// The same, asked of the provider, whose refusal is the answer. While a wait
+    /// it named holds the account, what is stored is served and nothing is asked;
+    /// `fresh`, the read after a section was written, asks anyway.
+    Lookup read_sections(list_id: String, fresh: Option<bool>) -> Vec<Section> =
+        host.reads().sections_now(&list_id, fresh.unwrap_or(false)).await;
     /// Create a section. `position` and `color_label` count in a list of this
     /// device; a provider is told the name alone.
     Send create_section(
@@ -114,8 +120,19 @@ host_calls! { TaskCalls, host;
 
     /// Rename a calendar, a task list or an address book. One whose provider
     /// takes no name is called so on this device.
-    Send rename_container(container_id: String, kind: ContainerKind, name: String) -> () =
-        host.containers().rename(&container_id, kind, &name).await.map(|_| ());
+    Send rename_container(
+        container_id: String,
+        kind: ContainerKind,
+        name: String,
+    ) -> RenameOutcome =
+        host.containers()
+            .rename(&container_id, kind, &name)
+            .await
+            .map(|synced_to_source| RenameOutcome { synced_to_source });
+    /// Forget the name this device gave it: from then on it is called as its
+    /// provider calls it.
+    Write clear_container_name_override(container_id: String, kind: ContainerKind) -> () =
+        OverridesRepo::new(&host.db.shared()).clear(&container_id, kind);
     /// Give a calendar, a task list or an address book a colour, or take it away.
     Write set_container_color_label(
         container_id: String,
@@ -127,6 +144,14 @@ host_calls! { TaskCalls, host;
     /// The events and tasks of every account that match.
     Read search(query: String, filters: Option<SearchFilters>) -> SearchResults =
         host.reads().search(&query, &filters.unwrap_or_default());
+}
+
+/// What became of a new name.
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct RenameOutcome {
+    /// Whether the provider took it. Otherwise it counts on this device alone.
+    pub synced_to_source: bool,
 }
 
 impl Host {

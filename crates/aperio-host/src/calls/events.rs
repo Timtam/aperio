@@ -16,7 +16,7 @@ use host_core::event_reminders::EventRemindersRepo;
 use host_core::event_save::{
     self, Answered, Detach, EventCreate, EventSave, SeriesSplit, SeriesSplitOutcome,
 };
-use host_core::file_import::{import_file, import_formats, ImportFormat};
+use host_core::file_import::{import_base64, import_file, import_formats, ImportFormat};
 use host_core::meetings::EventMeeting;
 use host_core::series_read::{KeptSeries, WholeSeries};
 use host_core::user_prefs::UserPrefsRepo;
@@ -233,6 +233,10 @@ host_calls! { EventCalls, host;
     /// What is in the file at `path`. Nothing is written.
     Short read_import_file(path: String) -> FileImport =
         import_file(&host.plugin_manager, std::path::Path::new(&path)).await;
+    /// Read a file whose bytes came without a path, as one dropped on a window
+    /// does. `content` is Base64.
+    Short read_import_content(file_name: String, content: String) -> FileImport =
+        import_base64(&host.plugin_manager, &file_name, &content).await;
 }
 
 /// One event by its calendar and its id.
