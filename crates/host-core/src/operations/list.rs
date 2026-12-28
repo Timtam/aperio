@@ -53,7 +53,6 @@ pub struct PendingAccount {
     pub hold: Option<Hold>,
     /// When Aperio tries again by itself, in milliseconds since the Unix epoch;
     /// `None` where nothing holds it, or you stopped it.
-    #[cfg_attr(feature = "ts-export", ts(type = "number | null"))]
     pub next_at_ms: Option<i64>,
 }
 
@@ -114,9 +113,7 @@ pub struct PendingChange {
     /// that would meet it again.
     pub hold: Option<Hold>,
     /// When Aperio tries again by itself, as [`PendingAccount::next_at_ms`].
-    #[cfg_attr(feature = "ts-export", ts(type = "number | null"))]
     pub next_at_ms: Option<i64>,
-    #[cfg_attr(feature = "ts-export", ts(type = "number"))]
     pub changed_at_ms: i64,
 }
 

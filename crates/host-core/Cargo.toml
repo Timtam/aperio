@@ -120,4 +120,11 @@ workspace = true
 [features]
 # Turns it on in the crates whose types these ones name — enabling it here
 # alone would otherwise fail to compile.
-ts-export = ["dep:ts-rs", "cal-core/ts-export", "plugin-core/ts-export"]
+ts-export = [
+    "dep:ts-rs",
+    "cal-core/ts-export",
+    "plugin-core/ts-export",
+    "sync-core/ts-export",
+    "sync-engine/ts-export",
+    "vc-core/ts-export",
+]

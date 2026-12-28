@@ -7,30 +7,31 @@
 // `@aperio/shared` domain types parse on both sides. The native module stays a
 // dumb string passthrough; all marshalling lives here.
 
-import CalFfi from '../../modules/cal-ffi';
-import type {
-  FamilyMove,
-  FamilyThere,
-  MemberRight,
-  NewTask,
-  Section,
-  StatusChange,
-  StatusChanged,
-  SubtaskCreated,
-  SubtaskToCreate,
-  Task,
-  TaskDeleted,
-  TaskEdit,
-  TaskList,
-  TaskListShare,
-  TaskSave,
-  TaskSaved,
-  TaskToCopy,
-  TaskToCreate,
-  TaskToDelete,
-  TaskUser,
+import {
+  goesBy,
+  hostCall,
+  notePersonFound,
+  type FamilyMove,
+  type FamilyThere,
+  type MemberRight,
+  type NewTask,
+  type Section,
+  type StatusChange,
+  type StatusChanged,
+  type SubtaskCreated,
+  type SubtaskToCreate,
+  type Task,
+  type TaskDeleted,
+  type TaskEdit,
+  type TaskList,
+  type TaskListShare,
+  type TaskSave,
+  type TaskSaved,
+  type TaskToCopy,
+  type TaskToCreate,
+  type TaskToDelete,
+  type TaskUser,
 } from '@aperio/shared';
-import { goesBy, notePersonFound } from '@aperio/shared';
 
 import { scheduleBackgroundPush } from './syncTriggers';
 
@@ -48,11 +49,11 @@ export interface CreateSectionRequest {
 // ── Task lists ───────────────────────────────────────────────────────────────
 
 export const listTaskLists = async (): Promise<TaskList[]> =>
-  JSON.parse(await CalFfi.taskListsJson()) as TaskList[];
+  hostCall('list_task_lists');
 
 /** Create a top-level list on this device. */
 export const createTaskList = async (name: string): Promise<TaskList> => {
-  const created = JSON.parse(await CalFfi.createTaskListJson(name)) as TaskList;
+  const created = await hostCall('create_task_list', { name });
   scheduleBackgroundPush();
   return created;
 };
@@ -61,19 +62,19 @@ export const reparentTaskList = async (
   id: string,
   parentId: string | null,
 ): Promise<void> => {
-  await CalFfi.reparentTaskList(id, parentId);
+  await hostCall('reparent_task_list', { id, parent_id: parentId });
   scheduleBackgroundPush();
 };
 
 export const deleteTaskList = async (id: string): Promise<void> => {
-  await CalFfi.deleteTaskList(id);
+  await hostCall('delete_task_list', { id });
   scheduleBackgroundPush();
 };
 
 // ── Tasks ────────────────────────────────────────────────────────────────────
 
 export const getTasks = async (list_id: string): Promise<Task[]> =>
-  JSON.parse(await CalFfi.tasksJson(list_id)) as Task[];
+  hostCall('get_tasks', { list_id });
 
 /** The bridge REJECTS (not found) for an unknown id; translate to `null` to
  *  mirror the desktop's `Task | null`.
@@ -90,11 +91,11 @@ export const getTaskById = async (
   listId: string | null = null,
 ): Promise<Task | null> => {
   try {
-    return JSON.parse(await CalFfi.taskJson(id)) as Task;
+    return await hostCall('get_task_by_id', { id });
   } catch {
     if (listId == null) return null;
     try {
-      const tasks = JSON.parse(await CalFfi.tasksJson(listId)) as Task[];
+      const tasks = await hostCall('get_tasks', { list_id: listId });
       return tasks.find((task) => goesBy(task, id)) ?? null;
     } catch {
       return null;
@@ -136,13 +137,11 @@ export const createTask = async (
     sound: request.sound,
     assignees: request.assignees,
   };
-  const created = JSON.parse(
-    await CalFfi.createTaskJson(
-      request.list_id,
-      JSON.stringify(newTask),
-      JSON.stringify({ by, request: asked }),
-    ),
-  ) as Task;
+  const created = await hostCall('create_task', {
+    list_id: request.list_id,
+    task: newTask,
+    asked: { by, request: asked },
+  });
   scheduleBackgroundPush();
   return created;
 };
@@ -164,13 +163,7 @@ export const updateTask = async (
   task: Task,
   { before, by = 'you' }: TaskSave,
 ): Promise<Task> => {
-  const updated = JSON.parse(
-    await CalFfi.updateTaskJson(
-      JSON.stringify(task),
-      JSON.stringify(before),
-      JSON.stringify(by),
-    ),
-  ) as Task;
+  const updated = await hostCall('update_task', { task, before, by });
   scheduleBackgroundPush();
   return updated;
 };
@@ -179,8 +172,7 @@ export const updateTask = async (
  *  task is not there; what its writes came to is in the answer. */
 export const changeTaskStatus = async (change: StatusChange): Promise<StatusChanged> => {
   try {
-    const json = await CalFfi.changeTaskStatusJson(JSON.stringify(change));
-    const changed = JSON.parse(json) as StatusChanged;
+    const changed = await hostCall('change_task_status', { change });
     notePersonFound(changed.written);
     return changed;
   } finally {
@@ -193,7 +185,7 @@ export const changeTaskStatus = async (change: StatusChange): Promise<StatusChan
  *  itself was not saved, or may not have been. */
 export const saveTask = async (edit: TaskEdit): Promise<TaskSaved> => {
   try {
-    const saved = JSON.parse(await CalFfi.saveTaskJson(JSON.stringify(edit))) as TaskSaved;
+    const saved = await hostCall('save_task', { edit });
     notePersonFound(saved.followed);
     return saved;
   } finally {
@@ -204,8 +196,7 @@ export const saveTask = async (edit: TaskEdit): Promise<TaskSaved> => {
 /** Create a task and the subtasks staged with it. Fails as {@link saveTask}. */
 export const createTaskWithSubtasks = async (task: TaskToCreate): Promise<TaskSaved> => {
   try {
-    const json = await CalFfi.createTaskWithSubtasksJson(JSON.stringify(task));
-    const saved = JSON.parse(json) as TaskSaved;
+    const saved = await hostCall('create_task_with_subtasks', { new: task });
     notePersonFound(saved.followed);
     return saved;
   } finally {
@@ -216,8 +207,7 @@ export const createTaskWithSubtasks = async (task: TaskToCreate): Promise<TaskSa
 /** Create a subtask, and have the tasks above it follow. */
 export const createSubtask = async (subtask: SubtaskToCreate): Promise<SubtaskCreated> => {
   try {
-    const json = await CalFfi.createSubtaskJson(JSON.stringify(subtask));
-    const created = JSON.parse(json) as SubtaskCreated;
+    const created = await hostCall('create_subtask', { subtask });
     notePersonFound(created.above);
     return created;
   } finally {
@@ -229,8 +219,7 @@ export const createSubtask = async (subtask: SubtaskToCreate): Promise<SubtaskCr
  *  is shown until then where the deletion waits. */
 export const deleteTask = async (deletion: TaskToDelete): Promise<TaskDeleted> => {
   try {
-    const json = await CalFfi.deleteTaskJson(JSON.stringify(deletion));
-    const deleted = JSON.parse(json) as TaskDeleted;
+    const deleted = await hostCall('delete_task', { deletion });
     notePersonFound(deleted.above);
     return deleted;
   } finally {
@@ -244,13 +233,13 @@ export const taskFamily = async ({
   id,
   list_id,
 }: Pick<Task, 'id' | 'list_id'>): Promise<Task[]> =>
-  JSON.parse(await CalFfi.taskFamilyJson(id, list_id)) as Task[];
+  hostCall('task_family', { id, list_id });
 
 /** Move a task to another list, with every subtask below it. Fails only where
  *  the task itself did not go; a stop at a subtask comes with the answer. */
 export const moveFamily = async (family: FamilyMove): Promise<FamilyThere> => {
   try {
-    return JSON.parse(await CalFfi.moveFamilyJson(JSON.stringify(family))) as FamilyThere;
+    return await hostCall('move_family', { family });
   } finally {
     scheduleBackgroundPush();
   }
@@ -260,7 +249,7 @@ export const moveFamily = async (family: FamilyMove): Promise<FamilyThere> => {
  *  its own. Fails only where the task itself was not copied. */
 export const copyTask = async (copy: TaskToCopy): Promise<FamilyThere> => {
   try {
-    return JSON.parse(await CalFfi.copyTaskJson(JSON.stringify(copy))) as FamilyThere;
+    return await hostCall('copy_task', { copy });
   } finally {
     scheduleBackgroundPush();
   }
@@ -269,27 +258,18 @@ export const copyTask = async (copy: TaskToCopy): Promise<FamilyThere> => {
 // ── Sections ─────────────────────────────────────────────────────────────────
 
 export const getSections = async (list_id: string): Promise<Section[]> =>
-  JSON.parse(await CalFfi.sectionsJson(list_id)) as Section[];
+  hostCall('get_sections', { list_id });
 
 export const createSection = async (
   request: CreateSectionRequest,
 ): Promise<Section> => {
-  const created = JSON.parse(
-    await CalFfi.createSectionJson(
-      request.list_id,
-      request.name,
-      request.position,
-      request.color_label ?? null,
-    ),
-  ) as Section;
+  const created = await hostCall('create_section', request);
   scheduleBackgroundPush();
   return created;
 };
 
 export const updateSection = async (section: Section): Promise<Section> => {
-  const updated = JSON.parse(
-    await CalFfi.updateSectionJson(JSON.stringify(section)),
-  ) as Section;
+  const updated = await hostCall('update_section', { section });
   scheduleBackgroundPush();
   return updated;
 };
@@ -300,7 +280,7 @@ export const deleteSection = async (
   id: string,
   listId: string | null = null,
 ): Promise<void> => {
-  await CalFfi.deleteSection(id, listId);
+  await hostCall('delete_section', { id, list_id: listId });
   scheduleBackgroundPush();
 };
 
@@ -313,7 +293,7 @@ export const deleteSection = async (
 /** Users assignable to a task in `listId` — its collaborator pool. Empty for
  *  local lists / providers without sharing. */
 export const taskListMembers = async (listId: string): Promise<TaskUser[]> =>
-  JSON.parse(await CalFfi.taskListMembersJson(listId)) as TaskUser[];
+  hostCall('task_list_members', { list_id: listId });
 
 /** The connected account's identity ("me") for `listId`, to mark "assigned to
  *  me". `null` for local lists / providers without a user concept. `opened`:
@@ -326,14 +306,14 @@ export const taskCurrentUser = async (
   listId: string,
   opened = false,
 ): Promise<TaskUser | null> =>
-  JSON.parse(await CalFfi.taskCurrentUserJson(listId, opened)) as TaskUser | null;
+  hostCall('task_current_user', { list_id: listId, opened });
 
 /** The editable membership/shares of `listId` (with rights + pending state).
  *  Empty for local / non-manageable backends. */
 export const taskListShares = async (
   listId: string,
 ): Promise<TaskListShare[]> =>
-  JSON.parse(await CalFfi.taskListSharesJson(listId)) as TaskListShare[];
+  hostCall('task_list_shares', { list_id: listId });
 
 /** Directory search for users to add to `listId` (Vikunja). Empty for backends
  *  without a directory (Todoist invites by raw email). */
@@ -341,7 +321,7 @@ export const taskSearchUsers = async (
   listId: string,
   query: string,
 ): Promise<TaskUser[]> =>
-  JSON.parse(await CalFfi.taskSearchUsersJson(listId, query)) as TaskUser[];
+  hostCall('task_search_users', { list_id: listId, query });
 
 /** Add/invite a member. `memberRef` is the provider's add key (Vikunja
  *  username, Todoist email); `right` is null where the backend has no roles. */
@@ -350,7 +330,7 @@ export const taskAddMember = async (
   memberRef: string,
   right: MemberRight | null,
 ): Promise<void> => {
-  await CalFfi.taskAddMember(listId, memberRef, right);
+  await hostCall('task_add_member', { list_id: listId, member_ref: memberRef, right });
 };
 
 /** Remove a member from `listId` (`memberRef` = the provider's remove key). */
@@ -358,7 +338,7 @@ export const taskRemoveMember = async (
   listId: string,
   memberRef: string,
 ): Promise<void> => {
-  await CalFfi.taskRemoveMember(listId, memberRef);
+  await hostCall('task_remove_member', { list_id: listId, member_ref: memberRef });
 };
 
 /** Change a member's `right` on `listId` (Vikunja). */
@@ -367,5 +347,5 @@ export const taskSetMemberRight = async (
   memberRef: string,
   right: MemberRight,
 ): Promise<void> => {
-  await CalFfi.taskSetMemberRight(listId, memberRef, right);
+  await hostCall('task_set_member_right', { list_id: listId, member_ref: memberRef, right });
 };

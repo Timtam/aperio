@@ -15,6 +15,7 @@ use crate::Reminder;
 
 /// One event's Aperio-only reminders.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct EventLocalReminders {
     pub calendar_id: String,
     /// Series master id — a recurring appointment is reminded of as a series,

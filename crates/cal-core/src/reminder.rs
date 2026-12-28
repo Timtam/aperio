@@ -23,7 +23,6 @@ pub enum ReminderKind {
     /// Relative to the event start or task deadline.
     /// `minutes_before` may be negative to fire after the reference time.
     Relative {
-        #[cfg_attr(feature = "ts-export", ts(as = "i32"))]
         minutes_before: i64,
     },
     /// Relative to the END of an event ("5 minutes before the end"; RFC 5545
@@ -32,7 +31,6 @@ pub enum ReminderKind {
     /// (`ReminderCapabilities::before_end`); a task has no end, and the
     /// planner does not ring it on one.
     RelativeToEnd {
-        #[cfg_attr(feature = "ts-export", ts(as = "i32"))]
         minutes_before: i64,
     },
     /// Fixed point in time, independent of the event.
@@ -41,7 +39,6 @@ pub enum ReminderKind {
     AppStart,
     /// E-mail reminder (delivered by the adapter where supported).
     Email {
-        #[cfg_attr(feature = "ts-export", ts(as = "i32"))]
         minutes_before: i64,
     },
 }

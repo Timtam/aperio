@@ -6,11 +6,8 @@
 // read. Both routes go through the same call; the UI offers the picker for
 // every container.
 
-import CalFfi from '../../modules/cal-ffi';
-
+import { hostCall, type ContainerKind } from '@aperio/shared';
 import { scheduleBackgroundPush } from './syncTriggers';
-
-export type ContainerKind = 'calendar' | 'task_list' | 'contact_list';
 
 /** Bind (or clear, with `null`) a container's colour label — on its own row for
  *  a local container, as a host-local override for an external one. */
@@ -19,7 +16,11 @@ export const setContainerColorLabel = async (
   kind: ContainerKind,
   colorLabelId: string | null,
 ): Promise<void> => {
-  await CalFfi.setContainerColorLabel(containerId, kind, colorLabelId);
+  await hostCall('set_container_color_label', {
+    container_id: containerId,
+    kind,
+    color_label_id: colorLabelId,
+  });
   scheduleBackgroundPush();
 };
 
@@ -32,7 +33,7 @@ export const renameContainer = async (
   kind: ContainerKind,
   name: string,
 ): Promise<void> => {
-  await CalFfi.renameContainer(containerId, kind, name);
+  await hostCall('rename_container', { container_id: containerId, kind, name });
   scheduleBackgroundPush();
 };
 
@@ -44,7 +45,11 @@ export const setSectionColor = async (
   listId: string,
   colorLabelId: string | null,
 ): Promise<void> => {
-  await CalFfi.setSectionColor(sectionId, listId, colorLabelId);
+  await hostCall('set_section_color', {
+    section_id: sectionId,
+    list_id: listId,
+    color_label_id: colorLabelId,
+  });
   scheduleBackgroundPush();
 };
 
@@ -57,6 +62,10 @@ export const setEventColor = async (
   calendarId: string,
   colorLabelId: string | null,
 ): Promise<void> => {
-  await CalFfi.setEventColor(eventId, calendarId, colorLabelId);
+  await hostCall('set_event_color', {
+    event_id: eventId,
+    calendar_id: calendarId,
+    color_label_id: colorLabelId,
+  });
   scheduleBackgroundPush();
 };

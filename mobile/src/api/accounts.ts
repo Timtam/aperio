@@ -7,57 +7,37 @@
 // payloads match the desktop's Tauri commands exactly. `Account` is defined
 // here; the desktop keeps its own in `src/api/types.ts`.
 
-import type { AccountFormSpec, OsAccessReport } from '@aperio/shared';
+import {
+  hostCall,
+  type Account,
+  type AccountFormSpec,
+  type AccountRow,
+  type AdapterKind,
+  type AdapterKindInfo,
+  type FormValues,
+  type NewAccount,
+  type OsAccessReport,
+  type Redirect,
+  type SignInPage,
+} from '@aperio/shared';
 
 import CalFfi from '../../modules/cal-ffi';
 
 import { scheduleBackgroundPush } from './syncTriggers';
 
-/** Which adapter an account belongs to — a plain string, decided by which
- *  plugins are installed rather than by a list written here. `accountFormSpec`
- *  and the host's own kind listing are what tell the UI which exist.
- *
- *  The VALUES are unchanged: this string is persisted in every account row and
- *  travels in every sync payload, so an older device matches these bytes. */
-export type AdapterKind = string;
+export type { Account, AccountRow, AdapterKind, AdapterKindInfo } from '@aperio/shared';
 
 /** The device's own calendar + reminders. Never synced. */
 export const ADAPTER_KIND_DEVICE_CALENDAR = 'device_calendar';
 
-/** A persisted account row (the desktop `Account` wire shape). */
-export interface Account {
-  id: string;
-  adapter_kind: AdapterKind;
-  display_name: string;
-  /** Adapter-specific non-secret config, as a JSON string. */
-  config_json: string;
-  created_at: string;
-  updated_at: string;
-  /** Derived at list-time from the plugin's declared TYPE: whether this account
-   *  can mint meetings. Drives the editor's "create meeting" control without
-   *  the UI knowing any provider names. Absent on rows that did not come from
-   *  the account listing. */
-  is_videoconference?: boolean;
-  /** What the adapter behind this row calls itself, resolved by the backend in
-   *  the language asked for.
-   *
-   *  On the ROW rather than looked up from the adapter-kind listing: that
-   *  listing arrives after the rows, can fail, and hides disabled plugins, and
-   *  a row drawn without a name reads out its kind string. See the desktop
-   *  twin. Absent on rows that did not come from the account listing. */
-  kind_name?: string;
-  /** The compact form of {@link kind_name}. */
-  kind_short_name?: string;
-}
-
 /** All persisted accounts, in creation order. */
-export const listAccounts = async (lang?: string): Promise<Account[]> =>
-  JSON.parse(await CalFfi.accountsJson(lang ?? null)) as Account[];
+export const listAccounts = async (lang?: string): Promise<AccountRow[]> =>
+  hostCall('list_accounts', { lang });
 
 /** Add the device's own calendars as an account. The permission is asked for
  *  before; the account stays on this device, so nothing is pushed. */
 export const addDeviceCalendar = async (displayName: string): Promise<Account> =>
-  JSON.parse(await CalFfi.addDeviceCalendarJson(displayName)) as Account;
+  hostCall('add_device_calendar', { display_name: displayName });
 
 /** Run the OS calendar/reminders permission prompt — the add-account "grant
  *  access" step, and the start check's question. Resolves `true` iff every
@@ -65,7 +45,7 @@ export const addDeviceCalendar = async (displayName: string): Promise<Account> =
 export const requestDeviceCalendarAccess = async (
   events: boolean,
   reminders: boolean,
-): Promise<boolean> => CalFfi.requestDeviceCalendarAccess(events, reminders);
+): Promise<boolean> => hostCall('request_device_calendar_access', { events, reminders });
 
 /** Note that Aperio asked for Android's calendar permission on this device
  *  (decision 172), so the start check asks once per device. A no-op on iOS. */
@@ -80,20 +60,20 @@ export const noteDeviceCalendarAsked = (): void => {
 /** What the OS allows for the device calendars and reminders, and whether to
  *  ask now (decision 166). Asks nobody. */
 export const deviceCalendarAccess = async (): Promise<OsAccessReport> =>
-  JSON.parse(await CalFfi.deviceCalendarAccessJson()) as OsAccessReport;
+  hostCall('device_calendar_access');
 
 /** Force a FULL cold re-sync of one external account: clear its delta tokens +
  *  cached window, then kick a warm pass so each container re-bootstraps from the
  *  provider. Cached rows stay as an offline fallback until replaced; credentials
  *  are untouched. The recovery action for a "stuck" external cache. */
 export const resetAccountSync = async (accountId: string): Promise<void> => {
-  await CalFfi.resetAccountSync(accountId);
+  await hostCall('reset_account_sync', { account_id: accountId });
 };
 
 /** Delete an account (unregister adapter + clear secrets + drop row). Rejects
  *  when deleting the implicit local account. */
 export const deleteAccount = async (id: string): Promise<void> => {
-  await CalFfi.deleteAccount(id);
+  await hostCall('delete_account', { id });
   scheduleBackgroundPush();
 };
 
@@ -103,9 +83,7 @@ export const renameAccount = async (
   id: string,
   newName: string,
 ): Promise<Account> => {
-  const updated = JSON.parse(
-    await CalFfi.renameAccountJson(id, newName),
-  ) as Account;
+  const updated = await hostCall('rename_account', { id, new_name: newName });
   scheduleBackgroundPush();
   return updated;
 };
@@ -118,10 +96,8 @@ export const renameAccount = async (
  *  account are never flagged.) */
 export const listAccountsMissingCredentials = async (
   lang?: string,
-): Promise<Account[]> =>
-  JSON.parse(
-    await CalFfi.listAccountsMissingCredentialsJson(lang ?? null),
-  ) as Account[];
+): Promise<AccountRow[]> =>
+  hostCall('list_accounts_missing_credentials', { lang });
 
 /** (Re-)enter the secret for a NON-OAuth account — the CalDAV/EWS password or
  *  the Vikunja/Todoist API token — then re-register its adapter so it's live
@@ -131,7 +107,7 @@ export const setAccountSecret = async (
   accountId: string,
   secret: string,
 ): Promise<void> => {
-  await CalFfi.setAccountSecret(accountId, secret);
+  await hostCall('set_account_secret', { account_id: accountId, secret });
   scheduleBackgroundPush();
 };
 
@@ -141,50 +117,6 @@ export const setAccountSecret = async (
 // and the host executes the declaration. Nothing here names a provider, and
 // adding an adapter adds no code — the desktop half is identical, and both call
 // the same Rust.
-
-/** One adapter this build can connect an account for. */
-export interface AdapterKindInfo {
-  kind: AdapterKind;
-  /** Whether a NEW account of this kind may be offered. False for a kind its
-   *  plugin only ADOPTED from an adapter it replaced: the accounts that carry
-   *  it stay listed, groupable and repairable, but there is nothing left to
-   *  create another one with.
-   *
-   *  Filter on it wherever a surface CREATES something; ignore it wherever a
-   *  surface DESCRIBES what already exists. */
-  offered: boolean;
-  /** Whether an account of this kind ALREADY exists and cannot be created or
-   *  deleted — the built-in store, and nothing else today.
-   *
-   *  The companion to {@link offered}, because the two answer different
-   *  questions. A surface that CREATES filters on `offered`; a surface that
-   *  offers a CHOICE among things that can already exist accepts
-   *  `offered || implicit`. Without the distinction the built-in store — the
-   *  one storage backend needing no account created first — would drop out of
-   *  the sync form, and "a folder on this device" would stop being an answer. */
-  implicit: boolean;
-  /** At most one account of this kind may exist (decision 183): a second
-   *  one is refused by the host. Today only the phone's "This device" entry
-   *  acts on it in a picker and leads to the existing account. */
-  single_instance: boolean;
-  /** What to call this kind, resolved in the language asked for.
-   *
-   *  From the owning adapter's manifest — it names every kind it claims — and
-   *  from the plugin's own name when it does not. Either way it is text a
-   *  person can read: no surface holds a table of kind strings, and no adapter
-   *  needs an entry in Aperio's translation files to be nameable. */
-  name: string;
-  owns_containers: boolean;
-  /** See the desktop twin. `holds_data` answers the Add-account picker's
-   *  question, `can_sync` the sync settings'. An adapter can answer both. */
-  holds_data: boolean;
-  can_sync: boolean;
-  declares_account_schema: boolean;
-  /** Whether connecting it means a provider sign-in rather than a typed
-   *  credential. Lets a list of accounts decide how to offer a repair
-   *  without fetching each adapter's form spec. */
-  declares_oauth: boolean;
-}
 
 /** Every adapter this build can connect an account for.
  *
@@ -198,7 +130,7 @@ export interface AdapterKindInfo {
 export const listAdapterKinds = async (
   lang?: string,
 ): Promise<AdapterKindInfo[]> =>
-  JSON.parse(await CalFfi.listAdapterKindsJson(lang ?? null)) as AdapterKindInfo[];
+  hostCall('list_adapter_kinds', { lang });
 
 /** The connect form an adapter declares, or `null` when it declares none —
  *  as a plugin without accounts does. */
@@ -209,14 +141,12 @@ export const listAdapterKinds = async (
  */
 export const testAccountValues = async (
   adapter_kind: AdapterKind,
-  values: Record<string, string | boolean>,
+  values: FormValues,
   /** Edit form: probe with the stored credential when a secret field is
    *  blank, so testing a changed URL needs no retyped password. */
   account_id?: string,
 ): Promise<void> => {
-  await CalFfi.testAccountValuesJson(
-    JSON.stringify({ adapter_kind, values, account_id: account_id ?? null }),
-  );
+  await hostCall('test_account', { request: { adapter_kind, values, account_id } });
 };
 
 /**
@@ -227,21 +157,15 @@ export const testAccountValues = async (
 export const runAccountAction = async (
   adapter_kind: AdapterKind,
   action_key: string,
-  values: Record<string, string | boolean>,
-): Promise<Record<string, string>> =>
-  JSON.parse(
-    await CalFfi.runAccountActionJson(
-      JSON.stringify({ adapter_kind, action_key, values }),
-    ),
-  ) as Record<string, string>;
+  values: FormValues,
+): Promise<FormValues> =>
+  hostCall('run_account_action', { request: { adapter_kind, action_key, values } });
 
 export const accountFormSpec = async (
   kind: AdapterKind,
   lang?: string,
 ): Promise<AccountFormSpec | null> =>
-  JSON.parse(
-    await CalFfi.accountFormSpecJson(kind, lang ?? null),
-  ) as AccountFormSpec | null;
+  hostCall('account_form_spec', { adapter_kind: kind, lang });
 
 /** Begin a schema-driven OAuth sign-in. The host reads the credential pair out
  *  of the form's values, decides whether this is the build's own registration
@@ -252,41 +176,28 @@ export const accountFormSpec = async (
  *  holds no credential state across the round trip. */
 export const beginAccountOauth = async (
   kind: AdapterKind,
-  values: Record<string, string | boolean>,
-): Promise<OAuthAuthorize> =>
-  JSON.parse(
-    await CalFfi.beginAccountOauthJson(kind, JSON.stringify(values)),
-  ) as OAuthAuthorize;
+  values: FormValues,
+): Promise<SignInPage> =>
+  hostCall('begin_account_oauth', { adapter_kind: kind, values });
 
-/** Everything {@link connectAccount} needs. The four OAuth fields are empty for
- *  an adapter that has no OAuth block — one request shape serves both, so the
- *  UI has one call to make either way. */
-export interface ConnectAccountRequest {
-  adapter_kind: AdapterKind;
-  display_name: string;
-  /** When set, EDIT this existing account instead of creating one: blank
-   *  secret fields keep the stored credential, the change travels
-   *  (`account.updated` + E2E `credential.set`), and no OAuth exchange
-   *  runs. */
-  account_id?: string;
-  values: Record<string, string | boolean>;
-  code?: string;
-  pkce_verifier?: string;
-  state?: string;
-  returned_state?: string;
-}
-
-/** Finish a schema-driven connect: exchange the code if there is an OAuth
- *  block, then create the account — row, keychain writes and adapter
- *  registration, all Rust-side, all driven by what the adapter declared. */
-export const connectAccount = async (
-  request: ConnectAccountRequest,
-): Promise<Account> => {
-  const created = JSON.parse(
-    await CalFfi.connectAccountJson(JSON.stringify(request)),
-  ) as Account;
+/** Create an account from its form's values; `redirect` finishes the sign-in
+ *  of an adapter that has one. */
+export const connectAccount = async (request: NewAccount): Promise<Account> => {
+  const created = await hostCall('connect_account', { request });
   scheduleBackgroundPush();
   return created;
+};
+
+/** Save the form of an account that is there. A secret field left blank keeps
+ *  what is stored. */
+export const updateAccount = async (
+  account_id: string,
+  display_name: string,
+  values: FormValues,
+): Promise<Account> => {
+  const updated = await hostCall('update_account', { account_id, display_name, values });
+  scheduleBackgroundPush();
+  return updated;
 };
 
 /** Begin a re-sign-in for an EXISTING account.
@@ -296,38 +207,19 @@ export const connectAccount = async (
  *  so a reconnect needs no form and the caller carries no credential. */
 export const beginAccountReconnect = async (
   accountId: string,
-): Promise<OAuthAuthorize> =>
-  JSON.parse(
-    await CalFfi.beginAccountReconnectJson(accountId),
-  ) as OAuthAuthorize;
+): Promise<SignInPage> =>
+  hostCall('begin_account_reconnect', { account_id: accountId });
 
 /** Finish a re-sign-in: fresh tokens land under the EXISTING account id, so its
  *  calendars, colours and overrides survive. Works for every adapter that
  *  declares an OAuth block — the pair it replaces knew only Google and
  *  Microsoft Graph by name. */
 export const completeAccountReconnect = async (
-  accountId: string,
-  request: {
-    code: string;
-    pkce_verifier: string;
-    state: string;
-    returned_state: string;
-    /** Typed on a device that does not hold the bring-your-own client secret
-     *  — see reconnectOAuthAccount. */
-    client_secret?: string;
-  },
+  account_id: string,
+  redirect: Redirect,
+  /** Typed on a device that does not hold the secret of the user's own client
+   *  (see reconnectOAuthAccount). */
+  client_secret?: string,
 ): Promise<Account> =>
-  JSON.parse(
-    await CalFfi.completeAccountReconnectJson(accountId, JSON.stringify(request)),
-  ) as Account;
+  hostCall('complete_account_reconnect', { account_id, redirect, client_secret });
 
-/** The authorize-phase result from {@link beginAccountOauth} or
- *  {@link beginAccountReconnect}: the Host built the consent URL + PKCE verifier
- *  + CSRF state (pure, no network). The caller opens `authorize_url` in a native
- *  auth session and replays `pkce_verifier`/`state` into {@link connectAccount}
- *  or {@link completeAccountReconnect}. */
-export interface OAuthAuthorize {
-  authorize_url: string;
-  pkce_verifier: string;
-  state: string;
-}

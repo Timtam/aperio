@@ -97,6 +97,7 @@ pub fn provider_may_cancel(
 
 /// One recipient of the mail.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct MailRecipient {
     /// The name the attendee entry carries, if any.
     pub name: Option<String>,
@@ -154,6 +155,7 @@ pub enum MailSend<'a> {
 /// ([`invitation_plan`]): what the send dialog names before anything is
 /// written.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct MailPlan {
     pub recipients: Vec<MailRecipient>,
     /// Empty for the whole appointment.
@@ -169,6 +171,7 @@ pub struct MailPlan {
 /// RECURRENCE-ID), and where it is now, as the surfaces name it — a moved
 /// occurrence by its new time, an all-day one by its day (review round 1).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct MailOccurrence {
     pub slot: DateTime<Utc>,
     pub start: DateTime<Utc>,

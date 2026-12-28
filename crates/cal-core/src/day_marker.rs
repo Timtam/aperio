@@ -15,6 +15,7 @@ use crate::ColorLabelId;
 
 /// One entry in the vocabulary the user can tick a day with.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct DayMarker {
     pub id: String,
     /// Whatever the user wants it to be — a word, a sentence, an emoji. The
@@ -42,6 +43,7 @@ pub struct DayMarker {
 /// the readers rather than repaired — that is also what makes a deleted marker
 /// vanish from history without a migration.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct DayLog {
     /// The LOCAL calendar day, `YYYY-MM-DD`. The question is "how was
     /// Tuesday", not "what happened in this UTC window".

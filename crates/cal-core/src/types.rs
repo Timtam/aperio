@@ -360,7 +360,6 @@ pub struct Event {
     /// longer has. Other adapters ignore it. NOT persisted and meaningless on
     /// a read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ts-export", ts(as = "Option<i32>"))]
     pub occurrence_shift_minutes: Option<i64>,
     /// Transient read-only result of an update: occurrences of the series the
     /// user had deleted, which the provider brought back when the update wrote
@@ -854,12 +853,14 @@ pub struct EventRecurrence {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct FreeBusy {
     pub email: String,
     pub slots: Vec<FreeBusySlot>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct FreeBusySlot {
     pub start: DateTime<Utc>,
     pub end: DateTime<Utc>,
@@ -1060,7 +1061,6 @@ pub struct Task {
     /// `#[serde(default)]` so task JSON synced before this field existed
     /// still deserializes (→ `None`).
     #[serde(default)]
-    #[cfg_attr(feature = "ts-export", ts(as = "Option<i32>"))]
     pub deadline_reminder_days: Option<i64>,
 
     pub recurrence: Option<TaskRecurrence>,
@@ -1200,6 +1200,7 @@ impl LeftOut {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export, optional_fields = nullable))]
 pub struct NewTask {
     pub title: String,
     pub description: Option<String>,
@@ -1207,6 +1208,7 @@ pub struct NewTask {
     pub priority: TaskPriority,
     /// See `Task::effort`. `#[serde(default)]` → `Medium` when absent.
     #[serde(default)]
+    #[cfg_attr(feature = "ts-export", ts(as = "Option<TaskEffort>", optional))]
     pub effort: TaskEffort,
     pub scheduled_date: Option<NaiveDate>,
     pub scheduled_time: Option<NaiveTime>,
@@ -1225,6 +1227,7 @@ pub struct NewTask {
     pub resurface_date: Option<NaiveDate>,
     /// See `Task::moved_from`.
     #[serde(default)]
+    #[cfg_attr(feature = "ts-export", ts(as = "Option<MovedFrom>", optional))]
     pub moved_from: MovedFrom,
     /// See `Task::series_id` (DESIGN §9.12).
     #[serde(default)]
@@ -1239,6 +1242,7 @@ pub struct NewTask {
     /// Assignees to set on the new task (see `Task::assignees`). Empty ⇒
     /// unassigned. Adapters clamp to their capability.
     #[serde(default)]
+    #[cfg_attr(feature = "ts-export", ts(as = "Option<Vec<TaskUser>>", optional))]
     pub assignees: Vec<TaskUser>,
     /// Hand the task back once it stands, even when a later request of the
     /// create fails: the row names what it is without ([`Task::left_out`])
@@ -1485,6 +1489,7 @@ pub enum RecurrenceEnd {
 /// → one node per container → leaf items, and per-list overrides work
 /// (e.g. "include in autocomplete" can flip on a list at a time).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct ContactList {
     pub id: String,
     pub name: String,
@@ -1840,6 +1845,7 @@ impl GroupMember {
 /// no server-assigned ids, no timestamps — the adapter fills those
 /// in.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export, optional_fields = nullable))]
 pub struct NewContact {
     pub display_name: String,
     pub given_name: Option<String>,
@@ -1856,6 +1862,7 @@ pub struct NewContact {
     /// `URL`, Google People `urls[]`, EWS `BusinessHomePage` (one slot) and
     /// Graph `businessHomePage` / `personalWebsite`.
     #[serde(default)]
+    #[cfg_attr(feature = "ts-export", ts(as = "Option<Vec<ContactValue>>", optional))]
     pub urls: Vec<ContactValue>,
     pub birthday: Option<NaiveDate>,
     /// Wedding / partnership anniversary. vCard `ANNIVERSARY` (4.0) or
@@ -1875,6 +1882,7 @@ pub struct NewContact {
     pub notes: Option<String>,
     /// Postal addresses, same shape as `Contact::addresses`.
     #[serde(default)]
+    #[cfg_attr(feature = "ts-export", ts(as = "Option<Vec<ContactAddress>>", optional))]
     pub addresses: Vec<ContactAddress>,
     /// See `Contact::members`. `Some(empty vec)` creates a new
     /// distribution list with no initial members; `None` creates a
@@ -1989,9 +1997,11 @@ impl NewContact {
 /// encoding via the `serialize_with` / `deserialize_with`
 /// helpers below.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct ContactPhoto {
     pub content_type: String,
     #[serde(serialize_with = "serialize_b64", deserialize_with = "deserialize_b64")]
+    #[cfg_attr(feature = "ts-export", ts(type = "string"))]
     pub data: Vec<u8>,
 }
 

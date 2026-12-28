@@ -156,7 +156,6 @@ pub enum ClockChangeAnswer {
         /// Monrovia's −00:44:30) loses them here, and its slots move by that
         /// many seconds less than its occurrences.
         #[serde(rename = "movedMinutes")]
-        #[cfg_attr(feature = "ts-export", ts(type = "number"))]
         moved_minutes: i64,
     },
     /// This answer cannot be carried out.
@@ -990,7 +989,6 @@ pub struct SlotMoveQuestion {
     pub ends_by_date: bool,
     /// How far, in wall minutes, every occurrence moves: the answer's
     /// `moved_minutes`.
-    #[cfg_attr(feature = "ts-export", ts(type = "number"))]
     pub moved_minutes: i64,
     /// The slots, RFC 3339 instants.
     pub slots: Vec<String>,

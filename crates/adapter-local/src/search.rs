@@ -23,12 +23,16 @@ use crate::LocalAdapter;
 /// restriction on that dimension. Backend SQL appends WHERE clauses
 /// only for the fields that are actually set.
 #[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export, optional_fields = nullable))]
 pub struct SearchFilters {
     #[serde(default)]
+    #[cfg_attr(feature = "ts-export", ts(as = "Option<SearchKind>", optional))]
     pub kind: SearchKind,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-export", ts(as = "Option<Vec<String>>", optional))]
     pub calendar_ids: Vec<String>,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-export", ts(as = "Option<Vec<String>>", optional))]
     pub list_ids: Vec<String>,
     /// The first day, on the device's clock. Applies to an event's start
     /// ([`Self::starts`]) and to the task's scheduled / deadline date
@@ -40,10 +44,12 @@ pub struct SearchFilters {
     pub until: Option<NaiveDate>,
     /// Event-type filter — ignored when `kind = Tasks`.
     #[serde(default)]
+    #[cfg_attr(feature = "ts-export", ts(as = "Option<EventTypeFilter>", optional))]
     pub event_type: EventTypeFilter,
     /// Task-status whitelist — ignored when `kind = Events`. Empty
     /// vector = no restriction.
     #[serde(default)]
+    #[cfg_attr(feature = "ts-export", ts(as = "Option<Vec<String>>", optional))]
     pub task_statuses: Vec<String>,
 }
 
@@ -72,6 +78,7 @@ impl SearchFilters {
 
 #[derive(Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub enum SearchKind {
     #[default]
     Both,
@@ -81,6 +88,7 @@ pub enum SearchKind {
 
 #[derive(Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub enum EventTypeFilter {
     #[default]
     Any,
@@ -91,6 +99,7 @@ pub enum EventTypeFilter {
 
 /// Combined hit list returned by [`LocalAdapter::search`].
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct SearchResults {
     pub events: Vec<Event>,
     pub tasks: Vec<Task>,

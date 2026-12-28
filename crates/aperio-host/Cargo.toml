@@ -38,9 +38,11 @@ tempfile = "3"
 [features]
 ts-export = [
     "dep:ts-rs",
+    "adapter-local/ts-export",
     "cal-core/ts-export",
     "host-core/ts-export",
     "plugin-core/ts-export",
+    "sync-engine/ts-export",
 ]
 
 [lints]

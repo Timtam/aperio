@@ -35,6 +35,7 @@ pub(crate) enum Trust {
 /// Only serialized, as [`crate::cache::SeriesRows`]: the surfaces declare it
 /// themselves, generic over their own event type.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct WholeSeries {
     /// The series' own row.
     pub series: Event,
@@ -49,6 +50,7 @@ pub struct WholeSeries {
 /// A series and its changed and cancelled occurrences as their provider had them when Aperio
 /// last read them, without what you changed since. What others change is measured by that.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct KeptSeries {
     pub series: Event,
     /// Marked as [`rows_under`] says.

@@ -19,6 +19,7 @@ use crate::task_write::{
 
 /// Where a family goes.
 #[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export, optional_fields = nullable))]
 pub struct FamilyTarget {
     pub list_id: String,
     /// Where inside the list all of it lands, or `None` for no section. The section a task
@@ -27,6 +28,7 @@ pub struct FamilyTarget {
     pub section_id: Option<String>,
     /// Written without times, as the person agreed to for a list that keeps whole days.
     #[serde(default)]
+    #[cfg_attr(feature = "ts-export", ts(as = "Option<bool>", optional))]
     pub without_times: bool,
 }
 
@@ -51,6 +53,7 @@ impl FamilyTarget {
 
 /// A task to move with its family, as both shells hand it in.
 #[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export, optional_fields = nullable))]
 pub struct FamilyMove {
     /// The task as the surface showed it, in the list it leaves.
     pub task: Task,
@@ -62,6 +65,7 @@ pub struct FamilyMove {
 
 /// A task to copy, as both shells hand it in.
 #[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export, optional_fields = nullable))]
 pub struct TaskToCopy {
     pub task: Task,
     /// Where its copy goes, with a copy of every subtask below it; `None`: beside it, on

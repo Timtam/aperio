@@ -465,14 +465,12 @@ und ist damit der erzeugte `TaskList`-Typ der Frontends; `recurrence_capabilitie
 gibt es dort bewusst nicht mehr, denn die Wiederholung einer Aufgabe steht in
 den `task_capabilities`.
 
-Zwei Felder tragen aus einem echten Grund eine Ausnahme-Annotation:
+Zwei Ausnahmen haben einen echten Grund:
 
-- `minutes_before` und `deadline_reminder_days` sind `i64`; ts-rs schriebe
-  dafür `bigint`, was `JSON.parse` niemals liefert. `#[ts(as = "i32")]` sagt,
-  was tatsächlich ankommt. Ein neues `i64`-Feld ohne diese Annotation erzeugt
-  `bigint` und **bricht** die TypeScript-Prüfung — laut, an genau dem Feld.
-- `DefaultReminder.attach` ist in TypeScript optional, als einziges erzeugtes
-  Feld. Der Desktop liest diese Liste per `JSON.parse` **direkt** aus der
+- Große Ganzzahlen (`i64`, `u64`) schriebe ts-rs als `bigint`, was `JSON.parse`
+  niemals liefert. `cargo xtask ts-types` lässt sie als `number` schreiben
+  (`TS_RS_LARGE_INT`), für jedes Feld.
+- `DefaultReminder.attach` ist in TypeScript optional. Der Desktop liest diese Liste per `JSON.parse` **direkt** aus der
   gespeicherten Einstellung `calendar.<id>.defaultReminders`, ohne serde
   dazwischen — und eine vor der Wahl gespeicherte Liste hat den Schlüssel gar
   nicht.

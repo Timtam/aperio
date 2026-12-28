@@ -69,6 +69,7 @@ impl SeriesReach {
 /// Only serialized: the frontends declare it themselves (`shared/`), generic
 /// over their own event type, because `Event` has no generated declaration.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct SeriesRows {
     /// Changed and cancelled occurrences alike, by the time they are shown.
     pub rows: Vec<Event>,

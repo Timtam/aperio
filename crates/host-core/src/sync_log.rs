@@ -46,6 +46,7 @@ pub const MAX_LOG_ROWS: u32 = 200;
 /// dropdown would be a one-liner.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub enum SyncTrigger {
     /// First sync after `APP_START_DELAY`.
     AppStart,
@@ -90,6 +91,7 @@ impl SyncTrigger {
 /// carry `error` instead. Round-trip safe via serde — the
 /// Protokoll component consumes the JSON directly.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct SyncLogEntry {
     pub id: i64,
     pub recorded_at: DateTime<Utc>,

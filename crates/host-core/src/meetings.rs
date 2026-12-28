@@ -57,6 +57,7 @@ impl Origin {
 
 /// The meeting Aperio created for an event.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct EventMeeting {
     /// That of a series names the meeting of all its dates, which repeats as it does; that of
     /// one date the one of its own, which the series' leaves out.

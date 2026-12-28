@@ -62,6 +62,7 @@ pub type MeetingId = String;
 /// alongside so the user can paste it into the provider's
 /// native client.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct Meeting {
     /// Provider-side identifier. Opaque to the host.
     pub id: MeetingId,

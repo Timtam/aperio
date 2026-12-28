@@ -20,6 +20,7 @@ use crate::series_read::{of_series_named, rows_under, KeptSeries};
 
 /// A series to split, as both shells hand it in.
 #[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export, optional_fields = nullable))]
 pub struct SeriesSplit {
     /// The series as it was opened, with the link of a meeting made there since: what it
     /// stays up to the cut is made of that.
@@ -30,6 +31,7 @@ pub struct SeriesSplit {
     pub cut_at: DateTime<Utc>,
     /// Whether its guests are to be told that it ends early.
     #[serde(default)]
+    #[cfg_attr(feature = "ts-export", ts(as = "Option<bool>", optional))]
     pub tells: bool,
     /// The new series, in the same calendar or in another one.
     pub tail: EventCreate,

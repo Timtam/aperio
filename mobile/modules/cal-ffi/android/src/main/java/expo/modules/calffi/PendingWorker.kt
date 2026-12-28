@@ -11,7 +11,6 @@ import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import java.util.concurrent.TimeUnit
-import uniffi.cal_ffi.PendingLeft
 
 /**
  * Sends the changes that wait for their provider while Aperio is not open
@@ -28,10 +27,10 @@ internal class PendingWorker(context: Context, params: WorkerParameters) :
   override fun doWork(): Result =
     try {
       val host = AperioHost.get(applicationContext)
-      val left = host.sendPendingWithin(BUDGET_MS.toUInt())
+      val next = host.sendPendingWithin(BUDGET_MS.toUInt())
       // After this one: replacing it would stop the job that still runs. One
       // that was stopped is run again, or was replaced by a newer one.
-      if (!isStopped) plan(applicationContext, left, ExistingWorkPolicy.APPEND_OR_REPLACE)
+      if (!isStopped) plan(applicationContext, next, ExistingWorkPolicy.APPEND_OR_REPLACE)
       Result.success()
     } catch (error: Throwable) {
       // The next time the app is left plans it anew.
@@ -50,25 +49,26 @@ internal class PendingWorker(context: Context, params: WorkerParameters) :
     private const val PAUSE_MS = 60_000L
 
     /**
-     * Have what is [left] sent. [anew] as the app is left: a job planned before
-     * gives way. Else only one that comes too late for it does, and one that runs
-     * is left alone: it plans the next itself. Asks WorkManager, so not for the
-     * main thread.
+     * Have what waits sent, of which the first is due in [nextInMs] milliseconds;
+     * without one there is nothing to send. [anew] as the app is left: a job
+     * planned before gives way. Else only one that comes too late for it does, and
+     * one that runs is left alone: it plans the next itself. Asks WorkManager, so
+     * not for the main thread.
      */
-    fun plan(context: Context, left: PendingLeft, anew: Boolean) {
-      val gives = anew || isPlannedLater(context, left)
-      plan(context, left, if (gives) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP)
+    fun plan(context: Context, nextInMs: ULong?, anew: Boolean) {
+      val gives = anew || isPlannedLater(context, nextInMs)
+      plan(context, nextInMs, if (gives) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP)
     }
 
-    /** Whether the job that is planned comes after what is [left] is due. */
-    private fun isPlannedLater(context: Context, left: PendingLeft): Boolean {
-      val due = System.currentTimeMillis() + (left.nextInMs?.toLong() ?: return false)
+    /** Whether the job that is planned comes after what waits is due. */
+    private fun isPlannedLater(context: Context, nextInMs: ULong?): Boolean {
+      val due = System.currentTimeMillis() + (nextInMs?.toLong() ?: return false)
       val jobs = WorkManager.getInstance(context).getWorkInfosForUniqueWork(NAME).get()
       return jobs.any { it.state == WorkInfo.State.ENQUEUED && it.nextScheduleTimeMillis > due }
     }
 
-    private fun plan(context: Context, left: PendingLeft, policy: ExistingWorkPolicy) {
-      val next = left.nextInMs?.toLong() ?: return
+    private fun plan(context: Context, nextInMs: ULong?, policy: ExistingWorkPolicy) {
+      val next = nextInMs?.toLong() ?: return
       val again = policy == ExistingWorkPolicy.APPEND_OR_REPLACE
       val request = OneTimeWorkRequest.Builder(PendingWorker::class.java)
         .setConstraints(

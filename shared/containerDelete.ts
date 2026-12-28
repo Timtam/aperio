@@ -10,9 +10,9 @@
  * "Kalender löschen fragt"; the desktop deleted calendars and contact books
  * without asking).
  */
-export type ContainerKind = 'tasks' | 'calendars' | 'contacts';
+export type DeletedContainer = 'tasks' | 'calendars' | 'contacts';
 
-export function containerDeleteKeys(kind: ContainerKind): {
+export function containerDeleteKeys(kind: DeletedContainer): {
   title: string;
   local: string;
   external: string | null;

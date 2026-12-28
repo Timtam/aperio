@@ -186,7 +186,7 @@ host_calls! { EventCalls, host;
 
     /// Say that these events mean the same appointment. `event_group_conflict`
     /// where two of them are grouped with others already.
-    Write group_events(members: Vec<GroupMember>) -> EventGroup =
+    Write group_events(members: Vec<GroupedEvent>) -> EventGroup =
         host.event_links()
             .group(&members.into_iter().map(NewMember::from).collect::<Vec<_>>());
     /// Take an event out of its group, and answer the group as it then stands;
@@ -253,15 +253,15 @@ impl EventRef {
 /// again once its provider gave it another id.
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct GroupMember {
+pub struct GroupedEvent {
     pub calendar_id: String,
     pub event_id: String,
     pub title: String,
     pub starts_at: String,
 }
 
-impl From<GroupMember> for NewMember {
-    fn from(member: GroupMember) -> Self {
+impl From<GroupedEvent> for NewMember {
+    fn from(member: GroupedEvent) -> Self {
         Self {
             calendar_id: member.calendar_id,
             event_id: member.event_id,

@@ -69,6 +69,7 @@ pub const LOCAL_ACCOUNT_ID: &str = "local";
 /// name.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct AdapterKind(String);
 
 impl AdapterKind {
@@ -136,6 +137,7 @@ impl PartialEq<&str> for AdapterKind {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct Account {
     pub id: String,
     pub adapter_kind: AdapterKind,

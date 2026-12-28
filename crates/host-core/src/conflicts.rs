@@ -32,6 +32,7 @@ pub use sync_engine::ConflictKind;
 /// via the same component the EventDialog / TaskDialog use for
 /// the matching field type.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct ConflictRecord {
     pub id: i64,
     pub detected_at: DateTime<Utc>,
@@ -55,6 +56,7 @@ pub struct ConflictRecord {
 /// what.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub enum ResolutionChoice {
     /// "Meine Version behalten" — no data change.
     KeepLocal,

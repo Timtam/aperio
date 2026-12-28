@@ -79,6 +79,7 @@ const LAST_SEEN_REFRESH: chrono::Duration = chrono::Duration::hours(12);
 /// cases the §19.11 onboarding dialog distinguishes.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub enum SyncPreview {
     /// `meta.json` doesn't exist at the remote root — this is the
     /// "you're the first device" case. UI offers a single
@@ -106,6 +107,7 @@ pub enum SyncPreview {
 /// One row in the `Existing` preview's device list. Pre-formatted
 /// for direct display in the frontend's "known devices" table.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct DeviceSummary {
     /// Bare device-id string. Stable identifier the frontend can
     /// key React lists on.
@@ -132,6 +134,7 @@ pub struct DeviceSummary {
 /// orchestrator's `SyncRoundReport` minus push counts (onboarding
 /// never pushes, it adopts).
 #[derive(Debug, Default, Clone, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct OnboardingReport {
     pub fetched_logs: usize,
     pub applied: usize,

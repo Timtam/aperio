@@ -77,6 +77,7 @@ type Values = Map<String, Value>;
 
 /// An account as the surfaces list it: the row, and what the loaded plugins say of it.
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct AccountRow {
     #[serde(flatten)]
     pub account: Account,

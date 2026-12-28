@@ -10,13 +10,27 @@
 import CalFfi from '../../modules/cal-ffi';
 import {
   coreRule,
-  type DetachOccurrence,
+  hostCall,
   localizeBirthdayCalendarName,
   noteSavedEvent,
-  type EventSaveOptions,
+  type Answered,
+  type AttendeeResponse,
+  type AttendeeStatus,
   type Calendar,
+  type CalendarEvent,
+  type DetachOccurrence,
+  type EventCreate,
+  type EventRecurrence,
+  type EventSaveOptions,
+  type FreeBusy,
+  type GuestAnswer,
+  type HostCalls,
+  type InvitationFile,
+  type InvitationReply,
+  type InvitationToSend,
+  type MailPlan,
   type NewEvent,
-  type SavedBy,
+  type ReplyOutcome,
   type SeriesRows,
   type SeriesRowsRequest,
   type SeriesSplit,
@@ -24,19 +38,6 @@ import {
   type WholeSeries,
 } from '@aperio/shared';
 import i18n from '../../i18n';
-import type {
-  Answered,
-  AttendeeResponse,
-  AttendeeStatus,
-  CalendarEvent,
-  EventRecurrence,
-  GuestAnswer,
-  InvitationReply,
-  MailOccurrence,
-  MailPlan,
-  OccurrenceCancel,
-  ReplyOutcome,
-} from '@aperio/shared';
 
 import { notifyCalendarChanged } from '../state/calendarMutations';
 import { scheduleBackgroundPush } from './syncTriggers';
@@ -53,55 +54,42 @@ export type {
   NewEvent,
 };
 
-export interface EventRangeRequest {
-  calendar_id: string;
-  /** RFC-3339 UTC instant. */
-  start: string;
-  /** RFC-3339 UTC instant. */
-  end: string;
-}
-
 // ── Calendars ──────────────────────────────────────────────────────────────
 
 /** All calendars (local + external), a birthday layer named in the UI
  *  language — the same function the desktop wrapper calls; also primes the
  *  Host's route map, so call it before event operations. */
 export const listCalendars = async (): Promise<Calendar[]> =>
-  (JSON.parse(await CalFfi.listCalendarsJson()) as Calendar[]).map((cal) =>
+  (await hostCall('list_calendars')).map((cal) =>
     localizeBirthdayCalendarName(cal, (key, vars) => i18n.t(key, vars)),
   );
 
 /** Create a calendar on this device. */
 export const createCalendar = async (name: string): Promise<Calendar> => {
-  const created = JSON.parse(
-    await CalFfi.createCalendarJson(JSON.stringify({ name })),
-  ) as Calendar;
+  const created = await hostCall('create_calendar', { name });
   scheduleBackgroundPush();
   return created;
 };
 
 export const deleteCalendar = async (id: string): Promise<void> => {
-  await CalFfi.deleteCalendar(id);
+  await hostCall('delete_calendar', { id });
   scheduleBackgroundPush();
 };
 
 // ── Events ───────────────────────────────────────────────────────────────────
 
 export const getEvents = async (
-  request: EventRangeRequest,
+  request: HostCalls['get_events']['arguments'],
 ): Promise<CalendarEvent[]> =>
-  JSON.parse(await CalFfi.getEventsJson(JSON.stringify(request))) as CalendarEvent[];
+  hostCall('get_events', request);
 
 /** The cached rows of one series besides its master, whatever their dates, and
- *  how far the cache reaches (decisions 135 and 139) — the desktop's
- *  `get_series_rows`, read through the events read with a `series_id`. */
+ *  how far the cache reaches (decisions 135 and 139). */
 export const getSeriesRows = async ({
   calendar_id,
   series_id,
 }: SeriesRowsRequest): Promise<SeriesRows<CalendarEvent>> =>
-  JSON.parse(
-    await CalFfi.getEventsJson(JSON.stringify({ calendar_id, series_id })),
-  ) as SeriesRows<CalendarEvent>;
+  hostCall('get_series_rows', { calendar_id, series_id });
 
 /** A series to be written anew — moved to another calendar or copied — with
  *  every changed occurrence, under the id `event` has. `live` asks the provider
@@ -114,9 +102,7 @@ export const getWholeSeries = async (
   live: boolean,
   movesTo?: string,
 ): Promise<WholeSeries<CalendarEvent>> =>
-  JSON.parse(
-    await CalFfi.wholeSeriesJson(JSON.stringify({ event, live, moves_to: movesTo })),
-  ) as WholeSeries<CalendarEvent>;
+  hostCall('get_whole_series', { event, live, moves_to: movesTo });
 
 /** One event by id; `null` when absent (the Host returns JSON `null`). Pass the
  *  owning `calendarId` so an EXTERNAL event resolves via the SWR cache — the
@@ -126,7 +112,7 @@ export const getEventById = async (
   id: string,
   calendarId: string | null = null,
 ): Promise<CalendarEvent | null> =>
-  JSON.parse(await CalFfi.getEventByIdJson(id, calendarId)) as CalendarEvent | null;
+  hostCall('get_event_by_id', { id, calendar_id: calendarId });
 
 /** Create an event. `request` is the target calendar plus the NewEvent fields
  *  flattened — the desktop create_event payload shape. `use_calendar_defaults`
@@ -136,15 +122,7 @@ export const getEventById = async (
  *  choice — including an emptied list. With `may_wait` an event its provider
  *  cannot take now comes back as it is shown until it stands there (`pending`). */
 export const createEvent = async (
-  request: {
-    calendar_id: string;
-    use_calendar_defaults?: boolean;
-    may_wait?: boolean;
-    /** Who asks for it; you, where nothing else is said. */
-    by?: SavedBy;
-    /** The id of a request that may come again: it creates no second event. */
-    request?: string;
-  } & NewEvent,
+  request: EventCreate,
 ): Promise<CalendarEvent> => {
   // The zones go as `request` names them: every caller names its own (the
   // editors, quick add and a series' tail the core's: E1 for a new event;
@@ -153,9 +131,9 @@ export const createEvent = async (
   // calendar stores none; a carved-out occurrence the ones it stood on, E6,
   // T9; a copy and an import the source's, decisions 262 and 136a), so
   // nothing stamps one here. Mirrors the desktop.
-  let json: string;
+  let created: CalendarEvent;
   try {
-    json = await CalFfi.createEventJson(JSON.stringify(request));
+    created = await hostCall('create_event', { request });
   } catch (err) {
     // A create that failed may still have written: a new series taken back
     // again, or one that may stand (decisions 203, 210). The host invalidated
@@ -163,7 +141,6 @@ export const createEvent = async (
     notifyCalendarChanged();
     throw err;
   }
-  const created = JSON.parse(json) as CalendarEvent;
   scheduleBackgroundPush();
   notifyCalendarChanged();
   return created;
@@ -189,15 +166,15 @@ export const updateEvent = async (
   previousCalendarId: string | null = null,
   { changed = [], before, kept }: EventSaveOptions<CalendarEvent> = {},
 ): Promise<CalendarEvent> => {
-  const request = {
-    ...event,
-    ...(before ? { before } : {}),
-    ...(changed.length > 0 ? { changed_occurrences: changed } : {}),
-    ...(kept ? { kept: kept } : {}),
-  };
-  let json: string;
+  let updated: CalendarEvent;
   try {
-    json = await CalFfi.updateEventJson(JSON.stringify(request), previousCalendarId);
+    updated = await hostCall('update_event', {
+      event,
+      previous_calendar_id: previousCalendarId,
+      before,
+      changed_occurrences: changed,
+      kept,
+    });
   } catch (err) {
     // A move is a create at the target first, and one that failed may still
     // have written there (decisions 203, 210), as in `createEvent`.
@@ -206,7 +183,6 @@ export const updateEvent = async (
     }
     throw err;
   }
-  const updated = JSON.parse(json) as CalendarEvent;
   // A provider may hand the event back under a new id (Exchange folds its
   // ChangeKey into it), a move under a new calendar: whoever holds it by id
   // follows. Mirrors the desktop.
@@ -225,15 +201,15 @@ export const deleteEvent = async (
   sendCancellations: boolean | null = null,
   { withMeeting = false }: { withMeeting?: boolean } = {},
 ): Promise<CalendarEvent | null> => {
-  const shown = await CalFfi.deleteEventJson(
+  const shown = await hostCall('delete_event', {
     id,
-    calendarId,
-    sendCancellations,
-    withMeeting,
-  );
+    calendar_id: calendarId,
+    send_cancellations: sendCancellations,
+    with_meeting: withMeeting,
+  });
   scheduleBackgroundPush();
   notifyCalendarChanged();
-  return shown == null ? null : (JSON.parse(shown) as CalendarEvent);
+  return shown;
 };
 
 /** Exclude ONE occurrence of a recurring event — append `occurrence` (its
@@ -249,16 +225,16 @@ export const addEventExdate = async (
   sendCancellations = false,
   { withMeeting = false }: { withMeeting?: boolean } = {},
 ): Promise<CalendarEvent | null> => {
-  const shown = await CalFfi.addEventExdateJson(
+  const shown = await hostCall('add_event_exdate', {
     id,
     occurrence,
-    calendarId,
-    sendCancellations,
-    withMeeting,
-  );
+    calendar_id: calendarId,
+    send_cancellations: sendCancellations,
+    with_meeting: withMeeting,
+  });
   scheduleBackgroundPush();
   notifyCalendarChanged();
-  return shown == null ? null : (JSON.parse(shown) as CalendarEvent);
+  return shown;
 };
 
 /** One occurrence of a series becomes an event of its own: created first, then its slot
@@ -267,7 +243,7 @@ export const addEventExdate = async (
  *  and its slot with it. Mirrors the desktop. */
 export const detachOccurrence = async (detach: DetachOccurrence): Promise<CalendarEvent> => {
   try {
-    return JSON.parse(await CalFfi.detachOccurrenceJson(JSON.stringify(detach))) as CalendarEvent;
+    return await hostCall('detach_occurrence', { detach });
   } finally {
     // One that failed may still stand.
     scheduleBackgroundPush();
@@ -280,8 +256,7 @@ export const detachOccurrence = async (detach: DetachOccurrence): Promise<Calend
  *  written. Mirrors the desktop. */
 export const splitSeries = async (split: SeriesSplit): Promise<SeriesSplitOutcome> => {
   try {
-    const json = await CalFfi.splitSeriesJson(JSON.stringify(split));
-    const outcome = JSON.parse(json) as SeriesSplitOutcome;
+    const outcome = await hostCall('split_series', { split });
     // The cut may give the old series a new id, as any save of it.
     if (outcome.cut === 'done') noteSavedEvent(split.opened, outcome.head);
     return outcome;
@@ -305,34 +280,14 @@ export const parseAttendee = (entry: string): { name: string | null; email: stri
  *  any provider that can't report an identity (which hides the RSVP affordance). */
 export const calendarCurrentUserEmail = async (
   calendarId: string,
-): Promise<string | null> => CalFfi.calendarCurrentUserEmail(calendarId);
+): Promise<string | null> => hostCall('calendar_current_user_email', { calendar_id: calendarId });
 
 /** The address of `calendarId`'s account offered among the reply addresses of
  *  an invitation sent as a file: an account waiting out a wait its provider
  *  named answers the address noted last, and is asked only where none is known
  *  (stage 1b-1b-5a). Mirrors the desktop's `ownAddressSuggestion`. */
 export const ownAddressSuggestion = async (calendarId: string): Promise<string | null> =>
-  CalFfi.ownAddressSuggestion(calendarId);
-
-/** The file written for an invitation sent as a file, and who it goes to: what
- *  the mail composer gets (DESIGN-invitation-file.md, stage 5). */
-export interface InvitationMailFile {
-  /** A filesystem path under the app's cache folder. */
-  path: string;
-  /** `invite.ics`, or `cancel.ics` for a cancellation. */
-  file_name: string;
-  mime_type: string;
-  /** The entries with a mail address, as the event keeps them. */
-  recipients: { name: string | null; address: string }[];
-  /** The occurrences it is limited to; empty for the whole appointment. */
-  occurrences: MailOccurrence[];
-  /** Whether it cancels: an update also cancels what it cut off to its own
-   *  guests. */
-  cancel?: boolean;
-  /** The changed occurrences its series leaves out: its guests were taken
-   *  off them. */
-  left_out?: MailOccurrence[];
-}
+  hostCall('own_address_suggestion', { calendar_id: calendarId });
 
 /** Enter the guests' answers a reply file brought, each at its meeting
  *  (DESIGN-invitation-file.md, stage 6): what became of each, in order.
@@ -340,7 +295,7 @@ export interface InvitationMailFile {
 export const applyInvitationReplies = async (
   replies: InvitationReply[],
 ): Promise<ReplyOutcome[]> =>
-  JSON.parse(await CalFfi.applyInvitationRepliesJson(JSON.stringify(replies))) as ReplyOutcome[];
+  hostCall('apply_invitation_replies', { replies });
 
 /** The answers of a meeting's guests, for a meeting invited by file; none
  *  for any other. `occurrence` is the slot of an occurrence expanded from
@@ -350,9 +305,7 @@ export const invitationGuestAnswers = async (
   event: CalendarEvent,
   occurrence: string | null,
 ): Promise<GuestAnswer[]> =>
-  JSON.parse(
-    await CalFfi.invitationGuestAnswersJson(JSON.stringify(event), occurrence),
-  ) as GuestAnswer[];
+  hostCall('invitation_guest_answers', { event, occurrence });
 
 /** Write the mails for `event` as files for the mail composer: to its
  *  attendees (or `to`), with the answers going to `replyTo`, and for each
@@ -360,59 +313,28 @@ export const invitationGuestAnswers = async (
  *  the series (Toni, 2026-11-29); `cancel` makes it a cancellation, of `occurrence` alone where
  *  given. An occurrence's caller passes its series. The desktop's
  *  `send_invitation_mail` up to the hand-off. */
-export const invitationMail = async (args: {
-  event: CalendarEvent;
-  replyTo: string;
-  to?: string[];
-  cancel?: boolean;
-  occurrence?: OccurrenceCancel<CalendarEvent>;
-  /** Changed occurrences a delete or a cut took, read before it. */
-  gone?: CalendarEvent[];
-}): Promise<InvitationMailFile[]> =>
-  JSON.parse(
-    await CalFfi.invitationMailJson(
-      JSON.stringify({
-        event: args.event,
-        reply_to: args.replyTo,
-        to: args.to ?? null,
-        cancel: args.cancel ?? false,
-        occurrence: args.occurrence ?? null,
-        gone: args.gone ?? [],
-      }),
-    ),
-  ) as InvitationMailFile[];
+export const invitationMail = async (
+  mail: InvitationToSend,
+  replyTo: string,
+): Promise<InvitationFile[]> =>
+  hostCall('write_invitation_files', {
+    mail,
+    reply_to: replyTo,
+    dir: CalFfi.cacheDirectory(),
+  });
 
 /** Who each mail of a send goes to, before anything is written: for the
  *  send screen to name a guest of single occurrences. Mirrors the desktop
  *  `invitationMailPlan`. */
-export const invitationMailPlan = async (args: {
-  event: CalendarEvent;
-  to?: string[];
-  cancel?: boolean;
-  occurrence?: OccurrenceCancel<CalendarEvent>;
-  gone?: CalendarEvent[];
-}): Promise<MailPlan[]> =>
-  JSON.parse(
-    await CalFfi.invitationMailJson(
-      JSON.stringify({
-        event: args.event,
-        to: args.to ?? null,
-        cancel: args.cancel ?? false,
-        occurrence: args.occurrence ?? null,
-        gone: args.gone ?? [],
-        plan_only: true,
-      }),
-    ),
-  ) as MailPlan[];
+export const invitationMailPlan = async (mail: InvitationToSend): Promise<MailPlan[]> =>
+  hostCall('invitation_mail_plan', { mail });
 
 /** The changed occurrences of the series `event`, read as a send reads
  *  them: from the provider wherever the cache is not known to be whole. A
  *  delete or a cut reads them before it (`gone`). Mirrors the desktop
  *  `invitationSeriesRows`. */
 export const invitationSeriesRows = async (event: CalendarEvent): Promise<CalendarEvent[]> =>
-  JSON.parse(
-    await CalFfi.invitationMailJson(JSON.stringify({ event, rows_only: true })),
-  ) as CalendarEvent[];
+  hostCall('invitation_series_rows', { event });
 
 /** Answer an invitation, or one occurrence of a series of them, with `status`; its
  *  organizer is told. Only valid on external meetings somebody else organizes. `seen`
@@ -424,24 +346,8 @@ export const respondToEvent = async (
   eventId: string,
   status: AttendeeStatus,
   seen: CalendarEvent,
-): Promise<Answered> => {
-  return JSON.parse(
-    await CalFfi.respondToEventJson(calendarId, eventId, status, JSON.stringify(seen)),
-  ) as Answered;
-};
-
-/** One attendee's busy blocks within the queried window (the cal_core `FreeBusy`
- *  wire shape). An empty `slots` array means "no known conflicts" (or the
- *  provider couldn't answer). */
-export interface FreeBusySlot {
-  /** RFC-3339 UTC instant. */
-  start: string;
-  end: string;
-}
-export interface FreeBusy {
-  email: string;
-  slots: FreeBusySlot[];
-}
+): Promise<Answered> =>
+  hostCall('respond_to_event', { calendar_id: calendarId, event_id: eventId, status, seen });
 
 /** Attendee availability for `emails` over `[rangeStart, rangeEnd]` (RFC-3339)
  *  through the account that owns `calendarId`. Best-effort: returns `[]` for a
@@ -454,13 +360,9 @@ export const queryFreeBusy = async (
   rangeStart: string,
   rangeEnd: string,
 ): Promise<FreeBusy[]> =>
-  JSON.parse(
-    await CalFfi.queryFreeBusyJson(
-      JSON.stringify({
-        calendar_id: calendarId,
-        emails,
-        range_start: rangeStart,
-        range_end: rangeEnd,
-      }),
-    ),
-  ) as FreeBusy[];
+  hostCall('query_free_busy', {
+    calendar_id: calendarId,
+    emails,
+    range_start: rangeStart,
+    range_end: rangeEnd,
+  });

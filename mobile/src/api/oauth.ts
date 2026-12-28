@@ -78,13 +78,11 @@ export async function reconnectOAuthAccount(
     throw new Error('OAUTH_NO_CODE');
   }
 
-  const reconnected = await completeAccountReconnect(account.id, {
-    code,
-    pkce_verifier: authz.pkce_verifier,
-    state: authz.state,
-    returned_state: firstString(params.state) ?? '',
-    ...(clientSecret?.trim() ? { client_secret: clientSecret.trim() } : {}),
-  });
+  const reconnected = await completeAccountReconnect(
+    account.id,
+    { ...authz, code, returned_state: firstString(params.state) ?? '' },
+    clientSecret?.trim() || undefined,
+  );
   return { kind: 'connected', account: reconnected };
 }
 
@@ -156,10 +154,7 @@ export async function connectSchemaAccount(input: {
     // The same values go back: the host re-derives which OAuth client this is
     // rather than holding one across the round trip.
     values: input.values,
-    code,
-    pkce_verifier: authz.pkce_verifier,
-    state: authz.state,
-    returned_state: firstString(params.state) ?? '',
+    redirect: { ...authz, code, returned_state: firstString(params.state) ?? '' },
   });
   return { kind: 'connected', account };
 }

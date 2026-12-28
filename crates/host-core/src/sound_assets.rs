@@ -494,6 +494,7 @@ pub const ALLOWED_IMPORT_EXTENSIONS: &[&str] = FETCH_EXTENSION_CANDIDATES;
 /// Callers persist only `sha256` (in a `SoundConfig`); `ext` is informational
 /// for the picker's list UI.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct ImportedSound {
     pub sha256: String,
     pub ext: String,

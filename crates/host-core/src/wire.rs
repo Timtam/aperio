@@ -150,6 +150,7 @@ pub struct TaskListRow {
 /// Nothing is gated on capabilities here yet; the account id is what lets the
 /// UI tell a local (deletable) address book from a provider-managed one.
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct ContactListRow {
     #[serde(flatten)]
     pub inner: ContactList,

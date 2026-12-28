@@ -30,7 +30,7 @@ import {
   disconnectSync,
   getSyncAdapterSummary,
   CacheRefreshStatus,
-  SyncAdapterSummary,
+  SyncTargetSummary,
   SyncLogEntry,
   SyncStatus,
 } from '../api/sync';
@@ -99,7 +99,7 @@ export default function SyncScreen() {
   const [busy, setBusy] = useState(false);
   const [busyCompact, setBusyCompact] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [adapterSummary, setAdapterSummary] = useState<SyncAdapterSummary | null>(null);
+  const [adapterSummary, setAdapterSummary] = useState<SyncTargetSummary | null>(null);
   const [cacheStatus, setCacheStatus] = useState<CacheRefreshStatus | null>(null);
   const [hasExternalAccounts, setHasExternalAccounts] = useState(false);
   // Account display names for the refresh-error rows (id → name).

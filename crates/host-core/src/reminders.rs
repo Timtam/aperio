@@ -82,6 +82,7 @@ pub struct Trigger {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub enum ItemKind {
     Event,
     Task,
@@ -1398,10 +1399,12 @@ pub fn mark_app_start_rung(db: &SharedConn, rung: &[Trigger]) {
 /// needs: what the phone hands back of an entry `enumerate_app_start_triggers`
 /// gave it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct AppStartRung {
     pub item_kind: ItemKind,
     pub item_id: String,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-export", ts(as = "Option<bool>", optional))]
     pub all_day: bool,
     /// The moment it rang for: the trigger's `start`.
     pub start: DateTime<Utc>,

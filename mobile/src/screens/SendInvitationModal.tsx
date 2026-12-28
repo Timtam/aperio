@@ -310,14 +310,7 @@ export default function SendInvitationModal({
       // changed occurrence to its guests who are no guests of the series,
       // then the cancellations of what a delete or a cut took. The composer
       // answers once it has closed, so the next opens on a free screen.
-      const files = await invitationMail({
-        event: whole,
-        replyTo: address,
-        to,
-        cancel,
-        occurrence,
-        gone,
-      });
+      const files = await invitationMail({ event: whole, to, cancel, occurrence, gone }, address);
       const sent: {
         recipients: MailPlan['recipients'];
         occurrences: MailPlan['occurrences'];

@@ -1,6 +1,6 @@
 import { registerRootComponent } from 'expo';
 
-import { installCore } from '@aperio/shared';
+import { installCore, installHost } from '@aperio/shared';
 
 // Initialise i18next (shared translations) before the app renders.
 import i18n from './i18n';
@@ -17,5 +17,8 @@ installCore({
   compareTitles: (a, b, languageTag) => CalFfi.compareTitles(a, b, languageTag),
   languageTag: () => i18n.language,
 });
+
+// And the one to the host (`shared/hostCall.ts`).
+installHost((name, argumentsJson) => CalFfi.hostCall(name, argumentsJson));
 
 registerRootComponent(App);

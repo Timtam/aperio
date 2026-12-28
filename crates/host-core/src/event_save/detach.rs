@@ -12,6 +12,7 @@ use crate::registry::LOCAL_ID;
 
 /// An occurrence that leaves its series, as both shells hand it in.
 #[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export, optional_fields = nullable))]
 pub struct Detach {
     /// The calendar of the series.
     pub calendar_id: String,

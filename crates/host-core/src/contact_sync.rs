@@ -92,6 +92,7 @@ pub struct ContactsSyncedPayload {
 /// here come straight from `user_prefs` — no in-memory state past
 /// what the persisted timestamps tell us.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct ContactsSyncStatus {
     pub last_synced_at: Option<String>,
     pub in_flight: bool,

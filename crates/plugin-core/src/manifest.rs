@@ -528,6 +528,7 @@ pub fn resolve_kind_name(
 /// manifests at call time rather than kept anywhere, so enabling or disabling a
 /// plugin changes the answer immediately.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct AdapterKindInfo {
     /// The value accounts of this adapter carry in `accounts.adapter_kind`.
     pub kind: String,
