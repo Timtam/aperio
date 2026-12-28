@@ -590,22 +590,13 @@ pub async fn delete_task(
     client: &Client,
     list_url: &Url,
     task_id: &str,
-    etag: Option<&str>,
     credentials: &Credentials,
 ) -> CaldavResult<crate::events::DeleteOutcome> {
     // See `update_task` for why the resource URL has to come from the
     // server-provided href encoded into the id rather than from
     // `{list}/{uid}.ics`.
-    //
-    // 404 → `DeleteOutcome::NotFound` rather than success: the walk over the
-    // task lists in `lib.rs::delete_task` keeps looking past the first list
-    // that does not have it.
     let resource = resource_url_for_task(list_url, task_id)?;
-    let mut headers = auth_header(credentials)?;
-    if let Some(etag) = etag {
-        let value = HeaderValue::from_str(etag).map_err(|e| CaldavError::Config(e.to_string()))?;
-        headers.insert(IF_MATCH, value);
-    }
+    let headers = auth_header(credentials)?;
     let what = resource.to_string();
     let answer = client
         .delete(resource)
@@ -613,7 +604,7 @@ pub async fn delete_task(
         .send_write()
         .await?;
     if answer.response.status() == StatusCode::NOT_FOUND {
-        // On a replay, the first DELETE may have removed it (`DeleteWalk`).
+        // On a replay, the first DELETE may have removed it.
         return Ok(if answer.replayed {
             crate::events::DeleteOutcome::GoneOnReplay
         } else {
@@ -2651,7 +2642,7 @@ END:VCALENDAR</c:calendar-data>
             .await;
         let url = Url::parse(&format!("{}/calendars/alice/tasks/", server.url())).unwrap();
         let composite_id = "/calendars/alice/tasks/8B0F-EE.ics|todo-1@aperio";
-        delete_task(&client(), &url, composite_id, None, &creds(&server.url()))
+        delete_task(&client(), &url, composite_id, &creds(&server.url()))
             .await
             .unwrap();
         delete_mock.assert_async().await;
@@ -2921,7 +2912,7 @@ END:VCALENDAR</c:calendar-data>
                 .create_async()
                 .await;
             let list = Url::parse(&format!("{}/calendars/alice/tasks/", server.url())).unwrap();
-            let task = delete_task(&client(), &list, "t1@aperio", None, &creds(&server.url()))
+            let task = delete_task(&client(), &list, "t1@aperio", &creds(&server.url()))
                 .await
                 .unwrap_err();
             let whole = delete_task_list(&client(), &list, &creds(&server.url()))

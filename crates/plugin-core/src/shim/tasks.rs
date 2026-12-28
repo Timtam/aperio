@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use cal_core::adapter::{ChangeSet, TasksFeature};
+use cal_core::adapter::{ChangeSet, ItemRef, TasksFeature};
 use cal_core::error::{Error, Result};
 use cal_core::types::{MemberRight, NewTask, Section, Task, TaskList, TaskListShare, TaskUser};
 use serde::Serialize;
@@ -263,9 +263,9 @@ impl TasksFeature for FfiTasksAdapter {
         call_then_decode(self.vtable.update_task, self.handle_addr, &task).await
     }
 
-    async fn delete_task(&self, task_id: &str) -> Result<()> {
+    async fn delete_task(&self, task: &ItemRef) -> Result<()> {
         let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
-        call_for_unit(self.vtable.delete_task, self.handle_addr, &task_id).await
+        call_for_unit(self.vtable.delete_task, self.handle_addr, task).await
     }
 
     async fn rename_task_list(&self, list_id: &str, new_name: &str) -> Result<()> {

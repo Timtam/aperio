@@ -32,10 +32,9 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use cal_core::{
-    Error as CoreError, MemberRight, NewTask, Result as CoreResult, Section, Task, TaskList,
-    TaskListShare, TaskUser, TasksFeature,
+    Error as CoreError, ItemRef, MemberRight, NewTask, Result as CoreResult, Section, Task,
+    TaskList, TaskListShare, TaskUser, TasksFeature,
 };
-use tokio::sync::Mutex;
 
 pub use api::VikunjaClient;
 pub use error::{VikunjaError, VikunjaResult};
@@ -43,12 +42,6 @@ pub use error::{VikunjaError, VikunjaResult};
 #[derive(Debug)]
 pub struct VikunjaAdapter {
     client: VikunjaClient,
-    /// 5-minute listing-cache, mirroring the CalDAV / EWS / Graph
-    /// adapters. Vikunja's projects endpoint is fast (a few hundred
-    /// ms over HTTPS) but the sidebar calls it from several refresh
-    /// paths — caching keeps tab switches snappy.
-    task_lists_cache: Mutex<Option<(Vec<TaskList>, chrono::DateTime<chrono::Utc>)>>,
-    listing_ttl: chrono::Duration,
 }
 
 impl VikunjaAdapter {
@@ -63,34 +56,16 @@ impl VikunjaAdapter {
             .map_err(|e| VikunjaError::Config(format!("http client: {e}")))?;
         Ok(Self {
             client: VikunjaClient::new(server_url, token, http)?,
-            task_lists_cache: Mutex::new(None),
-            listing_ttl: chrono::Duration::minutes(5),
         })
-    }
-
-    async fn cached_task_lists(&self) -> Option<Vec<TaskList>> {
-        let guard = self.task_lists_cache.lock().await;
-        let (items, ts) = guard.as_ref()?;
-        let age = chrono::Utc::now().signed_duration_since(*ts);
-        if age >= chrono::Duration::zero() && age < self.listing_ttl {
-            Some(items.clone())
-        } else {
-            None
-        }
     }
 }
 
 #[async_trait]
 impl TasksFeature for VikunjaAdapter {
     async fn list_task_lists(&self) -> CoreResult<Vec<TaskList>> {
-        if let Some(cached) = self.cached_task_lists().await {
-            return Ok(cached);
-        }
-        let fresh = tasks::list_task_lists(&self.client)
+        tasks::list_task_lists(&self.client)
             .await
-            .map_err(to_core_error)?;
-        *self.task_lists_cache.lock().await = Some((fresh.clone(), chrono::Utc::now()));
-        Ok(fresh)
+            .map_err(to_core_error)
     }
 
     async fn get_tasks(&self, list_id: &str) -> CoreResult<Vec<Task>> {
@@ -117,8 +92,8 @@ impl TasksFeature for VikunjaAdapter {
             .map_err(to_write_error)
     }
 
-    async fn delete_task(&self, task_id: &str) -> CoreResult<()> {
-        tasks::delete_task(&self.client, task_id)
+    async fn delete_task(&self, task: &ItemRef) -> CoreResult<()> {
+        tasks::delete_task(&self.client, &task.id)
             .await
             .map_err(to_write_error)
     }
@@ -126,29 +101,19 @@ impl TasksFeature for VikunjaAdapter {
     async fn rename_task_list(&self, list_id: &str, new_name: &str) -> CoreResult<()> {
         tasks::rename_task_list(&self.client, list_id, new_name)
             .await
-            .map_err(to_write_error)?;
-        // Drop the cache so the next listing call sees the new
-        // title; same trick the CalDAV / Google adapters use.
-        *self.task_lists_cache.lock().await = None;
-        Ok(())
+            .map_err(to_write_error)
     }
 
     async fn create_task_list(&self, name: &str, parent_id: Option<&str>) -> CoreResult<TaskList> {
-        let created = tasks::create_task_list(&self.client, name, parent_id)
+        tasks::create_task_list(&self.client, name, parent_id)
             .await
-            .map_err(to_write_error)?;
-        // The list set changed — drop the cache so the next listing
-        // includes the new project.
-        *self.task_lists_cache.lock().await = None;
-        Ok(created)
+            .map_err(to_write_error)
     }
 
     async fn delete_task_list(&self, list_id: &str) -> CoreResult<()> {
         tasks::delete_task_list(&self.client, list_id)
             .await
-            .map_err(to_write_error)?;
-        *self.task_lists_cache.lock().await = None;
-        Ok(())
+            .map_err(to_write_error)
     }
 
     async fn list_task_list_members(&self, list_id: &str) -> CoreResult<Vec<TaskUser>> {

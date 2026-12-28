@@ -49,9 +49,8 @@ pub struct ContactsVtable {
     pub get_contact_photo: Option<VtableMethodFn>,
     pub set_contact_photo: Option<VtableMethodFn>,
     pub delete_contact_photo: Option<VtableMethodFn>,
-    /// `invalidate_contacts_cache()`. Default no-op on the
-    /// trait (the local adapter inherits the no-op); external
-    /// plugins override to clear in-memory listing caches.
+    /// `invalidate_contacts_cache()`: the adapter forgets the contacts it
+    /// keeps in memory. `None` where it keeps none.
     pub invalidate_contacts_cache: Option<VtableMethodFn>,
     /// `get_contacts_delta(list_id, since_token) -> ChangeSet<Contact>`
     /// (CACHE-4). `None` ⇒ the shim inherits the trait default

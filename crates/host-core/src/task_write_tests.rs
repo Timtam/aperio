@@ -83,7 +83,8 @@ impl TasksFeature for Provider {
         }
         (self.update)().map(|()| task)
     }
-    async fn delete_task(&self, task_id: &str) -> cal_core::Result<()> {
+    async fn delete_task(&self, task: &cal_core::ItemRef) -> cal_core::Result<()> {
+        let task_id = task.id.as_str();
         self.deleted.lock().unwrap().push(task_id.to_string());
         (self.delete)()
     }

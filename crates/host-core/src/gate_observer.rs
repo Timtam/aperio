@@ -21,9 +21,10 @@
 //! keeps for half a minute, counts: it is never kept past a busy answer. A
 //! call that may answer from memory or from nothing (`Answer::Maybe`)
 //! says nothing about the provider when it succeeds: the listings of
-//! calendars, task lists and contact lists and a list's contacts (plugins
-//! keep them for minutes, Google's contact lists are fixed), the own
-//! address, the own person, a search, members, shares, sections, a photo,
+//! calendars, task lists and contact lists and a list's contacts (Exchange
+//! keeps its directory for half an hour, an iCal feed its body, Google's
+//! contact lists are fixed, a CalDAV account without calendars or address
+//! books has nothing to ask), the own address, the own person, a search, members, shares, sections, a photo,
 //! dropping the contacts cache (it asks nothing), the free/busy times, and
 //! a meeting looked up by its link (an empty one asks nothing). The rows of
 //! a series and a meeting read by its id always ask, but are rare enough
@@ -422,8 +423,8 @@ impl TasksFeature for ObservedTasks {
         self.watch.ask(TASKS, Answer::Write, call).await
     }
 
-    async fn delete_task(&self, task_id: &str) -> Result<()> {
-        let call = self.inner.delete_task(task_id);
+    async fn delete_task(&self, task: &ItemRef) -> Result<()> {
+        let call = self.inner.delete_task(task);
         self.watch.ask(TASKS, Answer::Write, call).await
     }
 
@@ -816,7 +817,7 @@ mod tests {
         async fn update_task(&self, _: Task) -> Result<Task> {
             self.unused()
         }
-        async fn delete_task(&self, _: &str) -> Result<()> {
+        async fn delete_task(&self, _: &cal_core::ItemRef) -> Result<()> {
             self.answer("delete_task")
         }
         async fn list_sections(&self, _: &str) -> Result<Vec<Section>> {
@@ -1051,7 +1052,10 @@ mod tests {
         assert!(a.contacts.get_contacts("list").await.is_err());
         assert_eq!(after(), 300);
         a.provider.succeed();
-        a.tasks.delete_task("task").await.expect("your own change");
+        a.tasks
+            .delete_task(&ItemRef::new("list", "task"))
+            .await
+            .expect("your own change");
         assert_eq!(after(), 400);
         let read = a.calendar.get_events("cal", range());
         for_a_refresh(false, read).await.expect("the events");
@@ -1072,7 +1076,7 @@ mod tests {
         a.provider.asked.lock().unwrap().clear();
 
         let refresh = for_a_refresh(false, a.contacts.get_contacts("list")).await;
-        let queue = for_the_queue(false, a.tasks.delete_task("task")).await;
+        let queue = for_the_queue(false, a.tasks.delete_task(&ItemRef::new("list", "task"))).await;
         let meetings = a.vc.list_meetings(range().start, range().end);
         let meetings = for_a_refresh(false, meetings).await;
         let Err(VcError::Provider(meetings)) = meetings else {
@@ -1089,7 +1093,7 @@ mod tests {
         for_a_refresh(true, a.calendar.list_calendars())
             .await
             .expect("a refresh by hand");
-        for_the_queue(true, a.tasks.delete_task("task"))
+        for_the_queue(true, a.tasks.delete_task(&ItemRef::new("list", "task")))
             .await
             .expect("sent as you asked for it");
         assert_eq!(a.provider.asked(), ["list_calendars", "delete_task"]);
@@ -1110,7 +1114,10 @@ mod tests {
         assert_eq!(a.provider.asked(), [""; 0]);
         let view = for_a_view(a.calendar.get_events("cal", range()));
         view.await.expect("the events");
-        a.tasks.delete_task("task").await.expect("your own change");
+        a.tasks
+            .delete_task(&ItemRef::new("list", "task"))
+            .await
+            .expect("your own change");
         assert_eq!(a.provider.asked(), ["get_events", "delete_task"]);
         drop(lane);
         refresh.await.expect("a call").expect("the tasks");
@@ -1182,7 +1189,8 @@ mod tests {
         a.provider.fail(busy(BusyReach::Account));
         assert!(a.calendar.get_events("cal", range()).await.is_err());
         a.provider.succeed();
-        // Listings and a list's contacts, which plugins keep for minutes.
+        // Listings and a list's contacts, which some adapters answer without
+        // asking.
         a.calendar.list_calendars().await.expect("calendars");
         a.tasks.list_task_lists().await.expect("task lists");
         a.contacts
@@ -1304,7 +1312,10 @@ mod tests {
             .expect("delete event");
         assert!(!a.holds(Family::Calendars));
         assert!(a.holds(Family::Tasks) && a.holds(Family::Contacts));
-        a.tasks.delete_task("t").await.expect("delete task");
+        a.tasks
+            .delete_task(&ItemRef::new("l", "t"))
+            .await
+            .expect("delete task");
         assert!(!a.holds(Family::Tasks));
         assert!(a.holds(Family::Contacts));
         a.contacts

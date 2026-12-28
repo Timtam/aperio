@@ -21,7 +21,6 @@ pub mod mapping;
 mod series_create;
 pub mod tasks;
 
-use std::collections::HashMap;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -30,7 +29,6 @@ use cal_core::{
     ContactsFeature, DateRange, Error as CoreError, Event, FreeBusy, ItemRef, NewContact, NewEvent,
     NewTask, Result as CoreResult, Task, TaskList, TasksFeature,
 };
-use tokio::sync::Mutex;
 
 pub use auth::{ClientRegistration, TokenSet};
 pub use error::{GoogleError, GoogleResult};
@@ -40,26 +38,6 @@ use crate::api::ApiState;
 #[derive(Debug)]
 pub struct GoogleAdapter {
     state: ApiState,
-    /// Listing cache mirrors the CalDAV adapter — list_calendars is
-    /// expensive (~300 ms over HTTPS to Google) and the sidebar
-    /// calls it from several refresh paths.
-    calendars_cache: Mutex<Option<(Vec<Calendar>, chrono::DateTime<chrono::Utc>)>>,
-    /// Same shape as `calendars_cache` but for Google Tasks lists.
-    /// The tasks API lives on a separate host — caching the listing
-    /// keeps the sidebar snappy and avoids re-hitting Google on every
-    /// `list_task_lists` call.
-    task_lists_cache: Mutex<Option<(Vec<TaskList>, chrono::DateTime<chrono::Utc>)>>,
-    /// Cache for the People API listing per list_id. Keyed by
-    /// list_id so the three synthetic lists (personal + Other
-    /// Contacts + Directory) each cache independently and a
-    /// mutation against one doesn't invalidate the others'
-    /// timing-out work. 5-minute TTL keeps a panel re-open
-    /// instant; full clear on any mutation in case the mutation
-    /// touches relationships across lists (rare but possible
-    /// via group membership changes that affect personal +
-    /// directory views).
-    contacts_cache: Mutex<HashMap<String, (Vec<Contact>, chrono::DateTime<chrono::Utc>)>>,
-    listing_ttl: chrono::Duration,
 }
 
 impl GoogleAdapter {
@@ -74,10 +52,6 @@ impl GoogleAdapter {
             .expect("reqwest client");
         Self {
             state: ApiState::new(tokens, client_id, client_secret, http),
-            calendars_cache: Mutex::new(None),
-            task_lists_cache: Mutex::new(None),
-            contacts_cache: Mutex::new(HashMap::new()),
-            listing_ttl: chrono::Duration::minutes(5),
         }
     }
 
@@ -137,60 +111,6 @@ impl GoogleAdapter {
             redirect_uri,
         )
         .await
-    }
-
-    async fn cached_calendars(&self) -> Option<Vec<Calendar>> {
-        let guard = self.calendars_cache.lock().await;
-        let (items, ts) = guard.as_ref()?;
-        let age = chrono::Utc::now().signed_duration_since(*ts);
-        if age >= chrono::Duration::zero() && age < self.listing_ttl {
-            Some(items.clone())
-        } else {
-            None
-        }
-    }
-
-    /// The calendars, cached, as a [`GoogleError`]: a write that walks them
-    /// maps a failed listing as a write, which wrote nothing.
-    async fn calendars(&self) -> GoogleResult<Vec<Calendar>> {
-        if let Some(cached) = self.cached_calendars().await {
-            return Ok(cached);
-        }
-        let fresh = api::list_calendars(&self.state).await?;
-        *self.calendars_cache.lock().await = Some((fresh.clone(), chrono::Utc::now()));
-        Ok(fresh)
-    }
-
-    /// The task lists, cached, as a [`GoogleError`] (see [`Self::calendars`]).
-    async fn task_lists(&self) -> GoogleResult<Vec<TaskList>> {
-        if let Some(cached) = self.cached_task_lists().await {
-            return Ok(cached);
-        }
-        let fresh = tasks::list_task_lists(&self.state).await?;
-        *self.task_lists_cache.lock().await = Some((fresh.clone(), chrono::Utc::now()));
-        Ok(fresh)
-    }
-
-    async fn cached_task_lists(&self) -> Option<Vec<TaskList>> {
-        let guard = self.task_lists_cache.lock().await;
-        let (items, ts) = guard.as_ref()?;
-        let age = chrono::Utc::now().signed_duration_since(*ts);
-        if age >= chrono::Duration::zero() && age < self.listing_ttl {
-            Some(items.clone())
-        } else {
-            None
-        }
-    }
-
-    async fn cached_contacts(&self, list_id: &str) -> Option<Vec<Contact>> {
-        let guard = self.contacts_cache.lock().await;
-        let (items, ts) = guard.get(list_id)?;
-        let age = chrono::Utc::now().signed_duration_since(*ts);
-        if age >= chrono::Duration::zero() && age < self.listing_ttl {
-            Some(items.clone())
-        } else {
-            None
-        }
     }
 
     /// Full window sync wrapped as a `full_resync` ChangeSet: every live
@@ -284,7 +204,9 @@ impl GoogleAdapter {
 #[async_trait]
 impl CalendarFeature for GoogleAdapter {
     async fn list_calendars(&self) -> CoreResult<Vec<Calendar>> {
-        self.calendars().await.map_err(to_core_error)
+        api::list_calendars(&self.state)
+            .await
+            .map_err(to_core_error)
     }
 
     async fn get_events(&self, calendar_id: &str, range: DateRange) -> CoreResult<Vec<Event>> {
@@ -411,12 +333,7 @@ impl CalendarFeature for GoogleAdapter {
     async fn rename_calendar(&self, calendar_id: &str, new_name: &str) -> CoreResult<()> {
         api::rename_calendar(&self.state, calendar_id, new_name)
             .await
-            .map_err(to_write_error)?;
-        // The cached listing still has the old summary — drop it so
-        // the next list_calendars walks Google again and surfaces
-        // the new name.
-        *self.calendars_cache.lock().await = None;
-        Ok(())
+            .map_err(to_write_error)
     }
 
     async fn add_event_exdate(
@@ -434,7 +351,9 @@ impl CalendarFeature for GoogleAdapter {
 #[async_trait]
 impl TasksFeature for GoogleAdapter {
     async fn list_task_lists(&self) -> CoreResult<Vec<TaskList>> {
-        self.task_lists().await.map_err(to_core_error)
+        tasks::list_task_lists(&self.state)
+            .await
+            .map_err(to_core_error)
     }
 
     async fn get_tasks(&self, list_id: &str) -> CoreResult<Vec<Task>> {
@@ -455,58 +374,32 @@ impl TasksFeature for GoogleAdapter {
             .map_err(to_write_error)
     }
 
-    async fn delete_task(&self, task_id: &str) -> CoreResult<()> {
-        // The trait signature drops the list_id, so we walk every
-        // known list and let the first 2xx win: one extra round-trip per
-        // non-matching list.
-        let lists = self.task_lists().await.map_err(listing_failed)?;
-        // What a list answers besides "not here" is kept: a lost answer, as
-        // the task may be gone, and a refusal (no sign-in, no rights).
-        // "Not found" would say the task is gone.
-        // The task is looked for on the next list all the same. A 400 is a
-        // list that knows no such id.
-        let mut failures = WalkFailures::default();
-        for list in lists {
-            match tasks::delete_task(&self.state, &list.id, task_id).await {
-                Ok(()) => return Ok(()),
-                Err(GoogleError::Http {
-                    status: 400 | 404, ..
-                }) => continue,
-                // An answer for the whole account stops the walk (decisions
-                // 270, 275): every other list would be asked while it holds,
-                // and "not found" would hide why.
-                Err(e @ (GoogleError::Busy { .. } | GoogleError::UsageLimit { .. })) => {
-                    return Err(failures.stopped_by(e))
-                }
-                Err(e) => failures.keep(to_write_error(e)),
-            }
+    async fn delete_task(&self, task: &ItemRef) -> CoreResult<()> {
+        match tasks::delete_task(&self.state, &task.container_id, &task.id).await {
+            // A 400 is a list that knows no such id.
+            Err(GoogleError::Http {
+                status: 400 | 404, ..
+            }) => Err(CoreError::NotFound(format!("task '{}' not found", task.id))),
+            deleted => deleted.map_err(to_write_error),
         }
-        Err(failures.or_not_found(format!("task '{task_id}' not found in any task list")))
     }
 
     async fn rename_task_list(&self, list_id: &str, new_name: &str) -> CoreResult<()> {
         tasks::rename_task_list(&self.state, list_id, new_name)
             .await
-            .map_err(to_write_error)?;
-        // Drop the cached listing — the cached title is stale.
-        *self.task_lists_cache.lock().await = None;
-        Ok(())
+            .map_err(to_write_error)
     }
 
     async fn create_task_list(&self, name: &str, parent_id: Option<&str>) -> CoreResult<TaskList> {
-        let created = tasks::create_task_list(&self.state, name, parent_id)
+        tasks::create_task_list(&self.state, name, parent_id)
             .await
-            .map_err(to_write_error)?;
-        *self.task_lists_cache.lock().await = None;
-        Ok(created)
+            .map_err(to_write_error)
     }
 
     async fn delete_task_list(&self, list_id: &str) -> CoreResult<()> {
         tasks::delete_task_list(&self.state, list_id)
             .await
-            .map_err(to_write_error)?;
-        *self.task_lists_cache.lock().await = None;
-        Ok(())
+            .map_err(to_write_error)
     }
 }
 
@@ -530,17 +423,9 @@ impl ContactsFeature for GoogleAdapter {
         {
             return Ok(Vec::new());
         }
-        if let Some(cached) = self.cached_contacts(list_id).await {
-            return Ok(cached);
-        }
-        let fresh = contacts::get_contacts(&self.state, list_id)
+        contacts::get_contacts(&self.state, list_id)
             .await
-            .map_err(to_core_error)?;
-        self.contacts_cache
-            .lock()
-            .await
-            .insert(list_id.to_string(), (fresh.clone(), chrono::Utc::now()));
-        Ok(fresh)
+            .map_err(to_core_error)
     }
 
     /// Host-driven incremental contact read (CACHE-8) via the People API
@@ -602,11 +487,9 @@ impl ContactsFeature for GoogleAdapter {
                 "the Google list '{list_id}' is read-only and does not accept new contacts"
             )));
         }
-        let result = contacts::create_contact(&self.state, contact).await;
-        // Invalidate the listing cache so the next `get_contacts` shows the
-        // newly created row — also one saved in part (decision 277).
-        self.contacts_cache.lock().await.clear();
-        result.map_err(to_write_error)
+        contacts::create_contact(&self.state, contact)
+            .await
+            .map_err(to_write_error)
     }
 
     async fn update_contact(&self, contact: Contact) -> CoreResult<Contact> {
@@ -616,10 +499,9 @@ impl ContactsFeature for GoogleAdapter {
                 contact.list_id,
             )));
         }
-        let result = contacts::update_contact(&self.state, contact).await;
-        // Also after a change saved in part (decision 277).
-        self.contacts_cache.lock().await.clear();
-        result.map_err(to_write_error)
+        contacts::update_contact(&self.state, contact)
+            .await
+            .map_err(to_write_error)
     }
 
     async fn whole_contact(&self, contact: &Contact) -> CoreResult<Option<Contact>> {
@@ -631,11 +513,9 @@ impl ContactsFeature for GoogleAdapter {
     }
 
     async fn delete_contact(&self, contact: &ItemRef) -> CoreResult<()> {
-        let result = contacts::delete_contact(&self.state, &contact.id).await;
-        // Also after one that failed: its answer may be lost after it landed,
-        // and the hosts read again (decision 277).
-        self.contacts_cache.lock().await.clear();
-        result.map_err(to_write_error)
+        contacts::delete_contact(&self.state, &contact.id)
+            .await
+            .map_err(to_write_error)
     }
 
     async fn rename_contact_list(&self, _list_id: &str, _new_name: &str) -> CoreResult<()> {
@@ -655,26 +535,15 @@ impl ContactsFeature for GoogleAdapter {
     }
 
     async fn set_contact_photo(&self, contact: &ItemRef, photo: ContactPhoto) -> CoreResult<()> {
-        let result = contacts::set_contact_photo(&self.state, &contact.id, photo).await;
-        // Also after one that failed, as for a delete (decision 277).
-        self.contacts_cache.lock().await.clear();
-        result.map_err(to_write_error)
+        contacts::set_contact_photo(&self.state, &contact.id, photo)
+            .await
+            .map_err(to_write_error)
     }
 
     async fn delete_contact_photo(&self, contact: &ItemRef) -> CoreResult<()> {
-        let result = contacts::delete_contact_photo(&self.state, &contact.id).await;
-        // Also after one that failed, as for a delete (decision 277).
-        self.contacts_cache.lock().await.clear();
-        result.map_err(to_write_error)
-    }
-
-    async fn invalidate_contacts_cache(&self) -> CoreResult<()> {
-        // The synthetic ContactList listing itself is static
-        // (built from sentinel ids in contacts::list_contact_lists),
-        // so there's nothing to drop on the list side. The
-        // per-list contacts HashMap is the only stateful cache.
-        self.contacts_cache.lock().await.clear();
-        Ok(())
+        contacts::delete_contact_photo(&self.state, &contact.id)
+            .await
+            .map_err(to_write_error)
     }
 }
 
@@ -720,53 +589,6 @@ fn to_write_error(err: GoogleError) -> CoreError {
             None => to_core_error(GoogleError::Http { status, message }),
         },
         other => to_core_error(other),
-    }
-}
-
-/// What a delete says when the listing it walks over failed. It is a read, so
-/// no answer of it is one about the item ([`api::account_read`]); a used-up
-/// limit still turned the write down with its reason.
-fn listing_failed(err: GoogleError) -> CoreError {
-    to_write_error(api::account_read(err))
-}
-
-/// The failures a walk over the calendars or lists goes on past, and which of
-/// them stands for the whole walk.
-#[derive(Default)]
-struct WalkFailures {
-    /// The first that may have landed (decision 277). Once a request of the walk
-    /// may have, the walk may have changed something, whatever comes later.
-    unsure: Option<CoreError>,
-    /// The last that changed nothing. A request never sent stays in front of a
-    /// refusal: the item may be in the very list that was not reached, and the
-    /// queue sends the deletion again (DESIGN-write-operations.md §4.3).
-    nothing: Option<CoreError>,
-}
-
-impl WalkFailures {
-    fn keep(&mut self, met: CoreError) {
-        let unreached = |err: &CoreError| err.class() == cal_core::ErrorClass::Unreached;
-        if !met.never_landed() {
-            self.unsure.get_or_insert(met);
-        } else if unreached(&met) || !self.nothing.as_ref().is_some_and(unreached) {
-            self.nothing = Some(met);
-        }
-    }
-
-    /// What the walk says when an answer for the whole account stopped it — a
-    /// busy provider (decision 270), a used-up limit (275): that answer, unless
-    /// an earlier request was sent and lost its own. That one may have landed,
-    /// and is not to read as "nothing was changed".
-    fn stopped_by(self, stop: GoogleError) -> CoreError {
-        self.unsure.unwrap_or_else(|| to_write_error(stop))
-    }
-
-    /// What the walk says at its end; `not_found` where every list answered that
-    /// it does not know the item.
-    fn or_not_found(self, not_found: String) -> CoreError {
-        self.unsure
-            .or(self.nothing)
-            .unwrap_or(CoreError::NotFound(not_found))
     }
 }
 
@@ -1119,7 +941,7 @@ mod delta_tests {
     }
 
     /// The calendar the user saw the event in is the one that is asked, and no
-    /// other: a guest's copy of a meeting has the same id, and the walk over all
+    /// other: a guest's copy of a meeting has the same id, and a search over all
     /// calendars could delete or answer somebody else's. What is not
     /// there is "not found", wherever else it may lie.
     #[tokio::test]
@@ -1353,60 +1175,6 @@ mod delta_tests {
         }
     }
 
-    /// A walk says the first answer that may have landed, else a list it could
-    /// not reach, else the last refusal, in whatever order it met them: a lost
-    /// answer may have changed something, and a task in the list that was not
-    /// reached was not refused.
-    #[test]
-    fn a_walk_says_what_may_have_landed_then_what_was_not_reached() {
-        let lost = |m: &str| CoreError::Network(m.into());
-        let never = |m: &str| CoreError::unreached(m);
-        let refused = |m: &str| CoreError::Forbidden(m.into());
-        for (met, said) in [
-            (vec![lost("a"), never("b")], "a"),
-            (vec![never("a"), lost("b")], "b"),
-            (vec![lost("a"), lost("b")], "a"),
-            (vec![never("a"), lost("b"), refused("c"), lost("d")], "b"),
-            (vec![never("a"), refused("b")], "a"),
-            (vec![refused("a"), never("b"), refused("c")], "b"),
-            (vec![refused("a"), refused("b")], "b"),
-            (vec![], "nowhere"),
-        ] {
-            let mut failures = WalkFailures::default();
-            for err in met {
-                failures.keep(err);
-            }
-            assert_eq!(failures.or_not_found("nowhere".into()).message(), said);
-        }
-    }
-
-    /// An answer that stops a walk is what the walk says, with the wait it
-    /// names, unless an earlier request was sent and lost its answer: one that
-    /// never left hides nothing.
-    #[test]
-    fn a_stopped_walk_hides_its_answer_only_behind_a_sent_request() {
-        let busy = || GoogleError::Busy {
-            detail: cal_core::BusyDetail::TooManyRequests,
-            retry_after: Some(std::time::Duration::from_secs(60)),
-            reach: cal_core::BusyReach::Family,
-        };
-        let after = |earlier: Option<CoreError>| {
-            let mut failures = WalkFailures::default();
-            earlier.into_iter().for_each(|err| failures.keep(err));
-            failures.stopped_by(busy())
-        };
-        for earlier in [None, Some(CoreError::unreached("refused"))] {
-            let said = after(earlier);
-            assert!(said.is_provider_busy(), "{said:?}");
-            assert_eq!(
-                said.provider_wait(),
-                Some(std::time::Duration::from_secs(60))
-            );
-        }
-        let said = after(Some(CoreError::Network("reset".into())));
-        assert!(!said.is_provider_busy() && !said.never_landed(), "{said:?}");
-    }
-
     /// A 403 is Google refusing this change, with its reason, and no sign-in
     /// would help — except where the sign-in lacks the scope: there it does.
     /// Both envelopes say so, whole and as cut as an error keeps them. A read
@@ -1488,47 +1256,41 @@ mod delta_tests {
         }
     }
 
-    /// A task delete whose list lost its answer stays unsure, and a list's
-    /// refusal is what the delete says when no other list holds the task: not
-    /// found, a task's delete counts as done. One no list holds is not found,
-    /// also where a list knows no such id (400).
+    /// A task's delete asks the list it was seen in and no other. A lost answer
+    /// stays unsure, a refusal names itself, and a list that does not hold the
+    /// task, or knows no such id (400), says "not found".
     #[tokio::test]
-    async fn a_task_delete_says_what_kept_it_from_the_task() {
-        let lists = r#"{"items":[{"id":"L1","title":"One"},{"id":"L2","title":"Two"}]}"#;
-        for (first, said) in [
-            (500, None),
-            (403, Some(("forbidden", "server-refused: HTTP 403"))),
-            (
-                404,
-                Some(("not_found", "task 'T' not found in any task list")),
-            ),
-            (
-                400,
-                Some(("not_found", "task 'T' not found in any task list")),
-            ),
+    async fn a_task_delete_asks_its_list_alone() {
+        use cal_core::ErrorClass::{Forbidden, NotFound, Protocol};
+        for (status, class) in [
+            (204, None),
+            (500, Some(Protocol)),
+            (403, Some(Forbidden)),
+            (404, Some(NotFound)),
+            (400, Some(NotFound)),
         ] {
             let mut server = Server::new_async().await;
-            let _lists = server
-                .mock("GET", Matcher::Regex(r"^/users/@me/lists".into()))
-                .with_status(200)
-                .with_body(lists)
+            let lists = server
+                .mock("GET", Matcher::Any)
+                .expect(0)
                 .create_async()
                 .await;
-            let _one = server
+            let delete = server
                 .mock("DELETE", "/lists/L1/tasks/T")
-                .with_status(first)
+                .with_status(status)
+                .expect(1)
                 .create_async()
                 .await;
-            let _two = server
-                .mock("DELETE", "/lists/L2/tasks/T")
-                .with_status(404)
-                .create_async()
+            let answer = adapter_for(&server)
+                .delete_task(&ItemRef::new("L1", "T"))
                 .await;
-            let err = adapter_for(&server).delete_task("T").await.unwrap_err();
-            match said {
-                Some(said) => assert_eq!((err.code(), err.message()), said, "{first}"),
-                None => assert!(!err.never_landed(), "{err:?}"),
+            let err = answer.err();
+            assert_eq!(err.as_ref().map(CoreError::class), class, "{status}");
+            if let Some(err) = err {
+                assert_eq!(err.never_landed(), status != 500, "{status}: {err:?}");
             }
+            lists.assert_async().await;
+            delete.assert_async().await;
         }
     }
 
@@ -1587,9 +1349,9 @@ mod delta_tests {
         );
     }
 
-    /// A contact saved in part is read fresh: the listing cache is dropped.
+    /// A contact saved in part says what is missing, and why.
     #[tokio::test]
-    async fn a_contact_saved_in_part_is_read_fresh() {
+    async fn a_contact_saved_in_part_says_what_is_missing() {
         let mut server = Server::new_async().await;
         let _search = server
             .mock("GET", Matcher::Regex(r"^/people:searchContacts\?".into()))
@@ -1619,10 +1381,6 @@ mod delta_tests {
             .create_async()
             .await;
         let adapter = adapter_for(&server);
-        adapter.contacts_cache.lock().await.insert(
-            contacts::GOOGLE_CONTACT_LIST_ID.into(),
-            (Vec::new(), chrono::Utc::now()),
-        );
         let new: NewContact = serde_json::from_value(serde_json::json!({
             "display_name": "Friends",
             "emails": [],
@@ -1640,53 +1398,6 @@ mod delta_tests {
         assert!(
             cause.is_some_and(|cause| cause.busy.is_some()),
             "the busy cause rides along: {err:?}"
-        );
-        assert!(adapter.contacts_cache.lock().await.is_empty());
-    }
-
-    /// A contact delete or photo write that failed may have landed — its
-    /// answer lost after the change — so the listing cache is dropped as
-    /// after a create or an edit, and the hosts' re-read asks Google again
-    /// (decision 277).
-    #[tokio::test]
-    async fn a_failed_contact_delete_or_photo_write_drops_the_listing() {
-        let mut server = Server::new_async().await;
-        let _deleted = server
-            .mock("DELETE", Matcher::Regex(r"^/people/c1:delete".into()))
-            .with_status(500)
-            .create_async()
-            .await;
-        let _photo = server
-            .mock(
-                "PATCH",
-                Matcher::Regex(r"^/people/c1:updateContactPhoto".into()),
-            )
-            .with_status(500)
-            .create_async()
-            .await;
-        let adapter = adapter_for(&server);
-        let c1 = ItemRef::new("contacts", "people/c1");
-        let cached = || async {
-            adapter.contacts_cache.lock().await.insert(
-                contacts::GOOGLE_CONTACT_LIST_ID.into(),
-                (Vec::new(), chrono::Utc::now()),
-            );
-        };
-        cached().await;
-        assert!(adapter.delete_contact(&c1).await.is_err());
-        assert!(adapter.contacts_cache.lock().await.is_empty(), "delete");
-        cached().await;
-        let photo = ContactPhoto {
-            content_type: "image/jpeg".into(),
-            data: vec![0xff, 0xd8, 0xff],
-        };
-        assert!(adapter.set_contact_photo(&c1, photo).await.is_err());
-        assert!(adapter.contacts_cache.lock().await.is_empty(), "photo set");
-        cached().await;
-        assert!(adapter.delete_contact_photo(&c1).await.is_err());
-        assert!(
-            adapter.contacts_cache.lock().await.is_empty(),
-            "photo removal"
         );
     }
 
@@ -1831,32 +1542,6 @@ mod delta_tests {
         match err {
             CoreError::Authentication(msg) => assert!(msg.contains("invalid_grant"), "{msg}"),
             other => panic!("expected a sign-in failure, got {other:?}"),
-        }
-    }
-
-    /// The lists a task's delete walks over are read first. One Google refuses
-    /// there turned no change down: a sign-in failure, as for every read. One it
-    /// does not know says nothing about the task: "not found" would tell the
-    /// delete that its work is done.
-    #[tokio::test]
-    async fn a_failed_listing_before_a_delete_is_no_answer_about_the_task() {
-        for (status, class) in [
-            (400, cal_core::ErrorClass::Protocol),
-            (403, cal_core::ErrorClass::Auth),
-            (404, cal_core::ErrorClass::Protocol),
-            (410, cal_core::ErrorClass::Protocol),
-            (412, cal_core::ErrorClass::Protocol),
-        ] {
-            let mut server = Server::new_async().await;
-            let listing = server
-                .mock("GET", Matcher::Regex("^/users/@me/".into()))
-                .with_status(status)
-                .expect(1)
-                .create_async()
-                .await;
-            let err = adapter_for(&server).delete_task("T").await.unwrap_err();
-            assert_eq!(err.class(), class, "{status}: {err:?}");
-            listing.assert_async().await;
         }
     }
 

@@ -18,17 +18,17 @@ update Aperio instead of shown an ABI error.
 
 ## v6 → v7
 
-A call that changes or deletes one event or contact, without sending the whole
-of it, names where that lies. No slot moved; what changed is the arguments of
-seven calls. Where a bare id was, there is now an object, `cal_core::ItemRef`:
+A call that changes or deletes one event, task or contact, without sending the
+whole of it, names where that lies. No slot moved; what changed is the arguments
+of eight calls. Where a bare id was, there is now an object, `cal_core::ItemRef`:
 
 ```json
 { "id": "ev-1", "container_id": "work" }
 ```
 
-`container_id` is the calendar or address book the user saw it in. A deletion
-may carry a third field, `version`: the `etag` of the event or contact as the
-user saw it.
+`container_id` is the calendar, task list or address book the user saw it in. The
+deletion of an event or contact may carry a third field, `version`: its `etag` as
+the user saw it.
 
 | Call | Before | Now |
 |---|---|---|
@@ -36,7 +36,7 @@ user saw it.
 | `add_event_exdate` | `event_id` | `series` |
 | `respond_to_occurrence` | `series_id` | `series` |
 | `set_contact_photo` | `contact_id` | `contact` |
-| `delete_contact`, `delete_contact_photo` | the id itself | the object itself |
+| `delete_task`, `delete_contact`, `delete_contact_photo` | the id itself | the object itself |
 
 So:
 
@@ -44,7 +44,7 @@ So:
 2. In Rust, take `&ItemRef` in those methods and in the argument structs of
    their `ffi_*` wrappers.
 3. Look for the item in that container and nowhere else. If you searched every
-   calendar for the id, take the search out: at Google a guest's copy of a
+   calendar or list for the id, take the search out: at Google a guest's copy of a
    meeting has the same id, and a search could delete the wrong one. Where the
    item is not in its container, answer `not_found`.
 4. Where your provider can tell versions apart, change and delete an event or

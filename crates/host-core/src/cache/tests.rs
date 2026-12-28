@@ -895,7 +895,7 @@ impl TasksFeature for MidFetchInvalidator {
     async fn update_task(&self, _task: Task) -> cal_core::Result<Task> {
         unreachable!("not exercised by the refresh path")
     }
-    async fn delete_task(&self, _task_id: &str) -> cal_core::Result<()> {
+    async fn delete_task(&self, _: &cal_core::ItemRef) -> cal_core::Result<()> {
         unreachable!("not exercised by the refresh path")
     }
 }
@@ -972,7 +972,7 @@ impl TasksFeature for WholeList {
     async fn update_task(&self, _: Task) -> cal_core::Result<Task> {
         unreachable!("not exercised by the refresh path")
     }
-    async fn delete_task(&self, _: &str) -> cal_core::Result<()> {
+    async fn delete_task(&self, _: &cal_core::ItemRef) -> cal_core::Result<()> {
         unreachable!("not exercised by the refresh path")
     }
 }
@@ -1010,7 +1010,7 @@ impl TasksFeature for Plain {
     async fn update_task(&self, _: Task) -> cal_core::Result<Task> {
         unreachable!("not exercised by the refresh path")
     }
-    async fn delete_task(&self, _: &str) -> cal_core::Result<()> {
+    async fn delete_task(&self, _: &cal_core::ItemRef) -> cal_core::Result<()> {
         unreachable!("not exercised by the refresh path")
     }
 }
@@ -1082,7 +1082,7 @@ impl TasksFeature for SectionAdapter {
     async fn update_task(&self, _task: Task) -> cal_core::Result<Task> {
         unreachable!("not exercised by the sections refresh path")
     }
-    async fn delete_task(&self, _task_id: &str) -> cal_core::Result<()> {
+    async fn delete_task(&self, _: &cal_core::ItemRef) -> cal_core::Result<()> {
         unreachable!("not exercised by the sections refresh path")
     }
 }
@@ -1152,7 +1152,7 @@ async fn refresh_sections_drops_a_write_whose_fetch_predates_an_invalidate() {
         async fn update_task(&self, _t: Task) -> cal_core::Result<Task> {
             unreachable!()
         }
-        async fn delete_task(&self, _id: &str) -> cal_core::Result<()> {
+        async fn delete_task(&self, _: &cal_core::ItemRef) -> cal_core::Result<()> {
             unreachable!()
         }
     }
@@ -4298,7 +4298,7 @@ async fn sections_come_from_the_cache_where_the_wait_is_named_meanwhile() {
         async fn update_task(&self, _: Task) -> cal_core::Result<Task> {
             unreachable!()
         }
-        async fn delete_task(&self, _: &str) -> cal_core::Result<()> {
+        async fn delete_task(&self, _: &cal_core::ItemRef) -> cal_core::Result<()> {
             unreachable!()
         }
     }
@@ -4379,7 +4379,7 @@ async fn a_live_section_read_overtaken_by_a_write_keeps_nothing() {
         async fn update_task(&self, _t: Task) -> cal_core::Result<Task> {
             unreachable!()
         }
-        async fn delete_task(&self, _id: &str) -> cal_core::Result<()> {
+        async fn delete_task(&self, _: &cal_core::ItemRef) -> cal_core::Result<()> {
             unreachable!()
         }
     }
@@ -4809,7 +4809,7 @@ impl TasksFeature for Me {
     async fn update_task(&self, _t: Task) -> cal_core::Result<Task> {
         unreachable!()
     }
-    async fn delete_task(&self, _id: &str) -> cal_core::Result<()> {
+    async fn delete_task(&self, _: &cal_core::ItemRef) -> cal_core::Result<()> {
         unreachable!()
     }
     fn offers_current_user(&self) -> bool {
@@ -5117,7 +5117,7 @@ async fn an_answer_from_before_an_edit_is_not_kept() {
         async fn update_task(&self, _t: Task) -> cal_core::Result<Task> {
             unreachable!()
         }
-        async fn delete_task(&self, _id: &str) -> cal_core::Result<()> {
+        async fn delete_task(&self, _: &cal_core::ItemRef) -> cal_core::Result<()> {
             unreachable!()
         }
         async fn current_user(&self) -> cal_core::Result<Option<cal_core::TaskUser>> {

@@ -16,8 +16,8 @@ use cal_core::operation::{is_own_name, Asked, Item, Next, PendingMark, SavedBy, 
 use cal_core::spawn::note_moves;
 use cal_core::task_diff::{completes_a_turn, TaskField};
 use cal_core::{
-    recurrence_needs_extras, Error, ErrorClass, Landed, NewTask, OriginalDeletion, OriginalLeft,
-    Task, TaskRecurrence, TaskStatus, TasksFeature, WriteRefusal,
+    recurrence_needs_extras, Error, ErrorClass, ItemRef, Landed, NewTask, OriginalDeletion,
+    OriginalLeft, Task, TaskRecurrence, TaskStatus, TasksFeature, WriteRefusal,
 };
 use chrono::{DateTime, Utc};
 use sync_core::{EventPayload, IdPayload, SyncEvent};
@@ -474,7 +474,7 @@ pub async fn delete_task(
     let left = done.left_since(&then) || host.still_here(&account, &list, &id).is_err();
     let answer = match left {
         true => Err(moved_away()),
-        false => ext.delete_task(&id).await,
+        false => ext.delete_task(&ItemRef::new(&*list, &*id)).await,
     };
     match answer {
         // Aperio itself took it to another list. There it stands, and nobody asked
@@ -948,7 +948,7 @@ impl Original {
             }
             Err(err) => return Some(self.still_there(&err)),
         };
-        let err = match ext.delete_task(id).await {
+        let err = match ext.delete_task(&ItemRef::new(list, id)).await {
             // Somebody else may have deleted it meanwhile.
             Ok(()) | Err(Error::NotFound(_)) => {
                 operations.item_saved::<Task>(&sent, None);

@@ -47,18 +47,9 @@ pub use config::{AuthKind, CaldavAccountConfig, Credentials};
 pub use discovery::Discovery;
 pub use error::{CaldavError, CaldavResult};
 
-/// Cached listing result with the timestamp it was fetched at.
-/// Returned to the trait impl in cloned form so the lock can be
-/// released before any await point.
-#[derive(Debug, Clone)]
-struct ListingCache<T> {
-    items: Vec<T>,
-    cached_at: chrono::DateTime<chrono::Utc>,
-}
-
 /// One configured CalDAV account. Cheap to clone — the `Client`s
 /// are reference-counted by reqwest and the `Mutex`es only protect
-/// the lazily-cached discovery + listing results.
+/// the lazily-cached discovery.
 pub struct CaldavAdapter {
     credentials: Credentials,
     /// Used for every "real" CalDAV operation (PROPFIND on
@@ -80,24 +71,6 @@ pub struct CaldavAdapter {
     /// re-walk the well-known chain. Cleared when the user changes
     /// credentials (currently by constructing a fresh adapter).
     discovery: Mutex<Option<Discovery>>,
-    /// Cached calendar listing. PROPFIND on the calendar-home is the
-    /// expensive part — typically 500 ms–2 s against iCloud — and a
-    /// freshly-mounted sidebar can trigger it three or four times in
-    /// a row through the refresh paths.
-    calendars_cache: Mutex<Option<ListingCache<Calendar>>>,
-    /// Same idea for VTODO collections.
-    task_lists_cache: Mutex<Option<ListingCache<TaskList>>>,
-    /// And for CardDAV address books. The trait impl bails with an
-    /// empty Vec when discovery didn't surface an
-    /// `addressbook-home-set` — see `addressbook_home_url`
-    /// handling below.
-    contact_lists_cache: Mutex<Option<ListingCache<ContactList>>>,
-    /// Freshness window for the two listing caches. Default 5 min —
-    /// calendars are rarely added/removed/renamed, so this trades a
-    /// short staleness window (a calendar created on iCloud's web
-    /// UI shows up within 5 min) for snappy renames and account adds
-    /// here in Aperio. The `rename_*` paths explicitly invalidate.
-    listing_ttl: chrono::Duration,
     /// The device's zone, asked once for every events read
     /// ([`zone_definitions::device_zone`]); a test pins one.
     device_zone: fn() -> Option<&'static str>,
@@ -144,69 +117,8 @@ impl CaldavAdapter {
             http,
             http_no_redirect,
             discovery: Mutex::new(None),
-            calendars_cache: Mutex::new(None),
-            task_lists_cache: Mutex::new(None),
-            contact_lists_cache: Mutex::new(None),
-            listing_ttl: chrono::Duration::minutes(5),
             device_zone: zone_definitions::device_zone,
         })
-    }
-
-    /// Override the listing-cache freshness window. Production
-    /// callers use the 5-min default; tests inject a zero TTL when
-    /// they want to verify the network-fetch path runs every time.
-    #[doc(hidden)]
-    pub fn with_listing_ttl(mut self, ttl: std::time::Duration) -> Self {
-        self.listing_ttl =
-            chrono::Duration::from_std(ttl).unwrap_or_else(|_| chrono::Duration::zero());
-        self
-    }
-
-    /// Drop both listing caches. Called from `rename_*` after a
-    /// successful PROPPATCH so the next `list_*` call walks the
-    /// network and surfaces the new displayname. Public for the
-    /// unlikely future case of "the user knows the server changed
-    /// out-of-band" — currently only the rename paths invoke it.
-    pub fn invalidate_listing_caches(&self) {
-        *self.calendars_cache.lock().expect("poison") = None;
-        *self.task_lists_cache.lock().expect("poison") = None;
-        *self.contact_lists_cache.lock().expect("poison") = None;
-    }
-
-    /// Return the cached calendars if any are within the TTL window.
-    /// Pulled out as a helper so the trait impl below stays readable
-    /// and the mutex guard is dropped before the await point.
-    fn cached_calendars(&self) -> Option<Vec<Calendar>> {
-        let guard = self.calendars_cache.lock().expect("poison");
-        let entry = guard.as_ref()?;
-        let age = chrono::Utc::now().signed_duration_since(entry.cached_at);
-        if age >= chrono::Duration::zero() && age < self.listing_ttl {
-            Some(entry.items.clone())
-        } else {
-            None
-        }
-    }
-
-    fn cached_task_lists(&self) -> Option<Vec<TaskList>> {
-        let guard = self.task_lists_cache.lock().expect("poison");
-        let entry = guard.as_ref()?;
-        let age = chrono::Utc::now().signed_duration_since(entry.cached_at);
-        if age >= chrono::Duration::zero() && age < self.listing_ttl {
-            Some(entry.items.clone())
-        } else {
-            None
-        }
-    }
-
-    fn cached_contact_lists(&self) -> Option<Vec<ContactList>> {
-        let guard = self.contact_lists_cache.lock().expect("poison");
-        let entry = guard.as_ref()?;
-        let age = chrono::Utc::now().signed_duration_since(entry.cached_at);
-        if age >= chrono::Duration::zero() && age < self.listing_ttl {
-            Some(entry.items.clone())
-        } else {
-            None
-        }
     }
 
     // ── sync-collection delta helpers (CACHE-9) ────────────────────────
@@ -911,8 +823,6 @@ impl CaldavAdapter {
 
     /// Discovery, with a scheduling probe that failed for a reason that may
     /// pass asked again; its answer is kept. Fails while it keeps failing.
-    /// When the answer changes whether the server schedules, the calendar
-    /// listing is read again, because each calendar carries that capability.
     async fn discovery_with_scheduling(&self) -> CoreResult<discovery::Discovery> {
         let discovery = self.discover().await.map_err(account_read)?;
         if !discovery.scheduling_probe_failed {
@@ -938,12 +848,8 @@ impl CaldavAdapter {
             ));
         }
         let mut fresh = discovery;
-        let schedules_changed = fresh.supports_scheduling != scheduling.supports_scheduling;
         fresh.apply_scheduling(scheduling);
         *self.discovery.lock().expect("poison") = Some(fresh.clone());
-        if schedules_changed {
-            *self.calendars_cache.lock().expect("poison") = None;
-        }
         Ok(fresh)
     }
 
@@ -1102,13 +1008,6 @@ pub(crate) fn busy_detail(err: &CaldavError) -> Option<cal_core::BusyDetail> {
     err.busy().map(|(detail, _)| detail)
 }
 
-/// Whether a write's failure leaves it unsure — it may have landed — as the
-/// shells read it (`cal_core::Error::never_landed`): a walk keeps such an
-/// answer past whatever a later calendar says (277).
-pub(crate) fn may_have_landed(err: &CaldavError) -> bool {
-    busy_detail(err).is_none() && !to_write_error(err.clone()).never_landed()
-}
-
 /// Translate a CalDAV-specific error into the shared `cal_core::Error`
 /// shape so the rest of the app can pattern-match it uniformly.
 fn to_core_error(err: CaldavError) -> CoreError {
@@ -1169,9 +1068,6 @@ fn whole_collection_range() -> DateRange {
 #[async_trait]
 impl CalendarFeature for CaldavAdapter {
     async fn list_calendars(&self) -> CoreResult<Vec<Calendar>> {
-        if let Some(cached) = self.cached_calendars() {
-            return Ok(cached);
-        }
         let discovery = self.discover_calendars().await.map_err(to_core_error)?;
         // CardDAV-only server (no calendar-home-set) → no calendars.
         let Some(home) = discovery.calendar_home_url.as_ref() else {
@@ -1204,10 +1100,6 @@ impl CalendarFeature for CaldavAdapter {
             cal.invitations_reply_only = discovery.supports_scheduling;
             cal.notifier_name = notifier.clone();
         }
-        *self.calendars_cache.lock().expect("poison") = Some(ListingCache {
-            items: fresh.clone(),
-            cached_at: chrono::Utc::now(),
-        });
         Ok(fresh)
     }
 
@@ -1421,18 +1313,10 @@ impl CalendarFeature for CaldavAdapter {
         // controls it (EWS / Graph / Google).
         let calendar = collection_of(event)?;
         let seen = event.version.as_deref();
-        let deleted =
-            events::delete_event(&self.http, &calendar, &event.id, seen, &self.credentials)
-                .await
-                .map_err(to_write_error)?;
-        match deleted {
-            // The first try may have removed it before its answer was lost.
-            events::DeleteOutcome::Deleted | events::DeleteOutcome::GoneOnReplay => Ok(()),
-            events::DeleteOutcome::NotFound => Err(CoreError::NotFound(format!(
-                "event '{}' not found in its calendar",
-                event.id
-            ))),
-        }
+        events::delete_event(&self.http, &calendar, &event.id, seen, &self.credentials)
+            .await
+            .map_err(to_write_error)
+            .and_then(|outcome| gone(outcome, "event", &event.id))
     }
 
     async fn get_free_busy(&self, emails: &[&str], range: DateRange) -> CoreResult<Vec<FreeBusy>> {
@@ -1560,36 +1444,21 @@ impl CalendarFeature for CaldavAdapter {
             .map_err(|e| CoreError::InvalidInput(format!("calendar id is not a URL: {e}")))?;
         calendars::proppatch_displayname(&self.http, &url, new_name, &self.credentials)
             .await
-            .map_err(to_write_error)?;
-        // The cached listing still has the old displayname. Drop
-        // both calendar + task-list caches conservatively — some
-        // servers expose VEVENT + VTODO collections at the same
-        // URL, and a rename there would shift the name in both
-        // listings.
-        self.invalidate_listing_caches();
-        Ok(())
+            .map_err(to_write_error)
     }
 }
 
 #[async_trait]
 impl TasksFeature for CaldavAdapter {
     async fn list_task_lists(&self) -> CoreResult<Vec<TaskList>> {
-        if let Some(cached) = self.cached_task_lists() {
-            return Ok(cached);
-        }
         let discovery = self.discover_calendars().await.map_err(to_core_error)?;
         // CardDAV-only server (no calendar-home-set) → no task lists.
         let Some(home) = discovery.calendar_home_url.as_ref() else {
             return Ok(Vec::new());
         };
-        let fresh = tasks::list_task_lists(&self.http, home, &self.credentials)
+        tasks::list_task_lists(&self.http, home, &self.credentials)
             .await
-            .map_err(to_core_error)?;
-        *self.task_lists_cache.lock().expect("poison") = Some(ListingCache {
-            items: fresh.clone(),
-            cached_at: chrono::Utc::now(),
-        });
-        Ok(fresh)
+            .map_err(to_core_error)
     }
 
     async fn get_tasks(&self, list_id: &str) -> CoreResult<Vec<Task>> {
@@ -1642,32 +1511,12 @@ impl TasksFeature for CaldavAdapter {
             .map_err(to_write_error)
     }
 
-    async fn delete_task(&self, task_id: &str) -> CoreResult<()> {
-        // A task's id does not say which list it is in, so every list is
-        // asked. A 404 from the wrong one keeps the search going instead of
-        // fooling us into thinking the row was already gone (`DeleteWalk`).
-        let discovery = self.discover_calendars().await.map_err(account_read)?;
-        let lists = match discovery.calendar_home_url.as_ref() {
-            Some(home) => tasks::list_task_lists(&self.http, home, &self.credentials)
-                .await
-                .map_err(account_read)?,
-            // No calendar home (CardDAV-only) → nothing to walk.
-            None => Vec::new(),
-        };
-        let mut walk = events::DeleteWalk::default();
-        for list in lists {
-            let url = match Url::parse(&list.id) {
-                Ok(u) => u,
-                Err(_) => continue,
-            };
-            let outcome =
-                tasks::delete_task(&self.http, &url, task_id, None, &self.credentials).await;
-            if walk.step(outcome) {
-                break;
-            }
-        }
-        walk.finish(format!("task '{task_id}' not found in any list"))
+    async fn delete_task(&self, task: &ItemRef) -> CoreResult<()> {
+        let list = collection_of(task)?;
+        tasks::delete_task(&self.http, &list, &task.id, &self.credentials)
+            .await
             .map_err(to_write_error)
+            .and_then(|outcome| gone(outcome, "task", &task.id))
     }
 
     async fn rename_task_list(&self, list_id: &str, new_name: &str) -> CoreResult<()> {
@@ -1677,9 +1526,7 @@ impl TasksFeature for CaldavAdapter {
             .map_err(|e| CoreError::InvalidInput(format!("task list id is not a URL: {e}")))?;
         calendars::proppatch_displayname(&self.http, &url, new_name, &self.credentials)
             .await
-            .map_err(to_write_error)?;
-        self.invalidate_listing_caches();
-        Ok(())
+            .map_err(to_write_error)
     }
 
     async fn create_task_list(&self, name: &str, _parent_id: Option<&str>) -> CoreResult<TaskList> {
@@ -1691,11 +1538,9 @@ impl TasksFeature for CaldavAdapter {
                 "this CalDAV account exposes no calendar home; cannot create a task list".into(),
             ));
         };
-        let created = tasks::create_task_list(&self.http, home, name, &self.credentials)
+        tasks::create_task_list(&self.http, home, name, &self.credentials)
             .await
-            .map_err(to_write_error)?;
-        self.invalidate_listing_caches();
-        Ok(created)
+            .map_err(to_write_error)
     }
 
     async fn delete_task_list(&self, list_id: &str) -> CoreResult<()> {
@@ -1703,38 +1548,21 @@ impl TasksFeature for CaldavAdapter {
             .map_err(|e| CoreError::InvalidInput(format!("task list id is not a URL: {e}")))?;
         tasks::delete_task_list(&self.http, &url, &self.credentials)
             .await
-            .map_err(to_write_error)?;
-        self.invalidate_listing_caches();
-        Ok(())
+            .map_err(to_write_error)
     }
 }
 
 #[async_trait]
 impl ContactsFeature for CaldavAdapter {
     async fn list_contact_lists(&self) -> CoreResult<Vec<ContactList>> {
-        if let Some(cached) = self.cached_contact_lists() {
-            return Ok(cached);
-        }
         let discovery = self.discover_contacts().await.map_err(to_core_error)?;
         let Some(home) = discovery.addressbook_home_url.as_ref() else {
-            // No CardDAV on this server. Cache an empty Vec so we
-            // don't re-walk discovery every time the sidebar
-            // refreshes — the registry still routes a future contact
-            // through whichever adapter is around.
-            *self.contact_lists_cache.lock().expect("poison") = Some(ListingCache {
-                items: Vec::new(),
-                cached_at: chrono::Utc::now(),
-            });
+            // No CardDAV on this server; the discovery remembers it.
             return Ok(Vec::new());
         };
-        let fresh = contacts::list_contact_lists(&self.http, home, &self.credentials)
+        contacts::list_contact_lists(&self.http, home, &self.credentials)
             .await
-            .map_err(to_core_error)?;
-        *self.contact_lists_cache.lock().expect("poison") = Some(ListingCache {
-            items: fresh.clone(),
-            cached_at: chrono::Utc::now(),
-        });
-        Ok(fresh)
+            .map_err(to_core_error)
     }
 
     async fn get_contacts(&self, list_id: &str) -> CoreResult<Vec<Contact>> {
@@ -1766,36 +1594,11 @@ impl ContactsFeature for CaldavAdapter {
         }
     }
 
-    async fn search_contacts(&self, query: &str) -> CoreResult<Vec<Contact>> {
-        // CardDAV defines `addressbook-query` REPORT with `prop-filter`
-        // that the server can execute, but implementations are
-        // wildly inconsistent (iCloud rejects most non-trivial
-        // queries with 403; Nextcloud handles them, Radicale
-        // partially). The cheap, universally-correct alternative
-        // is to read every book and filter client-side — the
-        // listings are cached anyway, and a few hundred vCards is
-        // a comfortable in-memory grep. Empty / whitespace queries
-        // short-circuit so a stray keystroke doesn't trigger a
-        // sync.
-        let needle = query.trim().to_lowercase();
-        if needle.is_empty() {
-            return Ok(Vec::new());
-        }
-        let lists = self.list_contact_lists().await?;
-        let mut out = Vec::new();
-        for list in lists {
-            // Per-list errors don't fail the whole search — same
-            // tolerance pattern the calendar fan-out uses.
-            let Ok(contacts) = self.get_contacts(&list.id).await else {
-                continue;
-            };
-            for c in contacts {
-                if c.matches(&needle) {
-                    out.push(c);
-                }
-            }
-        }
-        Ok(out)
+    /// Nothing: servers differ too much in what a search of an address book
+    /// (`addressbook-query`) understands, and the host searches the books it has
+    /// stored itself.
+    async fn search_contacts(&self, _query: &str) -> CoreResult<Vec<Contact>> {
+        Ok(Vec::new())
     }
 
     async fn create_contact(&self, list_id: &str, contact: NewContact) -> CoreResult<Contact> {
@@ -1839,11 +1642,7 @@ impl ContactsFeature for CaldavAdapter {
             .map_err(|e| CoreError::InvalidInput(format!("contact list id is not a URL: {e}")))?;
         calendars::proppatch_displayname(&self.http, &url, new_name, &self.credentials)
             .await
-            .map_err(to_write_error)?;
-        // Drop the contacts cache so the next listing sees the
-        // new name. Calendars and tasks aren't affected.
-        *self.contact_lists_cache.lock().expect("poison") = None;
-        Ok(())
+            .map_err(to_write_error)
     }
 
     async fn get_contact_photo(
@@ -1883,18 +1682,21 @@ impl ContactsFeature for CaldavAdapter {
             .await
             .map_err(to_write_error)
     }
+}
 
-    async fn invalidate_contacts_cache(&self) -> CoreResult<()> {
-        // CardDAV's listing cache is the only stateful contact
-        // cache the adapter holds — individual contact rows are
-        // fetched per-request without an intermediate cache.
-        *self.contact_lists_cache.lock().expect("poison") = None;
-        Ok(())
+/// What a DELETE says of `what` with this id in the collection it was seen in.
+fn gone(outcome: events::DeleteOutcome, what: &str, id: &str) -> CoreResult<()> {
+    match outcome {
+        // The first try may have removed it before its answer was lost.
+        events::DeleteOutcome::Deleted | events::DeleteOutcome::GoneOnReplay => Ok(()),
+        events::DeleteOutcome::NotFound => Err(CoreError::NotFound(format!(
+            "{what} '{id}' not found where it was seen"
+        ))),
     }
 }
 
-/// The collection an event or contact lies in: its calendar's or address book's
-/// id is its URL.
+/// The collection an event, task or contact lies in: its calendar's, list's or
+/// address book's id is its URL.
 fn collection_of(item: &ItemRef) -> CoreResult<Url> {
     Url::parse(&item.container_id)
         .map_err(|e| CoreError::InvalidInput(format!("container id is not a URL: {e}")))
@@ -1964,19 +1766,20 @@ mod write_refusal_tests {
     /// core; one whose answer was lost, or that failed, may have saved it.
     #[test]
     fn only_a_write_that_went_out_may_have_landed() {
-        let unreached = CaldavError::Unreached("refused".into());
-        assert!(!may_have_landed(&unreached));
+        let may_have_landed = |err| !to_write_error(err).never_landed();
+        let unreached = || CaldavError::Unreached("refused".into());
+        assert!(!may_have_landed(unreached()));
         assert_eq!(
-            to_write_error(unreached).to_write_error().class,
+            to_write_error(unreached()).to_write_error().class,
             cal_core::ErrorClass::Unreached
         );
         let http = |status| CaldavError::Http {
             status,
             message: "no".into(),
         };
-        assert!(may_have_landed(&CaldavError::Network("reset".into())));
-        assert!(may_have_landed(&http(503)));
-        assert!(!may_have_landed(&http(403)));
+        assert!(may_have_landed(CaldavError::Network("reset".into())));
+        assert!(may_have_landed(http(503)));
+        assert!(!may_have_landed(http(403)));
     }
 }
 
@@ -2217,7 +2020,6 @@ mod tests {
 
         let adapter = build_adapter(&server);
         for err in [
-            adapter.delete_task("t@aperio").await,
             adapter.list_calendars().await.map(drop),
             adapter.list_task_lists().await.map(drop),
         ] {
@@ -2243,27 +2045,6 @@ mod tests {
             assert!(found.addressbook_home_url.is_some());
         }
         answering.assert_async().await;
-    }
-
-    /// What a delete reads to find its way says nothing about the task: a
-    /// discovery the server does not know is no "not found" of its own, which
-    /// a delete takes for done.
-    #[tokio::test]
-    async fn a_discovery_not_found_is_not_the_tasks() {
-        let mut server = Server::new_async().await;
-        server
-            .mock("GET", mockito::Matcher::Any)
-            .with_status(404)
-            .create_async()
-            .await;
-        server
-            .mock("PROPFIND", mockito::Matcher::Any)
-            .with_status(404)
-            .create_async()
-            .await;
-        let adapter = build_adapter(&server);
-        let err = adapter.delete_task("t@aperio").await.unwrap_err();
-        assert_eq!(err.class(), cal_core::ErrorClass::Protocol, "{err:?}");
     }
 
     /// An event or contact is looked for in the calendar or book it was seen in,
@@ -2296,6 +2077,12 @@ mod tests {
             .expect(1)
             .create_async()
             .await;
+        let task = server
+            .mock("DELETE", "/calendars/alice/todo/t%40aperio.ics")
+            .with_status(204)
+            .expect(1)
+            .create_async()
+            .await;
         let adapter = build_adapter(&server);
         let work = format!("{}/calendars/alice/work/", server.url());
         let event_ref = ItemRef::new(work, "ev@aperio");
@@ -2310,10 +2097,37 @@ mod tests {
         let book = format!("{}/contacts/alice/book/", server.url());
         let contact_ref = ItemRef::new(book, "c@aperio");
         adapter.delete_contact(&contact_ref).await.unwrap();
+        let todo = format!("{}/calendars/alice/todo/", server.url());
+        let task_ref = ItemRef::new(todo, "t@aperio");
+        adapter.delete_task(&task_ref).await.unwrap();
         event.assert_async().await;
         read.assert_async().await;
         contact.assert_async().await;
+        task.assert_async().await;
         other.assert_async().await;
+    }
+
+    /// A task's delete whose answer got lost finds nothing on the replay: it
+    /// is deleted. A first 404 is a task that is not there.
+    #[tokio::test]
+    async fn a_task_gone_on_the_replay_is_deleted() {
+        const NONE: &[u8] =
+            b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        let base = crate::http::first_attempt_lost_then(NONE).await;
+        let adapter = adapter_at(base.clone());
+        let task = ItemRef::new(format!("{base}/todo/"), "t@aperio");
+        adapter.delete_task(&task).await.unwrap();
+
+        let mut server = mockito::Server::new_async().await;
+        server
+            .mock("DELETE", "/todo/t%40aperio.ics")
+            .with_status(404)
+            .create_async()
+            .await;
+        let adapter = build_adapter(&server);
+        let task = ItemRef::new(format!("{}/todo/", server.url()), "t@aperio");
+        let err = adapter.delete_task(&task).await.unwrap_err();
+        assert!(matches!(err, CoreError::NotFound(_)), "{err:?}");
     }
 
     /// A new meeting whose guests the server is to invite needs the account's
@@ -2750,10 +2564,14 @@ mod tests {
     }
 
     fn build_adapter(server: &Server) -> CaldavAdapter {
+        adapter_at(server.url())
+    }
+
+    fn adapter_at(server_url: String) -> CaldavAdapter {
         CaldavAdapter::new(
             Credentials::new(
                 CaldavAccountConfig {
-                    server_url: server.url(),
+                    server_url,
                     username: "alice".into(),
                     auth_kind: AuthKind::Basic,
                 },
@@ -2782,29 +2600,6 @@ mod tests {
             .with_body(HOME_SET_RESPONSE)
             .create_async()
             .await;
-    }
-
-    #[tokio::test]
-    async fn list_calendars_uses_the_listing_cache() {
-        let mut server = Server::new_async().await;
-        mock_discovery_chain(&mut server).await;
-        // Only ONE PROPFIND on the calendar-home is expected — the
-        // second `list_calendars` must serve from the cache.
-        let m = server
-            .mock("PROPFIND", "/calendars/alice/")
-            .with_status(207)
-            .with_body(HOME_LISTING_RESPONSE)
-            .expect(1)
-            .create_async()
-            .await;
-
-        let adapter = build_adapter(&server);
-        let first = adapter.list_calendars().await.unwrap();
-        let second = adapter.list_calendars().await.unwrap();
-        assert_eq!(first.len(), 1);
-        assert_eq!(first.len(), second.len());
-        assert_eq!(first[0].name, "Work");
-        m.assert_async().await;
     }
 
     /// A calendar on a scheduling server says both things about a meeting's
@@ -2957,45 +2752,6 @@ END:VEVENT\r\nEND:VCALENDAR\r\n",
         let err = adapter.create_event(&calendar, new).await.unwrap_err();
         assert!(matches!(err, CoreError::NotFound(_)), "{err}");
         written.assert_async().await;
-    }
-
-    #[tokio::test]
-    async fn invalidate_listing_caches_forces_a_fresh_propfind() {
-        let mut server = Server::new_async().await;
-        mock_discovery_chain(&mut server).await;
-        // Two PROPFINDs expected: one before invalidate, one after.
-        let m = server
-            .mock("PROPFIND", "/calendars/alice/")
-            .with_status(207)
-            .with_body(HOME_LISTING_RESPONSE)
-            .expect(2)
-            .create_async()
-            .await;
-
-        let adapter = build_adapter(&server);
-        adapter.list_calendars().await.unwrap();
-        adapter.invalidate_listing_caches();
-        adapter.list_calendars().await.unwrap();
-        m.assert_async().await;
-    }
-
-    #[tokio::test]
-    async fn zero_ttl_bypasses_the_cache_on_every_call() {
-        let mut server = Server::new_async().await;
-        mock_discovery_chain(&mut server).await;
-        // TTL=0 ⇒ every call walks the network.
-        let m = server
-            .mock("PROPFIND", "/calendars/alice/")
-            .with_status(207)
-            .with_body(HOME_LISTING_RESPONSE)
-            .expect(2)
-            .create_async()
-            .await;
-
-        let adapter = build_adapter(&server).with_listing_ttl(Duration::ZERO);
-        adapter.list_calendars().await.unwrap();
-        adapter.list_calendars().await.unwrap();
-        m.assert_async().await;
     }
 
     // A CTag-only server's PROPFIND body: the collection carries the

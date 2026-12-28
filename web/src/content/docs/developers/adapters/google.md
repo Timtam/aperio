@@ -354,13 +354,14 @@ reaches through `series_steps::Provider`:
 - **A refused write says why.** A 403 on a write is Google's refusal, with
   its reason (`to_write_error`): signing in again gives no rights. Only a 403
   for a scope the sign-in was not granted stays a sign-in failure
-  (`api::lacks_scope`), because there it does help. A task's delete asks every
-  list; a list's refusal is what it says when no other list holds the task,
-  never "not found".
-- **An event is looked for in its calendar only.** A delete, a cancelled
-  occurrence and an answer to an invitation ask the calendar the call names
-  (`cal_core::ItemRef`). A guest's copy of a meeting has the same id, so a
-  search over all calendars could delete or answer somebody else's.
+  (`api::lacks_scope`), because there it does help.
+- **An event is looked for in its calendar only, a task in its list.** A delete,
+  a cancelled occurrence and an answer to an invitation ask the calendar the call
+  names (`cal_core::ItemRef`). A guest's copy of a meeting has the same id, so a
+  search over all calendars could delete or answer somebody else's. A task
+  somebody moved to another list since the last read is "not found" and comes back
+  with the next read. A list that knows no such id answers 400, which means the
+  same.
 - **A change and a deletion name the version the user saw** (`If-Match` with
   the event's `etag`): a PATCH carries title, notes, place and reminders whether
   the user changed them or not. Google answers 412 where the event has another
@@ -384,12 +385,6 @@ reaches through `series_steps::Provider`:
   If the answer names a wait (`Retry-After`), it is a busy answer with the
   word `quota-used-up`, and the account waits until then, for hours if need
   be (E5).
-- **A walk stops for the whole account.** A task's delete walks the task
-  lists, as the trait gives it none. A busy answer or a used-up
-  limit holds for the whole account, so the walk stops there instead of
-  asking the others, whose "not found" would hide why. Where an earlier
-  list's delete lost its answer, the task may be gone: the outcome
-  stays that unsure one, never "nothing changed".
 - **A save of several requests reads before it writes.**
   - A task edit sends a PATCH for its fields, and a `/move` only when the
     PATCH answer shows the task under another parent than the one asked
@@ -444,8 +439,7 @@ reaches through `series_steps::Provider`:
 three API bases, so a test points all of them at its mock server. Tests
 cover the full-list vs. incremental (`syncToken`) paths, the `410 → full
 resync` fallback, the recurrence/colour mapping, every throttle and limit
-answer, each walk stopped for the account, and each save of several
-requests failing at each step. A new series written in steps
+answer, and each save of several requests failing at each step. A new series written in steps
 runs against a scripted Google series instead: its occurrences, the
 requests in order, and faults injected by request kind and turn (a rate
 limit, a lost or unreadable answer, a cancel that did nothing, someone

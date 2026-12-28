@@ -451,14 +451,6 @@ unsafe extern "C" fn ffi_delete_contact_photo(
     )
 }
 
-unsafe extern "C" fn ffi_invalidate_contacts_cache(
-    h: *mut c_void,
-    _a: *const u8,
-    _l: usize,
-) -> PluginCallResult {
-    dispatch_unit(h, |p| async move { p.invalidate_contacts_cache().await })
-}
-
 unsafe extern "C" fn ffi_current_user_email(
     h: *mut c_void,
     _a: *const u8,
@@ -519,7 +511,6 @@ pub static CONTACTS_VTABLE: ContactsVtable = ContactsVtable {
     get_contact_photo: Some(ffi_get_contact_photo),
     set_contact_photo: Some(ffi_set_contact_photo),
     delete_contact_photo: Some(ffi_delete_contact_photo),
-    invalidate_contacts_cache: Some(ffi_invalidate_contacts_cache),
     get_contacts_delta: Some(ffi_get_contacts_delta),
     ..ContactsVtable::empty()
 };

@@ -25,7 +25,7 @@ use std::os::raw::{c_char, c_void};
 
 use adapter_vikunja::VikunjaAdapter;
 use plugin_sdk::cal_core::types::{MemberRight, NewTask};
-use plugin_sdk::cal_core::TasksFeature;
+use plugin_sdk::cal_core::{ItemRef, TasksFeature};
 use plugin_sdk::plugin_core::abi::OpenInstanceResult;
 use plugin_sdk::plugin_core::ffi::PluginCallResult;
 use plugin_sdk::plugin_core::vtables::{AdapterVtable, TasksVtable};
@@ -106,11 +106,11 @@ unsafe extern "C" fn ffi_update_task(h: *mut c_void, a: *const u8, l: usize) -> 
 }
 
 unsafe extern "C" fn ffi_delete_task(h: *mut c_void, a: *const u8, l: usize) -> PluginCallResult {
-    let task_id: String = match decode_args(a, l) {
+    let task: ItemRef = match decode_args(a, l) {
         Ok(v) => v,
         Err(r) => return r,
     };
-    dispatch_unit(h, move |p| async move { p.delete_task(&task_id).await })
+    dispatch_unit(h, move |p| async move { p.delete_task(&task).await })
 }
 
 #[derive(Debug, Deserialize)]

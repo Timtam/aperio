@@ -1051,9 +1051,9 @@ impl TasksFeature for DeviceAdapter {
         map_reminder(parse(&json)?)
     }
 
-    async fn delete_task(&self, task_id: &str) -> Result<()> {
+    async fn delete_task(&self, task: &ItemRef) -> Result<()> {
         self.require(Store::Reminders)?;
-        self.provider.delete_reminder(task_id)
+        self.provider.delete_reminder(&task.id)
     }
 }
 
@@ -1170,7 +1170,10 @@ mod tests {
                 ready(adapter.update_task(serde_json::from_str(TASK).unwrap())),
                 state,
             );
-            refused(ready(adapter.delete_task("task")), state);
+            refused(
+                ready(adapter.delete_task(&ItemRef::new("list", "task"))),
+                state,
+            );
         }
     }
 

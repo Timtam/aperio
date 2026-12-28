@@ -32,13 +32,12 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 
-use cal_core::operation::is_own_name;
 use cal_core::{Calendar, Contact, ContactList, DateRange, Event, Section, Task, TaskList};
 use tracing::{debug, info};
 
 use crate::account_gate::AccountGates;
 use crate::db::{DbError, DbHandle, DbResult};
-use crate::operations::{changed_items, Operations, WaitingChanges};
+use crate::operations::{Operations, WaitingChanges};
 use cal_core::account_gate::{Family, GateEntry, GateScope};
 
 mod event_rows;
@@ -1487,19 +1486,6 @@ impl CacheStore {
             }
         };
         rows.into_iter().filter_map(lay).collect()
-    }
-
-    /// The contacts still to be created, each with its account.
-    pub(crate) fn new_contacts(&self) -> Vec<(String, Contact)> {
-        let changed = self.db.with_read_conn(changed_items::<Contact>);
-        let changed = changed.unwrap_or_else(|err| {
-            tracing::warn!(%err, "the contacts that wait could not be read");
-            Vec::new()
-        });
-        let new = changed
-            .into_iter()
-            .filter(|(_, _, row)| is_own_name(&row.id));
-        new.map(|(account, _, row)| (account, row)).collect()
     }
 
     /// `rows`, read from the provider a moment ago, as they are shown. As they

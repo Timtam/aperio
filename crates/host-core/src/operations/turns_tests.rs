@@ -2,7 +2,7 @@
 //! of it where that does not go through.
 
 use cal_core::operation::OperationKind;
-use cal_core::{RecurrenceAnchor, STATUS_STEP};
+use cal_core::{ItemRef, RecurrenceAnchor, STATUS_STEP};
 
 use super::*;
 
@@ -1309,7 +1309,7 @@ async fn a_next_turn_you_deleted_stays_gone() {
             let Begun::Goes(sent) = begun else {
                 panic!("it goes out");
             };
-            f.board.delete_task(&id).await.unwrap();
+            f.board.delete_task(&ItemRef::new(LIST, &id)).await.unwrap();
             assert!(f.operations.saved(ACC, LIST, &id, None, sent).is_none());
             assert!(f.told.list_changed());
         }

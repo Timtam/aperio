@@ -997,10 +997,7 @@ impl Waits for Contact {
         adapters: &Adapters,
         op: &Operation<ContactChange>,
     ) -> cal_core::Result<DbResult<Option<bool>>> {
-        // An adapter may keep the book from the last read.
-        let contacts = adapters.contacts()?;
-        contacts.invalidate_contacts_cache().await?;
-        reread_contacts(cache, contacts, &op.account, &op.list).await
+        reread_contacts(cache, adapters.contacts()?, &op.account, &op.list).await
     }
 
     async fn send(

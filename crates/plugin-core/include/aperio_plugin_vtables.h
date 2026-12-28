@@ -171,7 +171,8 @@ typedef struct AperioCalendarVtable {
  * ── TasksVtable ───────────────────────────────────────────────────────
  * Mirrors `cal_core::TasksFeature`. JSON responses:
  *   list_task_lists → Vec<TaskList>; get_tasks → Vec<Task>;
- *   create_task/update_task → Task; delete_task → null;
+ *   create_task/update_task → Task; delete_task → null (takes an ItemRef
+ *   { "id", "container_id" }: the task and its list);
  *   rename_task_list/delete_task_list → null;
  *   list_sections → Vec<Section> (NULL slot ⇒ empty, not Unsupported);
  *   create_task_list → TaskList; get_tasks_delta → ChangeSet<Task>.

@@ -20,7 +20,6 @@ pub mod error;
 pub mod mapping;
 mod series_create;
 
-use std::collections::HashMap;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -29,7 +28,6 @@ use cal_core::{
     ContactsFeature, DateRange, Error as CoreError, Event, FreeBusy, ItemRef, NewContact, NewEvent,
     Result as CoreResult,
 };
-use tokio::sync::Mutex;
 
 pub use auth::{TokenSet, DEFAULT_AUTHORITY};
 pub use error::{GraphError, GraphResult};
@@ -39,18 +37,6 @@ use crate::api::{urlencoding, ApiState};
 #[derive(Debug)]
 pub struct MicrosoftGraphAdapter {
     state: ApiState,
-    calendars_cache: Mutex<Option<(Vec<Calendar>, chrono::DateTime<chrono::Utc>)>>,
-    /// Listing cache for `/me/contactFolders` + the Suggested
-    /// People sentinel. Single entry — `list_contact_lists`
-    /// returns the full set in one call.
-    contact_lists_cache: Mutex<Option<(Vec<ContactList>, chrono::DateTime<chrono::Utc>)>>,
-    /// Per-`list_id` cache for `/me/contactFolders/{id}/contacts`
-    /// + `/me/people`. Keyed by list_id so a write against one
-    /// folder doesn't time out the others; a full clear on any
-    /// mutation covers the Suggested People stream too (it's
-    /// derived from cross-folder mailbox activity).
-    contacts_cache: Mutex<HashMap<String, (Vec<Contact>, chrono::DateTime<chrono::Utc>)>>,
-    listing_ttl: chrono::Duration,
 }
 
 impl MicrosoftGraphAdapter {
@@ -62,10 +48,6 @@ impl MicrosoftGraphAdapter {
             .expect("reqwest client");
         Self {
             state: ApiState::new(tokens, client_id, auth::token_url(&authority), http),
-            calendars_cache: Mutex::new(None),
-            contact_lists_cache: Mutex::new(None),
-            contacts_cache: Mutex::new(HashMap::new()),
-            listing_ttl: chrono::Duration::minutes(5),
         }
     }
 
@@ -122,39 +104,6 @@ impl MicrosoftGraphAdapter {
             redirect_uri,
         )
         .await
-    }
-
-    async fn cached_calendars(&self) -> Option<Vec<Calendar>> {
-        let guard = self.calendars_cache.lock().await;
-        let (items, ts) = guard.as_ref()?;
-        let age = chrono::Utc::now().signed_duration_since(*ts);
-        if age >= chrono::Duration::zero() && age < self.listing_ttl {
-            Some(items.clone())
-        } else {
-            None
-        }
-    }
-
-    async fn cached_contact_lists(&self) -> Option<Vec<ContactList>> {
-        let guard = self.contact_lists_cache.lock().await;
-        let (items, ts) = guard.as_ref()?;
-        let age = chrono::Utc::now().signed_duration_since(*ts);
-        if age >= chrono::Duration::zero() && age < self.listing_ttl {
-            Some(items.clone())
-        } else {
-            None
-        }
-    }
-
-    async fn cached_contacts(&self, list_id: &str) -> Option<Vec<Contact>> {
-        let guard = self.contacts_cache.lock().await;
-        let (items, ts) = guard.get(list_id)?;
-        let age = chrono::Utc::now().signed_duration_since(*ts);
-        if age >= chrono::Duration::zero() && age < self.listing_ttl {
-            Some(items.clone())
-        } else {
-            None
-        }
     }
 
     /// Bootstrap delta as a `full_resync` ChangeSet: every live event in
@@ -251,14 +200,9 @@ impl MicrosoftGraphAdapter {
 #[async_trait]
 impl CalendarFeature for MicrosoftGraphAdapter {
     async fn list_calendars(&self) -> CoreResult<Vec<Calendar>> {
-        if let Some(cached) = self.cached_calendars().await {
-            return Ok(cached);
-        }
-        let fresh = api::list_calendars(&self.state)
+        api::list_calendars(&self.state)
             .await
-            .map_err(to_core_error)?;
-        *self.calendars_cache.lock().await = Some((fresh.clone(), chrono::Utc::now()));
-        Ok(fresh)
+            .map_err(to_core_error)
     }
 
     async fn get_events(&self, calendar_id: &str, range: DateRange) -> CoreResult<Vec<Event>> {
@@ -414,9 +358,7 @@ impl CalendarFeature for MicrosoftGraphAdapter {
     async fn rename_calendar(&self, calendar_id: &str, new_name: &str) -> CoreResult<()> {
         api::rename_calendar(&self.state, calendar_id, new_name)
             .await
-            .map_err(to_write_error)?;
-        *self.calendars_cache.lock().await = None;
-        Ok(())
+            .map_err(to_write_error)
     }
 
     async fn add_event_exdate(
@@ -445,28 +387,15 @@ impl CalendarFeature for MicrosoftGraphAdapter {
 #[async_trait]
 impl ContactsFeature for MicrosoftGraphAdapter {
     async fn list_contact_lists(&self) -> CoreResult<Vec<ContactList>> {
-        if let Some(cached) = self.cached_contact_lists().await {
-            return Ok(cached);
-        }
-        let fresh = contacts::list_contact_lists(&self.state)
+        contacts::list_contact_lists(&self.state)
             .await
-            .map_err(to_core_error)?;
-        *self.contact_lists_cache.lock().await = Some((fresh.clone(), chrono::Utc::now()));
-        Ok(fresh)
+            .map_err(to_core_error)
     }
 
     async fn get_contacts(&self, list_id: &str) -> CoreResult<Vec<Contact>> {
-        if let Some(cached) = self.cached_contacts(list_id).await {
-            return Ok(cached);
-        }
-        let fresh = contacts::get_contacts(&self.state, list_id)
+        contacts::get_contacts(&self.state, list_id)
             .await
-            .map_err(to_core_error)?;
-        self.contacts_cache
-            .lock()
-            .await
-            .insert(list_id.to_string(), (fresh.clone(), chrono::Utc::now()));
-        Ok(fresh)
+            .map_err(to_core_error)
     }
 
     /// Host-driven incremental contact read (CACHE-8) via Graph's
@@ -522,14 +451,9 @@ impl ContactsFeature for MicrosoftGraphAdapter {
                 "the Graph list '{list_id}' is read-only and does not accept new contacts"
             )));
         }
-        let result = contacts::create_contact(&self.state, list_id, contact)
+        contacts::create_contact(&self.state, list_id, contact)
             .await
-            .map_err(to_write_error)?;
-        // A new row across any folder might also surface in the
-        // Suggested People stream the next time Graph runs its
-        // relevance scoring — clear every cache slot.
-        self.contacts_cache.lock().await.clear();
-        Ok(result)
+            .map_err(to_write_error)
     }
 
     async fn update_contact(&self, contact: Contact) -> CoreResult<Contact> {
@@ -539,19 +463,15 @@ impl ContactsFeature for MicrosoftGraphAdapter {
                 contact.list_id,
             )));
         }
-        let result = contacts::update_contact(&self.state, contact)
+        contacts::update_contact(&self.state, contact)
             .await
-            .map_err(to_write_error)?;
-        self.contacts_cache.lock().await.clear();
-        Ok(result)
+            .map_err(to_write_error)
     }
 
     async fn delete_contact(&self, contact: &ItemRef) -> CoreResult<()> {
         contacts::delete_contact(&self.state, &contact.id)
             .await
-            .map_err(to_write_error)?;
-        self.contacts_cache.lock().await.clear();
-        Ok(())
+            .map_err(to_write_error)
     }
 
     async fn rename_contact_list(&self, list_id: &str, new_name: &str) -> CoreResult<()> {
@@ -568,9 +488,6 @@ impl ContactsFeature for MicrosoftGraphAdapter {
             .patch_json(&path, &body)
             .await
             .map_err(to_write_error)?;
-        // Drop the cached folder listing — the cached display name
-        // is stale after the rename lands.
-        *self.contact_lists_cache.lock().await = None;
         Ok(())
     }
 
@@ -583,26 +500,13 @@ impl ContactsFeature for MicrosoftGraphAdapter {
     async fn set_contact_photo(&self, contact: &ItemRef, photo: ContactPhoto) -> CoreResult<()> {
         contacts::set_contact_photo(&self.state, &contact.id, photo)
             .await
-            .map_err(to_write_error)?;
-        self.contacts_cache.lock().await.clear();
-        Ok(())
+            .map_err(to_write_error)
     }
 
     async fn delete_contact_photo(&self, contact: &ItemRef) -> CoreResult<()> {
         contacts::delete_contact_photo(&self.state, &contact.id)
             .await
-            .map_err(to_write_error)?;
-        self.contacts_cache.lock().await.clear();
-        Ok(())
-    }
-
-    async fn invalidate_contacts_cache(&self) -> CoreResult<()> {
-        // Drop both the folder-listing snapshot and the per-list
-        // contact arrays. The next `list_contact_lists` /
-        // `get_contacts` hits Graph and re-warms.
-        *self.contact_lists_cache.lock().await = None;
-        self.contacts_cache.lock().await.clear();
-        Ok(())
+            .map_err(to_write_error)
     }
 }
 

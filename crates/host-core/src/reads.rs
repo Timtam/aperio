@@ -11,9 +11,9 @@
 //! snapshot is old, missing or does not reach far enough, one deduplicated
 //! refresh is queued, and the host's [`CacheObserver`] says when it brought
 //! something new. Two reads do ask the provider and wait for it: a contact
-//! search ([`ReadHost::search_contacts`]), as an address book may be too large
-//! to keep whole, and a series that is written anew
-//! ([`ReadHost::whole_series`]).
+//! search ([`ReadHost::search_contacts`]) for what a provider finds by itself,
+//! as a company's directory may be too large to keep, and a series that is
+//! written anew ([`ReadHost::whole_series`]).
 //!
 //! What stays with the hosts: how a command or a JSON call hands the request
 //! in and the rows out, and the phone's switch that hides cancelled events,
@@ -49,7 +49,7 @@ use crate::builtin_adapters::{
 };
 use crate::cache::{
     event_self_warm, is_stale, refresh_contacts, refresh_events, refresh_sections, refresh_tasks,
-    spawn_item_refresh, spawn_read_refresh, spawn_refresh, CacheObserver, CacheStore,
+    same_contact, spawn_item_refresh, spawn_read_refresh, spawn_refresh, CacheObserver, CacheStore,
     RefreshCoordinator, SyncScope, SWR_TTL_SECS,
 };
 use crate::db::{DbHandle, DbResult};
@@ -431,12 +431,23 @@ impl ReadHost<'_> {
         let Some(adapter) = self.registry.contact_adapter(&account) else {
             return Err(crate::registry::contact_list_not_routable(list));
         };
-        let rows = self.cache.shown_contacts(&account, list);
-        let (cache, acc, id) = (Arc::clone(self.cache), account.clone(), list.to_owned());
-        self.refresh_if_old(SyncScope::Contacts, account, list, move || async move {
+        Ok(self.stored_contacts(&account, adapter, list))
+    }
+
+    /// What is stored of a provider's address book, which is read again where that is old
+    /// or missing.
+    fn stored_contacts(
+        &self,
+        account: &str,
+        adapter: Arc<dyn ContactsFeature>,
+        list: &str,
+    ) -> Vec<Contact> {
+        let rows = self.cache.shown_contacts(account, list);
+        let (cache, acc, id) = (Arc::clone(self.cache), account.to_owned(), list.to_owned());
+        self.refresh_if_old(SyncScope::Contacts, acc.clone(), list, move || async move {
             refresh_contacts(&cache, adapter.as_ref(), &acc, &id).await
         });
-        Ok(rows_or_logged_empty(rows, "contacts", list))
+        rows_or_logged_empty(rows, "contacts", list)
     }
 
     /// The events and tasks that hold every word of `query` (DESIGN.md §13.1):
@@ -457,25 +468,49 @@ impl ReadHost<'_> {
         Ok(found)
     }
 
-    /// The contacts of every account that match `query`: the local store's
-    /// first, then what each provider finds, and what it is still to create. An account
-    /// that cannot answer adds none of its own.
+    /// The contacts of every account that match `query`: the local store's first, then
+    /// for each account what its provider finds by itself and what is stored of its
+    /// address books beside that. A provider that cannot answer takes away only what
+    /// nobody but it knows.
     pub async fn search_contacts(&self, query: &str) -> cal_core::Result<Vec<Contact>> {
         let mut found = self.local.search_contacts(query).await?;
         let needle = query.trim().to_lowercase();
-        let mut new = self.cache.new_contacts();
-        new.retain(|(_, contact)| !needle.is_empty() && contact.matches(&needle));
+        if needle.is_empty() {
+            return Ok(found);
+        }
         for (account, adapter) in self.registry.snapshot_contact_adapters() {
-            match adapter.search_contacts(query).await {
-                Ok(hits) => found.extend(self.cache.shown_over_found(&account, hits)),
-                Err(err) => {
-                    tracing::warn!(account_id = %account, ?err, "a contact search failed");
-                }
-            }
-            let of_it = new.iter().filter(|(at, _)| *at == account);
-            found.extend(of_it.map(|(_, contact)| contact.clone()));
+            let hits = adapter.search_contacts(query).await.unwrap_or_else(|err| {
+                tracing::warn!(account_id = %account, ?err, "a contact search failed");
+                Vec::new()
+            });
+            let hits = self.cache.shown_over_found(&account, hits);
+            let mut stored = self.search_stored_contacts(&account, &adapter, &needle);
+            stored.retain(|row| !hits.iter().any(|hit| same_contact(&hit.id, &row.id)));
+            found.extend(hits);
+            found.extend(stored);
         }
         Ok(found)
+    }
+
+    /// The contacts that match `needle` in what is stored of the account's address books.
+    /// A directory nobody can write to may hold thousands of people: it is not read for
+    /// a search, its provider has one ([`crate::contact_sync`]).
+    fn search_stored_contacts(
+        &self,
+        account: &str,
+        adapter: &Arc<dyn ContactsFeature>,
+        needle: &str,
+    ) -> Vec<Contact> {
+        let books = self.cache.read_contact_lists(account);
+        let books = rows_or_logged_empty(books, "address books", account);
+        let rows = books.into_iter().flat_map(|book| {
+            if book.read_only {
+                let rows = self.cache.shown_contacts(account, &book.id);
+                return rows_or_logged_empty(rows, "contacts", &book.id);
+            }
+            self.stored_contacts(account, Arc::clone(adapter), &book.id)
+        });
+        rows.filter(|row| row.matches(needle)).collect()
     }
 
     /// A series to be written anew — moved to another calendar, copied or
