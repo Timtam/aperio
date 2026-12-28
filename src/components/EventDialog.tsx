@@ -687,6 +687,7 @@ export function EventDialog({
   // combobox's `aria-labelledby` so the input announces "Teilnehmer,
   // Combobox" with the right name on every screen reader.
   const attendeesLabelId = useId();
+  const descriptionFieldId = useId();
   // The message under a time its clock skips, which the time field names as
   // its description.
   const startGapId = useId();
@@ -1229,8 +1230,11 @@ export function EventDialog({
       );
       setForm((prev) => {
         // The signature this editor put in goes with the text it stands in:
-        // the offer replaces it, the user does not take it out.
-        autoSignature.current = null;
+        // the offer replaces it, the user does not take it out. An offer that
+        // ends with the same block leaves it standing as this editor's.
+        if (signatureIn(fill.description ?? '') !== autoSignature.current) {
+          autoSignature.current = null;
+        }
         const filled: FormState = {
           ...prev,
           title: fill.title,
@@ -2139,7 +2143,9 @@ export function EventDialog({
     landedPrivateSeedRef.current = privateSeed.reminders;
     setForm(formBaseline);
     autoSignature.current = null;
-    signatureTakenOut.current = false;
+    // Not at a later reset: a form back at its baseline is also one whose
+    // signature the user took out.
+    if (firstHydrate) signatureTakenOut.current = false;
       // Whatever the prefill put on top of the baseline is gone with it, so
       // it has to be allowed to land again. Without this the prefill latched
       // itself off after its first run and a SECOND reset simply won.
@@ -2295,7 +2301,11 @@ export function EventDialog({
         autoSignature.current = null;
         return { ...prev, description: applySignature(prev.description, '') };
       }
-      if (current === target) return prev; // already right
+      if (current === target) {
+        // Already right, from an earlier appointment on this calendar.
+        autoSignature.current = target;
+        return prev;
+      }
       if (current !== null && current !== mine) return prev; // theirs, not ours
       autoSignature.current = target;
       return { ...prev, description: applySignature(prev.description, target) };
@@ -5257,23 +5267,25 @@ export function EventDialog({
             />
           )
         ) : (
-        <label className="form__field">
-          <span className="form__label">
+        <div className="form__field">
+          <label className="form__label" htmlFor={descriptionFieldId}>
             {t('dialogs.event.fields.description')}
-          </span>
+          </label>
           <textarea
+            id={descriptionFieldId}
             value={form.description}
             onChange={(e) => update('description', e.target.value)}
             rows={4}
           />
           {/* Beside the field, not inside it: a signature is an addition at
-              the end, and the text above stays the user's. */}
+              the end, and the text above stays the user's. Outside its label
+              too, or the field is called by the button's name as well. */}
           <SignatureButton
             boundTo={form.calendarId}
             description={form.description}
             onChange={(next) => update('description', next)}
           />
-        </label>
+        </div>
         )}
         <DescriptionLinks text={form.description} />
         {/* Any conference in this event, whoever created it — an Outlook or

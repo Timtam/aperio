@@ -234,6 +234,7 @@ export function TaskDialog({
   // for these; their list always tracks their parent's. The flag
   // also drives the cascade decision on save below.
   const isSubtask = task !== null && task.parent_id !== null;
+  const descriptionFieldId = useId();
   const subtaskHintId = useId();
   const moveLockHintId = useId();
   const sectionFieldId = useId();
@@ -2039,11 +2040,12 @@ export function TaskDialog({
           )}
         </fieldset>
 
-        <label className="form__field">
-          <span className="form__label">
+        <div className="form__field">
+          <label className="form__label" htmlFor={descriptionFieldId}>
             {t('dialogs.task.fields.description')}
-          </span>
+          </label>
           <textarea
+            id={descriptionFieldId}
             value={form.description}
             onChange={(e) => update('description', e.target.value)}
             rows={4}
@@ -2056,7 +2058,7 @@ export function TaskDialog({
             description={form.description}
             onChange={(next) => update('description', next)}
           />
-        </label>
+        </div>
         <DescriptionLinks text={form.description} />
 
         {/* Hide the recurrence editor entirely for providers that can't

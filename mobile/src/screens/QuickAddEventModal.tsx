@@ -332,7 +332,11 @@ export default function QuickAddEventModal({
           returnKeyType="done"
           onSubmitEditing={submitFromKeyboard}
         />
-        <TitleSuggestions options={titleOptions} onAccept={acceptSuggestion} />
+        <TitleSuggestions
+          options={titleOptions}
+          onAccept={acceptSuggestion}
+          editable={!submitting}
+        />
       </View>
 
       {/* Date/time as accessible field buttons (value in the label, picker in

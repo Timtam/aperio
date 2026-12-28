@@ -894,8 +894,11 @@ export default function EventEditorModal({
       setTitle(fill.title);
       setDescription(fill.description ?? '');
       // The signature this editor put in went with the text it stood in: the
-      // offer replaced it, the user did not take it out.
-      autoSignature.current = null;
+      // offer replaced it, the user did not take it out. An offer that ends
+      // with the same block leaves it standing as this editor's.
+      if (signatureIn(fill.description ?? '') !== autoSignature.current) {
+        autoSignature.current = null;
+      }
       setLocation(fill.location ?? '');
       // A new event's end is the day it reaches on the earlier one's clock,
       // settled on its calendar, and spelled when it is saved (`asTypedEnd`,
@@ -1886,7 +1889,11 @@ export default function EventEditorModal({
           autoSignature.current = null;
           return applySignature(prev, '');
         }
-        if (current === target) return prev;
+        if (current === target) {
+          // Already right, from an earlier appointment on this calendar.
+          autoSignature.current = target;
+          return prev;
+        }
         if (current !== null && current !== mine) return prev;
         autoSignature.current = target;
         return applySignature(prev, target);

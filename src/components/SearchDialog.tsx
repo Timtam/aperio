@@ -7,7 +7,7 @@ import {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { pendingSuffix, readErrorMessage } from '@aperio/shared';
+import { pendingSuffix, readErrorMessage, typedDayKey } from '@aperio/shared';
 
 import { useAutoFocus } from '../hooks/useAutoFocus';
 import {
@@ -246,8 +246,8 @@ export function SearchDialog({ isOpen, onClose }: SearchDialogProps) {
           selectedCalendarIds.size > 0 ? [...selectedCalendarIds] : undefined,
         list_ids:
           selectedListIds.size > 0 ? [...selectedListIds] : undefined,
-        since: since || undefined,
-        until: until || undefined,
+        since: typedDayKey(since) ?? undefined,
+        until: typedDayKey(until) ?? undefined,
         event_type: eventType,
         task_statuses:
           selectedTaskStatuses.size > 0

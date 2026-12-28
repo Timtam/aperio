@@ -2,7 +2,7 @@ import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-import type { Calendar } from '../api/types';
+import type { Calendar, CalendarEvent } from '../api/types';
 
 /**
  * A calendar's own signature stands in a new appointment by itself and goes
@@ -62,14 +62,22 @@ afterEach(() => {
 const description = () =>
   screen.getByRole('textbox', { name: 'Beschreibung' }) as HTMLTextAreaElement;
 
-async function openNew() {
+async function openNew(prefillFrom?: CalendarEvent) {
   const { EventDialog } = await import('./EventDialog');
-  render(
+  const dialog = () => (
     <StrictMode>
-      <EventDialog isOpen onClose={() => {}} event={null} defaultCalendarId="cal-work" />
-    </StrictMode>,
+      <EventDialog
+        isOpen
+        onClose={() => {}}
+        event={null}
+        defaultCalendarId="cal-work"
+        prefillFrom={prefillFrom}
+      />
+    </StrictMode>
   );
+  const { rerender } = render(dialog());
   await waitFor(() => expect(description().value).toContain('Raum 12'), { timeout: 8000 });
+  return () => rerender(dialog());
 }
 
 async function pickCalendar(id: string) {
@@ -93,5 +101,35 @@ describe('EventDialog → the signature of a new appointment', () => {
     fireEvent.change(description(), { target: { value: 'Nur mein Text' } });
     await pickCalendar('cal-home');
     expect(description().value).toBe('Nur mein Text');
+  });
+
+  it('stays out when the calendars are read again and nothing else was changed', async () => {
+    const again = await openNew();
+    fireEvent.change(description(), { target: { value: '' } });
+    STORE.calendars = [...STORE.calendars];
+    await act(async () => again());
+    expect(description().value).toBe('');
+  });
+
+  it('goes with the calendar when an earlier appointment brought the same one', async () => {
+    await openNew({
+      id: 'ev-earlier',
+      calendar_id: 'cal-work',
+      title: 'Zahnarzt',
+      description: 'Karte mitbringen\n\n-- \nRaum 12',
+      location: null,
+      start: '2026-06-15T09:00:00.000Z',
+      end: '2026-06-15T10:00:00.000Z',
+      all_day: false,
+      recurrence: null,
+      color_label: null,
+      reminders: [],
+      attendees: [],
+    } as unknown as CalendarEvent);
+    await waitFor(() => expect(description().value).toContain('Karte mitbringen'));
+    await pickCalendar('cal-home');
+    expect(description().value).toContain('Karte mitbringen');
+    expect(description().value).toContain('Bitte klingeln');
+    expect(description().value).not.toContain('Raum 12');
   });
 });

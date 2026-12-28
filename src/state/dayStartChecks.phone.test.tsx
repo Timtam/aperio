@@ -60,6 +60,8 @@ const h = vi.hoisted(() => ({
   finished: (() => {}) as (announcement: string) => void,
   // How the settle of the accounts' caches ends.
   settleAnswer: 'confirmed' as 'confirmed' | 'capped',
+  // The store lists none of the selected lists.
+  nothingListed: false,
 }));
 
 // React Native under both spellings: where mobile/node_modules is installed
@@ -222,10 +224,13 @@ const invalidateData = vi.fn();
 // pass on every render, and hide which trigger really starts it.
 const refreshTaskLists = () => Promise.resolve();
 const selected = new Set(['l1']);
+const LISTS = [{ id: 'l1' }];
+const NONE: typeof LISTS = [];
 vi.mock('../../mobile/src/state/taskStoreContext', () => ({
   useTaskStore: () => ({
     invalidateData,
     selectedTaskListIds: selected,
+    taskLists: h.nothingListed ? NONE : LISTS,
     taskListsLoading: h.loading,
     refreshTaskLists,
   }),
@@ -306,6 +311,7 @@ afterEach(async () => {
   h.holdFiredRead = false;
   h.heldFiredRead = null;
   h.settleAnswer = 'confirmed';
+  h.nothingListed = false;
   invalidateData.mockClear();
 });
 
@@ -348,6 +354,22 @@ describe("the phone's morning pass", () => {
     expect(view.result.current.reviewLead).toBe(
       `${PIN} dialogs.dayStartReview.reminders.untimedToday 1. ${CARRIED}`,
     );
+  });
+
+  it('leaves the morning open where none of the selected lists is there', async () => {
+    h.nothingListed = true;
+    const view = await mount();
+    await settle();
+    expect(h.written).toEqual([]);
+    expect(h.fired).toEqual({});
+    // The lists come back, and an unlock looks again.
+    h.nothingListed = false;
+    h.locked = true;
+    view.rerender();
+    h.locked = false;
+    view.rerender();
+    await settle();
+    expect(h.written).toEqual(['p1', 's1']);
   });
 
   it('says the whole sentence where it opens no review', async () => {
