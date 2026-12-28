@@ -140,13 +140,11 @@ describe('skippedSentence', () => {
 
 describe('importFailureSentence', () => {
   it('says each kind of failure in words, never the plugin’s English', () => {
-    // A read of a file fails only with a core error (stage 2-3a), the same
-    // on the desktop, under Android and on iOS, where Expo drops the code.
+    // A read of a file fails only with a core error (stage 2-3a), the same on
+    // both devices.
     const said = (facts: WriteError) =>
-      [coreError(facts), phoneError(facts)].map(
-        (err) => importFailureSentence('a.ics', err, t),
-      );
-    const each = (sentence: string) => [sentence, sentence, sentence];
+      [coreError(facts), phoneError(facts)].map((err) => importFailureSentence('a.ics', err, t));
+    const each = (sentence: string) => [sentence, sentence];
     expect(said(Facts.plain('unsupported', 'no import format reads a.ics'))).toEqual(
       each('„a.ics“ ließ sich nicht importieren: Aperio kann Dateien dieser Art nicht importieren.'),
     );

@@ -3,7 +3,7 @@
 // run here either; the hook's effects are run by hand.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { installHost, reminderTapOf, type PendingLeft } from '@aperio/shared';
+import { reminderTapOf, type PendingLeft } from '@aperio/shared';
 
 import { hostThat } from '../testing/host';
 
@@ -177,6 +177,10 @@ beforeEach(async () => {
     shown: null,
     sending: null,
   });
+  h.store.clear();
+  vi.resetModules();
+  // Of the modules the hook gets.
+  const { installHost } = await import('@aperio/shared');
   installHost(
     hostThat({
       send_pending_within: async ({ within_ms }) => {
@@ -188,8 +192,6 @@ beforeEach(async () => {
       pending_left: () => h.left,
     }),
   );
-  h.store.clear();
-  vi.resetModules();
   module = await import(PHONE_NOTICE);
   render();
   await settled();
