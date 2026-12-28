@@ -1260,6 +1260,11 @@ async fn an_occurrence_left_beside_its_new_event_waits_to_be_deleted() {
         (&*saved.id, left.deletion),
         ("single", OriginalDeletion::Waits)
     );
+    // Its provider still has it.
+    let there = store
+        .cache
+        .read_events_by_native(ACC, "cal-a", std::slice::from_ref(&changed.id));
+    assert_eq!(there.unwrap().len(), 1);
     let listed = store.operations.list().unwrap().changes;
     let left = listed.iter().map(|left| (&*left.list_id, left.occurrence));
     assert_eq!(left.collect::<Vec<_>>(), [("cal-a", Some(slot))]);

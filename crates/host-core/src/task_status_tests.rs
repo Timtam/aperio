@@ -72,7 +72,7 @@ impl Fixture {
         change_status(&self.host(), change).await.unwrap()
     }
 
-    async fn completes(&self, task: &Task) -> StatusesWritten {
+    pub(crate) async fn completes(&self, task: &Task) -> StatusesWritten {
         self.press(task, Some(TaskStatus::Completed)).await.written
     }
 
