@@ -7,36 +7,17 @@ import UIKit
 // same core the desktop and the Android build use. Mirrors the Android
 // CalFfiModule.
 
-/// Adapts the UniFFI `CacheObserverBridge` callback to Expo events. A finished
-/// background refresh / warm pass calls back here (on a background thread);
-/// `sendEvent` forwards it to JS. Mirrors the Android `JsCacheObserver`.
+/// Hands what the host tells by itself on to JavaScript, from the thread of the
+/// host that tells it. Mirrors the Android `JsHostObserver`.
 ///
 /// `@unchecked Sendable`: the bridge protocol is Sendable, since UniFFI calls
 /// it from a background thread, and a weak reference has to be a `var`. It is
 /// set once in `init` and only read afterwards.
-private final class JsCacheObserver: CacheObserverBridge, @unchecked Sendable {
+private final class JsHostObserver: HostObserverBridge, @unchecked Sendable {
   weak var module: CalFfiModule?
   init(module: CalFfiModule) { self.module = module }
-  func cacheUpdated(payloadJson: String) {
-    module?.sendEvent("onCacheUpdated", ["payload": payloadJson])
-  }
-  func refreshStatus(statusJson: String) {
-    module?.sendEvent("onCacheRefreshStatus", ["status": statusJson])
-  }
-  func pendingChanged() {
-    module?.sendEvent("onPendingChanges", [:])
-  }
-}
-
-/// Adapts the UniFFI `ContactSyncObserverBridge` callback to an Expo event. A
-/// finished contact-sync pass calls back here (on a background thread);
-/// `sendEvent` forwards it to JS. Mirrors the Android `JsContactSyncObserver`.
-/// `@unchecked Sendable` for the same reason as `JsCacheObserver`.
-private final class JsContactSyncObserver: ContactSyncObserverBridge, @unchecked Sendable {
-  weak var module: CalFfiModule?
-  init(module: CalFfiModule) { self.module = module }
-  func contactsSynced(payloadJson: String) {
-    module?.sendEvent("onContactsSynced", ["payload": payloadJson])
+  func told(eventJson: String) {
+    module?.sendEvent("onHostEvent", ["event": eventJson])
   }
 }
 
@@ -110,11 +91,7 @@ public class CalFfiModule: Module {
       _ = try Host.open(dbPath: candidate, keychain: IosKeychain())
     }
     let opened = try! Host.open(dbPath: dbPath, keychain: IosKeychain())
-    // Forward external-cache refresh callbacks to JS as Expo events (live-update
-    // the open view + a polite announcement). Mirrors the Android module.
-    opened.setCacheObserver(observer: JsCacheObserver(module: self))
-    // Forward contact-sync pass-finished callbacks to JS. Mirrors the Android module.
-    opened.setContactSyncObserver(observer: JsContactSyncObserver(module: self))
+    opened.setObserver(observer: JsHostObserver(module: self))
     // Install the device calendar/reminders bridge (EventKit). The Host registers
     // any persisted device-calendar account against it now. Android installs its
     // own (events only). Mirrors the keychain/observer injection above.
@@ -148,12 +125,9 @@ public class CalFfiModule: Module {
   public func definition() -> ModuleDefinition {
     Name("CalFfi")
 
-    // External-cache push events (the mobile analogue of the desktop Tauri
-    // cache-updated / cache-refresh-status events). onCacheUpdated carries
-    // { payload: "<CacheUpdatedPayload JSON>" }; onCacheRefreshStatus carries
-    // { status: "<CacheRefreshStatus JSON>" }. onPendingChanges carries nothing:
-    // the list of the pending changes is read again.
-    Events("onCacheUpdated", "onCacheRefreshStatus", "onContactsSynced", "onPendingChanges")
+    // What the host tells by itself: { event: "<HostEvent as JSON>" }.
+    // `shared/hostEvents.ts` hands it on.
+    Events("onHostEvent")
 
     // Eager engine open (see `host`): start the expensive Host construction
     // off the critical path, while the JS bundle is still loading. The slow

@@ -3,10 +3,12 @@
 //! No adapter is named here. Each declares its form and its sign-in in its own
 //! `plugin.json`, and `host_core::account_host` carries that out.
 
+use std::collections::BTreeSet;
+
 use host_core::account_form::{account_form_spec, AccountFormSpec};
 use host_core::account_host::{chosen_client, AccountError, AccountRow, SignedIn};
 use host_core::account_setup::{OauthClient, OauthClientChoice};
-use host_core::accounts::{Account, AdapterKind};
+use host_core::accounts::{Account, AccountsRepo, AdapterKind};
 use host_core::builtin_adapters::{all_adapter_kinds, device_adapter_kind_info};
 use plugin_core::account_schema::AccountOauth;
 use plugin_core::{AdapterKindInfo, FALLBACK_LANG};
@@ -60,11 +62,11 @@ host_calls! { AccountCalls, host;
     /// Close an account and forget its password. The local one cannot go, nor
     /// the one this device syncs through.
     Short delete_account(id: String) -> () =
-        host.accounts(&host.db.shared()).delete(&id, &host.operations);
+        host.delete_account(&id);
     /// Enter the password or token of an account again, for one that does not
     /// sign in on a page.
     Short set_account_secret(account_id: String, secret: String) -> () =
-        host.accounts(&host.db.shared()).set_secret(&account_id, &secret);
+        host.set_secret(&account_id, &secret);
     /// The page to sign in at again. `client_secret_required` where the account
     /// has a registration of its own that this device knows nothing of.
     Short begin_account_reconnect(account_id: String) -> SignInPage =
@@ -163,9 +165,43 @@ impl Host {
         if updated.is_err() {
             // New settings its adapter does not open with take the calendars
             // it had along.
-            self.tell_listings_changed();
+            self.accounts_changed();
         }
-        Ok(updated?)
+        let updated = updated?;
+        // What rings of the server before goes now, not when it would next be
+        // read.
+        self.notice.accounts_changed();
+        self.read_anew(&updated);
+        Ok(updated)
+    }
+
+    fn delete_account(&self, id: &str) -> HostResult<()> {
+        self.accounts(&self.db.shared())
+            .delete(id, &self.operations)?;
+        self.notice.accounts_changed();
+        Ok(())
+    }
+
+    fn set_secret(&self, id: &str, secret: &str) -> HostResult<()> {
+        let shared = self.db.shared();
+        self.accounts(&shared).set_secret(id, secret)?;
+        if let Some(account) = AccountsRepo::new(&shared).get(id)? {
+            self.read_anew(&account);
+        }
+        Ok(())
+    }
+
+    /// Read an account that was added or changed at once: storing a password
+    /// asks no provider, so what could not be read before would stay said until
+    /// the next pass, and a password that is still wrong would look right. One
+    /// that has no calendars, lists or address books has nothing to read.
+    fn read_anew(&self, account: &Account) {
+        let plugin = self
+            .plugin_manager
+            .plugin_for_adapter_kind(account.adapter_kind.as_str());
+        if plugin.is_some_and(|plugin| plugin.manifest.has_data_family()) {
+            self.refresh_accounts(BTreeSet::from([account.id.clone()]));
+        }
     }
 
     async fn begin_oauth(&self, kind: &str, values: &FormValues) -> HostResult<SignInPage> {
@@ -230,9 +266,11 @@ impl Host {
             .await?;
         let renewed = host.renewed(renewal, &signed_in);
         if let Err(AccountError::Adapter(_)) = &renewed {
-            self.tell_listings_changed();
+            self.accounts_changed();
         }
-        Ok(renewed?)
+        let renewed = renewed?;
+        self.read_anew(&renewed);
+        Ok(renewed)
     }
 
     async fn connect_account(&self, new: NewAccount) -> HostResult<Account> {
@@ -252,7 +290,9 @@ impl Host {
             }
             None => None,
         };
-        Ok(host.connect(kind, &new.display_name, values, signed_in)?)
+        let connected = host.connect(kind, &new.display_name, values, signed_in)?;
+        self.read_anew(&connected);
+        Ok(connected)
     }
 
     /// The second half of a sign-in: the code from the page for tokens.

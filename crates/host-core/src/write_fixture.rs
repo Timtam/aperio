@@ -52,6 +52,12 @@ impl WriteNotice for Heard {
     fn changed(&self) {
         self.push("changed".into());
     }
+    fn accounts_changed(&self) {
+        self.push("accounts changed".into());
+    }
+    fn settings_changed(&self) {
+        self.push("settings changed".into());
+    }
 }
 
 /// Which containers the views were told to show anew.

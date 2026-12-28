@@ -152,7 +152,7 @@ export const syncNow = async (
     async () => hostCall('sync_now', { trigger }),
   );
   // A round applies a peer's changes straight to the local store — that path
-  // doesn't go through the Host's external onCacheUpdated push, so nudge the open
+  // doesn't go through the host's `cache_updated`, so nudge the open
   // screens to reload, else the data only shows after a restart.
   if (report.applied > 0) notifyDataReload();
   // Day markers ride their own signal rather than `notifyDataReload`'s three

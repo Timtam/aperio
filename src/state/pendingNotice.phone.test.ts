@@ -126,11 +126,6 @@ vi.mock('../../mobile/src/api/logs', () => ({
 }));
 vi.mock('../../mobile/modules/cal-ffi', () => ({
   default: {
-    addListener: (_name: string, tell: () => void) => {
-      h.changed = tell;
-      h.watching += 1;
-      return { remove: () => (h.watching -= 1) };
-    },
     holdBackgroundTime: () => {
       h.held += 1;
       return 7;
@@ -180,7 +175,8 @@ beforeEach(async () => {
   h.store.clear();
   vi.resetModules();
   // Of the modules the hook gets.
-  const { installHost } = await import('@aperio/shared');
+  const { hostTold, installHost } = await import('@aperio/shared');
+  h.changed = () => hostTold({ kind: 'pending_changes' });
   installHost(
     hostThat({
       send_pending_within: async ({ within_ms }) => {

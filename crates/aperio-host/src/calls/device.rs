@@ -50,6 +50,7 @@ impl Host {
             "{}",
         )?;
         self.register_device_adapter(&account.id, provider);
+        self.refresh_accounts(BTreeSet::from([account.id.clone()]));
         Ok(account)
     }
 

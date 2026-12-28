@@ -37,11 +37,11 @@ fn what_is_left_of_the_pending_changes_is_said_at_once() {
 fn the_pending_changes_are_told_when_an_account_goes() {
     #[derive(Default)]
     struct Listens(AtomicUsize);
-    impl CacheObserver for Listens {
-        fn cache_updated(&self, _: &CacheUpdatedPayload) {}
-        fn refresh_status(&self, _: &CacheRefreshStatus) {}
-        fn pending_changed(&self) {
-            self.0.fetch_add(1, Ordering::SeqCst);
+    impl HostObserver for Listens {
+        fn told(&self, event: HostEvent) {
+            if matches!(event, HostEvent::PendingChanges) {
+                self.0.fetch_add(1, Ordering::SeqCst);
+            }
         }
     }
     let dir = tempfile::tempdir().unwrap();

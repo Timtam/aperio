@@ -119,60 +119,28 @@ class CalFfiModule : Module() {
         "CalFfi: no Android application context to resolve the data directory",
       )
     val opened = AperioHost.get(context)
-    // Wire the external-cache observer to JS: a finished background refresh /
-    // warm pass calls back here, and we forward it as an Expo event the RN layer
-    // subscribes to (live-update the open view + a polite announcement).
-    opened.setCacheObserver(JsCacheObserver())
-    // Wire the contact-sync observer to JS: a finished pass forwards its payload
-    // as an Expo event the RN layer subscribes to (update the "last synced"
-    // footer + re-read the contact views).
-    opened.setContactSyncObserver(JsContactSyncObserver())
+    opened.setObserver(JsHostObserver())
     opened
   }
 
-  /// Tell JavaScript. The host outlives the React context it was opened from, and
-  /// `sendEvent` throws once that is gone. Thrown on into the core, which calls
-  /// this, it would end the process.
-  private fun tell(event: String, values: Map<String, Any>) {
-    runCatching { sendEvent(event, values) }.onFailure {
-      Log.w("CalFfi", "$event reached nobody", it)
-    }
-  }
-
-  /// Adapts the UniFFI `CacheObserverBridge` callback to Expo events. Fired on a
-  /// background (tokio) thread; `sendEvent` marshals to JS.
-  private inner class JsCacheObserver : uniffi.cal_ffi.CacheObserverBridge {
-    override fun cacheUpdated(payloadJson: String) {
-      tell("onCacheUpdated", mapOf("payload" to payloadJson))
-    }
-
-    override fun refreshStatus(statusJson: String) {
-      tell("onCacheRefreshStatus", mapOf("status" to statusJson))
-    }
-
-    override fun pendingChanged() {
-      tell("onPendingChanges", emptyMap())
-    }
-  }
-
-  /// Adapts the UniFFI `ContactSyncObserverBridge` callback to an Expo event.
-  /// Fired on a background thread when a contact-sync pass finishes; `sendEvent`
-  /// marshals to JS. Mirrors `JsCacheObserver`.
-  private inner class JsContactSyncObserver : uniffi.cal_ffi.ContactSyncObserverBridge {
-    override fun contactsSynced(payloadJson: String) {
-      tell("onContactsSynced", mapOf("payload" to payloadJson))
+  /// Hands what the host tells by itself on to JavaScript, from the thread of the
+  /// host that tells it. The host outlives the React context it was opened from,
+  /// and `sendEvent` throws once that is gone. Thrown on into the core, which
+  /// calls this, it would end the process.
+  private inner class JsHostObserver : uniffi.cal_ffi.HostObserverBridge {
+    override fun told(eventJson: String) {
+      runCatching { sendEvent("onHostEvent", mapOf("event" to eventJson)) }.onFailure {
+        Log.w("CalFfi", "an event of the host reached nobody", it)
+      }
     }
   }
 
   override fun definition() = ModuleDefinition {
     Name("CalFfi")
 
-    // External-cache push events (the mobile analogue of the desktop's Tauri
-    // cache-updated / cache-refresh-status events). onCacheUpdated carries
-    // { payload: "<CacheUpdatedPayload JSON>" }; onCacheRefreshStatus carries
-    // { status: "<CacheRefreshStatus JSON>" }. onPendingChanges carries nothing:
-    // the list of the pending changes is read again.
-    Events("onCacheUpdated", "onCacheRefreshStatus", "onContactsSynced", "onPendingChanges")
+    // What the host tells by itself: { event: "<HostEvent as JSON>" }.
+    // `shared/hostEvents.ts` hands it on.
+    Events("onHostEvent")
 
     // Eager engine open: the expensive Host construction (DB open +
     // migrations + plugin registrations + tokio runtime + orchestrator

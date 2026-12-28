@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from 'react';
 
+import { onHostEvent } from '@aperio/shared';
 import type { PendingChanges } from '@aperio/shared';
 
-import CalFfi from '../../modules/cal-ffi';
 import { pendingChanges } from '../api/pendingChanges';
 
 // The pending changes, app-wide: the root starts one watcher, which reads the
@@ -56,9 +56,9 @@ function subscribe(tell: () => void): () => void {
 
 /** Keep the list current; the app's root calls it once. Returns its end. */
 export function watchPendingChanges(): () => void {
-  const watch = CalFfi.addListener('onPendingChanges', () => void reloadPendingChanges());
+  const unheard = onHostEvent('pending_changes', () => void reloadPendingChanges());
   void reloadPendingChanges();
-  return () => watch.remove();
+  return unheard;
 }
 
 /** The list as last read, for what is said once something is done. */

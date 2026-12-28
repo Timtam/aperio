@@ -14,11 +14,14 @@
 mod call;
 mod calls;
 mod error;
+mod event;
 mod host;
+mod rounds;
 
 #[cfg(test)]
 mod tests;
 
 pub use call::{lane_of, CallLane, HostAnswer};
 pub use error::{HostError, HostResult};
+pub use event::{HostEvent, HostObserver, SyncNews};
 pub use host::{Host, LogSink, Setup};

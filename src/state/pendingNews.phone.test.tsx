@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 
-import { installHost } from '@aperio/shared';
+import { hostTold, installHost } from '@aperio/shared';
 
 import { hostThat } from '../testing/host';
 
@@ -21,7 +21,6 @@ const PHONE_NOTICE = '../../mobile/src/state/requestNotice';
 const h = vi.hoisted(() => ({
   app: { currentState: 'active' },
   toApp: (() => {}) as () => void,
-  changed: (() => {}) as () => void,
   watching: 0,
   locked: false,
   news: [] as unknown[],
@@ -69,13 +68,7 @@ vi.mock('../../mobile/i18n', () => ({
   },
 }));
 vi.mock('../../mobile/modules/cal-ffi', () => ({
-  default: {
-    addListener: (_name: string, tell: () => void) => {
-      h.changed = tell;
-      h.watching += 1;
-      return { remove: () => (h.watching -= 1) };
-    },
-  },
+  default: {},
 }));
 vi.mock('../../mobile/src/settings/language', () => ({
   readLanguageChoice: async () => 'system',
@@ -107,6 +100,8 @@ const news = (state: string, title: string) => ({
   reason: null,
   back: [],
 });
+/** The host tells that the list is another. */
+const changed = () => hostTold({ kind: 'pending_changes' });
 const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
 async function start() {
   const { usePendingNews } = (await import(/* @vite-ignore */ PHONE_HOOK)) as {
@@ -161,7 +156,7 @@ describe('the news of the changes that waited, on the phone', () => {
 
     // What waited is said when it is turned away, and only then.
     h.news.push(refused('Zahnarzt'), refused('Brot'));
-    h.changed();
+    changed();
     await pass(2_000);
     expect(h.said.at(-1)?.[0]).toBe('refused.edit Brot where');
     h.finished('refused.edit Brot where');
@@ -173,12 +168,12 @@ describe('the news of the changes that waited, on the phone', () => {
     noteRequest('task', { id: 'Tee', pending: 'not_sent' });
     noteRequest('task', { id: 'Saft', pending: 'not_sent' });
     h.news.push({ ...refused('Tee'), reason: { class: 'not_found', refusal: null } });
-    h.changed();
+    changed();
     await pass(2_000);
     expect(h.alerts[2]).toBe('refused.gone.create Tee where');
     h.full = true;
     h.news.push(refused('Saft'));
-    h.changed();
+    changed();
     await pass(2_000);
     expect(h.said.at(-1)?.[0]).toBe('refused.edit Saft where');
     expect(h.alerts).toHaveLength(3);
@@ -189,14 +184,18 @@ describe('the news of the changes that waited, on the phone', () => {
     await pass(2_000);
     expect(h.said).toEqual([]);
     h.news.push(news('landed', 'Milch'));
-    h.changed();
+    changed();
     await pass(1_000);
     h.news.push(news('landed', 'Brot'));
-    h.changed();
+    changed();
     await pass(2_000);
     expect(h.said).toEqual([['landed.many 2', { queue: true }]]);
     hook.unmount();
     expect(h.watching).toBe(0);
+    const { asked } = h;
+    changed();
+    await pass(2_000);
+    expect(h.asked, 'nobody listens any more').toBe(asked);
   });
 
   it('is heard whole: what a refresh says waits until VoiceOver is through with it', async () => {
@@ -227,7 +226,7 @@ describe('the news of the changes that waited, on the phone', () => {
     h.app.currentState = 'background';
     h.news.push(news('question', 'Milch'));
     await start();
-    h.changed();
+    changed();
     await pass(2_000);
     // Not even asked: what was asked for counts as told.
     expect(h.asked).toBe(0);

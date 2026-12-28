@@ -8,7 +8,7 @@ use adapter_device_calendar::DeviceCalendarProvider;
 use crate::device_store::{BridgeDeviceProvider, DeviceCalError, DeviceEventStoreBridge};
 use crate::host::{host_lane, Host, HostLane};
 use crate::keychain::{KeychainBridge, KeychainError};
-use crate::observers::CacheObserverBridge;
+use crate::observers::HostObserverBridge;
 use crate::BridgeError;
 
 #[test]
@@ -61,12 +61,10 @@ impl KeychainBridge for Keychain {
 #[derive(Default)]
 struct Hears(Mutex<Vec<String>>);
 
-impl CacheObserverBridge for Hears {
-    fn cache_updated(&self, payload_json: String) {
-        self.0.lock().unwrap().push(payload_json);
+impl HostObserverBridge for Hears {
+    fn told(&self, event_json: String) {
+        self.0.lock().unwrap().push(event_json);
     }
-    fn refresh_status(&self, _: String) {}
-    fn pending_changed(&self) {}
 }
 
 /// The phone's own host: its keychain holds the credentials, its observer hears
@@ -82,7 +80,7 @@ fn the_host_opens_over_what_the_phone_brings() {
     )
     .unwrap();
     let hears = Arc::new(Hears::default());
-    host.set_cache_observer(Arc::clone(&hears) as _);
+    host.set_observer(Arc::clone(&hears) as _);
 
     let added = host.call(
         "connect_account".into(),

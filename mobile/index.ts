@@ -1,6 +1,7 @@
 import { registerRootComponent } from 'expo';
 
-import { installCore, installHost } from '@aperio/shared';
+import { hostTold, installCore, installHost } from '@aperio/shared';
+import type { HostEvent } from '@aperio/shared';
 
 // Initialise i18next (shared translations) before the app renders.
 import i18n from './i18n';
@@ -20,5 +21,8 @@ installCore({
 
 // And the one to the host (`shared/hostCall.ts`).
 installHost((name, argumentsJson) => CalFfi.hostCall(name, argumentsJson));
+
+// And what the host tells by itself (`shared/hostEvents.ts`).
+CalFfi.addListener('onHostEvent', ({ event }) => hostTold(JSON.parse(event) as HostEvent));
 
 registerRootComponent(App);

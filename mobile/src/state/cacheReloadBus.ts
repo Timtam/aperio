@@ -219,7 +219,7 @@ export function runSettledWork(): void {
  * Ask every screen subscribed via `useCacheReload` to reload, across ALL
  * categories. Use after a CROSS-DEVICE sync round (or onboarding) applies a
  * peer's data: that path writes straight to the local store and never goes
- * through the Host's external `onCacheUpdated` push, so without this the open
+ * through the host's `cache_updated`, so without this the open
  * screens stay stale until the app restarts. Silent — it's a data reload, not
  * the external-refresh cue. Routed through the SAME coalescer as the native
  * push, so a sync round landing mid-warm-pass can't bypass the reload gating.

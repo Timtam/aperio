@@ -17,7 +17,6 @@ import {
   type NewContact,
 } from '@aperio/shared';
 
-import CalFfi from '../../modules/cal-ffi';
 import { refreshRemindersSoon } from '../reminders/scheduler';
 
 export type {
@@ -128,15 +127,14 @@ export const deleteContactPhoto = (
 // The contact sync is the refresh of external data (host-core, shared with the
 // desktop): every warm pass reads the external books with the calendars and
 // task lists, on the one refresh interval (Allgemein, `sync.intervalMinutes`).
-// "Sync now" is a contacts-only pass. Every pass ends with the native
-// `onContactsSynced` event; the screen seeds its footer from
-// `getContactsSyncStatus` and reconciles on that event. The include-read-only
-// pref is device-local.
+// "Sync now" is a contacts-only pass. At the end of every pass the host tells
+// `contacts_synced`; the screen seeds its footer from `getContactsSyncStatus`
+// and reconciles then. The include-read-only pref is device-local.
 
 /** "Sync now": a contacts-only pass (warms every external book's cache).
  *  `includeReadOnly`: `null` reads the persisted pref (matches the desktop
  *  manual button); `true`/`false` overrides it. Resolves `false` when the pass
- *  waits behind a running one; `onContactsSynced` follows either way. */
+ *  waits behind a running one; the host tells `contacts_synced` either way. */
 export const syncContactsNow = (
   includeReadOnly: boolean | null = null,
 ): Promise<boolean> => hostCall('sync_contacts_now', { include_read_only: includeReadOnly });
@@ -144,13 +142,6 @@ export const syncContactsNow = (
 /** The current contact-sync status. */
 export const getContactsSyncStatus = async (): Promise<ContactsSyncStatus> =>
   hostCall('get_contacts_sync_status');
-
-/** Listen for the end of every pass that read the contacts (each refresh of
- *  external data, and "Sync now"). Returns the unsubscribe. */
-export function onContactsSynced(listener: () => void): () => void {
-  const sub = CalFfi.addListener('onContactsSynced', () => listener());
-  return () => sub.remove();
-}
 
 /** Persist the "also pull read-only directories" toggle. Device-local. */
 export const setContactsIncludeReadOnlyOnSync = (

@@ -11,11 +11,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use aperio_host::{CallLane, LogSink, Setup};
+use host_core::write_notice::NoNotice;
 use plugin_core::PluginManager;
 
 use crate::device_store::{BridgeDeviceProvider, DeviceEventStoreBridge};
 use crate::keychain::{BridgeSecretStore, KeychainBridge};
-use crate::observers::{CacheObserverBridge, ContactSyncObserverBridge, Later};
+use crate::observers::{HostObserverBridge, Later};
 use crate::{logging, BridgeError};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -28,8 +29,7 @@ const WORKERS: usize = 4;
 pub struct Host {
     host: Arc<aperio_host::Host>,
     runtime: tokio::runtime::Runtime,
-    cache_observer: Arc<Later<dyn CacheObserverBridge>>,
-    contacts_observer: Arc<Later<dyn ContactSyncObserverBridge>>,
+    observer: Arc<Later>,
 }
 
 /// The queue of a native module a call belongs on ([`CallLane`]).
@@ -94,8 +94,7 @@ impl Host {
         let plugins = Arc::new(PluginManager::new(VERSION));
         host_plugins::register_all_static(&plugins).map_err(BridgeError::open)?;
 
-        let cache_observer = Arc::new(Later::new());
-        let contacts_observer = Arc::new(Later::new());
+        let observer = Arc::new(Later::default());
         let host = {
             let _inside = runtime.enter();
             aperio_host::Host::open(Setup {
@@ -104,16 +103,16 @@ impl Host {
                 secrets: Arc::new(BridgeSecretStore { bridge: keychain }),
                 plugins,
                 logs: Arc::new(ProcessLog),
-                observer: Arc::clone(&cache_observer) as _,
-                contacts_observer: Arc::clone(&contacts_observer) as _,
+                observer: Arc::clone(&observer) as _,
+                // JavaScript plans the reminders itself after what it did.
+                notice: Arc::new(NoNotice),
             })
             .map_err(BridgeError::open)?
         };
         Ok(Arc::new(Self {
             host,
             runtime,
-            cache_observer,
-            contacts_observer,
+            observer,
         }))
     }
 
@@ -124,12 +123,9 @@ impl Host {
             .block_on(self.host.call(&name, &arguments_json))
     }
 
-    pub fn set_cache_observer(&self, observer: Arc<dyn CacheObserverBridge>) {
-        self.cache_observer.set(observer);
-    }
-
-    pub fn set_contact_sync_observer(&self, observer: Arc<dyn ContactSyncObserverBridge>) {
-        self.contacts_observer.set(observer);
+    /// Tell `observer` from now on.
+    pub fn set_observer(&self, observer: Arc<dyn HostObserverBridge>) {
+        self.observer.set(observer);
     }
 
     /// Hand over the phone's calendars and reminders.

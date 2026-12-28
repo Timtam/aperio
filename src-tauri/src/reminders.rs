@@ -854,6 +854,17 @@ impl host_core::write_notice::WriteNotice for ReminderScheduler {
     fn changed(&self) {
         self.invalidate();
     }
+
+    fn accounts_changed(&self) {
+        self.accounts_changed();
+    }
+
+    /// What is planned of the external calendars was planned under the settings
+    /// before, a default reminder among them.
+    fn settings_changed(&self) {
+        self.invalidate_external_cache();
+        self.invalidate();
+    }
 }
 
 #[cfg(test)]

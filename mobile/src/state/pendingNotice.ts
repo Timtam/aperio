@@ -181,7 +181,7 @@ export function usePendingInBackground(): void {
     // both a save may be on its way for longer than was waited for it. No timer
     // runs meanwhile, so one that is going now is not waited for: what becomes of
     // it comes here as well. A save that has to wait since has no job yet.
-    const changes = CalFfi.addListener('onPendingChanges', () => {
+    const changes = onHostEvent('pending_changes', () => {
       if (AppState.currentState !== 'background') return;
       void inTurn(async () => {
         const left = await leftFor({ anew: false });
@@ -190,7 +190,7 @@ export function usePendingInBackground(): void {
     });
     return () => {
       states.remove();
-      changes.remove();
+      changes();
     };
   }, []);
 }

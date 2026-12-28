@@ -685,6 +685,7 @@ impl RefreshCoordinator {
 /// emits this after writing fresh data for one container so the
 /// frontend can invalidate the matching view (stale-while-revalidate).
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct CacheUpdatedPayload {
     /// One of [`SyncScope::as_str`] — which kind of data changed.
     pub scope: String,

@@ -5,8 +5,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use host_core::accounts::AccountsRepo;
-use host_core::cache::{CacheObserver, CacheRefreshStatus, CacheUpdatedPayload};
-use host_core::contact_sync::{ContactSyncObserver, ContactsSyncedPayload};
 use host_core::sync_target::LoadedPlugins;
 use host_core::user_prefs::UserPrefsRepo;
 use plugin_core::PluginManager;
@@ -93,21 +91,15 @@ impl LogSink for Log {
 
 struct Unheard;
 
-impl CacheObserver for Unheard {
-    fn cache_updated(&self, _: &CacheUpdatedPayload) {}
-    fn refresh_status(&self, _: &CacheRefreshStatus) {}
-    fn pending_changed(&self) {}
-}
-
-impl ContactSyncObserver for Unheard {
-    fn contacts_synced(&self, _: &ContactsSyncedPayload) {}
+impl HostObserver for Unheard {
+    fn told(&self, _: HostEvent) {}
 }
 
 /// The host over the database at `db_path`, telling `observer`.
 fn open_telling(
     db_path: &Path,
     secrets: Arc<FakeSecrets>,
-    observer: Arc<dyn CacheObserver>,
+    observer: Arc<dyn HostObserver>,
 ) -> Opened {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
@@ -129,7 +121,7 @@ fn open_telling(
             plugins,
             logs: Arc::clone(&logs) as _,
             observer,
-            contacts_observer: Arc::new(Unheard),
+            notice: Arc::new(NoNotice),
         })
         .unwrap()
     };

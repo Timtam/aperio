@@ -80,6 +80,7 @@ pub trait ContactSyncObserver: Send + Sync {
 /// footer and to invalidate its SWR cache so a subsequent refetch picks up what
 /// the pass read. Which address book could not be read, the refresh errors say.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct ContactsSyncedPayload {
     pub last_synced_at: String,
     /// Another pass, which reads the contacts too, starts at once (a

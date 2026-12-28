@@ -1,8 +1,6 @@
 //! The sync between your devices: where it goes, its rounds, its encryption,
 //! the devices that take part, and what two of them changed at once.
 
-use std::time::Instant;
-
 use host_core::conflicts::{ConflictRecord, ConflictsRepo, ResolutionChoice};
 use host_core::db::SharedConn;
 use host_core::device_names::{local_device_name, set_local_device_name};
@@ -16,7 +14,7 @@ use sync_engine::{CompactionReport, SyncRoundReport, SyncStatus};
 
 use super::accounts::FormValues;
 use crate::call::host_calls;
-use crate::{Host, HostError, HostResult};
+use crate::{Host, HostError, HostEvent, HostResult};
 
 /// The port of SSH, where a server names no other.
 const SSH_PORT: u16 = 22;
@@ -24,18 +22,18 @@ const SSH_PORT: u16 = 22;
 host_calls! { SyncCalls, host;
     /// How the sync stands and how its last rounds ended. Starts none.
     Read get_sync_status() -> SyncStatus =
-        Ok::<_, HostError>(host.streak.told(host.orchestrator.status()));
+        Ok::<_, HostError>(host.rounds.status());
     /// What this device syncs through; `null` where it does not.
     Read get_sync_adapter_summary() -> Option<SyncTargetSummary> =
         Ok::<_, HostError>(host.sync_summary());
     /// One round: send what is new here, and take over what is new elsewhere.
     /// `trigger` is why, for the log.
-    Slow sync_now(trigger: SyncTrigger) -> SyncRoundReport = host.sync_round(trigger).await;
+    Slow sync_now(trigger: SyncTrigger) -> SyncRoundReport = host.round(trigger).await;
     /// Only send what is new here. How many files that were.
     Slow push_now(trigger: SyncTrigger) -> usize = host.push(trigger).await;
     /// Write the whole dataset anew and delete what it makes needless, as a
     /// round does by itself once there is enough of that.
-    Slow compact_now() -> CompactionReport = host.sync_target(&host.db.shared()).compact().await;
+    Slow compact_now() -> CompactionReport = host.compact().await;
     /// The last rounds, the newest first.
     Read list_sync_log_entries(limit: Option<u32>) -> Vec<SyncLogEntry> =
         SyncLogRepo::new(&host.db.shared())
@@ -136,7 +134,7 @@ host_calls! { SyncCalls, host;
     Read list_sync_conflicts() -> Vec<ConflictRecord> =
         host.conflicts(|repo| repo.list_unresolved());
     Write resolve_sync_conflict(id: i64, choice: ResolutionChoice) -> () =
-        ConflictsRepo::new(&host.db.shared()).resolve(id, choice, &host.adapter, &host.writer);
+        host.resolve_conflict(id, choice);
 }
 
 impl Host {
@@ -148,24 +146,17 @@ impl Host {
         )
     }
 
-    /// How a round ended is kept for the status and in the log, also where it
-    /// failed.
-    async fn sync_round(&self, trigger: SyncTrigger) -> HostResult<SyncRoundReport> {
-        let started = Instant::now();
-        let result = self.orchestrator.sync_now().await;
-        self.streak.heard(&result);
-        SyncLogRepo::new(&self.db.shared()).round(trigger, &result, started.elapsed());
-        let report = result?;
-        self.register_synced_accounts();
-        Ok(report)
+    async fn compact(&self) -> HostResult<CompactionReport> {
+        let result = self.sync_target(&self.db.shared()).compact().await;
+        // Also one that failed stands in the log.
+        self.teller.tell(HostEvent::SyncLog);
+        Ok(result?)
     }
 
-    async fn push(&self, trigger: SyncTrigger) -> HostResult<usize> {
-        let started = Instant::now();
-        let result = self.orchestrator.push_now().await;
-        self.streak.heard(&result);
-        SyncLogRepo::new(&self.db.shared()).push(trigger, &result, started.elapsed());
-        Ok(result?)
+    fn resolve_conflict(&self, id: i64, choice: ResolutionChoice) -> HostResult<()> {
+        ConflictsRepo::new(&self.db.shared()).resolve(id, choice, &self.adapter, &self.writer)?;
+        self.teller.tell(HostEvent::SyncConflicts);
+        Ok(())
     }
 
     async fn join(
@@ -184,8 +175,10 @@ impl Host {
             .sync_target(&shared)
             .accept(target, device_name, passphrase)
             .await?;
-        self.streak.starts_anew();
+        self.rounds.another_target();
         self.register_synced_accounts();
+        // The dataset brings settings along, the refresh interval among them.
+        self.interval_changed();
         Ok(joined)
     }
 
@@ -205,7 +198,7 @@ impl Host {
             .sync_target(&shared)
             .adopt(target, device_name, passphrase)
             .await?;
-        self.streak.starts_anew();
+        self.rounds.another_target();
         Ok(started)
     }
 
@@ -214,14 +207,16 @@ impl Host {
         self.sync_target(&shared)
             .select(account_id, passphrase)
             .await?;
-        self.streak.starts_anew();
+        self.rounds.another_target();
         Ok(())
     }
 
     async fn resume(&self) -> HostResult<OnboardingReport> {
         let shared = self.db.shared();
         let resumed = self.sync_target(&shared).resume().await?;
+        self.tell_sync(None, None);
         self.register_synced_accounts();
+        self.interval_changed();
         Ok(resumed)
     }
 

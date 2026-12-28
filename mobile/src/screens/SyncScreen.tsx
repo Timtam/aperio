@@ -48,7 +48,6 @@ import {
 } from '@aperio/shared';
 import { clampErrorText, useRefreshErrors } from '../state/useRefreshErrors';
 import { useThemedStyles, type ThemeColors } from '../theme';
-import CalFfi from '../../modules/cal-ffi';
 import { sayAfterFocusMoveEverywhere, showSaid } from '../a11y/said';
 import { SaidText } from '../components/SaidText';
 
@@ -168,19 +167,8 @@ export default function SyncScreen() {
     }, [refresh]),
   );
 
-  // Subscribe to the native external-cache warm-pass status WHILE FOCUSED.
-  useFocusEffect(
-    useCallback(() => {
-      const sub = CalFfi.addListener('onCacheRefreshStatus', ({ status: json }) => {
-        try {
-          setCacheStatus(JSON.parse(json) as CacheRefreshStatus);
-        } catch {
-          // A malformed payload just leaves the last-known status in place.
-        }
-      });
-      return () => sub.remove();
-    }, []),
-  );
+  // How a pass over the accounts goes, while this is in front.
+  useFocusEffect(useCallback(() => onHostEvent('cache_refresh', setCacheStatus), []));
 
   // What went wrong at one target says nothing of the next.
   const onTargetChanged = useCallback(async () => {

@@ -2,15 +2,10 @@ import { NativeModule, requireNativeModule } from 'expo';
 
 import { AppVersion } from './CalFfi.types';
 
-/** Native→JS events the module emits (the external-cache push). `payload` /
- *  `status` are JSON strings (a `CacheUpdatedPayload` / `CacheRefreshStatus`). */
+/** What the host tells by itself: `event` is a `HostEvent` as JSON. Everybody
+ *  hears it through `onHostEvent` in `@aperio/shared`. */
 export type CalFfiModuleEvents = {
-  onCacheUpdated: (event: { payload: string }) => void;
-  onCacheRefreshStatus: (event: { status: string }) => void;
-  /** A contact-sync pass finished; `payload` is a `ContactsSyncedPayload` JSON. */
-  onContactsSynced: (event: { payload: string }) => void;
-  /** The list of the pending changes changed; it is read again. */
-  onPendingChanges: () => void;
+  onHostEvent: (told: { event: string }) => void;
 };
 
 declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
