@@ -73,6 +73,7 @@ const SEARCHES = [
   'rust-pub-items',
   'tauri-commands-never-invoked',
   'phone-bridge-never-called',
+  'host-calls-never-asked',
   'locale-keys',
   'allow-dead-code',
   'skipped-tests',
@@ -93,7 +94,7 @@ const add = (search, item) => {
 
 // ── TS exports nobody else names; files no production code imports ──────────
 {
-  const isTest = (f) => /(\.test\.|\.spec\.|\/test-stubs\/|test-setup|\/__tests__\/|\/tests?\/|contractSupport)/.test(f);
+  const isTest = (f) => /(\.test\.|\.spec\.|\/test-stubs\/|test-setup|\/__tests__\/|\/tests?\/|\/testing\/|contractSupport)/.test(f);
   const codeExt = /\.(ts|tsx|js|mjs|cjs|kt|swift|rs|json|mdx|astro)$/;
   const tok = /[A-Za-z_$][A-Za-z0-9_$]*/g;
   const all = files.filter((f) => codeExt.test(f) && !f.endsWith('package-lock.json'));
@@ -248,7 +249,8 @@ function testModules(text) {
   }
 }
 
-// ── Tauri commands no desktop TS names; phone bridge functions JS never calls ─
+// ── Tauri commands no desktop TS names; phone bridge functions JS never calls,
+//    and calls of the host it never asks ─────────────────────────────────────
 {
   const desktopTs = files
     .filter((f) => /^(src|shared)\/.*\.tsx?$/.test(f) && !/\.test\./.test(f))
@@ -260,13 +262,26 @@ function testModules(text) {
       if (!new RegExp(`['"\`]${m[1]}['"\`]`).test(desktopTs)) add('tauri-commands-never-invoked', { file: f, name: m[1] });
     }
   }
+  const phoneJs = files
+    .filter(
+      (f) =>
+        /^(mobile\/(src|index)|shared\/)/.test(f) &&
+        /\.(ts|tsx)$/.test(f) &&
+        !/\.test\./.test(f) &&
+        !f.includes('/generated/'),
+    )
+    .map(read)
+    .join('\n');
+  const hostCalls = 'shared/generated/HostCalls.ts';
+  if (!files.includes(hostCalls)) skip('host-calls-never-asked', hostCalls);
+  else {
+    for (const [, name] of read(hostCalls).matchAll(/\b([a-z_0-9]+): CallShape</g)) {
+      if (!new RegExp(`['"\`]${name}['"\`]`).test(phoneJs)) add('host-calls-never-asked', { file: hostCalls, name });
+    }
+  }
   const moduleTs = 'mobile/modules/cal-ffi/src/CalFfiModule.ts';
   if (!files.includes(moduleTs)) skip('phone-bridge-never-called', moduleTs);
   else {
-    const phoneJs = files
-      .filter((f) => /^(mobile\/(src|index)|shared\/)/.test(f) && /\.(ts|tsx)$/.test(f) && !/\.test\./.test(f))
-      .map(read)
-      .join('\n');
     const declared = [...read(moduleTs).matchAll(/^ {2}([a-zA-Z][A-Za-z0-9]*)\s*[(<]/gm)].map((m) => m[1]);
     for (const name of new Set(declared)) {
       if (!new RegExp(`\\b${name}\\b`).test(phoneJs)) add('phone-bridge-never-called', { file: moduleTs, name });
