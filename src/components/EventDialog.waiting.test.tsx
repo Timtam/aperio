@@ -71,18 +71,18 @@ beforeEach(() => {
         return Promise.resolve({ rows: [], reach: { kind: 'complete' } });
       case 'update_event': {
         const event = args?.event as CalendarEvent;
-        return Promise.resolve(args?.mayWait ? { ...event, pending: 'not_sent' } : event);
+        return Promise.resolve({ ...event, pending: 'not_sent' });
       }
       case 'detach_occurrence': {
         const { event } = args?.detach as { event: { may_wait?: boolean } };
         return Promise.resolve({ ...event, id: 'new', pending: event.may_wait ? 'not_sent' : null });
       }
       case 'delete_event':
-        return Promise.resolve(args?.mayWait ? { ...anEvent(), pending: 'deleting' } : null);
+        return Promise.resolve({ ...anEvent(), pending: 'deleting' });
       case 'get_event_by_id':
         return Promise.resolve(series());
       case 'add_event_exdate':
-        return Promise.resolve(args?.mayWait ? { ...occurrence(), pending: 'deleting' } : null);
+        return Promise.resolve({ ...occurrence(), pending: 'deleting' });
       case 'calendar_current_user_email':
       case 'get_user_pref':
         return Promise.resolve(null);
@@ -131,7 +131,7 @@ async function save(onClose: ReturnType<typeof vi.fn>) {
   await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   const sent = h.invoke.mock.calls.filter(([command]) => command === 'update_event');
   expect(sent).toHaveLength(1);
-  return sent[0][1] as { event: CalendarEvent; before: CalendarEvent; mayWait?: boolean };
+  return sent[0][1] as { event: CalendarEvent; before: CalendarEvent };
 }
 
 describe('an event with a pending change in its editor', () => {
@@ -148,7 +148,6 @@ describe('an event with a pending change in its editor', () => {
     expect(screen.getByText('Benachrichtigungston')).toBeInTheDocument();
     const sent = await save(onClose);
     expect(sent).toMatchObject({ event: { title: 'Kieferorthopäde' }, before: event });
-    expect(sent.mayWait).toBe(true);
     expect(h.announced).toEqual([
       expect.stringMatching(
         /„Kieferorthopäde.*\. Auf diesem Gerät gespeichert\. Aperio schickt es an Google, sobald Google antwortet\.$/,
@@ -164,8 +163,6 @@ describe('an event with a pending change in its editor', () => {
     fireEvent.change(title, { target: { value: 'Kieferorthopäde' } });
     fireEvent.click(screen.getByRole('button', { name: /^speichern$/i }));
     await waitFor(() => expect(DIALOG_STATE.openEventGroupCarry).toHaveBeenCalledTimes(1));
-    const sent = h.invoke.mock.calls.find(([command]) => command === 'update_event');
-    expect(sent?.[1]).toHaveProperty('mayWait', true);
     expect(h.announced).toEqual([expect.stringMatching(/ Auf diesem Gerät gespeichert\. /)]);
   });
 
@@ -177,7 +174,6 @@ describe('an event with a pending change in its editor', () => {
     });
     const sent = await save(onClose);
     expect(sent.event.calendar_id).toBe('cal-2');
-    expect(sent.mayWait).toBe(true);
     expect(h.announced[0]).toContain('Auf diesem Gerät gespeichert.');
   });
 
@@ -192,7 +188,6 @@ describe('an event with a pending change in its editor', () => {
     });
     const sent = await save(onClose);
     expect(sent.event.calendar_id).toBe('cal-2');
-    expect(sent.mayWait).toBe(true);
     expect(h.announced[0]).toContain('Auf diesem Gerät gespeichert.');
   });
 
@@ -202,7 +197,6 @@ describe('an event with a pending change in its editor', () => {
     const onClose = await open(event);
     const sent = await save(onClose);
     expect(sent).toMatchObject({ event: { id: event.id, title: 'Kieferorthopäde' }, before: event });
-    expect(sent.mayWait).toBe(true);
     expect(h.announced).toEqual([expect.stringMatching(/ Auf diesem Gerät gespeichert\. /)]);
   });
 

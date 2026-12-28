@@ -125,10 +125,10 @@ vi.mock('../../mobile/src/api/client', () => ({
     });
   },
   listTaskLists: () => Promise.resolve([{ id: 'l1', account_id: 'a' }]),
-  updateTask: (task: Task, { mayWait, by }: TaskSave) => {
+  updateTask: (task: Task, { by }: TaskSave) => {
     const land = () => {
       // Turned away it stays in the list of the pending changes.
-      if (mayWait && by === 'aperio') h.written.push(task.id);
+      if (by === 'aperio') h.written.push(task.id);
       h.tasks = h.tasks.map((now) => (now.id === task.id ? task : now));
       return task;
     };

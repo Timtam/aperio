@@ -95,7 +95,7 @@ describe('deleteThisAndFuture', () => {
     expect(outcome).toEqual({ outcome: 'deleted', shown: null });
     expect(calls('update_event')).toHaveLength(0);
     expect(calls('delete_event').map((call) => call[1])).toEqual([
-      { id: 'series-1', calendarId: 'cal-work', sendCancellations: true, mayWait: true },
+      { id: 'series-1', calendarId: 'cal-work', sendCancellations: true },
     ]);
   });
 
@@ -106,11 +106,9 @@ describe('deleteThisAndFuture', () => {
     const outcome = await deleteThisAndFuture(occurrenceAt(cut), cut, false);
     expect(outcome).toMatchObject({ outcome: 'truncated', shown: { id: 'series-1' } });
     expect(calls('delete_event')).toHaveLength(0);
-    const { event: sent, mayWait } = calls('update_event')[0][1] as {
+    const { event: sent } = calls('update_event')[0][1] as {
       event: CalendarEvent & { truncate_tail_overrides: boolean };
-      mayWait: boolean;
     };
-    expect(mayWait).toBe(true);
     expect(sent.id).toBe('series-1');
     expect(sent.recurrence?.rrule).toBe('FREQ=WEEKLY;UNTIL=20260824T085959Z');
     expect(sent.truncate_tail_overrides).toBe(true);

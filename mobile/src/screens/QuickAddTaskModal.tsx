@@ -237,7 +237,6 @@ export default function QuickAddTaskModal({
           assignees: [],
           sound: null,
         },
-        { mayWait: true },
       );
       await writeLastUsedTaskList(listId);
       const said = t('dialogs.task.created', { title: trimmed });

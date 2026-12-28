@@ -613,8 +613,8 @@ fn invitation_store_err(err: host_core::invitation_mail::InvitationError) -> Sto
 
 /// Update-event request: the event as saved and beside it the event as the editor
 /// opened it, where one did, and, where the save moves a series into a calendar
-/// that takes them with it, its changed occurrences. `may_wait` and `kept` as in
-/// [`EventSave`] (the desktop `update_event` takes all four as arguments of their own).
+/// that takes them with it, its changed occurrences. `kept` as in [`EventSave`] (the
+/// desktop `update_event` takes all of them as arguments of their own).
 #[derive(serde::Deserialize)]
 struct UpdateEventRequest {
     #[serde(flatten)]
@@ -623,8 +623,6 @@ struct UpdateEventRequest {
     before: Option<Event>,
     #[serde(default)]
     changed_occurrences: Vec<Event>,
-    #[serde(default)]
-    may_wait: bool,
     #[serde(default)]
     kept: Option<KeptSeries>,
 }
@@ -2849,7 +2847,6 @@ impl Host {
             event,
             before,
             changed_occurrences,
-            may_wait,
             kept,
         } = from_json("event", &event_json)?;
         let save = EventSave {
@@ -2857,7 +2854,7 @@ impl Host {
             previous_calendar_id,
             before,
             changed_occurrences,
-            may_wait,
+            may_wait: true,
             kept,
         };
         let saved = self
@@ -2869,7 +2866,7 @@ impl Host {
     /// Delete an event; `calendar_id` omitted → local (desktop back-compat).
     /// `send_cancellations` is the organizer's choice to tell the guests, off
     /// where it is omitted; `with_meeting`: the event's meeting goes with it. Where
-    /// the deletion `may_wait` and its provider cannot take it now, the event as
+    /// its provider cannot take the deletion now, the event as
     /// JSON: it is shown so until the deletion arrives. `None` once it is gone. The
     /// desktop's `delete_event`; both go through
     /// `host_core::event_meetings::EventMeetings::delete_event`.
@@ -2879,14 +2876,12 @@ impl Host {
         calendar_id: Option<String>,
         send_cancellations: Option<bool>,
         with_meeting: bool,
-        may_wait: bool,
     ) -> Result<Option<String>, StoreError> {
         let shown = self.runtime.block_on(self.meetings().delete_event(
             &id,
             calendar_id.as_deref(),
             send_cancellations.unwrap_or(false),
             with_meeting,
-            may_wait,
         ));
         let shown = shown.map_err(map_store_err)?;
         shown.as_ref().map(to_json).transpose()
@@ -2896,7 +2891,7 @@ impl Host {
     /// expansion engine skips it — the "delete / edit THIS occurrence only" flow
     /// (the master row's start/title/… are untouched). `occurrence` is the
     /// occurrence's RFC-3339 instant; `calendar_id` routes (a calendar no
-    /// account claims is local). `with_meeting`, `may_wait` and what comes back as
+    /// account claims is local). `with_meeting` and what comes back as
     /// for [`Self::delete_event_json`]. The desktop's `add_event_exdate`; both go
     /// through `host_core::event_meetings::EventMeetings::skip_occurrence`.
     pub fn add_event_exdate_json(
@@ -2906,7 +2901,6 @@ impl Host {
         calendar_id: String,
         send_cancellations: bool,
         with_meeting: bool,
-        may_wait: bool,
     ) -> Result<Option<String>, StoreError> {
         let occ = chrono::DateTime::parse_from_rfc3339(occurrence.trim())
             .map_err(|e| StoreError::InvalidField {
@@ -2920,7 +2914,6 @@ impl Host {
             &calendar_id,
             send_cancellations,
             with_meeting,
-            may_wait,
         ));
         let shown = skipped.map_err(map_store_err)?;
         shown.as_ref().map(to_json).transpose()
@@ -3092,29 +3085,26 @@ impl Host {
 
     /// Create a task from a JSON `cal_core::NewTask`; returns the created `Task` as JSON.
     /// The desktop's `create_task`; both go through `host_core::task_write::create_task`.
-    /// `may_wait` and what comes back then as for [`Self::update_task_json`]; `asked_json`
-    /// is who asks for it, and as what (`cal_core::operation::Asked`).
+    /// It says so (`pending`) where the provider cannot take it now. `asked_json` is who asks for it, and as what (`cal_core::operation::Asked`).
     pub fn create_task_json(
         &self,
         list_id: String,
         new_task_json: String,
-        may_wait: bool,
         asked_json: String,
     ) -> Result<String, StoreError> {
         let new: cal_core::NewTask = from_json("task", &new_task_json)?;
         let asked = from_json("asked", &asked_json)?;
         let host = self.task_writes();
         let created = self.runtime.block_on(host_core::task_write::create_task(
-            &host, &list_id, new, may_wait, asked,
+            &host, &list_id, new, asked,
         ));
         to_json(&created.map_err(map_store_err)?)
     }
 
     /// Update a task from a JSON `cal_core::Task`; returns the saved `Task` as
     /// JSON. `before_json` is the task as it was shown when the edit began. The one
-    /// write path both hosts share (`host_core::task_write::update_task`). With
-    /// `may_wait` a task comes back that says so (`pending`) where the provider
-    /// cannot take it now.
+    /// write path both hosts share (`host_core::task_write::update_task`). The task
+    /// that comes back says so (`pending`) where the provider cannot take it now.
     /// `by_json` is who makes the save (`cal_core::operation::SavedBy`): where that
     /// hears nothing of it, one that is turned away stays in the list of the pending
     /// changes.
@@ -3122,13 +3112,12 @@ impl Host {
         &self,
         task_json: String,
         before_json: String,
-        may_wait: bool,
         by_json: String,
     ) -> Result<String, StoreError> {
         let save = host_core::task_write::TaskSave {
             task: from_json("task", &task_json)?,
             before: from_json("before", &before_json)?,
-            may_wait,
+            may_wait: true,
             by: from_json("by", &by_json)?,
         };
         let host = self.task_writes();
@@ -8614,7 +8603,6 @@ mod tests {
             cal_id.clone(),
             false,
             false,
-            false,
         )
         .unwrap();
 
@@ -8631,7 +8619,7 @@ mod tests {
 
         // A non-RFC-3339 occurrence is rejected.
         assert!(matches!(
-            host.add_event_exdate_json("x".to_string(), "nope".to_string(), cal_id, false, false, false)
+            host.add_event_exdate_json("x".to_string(), "nope".to_string(), cal_id, false, false)
                 .unwrap_err(),
             StoreError::InvalidField { ref field, .. } if field == "occurrence"
         ));
@@ -9161,7 +9149,7 @@ mod tests {
             "completed_at": null, "etag": null
         });
         let moved = host
-            .update_task_json(task.to_string(), original_json, false, "\"you\"".into())
+            .update_task_json(task.to_string(), original_json, "\"you\"".into())
             .expect("the move stands");
         let moved: serde_json::Value = serde_json::from_str(&moved).unwrap();
         assert_eq!(moved["id"], "t-new");
@@ -9282,7 +9270,7 @@ mod tests {
             .to_string();
         let new_task = r#"{"title":"Plan the trip","description":null,"status":"open","priority":"medium","scheduled_date":null,"scheduled_time":null,"deadline_date":null,"deadline_time":null,"recurrence":null,"parent_id":null,"color_label":null,"reminders":[],"sound":null}"#;
         let created = host
-            .create_task_json(local.clone(), new_task.to_string(), false, YOU.into())
+            .create_task_json(local.clone(), new_task.to_string(), YOU.into())
             .unwrap();
         let mut task: serde_json::Value = serde_json::from_str(&created).unwrap();
         let original = task["id"].as_str().unwrap().to_string();
@@ -9290,7 +9278,7 @@ mod tests {
         task["assignees"] = serde_json::json!([{ "id": "7", "name": "Ana", "email": null }]);
 
         let moved = host
-            .update_task_json(task.to_string(), created, false, "\"you\"".into())
+            .update_task_json(task.to_string(), created, "\"you\"".into())
             .unwrap();
 
         let named: Vec<String> = target
@@ -9343,7 +9331,7 @@ mod tests {
             .to_string();
         let new_task = r#"{"title":"Plan the trip","description":null,"status":"open","priority":"medium","scheduled_date":null,"scheduled_time":null,"deadline_date":null,"deadline_time":null,"recurrence":null,"parent_id":null,"color_label":null,"reminders":[],"sound":null}"#;
         let created = host
-            .create_task_json(local.clone(), new_task.to_string(), false, YOU.into())
+            .create_task_json(local.clone(), new_task.to_string(), YOU.into())
             .unwrap();
         let mut task: serde_json::Value = serde_json::from_str(&created).unwrap();
         let original = task["id"].as_str().unwrap().to_string();
@@ -9351,7 +9339,7 @@ mod tests {
         task["assignees"] = serde_json::json!([{ "id": "7", "name": "Ana", "email": null }]);
 
         let moved = host
-            .update_task_json(task.to_string(), created, false, "\"you\"".into())
+            .update_task_json(task.to_string(), created, "\"you\"".into())
             .unwrap();
 
         let moved: serde_json::Value = serde_json::from_str(&moved).unwrap();
@@ -9463,10 +9451,12 @@ mod tests {
             "deadline_date": null, "deadline_time": null, "recurrence": null,
             "parent_id": null, "section_id": null, "color_label": null, "reminders": []
         });
-        let err = host
-            .create_task_json("L1".into(), new.to_string(), false, YOU.into())
-            .expect_err("the create failed");
-        assert!(err.to_string().contains("partly-saved"), "{err}");
+        // It is in the list of the pending changes, which looks whether it stands.
+        let kept = host
+            .create_task_json("L1".into(), new.to_string(), YOU.into())
+            .expect("kept");
+        let kept: serde_json::Value = serde_json::from_str(&kept).unwrap();
+        assert!(!kept["pending"].is_null(), "{kept}");
         assert!(
             generation() > before,
             "a failed create reads the list again"
@@ -9475,7 +9465,7 @@ mod tests {
         let before = generation();
         let task = a_task("t-1", "L1");
         assert!(host
-            .update_task_json(task.clone(), task.clone(), false, "\"you\"".into())
+            .update_task_json(task.clone(), task.clone(), "\"you\"".into())
             .is_err());
         assert!(generation() > before, "a failed save reads the list again");
 
@@ -9621,7 +9611,7 @@ mod tests {
         };
         let before = generation();
         assert!(host
-            .delete_event_json("ev-1".into(), Some("cal-x".into()), None, false, false)
+            .delete_event_json("ev-1".into(), Some("cal-x".into()), None, false)
             .is_err());
         assert!(
             generation() > before,
@@ -9634,8 +9624,7 @@ mod tests {
                 "2026-06-15T08:00:00Z".into(),
                 "cal-x".into(),
                 false,
-                false,
-                false,
+                false
             )
             .is_err());
         assert!(
@@ -10365,7 +10354,7 @@ mod tests {
             .as_str()
             .unwrap()
             .to_string();
-        host.delete_event_json(id.clone(), Some(cal), None, false, false)
+        host.delete_event_json(id.clone(), Some(cal), None, false)
             .unwrap();
         // get_event_by_id → JSON null after deletion.
         assert_eq!(host.get_event_by_id_json(id, None).unwrap().trim(), "null");
@@ -10380,7 +10369,7 @@ mod tests {
             .unwrap();
         let event: serde_json::Value = serde_json::from_str(&created).unwrap();
         let id = event["id"].as_str().unwrap().to_string();
-        host.delete_event_json(id.clone(), Some(cal), None, false, false)
+        host.delete_event_json(id.clone(), Some(cal), None, false)
             .unwrap();
         let err = host.update_event_json(event.to_string(), None).unwrap_err();
         assert_eq!(
@@ -10953,7 +10942,7 @@ mod tests {
         );
 
         host_a
-            .delete_event_json(event_id.clone(), Some(cal.clone()), None, false, false)
+            .delete_event_json(event_id.clone(), Some(cal.clone()), None, false)
             .unwrap();
         wait_for_pending(&dir_a);
         host_a.sync_now_json("manual".to_string()).unwrap();
@@ -10989,7 +10978,7 @@ mod tests {
             .to_string();
         let new_task = r#"{"title":"Across devices","description":null,"status":"open","priority":"medium","scheduled_date":null,"scheduled_time":null,"deadline_date":null,"deadline_time":null,"recurrence":null,"parent_id":null,"color_label":null,"reminders":[],"sound":null}"#;
         let created = host_a
-            .create_task_json(list_id.clone(), new_task.to_string(), false, YOU.into())
+            .create_task_json(list_id.clone(), new_task.to_string(), YOU.into())
             .unwrap();
         let task_id = serde_json::from_str::<serde_json::Value>(&created).unwrap()["id"]
             .as_str()
@@ -11069,7 +11058,7 @@ mod tests {
             .unwrap()
             .to_string();
         host_a
-            .create_task_json(list_id.clone(), task.to_string(), false, YOU.into())
+            .create_task_json(list_id.clone(), task.to_string(), YOU.into())
             .unwrap();
         wait_for_pending(&dir_a);
         host_a.sync_now_json("manual".to_string()).unwrap();
@@ -11078,7 +11067,7 @@ mod tests {
         // B writes a task; both round so A catches up to B. Now BOTH hold
         // every log in the dataset (own-written + foreign-applied).
         host_b
-            .create_task_json(list_id.clone(), task.to_string(), false, YOU.into())
+            .create_task_json(list_id.clone(), task.to_string(), YOU.into())
             .unwrap();
         wait_for_pending(&dir_b);
         host_b.sync_now_json("manual".to_string()).unwrap();
@@ -11135,7 +11124,7 @@ mod tests {
             .unwrap()
             .to_string();
         host_a
-            .create_task_json(list_id.clone(), task.to_string(), false, YOU.into())
+            .create_task_json(list_id.clone(), task.to_string(), YOU.into())
             .unwrap();
         wait_for_pending(&dir_a);
         host_a.sync_now_json("manual".to_string()).unwrap();
@@ -12355,7 +12344,7 @@ mod tests {
             serde_json::from_str(&host.create_task_list_json("Work".to_string()).unwrap()).unwrap();
         let list_id = list["id"].as_str().unwrap().to_string();
         let new_task = r#"{"title":"Quarterly planning","description":null,"status":"open","priority":"medium","scheduled_date":null,"scheduled_time":null,"deadline_date":null,"deadline_time":null,"recurrence":null,"parent_id":null,"color_label":null,"reminders":[],"sound":null}"#;
-        host.create_task_json(list_id, new_task.to_string(), false, YOU.into())
+        host.create_task_json(list_id, new_task.to_string(), YOU.into())
             .unwrap();
         // An event whose title matches.
         let cal: serde_json::Value = serde_json::from_str(
@@ -12406,7 +12395,7 @@ mod tests {
         let new_task = r#"{"title":"Local","description":null,"status":"open","priority":"medium","scheduled_date":null,"scheduled_time":null,"deadline_date":null,"deadline_time":null,"recurrence":null,"parent_id":null,"color_label":null,"reminders":[],"sound":null}"#;
         let created: serde_json::Value = serde_json::from_str(
             &host
-                .create_task_json(list_id.clone(), new_task.to_string(), false, YOU.into())
+                .create_task_json(list_id.clone(), new_task.to_string(), YOU.into())
                 .unwrap(),
         )
         .unwrap();
@@ -12843,7 +12832,7 @@ mod tests {
             r#"{{"title":"Ring at the start","description":null,"status":"open","priority":"medium","scheduled_date":"{yesterday}","scheduled_time":"12:00:00","deadline_date":null,"deadline_time":null,"recurrence":null,"parent_id":null,"color_label":null,"reminders":[{{"kind":{{"type":"app_start"}},"sound":null}}],"sound":null}}"#
         );
         let created = host
-            .create_task_json(list_id, new_task, false, YOU.into())
+            .create_task_json(list_id, new_task, YOU.into())
             .unwrap();
         let task_id = serde_json::from_str::<serde_json::Value>(&created).unwrap()["id"]
             .as_str()
@@ -12887,7 +12876,7 @@ mod tests {
             r#"{{"title":"Ring me","description":null,"status":"open","priority":"medium","scheduled_date":"{tomorrow}","scheduled_time":"12:00:00","deadline_date":null,"deadline_time":null,"recurrence":null,"parent_id":null,"color_label":null,"reminders":[{{"kind":{{"type":"relative","minutes_before":15}},"sound":null}}],"sound":null}}"#
         );
         let created = host
-            .create_task_json(list_id, new_task, false, YOU.into())
+            .create_task_json(list_id, new_task, YOU.into())
             .unwrap();
         let task_id = serde_json::from_str::<serde_json::Value>(&created).unwrap()["id"]
             .as_str()
@@ -12938,7 +12927,7 @@ mod tests {
             .to_string();
         let new_task = r#"{"title":"Movable","description":null,"status":"open","priority":"medium","scheduled_date":null,"scheduled_time":null,"deadline_date":null,"deadline_time":null,"recurrence":null,"parent_id":null,"color_label":null,"reminders":[],"sound":null}"#;
         let created = host
-            .create_task_json(list_a.clone(), new_task.to_string(), false, YOU.into())
+            .create_task_json(list_a.clone(), new_task.to_string(), YOU.into())
             .unwrap();
         let mut task: serde_json::Value = serde_json::from_str(&created).unwrap();
         let task_id = task["id"].as_str().unwrap().to_string();
@@ -12946,7 +12935,7 @@ mod tests {
         // A local→local move: the local adapter resolves it as a single SQL
         // UPDATE on the list_id column.
         task["list_id"] = serde_json::json!(list_b);
-        host.update_task_json(task.to_string(), created, false, "\"you\"".into())
+        host.update_task_json(task.to_string(), created, "\"you\"".into())
             .unwrap();
 
         // B now holds it; A no longer does.
@@ -12982,11 +12971,11 @@ mod tests {
             .to_string();
 
         assert!(matches!(
-            host.create_task_json(list, "{not json}".to_string(), false, YOU.into()),
+            host.create_task_json(list, "{not json}".to_string(), YOU.into()),
             Err(StoreError::InvalidField { ref field, .. }) if field == "task"
         ));
         assert!(matches!(
-            host.update_task_json("{not json}".into(), "{}".into(), false, "\"you\"".into()),
+            host.update_task_json("{not json}".into(), "{}".into(), "\"you\"".into()),
             Err(StoreError::InvalidField { ref field, .. }) if field == "task"
         ));
     }
@@ -13003,12 +12992,12 @@ mod tests {
             .to_string();
         let new_task = r#"{"title":"Old","description":null,"status":"open","priority":"medium","scheduled_date":null,"scheduled_time":null,"deadline_date":null,"deadline_time":null,"recurrence":null,"parent_id":null,"color_label":null,"reminders":[],"sound":null}"#;
         let created = host
-            .create_task_json(list.clone(), new_task.to_string(), false, YOU.into())
+            .create_task_json(list.clone(), new_task.to_string(), YOU.into())
             .unwrap();
         let mut task: serde_json::Value = serde_json::from_str(&created).unwrap();
         let task_id = task["id"].as_str().unwrap().to_string();
         task["title"] = serde_json::json!("Renamed");
-        host.update_task_json(task.to_string(), created, false, "\"you\"".into())
+        host.update_task_json(task.to_string(), created, "\"you\"".into())
             .unwrap();
         let reread: serde_json::Value =
             serde_json::from_str(&host.task_json(task_id).unwrap()).unwrap();
@@ -13032,7 +13021,7 @@ mod tests {
             .to_string();
         let new_task = r#"{"title":"Plain","description":null,"status":"open","priority":"medium","scheduled_date":null,"scheduled_time":null,"deadline_date":null,"deadline_time":null,"recurrence":null,"parent_id":null,"color_label":null,"reminders":[],"sound":null}"#;
         let created = host
-            .create_task_json(list.clone(), new_task.to_string(), false, YOU.into())
+            .create_task_json(list.clone(), new_task.to_string(), YOU.into())
             .unwrap();
         let mut task: serde_json::Value = serde_json::from_str(&created).unwrap();
         assert!(
@@ -13049,7 +13038,7 @@ mod tests {
             "end": null,
             "placement": "backlog"
         });
-        host.update_task_json(task.to_string(), created, false, "\"you\"".into())
+        host.update_task_json(task.to_string(), created, "\"you\"".into())
             .unwrap();
         let reread: serde_json::Value =
             serde_json::from_str(&host.task_json(task_id).unwrap()).unwrap();
@@ -13542,7 +13531,7 @@ mod tests {
             r#"{"events":"denied","reminders":"denied"}"#,
         )));
         host.registry.note_calendar_route("device-cal", &account);
-        match host.delete_event_json("ev-1".into(), Some("device-cal".into()), None, false, false) {
+        match host.delete_event_json("ev-1".into(), Some("device-cal".into()), None, false) {
             Err(err) => assert_eq!(
                 core_object(&err),
                 (

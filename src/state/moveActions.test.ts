@@ -446,7 +446,7 @@ describe('moveEventToDay (planner drag-and-drop)', () => {
     await moveEventToDay(plain, localKey(plain.start, 2), 'series', null, {
       onSaved: (event) => saved.push(event),
     });
-    expect(invokeMock.mock.calls[0][1]).toMatchObject({ before: plain, mayWait: true });
+    expect(invokeMock.mock.calls[0][1]).toMatchObject({ before: plain });
     expect(saved.map((event) => event.pending)).toEqual(['not_sent']);
   });
 
@@ -762,7 +762,7 @@ describe('moving a whole series (dragged with the whole-series scope)', () => {
     const occ = occurrenceOf(master, '2026-07-06T07:00:00.000Z');
     await moveEventToDay(occ, localKey(occ.start, 1), 'series');
     const sent = invokeMock.mock.calls.find(([cmd]) => cmd === 'update_event');
-    expect(sent?.[1]).toMatchObject({ before: master, mayWait: true });
+    expect(sent?.[1]).toMatchObject({ before: master });
   });
 
   it("sends the question's yes with the series' write only (250)", async () => {

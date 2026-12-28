@@ -105,12 +105,13 @@ fn photo() -> ContactPhoto {
 
 /// The store, an account whose `provider` serves "book-a", and the views.
 struct Fixture {
-    store: Store,
     provider: Arc<Provider>,
     coord: Arc<RefreshCoordinator>,
     views: Arc<Views>,
     operations: Operations,
     read: tokio::sync::mpsc::UnboundedReceiver<String>,
+    /// Last: its folder goes only once nothing else holds the database.
+    store: Store,
 }
 
 impl Fixture {

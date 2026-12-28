@@ -24,10 +24,6 @@ export interface TaskSave {
    *  changed; the rest goes out as Aperio has it by then, so a save never
    *  undoes what another one did meanwhile. */
   before: Task;
-  /** The surface can show a save that waits: where the provider cannot take it
-   *  now, it is kept on this device and the task comes back with `pending`.
-   *  Without it such a save fails, as it must where a later step needs it. */
-  mayWait?: boolean;
   /** Who makes it; you, where nothing else is said. Turned away, one that Aperio
    *  makes by itself or that you made on the widget stays in the list of the
    *  pending changes, which says so. The save fails all the same; something new

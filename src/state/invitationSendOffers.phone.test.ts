@@ -16,6 +16,7 @@ const api = vi.hoisted(() => ({
   calls: [] as string[],
   event: null as unknown,
   deleteFails: false,
+  waits: false,
   rows: [] as unknown[],
   rowsFail: false,
 }));
@@ -24,15 +25,10 @@ vi.mock('../../mobile/src/api/calendar', () => ({
     api.calls.push('read');
     return api.event;
   },
-  deleteEvent: async (
-    _id: string,
-    _calendar: string,
-    _notify: boolean,
-    { mayWait }: { mayWait?: boolean } = {},
-  ) => {
+  deleteEvent: async () => {
     api.calls.push('delete');
     if (api.deleteFails) throw new Error('offline');
-    return mayWait ? { ...(api.event as object), pending: 'deleting' } : null;
+    return api.waits ? { ...(api.event as object), pending: 'deleting' } : null;
   },
   addEventExdate: async () => {
     api.calls.push('skip');
@@ -51,7 +47,6 @@ interface Offers {
     id: string,
     calendarId: string,
     notify: boolean,
-    options?: { mayWait?: boolean },
   ) => Promise<unknown>;
   skipOccurrenceByUser: (
     id: string,
@@ -66,6 +61,7 @@ afterEach(() => {
   api.calls.length = 0;
   api.event = null;
   api.deleteFails = false;
+  api.waits = false;
   api.rows = [];
   api.rowsFail = false;
 });
@@ -127,9 +123,10 @@ describe('phone: deleteEventByUser', () => {
 describe('phone: a deletion that waits', () => {
   it('hands the event back and offers nothing for it', async () => {
     api.event = meeting();
+    api.waits = true;
     let kept: unknown;
     const seen = await offersOf(async (m) => {
-      kept = await m.deleteEventByUser('series-1', 'cal-1', false, { mayWait: true });
+      kept = await m.deleteEventByUser('series-1', 'cal-1', false);
     });
     expect(kept).toEqual({ ...meeting(), pending: 'deleting' });
     expect(seen).toEqual([]);

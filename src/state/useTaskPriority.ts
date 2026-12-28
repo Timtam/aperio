@@ -42,7 +42,7 @@ export function useTaskPriorityAction(): (
       try {
         const saved = await updateTask(
           { ...task, priority: next },
-          { before: task, mayWait: true },
+          { before: task },
         );
         const said =
           priorityScale === 'two'

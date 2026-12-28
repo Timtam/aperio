@@ -470,23 +470,21 @@ pub async fn get_task_by_id(
 }
 
 /// Create a task: the one write path both hosts share
-/// (`host_core::task_write::create_task`, the phone's `create_task_json`). With
-/// `may_wait` a task comes back that says so (`pending`) where the provider cannot
-/// take it now. `by` as for [`update_task`].
+/// (`host_core::task_write::create_task`, the phone's `create_task_json`). It says
+/// so (`pending`) where the provider cannot take it now. `by` as for [`update_task`].
 #[tauri::command]
 pub async fn create_task(
     app: AppHandle,
     request: CreateTaskRequest,
-    may_wait: bool,
     by: SavedBy,
 ) -> CommandResult<Task> {
     let CreateTaskRequest { list_id, task } = request;
-    Ok(task_write::create_task(&task_writes(&app), &list_id, task, may_wait, by.into()).await?)
+    Ok(task_write::create_task(&task_writes(&app), &list_id, task, by.into()).await?)
 }
 
 /// Save an edited task: the one write path both hosts share
 /// (`host_core::task_write::update_task`). `before` is the task
-/// as it was shown when the edit began. With `may_wait` a task comes back that says
+/// as it was shown when the edit began. The task that comes back says
 /// so (`pending`) where the provider cannot take it now. Where `by` hears nothing of
 /// it, one that is turned away stays in the list of the pending changes.
 #[tauri::command]
@@ -494,14 +492,13 @@ pub async fn update_task(
     app: AppHandle,
     task: Task,
     before: Task,
-    may_wait: bool,
     by: SavedBy,
 ) -> CommandResult<Task> {
     let host = task_writes(&app);
     let save = TaskSave {
         task,
         before,
-        may_wait,
+        may_wait: true,
         by,
     };
     Ok(task_write::update_task(&host, save).await?)

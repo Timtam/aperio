@@ -9,7 +9,7 @@ use cal_core::{override_id, BusyDetail, BusyReach, ErrorClass};
 use super::occurrences::{midnight, of_days, FAR};
 use super::*;
 use crate::cache::RefreshCoordinator;
-use crate::event_save::{create_event, EventCreate};
+use crate::event_save::{create_event, skip_occurrence, EventCreate};
 use crate::operations::{SeriesSince, GOES_ON};
 use crate::overrides::OverridesRepo;
 use crate::reads::ReadHost;
@@ -489,7 +489,7 @@ async fn an_occurrence_of_a_new_series_is_left_until_it_stands() {
     };
     let changed = f.saves_over(opened, title("Pilates")).await;
     let host = f.host();
-    let skipped = skip_occurrence(&host, &series.id, slot, CAL, false, true, None).await;
+    let skipped = skip_occurrence(&host, &series.id, slot, CAL, false, None).await;
     for refused in [changed.unwrap_err(), skipped.unwrap_err()] {
         let why = Some(WriteRefusal::EarlierChangeWaits);
         assert_eq!(refused.refusal(), why, "{refused:?}");
@@ -544,7 +544,7 @@ async fn what_a_view_from_before_asks_for_is_done_to_what_it_became() {
     assert_eq!(was(&one), Some(override_id(&series.id, slot)));
     let host = f.host();
     let slot = at("26T12:00");
-    let skipped = skip_occurrence(&host, &series.id, slot, CAL, false, true, None).await;
+    let skipped = skip_occurrence(&host, &series.id, slot, CAL, false, None).await;
     assert_eq!(skipped.unwrap(), None);
     let there = f.diary.row("Yoga-there").unwrap();
     assert_eq!(there.recurrence.unwrap().exceptions, [slot]);

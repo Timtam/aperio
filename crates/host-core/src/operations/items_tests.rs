@@ -260,11 +260,12 @@ fn contact(id: &str) -> Contact {
 }
 
 struct Fixture {
-    store: Store,
     people: Arc<People>,
     views: Arc<Views>,
     coord: Arc<RefreshCoordinator>,
     operations: Arc<Operations>,
+    /// Last: its folder goes only once nothing else holds the database.
+    store: Store,
 }
 
 impl Fixture {

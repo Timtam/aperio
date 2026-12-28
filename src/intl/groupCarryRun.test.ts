@@ -149,7 +149,7 @@ describe('one pass of the carry', () => {
     expect(host.updateEvent).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'ev-b', title: 'Jahresplanung', location: 'Raum 3' }),
       'private',
-      { before: theirs, mayWait: true },
+      { before: theirs },
     );
     expect(pass.outcome).toBeNull();
     expect(pass.sentence).toBe(t('dialogs.eventGroupCarry.done', { count: 2 }));
@@ -255,7 +255,7 @@ describe('one pass of the carry', () => {
     expect(host.updateEvent).toHaveBeenCalledWith(
       expect.objectContaining({ title: 'Jahresplanung', location: 'Raum 3' }),
       'private',
-      { before: changed, mayWait: true },
+      { before: changed },
     );
     expect(host.detachOccurrence).toHaveBeenCalledWith(
       expect.objectContaining({

@@ -80,14 +80,14 @@ const changedOccurrences = (meeting: CalendarEvent) =>
 /** A delete the user asked for. A meeting invited by file is read first —
  *  the cancellation needs its UID and guests — and once it is deleted, its
  *  cancellation is offered, to the guests of its changed occurrences too.
- *  With `mayWait` the event comes back where its deletion waits for the
+ *  The event comes back where its deletion waits for the
  *  provider, for the caller to say (`deletedOrWaiting`); nothing is offered
  *  then, as it still stands. Mirrors the desktop. */
 export async function deleteEventByUser(
   id: string,
   calendarId: string,
   sendCancellations: boolean,
-  options: { mayWait?: boolean; withMeeting?: boolean } = {},
+  options: { withMeeting?: boolean } = {},
 ): Promise<CalendarEvent | null> {
   const meeting = await byFileMeeting(id, calendarId);
   const gone = meeting ? await changedOccurrences(meeting) : null;
@@ -105,7 +105,7 @@ export async function deleteEventByUser(
 /** One occurrence the user took out of a series. A series invited by file
  *  is offered the cancellation of that occurrence alone once the gap is
  *  written (Toni, 2026-11-29), to its guests: `row` is the occurrence as the
- *  user saw it, else the series at that slot. `mayWait` and what comes back as for
+ *  user saw it, else the series at that slot. What comes back is as for
  *  `deleteEventByUser`. Mirrors the desktop. */
 export async function skipOccurrenceByUser(
   seriesId: string,
@@ -113,7 +113,7 @@ export async function skipOccurrenceByUser(
   calendarId: string,
   sendCancellations: boolean,
   row: CalendarEvent | undefined,
-  options: { mayWait?: boolean; withMeeting?: boolean } = {},
+  options: { withMeeting?: boolean } = {},
 ): Promise<CalendarEvent | null> {
   const meeting = await byFileMeeting(seriesId, calendarId);
   const shown = await addEventExdate(

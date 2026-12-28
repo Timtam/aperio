@@ -164,7 +164,6 @@ describe('deleting an event', () => {
     remove();
     await vi.waitFor(() => expect(said).toHaveBeenCalledTimes(1));
     expect(sends.deleteEventByUser.mock.calls[0][3]).toEqual({
-      mayWait: true,
       withMeeting: false,
     });
     remove();
@@ -199,8 +198,8 @@ describe('deleting an event with a meeting (S5)', () => {
     press(1, 'Meeting behalten');
     press(1, 'Meeting auch löschen');
     expect(sends.deleteEventByUser.mock.calls.map((call) => call[3])).toEqual([
-      { mayWait: true, withMeeting: false },
-      { mayWait: true, withMeeting: true },
+      { withMeeting: false },
+      { withMeeting: true },
     ]);
   });
 
@@ -222,8 +221,8 @@ describe('deleting an event with a meeting (S5)', () => {
     await vi.waitFor(() => expect(alert).toHaveBeenCalledTimes(3));
     press(2, 'Meeting auch löschen');
     expect(sends.skipOccurrenceByUser.mock.calls.map((call) => call[5])).toEqual([
-      { mayWait: true, withMeeting: false },
-      { mayWait: true, withMeeting: true },
+      { withMeeting: false },
+      { withMeeting: true },
     ]);
   });
 });
@@ -240,7 +239,6 @@ describe('deleting an occurrence', () => {
     press(0, 'Nur diesen Termin');
     await vi.waitFor(() => expect(said).toHaveBeenCalledTimes(1));
     expect(sends.skipOccurrenceByUser.mock.calls[0][5]).toEqual({
-      mayWait: true,
       withMeeting: false,
     });
     expect(said).toHaveBeenCalledWith(

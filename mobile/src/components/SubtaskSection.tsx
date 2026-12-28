@@ -258,7 +258,7 @@ export function SubtaskSection({
       try {
         const saved = await updateTask(
           { ...sub, priority: next },
-          { before: sub, mayWait: true },
+          { before: sub },
         );
         await reload();
         onChanged();

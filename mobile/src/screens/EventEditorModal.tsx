@@ -2325,7 +2325,7 @@ export default function EventEditorModal({
               send_invitations: false,
             },
             original.calendar_id,
-            { before: original, mayWait: true },
+            { before: original },
           );
         }
         await savePrivate(original);
@@ -2713,7 +2713,6 @@ export default function EventEditorModal({
         // Mirrors the desktop EventDialog.
         const updated = await updateEvent(overrideRow, original.calendar_id, {
           before: openedWithLink(original, linkedRef.current.shown),
-          mayWait: true,
         });
         // The occurrence stays in its series: the series keeps its key.
         await savePrivate(overrideRow, { oldKeyLivesOn: true });
@@ -3453,10 +3452,6 @@ export default function EventEditorModal({
           !!sent.recurrence?.rrule
             ? { occurrence_shift_minutes: zoneShift }
             : {};
-        // A whole event can wait for its provider, in its calendar and on its way to
-        // another. "This and all following" never does, also where nothing is cut off
-        // before it. Mirrors the desktop.
-        const mayWait = wholeFromCut === null;
         const updated = await stepWriteWait(
           calId !== original.calendar_id &&
             movesInSteps(
@@ -3480,7 +3475,6 @@ export default function EventEditorModal({
               {
                 changed: moved?.changed,
                 before: openedWithLink(original, linkedRef.current.series),
-                mayWait,
                 kept: moved?.whole?.kept,
               },
             ),

@@ -13,7 +13,7 @@ use cal_core::account_gate::Family;
 
 use crate::account_gate::AccountGates;
 use crate::event_reminders::EventRemindersRepo;
-use crate::event_save::{detach_occurrence, Detach, EventCreate};
+use crate::event_save::{detach_occurrence, skip_occurrence, Detach, EventCreate};
 use crate::gate_observer::ObservedCalendar;
 use crate::meeting_successors::successor;
 use crate::meetings::{MeetingsRepo, Origin};
@@ -1063,7 +1063,7 @@ async fn the_dates_of_a_series_on_its_way_take_no_change() {
     let host = m.f.host();
     let (moved, skipped, detached) = tokio::join!(
         update_event(&host, moved),
-        skip_occurrence(&host, &mine.id, slot, &home, false, true, None),
+        skip_occurrence(&host, &mine.id, slot, &home, false, None),
         detach_occurrence(&host, detach),
     );
     assert!(moved.is_ok(), "{moved:?}");
@@ -1204,7 +1204,7 @@ async fn a_moved_event_of_this_device_takes_no_change() {
     let deleted = delete_event(&host, &mine.id, Some(&home), false, true, None).await;
     assert!(matches!(deleted, Err(Error::NotFound(_))), "{deleted:?}");
     let slot = mine.start + chrono::Duration::days(7);
-    let skipped = skip_occurrence(&host, &mine.id, slot, &home, false, true, None).await;
+    let skipped = skip_occurrence(&host, &mine.id, slot, &home, false, None).await;
     assert!(matches!(skipped, Err(Error::NotFound(_))), "{skipped:?}");
 }
 

@@ -113,7 +113,7 @@ export async function scheduleTaskOnDay(
       scheduled_date: dayKey,
       updated_at: new Date().toISOString(),
     },
-    { before: task, mayWait: true },
+    { before: task },
   );
 }
 
@@ -143,7 +143,7 @@ export async function scheduleTaskAtTime(
       scheduled_end_time: shiftedEnd(task, minuteOfDay),
       updated_at: new Date().toISOString(),
     },
-    { before: task, mayWait: true },
+    { before: task },
   );
 }
 
@@ -176,7 +176,7 @@ function shiftedEnd(task: Task, minuteOfDay: number): string | null {
 export async function surfaceTaskNow(task: Task): Promise<Task> {
   return updateTask(
     { ...task, resurface_date: null, updated_at: new Date().toISOString() },
-    { before: task, mayWait: true },
+    { before: task },
   );
 }
 
@@ -198,7 +198,7 @@ export async function moveTaskToBacklog(task: Task): Promise<Task> {
       ...(task.status === 'completed' ? { status: 'open', completed_at: null } : {}),
       updated_at: new Date().toISOString(),
     },
-    { before: task, mayWait: true },
+    { before: task },
   );
 }
 
@@ -257,7 +257,7 @@ export async function moveEventToCalendar(
       apiUpdateEvent(
         { ...row, ...zones, calendar_id: targetCalendarId },
         row.calendar_id,
-        { changed, mayWait: true, kept },
+        { changed, kept },
       ),
   );
 }
@@ -506,7 +506,6 @@ export async function moveEventToSlot(
     };
     const landed = await apiUpdateEvent(moved, event.calendar_id, {
       before: openedCopy(event),
-      mayWait: true,
     });
     options.onSaved?.(landed);
     // It stands from here on, whatever a later step does (277).
@@ -559,7 +558,7 @@ export async function moveEventToSlot(
         end: newEnd,
       },
       undefined,
-      { before: event, mayWait: true },
+      { before: event },
     );
     options.onSaved?.(saved);
     options.onLanded?.(newStart);
@@ -734,7 +733,7 @@ async function moveSeries(
     // The consent the question gave rides this one write (decision 250).
     ...(acceptsLoss ? { accepts_exception_loss: true } : {}),
   };
-  const saved = await apiUpdateEvent(moved, undefined, { before: master, mayWait: true });
+  const saved = await apiUpdateEvent(moved, undefined, { before: master });
   onSaved?.(saved);
   // The dragged row moved as each occurrence did.
   onLanded?.(

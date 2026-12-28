@@ -426,14 +426,13 @@ impl EventMeetings<'_> {
         calendar: Option<&str>,
         send_cancellations: bool,
         with_meeting: bool,
-        may_wait: bool,
     ) -> cal_core::Result<Option<Event>> {
         let meetings = match calendar.filter(|_| with_meeting) {
             Some(calendar) => self.goes_along(calendar, id)?,
             None => None,
         };
         let (host, tells) = (&self.writes, send_cancellations);
-        event_save::delete_event(host, id, calendar, tells, may_wait, meetings.as_ref()).await
+        event_save::delete_event(host, id, calendar, tells, true, meetings.as_ref()).await
     }
 
     /// Take the date `occurrence` out of the series `id` ([`event_save::skip_occurrence`]).
@@ -445,23 +444,13 @@ impl EventMeetings<'_> {
         calendar: &str,
         send_cancellations: bool,
         with_meeting: bool,
-        may_wait: bool,
     ) -> cal_core::Result<Option<Event>> {
         let meetings = match with_meeting {
             true => self.goes_along(calendar, &override_id(id, occurrence))?,
             false => None,
         };
         let (host, tells) = (&self.writes, send_cancellations);
-        event_save::skip_occurrence(
-            host,
-            id,
-            occurrence,
-            calendar,
-            tells,
-            may_wait,
-            meetings.as_ref(),
-        )
-        .await
+        event_save::skip_occurrence(host, id, occurrence, calendar, tells, meetings.as_ref()).await
     }
 
     /// The meetings that go with the event ([`Self::going`]), `None` where it has none. One

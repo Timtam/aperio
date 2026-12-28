@@ -190,7 +190,6 @@ export function QuickAddTaskDialog({
             assignees: [],
             sound: null,
           },
-          { mayWait: true },
         );
         writeLastUsedTaskList(listId);
         const said = t('dialogs.task.created', { title: trimmed });

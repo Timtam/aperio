@@ -1111,7 +1111,7 @@ export function DayView() {
             ev.calendar_id,
             sendCancellations,
             ev,
-            { mayWait: true, withMeeting },
+            { withMeeting },
           );
           const said = t(
             sendCancellations
@@ -1130,7 +1130,7 @@ export function DayView() {
             seriesIdOf(ev),
             ev.calendar_id,
             sendCancellations,
-            { mayWait: true, withMeeting },
+            { withMeeting },
           );
           const said = t(
             sendCancellations ? 'dialogs.event.meetingCancelled' : 'dialogs.event.deleted',

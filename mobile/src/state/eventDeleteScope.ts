@@ -136,7 +136,6 @@ export function confirmDeleteEvent(
       run(
         () =>
           deleteEventByUser(series, ev.calendar_id, sendCancellations, {
-            mayWait: true,
             withMeeting,
           }),
         (kept) =>
@@ -157,7 +156,6 @@ export function confirmDeleteEvent(
       run(
         () =>
           skipOccurrenceByUser(series, occurrence!, ev.calendar_id, sendCancellations, ev, {
-            mayWait: true,
             withMeeting,
           }),
         (kept) =>

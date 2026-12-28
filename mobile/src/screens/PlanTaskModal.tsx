@@ -138,7 +138,7 @@ export default function PlanTaskModal({ route, navigation }: RootStackScreenProp
           // editor's convention): a reopened task has no completion stamp.
           completed_at: nextStatus === 'completed' ? task.completed_at : null,
         };
-        const saved = await updateTask(updated, { before: task, mayWait: true });
+        const saved = await updateTask(updated, { before: task });
         const said =
           choice.kind === 'date'
             ? t('dialogs.plan.plannedAnnouncement', {

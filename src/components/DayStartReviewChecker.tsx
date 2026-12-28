@@ -529,7 +529,7 @@ async function runAutoCarryOverBatch(args: {
         }
         const row = await updateTask(
           { ...now, scheduled_date: previousScheduledDate, updated_at: undoNow },
-          { before: now, mayWait: true },
+          { before: now },
         );
         undone.push(task);
         return row;

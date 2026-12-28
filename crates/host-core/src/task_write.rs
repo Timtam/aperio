@@ -6,9 +6,8 @@
 //! and the error out, and what their reminder scheduling does after a write
 //! ([`WriteNotice`]).
 //!
-//! A save on an external list may wait where the provider cannot take it now
-//! ([`crate::operations`]), if the surface it comes from can show that
-//! (`may_wait`).
+//! A save on an external list waits where the provider cannot take it now
+//! ([`crate::operations`]).
 
 use std::sync::Arc;
 
@@ -219,7 +218,7 @@ fn parent_to_come() -> Error {
 /// (CalDAV's bare uid against `{href}|{uid}`), and would then stay beside it. The same
 /// after a failure, as the task may stand without one of its steps (decision 273).
 ///
-/// With `may_wait` it is kept and created later where the provider cannot take it now.
+/// It is kept and created later where the provider cannot take it now.
 /// The task returned then has a name of Aperio's own and says that it waits (`pending`). A
 /// subtask of such a one waits for that in any case. One that is turned away stays in the
 /// list and says that, where nobody who asked could be told ([`SavedBy::is_told`]), and a
@@ -228,7 +227,6 @@ pub async fn create_task(
     host: &TaskWriteHost<'_>,
     list_id: &str,
     mut new: NewTask,
-    may_wait: bool,
     Asked { by, request }: Asked,
 ) -> cal_core::Result<Task> {
     let account = host.account_of(list_id);
@@ -252,7 +250,7 @@ pub async fn create_task(
     new.parent_id = host.parent_now(list_id, new.parent_id.take(), None);
     let has_to = new.parent_id.as_deref().is_some_and(is_own_name);
     let mut sent = None;
-    if has_to || (may_wait && !operations.is_device_account(&account)) {
+    if has_to || !operations.is_device_account(&account) {
         let task = operations.new_task(&account, list_id, new.clone(), request.as_deref());
         // It is looked for by this where the answer got lost.
         new.key = key_of_new(&task.id);
@@ -295,7 +293,8 @@ pub struct TaskSave {
     /// it is what the save changes itself; all else goes out as the store has it by
     /// then. Where its list is another, the save is a move from there.
     pub before: Task,
-    /// Whether the surface can show a save that waits.
+    /// Whether it may wait. What the user saves always may; a step of the core that
+    /// needs it done at once says no.
     pub may_wait: bool,
     /// Who makes it. One that nobody is told of ([`SavedBy::is_told`]) stays in the
     /// list as failed where it is turned away.
@@ -551,7 +550,7 @@ async fn create_elsewhere(
     let alone = operations.here_alone((source, previous), &task, &before);
     let (open, whole) = alone.ok_or_else(not_alone)?;
     let new = NewTask::copy_of(&open);
-    let created = Box::pin(create_task(host, &list, new, false, by.into())).await?;
+    let created = Box::pin(create_task(host, &list, new, by.into())).await?;
     let to = (target, list.as_str(), created.id.as_str());
     operations.went_elsewhere::<Task>((source, previous, &task.id), to);
     host.waits(previous);

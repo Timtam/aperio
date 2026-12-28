@@ -586,7 +586,7 @@ export function DayStartReviewDialog({
           ...moved,
           updated_at: new Date().toISOString(),
         };
-        const saved = await updateTask(updated, { before: task, mayWait: true });
+        const saved = await updateTask(updated, { before: task });
         const said = t(
           planMoved
             ? 'dialogs.dayStartReview.deadlines.announceDeadlineAndPlanToday'
@@ -624,7 +624,7 @@ export function DayStartReviewDialog({
           completed_at: null,
           updated_at: new Date().toISOString(),
         };
-        const saved = await updateTask(updated, { before: task, mayWait: true });
+        const saved = await updateTask(updated, { before: task });
         const said = t('dialogs.dayStartReview.deadlines.announceBackToBacklog', {
           title: task.title,
         });
@@ -679,7 +679,7 @@ export function DayStartReviewDialog({
               completed_at: task.completed_at ?? now,
               updated_at: now,
             },
-            { before: task, mayWait: true },
+            { before: task },
           ),
         { laneOf, canWait: () => true },
       );
@@ -750,7 +750,7 @@ export function DayStartReviewDialog({
                 scheduled_date: move.date,
                 updated_at: now,
               },
-              { before: target, mayWait: true },
+              { before: target },
             );
           // Once the row itself moved, a subtask's failure never reads as
           // "nothing was changed" (decision 277).
@@ -868,7 +868,7 @@ export function DayStartReviewDialog({
               scheduled_date: today,
               updated_at: now,
             },
-            { before: task, mayWait: true },
+            { before: task },
           ),
         { laneOf, canWait: () => true },
       );
@@ -901,7 +901,7 @@ export function DayStartReviewDialog({
               scheduled_date: null,
               updated_at: now,
             },
-            { before: task, mayWait: true },
+            { before: task },
           ),
         { laneOf, canWait: () => true },
       );

@@ -3071,7 +3071,6 @@ export function EventDialog({
             // It waits as your answer does, which may be waiting still.
             saved = await apiUpdateEvent(payload, event.calendar_id, {
               before: loaded,
-              mayWait: true,
             });
           }
           await savePrivate(loaded);
@@ -3439,7 +3438,6 @@ export function EventDialog({
             // It can wait for its provider as a whole event does.
             const landed = await apiUpdateEvent(overrideRow, event.calendar_id, {
               before: openedWithLink(openedCopy(event), linkedRef.current.shown),
-              mayWait: true,
             });
             // The occurrence stays in its series: the series keeps its key.
             await savePrivate(overrideRow, { oldKeyLivesOn: true });
@@ -4236,10 +4234,6 @@ export function EventDialog({
             !!updated.recurrence?.rrule
               ? { occurrence_shift_minutes: zoneShift }
               : {};
-          // A whole event can wait for its provider, in its calendar and on its way
-          // to another. "This and all following" never does, also where nothing is
-          // cut off before it.
-          const mayWait = wholeFromCut == null;
           const saved = await wait(
             form.calendarId !== event.calendar_id &&
               movesInSteps(
@@ -4269,7 +4263,6 @@ export function EventDialog({
                     },
                     seriesLink,
                   ),
-                  mayWait,
                   kept: moved?.whole?.kept,
                 },
               ),
@@ -4611,7 +4604,6 @@ export function EventDialog({
       try {
         const seriesId = seriesIdOf(event);
         const kept = await deleteEventByUser(seriesId, event.calendar_id, sendCancellations, {
-          mayWait: true,
           withMeeting,
         });
         const said = sendCancellations
@@ -4647,7 +4639,7 @@ export function EventDialog({
           event.calendar_id,
           sendCancellations,
           event,
-          { mayWait: true, withMeeting },
+          { withMeeting },
         );
         const said = sendCancellations
           ? t('dialogs.event.occurrenceCancelled', { title: event.title })

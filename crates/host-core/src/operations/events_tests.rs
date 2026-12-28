@@ -17,9 +17,7 @@ use chrono::{DateTime, Utc};
 use super::*;
 use crate::cache::{CacheObserver, CacheRefreshStatus, CacheUpdatedPayload};
 use crate::event_groups::{EventGroupsRepo, NewMember};
-use crate::event_save::{
-    delete_event, settle_event, skip_occurrence, update_event, EventSave, EventWriteHost,
-};
+use crate::event_save::{delete_event, settle_event, update_event, EventSave, EventWriteHost};
 use crate::operations::{PendingChange, Run};
 use crate::reminders::occurrence_at;
 use crate::series_read::{KeptSeries, WholeSeries};
@@ -436,10 +434,11 @@ fn weekly(exceptions: &[&str]) -> Option<EventRecurrence> {
 }
 
 struct Fixture {
-    store: Store,
     diary: Arc<Diary>,
     views: Arc<Views>,
     operations: Arc<Operations>,
+    /// Last: its folder goes only once nothing else holds the database.
+    store: Store,
 }
 
 /// The event `id`, on Monday the 3rd from eight to nine.
@@ -921,19 +920,14 @@ async fn nothing_overtakes_what_waits() {
     }
     let host = f.host();
     let occurrence = moved_occurrence().id;
-    let slot = at("17T08:00");
-    for write in ["by file", "occurrence", "deletes one", "skip"] {
+    for write in ["by file", "occurrence", "deletes one"] {
         f.offline();
         f.diary.asked();
         let failed = match write {
             "by file" => f.saves("Call", guest_by_file).await.map(drop),
             "occurrence" => f.saves(&occurrence, guest_by_file).await.map(drop),
-            "deletes one" => {
-                let gone = delete_event(&host, &occurrence, Some(CAL), false, false, None);
-                gone.await.map(drop)
-            }
             _ => {
-                let gone = skip_occurrence(&host, "Standup", slot, CAL, false, false, None);
+                let gone = delete_event(&host, &occurrence, Some(CAL), false, false, None);
                 gone.await.map(drop)
             }
         };
@@ -976,22 +970,15 @@ async fn a_meeting_saved_after_its_deletion_stays() {
 /// and nothing is left to take out.
 #[tokio::test]
 async fn an_occurrence_goes_with_its_deleted_series() {
-    for skips in [false, true] {
-        let f = Fixture::with(Diary::default(), &[moved_occurrence()]);
-        f.offline();
-        f.deletes("Standup").await.unwrap();
-        f.diary.asked();
-        let host = f.host();
-        let gone = if skips {
-            skip_occurrence(&host, "Standup", at("17T08:00"), CAL, false, false, None).await
-        } else {
-            let id = moved_occurrence().id;
-            delete_event(&host, &id, Some(CAL), false, false, None).await
-        };
-        assert_eq!(gone.unwrap(), None);
-        assert_eq!(f.diary.asked(), ["read Standup", "delete Standup in cal-a"]);
-        assert_eq!(f.states(), [OperationState::Landed]);
-    }
+    let f = Fixture::with(Diary::default(), &[moved_occurrence()]);
+    f.offline();
+    f.deletes("Standup").await.unwrap();
+    f.diary.asked();
+    let (host, id) = (f.host(), moved_occurrence().id);
+    let gone = delete_event(&host, &id, Some(CAL), false, false, None).await;
+    assert_eq!(gone.unwrap(), None);
+    assert_eq!(f.diary.asked(), ["read Standup", "delete Standup in cal-a"]);
+    assert_eq!(f.states(), [OperationState::Landed]);
 }
 
 /// What waits for your decision is not decided by a save that cannot wait behind it.
@@ -1017,10 +1004,10 @@ async fn an_occurrence_goes_out_after_its_series() {
     f.offline();
     f.saves("Standup", from("04T10:00")).await.unwrap();
     f.diary.asked();
-    let slot = at("11T10:00");
-    let host = f.host();
-    let skipped = skip_occurrence(&host, "Standup", slot, CAL, false, false, None).await;
-    assert_eq!(skipped.unwrap(), None);
+    let id_of = |slot: &str| cal_core::override_id("Standup", at(slot));
+    let (host, id) = (f.host(), id_of("11T10:00"));
+    let gone = delete_event(&host, &id, Some(CAL), false, false, None).await;
+    assert_eq!(gone.unwrap(), None);
     let asked = ["read Standup", "save Standup", "skip Standup on 2026-08-11"];
     assert_eq!(f.diary.asked(), asked);
 
@@ -1029,8 +1016,8 @@ async fn an_occurrence_goes_out_after_its_series() {
     f.saves("Standup", title("Daily")).await.unwrap();
     f.diary.elsewhere("Standup", from("05T10:00"));
     f.diary.asked();
-    let (host, slot) = (f.host(), at("10T08:00"));
-    let failed = skip_occurrence(&host, "Standup", slot, CAL, false, false, None).await;
+    let (host, id) = (f.host(), id_of("10T08:00"));
+    let failed = delete_event(&host, &id, Some(CAL), false, false, None).await;
     assert!(matches!(failed, Err(Error::Conflict(_))), "{failed:?}");
     assert_eq!(f.diary.asked(), ["read Standup", "save Daily"]);
 
@@ -1040,9 +1027,9 @@ async fn an_occurrence_goes_out_after_its_series() {
     f.saves("Standup", title("Daily")).await.unwrap();
     let deleted = weekly(&["10T08:00"]);
     f.diary.elsewhere("Standup", |row| row.recurrence = deleted);
-    let (host, slot) = (f.host(), at("17T08:00"));
-    let skipped = skip_occurrence(&host, "Standup", slot, CAL, false, false, None).await;
-    skipped.unwrap();
+    let (host, id) = (f.host(), id_of("17T08:00"));
+    let gone = delete_event(&host, &id, Some(CAL), false, false, None).await;
+    gone.unwrap();
     let row = f.diary.row("Standup").unwrap();
     assert_eq!(row.recurrence, weekly(&["10T08:00", "17T08:00"]));
 }

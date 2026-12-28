@@ -71,7 +71,7 @@ async function silentBatchDeps(): Promise<SilentBatchDeps> {
     laneOf: await taskLanes(),
     current: (task) => getTaskById(task.id, task.list_id),
     isOpen: taskOpenNow,
-    write: (task, before) => updateTask(task, { before, mayWait: true, by: 'aperio' }),
+    write: (task, before) => updateTask(task, { before, by: 'aperio' }),
     log: (level, line) => void logLine(level, line),
   };
 }

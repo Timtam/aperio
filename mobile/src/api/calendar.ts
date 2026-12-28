@@ -186,13 +186,12 @@ export const createEvent = async (
 export const updateEvent = async (
   event: CalendarEvent,
   previousCalendarId: string | null = null,
-  { changed = [], before, mayWait, kept }: EventSaveOptions<CalendarEvent> = {},
+  { changed = [], before, kept }: EventSaveOptions<CalendarEvent> = {},
 ): Promise<CalendarEvent> => {
   const request = {
     ...event,
     ...(before ? { before } : {}),
     ...(changed.length > 0 ? { changed_occurrences: changed } : {}),
-    ...(mayWait ? { may_wait: true } : {}),
     ...(kept ? { kept: kept } : {}),
   };
   let json: string;
@@ -216,24 +215,20 @@ export const updateEvent = async (
   return updated;
 };
 
-/** Delete an event. With `mayWait` an event comes back where its provider cannot
+/** Delete an event. An event comes back where its provider cannot
  *  take the deletion now: it is kept on this device, and the event stays shown
  *  until the deletion has arrived. Mirrors the desktop's `deleteEventById`. */
 export const deleteEvent = async (
   id: string,
   calendarId: string | null = null,
   sendCancellations: boolean | null = null,
-  {
-    mayWait = false,
-    withMeeting = false,
-  }: { mayWait?: boolean; withMeeting?: boolean } = {},
+  { withMeeting = false }: { withMeeting?: boolean } = {},
 ): Promise<CalendarEvent | null> => {
   const shown = await CalFfi.deleteEventJson(
     id,
     calendarId,
     sendCancellations,
     withMeeting,
-    mayWait,
   );
   scheduleBackgroundPush();
   notifyCalendarChanged();
@@ -244,14 +239,14 @@ export const deleteEvent = async (
  *  RFC-3339 instant) to the series master's EXDATE so the expansion engine skips
  *  it (the "delete / edit this occurrence only" flow). `calendarId` routes (a
  *  calendar no account claims is local). A local change syncs (EventUpdated).
- *  With `mayWait` the occurrence comes back where its deletion waits, as an event
+ *  The occurrence comes back where its deletion waits, as an event
  *  does from `deleteEvent`; `withMeeting` deletes a meeting of its own with it. */
 export const addEventExdate = async (
   id: string,
   occurrence: string,
   calendarId: string,
   sendCancellations = false,
-  { mayWait = false, withMeeting = false }: { mayWait?: boolean; withMeeting?: boolean } = {},
+  { withMeeting = false }: { withMeeting?: boolean } = {},
 ): Promise<CalendarEvent | null> => {
   const shown = await CalFfi.addEventExdateJson(
     id,
@@ -259,7 +254,6 @@ export const addEventExdate = async (
     calendarId,
     sendCancellations,
     withMeeting,
-    mayWait,
   );
   scheduleBackgroundPush();
   notifyCalendarChanged();

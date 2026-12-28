@@ -102,7 +102,6 @@ export async function deleteThisAndFuture(
   const deleteWhole = async (): Promise<FollowingDeleted<CalendarEvent>> => ({
     outcome: 'deleted',
     shown: await deleteEventByUser(seriesId, ev.calendar_id, sendCancellations, {
-      mayWait: true,
       withMeeting,
     }),
   });
@@ -141,7 +140,7 @@ export async function deleteThisAndFuture(
     truncate_tail_overrides: true,
   };
   // The core lets none wait whose guests are told by file: they are told below.
-  const saved = await updateEvent(cut, undefined, { mayWait: true });
+  const saved = await updateEvent(cut, undefined);
   // A series invited by file: the guests hear of the shorter series by an
   // update, whose file ends it where it now ends (stage 7); the guests of a
   // changed occurrence the cut took, who never had the series' file, get

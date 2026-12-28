@@ -59,7 +59,7 @@ export type MoveCopyScope = 'occurrence' | 'series';
  * verbatim, so a null clears it (no dedicated bridge needed).
  */
 export async function surfaceTaskNow(task: Task): Promise<Task> {
-  return updateTask({ ...task, resurface_date: null }, { before: task, mayWait: true });
+  return updateTask({ ...task, resurface_date: null }, { before: task });
 }
 
 /**
@@ -116,7 +116,7 @@ export async function moveOrCopyEvent(
       updateEvent(
         { ...source, ...zones, calendar_id: targetCalendarId },
         source.calendar_id,
-        { changed, mayWait: true, kept },
+        { changed, kept },
       ),
     );
   }

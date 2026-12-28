@@ -982,6 +982,8 @@ impl Operations {
         let (account, list) = (&sent.account, &sent.list);
         if err.landed() != Landed::Never {
             self.unsettle(account, list);
+            // What arrived of it is not in the store, and a read under way may miss it.
+            let _ = self.cache.invalidate(account, scope_of(T::SUBJECT), list);
         }
         let flight = sent.kept.as_ref()?;
         let now = now_ms();

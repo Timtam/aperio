@@ -178,8 +178,6 @@ pub async fn update_event(
     // The changed occurrences of a series this save moves into a calendar
     // that takes them with it; absent for every other save.
     changed_occurrences: Option<Vec<Event>>,
-    // Whether the surface can show a save that waits for its provider.
-    may_wait: Option<bool>,
     // The series it moves, where that came as Aperio last read it (`WholeSeries`).
     kept: Option<KeptSeries>,
 ) -> CommandResult<Event> {
@@ -188,7 +186,7 @@ pub async fn update_event(
         previous_calendar_id,
         before,
         changed_occurrences: changed_occurrences.unwrap_or_default(),
-        may_wait: may_wait.unwrap_or(false),
+        may_wait: true,
         kept,
     };
     Ok(event_save::update_event(&event_writes(&app), save).await?)
@@ -198,7 +196,7 @@ pub async fn update_event(
 /// `delete_event`). `send_cancellations` is the organizer's choice to tell the
 /// guests, off where the caller omits it, and so is `with_meeting`: the event's
 /// meeting goes with it. The event as it is shown where the deletion waits for its
-/// provider, which only one that `may_wait` does; `None` once it is gone.
+/// provider; `None` once it is gone.
 #[tauri::command]
 pub async fn delete_event(
     app: AppHandle,
@@ -206,12 +204,11 @@ pub async fn delete_event(
     calendar_id: Option<String>,
     send_cancellations: Option<bool>,
     with_meeting: Option<bool>,
-    may_wait: Option<bool>,
 ) -> CommandResult<Option<Event>> {
-    let [tell, with_meeting, may_wait] =
-        [send_cancellations, with_meeting, may_wait].map(|asked| asked.unwrap_or(false));
+    let [tell, with_meeting] =
+        [send_cancellations, with_meeting].map(|asked| asked.unwrap_or(false));
     let (calendar, meetings) = (calendar_id.as_deref(), meetings(&app));
-    let shown = meetings.delete_event(&id, calendar, tell, with_meeting, may_wait);
+    let shown = meetings.delete_event(&id, calendar, tell, with_meeting);
     Ok(shown.await?)
 }
 
@@ -337,12 +334,11 @@ pub async fn add_event_exdate(
     calendar_id: String,
     send_cancellations: Option<bool>,
     with_meeting: Option<bool>,
-    may_wait: Option<bool>,
 ) -> CommandResult<Option<Event>> {
-    let [tell, with_meeting, may_wait] =
-        [send_cancellations, with_meeting, may_wait].map(|asked| asked.unwrap_or(false));
+    let [tell, with_meeting] =
+        [send_cancellations, with_meeting].map(|asked| asked.unwrap_or(false));
     let (calendar, meetings) = (calendar_id.as_str(), meetings(&app));
-    let shown = meetings.skip_occurrence(&id, occurrence, calendar, tell, with_meeting, may_wait);
+    let shown = meetings.skip_occurrence(&id, occurrence, calendar, tell, with_meeting);
     Ok(shown.await?)
 }
 

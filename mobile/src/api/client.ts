@@ -107,16 +107,12 @@ export const getTaskById = async (
  *  are store-managed (sent null). `assignees` rides through to an external
  *  adapter that supports sharing (§9.7); the local store simply ignores them. A
  *  recurring task gets a stable series id, and completing one later spawns its
- *  next instance — visible on the next fetch. With `mayWait` one its provider
+ *  next instance — visible on the next fetch. One its provider
  *  cannot take now is kept on this device, and comes back with `pending`. `asked`
  *  is the id of a request that may come again: it creates no second task. */
 export const createTask = async (
   request: CreateTaskRequest,
-  {
-    mayWait = false,
-    by = 'you',
-    asked,
-  }: Pick<TaskSave, 'mayWait' | 'by'> & { asked?: string } = {},
+  { by = 'you', asked }: Pick<TaskSave, 'by'> & { asked?: string } = {},
 ): Promise<Task> => {
   const newTask = {
     title: request.title,
@@ -144,7 +140,6 @@ export const createTask = async (
     await CalFfi.createTaskJson(
       request.list_id,
       JSON.stringify(newTask),
-      mayWait,
       JSON.stringify({ by, request: asked }),
     ),
   ) as Task;
@@ -167,13 +162,12 @@ export const duplicateTask = async (task: Task): Promise<Task> => {
  *  with {@link moveFamily}. */
 export const updateTask = async (
   task: Task,
-  { before, mayWait = false, by = 'you' }: TaskSave,
+  { before, by = 'you' }: TaskSave,
 ): Promise<Task> => {
   const updated = JSON.parse(
     await CalFfi.updateTaskJson(
       JSON.stringify(task),
       JSON.stringify(before),
-      mayWait,
       JSON.stringify(by),
     ),
   ) as Task;
