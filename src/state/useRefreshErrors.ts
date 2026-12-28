@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { listen } from '@tauri-apps/api/event';
 import { useTranslation } from 'react-i18next';
 
 import {
   afterAnnouncing,
   leadingCause,
   namedByPassEnd,
+  onHostEvent,
   toAnnounce,
   withSpoken,
   type AnnouncedFailures,
@@ -165,8 +165,8 @@ function armSettle(): void {
 function startWatcher(): void {
   if (started) return;
   started = true;
-  void listen<{ refreshing: boolean }>('cache-refresh-status', (event) => {
-    refreshing = event.payload.refreshing;
+  onHostEvent('cache_refresh', (status) => {
+    refreshing = status.refreshing;
     if (refreshing) {
       // A pass is running — hold off; wait for the burst to finish so we
       // never publish a mid-storm value the next pass will heal.
@@ -178,8 +178,6 @@ function startWatcher(): void {
       // A pass ended — arm the settle window; a new pass cancels it.
       armSettle();
     }
-  }).catch((err) => {
-    console.warn('cache-refresh-status listen failed', err);
   });
   // No synchronous "is a pass running now?" read; assume idle and arm an
   // initial settle so a persistent error from last session surfaces. If

@@ -276,10 +276,10 @@ export default function ListEditorModal({
     setError(null);
     setBusy(true);
     try {
-      await renameContainer(listId, 'task_list', name);
+      const { synced_to_source } = await renameContainer(listId, 'task_list', name);
       await refreshTaskLists();
       invalidateData();
-      announce(t('mobile.listRenamed', { name }));
+      announce(t(synced_to_source ? 'mobile.listRenamed' : 'sidebar.renamedLocalOnly', { name }));
     } catch (err) {
       const message = writeErrorMessage(err, t);
       setError(message);

@@ -254,15 +254,11 @@ export function SendInvitationDialog({
       // per set of changed occurrences its guests are off), then one per
       // changed occurrence to its guests who are no guests of the series,
       // then the cancellations of what a delete or a cut took.
-      const sent = await sendInvitationMail({
-        event: whole,
-        replyTo: address,
-        subject: whole.title,
-        to,
-        cancel,
-        occurrence,
-        gone,
-      });
+      const sent = await sendInvitationMail(
+        { event: whole, to, cancel, occurrence, gone },
+        address,
+        whole.title,
+      );
       await rememberUsed(address);
       // Per mail: an update also hands over the cancellations of what it cut;
       // in a cancellation every mail cancels.

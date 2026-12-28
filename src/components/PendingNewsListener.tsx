@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
-import { listen } from '@tauri-apps/api/event';
 import { useTranslation } from 'react-i18next';
 import {
+  onHostEvent,
   parseDayKey,
   PENDING_TAP_DATA,
   pendingForYou,
@@ -96,20 +96,12 @@ export function PendingNewsListener() {
           .catch((err) => console.warn('pending_news failed', err));
       }, SETTLE_MS);
     };
-    let over = false;
-    let stop: (() => void) | null = null;
-    listen('pending-changes', look)
-      .then((end) => {
-        if (over) end();
-        else stop = end;
-      })
-      .catch((err) => console.warn('pending-changes listen failed', err));
+    const stop = onHostEvent('pending_changes', look);
     window.addEventListener('focus', look);
     window.addEventListener('blur', look);
     look();
     return () => {
-      over = true;
-      stop?.();
+      stop();
       window.removeEventListener('focus', look);
       window.removeEventListener('blur', look);
       if (timer != null) window.clearTimeout(timer);

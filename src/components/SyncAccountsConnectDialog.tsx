@@ -15,7 +15,6 @@ import {
   isCommandError,
   listAdapterKinds,
   reconnectAccount,
-  refreshAccountCache,
   setAccountSecret,
 } from '../api/client';
 import type { AccountRow, AdapterKind } from '../api/types';
@@ -234,11 +233,6 @@ export function SyncAccountsConnectDialog({
           }),
         );
         removeRow(account.id);
-        // Retry the failing containers right away: storing the secret alone
-        // never contacts the provider, so without this kick the refresh-error
-        // warning would outlive a successful repair until the next scheduled
-        // pass — and a still-wrong password would look identical to success.
-        void refreshAccountCache(account.id).catch(() => undefined);
       } catch (err) {
         console.warn('set_account_secret failed', err);
         setStatus(account.id, {
@@ -268,9 +262,6 @@ export function SyncAccountsConnectDialog({
           }),
         );
         removeRow(account.id);
-        // Same rationale as the password path: retry now so the error
-        // surface reflects the repair (or its failure) promptly.
-        void refreshAccountCache(account.id).catch(() => undefined);
       } catch (err) {
         console.warn('reconnect_oauth_account failed', err);
         if (isCommandError(err) && err.code === 'client_secret_required') {

@@ -1,27 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
-import { listen } from '@tauri-apps/api/event';
 
-import type { CacheRefreshStatus } from '@aperio/shared';
-import {
-  getCacheRefreshStatus,
-  refreshExternalCache,
-  type CacheRefreshStatus,
-} from '../api/client';
+import { onHostEvent, type CacheRefreshStatus } from '@aperio/shared';
+import { getCacheRefreshStatus, refreshExternalCache } from '../api/client';
 
 /**
- * Frontend bridge to the backend external-cache refresher
- * (CACHE-3, `src-tauri/src/cache_refresh.rs`).
+ * Frontend bridge to the host's refresher of the external data
+ * (CACHE-3, `host_core::cache::CacheRefresher`).
  *
  *   - Seeds from `get_cache_refresh_status` on mount so the toolbar
  *     indicator shows the persisted "last updated" before the first
  *     live event.
- *   - Subscribes to `cache-refresh-status` (emitted at the start and
- *     end of every warm pass) to flip the spinner + advance the
- *     timestamp.
+ *   - Hears `cache_refresh` (told at the start and end of every warm
+ *     pass) to flip the spinner + advance the timestamp.
  *   - Exposes `refreshNow()` for the manual "refresh" button.
  *
  * The actual data invalidation (so views pick up freshly-warmed data)
- * is handled separately by `CacheSyncListener` via `cache-updated` —
+ * is handled separately by `CacheSyncListener` via `cache_updated` —
  * this hook only drives the status surface.
  */
 export function useCacheRefresh() {
@@ -41,24 +35,7 @@ export function useCacheRefresh() {
     };
   }, []);
 
-  useEffect(() => {
-    let unlisten: (() => void) | undefined;
-    let cancelled = false;
-    listen<CacheRefreshStatus>('cache-refresh-status', (event) => {
-      setStatus(event.payload);
-    })
-      .then((fn) => {
-        if (cancelled) fn();
-        else unlisten = fn;
-      })
-      .catch((err) => {
-        console.warn('cache-refresh-status listen failed', err);
-      });
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
-  }, []);
+  useEffect(() => onHostEvent('cache_refresh', setStatus), []);
 
   /** Start a warm pass. Resolves `false` when the command itself was rejected,
    *  so the caller can say so rather than announce a success that never

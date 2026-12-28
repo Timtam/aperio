@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { listen } from '@tauri-apps/api/event';
 import {
+  onHostEvent,
   readFailureSentence,
   type ContactsSyncStatus,
-  type ContactsSyncedPayload,
 } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
@@ -16,12 +15,11 @@ import { useDialogState } from './dialogStateContext';
 /**
  * Frontend bridge to the backend contact sync — the external-data
  * refresh's passes, which read the address books (DESIGN.md §10.5,
- * backend `src-tauri/src/contact_sync.rs`).
+ * `host_core::contact_sync`).
  *
  * Responsibilities:
  *
- *   - Subscribe to the `contacts-synced` Tauri event so the panel
- *     footer reflects the latest sync time without polling.
+ *   - Hear the host's `contacts_synced` so the panel footer reflects the latest sync time without polling.
  *   - When a sync completes, bump the global `dataVersion` so
  *     `useContacts` (and any other contact-aware hook) drops its
  *     SWR cache and refetches via `get_contacts` — that's how
@@ -59,15 +57,9 @@ export function useContactSync() {
     };
   }, []);
 
-  // Subscribe to the per-pass completion event. `listen` returns
-  // a promise that resolves to an unlisten function; the cleanup
-  // awaits it through a closed-over variable so the effect can
-  // dispose synchronously.
+  // Hear every pass end.
   useEffect(() => {
-    let unlisten: (() => void) | undefined;
-    let cancelled = false;
-    listen<ContactsSyncedPayload>('contacts-synced', (event) => {
-      const payload = event.payload;
+    return onHostEvent('contacts_synced', (payload) => {
       setStatus((prev) => ({
         last_synced_at: payload.last_synced_at,
         // Still running when another pass follows at once (a "Sync
@@ -83,21 +75,7 @@ export function useContactSync() {
       // SWR cache. Adapter-side caches are now warm, so the
       // refetch is cheap.
       invalidateData();
-    })
-      .then((fn) => {
-        if (cancelled) {
-          fn();
-        } else {
-          unlisten = fn;
-        }
-      })
-      .catch((err) => {
-        console.warn('contacts-synced listen failed', err);
-      });
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
+    });
   }, [invalidateData]);
 
   /** Fire a manual sync pass. `includeReadOnly` is an explicit
@@ -116,12 +94,12 @@ export function useContactSync() {
       const ran = await syncContactsNow(includeReadOnly);
       if (!ran) {
         // The pass waits behind a running one; its
-        // `contacts-synced` follows. Pull the status so the
+        // `contacts_synced` follows. Pull the status so the
         // spinner reflects the real state meanwhile.
         const fresh = await getContactsSyncStatus();
         setStatus(fresh);
       }
-      // On success the `contacts-synced` listener will fire and
+      // On success the `contacts_synced` listener will fire and
       // overwrite the status — nothing further to do here.
     } catch (err) {
       // The person asked for it: said, never only logged (decision 273).

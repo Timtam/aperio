@@ -14,6 +14,10 @@ import {
 const makeAccount = (id: string, name: string, kind = 'local'): AccountRow => ({
   id,
   adapter_kind: kind as AccountRow['adapter_kind'],
+  kind_name: kind,
+  kind_short_name: kind,
+  plugin_loaded: true,
+  is_videoconference: false,
   display_name: name,
   config_json: '{}',
   created_at: '2026-01-01T00:00:00Z',

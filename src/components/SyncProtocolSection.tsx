@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { listen } from '@tauri-apps/api/event';
 
 import { useAnnouncer } from '../a11y/announcerContext';
-import type { SyncLogEntry } from '@aperio/shared';
+import { onHostEvent, type SyncLogEntry } from '@aperio/shared';
 import { clearSyncLog, listSyncLogEntries } from '../api/client';
 import { useDateFormat } from '../intl/dateFormat';
 
@@ -102,27 +101,8 @@ export function SyncProtocolSection({ headingId }: SyncProtocolSectionProps) {
     refresh();
   }, [refresh]);
 
-  // Listen for `sync-log-changed` so the list updates without
-  // polling. Cleanup follows the same cancelled+unlisten dance
-  // useSync uses.
-  useEffect(() => {
-    let unlisten: (() => void) | undefined;
-    let cancelled = false;
-    listen('sync-log-changed', () => {
-      refresh();
-    })
-      .then((fn) => {
-        if (cancelled) fn();
-        else unlisten = fn;
-      })
-      .catch((err) => {
-        console.warn('sync-log-changed listen failed', err);
-      });
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
-  }, [refresh]);
+  // A round wrote a line: the list updates without polling.
+  useEffect(() => onHostEvent('sync_log', refresh), [refresh]);
 
   const onClear = useCallback(async () => {
     const confirmed = window.confirm(

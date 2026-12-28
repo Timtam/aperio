@@ -179,9 +179,11 @@ export default function CalendarEditorModal({
     setError(null);
     setBusy(true);
     try {
-      await renameContainer(calendarId, 'calendar', name);
+      const { synced_to_source } = await renameContainer(calendarId, 'calendar', name);
       await reload();
-      announce(t('mobile.calendarRenamed', { name }));
+      announce(
+        t(synced_to_source ? 'mobile.calendarRenamed' : 'sidebar.renamedLocalOnly', { name }),
+      );
     } catch (err) {
       const message = writeErrorMessage(err, t);
       setError(message);

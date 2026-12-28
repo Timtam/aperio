@@ -661,9 +661,11 @@ export function ContactDialog({
           // CreateAttachment, one CardDAV PUT with PHOTO embedded).
           const created = await apiCreateContact({
             list_id: form.listId,
-            ...payload,
-            // A person only — a group keeps no photo. Mirrors the phone.
-            photo: form.isGroup ? null : photo,
+            contact: {
+              ...payload,
+              // A person only — a group keeps no photo. Mirrors the phone.
+              photo: form.isGroup ? null : photo,
+            },
           });
           // A provider that stores the photo in a step of its own (Google)
           // keeps the contact when that step fails, and says so by the row

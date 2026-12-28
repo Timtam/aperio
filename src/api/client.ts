@@ -13,7 +13,6 @@ import {
   type Account,
   type AdapterKind,
   type AttendeeStatus,
-  type CacheRefreshStatus,
   type CalendarEvent,
   type ColorLabel,
   type Contact,
@@ -119,8 +118,8 @@ export const deleteCalendar = (id: string) =>
 
 // ── Events ─────────────────────────────────────────────────────────────────
 
-export const getEvents = (request: HostCalls['get_events']['arguments']) =>
-  hostCall('get_events', request);
+export type EventRange = HostCalls['get_events']['arguments'];
+export const getEvents = (request: EventRange) => hostCall('get_events', request);
 
 /** The cached rows of one series besides its master, whatever their dates, and
  *  how far the cache reaches (decisions 135 and 139). */
@@ -251,31 +250,15 @@ export interface SentMail extends MailPlan {
   sent: InvitationSent;
 }
 
-/** Hand the mails for `event` to the default mail program, one after the
+/** Hand the mails for an event to the default mail program, one after the
  *  other (DESIGN-invitation-file.md, E2): to its guests, or to `to`, with the
  *  answers going to `replyTo`, and for each changed occurrence a mail of its
- *  own to its guests who are no guest of the series. `occurrence` makes a cancellation one of
- *  that occurrence alone. Where no mail program takes one, the host saves the
- *  file and says where. */
-export const sendInvitationMail = (args: {
-  event: CalendarEvent;
-  replyTo: string;
-  subject: string;
-  to?: string[];
-  cancel?: boolean;
-  occurrence?: OccurrenceCancel<CalendarEvent>;
-  /** Changed occurrences a delete or a cut took, read before it. */
-  gone?: CalendarEvent[];
-}) =>
-  invoke<SentMail[]>('send_invitation_mail', {
-    event: args.event,
-    replyTo: args.replyTo,
-    subject: args.subject,
-    to: args.to ?? null,
-    cancel: args.cancel ?? null,
-    occurrence: args.occurrence ?? null,
-    gone: args.gone ?? null,
-  });
+ *  own to its guests who are no guest of the series. `occurrence` makes a
+ *  cancellation one of that occurrence alone; `gone` are changed occurrences a
+ *  delete or a cut took, read before it. Where no mail program takes one, the
+ *  file is saved, and the answer says where. */
+export const sendInvitationMail = (mail: InvitationToSend, replyTo: string, subject: string) =>
+  invoke<SentMail[]>('send_invitation_mail', { mail, replyTo, subject });
 
 /** Who each mail of a send goes to, before anything is written: for the
  *  send dialog to name a guest of single occurrences. */
@@ -796,14 +779,14 @@ export const connectAccount = (request: {
   adapter_kind: AdapterKind;
   display_name: string;
   values: Record<string, string | boolean>;
-}) => hostCall('connect_account', { request });
+}) => invoke<Account>('connect_account', { request });
 
 /** Apply the Accounts panel's EDIT form to an existing account: schema-keyed
  *  values, blank secret fields keep the stored credential, and the change
  *  travels (`account.updated` + E2E `credential.set`). */
 export const updateAccount = (request: {
   account_id: string;
-  display_name?: string;
+  display_name: string;
   values: Record<string, string | boolean>;
 }) => hostCall('update_account', request);
 
@@ -1351,22 +1334,10 @@ export const clearContactsCache = () =>
 
 // ── External snapshot cache (CACHE-3) ─────────────────────────────────
 
-/** Status of the background external-cache refresher, generated from
- *  host-core (`cache::CacheRefreshStatus`). `outcome` rides only the status
- *  that ends a run of passes: the accounts left not current, for the
- *  sentence that ends it. */
-export type { CacheRefreshStatus } from '@aperio/shared';
-import type { CacheRefreshStatus } from '@aperio/shared';
-
 /** Kick an immediate background warm pass (manual "refresh now").
  *  Returns as soon as the pass is queued. */
 export const refreshExternalCache = () =>
   hostCall('refresh_external_cache');
-
-/** {@link refreshExternalCache} after a change of one account: forced for that
- *  account only, an automatic round for the others (decision 271). */
-export const refreshAccountCache = (accountId: string) =>
-  hostCall('refresh_account_cache', { account_id: accountId });
 
 /** Current refresher status — seeds the toolbar indicator on mount. */
 export const getCacheRefreshStatus = () =>
@@ -1387,7 +1358,18 @@ export const resetAccountSync = (accountId: string) =>
 
 // ── Cross-device sync (DESIGN.md §19) ───────────────────
 
-export const syncDeviceName = () => hostCall('sync_device_name');
+/** What this device calls itself (`null` until it has a name), and the
+ *  computer's own name to suggest. */
+export const syncDeviceName = async (): Promise<{
+  configured: string | null;
+  suggested: string | null;
+}> => {
+  const [configured, suggested] = await Promise.all([
+    hostCall('sync_device_name'),
+    invoke<string | null>('suggested_device_name'),
+  ]);
+  return { configured, suggested };
+};
 
 /** Rename this device; a blank name clears it. Reaches the other devices on
  *  the next sync round — the heartbeat notices the difference and pushes. */
@@ -1458,10 +1440,12 @@ export const previewSyncAccount = (accountId: string) =>
 
 /** Set the one refresh interval (in minutes; "Aktualisierungs-Intervall",
  *  Einstellungen → Allgemein): sync, external data, contacts and reminders,
- *  with or without a sync target. The backend clamps to 1..=1440 and returns
- *  the value actually persisted. */
-export const setSyncInterval = (minutes: number) =>
-  invoke<number>('set_sync_interval', { minutes });
+ *  with or without a sync target. Answers what counts from now on: the host
+ *  takes at least a minute and at most a day. */
+export const setSyncInterval = async (minutes: number): Promise<number> => {
+  await setUserPref('sync.intervalMinutes', String(minutes));
+  return (await getSyncStatus()).interval_minutes;
+};
 
 /** Manual override for the auto-trigger compaction. The auto path
  *  fires inside `syncNow` whenever the §19.10 thresholds breach. */

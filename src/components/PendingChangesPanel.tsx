@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { listen } from '@tauri-apps/api/event';
 import { useTranslation } from 'react-i18next';
 import {
   accountOfChange,
@@ -9,6 +8,7 @@ import {
   parseDayKey,
   pendingAccountState,
   pendingActions,
+  onHostEvent,
   pendingCannotKeep,
   pendingChoices,
   pendingDiscardMessage,
@@ -133,17 +133,9 @@ export function PendingChangesPanel() {
 
   useEffect(() => {
     void load();
-    let unlisten: (() => void) | undefined;
-    let gone = false;
-    listen('pending-changes', () => void load())
-      .then((stop) => {
-        if (gone) stop();
-        else unlisten = stop;
-      })
-      .catch((err) => console.warn('pending-changes listen failed', err));
+    const stop = onHostEvent('pending_changes', () => void load());
     return () => {
-      gone = true;
-      unlisten?.();
+      stop();
       // A read still on its way belongs to nobody.
       loads.current += 1;
     };

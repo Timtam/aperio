@@ -9,6 +9,10 @@ import '@testing-library/jest-dom/vitest';
 import i18n from './i18n';
 void i18n.changeLanguage('de');
 
+// The host is whatever `invoke` a test stands in with (`api/__mocks__/host.ts`).
+import { vi } from 'vitest';
+vi.mock('./api/host');
+
 if (typeof window !== 'undefined' && !window.matchMedia) {
   Object.defineProperty(window, 'matchMedia', {
     writable: true,

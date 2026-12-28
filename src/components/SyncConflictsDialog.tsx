@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { listen } from '@tauri-apps/api/event';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { FocusableNote } from '../a11y/FocusableNote';
@@ -18,6 +17,7 @@ import { useDateFormat } from '../intl/dateFormat';
 import {
   decodeConflictValue,
   groupSyncConflicts,
+  onHostEvent,
   zoneConflict,
   type ConflictGroup,
   type ConflictRecord,
@@ -138,22 +138,7 @@ export function SyncConflictsDialog({
   useEffect(() => {
     if (!isOpen) return undefined;
     refresh();
-    let unlisten: (() => void) | undefined;
-    let cancelled = false;
-    listen('sync-conflicts-changed', () => {
-      refresh();
-    })
-      .then((fn) => {
-        if (cancelled) fn();
-        else unlisten = fn;
-      })
-      .catch((err) => {
-        console.warn('listen sync-conflicts-changed failed', err);
-      });
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
+    return onHostEvent('sync_conflicts', refresh);
   }, [isOpen, refresh]);
 
   // Resolve the owning-row names whenever the conflict set changes.

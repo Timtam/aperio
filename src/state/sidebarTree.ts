@@ -229,6 +229,10 @@ export function buildSidebarTree(input: {
         {
           id: LOCAL_ACCOUNT_ID,
           adapter_kind: 'local',
+          kind_name: 'Local',
+          kind_short_name: 'Local',
+          plugin_loaded: true,
+          is_videoconference: false,
           display_name: 'Local',
           config_json: '{}',
           created_at: '',

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { listen } from '@tauri-apps/api/event';
-import type { PendingChanges } from '@aperio/shared';
+import { onHostEvent, type PendingChanges } from '@aperio/shared';
 
 import { pendingChanges } from '../api/client';
 import { useDateFormat } from '../intl/dateFormat';
@@ -12,7 +11,6 @@ export function usePendingList(): PendingChanges | null {
   useEffect(() => {
     let reads = 0;
     let over = false;
-    let stop: (() => void) | undefined;
     const read = () => {
       const mine = ++reads;
       pendingChanges()
@@ -22,15 +20,10 @@ export function usePendingList(): PendingChanges | null {
         .catch((err) => console.warn('listing the pending changes failed', err));
     };
     read();
-    listen('pending-changes', read)
-      .then((end) => {
-        if (over) end();
-        else stop = end;
-      })
-      .catch((err) => console.warn('pending-changes listen failed', err));
+    const stop = onHostEvent('pending_changes', read);
     return () => {
       over = true;
-      stop?.();
+      stop();
     };
   }, []);
   return list;
