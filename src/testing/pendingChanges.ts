@@ -241,7 +241,6 @@ export function aChange(over: Partial<PendingChange> = {}): PendingChange {
     behind_another: false,
     hold: null,
     next_at_ms: null,
-    created_at_ms: 0,
     changed_at_ms: 0,
     ...over,
   };

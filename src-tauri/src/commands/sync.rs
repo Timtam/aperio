@@ -260,21 +260,8 @@ fn unbuildable_err(err: host_core::sync_target::Unbuildable) -> CommandError {
 /// which the onboarding dialog uses to decide whether to flip from
 /// "übernehmen" to "neu beginnen" without surfacing a stack trace.
 fn sync_err(err: sync_core::SyncError) -> CommandError {
-    use sync_core::SyncError as E;
-    let code: &'static str = match &err {
-        E::Io(_) => "io",
-        E::Network(_) => "network",
-        E::Auth(_) => "auth",
-        E::Protocol(_) => "protocol",
-        E::EncryptionRequired => "encryption_required",
-        E::DecryptionFailed(_) => "decryption_failed",
-        E::NotFound(_) => "not_found",
-        E::SchemaTooOld { .. } => "schema_too_old",
-        E::StaleDevice { .. } => "stale_device",
-        E::Internal(_) => "internal",
-    };
     CommandError {
-        code,
+        code: err.code(),
         message: err.to_string(),
     }
 }
@@ -726,6 +713,10 @@ pub async fn sync_now(
     let started = std::time::Instant::now();
     let interval_before = scheduler.read_interval_minutes();
     let result = orchestrator.sync_now().await;
+    // The running round reports for itself.
+    if let Err(err @ sync_core::SyncError::AlreadyRunning) = result {
+        return Err(sync_err(err));
+    }
     let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
     scheduler.record_manual_outcome(
         &app,

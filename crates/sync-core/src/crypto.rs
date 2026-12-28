@@ -140,8 +140,7 @@ impl EncryptionParams {
     /// random salt. Called once when the user enables E2E on a
     /// new dataset. `wrapped_data_key` is left empty here — the
     /// onboarding service either fills it in immediately for
-    /// fresh v2 datasets (via [`Self::with_wrapped_key`]) or leaves it
-    /// `None` for the legacy v1 path.
+    /// fresh v2 datasets or leaves it `None` for the legacy v1 path.
     pub fn fresh() -> Self {
         let mut salt = [0u8; SALT_LEN];
         rand::rngs::OsRng.fill_bytes(&mut salt);
@@ -161,12 +160,6 @@ impl EncryptionParams {
         let mut salt = [0u8; SALT_LEN];
         rand::rngs::OsRng.fill_bytes(&mut salt);
         self.salt = BASE64.encode(salt);
-    }
-
-    /// Convenience: return a copy with `wrapped_data_key` set.
-    pub fn with_wrapped_key(mut self, wrapped: String) -> Self {
-        self.wrapped_data_key = Some(wrapped);
-        self
     }
 
     fn salt_bytes(&self) -> SyncResult<Vec<u8>> {

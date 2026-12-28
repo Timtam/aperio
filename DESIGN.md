@@ -571,8 +571,8 @@ Der Unterschied entscheidet mit, wie viel der Ordnungsregel überhaupt umziehen
 muss. Wo Kollation und Codepunkt-Ordnung **auseinandergehen**, ist gemessen und
 nicht vermutet: nicht bei Interpunktion (`a-b` vor `ab` sagen beide), sondern
 bei der Groß-/Kleinschreibung — Codepunkte stellen jeden Großbuchstaben vor
-jeden Kleinbuchstaben, eine Kollation verzahnt sie. Deshalb behalten die zwei
-menschenlesbaren Listen im Plugin-Bereich ihr `localeCompare`: heutige Plugin-Ids
+jeden Kleinbuchstaben, eine Kollation verzahnt sie. Deshalb behält die
+menschenlesbare Liste im Plugin-Bereich ihr `localeCompare`: heutige Plugin-Ids
 sind zufällig alle klein, aber ein Fremd-Plugin mit einem Großbuchstaben würde
 sonst über allem anderen einsortiert.
 
@@ -590,7 +590,9 @@ dieselbe Aufgabe zuerst zeigen.
 
 Jetzt liegen sie in `cal_core::task_priority`, und beide Oberflächen kommen
 durch ihre eigene Tür — genau wie bei der Kollation (§4.4). `shared/taskStatus.ts`
-hält die Tür (`installTaskPriorityRules`); die TypeScript-Kopie ist weg.
+hält die Tür (`installTaskPriorityRules`) für die zwei, die beide fragen; die
+Reihenfolge braucht nur der Desktop und fragt sie direkt. Die TypeScript-Kopie
+ist weg.
 
 **Die offene Frage nach den i18n-Schlüsseln ist inzwischen beantwortet,**
 und die Antwort folgt §4.5 (a): der Kern nennt den **Schlüssel**, nie das
@@ -717,8 +719,8 @@ genau diesem Fehler rot bewiesen.
 
 **Was nicht durch diese Tür geht.** Maschinen-Zeichenketten — ISO-Tagesschlüssel,
 RFC-3339-Zeitstempel, `created_at`. Zehn der einundzwanzig `localeCompare`-Aufrufe
-waren solche und gehen über `compareMachineStrings` (§4.3). Und die zwei
-Plugin-Listen behalten ihr `localeCompare`, weil Codepunkt- und
+waren solche und gehen über `compareMachineStrings` (§4.3). Und die
+Plugin-Liste behält ihr `localeCompare`, weil Codepunkt- und
 Kollationsordnung sich bei der Groß-/Kleinschreibung unterscheiden.
 
 **Der Wächter ist hier ein anderer als bei §4.2 und §4.3.** Ein Paritätstest
@@ -766,9 +768,8 @@ Regel.
 
 #### (a) Der Kern antwortet mit einem SCHLÜSSEL, nie mit fertigem Text
 
-Vorbild ist `ConferenceProvider::i18n_key` in
-`crates/cal-core/src/conferencing.rs`: der Kern gibt `"webex"` zurück, und jede
-Oberfläche schlägt daraus ihre Beschriftung nach. Was der Kern liefert, ist ein
+Vorbild sind die `TaskI18nKeys` in `crates/cal-core/src/task_status.rs`: der Kern
+nennt den Schlüssel, und jede Oberfläche schlägt daraus ihre Beschriftung nach. Was der Kern liefert, ist ein
 **Zustand** oder ein **Schlüssel plus Variablen** — nie ein Satz.
 
 Der Grund ist derselbe wie bei den Glyphen (§4.4): der Kern weiß nicht, wer ihn
@@ -786,7 +787,7 @@ ratender Wächter ist schlechter als keiner, weil er Sicherheit vortäuscht.
 Prüfbar ist die Abhängigkeitskante, und die wird geprüft: `cal-core` und
 `plugin-core` dürfen keine Lokalisierungs-Kiste einbinden. Wer in den Kern
 greift, um dort Text zu erzeugen, stolpert über den Test statt über einen
-Review. Alles Weitere entscheidet der Review, mit `i18n_key` als Vorlage.
+Review. Alles Weitere entscheidet der Review, mit `TaskI18nKeys` als Vorlage.
 
 #### (b) Der Kern liest weder die Uhr noch die Zeitzone des Geräts
 
@@ -2314,7 +2315,7 @@ lokalen Liste kam im Editor in eine Vikunja-Liste, im selben Speichern mit
 Personen aus der Vikunja-Liste — angekommen ist sie ohne sie. Beide
 Programmkerne legten beim Verschieben, wo eine Seite bei einem Anbieter liegt,
 die Kopie am Ziel mit leerer Personenliste an (`assignees: Vec::new()`, beim Einführen des Feldes
-mechanisch gesetzt). Jetzt baut `host_core::moves::moved_task` diese Kopie für
+mechanisch gesetzt). Jetzt baut `cal_core::NewTask::copy_of` diese Kopie für
 Desktop und Handy und nimmt mit, wen die gespeicherte Zeile nennt.
 
 Entschieden (Toni, „Leeren wie am Handy“): Beim Listenwechsel im Editor leert
@@ -2362,7 +2363,7 @@ legte eine dritte an.
 
 Dazu der Abschnitt: Der Editor nach einem Listenwechsel, Ziehen auf einen
 Abschnitts-Kopf und „Verschieben“ schicken den gewählten Abschnitt des Ziels,
-und `moved_task` nimmt ihn mit. Vorher legte der Kern die Kopie immer ohne
+und `copy_of` nimmt ihn mit. Vorher legte der Kern die Kopie immer ohne
 Abschnitt an, und der Editor schickte nach einem Listenwechsel keinen, auch
 zwischen zwei lokalen Listen. Unteraufgaben, die im Editor mitgehen, kommen in
 den Abschnitt ihrer Eltern, wie schon beim Ziehen und im Dialog, und hängen
@@ -2396,7 +2397,7 @@ Original der Aufgabe nicht, heißt es „Steht sie danach noch in der alten
 Liste, lösche sie dort“: Ob ein Anbieter Unteraufgaben mit ihrer Mutter
 löscht, ist nicht bei allen gemessen. Kein anderer Weg bringt sie unter die
 Kopie: Eine Unteraufgabe allein zu verschieben nimmt die Kennung ihrer alten
-Mutter mit (`moved_task`), und keine Oberfläche hängt eine Aufgabe unter eine
+Mutter mit (`copy_of`), und keine Oberfläche hängt eine Aufgabe unter eine
 andere. Vorher stand die Auslastung zweimal da, einmal im Satz zum Original und
 einmal in „nur zum Teil gespeichert … versuche den Rest später noch einmal“,
 ohne einen Weg dorthin (Prüfrunde 2 von #308). Jede andere Ursache bleibt beim
@@ -2430,7 +2431,7 @@ Ohne Rückfrage festgelegt:
   außerdem“ nur, wenn ihr eigenes Original blieb, sonst steht ihr Titel da.
 
 - Nur ein Verschieben bittet darum: `NewTask::keep_what_landed`, gesetzt
-  allein von `moved_task`. Ein gewöhnliches Anlegen meldet einen späteren
+  allein von `copy_of`. Ein gewöhnliches Anlegen meldet einen späteren
   Schritt weiter als „zum Teil gespeichert“ (Entscheidung 277). Die Kopie
   kommt mit `Task::left_out` zurück (der Teil und, wo es einen gab, der
   Fehler als sein Objekt, `WriteError` ohne Wartezeit). Die
@@ -3002,7 +3003,7 @@ Geburtstage aus verbundenen Kontaktbüchern werden als **eigener, nicht-editierb
 - Pro verbundenem Kontaktbuch gibt es einen eigenen Geburtstags-Layer (z.B. "Geburtstage – Google", "Geburtstage – iCloud")
 - **Der Name kommt aus der Oberfläche, nicht aus dem Kern.** Der Host nennt den
   Kalender nach dem Kontaktbuch allein und hängt an die Kalenderzeile die Ebene
-  (`birthdays: {contact_list_id, list_name}`); die Oberfläche setzt „Geburtstage –
+  (`birthdays: {list_name}`); die Oberfläche setzt „Geburtstage –
   Familie" aus dem Schlüssel `birthdays.calendarName` in ihrer Sprache zusammen
   (§4.5 a). Vorher stempelte der Kern englisch „Birthdays – " in den Namen, und
   beide Oberflächen schnitten es wieder ab. Erkannt wird ein Geburtstagskalender
@@ -3053,7 +3054,7 @@ Teilnehmer hinzufügen: [max_________]
 
 ### 10.5 Kontakt-Sync
 
-Der Kontakt-Abgleich ist die Aktualisierung externer Daten (Toni, 2026-11-09, „gleich zusammenlegen“): Jeder Durchlauf des `CacheRefresher` liest neben Kalendern und Aufgabenlisten auch die Kontaktbücher; einen eigenen Kontakt-Durchlauf gibt es nicht mehr. Am Ende jedes Durchlaufs schreibt `ContactSyncCore` „zuletzt abgeglichen“ (`contacts.lastSyncedAt`) und meldet `contacts-synced` mit den Konten, deren Bücher durchkamen, und denen, wo das Auflisten oder ein Buch scheiterte.
+Der Kontakt-Abgleich ist die Aktualisierung externer Daten (Toni, 2026-11-09, „gleich zusammenlegen“): Jeder Durchlauf des `CacheRefresher` liest neben Kalendern und Aufgabenlisten auch die Kontaktbücher; einen eigenen Kontakt-Durchlauf gibt es nicht mehr. Am Ende jedes Durchlaufs schreibt `ContactSyncCore` „zuletzt abgeglichen“ (`contacts.lastSyncedAt`) und meldet `contacts-synced` mit diesem Zeitpunkt.
 
 | Auslöser | Verhalten |
 |---|---|
@@ -4348,7 +4349,6 @@ Da zwei Geräte dasselbe Objekt gleichzeitig ändern können, wird folgende Stra
 │  (vor 3 Minuten auf MacBook geändert)               │
 │                                                     │
 │  [Meine Version behalten]  [Andere Version nehmen]  │
-│  [Beide als separate Termine speichern]             │
 └─────────────────────────────────────────────────────┘
 ```
 
@@ -4875,9 +4875,8 @@ Das Plugin-System ist die architektonische Grundlage für alle Adapter (Kalender
 | Typ | Beschreibung | Beispiele |
 |---|---|---|
 | `adapter` | Jede Anbieter-Oberfläche. **Welche**, sagen die `capabilities`: `calendar`, `tasks`, `contacts`, `sync`, `videoconference` — beliebig kombinierbar | Google (Kalender + Kontakte + Aufgaben), CalDAV, WebDAV (Sync), Cisco WebEx (Videokonferenz) |
-| `notification` | Benachrichtigungs-Kanal | System, E-Mail, Webhook |
 
-Neue Plugin-Typen können in zukünftigen Versionen hinzugefügt werden, ohne bestehende Plugins zu brechen.
+Neue Plugin-Typen können in zukünftigen Versionen hinzugefügt werden, ohne bestehende Plugins zu brechen; ein eigener Typ für Benachrichtigungs-Kanäle (E-Mail, Webhook) ist eine Idee, keine Zusage.
 
 > **Hinweis:** Es gibt **keine** Plugin-Typen pro Oberfläche. Reine Aufgabenlisten-Anbieter (Vikunja, Todoist, Google Tasks etc.) sind ein `adapter` mit `"capabilities": ["tasks"]`, ein Sync-Backend eines mit `["sync"]` – siehe Abschnitt 10.2. Die früheren Tags `calendar-adapter`, `sync-adapter` und `videoconference-adapter` sind entfallen: sie beantworteten eine Frage, die den `capabilities` gehört, und ließen pro Plugin genau **eine** Oberfläche zu.
 
@@ -4958,7 +4957,7 @@ typedef struct AperioPlugin {
     const char* id;           // z.B. "com.example.myplugin"
     const char* name;         // Anzeigename
     const char* version;      // SemVer
-    const char* plugin_type;  // "adapter" | "notification"
+    const char* plugin_type;  // "adapter"
 
     // Lebenszyklus je KONTO. Ein Plugin bedient beliebig viele Instanzen.
     OpenInstanceResult (*open_instance)(const char* config_json);
@@ -5125,8 +5124,7 @@ myplugin/
   "abi_version": 7,
   "min_app_version": "1.0.0",
   "author": "Max Mustermann",
-  "description": "Verbindet sich mit XY-Kalender",
-  "signed": false
+  "description": "Verbindet sich mit XY-Kalender"
 }
 ```
 
@@ -5142,8 +5140,7 @@ keiner dieser Stufen steht ein Adaptername im Kern-Code. Ein Adapter, den Aperio
 Autoren nie gesehen haben, wird darum genauso eingerichtet wie ein mitgelieferter.
 
 Der Block ist optional. Fehlt er, hat der Host keinen generischen Weg, dieses
-Plugin zu verbinden — die richtige Antwort für einen Benachrichtigungskanal und
-für die Adapter, die noch auf dem älteren, pro Art fest verdrahteten Pfad liegen.
+Plugin zu verbinden.
 
 ```json
 "account": {
@@ -5381,9 +5378,9 @@ der lange beschreibt (Kontozeile, Konto-hinzufügen-Auswahl), der kurze
 identifiziert (dichte Listen). „Exchange on-premise (EWS)" gegen „Exchange
 (EWS)" ist der Fall, an dem jede Herleitung scheitert.
 
-`PluginManager::adapter_kinds(lang)` löst beide auf und legt sie in
-`AdapterKindInfo`; die Frontends lesen sie von dort und halten **keine** Tabelle
-von Anbieternamen mehr.
+Der `PluginManager` löst beide auf: Den langen lesen die Frontends aus
+`AdapterKindInfo` (`adapter_kinds(lang)`), beide stehen an jeder Kontozeile. Eine
+Tabelle von Anbieternamen halten sie **nicht** mehr.
 
 **Eine Kontozeile fragt anders als ein Picker.** Ein Picker baut sich aus einer
 Liste, die einmal geholt wird und gefiltert ist — was nicht angeboten werden
@@ -5476,10 +5473,8 @@ fn load_plugin(path: &Path) -> Result<LoadedPlugin> {
         return Err(PluginError::AbiMismatch);
     }
 
-    // Sicherheits-Dialog bei unsignierten Plugins (siehe 20.7)
-    if !manifest.signed {
-        await_user_confirmation(&manifest)?;
-    }
+    // Sicherheits-Dialog, denn geprüfte Signaturen gibt es noch nicht (siehe 20.7)
+    await_user_confirmation(&manifest)?;
 
     // Shared library laden
     let lib = libloading::Library::new(platform_lib_path(path, &manifest))?;
@@ -5631,7 +5626,6 @@ Lösung; sie fehlt und ist notiert.
 │  Name:     Mein Kalender-Plugin                     │
 │  Autor:    Max Mustermann                           │
 │  Version:  1.0.0                                    │
-│  Typ:      Kalender-Adapter                         │
 │                                                     │
 │  ⚠ Dieses Plugin ist nicht signiert. Installiere    │
 │  nur Plugins aus vertrauenswürdigen Quellen.        │
@@ -5728,11 +5722,11 @@ Unter `Einstellungen → Plugins` gibt es eine vollständige Plugin-Verwaltung:
 
 | Bereich | Inhalt |
 |---|---|
-| **Installierte Plugins** | Liste aller aktiven Plugins (gebundelt + Community), mit Status, Version, Typ |
+| **Installierte Plugins** | Liste aller aktiven Plugins (gebundelt + Community), mit Status, Version und Herkunft |
 | **Deaktivieren / Aktivieren** | Plugin temporär deaktivieren ohne Deinstallation |
 | **Deinstallieren** | Community-Plugins entfernen (gebundelte nicht deinstallierbar); schreibt `plugin.uninstalled`-Ereignis ins Event Log |
 | **Plugin installieren** | Dateiauswahl-Dialog für neue Plugins |
-| **Details** | Plugin-Manifest, Autor, ABI-Version, Signatur-Status |
+| **Details** | Plugin-Manifest, Autor, ABI-Version |
 
 Die gesamte Plugin-Verwaltung ist vollständig per Tastatur navigierbar und Screen-Reader-kompatibel (`role="list"`, `aria-label` pro Plugin-Eintrag).
 

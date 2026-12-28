@@ -31,9 +31,6 @@ export interface Meeting {
 export interface EventMeetingBinding {
   event_id: string;
   account_id: string;
-  meeting_id: string;
-  join_url: string;
-  created_at: string;
 }
 
 /** Create a meeting for an event, write its link into the event, and record the

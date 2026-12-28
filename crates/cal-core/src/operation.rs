@@ -403,15 +403,12 @@ pub enum StepOutcome {
     Refused,
 }
 
-/// What `answer` makes of a change of `kind`. A deletion of something that is
+/// What a failure makes of a change of `kind`. A deletion of something that is
 /// gone is done. A change that stands in part counts by what stopped the rest,
 /// but is never as good as unsent. What is to be created has no other version, and
 /// where it stands in part it is looked for, never created once more, unless what is
 /// missing are occurrences of a series, and its provider refuses those for good.
-pub fn step_outcome(kind: OperationKind, answer: Result<(), &Error>) -> StepOutcome {
-    let Err(err) = answer else {
-        return StepOutcome::Landed;
-    };
+pub fn step_outcome(kind: OperationKind, err: &Error) -> StepOutcome {
     if kind.is_deletion() && err.class() == ErrorClass::NotFound {
         return StepOutcome::Landed;
     }
@@ -467,7 +464,7 @@ fn rest_is_turned_away(err: &Error) -> bool {
 /// account is held, and where nobody knows whether it arrived. What the
 /// provider turned away is said at once, with the editor still open.
 pub fn can_wait(kind: OperationKind, err: &Error) -> bool {
-    match step_outcome(kind, Err(err)) {
+    match step_outcome(kind, err) {
         StepOutcome::Held(_) => true,
         StepOutcome::Unsure => !rest_is_turned_away(err),
         StepOutcome::Landed | StepOutcome::Outdated | StepOutcome::Refused => false,

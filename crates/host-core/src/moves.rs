@@ -17,23 +17,6 @@ pub fn original_left(container: &str, err: &cal_core::Error) -> OriginalLeft {
     }
 }
 
-/// The copy a task's move creates at the target list, when at least one side
-/// is a provider (a local-to-local move is one `UPDATE` instead). It carries
-/// everything the row the editor saved holds, the people it names included:
-/// the editor empties them when the list changes and offers the new list's
-/// members, so the ones that reach here were picked for the target. The same
-/// holds for its section: every caller sends a section of the target, which
-/// the editor, a drag onto a section heading or the move dialog chose, or
-/// none.
-///
-/// It asks for the copy back once it stands ([`cal_core::NewTask::keep_what_landed`]):
-/// a later request of the create that fails — the people, the section — no
-/// longer stops the move. The original goes as on any move, and the row names
-/// what the copy is without (Toni, 2026-12-16).
-pub fn moved_task(task: &cal_core::Task) -> cal_core::NewTask {
-    cal_core::NewTask::copy_of(task)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -101,7 +84,7 @@ mod tests {
             etag: None,
         };
 
-        let copy = moved_task(&task);
+        let copy = cal_core::NewTask::copy_of(&task);
 
         assert_eq!(copy.assignees, vec![ana]);
         assert_eq!(copy.title, "Plan the trip");

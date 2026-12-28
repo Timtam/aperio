@@ -358,10 +358,21 @@ export async function answerDayWindowWrite(start: Num, end: Num): Promise<BySurf
   }
   const desktop = await mountDesktop({});
   try {
+    const { dayStartMin, dayEndMin } = desktop.current();
+    vi.mocked(desktopSetUserPref).mockClear();
     act(() => desktop.current().setDayWindow(num(start), num(end)));
-    // The provider persists `String(dayStartMin)` and `String(dayEndMin)`.
-    const v = desktop.current();
-    return { mobile, desktop: { start: String(v.dayStartMin), end: String(v.dayEndMin) } };
+    // Past the provider's quiet period.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    const written = new Map<string, unknown>(vi.mocked(desktopSetUserPref).mock.calls);
+    return {
+      mobile,
+      desktop: {
+        start: String(written.get(KEYS.dayStartMin) ?? dayStartMin),
+        end: String(written.get(KEYS.dayEndMin) ?? dayEndMin),
+      },
+    };
   } finally {
     desktop.unmount();
   }

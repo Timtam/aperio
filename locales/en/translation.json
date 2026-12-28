@@ -1458,32 +1458,23 @@
         "globalLabel": "Default sound"
       },
       "plugins": {
-        "hint": "Plugins extend Aperio with calendar, sync, videoconference and notification adapters. Bundled plugins ship with the app; community plugins land in plugins/user/.",
+        "hint": "Plugins extend Aperio with calendar, task, contacts, sync and videoconference adapters. Bundled plugins ship with the app; community plugins land in plugins/user/.",
         "empty": "No plugins loaded.",
         "loadError": "Couldn't list plugins: {{error}}",
         "installedHeading": "Installed plugins",
         "selectorLabel": "Installed plugins",
-        "optionLabel": "{{name}}, {{type}}, {{summary}}",
+        "optionLabel": "{{name}}, {{summary}}",
         "detailHeading": "{{name}}",
         "version": "Version {{version}}",
         "author": "Author",
         "abiVersion": "ABI version",
         "minAppVersion": "Minimum Aperio version",
-        "signed": {
-          "label": "Signed",
-          "yes": "Yes",
-          "no": "No"
-        },
-        "type": {
-          "calendarAdapter": "Calendar adapters",
-          "syncAdapter": "Sync adapters",
-          "videoconferenceAdapter": "Videoconference adapters",
-          "notification": "Notification channels"
-        },
         "capability": {
           "calendar": "Calendar",
           "tasks": "Tasks",
           "contacts": "Contacts",
+          "sync": "Sync",
+          "videoconference": "Videoconference",
           "title": "Capability: {{value}}"
         },
         "hook": {
@@ -1514,7 +1505,6 @@
           "name": "Name",
           "version": "Version",
           "versionUpgrade": "{{from}} → {{to}}",
-          "type": "Type",
           "unsignedWarning": "⚠ This plugin is not signed. Only install plugins from trusted sources.",
           "confirm": "Install anyway",
           "cancel": "Cancel",
@@ -1727,6 +1717,7 @@
         "targetKeyPassphraseUse": "Use this passphrase for {{name}}",
         "errorKeyMismatch": "This device still holds an encryption key from an earlier setup — the system keychain keeps it even when Aperio's data folder is deleted — and it does not open this dataset. Nothing was changed.",
         "errorDecryption": "Wrong sync passphrase.",
+        "errorAlreadyRunning": "A sync is already running.",
         "e2eActive": "🔒 End-to-end encryption active",
         "e2eInactive": "End-to-end encryption disabled",
         "credentialsSyncedNote": "Account credentials (passwords and tokens) sync end-to-end encrypted, so your accounts work on every device without re-entering them.",
@@ -1863,8 +1854,6 @@
       "actionTakeRemote": "Take the other version",
       "actionKeepAllLocal": "Keep all my versions",
       "actionTakeAllRemote": "Take all other versions",
-      "actionSaveBoth": "Save both",
-      "actionSaveBothUnsupported": "\"Save both\" isn't available yet in this version.",
       "groupActionAriaContext_one": "{{kind}} {{name}}, 1 conflict",
       "groupActionAriaContext_other": "{{kind}} {{name}}, {{count}} conflicts",
       "fieldActionAriaContext": "{{name}}, field {{field}}",
@@ -2709,8 +2698,7 @@
         "partlySavedWithoutBecause": "The change was only partly saved: it stopped {{part}}. Reason: {{reason}}. Check what got through.",
         "refusedBesideMayStand": {
           "family": "This change did not get through, because {{reason}}. Whether another task above or below it took the new status is unclear, because {{lost}}. Check what got through.",
-          "tasks": "For one of the tasks, the change did not get through, because {{reason}}. Whether it got through for another task is unclear, because {{lost}}. Check what got through.",
-          "other": "Part of the change did not get through, because {{reason}}. Whether another part got through is unclear, because {{lost}}. Check what got through."
+          "tasks": "For one of the tasks, the change did not get through, because {{reason}}. Whether it got through for another task is unclear, because {{lost}}. Check what got through."
         },
         "part": {
           "assignees": "when saving the people",

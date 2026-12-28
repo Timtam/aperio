@@ -335,7 +335,7 @@ export const warmCacheOnInterval = (): Promise<void> =>
 // devices). The values are JSON-encoded scalars — decode with JSON.parse for
 // display. Resolution is per-device bookkeeping + (take_remote) a local write.
 
-export type SyncResolutionChoice = 'keep_local' | 'take_remote' | 'save_both';
+export type SyncResolutionChoice = 'keep_local' | 'take_remote';
 
 export interface SyncConflict {
   id: number;
@@ -377,7 +377,7 @@ export const listSyncConflicts = async (): Promise<SyncConflict[]> =>
   JSON.parse(await CalFfi.listSyncConflictsJson()) as SyncConflict[];
 
 /** Apply a resolution. `take_remote` writes the remote value + emits an update
- *  SyncEvent (carried out on the next push/round); `save_both` rejects. */
+ *  SyncEvent (carried out on the next push/round). */
 export const resolveSyncConflict = (
   id: number,
   choice: SyncResolutionChoice,

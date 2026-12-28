@@ -1,10 +1,9 @@
 //! Plugin-type tag — DESIGN.md §20.2.
 //!
-//! Two entries: `adapter` and `notification`. Mirror of the
-//! `AperioPluginType` enum in `aperio_plugin.h` (in numeric form
-//! there for C consumers).
+//! One entry: `adapter`. Mirror of the `AperioPluginType` enum in
+//! `aperio_plugin.h` (in numeric form there for C consumers).
 //!
-//! There used to be four, one per surface — `calendar-adapter`,
+//! There used to be one per surface — `calendar-adapter`,
 //! `sync-adapter`, `videoconference-adapter`. They are gone
 //! because the tag was answering a question that belongs to
 //! `capabilities`, and answering it worse: it allowed exactly one
@@ -34,10 +33,6 @@ pub enum PluginType {
     /// four OAuth registrations and four sign-ins to the same account, with
     /// four refresh tokens in the keychain that are all the same credential.
     Adapter,
-    /// Notification channel (system, e-mail, webhook). Not yet
-    /// wired into the app; declared for forward-compat with
-    /// DESIGN.md §20.2.
-    Notification,
     /// Forward-compat: an unknown tag from a future Aperio. The
     /// loader will skip these with a "not supported on this build"
     /// note rather than rejecting the whole plugin file.
@@ -49,7 +44,6 @@ impl PluginType {
     pub fn as_str(&self) -> &str {
         match self {
             Self::Adapter => "adapter",
-            Self::Notification => "notification",
             Self::Unknown(s) => s.as_str(),
         }
     }
@@ -59,7 +53,6 @@ impl PluginType {
     pub fn from_wire(s: &str) -> Self {
         match s {
             "adapter" => Self::Adapter,
-            "notification" => Self::Notification,
             other => Self::Unknown(other.to_string()),
         }
     }
@@ -91,12 +84,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn known_tags_round_trip() {
-        for tag in [PluginType::Adapter, PluginType::Notification] {
-            let json = serde_json::to_string(&tag).expect("serialise");
-            let back: PluginType = serde_json::from_str(&json).expect("deserialise");
-            assert_eq!(tag, back, "round trip for {}", tag.as_str());
-        }
+    fn the_adapter_tag_round_trips() {
+        let json = serde_json::to_string(&PluginType::Adapter).expect("serialise");
+        assert_eq!(json, r#""adapter""#);
+        let back: PluginType = serde_json::from_str(&json).expect("deserialise");
+        assert_eq!(back, PluginType::Adapter);
+        assert!(back.is_known());
     }
 
     #[test]
@@ -105,12 +98,6 @@ mod tests {
         assert_eq!(v, PluginType::Unknown("future-thing".to_string()));
         assert_eq!(v.as_str(), "future-thing");
         assert!(!v.is_known());
-    }
-
-    #[test]
-    fn known_tags_are_marked_known() {
-        assert!(PluginType::Adapter.is_known());
-        assert!(PluginType::Notification.is_known());
     }
 
     /// The retired per-surface tags are not silently accepted as `adapter`.

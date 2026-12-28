@@ -1,7 +1,7 @@
-// Test support for the signatures contract: the three answers of
+// Test support for the signatures contract: the answers of
 // shared/signatures.ts, which ask the core, as plain strings in and out for
 // the contract test; nothing in the app imports this.
-import { applySignature, signatureIn, stripSignature } from '@aperio/shared';
+import { applySignature, signatureIn } from '@aperio/shared';
 
 export interface ApplyInput {
   description: string;
@@ -17,7 +17,7 @@ export interface TextInput {
 }
 
 export function answerStrip(input: TextInput): string {
-  return stripSignature(input.description);
+  return applySignature(input.description, '');
 }
 
 export function answerRead(input: TextInput): string | null {

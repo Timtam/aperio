@@ -101,7 +101,7 @@ pub struct AperioPlugin {
     /// SemVer string.
     pub version: *const c_char,
 
-    /// Plugin-type tag (`"adapter"` or `"notification"`, see `PluginType`).
+    /// Plugin-type tag (`"adapter"`, see `PluginType`).
     pub plugin_type: *const c_char,
 
     /// Open a new instance of the adapter (per account / per
@@ -113,8 +113,7 @@ pub struct AperioPlugin {
     ///
     /// MAY be NULL for plugins that don't carry per-account
     /// state — the host then dispatches vtable methods with a
-    /// NULL instance handle. Notification channels and other
-    /// process-global plugins are the typical case.
+    /// NULL instance handle.
     pub open_instance:
         Option<unsafe extern "C" fn(config_json: *const c_char) -> OpenInstanceResult>,
 

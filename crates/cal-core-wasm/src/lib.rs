@@ -204,16 +204,6 @@ pub fn find_meeting_link_pairs(input_json: &str) -> Result<String, JsValue> {
     rules::find_meeting_link_pairs(input_json).map_err(to_js)
 }
 
-/// Fold a join URL to what two spellings of the same link agree on.
-///
-/// Exported on its own because the pairing above is not the only thing that
-/// may ever need the identity, and because a rule with no caller of its own is
-/// hard to test through a door.
-#[wasm_bindgen(js_name = normalizeJoinUrl)]
-pub fn normalize_join_url(url: &str) -> String {
-    rules::normalize_join_url(url)
-}
-
 /// The zone a series repeats on: the stored name when it is a zone, `""` when
 /// the series repeats on UTC — no zone, a UTC name, or a name tzdata does not
 /// know. A plain string door, not JSON: every expansion of a series asks.
@@ -239,7 +229,7 @@ pub fn expansion_clock(all_day: bool, tzid: &str) -> String {
 }
 
 /// A question about a series' clock as JSON (`wallOf`, `instantOf`,
-/// `untilOn`), its answer as JSON, `null` for text that names no instant,
+/// `seriesEnd` …), its answer as JSON, `null` for text that names no instant,
 /// date or time. See `cal_core::wall_clock`.
 #[wasm_bindgen(js_name = wallClock)]
 pub fn wall_clock(question_json: &str) -> Result<String, JsValue> {
@@ -446,12 +436,6 @@ pub fn clamp_assignees(input_json: &str) -> Result<String, JsValue> {
 #[wasm_bindgen(js_name = signatureIn)]
 pub fn signature_in(input_json: &str) -> Result<String, JsValue> {
     rules::signature_in(input_json).map_err(to_js)
-}
-
-/// The description without its signature block.
-#[wasm_bindgen(js_name = stripSignature)]
-pub fn strip_signature(input_json: &str) -> Result<String, JsValue> {
-    rules::strip_signature(input_json).map_err(to_js)
 }
 
 /// The description with a body as its signature block — replacing, never

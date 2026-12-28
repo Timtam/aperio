@@ -21,7 +21,6 @@
       "name_key": "kind.googledrive.name"
     }
   },
-  "signed": false,
   "recurrence": {
     "deletions_in_steps": true,
     "takes_changed_occurrences": true

@@ -2095,7 +2095,7 @@ impl Operations {
     /// phone's own reminders, which nothing waits for.
     fn keep_refused(&self, carried: &Carried, err: &Error) {
         let (account, list) = (&carried.account, &carried.list);
-        let refused = step_outcome(OperationKind::EditTask, Err(err)) == StepOutcome::Refused;
+        let refused = step_outcome(OperationKind::EditTask, err) == StepOutcome::Refused;
         if err.landed() != Landed::Never && !refused {
             // Whether it arrived is seen once the list was read again.
             return;
@@ -2197,7 +2197,7 @@ impl Operations {
         op.unsure |= op.kind.is_new() && err.landed() == Landed::Partly;
         // It waits for its provider then, which is no failure of its own.
         let waits = op.kind.is_new() && (err.waits_for_provider() || op.got_no_answer(err));
-        let outcome = match step_outcome(op.kind, Err(err)) {
+        let outcome = match step_outcome(op.kind, err) {
             StepOutcome::Refused if T::is_looked_up(tx, &op, err)? => StepOutcome::Unsure,
             // It is read whether what was to be finished is gone.
             StepOutcome::Refused if op.unfinished && err.class() == ErrorClass::NotFound => {

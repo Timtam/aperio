@@ -15,7 +15,6 @@ const invokeMock = vi.hoisted(() =>
             implicit: false,
             single_instance: false,
             name: 'Google',
-            short_name: 'Google',
             plugin_id: 'com.aperio.cal-adapter-google',
             owns_containers: true,
             declares_account_schema: true,

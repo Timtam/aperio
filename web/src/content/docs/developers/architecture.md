@@ -114,7 +114,7 @@ tests run without that policy, so `src/wasm/csp.test.ts` guards it.
 
 Some of the rules that cross today:
 
-- `priorityRank`, `isImportantPriority`, `normalPriority`;
+- `isImportantPriority`, `normalPriority`, and on the desktop `priorityRank`;
 - **text ordering**, `cal_core::collation` — `compare_names` for names of
   things (case- and accent-insensitive) and `compare_titles` for text the user
   wrote (digit runs by value: "Kapitel 2" before "Kapitel 10");

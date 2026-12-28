@@ -50,12 +50,7 @@ use serde::{Deserialize, Serialize};
 /// extra details are worth pulling out. `Other` is a first-class answer: a link
 /// we cannot classify is still a link worth offering.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-// camelCase, matching `i18n_key` below rather than the snake_case this used to
-// emit. The enum had TWO spellings of itself — `google_meet` on the wire and
-// `googleMeet` for the lookup — and the frontends' own type used the second.
-// Nothing consumed the serialised form, so aligning them cost nothing; leaving
-// them apart would have meant every i18n lookup missing the day the frontends
-// started reading this.
+// camelCase: the wire form is the key the frontends look its name up under.
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub enum ConferenceProvider {
@@ -69,25 +64,6 @@ pub enum ConferenceProvider {
     Whereby,
     Dfnconf,
     Other,
-}
-
-impl ConferenceProvider {
-    /// A stable key for i18n lookup, so the UI names the provider in the user's
-    /// language rather than hard-coding English.
-    pub fn i18n_key(self) -> &'static str {
-        match self {
-            ConferenceProvider::Webex => "webex",
-            ConferenceProvider::Teams => "teams",
-            ConferenceProvider::Zoom => "zoom",
-            ConferenceProvider::GoogleMeet => "googleMeet",
-            ConferenceProvider::Jitsi => "jitsi",
-            ConferenceProvider::GoToMeeting => "goToMeeting",
-            ConferenceProvider::BigBlueButton => "bigBlueButton",
-            ConferenceProvider::Whereby => "whereby",
-            ConferenceProvider::Dfnconf => "dfnconf",
-            ConferenceProvider::Other => "other",
-        }
-    }
 }
 
 /// Where a link was found. Kept so the UI can be honest about confidence and so

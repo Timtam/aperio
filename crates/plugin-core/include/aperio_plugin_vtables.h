@@ -10,8 +10,6 @@
  * calendar adapter, a sync backend and a plugin that is both have the
  * same outer shape.
  *
- * ("notification" plugins are reserved and carry no vtable yet.)
- *
  * Every slot is a function pointer of type `AperioVtableMethodFn`. A
  * plugin that doesn't implement a method leaves the slot NULL; the host
  * then surfaces `cal_core::Error::Unsupported` (or the sync/vc

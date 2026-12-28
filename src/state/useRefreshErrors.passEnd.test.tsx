@@ -27,8 +27,6 @@ import {
 
 const failingAuth: AccountRefreshErrors = {
   account_id: 'acc-1',
-  auth_suspected: true,
-  no_access: false,
   cause: 'auth',
   rank: 2,
   errors: [],

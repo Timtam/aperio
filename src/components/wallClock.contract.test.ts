@@ -7,7 +7,6 @@ import {
   cutBefore,
   instantOf,
   seriesEnd,
-  untilOn,
   untilThrough,
   wallOf,
   type WallClockQuestion,
@@ -32,8 +31,6 @@ describe('wallClock contract', () => {
       'lord-howe-half-hour-gap',
       'apia-skipped-day',
       'paris-1900-seconds',
-      'until-new-york',
-      'until-nuuk-gap-at-day-end',
       'no-zone-is-utc',
       'alias-calcutta',
       'end-berlin-0030-summer-marker-through-day',
@@ -66,7 +63,6 @@ describe('wallClock contract', () => {
       offsetBefore: 3600,
       offsetAfter: 7200,
     });
-    expect(untilOn('2026-11-30', 'America/New_York')?.at).toBe('2026-12-01T04:59:59Z');
     expect(
       seriesEnd('FREQ=DAILY;UNTIL=20261105T235959Z', '2026-11-02T01:00:00Z', false, 'America/New_York', null)
         ?.end,

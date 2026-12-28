@@ -106,18 +106,16 @@ pub fn synthesise_calendar(contact_list_id: &str, list_name: &str) -> Calendar {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct BirthdayLayer {
-    /// The contact list whose birthdays the calendar shows.
-    pub contact_list_id: String,
-    /// That list's name, as its source calls it.
+    /// The name of the contact list whose birthdays the calendar shows, as
+    /// its source calls it.
     pub list_name: String,
 }
 
 /// The birthday layer a calendar is, or `None` for every other calendar. Read
-/// off the calendar itself: its id says which contact list, and
-/// [`synthesise_calendar`] names it after that list.
+/// off the calendar itself: its id says that it is one, and
+/// [`synthesise_calendar`] names it after its contact list.
 pub fn birthday_layer(calendar: &Calendar) -> Option<BirthdayLayer> {
-    underlying_contact_list_id(&calendar.id).map(|list_id| BirthdayLayer {
-        contact_list_id: list_id.to_string(),
+    underlying_contact_list_id(&calendar.id).map(|_| BirthdayLayer {
         list_name: calendar.name.clone(),
     })
 }
@@ -536,7 +534,6 @@ mod tests {
         assert_eq!(
             birthday_layer(&cal),
             Some(BirthdayLayer {
-                contact_list_id: "list-id".into(),
                 list_name: "Family".into(),
             })
         );
@@ -559,7 +556,6 @@ mod tests {
         );
         let json = serde_json::to_value(&row).expect("a row serializes");
         assert_eq!(json["name"], "Family");
-        assert_eq!(json["birthdays"]["contact_list_id"], "list-id");
         assert_eq!(json["birthdays"]["list_name"], "Family");
         // Its reminders never leave Aperio, so it keeps every kind (TODO B7
         // 222), whatever its account would say.

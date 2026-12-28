@@ -185,6 +185,8 @@ export interface CommandError {
     | 'encryption_key_mismatch'
     | 'decryption_failed'
     | 'schema_too_old'
+    // A sync round is running, so "Sync now" started none.
+    | 'already_running'
     | 'not_configured'
     // §20 plugin-system surface — `list_plugins` and friends
     // emit these when a plugin is missing from the
@@ -220,13 +222,11 @@ export interface PluginInfo {
   id: string;
   name: string;
   version: string;
-  plugin_type: PluginTypeWire;
   capabilities: string[];
   abi_version: number;
   min_app_version: string;
   author: string | null;
   description: string | null;
-  signed: boolean;
   has_interactive_auth: boolean;
   has_discover: boolean;
   has_probe_host_key: boolean;
@@ -304,13 +304,11 @@ export interface PluginArchivePreview {
   id: string;
   name: string;
   version: string;
-  plugin_type: PluginTypeWire;
   capabilities: string[];
   abi_version: number;
   min_app_version: string;
   author: string | null;
   description: string | null;
-  signed: boolean;
   /** `true` when a plugin with the same id is already
    *  loaded. The install dialog rephrases itself as an
    *  update prompt + shows the currently-installed version
@@ -321,15 +319,6 @@ export interface PluginArchivePreview {
   installed_version: string | null;
 }
 
-/** Canonical plugin-type wire strings — Rust's `PluginType::as_str`
- *  emits these. Unknown future tags round-trip as plain strings;
- *  the panel renders them under "Other". */
-export type PluginTypeWire =
-  | 'calendar-adapter'
-  | 'sync-adapter'
-  | 'videoconference-adapter'
-  | 'notification'
-  | string;
 
 // The per-account refresh-error surface: generated from host-core
 // (`cache::AccountRefreshErrors`), so Rust and TypeScript cannot drift. A

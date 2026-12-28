@@ -2843,7 +2843,7 @@ fn refresh_errors_groups_per_account_and_resolves_names() {
         .unwrap();
 
     // A SECOND account failing independently → its own group, and its
-    // non-auth error must not inherit the first account's auth flag.
+    // non-auth error must not inherit the first account's cause.
     store
         .db
         .with_conn(|c| {
@@ -2861,16 +2861,17 @@ fn refresh_errors_groups_per_account_and_resolves_names() {
     let errors = store.refresh_errors().unwrap();
     assert_eq!(errors.len(), 2, "one group per failing account");
     let acc = errors.iter().find(|a| a.account_id == ACC).unwrap();
-    assert!(acc.auth_suspected, "401 counts as auth-shaped");
+    assert_eq!(acc.cause, RefreshCause::Auth, "401 counts as auth-shaped");
     assert_eq!(acc.errors.len(), 2);
     let events_err = acc.errors.iter().find(|e| e.scope == "events").unwrap();
     assert_eq!(events_err.container_name.as_deref(), Some("Cal cal-1"));
     let tasks_err = acc.errors.iter().find(|e| e.scope == "tasks").unwrap();
     assert!(tasks_err.container_name.is_none());
     let other = errors.iter().find(|a| a.account_id == "acc-2").unwrap();
-    assert!(
-        !other.auth_suspected,
-        "auth flag must not leak across accounts"
+    assert_eq!(
+        other.cause,
+        RefreshCause::Other,
+        "the cause must not leak across accounts"
     );
     assert_eq!(other.errors.len(), 1);
 }
@@ -3008,7 +3009,7 @@ fn refresh_errors_surface_auth_on_the_first_attempt() {
         1,
         "an auth failure surfaces on the first attempt"
     );
-    assert!(errors[0].auth_suspected);
+    assert_eq!(errors[0].cause, RefreshCause::Auth);
 }
 
 #[test]
@@ -3207,8 +3208,6 @@ fn a_withheld_os_grant_is_one_fact_per_family_and_never_a_login_problem() {
     let errors = store.refresh_errors().unwrap();
     assert_eq!(errors.len(), 1);
     let acc = &errors[0];
-    assert!(acc.no_access);
-    assert!(!acc.auth_suspected, "a withheld grant is no login problem");
     assert_eq!(acc.cause, RefreshCause::Access);
     assert_eq!(acc.rank, RefreshCause::Access.rank());
     let shown: Vec<(&str, &str)> = acc
@@ -3484,7 +3483,7 @@ fn a_busy_row_never_reads_as_a_login_problem() {
         .unwrap();
     let errors = store.refresh_errors().unwrap();
     assert_eq!(errors.len(), 1);
-    assert!(!errors[0].auth_suspected, "{errors:?}");
+    assert_eq!(errors[0].cause, RefreshCause::Busy, "{errors:?}");
 }
 
 #[test]
@@ -3561,11 +3560,8 @@ fn a_withheld_family_hides_its_older_container_errors_too() {
     let errors = store.refresh_errors().unwrap();
     assert_eq!(errors.len(), 1);
     let acc = &errors[0];
-    assert!(acc.no_access);
-    assert!(
-        !acc.auth_suspected,
-        "the hidden rows' text says nothing now"
-    );
+    // The hidden rows' text says nothing now.
+    assert_eq!(acc.cause, RefreshCause::Access);
     let shown: Vec<(&str, &str)> = acc
         .errors
         .iter()

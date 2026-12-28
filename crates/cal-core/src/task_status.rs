@@ -7,8 +7,7 @@
 //! glyphs (○ ◐ ● ⊘, ! !! !!! and ★) stay on each surface — an e-ink display
 //! plausibly wants others — and so does every suffix built with `t`. What
 //! moved is what every surface has to agree on: which i18n key a value is
-//! announced with (DESIGN §4.5 a; `ConferenceProvider::i18n_key` is the
-//! precedent), and the one arithmetic in the module.
+//! announced with (DESIGN §4.5 a), and the one arithmetic in the module.
 //!
 //! # Published once, not asked per chip
 //!

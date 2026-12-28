@@ -5,13 +5,13 @@ import {
   assigneeSuffix,
   normalPriority,
   priorityMarker,
-  priorityRank,
   prioritySuffix,
   statusI18nKey,
   statusMarker,
   subtaskProgress,
   subtaskProgressSuffix,
 } from '@aperio/shared';
+import { priorityRank } from '../wasm/coreRules';
 
 const baseTask: Task = {
   id: 't',

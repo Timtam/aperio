@@ -96,10 +96,7 @@ fn a_contact_waits_as_a_task_does() {
         }
         let gone = Error::NotFound("gone".into());
         for err in [busy(), gone, Error::Conflict("412".into())] {
-            assert_eq!(
-                step_outcome(contact, Err(&err)),
-                step_outcome(task, Err(&err))
-            );
+            assert_eq!(step_outcome(contact, &err), step_outcome(task, &err));
         }
     }
 }
@@ -120,11 +117,11 @@ fn a_meeting_waits_as_a_contact_does() {
             }
         }
         for err in [&gone, &not_yours] {
-            let outcome = |kind| step_outcome(kind, Err(err));
+            let outcome = |kind| step_outcome(kind, err);
             assert_eq!(outcome(meeting), outcome(contact));
         }
     }
-    let outcome = |kind| step_outcome(kind, Err(&gone));
+    let outcome = |kind| step_outcome(kind, &gone);
     assert_eq!(outcome(EditMeeting), StepOutcome::Refused);
     assert_eq!(outcome(DeleteMeeting), StepOutcome::Landed);
 }
@@ -169,31 +166,30 @@ fn an_answer_says_what_becomes_of_the_change() {
     ];
     for (err, outcome) in answers {
         for kind in [EditTask, DeleteTask] {
-            assert_eq!(step_outcome(kind, Err(&err)), outcome, "{err}");
+            assert_eq!(step_outcome(kind, &err), outcome, "{err}");
         }
         let waits = matches!(outcome, StepOutcome::Held(_) | StepOutcome::Unsure);
         assert_eq!(can_wait(EditTask, &err), waits, "{err}");
     }
     let gone = Error::NotFound("gone".into());
-    assert_eq!(step_outcome(DeleteTask, Err(&gone)), StepOutcome::Landed);
-    assert_eq!(step_outcome(EditTask, Err(&gone)), StepOutcome::Refused);
-    assert_eq!(step_outcome(EditTask, Ok(())), StepOutcome::Landed);
+    assert_eq!(step_outcome(DeleteTask, &gone), StepOutcome::Landed);
+    assert_eq!(step_outcome(EditTask, &gone), StepOutcome::Refused);
     // What is to be created has no other version, and its list may be gone.
     let creates = OperationKind::ALL.into_iter().filter(|kind| kind.creates());
     for kind in creates {
         let conflict = Error::Conflict("409".into());
-        assert_eq!(step_outcome(kind, Err(&conflict)), StepOutcome::Refused);
-        assert_eq!(step_outcome(kind, Err(&gone)), StepOutcome::Refused);
+        assert_eq!(step_outcome(kind, &conflict), StepOutcome::Refused);
+        assert_eq!(step_outcome(kind, &gone), StepOutcome::Refused);
         let held = StepOutcome::Held(Hold::Busy);
-        assert_eq!(step_outcome(kind, Err(&busy())), held);
+        assert_eq!(step_outcome(kind, &busy()), held);
         // One that stands in part is looked for: tried anew it would stand twice. You
         // hear of the part that was turned away at once.
         let refused = partly(Error::server_refused(403, "no"));
         if kind.is_new() {
-            assert_eq!(step_outcome(kind, Err(&refused)), StepOutcome::Unsure);
+            assert_eq!(step_outcome(kind, &refused), StepOutcome::Unsure);
             // Unless it had been found, and this was to finish it.
             let refused = Error::left_unfinished(Error::server_refused(403, "no"));
-            assert_eq!(step_outcome(kind, Err(&refused)), StepOutcome::Refused);
+            assert_eq!(step_outcome(kind, &refused), StepOutcome::Refused);
         }
         assert!(!can_wait(kind, &refused));
         assert!(can_wait(kind, &Error::Network("lost".into())));

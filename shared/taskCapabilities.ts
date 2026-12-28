@@ -39,7 +39,6 @@ export const DEFAULT_TASK_CAPABILITIES: TaskCapabilities = {
   max_subtask_depth: null,
   sections: false,
   manageable_sections: false,
-  multiple_labels: false,
   task_recurrence: true,
   supports_in_progress: true,
   move_between_projects: true,

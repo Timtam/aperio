@@ -28,8 +28,7 @@ hello-world/
   "abi_version": 7,
   "min_app_version": "0.1.0",
   "author": "You",
-  "description": "Minimal example calendar adapter.",
-  "signed": false
+  "description": "Minimal example calendar adapter."
 }
 ```
 

@@ -54,7 +54,6 @@ const invokeMock = vi.hoisted(() =>
             implicit: false,
             single_instance: false,
             name: 'CalDAV',
-            short_name: 'CalDAV',
             plugin_id: 'com.aperio.cal-adapter-caldav',
             owns_containers: true,
             declares_account_schema: true,
@@ -104,8 +103,6 @@ vi.mock('../state/useRefreshErrors', async (importOriginal) => {
           'acc-1',
           {
             account_id: 'acc-1',
-            auth_suspected: false,
-            no_access: false,
             cause: 'busy',
             rank: 1,
             errors: [

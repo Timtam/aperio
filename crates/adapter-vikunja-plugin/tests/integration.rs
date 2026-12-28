@@ -22,7 +22,6 @@ fn manifest() -> PluginManifest {
         min_app_version: "0.1.0".into(),
         author: Some("Aperio Contributors".into()),
         description: Some("Bundled".into()),
-        signed: false,
         recurrence: Default::default(),
         reminders: Default::default(),
         tasks: Default::default(),

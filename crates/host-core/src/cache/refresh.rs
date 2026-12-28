@@ -149,9 +149,6 @@ pub struct CacheRefresher {
     /// done signal of the contacts sync, which IS this refresh (Toni,
     /// 2026-11-09). Installed by the host ([`Self::set_contact_sync`]).
     contact_sync: Arc<Mutex<Option<ContactSync>>>,
-    /// The contact accounts the current pass read, and whether all of each
-    /// one's lists came through.
-    contact_accounts: Arc<Mutex<BTreeMap<String, bool>>>,
     /// Last successful pass, kept in memory + mirrored to prefs.
     last_refreshed: Arc<Mutex<Option<DateTime<Utc>>>>,
 }
@@ -460,7 +457,6 @@ impl CacheRefresher {
             follow_up: Arc::new(Mutex::new(None)),
             running_scope: Arc::new(Mutex::new(PassScope::FULL)),
             contact_sync: Arc::new(Mutex::new(None)),
-            contact_accounts: Arc::new(Mutex::new(BTreeMap::new())),
             // Unset until a user `trigger` latches it.
             next_trigger: Arc::new(Mutex::new(Forcing::None)),
             last_refreshed: Arc::new(Mutex::new(initial_last)),
@@ -779,7 +775,7 @@ impl CacheRefresher {
             // — still running when the next pass, which reads them too,
             // follows at once.
             if let Some((core, observer)) = contacts {
-                self.report_contacts(&core, &*observer, next.is_some());
+                core.finish_pass(next.is_some(), &*observer);
             }
             match next {
                 Some(queued) => {
@@ -808,38 +804,10 @@ impl CacheRefresher {
         tokio::spawn(async move { me.run_passes(request, false).await });
     }
 
-    /// Persist "last synced" and send `contacts-synced` with the accounts
-    /// this pass read; `more_follows`: the next pass, which reads the
-    /// contacts too, starts at once.
-    fn report_contacts(
-        &self,
-        core: &ContactSyncCore,
-        observer: &dyn ContactSyncObserver,
-        more_follows: bool,
-    ) {
-        let accounts = std::mem::take(
-            &mut *self
-                .contact_accounts
-                .lock()
-                .expect("cache refresher poisoned"),
-        );
-        let (succeeded, failed): (Vec<_>, Vec<_>) = accounts.into_iter().partition(|(_, ok)| *ok);
-        core.finish_pass(
-            succeeded.into_iter().map(|(id, _)| id).collect(),
-            failed.into_iter().map(|(id, _)| id).collect(),
-            more_follows,
-            observer,
-        );
-    }
-
     /// One pass; the caller holds `in_flight`. Returns the number of
     /// containers it read and, when installed, where its contacts report.
     async fn pass(self: &Arc<Self>, request: &PassRequest) -> (u32, Option<ContactSync>) {
         let scope = request.scope;
-        self.contact_accounts
-            .lock()
-            .expect("cache refresher poisoned")
-            .clear();
         let contact_sync = self
             .contact_sync
             .lock()
@@ -1113,16 +1081,6 @@ impl CacheRefresher {
         }
     }
 
-    /// A contact account's lists came through (`true`), or one did not.
-    fn contact_account(&self, account: &str, ok: bool) {
-        let mut accounts = self
-            .contact_accounts
-            .lock()
-            .expect("cache refresher poisoned");
-        let entry = accounts.entry(account.to_string()).or_insert(true);
-        *entry = *entry && ok;
-    }
-
     async fn enumerate_contact_lists(
         &self,
         account: &str,
@@ -1159,7 +1117,6 @@ impl CacheRefresher {
                 {
                     self.emit_updated(SyncScope::ContactLists, account, "");
                 }
-                self.contact_account(account, true);
                 for list in lists {
                     // A read-only directory is listed, but its contents
                     // are read only when this pass asks for them.
@@ -1174,7 +1131,6 @@ impl CacheRefresher {
                 }
             }
             Err(err) => {
-                self.contact_account(account, false);
                 self.failed(account, SyncScope::ContactLists, "", &err, generation);
             }
         }
@@ -1356,7 +1312,6 @@ impl CacheRefresher {
                         }
                     }
                     Err(err) => {
-                        self.contact_account(&account, false);
                         self.failed(&account, SyncScope::Contacts, &list_id, &err, generation);
                     }
                 }
@@ -3168,7 +3123,7 @@ mod tests {
 
     /// "Sync contacts now" reads the address books and nothing else, leaves
     /// "last updated" of the external data alone, and is the contacts sync:
-    /// "last synced", and the done signal with the account.
+    /// "last synced", and the done signal.
     #[tokio::test]
     async fn sync_contacts_now_reads_only_contacts_and_reports_them() {
         let set_up = book_refresher();
@@ -3187,22 +3142,21 @@ mod tests {
             Some(synced[0].last_synced_at.clone()),
             status.last_synced_at
         );
-        assert_eq!(synced[0].succeeded_accounts, vec!["acc-1".to_string()]);
-        assert!(synced[0].failed_accounts.is_empty());
         assert!(!set_up.statuses.last_outcome().all_failed);
     }
 
-    /// A book that could not be read marks its account failed; a full pass
-    /// says "synced" too.
+    /// A full pass says "synced" too, and which book it could not read, the
+    /// refresh errors say.
     #[tokio::test]
-    async fn an_unreadable_book_reports_its_account_failed() {
+    async fn an_unreadable_book_is_a_refresh_error_of_its_account() {
         let set_up = book_refresher();
         set_up.book.fail.store(true, Ordering::SeqCst);
         set_up.refresher.warm_all(false).await;
-        let synced = set_up.synced.0.lock().unwrap();
-        assert_eq!(synced.len(), 1);
-        assert!(synced[0].succeeded_accounts.is_empty());
-        assert_eq!(synced[0].failed_accounts, vec!["acc-1".to_string()]);
+        assert_eq!(set_up.synced.0.lock().unwrap().len(), 1);
+        let state = (set_up.refresher.cache)
+            .get_sync_state("acc-1", SyncScope::Contacts, "book")
+            .unwrap();
+        assert!(state.is_some_and(|state| state.last_error.is_some()));
     }
 
     /// "Sync contacts now" asks an address book the gate holds; an

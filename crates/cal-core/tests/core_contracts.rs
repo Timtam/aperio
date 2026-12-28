@@ -246,7 +246,7 @@ fn the_core_reads_neither_the_clock_nor_the_device_zone() {
 /// What IS checkable is the dependency edge. The day someone reaches for a
 /// localization crate in `cal-core` is the day the core starts producing text,
 /// and that is a decision that should be argued for rather than merged. The
-/// model to copy instead is `ConferenceProvider::i18n_key`.
+/// model to copy instead is `cal_core::TaskI18nKeys`.
 #[test]
 fn the_core_carries_no_localization_dependency() {
     const LOCALIZATION_CRATES: &[&str] = &[
@@ -275,7 +275,7 @@ fn the_core_carries_no_localization_dependency() {
                 !manifest.contains(dep),
                 "{krate} depends on `{dep}`. The core answers with an i18n KEY plus \
                  variables and lets each surface render it — see \
-                 `ConferenceProvider::i18n_key` and DESIGN §4.5.",
+                 `cal_core::TaskI18nKeys` and DESIGN §4.5.",
             );
         }
     }

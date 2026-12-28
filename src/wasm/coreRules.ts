@@ -30,7 +30,6 @@ import init, {
   suggestGroupMate as wasmSuggestGroupMate,
   withoutDuplicateMeetings as wasmWithoutDuplicateMeetings,
   findMeetingLinkPairs as wasmFindMeetingLinkPairs,
-  normalizeJoinUrl as wasmNormalizeJoinUrl,
   collapseEventGroups as wasmCollapseEventGroups,
   planCarry as wasmPlanCarry,
   occurrenceCarryFields as wasmOccurrenceCarryFields,
@@ -49,7 +48,6 @@ import init, {
   taskAssignmentMode as wasmTaskAssignmentMode,
   clampAssignees as wasmClampAssignees,
   signatureIn as wasmSignatureIn,
-  stripSignature as wasmStripSignature,
   applySignature as wasmApplySignature,
   dayStart as wasmDayStart,
   taskSettings as wasmTaskSettings,
@@ -110,11 +108,11 @@ function assertReady(): void {
   }
 }
 
-/** See `cal_core_wasm::priority_rank`. Synchronous: safe inside a comparator. */
-export function priorityRank(
-  priority: TaskPriority,
-  scale: PriorityScale = 'three',
-): number {
+/** The sort rank of a priority: 0 sorts first, and in the two-level scale low
+ *  and medium share one. Synchronous: safe inside a comparator. Only the
+ *  backlog column of the desktop sorts by it itself; every task list is
+ *  sorted in the core. See `cal_core::priority_rank`. */
+export function priorityRank(priority: TaskPriority, scale: PriorityScale): number {
   assertReady();
   return wasmPriorityRank(priority, scale);
 }
@@ -180,12 +178,6 @@ export function withoutDuplicateMeetingsJson(eventsJson: string): string {
 export function findMeetingLinkPairsJson(inputJson: string): string {
   assertReady();
   return wasmFindMeetingLinkPairs(inputJson);
-}
-
-/** See `cal_core::normalize_join_url`. */
-export function normalizeJoinUrlThroughCore(url: string): string {
-  assertReady();
-  return wasmNormalizeJoinUrl(url);
 }
 
 /** See `cal_core::event_group_fold::collapse_event_groups_json`. */
@@ -292,12 +284,6 @@ export function clampAssigneesJson(inputJson: string): string {
 export function signatureInJson(inputJson: string): string {
   assertReady();
   return wasmSignatureIn(inputJson);
-}
-
-/** See `cal_core::signatures::strip_signature_json`. */
-export function stripSignatureJson(inputJson: string): string {
-  assertReady();
-  return wasmStripSignature(inputJson);
 }
 
 /** See `cal_core::signatures::apply_signature_json`. */

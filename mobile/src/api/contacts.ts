@@ -192,15 +192,6 @@ export interface ContactsSyncStatus {
   include_read_only_on_sync: boolean;
 }
 
-/** Payload of the `onContactsSynced` event (the `ContactsSyncedPayload` shape). */
-export interface ContactsSyncedPayload {
-  last_synced_at: string;
-  succeeded_accounts: string[];
-  failed_accounts: string[];
-  /** Another pass, which reads the contacts too, starts at once. */
-  in_flight: boolean;
-}
-
 /** "Sync now": a contacts-only pass (warms every external book's cache).
  *  `includeReadOnly`: `null` reads the persisted pref (matches the desktop
  *  manual button); `true`/`false` overrides it. Resolves `false` when the pass

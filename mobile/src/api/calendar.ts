@@ -52,11 +52,6 @@ export type {
   NewEvent,
 };
 
-export interface CreateCalendarRequest {
-  name: string;
-  color_label?: string | null;
-}
-
 export interface EventRangeRequest {
   calendar_id: string;
   /** RFC-3339 UTC instant. */
@@ -75,11 +70,10 @@ export const listCalendars = async (): Promise<Calendar[]> =>
     localizeBirthdayCalendarName(cal, (key, vars) => i18n.t(key, vars)),
   );
 
-export const createCalendar = async (
-  request: CreateCalendarRequest,
-): Promise<Calendar> => {
+/** Create a calendar on this device. */
+export const createCalendar = async (name: string): Promise<Calendar> => {
   const created = JSON.parse(
-    await CalFfi.createCalendarJson(JSON.stringify(request)),
+    await CalFfi.createCalendarJson(JSON.stringify({ name })),
   ) as Calendar;
   scheduleBackgroundPush();
   return created;

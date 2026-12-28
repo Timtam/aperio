@@ -75,7 +75,6 @@ import {
   suggestGroupMateJson,
   withoutDuplicateMeetingsJson,
   findMeetingLinkPairsJson,
-  normalizeJoinUrlThroughCore,
   collapseEventGroupsJson,
   planCarryJson,
   occurrenceCarryFieldsJson,
@@ -94,14 +93,12 @@ import {
   taskAssignmentModeJson,
   clampAssigneesJson,
   signatureInJson,
-  stripSignatureJson,
   applySignatureJson,
   dayStartJson,
   taskSettingsJson,
   isImportantPriority,
   markCoreRulesReady,
   normalPriority,
-  priorityRank,
   recurrenceSummaryJson,
   calendarWeeksJson,
   dayPartsJson,
@@ -138,10 +135,9 @@ installTextCollation({
   compareTitles: (a, b) => compareTitles(a, b, 'de'),
 });
 
-// The same door the surface installs, for the same reason: the ranking lives
+// The same door the surface installs, for the same reason: the rule lives
 // in `cal_core::task_priority` and the tests must exercise it, not a stand-in.
 installTaskPriorityRules({
-  priorityRank,
   isImportantPriority,
   normalPriority,
 });
@@ -151,7 +147,6 @@ installGroupSuggestionRules({ findGroupSuggestionsJson, suggestGroupMateJson });
 installMeetingDuplicateFilter({ withoutDuplicateMeetingsJson });
 installMeetingLinkRules({
   findMeetingLinkPairsJson,
-  normalizeJoinUrl: normalizeJoinUrlThroughCore,
 });
 installEventGroupFold({ collapseEventGroupsJson });
 installGroupCarryRules({
@@ -178,7 +173,7 @@ installTaskAssignmentRules({
   taskAssignmentModeJson,
   clampAssigneesJson,
 });
-installSignatureRules({ signatureInJson, stripSignatureJson, applySignatureJson });
+installSignatureRules({ signatureInJson, applySignatureJson });
 installDayStartRules({ dayStartJson });
 installTaskSettingsRules({ taskSettingsJson });
 installSeriesShiftRules({ seriesShiftJson });

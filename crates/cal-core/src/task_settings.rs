@@ -207,11 +207,10 @@ pub struct TaskListEffective {
 }
 
 /// The visible day window as it is stored.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct DayWindowMinutes {
-    pub start_min: u32,
-    pub end_min: u32,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct DayWindowMinutes {
+    start_min: u32,
+    end_min: u32,
 }
 
 /// One edge of the visible day window.
@@ -264,13 +263,6 @@ pub enum TaskSettingsQuestion {
     CountdownDaysToStore {
         #[serde(default)]
         value: Option<f64>,
-    },
-    /// → [`DayWindowMinutes`], see [`day_window_to_store`].
-    DayWindowToStore {
-        #[serde(default)]
-        start_min: Option<f64>,
-        #[serde(default)]
-        end_min: Option<f64>,
     },
     /// → [`DayWindowEdited`], see [`day_window_edit`].
     DayWindowEdit {
@@ -560,7 +552,7 @@ pub fn countdown_days_to_store(value: Option<f64>) -> u32 {
 /// The visible day window as it is stored: each edge snapped to the half hour
 /// and clamped to the day, and the whole day when the start is not before the
 /// end.
-pub fn day_window_to_store(start_min: Option<f64>, end_min: Option<f64>) -> DayWindowMinutes {
+fn day_window_to_store(start_min: Option<f64>, end_min: Option<f64>) -> DayWindowMinutes {
     let start = snap_minute(start_min, 0);
     let end = snap_minute(end_min, MINUTES_PER_DAY);
     if start >= end {
@@ -585,7 +577,7 @@ fn stored_day_window(start: Option<&str>, end: Option<&str>) -> DayWindowMinutes
 }
 
 /// What to store when the visible day window becomes `start_min`..`end_min`
-/// (validated as [`day_window_to_store`] stores it), against the texts its two
+/// (validated as `day_window_to_store` stores it), against the texts its two
 /// keys hold (`None`: not stored), in the order to write them.
 ///
 /// Each key syncs on its own and the later write wins, so a key is written
@@ -631,7 +623,7 @@ pub fn day_window_writes(
 }
 
 /// The visible day window after `edge` was set to `value`, from the window
-/// `start_min`..`end_min` (read as [`day_window_to_store`] stores it).
+/// `start_min`..`end_min` (read as `day_window_to_store` stores it).
 ///
 /// The value just chosen stays. A start set onto or past the end moves the end
 /// half an hour after it (at most to 24:00), and an end set onto or before the
@@ -709,9 +701,6 @@ pub fn task_settings_json(input_json: &str) -> Result<String, serde_json::Error>
         TaskSettingsQuestion::CountdownDaysToStore { value } => {
             serde_json::to_string(&countdown_days_to_store(value))
         }
-        TaskSettingsQuestion::DayWindowToStore { start_min, end_min } => {
-            serde_json::to_string(&day_window_to_store(start_min, end_min))
-        }
         TaskSettingsQuestion::DayWindowEdit {
             start_min,
             end_min,
@@ -778,11 +767,10 @@ mod reading {
     #[test]
     fn a_minute_reads_back_as_the_double_javascript_wrote() {
         // JSON.stringify's shortest spelling of the double one ULP below 105.
-        let question =
-            r#"{"rule":"day_window_to_store","start_min":104.99999999999999,"end_min":1440}"#;
+        let question = r#"{"rule":"day_window_edit","start_min":104.99999999999999,"end_min":1440,"edge":"end","value":1200}"#;
         assert_eq!(
             task_settings_json(question).expect("the door answers"),
-            r#"{"start_min":90,"end_min":1440}"#
+            r#"{"start_min":90,"end_min":1200,"moved":null}"#
         );
     }
 

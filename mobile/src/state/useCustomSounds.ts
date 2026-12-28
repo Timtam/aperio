@@ -17,8 +17,6 @@ import { refreshRemindersSoon } from '../reminders/scheduler';
 
 export interface CustomSoundsBinding {
   sounds: CustomSound[];
-  loading: boolean;
-  reload: () => Promise<void>;
   /** Open the OS audio picker and import the choice; returns the imported sound
    *  (or null if the user cancelled). Throws on an unsupported format / size. */
   importFromPicker: () => Promise<CustomSound | null>;
@@ -27,16 +25,12 @@ export interface CustomSoundsBinding {
 
 export function useCustomSounds(): CustomSoundsBinding {
   const [sounds, setSounds] = useState<CustomSound[]>([]);
-  const [loading, setLoading] = useState(true);
 
   const reload = useCallback(async () => {
-    setLoading(true);
     try {
       setSounds(await listCustomSounds());
     } catch {
       setSounds([]);
-    } finally {
-      setLoading(false);
     }
   }, []);
 
@@ -76,5 +70,5 @@ export function useCustomSounds(): CustomSoundsBinding {
     [reload],
   );
 
-  return { sounds, loading, reload, importFromPicker, remove };
+  return { sounds, importFromPicker, remove };
 }

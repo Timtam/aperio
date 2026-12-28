@@ -43,7 +43,6 @@ import {
   suggestGroupMateJson,
   withoutDuplicateMeetingsJson,
   findMeetingLinkPairsJson,
-  normalizeJoinUrlThroughCore,
   collapseEventGroupsJson,
   planCarryJson,
   occurrenceCarryFieldsJson,
@@ -62,14 +61,12 @@ import {
   taskAssignmentModeJson,
   clampAssigneesJson,
   signatureInJson,
-  stripSignatureJson,
   applySignatureJson,
   dayStartJson,
   taskSettingsJson,
   initCoreRules,
   isImportantPriority,
   normalPriority,
-  priorityRank,
   recurrenceSummaryJson,
   calendarWeeksJson,
   dayPartsJson,
@@ -143,10 +140,9 @@ initCoreRules()
     installCollation();
     i18n.on('languageChanged', installCollation);
 
-    // The priority ranking, from `cal_core::task_priority`. No language in it,
-    // so it is installed once and never re-bound — unlike the collation above.
+    // What counts as important, from `cal_core::task_priority`. No language in
+    // it, so it is installed once and never re-bound — unlike the collation above.
     installTaskPriorityRules({
-      priorityRank,
       isImportantPriority,
       normalPriority,
     });
@@ -162,11 +158,9 @@ initCoreRules()
     // Hiding a provider-side meeting that already has a calendar entry.
     installMeetingDuplicateFilter({ withoutDuplicateMeetingsJson });
 
-    // Pairing a meeting with the appointment it belongs to, and the URL fold
-    // the identity rests on.
+    // Pairing a meeting with the appointment it belongs to.
     installMeetingLinkRules({
       findMeetingLinkPairsJson,
-      normalizeJoinUrl: normalizeJoinUrlThroughCore,
     });
 
     // Folding a group into one row — what a day actually looks like.
@@ -209,8 +203,8 @@ initCoreRules()
       clampAssigneesJson,
     });
 
-    // The signature block of a description: read, strip, apply.
-    installSignatureRules({ signatureInJson, stripSignatureJson, applySignatureJson });
+    // The signature block of a description: read, apply.
+    installSignatureRules({ signatureInJson, applySignatureJson });
 
     // The day-start rules: overdue, slipped, pinned, reminded, and the fire gate.
     installDayStartRules({ dayStartJson });

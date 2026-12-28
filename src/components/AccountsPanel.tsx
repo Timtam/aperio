@@ -163,12 +163,8 @@ export function AccountsPanel() {
   const [displayName, setDisplayName] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [testing, setTesting] = useState(false);
-  const [discovering] = useState(false);
   const [runningAction, setRunningAction] = useState<string | null>(null);
   const [testMessage, setTestMessage] = useState<string | null>(null);
-  // The connect form for the selected kind, as that ADAPTER declares it. Null
-  // while it is being fetched, or for the adapters still on the older per-kind
-  // path below. Nothing in this component knows what any of the fields mean.
   // Which adapters this build can connect, straight from the host. Empty until
   // the first answer arrives; the picker simply has nothing to offer until then,
   // which is honest — it does not yet know.
@@ -1293,7 +1289,7 @@ export function AccountsPanel() {
                   className="form__action"
                   onClick={onTestConnection}
                   aria-disabled={
-                    testing || submitting || discovering || undefined
+                    testing || submitting || undefined
                   }
                 >
                   {testing
@@ -1307,7 +1303,6 @@ export function AccountsPanel() {
                 aria-disabled={
                   submitting ||
                   testing ||
-                  discovering ||
                   !offeredKinds.some((entry) => entry.kind === kind) ||
                   undefined
                 }

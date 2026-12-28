@@ -1102,8 +1102,7 @@ impl PluginManager {
     /// JSON config. Calls the descriptor's `open_instance` hook
     /// and wraps the returned handle in a [`LoadedInstance`].
     ///
-    /// When the descriptor doesn't expose `open_instance` (rare —
-    /// process-global plugins like notification channels), a
+    /// When the descriptor doesn't expose `open_instance`, a
     /// NULL-handle instance is returned so the host can still
     /// call vtable methods uniformly.
     pub fn open_instance(
@@ -1300,8 +1299,7 @@ impl PluginManager {
                 let strings = Self::strings_for(p, lang);
                 own.chain(adopted)
                     .map(|(kind, offered)| {
-                        let (name, short_name) =
-                            resolve_kind_name(&p.manifest, &strings, &kind, lang);
+                        let (name, _) = resolve_kind_name(&p.manifest, &strings, &kind, lang);
                         // The limit is on the plugin's own kind; an adopted
                         // one cannot be created anyway.
                         let single_instance = p.manifest.single_instance
@@ -1315,8 +1313,6 @@ impl PluginManager {
                             implicit: false,
                             single_instance,
                             name,
-                            short_name,
-                            plugin_id: p.manifest.id.clone(),
                             owns_containers: p.manifest.has_data_family(),
                             declares_account_schema: p.manifest.account.is_some(),
                             declares_oauth: p
@@ -2383,7 +2379,6 @@ mod tests {
             name_key: None,
             extensions: vec!["ics".to_string()],
             mime_types: vec!["text/calendar".to_string()],
-            yields: vec![crate::manifest::ImportYield::Events],
         }
     }
 
@@ -2482,7 +2477,6 @@ mod tests {
             min_app_version: "0.1.0".to_string(),
             author: None,
             description: None,
-            signed: false,
             recurrence: Default::default(),
             reminders: Default::default(),
             tasks: Default::default(),
@@ -2650,7 +2644,6 @@ mod tests {
             .into_iter()
             .find(|k| k.kind == "googledrive")
             .expect("listed");
-        assert_eq!(adopted.plugin_id, "test.merged");
         assert_eq!(adopted.name, "Stub");
     }
 
@@ -2668,13 +2661,13 @@ mod tests {
             assert_eq!(listed.len(), 1, "legacy_first={legacy_first}");
             let entry = &listed[0];
             assert!(entry.offered, "the plugin that OWNS the kind describes it");
+            let resolved = mgr
+                .plugin_for_adapter_kind("googledrive")
+                .expect("resolves");
             assert_eq!(
-                entry.plugin_id,
-                mgr.plugin_for_adapter_kind("googledrive")
-                    .expect("resolves")
-                    .manifest
-                    .id,
-                "the list and the resolver must name the same plugin \
+                resolved.manifest.adapter_kind.as_deref(),
+                Some("googledrive"),
+                "the list and the resolver must pick the same plugin \
                  (legacy_first={legacy_first})",
             );
         }

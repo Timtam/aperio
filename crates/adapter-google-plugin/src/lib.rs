@@ -175,9 +175,8 @@ struct InitConfig {
     /// Absent means "assume stale". The schema-driven host merges the two
     /// tokens by keychain slot and has nowhere to say when one expires, so
     /// demanding this key would make a correctly declared account fail to open.
-    /// The epoch is also exactly what the older per-kind host path sends
-    /// verbatim — the API client refreshes lazily on a 401 either way, so the
-    /// persisted access token never has to be fresh across a restart.
+    /// The API client refreshes lazily on a 401 either way, so the persisted
+    /// access token never has to be fresh across a restart.
     #[serde(default = "assume_expired")]
     expires_at: DateTime<Utc>,
     #[serde(default)]

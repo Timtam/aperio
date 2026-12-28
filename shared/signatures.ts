@@ -34,7 +34,7 @@
  *  Where a block starts, what it says, and how a body is applied is decided in
  *  the core now (`cal_core::signatures`), so two devices write the same bytes
  *  and a frontend that is not JavaScript writes them too. This file is the
- *  door: the three functions keep their names and hand the strings through.
+ *  door: the two functions hand the strings through.
  *  Pinned by `crates/cal-core/tests/fixtures/signatures.json`, measured from
  *  the TypeScript this replaced; `signatures.contract.test.ts` replays it
  *  through this door, and the core's own contract test reads the same file.
@@ -55,7 +55,6 @@ export interface Signature {
 /** This surface's door into `cal_core::signatures`. */
 export interface SignatureRules {
   signatureInJson(inputJson: string): string;
-  stripSignatureJson(inputJson: string): string;
   applySignatureJson(inputJson: string): string;
 }
 
@@ -77,13 +76,6 @@ function rules(): SignatureRules {
     );
   }
   return installedRules;
-}
-
-/** The description without its signature block, and without the blank line
- *  that separated them. */
-export function stripSignature(description: string): string {
-  const input: SignatureTextInput = { description };
-  return JSON.parse(rules().stripSignatureJson(JSON.stringify(input))) as string;
 }
 
 /** What the description's signature block says, or `null` when it has none. */

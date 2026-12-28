@@ -44,7 +44,7 @@
 ///     this verbatim.
 ///   - `version` — SemVer string matching `plugin.json`.
 ///   - `plugin_type` — the tag from §20.2: `"adapter"` for every
-///     provider surface, or `"notification"`.
+///     provider surface.
 ///   - `vtable` — path to the plugin's `static`
 ///     [`plugin_core::AdapterVtable`], one pointer per family it
 ///     serves. The macro casts it to `*mut c_void`; the host reads

@@ -2414,7 +2414,7 @@ async fn an_original_goes_with_the_one_below_it_that_is_on_its_way() {
     let trip = f.trip();
     let pack = task("pack", "L1", Some("trip"));
     let operations = &f.store.operations;
-    let copy = crate::moves::moved_task(&pack);
+    let copy = NewTask::copy_of(&pack);
     let copy = operations.new_task(ACC, "L2", copy, None);
     let along = Along {
         replaces: Some(Replaces {

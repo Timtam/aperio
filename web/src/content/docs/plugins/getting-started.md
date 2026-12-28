@@ -74,8 +74,7 @@ generated with `cal_dispatch_helpers!`, and the static `*_VTABLE`).
   "abi_version": 7,
   "min_app_version": "0.1.0",
   "author": "You",
-  "description": "A minimal example calendar adapter.",
-  "signed": false
+  "description": "A minimal example calendar adapter."
 }
 ```
 

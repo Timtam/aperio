@@ -51,7 +51,7 @@ describe('listCalendars — a birthday calendar is named in the UI language', ()
                 id: 'aperio-birthdays:list-1',
                 name: 'Familie',
                 read_only: true,
-                birthdays: { contact_list_id: 'list-1', list_name: 'Familie' },
+                birthdays: { list_name: 'Familie' },
               }),
             ]
           : [],

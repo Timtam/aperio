@@ -16,7 +16,6 @@
       "name_key": "kind.vikunja.name"
     }
   },
-  "signed": false,
   "tasks": {
     "task_span": true,
     "nested_projects": true,

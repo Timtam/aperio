@@ -92,11 +92,6 @@ export interface SidebarExpansion {
   isExpanded: (nodeKey: string) => boolean;
   /** Set expansion state for one node and persist asynchronously. */
   setExpanded: (nodeKey: string, value: boolean) => void;
-  /** Toggle expansion state for one node. */
-  toggle: (nodeKey: string) => void;
-  /** True until the initial hydration round-trip returns. Components can use it
-   *  to avoid flashing the wrong initial state. */
-  hydrating: boolean;
 }
 
 export function useSidebarExpansion(): SidebarExpansion {
@@ -142,14 +137,5 @@ export function useSidebarExpansion(): SidebarExpansion {
     notify();
   }, []);
 
-  const toggle = useCallback(
-    (nodeKey: string): void => {
-      const current = cache[nodeKey];
-      const expanded = current === undefined ? true : current;
-      setExpanded(nodeKey, !expanded);
-    },
-    [setExpanded],
-  );
-
-  return { isExpanded, setExpanded, toggle, hydrating: !loaded };
+  return { isExpanded, setExpanded };
 }

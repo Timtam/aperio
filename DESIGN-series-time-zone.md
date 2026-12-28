@@ -1770,10 +1770,9 @@ Handy im selben PR.
    der Uhr des Geräts; beide Editoren nehmen dafür eine gemeinsame Regel
    (`resolveAgainstDay`) statt je einer Kopie. WKST bleibt beim Bearbeiten
    erhalten. Gebaut, Schritt 2: die Wanduhr-Regel `cal_core::wall_clock`
-   (`wallOf`, `instantOf`, `untilOn`: Lücke ohne Zeitpunkt mit den Versätzen
+   (`wallOf`, `instantOf`: Lücke ohne Zeitpunkt mit den Versätzen
    davor und danach, Doppelstunde die frühere Lesart und die spätere
-   genannt, die letzte Sekunde eines Tages auf der Uhr: 23:59:59, wo eine
-   Umstellung das Tagesende überspringt die Sekunde davor), Tür `shared/wallClock.ts`,
+   genannt; das damalige `untilOn` ist seit `untilThrough` weg), Tür `shared/wallClock.ts`,
    Fixture `wallClock.json` (aus tzdatas Regeln von Hand, gegen Nodes
    ICU-Daten geprüft). Das WebAssembly-Modul trägt die Zonen (100a, 104a);
    der CI-Wächter lässt dort cal-zone zu und hält rrule und chrono-tz

@@ -212,8 +212,6 @@ public class CalFfiModule: Module {
         throw SyncCodedError(code: code, detail: detail)
       case let .Auth(detail):
         throw EventCodedError(code: "auth", detail: detail)
-      case let .Forbidden(detail):
-        throw EventCodedError(code: "forbidden", detail: detail)
       case .NotFound:
         throw EventCodedError(code: "not_found", detail: "not found")
       case let .Conflict(detail):
@@ -323,18 +321,9 @@ public class CalFfiModule: Module {
     }
 
     // ─── Task priority (synchronous, and that is the point) ───
-    // The ranking every task list sorts by, from `cal_core::task_priority`.
-    // `Function`, not `AsyncFunction`: the callers are `Array.prototype.sort`
-    // comparators, which cannot await.
-    //
-    // Until these existed the rule was reachable from the DESKTOP only — it
-    // lived in `crates/cal-core-wasm`, the desktop's own binding — so this app
-    // ran the TypeScript copy while the desktop ran Rust. Two devices showing
-    // one task list have to put the same task first.
-    Function("priorityRank") { (priority: String, scale: String) -> UInt32 in
-      try priorityRank(priority: priority, scale: scale)
-    }
-
+    // Which priority is the top one, and what clearing it leaves, from
+    // `cal_core::task_priority`. `Function`, not `AsyncFunction`: the callers
+    // ask while they render.
     Function("isImportantPriority") { (priority: String) -> Bool in
       try isImportantPriority(priority: priority)
     }
@@ -371,13 +360,9 @@ public class CalFfiModule: Module {
       try withoutDuplicateMeetings(eventsJson: eventsJson)
     }
 
-    // Pairing a meeting with its appointment, and the URL fold behind it.
+    // Pairing a meeting with its appointment.
     Function("findMeetingLinkPairs") { (inputJson: String) -> String in
       try findMeetingLinkPairs(inputJson: inputJson)
-    }
-
-    Function("normalizeJoinUrl") { (url: String) -> String in
-      normalizeJoinUrl(url: url)
     }
 
     // The clock a series repeats on: the stored name, or "" for UTC.
@@ -491,13 +476,9 @@ public class CalFfiModule: Module {
       try clampAssignees(inputJson: inputJson)
     }
 
-    // The signature block of a description: read, strip, apply.
+    // The signature block of a description: read, apply.
     Function("signatureIn") { (inputJson: String) -> String in
       try signatureIn(inputJson: inputJson)
-    }
-
-    Function("stripSignature") { (inputJson: String) -> String in
-      try stripSignature(inputJson: inputJson)
     }
 
     Function("applySignature") { (inputJson: String) -> String in
@@ -560,7 +541,7 @@ public class CalFfiModule: Module {
       try shellAfterLanded(questionJson: questionJson)
     }
 
-    // Dates and times on a series' clock: wallOf, instantOf, untilOn.
+    // Dates and times on a series' clock: wallOf, instantOf, seriesEnd …
     Function("wallClock") { (questionJson: String) -> String in
       try wallClock(questionJson: questionJson)
     }

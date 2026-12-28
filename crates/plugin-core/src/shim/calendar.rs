@@ -828,7 +828,6 @@ mod tests {
                 min_app_version: "0.1.0".to_string(),
                 author: None,
                 description: None,
-                signed: false,
                 recurrence: Default::default(),
                 reminders: Default::default(),
                 tasks: Default::default(),

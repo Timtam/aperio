@@ -132,7 +132,6 @@ Ein Bogen zwischen PR 7 (#128, pausiert) und PR 9. Er bringt Termine aus einer
     "id": "ics",
     "extensions": ["ics", "ical", "ifb"],
     "mime_types": ["text/calendar"],
-    "yields": ["events"],
     "name": "iCalendar file",
     "name_key": "import.ics.name"
   }

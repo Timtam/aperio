@@ -59,6 +59,7 @@ pub fn sync_error_to_response(err: SyncError) -> PluginCallResult {
         SyncError::Protocol(m) => (ErrorClass::Protocol, m),
         SyncError::Io(m) => (ErrorClass::Io, m),
         SyncError::Internal(m) => (ErrorClass::Internal, m),
+        SyncError::AlreadyRunning => (ErrorClass::Internal, err.to_string()),
         SyncError::EncryptionRequired => (
             ErrorClass::Protocol,
             "encryption required but no key is configured".to_string(),

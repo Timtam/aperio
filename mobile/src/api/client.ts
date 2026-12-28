@@ -6,11 +6,6 @@
 // (snake_case) — identical to the desktop's Tauri payloads — so the SAME
 // `@aperio/shared` domain types parse on both sides. The native module stays a
 // dumb string passthrough; all marshalling lives here.
-//
-// Where a bridge method takes fewer args than the desktop command (the local
-// store has no account / colour / calendar-embedding backing yet), the request
-// type still mirrors the desktop's so call sites match 1:1, and the unused
-// fields are dropped before the bridge call — documented per function.
 
 import CalFfi from '../../modules/cal-ffi';
 import type {
@@ -39,17 +34,6 @@ import { goesBy, notePersonFound } from '@aperio/shared';
 
 import { scheduleBackgroundPush } from './syncTriggers';
 
-export interface CreateTaskListRequest {
-  name: string;
-  /** Account to create the list in. Local store ignores it (always local). */
-  account_id?: string | null;
-  /** Parent list id for nesting; the local store creates top-level lists. */
-  parent_id?: string | null;
-  embedded_in_calendar: string | null;
-  /** Local-only colour-label binding (not yet wired through the bridge). */
-  color_label?: string | null;
-}
-
 export interface CreateTaskRequest extends NewTask {
   list_id: string;
 }
@@ -66,15 +50,9 @@ export interface CreateSectionRequest {
 export const listTaskLists = async (): Promise<TaskList[]> =>
   JSON.parse(await CalFfi.taskListsJson()) as TaskList[];
 
-/** Create a top-level local list. The bridge takes only `name`; the other
- *  request fields have no local backing yet, so they're forwarded as the name
- *  alone (the full request type is kept for desktop call-site parity). */
-export const createTaskList = async (
-  request: CreateTaskListRequest,
-): Promise<TaskList> => {
-  const created = JSON.parse(
-    await CalFfi.createTaskListJson(request.name),
-  ) as TaskList;
+/** Create a top-level list on this device. */
+export const createTaskList = async (name: string): Promise<TaskList> => {
+  const created = JSON.parse(await CalFfi.createTaskListJson(name)) as TaskList;
   scheduleBackgroundPush();
   return created;
 };

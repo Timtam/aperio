@@ -78,20 +78,11 @@ pub trait ContactSyncObserver: Send + Sync {
 
 /// Frontend payload for the `contacts-synced` broadcast the core emits after a
 /// pass. The frontend uses `last_synced_at` to update the "Last synced at …"
-/// footer and to invalidate its SWR cache so a subsequent refetch picks up the
-/// freshly-warmed adapter cache.
+/// footer and to invalidate its SWR cache so a subsequent refetch picks up what
+/// the pass read. Which address book could not be read, the refresh errors say.
 #[derive(Debug, Clone, Serialize)]
 pub struct ContactsSyncedPayload {
     pub last_synced_at: String,
-    /// Account ids whose pass completed without an adapter-level
-    /// error. The frontend uses this to decide which lists to
-    /// refetch — accounts that errored keep their existing
-    /// (possibly stale) data rather than flickering to empty.
-    pub succeeded_accounts: Vec<String>,
-    /// Account ids whose sync failed (any list under them threw).
-    /// Surface a chip / icon for these in the panel so the user
-    /// knows the data they see for those books may be stale.
-    pub failed_accounts: Vec<String>,
     /// Another pass, which reads the contacts too, starts at once (a
     /// "Sync now" that waited behind this one, say): the sync is still
     /// running.
@@ -166,18 +157,10 @@ impl ContactSyncCore {
         *self.in_flight.lock().expect("sync in-flight poisoned") = true;
     }
 
-    /// A refresh pass has read the contact lists: `succeeded` are the
-    /// accounts all of whose lists came through, `failed` the ones where
-    /// listing or a list threw. Persists "last synced" and tells `observer`;
-    /// the in-flight flag stays set when `more_follows` (the next pass, which
-    /// reads the contacts too, starts at once).
-    pub fn finish_pass(
-        &self,
-        succeeded: Vec<String>,
-        failed: Vec<String>,
-        more_follows: bool,
-        observer: &dyn ContactSyncObserver,
-    ) {
+    /// A refresh pass has read the contact lists. Persists "last synced" and
+    /// tells `observer`; the in-flight flag stays set when `more_follows` (the
+    /// next pass, which reads the contacts too, starts at once).
+    pub fn finish_pass(&self, more_follows: bool, observer: &dyn ContactSyncObserver) {
         let now = Utc::now();
         *self.last_synced_at.lock().expect("sync mutex poisoned") = Some(now);
         if let Err(err) = UserPrefsRepo::new(&self.db).set(PREF_LAST_SYNCED_AT, &now.to_rfc3339()) {
@@ -186,8 +169,6 @@ impl ContactSyncCore {
         *self.in_flight.lock().expect("sync in-flight poisoned") = more_follows;
         observer.contacts_synced(&ContactsSyncedPayload {
             last_synced_at: now.to_rfc3339(),
-            succeeded_accounts: succeeded,
-            failed_accounts: failed,
             in_flight: more_follows,
         });
     }
@@ -231,8 +212,7 @@ mod tests {
     }
 
     /// A pass shows as running from `begin_pass` to `finish_pass`, which
-    /// persists "last synced" (a restart reads it back) and hands the
-    /// accounts to the observer.
+    /// persists "last synced" (a restart reads it back) and tells the observer.
     #[test]
     fn a_pass_runs_from_begin_to_finish_and_is_remembered() {
         let (_tmp, db) = fresh_db();
@@ -241,19 +221,17 @@ mod tests {
         assert!(core.status().in_flight);
         let recorder = Recorder::default();
         // Another pass follows at once: still running.
-        core.finish_pass(Vec::new(), Vec::new(), true, &recorder);
+        core.finish_pass(true, &recorder);
         assert!(core.status().in_flight);
         assert!(recorder.0.lock().unwrap()[0].in_flight);
         recorder.0.lock().unwrap().clear();
-        core.finish_pass(vec!["a".into()], vec!["b".into()], false, &recorder);
+        core.finish_pass(false, &recorder);
         let status = core.status();
         assert!(!status.in_flight);
         let last = status.last_synced_at.expect("last synced is set");
         let seen = recorder.0.lock().unwrap();
         assert_eq!(seen.len(), 1);
         assert_eq!(seen[0].last_synced_at, last);
-        assert_eq!(seen[0].succeeded_accounts, vec!["a".to_string()]);
-        assert_eq!(seen[0].failed_accounts, vec!["b".to_string()]);
         assert!(!seen[0].in_flight);
         assert_eq!(core_with(&db).status().last_synced_at, Some(last));
     }

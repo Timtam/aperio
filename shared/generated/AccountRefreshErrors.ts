@@ -4,17 +4,10 @@ import type { RefreshCause } from "./RefreshCause";
 
 /**
  * Every failing container of one account, and why it fails. Surfaces word
- * it by `cause` (the "re-enter password" hint only for `Auth`);
- * `auth_suspected` says whether any row looks like a login problem at all,
- * even where a withheld grant leads.
+ * it by `cause` (the "re-enter password" hint only for `Auth`). A withheld
+ * grant shows each blocked family once, as its listing.
  */
-export type AccountRefreshErrors = { account_id: string, auth_suspected: boolean, 
-/**
- * The operating system has not granted this account's data (the
- * device's calendars or reminders): no password helps, the system
- * settings do. Its blocked families each appear once, as their listing.
- */
-no_access: boolean, 
+export type AccountRefreshErrors = { account_id: string, 
 /**
  * What the surface leads with: the most severe of its rows' causes.
  */

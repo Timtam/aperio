@@ -20,7 +20,6 @@
       "name_key": "kind.device_calendar.name"
     }
   },
-  "signed": false,
   "tasks": {
     "nested_projects": false,
     "sections": false,

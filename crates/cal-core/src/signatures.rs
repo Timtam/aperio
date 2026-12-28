@@ -152,8 +152,7 @@ pub struct ApplySignatureInput {
     pub body: String,
 }
 
-/// The question [`signature_in`] and [`strip_signature`] answer, over the
-/// wire.
+/// The question [`signature_in`] answers, over the wire.
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct SignatureTextInput {
@@ -164,12 +163,6 @@ pub struct SignatureTextInput {
 pub fn signature_in_json(input_json: &str) -> Result<String, serde_json::Error> {
     let input: SignatureTextInput = serde_json::from_str(input_json)?;
     serde_json::to_string(&signature_in(&input.description))
-}
-
-/// [`strip_signature`] over the wire.
-pub fn strip_signature_json(input_json: &str) -> Result<String, serde_json::Error> {
-    let input: SignatureTextInput = serde_json::from_str(input_json)?;
-    serde_json::to_string(&strip_signature(&input.description))
 }
 
 /// [`apply_signature`] over the wire.
@@ -286,10 +279,6 @@ mod contract {
         assert_eq!(
             signature_in_json(r#"{"description": "Nur Text."}"#).expect("valid"),
             "null"
-        );
-        assert_eq!(
-            strip_signature_json(r#"{"description": "Agenda.\n\n-- \nRaum 42"}"#).expect("valid"),
-            r#""Agenda.""#
         );
     }
 }

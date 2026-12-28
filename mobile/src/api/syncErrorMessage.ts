@@ -47,6 +47,8 @@ export function useSyncErrorMessage(): (err: unknown) => string {
           return t('dialogs.settings.sync.errorDecryption');
         case 'schema_too_old':
           return t('dialogs.settings.sync.errorSchemaTooOld');
+        case 'already_running':
+          return t('dialogs.settings.sync.errorAlreadyRunning');
         default:
           // Everything else — including a `protocol` or `internal` failure the
           // user can do nothing about — keeps the engine's own words. A

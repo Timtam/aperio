@@ -12,8 +12,8 @@ import {
 /**
  * The signature block, through this surface's door into the core.
  *
- * `signatureIn` reads the block, `stripSignature` removes it, `applySignature`
- * writes one (replacing, never stacking); both editors on both surfaces ask
+ * `signatureIn` reads the block, `applySignature` writes one (replacing, never
+ * stacking) or, given nothing, removes it; both editors on both surfaces ask
  * `cal-core`. This file replays every case through the door — the core's own
  * contract test reads the same file.
  *

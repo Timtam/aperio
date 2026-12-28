@@ -459,11 +459,6 @@ export function neverSent(err: unknown): boolean {
  * pinned to the `after_landed` and `host_errors` rows of `writeOutcome.json`.
  */
 export function afterLanded(err: unknown, step: string): CodedError {
-  // A refusal beside a write that may have landed: an earlier part of this
-  // save stands, so the change stands in part, and the refusal is its
-  // certain reason ("Prüfe, was angekommen ist" covers the other).
-  const both = refusedBesideMayStand(err);
-  if (both) return afterLanded(both.refused, step);
   const question: AfterLandedQuestion = {
     ...handed(err),
     step,
@@ -503,10 +498,15 @@ function isRefusal(err: unknown): boolean {
   return writeNeverLanded(err) && !isProviderBusy(err);
 }
 
+/** The actions that make several writes and say one failure for them
+ *  ({@link failureOfWrites}): a check-off, the day-start review's writes, and
+ *  taking those back. */
+export type WritesStep = 'cascade' | 'batch' | 'undo';
+
 /** What {@link failureOfWrites} gives for a refusal beside a write that may
  *  have landed: both, under the action's step. */
 export interface RefusedBesideMayStand {
-  readonly step: string;
+  readonly step: WritesStep;
   readonly refused: unknown;
   readonly mayStand: unknown;
 }
@@ -529,7 +529,7 @@ export function refusedBesideMayStand(err: unknown): RefusedBesideMayStand | nul
  * "something may stand", never "nothing was changed"; the sentences read both
  * (TODO B14, from review round 2 of #309).
  */
-function besideMayStand(step: string, refused: unknown, mayStand: unknown): CodedError {
+function besideMayStand(step: WritesStep, refused: unknown, mayStand: unknown): CodedError {
   const both: RefusedBesideMayStand = { step, refused, mayStand };
   return Object.assign(
     { code: codeOf(mayStand) ?? 'network', message: errorWireText(mayStand) },
@@ -569,7 +569,7 @@ export async function writeAfterLanded<T>(step: string, write: () => Promise<T>)
  * for the same reason.
  */
 export function failureOfWrites(
-  step: string,
+  step: WritesStep,
   failures: readonly unknown[],
   landed: boolean,
 ): unknown {
@@ -641,7 +641,7 @@ export const LEFT_ALONE: unique symbol = Symbol('left alone');
  * every write landed.
  */
 export async function writeAll<T, R = unknown>(
-  step: string,
+  step: WritesStep,
   items: readonly T[],
   write: (item: T) => Promise<R | typeof LEFT_ALONE>,
   {
@@ -693,7 +693,7 @@ export function eventWriteErrorMessage(err: unknown, t: Translate): string {
   // changed".
   const both = refusedBesideMayStand(err);
   if (both) {
-    return t(REFUSED_BESIDE_KEYS[both.step] ?? 'dialogs.event.writeError.refusedBesideMayStand.other', {
+    return t(REFUSED_BESIDE_KEYS[both.step], {
       reason: eventWriteFailureReason(both.refused, t),
       lost: eventWriteFailureReason(both.mayStand, t),
     });
@@ -805,8 +805,8 @@ export function eventWriteFailureReason(err: unknown, t: Translate): string {
 
 /** The sentence for a refusal beside a write that may have landed, by the
  *  action's step: a check-off names the family, the day-start review its
- *  tasks; any other step a part. */
-const REFUSED_BESIDE_KEYS: Record<string, string> = {
+ *  tasks. */
+const REFUSED_BESIDE_KEYS: Record<WritesStep, string> = {
   cascade: 'dialogs.event.writeError.refusedBesideMayStand.family',
   batch: 'dialogs.event.writeError.refusedBesideMayStand.tasks',
   undo: 'dialogs.event.writeError.refusedBesideMayStand.tasks',

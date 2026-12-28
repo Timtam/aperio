@@ -1369,7 +1369,7 @@ pub(super) fn deleted<T>(
     answer: cal_core::Result<()>,
 ) -> cal_core::Result<Option<T>> {
     match answer {
-        Err(err) if step_outcome(kind, Err(&err)) != StepOutcome::Landed => Err(err),
+        Err(err) if step_outcome(kind, &err) != StepOutcome::Landed => Err(err),
         _ => Ok(None),
     }
 }

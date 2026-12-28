@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { applySignature, signatureIn, stripSignature } from '@aperio/shared';
+import { applySignature, signatureIn } from '@aperio/shared';
 
 // The marker the core writes, dash dash space (`cal_core::signatures`).
 const SIGNATURE_MARKER = '-- ';
@@ -37,7 +37,7 @@ describe('applySignature', () => {
 
   it('never rewrites the description itself', () => {
     const text = lines('Zeile eins', '', 'Zeile drei mit -- Gedankenstrich');
-    expect(stripSignature(applySignature(text, ROOM))).toBe(text);
+    expect(applySignature(applySignature(text, ROOM), '')).toBe(text);
   });
 
   it('handles an empty description without a leading gap', () => {
@@ -58,14 +58,14 @@ describe('applySignature', () => {
   });
 });
 
-describe('stripSignature / signatureIn', () => {
+describe('signatureIn', () => {
   it('reads back what was applied', () => {
     expect(signatureIn(applySignature('Agenda.', ROOM))).toBe(ROOM);
   });
 
   it('says null when there is no block', () => {
     expect(signatureIn('Nur Text.')).toBeNull();
-    expect(stripSignature('Nur Text.')).toBe('Nur Text.');
+    expect(applySignature('Nur Text.', '')).toBe('Nur Text.');
   });
 
   it('takes the LAST marker, so a quoted one above is left alone', () => {
@@ -80,7 +80,7 @@ describe('stripSignature / signatureIn', () => {
       'Meine',
     );
     expect(signatureIn(text)).toBe('Meine');
-    expect(stripSignature(text)).toBe(
+    expect(applySignature(text, '')).toBe(
       lines('Weitergeleitet:', SIGNATURE_MARKER, 'Die Signatur der Kollegin'),
     );
   });

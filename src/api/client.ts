@@ -940,10 +940,6 @@ export interface AdapterKindInfo {
    *  person can read: no surface holds a table of kind strings, and no adapter
    *  needs an entry in Aperio's translation files to be nameable. */
   name: string;
-  /** The compact form of {@link name}, for surfaces showing many accounts at
-   *  once. Equal to `name` unless the manifest declares a shorter one. */
-  short_name: string;
-  plugin_id: string;
   /** Whether accounts of this adapter own calendars and task lists. */
   owns_containers: boolean;
   /** Whether an account of this adapter is worth having on its own — it holds
@@ -953,8 +949,7 @@ export interface AdapterKindInfo {
   /** Whether this adapter can be chosen as the sync target. The sync settings'
    *  question. Not exclusive with the one above. */
   can_sync: boolean;
-  /** Whether it connects through the generic schema-driven flow. False for the
-   *  adapters still on the older per-kind path. */
+  /** Whether it can be connected: it says what an account of it needs. */
   declares_account_schema: boolean;
   /** Whether connecting it means a provider sign-in rather than a typed
    *  credential. Lets a list of accounts decide how to offer a repair
@@ -976,8 +971,7 @@ export const listAdapterKinds = (lang?: string) =>
   invoke<AdapterKindInfo[]>('list_adapter_kinds', { lang });
 
 /** The connect form an adapter declares, or `null` when it declares none —
- *  which is the correct answer for the adapters still on the older per-kind
- *  connect path, and for plugins that have no accounts at all. */
+ *  as a plugin without accounts does. */
 export const accountFormSpec = (adapter_kind: AdapterKind, lang?: string) =>
   invoke<AccountFormSpec | null>('account_form_spec', {
     adapterKind: adapter_kind,
@@ -1022,9 +1016,6 @@ export interface Meeting {
 export interface EventMeetingBinding {
   event_id: string;
   account_id: string;
-  meeting_id: string;
-  join_url: string;
-  created_at: string;
 }
 
 /** Create a meeting for an event, write its link into the event, and record the
@@ -1625,13 +1616,10 @@ export interface ContactsSyncStatus {
 
 /** Payload of the `contacts-synced` Tauri event the backend emits
  *  after every refresh pass — "Sync now", periodic, app start, a
- *  manual refresh or an account change. The frontend uses
- *  `lastSyncedAt` to update the footer and `succeededAccounts` /
- *  `failedAccounts` to decide which lists to refetch. */
+ *  manual refresh or an account change. The frontend updates the
+ *  footer with it and reads the contacts again. */
 export interface ContactsSyncedPayload {
   last_synced_at: string;
-  succeeded_accounts: string[];
-  failed_accounts: string[];
   /** Another pass, which reads the contacts too, starts at once (a
    *  "Sync now" that waited behind this one): still syncing. */
   in_flight: boolean;
@@ -1915,10 +1903,7 @@ export interface SyncConflict {
   resolved_at: string | null;
 }
 
-export type SyncResolutionChoice =
-  | 'keep_local'
-  | 'take_remote'
-  | 'save_both';
+export type SyncResolutionChoice = 'keep_local' | 'take_remote';
 
 // ── Steady-state sync commands ──
 

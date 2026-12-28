@@ -224,20 +224,9 @@ export function SyncConflictsDialog({
   const afterResolveError = useCallback(
     (err: unknown) => {
       console.warn('resolve_sync_conflict failed', err);
-      if (
-        typeof err === 'object' &&
-        err !== null &&
-        'code' in err &&
-        (err as { code?: string }).code === 'unsupported'
-      ) {
-        announce(
-          t('dialogs.syncConflicts.actionSaveBothUnsupported'),
-          'assertive',
-        );
-      }
       refresh();
     },
-    [announce, refresh, t],
+    [refresh],
   );
 
   // Resolve a single field (the escape hatch for mixed resolutions).
@@ -487,7 +476,6 @@ function ConflictFieldRow({
   const fieldId = useId();
   const localId = useId();
   const remoteId = useId();
-  const saveBothHintId = useId();
   // A conflict on a zone names each zone by city instead of its tz name
   // (stage 14; DESIGN-event-time-zone.md, T6 and T12).
   const zone = zoneConflict(conflict);
@@ -546,18 +534,6 @@ function ConflictFieldRow({
         >
           {t('dialogs.syncConflicts.actionTakeRemote')}
         </button>
-        <button
-          type="button"
-          disabled={busy}
-          aria-label={`${t('dialogs.syncConflicts.actionSaveBoth')} — ${fieldContext}`}
-          aria-describedby={saveBothHintId}
-          onClick={() => onResolve(conflict, 'save_both')}
-        >
-          {t('dialogs.syncConflicts.actionSaveBoth')}
-        </button>
-        <span id={saveBothHintId} className="sr-only">
-          {t('dialogs.syncConflicts.actionSaveBothUnsupported')}
-        </span>
       </div>
     </li>
   );
