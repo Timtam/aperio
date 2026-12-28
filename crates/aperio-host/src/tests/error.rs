@@ -2,6 +2,9 @@
 
 use cal_core::Error;
 use host_core::account_host::AccountError;
+use host_core::account_setup::AccountSetupError;
+use host_core::event_groups::EventGroupsError;
+use host_core::invitation_mail::InvitationError;
 use host_core::registry::RegistryError;
 use plugin_core::{DiscoverError, InteractiveAuthError};
 
@@ -66,4 +69,38 @@ fn a_failure_without_facts_keeps_its_words() {
     );
     let missing = HostError::from(AccountError::Probe(RegistryError::Secret("x".into())));
     assert_eq!(missing.code, "probe_failed");
+}
+
+/// The codes a screen acts on: it asks for a secret, or says what to do. They
+/// are compared as text there, so nothing else notices one that changes.
+#[test]
+fn the_refusals_a_screen_answers_keep_their_codes() {
+    let secret = || AccountSetupError::ClientSecretRequired("Google".into());
+    for (got, code) in [
+        (HostError::from(secret()), "client_secret_required"),
+        (
+            AccountError::from(secret()).into(),
+            "client_secret_required",
+        ),
+        (AccountError::SyncTarget.into(), "active_sync_conflict"),
+        (
+            EventGroupsError::ConflictingGroups.into(),
+            "event_group_conflict",
+        ),
+        (
+            EventGroupsError::TooFewMembers.into(),
+            "event_group_too_few",
+        ),
+        (InvitationError::NoUid.into(), "invitation_no_uid"),
+        (
+            InvitationError::NoAttendees.into(),
+            "invitation_no_attendees",
+        ),
+        (
+            InvitationError::NoOrganizer.into(),
+            "invitation_no_reply_address",
+        ),
+    ] {
+        assert_eq!(got.code, code);
+    }
 }

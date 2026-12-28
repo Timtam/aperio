@@ -168,6 +168,6 @@ impl Host {
     }
 }
 
-fn millis(next: Option<Duration>) -> Option<u64> {
+pub(crate) fn millis(next: Option<Duration>) -> Option<u64> {
     next.map(|next| u64::try_from(next.as_millis()).unwrap_or(u64::MAX))
 }
