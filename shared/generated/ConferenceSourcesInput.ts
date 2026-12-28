@@ -4,6 +4,8 @@
  * The fields a detector looks at, as a frontend hands them over.
  *
  * [`ConferenceSources`] borrows, which a deserialiser cannot produce, so this
- * is its owning twin — the shape that crosses a binding.
+ * is its owning twin — the shape that crosses a binding. Absent is the
+ * ordinary state of every one of them; a source that is not text at all is
+ * refused, because the caller built it.
  */
 export type ConferenceSourcesInput = { providerField: string | null, icalendarConference: Array<string>, vendorProperties: Array<string>, location: string | null, description: string | null, };

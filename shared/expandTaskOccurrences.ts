@@ -19,11 +19,9 @@
 import { coreRule } from './core';
 import { toBackend, type TaskRecurrenceValue } from './taskRecurrence';
 import type {
-  MoveTarget,
   MoveTargetInput,
   NextOccurrenceInput,
   OccurrenceInput,
-  OccurrenceRow,
   Task,
 } from './types';
 

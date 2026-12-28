@@ -21,7 +21,12 @@ use chrono::NaiveDate;
 use serde::{de::DeserializeOwned, Serialize};
 
 use crate::attendee::{self, ParsedAttendee};
+use crate::conferencing::{ConferenceLink, ConferenceSourcesInput};
 use crate::day_start::{self, DayStartListSettings};
+use crate::event_group_fold::FoldInput;
+use crate::group_carry::{CarryRowInput, PlanCarryInput};
+use crate::group_suggestion::{MateInput, SuggestionInput};
+use crate::meeting_link_grouping::MeetingLinkInput;
 use crate::*;
 
 /// A call that names no rule, or whose arguments the rule cannot read. Always

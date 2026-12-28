@@ -496,6 +496,7 @@ pub fn future_carry_fields(
 
 /// Everything [`plan_carry`] needs, in one JSON value.
 #[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct PlanCarryInput {
     /// The group's membership, annotated with what only a surface knows.
     pub members: Vec<CarryTarget>,
@@ -507,6 +508,7 @@ pub struct PlanCarryInput {
 
 /// Everything the two row-shaped rules need, in one JSON value.
 #[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct CarryRowInput {
     /// The member's own current values.
     pub master: CarryableFields,

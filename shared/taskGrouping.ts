@@ -18,7 +18,6 @@ import type {
   GroupKind,
   GroupableTask,
   GroupingInput,
-  GroupingRow,
   Section,
   Task,
   TaskGroupBy,

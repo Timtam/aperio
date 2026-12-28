@@ -173,7 +173,9 @@ pub struct ConferenceSourcesInput {
 impl ConferenceSourcesInput {
     /// [`detect_conference`] over the sources as they crossed.
     pub fn detect(&self) -> Option<ConferenceLink> {
-        let texts = |values: &'_ [String]| values.iter().map(String::as_str).collect::<Vec<_>>();
+        fn texts(values: &[String]) -> Vec<&str> {
+            values.iter().map(String::as_str).collect()
+        }
         detect_conference(&ConferenceSources {
             provider_field: self.provider_field.as_deref(),
             icalendar_conference: &texts(&self.icalendar_conference),

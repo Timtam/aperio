@@ -30,6 +30,7 @@ import type { DeviceDefault } from './generated/DeviceDefault';
 import type { EdgeMoves } from './generated/EdgeMoves';
 import type { EdgePick } from './generated/EdgePick';
 import type { EdgeView } from './generated/EdgeView';
+import type { EventZoneAnswer } from './generated/EventZoneAnswer';
 import type { EventZoneCalendar } from './generated/EventZoneCalendar';
 import type { EventZoneDevice } from './generated/EventZoneDevice';
 import type { EventZoneEditor } from './generated/EventZoneEditor';

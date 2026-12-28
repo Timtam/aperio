@@ -826,7 +826,6 @@ fn calendar_refusal(
 mod contract {
     //! The shared fixture.
 
-    use super::*;
     use serde_json::Value;
 
     fn fixture() -> Value {

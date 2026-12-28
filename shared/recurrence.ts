@@ -5,8 +5,8 @@ import {
   expansionClock,
   seriesClockZone,
   type ClockChangeAnswer,
+  type ExpansionClock,
   type SeriesClockChange,
-  type SeriesExpansionClock,
 } from './seriesClock';
 import { cutBefore, seriesEnd, untilThrough, wallOf, type SeriesEnd } from './wallClock';
 import type { FieldClock } from './clockFields';
@@ -195,7 +195,7 @@ function readsCalendarDays(event: ZonedSeriesLike): boolean {
  * expansion of every series on screen passes through here.
  */
 function zoneOfClock(
-  clock: SeriesExpansionClock,
+  clock: ExpansionClock,
   tzid: string | null | undefined,
 ): string | null {
   switch (clock) {

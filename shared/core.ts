@@ -39,13 +39,20 @@ export function installCore(door: CoreDoor | null): CoreDoor | null {
  *  fallback would be the second copy the core exists to replace. */
 export function coreDoor(): CoreDoor {
   if (installed === null) {
-    throw new Error('a core rule was asked before installCore(), which a frontend calls at startup');
+    throw new Error(
+      'a core rule was asked before installCore(), which a frontend calls at startup',
+    );
   }
   return installed;
 }
 
+/** What is only read: a caller's own readonly list may be asked with. */
+type Read<T> = T extends object ? { readonly [Key in keyof T]: Read<T[Key]> } : T;
+
 type ArgumentsOf<Rule extends keyof CoreRules> =
-  CoreRules[Rule]['arguments'] extends readonly unknown[] ? CoreRules[Rule]['arguments'] : [];
+  CoreRules[Rule]['arguments'] extends readonly unknown[]
+    ? Read<CoreRules[Rule]['arguments']>
+    : [];
 
 /** Ask the core the rule `name`. */
 export function coreRule<Rule extends keyof CoreRules>(

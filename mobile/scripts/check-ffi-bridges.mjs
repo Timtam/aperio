@@ -230,9 +230,8 @@ function callArity(source, pattern) {
  * A second family, and until this was added an unwatched one. Everything above
  * follows methods called on the host OBJECT (`host.foo(…)`); a free function is
  * called by bare name on both bridges, so none of those patterns can see it.
- * `parseAttendee` had been crossing that way since it was written, and the
- * synchronous collation functions the frontends now sort with cross the same
- * way — which is precisely the boundary this file exists to watch.
+ * The core's rules (`coreRule`) and the two comparisons a sort asks cross that
+ * way.
  *
  * What this half checks is Rust ↔ bindings. It caught the failure that
  * happened while the bindings were checked in: the vendoring step refreshed

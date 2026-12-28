@@ -1063,7 +1063,6 @@ pub fn moved_slots(q: &SlotMoveQuestion) -> Option<Vec<SlotMove>> {
 mod contract {
     //! The shared fixture.
 
-    use super::*;
     use serde_json::Value;
 
     fn fixture() -> Value {

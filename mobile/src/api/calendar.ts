@@ -9,6 +9,7 @@
 
 import CalFfi from '../../modules/cal-ffi';
 import {
+  coreRule,
   type DetachOccurrence,
   localizeBirthdayCalendarName,
   noteSavedEvent,

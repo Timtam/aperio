@@ -119,6 +119,7 @@ pub struct MeetingLinkPair {
 
 /// Everything [`find_meeting_link_pairs`] needs, in one JSON value.
 #[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct MeetingLinkInput {
     pub events: Vec<LinkableEvent>,
     #[serde(default)]

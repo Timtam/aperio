@@ -268,6 +268,7 @@ pub fn find_group_suggestions(
 /// Everything [`find_group_suggestions`] needs, in one JSON value.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct SuggestionInput {
     pub events: Vec<SuggestibleEvent>,
     #[serde(default)]
@@ -279,6 +280,7 @@ pub struct SuggestionInput {
 /// Everything [`suggest_group_mate`] needs, in one JSON value.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct MateInput {
     pub anchor: SuggestibleEvent,
     pub candidates: Vec<SuggestibleEvent>,

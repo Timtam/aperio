@@ -39,8 +39,8 @@ export type { TaskPart } from './generated/TaskPart';
 export type { MemberRight } from './generated/MemberRight';
 export type { TaskListShare } from './generated/TaskListShare';
 
-// A core error as the hosts hand it to the shells and the core's door reads
-// it (stage 2-3d of DESIGN-write-operations.md)
+// A core error as the hosts hand it to the shells and the core reads it
+// (stage 2-3d of DESIGN-write-operations.md)
 export type { AfterLandedQuestion } from './generated/AfterLandedQuestion';
 export type { Busy } from './generated/Busy';
 export type { BusyDetail } from './generated/BusyDetail';
@@ -107,8 +107,8 @@ export type { Weekday } from './generated/Weekday';
 
 // Grouping
 export type { SuggestionDecline } from './generated/SuggestionDecline';
-// The task view's grouping, `cal_core::task_grouping` — what the door is
-// asked with and what it answers. The shell in `shared/taskGrouping.ts`
+// The task view's grouping, `cal_core::task_grouping` — what it is asked
+// with and what it answers. The shell in `shared/taskGrouping.ts`
 // speaks these; nothing else builds them by hand.
 export type { GroupableTask } from './generated/GroupableTask';
 export type { GroupingInput } from './generated/GroupingInput';

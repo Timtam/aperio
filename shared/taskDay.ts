@@ -21,8 +21,6 @@ import type {
   BacklogWeeksInput,
   DayInput,
   DayTask,
-  DayTaskRow,
-  DeadlineSplit,
   DeadlineSplitInput,
   Task,
   TaskUser,

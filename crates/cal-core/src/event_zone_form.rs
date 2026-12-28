@@ -767,6 +767,7 @@ pub enum EventZoneQuestion {
 /// The answer to an [`EventZoneQuestion`], in the shape its op names.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(untagged)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub enum EventZoneAnswer {
     Open(EventZoneState),
     View(EventZoneView),
@@ -5504,7 +5505,6 @@ mod into_calendar {
 mod contract {
     //! The shared fixture.
 
-    use super::*;
     use serde_json::Value;
 
     fn fixture() -> Value {

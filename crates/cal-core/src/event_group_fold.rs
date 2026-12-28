@@ -79,6 +79,7 @@ pub struct CollapsedRow {
 
 /// Everything [`collapse_event_groups`] needs, in one JSON value.
 #[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct FoldInput {
     pub events: Vec<FoldableEvent>,
     #[serde(default)]

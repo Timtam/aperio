@@ -1117,7 +1117,6 @@ mod tests {
 /// contract test read, so core and surfaces cannot drift apart.
 #[cfg(test)]
 mod contract {
-    use super::*;
     use serde_json::Value;
 
     const CONTRACT: &str = include_str!(concat!(
