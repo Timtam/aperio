@@ -42,6 +42,7 @@ import { SyncTargetAccountPicker } from '../components/sync/SyncTargetAccountPic
 import { formatLongDateTime } from '../intl/dateFormat';
 import {
   disconnectConfirmKey,
+  onHostEvent,
   refreshErrorRowText,
   withheldPhrase,
   withheldSince,

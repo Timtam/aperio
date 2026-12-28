@@ -7,13 +7,14 @@ use std::sync::Arc;
 use host_core::accounts::AccountsRepo;
 use host_core::sync_target::LoadedPlugins;
 use host_core::user_prefs::UserPrefsRepo;
+use host_core::write_notice::NoNotice;
 use plugin_core::PluginManager;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 use sync_engine::test_support::FakeSecrets;
 use sync_engine::{SecretSlot, SecretStore};
 
-use crate::{Host, LogSink, Setup};
+use crate::{Host, HostEvent, HostObserver, LogSink, Setup};
 
 mod accounts;
 mod contacts;

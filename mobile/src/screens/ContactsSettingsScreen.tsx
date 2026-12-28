@@ -15,6 +15,7 @@ import {
 import {
   ALLOWED_LINK_SCHEMES,
   errorMessage,
+  onHostEvent,
   readFailureSentence,
   schemeOf,
   writeErrorMessage,

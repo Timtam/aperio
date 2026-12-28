@@ -5,6 +5,7 @@ import * as Notifications from 'expo-notifications';
 
 import {
   hostCall,
+  onHostEvent,
   PENDING_TAP_DATA,
   pendingForYou,
   type PendingLeft,

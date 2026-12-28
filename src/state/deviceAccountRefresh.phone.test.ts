@@ -25,9 +25,6 @@ vi.mock('../../mobile/src/api/sync', () => ({
   refreshAccountsCache: async (ids: readonly string[]) => {
     state.calls.push(`forced ${ids.join(' ')}`);
   },
-  refreshAccountCache: async (id: string) => {
-    state.calls.push(`forced alone ${id}`);
-  },
   refreshExternalCacheInBackground: async () => {
     state.calls.push('automatic');
   },

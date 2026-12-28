@@ -19,11 +19,9 @@ host_calls! { RefreshCalls, host;
     /// failure is told once it happens twice (decision 271).
     Short refresh_external_cache_in_background() -> () = Ok::<_, HostError>(
         host.refresh(|refresher| async move { refresher.warm_periodic_queued().await }));
-    /// Read one account again after a change of it, and say at once what failed
-    /// there; the others go along as in any round (decision 271).
-    Short refresh_account_cache(account_id: String) -> () =
-        Ok::<_, HostError>(host.refresh_accounts(BTreeSet::from([account_id])));
-    /// The same for several accounts in one pass; none, no pass.
+    /// Read these accounts again, and say at once what failed there; the others
+    /// go along as in any round (decision 271). None, no pass. An account that
+    /// was changed here is read again without it.
     Short refresh_accounts_cache(account_ids: Vec<String>) -> () =
         Ok::<_, HostError>(if !account_ids.is_empty() {
             host.refresh_accounts(account_ids.into_iter().collect());
