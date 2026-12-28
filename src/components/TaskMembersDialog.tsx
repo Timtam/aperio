@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { readErrorMessage, writeErrorMessage, writeNeverLanded } from '@aperio/shared';
+import {
+  inOrder,
+  readErrorMessage,
+  writeErrorMessage,
+  writeNeverLanded,
+} from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import {
@@ -60,6 +65,9 @@ export function TaskMembersDialog({
   >('idle');
   const [searchError, setSearchError] = useState('');
   const [busy, setBusy] = useState(false);
+  // The rights chosen one after the other, and a removal after them, reach the
+  // provider in that order.
+  const [inTurn] = useState(inOrder);
   // The add/search input is always mounted and never disabled — the stable
   // landing spot after an action removes/unmounts the control that had focus.
   const inputRef = useRef<HTMLInputElement>(null);
@@ -153,7 +161,7 @@ export function TaskMembersDialog({
   const add = (user: TaskUser) =>
     void run(async () => {
       // Default new members to write; the role dropdown can adjust it.
-      await taskAddMember(listId, user.id, 'write');
+      await inTurn(() => taskAddMember(listId, user.id, 'write'));
       announce(t('dialogs.taskMembers.added', { name: user.name }));
       setQuery('');
       setResults([]);
@@ -165,14 +173,14 @@ export function TaskMembersDialog({
     void run(async () => {
       const email = query.trim();
       if (!email) return;
-      await taskAddMember(listId, email, null);
+      await inTurn(() => taskAddMember(listId, email, null));
       announce(t('dialogs.taskMembers.added', { name: email }));
       setQuery('');
     });
 
   const remove = (share: TaskListShare) =>
     void run(async () => {
-      await taskRemoveMember(listId, share.user.id);
+      await inTurn(() => taskRemoveMember(listId, share.user.id));
       announce(t('dialogs.taskMembers.removed', { name: share.user.name }));
     });
 
@@ -189,7 +197,7 @@ export function TaskMembersDialog({
     setShares((rows) =>
       rows.map((r) => (r.user.id === share.user.id ? { ...r, right } : r)),
     );
-    void taskSetMemberRight(listId, share.user.id, right)
+    void inTurn(() => taskSetMemberRight(listId, share.user.id, right))
       .then(() =>
         announce(
           t('dialogs.taskMembers.rightChanged', { name: share.user.name }),
@@ -199,7 +207,10 @@ export function TaskMembersDialog({
         if (writeNeverLanded(err)) {
           setShares((rows) =>
             rows.map((r) =>
-              r.user.id === share.user.id ? { ...r, right: prev } : r,
+              // Not where another was chosen since.
+              r.user.id === share.user.id && r.right === right
+                ? { ...r, right: prev }
+                : r,
             ),
           );
         } else {

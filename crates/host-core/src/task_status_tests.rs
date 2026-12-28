@@ -104,6 +104,39 @@ pub(crate) fn trip(f: &Fixture) -> [Task; 4] {
     family
 }
 
+/// Two presses in one family, the second while the first is still on its way: a parent, then
+/// a task below it. The second goes by what the first left.
+#[tokio::test]
+async fn two_presses_in_one_family_go_one_after_the_other() {
+    let f = Fixture::new();
+    let [trip, _, shoes, _] = trip(&f);
+    tokio::join!(f.completes(&trip), f.completes(&shoes));
+    let last: HashMap<String, TaskStatus> = f
+        .sent()
+        .into_iter()
+        .map(|task| (task.title, task.status))
+        .collect();
+    assert_eq!(last.len(), 4);
+    let is_done = |status: &TaskStatus| *status == TaskStatus::Completed;
+    assert!(last.values().all(is_done), "{last:?}");
+}
+
+/// Another family does not wait for it.
+#[tokio::test]
+async fn another_family_does_not_wait() {
+    let f = Fixture::new();
+    let [trip, ..] = trip(&f);
+    let host = f.host();
+    let _turn = host.operations.family_turn(ACC, &trip.id).await;
+    let other = Task {
+        list_id: "L2".into(),
+        ..open("other", None)
+    };
+    f.has("L2", std::slice::from_ref(&other));
+    let written = f.completes(&other).await;
+    assert_eq!(became(&written.saved), ["other Completed"]);
+}
+
 /// What is below goes with it and what is above follows, the pressed one first.
 #[tokio::test]
 async fn a_task_that_is_done_takes_its_family_along() {

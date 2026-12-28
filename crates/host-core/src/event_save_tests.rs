@@ -48,6 +48,8 @@ struct Provider {
     gone: bool,
     /// The deleted occurrences a save brings back and leaves there.
     leaves_back: Vec<DateTime<Utc>>,
+    /// A save makes an event of its own, and the one it was made from stays beside it.
+    leaves_original: bool,
 }
 
 impl Provider {
@@ -129,9 +131,14 @@ impl CalendarFeature for Provider {
             true => format!("{id}+"),
             false => id.clone(),
         };
+        let left = self.leaves_original.then(|| cal_core::OriginalLeft {
+            container: calendar_id.clone(),
+            deletion: OriginalDeletion::Busy,
+        });
         Ok(Event {
-            id,
+            id: if left.is_some() { "single".into() } else { id },
             deletions_left: self.leaves_back.clone(),
+            original_left_in: left,
             ..event
         })
     }
@@ -1209,6 +1216,61 @@ async fn a_deletion_left_undone_after_a_move_waits_there() {
     let listed = store.operations.list().unwrap().changes;
     let left = listed.iter().map(|left| (&*left.list_id, left.occurrence));
     assert_eq!(left.collect::<Vec<_>>(), [("cal-b", Some(slot))]);
+}
+
+/// A changed occurrence the provider could only make an event of its own of, without getting
+/// to delete it: that waits, and nothing is created again.
+#[tokio::test]
+async fn an_occurrence_left_beside_its_new_event_waits_to_be_deleted() {
+    let slot: DateTime<Utc> = "2026-08-10T08:00:00Z".parse().unwrap();
+    let series = Event {
+        recurrence: Some(cal_core::EventRecurrence {
+            rrule: "FREQ=WEEKLY".into(),
+            exceptions: Vec::new(),
+        }),
+        ..event("ev-1", "cal-a")
+    };
+    let changed = Event {
+        start: slot,
+        end: slot + chrono::Duration::hours(1),
+        ..event(&cal_core::override_id("ev-1", slot), "cal-a")
+    };
+    let (store, provider) = served_by(Provider {
+        leaves_original: true,
+        stands: Some(changed.clone()),
+        ..Provider::default()
+    });
+    caches(&store, &[series, changed.clone()]);
+    let later = Event {
+        start: slot + chrono::Duration::days(7),
+        end: slot + chrono::Duration::days(7) + chrono::Duration::hours(1),
+        ..changed.clone()
+    };
+    let edit = EventSave {
+        event: later,
+        previous_calendar_id: None,
+        before: Some(changed.clone()),
+        changed_occurrences: Vec::new(),
+        may_wait: true,
+        kept: None,
+    };
+    let saved = update_event(&host(&store), edit).await.unwrap();
+    let left = saved.original_left_in.unwrap();
+    assert_eq!(
+        (&*saved.id, left.deletion),
+        ("single", OriginalDeletion::Waits)
+    );
+    let listed = store.operations.list().unwrap().changes;
+    let left = listed.iter().map(|left| (&*left.list_id, left.occurrence));
+    assert_eq!(left.collect::<Vec<_>>(), [("cal-a", Some(slot))]);
+
+    store
+        .operations
+        .run(crate::operations::Run::Everything)
+        .await;
+    let asked = provider.asked();
+    // From its series, and nobody is told.
+    assert_eq!(asked.last().unwrap(), "skip ev-1 in cal-a on 2026-08-10");
 }
 
 /// A series that becomes one of whole days still names its deleted occurrence at the time it

@@ -315,6 +315,13 @@ function sayBack(run: Running, target: CarryTarget, saved: CalendarEvent): void 
   if (back) run.unsure.push(`${nameOf(run, target)}: ${back}`);
 }
 
+/** Says that the occurrence `detached` stands for is still in its series. */
+function sayKept(run: Running, detached: CalendarEvent): void {
+  const { calendars, t } = run.request;
+  const kept = detachedOccurrenceKeptSentence(detached, (id) => nameIn(calendars, id), t);
+  if (kept) run.unsure.push(kept);
+}
+
 /** A copy whose own row carries the change from the cut on goes into the new group. */
 async function joinsNewRows(
   run: Running,
@@ -398,12 +405,7 @@ async function toOccurrence(
     run.saved.push(standalone);
     run.created.push(memberOf(standalone));
     sayZones(run, target, { ...said, written: true });
-    const kept = detachedOccurrenceKeptSentence(
-      standalone,
-      (id) => nameIn(request.calendars, id),
-      t,
-    );
-    if (kept) run.unsure.push(kept);
+    sayKept(run, standalone);
     return 'written';
   }
   attempt.sent = true;
@@ -414,6 +416,7 @@ async function toOccurrence(
     carried.kind === 'single' ? current : carried.from,
   );
   sayZones(run, target, { ...said, written: true });
+  sayKept(run, saved);
   // Exchange may hand an occurrence back as a single of its own (79b). An id that names
   // its series is no row a group can hold.
   if (carried.kind === 'in-place' && seriesIdOf(saved) === saved.id) {

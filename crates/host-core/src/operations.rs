@@ -543,9 +543,10 @@ pub(crate) trait Waits: KeptItem {
         Ok(())
     }
 
-    /// The deletions the provider left undone when it answered a save with `self`: for each
-    /// the item as it stands there again, and whether somebody may be told that it goes.
-    fn left_undone(&self) -> Vec<(Self, bool)> {
+    /// The deletions the provider left undone when it answered a save with `self`, made from
+    /// `before` where that is known: for each the item as it stands there again, and whether
+    /// somebody may be told that it goes.
+    fn left_undone(&self, _before: Option<&Self>) -> Vec<(Self, bool)> {
         Vec::new()
     }
 
@@ -1046,6 +1047,9 @@ pub struct Operations {
     wake: Notify,
     /// Who may send a change of an item just now, by account and item.
     turns: Mutex<HashMap<(Subject, String, String), Arc<tokio::sync::Mutex<()>>>>,
+    /// The families whose statuses are being changed ([`Operations::family_turn`]), by the
+    /// account and the key of the task at their top.
+    families_change: Mutex<HashMap<(String, String), Arc<tokio::sync::Mutex<()>>>>,
     /// How many runs go on: the last one to end lets the lease go.
     runs: Mutex<usize>,
     /// The changes whose request is on its way from here.
@@ -1440,6 +1444,7 @@ impl Operations {
             holder: uuid::Uuid::new_v4().to_string(),
             wake: Notify::new(),
             turns: Mutex::default(),
+            families_change: Mutex::default(),
             runs: Mutex::default(),
             flying: Noted::default(),
             carried: Noted::default(),
@@ -1508,6 +1513,18 @@ impl Operations {
             let item = key_of(subject, id);
             let item = whole_of(subject, &item).map_or(item.clone(), str::to_owned);
             let key = (subject, account.to_owned(), item);
+            turns.entry(key).or_default().clone()
+        };
+        turn.lock_owned().await
+    }
+
+    /// Wait until nobody else changes the statuses of the family below the task `top`. Taken
+    /// before the turn of any of its tasks.
+    pub(crate) async fn family_turn(&self, account: &str, top: &str) -> Turn {
+        let turn = {
+            let mut turns = self.families_change.lock().expect("family turns poison");
+            turns.retain(|_, turn| Arc::strong_count(turn) > 1);
+            let key = (account.to_owned(), key_of(Subject::Task, top));
             turns.entry(key).or_default().clone()
         };
         turn.lock_owned().await

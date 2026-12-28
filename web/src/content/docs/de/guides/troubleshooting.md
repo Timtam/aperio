@@ -92,7 +92,9 @@ einmal angefragt.
 Nennt der Anbieter, wie lange er warten lässt, fragt Aperio das Konto bis
 dahin gar nicht von sich aus, höchstens eine Stunde lang: weder beim
 automatischen Aktualisieren noch in den Ansichten, auch nicht für eine Woche
-oder Liste, die noch nie geladen wurde. Die Erinnerungen klingeln dann nach
+oder Liste, die noch nie geladen wurde. Nur wenn ein Kontingent aufgebraucht
+ist und der Anbieter sagt, wann es wieder gefüllt wird, wartet Aperio bis
+dahin, auch wenn das Stunden dauert. Die Erinnerungen klingeln dann nach
 dem, was Aperio zuletzt gelesen hat, ebenso wenn ein Konto gar nicht
 erreichbar ist (ohne Netz, ein Serverfehler). Wer du in einer Aufgabenliste
 bist (für die Aufgaben, die dir zugewiesen sind) und deine Adresse bei einem

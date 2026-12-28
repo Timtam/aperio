@@ -79,6 +79,8 @@ export default function ContactListsScreen({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
   const [editColor, setEditColor] = useState('');
+  // While an edit is on its way: a second save could reach the provider first.
+  const [saving, setSaving] = useState(false);
 
   const rowTags = useRef<Record<string, number | null>>({});
   const pendingFocusId = useRef<string | null>(null);
@@ -176,6 +178,7 @@ export default function ContactListsScreen({
 
   const saveEdit = useCallback(
     async (book: ContactList) => {
+      if (saving) return;
       const wantName = editName.trim();
       // Rename only applies to writable books (it writes to the source); a colour
       // change applies to any book (a host-local override).
@@ -192,6 +195,7 @@ export default function ContactListsScreen({
         return;
       }
       setError(null);
+      setSaving(true);
       try {
         if (renaming) await renameContainer(book.id, 'contact_list', wantName);
         if (recolouring) await setContainerColorLabel(book.id, 'contact_list', nextColor);
@@ -205,9 +209,11 @@ export default function ContactListsScreen({
         const message = writeErrorMessage(err, t);
         setError(message);
         announce(t('mobile.error', { message }));
+      } finally {
+        setSaving(false);
       }
     },
-    [announce, cancelEdit, editColor, editName, load, t],
+    [announce, cancelEdit, editColor, editName, load, saving, t],
   );
 
   const removeBook = useCallback(
@@ -316,6 +322,7 @@ export default function ContactListsScreen({
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={t('mobile.save')}
+                    accessibilityState={{ disabled: saving }}
                     onPress={() => void saveEdit(book)}
                     style={({ pressed }) => [styles.smallButton, pressed && styles.pressed]}
                   >

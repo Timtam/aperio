@@ -20,7 +20,8 @@ use cal_core::{Error, NewTask, Task, TaskEffort, TaskPriority, TaskStatus, TaskU
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::cache::{own_person, Lookup};
+use crate::cache::{native_id, own_person, Lookup};
+use crate::operations::Turn;
 use crate::registry::LOCAL_ID;
 use crate::task_family::tasks_beside;
 use crate::task_write::{self, create_task, update_task, TaskSave, TaskWriteHost};
@@ -110,7 +111,7 @@ pub async fn change_status(
         today,
         by,
     } = change;
-    let mut family = Family::read(host, &task.list_id, today, by).await?;
+    let mut family = Family::alone(host, (&task.list_id, &task.id), today, by).await?;
     let status = status.unwrap_or_else(|| {
         let mode = family.settings.checkoff_mode;
         next_status(mode, task.status, family.keeps_in_progress)
@@ -152,8 +153,11 @@ pub async fn create_subtask(
         title,
         today,
     } = subtask;
-    let list_id = parent.list_id.clone();
+    let (list_id, parent_id) = (parent.list_id.clone(), parent.id.clone());
     let new = subtask_of(parent, title);
+    // From before it is created: a save of its parent goes after it.
+    let at = (&*list_id, &*parent_id);
+    let held = Family::alone(host, at, today, SavedBy::You).await;
     let created = create_task(host, &list_id, new, true, Asked::default()).await?;
     let above = match Family::read(host, &list_id, today, SavedBy::You).await {
         Ok(mut family) => {
@@ -166,6 +170,7 @@ pub async fn create_subtask(
         }
         Err(err) => StatusesWritten::none_as(&err),
     };
+    drop(held);
     Ok(SubtaskCreated {
         task: created,
         above,
@@ -215,7 +220,8 @@ pub async fn delete_task(
         let above = StatusesWritten::default();
         return Ok(TaskDeleted { waits, above });
     }
-    let mut family = Family::read(host, &task.list_id, today, SavedBy::You).await?;
+    let at = (&*task.list_id, &*task.id);
+    let mut family = Family::alone(host, at, today, SavedBy::You).await?;
     let id = host
         .operations
         .named_now::<Task>(&family.account, &task.list_id, &task.id);
@@ -239,6 +245,49 @@ impl StatusesWritten {
     }
 }
 
+/// Wait until nobody else changes the statuses of the family the task `id` of the list
+/// `list_id` is in, and the tasks of its account as they stand then. `None` for a family that
+/// is on its way to another list: whoever writes there waits for single tasks of it, and what
+/// comes meanwhile must not wait until all of them have moved.
+pub(crate) async fn family_turn(
+    host: &TaskWriteHost<'_>,
+    (list_id, id): (&str, &str),
+) -> cal_core::Result<(Option<Turn>, Vec<Task>)> {
+    let account = host.account_of(list_id);
+    let named = || host.operations.named_now::<Task>(&account, list_id, id);
+    let mut top = top_of(&tasks_beside(host, list_id).await?, named());
+    loop {
+        let turn = host.operations.family_turn(&account, &top).await;
+        let tasks = tasks_beside(host, list_id).await?;
+        let now = top_of(&tasks, named());
+        if native_id(&now) == native_id(&top) {
+            let moves = |id: &str| {
+                let operations = host.operations;
+                operations.is_being_moved::<Task>(&account, list_id, id)
+            };
+            let is_leaving = moves(&top) || moves(&named());
+            return Ok(((!is_leaving).then_some(turn), tasks));
+        }
+        // Meanwhile it was put below another task.
+        top = now;
+    }
+}
+
+/// The id of the task at the top of the family the task `id` is in.
+fn top_of(tasks: &[Task], id: String) -> String {
+    let find = |id: &str| tasks.iter().find(|task| task.id == id);
+    let mut top = id;
+    // A provider may deliver a circle of parents.
+    for _ in 0..tasks.len() {
+        let above = find(&top).and_then(|task| task.parent_id.clone());
+        match above.filter(|above| find(above).is_some()) {
+            Some(above) => top = above,
+            None => break,
+        }
+    }
+    top
+}
+
 /// The tasks of one account, and what the settings say of them.
 pub(crate) struct Family<'a> {
     host: &'a TaskWriteHost<'a>,
@@ -249,18 +298,52 @@ pub(crate) struct Family<'a> {
     keeps_in_progress: bool,
     today: NaiveDate,
     by: SavedBy,
+    /// Held until its statuses are written ([`Self::alone`]).
+    turn: Option<Turn>,
 }
 
 impl<'a> Family<'a> {
+    /// As it stands once nobody else changes the statuses of the family the task `id` of the
+    /// list `list_id` is in, and nobody else does before it is dropped. Of two presses in one
+    /// family the second would go by what stood before the first, and its tasks would end as a
+    /// mix of both.
+    pub(crate) async fn alone(
+        host: &'a TaskWriteHost<'a>,
+        (list_id, id): (&str, &str),
+        today: NaiveDate,
+        by: SavedBy,
+    ) -> cal_core::Result<Self> {
+        let (turn, tasks) = family_turn(host, (list_id, id)).await?;
+        Ok(Self {
+            turn,
+            ..Self::of(host, list_id, tasks, (today, by))
+        })
+    }
+
+    /// Whoever waits for its turn need not wait any longer.
+    pub(crate) fn lets_others(&mut self) {
+        drop(self.turn.take());
+    }
+
     pub(crate) async fn read(
         host: &'a TaskWriteHost<'a>,
         list_id: &str,
         today: NaiveDate,
         by: SavedBy,
     ) -> cal_core::Result<Self> {
+        let tasks = tasks_beside(host, list_id).await?;
+        Ok(Self::of(host, list_id, tasks, (today, by)))
+    }
+
+    fn of(
+        host: &'a TaskWriteHost<'a>,
+        list_id: &str,
+        tasks: Vec<Task>,
+        (today, by): (NaiveDate, SavedBy),
+    ) -> Self {
         let account = host.account_of(list_id);
-        Ok(Self {
-            tasks: tasks_beside(host, list_id).await?,
+        Self {
+            tasks,
             settings: settings(host),
             keeps_in_progress: host
                 .operations
@@ -270,7 +353,8 @@ impl<'a> Family<'a> {
             account,
             today,
             by,
-        })
+            turn: None,
+        }
     }
 
     /// Its tasks go to `account`: what that one can hold counts.

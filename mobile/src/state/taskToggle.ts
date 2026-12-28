@@ -20,7 +20,7 @@ const underWay = new Set<string>();
  * A press on the check box of `task`; `null` where one is under way.
  *
  * A second tap before the first is through is the first again, from a row that
- * has not changed yet: it does nothing. The bridge would only start it once the
+ * has not changed yet: it does nothing. The core would only take it up once the
  * first has ended, and a repeating task could be done for its next turn too.
  *
  * `by` says where the tap was: what the provider turns away of one on the home

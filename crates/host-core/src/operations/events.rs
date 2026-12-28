@@ -253,11 +253,13 @@ impl Waits for Event {
         with_it.collect()
     }
 
-    /// A changed occurrence that became an event of its own answers as that.
+    /// A changed occurrence that became an event of its own answers as that. Its row stays
+    /// where its provider still has it.
     fn put_row(&self, c: &Connection, account: &str, list: &str, id: &str) -> DbResult<()> {
         // First the new row: a calendar without any takes none.
         put_event(c, account, list, self)?;
-        if !names_the_same(id, &self.id, self.all_day) {
+        let is_gone = self.original_left_in.is_none();
+        if is_gone && !names_the_same(id, &self.id, self.all_day) {
             drop_event(c, account, list, id)?;
         }
         Ok(())
@@ -268,11 +270,15 @@ impl Waits for Event {
     }
 
     /// The deleted occurrences that stand again ([`Event::deletions_left`]). Whoever was told
-    /// of the save is told of them.
-    fn left_undone(&self) -> Vec<(Self, bool)> {
+    /// of the save is told of them. And the occurrence the provider made an event of its own of
+    /// ([`Event::original_left_in`]): that is no cancellation, so nobody is told.
+    fn left_undone(&self, before: Option<&Self>) -> Vec<(Self, bool)> {
         let there = |slot: &DateTime<Utc>| occurrence_at(&self.as_read(), *slot);
         let left = self.deletions_left.iter().filter_map(there);
-        left.map(|row| (row, self.send_invitations)).collect()
+        let original = before.filter(|_| self.original_left_in.is_some());
+        let original = original.map(|row| (row.as_read(), false));
+        let left = left.map(|row| (row, self.send_invitations));
+        left.chain(original).collect()
     }
 
     fn can_wait(

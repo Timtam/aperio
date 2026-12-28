@@ -99,6 +99,8 @@ impl TasksFeature for Provider {
         Ok(task)
     }
     async fn update_task(&self, task: Task) -> cal_core::Result<Task> {
+        // Its answer takes a moment, in which another save may start.
+        tokio::task::yield_now().await;
         self.answers(&task.title)?;
         if task.section_id.is_some() {
             self.lets(&format!("file {}", task.title))?;
@@ -360,6 +362,41 @@ async fn a_family_that_stays_in_its_list_keeps_its_people() {
         assert_eq!(times, (None, None, None));
     }
     assert!(f.provider.created.lock().unwrap().is_empty());
+}
+
+/// Checked off, and moved while that is still on its way: the move waits for it. A task gone
+/// from its list by then would keep the old status in the new one.
+#[tokio::test]
+async fn a_family_moves_once_its_statuses_are_written() {
+    let f = Fixture::new();
+    let trip = task("trip", "L1", None);
+    let pack = task("pack", "L1", Some("trip"));
+    f.has("L1", &[trip.clone(), pack.clone()]);
+    let host = f.host();
+    let (turn, _) = family_turn(&host, ("L1", "pack")).await.unwrap();
+    let mut moves = Box::pin(f.moves(&trip, "L2"));
+    let wait = std::time::Duration::from_millis(50);
+    assert!(tokio::time::timeout(wait, &mut moves).await.is_err());
+    assert!(f.provider.created.lock().unwrap().is_empty());
+    drop(turn);
+    assert!(moves.await.unwrap().stopped.is_none());
+    assert_eq!(f.provider.created.lock().unwrap().len(), 2);
+}
+
+/// Copied, too: the copies keep the statuses they are made with.
+#[tokio::test]
+async fn a_family_is_copied_once_its_statuses_are_written() {
+    let f = Fixture::new();
+    let trip = task("trip", "L1", None);
+    f.has("L1", &[trip.clone(), task("pack", "L1", Some("trip"))]);
+    let host = f.host();
+    let (turn, _) = family_turn(&host, ("L1", "pack")).await.unwrap();
+    let mut copies = Box::pin(f.copies(&trip, Some("L2")));
+    let wait = std::time::Duration::from_millis(50);
+    assert!(tokio::time::timeout(wait, &mut copies).await.is_err());
+    assert!(f.provider.created.lock().unwrap().is_empty());
+    drop(turn);
+    assert_eq!(copies.await.unwrap().rows.len(), 2);
 }
 
 /// The titles of those that say they go without the people of the list they left.

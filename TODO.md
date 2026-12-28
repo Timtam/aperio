@@ -394,9 +394,10 @@ Siehe DESIGN §4.2.
         am Computer, Ansage für die ganze Serie, F5), 11-2 (Satz über
         zurückgebliebene Personen), 11-3 und 11-4 (das Teilen einer Serie
         und das Verschieben einer Aufgabe mit Unteraufgaben überstehen ein
-        Ende von Aperio). Offen: ein verschobener Einzeltermin bei
-        ausgelastetem Exchange; das langsame Schreiben am Handy; ein
-        aufgebrauchtes Kontingent mit genannter Zeit wartet bis dahin (E5).
+        Ende von Aperio), 11-5 (ein aufgebrauchtes Kontingent mit genannter
+        Zeit wartet bis dahin, E5), 11-6 (ein abgelöster Serientermin bei
+        ausgelastetem Exchange), 11-7 (ein langsames Schreiben hält am Handy
+        kein anderes mehr auf; Status einer Familie nacheinander).
       - [ ] Gruppe, eigene Erinnerungen und „nicht derselbe Termin“ gehen
         gleich nach dem Schreiben an die anderen Geräte; endet Aperio genau
         dazwischen, erfahren sie es nicht (§4.13).
@@ -1132,16 +1133,21 @@ Vorschläge sind nicht aufgenommen.
       Bereich gibt es dort nicht. Der Aufrufer sollte die Fähigkeit des Ziels
       mitgeben und dann einen Satz ohne den Editor-Weg sagen. Aus dem Bau von
       `moveStoppedSentence` (2026-12-17).
-- [ ] **Unteraufgabe allein verschoben, gleich danach ihre Familie.** Steht
-      eine Unteraufgabe in einer anderen Liste desselben Kontos als ihre
-      Elternaufgabe (Vikunja) und zieht die Familie in diese Liste um, bevor
-      Aperio sie neu gelesen hat, kennt der Umzug die Unteraufgabe noch
-      nicht (`task_family` liest den Cache, `move_across` macht die Liste nur
-      veraltet). Sie zeigt dann weiter auf die gelöschte Elternaufgabe statt
-      auf deren Kopie. Nichts geht verloren und nichts steht doppelt.
-      Abhilfe: die neue Zeile nach dem Verschieben mitnehmen oder die
-      Zielliste vor dem Umzug lesen. Gefunden in der dritten Prüfrunde von
-      11-4 (2026-12-28), war vorher schon so.
+- [ ] **Eine Familie zieht um, bevor eine neue Unteraufgabe gelesen ist.**
+      Was gerade angelegt oder in eine Liste verschoben wurde, steht erst
+      nach dem nächsten Lesen der Liste im Cache (`put_task` trägt es
+      absichtlich nicht ein, weil ein Anbieter es unter einer anderen
+      Kennung nennen kann). `task_family` liest nur Cache und Journal und
+      sieht es bis dahin nicht. Zwei Fälle, beide selten und schon vor
+      Stufe 11 so: Du legst im Editor eine Unteraufgabe an und speicherst
+      sofort in eine andere Liste, dann bleibt sie in der alten zurück, und
+      ein Anbieter, der Unteraufgaben mitlöscht, löscht sie mit dem
+      Original. Oder du verschiebst eine Unteraufgabe allein und gleich
+      danach ihre Familie in dieselbe Liste (Vikunja), dann zeigt sie weiter
+      auf die gelöschte Elternaufgabe. Abhilfe: Ist die alte oder die neue
+      Liste als veraltet markiert, liest `bring` sie vorher neu
+      (`reread_tasks`); klappt das nicht, geht es wie heute weiter. Aus den
+      Prüfrunden von 11-4 und 11-7 (2026-12-28).
 - [ ] **Unteraufgabe einzeln verschieben: Desktop und Handy uneins.** Das
       Kontextmenü am Desktop verbirgt „Verschieben“ für Unteraufgaben,
       Umschalt+M und Ziehen in der Aufgaben-Ansicht nicht; das Handy bietet es
@@ -1173,30 +1179,6 @@ Vorschläge sind nicht aufgenommen.
       „voll“, statt erst beim Speichern abgelehnt zu werden (vorhersagbar
       statt geraten). Ob Vikunjas Eimer eine Anzahl mitliefert, ist
       ungeprüft. Aus dem Bau (2026-12-17).
-- [ ] **Exchange: eine schon geänderte Ausnahme über einen Nachbarn
-      verschoben, Löschen ausgelastet.** Exchange lehnt das Verschieben
-      eines Serientermins auf oder über einen Nachbarn ab
-      (`ErrorOccurrenceCrossingBoundary`). Für eine Ausnahme, die schon
-      geändert ist (sie geht an Ort und Stelle, `occurrenceWrite`), löst
-      `update_event` sie dann ab (`detach_exception`,
-      crates/adapter-ews/src/api.rs): Es legt einen Einzeltermin an und
-      löscht die Ausnahme. Ist das Löschen ausgelastet, gibt PR 7
-      `after_landed("delete")` zurück, und Ziehen in Woche, Tag und Monat
-      (`moveEventToSlot`) sowie beide Editoren sagen den allgemeinen Satz
-      „nur zum Teil gespeichert … versuche den Rest später noch einmal“. Wer
-      das tut, zieht die Ausnahme noch einmal und bekommt einen zweiten
-      Einzeltermin. Es ist derselbe Zustand wie ein Herauslösen, dessen
-      Auslassen ausgelastet ist; das sagt seit der dritten und vierten
-      Prüfrunde von #128 `occurrenceKept` („speichere nicht noch einmal“).
-      Dazu verliert der neue Einzeltermin die Farbe, die Aperio für den
-      Termin hält: Der Fehler überspringt das Nachtragen in
-      `moveEventToSlot` und den Editoren (auf main kam der Einzeltermin
-      zurück, nur geloggt). Abhilfe: Das Ablösen gibt den Einzeltermin mit
-      dem Kalender zurück, in dem die Ausnahme blieb (wie
-      `original_left_in` beim Verschieben), und die Oberflächen sagen
-      `detachedOccurrenceKeptSentence` und tragen die Farbe nach. Gefunden in
-      der fünften Prüfrunde von #128 (2026-10-24); auf Tonis Wunsch hier
-      statt im PR.
 - [x] **Handy: eine Berechtigung erzwingt alle Konten.** Erlaubt man Aperio
       den Zugriff auf die Kalender des Geräts, ruft `reloadAndSay`
       (mobile/src/state/deviceAccessGate.ts) `refreshExternalCache()` auf,
@@ -1317,19 +1299,6 @@ Vorschläge sind nicht aufgenommen.
       erteilt“ reist als Ablehnung im Fehlerobjekt, und `failure_kind` liest
       sie. Offen bleibt der Abgleich: `SyncError` kennt keine Auslastung, und
       `sync_error` liest `forbidden` weiter als Anmeldefehler.
-- [ ] **Ein langsames Schreiben hält am Handy jedes andere auf.**
-      `createEventJson` und `updateEventJson` laufen inzwischen auf der eigenen
-      Schreib-Warteschlange (`writeQueue` in `CalFfiModule.swift`, `writeScope`
-      in `CalFfiModule.kt`), Lesen wartet nicht mehr dahinter. Ein Anlegen bei
-      Exchange (seit PR 8) oder Google (seit PR 7) kann sie aber bis zu etwa
-      einer halben Minute belegen, mit vielen geänderten Terminen seit PR 10 bis
-      zu einer Minute, und jedes andere Schreiben wartet so lange. Auf dem
-      iPhone kann ein so langes Anlegen auch die halbe Minute überdauern, die
-      iOS im Hintergrund gewährt; wird die App dann beendet, steht die Serie
-      vielleicht halb fertig da. Beides geht im Bogen „Ausstehende Änderungen“
-      auf: Der Planer läuft in Rust, nicht auf dieser Warteschlange
-      (`DESIGN-write-operations.md` §9.7). Aus der Planung von PR 8
-      (2026-10-18), berichtigt 2026-12-19.
 - [ ] **Das Ablegen in der Seitenleiste hat keinen eigenen Test.** Es teilt
       den Warte-Dialog des Dialog-Stapels mit Strg+D und den Weg des
       Verschiebens einer ganzen Serie mit dem Verschieben-Dialog (beides
@@ -5681,10 +5650,11 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
   waren gewischte Tage im Kalender leer. Die ganze Brücke hat jetzt ihre
   Schlangen, auf beiden Plattformen gleich. Cache-Lesen läuft nebeneinander
   (`readQueue`, unter Android vier eigene Threads; der Lese-Pool des Hosts hat
-  vier Verbindungen). Alle Änderungen an Daten laufen der Reihe nach auf
-  `writeQueue`. Live-Abfragen beim Anbieter (Kontaktsuche, Kontaktfotos,
-  Mitglieder, Freigaben, angemeldeter Nutzer, Sync-Geräte) laufen auf
-  `lookupQueue`. `forgetSyncDevice` und unter Android `testAccountJson` liegen
+  vier Verbindungen). Änderungen, die nur dieses Gerät kennt, laufen der Reihe
+  nach auf `writeQueue`, alles, was zu einem Anbieter geht, seit 11-7
+  nebeneinander auf `sendQueue`. Live-Abfragen beim Anbieter (Kontaktsuche,
+  Kontaktfotos, Mitglieder, Freigaben, angemeldeter Nutzer, Sync-Geräte) laufen
+  auf `lookupQueue`. `forgetSyncDevice` und unter Android `testAccountJson` liegen
   jetzt auf `slow`, wie unter iOS. Auf der Standard-Warteschlange bleiben nur
   kurze Aufrufe. `check-ffi-bridges.mjs` hält jede Funktion auf beiden
   Plattformen auf derselben Schlange; die einzige Ausnahme ist

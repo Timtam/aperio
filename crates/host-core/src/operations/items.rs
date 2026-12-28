@@ -900,7 +900,7 @@ impl Operations {
                     T::is_saved(tx, place, row, sent.tells)?;
                 }
                 put_or_drop(tx, account, list, &sent.item, row)?;
-                created |= self.keep_undone(tx, (account, list), row, now)?;
+                created |= self.keep_undone(tx, (account, list), (row, kept.as_ref()), now)?;
                 clear_lane(tx, account, Some(family(T::SUBJECT)))?;
             }
             let is_listed = |tx: &Connection| -> DbResult<bool> {
@@ -928,21 +928,24 @@ impl Operations {
         self.wake.notify_one();
     }
 
-    /// What its provider left undone of a save it answered with `row`
-    /// ([`Waits::left_undone`]) waits from here on, as if you had just asked for it. Whether
-    /// there was something.
+    /// What its provider left undone of a save it answered with `row`, that of the change
+    /// `saved` where one was kept, waits from here on, as if you had just asked for it
+    /// ([`Waits::left_undone`]). Whether there was something.
     pub(super) fn keep_undone<T: Waits>(
         &self,
         tx: &Connection,
         (account, list): (&str, &str),
-        row: Option<&T>,
+        (row, saved): (Option<&T>, Option<&Operation<Change<T>>>),
         now: i64,
     ) -> DbResult<bool> {
         let mut kept = false;
-        for (item, tells) in row.map(T::left_undone).unwrap_or_default() {
+        let before = saved.and_then(|op| op.change.as_ref().map(|change| &change.base));
+        let left = row.map(|row| row.left_undone(before));
+        for (item, tells) in left.unwrap_or_default() {
             let key = T::key(tx, (account, list), item.id())?;
             let waiting = journal::of_item::<Change<T>>(tx, account, list, &key)?;
-            if waiting.iter().any(|op| op.state.is_open()) {
+            let is_other = |op: &Operation<_>| saved.is_none_or(|saved| saved.id != op.id);
+            if waiting.iter().any(|op| op.state.is_open() && is_other(op)) {
                 continue;
             }
             let mut op = Operation::new(account, list, &key, Change::deletion(item), now);
@@ -957,9 +960,9 @@ impl Operations {
     /// [`Self::keep_undone`] for a save no change was kept for, whose container is read
     /// again.
     pub(crate) fn finish_later<T: Waits>(&self, account: &str, list: &str, row: &T) {
-        let kept = self
-            .db
-            .with_immediate_tx(|tx| self.keep_undone(tx, (account, list), Some(row), now_ms()));
+        let kept = self.db.with_immediate_tx(|tx| {
+            self.keep_undone(tx, (account, list), (Some(row), None), now_ms())
+        });
         match kept {
             Ok(true) => {
                 self.list_changed();

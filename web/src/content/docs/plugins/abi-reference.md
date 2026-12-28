@@ -125,16 +125,19 @@ object (since ABI 6):
   - **`read_refusal`**: why a read was turned away (`token-refused`).
   - **`busy`**: a provider asking to wait, `{ "detail": <word>, "reach":
     <reach> }`. The word is one of `http-429`, `http-503`, `rate-limit`,
-    `user-rate-limit`, `server-busy`. `reach` is `account` (the default: the
-    whole account waits) or `family` (only calendars, tasks or contacts, the
-    kind the call was about). It implies the `provider-busy` refusal.
+    `user-rate-limit`, `server-busy`, `quota-used-up`. `reach` is `account`
+    (the default: the whole account waits) or `family` (only calendars, tasks
+    or contacts, the kind the call was about). It implies the `provider-busy`
+    refusal. `quota-used-up` is for a quota whose provider names when it is
+    filled again: give that as `wait_ms`. A quota without a time is a refusal
+    (`server-refused`).
   - **`wait_ms`**: how long the provider asked to wait, in milliseconds; the
     host keeps whole seconds, rounded up, at most what milliseconds hold in
     64 bits. Only with a busy answer and with a series written step by step
-    (below). While it runs, at most an hour, the host asks nothing of what
-    the answer reached of its own accord (its reminders ring from what it
-    read last, and a task list's own person is the one it noted); what the
-    user starts still asks.
+    (below). While it runs, at most an hour (with `quota-used-up` at most 31
+    days), the host asks nothing of what the answer reached of its own accord
+    (its reminders ring from what it read last, and a task list's own person
+    is the one it noted); what the user starts still asks.
   - **`wait_busy`**: with a series written step by step that names a wait,
     the busy answer that named it, shaped like `busy`: `{ "detail": <word>,
     "reach": <reach> }`. The host holds the account as far as it reached

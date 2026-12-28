@@ -47,6 +47,7 @@ export * from './eventDuplicate';
 export * from './currentUserMemo';
 export * from './stepWrite';
 export * from './exceptionsLoss';
+export * from './inOrder';
 export * from './seriesClock';
 export * from './zoneList';
 export * from './links';

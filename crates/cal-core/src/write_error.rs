@@ -1379,6 +1379,7 @@ mod tests {
             (BusyDetail::RateLimit, "rate-limit"),
             (BusyDetail::UserRateLimit, "user-rate-limit"),
             (BusyDetail::ServerBusy, "server-busy"),
+            (BusyDetail::QuotaUsedUp, "quota-used-up"),
         ];
         assert_eq!(words.len(), BusyDetail::ALL.len());
         for (detail, word) in words {

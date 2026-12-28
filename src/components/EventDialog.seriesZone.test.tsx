@@ -487,6 +487,35 @@ describe('EventDialog → one changed occurrence saved in place', () => {
     ]);
     expect(calls('set_event_color')).toEqual([]);
   });
+
+  it('says that the occurrence is still in its series where Exchange detached it and kept it', async () => {
+    deviceInBerlin();
+    const override = {
+      ...SERIES,
+      id: 'ev-series::rid::2026-07-06T07:00:00Z',
+      start: '2026-07-06T07:30:00.000Z',
+      end: '2026-07-06T08:30:00.000Z',
+      recurrence: null,
+    } as unknown as CalendarEvent;
+    onFile.updated = {
+      ...override,
+      id: 'S:NEW-ID|NCK',
+      original_left_in: { container: override.calendar_id, deletion: 'waits' },
+    };
+    const onClose = vi.fn();
+    const { EventDialog } = await import('./EventDialog');
+    render(
+      <StrictMode>
+        <EventDialog isOpen onClose={onClose} event={override} initialScope="occurrence" />
+      </StrictMode>,
+    );
+    await screen.findByRole('combobox', { name: /kalender/i }, { timeout: 8000 });
+    fireEvent.click(screen.getByRole('button', { name: /speichern|save/i }));
+    // Said before the editor goes, and the save is through: there is nothing to save again.
+    expect(await screen.findByText(/als eigener Termin gespeichert/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /speichern|save/i })).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+  });
 });
 
 describe('EventDialog → an occurrence keeps the zones it stood on (T9, E6)', () => {

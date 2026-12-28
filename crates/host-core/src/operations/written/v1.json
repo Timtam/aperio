@@ -1,0 +1,370 @@
+{
+  "kinds": [
+    "task.create",
+    "task.edit",
+    "task.delete",
+    "task.turn",
+    "task.record",
+    "contact.create",
+    "contact.edit",
+    "contact.delete",
+    "event.create",
+    "event.edit",
+    "event.delete",
+    "event.answer",
+    "meeting.edit",
+    "meeting.delete"
+  ],
+  "task": {
+    "item": {
+      "id": "t1",
+      "list_id": "L1",
+      "title": "Pack",
+      "description": "Socks",
+      "status": "in_progress",
+      "priority": "high",
+      "effort": "large",
+      "scheduled_date": "2026-08-10",
+      "scheduled_time": "09:00:00",
+      "scheduled_end_time": "10:00:00",
+      "deadline_date": "2026-08-12",
+      "deadline_time": "18:00:00",
+      "deadline_reminder_days": 2,
+      "recurrence": {
+        "frequency": "weekly",
+        "interval": 2,
+        "day_of_week": [
+          "monday",
+          "friday"
+        ],
+        "day_of_month": 3,
+        "end": {
+          "type": "on_date",
+          "date": "2027-01-31"
+        },
+        "anchor": "from_completion",
+        "placement": "backlog",
+        "fixed_dates": [
+          {
+            "month": 2,
+            "day": 28
+          }
+        ]
+      },
+      "resurface_date": "2026-08-09",
+      "moved_from": {
+        "scheduled": {
+          "from": "2026-08-10",
+          "to": "2026-08-11"
+        },
+        "deadline": {
+          "from": "2026-08-12",
+          "to": null
+        }
+      },
+      "series_id": "s1",
+      "parent_id": "t0",
+      "section_id": "S1",
+      "color_label": "red",
+      "reminders": [
+        {
+          "kind": {
+            "type": "relative",
+            "minutes_before": 15
+          },
+          "sound": {
+            "source": {
+              "type": "custom",
+              "sha256": "ab12"
+            },
+            "volume": 80
+          }
+        },
+        {
+          "kind": {
+            "type": "relative_to_end",
+            "minutes_before": 5
+          },
+          "sound": null
+        },
+        {
+          "kind": {
+            "type": "absolute",
+            "at": "2026-08-10T07:00:00Z"
+          },
+          "sound": null
+        },
+        {
+          "kind": {
+            "type": "app_start"
+          },
+          "sound": null
+        },
+        {
+          "kind": {
+            "type": "email",
+            "minutes_before": 60
+          },
+          "sound": null
+        }
+      ],
+      "sound": {
+        "source": {
+          "type": "silent"
+        },
+        "volume": 0
+      },
+      "assignees": [
+        {
+          "id": "u1",
+          "name": "Somebody",
+          "email": "somebody@example.com"
+        }
+      ],
+      "created_at": "2026-08-01T08:00:00Z",
+      "updated_at": "2026-08-02T08:00:00Z",
+      "completed_at": "2026-08-03T08:00:00Z",
+      "etag": "v1"
+    },
+    "fields": [
+      "title",
+      "description",
+      "status",
+      "priority",
+      "effort",
+      "scheduled-date",
+      "scheduled-time",
+      "scheduled-end",
+      "deadline-date",
+      "deadline-time",
+      "deadline-reminder",
+      "recurrence",
+      "resurface",
+      "parent",
+      "section",
+      "color",
+      "reminders",
+      "sound",
+      "assignees"
+    ]
+  },
+  "contact": {
+    "item": {
+      "id": "c1",
+      "list_id": "B1",
+      "display_name": "Somebody Else",
+      "given_name": "Somebody",
+      "family_name": "Else",
+      "name_prefix": "Dr.",
+      "name_suffix": "Jr.",
+      "organization": "Example",
+      "emails": [
+        {
+          "value": "a@example.com"
+        },
+        {
+          "value": "b@example.com",
+          "label": "work"
+        }
+      ],
+      "phone_numbers": [
+        {
+          "value": "+49 30 1",
+          "label": "home"
+        }
+      ],
+      "urls": [
+        {
+          "value": "https://example.com"
+        }
+      ],
+      "birthday": "1990-02-28",
+      "anniversary": "2015-06-01",
+      "job_title": "Baker",
+      "department": "Bread",
+      "notes": "Early",
+      "members": [
+        {
+          "name": "Third",
+          "email": "c@example.com"
+        }
+      ],
+      "has_photo": true,
+      "addresses": [
+        {
+          "label": "home",
+          "street": "Way 1",
+          "city": "Town",
+          "region": "Land",
+          "postal_code": "12345",
+          "country": "Germany"
+        }
+      ],
+      "created_at": "2026-08-01T08:00:00Z",
+      "updated_at": "2026-08-02T08:00:00Z",
+      "etag": "v1"
+    },
+    "fields": [
+      "name",
+      "organization",
+      "job-title",
+      "department",
+      "emails",
+      "phone-numbers",
+      "urls",
+      "birthday",
+      "anniversary",
+      "notes",
+      "addresses",
+      "members"
+    ]
+  },
+  "event": {
+    "item": {
+      "id": "e1",
+      "calendar_id": "C1",
+      "title": "Call",
+      "description": "Agenda",
+      "location": "Room 1",
+      "start": "2026-08-10T08:00:00Z",
+      "end": "2026-08-10T09:00:00Z",
+      "all_day": false,
+      "recurrence": {
+        "rrule": "FREQ=WEEKLY",
+        "exceptions": [
+          "2026-08-17T08:00:00Z"
+        ]
+      },
+      "tzid": "Europe/Berlin",
+      "end_tzid": "Europe/London",
+      "zones_read_only": true,
+      "color_label": "red",
+      "color_hex": "#ff0000",
+      "reminders": [
+        {
+          "kind": {
+            "type": "relative",
+            "minutes_before": 15
+          },
+          "sound": {
+            "source": {
+              "type": "custom",
+              "sha256": "ab12"
+            },
+            "volume": 80
+          }
+        },
+        {
+          "kind": {
+            "type": "relative_to_end",
+            "minutes_before": 5
+          },
+          "sound": null
+        },
+        {
+          "kind": {
+            "type": "absolute",
+            "at": "2026-08-10T07:00:00Z"
+          },
+          "sound": null
+        },
+        {
+          "kind": {
+            "type": "app_start"
+          },
+          "sound": null
+        },
+        {
+          "kind": {
+            "type": "email",
+            "minutes_before": 60
+          },
+          "sound": null
+        }
+      ],
+      "sound": {
+        "source": {
+          "type": "system"
+        },
+        "volume": 100
+      },
+      "attendees": [
+        "a@example.com"
+      ],
+      "send_invitations": true,
+      "truncate_tail_overrides": true,
+      "accepts_exception_loss": true,
+      "occurrence_shift_minutes": 60,
+      "deletions_not_restored": [
+        "2026-08-24T08:00:00Z"
+      ],
+      "keep_attendees": true,
+      "keep_fields": [
+        "title"
+      ],
+      "clear_attendees": true,
+      "clear_recurrence": true,
+      "clear_zone": true,
+      "clear_end_zone": true,
+      "created_at": "2026-08-01T08:00:00Z",
+      "updated_at": "2026-08-02T08:00:00Z",
+      "etag": "v1",
+      "ical_uid": "uid-1",
+      "organizer": "me@example.com",
+      "organized_elsewhere": true,
+      "attendee_responses": [
+        {
+          "email": "a@example.com",
+          "name": "A",
+          "status": "accepted"
+        }
+      ],
+      "cancelled": true,
+      "scheduling_silenced": true,
+      "invites_by_file": true
+    },
+    "fields": [
+      "title",
+      "time",
+      "repeat",
+      "location",
+      "description",
+      "reminders",
+      "attendees",
+      "color"
+    ]
+  },
+  "meeting": {
+    "item": {
+      "id": "m1",
+      "title": "Call",
+      "start": "2026-08-10T08:00:00Z",
+      "end": "2026-08-10T09:00:00Z",
+      "repeat": {
+        "rrule": "FREQ=WEEKLY",
+        "timezone": "Europe/Berlin"
+      },
+      "apart": [
+        {
+          "slot": "2026-08-17T08:00:00Z",
+          "held": {
+            "title": "Other",
+            "start": "2026-08-17T09:00:00Z",
+            "end": "2026-08-17T10:00:00Z"
+          }
+        },
+        {
+          "slot": "2026-08-24T08:00:00Z",
+          "held": null
+        }
+      ]
+    },
+    "fields": [
+      "title",
+      "start",
+      "end",
+      "repeat",
+      "occurrences"
+    ]
+  }
+}

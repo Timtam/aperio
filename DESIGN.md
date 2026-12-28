@@ -1569,7 +1569,8 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     Schreiben, dessen Antwort verloren ging und das noch einmal gesendet
     wurde, ist nie ausgelastet, sondern unsicher (CalDAVs
     `WriteAnswer::settled`); ein Kontingent, das für Stunden aufgebraucht
-    ist, ist keine Auslastung (275). Die Sätze sagen „Der Anbieter ist
+    ist, ist keine Auslastung (275), außer der Anbieter nennt, wann es wieder
+    gefüllt ist: Dann wartet das Konto bis dahin (E5, `quota-used-up`). Die Sätze sagen „Der Anbieter ist
     gerade ausgelastet. Versuche es später noch einmal.“, beim Schreiben mit
     „Es wurde nichts geändert“, beim Lesen nie, und nie, wie lange (272,
     278). Seit Stufe 1b-1a der ausstehenden Änderungen (2026-12-19) reist
@@ -1631,7 +1632,8 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     Kern (`cal_core::account_gate`), seine Einträge in der Tabelle
     `account_gates`, je Konto eine Zeile fürs ganze Konto und eine je
     Datenart, nur auf dem Gerät (nie abgeglichen, mit dem Konto gelöscht);
-    eine genannte Zeit gilt höchstens eine Stunde (G12). Jeder Aufruf eines
+    eine genannte Zeit gilt höchstens eine Stunde (G12), die eines
+    aufgebrauchten Kontingents höchstens 31 Tage (E5). Jeder Aufruf eines
     Adapters eines Kontos an der Registry setzt es oder hebt es auf, an
     beiden Geräten (`host_core::gate_observer`); aufheben nur Aufrufe, die
     immer beim Anbieter fragen (Termine, Aufgaben und Änderungen lesen,

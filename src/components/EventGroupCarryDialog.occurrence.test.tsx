@@ -343,6 +343,22 @@ describe('EventGroupCarryDialog → "only this occurrence" to a copy', () => {
     expect(members.map((m) => m.event_id)).toEqual(['ev-a-single', 'ev-b-detached']);
   });
 
+  it("says that the copy's occurrence is still there where Exchange detached it and kept it", async () => {
+    (CALENDARS[1] as { stores_occurrence_exceptions?: boolean }).stores_occurrence_exceptions = true;
+    updatedAs.current = {
+      ...COPY,
+      id: 'ev-b-detached',
+      recurrence: null,
+      start: MOVED.start,
+      end: MOVED.end,
+      original_left_in: { container: 'private', deletion: 'busy' },
+    };
+    await carry();
+    const kept = /Termin der Serie in „Privat“ ließ sich nicht auslassen|series' occurrence in "Privat" could not be left out/;
+    await waitFor(() => expect(announced.filter((line) => kept.test(line))).toHaveLength(1));
+    expect(screen.queryByText(/Nicht geändert|Not changed/)).toBeNull();
+  });
+
   it('writes a single copy near the occurrence as that single (K10)', async () => {
     copyRow.current = { ...COPY, recurrence: null, start: OCCURRENCE, end: '2026-08-24T09:00:00.000Z' };
     await carry();

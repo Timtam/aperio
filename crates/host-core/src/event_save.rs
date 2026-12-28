@@ -1342,16 +1342,19 @@ async fn save_at_provider(
     let write = event_write::guard_update(host.cache, account, &calendar, &mut event);
     let copies = before.into_iter().chain(write.held().cloned());
     let saved = event_versions::save(ext.as_ref(), host.cache, account, event, copies).await;
-    let saved = match saved {
+    let mut saved = match saved {
         Ok(saved) => saved,
-        // An occurrence detached into a single whose old exception stayed, say
-        // (decision 277).
         Err(err) => return host.failed((account, &calendar), sent, err),
     };
     // Shown at once, and under the id it has now: served as it was, the next read
     // would show the event under one that no longer exists, and heal its group back
     // onto that.
     host.operations.item_saved(sent, Some(&saved));
+    // The occurrence its provider made an event of its own of goes with the change that is
+    // kept: its deletion waits from here on.
+    if let Some(left) = saved.original_left_in.as_mut().filter(|_| sent.is_kept()) {
+        left.deletion = OriginalDeletion::Waits;
+    }
     host.links().saved(&calendar, &id, write.held_id(), &saved);
     host.read_again(account, &calendar);
     host.notice.changed();

@@ -379,7 +379,9 @@ pub struct Event {
     pub deletions_left: Vec<DateTime<Utc>>,
     /// Transient read-only result of a move to another calendar: its original is
     /// still in the one it came from. The move stands. Set only on the row a move
-    /// returns; `None` everywhere else. NOT persisted.
+    /// returns, and by an adapter's update that could only make an event of its own of
+    /// a changed occurrence and did not get to delete that: the host does. `None`
+    /// everywhere else. NOT persisted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub original_left_in: Option<OriginalLeft>,
     /// Transient read-only result of a create: the new series stands, its

@@ -381,6 +381,9 @@ reaches through `series_steps::Provider`:
   `dailyLimitExceeded` or `calendarUsageLimitsExceeded` means a limit is used
   up for a while (275): a write says the server refused it, with that
   reason, and a read is an ordinary failure. Neither asks to sign in again.
+  If the answer names a wait (`Retry-After`), it is a busy answer with the
+  word `quota-used-up`, and the account waits until then, for hours if need
+  be (E5).
 - **A walk stops for the whole account.** A task's delete walks the task
   lists, as the trait gives it none. A busy answer or a used-up
   limit holds for the whole account, so the walk stops there instead of

@@ -1449,3 +1449,7 @@ fn error_of(r: &Row<'_>, column: usize) -> rusqlite::Result<Option<WriteError>> 
     let text: Option<String> = r.get(column)?;
     Ok(text.and_then(|text| serde_json::from_str(&text).ok()))
 }
+
+#[cfg(test)]
+#[path = "journal_tests.rs"]
+mod tests;

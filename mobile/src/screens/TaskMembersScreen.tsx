@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { readErrorMessage, writeErrorMessage, writeNeverLanded } from '@aperio/shared';
+import { inOrder, readErrorMessage, writeErrorMessage, writeNeverLanded } from '@aperio/shared';
 import {
   AccessibilityInfo,
   findNodeHandle,
@@ -75,6 +75,9 @@ export default function TaskMembersScreen({
   const [searchedFor, setSearchedFor] = useState('');
   const [searchError, setSearchError] = useState('');
   const [busy, setBusy] = useState(false);
+  // The rights chosen one after the other, and a removal after them, reach the
+  // provider in that order.
+  const [inTurn] = useState(inOrder);
 
   const announce = useCallback(
     (message: string) => AccessibilityInfo.announceForAccessibility(message),
@@ -190,7 +193,7 @@ export default function TaskMembersScreen({
     void run(
       async () => {
         // Default new members to write; the permission picker can adjust it.
-        await taskAddMember(listId, user.id, 'write');
+        await inTurn(() => taskAddMember(listId, user.id, 'write'));
         announce(t('dialogs.taskMembers.added', { name: user.name }));
         setQuery('');
         setResults([]);
@@ -205,7 +208,7 @@ export default function TaskMembersScreen({
     void run(async () => {
       const email = query.trim();
       if (!email) return;
-      await taskAddMember(listId, email, null);
+      await inTurn(() => taskAddMember(listId, email, null));
       announce(t('dialogs.taskMembers.added', { name: email }));
       setQuery('');
     });
@@ -213,7 +216,7 @@ export default function TaskMembersScreen({
   const remove = (share: TaskListShare) =>
     void run(
       async () => {
-        await taskRemoveMember(listId, share.user.id);
+        await inTurn(() => taskRemoveMember(listId, share.user.id));
         announce(t('dialogs.taskMembers.removed', { name: share.user.name }));
       },
       (rows) => !rows.some((r) => r.user.id === share.user.id),
@@ -230,14 +233,17 @@ export default function TaskMembersScreen({
     setShares((rows) =>
       rows.map((r) => (r.user.id === share.user.id ? { ...r, right } : r)),
     );
-    void taskSetMemberRight(listId, share.user.id, right)
+    void inTurn(() => taskSetMemberRight(listId, share.user.id, right))
       .then(() =>
         announce(t('dialogs.taskMembers.rightChanged', { name: share.user.name })),
       )
       .catch(async (err) => {
         if (writeNeverLanded(err)) {
           setShares((rows) =>
-            rows.map((r) => (r.user.id === share.user.id ? { ...r, right: prev } : r)),
+            rows.map((r) =>
+              // Not where another was chosen since.
+              r.user.id === share.user.id && r.right === right ? { ...r, right: prev } : r,
+            ),
           );
         } else {
           await reload(true);

@@ -1158,7 +1158,7 @@ impl Operations {
                     if T::answered(self, tx, &op, row.as_ref(), now)? {
                         put_or_drop(tx, account, list, &op.item, row.as_ref())?;
                     }
-                    self.keep_undone(tx, (account, list), row.as_ref(), now)?;
+                    self.keep_undone(tx, (account, list), (row.as_ref(), Some(&op)), now)?;
                     clear_lane(tx, account, Some(family(T::SUBJECT)))?;
                     T::followed(self, tx, &op, now)?;
                 }

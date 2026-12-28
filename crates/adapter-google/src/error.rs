@@ -51,7 +51,8 @@ pub enum GoogleError {
     /// Google turned the request away because a usage limit is used up for a
     /// while — 403 `quotaExceeded`, `dailyLimitExceeded`,
     /// `calendarUsageLimitsExceeded` (decision 275): no sign-in helps, and
-    /// waiting seconds does not either.
+    /// waiting seconds does not either. One whose answer says when it is filled again is
+    /// [`Self::Busy`] until then (E5).
     #[error("google usage limit reached ({reason})")]
     UsageLimit { reason: String },
 

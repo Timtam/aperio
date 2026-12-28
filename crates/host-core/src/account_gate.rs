@@ -56,7 +56,7 @@ impl AccountGates {
     /// Keep the wait `err` names for a call of the family `call` (`None`
     /// for a meeting provider's) at `account`, as far as its answer reaches
     /// (G7). Returns the scope it holds now; `None` where the error names no
-    /// wait. A wait over an hour is cut to one, and the log says so (G12).
+    /// wait. One longer than Aperio keeps is cut, and the log says so (G12, E5).
     /// An account removed meanwhile is an error of the database: its
     /// entries went with it.
     pub fn note(
@@ -94,7 +94,8 @@ impl AccountGates {
             tracing::info!(
                 account,
                 scope = note.scope.word(),
-                "the provider named a wait over an hour; the account waits an hour"
+                seconds = note.wait.as_secs(),
+                "the provider named a longer wait than Aperio keeps; the account waits this long"
             );
         }
         let turn = self.db.gate_order().turn(account);

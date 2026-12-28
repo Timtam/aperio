@@ -15,7 +15,9 @@
 //! whose `Content-Type` isn't `text/xml; charset=utf-8`, so we set it
 //! explicitly even though reqwest would default to no header.
 
-use cal_core::{AttendeeStatus, Calendar, DateRange, Event, FreeBusy, NewEvent};
+use cal_core::{
+    AttendeeStatus, Calendar, DateRange, Event, FreeBusy, NewEvent, OriginalDeletion, OriginalLeft,
+};
 use chrono::{DateTime, Utc};
 use reqwest::header::{HeaderValue, CONTENT_TYPE};
 
@@ -1569,9 +1571,10 @@ pub(crate) fn single_of(event: &Event) -> NewEvent {
 ///
 /// Created first, so a failure halfway leaves a duplicate rather than a gap.
 /// The delete sends no cancellation: the appointment still exists, it only
-/// moved. A delete that fails is logged and the move stands, as for a move to
-/// another calendar; the event that comes back is the new single. One turned
-/// away by a busy server is said: the change stands in part (decision 277).
+/// moved. The move stands also where that fails; the event that comes back is
+/// the new single, and says that the exception is still there
+/// (`Event::original_left_in`). The host deletes it by itself then. An error
+/// instead would have it send the change again, and detach another single.
 ///
 /// The single is created in the zones `event` carries, each edge its own: a
 /// changed occurrence's row reads its series' (DESIGN-event-time-zone.md, E6;
@@ -1584,21 +1587,22 @@ async fn detach_exception(
     server_zones: Option<&ServerTimeZones>,
 ) -> EwsResult<Event> {
     let single = single_of(event);
-    let created = create_event(client, &event.calendar_id, single, server_zones).await?;
+    let mut created = create_event(client, &event.calendar_id, single, server_zones).await?;
     let envelope = delete_calendar_item(&exception.item_id, exception.change_key.as_deref(), false);
     if let Err(err) = client.post_soap(envelope).await {
         tracing::warn!(
             occurrence = %event.id,
             single = %created.id,
             %err,
-            "the exception was detached as a single but stays in its series; a duplicate may exist",
+            "the exception was detached as a single but stays in its series for now",
         );
-        // A busy server kept the exception: the single stands beside it, and
-        // the change is saved in part (decision 277). Saving again would
-        // detach another single.
-        if crate::busy_detail(&err).is_some() {
-            return Err(err.after_landed("delete"));
-        }
+        created.original_left_in = Some(OriginalLeft {
+            container: event.calendar_id.clone(),
+            deletion: match crate::busy_detail(&err) {
+                Some(_) => OriginalDeletion::Busy,
+                None => OriginalDeletion::Failed,
+            },
+        });
     }
     Ok(created)
 }
@@ -4779,32 +4783,38 @@ mod tests {
         }
     }
 
-    /// The single stands, and a busy server kept the exception beside it: the
-    /// change is saved in part (decision 277), never "nothing was changed",
-    /// which would invite detaching another single.
+    /// The single stands, and the server kept the exception beside it: the host is told to
+    /// delete that. An error would have it detach another single.
     #[tokio::test]
-    async fn a_detached_exception_whose_delete_is_busy_is_partly_saved() {
-        let mut server = Server::new_async().await;
-        let requests = refuse_exception_update_and_delete(
-            &mut server,
-            "ErrorOccurrenceCrossingBoundary",
-            "ErrorServerBusy",
-        )
-        .await;
+    async fn a_detached_exception_whose_delete_fails_says_that_it_is_still_there() {
+        for (code, deletion) in [
+            ("ErrorServerBusy", OriginalDeletion::Busy),
+            ("ErrorInternalServerError", OriginalDeletion::Failed),
+        ] {
+            let mut server = Server::new_async().await;
+            let requests = refuse_exception_update_and_delete(
+                &mut server,
+                "ErrorOccurrenceCrossingBoundary",
+                code,
+            )
+            .await;
 
-        let err = update_event(&client_for(&server), &exception_moved_to_thursday(), None)
-            .await
-            .unwrap_err();
+            let moved = exception_moved_to_thursday();
+            let single = update_event(&client_for(&server), &moved, None)
+                .await
+                .expect(code);
 
-        let core = crate::to_core_error_for_tests(err);
-        assert!(core.is_partly_saved(), "{core:?}");
-        assert!(!core.never_landed(), "{core:?}");
-        let requests = requests.lock().unwrap();
-        assert!(requests[3].contains("CreateItem"), "the single was created");
-        assert!(
-            requests[4].contains("DeleteItem"),
-            "and the exception's delete sent"
-        );
+            assert_ne!(single.id, moved.id);
+            let left = single.original_left_in.expect(code);
+            assert_eq!(left.container, moved.calendar_id);
+            assert_eq!(left.deletion, deletion, "{code}");
+            let requests = requests.lock().unwrap();
+            assert!(requests[3].contains("CreateItem"), "the single was created");
+            assert!(
+                requests[4].contains("DeleteItem"),
+                "and the exception's delete sent"
+            );
+        }
     }
 
     /// Any other refusal stays a refusal: nothing is created or deleted.
