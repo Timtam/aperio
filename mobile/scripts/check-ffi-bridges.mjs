@@ -457,10 +457,10 @@ const isReturnType = (text) =>
  * the events type above it is not callable.
  *
  * Everything above follows calls INTO Rust. A free function such as
- * `seriesShift` is registered in each native module and called there by bare
+ * `coreRule` is registered in each native module and called there by bare
  * name, which none of those patterns see: a module that forgot to register it
  * passed this check, and TypeScript trusts the declaration, so the gap showed
- * only on the phone, as "CalFfi.seriesShift is not a function".
+ * only on the phone, as "CalFfi.coreRule is not a function".
  *
  * A member has to be one this reads — a method, `name(args): Result;`, or a
  * property holding a function, `name: (args) => Result;`. Anything else goes
@@ -679,7 +679,7 @@ for (const { text } of declaredSurface.unreadable) {
  * the coder built on it (decision 273): an error of the Rust host would reach
  * JavaScript in its raw native shape, without the desktop's code, and a core
  * error's object would not be the message the core's reader
- * (`shellErrorRead`) reads. Read with comments and strings blanked.
+ * (`read_shell_error`) reads. Read with comments and strings blanked.
  */
 function unwrappedHostCalls(source, language) {
   const code = codeOnly(source);

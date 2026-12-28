@@ -8,9 +8,8 @@
   ],
   "readBy": [
     "crates/cal-core/src/zone_list.rs (every row; the offsets, the order and the search rows with offsets only with the `zones` feature)",
-    "crates/cal-ffi/src/lib.rs (labels, notListed, search with offsets, choice, offsets and order, through the phone's doors; the fold rows are the core's alone, since no door hands out the fold)",
     "src/intl/zoneList.contract.test.ts (labels, notListed, every search row, the offsets and choice, through the WebAssembly door and the shared shell, which carries the offsets since stage 11)",
-    "The group sections: crates/cal-core/src/zone_list.rs (with the `zones` feature), crates/cal-ffi/src/lib.rs and src/intl/zoneList.contract.test.ts through the groups door."
+    "The group sections: crates/cal-core/src/zone_list.rs (with the `zones` feature) and src/intl/zoneList.contract.test.ts through the groups door."
   ],
   "whereItLives": {
     "note": "Inside cal-core, like seriesClock.json: twelve adapter repositories compile cal-core, and an include_str! reaching out of the crate would break the day it moves. A crate reads its own files."

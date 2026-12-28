@@ -508,7 +508,7 @@ Ergebnis, dann mit. Für einen Screenreader-Nutzer ist genau dieser
 Zwischenzustand das Problem, nicht die Millisekunden — die erste Runde sagt den
 bloßen Titel an, die zweite ändert den zugänglichen Namen unter dem Fokus.
 
-Und manche Aufrufe können prinzipiell nicht warten: `priorityRank` steckt in
+Und manche Aufrufe können prinzipiell nicht warten: `priority_rank` steckt in
 `Array.prototype.sort`-Vergleichern (`src/components/BacklogRail.tsx`). Ein
 asynchroner Vergleicher liefert Promises, und Promises sind für `<` alle
 gleich — die Liste käme in beliebiger Reihenfolge heraus.
@@ -560,8 +560,8 @@ vorher"). Seit es nur noch die Rust-Regel gibt, ist er gelöscht:
 `src/test-setup.ts` setzt das frisch gebaute Modul ein, und
 `src/intl/taskPriority.test.ts` geht dieselbe ganze Domäne mit ausgeschriebenen
 Werten durch — keine Stichprobe, und das ist nur möglich, weil die drei Regeln
-bewusst ohne Politik gewählt wurden — samt der Ablehnung eines unbekannten
-Werts. `src/intl/collation.test.ts` prüft an Beispielen, dass die Sortierung
+bewusst ohne Politik gewählt wurden. Dass ein unbekannter Wert abgelehnt wird,
+prüft `src/intl/core.test.ts`. `src/intl/collation.test.ts` prüft an Beispielen, dass die Sortierung
 des Desktops durch den Kern geht; ihre Regeln selbst stehen in
 `crates/cal-core/src/collation.rs` fest.
 
@@ -739,7 +739,7 @@ zufällig mitbringt. Stattdessen greifen drei:
    Groß-/Kleinschreibung, und dass die Vergleichsfunktion ein sauberes
    Ordnungsverhältnis ist.
 2. **Die Kette**, in `src/intl/collation.test.ts`: `src/test-setup.ts`
-   installiert das echte WebAssembly-Modul als `TextCollation`, also läuft dort
+   installiert das echte WebAssembly-Modul über `installCore`, also läuft dort
    der Kern, keine Attrappe — und die zwei Listen, die ein Nutzer am meisten
    liest (Aufgaben, Tagesmarkierungen) kommen in der Reihenfolge heraus, die
    der Kern entschieden hat. Rot bewiesen: `numeric_ordering` in Rust
@@ -894,7 +894,7 @@ in Code, den dieselbe Änderung gerade erst geschrieben hatte.
 
 - Wochenanfang ist frei konfigurierbar (Montag / Sonntag / beliebig)
 - Kalenderwochen werden nach **ISO 8601** berechnet, in jeder Sprache gleich. Eine angezeigte Woche trägt die Nummer der ISO-Woche, in die ihr vierter Tag fällt, also die ISO-Woche mit den meisten ihrer sieben Tage. Bei Montag als Wochenanfang ist das genau die ISO-Woche jedes Tags; bei einem anderen Anfang trägt jeder Tag der angezeigten Woche dieselbe Nummer, sodass ein Tag in der App nie zwei Nummern hat. Ein Beispiel: Sonntag, 1. November 2026, liegt bei Montag als Anfang in KW 44, bei Sonntag als Anfang in KW 45.
-- Die Regel liegt einmal im Kern (`cal_core::calendar_week`, `calendar_weeks_json`); der Desktop fragt sie über WebAssembly, das Handy über UniFFI, beide über die Tür `shared/calendarWeek.ts`. Die Antwort nennt außer Nummer und Wochenjahr den ersten und letzten Tag der angezeigten Woche, ob beide im selben Monat liegen (wie der Bereich geschrieben wird) und ob die Woche zwei Kalenderjahre berührt (dann nennen die Texte das Wochenjahr), im Stapel je Tag auch, ob er eine Woche beginnt. Festgehalten in `crates/cal-core/tests/fixtures/calendarWeek.json`, unabhängig vom Code berechnet; Rust und TypeScript lesen dieselbe Datei.
+- Die Regel liegt einmal im Kern (`cal_core::calendar_week`, Regel `calendar_weeks`); der Desktop fragt sie über WebAssembly, das Handy über UniFFI, beide über die Tür `shared/calendarWeek.ts`. Die Antwort nennt außer Nummer und Wochenjahr den ersten und letzten Tag der angezeigten Woche, ob beide im selben Monat liegen (wie der Bereich geschrieben wird) und ob die Woche zwei Kalenderjahre berührt (dann nennen die Texte das Wochenjahr), im Stapel je Tag auch, ob er eine Woche beginnt. Festgehalten in `crates/cal-core/tests/fixtures/calendarWeek.json`, unabhängig vom Code berechnet; Rust und TypeScript lesen dieselbe Datei.
 - In der Wochenansicht steht die KW im Ansichts-Header, zusammen mit dem Datumsbereich: `KW 20 · 12. Mai 2025 – 18. Mai 2025`. In der Monatsansicht steht sie am Anfang jeder Zeile, im Datum der Symbolleiste hinter dem Tag (`Sonntag, 1. November 2026 · KW 44`), am Handy im Kopf der Wochenansicht und in der Monatsliste neben dem ersten Tag jeder Woche (`Montag, 2. November 2026 · KW 45`).
 - **Monat.** Zeilen- und Spaltenköpfe des Monatsrasters sind nur fürs Auge (`aria-hidden`): NVDA liest im Raster ohnehin nur die Zelle, und der feste deutsche Name „KW“ des Spaltenkopfs ist weg. Die Zelle, auf der ein Schritt landet, nennt ihre Woche, wenn der Schritt in eine andere führte (↓ immer, ← und → am Zeilenrand, ein Seitenwechsel mit dem Fokus im Raster): „Samstag, 7. November 2026, Kalenderwoche 45, 5 Einträge“, mit derselben Regel wie die Wochenzelle (`useDayStepCue`). Tab landet auf einem Eintrag, nicht auf der Zelle; führt Tab in eine andere Woche, nennt die Tab-Ansage sie („Montag, 25. Mai 2026, Kalenderwoche 22: Planung“), und der Hinweis in der Zelle fällt weg, damit Escape ihn nicht wiederholt. Blättert man von außerhalb des Rasters, sagt der Monat seinen Namen („Juni 2026“, Schritt 3), nicht die Woche. Die Auswahl eines Eintrags fällt beim Tageswechsel schon beim Rendern weg (`useEventTabNavigation`), damit das Bild, in dem der Tag wechselt, gleich auf die Zelle zeigt. Am Handy nennt in der Monatsliste der erste Tag jeder Woche sie in seiner Überschrift, und der erste Tag der Liste die Woche, in der sie beginnt (`weekOpenings` in `shared/calendarWeek.ts`, für Listen, die Tage überspringen, ebenso).
 - **Gesehen und gesprochen getrennt.** Sichtbar `KW 45`, gesprochen „Kalenderwoche 45“: Eine Sprachausgabe buchstabiert die Abkürzung. Bereiche sagen „bis“, nie einen Strich („2. bis 8. November 2026“, „26. Oktober bis 1. November 2026“, „28. Dezember 2026 bis 3. Januar 2027“), und auf die Nummer der Woche folgt nie ein Punkt, sonst liest die Sprachausgabe eine Ordnungszahl („46.“ als „sechsundvierzigste“); die Tage eines deutschen Bereichs sind Ordnungszahlen und behalten ihren. Das Jahr kommt nur dazu, wenn die Woche zwei Kalenderjahre berührt, und ist dann das Wochenjahr: „Kalenderwoche 53 des Jahres 2026“, sichtbar `KW 53 (2026)`. Die Texte baut `shared/calendarWeek.ts` einmal für beide Geräte aus der Antwort des Kerns (`calendarWeekName`, `calendarWeekLabel`, `calendarWeekRange`, `calendarWeekSentence`).

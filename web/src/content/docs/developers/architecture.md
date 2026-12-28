@@ -196,8 +196,7 @@ holding the stored instants while untouched) and `shared/zoneFormText.ts`
 (the labels that name a clock, the times on this device and the gap
 message). Each edge has a zone of its own (stage 2 of
 DESIGN-event-time-zone.md): `shared/eventZoneForm.ts` is the shell around
-`cal_core::event_zone_form` (installed at startup on both platforms and in
-vitest, like every door), building its questions from what an editor holds
+`cal_core::event_zone_form`, building its questions from what an editor holds
 and sequencing the answers (a pick asks at once, a save settles the series'
 clock), and `shared/zoneEdgeText.ts` has the words for each edge.
 `shared/seriesZoneForm.ts` keeps what stays beside the core (the zones a

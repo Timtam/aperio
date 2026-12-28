@@ -230,7 +230,7 @@ Siehe DESIGN §4.2.
   - [~] Stufe 1, Fundament:
     - [x] 1-1: ein Aufruf für alle Regeln, die eine Oberfläche ohne Warten
       fragt.
-    - [ ] 1-2 bis 1-8: Host-Kiste, benannter Host-Aufruf, Desktop darauf,
+    - [ ] 1-2 bis 1-7: Host-Kiste mit benanntem Aufruf, Desktop darauf,
       Ereignisse, Meldungen, Frage und Antwort, eigene Version des Kerns.
   - [ ] Stufe 2: Lesen.
   - [ ] Stufe 3: Schreiben.

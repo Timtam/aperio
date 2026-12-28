@@ -173,7 +173,7 @@ public class CalFfiModule: Module {
 
   /// A failed host call, with the desktop's own code and its message: a core
   /// error's object as JSON (`Error::shell_message`), which the shells read
-  /// through `shellErrorRead`, or a host's own words. Without it an unmapped
+  /// through the rule `read_shell_error`, or a host's own words. Without it an unmapped
   /// Swift error reaches JS as its description and the shared readers match
   /// nothing.
   final class EventCodedError: Exception, @unchecked Sendable {

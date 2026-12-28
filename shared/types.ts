@@ -161,7 +161,6 @@ export type { DayStartMoved } from './generated/DayStartMoved';
 export type { DayStartReminderGroups } from './generated/DayStartReminderGroups';
 export type { CarryOverDefault } from './generated/CarryOverDefault';
 export type { DayStartListSettings } from './generated/DayStartListSettings';
-export type { DayStartPlan as DayStartPlanWire } from './generated/DayStartPlan';
 // The task settings, `cal_core::task_settings`. The shell in
 // `shared/taskSettings.ts` speaks these.
 export type { DayWindowEdge } from './generated/DayWindowEdge';

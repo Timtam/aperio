@@ -28,7 +28,7 @@
       "rows": "DFS order. {id, depth, hidden, hasChildren} for every row; header rows add `group`: {kind, parentId, listId?, sectionId?, count, mine?, others?}. `mine`/`others` appear only when Done splits. `parentId` is the enclosing header’s id (null at the top). The synthetic header ids are collapse keys persisted by the UIs and must not change."
     },
     "deferred": "rows for isTaskDeferred: {resurface_date, today} → deferred",
-    "language": "the app language tag the answers were measured under (the collation of titles, section names and list names depends on it); the TypeScript side binds it through installTextCollation, the Rust side takes it as a parameter",
+    "language": "the app language tag the answers were measured under (the collation of titles, section names and list names depends on it); the TypeScript side binds it through installCore, the Rust side takes it as a parameter",
     "wasTypeScript": "present only on a case where the TypeScript this replaced answered differently: what it answered, and why the surviving answer was chosen. Absent means both agreed — every measured case."
   },
   "language": "de",

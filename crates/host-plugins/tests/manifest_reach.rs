@@ -355,13 +355,8 @@ fn no_crate_embeds_a_file_from_outside_itself() {
 /// anything, which is an allowlist that quietly widens itself every time one of
 /// those files grows a second include.
 ///
-/// All but eleven read `shared/contracts/`, the directory holding the contracts
-/// that BOTH languages check themselves against. The exceptions are the phone's
-/// series-clock, zone-list, repeat-summary, tail-exceptions, day-parts,
-/// wall-clock, clock-change, moved-slots, zone-carry, event-zone-form and
-/// shell-error doors,
-/// which read cal-core's own fixtures; cal-ffi never leaves this repository, so
-/// those reaches hold as long as cal-core stays beside it.
+/// All of them read `shared/contracts/`, the directory holding the contracts
+/// that BOTH languages check themselves against.
 /// All but the last are the app reading a file in its own checkout and are
 /// correct as they stand.
 ///
@@ -374,7 +369,7 @@ fn no_crate_embeds_a_file_from_outside_itself() {
 /// fix — a crate that owns the contracts and hands out their bytes — is the
 /// same move every `plugin.json` already made, and it is worth making once the
 /// mechanism is chosen rather than twice.
-const KNOWN_REACHES: [(&str, &str); 20] = [
+const KNOWN_REACHES: [(&str, &str); 9] = [
     // The app reading its own file: the near end of the chain, a stored pref
     // parsing into reminders.
     (
@@ -431,77 +426,6 @@ const KNOWN_REACHES: [(&str, &str); 20] = [
     (
         "crates/cal-ffi/src/host.rs",
         "shared/contracts/deviceEventZones.json",
-    ),
-    // The phone's doors into the series-clock rule, driven by the core's own
-    // table: each door writes "none" as "", which the core cannot get wrong and
-    // a door can. The fixture stays inside cal-core, which reads it itself.
-    (
-        "crates/cal-ffi/src/lib.rs",
-        "cal-core/tests/fixtures/seriesClock.json",
-    ),
-    // The same for the world zone list's doors, whose offsets only the phone's
-    // binding can answer among the doors that read fixtures.
-    (
-        "crates/cal-ffi/src/lib.rs",
-        "cal-core/tests/fixtures/timeZoneFilter.json",
-    ),
-    // And for the repeat summary's doors: a free function crosses UniFFI
-    // unwatched by the bridge check, so the rows are what proves the phone's
-    // door is wired to the rule at all.
-    (
-        "crates/cal-ffi/src/lib.rs",
-        "cal-core/tests/fixtures/recurrenceSummary.json",
-    ),
-    // And for the doors of the deleted occurrences a series keeps from a cut
-    // on (decisions 152, 188), for the same reason.
-    (
-        "crates/cal-ffi/src/lib.rs",
-        "cal-core/tests/fixtures/tailExceptions.json",
-    ),
-    // And for the day-parts door (stage 8 of DESIGN-series-time-zone.md): a
-    // key that names no day must come back as JSON null, which only the rows
-    // through the door show.
-    (
-        "crates/cal-ffi/src/lib.rs",
-        "cal-core/tests/fixtures/dayParts.json",
-    ),
-    // And for the wall-clock door (stage 8): the rows through the phone's
-    // door prove it reads a series' clock on the same zones as the core.
-    (
-        "crates/cal-ffi/src/lib.rs",
-        "cal-core/tests/fixtures/wallClock.json",
-    ),
-    // And for the clock-change door (stage 9): the rows through the phone's
-    // door prove it answers a zone change as the core does.
-    (
-        "crates/cal-ffi/src/lib.rs",
-        "cal-core/tests/fixtures/seriesClockChange.json",
-    ),
-    // And for the moved-slots door (stage 13): the rows through the phone's
-    // door prove it moves a changed occurrence's slot as the core does.
-    (
-        "crates/cal-ffi/src/lib.rs",
-        "cal-core/tests/fixtures/movedSlots.json",
-    ),
-    // And for the zone-carry door (stage 13): the rows through the phone's
-    // door prove it carries a series' zone to a copy as the core does.
-    (
-        "crates/cal-ffi/src/lib.rs",
-        "cal-core/tests/fixtures/groupZoneCarry.json",
-    ),
-    // And for the event-zone-form door (event zone stage 2d): the rows
-    // through the phone's door prove it answers an editor's zone part as the
-    // core does.
-    (
-        "crates/cal-ffi/src/lib.rs",
-        "cal-core/tests/fixtures/eventZoneForm.json",
-    ),
-    // And for the shell-error doors (stage 2-3d of the pending-changes arc):
-    // the rows through the phone's doors prove a core error's wire reads as
-    // its object, with or without the code Expo may drop, as the core reads it.
-    (
-        "crates/cal-ffi/src/lib.rs",
-        "cal-core/tests/fixtures/writeOutcome.json",
     ),
     // THE ONE THAT IS DEBT. The far end of the chain — a reminder becoming a
     // VALARM a CalDAV server stores — asserted from the app's own numbers, by

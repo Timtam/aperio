@@ -175,6 +175,8 @@ pub struct DayStartListSettings {
     pub carry_over_default: CarryOverDefault,
 }
 
+/// A task's dates after "move to today": the deadline is today, and the plan
+/// is today only when it had lapsed — absent, the plan stays as it was.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct DayStartMoved {

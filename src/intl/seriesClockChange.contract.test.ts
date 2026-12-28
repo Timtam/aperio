@@ -8,8 +8,8 @@ import { seriesClockChange, type ClockChangeQuestion } from '@aperio/shared';
  * Changing the clock a series repeats on (stage 9 of
  * DESIGN-series-time-zone.md), pinned by
  * `crates/cal-core/tests/fixtures/seriesClockChange.json`: every row through
- * the door this surface installs, the real WebAssembly module. The core and
- * the phone's bridge read the same file.
+ * the door this surface installs, the real WebAssembly module. The core
+ * reads the same file.
  */
 describe('seriesClockChange contract', () => {
   // Anti-silence: the rows the rule turns on, by name.

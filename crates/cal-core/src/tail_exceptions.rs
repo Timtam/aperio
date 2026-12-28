@@ -63,8 +63,8 @@
 //! reader matches.
 //!
 //! Pinned row by row in `tests/fixtures/tailExceptions.json`; the `contract`
-//! module below reads it, and so do the phone's door test in cal-ffi and the
-//! TypeScript contract test through the WebAssembly door.
+//! module below reads it, and so does the TypeScript contract test through the
+//! WebAssembly door.
 
 use chrono::{DateTime, Datelike, NaiveDate};
 use serde::{Deserialize, Serialize};
@@ -1112,9 +1112,9 @@ mod tests {
     }
 }
 
-/// The rows of `tests/fixtures/tailExceptions.json`, through the JSON door the
-/// surfaces take: the same file the phone's door test and the desktop's
-/// contract test read, so core and surfaces cannot drift apart.
+/// The rows of `tests/fixtures/tailExceptions.json`, asked by name as the
+/// surfaces ask it: the same file the desktop's contract test reads, so core and
+/// surfaces cannot drift apart.
 #[cfg(test)]
 mod contract {
     use serde_json::Value;

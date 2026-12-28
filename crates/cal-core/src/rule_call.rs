@@ -368,7 +368,6 @@ rules! {
     moved_slots(question: SlotMoveQuestion) -> Option<Vec<SlotMove>> = Ok(moved_slots(&question));
     /// One question to the zone part of an event's form; `null` where an
     /// instant is not RFC 3339, or a pick does not go through.
-    #[cfg(feature = "zones")]
     event_zone_form(question: EventZoneQuestion) -> Option<EventZoneAnswer> =
         Ok(event_zone_form(&question));
 

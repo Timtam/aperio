@@ -24,8 +24,8 @@ import {
  * Carrying a series' zone change to its copies (stage 13 of
  * DESIGN-series-time-zone.md, 143a to 146a), pinned by
  * `crates/cal-core/tests/fixtures/groupZoneCarry.json`: every row through the
- * door this surface installs, the real WebAssembly module. The core and the
- * phone's bridge read the same file.
+ * door this surface installs, the real WebAssembly module. The core reads
+ * the same file.
  */
 describe('zoneCarry contract (WebAssembly door and shared shell)', () => {
   // Anti-silence: the rows the decisions and the closed holes turn on.
