@@ -18,13 +18,29 @@ import {
 const logOf = (day: string, markers: string[]): DayLog => ({
   day,
   markers,
+  rating: null,
   updated_at: '2026-08-17T06:00:00Z',
 });
 
+const marker = (
+  id: string,
+  name: string,
+  position: number,
+  symbol: string | null = null,
+): DayMarker => ({
+  id,
+  name,
+  symbol,
+  color_label: null,
+  position,
+  created_at: '2026-08-01T06:00:00Z',
+  updated_at: '2026-08-01T06:00:00Z',
+});
+
 const vocab: DayMarker[] = [
-  { id: 'sport', name: 'Sport', symbol: '🏃', position: 0 },
-  { id: 'read', name: 'Gelesen', symbol: '📖', position: 1 },
-  { id: 'quiet', name: 'Ruhiger Tag', position: 2 },
+  marker('sport', 'Sport', 0, '🏃'),
+  marker('read', 'Gelesen', 1, '📖'),
+  marker('quiet', 'Ruhiger Tag', 2),
 ];
 
 describe('day markers', () => {
@@ -73,10 +89,7 @@ describe('day markers', () => {
   });
 
   it('breaks a position tie by name so the list does not shuffle', () => {
-    const tied: DayMarker[] = [
-      { id: 'b', name: 'Beta', position: 0 },
-      { id: 'a', name: 'Alpha', position: 0 },
-    ];
+    const tied = [marker('b', 'Beta', 0), marker('a', 'Alpha', 0)];
     expect(sortDayMarkers(tied).map((m) => m.id)).toEqual(['a', 'b']);
   });
 

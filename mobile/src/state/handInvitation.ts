@@ -2,7 +2,8 @@ import * as MailComposer from 'expo-mail-composer';
 import * as Sharing from 'expo-sharing';
 import { Platform, Share } from 'react-native';
 
-import type { InvitationFile } from '../api/calendar';
+import type { InvitationFile } from '@aperio/shared';
+
 import { handInvitationWith, type HandOffDeps, type InvitationHanded } from './invitationHandOff';
 
 export type { InvitationHanded } from './invitationHandOff';

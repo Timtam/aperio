@@ -1251,6 +1251,7 @@ pub struct NewTask {
     /// 2026-12-16). Every other create leaves it off and keeps the error
     /// (decision 277). Not stored.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "ts-export", ts(as = "Option<bool>", optional))]
     pub keep_what_landed: bool,
     /// Names this one creation, a UUID, with dashes or without. The host draws it once
     /// and hands in the same one with every further try. An adapter gives it to its provider

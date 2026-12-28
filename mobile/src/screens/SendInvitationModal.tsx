@@ -311,13 +311,7 @@ export default function SendInvitationModal({
       // then the cancellations of what a delete or a cut took. The composer
       // answers once it has closed, so the next opens on a free screen.
       const files = await invitationMail({ event: whole, to, cancel, occurrence, gone }, address);
-      const sent: {
-        recipients: MailPlan['recipients'];
-        occurrences: MailPlan['occurrences'];
-        cancel?: boolean;
-        left_out?: MailPlan['left_out'];
-        sent: Exclude<InvitationHanded, 'noMail'>;
-      }[] = [];
+      const sent: (MailPlan & { sent: Exclude<InvitationHanded, 'noMail'> })[] = [];
       for (const [index, file] of files.entries()) {
         // Which mail opens next, in a native alert the screen reader reads
         // whole before anything else opens: the share sheet carries no
@@ -327,7 +321,7 @@ export default function SendInvitationModal({
         if (files.length > 1) {
           const open = await askNextMail(
             t(
-              file.cancel === true && !cancel
+              file.cancel && !cancel
                 ? 'dialogs.sendInvitation.nextMailCancel'
                 : 'dialogs.sendInvitation.nextMail',
               {
@@ -336,17 +330,11 @@ export default function SendInvitationModal({
                 addressee: mailAddressee(file, t, when),
               },
             ),
-            file.cancel === true,
+            file.cancel,
           );
           if (!live.current) return;
           if (!open) {
-            sent.push({
-              recipients: file.recipients,
-              occurrences: file.occurrences,
-              cancel: file.cancel,
-              left_out: file.left_out,
-              sent: 'cancelled',
-            });
+            sent.push({ ...file, sent: 'cancelled' });
             continue;
           }
         }
@@ -356,13 +344,7 @@ export default function SendInvitationModal({
           fail(t('dialogs.sendInvitation.noMail'));
           return;
         }
-        sent.push({
-          recipients: file.recipients,
-          occurrences: file.occurrences,
-          cancel: file.cancel,
-          left_out: file.left_out,
-          sent: handed,
-        });
+        sent.push({ ...file, sent: handed });
       }
       await rememberUsed(address);
       AccessibilityInfo.announceForAccessibility(

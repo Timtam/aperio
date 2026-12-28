@@ -45,7 +45,7 @@ type Answer<Call extends keyof HostCalls> = [HostCalls[Call]['answer']] extends 
  *  that has a `code`. */
 export async function hostCall<Call extends keyof HostCalls>(
   name: Call,
-  ...[taken]: object extends Taken<Call> ? [taken?: Taken<Call>] : [taken: Taken<Call>]
+  ...[taken]: Record<symbol, never> extends Taken<Call> ? [taken?: Taken<Call>] : [taken: Taken<Call>]
 ): Promise<Answer<Call>> {
   if (installed === null) {
     throw new Error('the host was asked before installHost(), which a frontend calls at startup');

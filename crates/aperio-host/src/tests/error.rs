@@ -62,8 +62,8 @@ fn a_failure_without_facts_keeps_its_words() {
     let nowhere = HostError::from(AccountError::Action(nowhere));
     assert_eq!(
         (nowhere.code, &*nowhere.message),
-        ("invalid_input", "no endpoint")
+        ("not_found", "no endpoint")
     );
     let missing = HostError::from(AccountError::Probe(RegistryError::Secret("x".into())));
-    assert_eq!(missing.code, "invalid_input");
+    assert_eq!(missing.code, "probe_failed");
 }

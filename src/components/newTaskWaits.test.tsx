@@ -116,7 +116,7 @@ function offline() {
       case 'create_task_with_subtasks': {
         const asked = creationAsked(args);
         const root = kept(asked.task.title);
-        const subtasks = asked.subtasks.map((title) => kept(title, root.id));
+        const subtasks = (asked.subtasks ?? []).map((title) => kept(title, root.id));
         return Promise.resolve(taskStands(root, { subtasks }));
       }
       case 'create_subtask': {

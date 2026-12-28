@@ -207,7 +207,7 @@ export interface WholeSeries<E> {
    * It is what Aperio last read of the series: its provider cannot be asked now,
    * and the move it is read for can wait. That brings this along.
    */
-  kept?: KeptSeries<E>;
+  kept?: KeptSeries<E> | null;
 }
 
 /** A series and its rows as their provider had them when Aperio last read them,

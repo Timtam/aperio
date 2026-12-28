@@ -15,9 +15,7 @@ import {
   type ContactLoss,
   type GuestAnswer,
   type InvitationReply,
-  type MailOccurrence,
   type MailPlan,
-  type MailRecipient,
   type MeetingToo,
   type OccurrenceCancel,
   type ReplyOutcome,
@@ -292,16 +290,7 @@ export type InvitationSent =
   | { kind: 'saved'; path: string };
 
 /** One mail of a send, and what became of it. */
-export interface SentMail {
-  recipients: MailRecipient[];
-  /** The occurrences it was limited to; empty for the whole appointment. */
-  occurrences: MailOccurrence[];
-  /** Whether it cancelled: an update also cancels what it cut off to its
-   *  own guests. */
-  cancel?: boolean;
-  /** The changed occurrences its series left out: its guests were taken
-   *  off them. */
-  left_out?: MailOccurrence[];
+export interface SentMail extends MailPlan {
   sent: InvitationSent;
 }
 

@@ -76,13 +76,11 @@ function withoutPhrase(
   });
 }
 
-function mainMail(
-  mails: readonly { occurrences: readonly MailOccurrence[]; left_out?: readonly MailOccurrence[] }[],
-): number {
+function mainMail(mails: readonly MailPlan[]): number {
   const wholes = mails
     .map((mail, index) => ({ mail, index }))
     .filter(({ mail }) => mail.occurrences.length === 0);
-  const plain = wholes.find(({ mail }) => (mail.left_out ?? []).length === 0);
+  const plain = wholes.find(({ mail }) => mail.left_out.length === 0);
   if (plain) return plain.index;
   return wholes.length === 1 ? wholes[0].index : -1;
 }
@@ -112,7 +110,7 @@ export function ownMailsSentence(
       const guests = joinNames(recipientNames(mail.recipients), t);
       if (mail.occurrences.length > 0) {
         return t(
-          mail.cancel === true
+          mail.cancel
             ? 'dialogs.sendInvitation.ownMailCancel'
             : update
               ? 'dialogs.sendInvitation.ownMailUpdate'
@@ -123,9 +121,8 @@ export function ownMailsSentence(
       // A series that leaves changed occurrences out: the one the question
       // names says so in a sentence of its own; a version for some guests
       // names them. They are counted in the question already, so no "Dazu".
-      const leftOut = mail.left_out ?? [];
-      if (leftOut.length === 0) return '';
-      const without = withoutPhrase(leftOut, t, when);
+      if (mail.left_out.length === 0) return '';
+      const without = withoutPhrase(mail.left_out, t, when);
       return index === main
         ? t('dialogs.sendInvitation.seriesWithout', { without })
         : t('dialogs.sendInvitation.ownMailLeftOut', {
@@ -145,11 +142,7 @@ export function ownMailsSentence(
  * Dezember 2026 um 10:00".
  */
 export function mailAddressee(
-  mail: {
-    recipients: readonly MailRecipient[];
-    occurrences: readonly MailOccurrence[];
-    left_out?: readonly MailOccurrence[];
-  },
+  mail: Omit<MailPlan, 'cancel'>,
   t: Translate,
   when: (occurrence: MailOccurrence) => string,
 ): string {
@@ -161,11 +154,10 @@ export function mailAddressee(
     });
   }
   // A series of their own, without the occurrences they were taken off.
-  const leftOut = mail.left_out ?? [];
-  return leftOut.length > 0
+  return mail.left_out.length > 0
     ? t('dialogs.sendInvitation.toGuestsWithout', {
         guests,
-        without: withoutPhrase(leftOut, t, when),
+        without: withoutPhrase(mail.left_out, t, when),
       })
     : t('dialogs.sendInvitation.toGuests', { guests });
 }
@@ -178,14 +170,7 @@ export function mailAddressee(
  * ohne den Termin am …: …").
  */
 export function sentMailsSentence<S>(
-  mails: readonly {
-    recipients: MailRecipient[];
-    occurrences: readonly MailOccurrence[];
-    /** Whether the mail cancelled: a send can hold both. */
-    cancel?: boolean;
-    left_out?: readonly MailOccurrence[];
-    sent: S;
-  }[],
+  mails: readonly (MailPlan & { sent: S })[],
   sentence: (sent: S, cancel: boolean) => string,
   t: Translate,
   when: (occurrence: MailOccurrence) => string,
@@ -194,10 +179,10 @@ export function sentMailsSentence<S>(
   return mails
     .map((mail, index) =>
       mails.length === 1 || index === main
-        ? sentence(mail.sent, mail.cancel === true)
+        ? sentence(mail.sent, mail.cancel)
         : t('dialogs.sendInvitation.toMail', {
             addressee: mailAddressee(mail, t, when),
-            sentence: sentence(mail.sent, mail.cancel === true),
+            sentence: sentence(mail.sent, mail.cancel),
           }),
     )
     .join(' ');

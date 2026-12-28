@@ -171,7 +171,12 @@ export function MeetingControls({
       announce(t('conferencing.meetingCreated'));
       if (!isOpen(place)) return;
       show(place, {
-        binding: { event_id: event.id, account_id: account.id },
+        binding: {
+          event_id: event.id,
+          account_id: account.id,
+          meeting_id: attached.meeting.id,
+          join_url: attached.meeting.join_url,
+        },
         of_series: false,
         meeting: attached.meeting,
         account_id: account.id,

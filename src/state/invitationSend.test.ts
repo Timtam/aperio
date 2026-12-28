@@ -18,6 +18,7 @@ import {
   sendsAfterSave,
   sendsByFile,
   withUsedAddress,
+  type MailPlan,
 } from '@aperio/shared';
 import i18n from '../i18n';
 
@@ -311,16 +312,23 @@ describe('mails of their own (Toni, 2026-11-29)', () => {
   // Where the occurrence is now, as the surfaces word it.
   const when = (o: { start: string; all_day: boolean }) =>
     `[${o.start.slice(0, 10)}${o.all_day ? '' : ' ' + o.start.slice(11, 16)}]`;
-  const series = { recipients: [{ name: 'Ana', address: 'ana@example.org' }], occurrences: [] };
-  const bo = {
+  const plan = (over: Partial<MailPlan>): MailPlan => ({
+    recipients: [],
+    occurrences: [],
+    cancel: false,
+    left_out: [],
+    ...over,
+  });
+  const series = plan({ recipients: [{ name: 'Ana', address: 'ana@example.org' }] });
+  const bo = plan({
     recipients: [{ name: null, address: 'bo@example.org' }, { name: 'Carl', address: 'c@x.org' }],
     // Moved from the 21st to the 22nd: named where it is now.
     occurrences: [{ slot: '2026-12-21T09:00:00Z', start: '2026-12-22T14:00:00Z', all_day: false }],
-  };
-  const dora = {
+  });
+  const dora = plan({
     recipients: [{ name: 'Dora', address: 'd@x.org' }],
     occurrences: [{ slot: '2026-12-28T00:00:00Z', start: '2026-12-28T00:00:00Z', all_day: true }],
-  };
+  });
 
   it('names a cancellation of its own as one', () => {
     const cut = { ...dora, cancel: true };
@@ -378,11 +386,10 @@ describe('mails of their own (Toni, 2026-11-29)', () => {
   });
 
   // Toni, 2026-11-30: "Eigene Serienfassung".
-  const leftOut = {
+  const leftOut = plan({
     recipients: [{ name: 'Lea', address: 'lea@example.org' }],
-    occurrences: [],
     left_out: [{ slot: '2026-12-21T09:00:00Z', start: '2026-12-22T14:00:00Z', all_day: false }],
-  };
+  });
 
   it('names a series of their own, without the occurrences they were taken off', () => {
     // Lea is counted in the question already: her version replaces, not adds.
@@ -430,16 +437,14 @@ describe('mails of their own (Toni, 2026-11-29)', () => {
   });
 
   it('names every version where none leaves nothing out (review round 2)', () => {
-    const ana = {
+    const ana = plan({
       recipients: [{ name: 'Ana', address: 'ana@example.org' }],
-      occurrences: [],
       left_out: [{ slot: '2026-12-28T09:00:00Z', start: '2026-12-28T09:00:00Z', all_day: false }],
-    };
-    const bo = {
+    });
+    const bo = plan({
       recipients: [{ name: 'Bo', address: 'bo@example.org' }],
-      occurrences: [],
       left_out: [{ slot: '2026-12-21T09:00:00Z', start: '2026-12-21T09:00:00Z', all_day: false }],
-    };
+    });
     // The core puts Bo's first (the earlier slot); both are named.
     expect(ownMailsSentence([bo, ana], true, de, when)).toBe(
       'Bo bekommt eine eigene Fassung der Serie, ohne den Termin am [2026-12-21 09:00]. ' +

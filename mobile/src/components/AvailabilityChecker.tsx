@@ -2,9 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { readFailureSentence } from '@aperio/shared';
+import { readFailureSentence, type FreeBusy, type FreeBusySlot } from '@aperio/shared';
 
-import { FreeBusy, FreeBusySlot, queryFreeBusy } from '../api/calendar';
+import { queryFreeBusy } from '../api/calendar';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { showSaid } from '../a11y/said';
 

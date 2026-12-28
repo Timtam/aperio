@@ -69,10 +69,14 @@ describe('text ordering comes from the core', () => {
   });
 
   it('orders day markers by position first, then by name', () => {
-    const marker = (id: string, name: string, position?: number): DayMarker => ({
+    const marker = (id: string, name: string, position: number): DayMarker => ({
       id,
       name,
+      symbol: null,
+      color_label: null,
       position,
+      created_at: '2026-08-01T06:00:00Z',
+      updated_at: '2026-08-01T06:00:00Z',
     });
     expect(
       sortDayMarkers([

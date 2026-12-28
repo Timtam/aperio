@@ -272,6 +272,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+ "ts-rs",
  "uuid",
 ]
 
@@ -657,6 +658,28 @@ version = "0.3.0"
 dependencies = [
  "rusqlite",
  "thiserror 1.0.69",
+]
+
+[[package]]
+name = "aperio-host"
+version = "0.3.0"
+dependencies = [
+ "adapter-device-calendar",
+ "adapter-local",
+ "async-trait",
+ "cal-core",
+ "chrono",
+ "host-core",
+ "host-plugins",
+ "plugin-core",
+ "serde",
+ "serde_json",
+ "sync-core",
+ "sync-engine",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "ts-rs",
 ]
 
 [[package]]
@@ -1273,17 +1296,13 @@ name = "cal-ffi"
 version = "0.3.0"
 dependencies = [
  "adapter-device-calendar",
- "adapter-local",
- "async-trait",
- "base64 0.22.1",
+ "aperio-host",
  "cal-core",
- "chrono",
  "host-core",
  "host-plugins",
  "plugin-core",
  "serde",
  "serde_json",
- "sync-core",
  "sync-engine",
  "tempfile",
  "thiserror 1.0.69",
@@ -6741,6 +6760,7 @@ dependencies = [
  "serde_json",
  "thiserror 1.0.69",
  "tokio",
+ "ts-rs",
  "uuid",
 ]
 
@@ -6759,6 +6779,7 @@ dependencies = [
  "thiserror 1.0.69",
  "tokio",
  "tracing",
+ "ts-rs",
 ]
 
 [[package]]
@@ -7944,6 +7965,7 @@ dependencies = [
  "cal-core",
  "chrono",
  "serde",
+ "ts-rs",
 ]
 
 [[package]]

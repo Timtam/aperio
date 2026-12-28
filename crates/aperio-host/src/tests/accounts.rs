@@ -17,7 +17,7 @@ fn a_fresh_host_has_the_store_of_the_device_alone() {
     assert_eq!(accounts.as_array().unwrap().len(), 1, "{accounts}");
     assert_eq!(accounts[0]["adapter_kind"], "local");
     let gone = host.ask("delete_account", json!({ "id": "local" }));
-    assert_eq!(gone.unwrap_err().code, "invalid_input");
+    assert_eq!(gone.unwrap_err().code, "forbidden");
 }
 
 /// Its token goes to the secret store, and goes with it.
@@ -254,7 +254,10 @@ fn a_sign_in_whose_state_does_not_match_is_refused() {
 #[test]
 fn an_action_of_the_form_reaches_its_plugin() {
     let (_dir, host) = open_host();
-    for (username, why) in [("nobody", "not a valid email address"), ("", "e-mail")] {
+    for (username, code, why) in [
+        ("nobody", "not_found", "not a valid email address"),
+        ("", "invalid_input", "e-mail"),
+    ] {
         let request = json!({
             "adapter_kind": "ews",
             "action_key": "discover",
@@ -263,7 +266,7 @@ fn an_action_of_the_form_reaches_its_plugin() {
         let refused = host
             .ask("run_account_action", json!({ "request": request }))
             .unwrap_err();
-        assert_eq!(refused.code, "invalid_input");
+        assert_eq!(refused.code, code);
         assert!(refused.message.contains(why), "{refused:?}");
     }
 }

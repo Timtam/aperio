@@ -61,11 +61,7 @@ pub(crate) struct Call {
 /// What a frontend gets back, whatever became of its call: one of the two.
 #[derive(Serialize)]
 #[serde(rename_all = "snake_case")]
-#[cfg_attr(
-    feature = "ts-export",
-    derive(ts_rs::TS),
-    ts(export, concrete(T = ts_rs::Dummy))
-)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub enum HostAnswer<T> {
     Ok(T),
     Error(HostError),

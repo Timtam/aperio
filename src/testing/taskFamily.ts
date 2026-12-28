@@ -13,7 +13,7 @@ export const copyAsked = (payload: unknown) => (payload as { copy: TaskToCopy })
 const inside = (task: Task, target: FamilyTarget): Task => ({
   ...task,
   list_id: target.list_id,
-  section_id: target.section_id,
+  section_id: target.section_id ?? null,
 });
 
 /** All of it moved as it was asked for, with `below` as the subtasks. */

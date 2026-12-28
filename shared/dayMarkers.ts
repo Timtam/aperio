@@ -23,7 +23,7 @@ import { compareNames } from './ordering';
  *  all dialogs opening on a live screen. The default goes the day this module
  *  moves behind the boundary. */
 export function emptyDayLog(day: string, now = new Date()): DayLog {
-  return { day, markers: [], updated_at: now.toISOString() };
+  return { day, markers: [], rating: null, updated_at: now.toISOString() };
 }
 
 /**

@@ -14,7 +14,7 @@ import type { SubtaskCreated } from './generated/SubtaskCreated';
 import type { TaskDeleted } from './generated/TaskDeleted';
 import { joinSentences } from './listWords';
 import type { waitingWords } from './taskSave';
-import type { SavedBy, Task, TaskStatus } from './types';
+import type { TaskStatus } from './types';
 
 export type { StatusChange } from './generated/StatusChange';
 export type { StatusChanged } from './generated/StatusChanged';
