@@ -1453,6 +1453,36 @@ fn search_index_follows_upserts_and_deletes() {
         .is_empty());
 }
 
+/// The days are the device's, as in the local search.
+#[test]
+fn search_event_days_are_read_on_the_devices_clock() {
+    let store = setup();
+    let day = chrono::NaiveDate::from_ymd_opt(2026, 5, 30).unwrap();
+    let midnight = day.and_hms_opt(0, 0, 0).unwrap();
+    let midnight = chrono::Local.from_local_datetime(&midnight).unwrap();
+    for (id, start) in [
+        ("before", midnight - chrono::Duration::minutes(1)),
+        ("first", midnight),
+    ] {
+        let mut ev = event(id, 9, 10);
+        ev.title = "Diversity Audit".into();
+        ev.start = start.with_timezone(&Utc);
+        ev.end = ev.start + chrono::Duration::hours(1);
+        upsert_event(&store, ACC, CAL, &ev);
+    }
+    let found = |since, until| {
+        let filters = SearchFilters {
+            since,
+            until,
+            ..Default::default()
+        };
+        let hits = store.search_events_fts("diver*", &filters).unwrap();
+        hits.into_iter().map(|e| e.id).collect::<Vec<_>>()
+    };
+    assert_eq!(found(Some(day), Some(day)), ["first"]);
+    assert_eq!(found(None, day.pred_opt()), ["before"]);
+}
+
 #[test]
 fn search_event_calendar_filter_restricts() {
     let store = setup();

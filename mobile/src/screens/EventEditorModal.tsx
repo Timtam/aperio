@@ -927,6 +927,16 @@ export default function EventEditorModal({
         opts.keepCalendar === true,
       );
       if (target.kind === 'offer') setCalId(target.id);
+      // The signature this editor put in went with the text it stood in: the
+      // offer replaced it, the user did not take it out. An offer from this
+      // calendar that ends with the same block leaves it standing as this
+      // editor's; one that brings its own calendar brings its text.
+      if (
+        (target.kind === 'offer' && target.id !== calId) ||
+        signatureIn(fill.description ?? '') !== autoSignature.current
+      ) {
+        autoSignature.current = null;
+      }
       // The DAY stays exactly as it is — only the LENGTH travels, laid onto
       // whatever day the editor was opened on. The filled form is a switch
       // (H8): the fields go where the core puts them, as a switch of all-day,
@@ -1040,6 +1050,14 @@ export default function EventEditorModal({
 
   const { signatures } = useSignatures();
   const autoSignature = useRef<string | null>(null);
+  /** Whether the user took out the block this editor had put in: it does not
+   *  put in another one. */
+  const signatureTakenOut = useRef(false);
+  useEffect(() => {
+    if (autoSignature.current !== null && signatureIn(description) === null) {
+      signatureTakenOut.current = true;
+    }
+  }, [description]);
   // The bound colour-label id ('' = none). Only LOCAL events carry it on their
   // own row; on an external calendar the colour is a host-local override (the
   // OverridesRepo path, deferred on mobile), so the picker is gated to local.
@@ -1862,20 +1880,25 @@ export default function EventEditorModal({
   // the load, which seeds a description and would wipe it.
   const fromFile = imported !== null;
   useEffect(() => {
-    if (editing || !calendarId || loading) return;
+    if (editing || !calId || loading) return;
     let cancelled = false;
-    void signatureForCalendar(calendarId, signatures).then((sig) => {
-      if (cancelled) return;
+    void signatureForCalendar(calId, signatures).then((sig) => {
+      if (cancelled || signatureTakenOut.current) return;
       const target = fromFile ? null : sig?.body?.trim() || null;
+      // Read before the update, which React may run twice.
+      const mine = autoSignature.current;
       setDescription((prev) => {
         const current = signatureIn(prev);
-        const mine = autoSignature.current;
         if (target === null) {
           if (current === null || current !== mine) return prev;
           autoSignature.current = null;
           return applySignature(prev, '');
         }
-        if (current === target) return prev;
+        if (current === target) {
+          // Already there, whoever put it in: it goes with the calendar.
+          autoSignature.current = target;
+          return prev;
+        }
         if (current !== null && current !== mine) return prev;
         autoSignature.current = target;
         return applySignature(prev, target);
@@ -1884,7 +1907,7 @@ export default function EventEditorModal({
     return () => {
       cancelled = true;
     };
-  }, [editing, calendarId, signatures, loading, fromFile]);
+  }, [editing, calId, signatures, loading, fromFile]);
   // Where the rule is moved from and to, read as the save will write it:
   // "this and all following" from the occurrence's place to the form's start;
   // the whole series — which moves the same way from its own start (decision
@@ -4590,7 +4613,7 @@ export default function EventEditorModal({
           {/* Beside the field, not inside it: a signature is an addition at the
               end, and the text above stays the user's. */}
           <SignatureButton
-            boundTo={calendarId}
+            boundTo={calId}
             description={description}
             onChange={setDescription}
           />

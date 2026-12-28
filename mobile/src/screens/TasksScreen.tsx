@@ -26,6 +26,7 @@ import {
   DONE_GROUP_ID,
   effortSizeModifier,
   effortSuffix,
+  parseDayKey,
   pendingSuffix,
   prioritySuffix,
   statusI18nKey,
@@ -141,7 +142,8 @@ export default function TasksScreen({
       month: 'long',
       day: 'numeric',
     });
-    return (iso: string) => f.format(new Date(iso));
+    // A plain day (`YYYY-MM-DD`) is the user's own, not midnight in Greenwich.
+    return (iso: string) => f.format(parseDayKey(iso) ?? new Date(iso));
   }, [i18n.language]);
 
   const today = useCurrentDayKey();
@@ -372,7 +374,9 @@ export default function TasksScreen({
     }
   }, [entries, fetchedVersion, tasks]);
 
-  const targetListId = [...selectedTaskListIds][0] ?? taskLists[0]?.id ?? null;
+  // The selection may name a list whose account lists nothing at the moment.
+  const targetListId =
+    (taskLists.find((l) => selectedTaskListIds.has(l.id)) ?? taskLists[0])?.id ?? null;
 
   // Every act of the person's ends the watch after a failure, opening
   // another screen over the list included: its fallback must never pull

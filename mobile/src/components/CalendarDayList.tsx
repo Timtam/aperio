@@ -82,6 +82,7 @@ import {
   MINUTES_PER_DAY,
   minutesFromMidnight,
   multiDayInfo,
+  parseDayKey,
   parseDefaultDate,
   pendingSuffix,
   prioritySuffix,
@@ -619,7 +620,7 @@ export function CalendarDayList({
       month: 'long',
       day: 'numeric',
     });
-    return (iso: string) => f.format(new Date(iso));
+    return (dayKey: string) => f.format(parseDayKey(dayKey) ?? new Date(dayKey));
   }, [i18n.language]);
   const fmtTime = useCallback(
     (d: Date) =>

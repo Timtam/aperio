@@ -1,7 +1,7 @@
 import { useFocusEffect } from '@react-navigation/native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { writeErrorMessage } from '@aperio/shared';
+import { withEditedSignature, writeErrorMessage } from '@aperio/shared';
 import {
   AccessibilityInfo,
   Pressable,
@@ -13,6 +13,7 @@ import {
 
 import type { Signature } from '@aperio/shared';
 
+import { sayAfterFocusMoveEverywhere } from '../a11y/said';
 import { useListFocusManager } from '../a11y/useListFocusManager';
 import { FormScrollView } from '../components/FormScrollView';
 import { refreshSignatures, saveSignatures, useSignatures } from '../state/useSignatures';
@@ -54,7 +55,13 @@ export default function SignaturesScreen() {
     [],
   );
 
-  const focus = useListFocusManager(signatures.length);
+  const { registerRow, registerAdd, focusRow } = useListFocusManager(signatures.length);
+  // The row the cursor goes to once a change is on screen, from the list as it
+  // was written: a round of the sync may have changed that one meanwhile.
+  const [moveTo, setMoveTo] = useState<{ row: number } | null>(null);
+  useEffect(() => {
+    if (moveTo != null) focusRow(moveTo.row);
+  }, [focusRow, moveTo]);
   const emptySummary = useMemo(() => t('dialogs.settings.signatures.summaryEmpty'), [t]);
 
   // The store hydrates once and re-reads on data reloads on its own; a screen
@@ -77,8 +84,8 @@ export default function SignaturesScreen() {
     const index = returnRowIndex.current;
     if (index == null) return;
     returnRowIndex.current = null;
-    focus.focusRow(Math.min(index, Math.max(0, signatures.length - 1)));
-  }, [editingId, focus, signatures.length]);
+    focusRow(Math.min(index, Math.max(0, signatures.length - 1)));
+  }, [editingId, focusRow, signatures.length]);
 
   // The signature being edited was removed by a sync round: close the editor
   // and say why — a silently vanished editor reads as a crash.
@@ -106,16 +113,16 @@ export default function SignaturesScreen() {
     setError(null);
     setBusy(true);
     try {
-      focus.onAdd();
-      await saveSignatures([
-        ...signatures,
+      const written = await saveSignatures((stored) => [
+        ...stored,
         // A random id, not a counter: two devices adding one between sync
         // rounds must not mint the same one.
         { id: `sig-${Math.random().toString(36).slice(2, 10)}`, name, body: newBody },
       ]);
       setNewName('');
       setNewBody('');
-      announce(t('dialogs.settings.signatures.added', { name }));
+      setMoveTo({ row: written.length - 1 });
+      sayAfterFocusMoveEverywhere(t('dialogs.settings.signatures.added', { name }));
     } catch (err) {
       const message = writeErrorMessage(err, t);
       setError(message);
@@ -123,7 +130,7 @@ export default function SignaturesScreen() {
     } finally {
       setBusy(false);
     }
-  }, [announce, busy, focus, newBody, newName, signatures, t]);
+  }, [announce, busy, newBody, newName, t]);
 
   const saveEdit = useCallback(async () => {
     if (busy || editingId == null) return;
@@ -136,11 +143,11 @@ export default function SignaturesScreen() {
     setError(null);
     setBusy(true);
     try {
-      await saveSignatures(
-        signatures.map((s) => (s.id === editingId ? { ...s, name, body: editBody } : s)),
+      await saveSignatures((stored) =>
+        withEditedSignature(stored, { id: editingId, name, body: editBody }),
       );
       setEditingId(null);
-      announce(t('dialogs.settings.signatures.updated', { name }));
+      sayAfterFocusMoveEverywhere(t('dialogs.settings.signatures.updated', { name }));
     } catch (err) {
       const message = writeErrorMessage(err, t);
       setError(message);
@@ -148,7 +155,7 @@ export default function SignaturesScreen() {
     } finally {
       setBusy(false);
     }
-  }, [announce, busy, editBody, editName, editingId, signatures, t]);
+  }, [announce, busy, editBody, editName, editingId, t]);
 
   const onDelete = useCallback(
     async (sig: Signature, index: number) => {
@@ -156,12 +163,14 @@ export default function SignaturesScreen() {
       setError(null);
       setBusy(true);
       try {
-        focus.onRemove(index);
-        await saveSignatures(signatures.filter((s) => s.id !== sig.id));
+        const written = await saveSignatures((stored) => stored.filter((s) => s.id !== sig.id));
         // The calendars that pointed at it keep their binding: it simply
         // offers nothing now, and rewriting other calendars' settings to tidy
         // up would be a bigger action than the one asked for.
-        announce(t('dialogs.settings.signatures.deleted', { name: sig.name }));
+        setMoveTo({ row: Math.max(0, Math.min(index, written.length) - 1) });
+        sayAfterFocusMoveEverywhere(
+          t('dialogs.settings.signatures.deleted', { name: sig.name }),
+        );
       } catch (err) {
         const message = writeErrorMessage(err, t);
         setError(message);
@@ -170,7 +179,7 @@ export default function SignaturesScreen() {
         setBusy(false);
       }
     },
-    [announce, busy, focus, signatures, t],
+    [announce, busy, t],
   );
 
   return (
@@ -254,7 +263,7 @@ export default function SignaturesScreen() {
                   no-hide-descendants the Android one; accessible={false} alone leaves
                   their Text children as VoiceOver stops.) */}
               <Pressable
-                ref={focus.registerRow(index)}
+                ref={registerRow(index)}
                 accessible
                 accessibilityRole="button"
                 accessibilityLabel={t('dialogs.settings.signatures.optionLabel', {
@@ -344,7 +353,7 @@ export default function SignaturesScreen() {
           {t('dialogs.settings.signatures.bodyHint')}
         </Text>
         <Pressable
-          ref={focus.registerAdd}
+          ref={registerAdd}
           accessibilityRole="button"
           accessibilityState={{ disabled: busy }}
           accessibilityLabel={t('dialogs.settings.signatures.add')}

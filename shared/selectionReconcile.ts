@@ -1,14 +1,13 @@
 /**
- * Selection reconciliation for the sidebar's container sets (calendars /
- * task lists / contact lists) — extracted from CalendarStore so the
- * cold-listing semantics below are directly unit-testable.
+ * Which calendars, task lists and contact lists are shown, held against the
+ * latest listing: the desktop's sidebar (all three) and the phone's task lists.
  */
 
 /** Per-container-type slice tracked together so the reconciler
  *  can atomically update the user's selection, the set of ids it's
  *  seen before, and each id's owning account. `known === null`
  *  means "never reconciled yet" — either first run or a
- *  localStorage blob from before this field existed. */
+ *  stored selection from before this field existed. */
 export interface SelectionSlice {
   selected: Set<string>;
   known: Set<string> | null;
@@ -27,7 +26,7 @@ export interface SelectionSlice {
  *      visible without ticking a box.
  *
  *   2. **Existing user upgrade** (`prev.selected` populated AND
- *      `prev.known` null): localStorage from before known-tracking
+ *      `prev.known` null): a stored selection from before known-tracking
  *      existed. Freeze `known := selected ∪ list-ids` so we don't
  *      surprise-select calendars the user had silently unticked
  *      under the old "empty means select-everything" reconciler.
@@ -114,7 +113,7 @@ export function reconcileSelectionTracked<
     };
   }
 
-  // Case 2: upgrade from pre-known-tracking localStorage. Freeze
+  // Case 2: upgrade from a selection stored before known-tracking. Freeze
   // known to "everything we know about right now" — both the
   // currently-selected and the currently-visible. Subsequent
   // reconciles will treat anything else as truly new. The selection

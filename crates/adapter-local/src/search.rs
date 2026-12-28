@@ -9,6 +9,7 @@
 //! editor, it is a free-text field.
 
 use cal_core::{Event, Task};
+use chrono::{Local, NaiveDate, NaiveTime, TimeZone};
 use serde::{Deserialize, Serialize};
 
 use crate::calendars::row_to_event;
@@ -29,13 +30,14 @@ pub struct SearchFilters {
     pub calendar_ids: Vec<String>,
     #[serde(default)]
     pub list_ids: Vec<String>,
-    /// ISO 8601 lower bound. Applies to event start_utc and to the
-    /// task's scheduled / deadline date (whichever is set).
+    /// The first day, on the device's clock. Applies to an event's start
+    /// ([`Self::starts`]) and to the task's scheduled / deadline date
+    /// (whichever is set).
     #[serde(default)]
-    pub since: Option<String>,
-    /// ISO 8601 upper bound (inclusive day).
+    pub since: Option<NaiveDate>,
+    /// The last day, included.
     #[serde(default)]
-    pub until: Option<String>,
+    pub until: Option<NaiveDate>,
     /// Event-type filter — ignored when `kind = Tasks`.
     #[serde(default)]
     pub event_type: EventTypeFilter,
@@ -43,6 +45,29 @@ pub struct SearchFilters {
     /// vector = no restriction.
     #[serde(default)]
     pub task_statuses: Vec<String>,
+}
+
+impl SearchFilters {
+    /// The first start an event may have, and the first one too late, as text to
+    /// compare a stored start with. Without a zone: a prefix sorts ahead of
+    /// every spelling of its instant.
+    pub fn starts(&self) -> (Option<String>, Option<String>) {
+        self.starts_on(&Local)
+    }
+
+    fn starts_on<Z: TimeZone>(&self, zone: &Z) -> (Option<String>, Option<String>) {
+        let begins = |day: NaiveDate| {
+            // A day without a midnight begins an hour later.
+            let first = (0..2).find_map(|hour| {
+                let at = day.and_hms_opt(hour, 0, 0)?;
+                zone.from_local_datetime(&at).earliest()
+            });
+            let first = first.map_or(day.and_time(NaiveTime::MIN), |at| at.naive_utc());
+            first.format("%Y-%m-%dT%H:%M:%S").to_string()
+        };
+        let too_late = self.until.and_then(|day| day.succ_opt());
+        (self.since.map(begins), too_late.map(begins))
+    }
 }
 
 #[derive(Debug, Default, Deserialize, PartialEq, Eq)]
@@ -103,13 +128,14 @@ impl LocalAdapter {
                     binds.push(Box::new(id.clone()));
                 }
             }
-            if let Some(since) = &filters.since {
+            let (first, too_late) = filters.starts();
+            if let Some(first) = first {
                 clauses.push(" AND e.start_utc >= ?".into());
-                binds.push(Box::new(since.clone()));
+                binds.push(Box::new(first));
             }
-            if let Some(until) = &filters.until {
-                clauses.push(" AND e.start_utc <= ?".into());
-                binds.push(Box::new(until.clone()));
+            if let Some(too_late) = too_late {
+                clauses.push(" AND e.start_utc < ?".into());
+                binds.push(Box::new(too_late));
             }
             match filters.event_type {
                 EventTypeFilter::Any => {}
@@ -168,15 +194,13 @@ impl LocalAdapter {
             // date falls inside the window. Tasks with no date at all
             // are excluded when a range is active — they can't be
             // shown as "in this period".
-            if let Some(since) = &filters.since {
+            if let Some(since) = filters.since {
                 clauses.push(" AND COALESCE(t.scheduled_date, t.deadline_date) >= ?".into());
-                let date_part = iso_date_part(since);
-                binds.push(Box::new(date_part));
+                binds.push(Box::new(since.to_string()));
             }
-            if let Some(until) = &filters.until {
+            if let Some(until) = filters.until {
                 clauses.push(" AND COALESCE(t.scheduled_date, t.deadline_date) <= ?".into());
-                let date_part = iso_date_part(until);
-                binds.push(Box::new(date_part));
+                binds.push(Box::new(until.to_string()));
             }
             if !filters.task_statuses.is_empty() {
                 clauses.push(in_placeholders("t.status", filters.task_statuses.len()));
@@ -224,12 +248,6 @@ impl LocalAdapter {
 fn in_placeholders(column: &str, n: usize) -> String {
     let placeholders = std::iter::repeat_n("?", n).collect::<Vec<_>>().join(",");
     format!(" AND {column} IN ({placeholders})")
-}
-
-/// Truncate an ISO 8601 datetime string to its YYYY-MM-DD prefix so it
-/// can be compared against task date columns (which store dates only).
-fn iso_date_part(iso: &str) -> String {
-    iso.get(..10).unwrap_or(iso).to_string()
 }
 
 /// Translate raw user input into an FTS5 query.
@@ -580,31 +598,67 @@ mod tests {
         ));
     }
 
+    /// The days are the device's: what begins at its midnight belongs to the
+    /// day that begins, however the zone lies to UTC.
     #[test]
-    fn date_range_filter_restricts_events() {
+    fn a_range_of_days_takes_the_events_of_those_days() {
         let (a, cal, _list) = adapter_with_data();
-        let mut soon = make_event("Window");
-        soon.start = Utc::now() + Duration::days(2);
-        soon.end = soon.start + Duration::hours(1);
-        block(a.create_event(&cal, soon)).unwrap();
-        let mut later = make_event("Window");
-        later.start = Utc::now() + Duration::days(30);
-        later.end = later.start + Duration::hours(1);
-        block(a.create_event(&cal, later)).unwrap();
+        let day = |d| NaiveDate::from_ymd_opt(2026, 12, d).unwrap();
+        let at = |d, hour, minute| {
+            let at = day(d).and_hms_opt(hour, minute, 0).unwrap();
+            let at = Local.from_local_datetime(&at).earliest().unwrap();
+            at.with_timezone(&Utc)
+        };
+        for (title, start) in [
+            ("Window before", at(13, 23, 59)),
+            ("Window midnight", at(14, 0, 0)),
+            ("Window evening", at(15, 23, 59)),
+            ("Window after", at(16, 0, 0)),
+        ] {
+            let mut event = make_event(title);
+            event.start = start;
+            event.end = start + Duration::hours(1);
+            block(a.create_event(&cal, event)).unwrap();
+        }
+        let found = |since, until| {
+            let filters = SearchFilters {
+                since,
+                until,
+                ..Default::default()
+            };
+            let found = a.search("window", &filters).unwrap().events;
+            let mut titles: Vec<_> = found.into_iter().map(|e| e.title).collect();
+            titles.sort();
+            titles
+        };
+        assert_eq!(
+            found(Some(day(14)), Some(day(15))),
+            ["Window evening", "Window midnight"]
+        );
+        assert_eq!(found(Some(day(16)), None), ["Window after"]);
+        assert_eq!(found(None, Some(day(13))), ["Window before"]);
+    }
 
-        let bound_lo = (Utc::now() + Duration::days(1)).to_rfc3339();
-        let bound_hi = (Utc::now() + Duration::days(7)).to_rfc3339();
-        let in_window = a
-            .search(
-                "window",
-                &SearchFilters {
-                    since: Some(bound_lo),
-                    until: Some(bound_hi),
-                    ..Default::default()
-                },
-            )
-            .unwrap();
-        assert_eq!(in_window.events.len(), 1);
+    #[test]
+    fn a_range_of_days_is_read_on_the_devices_clock() {
+        let filters = SearchFilters {
+            since: NaiveDate::from_ymd_opt(2026, 12, 14),
+            until: NaiveDate::from_ymd_opt(2026, 12, 14),
+            ..Default::default()
+        };
+        let bounds = |hours| {
+            let zone = chrono::FixedOffset::east_opt(hours * 3600).unwrap();
+            let (first, too_late) = filters.starts_on(&zone);
+            (first.unwrap(), too_late.unwrap())
+        };
+        assert_eq!(
+            bounds(1),
+            ("2026-12-13T23:00:00".into(), "2026-12-14T23:00:00".into())
+        );
+        assert_eq!(
+            bounds(-5),
+            ("2026-12-14T05:00:00".into(), "2026-12-15T05:00:00".into())
+        );
     }
 
     #[test]

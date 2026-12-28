@@ -473,15 +473,20 @@ export function useDayStartChecks(): {
    *  review to say with its own first announcement. */
   reviewLead: string | null;
 } {
-  const { invalidateData, selectedTaskListIds, taskListsLoading, refreshTaskLists } =
+  const { invalidateData, selectedTaskListIds, taskLists, taskListsLoading, refreshTaskLists } =
     useTaskStore();
   const [reviewOpen, setReviewOpen] = useState(false);
 
   // The AppState listener registers once; it reads the live selection +
   // catalog-loading state through refs so it never needs re-subscribing when
   // either changes.
-  const selectionRef = useRef(selectedTaskListIds);
-  selectionRef.current = selectedTaskListIds;
+  //
+  // Only the lists that are there: the selection keeps those of an account
+  // that lists nothing at the moment, and a morning that read none of them
+  // must not count as looked at.
+  const listed = taskLists.filter((l) => selectedTaskListIds.has(l.id)).map((l) => l.id);
+  const selectionRef = useRef(listed);
+  selectionRef.current = listed;
   const loadingRef = useRef(taskListsLoading);
   loadingRef.current = taskListsLoading;
   // While the app lock covers the app, the checks HOLD: the review is an RN
@@ -618,7 +623,7 @@ export function useDayStartChecks(): {
           'info',
           `day-start: due (pin=${pinDue} review=${reviewDue}), settle ${settle} in ${
             Date.now() - settleStart
-          }ms, selection=${selectionRef.current.size}`,
+          }ms, selection=${selectionRef.current.length}`,
         );
         const confirmed = settle === 'confirmed';
         const isLocked = () => appLockedRef.current;
@@ -646,7 +651,7 @@ export function useDayStartChecks(): {
           opens = false;
         }
         const pin = await runDeadlinePin(
-          [...selectionRef.current],
+          selectionRef.current,
           invalidateData,
           confirmed,
           isLocked,
@@ -665,7 +670,7 @@ export function useDayStartChecks(): {
           return;
         }
         const review = await runDayStartReview(
-          [...selectionRef.current],
+          selectionRef.current,
           invalidateData,
           confirmed,
           isLocked,

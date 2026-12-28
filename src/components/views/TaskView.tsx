@@ -21,6 +21,7 @@ import {
   familyTimeLossQuestion,
   idsNow,
   lastingKey,
+  parseDayKey,
   pendingSuffix,
   priorityMarker,
   type PriorityScale,
@@ -1270,6 +1271,7 @@ function describeDue(
   t: (key: string, vars?: Record<string, unknown>) => string,
   today: string,
 ): string {
+  const day = (key: string) => fmt.format(parseDayKey(key) ?? new Date(key), 'PPP');
   // A finished task shows WHEN it was finished — the scheduled/deadline date
   // is moot once it's done. Flows into both the visible due column and the
   // row's aria-label (which is built from `due`).
@@ -1282,17 +1284,17 @@ function describeDue(
   // the only date that matters while it waits in the Zukünftig group.
   if (task.resurface_date && task.resurface_date > today) {
     return t('views.tasks.resurfacesOn', {
-      date: fmt.format(new Date(task.resurface_date), 'PPP'),
+      date: day(task.resurface_date),
     });
   }
   if (task.scheduled_date) {
     return t('views.tasks.dueScheduled', {
-      date: fmt.format(new Date(task.scheduled_date), 'PPP'),
+      date: day(task.scheduled_date),
     });
   }
   if (task.deadline_date) {
     return t('views.tasks.dueDeadline', {
-      date: fmt.format(new Date(task.deadline_date), 'PPP'),
+      date: day(task.deadline_date),
     });
   }
   return t('views.tasks.dueNone');

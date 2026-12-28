@@ -96,6 +96,20 @@ afterEach(() => {
   announced.length = 0;
 });
 
+describe('TaskView → the day of a task', () => {
+  it('is the day itself, also west of Greenwich', async () => {
+    const { TaskView } = await import('./TaskView');
+    TASKS[0] = { ...TASK, scheduled_date: '2026-12-14' } as Task;
+    try {
+      render(<TaskView />);
+      const tree = await screen.findByRole('tree');
+      expect(tree.textContent).toContain('14. Dezember 2026');
+    } finally {
+      TASKS[0] = TASK;
+    }
+  });
+});
+
 describe('TaskView → F6', () => {
   it('lands on the task list, not on the group-by picker above it', async () => {
     // Toni, 2026-10-31: F6 reached the picker in the header and never the

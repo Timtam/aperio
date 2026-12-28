@@ -31,7 +31,7 @@ function mobileSourcesWithoutExpoTsconfig(): Plugin {
         format: 'esm',
         target: 'esnext',
         sourcemap: true,
-        tsconfigRaw: '{"compilerOptions":{}}',
+        tsconfigRaw: '{"compilerOptions":{"jsx":"react-jsx"}}',
       });
       return { code: result.code, map: result.map };
     },

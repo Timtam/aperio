@@ -573,3 +573,32 @@ describe('Sidebar → dropping a changed occurrence of a series', () => {
     }
   });
 });
+
+describe('Sidebar → the menu of a list under another', () => {
+  const NESTED = { ...TASK_LISTS[0], id: 'L3', name: 'Einkauf', parent_id: 'L1' } as TaskList;
+
+  it('opens by mouse and by key', async () => {
+    const before = hooks.store;
+    hooks.store = { ...before, taskLists: [...TASK_LISTS, NESTED] };
+    try {
+      invokeMock.mockImplementation(() => new Promise(() => {}));
+      const { Sidebar } = await import('./Sidebar');
+      render(<Sidebar collapsed={false} />);
+      const row = (await screen.findAllByRole('treeitem')).find(
+        (el) => el.getAttribute('aria-level') === '4' && el.textContent?.includes('Einkauf'),
+      )!;
+      const menus = () =>
+        invokeMock.mock.calls.filter((call) => String(call[0]).includes('context_menu'));
+      await act(async () => {
+        fireEvent.contextMenu(row);
+      });
+      expect(menus()).toHaveLength(1);
+      await act(async () => {
+        fireEvent.keyDown(screen.getByRole('tree'), { key: 'ContextMenu' });
+      });
+      expect(menus()).toHaveLength(2);
+    } finally {
+      hooks.store = before;
+    }
+  });
+});

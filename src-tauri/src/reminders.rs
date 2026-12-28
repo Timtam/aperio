@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 
 use adapter_local::{LocalAdapter, SharedConn};
 use cal_core::SoundSource;
-use chrono::{DateTime, Duration as ChronoDuration, Utc};
+use chrono::{DateTime, Datelike, Duration as ChronoDuration, Local, NaiveDate, TimeZone, Utc};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 use tokio::sync::Notify;
 use tracing::{info, warn};
@@ -41,7 +41,7 @@ use crate::toast::{show_toast, ToastRequest};
 // `crate::reminders::{Trigger, ItemKind, UpcomingReminder}` references (and the
 // `get_upcoming_reminders` command) keep resolving.
 use host_core::reminders::{
-    catchup_eligible, enumerate_app_start_triggers, enumerate_birthday_triggers,
+    all_day_span, catchup_eligible, enumerate_app_start_triggers, enumerate_birthday_triggers,
     enumerate_external_triggers, enumerate_local_triggers, external_calendar_triggers,
     external_task_list_triggers, mark_app_start_rung, ContainerTriggers, CATCH_UP_GRACE,
 };
@@ -239,29 +239,31 @@ pub struct ReminderScheduler {
 /// before the frontend has pushed any words. The alternative is what this
 /// replaces: `t.body`, which for an all-day event is `"00:00"` — a time nobody
 /// set and the event does not have.
-fn notification_body(t: &Trigger, labels: Option<&ReminderLabels>) -> Option<String> {
+///
+/// `tz` is the device's clock, whose midnights an all-day occurrence starts
+/// and ends at.
+fn notification_body<Tz: TimeZone>(
+    t: &Trigger,
+    labels: Option<&ReminderLabels>,
+    tz: &Tz,
+) -> Option<String> {
     if !t.all_day {
         // A time, formatted from an instant. No words in it, so no language
         // question — this is the one body the host can build alone.
         return Some(t.body.clone());
     }
     let labels = labels?;
-    // Mirrors `allDayReminderDays` in `@aperio/shared`: the end is EXCLUSIVE
-    // (the next midnight), so a one-day event spans exactly one.
-    let days = (t.relevant_until - t.start).num_days().max(1);
-    if days <= 1 || labels.months.len() != 12 {
+    let (first, last) = all_day_span(t.start, t.relevant_until, tz);
+    if first == last || labels.months.len() != 12 {
         // A short month list is a frontend that pushed something unexpected.
         // Falling back to the plain line says less than it could and nothing
         // that is wrong, which is the trade this whole function makes.
         return Some(labels.all_day.clone());
     }
-    // Step back one day: the end is exclusive, the user reads the last day it
-    // actually covers.
-    let last = t.relevant_until - ChronoDuration::days(1);
     Some(
         labels
             .all_day_range
-            .replace("{{from}}", &day_month(labels, t.start))
+            .replace("{{from}}", &day_month(labels, first))
             .replace("{{to}}", &day_month(labels, last)),
     )
 }
@@ -270,21 +272,15 @@ fn notification_body(t: &Trigger, labels: Option<&ReminderLabels>) -> Option<Str
 ///
 /// The ORDER comes from the template, not from here — that is the whole reason
 /// `day_month` is pushed down rather than assembled locally.
-///
-/// The instant is read in UTC on purpose. An all-day occurrence's `start` is
-/// local midnight already stored as UTC, so reading it back in UTC gives the
-/// day the user means; reading it in the machine's zone would be the core's
-/// device-zone question all over again (DESIGN §4.5), one layer up.
-fn day_month(labels: &ReminderLabels, at: DateTime<Utc>) -> String {
-    use chrono::Datelike;
+fn day_month(labels: &ReminderLabels, day: NaiveDate) -> String {
     let month = labels
         .months
-        .get(at.month0() as usize)
+        .get(day.month0() as usize)
         .cloned()
         .unwrap_or_default();
     labels
         .day_month
-        .replace("{{day}}", &at.day().to_string())
+        .replace("{{day}}", &day.day().to_string())
         .replace("{{month}}", &month)
 }
 
@@ -466,7 +462,7 @@ impl ReminderScheduler {
     /// What the notification should say under the title.
     fn notification_body(&self, t: &Trigger) -> Option<String> {
         let guard = self.labels.lock().expect("reminder labels poison");
-        notification_body(t, guard.as_ref())
+        notification_body(t, guard.as_ref(), &Local)
     }
 
     /// A clone of the hidden-calendar set, for filtering a trigger list without
@@ -945,7 +941,7 @@ mod tests {
             "14:30",
         );
         assert_eq!(
-            notification_body(&t, None).as_deref(),
+            notification_body(&t, None, &Utc).as_deref(),
             Some("14:30"),
             "a timed reminder must not depend on pushed labels",
         );
@@ -963,7 +959,7 @@ mod tests {
             "00:00",
         );
         assert_eq!(
-            notification_body(&t, Some(&labels())).as_deref(),
+            notification_body(&t, Some(&labels()), &Utc).as_deref(),
             Some("Ganztägig"),
         );
     }
@@ -980,9 +976,27 @@ mod tests {
             "00:00",
         );
         assert_eq!(
-            notification_body(&t, Some(&labels())).as_deref(),
+            notification_body(&t, Some(&labels()), &Utc).as_deref(),
             Some("Ganztägig · 24. Juni bis 26. Juni"),
         );
+    }
+
+    /// An all-day event starts at the device's own midnight, which east of
+    /// Greenwich is an evening of the day before in UTC.
+    #[test]
+    fn the_span_names_the_days_of_the_device() {
+        for (hours, start, until) in [
+            (2, "2026-06-23T22:00:00Z", "2026-06-26T22:00:00Z"),
+            (-4, "2026-06-24T04:00:00Z", "2026-06-27T04:00:00Z"),
+        ] {
+            let device = chrono::FixedOffset::east_opt(hours * 3600).unwrap();
+            let t = trigger(true, start, until, "00:00");
+            assert_eq!(
+                notification_body(&t, Some(&labels()), &device).as_deref(),
+                Some("Ganztägig · 24. Juni bis 26. Juni"),
+                "{hours} hours from Greenwich",
+            );
+        }
     }
 
     #[test]
@@ -995,7 +1009,7 @@ mod tests {
             "2026-06-25T00:00:00Z",
             "00:00",
         );
-        assert_eq!(notification_body(&t, None), None);
+        assert_eq!(notification_body(&t, None, &Utc), None);
     }
 
     #[test]
@@ -1012,7 +1026,7 @@ mod tests {
             "00:00",
         );
         assert_eq!(
-            notification_body(&t, Some(&broken)).as_deref(),
+            notification_body(&t, Some(&broken), &Utc).as_deref(),
             Some("Ganztägig"),
         );
     }
@@ -1053,7 +1067,7 @@ mod tests {
             "00:00",
         );
         assert_eq!(
-            notification_body(&t, Some(&english)).as_deref(),
+            notification_body(&t, Some(&english), &Utc).as_deref(),
             Some("All day · June 24 to June 26"),
         );
     }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { writeErrorMessage, type Signature } from '@aperio/shared';
+import { withEditedSignature, writeErrorMessage, type Signature } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { useSignatures } from '../state/useSignatures';
@@ -56,8 +56,8 @@ export function SignaturesPanel() {
     setBusy(true);
     setError(null);
     try {
-      await save([
-        ...signatures,
+      await save((stored) => [
+        ...stored,
         // `crypto.randomUUID` rather than a counter: two devices adding a
         // signature between sync rounds must not mint the same id.
         { id: crypto.randomUUID(), name, body: newBody },
@@ -70,13 +70,21 @@ export function SignaturesPanel() {
     } finally {
       setBusy(false);
     }
-  }, [newName, newBody, signatures, save, announce, t]);
+  }, [newName, newBody, save, announce, t]);
 
   const onChange = useCallback(
     async (id: string, patch: Partial<Signature>) => {
-      await save(signatures.map((s) => (s.id === id ? { ...s, ...patch } : s)));
+      setError(null);
+      try {
+        await save((stored) => {
+          const before = [...stored, ...signatures].find((s) => s.id === id);
+          return before ? withEditedSignature(stored, { ...before, ...patch }) : stored;
+        });
+      } catch (err) {
+        setError(writeErrorMessage(err, t));
+      }
     },
-    [signatures, save],
+    [signatures, save, t],
   );
 
   // Where the selection should land after a delete: the deleted signature's
@@ -86,11 +94,13 @@ export function SignaturesPanel() {
   const onDelete = useCallback(
     async (sig: Signature) => {
       setBusy(true);
+      setError(null);
       const index = signatures.findIndex((s) => s.id === sig.id);
       const neighbour = signatures[index + 1] ?? signatures[index - 1] ?? null;
       setPreferredId(neighbour?.id ?? null);
       try {
-        await save(signatures.filter((s) => s.id !== sig.id));
+        await save((stored) => stored.filter((s) => s.id !== sig.id));
+        refocus.current = true;
         // Deliberately NOT unbinding the calendars that pointed at it: a
         // binding to a signature that no longer exists simply offers nothing,
         // and rewriting other people's calendar settings to tidy up would be a
@@ -100,20 +110,24 @@ export function SignaturesPanel() {
         setError(writeErrorMessage(err, t));
       } finally {
         setBusy(false);
-        // The delete button unmounted with its detail pane — the store
-        // updates optimistically, so this holds on the error path too.
-        // Without a new home, focus falls to <body> and the screen reader
-        // leaves application mode. The list is the stable stop and announces
-        // the signature the selection moved on to; when the LAST signature
-        // went, the list is gone as well, so the panel itself takes focus.
-        const list = sectionRef.current?.querySelector<HTMLElement>(
-          '[role="listbox"]',
-        );
-        (list ?? sectionRef.current)?.focus();
       }
     },
     [signatures, save, announce, t],
   );
+
+  // After a delete, once the list shows without the signature: the delete
+  // button unmounted with its detail pane, and without a new home focus falls
+  // to <body> and the screen reader leaves application mode. The list is the
+  // stable stop and announces the signature the selection moved on to; when
+  // the LAST signature went, the list is gone as well, so the panel itself
+  // takes focus.
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (busy || !refocus.current) return;
+    refocus.current = false;
+    const list = sectionRef.current?.querySelector<HTMLElement>('[role="listbox"]');
+    (list ?? sectionRef.current)?.focus();
+  }, [busy]);
 
   const groups = useMemo<SettingsSelectorGroup<Signature>[]>(
     () => [{ id: 'all', label: '', items: signatures }],

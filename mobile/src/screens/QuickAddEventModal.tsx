@@ -14,6 +14,8 @@ import {
 import {
   dateInput,
   defaultNewEventTimes,
+  eventWriteErrorMessage,
+  eventWriteLeftover,
   findOffer,
   gapMessage,
   offerOptions,
@@ -24,6 +26,7 @@ import {
 } from '@aperio/shared';
 
 import { createEvent, listCalendars, type Calendar } from '../api/calendar';
+import { CloseOnlyNotice } from '../components/CloseOnlyNotice';
 import { DateTimeFieldButton } from '../components/DateTimeFieldButton';
 import { FormScrollView } from '../components/FormScrollView';
 import { QuickDateButton } from '../components/QuickDateButton';
@@ -32,6 +35,7 @@ import { TitleSuggestions } from '../components/TitleSuggestions';
 import { useTitleSuggestions } from '../state/useTitleSuggestions';
 import { SelectFieldButton } from '../components/SelectFieldButton';
 import { useCancelHeader } from '../components/useCancelHeader';
+import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
 import { useShowHiddenCalendarTargets } from '../settings/hiddenTargets';
 import { useCalendarVisibility } from '../state/calendarVisibility';
 import {
@@ -73,6 +77,10 @@ export default function QuickAddEventModal({
   const [calId, setCalId] = useState(route.params.calendarId);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  /** What is said in place of the form once something of the event stands that
+   *  creating it again would write twice (273). Mirrors the desktop. */
+  const { notice, showNotice } = useCloseOnlyNotice();
+  const close = useCallback(() => navigation.goBack(), [navigation]);
 
   /**
    * Earlier appointments with this name.
@@ -134,7 +142,12 @@ export default function QuickAddEventModal({
   const shownDefaultRef = useRef<string | null>(null);
 
   // Cancel button in the header (first element) so the user can back out fast.
-  useCancelHeader(navigation);
+  // Left while it runs, the create would go on unseen, and what it left would
+  // never be said.
+  useCancelHeader(navigation, 'mobile.cancel', {
+    close: notice != null ? close : undefined,
+    writing: submitting,
+  });
 
   // Load the calendars for the picker (best-effort; the route already passed a
   // sensible default calId so the form works before this resolves). Once the
@@ -250,11 +263,15 @@ export default function QuickAddEventModal({
       );
       navigation.goBack();
     } catch (err) {
+      if (eventWriteLeftover(err)) {
+        showNotice(eventWriteErrorMessage(err, t));
+        return;
+      }
       fail(writeErrorMessage(err, t));
     } finally {
       setSubmitting(false);
     }
-  }, [calId, calendars, date, fail, i18n, navigation, t, time, title]);
+  }, [calId, calendars, date, fail, i18n, navigation, showNotice, t, time, title]);
 
   // Stable, so the memoised title field is not re-rendered by everything that
   // happens around it — the suggestion list arriving, above all (see
@@ -276,6 +293,16 @@ export default function QuickAddEventModal({
       initialTime: time.trim() || undefined,
     });
   }, [calId, date, navigation, time, title]);
+
+  if (notice != null) {
+    return (
+      <CloseOnlyNotice
+        title={t('dialogs.quickAdd.title')}
+        sentence={notice}
+        onClose={close}
+      />
+    );
+  }
 
   return (
     <FormScrollView
@@ -305,7 +332,11 @@ export default function QuickAddEventModal({
           returnKeyType="done"
           onSubmitEditing={submitFromKeyboard}
         />
-        <TitleSuggestions options={titleOptions} onAccept={acceptSuggestion} />
+        <TitleSuggestions
+          options={titleOptions}
+          onAccept={acceptSuggestion}
+          editable={!submitting}
+        />
       </View>
 
       {/* Date/time as accessible field buttons (value in the label, picker in
@@ -380,6 +411,8 @@ export default function QuickAddEventModal({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t('dialogs.quickAdd.moreDetails')}
+          accessibilityState={{ disabled: submitting }}
+          disabled={submitting}
           onPress={openFullEditor}
           style={({ pressed }) => [
             styles.ghostButton,
@@ -393,6 +426,8 @@ export default function QuickAddEventModal({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t('dialogs.cancel')}
+          accessibilityState={{ disabled: submitting }}
+          disabled={submitting}
           onPress={() => navigation.goBack()}
           style={({ pressed }) => [
             styles.ghostButton,

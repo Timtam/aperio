@@ -337,6 +337,7 @@ export default function ListEditorModal({
       announce(t('dialogs.task.section.created', { name }));
       await reloadAfterWrite({ upsert: created });
     } catch (err) {
+      focus.forget();
       const message = writeErrorMessage(err, t);
       setError(message);
       announce(t('mobile.error', { message }));
@@ -434,6 +435,7 @@ export default function ListEditorModal({
         announce(t('dialogs.task.section.deleted', { name: sectionName }));
         await reloadAfterWrite({ remove: sectionId });
       } catch (err) {
+        focus.forget();
         const message = writeErrorMessage(err, t);
         setError(message);
         announce(t('mobile.error', { message }));

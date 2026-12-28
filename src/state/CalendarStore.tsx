@@ -9,12 +9,12 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import { CalendarStoreContext } from './calendarStoreContext';
+
 import {
   reconcileSelectionTracked,
   type SelectionSlice,
-} from './selectionReconcile';
-
-import { sortSections } from '@aperio/shared';
+  sortSections,
+} from '@aperio/shared';
 import {
   getSections,
   listAccounts,
