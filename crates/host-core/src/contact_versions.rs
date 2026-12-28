@@ -25,11 +25,6 @@ enum Now {
 }
 
 async fn as_it_is_now(adapter: &dyn ContactsFeature, book: &str, id: &str) -> Now {
-    // An adapter may keep the book from the last read.
-    if let Err(err) = adapter.invalidate_contacts_cache().await {
-        tracing::warn!(%err, "an adapter kept its old contacts");
-        return Now::Unknown;
-    }
     match adapter.get_contacts(book).await {
         Ok(rows) => match rows.into_iter().find(|row| same_contact(&row.id, id)) {
             Some(row) => Now::Standing(Box::new(row)),

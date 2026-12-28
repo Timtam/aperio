@@ -1763,10 +1763,8 @@ fn splice_overrides_before_end(vcal: &str, overrides: &[&str]) -> String {
 }
 
 /// Outcome of a DELETE attempt. Distinguishes "we just removed
-/// the row" from "the row wasn't here in the first place": a
-/// task's delete walks every list and keeps looking past a 404
-/// in the wrong one (`DeleteWalk` holds the rule), and an event
-/// that was not there is said to be not found.
+/// the row" from "the row wasn't here in the first place", which
+/// is said to be not found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeleteOutcome {
     /// Server returned 2xx — we actually removed the resource.
@@ -1775,115 +1773,9 @@ pub enum DeleteOutcome {
     /// URL we computed.
     NotFound,
     /// Server returned 404 to a REPLAYED delete whose first attempt may
-    /// have reached it: the first one may have removed the resource, or it
-    /// was never at this URL. For an event, whose calendar is known, that is
-    /// gone. A walk over the task lists keeps looking — a bare id names a
-    /// different URL in every list — and counts it as done only if none holds
-    /// the task after all.
+    /// have reached it. The caller names the collection the item is in, so
+    /// that is gone.
     GoneOnReplay,
-}
-
-/// What a walk over the task lists keeps of the failures it walked past: the
-/// first that may have landed (a lost answer, a server error), which no later
-/// answer hides (277), then one that never reached its list, which is still to
-/// be asked, and the last of the others, for when nothing else works.
-#[derive(Debug, Default)]
-pub(crate) struct WalkFailures {
-    unsure: Option<CaldavError>,
-    unreached: Option<CaldavError>,
-    last: Option<CaldavError>,
-}
-
-impl WalkFailures {
-    /// Remember one list's failure.
-    pub(crate) fn keep(&mut self, err: CaldavError) {
-        if crate::may_have_landed(&err) {
-            self.unsure.get_or_insert(err);
-        } else if matches!(err, CaldavError::Unreached(_)) {
-            self.unreached.get_or_insert(err);
-        } else {
-            self.last = Some(err);
-        }
-    }
-
-    /// What a walk that asked everywhere says, if anything failed.
-    pub(crate) fn finish(self) -> Option<CaldavError> {
-        self.unsure.or(self.unreached).or(self.last)
-    }
-}
-
-/// Where a walk over every task list stands, DELETE by DELETE.
-#[derive(Debug, Default)]
-pub(crate) struct DeleteWalk {
-    deleted: bool,
-    gone_on_replay: bool,
-    busy: Option<CaldavError>,
-    failures: WalkFailures,
-}
-
-impl DeleteWalk {
-    /// Take one list's outcome. `true` when the walk is over: the task was
-    /// removed there, or a busy server turned the delete away (decision 270) —
-    /// asking the next list now would meet the same throttle.
-    pub(crate) fn step(&mut self, outcome: CaldavResult<DeleteOutcome>) -> bool {
-        match outcome {
-            Ok(DeleteOutcome::Deleted) => {
-                self.deleted = true;
-                return true;
-            }
-            Ok(DeleteOutcome::NotFound) => {}
-            Ok(DeleteOutcome::GoneOnReplay) => self.gone_on_replay = true,
-            Err(err) if crate::busy_detail(&err).is_some() => {
-                self.busy = Some(err);
-                return true;
-            }
-            // Non-404 errors might be transient (auth hiccup, server
-            // hiccup). Remember the last one in case nothing else works,
-            // but keep walking — the resource might still live in another
-            // list we haven't tried yet. One that may have deleted it is
-            // kept apart, so a later refusal cannot say nothing changed.
-            Err(err) => self.failures.keep(err),
-        }
-        false
-    }
-
-    /// Where the walk ended. Removed somewhere, it is done. An earlier
-    /// failure that may have removed it stays what it was, whatever came
-    /// after. Stopped by a busy server, lists were left unasked (critique
-    /// P9): with a replayed 404 before it the event may be gone already or
-    /// still in one of them — unsure, never done —, without one it is the
-    /// busy answer. Otherwise a replayed 404 counts as gone when no list
-    /// failed: the first DELETE may have removed it, and none of the others
-    /// holds it. Where another list refused, it is unsure the same way —
-    /// gone already, or kept where the refusal came from —, never "nothing
-    /// changed". `missing` names it otherwise.
-    pub(crate) fn finish(self, missing: String) -> Result<(), CaldavError> {
-        if self.deleted {
-            return Ok(());
-        }
-        if let Some(busy) = self.busy {
-            return Err(match self.failures.finish() {
-                Some(err) if crate::may_have_landed(&err) => err,
-                _ if self.gone_on_replay => CaldavError::Network(format!(
-                    "{missing}: a replayed delete may have removed it before the server was busy"
-                )),
-                _ => busy,
-            });
-        }
-        match self.failures.finish() {
-            Some(err) if crate::may_have_landed(&err) => Err(err),
-            Some(failed) if self.gone_on_replay => Err(CaldavError::Network(format!(
-                "{missing}: a replayed delete may have removed it; another list failed: \
-                 {failed}"
-            ))),
-            Some(err) => Err(err),
-            None if self.gone_on_replay => Ok(()),
-            None => Err(CaldavError::Http {
-                status: 404,
-                message: missing,
-            }),
-        }
-    }
 }
 
 /// Delete an event from the server. `event_id` is the UID; the URL
@@ -3941,91 +3833,6 @@ END:VCALENDAR</c:calendar-data>
             .await
             .expect("a 404 is no error");
         assert_eq!(outcome, DeleteOutcome::GoneOnReplay);
-    }
-
-    fn gone(status: u16) -> CaldavError {
-        CaldavError::Http {
-            status,
-            message: String::new(),
-        }
-    }
-
-    /// A replayed 404 in a calendar that never held the event must not end
-    /// the walk: the calendar that holds it still gets its DELETE. Stopping
-    /// there reported a split's new series deleted while it stood.
-    #[test]
-    fn a_walk_goes_on_past_a_replayed_404() {
-        let mut walk = DeleteWalk::default();
-        assert!(
-            !walk.step(Ok(DeleteOutcome::GoneOnReplay)),
-            "not done in calendar A"
-        );
-        assert!(walk.step(Ok(DeleteOutcome::Deleted)), "done in calendar B");
-    }
-
-    /// ...and when no calendar holds it, the replayed 404 was the first DELETE
-    /// removing it: gone, as asked. A failure elsewhere that may have landed
-    /// still wins — the event may live where the DELETE failed. A refusal
-    /// elsewhere leaves it unsure: gone already, or kept where it was refused,
-    /// never "nothing changed".
-    #[test]
-    fn a_replayed_404_found_nowhere_else_is_gone() {
-        let mut walk = DeleteWalk::default();
-        walk.step(Ok(DeleteOutcome::GoneOnReplay));
-        walk.step(Ok(DeleteOutcome::NotFound));
-        assert!(walk.finish("nowhere".into()).is_ok());
-
-        let mut walk = DeleteWalk::default();
-        walk.step(Ok(DeleteOutcome::GoneOnReplay));
-        walk.step(Err(gone(500)));
-        assert!(matches!(
-            walk.finish("nowhere".into()),
-            Err(CaldavError::Http { status: 500, .. })
-        ));
-
-        let mut walk = DeleteWalk::default();
-        walk.step(Ok(DeleteOutcome::GoneOnReplay));
-        walk.step(Err(gone(403)));
-        assert!(matches!(
-            walk.finish("nowhere".into()),
-            Err(CaldavError::Network(_))
-        ));
-
-        // Without a replayed 404, the refusal is what it was.
-        let mut walk = DeleteWalk::default();
-        walk.step(Ok(DeleteOutcome::NotFound));
-        walk.step(Err(gone(403)));
-        assert!(matches!(
-            walk.finish("nowhere".into()),
-            Err(CaldavError::Http { status: 403, .. })
-        ));
-
-        let mut walk = DeleteWalk::default();
-        walk.step(Ok(DeleteOutcome::NotFound));
-        assert!(matches!(
-            walk.finish("nowhere".into()),
-            Err(CaldavError::Http { status: 404, .. })
-        ));
-    }
-
-    /// A refusal beside a replayed 404 is named in the unsure answer as the
-    /// core renders it, the words it had before 2-2c.
-    #[test]
-    fn a_refusal_beside_a_replayed_404_is_named_in_its_words() {
-        let mut walk = DeleteWalk::default();
-        walk.step(Ok(DeleteOutcome::GoneOnReplay));
-        walk.step(Err(CaldavError::refused(
-            cal_core::WriteRefusal::ServerRefused,
-            "need-privileges",
-        )));
-        let Err(CaldavError::Network(text)) = walk.finish("nowhere".into()) else {
-            panic!("a refusal beside a replayed 404 is unsure");
-        };
-        assert_eq!(
-            text,
-            "nowhere: a replayed delete may have removed it; another list failed: \
-             refused: server-refused: need-privileges"
-        );
     }
 
     /// A plain event's copy on the server, with `summary` as its title.
@@ -7372,86 +7179,6 @@ Buenos_Aires:20260615T090000\r\nSUMMARY:x\r\nEND:VEVENT\r\n";
         }
     }
 
-    /// A busy server ends the walk (decision 270): asking the next calendar
-    /// would meet the same throttle. With nothing removed and no replayed 404
-    /// before it, the walk says busy; with one, unsure, never done (P9).
-    #[test]
-    fn a_busy_answer_ends_the_walk() {
-        let busy = || {
-            Err(CaldavError::Busy {
-                detail: cal_core::BusyDetail::TooManyRequests,
-                retry_after: Some(std::time::Duration::from_secs(60)),
-            })
-        };
-        let mut walk = DeleteWalk::default();
-        assert!(!walk.step(Ok(DeleteOutcome::NotFound)));
-        assert!(walk.step(busy()), "the walk stops");
-        let ended = walk.finish("gone".into()).expect_err("busy");
-        assert_eq!(
-            ended.busy(),
-            Some((
-                cal_core::BusyDetail::TooManyRequests,
-                Some(std::time::Duration::from_secs(60))
-            )),
-            "the walk keeps the wait of the answer that ended it"
-        );
-
-        let mut walk = DeleteWalk::default();
-        assert!(!walk.step(Ok(DeleteOutcome::GoneOnReplay)));
-        assert!(walk.step(busy()));
-        let unsure = walk.finish("gone".into()).expect_err("unsure");
-        assert!(matches!(unsure, CaldavError::Network(_)));
-        assert_eq!(crate::to_core_error(unsure).provider_wait(), None);
-
-        let mut walk = DeleteWalk::default();
-        assert!(walk.step(Ok(DeleteOutcome::Deleted)));
-        assert!(walk.finish("gone".into()).is_ok());
-    }
-
-    /// A walk keeps an earlier failure that may have landed: it wins over a
-    /// later refusal and over a busy server that ends the walk (277).
-    #[test]
-    fn walk_failures_keep_what_may_have_landed() {
-        let refused = || CaldavError::Http {
-            status: 403,
-            message: "read-only".into(),
-        };
-        let busy = || CaldavError::Busy {
-            detail: cal_core::BusyDetail::TooManyRequests,
-            retry_after: Some(std::time::Duration::from_secs(60)),
-        };
-        let ended_busy = |met: CaldavError| {
-            let mut walk = DeleteWalk::default();
-            assert!(!walk.step(Err(met)));
-            assert!(!walk.step(Err(refused())));
-            assert!(walk.step(Err(busy())));
-            walk.finish("gone".into()).expect_err("not deleted")
-        };
-        let lost = ended_busy(CaldavError::Network("timed out".into()));
-        assert!(matches!(lost, CaldavError::Network(_)), "{lost:?}");
-        assert!(ended_busy(refused()).busy().is_some());
-
-        let mut failures = WalkFailures::default();
-        failures.keep(CaldavError::Network("timed out".into()));
-        failures.keep(refused());
-        assert!(matches!(failures.finish(), Some(CaldavError::Network(_))));
-        assert!(WalkFailures::default().finish().is_none());
-
-        // A list that was never reached is still to be asked: that says
-        // more than another's refusal, and less than a lost answer or a busy
-        // server.
-        let unreached = || CaldavError::Unreached("refused".into());
-        let mut failures = WalkFailures::default();
-        failures.keep(unreached());
-        failures.keep(refused());
-        assert!(matches!(failures.finish(), Some(CaldavError::Unreached(_))));
-        let mut failures = WalkFailures::default();
-        failures.keep(unreached());
-        failures.keep(CaldavError::Network("timed out".into()));
-        assert!(matches!(failures.finish(), Some(CaldavError::Network(_))));
-        assert!(ended_busy(unreached()).busy().is_some());
-    }
-
     /// The second write of a switch that finds the server gone: the first one
     /// landed and could not be taken back, so the save stands in part.
     #[tokio::test]
@@ -7627,73 +7354,6 @@ Buenos_Aires:20260615T090000\r\nSUMMARY:x\r\nEND:VEVENT\r\n";
             }
             put.assert_async().await;
         }
-    }
-
-    /// A delete that may have landed on an earlier calendar — its answer
-    /// lost, or a server error — stays unsure, whether a busy answer or a
-    /// refusal came after: neither may say nothing changed (277). A refusal
-    /// before a busy answer changed nothing, so the walk says busy.
-    #[test]
-    fn an_earlier_unsure_delete_outlasts_what_comes_after() {
-        let busy = || {
-            Err(CaldavError::Busy {
-                detail: cal_core::BusyDetail::TooManyRequests,
-                retry_after: Some(std::time::Duration::from_secs(60)),
-            })
-        };
-        let refused = || {
-            Err(CaldavError::Http {
-                status: 403,
-                message: "read-only".into(),
-            })
-        };
-        let mut walk = DeleteWalk::default();
-        assert!(!walk.step(Err(CaldavError::Network("timed out".into()))));
-        assert!(walk.step(busy()));
-        assert!(matches!(
-            walk.finish("gone".into()),
-            Err(CaldavError::Network(_))
-        ));
-
-        let mut walk = DeleteWalk::default();
-        assert!(!walk.step(Err(CaldavError::Http {
-            status: 503,
-            message: "unavailable".into(),
-        })));
-        assert!(!walk.step(refused()));
-        assert!(matches!(
-            walk.finish("gone".into()),
-            Err(CaldavError::Http { status: 503, .. })
-        ));
-
-        let mut walk = DeleteWalk::default();
-        assert!(!walk.step(refused()));
-        assert!(walk.step(busy()));
-        assert!(matches!(
-            walk.finish("gone".into()),
-            Err(CaldavError::Busy {
-                retry_after: Some(_),
-                ..
-            })
-        ));
-
-        // A calendar that was never reached: the walk says so, unless a
-        // replayed delete may have removed the event before it.
-        let unreached = || Err(CaldavError::Unreached("refused".into()));
-        let mut walk = DeleteWalk::default();
-        assert!(!walk.step(unreached()));
-        assert!(!walk.step(refused()));
-        assert!(matches!(
-            walk.finish("gone".into()),
-            Err(CaldavError::Unreached(_))
-        ));
-        let mut walk = DeleteWalk::default();
-        assert!(!walk.step(Ok(DeleteOutcome::GoneOnReplay)));
-        assert!(!walk.step(unreached()));
-        assert!(matches!(
-            walk.finish("gone".into()),
-            Err(CaldavError::Network(_))
-        ));
     }
 
     /// A meeting invited by file moves into another calendar of the account

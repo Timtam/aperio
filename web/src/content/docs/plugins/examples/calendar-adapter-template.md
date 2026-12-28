@@ -78,7 +78,7 @@ impl TasksFeature for MyAdapter {
     }
     async fn create_task(&self, list_id: &str, t: NewTask) -> Result<Task> { todo!() }
     async fn update_task(&self, t: Task) -> Result<Task> { todo!() }
-    async fn delete_task(&self, task_id: &str) -> Result<()> { todo!() }
+    async fn delete_task(&self, task: &ItemRef) -> Result<()> { todo!() }
     // Optional collaboration methods (assignees, membership) have
     // cal-core defaults — only override the ones your provider supports.
 }

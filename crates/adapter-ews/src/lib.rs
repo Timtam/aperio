@@ -19,15 +19,13 @@
 //!     scope for the first cut).
 //!   - **Contacts** (Phase 10e): `IPF.Contact` folders,
 //!     `<t:Contact>` items, full CRUD with indexed property
-//!     handling for emails / phone numbers and a client-side
-//!     fan-out for cross-list search.
+//!     handling for emails / phone numbers, and a search of the
+//!     company directory.
 //!
 //! Auth + transport:
 //!
 //!   - Manual server URL (no `Autodiscover.svc` resolution yet)
 //!   - Basic auth (no NTLM, no OAuth-against-EWS for Online)
-//!   - 5-minute listing-cache TTL across all three feature surfaces,
-//!     mirroring CalDAV / Google / Graph
 
 pub mod api;
 
@@ -74,9 +72,6 @@ use crate::api::EwsClient;
 #[derive(Debug)]
 pub struct EwsAdapter {
     client: EwsClient,
-    calendars_cache: Mutex<Option<(Vec<Calendar>, chrono::DateTime<chrono::Utc>)>>,
-    task_lists_cache: Mutex<Option<(Vec<TaskList>, chrono::DateTime<chrono::Utc>)>>,
-    contact_lists_cache: Mutex<Option<(Vec<ContactList>, chrono::DateTime<chrono::Utc>)>>,
     /// GAL enumeration is a 39-prefix ResolveNames walk that
     /// burns ~3-5 seconds plus full server round-trips. Cache
     /// the result for half an hour so a second panel open
@@ -89,7 +84,6 @@ pub struct EwsAdapter {
     /// The Windows zone ids the server knows, asked on the first write that
     /// needs them (decision 41a). `None` until then.
     server_zones: Mutex<Option<ServerTimeZones>>,
-    listing_ttl: chrono::Duration,
     gal_ttl: chrono::Duration,
     /// Per-folder cache for the Outlook-style `SyncFolderItems`
     /// read path. Keyed by the Aperio calendar id (the encoded
@@ -124,13 +118,9 @@ impl EwsAdapter {
             .expect("reqwest client");
         Self {
             client: EwsClient::new(endpoint, credentials, http),
-            calendars_cache: Mutex::new(None),
-            task_lists_cache: Mutex::new(None),
-            contact_lists_cache: Mutex::new(None),
             gal_cache: Mutex::new(None),
             gal_fetch_lock: Mutex::new(()),
             server_zones: Mutex::new(None),
-            listing_ttl: chrono::Duration::minutes(5),
             gal_ttl: chrono::Duration::minutes(30),
             events_sync: Mutex::new(HashMap::new()),
             state_dir: None,
@@ -251,39 +241,6 @@ impl EwsAdapter {
                     "sync state write task failed",
                 );
             }
-        }
-    }
-
-    async fn cached_calendars(&self) -> Option<Vec<Calendar>> {
-        let guard = self.calendars_cache.lock().await;
-        let (items, ts) = guard.as_ref()?;
-        let age = chrono::Utc::now().signed_duration_since(*ts);
-        if age >= chrono::Duration::zero() && age < self.listing_ttl {
-            Some(items.clone())
-        } else {
-            None
-        }
-    }
-
-    async fn cached_task_lists(&self) -> Option<Vec<TaskList>> {
-        let guard = self.task_lists_cache.lock().await;
-        let (items, ts) = guard.as_ref()?;
-        let age = chrono::Utc::now().signed_duration_since(*ts);
-        if age >= chrono::Duration::zero() && age < self.listing_ttl {
-            Some(items.clone())
-        } else {
-            None
-        }
-    }
-
-    async fn cached_contact_lists(&self) -> Option<Vec<ContactList>> {
-        let guard = self.contact_lists_cache.lock().await;
-        let (items, ts) = guard.as_ref()?;
-        let age = chrono::Utc::now().signed_duration_since(*ts);
-        if age >= chrono::Duration::zero() && age < self.listing_ttl {
-            Some(items.clone())
-        } else {
-            None
         }
     }
 
@@ -845,14 +802,6 @@ fn is_sync_state_invalid(err: &EwsError) -> bool {
 #[async_trait]
 impl CalendarFeature for EwsAdapter {
     async fn list_calendars(&self) -> CoreResult<Vec<Calendar>> {
-        if let Some(cached) = self.cached_calendars().await {
-            tracing::debug!(
-                target: "adapter_ews::sync",
-                count = cached.len(),
-                "EwsAdapter::list_calendars cache hit",
-            );
-            return Ok(cached);
-        }
         let result = api::list_calendars(&self.client).await;
         match &result {
             Ok(fresh) => tracing::info!(
@@ -866,9 +815,7 @@ impl CalendarFeature for EwsAdapter {
                 "EwsAdapter::list_calendars failed",
             ),
         }
-        let fresh = result.map_err(to_core_error)?;
-        *self.calendars_cache.lock().await = Some((fresh.clone(), chrono::Utc::now()));
-        Ok(fresh)
+        result.map_err(to_core_error)
     }
 
     async fn get_events(&self, calendar_id: &str, range: DateRange) -> CoreResult<Vec<Event>> {
@@ -1025,13 +972,7 @@ impl CalendarFeature for EwsAdapter {
     async fn rename_calendar(&self, calendar_id: &str, new_name: &str) -> CoreResult<()> {
         api::rename_calendar(&self.client, calendar_id, new_name)
             .await
-            .map_err(to_write_error)?;
-        // Drop the cached calendar list so the next list_calendars
-        // round-trip picks up the new display name. The calendar id
-        // itself is stable (just the folder EntryID), so the rename's
-        // server-side ChangeKey bump doesn't affect it.
-        *self.calendars_cache.lock().await = None;
-        Ok(())
+            .map_err(to_write_error)
     }
 
     async fn get_free_busy(&self, emails: &[&str], range: DateRange) -> CoreResult<Vec<FreeBusy>> {
@@ -1127,14 +1068,9 @@ impl CalendarFeature for EwsAdapter {
 #[async_trait]
 impl TasksFeature for EwsAdapter {
     async fn list_task_lists(&self) -> CoreResult<Vec<TaskList>> {
-        if let Some(cached) = self.cached_task_lists().await {
-            return Ok(cached);
-        }
-        let fresh = tasks::list_task_lists(&self.client)
+        tasks::list_task_lists(&self.client)
             .await
-            .map_err(to_core_error)?;
-        *self.task_lists_cache.lock().await = Some((fresh.clone(), chrono::Utc::now()));
-        Ok(fresh)
+            .map_err(to_core_error)
     }
 
     async fn get_tasks(&self, list_id: &str) -> CoreResult<Vec<Task>> {
@@ -1201,8 +1137,8 @@ impl TasksFeature for EwsAdapter {
             .map_err(to_write_error)
     }
 
-    async fn delete_task(&self, task_id: &str) -> CoreResult<()> {
-        tasks::delete_task(&self.client, task_id)
+    async fn delete_task(&self, task: &ItemRef) -> CoreResult<()> {
+        tasks::delete_task(&self.client, &task.id)
             .await
             .map_err(to_write_error)
     }
@@ -1210,44 +1146,28 @@ impl TasksFeature for EwsAdapter {
     async fn rename_task_list(&self, list_id: &str, new_name: &str) -> CoreResult<()> {
         tasks::rename_task_list(&self.client, list_id, new_name)
             .await
-            .map_err(to_write_error)?;
-        // Same cache invalidation pattern as `rename_calendar`: drop
-        // the cached list so the next list_task_lists round-trip
-        // picks up the new display name.
-        *self.task_lists_cache.lock().await = None;
-        Ok(())
+            .map_err(to_write_error)
     }
 
     async fn create_task_list(&self, name: &str, _parent_id: Option<&str>) -> CoreResult<TaskList> {
-        let created = tasks::create_task_list(&self.client, name)
+        tasks::create_task_list(&self.client, name)
             .await
-            .map_err(to_write_error)?;
-        // Drop the cache so the freshly-created folder shows up on the
-        // next listing round-trip.
-        *self.task_lists_cache.lock().await = None;
-        Ok(created)
+            .map_err(to_write_error)
     }
 
     async fn delete_task_list(&self, list_id: &str) -> CoreResult<()> {
         tasks::delete_task_list(&self.client, list_id)
             .await
-            .map_err(to_write_error)?;
-        *self.task_lists_cache.lock().await = None;
-        Ok(())
+            .map_err(to_write_error)
     }
 }
 
 #[async_trait]
 impl ContactsFeature for EwsAdapter {
     async fn list_contact_lists(&self) -> CoreResult<Vec<ContactList>> {
-        if let Some(cached) = self.cached_contact_lists().await {
-            return Ok(cached);
-        }
-        let fresh = contacts::list_contact_lists(&self.client)
+        contacts::list_contact_lists(&self.client)
             .await
-            .map_err(to_core_error)?;
-        *self.contact_lists_cache.lock().await = Some((fresh.clone(), chrono::Utc::now()));
-        Ok(fresh)
+            .map_err(to_core_error)
     }
 
     async fn get_contacts(&self, list_id: &str) -> CoreResult<Vec<Contact>> {
@@ -1301,57 +1221,21 @@ impl ContactsFeature for EwsAdapter {
         }
     }
 
+    /// The company directory alone, which is searched where it is: `ResolveNames`
+    /// matches at the server and answers with some 100 rows at most. The host
+    /// searches the books it has stored itself.
     async fn search_contacts(&self, query: &str) -> CoreResult<Vec<Contact>> {
-        // EWS supports server-side `Restriction` queries but their
-        // shape varies across Exchange releases (CompanyName matching
-        // doesn't compose with EmailAddresses matching in older
-        // servers). Aperio's caches make the client-side grep cheap:
-        // list books → for each book fetch its contacts → filter.
-        // An empty / whitespace query short-circuits so a stray
-        // keystroke doesn't trigger network traffic.
-        let needle = query.trim().to_lowercase();
-        if needle.is_empty() {
-            return Ok(Vec::new());
-        }
-        let lists = self.list_contact_lists().await?;
-        let mut out = Vec::new();
-        for list in lists {
-            // Skip the synthetic GAL list here — enumerating it
-            // would pull the whole directory per keystroke. The
-            // `ResolveNames` fan-out below handles GAL hits in
-            // O(1) round-trips with server-side prefix matching.
-            if list.id == contacts::GAL_LIST_ID {
-                continue;
-            }
-            // Tolerate per-list failures — a broken book shouldn't
-            // mute the whole search.
-            let Ok(rows) = self.get_contacts(&list.id).await else {
-                continue;
-            };
-            for c in rows {
-                if c.matches(&needle) {
-                    out.push(c);
-                }
-            }
-        }
-        // GAL search runs alongside the personal-folder fan-out.
-        // ResolveNames does the matching server-side and caps the
-        // result set itself, so a typeahead "ma" against a
-        // 5000-entry directory is one round-trip with maybe 100
-        // rows back. Per-query failures (`ErrorNameResolutionNoResults`
-        // is the common one for nonsense queries) are logged and
-        // ignored — the personal-folder hits still surface.
-        match contacts::search_gal(&self.client, query).await {
-            Ok(gal_hits) => out.extend(gal_hits),
-            Err(err) => {
+        // Nobody found is an error too (`ErrorNameResolutionNoResults`).
+        Ok(contacts::search_gal(&self.client, query)
+            .await
+            .unwrap_or_else(|err| {
                 tracing::debug!(
                     target: "adapter_ews::gal",
                     ?err,
                     "GAL search returned no usable results",
                 );
-            }
-        }
-        Ok(out)
+                Vec::new()
+            }))
     }
 
     async fn create_contact(&self, list_id: &str, contact: NewContact) -> CoreResult<Contact> {
@@ -1381,11 +1265,7 @@ impl ContactsFeature for EwsAdapter {
     async fn rename_contact_list(&self, list_id: &str, new_name: &str) -> CoreResult<()> {
         contacts::rename_contact_list(&self.client, list_id, new_name)
             .await
-            .map_err(to_write_error)?;
-        // Mirror the calendar / tasks pattern: drop the cache so the
-        // next list_contact_lists picks up the new display name.
-        *self.contact_lists_cache.lock().await = None;
-        Ok(())
+            .map_err(to_write_error)
     }
 
     async fn get_contact_photo(
@@ -1422,13 +1302,9 @@ impl ContactsFeature for EwsAdapter {
     }
 
     async fn invalidate_contacts_cache(&self) -> CoreResult<()> {
-        // Drop both the IPF.Contact folder listing and the
-        // expensive GAL pull snapshot. The next
-        // `list_contact_lists` / `get_contacts(GAL_LIST_ID)`
-        // walks Exchange again — which for the GAL means re-running
-        // the a-z ResolveNames enumeration, but that's exactly
-        // what the user clicked the button for.
-        *self.contact_lists_cache.lock().await = None;
+        // The directory is read again with the next
+        // `get_contacts(GAL_LIST_ID)`: the whole a-z ResolveNames
+        // enumeration, which is what the user pressed the button for.
         *self.gal_cache.lock().await = None;
         Ok(())
     }

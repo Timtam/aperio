@@ -118,10 +118,6 @@ impl ContactsFeature for Server {
         self.rows.lock().unwrap().clear();
         Ok(())
     }
-    async fn invalidate_contacts_cache(&self) -> cal_core::Result<()> {
-        self.asked.lock().unwrap().push("forget".into());
-        Ok(())
-    }
 }
 
 /// An edit of the contact as opened: a new job.
@@ -177,10 +173,7 @@ async fn an_edit_goes_over_what_somebody_else_changed() {
             (Some("Analyst"), Some("theirs"))
         );
         assert_eq!(server.row(), Some(saved));
-        assert_eq!(
-            server.asked(),
-            ["save 1", "forget", "read book-a", "save 2"]
-        );
+        assert_eq!(server.asked(), ["save 1", "read book-a", "save 2"]);
     }
 }
 
@@ -210,7 +203,7 @@ async fn an_edit_that_would_lose_something_is_refused() {
     };
     let refused = save_over(&server, Some(opened())).await;
     assert!(matches!(refused, Err(Error::Conflict(_))), "{refused:?}");
-    assert_eq!(server.asked(), ["save 1", "forget", "read book-a"]);
+    assert_eq!(server.asked(), ["save 1", "read book-a"]);
 
     let server = Server::default();
     let gone = save_over(&server, Some(opened())).await;
@@ -241,7 +234,7 @@ async fn an_edit_is_tried_a_few_times() {
     };
     save_over(&server, Some(opened())).await.unwrap();
     let asked = server.asked();
-    assert_eq!(asked, ["save 1", "forget", "read book-a", "save any"]);
+    assert_eq!(asked, ["save 1", "read book-a", "save any"]);
 }
 
 /// A deletion goes on while the contact is the one the cache shows.
@@ -251,7 +244,7 @@ async fn a_deletion_takes_the_contact_the_user_saw() {
         display_name: "Grace".into(),
         ..noted()
     };
-    let read = ["delete 1", "forget", "read book-a"];
+    let read = ["delete 1", "read book-a"];
     let rows: [(Contact, bool, bool, Vec<&str>); 5] = [
         (opened(), false, true, vec!["delete 1"]),
         (noted(), false, true, [&read[..], &["delete 2"]].concat()),
@@ -261,11 +254,7 @@ async fn a_deletion_takes_the_contact_the_user_saw() {
             noted(),
             true,
             true,
-            [
-                &read[..],
-                &["delete 2", "forget", "read book-a", "delete any"],
-            ]
-            .concat(),
+            [&read[..], &["delete 2", "read book-a", "delete any"]].concat(),
         ),
     ];
     for (held, weak, goes, asked) in rows {

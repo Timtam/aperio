@@ -1193,7 +1193,7 @@ mod tests {
             async fn update_task(&self, _: cal_core::Task) -> cal_core::Result<cal_core::Task> {
                 unreachable!()
             }
-            async fn delete_task(&self, _: &str) -> cal_core::Result<()> {
+            async fn delete_task(&self, _: &cal_core::ItemRef) -> cal_core::Result<()> {
                 unreachable!()
             }
         }

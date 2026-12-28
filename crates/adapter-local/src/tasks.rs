@@ -2,8 +2,8 @@
 
 use async_trait::async_trait;
 use cal_core::{
-    ColorLabelId, ContainerColor, NewTask, Reminder, Section, SoundConfig, Task, TaskEffort,
-    TaskList, TaskPriority, TaskRecurrence, TaskStatus, TasksFeature,
+    ColorLabelId, ContainerColor, ItemRef, NewTask, Reminder, Section, SoundConfig, Task,
+    TaskEffort, TaskList, TaskPriority, TaskRecurrence, TaskStatus, TasksFeature,
 };
 use chrono::{NaiveTime, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -775,8 +775,8 @@ impl TasksFeature for LocalAdapter {
         self.update_task_sync(task)
     }
 
-    async fn delete_task(&self, task_id: &str) -> cal_core::Result<()> {
-        self.delete_task_sync(task_id)
+    async fn delete_task(&self, task: &ItemRef) -> cal_core::Result<()> {
+        self.delete_task_sync(&task.id)
     }
 
     async fn rename_task_list(&self, list_id: &str, new_name: &str) -> cal_core::Result<()> {

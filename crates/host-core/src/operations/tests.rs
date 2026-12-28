@@ -248,7 +248,8 @@ impl TasksFeature for Board {
         tokio::task::yield_now().await;
         answer
     }
-    async fn delete_task(&self, id: &str) -> cal_core::Result<()> {
+    async fn delete_task(&self, task: &cal_core::ItemRef) -> cal_core::Result<()> {
+        let id = task.id.as_str();
         self.asked.lock().unwrap().push(format!("delete {id}"));
         self.write(|| {
             let mut rows = self.rows.lock().unwrap();

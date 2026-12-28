@@ -9092,7 +9092,7 @@ mod tests {
         async fn update_task(&self, _: cal_core::Task) -> cal_core::Result<cal_core::Task> {
             unreachable!()
         }
-        async fn delete_task(&self, _: &str) -> cal_core::Result<()> {
+        async fn delete_task(&self, _: &cal_core::ItemRef) -> cal_core::Result<()> {
             Err(cal_core::Error::provider_busy(
                 cal_core::BusyDetail::TooManyRequests,
                 cal_core::BusyReach::Account,
@@ -9234,7 +9234,7 @@ mod tests {
         async fn update_task(&self, _: cal_core::Task) -> cal_core::Result<cal_core::Task> {
             unreachable!("a move creates at the target")
         }
-        async fn delete_task(&self, _: &str) -> cal_core::Result<()> {
+        async fn delete_task(&self, _: &cal_core::ItemRef) -> cal_core::Result<()> {
             unreachable!("the original is in the local list")
         }
     }
@@ -9421,7 +9421,7 @@ mod tests {
         async fn update_task(&self, _: cal_core::Task) -> cal_core::Result<cal_core::Task> {
             Err(partly_saved("assignees"))
         }
-        async fn delete_task(&self, _: &str) -> cal_core::Result<()> {
+        async fn delete_task(&self, _: &cal_core::ItemRef) -> cal_core::Result<()> {
             Err(cal_core::Error::Network("connection reset".into()))
         }
     }

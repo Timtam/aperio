@@ -4,8 +4,8 @@
 //! Multi-capability adapter — fills all three slots of
 //! [`AdapterVtable`]: calendar (VEVENT), tasks (VTODO)
 //! and contacts (CardDAV VCARD). One [`CaldavAdapter`] instance
-//! per opened handle services every surface so the discovery +
-//! listing caches stay coherent across reads.
+//! per opened handle services every surface, so the account is
+//! discovered once.
 //!
 //! ## Init config
 //!
@@ -463,11 +463,11 @@ unsafe extern "C" fn ffi_update_task(h: *mut c_void, a: *const u8, l: usize) -> 
 }
 
 unsafe extern "C" fn ffi_delete_task(h: *mut c_void, a: *const u8, l: usize) -> PluginCallResult {
-    let task_id: String = match decode_args(a, l) {
+    let task: ItemRef = match decode_args(a, l) {
         Ok(v) => v,
         Err(r) => return r,
     };
-    dispatch_unit(h, move |p| async move { p.delete_task(&task_id).await })
+    dispatch_unit(h, move |p| async move { p.delete_task(&task).await })
 }
 
 #[derive(Debug, Deserialize)]
@@ -735,14 +735,6 @@ unsafe extern "C" fn ffi_delete_contact_photo(
     )
 }
 
-unsafe extern "C" fn ffi_invalidate_contacts_cache(
-    h: *mut c_void,
-    _a: *const u8,
-    _l: usize,
-) -> PluginCallResult {
-    dispatch_unit(h, |p| async move { p.invalidate_contacts_cache().await })
-}
-
 // ─────────────────────────────────────────────────────────────
 // Vtables
 // ─────────────────────────────────────────────────────────────
@@ -792,7 +784,6 @@ pub static CONTACTS_VTABLE: ContactsVtable = ContactsVtable {
     get_contact_photo: Some(ffi_get_contact_photo),
     set_contact_photo: Some(ffi_set_contact_photo),
     delete_contact_photo: Some(ffi_delete_contact_photo),
-    invalidate_contacts_cache: Some(ffi_invalidate_contacts_cache),
     get_contacts_delta: Some(ffi_get_contacts_delta),
     whole_contact: Some(ffi_whole_contact),
     created_contact_id: Some(ffi_created_contact_id),

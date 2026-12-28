@@ -113,7 +113,7 @@ impl TasksFeature for Provider {
     async fn update_task(&self, _: Task) -> cal_core::Result<Task> {
         unreachable!("reads write nothing")
     }
-    async fn delete_task(&self, _: &str) -> cal_core::Result<()> {
+    async fn delete_task(&self, _: &cal_core::ItemRef) -> cal_core::Result<()> {
         unreachable!("reads write nothing")
     }
 }
@@ -534,8 +534,8 @@ async fn a_search_finds_every_account_and_a_hit_wears_its_colour() {
     assert_eq!(ids(&found.tasks, |t| &t.title), ["Book the sauna"]);
 }
 
-/// The one search that asks the providers: an account that cannot answer takes
-/// only its own contacts away.
+/// The one search that asks the providers, for what is stored nowhere here: an account
+/// that cannot answer takes only that away.
 #[tokio::test]
 async fn a_contact_search_asks_every_account_and_outlives_one_that_fails() {
     for offline in [false, true] {
@@ -567,6 +567,50 @@ async fn a_contact_search_asks_every_account_and_outlives_one_that_fails() {
         };
         assert_eq!(found, expected);
         assert_eq!(f.provider.asked(), ["search person"]);
+    }
+}
+
+/// What is stored of the address books is searched here. One that was never read is asked
+/// for, unless it is a directory nobody can write to. A contact its provider finds as well
+/// is there once, in the provider's version.
+#[tokio::test]
+async fn a_contact_search_reads_what_is_stored_of_the_books() {
+    for offline in [false, true] {
+        let f = Fixture::new(
+            "caldav",
+            Provider {
+                contacts: vec![Contact {
+                    display_name: "Person anew".into(),
+                    ..contact("known")
+                }],
+                offline,
+                ..Provider::default()
+            },
+        );
+        let directory = ContactList {
+            read_only: true,
+            ..contact_list("directory")
+        };
+        let books = [contact_list(LIST), contact_list("unread"), directory];
+        f.cache.replace_contact_lists(ACC, &books).unwrap();
+        let other = Contact {
+            display_name: "Somebody else".into(),
+            ..contact("other")
+        };
+        let stored = [contact("known"), contact("stored"), other];
+        f.cache.replace_list_contacts(ACC, LIST, &stored).unwrap();
+
+        let found = f.reads().search_contacts(" Person ").await.unwrap();
+        let expected: &[&str] = if offline {
+            &["Person known", "Person stored"]
+        } else {
+            &["Person anew", "Person stored"]
+        };
+        assert_eq!(ids(&found, |c| &c.display_name), expected);
+        settled().await;
+        assert_eq!(f.provider.asked(), ["search  Person ", "contacts unread"]);
+        assert!(f.reads().search_contacts(" ").await.unwrap().is_empty());
+        assert_eq!(f.provider.asked().len(), 2, "nothing to search for");
     }
 }
 

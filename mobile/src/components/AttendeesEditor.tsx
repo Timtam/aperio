@@ -10,12 +10,13 @@ import {
   View,
 } from 'react-native';
 
-import { formatAttendee, primaryChannelValue } from '@aperio/shared';
+import { formatAttendee, OpenQuestion, primaryChannelValue } from '@aperio/shared';
 import type { AttendeeNotice } from '@aperio/shared';
 
 import { useListFocusManager } from '../a11y/useListFocusManager';
 import { parseAttendee } from '../api/calendar';
 import { searchContacts, type Contact } from '../api/contacts';
+import { useCacheReload } from '../state/cacheObserver';
 import { useTheme, useThemedStyles, type ThemeColors } from '../theme';
 
 // Event attendees editor — the mobile analogue of the desktop AttendeePicker.
@@ -142,19 +143,27 @@ export function AttendeesEditor({
   // list, and announce the result count politely so the user knows suggestions
   // appeared without it interrupting their typing.
   const lastAnnounced = useRef<number>(-1);
+  // A book the search had read in the background comes in: search again.
+  const [refreshNonce, setRefreshNonce] = useState(0);
+  const searchAgain = useCallback(() => setRefreshNonce((n) => n + 1), []);
+  useCacheReload('contacts', searchAgain);
+  const [question] = useState(() => new OpenQuestion());
+  // An answer that comes after the editor closed announces nothing.
+  useEffect(() => () => question.about(null), [question]);
   useEffect(() => {
     if (readOnly) return;
     const trimmed = input.trim();
+    question.about(trimmed || null);
     if (trimmed.length < 1) {
       setSuggestions([]);
       lastAnnounced.current = -1;
       return;
     }
-    let cancelled = false;
     const handle = setTimeout(() => {
+      const counts = question.ask();
       void searchContacts(trimmed)
         .then((rows) => {
-          if (cancelled) return;
+          if (!counts()) return;
           const taken = new Set(value.map((a) => emailOf(a).toLowerCase()));
           const filtered = rows
             .filter((c) => {
@@ -175,14 +184,11 @@ export function AttendeesEditor({
           }
         })
         .catch(() => {
-          if (!cancelled) setSuggestions([]);
+          if (counts()) setSuggestions([]);
         });
     }, SEARCH_DEBOUNCE_MS);
-    return () => {
-      cancelled = true;
-      clearTimeout(handle);
-    };
-  }, [input, value, t, readOnly]);
+    return () => clearTimeout(handle);
+  }, [input, value, t, readOnly, refreshNonce, question]);
 
   const remove = (i: number) => {
     const removed = value[i];

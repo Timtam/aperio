@@ -243,14 +243,13 @@ pub async fn get_contacts_sync_status(
     Ok(contacts.status())
 }
 
-/// Drop every external adapter's in-memory contact cache and
-/// reset `contacts.lastSyncedAt` to "never". Backs the
+/// Have every external adapter forget the contacts it keeps in memory (Exchange
+/// its company directory) and reset `contacts.lastSyncedAt` to "never". Backs the
 /// "Cache leeren" button in Settings → Kontakte (DESIGN.md §10.6).
 ///
 /// Local contact rows are user data, NOT a cache — this command
 /// leaves the SQLite `contacts` / `contact_lists` tables alone.
-/// What it wipes is the per-adapter HashMap snapshots; the next
-/// sync pass (auto or manual) repopulates them from the wire.
+/// The next sync pass (auto or manual) reads the rest again.
 ///
 /// Returns the number of accounts the invalidate succeeded
 /// against; failed adapters log warnings but don't sink the

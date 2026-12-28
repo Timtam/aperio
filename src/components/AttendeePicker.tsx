@@ -9,11 +9,17 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { formatAttendee, primaryChannelValue } from '@aperio/shared';
+import {
+  formatAttendee,
+  OpenQuestion,
+  primaryChannelValue,
+  sameContact,
+} from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { searchContacts } from '../api/client';
 import type { Contact } from '../api/types';
+import { useDialogState } from '../state/dialogStateContext';
 
 /**
  * Attendees picker for the EventDialog (DESIGN.md §10.4).
@@ -97,44 +103,81 @@ export function AttendeePicker({
   const [suggestions, setSuggestions] = useState<Contact[]>([]);
   const [highlightedIndex, setHighlightedIndex] = useState<number>(-1);
   const [open, setOpen] = useState(false);
+  const { dataVersion } = useDialogState();
+  const [question] = useState(() => new OpenQuestion());
+  /** The query the suggestions answer, and the suggestions. */
+  const answered = useRef<{ query: string; hits: Contact[] } | null>(null);
+  const highlighted = useRef(-1);
+  highlighted.current = highlightedIndex;
+  // Two answers may come before the next render, and the second one asks who
+  // the first one highlighted.
+  const highlight = useCallback((index: number) => {
+    highlighted.current = index;
+    setHighlightedIndex(index);
+  }, []);
 
-  // Run the search whenever the debounced needle changes. Empty /
+  // Run the search whenever the debounced needle changes, and again when a
+  // book it had read in the background comes in (`dataVersion`). Empty /
   // whitespace queries close the popup without a wire hit.
   useEffect(() => {
-    let cancelled = false;
     const trimmed = debouncedQuery.trim();
+    question.about(trimmed || null);
     if (trimmed.length < 1) {
+      answered.current = null;
       setSuggestions([]);
       setOpen(false);
       setHighlightedIndex(-1);
       return;
     }
+    const counts = question.ask();
     searchContacts(trimmed)
       .then((rows) => {
-        if (cancelled) return;
+        if (!counts()) return;
         // Filter out contacts that are already on the chip list —
         // the picker shouldn't suggest someone the user just added.
         const taken = new Set(value);
-        const filtered = rows
-          .filter((c) => !taken.has(formatAttendee(c)))
-          .slice(0, MAX_SUGGESTIONS);
+        const hits = rows.filter((c) => !taken.has(formatAttendee(c)));
+        const filtered = hits.slice(0, MAX_SUGGESTIONS);
+        const before =
+          answered.current?.query === trimmed ? answered.current.hits : null;
+        // The same question, answered again: whoever is highlighted stays in
+        // the list and stays it, so Enter adds nobody else.
+        const held = before?.[highlighted.current];
+        if (held && !filtered.some((c) => sameContact(c, held))) {
+          filtered.splice(
+            MAX_SUGGESTIONS - 1,
+            1,
+            hits.find((c) => sameContact(c, held)) ?? held,
+          );
+        }
+        answered.current = { query: trimmed, hits: filtered };
         setSuggestions(filtered);
-        setOpen(filtered.length > 0);
+        if (before !== null && before.length > 0) {
+          // A popup the user closed stays closed.
+          highlight(
+            held ? filtered.findIndex((c) => sameContact(c, held)) : -1,
+          );
+          if (filtered.length === 0) setOpen(false);
+          return;
+        }
+        // Hits that only come later open nothing where the user has gone on.
+        setOpen(
+          filtered.length > 0 &&
+            (before === null || document.activeElement === inputRef.current),
+        );
         // Auto-highlight the first hit — APG autoselect pattern.
         // Saves a keypress for the common case ("type max →
         // Enter").
-        setHighlightedIndex(filtered.length > 0 ? 0 : -1);
+        highlight(filtered.length > 0 ? 0 : -1);
       })
       .catch((err) => {
-        if (cancelled) return;
+        if (!counts()) return;
         console.warn('search_contacts failed', err);
+        answered.current = { query: trimmed, hits: [] };
         setSuggestions([]);
         setOpen(false);
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [debouncedQuery, value]);
+  }, [debouncedQuery, value, dataVersion, question, highlight]);
 
   const optionId = useCallback(
     (i: number) => `${id}-opt-${i}`,

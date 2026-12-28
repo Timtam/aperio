@@ -742,7 +742,7 @@ impl TasksFeature for Lists {
         self.0.lock().unwrap().push(format!("save {}", task.title));
         Ok(task)
     }
-    async fn delete_task(&self, _: &str) -> cal_core::Result<()> {
+    async fn delete_task(&self, _: &cal_core::ItemRef) -> cal_core::Result<()> {
         unreachable!("nothing here deletes a task")
     }
     async fn list_sections(&self, _: &str) -> cal_core::Result<Vec<cal_core::Section>> {

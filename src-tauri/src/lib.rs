@@ -113,8 +113,7 @@ pub fn run() {
     // The registry is wrapped in `Arc` because two consumers hold it
     // concurrently: Tauri's command State (via `manage`) and the
     // reminder scheduler's background task. Both call the same
-    // adapters; sharing the same instance keeps the in-adapter
-    // listing caches coherent across read paths.
+    // adapters.
     // Plugin manager — every external calendar/tasks/contacts
     // adapter is registered as a static plugin before the
     // registry's bootstrap walk so the per-account `open_instance`

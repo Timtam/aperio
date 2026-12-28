@@ -420,7 +420,8 @@ pub trait TasksFeature: Send + Sync {
     async fn get_tasks(&self, list_id: &str) -> Result<Vec<Task>>;
     async fn create_task(&self, list_id: &str, task: NewTask) -> Result<Task>;
     async fn update_task(&self, task: Task) -> Result<Task>;
-    async fn delete_task(&self, task_id: &str) -> Result<()>;
+    /// The task and the list it is in; one that is not there is [`crate::Error::NotFound`].
+    async fn delete_task(&self, task: &ItemRef) -> Result<()>;
 
     /// Whether [`Self::list_sections`] reaches the provider, as
     /// [`Self::offers_changes`] says it of the changes.
@@ -615,10 +616,7 @@ pub trait TasksFeature: Send + Sync {
 ///
 /// Symmetric with `CalendarFeature` / `TasksFeature`: enumerate the
 /// address books (`list_contact_lists`), read the contacts in one
-/// (`get_contacts`), and full CRUD on individual rows. Cross-list
-/// `search_contacts` lives alongside the listing helpers so the
-/// attendees-picker (§10.4) can hit it without first walking every
-/// list.
+/// (`get_contacts`), and full CRUD on individual rows.
 ///
 /// `rename_contact_list` follows the same default-`Unsupported`
 /// pattern as `CalendarFeature::rename_calendar` — read-only
@@ -628,10 +626,10 @@ pub trait TasksFeature: Send + Sync {
 pub trait ContactsFeature: Send + Sync {
     async fn list_contact_lists(&self) -> Result<Vec<ContactList>>;
     async fn get_contacts(&self, list_id: &str) -> Result<Vec<Contact>>;
-    /// Free-form text search across every list the adapter owns.
-    /// The query is intended for the attendees-picker autocomplete;
-    /// adapters MAY return an empty list if they can't service a
-    /// quick search.
+    /// What the provider finds for a text by itself, in any list of the account,
+    /// for the contacts view and the attendees picker. The host adds what it finds
+    /// in the books it has stored, so an adapter whose provider has no search of
+    /// its own returns an empty list, and none reads its books for this.
     async fn search_contacts(&self, query: &str) -> Result<Vec<Contact>>;
     async fn create_contact(&self, list_id: &str, contact: NewContact) -> Result<Contact>;
     /// Write `contact` back to its provider. Its `etag` is the version the edit was
@@ -719,24 +717,12 @@ pub trait ContactsFeature: Send + Sync {
         ))
     }
 
-    /// Drop every in-memory cache the adapter holds for contact
-    /// data — list-of-lists, per-list contact arrays, GAL pull
-    /// snapshots. Surfaced as the back end of the
-    /// "Einstellungen → Kontakte → Cache leeren" gesture in §10.6.
-    ///
-    /// Default no-op: the local adapter doesn't carry an in-memory
-    /// cache (its data lives in SQLite, which is the source of
-    /// truth — not a cache), so it inherits the no-op default
-    /// without needing a bespoke impl. External adapters that
-    /// hold listing / contact / photo caches override this to
-    /// reset those structures; the next `get_contacts` then hits
-    /// the wire and re-warms.
-    ///
-    /// Returning `Result` (rather than `()`) leaves room for an
-    /// adapter that needs to flush an on-disk cache and could
-    /// genuinely fail — say, an SQLite-backed CardDAV mirror that
-    /// hits an IO error on truncate. The current external
-    /// adapters all hold HashMaps in memory and can't fail.
+    /// Forget the contacts the adapter keeps in memory, so that the next
+    /// `get_contacts` asks the provider: Exchange's company directory takes 39
+    /// requests and is kept for a while. Behind "Einstellungen → Kontakte →
+    /// Cache leeren" (§10.6). An adapter that reads a book with every call keeps
+    /// nothing and inherits the default. The host never calls it for itself: a
+    /// book that can be written is not kept.
     async fn invalidate_contacts_cache(&self) -> Result<()> {
         Ok(())
     }

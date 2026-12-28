@@ -989,7 +989,7 @@ pub trait TasksFeature: Send + Sync {
     async fn get_tasks(&self, list_id: &str) -> Result<Vec<Task>>;
     async fn create_task(&self, list_id: &str, task: NewTask) -> Result<Task>;
     async fn update_task(&self, task: Task) -> Result<Task>;
-    async fn delete_task(&self, task_id: &str) -> Result<()>;
+    async fn delete_task(&self, task: &ItemRef) -> Result<()>;
 }
 
 /// Implementiert von Adaptern mit `"capabilities": ["contacts"]`.

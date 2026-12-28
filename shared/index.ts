@@ -26,6 +26,7 @@ export * from './dateKey';
 export * from './multiDay';
 export * from './birthdays';
 export * from './contactName';
+export * from './contactSearch';
 export * from './taskAssignment';
 export * from './taskFamily';
 export * from './taskStatusChange';

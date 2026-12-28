@@ -3,6 +3,7 @@ import {
   useEffect,
   useId,
   useMemo,
+  useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
@@ -16,8 +17,10 @@ import {
 } from '../../api/client';
 import {
   lastingKey,
+  OpenQuestion,
   pendingSuffix,
   primaryChannelValue,
+  sameContact,
   writeErrorMessage,
 } from '@aperio/shared';
 import { useAnnouncer } from '../../a11y/announcerContext';
@@ -65,7 +68,7 @@ export function ContactsView() {
   const { t, i18n } = useTranslation();
   const { contactLists, selectedContactListIds } = useCalendarStore();
   const { contacts, loading, contactListById } = useContacts();
-  const { openContactDialog, invalidateData } = useDialogState();
+  const { openContactDialog, dataVersion, invalidateData } = useDialogState();
   const announce = useAnnouncer();
   // Phase 10j: contact sync scheduler bridge. Sets up the
   // `contacts-synced` event listener that re-drives `useContacts`
@@ -97,11 +100,10 @@ export function ContactsView() {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<Contact[]>([]);
   const [searching, setSearching] = useState(false);
-  // Bumped after a delete so an ACTIVE search re-runs. Its results come from
-  // the server fan-out, not from `useContacts`, so invalidating the data hooks
-  // leaves them untouched — the deleted person would go on being offered by a
-  // list that no longer has them.
-  const [searchNonce, setSearchNonce] = useState(0);
+  /** The query `searchResults` answer: asking it again in the background says
+   *  no "searching". */
+  const answeredQuery = useRef('');
+  const [question] = useState(() => new OpenQuestion());
   /** The contact the confirmation is currently about. */
   const [pendingDelete, setPendingDelete] = useState<Contact | null>(null);
 
@@ -112,32 +114,35 @@ export function ContactsView() {
     return () => window.clearTimeout(timer);
   }, [searchInput]);
 
+  // An ACTIVE search runs again with every `dataVersion`: after a delete, and
+  // when a book the search itself had read in the background comes in. Its
+  // results come from the backend's search, not from `useContacts`.
   useEffect(() => {
+    question.about(searchQuery || null);
     if (!searchQuery) {
+      answeredQuery.current = '';
       setSearchResults([]);
       setSearching(false);
       return;
     }
-    let cancelled = false;
-    setSearching(true);
+    const counts = question.ask();
+    if (answeredQuery.current !== searchQuery) setSearching(true);
     apiSearchContacts(searchQuery)
       .then((rows) => {
-        if (cancelled) return;
+        if (!counts()) return;
+        answeredQuery.current = searchQuery;
         setSearchResults(rows);
         setSearching(false);
       })
       .catch(() => {
-        if (cancelled) return;
+        if (!counts()) return;
         // Per-fetch errors (server hiccup, network) collapse to
         // an empty result rather than bubbling up — the search
         // box stays usable, the next keystroke retries.
         setSearchResults([]);
         setSearching(false);
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [searchQuery, searchNonce]);
+  }, [searchQuery, dataVersion, question]);
 
   // While searching: display the server fan-out results,
   // filtered by which lists the user has selected (so the GAL
@@ -160,11 +165,21 @@ export function ContactsView() {
     return buildEntries(displayedContacts, contactLists, t);
   }, [displayedContacts, contactLists, t]);
 
-  useEffect(() => {
-    if (focusIndex >= flatContacts.length) {
-      setFocusIndex(Math.max(0, flatContacts.length - 1));
-    }
-  }, [flatContacts.length, focusIndex]);
+  // The cursor stays on the contact, not on the row: a book that comes in may
+  // put others above it. Only where the contact is gone, the row counts.
+  const [rows, setRows] = useState(flatContacts);
+  if (rows !== flatContacts) {
+    const held = rows[focusIndex];
+    const at = held
+      ? flatContacts.findIndex((c) => sameContact(c, held))
+      : -1;
+    setRows(flatContacts);
+    setFocusIndex(
+      at >= 0
+        ? at
+        : Math.max(0, Math.min(focusIndex, flatContacts.length - 1)),
+    );
+  }
 
   const focusedContact: Contact | null = flatContacts[focusIndex] ?? null;
 
@@ -209,17 +224,15 @@ export function ContactsView() {
       const said = t('dialogs.contact.deleted', { name: target.display_name });
       announce(await deletedOrWaiting(said, shown, t));
       invalidateData();
-      setSearchNonce((n) => n + 1);
     } catch (err) {
       // A delete whose answer was lost may have landed: the list and any
       // search read again, as an event's or a task's delete does (277).
       invalidateData();
-      setSearchNonce((n) => n + 1);
       announce(writeErrorMessage(err, t));
     }
     // The confirmation took focus out of the list; the list is where the user
-    // was and where the next row now sits. `focusIndex` is clamped by the
-    // effect above once the shorter list arrives.
+    // was and where the next row now sits: `focusIndex` stays where the row
+    // was once the shorter list arrives.
     listRef.current?.focus();
   }, [pendingDelete, announce, t, invalidateData, listRef]);
 

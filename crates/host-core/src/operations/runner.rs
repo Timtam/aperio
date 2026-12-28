@@ -1333,7 +1333,10 @@ pub(super) async fn send_task(
         return created.map(|created| kind.is_new().then_some(created));
     }
     if kind.is_deletion() {
-        return deleted(kind, ext.delete_task(&row.id).await);
+        return deleted(
+            kind,
+            ext.delete_task(&ItemRef::new(row.list_id, row.id)).await,
+        );
     }
     ext.update_task(row).await.map(Some)
 }

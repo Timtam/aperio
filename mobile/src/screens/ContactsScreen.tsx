@@ -25,6 +25,7 @@ import {
 } from '../api/contacts';
 import {
   lastingKey,
+  OpenQuestion,
   pendingSuffix,
   primaryChannelValue,
   readErrorMessage,
@@ -100,25 +101,26 @@ export default function ContactsScreen({
     [],
   );
 
-  // Debounced cross-account Host search with a request-token stale guard (the
-  // latest query wins). Empty query → clear results + browse the loaded groups.
-  const searchToken = useRef(0);
+  // Debounced cross-account Host search. Empty query → clear results + browse
+  // the loaded groups.
+  const [question] = useState(() => new OpenQuestion());
   useEffect(() => {
-    const token = (searchToken.current += 1);
+    question.about(trimmedQuery || null);
     if (trimmedQuery === '') {
       setSearchResults(null);
       return;
     }
     const handle = setTimeout(() => {
+      const counts = question.ask();
       void (async () => {
         try {
           const hits = await searchContacts(trimmedQuery);
-          if (searchToken.current === token) {
+          if (counts()) {
             setSearchResults(hits);
             setSearchedQuery(trimmedQuery);
           }
         } catch {
-          if (searchToken.current === token) {
+          if (counts()) {
             setSearchResults([]);
             setSearchedQuery(trimmedQuery);
           }
@@ -126,7 +128,7 @@ export default function ContactsScreen({
       })();
     }, SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(handle);
-  }, [trimmedQuery, refreshNonce]);
+  }, [trimmedQuery, refreshNonce, question]);
 
   // The book name for a contact's owning list (from the loaded lists), or its
   // raw list id as a last resort (a directory contact's book may not be loaded).
@@ -245,6 +247,8 @@ export default function ContactsScreen({
     reloadTimer.current = setTimeout(() => {
       reloadTimer.current = null;
       void load();
+      // An active search too: it may have had this very book read.
+      setRefreshNonce((n) => n + 1);
     }, 250);
   }, [load]);
   useEffect(

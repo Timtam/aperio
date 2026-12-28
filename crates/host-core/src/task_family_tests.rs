@@ -114,7 +114,8 @@ impl TasksFeature for Provider {
         has.push(row.clone());
         Ok(row)
     }
-    async fn delete_task(&self, task_id: &str) -> cal_core::Result<()> {
+    async fn delete_task(&self, task: &cal_core::ItemRef) -> cal_core::Result<()> {
+        let task_id = task.id.as_str();
         self.answers("")?;
         self.answers(&format!("delete {task_id}"))?;
         self.ends(format!("delete {task_id}")).await;
