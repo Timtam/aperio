@@ -1,5 +1,5 @@
 // Custom-sound api-client — the content-addressed audio store behind
-// SoundSource::Custom (§14.4 / §19.2.2), over the cal-ffi Host. Files live at
+// SoundSource::Custom (§14.4 / §19.2.2), over the host. Files live at
 // <data_dir>/assets/sounds/<sha256>.<ext> and sync between devices through the
 // regular sync round (host-core's DesktopSyncRoundHooks). Bytes never cross the
 // bridge — each method returns the on-disk PATH, which the UI plays (expo-audio)

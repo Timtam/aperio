@@ -3,7 +3,7 @@
 //! One synthesised, read-only calendar per contact list, populated from the
 //! contacts' `birthday` field, surfaced through the same `list_calendars` /
 //! `get_events` paths real calendars use. This module holds the Tauri-free,
-//! cache-free pieces so BOTH the desktop commands and the mobile cal-ffi Host
+//! cache-free pieces so BOTH the desktop commands and the phone's host
 //! synthesise identical birthday calendars + events:
 //!
 //!   - the id helpers (`birthday_calendar_id` / `underlying_contact_list_id` /

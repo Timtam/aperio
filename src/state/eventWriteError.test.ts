@@ -936,8 +936,7 @@ describe('a provider that is busy (decisions 270, 276, 277)', () => {
   const de = i18n.getFixedT('de');
   const en = i18n.getFixedT('en');
   /** The ways a core error reaches a surface: the desktop's command error,
-   *  and the phone's native error behind Expo's words, with its code on
-   *  Android and without it on iOS. */
+   *  and the `Error` with a code that `hostCall` throws on the phone. */
   const carriers = (facts: WriteError) => [coreError(facts), phoneError(facts)];
 
   it('says a busy provider in words, as nothing written, whatever carried it', () => {

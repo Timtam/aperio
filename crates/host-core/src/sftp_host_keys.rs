@@ -16,7 +16,7 @@
 //! acceptance), and forget (for the "Vergessen" button).
 //!
 //! Shared crate (host-core) so the desktop commands and the
-//! mobile cal-ffi Host pin against the SAME user_prefs layout.
+//! phone's host pin against the SAME user_prefs layout.
 
 use tracing::warn;
 

@@ -100,7 +100,10 @@ impl Host {
             || orchestrator.round_over().await.is_err()
             || !orchestrator.status().configured
         {
-            tracing::debug!(?trigger, "no sync round now: no place, or one lasts too long");
+            tracing::debug!(
+                ?trigger,
+                "no sync round now: no place, or one lasts too long"
+            );
             return;
         }
         self.tell_sync(None, None);
@@ -224,7 +227,11 @@ mod tests {
             (1, 5, 30),
         ] {
             let got = longer(minutes(interval), failures);
-            assert_eq!(got, minutes(wait), "{interval} minutes, {failures} failures");
+            assert_eq!(
+                got,
+                minutes(wait),
+                "{interval} minutes, {failures} failures"
+            );
         }
     }
 

@@ -197,8 +197,8 @@ mod tests {
 
     /// A sign-in or discovery failure that says more than its kind is the
     /// core error it is, in the code and text the phone gives it too
-    /// (`a_sign_in_failure_with_facts_is_the_core_error_it_is` in cal-ffi);
-    /// any other keeps its code and the plugin manager's words.
+    /// (`a_refusal_keeps_its_facts_on_every_way` in aperio-host); any other
+    /// keeps its code and the plugin manager's words.
     #[test]
     fn a_sign_in_failure_with_facts_is_the_core_error_it_is() {
         use plugin_core::manager::{DiscoverError, InteractiveAuthError};

@@ -199,7 +199,7 @@ Erinnerung doppelt oder verschwunden.
   diesem einen Zeitpunkt ein Fenster für jedes Vorkommen.
 
 Die letzte Erinnerung lässt sich heute nicht ablesen: Der Auslöser-Liste fürs
-Handy fehlen alle bereits ausgelösten (`upcoming_reminders_json` behält nur
+Handy fehlen alle bereits ausgelösten (`upcoming_reminders` behält nur
 Zukünftige). Die neue Tür schaut deshalb zurück.
 
 ### Ketten und Überblenden

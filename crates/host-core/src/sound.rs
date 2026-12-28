@@ -23,7 +23,7 @@
 //! the connection sidesteps that entirely.
 //!
 //! Lives in `host-core` (Tauri-free) so both the desktop reminder
-//! scheduler and the mobile cal-ffi reminder surface resolve sound
+//! scheduler and the phone's host (`aperio-host`) resolve sound
 //! through the same code.
 
 use std::collections::HashMap;

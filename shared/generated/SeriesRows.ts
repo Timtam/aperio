@@ -5,8 +5,8 @@ import type { SeriesReach } from "./SeriesReach";
 /**
  * The rows of one series besides its master, and how far they reach.
  *
- * Only serialized: the frontends declare it themselves (`shared/`), generic
- * over their own event type, because `Event` has no generated declaration.
+ * Only serialized. The rules of a split read it as `KeptSeries` in
+ * `shared/seriesSplit.ts`, which is generic over the event type.
  */
 export type SeriesRows = { 
 /**

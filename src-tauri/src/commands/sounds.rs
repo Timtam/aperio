@@ -50,7 +50,7 @@ fn map_import_err(err: ImportSoundError) -> CommandError {
 /// file is already there). Returns the hash + extension so the caller can write
 /// `SoundSource::Custom { sha256 }` into the relevant pref. The validation +
 /// hashing live in `host_core::sound_assets::import_sound` so the desktop and
-/// the mobile cal-ffi Host import through the same path.
+/// the phone's host import through the same path.
 #[tauri::command]
 pub async fn import_sound(
     sounds_dir: State<'_, SoundsDir>,

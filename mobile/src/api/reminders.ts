@@ -4,7 +4,7 @@
 
 import { hostCall, type UpcomingReminder } from '@aperio/shared';
 
-export type { SoundConfig, SoundSource, UpcomingReminder } from '@aperio/shared';
+export type { SoundConfig, UpcomingReminder } from '@aperio/shared';
 
 /** Upcoming reminder triggers within `horizonMinutes` from now — local +
  *  external sources, sorted ascending, future-only, deduped. */

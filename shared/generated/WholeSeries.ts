@@ -5,8 +5,7 @@ import type { KeptSeries } from "./KeptSeries";
 /**
  * A series to be written anew somewhere else.
  *
- * Only serialized, as [`crate::cache::SeriesRows`]: the surfaces declare it
- * themselves, generic over their own event type.
+ * Only serialized, as [`crate::cache::SeriesRows`].
  */
 export type WholeSeries = { 
 /**
