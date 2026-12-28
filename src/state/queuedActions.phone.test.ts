@@ -105,10 +105,7 @@ beforeEach(() => {
   phone.listCalendars.mockResolvedValue([
     { id: 'cal', name: 'cal', read_only: false, time_zones: 'all' },
   ]);
-  phone.listTaskLists.mockResolvedValue([
-    { id: 'shared', name: 'shared', read_only: true },
-    { id: 'list-1', name: 'list', read_only: false },
-  ]);
+  phone.listTaskLists.mockResolvedValue([{ id: 'list-1', name: 'list' }]);
   phone.getTasks.mockResolvedValue([{ id: 'task-1', list_id: 'list-1', status: 'open' }]);
   phone.createEvent.mockResolvedValue({});
   phone.createTask.mockResolvedValue({});
@@ -126,6 +123,10 @@ afterEach(() => {
 describe('a spoken request', () => {
   it('waits like any other change where its provider cannot take it now', async () => {
     phone.pending = [event, task];
+    phone.listTaskLists.mockResolvedValue([
+      { id: 'shared', read_only: true },
+      { id: 'list-1', read_only: false },
+    ]);
     phone.createEvent.mockResolvedValue({ pending: 'not_sent' });
     phone.createTask.mockResolvedValue({ pending: 'not_saved' });
     expect(await drain()).toBe(true);
