@@ -12,7 +12,7 @@ import { detectConference, type ConferenceLink } from '@aperio/shared';
  * turned up six places where they had drifted apart.
  *
  * What runs here is the real thing. `src/test-setup.ts` installs the real
- * WebAssembly module as the surface's `ConferenceDetector`, so every case below
+ * WebAssembly module as the way to the core, so every case below
  * crosses the same JSON boundary a running app crosses.
  *
  * The cases come from `crates/cal-core/tests/fixtures/conferencing.json` — the

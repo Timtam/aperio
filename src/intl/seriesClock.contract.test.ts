@@ -69,7 +69,7 @@ describe('seriesClock contract (WebAssembly module and shared shell)', () => {
 /**
  * Where a series' changed occurrences stand on its new clock (stage 13, 95a),
  * pinned by `crates/cal-core/tests/fixtures/movedSlots.json`: every row through
- * the real WebAssembly door. The core and the phone's door read the same file;
+ * the real WebAssembly door. The core reads the same file;
  * `seriesClockChange.contract.test.ts` replays the clock-change answers, with
  * the `movedMinutes` these slots move by.
  */

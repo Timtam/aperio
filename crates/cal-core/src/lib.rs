@@ -69,7 +69,7 @@ pub mod suggestion_decline;
 pub mod task_assignment;
 // The grouping itself is behind the same feature (it orders titles, section
 // names and list names, and an adapter never builds a task view); the wire
-// types are not, so `cargo xtask ts-types` can generate them.
+// types are not.
 pub mod task_cascade;
 pub mod task_day;
 pub mod task_diff;

@@ -34,10 +34,8 @@
 //! terminal subtask under an open parent stays inline rather than being
 //! hoisted.
 //!
-//! The wire types live outside the `collation` feature gate so that
-//! `cargo xtask ts-types` (which builds with `ts-export` alone) can generate
-//! their TypeScript declarations; only the grouping itself, which collates,
-//! is behind the feature.
+//! Only the grouping itself, which collates, is behind the `collation` feature;
+//! the wire types are in every build.
 //!
 //! Every answer here is pinned by `tests/fixtures/taskGrouping.json`, measured
 //! by running the TypeScript this replaces; the `contract` module below reads

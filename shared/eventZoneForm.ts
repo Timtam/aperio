@@ -5,9 +5,8 @@
 // (E9), what each shows and which clock its fields stand on, what a save
 // writes and why it is refused, the device's default (E1, 117a), what a pick
 // and a switch do, and the series' clock change a save settles first (H8 to
-// H10). This module builds the questions from what an editor holds, sends
-// asks them, and sequences what the shell does with the answers:
-// it moves the fields, asks the weekday question (`seriesClockChange`, 138a)
+// H10). This module builds the questions from what an editor holds,
+// asks them, and sequences what the shell does with the answers: it moves the fields, asks the weekday question (`seriesClockChange`, 138a)
 // and applies its answer. It decides nothing the core answers.
 
 import { coreRule } from './core';

@@ -152,14 +152,13 @@ const hitIs = (hit: ZoneHit, want: HitRow): boolean =>
  * The world zone list through the real WebAssembly door and the shared shell —
  * the path the desktop takes, offsets and groups included since they come
  * from the module. The core reads every row in
- * `crates/cal-core/src/zone_list.rs`, and the phone's doors in
- * `crates/cal-ffi/src/lib.rs`.
+ * `crates/cal-core/src/zone_list.rs`.
  */
 describe('zoneList contract (WebAssembly door and shared shell)', () => {
   // Anti-silence: named rows, not a count.
   it('still carries the rows the rules turn on', () => {
     const queries = new Set(searchRows.map((row) => row.query));
-    // The rows without offsets the core and the phone's door name too.
+    // The rows without offsets the core names too.
     for (const query of [
       'kiev',
       'Oslo',

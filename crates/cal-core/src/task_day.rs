@@ -33,9 +33,8 @@
 //! Every answer here is pinned by `tests/fixtures/taskDay.json`, measured by
 //! running the TypeScript this replaces; the `contract` module below reads it,
 //! and so does the TypeScript contract test on the other side of the boundary.
-//! The wire types live outside the `collation` feature gate so that
-//! `cargo xtask ts-types` can generate their TypeScript declarations; only the
-//! day rule itself, which orders by title, is behind the feature.
+//! Only the day rule itself, which orders by title, is behind the `collation`
+//! feature; the wire types are in every build.
 
 #[cfg(feature = "collation")]
 use std::collections::BTreeMap;

@@ -10,7 +10,7 @@
 //
 // Pinned by `crates/cal-core/tests/fixtures/dayParts.json`, computed with
 // Python's datetime; `dayParts.contract.test.ts` replays it through this module,
-// and the core and the phone's bridge read the same file.
+// and the core reads the same file.
 
 import { coreRule } from './core';
 import type { DayParts } from './generated/DayParts';

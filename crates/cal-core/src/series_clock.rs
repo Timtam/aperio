@@ -36,8 +36,8 @@
 //! (DESIGN-series-time-zone.md, "Risiken").
 //!
 //! Pinned row by row in `tests/fixtures/seriesClock.json`; the `contract`
-//! module below reads it, and so do the phone's door tests in cal-ffi and the
-//! TypeScript contract test through the WebAssembly door.
+//! module below reads it, and so does the TypeScript contract test through the
+//! WebAssembly door.
 
 #[rustfmt::skip]
 mod zone_names;

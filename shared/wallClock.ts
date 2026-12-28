@@ -13,8 +13,8 @@
 // synchronously, so a form can ask while it renders.
 //
 // Pinned by `crates/cal-core/tests/fixtures/wallClock.json`;
-// `wallClock.contract.test.ts` replays it through this module, and the core and
-// the phone's bridge read the same file.
+// `wallClock.contract.test.ts` replays it through this module, and the core
+// reads the same file.
 
 import { coreRule } from './core';
 import type { EndReading } from './generated/EndReading';
