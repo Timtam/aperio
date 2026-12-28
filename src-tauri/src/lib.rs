@@ -1,16 +1,14 @@
 //! Aperio — Tauri backend.
 //!
-//! Opens what `host-core` provides (the database, the accounts and their
-//! adapters, the pending changes, the sync), offers it to the webview as Tauri
-//! commands and runs the background work of a desktop: reminders, refreshes,
-//! the tray.
+//! Opens the host (`aperio_host`), which has the database, the accounts, the
+//! pending changes and the sync, hands the window's questions to it, and does
+//! what only a desktop does: reminders while the window is closed, the tray, the
+//! menus, plugins, the mail program.
 
 pub mod audio;
 pub mod bundled_plugins;
-pub mod cache_refresh;
 pub mod commands;
-pub mod contact_sync;
-pub mod event_log;
+pub mod host;
 pub mod logging;
 pub mod mail_handoff;
 pub mod notification_shortcut;
@@ -24,36 +22,18 @@ pub mod toast;
 pub mod tray;
 mod window_state;
 
-// `db` + `paths` were extracted into the shared, Tauri-free `host-core`
-// crate (so the mobile UniFFI host reuses the same SQLite handle + portable
-// path resolution). Re-exported here so existing `crate::db::*` /
-// `crate::paths::*` references across the backend keep resolving unchanged.
-pub use host_core::db::{DbError, DbHandle, DbResult, SharedConn};
-pub use host_core::paths::{resolve_data_dir, DataDirKind, DataDirResolution};
-pub use host_core::{
-    accounts, cache, conflicts, credential_sync, db, device_names, overrides, paths, registry,
-    remote_plugins, sftp_host_keys, sound_assets, sync_log, user_prefs,
-};
-
-use adapter_local::LocalAdapter;
-use commands::cache_swr::TauriCacheObserver;
-use contact_sync::ContactSync;
-// The sync-engine assembly (writer / applier / snapshot / compactor /
-// orchestrator) is now built by host_core::sync::build_orchestrator; lib.rs
-// only names the desktop-side SyncScheduler.
-use event_log::SyncScheduler;
-use host_core::operations::Operations;
+use host_core::paths::resolve_data_dir;
 use reminders::ReminderScheduler;
 use std::sync::Arc;
 use tauri::Manager;
-use tracing::{info, warn};
+use tracing::info;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Resolve the data dir first: the file-logging layer lives under it, and
     // logging must be up before anything else emits a trace.
     let data_dir = resolve_data_dir();
-    let log_state = logging::init(&data_dir.path);
+    let log_state = Arc::new(logging::init(&data_dir.path));
     // With logging up, route panics into the logs so a hard crash leaves a
     // report the user can send (release builds are `panic = "abort"`, so this
     // writes the crash file synchronously).
@@ -82,154 +62,29 @@ pub fn run() {
         "resolved data directory"
     );
 
-    let db_path = data_dir.path.join("aperio.sqlite");
-    let db = DbHandle::open(&db_path).expect("failed to open local database");
-    info!(path = %db_path.display(), "opened local database");
-
-    // Apply the user's saved log level now the DB is open. init() started at
-    // RUST_LOG / the default so early startup is captured; this overrides it
-    // with the persisted choice (Settings → Protokolle). Device-local pref —
-    // deliberately NOT on the sync whitelist.
-    {
-        let shared = db.shared();
-        if let Ok(Some(level)) =
-            crate::user_prefs::UserPrefsRepo::new(&shared).get(commands::PREF_LOG_LEVEL)
-        {
-            log_state.set_filter(&level);
-        }
-    }
-
-    // The Tauri backend owns the connection. Subsystems (calendar adapter,
-    // sync engine, plugin manager) take an `Arc` clone of the same mutex.
-    let local_adapter =
-        LocalAdapter::new(db.shared()).with_read_pool(std::sync::Arc::new(db.clone()));
-    let db_for_scheduler = db.shared();
-
-    // Build the adapter registry up-front and let it walk the
-    // persisted accounts to materialise external adapters. Failures
-    // per account are logged inside `bootstrap` — a single broken
-    // credential mustn't keep the app from coming up.
-    //
-    // The registry is wrapped in `Arc` because two consumers hold it
-    // concurrently: Tauri's command State (via `manage`) and the
-    // reminder scheduler's background task. Both call the same
-    // adapters.
-    // Plugin manager — every external calendar/tasks/contacts
-    // adapter is a plugin, loaded from `plugins/bundled/` or, where
-    // a user installed it, from `plugins/user/`: before the
-    // registry's bootstrap walk, so the per-account `open_instance`
-    // calls have a populated PluginManager to look up against.
+    // Every external adapter is a plugin, loaded from `plugins/bundled/` or,
+    // where a user installed it, from `plugins/user/`: before the host opens the
+    // accounts, which look their adapter up.
     let plugin_manager = bundled_plugins::build_manager(env!("CARGO_PKG_VERSION"), &data_dir.path);
     info!(
         plugin_count = plugin_manager.len(),
         "registered bundled + user plugins",
     );
-    // Resolve the per-user plugins dir once so the install /
-    // uninstall commands can grab it from Tauri state without
-    // re-deriving it from data_dir each time.
     let user_plugins_dir = bundled_plugins::user_plugins_dir(&data_dir.path);
 
-    // §20.10: hydrate the per-plugin disabled flag from
-    // user_prefs BEFORE the registry bootstraps — disabled
-    // plugins must look "not installed" to register_*'s
-    // PluginManager::get lookup. Failures here are logged + the
-    // plugin is left enabled (the user can re-disable from the
-    // Settings panel).
-    {
-        let shared = db.shared();
-        let prefs = crate::user_prefs::UserPrefsRepo::new(&shared);
-        for plugin in plugin_manager.all() {
-            let key = commands::pref_key_for_disabled(&plugin.manifest.id);
-            match prefs.get(&key) {
-                Ok(Some(v)) if v == "true" => {
-                    plugin_manager.set_enabled(&plugin.manifest.id, false);
-                }
-                Ok(_) => {}
-                Err(err) => {
-                    tracing::warn!(
-                        plugin_id = %plugin.manifest.id,
-                        ?err,
-                        "couldn't read plugin-disabled flag; leaving enabled",
-                    );
-                }
-            }
-        }
-    }
-
-    // The accounts, their cache and the sync, in the order the core opens them. Its writer
-    // starts a task, which needs a runtime; `run()` is not inside one before `app.run()`.
-    let secret_store: Arc<dyn sync_engine::SecretStore> =
-        Arc::new(crate::secrets::KeyringSecretStore);
-    let opened = {
-        let runtime = tauri::async_runtime::handle();
-        let _inside = runtime.inner().enter();
-        host_core::startup::open(
-            &db,
-            &data_dir.path,
-            &secret_store,
-            &plugin_manager,
-            env!("CARGO_PKG_VERSION"),
-        )
-    };
-    let registry = opened.registry;
-    let cache_store = opened.cache;
-    let refresh_coordinator = opened.coord;
-    // After an upgrade that reads the providers' data otherwise, a pass runs at once instead
-    // of the one after the start, or the user would see the old state and re-sync by hand.
-    let cache_generation_reset = opened.cache_reset;
-    let sync_graph = opened.sync;
-
-    // CACHE-3: clones for the background warm/periodic refresher spawned
-    // in `setup()` (the originals are moved into Tauri State below).
-    let registry_for_cache_refresh = Arc::clone(&registry);
-    let cache_for_refresh = Arc::clone(&cache_store);
-    let coord_for_refresh = Arc::clone(&refresh_coordinator);
-    let db_for_cache_refresh = db.shared();
-
-    // The scheduler holds its own Arc so its background scan can
-    // fan out to external adapters even while a command is awaiting
-    // them via Tauri's State. Both handles point at the same
-    // registry instance.
-    let registry_for_scheduler = Arc::clone(&registry);
-    let registry_for_operations = Arc::clone(&registry);
-    // The scheduler also reads the external-contacts snapshot cache to
-    // synthesise birthday-calendar reminders — same Arc-sharing pattern.
-    let cache_for_scheduler = Arc::clone(&cache_store);
-    let cache_for_operations = Arc::clone(&cache_store);
-    let db_for_operations = db.clone();
-    // The contacts' status ("last synced") for the contact
-    // sync, which the cache refresher's passes run.
-    let db_for_contact_sync = db.shared();
-
-    info!(
-        device_id = %sync_graph.device_id,
-        "event-log writer device id",
+    let listeners = Arc::new(host::Listeners::default());
+    let host = host::open(
+        &data_dir.path,
+        Arc::clone(&plugin_manager),
+        Arc::clone(&log_state),
+        &listeners,
     );
-    let event_log_writer = Arc::clone(&sync_graph.writer);
-    let log_for_operations = Arc::clone(&event_log_writer);
-    let kick_notify = Arc::clone(&sync_graph.kick);
-    let onboarding = Arc::clone(&sync_graph.onboarding);
-    let sync_orchestrator = Arc::clone(&sync_graph.orchestrator);
+    let host_for_setup = Arc::clone(&host);
+    let host_for_exit = Arc::clone(&host);
 
-    // Local custom-sound store (user content, outside the sync/ subtree). §14.4:
-    // the reminder scheduler + the sound import/list/preview/delete commands
-    // resolve files out of this same dir. (build_orchestrator computes its own
-    // copy internally for the sync-round hooks; this is the same path.)
-    let sounds_dir = crate::sound_assets::sounds_dir_under(&data_dir.path);
+    // The sounds you imported (§14.4), for the reminders and the SoundPicker's Test button.
+    let sounds_dir = host_core::sound_assets::sounds_dir_under(&data_dir.path);
     let sounds_dir_for_scheduler = sounds_dir.clone();
-    let sounds_dir_for_commands = sounds_dir;
-    // Hold a separate clone for the app-exit hook below.
-    // The `RunEvent::ExitRequested` callback is `FnMut`, not async,
-    // so it captures this Arc and blocks on a final `push_now()`
-    // before the process dies.
-    let orchestrator_for_exit = Arc::clone(&sync_orchestrator);
-    let scheduler_kick_for_setup = Arc::clone(&kick_notify);
-    // A round that APPLIED foreign events may have created external accounts
-    // (restore / another device); the scheduler registers their adapters, so
-    // it holds the same registry Arc as everyone else.
-    let registry_for_sync_scheduler = Arc::clone(&registry);
-    let scheduler_orchestrator = Arc::clone(&sync_orchestrator);
-    let scheduler_db = db.shared();
 
     // §14.4: one process-wide audio thread owns the output stream and
     // plays custom notification sounds. Shared between the reminder
@@ -257,15 +112,13 @@ pub fn run() {
         // Before setup: the app-start reminders fire early, and a click on
         // one stores its tap here.
         .manage(toast::ReminderTapState::default())
-        .manage(commands::SoundsDir(sounds_dir_for_commands))
-        .manage(local_adapter)
-        .manage(registry)
-        .manage(cache_store)
-        .manage(refresh_coordinator)
-        .manage(db)
-        .manage(event_log_writer)
-        .manage(sync_orchestrator)
-        .manage(onboarding)
+        .manage(commands::SoundsDir(sounds_dir))
+        // What the commands of `commands` still work on themselves.
+        .manage(host.db().clone())
+        .manage(Arc::clone(host.registry()))
+        .manage(Arc::clone(host.writer()))
+        .manage(Arc::clone(host.refresher()))
+        .manage(host)
         .manage(plugin_manager)
         // §20.7 install commands need to know where to extract
         // user plugins; the newtype wrapper keeps the State
@@ -336,273 +189,38 @@ pub fn run() {
             autostart_is_enabled,
             autostart_set,
             frontend_log,
-            commands::get_log_level,
-            commands::set_log_level,
-            commands::get_recent_logs,
-            commands::collect_logs,
+            // Everything the host answers, by name.
+            host::host_call,
             commands::export_logs,
-            commands::clear_logs,
             commands::logs_dir_path,
-            commands::feedback_info,
-            commands::feedback_logs,
-            commands::feedback_check,
-            commands::send_feedback,
             commands::open_external_url,
-            commands::list_calendars,
-            commands::create_calendar,
-            commands::delete_calendar,
-            commands::get_events,
-            commands::get_series_rows,
-            commands::get_whole_series,
-            commands::create_event,
-            commands::update_event,
-            commands::delete_event,
-            commands::add_event_exdate,
-            commands::detach_occurrence,
-            commands::split_series,
-            commands::get_event_by_id,
-            commands::query_free_busy,
-            commands::calendar_current_user_email,
-            commands::own_address_suggestion,
-            commands::respond_to_event,
-            commands::get_task_by_id,
-            commands::list_task_lists,
-            commands::create_task_list,
-            commands::delete_task_list,
-            commands::reparent_task_list,
-            commands::get_tasks,
-            commands::create_task,
-            commands::update_task,
-            commands::delete_task,
-            commands::task_family,
-            commands::move_family,
-            commands::copy_task,
-            commands::change_task_status,
-            commands::create_subtask,
-            commands::save_task,
-            commands::create_task_with_subtasks,
-            commands::get_sections,
-            commands::task_list_members,
-            commands::task_current_user,
-            commands::task_list_shares,
-            commands::task_search_users,
-            commands::task_add_member,
-            commands::task_remove_member,
-            commands::task_set_member_right,
-            commands::create_section,
-            commands::update_section,
-            commands::delete_section,
-            commands::list_color_labels,
-            commands::list_day_markers,
-            commands::create_day_marker,
-            commands::update_day_marker,
-            commands::delete_day_marker,
-            commands::day_log,
-            commands::day_logs_in_range,
-            commands::set_day_log,
-            commands::create_color_label,
-            commands::get_or_create_ad_hoc_color_label,
-            commands::update_color_label,
-            commands::delete_color_label,
-            commands::group_events,
-            commands::ungroup_event,
-            commands::dissolve_event_group,
-            commands::event_groups_for_events,
-            commands::decline_group_suggestion,
-            commands::group_suggestion_declines,
-            commands::search,
             commands::list_upcoming_reminders,
             commands::invalidate_reminders,
             commands::set_reminder_hidden_calendars,
             commands::set_reminder_labels,
-            // Reminders Aperio keeps for one event and tells no provider
-            // about (migration 0043).
-            commands::list_event_local_reminders,
-            commands::set_event_local_reminders,
-            // §14.4 custom notification sounds: import a user audio
-            // file into the content-addressed store, list/delete the
-            // stored sounds, and preview one (the SoundPicker's Test
-            // button). The sound *config* itself rides the generic
-            // user_prefs commands.
-            commands::import_sound,
-            commands::list_custom_sounds,
+            // The SoundPicker's Test button.
             commands::preview_sound,
-            commands::delete_custom_sound,
-            commands::list_accounts,
-            commands::list_accounts_missing_credentials,
-            commands::set_account_secret,
+            // The sign-ins that open a browser.
             commands::reconnect_account,
-            commands::update_account,
-            commands::delete_account,
-            commands::rename_account,
-            commands::run_account_action,
-            commands::test_account,
             commands::connect_google_account,
             commands::connect_account,
-            commands::account_form_spec,
-            commands::list_adapter_kinds,
             commands::connect_microsoft_account,
-            commands::clear_container_name_override,
-            commands::set_container_color_label,
-            commands::set_section_color,
-            commands::set_event_color,
-            commands::rename_container,
-            commands::get_user_pref,
-            commands::set_user_pref,
-            commands::delete_user_pref,
             commands::show_context_menu,
-            // Contacts.
-            commands::list_contact_lists,
-            commands::create_contact_list,
-            commands::delete_contact_list,
-            commands::get_contacts,
-            commands::search_contacts,
-            commands::create_contact,
-            commands::update_contact,
-            commands::contact_losses,
-            commands::delete_contact,
-            // Contact photo CRUD. Each command takes
-            // an optional `list_id` routing hint that the
-            // frontend supplies from the rendered contact row;
-            // missing hints fall back to the local adapter the
-            // same way `delete_contact` does.
-            commands::get_contact_photo,
-            commands::set_contact_photo,
-            commands::delete_contact_photo,
-            // Contact sync. `ContactSync` is registered into
-            // State during setup() below; "sync now" is a contacts-only
-            // pass of the cache refresher.
-            commands::sync_contacts_now,
-            commands::get_contacts_sync_status,
-            // Settings → Kontakte. Cache management; how often
-            // contacts refresh is the one refresh interval
-            // (`set_sync_interval`, Settings → General). The privacy notice
-            // is a frontend-only concern routed through user_prefs.
-            commands::clear_contacts_cache,
-            commands::set_contacts_include_read_only_on_sync,
-            // Cross-device sync (DESIGN.md §19). The
-            // orchestrator is registered in setup; these commands
-            // are the user-facing surface.
-            commands::disconnect_sync,
-            // The settings panel's verb: point this device at an account it
-            // already has.
-            commands::select_sync_account,
-            commands::preview_sync_account,
-            // §19.5 for that path — the trust gesture for an account whose
-            // protocol pins host keys, which the account connect flow never
-            // performs.
-            commands::preview_sync_account_host_key,
-            commands::sync_account_host_key_pin,
-            commands::sync_now,
-            commands::get_sync_status,
-            commands::get_sync_adapter_summary,
-            commands::set_sync_interval,
-            // Onboarding (DESIGN.md §19.11).
-            commands::preview_sync_target_values,
-            commands::accept_remote_dataset_values,
-            commands::adopt_local_dataset_values,
-            // §19.11: first-launch wizard gate (fresh-instance detection).
-            commands::is_fresh_instance,
-            // §19.7: rotate the dataset's E2E passphrase.
-            commands::change_sync_passphrase,
-            // §19.7: turn off E2E encryption on the dataset (in-place).
-            commands::disable_sync_encryption,
-            // §19.7: turn on E2E encryption on an existing dataset
-            // (in-place re-encryption of every log + snapshot).
-            commands::enable_sync_encryption,
-            // §19.7: adopt encryption that was activated on another
-            // device — pure passphrase-unlock, no migration.
-            commands::adopt_remote_encryption,
-            // §19.10: stale-device resume.
-            commands::resume_stale_device,
-            // Snapshot + log compaction (DESIGN.md §19.10).
-            // The auto-trigger lives inside
-            // `sync_now`; this is the manual override.
-            commands::compact_now,
-            // Conflict surfacing + resolution (DESIGN.md
-            // §19.3). The merge logic in the applier records
-            // conflicts; these commands let the frontend read and
-            // resolve them.
-            commands::list_sync_conflicts,
-            commands::get_sync_conflicts_count,
-            commands::resolve_sync_conflict,
-            // SFTP host-key trust dialog (DESIGN.md §19.5).
-            // Preview reads the server's fingerprint
-            // without authenticating; trust commits a user-
-            // confirmed pin.
-            commands::preview_sftp_host_key,
-            commands::trust_sftp_host_key,
-            commands::forget_sftp_host_key,
-            // §19 device registry: what this device calls itself, and who else
-            // the dataset still counts as a participant.
-            commands::sync_device_name,
-            commands::set_sync_device_name,
-            commands::list_sync_devices,
-            commands::forget_sync_device,
-            // The detailed sync protocol (DESIGN.md §19.9).
-            // `list_sync_log_entries` reads the
-            // history, `clear_sync_log` scrubs it.
-            commands::list_sync_log_entries,
-            commands::clear_sync_log,
-            // §11 Videoconference: the editor attaches, detaches, inspects
-            // and adopts an event's meeting, and a deletion asks about it.
-            commands::attach_meeting,
-            commands::detach_meeting,
-            commands::tzdata_version,
-            commands::inspect_event_meeting,
-            commands::adopt_meeting,
-            commands::meeting_before_deletion,
-            // §20.10 Settings → Plugins panel. list_plugins
-            // surfaces metadata + enabled state;
-            // set_plugin_enabled persists the toggle + re-syncs
-            // the affected accounts in the AdapterRegistry.
-            // §20.7 install: inspect previews the .aperio
-            // archive before the user confirms; install
-            // extracts under plugins/user/, loads, re-registers
-            // matching accounts.
+            // §19 device registry: the name to suggest for this one.
+            commands::suggested_device_name,
+            // An invitation handed to the mail program, or saved
+            // (DESIGN-invitation-file.md).
+            commands::send_invitation_mail,
+            // §20.10 Settings → Plugins panel: what is loaded, what is not and
+            // why, what other devices have (§20.8), and the `.aperio` archives
+            // (§20.7), which are looked into before they are installed.
             commands::list_plugins,
             commands::set_plugin_enabled,
-            // File import (DESIGN-file-import.md): the formats the plugins
-            // read, and a file read through its plugin.
-            commands::file_import_formats,
-            commands::read_import_file,
-            commands::read_import_content,
-            // Invitations sent as a file (DESIGN-invitation-file.md): the
-            // file handed to the mail program, or saved; the guests'
-            // answers a reply file brings, and those a meeting shows.
-            commands::send_invitation_mail,
-            commands::invitation_mail_plan,
-            commands::invitation_series_rows,
-            commands::apply_invitation_replies,
-            commands::invitation_guest_answers,
             commands::inspect_plugin_archive,
             commands::install_plugin_archive,
             commands::uninstall_plugin,
-            // §20.8 — list plugins announced by other devices
-            // that aren't installed locally; drives the
-            // "Plugin benötigt" section in the Settings panel.
             commands::list_remote_plugins,
-            // List plugins the manager refused to load at
-            // startup (ABI mismatch, dlopen failure, …).
-            // Drives the "Konnten nicht geladen werden"-
-            // section so stale community plugins after an
-            // Aperio update don't silently disappear.
             commands::list_failed_plugins,
-            // CACHE-3 — manual external-cache refresh + status for the
-            // toolbar indicator.
-            commands::refresh_external_cache,
-            commands::refresh_account_cache,
-            commands::get_cache_refresh_status,
-            commands::get_refresh_errors,
-            commands::reset_account_sync,
-            // The changes that wait for their provider on this device.
-            commands::pending_changes,
-            commands::retry_pending_change,
-            commands::discard_pending_change,
-            commands::decide_pending_change,
-            commands::pause_pending_changes,
-            commands::pending_news,
-            commands::pending_left,
             // System tray: availability gate + close/minimize routing
             // (the title-bar buttons call these so close/minimize can hide
             // to the tray when the user opted in).
@@ -627,88 +245,22 @@ pub fn run() {
             // The Start menu shortcut, off the main thread: repaired when ours
             // points at another copy, and known before most reminders fire.
             notification_shortcut::spawn_startup_check(app.handle().clone());
-            // Spawn the reminder scheduler on the Tauri/tokio runtime
-            // and register its handle so command modules can call
-            // `invalidate()` after every mutation.
-            let scheduler = ReminderScheduler::spawn(
-                db_for_scheduler.clone(),
-                Arc::clone(&registry_for_scheduler),
-                Arc::clone(&cache_for_scheduler),
+            // What plans the reminders reads what the host holds, and hears of every
+            // write from it.
+            let reminders = ReminderScheduler::spawn(
+                host_for_setup.db().shared(),
+                Arc::clone(host_for_setup.registry()),
+                Arc::clone(host_for_setup.cache()),
                 sounds_dir_for_scheduler.clone(),
                 audio_for_scheduler.clone(),
                 app.handle().clone(),
             );
-            app.manage(scheduler);
-
-            // The changes that wait for their provider on this device, and what
-            // sends them for as long as the app runs.
-            let operations = Arc::new(Operations::new(
-                Arc::clone(&registry_for_operations),
-                Arc::clone(&cache_for_operations),
-                db_for_operations.clone(),
-                Arc::clone(&log_for_operations),
-                Arc::new(TauriCacheObserver {
-                    app: app.handle().clone(),
-                }),
-            ));
-            app.manage(Arc::clone(&operations));
-            tauri::async_runtime::spawn(Arc::clone(&operations).keep_running());
-
-            // CACHE-3: external-cache warm/periodic refresher. Runs a
-            // wide-window warm pass shortly after boot and on a
-            // prefs-driven interval, deduplicated against the per-read
-            // SWR path. Stored in State so `refresh_external_cache` can
-            // drive a manual pass.
-            let cache_refresher = cache_refresh::build(
-                Arc::clone(&registry_for_cache_refresh),
-                Arc::clone(&cache_for_refresh),
-                Arc::clone(&coord_for_refresh),
-                db_for_cache_refresh.clone(),
-                app.handle().clone(),
-            );
-            cache_refresher.set_operations(operations);
-            // The contact sync is the refresher's passes (the
-            // contact lists ride along on the one refresh interval); this
-            // installs its status and `contacts-synced` signal into them —
-            // before the worker starts, so the very first pass reports too.
-            // Stored in State for `sync_contacts_now` / the status read.
-            let contact_sync = ContactSync::install(
-                Arc::clone(&cache_refresher),
-                db_for_contact_sync.clone(),
-                app.handle().clone(),
-            );
-            app.manage(contact_sync);
-            cache_refresh::start(&cache_refresher);
-            if cache_generation_reset {
-                // The cache-generation reconcile above cleared external sync
-                // state; kick the warm pass NOW (not "shortly after boot") so the
-                // re-fetch + re-map starts immediately. Not a user action, so
-                // the pass stays unforced: a launch's network blip must still
-                // be confirmed before it is shown or said.
-                cache_refresher.trigger_background();
-            }
-            // The sync scheduler warms the cache after it registers adapters
-            // for accounts that arrived through sync, so it needs its own
-            // handle before the primary Arc moves into Tauri State.
-            let refresher_for_sync_scheduler = Arc::clone(&cache_refresher);
-            app.manage(cache_refresher);
-
-            // Sync scheduler. Spawns the periodic worker
-            // + listens on the kick `Notify` shared with the event-
-            // log writer, so any local mutation triggers a debounced
-            // push round. Registered into State so the
-            // `select_sync_account` / `set_sync_interval` commands
-            // can wake the loop without an indirection through a
-            // global.
-            let sync_scheduler = SyncScheduler::spawn(
-                Arc::clone(&scheduler_orchestrator),
-                scheduler_db.clone(),
-                Arc::clone(&scheduler_kick_for_setup),
-                Arc::clone(&registry_for_sync_scheduler),
-                refresher_for_sync_scheduler,
-                app.handle().clone(),
-            );
-            app.manage(sync_scheduler);
+            listeners.listen(app.handle().clone(), Arc::clone(&reminders));
+            app.manage(reminders);
+            // From here on the host runs by itself, and what it tells is heard.
+            host_for_setup.start_pending_changes();
+            host_for_setup.start_refreshing();
+            host_for_setup.start_rounds();
 
             // Shared state for the native context-menu popups. The
             // global `on_menu_event` handler below routes selections
@@ -786,40 +338,11 @@ pub fn run() {
         .build(context)
         .expect("failed to build the Tauri app");
 
-    // App-exit hook. DESIGN.md §19.8 mandates pushing
-    // pending logs before the process terminates so the next device
-    // doesn't see a multi-day-old view of this one. We use the
-    // push-only variant (`push_now`) rather than `sync_now` because
-    // fetching during shutdown is wasted work — the applied events
-    // wouldn't make it into the UI before the window closes.
-    //
-    // `block_on` here is fine: the run callback runs on the main
-    // thread after the event loop has stopped accepting new work.
-    // A bounded timeout via `tokio::time::timeout` keeps a hung
-    // network drive from stalling the close indefinitely.
+    // The callback runs on the main thread after the event loop stopped taking new
+    // work, so it may wait.
     app.run(move |_app, event| {
         if let tauri::RunEvent::ExitRequested { .. } = event {
-            if !orchestrator_for_exit.status().configured {
-                return;
-            }
-            info!("running app-exit sync push");
-            let orchestrator = Arc::clone(&orchestrator_for_exit);
-            // 10s ceiling matches the user's patience window for
-            // "I just clicked X".
-            tauri::async_runtime::block_on(async move {
-                let push = orchestrator.push_now();
-                match tokio::time::timeout(std::time::Duration::from_secs(10), push).await {
-                    Ok(Ok(count)) => {
-                        info!(pushed = count, "app-exit sync push complete",);
-                    }
-                    Ok(Err(err)) => {
-                        warn!(?err, "app-exit sync push failed");
-                    }
-                    Err(_) => {
-                        warn!("app-exit sync push timed out after 10s");
-                    }
-                }
-            });
+            host::push_before_exit(&host_for_exit);
         }
     });
 }

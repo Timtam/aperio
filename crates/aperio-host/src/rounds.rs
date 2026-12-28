@@ -166,7 +166,7 @@ impl Host {
             self.teller.tell(HostEvent::Settings(keys));
             // A default reminder rings by what was read of the calendars, and
             // that was read under the old one.
-            self.notice.settings_changed();
+            self.notice.reminders_changed();
         }
         if report.day_markers_touched {
             self.teller.tell(HostEvent::DayMarkers);

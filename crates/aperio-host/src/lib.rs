@@ -21,6 +21,7 @@ mod rounds;
 mod tests;
 
 pub use call::{lane_of, CallLane, HostAnswer};
+pub use calls::invitations::{InvitationFile, InvitationToSend};
 pub use error::{HostError, HostResult};
 pub use event::{HostEvent, HostObserver, SyncNews};
 pub use host::{Host, LogSink, Setup};

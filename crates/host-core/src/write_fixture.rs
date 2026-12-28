@@ -55,8 +55,8 @@ impl WriteNotice for Heard {
     fn accounts_changed(&self) {
         self.push("accounts changed".into());
     }
-    fn settings_changed(&self) {
-        self.push("settings changed".into());
+    fn reminders_changed(&self) {
+        self.push("reminders changed".into());
     }
 }
 

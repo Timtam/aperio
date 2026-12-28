@@ -115,6 +115,11 @@ pub fn sync_interval(db: &SharedConn) -> std::time::Duration {
     std::time::Duration::from_secs(u64::from(sync_interval_minutes(db)) * 60)
 }
 
+/// Holds `"true"` while the plugin is switched off on this device.
+pub fn plugin_switched_off_key(plugin_id: &str) -> String {
+    format!("plugin.disabled.{plugin_id}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

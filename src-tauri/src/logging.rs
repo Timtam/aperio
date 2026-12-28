@@ -13,9 +13,8 @@ use std::path::{Path, PathBuf};
 use tracing_appender::non_blocking::WorkerGuard;
 use tracing_subscriber::{fmt, prelude::*};
 
-// Re-export the shared surface so existing `crate::logging::*` references
-// (commands/logs.rs) keep resolving.
-pub use host_core::logging::{clear, collect, recent_lines, ReloadHandle, DEFAULT_LEVEL};
+pub use host_core::logging::collect;
+use host_core::logging::ReloadHandle;
 
 /// Owns the pieces the rest of the app must hold onto: the non-blocking
 /// writer's `WorkerGuard` (dropping it stops the background flush thread) and
@@ -28,11 +27,15 @@ pub struct LogState {
     _guard: WorkerGuard,
 }
 
-impl LogState {
-    /// Swap the active filter directive (e.g. `"info"`, `"debug"`). An invalid
-    /// directive falls back to [`DEFAULT_LEVEL`] rather than silencing logs.
-    pub fn set_filter(&self, directive: &str) {
-        host_core::logging::reload_filter(&self.handle, directive);
+impl aperio_host::LogSink for LogState {
+    fn dir(&self) -> Option<PathBuf> {
+        Some(self.logs_dir.clone())
+    }
+
+    /// One that says nothing sensible falls back to the default rather than
+    /// silencing the log.
+    fn set_level(&self, level: &str) {
+        host_core::logging::reload_filter(&self.handle, level);
     }
 }
 

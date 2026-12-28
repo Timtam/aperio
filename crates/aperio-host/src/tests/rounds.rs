@@ -66,12 +66,12 @@ fn what_a_round_brings_is_told() {
     b.noticed();
     b.round().unwrap();
     assert_eq!(b.told("settings"), [json!(["view.showCancelledEvents"])]);
-    assert_eq!(b.noticed(), ["settings"]);
+    assert_eq!(b.noticed(), ["reminders"]);
 
     set("sync.intervalMinutes", "25");
     a.send();
     b.round().unwrap();
-    assert_eq!(b.noticed(), ["settings", "changed"]);
+    assert_eq!(b.noticed(), ["reminders", "changed"]);
     b.told("");
     b.round().unwrap();
     assert_eq!(b.told("settings"), [] as [Value; 0]);

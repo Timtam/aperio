@@ -120,7 +120,9 @@ impl HostObserver for Heard {
 
 impl WriteNotice for Heard {
     fn external_list_written(&self, _: &str) {}
-    fn external_calendar_written(&self, _: &str) {}
+    fn external_calendar_written(&self, _: &str) {
+        self.notices.lock().unwrap().push("calendar");
+    }
     fn external_list_removed(&self, _: &str) {}
     fn external_calendar_removed(&self, _: &str) {}
     fn contacts_changed(&self) {}
@@ -130,8 +132,8 @@ impl WriteNotice for Heard {
     fn accounts_changed(&self) {
         self.notices.lock().unwrap().push("accounts");
     }
-    fn settings_changed(&self) {
-        self.notices.lock().unwrap().push("settings");
+    fn reminders_changed(&self) {
+        self.notices.lock().unwrap().push("reminders");
     }
 }
 

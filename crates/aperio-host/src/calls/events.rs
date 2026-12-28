@@ -225,6 +225,7 @@ host_calls! { EventCalls, host;
     ) -> EventLocalReminders =
         host.event_links()
             .set_reminders(&calendar_id, &event_id, &reminders, &title, &starts_at)
+            .inspect(|_| host.notice.reminders_changed())
             .map_err(HostError::internal);
 
     /// The files this build can import, named in `lang`.
