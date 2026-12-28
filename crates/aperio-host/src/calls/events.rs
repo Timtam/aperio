@@ -9,8 +9,8 @@ use chrono::{DateTime, Utc};
 use host_core::cache::{series_rows, SeriesRows};
 use host_core::event_groups::{EventGroupsRepo, NewMember, Removal};
 use host_core::event_meetings::{
-    AdoptMeetingRequest, AttachMeetingRequest, AttachedMeeting,
-    EventMeetingInspection, MeetingEvent, MeetingToo,
+    AdoptMeetingRequest, AttachMeetingRequest, AttachedMeeting, EventMeetingInspection,
+    MeetingEvent, MeetingToo,
 };
 use host_core::event_reminders::EventRemindersRepo;
 use host_core::event_save::{

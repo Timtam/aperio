@@ -12,7 +12,8 @@ use crate::calls::reminders::{planned, ringing};
 const WEEK: u32 = 10_080;
 
 fn at(day: u32, hour: u32, minute: u32) -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 11, day, hour, minute, 0).unwrap()
+    Utc.with_ymd_and_hms(2026, 11, day, hour, minute, 0)
+        .unwrap()
 }
 
 /// A reminder of an event that rings at `fire`, for its occurrence at `start`.

@@ -22,7 +22,10 @@ fn a_colour_label_is_made_changed_and_deleted() {
     let changed = host
         .ask("update_color_label", json!({ "label": label }))
         .unwrap();
-    assert_eq!((&changed["name"], &changed["hex"]), (&label["name"], &label["hex"]));
+    assert_eq!(
+        (&changed["name"], &changed["hex"]),
+        (&label["name"], &label["hex"])
+    );
     assert_eq!(row(&labels(), &id)["name"], "Job");
     host.ask("delete_color_label", json!({ "id": id })).unwrap();
     assert!(row(&labels(), &id).is_null());
@@ -112,7 +115,11 @@ fn an_address_book_has_its_colour_beside_it() {
 fn a_section_takes_a_colour() {
     let (_dir, host) = open_host();
     let label = make_label(&host);
-    let list = id_of(&host.ask("create_task_list", json!({ "name": "Inbox" })).unwrap());
+    let list = id_of(
+        &host
+            .ask("create_task_list", json!({ "name": "Inbox" }))
+            .unwrap(),
+    );
     host.ask("list_task_lists", json!({})).unwrap();
     let section = json!({ "list_id": list, "name": "Today", "position": 0 });
     let section = id_of(&host.ask("create_section", section).unwrap());
@@ -121,7 +128,9 @@ fn a_section_takes_a_colour() {
             "section_id": section, "list_id": list, "color_label_id": label
         });
         host.ask("set_section_color", binding).unwrap();
-        let sections = host.ask("get_sections", json!({ "list_id": list })).unwrap();
+        let sections = host
+            .ask("get_sections", json!({ "list_id": list }))
+            .unwrap();
         assert_eq!(row(&sections, &section)["color_label"], label);
     }
 }

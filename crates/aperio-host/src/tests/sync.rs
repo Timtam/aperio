@@ -126,7 +126,10 @@ fn a_round_is_in_the_log_until_that_is_cleared() {
     device.round().unwrap();
     let log = device.log();
     assert_eq!(log.as_array().unwrap().len(), 1, "{log}");
-    assert_eq!((&log[0]["trigger"], &log[0]["success"]), (&json!("manual"), &json!(true)));
+    assert_eq!(
+        (&log[0]["trigger"], &log[0]["success"]),
+        (&json!("manual"), &json!(true))
+    );
     assert!(log[0]["duration_ms"].is_number());
     device.ask("clear_sync_log", json!({})).unwrap();
     assert_eq!(device.log(), json!([]));
@@ -265,7 +268,10 @@ fn a_deleted_event_retires_its_private_reminders_on_every_device() {
     a.ask("delete_event", deletion).unwrap();
     let retired = on_b();
     assert_eq!(retired["reminders"], json!([]), "{retired}");
-    assert_eq!((&retired["title"], &retired["starts_at"]), (&json!(""), &json!("")));
+    assert_eq!(
+        (&retired["title"], &retired["starts_at"]),
+        (&json!(""), &json!(""))
+    );
 }
 
 /// Once one device has written the dataset anew, another that has everything
@@ -360,11 +366,7 @@ fn a_disconnected_folder_stays_so_until_it_is_chosen_again() {
 fn disconnecting_an_account_that_holds_more_keeps_it() {
     let device = Device::new();
     let account_id = with_tasks(&device, "Tasks");
-    select_account(
-        &UserPrefsRepo::new(&device.db.shared()),
-        Some(&account_id),
-    )
-    .unwrap();
+    select_account(&UserPrefsRepo::new(&device.db.shared()), Some(&account_id)).unwrap();
     let target = device.target();
     assert_eq!(target["account_id"], json!(account_id));
     assert_eq!(target["removes_account"], false);
@@ -406,7 +408,10 @@ fn an_encrypted_dataset_shows_nothing_and_outlives_a_restart() {
 
     let device = device.reopened();
     let status = device.status();
-    assert_eq!((&status["configured"], &status["e2e_enabled"]), (&json!(true), &json!(true)));
+    assert_eq!(
+        (&status["configured"], &status["e2e_enabled"]),
+        (&json!(true), &json!(true))
+    );
     device.round().unwrap();
 }
 

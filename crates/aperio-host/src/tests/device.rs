@@ -347,8 +347,7 @@ fn reads_the_event_zones_contract() {
             calendars: String::new(),
             written: Mutex::new(Vec::new()),
         });
-        let adapter =
-            DeviceAdapter::new(bridge.clone());
+        let adapter = DeviceAdapter::new(bridge.clone());
         let read = runtime
             .block_on(adapter.get_events("7", range))
             .unwrap()
@@ -362,8 +361,7 @@ fn reads_the_event_zones_contract() {
         // A save names every key the bridge reads from a write, null or
         // not: a key it does not find reads as "no zone".
         runtime.block_on(adapter.update_event(read)).unwrap();
-        let written: Value =
-            serde_json::from_str(&bridge.written.lock().unwrap()[0]).unwrap();
+        let written: Value = serde_json::from_str(&bridge.written.lock().unwrap()[0]).unwrap();
         for key in keys(platform, "write") {
             assert!(
                 written.get(&key).is_some(),
@@ -408,8 +406,7 @@ fn reads_the_calendar_zone_facts_of_the_contract() {
             calendars: format!("[{row}]"),
             written: Mutex::new(Vec::new()),
         });
-        let adapter =
-            DeviceAdapter::new(bridge);
+        let adapter = DeviceAdapter::new(bridge);
         runtime
             .block_on(adapter.list_calendars())
             .unwrap()
@@ -455,8 +452,7 @@ fn reads_the_calendar_zone_facts_of_the_contract() {
             calendars: format!("[{}]", row_said(&said)),
             written: Mutex::new(Vec::new()),
         });
-        let adapter =
-            DeviceAdapter::new(bridge.clone());
+        let adapter = DeviceAdapter::new(bridge.clone());
         (bridge, adapter)
     };
     let last_written = |bridge: &RowBridge| -> Value {
@@ -509,11 +505,7 @@ fn reads_the_calendar_zone_facts_of_the_contract() {
         runtime
             .block_on(adapter.update_event(read.clone()))
             .unwrap();
-        assert_eq!(
-            last_written(&bridge)["tzid"],
-            json!(chosen),
-            "{chosen}"
-        );
+        assert_eq!(last_written(&bridge)["tzid"], json!(chosen), "{chosen}");
         // A zone the edit names anew (the host marks it, 2f) goes out
         // as a create's does.
         runtime
@@ -584,7 +576,12 @@ fn a_second_device_account_is_refused() {
     host.set_device_provider(Arc::new(AccessBridge(
         r#"{"events":"full_access","reminders":"full_access"}"#,
     )));
-    let add = || host.ask("add_device_calendar", json!({ "display_name": "Dieses Gerät" }));
+    let add = || {
+        host.ask(
+            "add_device_calendar",
+            json!({ "display_name": "Dieses Gerät" }),
+        )
+    };
     add().expect("the first one");
     let refused = add().unwrap_err();
     assert_eq!(refused.code, "conflict");

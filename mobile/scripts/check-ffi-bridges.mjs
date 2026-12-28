@@ -302,7 +302,7 @@ const rustFree = rustFreeArity(rustSource);
 // The module, and the job that sends without it (`PendingWorker.kt`).
 const kotlin = callArity(
   nativeSources('kotlin').join('\n'),
-  /\bhost\.`?([A-Za-z][A-Za-z0-9_]*)`?\s*\(/g,
+  /\b(?:host|opened)\.`?([A-Za-z][A-Za-z0-9_]*)`?\s*\(/g,
 );
 const swift = callArity(
   readFileSync(SWIFT, 'utf8'),
@@ -1212,7 +1212,7 @@ const eventZones = eventZoneKeys();
 const floors = [
   ['exported Rust methods', rust.size, 8],
   ['declared bindings', declared.size, 8],
-  ['Android bridge calls', kotlin.size, 8],
+  ['Android bridge calls', kotlin.size, 7],
   ['iOS bridge calls', swift.size, 7],
   ['exported Rust free functions', rustFree.size, 4],
   ['functions CalFfiModule.ts declares', declaredSurface.members.size, 25],

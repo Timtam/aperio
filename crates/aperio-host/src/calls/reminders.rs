@@ -186,7 +186,10 @@ impl Host {
 
 /// What is still to ring, in its order, one per item and moment. A trigger at
 /// `now` cannot be handed to the system any more.
-pub(crate) fn ringing(mut found: Vec<Trigger>, now: DateTime<Utc>) -> impl Iterator<Item = Trigger> {
+pub(crate) fn ringing(
+    mut found: Vec<Trigger>,
+    now: DateTime<Utc>,
+) -> impl Iterator<Item = Trigger> {
     // Of several at one moment (a reminder at a fixed time rings from every
     // occurrence of a series), the first that is not over when it rings comes
     // first: the occurrence the plan of the Live Activities gives it too.

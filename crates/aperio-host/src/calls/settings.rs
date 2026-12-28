@@ -120,7 +120,9 @@ impl Host {
     fn sounds(&self) -> HostResult<Vec<CustomSound>> {
         let sounds = list_local_sounds(&self.sounds_dir).map_err(HostError::internal)?;
         let sounds = sounds.into_iter();
-        Ok(sounds.map(|(sha256, ext)| self.sound(sha256, ext)).collect())
+        Ok(sounds
+            .map(|(sha256, ext)| self.sound(sha256, ext))
+            .collect())
     }
 
     fn sound_file(&self, sha256: &str) -> Option<PathBuf> {

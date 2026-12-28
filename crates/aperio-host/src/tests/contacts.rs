@@ -43,7 +43,10 @@ fn a_contact_is_made_found_changed_and_deleted() {
     contact["display_name"] = json!("Augusta Ada King");
     host.ask("update_contact", json!({ "contact": contact }))
         .unwrap();
-    let listed = || host.ask("get_contacts", json!({ "list_id": book })).unwrap();
+    let listed = || {
+        host.ask("get_contacts", json!({ "list_id": book }))
+            .unwrap()
+    };
     assert_eq!(row(&listed(), &id)["display_name"], "Augusta Ada King");
 
     host.ask("delete_contact", json!({ "id": id, "list_id": book }))
@@ -76,7 +79,11 @@ fn a_contact_has_the_photo_it_was_given() {
 fn a_birthday_is_an_event_of_its_calendar() {
     let (_dir, host) = open_host();
     let book = make_book(&host);
-    make_contact(&host, &book, new_contact("Ada Lovelace", Some("1990-06-15")));
+    make_contact(
+        &host,
+        &book,
+        new_contact("Ada Lovelace", Some("1990-06-15")),
+    );
     let calendars = host.ask("list_calendars", json!({})).unwrap();
     let mut calendars = calendars.as_array().unwrap().iter();
     let birthdays = calendars
@@ -115,10 +122,7 @@ impl cal_core::ContactsFeature for LostContactWrites {
     ) -> cal_core::Result<cal_core::Contact> {
         unreachable!("nothing is created")
     }
-    async fn update_contact(
-        &self,
-        _: cal_core::Contact,
-    ) -> cal_core::Result<cal_core::Contact> {
+    async fn update_contact(&self, _: cal_core::Contact) -> cal_core::Result<cal_core::Contact> {
         unreachable!("nothing is updated")
     }
     async fn delete_contact(&self, _: &cal_core::ItemRef) -> cal_core::Result<()> {

@@ -1883,7 +1883,10 @@ pub struct NewContact {
     pub notes: Option<String>,
     /// Postal addresses, same shape as `Contact::addresses`.
     #[serde(default)]
-    #[cfg_attr(feature = "ts-export", ts(as = "Option<Vec<ContactAddress>>", optional))]
+    #[cfg_attr(
+        feature = "ts-export",
+        ts(as = "Option<Vec<ContactAddress>>", optional)
+    )]
     pub addresses: Vec<ContactAddress>,
     /// See `Contact::members`. `Some(empty vec)` creates a new
     /// distribution list with no initial members; `None` creates a

@@ -182,7 +182,11 @@ fn with_tasks(host: &Opened, name: &str) -> String {
         "display_name": name,
         "values": { "server_url": "https://vikunja.example.invalid/", "token": "tok_123" },
     });
-    id_of(&host.ask("connect_account", json!({ "request": request })).unwrap())
+    id_of(
+        &host
+            .ask("connect_account", json!({ "request": request }))
+            .unwrap(),
+    )
 }
 
 fn id_of(row: &Value) -> String {
@@ -217,7 +221,11 @@ fn partly_saved(step: &str) -> cal_core::Error {
 }
 
 fn make_calendar(host: &Opened) -> String {
-    id_of(&host.ask("create_calendar", json!({ "name": "Cal" })).unwrap())
+    id_of(
+        &host
+            .ask("create_calendar", json!({ "name": "Cal" }))
+            .unwrap(),
+    )
 }
 
 /// The least an event is made of.

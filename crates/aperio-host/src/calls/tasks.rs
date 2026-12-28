@@ -132,8 +132,7 @@ impl Host {
     async fn create_task_list(&self, new: NewTaskList) -> HostResult<TaskListRow> {
         let account = new.account.clone();
         let list = self.containers().create_task_list(new).await?;
-        let account =
-            account.unwrap_or_else(|| host_core::registry::LOCAL_ID.to_string());
+        let account = account.unwrap_or_else(|| host_core::registry::LOCAL_ID.to_string());
         let shared = self.db.shared();
         let kinds = host_core::accounts::AccountsRepo::new(&shared)
             .list()

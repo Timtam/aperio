@@ -172,7 +172,9 @@ impl Host {
         let shared = self.db.shared();
         let (plugin_id, schema) = self.accounts(&shared).served(kind)?;
         let Some(oauth) = schema.oauth.as_ref() else {
-            return Err(HostError::invalid("this adapter does not sign in on a page"));
+            return Err(HostError::invalid(
+                "this adapter does not sign in on a page",
+            ));
         };
         let choice = chosen_client(oauth, &values.0)?;
         let args = auth_args(oauth, &values.0, &choice.client, "authorize", &[]);
@@ -195,7 +197,12 @@ impl Host {
                     // own registration is never written there.
                     builtin: false,
                 },
-                _ => return Err(HostError::new("client_secret_required", refused.to_string())),
+                _ => {
+                    return Err(HostError::new(
+                        "client_secret_required",
+                        refused.to_string(),
+                    ))
+                }
             },
         };
         let args = auth_args(oauth, values, &client, "authorize", &[]);
@@ -279,7 +286,10 @@ impl Host {
             .interactive_auth(plugin_id, &args.to_string())
             .await?;
         serde_json::from_slice(&answer).map_err(|err| {
-            HostError::new("protocol", format!("{plugin_id} answered no sign-in: {err}"))
+            HostError::new(
+                "protocol",
+                format!("{plugin_id} answered no sign-in: {err}"),
+            )
         })
     }
 }
@@ -306,7 +316,10 @@ pub(crate) fn auth_args(
     args.insert("client_secret".to_string(), secret);
     client.write_source(&mut args);
     args.insert("phase".to_string(), phase.into());
-    args.insert("redirect_uri".to_string(), oauth.app_redirect_uri.clone().into());
+    args.insert(
+        "redirect_uri".to_string(),
+        oauth.app_redirect_uri.clone().into(),
+    );
     for (key, value) in extra {
         args.insert((*key).to_string(), value.clone().into());
     }

@@ -9,8 +9,7 @@ use host_core::device_names::{local_device_name, set_local_device_name};
 use host_core::event_log::{DeviceSummary, OnboardingReport, SyncPreview};
 use host_core::sync_log::{SyncLogEntry, SyncLogRepo, SyncTrigger, MAX_LOG_ROWS};
 use host_core::sync_target::{
-    self, Described, HostKeyPinInfo, HostKeyPreview, Rewritten,
-    SyncTargetSummary,
+    self, Described, HostKeyPinInfo, HostKeyPreview, Rewritten, SyncTargetSummary,
 };
 use host_core::user_prefs::UserPrefsRepo;
 use sync_engine::{CompactionReport, SyncRoundReport, SyncStatus};

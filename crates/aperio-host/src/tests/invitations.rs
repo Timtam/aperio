@@ -34,7 +34,10 @@ fn an_invitation_file_lands_in_the_folder_named() {
     assert!(content.contains("METHOD:REQUEST"), "{content}");
 
     // Who each mail goes to, without a file.
-    let plan = host.ask("invitation_mail_plan", json!({ "mail": { "event": event } }));
+    let plan = host.ask(
+        "invitation_mail_plan",
+        json!({ "mail": { "event": event } }),
+    );
     let mail = json!({ "recipients": ana, "occurrences": [], "cancel": false, "left_out": [] });
     assert_eq!(plan, Ok(json!([mail])));
     // A single meeting has no changed occurrences to read before it goes.

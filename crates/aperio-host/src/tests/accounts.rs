@@ -125,7 +125,10 @@ fn a_linked_plugin_says_where_to_sign_in() {
         });
         let answer = host
             .runtime
-            .block_on(host.plugin_manager.interactive_auth(plugin, &args.to_string()))
+            .block_on(
+                host.plugin_manager
+                    .interactive_auth(plugin, &args.to_string()),
+            )
             .unwrap();
         let sign_in: SignInPage = serde_json::from_slice(&answer).unwrap();
         let url = sign_in.authorize_url;
@@ -133,7 +136,10 @@ fn a_linked_plugin_says_where_to_sign_in() {
         assert!(url.contains("aperio%3A%2F%2Foauth-callback"), "{url}");
         assert_eq!(sign_in.pkce_verifier.len(), 43);
         // One sign-in covers what the account can hold for the sync, too.
-        assert!(!page.contains("google") || url.contains("drive.file"), "{url}");
+        assert!(
+            !page.contains("google") || url.contains("drive.file"),
+            "{url}"
+        );
     }
 }
 
@@ -209,9 +215,8 @@ fn signing_in_to_google_again_keeps_the_registration() {
         host.ask_as::<SignInPage>("begin_account_reconnect", json!({ "account_id": id }))
             .map(|page| page.authorize_url)
     };
-    let own =
-        again(r#"{"client_id":"abc.apps.googleusercontent.com","client_source":"builtin"}"#)
-            .unwrap();
+    let own = again(r#"{"client_id":"abc.apps.googleusercontent.com","client_source":"builtin"}"#)
+        .unwrap();
     assert!(own.contains("directory.readonly"), "{own}");
 
     let builtin = again(r#"{"client_source":"builtin"}"#);

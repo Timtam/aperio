@@ -155,7 +155,13 @@ fn tasks_in(host: &Opened, list: &str) -> Value {
 #[test]
 fn a_move_whose_source_delete_is_busy_deletes_the_original_later() {
     let (_dir, host) = open_host();
-    serve(&host, "acc-x", "caldav", &["L1", "L2"], Arc::new(BusyDeletes));
+    serve(
+        &host,
+        "acc-x",
+        "caldav",
+        &["L1", "L2"],
+        Arc::new(BusyDeletes),
+    );
     let original = a_task("t-old", "L1");
     let cached: Task = serde_json::from_value(original.clone()).unwrap();
     host.cache
@@ -169,7 +175,10 @@ fn a_move_whose_source_delete_is_busy_deletes_the_original_later() {
     // The original still stands at the provider: its row stays, marked.
     let left = tasks_in(&host, "L1");
     assert_eq!(left.as_array().unwrap().len(), 1);
-    assert_eq!((&left[0]["id"], &left[0]["pending"]), (&json!("t-old"), &json!("deleting")));
+    assert_eq!(
+        (&left[0]["id"], &left[0]["pending"]),
+        (&json!("t-old"), &json!("deleting"))
+    );
 }
 
 /// A task moved from the local list to one of a provider, with people picked
@@ -250,16 +259,35 @@ fn a_list_no_adapter_serves_is_not_found() {
     let rename = |id: &str, kind: &str| json!({ "container_id": id, "kind": kind, "name": "X" });
     let deletion = json!({ "deletion": deletion_of(&a_task("t-1", "L9")) });
     for (call, arguments, words) in [
-        ("get_events", covering_range("K9"), "calendar 'K9' is not routable"),
+        (
+            "get_events",
+            covering_range("K9"),
+            "calendar 'K9' is not routable",
+        ),
         ("delete_task", deletion, "task list 'L9' is not routable"),
-        ("get_contacts", json!({ "list_id": "C9" }), "contact list 'C9' is not routable"),
-        ("rename_container", rename("K9", "calendar"), "calendar 'K9' is not routable"),
-        ("rename_container", rename("L9", "task_list"), "task list 'L9' is not routable"),
+        (
+            "get_contacts",
+            json!({ "list_id": "C9" }),
+            "contact list 'C9' is not routable",
+        ),
+        (
+            "rename_container",
+            rename("K9", "calendar"),
+            "calendar 'K9' is not routable",
+        ),
+        (
+            "rename_container",
+            rename("L9", "task_list"),
+            "task list 'L9' is not routable",
+        ),
     ] {
         let refused = host.ask(call, arguments).unwrap_err();
         assert_eq!(
             core_object(&refused),
-            ("not_found", json!({ "class": "not_found", "detail": words })),
+            (
+                "not_found",
+                json!({ "class": "not_found", "detail": words })
+            ),
             "{call}"
         );
     }
@@ -272,7 +300,8 @@ fn a_search_finds_events_and_tasks() {
     make_task(&host, &list, "Quarterly planning");
     let calendar = make_calendar(&host);
     let event = new_event(&calendar, "Planning offsite");
-    host.ask("create_event", json!({ "request": event })).unwrap();
+    host.ask("create_event", json!({ "request": event }))
+        .unwrap();
 
     let found = |query: &str| {
         let found = host.ask("search", json!({ "query": query })).unwrap();

@@ -88,7 +88,11 @@ fn the_feedback_form_hears_what_the_frontend_knows_of_its_device() {
 fn feedback_that_cannot_go_says_why() {
     let (_dir, host) = open_host();
     let keyed = host_core::feedback::info(&Default::default()).available;
-    let why = json!(if keyed { "empty_message" } else { "unavailable" });
+    let why = json!(if keyed {
+        "empty_message"
+    } else {
+        "unavailable"
+    });
     let empty = json!({ "message": "  " });
     assert_eq!(
         host.ask("feedback_check", json!({ "draft": empty })),
@@ -97,7 +101,10 @@ fn feedback_that_cannot_go_says_why() {
     let sent = host
         .ask("send_feedback", json!({ "draft": empty, "details": {} }))
         .unwrap();
-    assert_eq!((&sent["outcome"], &sent["reason"]), (&json!("failed"), &why));
+    assert_eq!(
+        (&sent["outcome"], &sent["reason"]),
+        (&json!("failed"), &why)
+    );
 
     let fine = host.ask("feedback_check", json!({ "draft": { "message": "Hallo" } }));
     assert_eq!(fine, Ok(if keyed { Value::Null } else { why }));

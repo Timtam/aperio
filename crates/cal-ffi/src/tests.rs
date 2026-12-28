@@ -50,7 +50,10 @@ impl KeychainBridge for Keychain {
         Ok(())
     }
     fn delete_all(&self, account_id: String) -> Result<(), KeychainError> {
-        self.0.lock().unwrap().retain(|(acc, _), _| *acc != account_id);
+        self.0
+            .lock()
+            .unwrap()
+            .retain(|(acc, _), _| *acc != account_id);
         Ok(())
     }
 }
