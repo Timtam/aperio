@@ -32,6 +32,11 @@ pub(crate) struct Provider {
     /// the one that `delete <id>` names, and puts that of `file <title>` in no section.
     pub(crate) fails_at: Mutex<Vec<(&'static str, fn() -> Error)>>,
     pub(crate) offline: Mutex<bool>,
+    /// Where Aperio ends: `create <title>` before that was written, `created <title>` before the
+    /// answer comes, and `delete <id>` and `deleted <id>` alike. Or it only stops there, until
+    /// it `goes_on`.
+    pub(crate) ends_at: Mutex<Option<String>>,
+    pub(crate) goes_on: tokio::sync::Notify,
     /// Who you are there, and how often it was asked.
     pub(crate) me: Mutex<(Option<TaskUser>, usize)>,
 }
@@ -49,6 +54,13 @@ impl Provider {
         match fails_at.iter().find(|(at, _)| *at == title) {
             Some((_, err)) => Err(err()),
             None => Ok(()),
+        }
+    }
+
+    async fn ends(&self, at: String) {
+        let is_here = self.ends_at.lock().unwrap().take_if(|ends| *ends == at);
+        if is_here.is_some() {
+            self.goes_on.notified().await;
         }
     }
 
@@ -71,13 +83,19 @@ impl TasksFeature for Provider {
     async fn create_task(&self, list_id: &str, new: NewTask) -> cal_core::Result<Task> {
         self.keys.lock().unwrap().push(new.key.clone());
         self.answers(&new.title)?;
-        let mut created = self.created.lock().unwrap();
+        self.ends(format!("create {}", new.title)).await;
         let mut task = new.not_yet_created(list_id, chrono::Utc::now());
-        task.id = format!("new-{}", task.title);
-        created.push(task.clone());
+        let is_same = |it: &&Task| it.title == task.title;
+        let others = self.created.lock().unwrap().iter().filter(is_same).count();
+        task.id = match others {
+            0 => format!("new-{}", task.title),
+            _ => format!("new-{}-{}", task.title, others + 1),
+        };
+        self.created.lock().unwrap().push(task.clone());
         if *self.lists_new.lock().unwrap() {
             self.has.lock().unwrap().push(task.clone());
         }
+        self.ends(format!("created {}", task.title)).await;
         Ok(task)
     }
     async fn update_task(&self, task: Task) -> cal_core::Result<Task> {
@@ -97,8 +115,10 @@ impl TasksFeature for Provider {
     async fn delete_task(&self, task_id: &str) -> cal_core::Result<()> {
         self.answers("")?;
         self.answers(&format!("delete {task_id}"))?;
+        self.ends(format!("delete {task_id}")).await;
         self.deleted.lock().unwrap().push(task_id.to_string());
         self.has.lock().unwrap().retain(|task| task.id != task_id);
+        self.ends(format!("deleted {task_id}")).await;
         Ok(())
     }
     async fn list_sections(&self, _list_id: &str) -> cal_core::Result<Vec<Section>> {

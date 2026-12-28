@@ -49,6 +49,7 @@ use crate::event_links::EventLinks;
 use crate::event_log::EventLogWriter;
 use crate::registry::{AdapterRegistry, LOCAL_ID};
 
+mod ahead;
 mod days;
 mod events;
 mod items;
@@ -64,6 +65,7 @@ mod runner;
 mod split;
 mod turns;
 
+pub(crate) use ahead::{Ahead, CopyAhead};
 pub(crate) use events::still_in;
 pub(crate) use items::{ItemBegun, ItemSent, Meant, Shown};
 pub(crate) use journal::{clear_lane, give_up_account};
@@ -72,7 +74,7 @@ pub use list::{
     PendingAccount, PendingChange, PendingChanges, PendingEdit, PendingNews, PendingOrigin,
     PendingWhat, SeriesSince,
 };
-pub(crate) use new_items::{key_of_new, still_to_come, Along};
+pub(crate) use new_items::{key_of_new, name_for, still_to_come, Along};
 pub(crate) use replaced::{gives_way, Replaces};
 pub use runner::Run;
 use split::SplitPart;
@@ -2399,8 +2401,8 @@ impl Operations {
         self.moves::<T>((account, list), id, replaced::gives_way)
     }
 
-    /// Whether what takes the place of the item `id` of the container is on its way right now,
-    /// for somebody who waits for the answer.
+    /// Whether the item `id` of the container is being moved for somebody who waits for the
+    /// answer, or did before Aperio ended ([`replaced::is_being_moved`]).
     pub(crate) fn is_being_moved<T: Waits>(&self, account: &str, list: &str, id: &str) -> bool {
         self.moves::<T>((account, list), id, replaced::is_being_moved)
     }

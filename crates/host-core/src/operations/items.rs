@@ -209,6 +209,12 @@ pub(super) fn keep_behind<T: Waits>(
         // Whatever becomes of a deletion before it, you want the event, and so its meeting.
         meetings::stays(tx, (&last.list, &last.item))?;
     }
+    // A series that is split just now is shown whole, and a deletion means all of it.
+    let seen_of = |ops: &[&Operation<Change<T>>]| {
+        let is_cut = |op: &&Operation<Change<T>>| is_halfway(op) && !op.queued;
+        let cut = ops.iter().position(is_cut).filter(|_| !keeps);
+        laid(row, &ops[..cut.unwrap_or(ops.len())])
+    };
     let joins_it = |change: &Change<T>| change.takes_in(&next);
     // Nor does a cut take anything in: it may be dropped alone.
     let apart = joins.apart || last.split.is_some_and(|part| part != SplitPart::New);
@@ -227,11 +233,7 @@ pub(super) fn keep_behind<T: Waits>(
         }
         // The new change comes after it: nobody knows whether it arrives, or it is
         // to stay a change of its own.
-        let current = match next {
-            // A series that is split just now is shown whole, and all of it is meant.
-            Next::Delete if is_halfway(&last) && !last.queued => laid(row, earlier),
-            _ => laid(row, open),
-        };
+        let current = seen_of(open);
         let change = match next {
             Next::Edit(item) => Change::edit(current, *item),
             Next::Own(own) => Some(own.made_from(current)).filter(Change::changes_something),
@@ -253,7 +255,7 @@ pub(super) fn keep_behind<T: Waits>(
         journal::put(tx, &op)?;
         return Ok(Some(op.id));
     }
-    let below = laid(row, earlier);
+    let below = seen_of(earlier);
     let change = last.change.clone().map(|change| match &joins.again {
         Some(again) => change.without(again),
         None => change,
@@ -368,7 +370,11 @@ impl Operations {
         let tells = how.tells;
         let begun = self.db.with_immediate_tx(|tx| {
             let place = (account, list);
-            let below = asks && T::has_below(tx, place, &T::key(tx, place, id)?)?;
+            let item = T::key(tx, place, id)?;
+            if asks {
+                self.not_sent_from_here::<T>(tx, place, &item)?;
+            }
+            let below = asks && T::has_below(tx, place, &item)?;
             let save = ItemSave {
                 next,
                 before,

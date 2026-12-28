@@ -248,20 +248,24 @@ async fn a_cut_that_fails_at_once_is_said_at_once() {
 }
 
 /// Deleted while it is split right away, the whole series is meant, as it is shown: that is not
-/// forgotten where the new part is turned away.
+/// forgotten where the new part is turned away, however often you said it.
 #[tokio::test]
 async fn a_series_deleted_while_it_is_split_goes_though_no_new_part_comes() {
-    let f = standup(false);
-    *f.diary.ends.lock().unwrap() = Some("before create");
-    let host = f.host();
-    let splitting = split_series(&host, planning(&f));
-    let ended = tokio::time::timeout(Duration::from_millis(200), splitting).await;
-    assert!(ended.is_err());
-    let deleted = delete_event(&host, "Standup", Some(CAL), false, true, None).await;
-    assert!(deleted.is_ok(), "{deleted:?}");
-    f.answers(turned_away());
-    f.later().await;
-    assert!(!f.stands("Planning") && !f.stands("Standup"));
+    for times in [1, 2] {
+        let f = standup(false);
+        *f.diary.ends.lock().unwrap() = Some("before create");
+        let host = f.host();
+        let splitting = split_series(&host, planning(&f));
+        let ended = tokio::time::timeout(Duration::from_millis(200), splitting).await;
+        assert!(ended.is_err());
+        for _ in 0..times {
+            let deleted = delete_event(&host, "Standup", Some(CAL), false, true, None).await;
+            assert!(deleted.is_ok(), "{deleted:?}");
+        }
+        f.answers(turned_away());
+        f.later().await;
+        assert!(!f.stands("Planning") && !f.stands("Standup"), "{times}");
+    }
 }
 
 /// A new part that is turned away right away leaves nothing of the split behind.

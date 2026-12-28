@@ -24,10 +24,11 @@ use cal_core::{
 use chrono::Utc;
 use rusqlite::Connection;
 
+use super::ahead::{self, Ahead};
 use super::items::{First, Meant};
 use super::journal::{self, Operation};
 use super::links;
-use super::replaced::{self, Replaces};
+use super::replaced::{self, Replaced, Replaces};
 use super::runner::{Ready, Sending};
 use super::split::{self, Cut};
 use super::{
@@ -54,6 +55,8 @@ pub(crate) struct Along<'a, T> {
     pub occurrences: Vec<Event>,
     /// Of a new series that goes on where another one is to end: how that ends.
     pub cut: Option<Cut<'a>>,
+    /// Whether it was kept before its turn came ([`Operations::keep_ahead`]).
+    pub ahead: bool,
 }
 
 impl<T> Default for Along<'_, T> {
@@ -63,8 +66,19 @@ impl<T> Default for Along<'_, T> {
             replaces: None,
             occurrences: Vec::new(),
             cut: None,
+            ahead: false,
         }
     }
+}
+
+/// What becomes of the originals once a new item stands.
+enum Originals<'a> {
+    /// The caller sends the deletion of its own right after.
+    GoNow,
+    /// Its own is the caller's to keep or to delete.
+    AreTheCallers,
+    /// The caller deletes its own in a while, and so it does those of this family.
+    GoLater(&'a Ahead),
 }
 
 /// The creation among `ops`, the changes of one item.
@@ -168,7 +182,7 @@ impl<T: Waits> Operation<Change<T>> {
     }
 
     /// What its provider has of the name of the new item now.
-    fn of_its_name(&self, c: &Connection) -> DbResult<Vec<T>> {
+    pub(super) fn of_its_name(&self, c: &Connection) -> DbResult<Vec<T>> {
         let Some(change) = &self.change else {
             return Ok(Vec::new());
         };
@@ -179,7 +193,7 @@ impl<T: Waits> Operation<Change<T>> {
 
     /// What the new item cannot have become, as it goes out while its provider has `rows`
     /// of its name: any of those, or what another new one became.
-    fn note_known(&mut self, c: &Connection, rows: &[T]) -> DbResult<()> {
+    pub(super) fn note_known(&mut self, c: &Connection, rows: &[T]) -> DbResult<()> {
         self.known = keys_of(rows);
         for other in journal::of_list::<Change<T>>(c, &self.account, &self.list)? {
             self.known.extend(other.stands_as);
@@ -242,14 +256,15 @@ pub(super) fn drop_new<T: Waits>(tx: &Connection, op: &Operation<Change<T>>) -> 
     T::hangs_on_now(tx, place, &op.item, None)
 }
 
-/// What is still to be created below the new item `op`, and never went out.
+/// What is still to be created below the new item `op`: it never went out, as no provider
+/// knows yet what it is a part of.
 fn never_sent_below<T: Waits>(
     tx: &Connection,
     op: &Operation<Change<T>>,
 ) -> DbResult<Vec<Operation<Change<T>>>> {
     let is_below = |other: &Operation<Change<T>>| {
-        let new = other.change.as_ref().filter(|_| other.is_here_alone());
-        other.kind.is_new() && new.is_some_and(|new| new.base.waits_for() == Some(op.item.as_str()))
+        let new = other.change.as_ref().filter(|_| other.kind.is_new());
+        new.is_some_and(|new| new.base.waits_for() == Some(op.item.as_str()))
     };
     let mut below = journal::of_list::<Change<T>>(tx, &op.account, &op.list)?;
     below.retain(is_below);
@@ -527,7 +542,7 @@ fn went_again<T: Waits>(tx: &Connection, mut op: Operation<Change<T>>, now: i64)
 }
 
 /// The name of a new item: the same one however often the same `request` asks for it.
-pub(super) fn name_for(request: Option<&str>) -> String {
+pub(crate) fn name_for(request: Option<&str>) -> String {
     let asked = request.and_then(|id| uuid::Uuid::parse_str(id).ok());
     own_name(&asked.unwrap_or_else(uuid::Uuid::new_v4).to_string())
 }
@@ -619,13 +634,23 @@ impl Operations {
             replaces,
             occurrences,
             cut,
+            ahead,
         } = along;
         let told = self.told_to_wait(account, T::SUBJECT, now_ms());
         let is_unread = cut.as_ref().is_some_and(|cut| !cut.now)
             || replaces.as_ref().is_some_and(|it| it.unread);
         let gated = told.is_some() || item.waits_for().is_some() || is_unread;
         let id = item.id().to_owned();
+        let mut is_ours = true;
         let begun = self.db.with_immediate_tx(|tx| {
+            let left = match ahead {
+                true => ahead::has_its_turn::<T>(tx, (account, list), &id, &self.holder)?,
+                false => Some(ahead::Left::default()),
+            };
+            let Some(left) = left else {
+                is_ours = false;
+                return Ok(None);
+            };
             let item = item.hangs_now(tx, (account, list), None)?;
             let next = Next::Own(Box::new(Change::new_item(item.clone())));
             let first = self.keep_first(tx, (account, list), item, next, meant, gated)?;
@@ -634,6 +659,7 @@ impl Operations {
                 Some(First::Waits((_, op))) => op.as_ref(),
                 None => None,
             };
+            left.goes_to(tx, op.map(String::as_str))?;
             if let Some(op) = op.filter(|_| photo.is_some()) {
                 journal::keep_photo(tx, op, photo)?;
             }
@@ -680,6 +706,10 @@ impl Operations {
                 None
             }
         };
+        if !is_ours {
+            // Another running Aperio took it for lost, and goes on with it.
+            return Err(still_to_come());
+        }
         if is_unread {
             return Err(Error::unreached(
                 "what it takes the place of cannot be read",
@@ -696,20 +726,69 @@ impl Operations {
     /// of what it takes the place of, or the cut of the series it goes on for, where the caller
     /// is to send that now.
     pub(crate) fn new_saved<T: Waits>(&self, sent: &ItemSent, row: &T) -> Option<ItemSent> {
-        self.stands_there(sent, row, false)
+        self.stands_there(sent, row, &Originals::GoNow).pop()
     }
 
-    /// [`Self::new_saved`] for a copy whose original the caller deletes by itself.
+    /// [`Self::new_saved`] for a copy whose original is the caller's to keep or to delete.
     pub(crate) fn copy_saved<T: Waits>(&self, sent: &ItemSent, row: &T) {
-        self.stands_there(sent, row, true);
+        self.stands_there(sent, row, &Originals::AreTheCallers);
+    }
+
+    /// [`Self::new_saved`] for the copy of a task, one of the family `ahead` maybe, whose
+    /// original the caller deletes in a while. What comes back is held until then: the
+    /// deletions of the originals that may go now. Once it is dropped, the queue sends them.
+    pub(crate) fn copy_stands(&self, sent: &ItemSent, row: &Task, ahead: &Ahead) -> Vec<ItemSent> {
+        self.stands_there(sent, row, &Originals::GoLater(ahead))
+    }
+
+    /// The caller is through with the task `id` of the container, which it moved: it deleted
+    /// it, or leaves it where it is, and with it what is above it, whose deletion it `held`.
+    pub(crate) fn original_is_through(
+        &self,
+        (account, list): (&str, &str),
+        id: &str,
+        held: &[ItemSent],
+    ) {
+        let over = self.db.with_immediate_tx(|tx| {
+            for flight in held.iter().filter_map(|sent| sent.kept.as_ref()) {
+                let op = journal::get::<Change<Task>>(tx, &flight.id)?;
+                if let Some(op) = op.filter(|op| op.is_ahead(&self.holder)) {
+                    go_on_without(tx, &op)?;
+                    journal::remove(tx, &op.id)?;
+                }
+            }
+            let item = Task::key(tx, (account, list), id)?;
+            self.not_sent_from_here::<Task>(tx, (account, list), &item)?;
+            replaced::is_through(tx, (account, list), &item)
+        });
+        if let Err(err) = over {
+            tracing::warn!(account, %err, "a moved task that stays may still be deleted");
+        }
+    }
+
+    /// The deletion of the item kept as `item` of the container, which the caller held ahead
+    /// of its turn ([`Self::copy_stands`]), is over: it has its turn now, or is not to come.
+    pub(super) fn not_sent_from_here<T: Waits>(
+        &self,
+        tx: &Connection,
+        (account, list): (&str, &str),
+        item: &str,
+    ) -> DbResult<()> {
+        for op in journal::of_item::<Change<T>>(tx, account, list, item)? {
+            if op.is_deletion() && op.by_itself && op.is_ahead(&self.holder) {
+                go_on_without(tx, &op)?;
+                journal::remove(tx, &op.id)?;
+            }
+        }
+        Ok(())
     }
 
     fn stands_there<T: Waits>(
         &self,
         sent: &ItemSent,
         row: &T,
-        by_caller: bool,
-    ) -> Option<ItemSent> {
+        originals: &Originals<'_>,
+    ) -> Vec<ItemSent> {
         let now = now_ms();
         let account = sent.account.as_str();
         let done = self.db.with_immediate_tx(|tx| {
@@ -719,32 +798,47 @@ impl Operations {
                 None => None,
             };
             let Some(op) = op.filter(|op| op.state.is_open()) else {
-                return Ok((false, None));
+                return Ok((false, Vec::new()));
             };
-            if by_caller {
+            let ops = journal::of_item::<Change<T>>(tx, &op.account, &op.list, &op.item)?;
+            let is_alone = ops.len() == 1 && op.is_sent_by(&self.holder);
+            let goes_later = match originals {
+                Originals::GoLater(ahead) if is_alone => Some(*ahead),
+                _ => None,
+            };
+            if !matches!(originals, Originals::GoNow) && goes_later.is_none() {
                 replaced::is_left_to_caller(tx, &op.id)?;
             }
-            let ops = journal::of_item::<Change<T>>(tx, &op.account, &op.list, &op.item)?;
-            if ops.len() == 1 && op.is_sent_by(&self.holder) {
+            if is_alone {
                 others_know(tx, &op, row.id())?;
                 // Whoever opened it while it was on its way knows it by that name.
                 let place = (op.account.as_str(), op.list.as_str());
                 let item = key_of(T::SUBJECT, row.id());
                 journal::name_became(tx, &op.item, place, &item, now)?;
+                if let Some(ahead) = goes_later {
+                    // What is kept ahead below it is to stand below that.
+                    T::hangs_on_now(tx, place, &op.item, Some(row.id()))?;
+                    let its = |it: &Replaced<T>| ahead.has(&it.account, &it.item);
+                    let gone = replaced::goes_later::<T>(tx, &op.id, &self.holder, its, now)?;
+                    journal::remove(tx, &op.id)?;
+                    let gone = gone.into_iter();
+                    let gone = gone.map(|op| self.sends_next(op, SavedBy::Aperio));
+                    return Ok((false, gone.collect()));
+                }
                 let original = replaced::goes_at_once::<T>(tx, &op.id, &self.holder, now)?;
                 let original = original.map(|op| self.sends_next(op, SavedBy::Aperio));
                 let cut = split::goes_at_once(tx, &op.id, &self.holder, now)?;
                 let cut = cut.map(|op| self.sends_next(op, SavedBy::You));
                 journal::remove(tx, &op.id)?;
-                return Ok((false, original.or(cut)));
+                return Ok((false, original.or(cut).into_iter().collect()));
             }
             // What came after it, and whoever took it for lost meanwhile, goes on once
             // the list was read.
-            arrived(tx, op, row, now).map(|()| (true, None))
+            arrived(tx, op, row, now).map(|()| (true, Vec::new()))
         });
         let (is_news, next) = done.unwrap_or_else(|err| {
             tracing::warn!(account, %err, "a created item is looked for once more");
-            (false, None)
+            (false, Vec::new())
         });
         if is_news {
             self.list_changed();

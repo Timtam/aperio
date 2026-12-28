@@ -183,7 +183,9 @@ deinen Tag oder deine Woche ein und arbeitest sie ab.
 > etwas später. Eine Unteraufgabe ohne ihre übergeordnete Aufgabe steht danach
 > als eigene Aufgabe in der Liste. Scheitert eine Unteraufgabe, nachdem die
 > Aufgabe schon umgezogen ist, sagt Aperio zuerst, was mit der Aufgabe
-> geschah, dann den Fehler.
+> geschah, dann den Fehler. Wird Aperio beendet, während eine Aufgabe mit
+> Unteraufgaben in die Liste eines Kontos umzieht, holt es den Rest nach dem
+> nächsten Start nach.
 
 ## Die Liste gruppieren
 

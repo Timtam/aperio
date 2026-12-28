@@ -614,7 +614,7 @@ pub(super) fn of<C: Kept>() -> String {
 }
 
 /// The kinds `wanted` names.
-fn kinds(wanted: impl Fn(OperationKind) -> bool) -> String {
+pub(super) fn kinds(wanted: impl Fn(OperationKind) -> bool) -> String {
     let kinds = OperationKind::ALL.into_iter().filter(|kind| wanted(*kind));
     quoted(kinds.map(OperationKind::word))
 }
@@ -952,6 +952,31 @@ pub(super) fn put<C: Kept>(c: &Connection, op: &Operation<C>) -> DbResult<()> {
             occurrences,
         ],
     )?;
+    Ok(())
+}
+
+/// `holder` still waits for the answer to the change `id`, or for its turn, so nobody takes it
+/// for lost ([`lost_in`]).
+pub(super) fn is_held(c: &Connection, id: &str, holder: &str, now: i64) -> DbResult<()> {
+    let mut stmt = c.prepare_cached(
+        "UPDATE write_operations SET changed_at_ms = ?3
+          WHERE id = ?1 AND sent_by = ?2 AND state = ?4",
+    )?;
+    let sending = OperationState::Sending.word();
+    stmt.execute(params![id, holder, now, sending])?;
+    Ok(())
+}
+
+/// Where the change `id` stands among all of them.
+pub(super) fn seq_of(c: &Connection, id: &str) -> DbResult<Option<i64>> {
+    let sql = "SELECT seq FROM write_operations WHERE id = ?1";
+    Ok(c.query_row(sql, [id], |r| r.get(0)).optional()?)
+}
+
+/// The change `id` takes the place `seq`, which is free.
+pub(super) fn stands_at(c: &Connection, id: &str, seq: i64) -> DbResult<()> {
+    let sql = "UPDATE write_operations SET seq = ?2 WHERE id = ?1";
+    c.execute(sql, params![id, seq])?;
     Ok(())
 }
 

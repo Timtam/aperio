@@ -84,6 +84,22 @@ impl Fixture {
         of.map(|change| change.title).collect()
     }
 
+    /// `task` is on its way to `list` when Aperio ends `at` that ([`Provider::ends_at`]).
+    async fn is_ended_at(&self, task: &Task, list: &str, at: &str) {
+        *self.provider.ends_at.lock().unwrap() = Some(at.into());
+        let moves = self.moves(task, list);
+        let ended = tokio::time::timeout(std::time::Duration::from_millis(200), moves).await;
+        assert!(ended.is_err(), "{at}: {ended:?}");
+    }
+
+    /// What is kept says that another running Aperio, which it calls `other`, sent it `ago`.
+    fn are_sent_by_another(&self, ago: i64) {
+        let at = chrono::Utc::now().timestamp_millis() - ago;
+        let sql = "UPDATE write_operations SET sent_by = 'other', changed_at_ms = ?1";
+        let done = self.store.db.with_conn(|c| c.execute(sql, [at]));
+        assert_ne!(done.unwrap(), 0);
+    }
+
     async fn runs(&self) {
         self.store.operations.run(Run::Everything).await;
     }
@@ -205,6 +221,611 @@ async fn a_family_waits_to_be_moved() {
     assert_eq!(f.gone(), ["shoes", "pack", "trip"]);
     assert_eq!(f.shows("L1"), NONE);
     assert_eq!(f.listed(OperationState::Waiting), NONE);
+}
+
+/// Wherever Aperio ends while a family moves, the rest of it follows: no copy is missing or
+/// made twice, and no original stays.
+#[tokio::test]
+async fn a_family_aperio_ended_in_goes_on() {
+    let ends = [
+        "create trip",
+        "created trip",
+        "create pack",
+        "created pack",
+        "create shoes",
+        "created shoes",
+        "delete shoes",
+        "deleted shoes",
+        "delete trip",
+        "deleted trip",
+    ];
+    for at in ends {
+        let f = Fixture::new();
+        let trip = f.trip();
+        *f.provider.lists_new.lock().unwrap() = true;
+        f.is_ended_at(&trip, "L2", at).await;
+        f.runs().await;
+        let made = ["trip -", "pack new-trip", "shoes new-pack"];
+        assert_eq!(f.made(), made, "{at}");
+        assert_eq!(f.gone(), ["shoes", "pack", "trip"], "{at}");
+        assert_eq!(f.shows("L1"), NONE, "{at}");
+        let has = f.provider.has.lock().unwrap().clone();
+        assert!(has.len() == 3 && has.iter().all(|task| task.list_id == "L2"));
+        let left = f.store.operations.list().unwrap().changes;
+        assert!(left.iter().all(|it| it.state == OperationState::Landed));
+    }
+}
+
+/// A provider lists what it created under another id than it answered with.
+#[tokio::test]
+async fn a_family_goes_on_below_the_ids_its_copies_are_read_by() {
+    let f = Fixture::new();
+    let trip = f.trip();
+    f.is_ended_at(&trip, "L2", "create shoes").await;
+    let mut listed = f.provider.created.lock().unwrap().clone();
+    for task in &mut listed {
+        task.id = format!("{}.ics|{}", task.title, task.id);
+    }
+    f.provider.has.lock().unwrap().extend(listed);
+    f.runs().await;
+    assert_eq!(f.made(), ["trip -", "pack new-trip", "shoes new-pack"]);
+    assert_eq!(f.gone(), ["shoes", "pack", "trip"]);
+}
+
+/// What was in the new list before is not taken for a copy that never went out.
+#[tokio::test]
+async fn a_family_goes_on_beside_one_of_the_same_name() {
+    let f = Fixture::new();
+    let trip = f.trip();
+    let other = task("other", "L2", None);
+    let other = Task {
+        title: "shoes".into(),
+        ..other
+    };
+    f.has("L2", std::slice::from_ref(&other));
+    f.provider.has.lock().unwrap().push(other);
+    *f.provider.lists_new.lock().unwrap() = true;
+    f.is_ended_at(&trip, "L2", "create pack").await;
+    f.runs().await;
+    assert_eq!(f.made(), ["trip -", "pack new-trip", "shoes new-pack"]);
+    assert_eq!(f.listed(OperationState::Question), NONE);
+}
+
+/// One that is in the new list already keeps what is below it there.
+#[tokio::test]
+async fn a_family_goes_on_below_one_that_was_there_before() {
+    let f = Fixture::new();
+    let trip = task("trip", "L1", None);
+    let old = [trip.clone(), task("shoes", "L1", Some("pack"))];
+    let new = [task("pack", "L2", Some("trip"))];
+    f.has("L1", &old);
+    f.has("L2", &new);
+    *f.provider.has.lock().unwrap() = [&old[..], &new[..]].concat();
+    *f.provider.lists_new.lock().unwrap() = true;
+    f.is_ended_at(&trip, "L2", "create trip").await;
+    f.runs().await;
+    let mut made = f.made();
+    made.sort();
+    assert_eq!(made, ["shoes pack", "trip -"]);
+    assert_eq!(f.shows("L1"), NONE);
+}
+
+/// As soon as Aperio runs again, all of it is shown in the new list, though its account is
+/// stopped.
+#[tokio::test]
+async fn a_family_aperio_ended_in_is_shown_in_its_new_list() {
+    let f = Fixture::new();
+    let trip = f.trip();
+    *f.provider.lists_new.lock().unwrap() = true;
+    f.is_ended_at(&trip, "L2", "create pack").await;
+    f.store.operations.pause(ACC, true).unwrap();
+    f.runs().await;
+    assert_eq!(f.shows("L2"), ["pack?", "shoes?"]);
+    assert_eq!(f.shows("L1"), NONE);
+    assert_eq!(f.gone(), NONE);
+}
+
+/// The originals of this device go as well.
+#[tokio::test]
+async fn a_family_of_this_device_aperio_ended_in_goes_on() {
+    for at in [
+        "create Trip",
+        "created Pack",
+        "create Shoes",
+        "created Shoes",
+    ] {
+        let f = Fixture::new();
+        let (home, trip) = f.local_trip();
+        *f.provider.lists_new.lock().unwrap() = true;
+        f.is_ended_at(&trip, "L1", at).await;
+        f.runs().await;
+        let made = ["Trip -", "Pack new-Trip", "Book new-Trip", "Shoes new-Pack"];
+        assert_eq!(f.made(), made, "{at}");
+        assert_eq!(f.left(&home).await, NONE, "{at}");
+    }
+}
+
+/// A subtask goes along with an edit of it that waited, whether its copy stood already or
+/// not, and nobody is asked about that edit.
+#[tokio::test]
+async fn an_edit_that_waits_follows_a_family_aperio_ended_in() {
+    for at in [
+        "create trip",
+        "created pack",
+        "create shoes",
+        "delete shoes",
+    ] {
+        let f = Fixture::new();
+        let trip = f.trip();
+        *f.provider.lists_new.lock().unwrap() = true;
+        f.is_offline(true);
+        f.describes(task("pack", "L1", Some("trip"))).await;
+        f.is_offline(false);
+        f.is_ended_at(&trip, "L2", at).await;
+        f.runs().await;
+        let has = f.provider.has.lock().unwrap().clone();
+        let pack = has.iter().find(|task| task.title == "pack").unwrap();
+        assert_eq!(pack.description.as_deref(), Some("In May"), "{at}");
+        assert_eq!(f.gone(), ["shoes", "pack", "trip"], "{at}");
+        assert_eq!(f.listed(OperationState::Question), NONE, "{at}");
+    }
+}
+
+/// A task you deleted after Aperio ended does not come back in the other list, nor does what
+/// was to go below it.
+#[tokio::test]
+async fn a_task_deleted_after_aperio_ended_stays_away() {
+    for (id, made, gone) in [
+        (
+            "shoes",
+            vec!["trip -", "pack new-trip"],
+            vec!["shoes", "pack", "trip"],
+        ),
+        ("pack", vec!["trip -"], vec!["pack", "trip"]),
+    ] {
+        let f = Fixture::new();
+        let trip = f.trip();
+        *f.provider.lists_new.lock().unwrap() = true;
+        f.is_ended_at(&trip, "L2", "created trip").await;
+        f.is_offline(true);
+        let host = f.host();
+        let deleted = delete_task(&host, id.into(), "L1".into(), true);
+        deleted.await.unwrap();
+        f.is_offline(false);
+        f.runs().await;
+        assert_eq!(f.made(), made, "{id}");
+        assert_eq!(f.gone(), gone, "{id}");
+    }
+}
+
+/// A subtask the old account has not created yet stays there, and so does the task above it,
+/// which says why.
+#[tokio::test]
+async fn a_new_subtask_stays_where_aperio_ended() {
+    let f = Fixture::new();
+    let trip = f.trip();
+    *f.provider.lists_new.lock().unwrap() = true;
+    f.is_offline(true);
+    let new = NewTask::copy_of(&task("socks", "L1", Some("trip")));
+    let host = f.host();
+    let socks = create_task(&host, "L1", new, true, Asked::default());
+    socks.await.unwrap();
+    f.is_offline(false);
+    f.is_ended_at(&trip, "L2", "create trip").await;
+    f.runs().await;
+    let mut made = f.made();
+    made.sort();
+    let all = ["pack new-trip", "shoes new-pack", "socks trip", "trip -"];
+    assert_eq!(made, all);
+    assert_eq!(f.gone(), ["shoes", "pack"]);
+    assert_eq!(f.listed(OperationState::Refused), ["trip"]);
+}
+
+/// Until the rest of a family follows, its originals are shown. Moving one of them once more
+/// is refused: it would stand in the new list twice.
+#[tokio::test]
+async fn a_family_aperio_ended_in_is_not_moved_twice() {
+    for (at, id) in [
+        ("created trip", "trip"),
+        ("created trip", "pack"),
+        ("create shoes", "trip"),
+        ("create shoes", "pack"),
+        ("create shoes", "shoes"),
+        ("delete shoes", "trip"),
+        ("delete shoes", "shoes"),
+    ] {
+        let f = Fixture::new();
+        let trip = f.trip();
+        *f.provider.lists_new.lock().unwrap() = true;
+        f.is_ended_at(&trip, "L2", at).await;
+        f.are_sent_by_another(1_000);
+        let rows = f.store.cache.read_tasks(ACC, "L1").unwrap();
+        let one = rows.into_iter().find(|task| task.id == id).unwrap();
+        let err = f.moves(&one, "L2").await.unwrap_err();
+        let why = err.refusal();
+        assert_eq!(why, Some(WriteRefusal::EarlierChangeWaits), "{at} {id}");
+        f.are_sent_by_another(3_600_000);
+        f.runs().await;
+        let made = ["trip -", "pack new-trip", "shoes new-pack"];
+        assert_eq!(f.made(), made, "{at} {id}");
+        assert_eq!(f.gone(), ["shoes", "pack", "trip"], "{at} {id}");
+    }
+}
+
+/// Nor is a single one.
+#[tokio::test]
+async fn a_task_aperio_ended_in_is_not_moved_twice() {
+    let f = Fixture::new();
+    let bins = task("bins", "L1", None);
+    f.has("L1", std::slice::from_ref(&bins));
+    f.provider.has.lock().unwrap().push(bins.clone());
+    *f.provider.lists_new.lock().unwrap() = true;
+    f.is_ended_at(&bins, "L2", "created bins").await;
+    f.are_sent_by_another(1_000);
+    let err = f.moves(&bins, "L2").await.unwrap_err();
+    assert_eq!(err.refusal(), Some(WriteRefusal::EarlierChangeWaits));
+    f.are_sent_by_another(3_600_000);
+    f.runs().await;
+    assert_eq!(f.made(), ["bins -"]);
+    assert_eq!(f.gone(), ["bins"]);
+}
+
+/// A subtask you save in the old list while its family moves was copied already: you hear that
+/// it was moved, and nothing waits for ever.
+#[tokio::test]
+async fn an_edit_while_its_family_moves_is_told_that_it_was_moved() {
+    let f = Fixture::new();
+    let trip = f.trip();
+    *f.provider.ends_at.lock().unwrap() = Some("delete shoes".into());
+    let other = async {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        f.provider.goes_on.notify_one();
+    };
+    let edit = async {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        let pack = task("pack", "L1", Some("trip"));
+        let mut edited = pack.clone();
+        edited.description = Some("In May".into());
+        let save = TaskSave {
+            task: edited,
+            before: pack,
+            may_wait: true,
+            by: SavedBy::You,
+        };
+        update_task(&f.host(), save).await
+    };
+    let (there, edited, ()) = tokio::join!(f.moves(&trip, "L2"), edit, other);
+    assert!(there.unwrap().stopped.is_none());
+    assert!(matches!(edited, Err(Error::NotFound(_))), "{edited:?}");
+    f.runs().await;
+    assert_eq!(f.gone(), ["shoes", "pack", "trip"]);
+    assert_eq!(f.listed(OperationState::Waiting), NONE);
+}
+
+/// Another running Aperio waits for nobody here. What it saves meanwhile ends with the
+/// original, and does not keep its deletion waiting for ever.
+#[tokio::test]
+async fn an_edit_of_another_one_does_not_hold_an_original() {
+    let f = Fixture::new();
+    let trip = f.trip();
+    *f.provider.ends_at.lock().unwrap() = Some("create shoes".into());
+    let edit = async {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        let rest = task("pack", "L1", Some("trip"));
+        let next = cal_core::operation::Next::Edit(Box::new(Task {
+            description: Some("In May".into()),
+            ..rest.clone()
+        }));
+        let _ = f
+            .store
+            .operations
+            .begin(ACC, "L1", "pack", next, Some(&rest), SavedBy::You);
+        f.provider.goes_on.notify_one();
+    };
+    let (there, ()) = tokio::join!(f.moves(&trip, "L2"), edit);
+    assert!(there.unwrap().stopped.is_none());
+    f.runs().await;
+    assert_eq!(f.gone(), ["shoes", "pack", "trip"]);
+    assert_eq!(f.listed(OperationState::Waiting), NONE);
+}
+
+/// A turn whose check-off still waited is completed there, also where Aperio ended before the
+/// task had its turn.
+#[tokio::test]
+async fn a_turn_goes_along_where_aperio_ended() {
+    let f = Fixture::new();
+    let trip = task("trip", "L1", None);
+    let mut bins = weekly_bins();
+    bins.parent_id = Some("trip".into());
+    let old = [trip.clone(), bins.clone()];
+    f.has("L1", &old);
+    *f.provider.has.lock().unwrap() = old.to_vec();
+    *f.provider.lists_new.lock().unwrap() = true;
+    f.is_offline(true);
+    f.edits(&bins, DONE).await;
+    f.is_offline(false);
+    f.is_ended_at(&trip, "L2", "create trip").await;
+    for _ in 0..3 {
+        f.runs().await;
+    }
+    assert_eq!(f.made(), ["trip -", "bins new-trip"]);
+    let sent = f.provider.updated.lock().unwrap().clone();
+    let sent: Vec<_> = sent.iter().map(|row| (&*row.id, row.status)).collect();
+    assert_eq!(sent, [("new-bins", TaskStatus::Completed)]);
+    assert_eq!(f.gone(), ["bins", "trip"]);
+}
+
+/// Where two of a family have one title, the one whose request went out last is looked for
+/// first, and the other is not taken for it.
+#[tokio::test]
+async fn two_of_one_title_are_not_asked_about() {
+    let f = Fixture::new();
+    let trip = task("trip", "L1", None);
+    let below = |id: &str, parent: &str| Task {
+        title: "shoes".into(),
+        ..task(id, "L1", Some(parent))
+    };
+    let old = [
+        trip.clone(),
+        task("pack", "L1", Some("trip")),
+        below("one", "pack"),
+        task("book", "L1", Some("trip")),
+        below("two", "book"),
+    ];
+    f.has("L1", &old);
+    *f.provider.has.lock().unwrap() = old.to_vec();
+    *f.provider.lists_new.lock().unwrap() = true;
+    f.is_ended_at(&trip, "L2", "created shoes").await;
+    f.runs().await;
+    assert_eq!(f.listed(OperationState::Question), NONE);
+    let mut made = f.made();
+    made.sort();
+    let all = [
+        "book new-trip",
+        "pack new-trip",
+        "shoes new-book",
+        "shoes new-pack",
+        "trip -",
+    ];
+    assert_eq!(made, all);
+    assert_eq!(f.shows("L1"), NONE);
+}
+
+/// While another running Aperio moves a family, it is left to that, until it did nothing for
+/// too long.
+#[tokio::test]
+async fn a_family_another_one_moves_is_left_to_it() {
+    let f = Fixture::new();
+    let trip = f.trip();
+    *f.provider.lists_new.lock().unwrap() = true;
+    f.is_ended_at(&trip, "L2", "create shoes").await;
+    f.are_sent_by_another(1_000);
+    f.runs().await;
+    assert_eq!(f.made(), ["trip -", "pack new-trip"]);
+    f.are_sent_by_another(3_600_000);
+    f.runs().await;
+    assert_eq!(f.made(), ["trip -", "pack new-trip", "shoes new-pack"]);
+    assert_eq!(f.gone(), ["shoes", "pack", "trip"]);
+}
+
+/// One that was stopped for so long that another running Aperio took over leaves the rest to
+/// that, and deletes nothing.
+#[tokio::test]
+async fn a_family_another_one_took_over_goes_no_further() {
+    let f = Fixture::new();
+    let trip = f.trip();
+    *f.provider.ends_at.lock().unwrap() = Some("created pack".into());
+    let other = async {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        f.are_sent_by_another(0);
+        f.provider.goes_on.notify_one();
+    };
+    let (there, ()) = tokio::join!(f.moves(&trip, "L2"), other);
+    let stopped = there.unwrap().stopped.unwrap();
+    assert_eq!(stopped.missing, ["shoes"]);
+    let why = stopped.failure.cause.unwrap().refusal;
+    assert_eq!(why, Some(WriteRefusal::EarlierChangeWaits));
+    assert_eq!(f.made(), ["trip -", "pack new-trip"]);
+    assert_eq!(f.gone(), NONE);
+    // There the rest follows, and all of the originals go.
+    *f.provider.lists_new.lock().unwrap() = true;
+    let made = f.provider.created.lock().unwrap().clone();
+    f.provider.has.lock().unwrap().extend(made);
+    f.are_sent_by_another(3_600_000);
+    f.runs().await;
+    assert_eq!(f.made(), ["trip -", "pack new-trip", "shoes new-pack"]);
+    assert_eq!(f.gone(), ["shoes", "pack", "trip"]);
+}
+
+/// A subtask that is just being moved by itself is waited for, and the rest goes after it.
+#[tokio::test]
+async fn a_family_waits_for_a_subtask_on_its_way() {
+    let f = Fixture::new();
+    let trip = f.trip();
+    let mut has = f.store.cache.read_tasks(ACC, "L1").unwrap();
+    has.retain(|task| task.id == "shoes");
+    *f.provider.ends_at.lock().unwrap() = Some("create shoes".into());
+    let family = async {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        f.moves(&trip, "L2").await
+    };
+    let answers = async {
+        tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+        f.provider.goes_on.notify_one();
+    };
+    let (shoes, there, ()) = tokio::join!(f.moves(&has[0], "L2"), family, answers);
+    assert!(shoes.unwrap().stopped.is_none());
+    assert!(there.unwrap().stopped.is_none());
+    let mut made = f.made();
+    made.sort();
+    assert_eq!(made, ["pack new-trip", "shoes pack", "trip -"]);
+    assert_eq!(f.gone(), ["shoes", "pack", "trip"]);
+}
+
+/// A surface may still name the task as Aperio did before its provider had it.
+#[tokio::test]
+async fn a_family_goes_on_whose_top_was_new_a_moment_ago() {
+    let f = Fixture::new();
+    *f.provider.lists_new.lock().unwrap() = true;
+    f.is_offline(true);
+    let new = NewTask::copy_of(&task("trip", "L1", None));
+    let host = f.host();
+    let trip = create_task(&host, "L1", new, true, Asked::default());
+    let trip = trip.await.unwrap();
+    assert!(is_own_name(&trip.id));
+    f.is_offline(false);
+    f.runs().await;
+    let pack = task("pack", "L1", Some("new-trip"));
+    f.provider.has.lock().unwrap().push(pack);
+    let has = f.provider.has.lock().unwrap().clone();
+    f.has("L1", &has);
+    f.is_ended_at(&trip, "L2", "create pack").await;
+    f.runs().await;
+    assert_eq!(f.made(), ["trip -", "trip -", "pack new-trip-2"]);
+    assert_eq!(f.gone(), ["pack", "new-trip"]);
+}
+
+/// A subtask you delete in another window while its family moves does not come back in the
+/// other list, nor does what is below it, and the rest of the family goes on.
+#[tokio::test]
+async fn a_subtask_deleted_while_its_family_moves_is_gone() {
+    let f = Fixture::new();
+    let trip = task("trip", "L1", None);
+    let old = [
+        trip.clone(),
+        task("pack", "L1", Some("trip")),
+        task("shoes", "L1", Some("pack")),
+        task("rest", "L1", Some("trip")),
+    ];
+    f.has("L1", &old);
+    *f.provider.has.lock().unwrap() = old.to_vec();
+    *f.provider.ends_at.lock().unwrap() = Some("created trip".into());
+    let other = async {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        let host = f.host();
+        let gone = delete_task(&host, "pack".into(), "L1".into(), true);
+        gone.await.unwrap();
+        f.provider.goes_on.notify_one();
+    };
+    let (there, ()) = tokio::join!(f.moves(&trip, "L2"), other);
+    assert!(there.unwrap().stopped.is_none());
+    f.runs().await;
+    assert_eq!(f.made(), ["trip -", "rest new-trip"]);
+    assert_eq!(f.gone(), ["pack", "rest", "trip"]);
+}
+
+/// Each copy that goes out says that somebody still waits for those after it.
+#[tokio::test]
+async fn a_family_that_takes_long_is_not_taken_for_lost() {
+    let f = Fixture::new();
+    let trip = f.trip();
+    let since = || {
+        let sql = "SELECT MIN(changed_at_ms) FROM write_operations";
+        let since = |c: &rusqlite::Connection| c.query_row(sql, [], |r| r.get::<_, i64>(0));
+        f.store.db.with_conn(since).unwrap()
+    };
+    *f.provider.ends_at.lock().unwrap() = Some("created trip".into());
+    let later = async {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        let sql = "UPDATE write_operations SET changed_at_ms = 1";
+        f.store.db.with_conn(|c| c.execute(sql, [])).unwrap();
+        *f.provider.ends_at.lock().unwrap() = Some("create pack".into());
+        f.provider.goes_on.notify_one();
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        assert!(since() > 1);
+        f.provider.goes_on.notify_one();
+    };
+    let (there, ()) = tokio::join!(f.moves(&trip, "L2"), later);
+    assert!(there.unwrap().stopped.is_none());
+}
+
+/// One that stopped at a subtask, or did not begin, is over: nothing of it follows.
+#[tokio::test]
+async fn a_family_that_stopped_does_not_go_on() {
+    for (at, made) in [("trip", vec![]), ("shoes", vec!["trip -", "pack new-trip"])] {
+        let f = Fixture::new();
+        let trip = f.trip();
+        f.provider.stops_at(at, || Error::Forbidden("no".into()));
+        let there = f.moves(&trip, "L2").await;
+        assert!(there.is_err() || there.unwrap().stopped.is_some());
+        f.provider.fails_at.lock().unwrap().clear();
+        f.runs().await;
+        assert_eq!(f.made(), made, "{at}");
+        assert_eq!(f.gone(), NONE, "{at}");
+        assert_eq!(f.shows("L1"), ["pack", "shoes", "trip"], "{at}");
+        assert!(f.store.operations.list().unwrap().changes.is_empty());
+    }
+}
+
+/// Nor is an original deleted later on whose subtask could not be put below its copy.
+#[tokio::test]
+async fn an_original_stays_whose_subtask_did_not_follow_in_the_new_list() {
+    let f = Fixture::new();
+    let trip = task("trip", "L1", None);
+    let old = [trip.clone(), task("rest", "L1", Some("trip"))];
+    f.has("L1", &old);
+    f.has("L2", &[task("pack", "L2", Some("trip"))]);
+    *f.provider.has.lock().unwrap() = old.to_vec();
+    f.provider
+        .stops_at("pack", || Error::Forbidden("no".into()));
+    let there = f.moves(&trip, "L2").await.unwrap();
+    assert_eq!(there.stopped.as_ref().unwrap().missing, ["pack"]);
+    assert_eq!(left_behind(&there), [("trip", OriginalDeletion::Kept)]);
+    f.runs().await;
+    assert_eq!(f.gone(), ["rest"]);
+}
+
+/// An original that waits for a copy below it is kept as that once.
+#[tokio::test]
+async fn an_original_waits_once_for_what_is_below_it() {
+    let f = Fixture::new();
+    let trip = f.trip();
+    f.provider.stops_at("pack", || Error::unreached("no route"));
+    let there = f.moves(&trip, "L2").await.unwrap();
+    assert_eq!(left_behind(&there), [("trip", OriginalDeletion::Waits)]);
+    let count = |c: &rusqlite::Connection| {
+        let sql = "SELECT COUNT(*) FROM replaced_items WHERE item_id = 'trip'";
+        c.query_row(sql, [], |r| r.get::<_, i64>(0))
+    };
+    assert_eq!(f.store.db.with_conn(count).unwrap(), 1);
+}
+
+/// The other devices hear once that an original of this one is gone.
+#[tokio::test]
+async fn an_original_of_this_device_is_deleted_once() {
+    let f = Fixture::new();
+    let (home, trip) = f.local_trip();
+    f.moves(&trip, "L1").await.unwrap();
+    f.store.operations.originals_here_go();
+    assert_eq!(f.left(&home).await, NONE);
+    let told = f.store.log_text().await;
+    assert_eq!(told.matches("task.deleted").count(), 4);
+}
+
+/// A subtask that was refused keeps what is above it, also where another one of the family
+/// still waits.
+#[tokio::test]
+async fn an_original_above_a_refused_one_stays_though_another_waits() {
+    let f = Fixture::new();
+    let trip = task("trip", "L1", None);
+    let family = [
+        trip.clone(),
+        task("pack", "L1", Some("trip")),
+        task("rest", "L1", Some("trip")),
+    ];
+    f.has("L1", &family);
+    *f.provider.has.lock().unwrap() = family.to_vec();
+    f.provider.stops_at("pack", || Error::unreached("no route"));
+    f.provider
+        .stops_at("rest", || Error::Forbidden("no".into()));
+    let there = f.moves(&trip, "L2").await.unwrap();
+    assert_eq!(there.stopped.as_ref().unwrap().missing, ["rest"]);
+    assert_eq!(left_behind(&there), [("trip", OriginalDeletion::Kept)]);
+    f.provider.fails_at.lock().unwrap().clear();
+    f.runs().await;
+    assert_eq!(f.made(), ["trip -", "pack new-trip"]);
+    assert_eq!(f.gone(), ["pack"]);
+    assert_eq!(f.listed(OperationState::Refused), NONE);
 }
 
 /// Out of a list of this device they are not deleted before the copies stand either: nothing
@@ -577,6 +1198,65 @@ fn bins_on_two_days() -> Task {
             }),
         ..weekly
     }
+}
+
+/// Where the turn completed with the move is turned away there, the task stands in both lists,
+/// and nobody deletes the original later on.
+#[tokio::test]
+async fn an_original_stays_where_its_turn_is_not_completed_there() {
+    let f = Fixture::new();
+    let there = f.has_bins_beside(&weekly_bins());
+    there.stops_at("file bins", || Error::Forbidden("no".into()));
+    let mut done = weekly_bins();
+    DONE(&mut done);
+    (done.list_id, done.section_id) = ("M1".into(), Some("weekly".into()));
+    let save = TaskSave {
+        task: done,
+        before: weekly_bins(),
+        may_wait: true,
+        by: SavedBy::You,
+    };
+    assert!(update_task(&f.host(), save).await.is_err());
+    assert_eq!(there.created.lock().unwrap().len(), 1);
+    f.runs().await;
+    assert_eq!(f.gone(), NONE);
+    assert_eq!(f.shows("L1"), ["bins"]);
+}
+
+/// What is above it stays as well from then on, also where a run starts before the rest of the
+/// family is given up.
+#[tokio::test]
+async fn an_original_above_one_whose_turn_is_not_completed_there_stays() {
+    let f = Fixture::new();
+    let trip = task("trip", "L1", None);
+    let mut bins = weekly_bins();
+    bins.parent_id = Some("trip".into());
+    let old = [trip.clone(), bins.clone()];
+    f.has("L1", &old);
+    *f.provider.has.lock().unwrap() = old.to_vec();
+    f.is_offline(true);
+    f.edits(&bins, DONE).await;
+    f.is_offline(false);
+    f.provider
+        .stops_at("file bins", || Error::Forbidden("no".into()));
+
+    let (host, target) = (f.host(), target("L2"));
+    let family = task_family(&host, "L1", "trip").await.unwrap();
+    let there = target.holds(&trip);
+    let ahead = kept_ahead(&host, &target, (&trip, &there), &family).unwrap();
+    let went = Goes::Itself.to(&host, trip, there, &ahead).await;
+    let (_, original) = went.unwrap();
+    let mut there = target.holds(&family[0]);
+    there.parent_id = Some("new-trip".into());
+    let bins = family[0].clone();
+    assert!(Goes::Itself.to(&host, bins, there, &ahead).await.is_err());
+    f.runs().await;
+    host.operations.no_more_ahead(&ahead);
+    original.unwrap().keep(&host);
+    f.runs().await;
+    assert_eq!(f.gone(), NONE);
+    assert_eq!(f.listed(OperationState::Refused), NONE);
+    assert_eq!(f.shows("L1"), ["bins", "trip"]);
 }
 
 /// A turn completed with the move is completed where the task goes, and the next one comes there:
@@ -1691,14 +2371,12 @@ async fn an_original_goes_with_the_one_below_it_that_is_on_its_way() {
         list_id: "L2".into(),
         ..pack
     };
-    operations.copy_saved(&sent, &stands);
-    // Whoever waited for the answer deletes that one.
-    let kept = f.store.db.with_read_conn(|c| {
-        let count = "SELECT COUNT(*) FROM write_operations WHERE item_id = 'pack'";
-        let kept = c.query_row(count, [], |r| r.get::<_, i64>(0));
-        kept.map_err(crate::db::DbError::from)
-    });
-    assert_eq!(kept.unwrap(), 0);
+    let goes = operations.copy_stands(&sent, &stands, &Ahead::default());
+    // Whoever waited for the answer deletes that one, and the one above it waits for that.
+    assert_eq!(goes.len(), 1);
+    f.runs().await;
+    assert_eq!(f.gone(), NONE);
+    drop(goes);
     f.runs().await;
     assert_eq!(f.gone(), ["trip"]);
 }

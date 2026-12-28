@@ -13,7 +13,7 @@
 
 use cal_core::event_change::EventChange;
 use cal_core::operation::{
-    changed, Change, MailConsent, Next, OperationState, Subject, TaskChange,
+    changed, Change, MailConsent, Next, OperationKind, OperationState, Subject, TaskChange,
 };
 use cal_core::Event;
 use rusqlite::{params, Connection, OptionalExtension, Row};
@@ -267,6 +267,67 @@ pub(super) fn respell(
     Ok(())
 }
 
+/// What was left to the change `op` is left to none for now: another one takes its place
+/// within the same transaction ([`are_left_to`]).
+pub(super) fn let_go(tx: &Connection, op: &str) -> DbResult<Vec<i64>> {
+    let mut stmt = tx.prepare_cached(
+        "UPDATE replaced_items SET operation_id = NULL
+          WHERE operation_id = ?1 AND own = 0 RETURNING id",
+    )?;
+    let ids = stmt.query_map([op], |r| r.get(0))?;
+    Ok(ids.collect::<Result<_, _>>()?)
+}
+
+/// What is kept as `ids` is left to the change `op`; without one it stays where it is.
+pub(super) fn are_left_to(tx: &Connection, ids: &[i64], op: Option<&str>) -> DbResult<()> {
+    for id in ids {
+        match op {
+            Some(op) => {
+                let mut stmt =
+                    tx.prepare_cached("UPDATE replaced_items SET operation_id = ?2 WHERE id = ?1")?;
+                stmt.execute(params![id, op])?;
+            }
+            None => is_over(tx, *id)?,
+        }
+    }
+    Ok(())
+}
+
+/// The changes that are still to create what takes the place of the task kept as `item`.
+pub(super) fn copies_to_come(
+    c: &Connection,
+    (account, list): (&str, &str),
+    item: &str,
+) -> DbResult<Vec<Operation<TaskChange>>> {
+    let sql = format!(
+        "SELECT o.id FROM replaced_items r JOIN write_operations o ON o.id = r.operation_id
+          WHERE r.own = 1 AND r.account_id = ?1 AND r.list_id = ?2 AND r.item_id = ?3
+            AND o.state IN {} AND {}",
+        journal::words(OperationState::is_open),
+        journal::of::<TaskChange>()
+    );
+    let mut stmt = c.prepare_cached(&sql)?;
+    let ids = stmt.query_map([account, list, item], |r| r.get(0))?;
+    let ids: Vec<String> = ids.collect::<Result<_, _>>()?;
+    let ops = ids.iter().map(|id| journal::get(c, id));
+    let ops: Vec<Option<_>> = ops.collect::<DbResult<_>>()?;
+    Ok(ops.into_iter().flatten().collect())
+}
+
+/// Nothing takes the place of the item kept as `item` of the container any more: whoever
+/// moved it says what becomes of it.
+pub(super) fn is_through(
+    tx: &Connection,
+    (account, list): (&str, &str),
+    item: &str,
+) -> DbResult<()> {
+    let mut stmt = tx.prepare_cached(
+        "DELETE FROM replaced_items WHERE account_id = ?1 AND list_id = ?2 AND item_id = ?3",
+    )?;
+    stmt.execute([account, list, item])?;
+    Ok(())
+}
+
 /// Whoever created the new item of the change `op` deletes what it takes the place of.
 pub(super) fn is_left_to_caller(tx: &Connection, op: &str) -> DbResult<()> {
     let mut stmt =
@@ -374,8 +435,10 @@ pub(crate) fn gives_way(
     Ok(stmt.query_row([account, list, item], |r| r.get(0))?)
 }
 
-/// Whether what is to take the place of the item kept as `item` of the container is being
-/// created for somebody who waits for the answer. Until then the item is shown.
+/// Whether the item kept as `item` of the container is being moved for somebody who waits for
+/// the answer, or did before Aperio ended: what takes its place, or that of something below
+/// it, is still to be created, or its deletion is still to go out. Until then the item is
+/// shown.
 pub(super) fn is_being_moved(
     c: &Connection,
     (account, list): (&str, &str),
@@ -384,9 +447,13 @@ pub(super) fn is_being_moved(
     let sql = format!(
         "SELECT EXISTS (SELECT 1
            FROM replaced_items r JOIN write_operations o ON o.id = r.operation_id
-          WHERE r.own = 1 AND r.account_id = ?1 AND r.list_id = ?2 AND r.item_id = ?3
-            AND o.queued = 0 AND o.state IN {})",
-        journal::words(OperationState::is_open),
+          WHERE r.account_id = ?1 AND r.list_id = ?2 AND r.item_id = ?3
+            AND o.queued = 0 AND o.state IN {open})
+             OR EXISTS (SELECT 1 FROM write_operations
+          WHERE account_id = ?1 AND list_id = ?2 AND item_id = ?3 AND by_itself = 1
+            AND queued = 0 AND state IN {open} AND kind IN {deletions})",
+        open = journal::words(OperationState::is_open),
+        deletions = journal::kinds(OperationKind::is_deletion),
     );
     let mut stmt = c.prepare_cached(&sql)?;
     Ok(stmt.query_row([account, list, item], |r| r.get(0))?)
@@ -671,25 +738,40 @@ fn is_seen<T: Waits>(tx: &Connection, id: i64, seen: &T) -> DbResult<()> {
 pub(super) fn goes_on<T: Waits>(tx: &Connection, op: &str, now: i64) -> DbResult<()> {
     split::new_part_stands(tx, op, now)?;
     let items = of_change::<T>(tx, op)?;
-    go(tx, op, items, now)
+    go(tx, Some(op), items, |it| over(tx, it, (true, false), now))
+}
+
+/// The changes that what is kept as `ids` was left to create nothing any more, as you deleted
+/// the originals of that: it stands elsewhere, and is to be deleted.
+pub(super) fn wait_no_longer<T: Waits>(tx: &Connection, ids: &[i64], now: i64) -> DbResult<()> {
+    let sql = format!("SELECT {COLUMNS} FROM replaced_items r WHERE r.id = ?1");
+    let mut stmt = tx.prepare_cached(&sql)?;
+    let items = ids.iter().map(|id| stmt.query_row([id], read::<T>));
+    let items = items.collect::<Result<_, _>>()?;
+    go(tx, None, items, |it| over(tx, it, (true, false), now))
 }
 
 /// `items`, which were kept with the change `op`, are to be deleted, what is below another
-/// one first. One with something below it that is still to be created elsewhere is left to
-/// the change that does that.
-fn go<T: Waits>(tx: &Connection, op: &str, mut items: Vec<Replaced<T>>, now: i64) -> DbResult<()> {
+/// one first: `goes` keeps that. One with something below it that is still to be created
+/// elsewhere is left to the change that does that.
+fn go<T: Waits>(
+    tx: &Connection,
+    op: Option<&str>,
+    mut items: Vec<Replaced<T>>,
+    mut goes: impl FnMut(Replaced<T>) -> DbResult<()>,
+) -> DbResult<()> {
     while !items.is_empty() {
         let is_lowest = |it: &Replaced<T>| !items.iter().any(|other| other.is_below(&it.item));
         let lowest = items.iter().position(is_lowest);
         let it = items.remove(lowest.unwrap_or_default());
-        match change_below(tx, &it, Some(op))? {
+        match change_below(tx, &it, op)? {
             Some(other) => {
                 let mut stmt = tx.prepare_cached(
                     "UPDATE replaced_items SET operation_id = ?2, own = 0 WHERE id = ?1",
                 )?;
                 stmt.execute(params![it.id, other])?;
             }
-            None => over(tx, it, (true, false), now)?,
+            None => goes(it)?,
         }
     }
     Ok(())
@@ -730,6 +812,13 @@ pub(super) fn is_left_to_one_below<T: Waits>(
     made_for: Option<String>,
 ) -> DbResult<bool> {
     let key = T::key(tx, (it.account, it.list), it.item.id())?;
+    let sql = "SELECT EXISTS (SELECT 1 FROM replaced_items
+                 WHERE account_id = ?1 AND list_id = ?2 AND item_id = ?3 AND own = 0
+                   AND operation_id IS NOT NULL)";
+    let mut is_left = tx.prepare_cached(sql)?;
+    if is_left.query_row(params![it.account, it.list, key], |r| r.get(0))? {
+        return Ok(true);
+    }
     let yours = as_you_see(tx, it, &key)?;
     let it = Replaced {
         id: 0,
@@ -839,15 +928,48 @@ pub(super) fn goes_at_once<T: Waits>(
     now: i64,
 ) -> DbResult<Option<Operation<Change<T>>>> {
     let (own, left): (Vec<_>, Vec<_>) = of_change::<T>(tx, op)?.into_iter().partition(|it| it.own);
-    go(tx, op, left, now)?;
+    go(tx, Some(op), left, |it| over(tx, it, (true, false), now))?;
     let Some(it) = own.into_iter().next() else {
         return Ok(None);
     };
-    is_over(tx, it.id)?;
     if it.account == LOCAL_ID {
         // Nothing waits to be told anybody: it is deleted where it is.
-        return Ok(None);
+        return is_over(tx, it.id).map(|()| None);
     }
+    sent_from_here(tx, it, holder, now)
+}
+
+/// The new task of the change `op` stands, and whoever created it deletes the originals that
+/// are `its`, later on: the deletions of those that may go now, on their way from `holder`
+/// already. Were Aperio to end before, they are found and go out later. One of this device is
+/// only not shown any more ([`due_here`]).
+pub(super) fn goes_later<T: Waits>(
+    tx: &Connection,
+    op: &str,
+    holder: &str,
+    its: impl Fn(&Replaced<T>) -> bool,
+    now: i64,
+) -> DbResult<Vec<Operation<Change<T>>>> {
+    let mut sent = Vec::new();
+    go(tx, Some(op), of_change::<T>(tx, op)?, |it| {
+        if it.account == LOCAL_ID || !(it.own || its(&it)) {
+            return over(tx, it, (true, false), now);
+        }
+        sent.extend(sent_from_here(tx, it, holder, now)?);
+        Ok(())
+    })?;
+    Ok(sent)
+}
+
+/// `it` is kept here no longer: its deletion, on its way from `holder`. `None` where that joins
+/// other changes of it.
+fn sent_from_here<T: Waits>(
+    tx: &Connection,
+    it: Replaced<T>,
+    holder: &str,
+    now: i64,
+) -> DbResult<Option<Operation<Change<T>>>> {
+    is_over(tx, it.id)?;
     let ops = journal::of_item::<Change<T>>(tx, &it.account, &it.list, &it.item)?;
     let is_alone = !ops.iter().any(|op| op.state.is_open());
     match it.seen.clone().filter(|_| is_alone) {
@@ -884,7 +1006,7 @@ pub(super) fn goes_too<T: Waits>(tx: &Connection, op: &str, tells: bool, now: i6
     let (own, left): (Vec<_>, Vec<_>) = of_change::<T>(tx, op)?.into_iter().partition(|it| it.own);
     own.into_iter()
         .try_for_each(|it| over(tx, it, (false, tells), now))?;
-    go(tx, op, left, now)
+    go(tx, Some(op), left, |it| over(tx, it, (true, false), now))
 }
 
 /// `item` of `place`, which Aperio created a moment ago for the account that was `made_for`,

@@ -162,7 +162,8 @@ your day or week, and work through them.
 > again in the editor, a little later if the provider was busy. A subtask
 > without its parent task then stands on its own in the list. If a subtask
 > fails after the task itself has moved, Aperio first says what happened to
-> the task, then the error.
+> the task, then the error. If Aperio is closed while a task with subtasks is
+> moving to a list of an account, it finishes the move after the next start.
 
 ## Grouping the list
 
