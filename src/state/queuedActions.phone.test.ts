@@ -105,7 +105,10 @@ beforeEach(() => {
   phone.listCalendars.mockResolvedValue([
     { id: 'cal', name: 'cal', read_only: false, time_zones: 'all' },
   ]);
-  phone.listTaskLists.mockResolvedValue([{ id: 'list-1', name: 'list' }]);
+  phone.listTaskLists.mockResolvedValue([
+    { id: 'shared', name: 'shared', read_only: true },
+    { id: 'list-1', name: 'list', read_only: false },
+  ]);
   phone.getTasks.mockResolvedValue([{ id: 'task-1', list_id: 'list-1', status: 'open' }]);
   phone.createEvent.mockResolvedValue({});
   phone.createTask.mockResolvedValue({});
@@ -129,10 +132,11 @@ describe('a spoken request', () => {
     expect(phone.createEvent).toHaveBeenCalledWith(
       expect.objectContaining({ title: 'Zahnarzt', may_wait: true, by: 'widget', request: 'e' }),
     );
-    expect(phone.createTask).toHaveBeenCalledWith(expect.objectContaining({ title: 'Milch' }), {
-      by: 'widget',
-      asked: 't',
-    });
+    // Never into a list that takes no tasks.
+    expect(phone.createTask).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Milch', list_id: 'list-1' }),
+      { by: 'widget', asked: 't' },
+    );
     expect(phone.cleared).toEqual(['e', 't']);
     expect(await told()).toEqual([]);
   });
@@ -157,7 +161,7 @@ describe('a spoken request that cannot be carried out', () => {
   it('says that there is nothing it could go to', async () => {
     phone.pending = [event, task];
     phone.listCalendars.mockResolvedValue([{ id: 'feed', read_only: true }]);
-    phone.listTaskLists.mockResolvedValue([]);
+    phone.listTaskLists.mockResolvedValue([{ id: 'shared', read_only: true }]);
     await drain();
     expect(phone.cleared).toEqual(['e', 't']);
     const shown = (await told()).join();

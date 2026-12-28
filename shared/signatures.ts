@@ -100,3 +100,50 @@ export function applySignature(description: string, body: string): string {
   const input: ApplySignatureInput = { description: description ?? '', body };
   return JSON.parse(rules().applySignatureJson(JSON.stringify(input))) as string;
 }
+
+/** The stored list; anything unreadable in it is left out, never a crash. */
+export function parseSignatures(raw: string | null): Signature[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (s): s is Signature =>
+        typeof s === 'object' &&
+        s !== null &&
+        typeof (s as Signature).id === 'string' &&
+        typeof (s as Signature).name === 'string' &&
+        typeof (s as Signature).body === 'string',
+    );
+  } catch {
+    return [];
+  }
+}
+
+/** Changes the list as it is stored, one change after the other, and answers
+ *  the list it wrote. */
+export type SignatureWriter = (
+  change: (stored: Signature[]) => Signature[],
+) => Promise<Signature[]>;
+
+/**
+ * The list is one stored value, so a change writes all of it. It starts from
+ * what is stored, read for this change: a list the screen could not read would
+ * otherwise replace every signature there is. A read that fails fails the
+ * change, and nothing is written.
+ */
+export function signatureWriter(
+  read: () => Promise<string | null>,
+  write: (raw: string) => Promise<void>,
+): SignatureWriter {
+  let last: Promise<unknown> = Promise.resolve();
+  return (change) => {
+    const written = last.then(async () => {
+      const next = change(parseSignatures(await read()));
+      await write(JSON.stringify(next));
+      return next;
+    });
+    last = written.catch(() => undefined);
+    return written;
+  };
+}

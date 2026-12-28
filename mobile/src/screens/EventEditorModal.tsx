@@ -1862,9 +1862,9 @@ export default function EventEditorModal({
   // the load, which seeds a description and would wipe it.
   const fromFile = imported !== null;
   useEffect(() => {
-    if (editing || !calendarId || loading) return;
+    if (editing || !calId || loading) return;
     let cancelled = false;
-    void signatureForCalendar(calendarId, signatures).then((sig) => {
+    void signatureForCalendar(calId, signatures).then((sig) => {
       if (cancelled) return;
       const target = fromFile ? null : sig?.body?.trim() || null;
       setDescription((prev) => {
@@ -1884,7 +1884,7 @@ export default function EventEditorModal({
     return () => {
       cancelled = true;
     };
-  }, [editing, calendarId, signatures, loading, fromFile]);
+  }, [editing, calId, signatures, loading, fromFile]);
   // Where the rule is moved from and to, read as the save will write it:
   // "this and all following" from the occurrence's place to the form's start;
   // the whole series — which moves the same way from its own start (decision
@@ -4590,7 +4590,7 @@ export default function EventEditorModal({
           {/* Beside the field, not inside it: a signature is an addition at the
               end, and the text above stays the user's. */}
           <SignatureButton
-            boundTo={calendarId}
+            boundTo={calId}
             description={description}
             onChange={setDescription}
           />

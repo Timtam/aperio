@@ -8,21 +8,16 @@ import {
 } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import { sortSections } from '@aperio/shared';
-import type { ColorLabel, Section, TaskList } from '@aperio/shared';
+import { reconcileSelectionTracked, sortSections } from '@aperio/shared';
+import type { ColorLabel, Section, SelectionSlice, TaskList } from '@aperio/shared';
 
+import { listAccounts } from '../api/accounts';
 import { listColorLabels } from '../api/colorLabels';
 import { getSections, listTaskLists } from '../api/client';
 import { useCacheReload } from './cacheObserver';
 import { overRead, withWrite, type SectionWrite } from './sectionWrites';
 import { TaskStoreContext } from './taskStoreContext';
-import {
-  reconcileSelectionTracked,
-  STORAGE_KEY,
-  toggleSet,
-  type PersistedSelection,
-  type SelectionSlice,
-} from './selection';
+import { STORAGE_KEY, toggleSet, type PersistedSelection } from './selection';
 
 /** A section write that landed, for the read after it (`loadSections`'
  *  `afterWrite`): the section as written, or the one removed. The desktop's
@@ -69,6 +64,16 @@ async function readPersisted(): Promise<PersistedSelection> {
   }
 }
 
+/** The accounts there are, so lists of a deleted account leave the selection;
+ *  null when they could not be read, which removes nothing. */
+async function accountIdSet(): Promise<ReadonlySet<string> | null> {
+  try {
+    return new Set((await listAccounts()).map((a) => a.id));
+  } catch {
+    return null;
+  }
+}
+
 async function writePersisted(value: PersistedSelection): Promise<void> {
   try {
     await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(value));
@@ -82,6 +87,7 @@ export function TaskStoreProvider({ children }: { children: ReactNode }) {
   const [taskListSel, setTaskListSel] = useState<SelectionSlice>({
     selected: new Set(),
     known: null,
+    origin: {},
   });
   const [sectionsByList, setSectionsByList] = useState<
     Record<string, Section[]>
@@ -99,9 +105,9 @@ export function TaskStoreProvider({ children }: { children: ReactNode }) {
   const invalidateData = useCallback(() => setDataVersion((v) => v + 1), []);
 
   const refreshTaskLists = useCallback(async () => {
-    const list = await listTaskLists();
+    const [list, accountIds] = await Promise.all([listTaskLists(), accountIdSet()]);
     setTaskLists(list);
-    setTaskListSel((prev) => reconcileSelectionTracked(prev, list));
+    setTaskListSel((prev) => reconcileSelectionTracked(prev, list, undefined, accountIds));
   }, []);
 
   const sectionsRef = useRef(sectionsByList);
@@ -161,10 +167,7 @@ export function TaskStoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const toggleTaskList = useCallback((id: string) => {
-    setTaskListSel((prev) => ({
-      selected: toggleSet(prev.selected, id),
-      known: prev.known,
-    }));
+    setTaskListSel((prev) => ({ ...prev, selected: toggleSet(prev.selected, id) }));
   }, []);
 
   // Live-update on an external task-cache refresh: re-fetch the list set + bump
@@ -191,6 +194,7 @@ export function TaskStoreProvider({ children }: { children: ReactNode }) {
         known: persisted.knownTaskListIds
           ? new Set(persisted.knownTaskListIds)
           : null,
+        origin: persisted.taskListOrigins ?? {},
       });
       hydrated.current = true;
       try {
@@ -214,6 +218,7 @@ export function TaskStoreProvider({ children }: { children: ReactNode }) {
     void writePersisted({
       taskLists: [...taskListSel.selected],
       knownTaskListIds: taskListSel.known ? [...taskListSel.known] : undefined,
+      taskListOrigins: taskListSel.origin,
     });
   }, [taskListSel]);
 

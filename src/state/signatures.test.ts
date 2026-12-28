@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { applySignature, signatureIn } from '@aperio/shared';
+import { applySignature, signatureIn, signatureWriter } from '@aperio/shared';
 
 // The marker the core writes, dash dash space (`cal_core::signatures`).
 const SIGNATURE_MARKER = '-- ';
@@ -94,5 +94,48 @@ describe('signatureIn', () => {
     expect(applySignature(text, ROOM)).toBe(
       lines('Agenda.', '', SIGNATURE_MARKER, ROOM),
     );
+  });
+});
+
+describe('signatureWriter', () => {
+  const sig = (id: string) => ({ id, name: id, body: '' });
+
+  it('writes nothing where the stored list could not be read', async () => {
+    // The screen shows no signatures then; writing what it shows plus the new
+    // one would replace every signature there is.
+    let stored = JSON.stringify([sig('a'), sig('b')]);
+    let readable = false;
+    const change = signatureWriter(
+      async () => {
+        if (!readable) throw new Error('locked');
+        return stored;
+      },
+      async (raw) => {
+        stored = raw;
+      },
+    );
+    await expect(change((all) => [...all, sig('c')])).rejects.toThrow('locked');
+    expect(JSON.parse(stored)).toEqual([sig('a'), sig('b')]);
+
+    // The one after it goes through, on top of what is there.
+    readable = true;
+    await expect(change((all) => [...all, sig('c')])).resolves.toHaveLength(3);
+    expect(JSON.parse(stored)).toEqual([sig('a'), sig('b'), sig('c')]);
+  });
+
+  it('makes one change after the other', async () => {
+    let stored = JSON.stringify([sig('a')]);
+    const change = signatureWriter(
+      async () => stored,
+      async (raw) => {
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        stored = raw;
+      },
+    );
+    await Promise.all([
+      change((all) => all.map((s) => ({ ...s, name: 'new' }))),
+      change((all) => all.map((s) => ({ ...s, body: 'text' }))),
+    ]);
+    expect(JSON.parse(stored)).toEqual([{ id: 'a', name: 'new', body: 'text' }]);
   });
 });

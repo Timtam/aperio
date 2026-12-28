@@ -87,17 +87,20 @@ export function SyncStatusIndicator() {
         ? t('syncStatus.conflict_one')
         : t('syncStatus.conflict_other', { count: conflictCount }),
     // Priority order for the error label:
-    //   auth, changed host key → what to look at (most actionable)
+    //   auth, missing passphrase, changed host key → what to look at (most
+    //               actionable)
     //   sustained → "dauerhaft fehlgeschlagen" (stronger
     //               wording after three failed rounds)
     //   default → "Keine Verbindung" (transient)
     error: isAuthError
       ? t('syncStatus.authFailed')
-      : status?.last_error_code === 'host_key_changed'
-        ? t('syncStatus.hostKeyChanged')
-        : status?.sustained_failure
-          ? t('syncStatus.sustainedFailure')
-          : t('syncStatus.noConnection'),
+      : status?.last_error_code === 'encryption_required'
+        ? t('syncStatus.adoptEncryptionRequired')
+        : status?.last_error_code === 'host_key_changed'
+          ? t('syncStatus.hostKeyChanged')
+          : status?.sustained_failure
+            ? t('syncStatus.sustainedFailure')
+            : t('syncStatus.noConnection'),
     uploading: t('syncStatus.uploading'),
     synced: t('syncStatus.synced'),
     off: t('syncStatus.off'),

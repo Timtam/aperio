@@ -75,6 +75,7 @@ export * from './reminderPhrase';
 export * from './contactChannels';
 export * from './dayMarkers';
 export * from './quickDates';
+export * from './selectionReconcile';
 export * from './signatures';
 export * from './showCompletedStore';
 export * from './silentTaskBatch';

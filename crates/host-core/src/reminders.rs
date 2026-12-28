@@ -2821,6 +2821,18 @@ fn all_day_date<Tz: TimeZone>(occ_start: DateTime<Utc>, tz: &Tz) -> NaiveDate {
         .date_naive()
 }
 
+/// The first and the last day an all-day occurrence covers on `tz`, both
+/// included. `occ_end` is the exclusive midnight after the last one.
+pub fn all_day_span<Tz: TimeZone>(
+    occ_start: DateTime<Utc>,
+    occ_end: DateTime<Utc>,
+    tz: &Tz,
+) -> (NaiveDate, NaiveDate) {
+    let first = all_day_date(occ_start, tz);
+    let last = all_day_date(occ_end, tz) - ChronoDuration::days(1);
+    (first, last.max(first))
+}
+
 /// The instant an all-day occurrence's day begins on `tz`: the midnight of
 /// [`all_day_date`]. Where `tz` is the operating system's clock and the
 /// occurrence came from the bundled data, the two can be an hour apart.
@@ -4888,6 +4900,45 @@ mod tests {
         let ws = Utc.with_ymd_and_hms(2026, 5, 1, 0, 0, 0).unwrap();
         let we = Utc.with_ymd_and_hms(2026, 6, 1, 0, 0, 0).unwrap();
         assert!(tk_triggers(&[task], ws, we).is_empty());
+    }
+
+    /// The days are read on the device's clock, where local midnight lies on
+    /// the UTC day before (Berlin) or on the same one (New York), and are
+    /// counted as days, also across a clock change.
+    #[test]
+    fn an_all_day_span_names_the_days_of_the_device() {
+        let day = |m, d| NaiveDate::from_ymd_opt(2026, m, d).unwrap();
+        for tz in [
+            "Europe/Berlin",
+            "America/New_York",
+            "Pacific/Auckland",
+            "UTC",
+        ] {
+            let tz = RruleTz::named(tz).expect("bundled");
+            let midnight = |d: NaiveDate| {
+                tz.from_local_datetime(&d.and_time(NaiveTime::MIN))
+                    .earliest()
+                    .unwrap()
+                    .with_timezone(&Utc)
+            };
+            let span = |from, until| all_day_span(midnight(from), midnight(until), &tz);
+            assert_eq!(span(day(6, 24), day(6, 27)), (day(6, 24), day(6, 26)));
+            assert_eq!(span(day(6, 24), day(6, 25)), (day(6, 24), day(6, 24)));
+            // Two days of 23 and 24 hours, and of 25 and 24, around the
+            // changes in Europe, New York and Auckland.
+            for (from, until, last) in [
+                (day(3, 29), day(3, 31), day(3, 30)),
+                (day(10, 25), day(10, 27), day(10, 26)),
+                (day(3, 8), day(3, 10), day(3, 9)),
+                (day(11, 1), day(11, 3), day(11, 2)),
+                (day(9, 27), day(9, 29), day(9, 28)),
+                (day(4, 5), day(4, 7), day(4, 6)),
+            ] {
+                assert_eq!(span(from, until), (from, last));
+            }
+            // No end after the start: the one day.
+            assert_eq!(span(day(6, 24), day(6, 24)), (day(6, 24), day(6, 24)));
+        }
     }
 
     /// The occurrences come from the bundled tzdata, the day is read on the

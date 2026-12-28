@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   reconcileSelectionTracked,
   type SelectionSlice,
-} from './selectionReconcile';
+} from '@aperio/shared';
 
 /** Minimal container: id + owning account. */
 const item = (id: string, account_id = 'acc1') => ({ id, account_id });

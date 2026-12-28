@@ -26,6 +26,7 @@ import {
   DONE_GROUP_ID,
   effortSizeModifier,
   effortSuffix,
+  parseDayKey,
   pendingSuffix,
   prioritySuffix,
   statusI18nKey,
@@ -141,7 +142,8 @@ export default function TasksScreen({
       month: 'long',
       day: 'numeric',
     });
-    return (iso: string) => f.format(new Date(iso));
+    // A plain day (`YYYY-MM-DD`) is the user's own, not midnight in Greenwich.
+    return (iso: string) => f.format(parseDayKey(iso) ?? new Date(iso));
   }, [i18n.language]);
 
   const today = useCurrentDayKey();

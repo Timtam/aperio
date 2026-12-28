@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import type { Signature } from '@aperio/shared';
+import { parseSignatures, signatureWriter, type Signature } from '@aperio/shared';
 
 import { getUserPref, setUserPref } from '../api/client';
 import { useUserPrefsChanged } from './useUserPrefsChanged';
@@ -23,31 +23,17 @@ const LIST_KEY = 'signatures.list';
 /** Which signature a calendar offers. Per calendar, like default reminders. */
 const bindingKey = (calendarId: string) => `calendar.${calendarId}.signature`;
 
-/** Tolerant of anything: a corrupt blob means "no signatures", never a crash
- *  and never a half-parsed row that would be written back over good data. */
-function parse(raw: string | null): Signature[] {
-  if (!raw) return [];
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (s): s is Signature =>
-        typeof s === 'object' &&
-        s !== null &&
-        typeof (s as Signature).id === 'string' &&
-        typeof (s as Signature).name === 'string' &&
-        typeof (s as Signature).body === 'string',
-    );
-  } catch {
-    return [];
-  }
-}
+const changeStored = signatureWriter(
+  () => getUserPref(LIST_KEY),
+  (raw) => setUserPref(LIST_KEY, raw),
+);
 
 export interface SignatureStore {
   signatures: Signature[];
   loading: boolean;
-  /** Write the whole list back. */
-  save: (next: Signature[]) => Promise<void>;
+  /** Change the stored list. Rejects, with nothing written, where the list
+   *  could not be read. */
+  save: (change: (stored: Signature[]) => Signature[]) => Promise<void>;
   /** The signature bound to `calendarId`, or null when it has none. */
   forCalendar: (calendarId: string) => Signature | null;
   /** Bind (or, with null, unbind) a calendar's signature. */
@@ -65,9 +51,9 @@ export function useSignatures(calendarIds: readonly string[] = []): SignatureSto
   // list is read once per mount otherwise, and a signature that arrived from
   // another device would sit in SQLite while this panel showed the old set.
   const [syncedVersion, setSyncedVersion] = useState(0);
-  // Bumped by every local write. A re-read that started before a write must
-  // not land after it and put the pre-write list back over the optimistic one
-  // (the mobile store keeps the same guard).
+  // Bumped by every local write that landed. A re-read that started before it
+  // must not put the list from before the write back (the mobile store keeps
+  // the same guard).
   const writeGeneration = useRef(0);
   useUserPrefsChanged(
     [LIST_KEY, ...(idsKey === '' ? [] : idsKey.split(' ')).map(bindingKey)],
@@ -81,7 +67,7 @@ export function useSignatures(calendarIds: readonly string[] = []): SignatureSto
       try {
         const raw = await getUserPref(LIST_KEY);
         if (!cancelled && generation === writeGeneration.current) {
-          setSignatures(parse(raw));
+          setSignatures(parseSignatures(raw));
         }
         const ids = idsKey === '' ? [] : idsKey.split(' ');
         const pairs = await Promise.all(
@@ -105,10 +91,10 @@ export function useSignatures(calendarIds: readonly string[] = []): SignatureSto
     };
   }, [idsKey, syncedVersion]);
 
-  const save = useCallback(async (next: Signature[]) => {
+  const save = useCallback(async (change: (stored: Signature[]) => Signature[]) => {
+    const next = await changeStored(change);
     writeGeneration.current += 1;
     setSignatures(next);
-    await setUserPref(LIST_KEY, JSON.stringify(next));
   }, []);
 
   const bind = useCallback(

@@ -107,8 +107,8 @@ export default function SignaturesScreen() {
     setBusy(true);
     try {
       focus.onAdd();
-      await saveSignatures([
-        ...signatures,
+      await saveSignatures((stored) => [
+        ...stored,
         // A random id, not a counter: two devices adding one between sync
         // rounds must not mint the same one.
         { id: `sig-${Math.random().toString(36).slice(2, 10)}`, name, body: newBody },
@@ -117,13 +117,14 @@ export default function SignaturesScreen() {
       setNewBody('');
       announce(t('dialogs.settings.signatures.added', { name }));
     } catch (err) {
+      focus.forget();
       const message = writeErrorMessage(err, t);
       setError(message);
       announce(t('mobile.error', { message }));
     } finally {
       setBusy(false);
     }
-  }, [announce, busy, focus, newBody, newName, signatures, t]);
+  }, [announce, busy, focus, newBody, newName, t]);
 
   const saveEdit = useCallback(async () => {
     if (busy || editingId == null) return;
@@ -136,8 +137,8 @@ export default function SignaturesScreen() {
     setError(null);
     setBusy(true);
     try {
-      await saveSignatures(
-        signatures.map((s) => (s.id === editingId ? { ...s, name, body: editBody } : s)),
+      await saveSignatures((stored) =>
+        stored.map((s) => (s.id === editingId ? { ...s, name, body: editBody } : s)),
       );
       setEditingId(null);
       announce(t('dialogs.settings.signatures.updated', { name }));
@@ -148,7 +149,7 @@ export default function SignaturesScreen() {
     } finally {
       setBusy(false);
     }
-  }, [announce, busy, editBody, editName, editingId, signatures, t]);
+  }, [announce, busy, editBody, editName, editingId, t]);
 
   const onDelete = useCallback(
     async (sig: Signature, index: number) => {
@@ -157,12 +158,13 @@ export default function SignaturesScreen() {
       setBusy(true);
       try {
         focus.onRemove(index);
-        await saveSignatures(signatures.filter((s) => s.id !== sig.id));
+        await saveSignatures((stored) => stored.filter((s) => s.id !== sig.id));
         // The calendars that pointed at it keep their binding: it simply
         // offers nothing now, and rewriting other calendars' settings to tidy
         // up would be a bigger action than the one asked for.
         announce(t('dialogs.settings.signatures.deleted', { name: sig.name }));
       } catch (err) {
+        focus.forget();
         const message = writeErrorMessage(err, t);
         setError(message);
         announce(t('mobile.error', { message }));
@@ -170,7 +172,7 @@ export default function SignaturesScreen() {
         setBusy(false);
       }
     },
-    [announce, busy, focus, signatures, t],
+    [announce, busy, focus, t],
   );
 
   return (

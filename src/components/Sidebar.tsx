@@ -1016,7 +1016,8 @@ export function Sidebar({
       for (const account of tree) {
         const isLocal = account.accountId === 'local';
         for (const section of account.children) {
-          for (const leaf of section.children) {
+          // Nested lists too: a list under another has the same menu.
+          for (const leaf of flattenLeaves(section.children)) {
             if (leaf.key === key) return { leaf, accountIsLocal: isLocal };
           }
         }

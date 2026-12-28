@@ -13,7 +13,7 @@ import type { Signature } from '@aperio/shared';
 
 // A stateful stand-in for useSignatures: `save` updates a store that the mocked
 // hook subscribes to, so a delete actually re-renders the panel the way the
-// real hook's optimistic update does.
+// real hook does.
 const store = vi.hoisted(() => {
   const listeners = new Set<() => void>();
   const s = {
@@ -28,9 +28,10 @@ const store = vi.hoisted(() => {
         listeners.delete(l);
       };
     },
-    save: vi.fn((next: Signature[]) => {
-      s.set(next);
-      return Promise.resolve();
+    // The list changes once the write is through, as with the real hook.
+    save: vi.fn(async (change: (stored: Signature[]) => Signature[]) => {
+      await Promise.resolve();
+      s.set(change(s.signatures));
     }),
   };
   return s;
@@ -85,7 +86,7 @@ describe('SignaturesPanel', () => {
     expect(listbox).toHaveAttribute('aria-activedescendant', options[1].id);
   });
 
-  it('writes an edited name on blur for the selected signature only', () => {
+  it('writes an edited name on blur for the selected signature only', async () => {
     store.set([
       { id: 's1', name: 'Raum 12', body: 'x' },
       { id: 's2', name: 'Abteilung', body: 'y' },
@@ -94,11 +95,27 @@ describe('SignaturesPanel', () => {
     const detail = screen.getByRole('region', { name: 'Signatur Raum 12' });
     const nameField = within(detail).getByRole('textbox', { name: 'Name' });
     fireEvent.change(nameField, { target: { value: 'Raum 13' } });
-    fireEvent.blur(nameField);
-    expect(store.save).toHaveBeenCalledWith([
+    await act(async () => {
+      fireEvent.blur(nameField);
+    });
+    expect(store.signatures).toEqual([
       { id: 's1', name: 'Raum 13', body: 'x' },
       { id: 's2', name: 'Abteilung', body: 'y' },
     ]);
+  });
+
+  it('says an edit that could not be saved', async () => {
+    store.set(THREE);
+    render(<SignaturesPanel />);
+    store.save.mockRejectedValueOnce({ code: 'internal', message: 'locked' });
+    const detail = screen.getByRole('region', { name: 'Signatur Raum 12' });
+    const nameField = within(detail).getByRole('textbox', { name: 'Name' });
+    fireEvent.change(nameField, { target: { value: 'Raum 13' } });
+    await act(async () => {
+      fireEvent.blur(nameField);
+    });
+    expect(screen.getByRole('alert').textContent).toBeTruthy();
+    expect(store.signatures).toEqual(THREE);
   });
 
   it('after a delete, focus lands on the list and the selection moves to the neighbour', async () => {

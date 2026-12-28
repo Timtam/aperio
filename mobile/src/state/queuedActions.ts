@@ -325,7 +325,7 @@ async function createSpokenTask(action: QueuedAction): Promise<boolean> {
   const title = action.title?.trim();
   if (!title) return false;
 
-  const lists = await listTaskLists().catch(unread);
+  const lists = (await listTaskLists().catch(unread)).filter((l) => !l.read_only);
   if (lists.length === 0) throw new NoHome();
   const spoken = action.listId ? lists.find((l) => l.id === action.listId) : undefined;
   const preferred = spoken ? null : await readLastUsedTaskList().catch(() => null);

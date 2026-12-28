@@ -14,6 +14,8 @@ import {
 import {
   dateInput,
   defaultNewEventTimes,
+  eventWriteErrorMessage,
+  eventWriteLeftover,
   findOffer,
   gapMessage,
   offerOptions,
@@ -24,6 +26,7 @@ import {
 } from '@aperio/shared';
 
 import { createEvent, listCalendars, type Calendar } from '../api/calendar';
+import { CloseOnlyNotice } from '../components/CloseOnlyNotice';
 import { DateTimeFieldButton } from '../components/DateTimeFieldButton';
 import { FormScrollView } from '../components/FormScrollView';
 import { QuickDateButton } from '../components/QuickDateButton';
@@ -73,6 +76,10 @@ export default function QuickAddEventModal({
   const [calId, setCalId] = useState(route.params.calendarId);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  /** What is said in place of the form once something of the event stands that
+   *  creating it again would write twice (273). Mirrors the desktop. */
+  const [notice, setNotice] = useState<string | null>(null);
+  const close = useCallback(() => navigation.goBack(), [navigation]);
 
   /**
    * Earlier appointments with this name.
@@ -250,6 +257,10 @@ export default function QuickAddEventModal({
       );
       navigation.goBack();
     } catch (err) {
+      if (eventWriteLeftover(err)) {
+        setNotice(eventWriteErrorMessage(err, t));
+        return;
+      }
       fail(writeErrorMessage(err, t));
     } finally {
       setSubmitting(false);
@@ -276,6 +287,16 @@ export default function QuickAddEventModal({
       initialTime: time.trim() || undefined,
     });
   }, [calId, date, navigation, time, title]);
+
+  if (notice != null) {
+    return (
+      <CloseOnlyNotice
+        title={t('dialogs.quickAdd.title')}
+        sentence={notice}
+        onClose={close}
+      />
+    );
+  }
 
   return (
     <FormScrollView

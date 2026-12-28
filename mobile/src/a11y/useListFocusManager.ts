@@ -81,6 +81,12 @@ export function useListFocusManager(count: number) {
     [count],
   );
 
+  /** The add or remove did not happen: no later change of the list takes the
+   *  cursor along for it. */
+  const forget = useCallback(() => {
+    pending.current = null;
+  }, []);
+
   /** Move SR focus to row `i` directly (the count is unchanged, so the
    *  count-keyed effect won't fire). For in-place edits like an inline rename
    *  that swap a row's control without adding/removing a row: call it once the
@@ -93,5 +99,5 @@ export function useListFocusManager(count: number) {
     [focusNode],
   );
 
-  return { registerRow, registerAdd, onAdd, onRemove, focusRow };
+  return { registerRow, registerAdd, onAdd, onRemove, forget, focusRow };
 }

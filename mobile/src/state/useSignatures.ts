@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-import type { Signature } from '@aperio/shared';
+import { parseSignatures, signatureWriter, type Signature } from '@aperio/shared';
 
 import { getUserPref, setUserPref } from '../api/prefs';
 import { scheduleBackgroundPush } from '../api/syncTriggers';
@@ -23,35 +23,19 @@ import { subscribeCacheReload } from './cacheObserver';
 const LIST_KEY = 'signatures.list';
 const bindingKey = (calendarId: string) => `calendar.${calendarId}.signature`;
 
-function parse(raw: string | null): Signature[] {
-  if (!raw) return [];
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (s): s is Signature =>
-        typeof s === 'object' &&
-        s !== null &&
-        typeof (s as Signature).id === 'string' &&
-        typeof (s as Signature).name === 'string' &&
-        typeof (s as Signature).body === 'string',
-    );
-  } catch {
-    // A corrupt blob means "no signatures" — never a crash, and never a
-    // half-parsed row that would be written back over good data.
-    return [];
-  }
-}
+const changeStored = signatureWriter(
+  () => getUserPref(LIST_KEY),
+  (raw) => setUserPref(LIST_KEY, raw),
+);
 
 let cache: Signature[] = [];
 let loaded = false;
 let loading: Promise<void> | null = null;
-/** Bumped by every local write. A read that started BEFORE a write must not
- *  land after it: the Host answers reads and writes on queues of their own, so
- *  a refresh dispatched just before a tap can resolve after it with the
- *  pre-write list and would put it back over the optimistic one — the row the user just heard
- *  announced as added would vanish, and the next edit would write the stale
- *  list back. */
+/** Bumped by every local write that landed. A read that started BEFORE it must
+ *  not land after it: the Host answers reads and writes on queues of their own,
+ *  so a refresh dispatched just before a tap can resolve after it with the list
+ *  from before the write, and the row the user just heard announced as added
+ *  would vanish. */
 let writeGeneration = 0;
 const listeners = new Set<() => void>();
 
@@ -65,7 +49,7 @@ async function hydrate(): Promise<void> {
   loading = (async () => {
     const generation = writeGeneration;
     try {
-      const fresh = parse(await getUserPref(LIST_KEY));
+      const fresh = parseSignatures(await getUserPref(LIST_KEY));
       if (generation === writeGeneration) cache = fresh;
     } catch {
       // Host unreachable during init — an empty list reads as "none yet".
@@ -86,7 +70,7 @@ async function hydrate(): Promise<void> {
 export async function refreshSignatures(): Promise<void> {
   const generation = writeGeneration;
   try {
-    const fresh = parse(await getUserPref(LIST_KEY));
+    const fresh = parseSignatures(await getUserPref(LIST_KEY));
     if (generation !== writeGeneration) return;
     cache = fresh;
     loaded = true;
@@ -101,13 +85,16 @@ export async function refreshSignatures(): Promise<void> {
 // unsubscribed: the store lives as long as the app does.
 subscribeCacheReload('calendar', () => void refreshSignatures());
 
-/** Write the whole list back and tell every listener. */
-export async function saveSignatures(next: Signature[]): Promise<void> {
+/** Change the stored list and tell every listener. Rejects, with nothing
+ *  written, where the list could not be read. */
+export async function saveSignatures(
+  change: (stored: Signature[]) => Signature[],
+): Promise<void> {
+  const next = await changeStored(change);
   writeGeneration += 1;
   cache = next;
   loaded = true;
   notify();
-  await setUserPref(LIST_KEY, JSON.stringify(next));
   // A synced setting: push it now rather than at the next periodic round, the
   // way every other mobile mutation does.
   scheduleBackgroundPush();
