@@ -1774,8 +1774,9 @@ zeigt. Die LICENSE-Datei im cal-ffi-Modul bleibt.
 - [ ] Sync-Konto wechseln, verschlüsselter Datensatz: Heute fragt Aperio
   „Zusammenführen?“ und lehnt nach dem Ja ab, wenn der Schlüssel fehlt
   (Toni, 2026-11-30: „Erst fragen, dann ablehnen“, bessere Lösung später).
-  Besser: Die Vorschau (`preview_sync_account`) sagt, ob ein gespeicherter Schlüssel passt; fehlt er, fragt dieselbe
-  Rückfrage gleich nach der Passphrase, statt nach dem Ja abzulehnen.
+  Besser: Die Vorschau (`preview_sync_account`) sagt, ob ein gespeicherter
+  Schlüssel passt; fehlt er, fragt dieselbe Rückfrage gleich nach der
+  Passphrase, statt nach dem Ja abzulehnen.
 - [ ] 🚩 Einladung per Datei bei Google ungemessen: Sieht ein Gast mit
   Google-Konto den Termin trotz `sendUpdates=none` in seinem Kalender?
   (Dieselbe Frage gilt für Kopieren, Verschieben und Duplizieren eines
