@@ -2717,8 +2717,11 @@ export default function EventEditorModal({
         });
         // The occurrence stays in its series: the series keeps its key.
         await savePrivate(overrideRow, { oldKeyLivesOn: true });
-        const said = t('dialogs.event.occurrenceUpdated', { title: trimmedTitle });
-        AccessibilityInfo.announceForAccessibility(await withWaiting(said, [updated], t));
+        const kept = detachedOccurrenceKeptSentence(
+          updated,
+          (id) => calendars.find((c) => c.id === id)?.name,
+          t,
+        );
         // The other copies have a series each, so carrying this means carving
         // the same occurrence out of them — not updating a row. The "before"
         // is the OCCURRENCE, and the slot the one `occurrenceWrite` resolved:
@@ -2741,8 +2744,8 @@ export default function EventEditorModal({
           landed: updated,
           written: occurrenceZones,
         });
-        if (
-          await offerToCarry(
+        const goOn = async () => {
+          const carries = await offerToCarry(
             occurrenceRow,
             updated,
             'occurrence',
@@ -2750,12 +2753,19 @@ export default function EventEditorModal({
             overrideRow,
             null,
             followUp,
-          )
-        ) {
-          return;
+          );
+          if (!carries && !offerInvitation(followUp)) navigation.goBack();
+        };
+        if (kept == null) {
+          const said = t('dialogs.event.occurrenceUpdated', { title: trimmedTitle });
+          AccessibilityInfo.announceForAccessibility(await withWaiting(said, [updated], t));
+          await goOn();
+        } else if (!shown.current) {
+          AccessibilityInfo.announceForAccessibility(kept);
+        } else {
+          // As below: the save stands, and what stayed behind is said first.
+          setSplitNotice({ sentence: kept, proceed: goOn });
         }
-        if (offerInvitation(followUp)) return;
-        navigation.goBack();
         return;
       }
       if (editing && original != null && occurrenceWriteKind.kind === 'carve-out') {
@@ -3791,12 +3801,15 @@ export default function EventEditorModal({
         navigation.goBack();
       },
       (message) => {
+        setSaving(false);
         setError(message);
         AccessibilityInfo.announceForAccessibility(t('mobile.error', { message }));
       },
       {
         calendar: cal,
         language: i18n.language,
+        // A save meanwhile could move the event out of its way.
+        onStart: () => setSaving(true),
         // The scope this editor reaches, chosen when it opened: not asked
         // again (Toni, 2026-11-30: "Umfang übernehmen", as the desktop).
         scope: isOccurrence

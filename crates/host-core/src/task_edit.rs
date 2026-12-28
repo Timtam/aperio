@@ -93,7 +93,8 @@ pub async fn save_task(host: &TaskWriteHost<'_>, edit: TaskEdit) -> cal_core::Re
         today,
     } = edit;
     let list_id = edited.list_id.clone();
-    let mut family = Family::read(host, &task.list_id, today, SavedBy::You).await?;
+    let at = (&*task.list_id, &*task.id);
+    let mut family = Family::alone(host, at, today, SavedBy::You).await?;
     let id = host
         .operations
         .named_now::<Task>(&family.account, &task.list_id, &task.id);
@@ -161,6 +162,7 @@ pub async fn save_task(host: &TaskWriteHost<'_>, edit: TaskEdit) -> cal_core::Re
             without_times,
         };
         let edited = Some(edited);
+        family.lets_others();
         move_family(
             host,
             FamilyMove {
@@ -246,7 +248,12 @@ pub async fn create_with_subtasks(
         task.scheduled_date = Some(day);
     }
     let created = create_task(host, &list_id, task, true, Asked::default()).await?;
-    let plan = if created.parent_id.is_some() {
+    let plan = if let Some(parent) = &created.parent_id {
+        // What was read before may have changed by now.
+        match Family::alone(host, (&list_id, parent), today, SavedBy::You).await {
+            Ok(now) => family = now,
+            Err(err) => tracing::warn!(%err, "the tasks above go by what stood before"),
+        }
         family.tasks.retain(|row| row.id != created.id);
         family.tasks.push(created.clone());
         family.plan_above(&created)

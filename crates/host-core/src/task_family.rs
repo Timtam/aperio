@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::db::DbError;
 use crate::operations::{name_for, Ahead};
 use crate::registry::LOCAL_ID;
+use crate::task_status::family_turn;
 use crate::task_write::{
     create_task, keep_ahead, save_and_leave, Original, TaskSave, TaskWriteHost,
 };
@@ -172,10 +173,16 @@ fn below(root: &str, all: Vec<Task>) -> Vec<Task> {
 /// Where the family stops on its way, each that has a missing one below it stays, so nothing
 /// is without its parent. One whose original is still there says so
 /// ([`Task::original_left_in`]).
+///
+/// Statuses of the family that are on their way are written first: a task that is gone from
+/// its list by then would keep the old one. Nobody else waits for the move: a subtask that is
+/// deleted meanwhile must not come there, and a second move has to see that one is under way.
 pub async fn move_family(
     host: &TaskWriteHost<'_>,
     family: FamilyMove,
 ) -> cal_core::Result<FamilyThere> {
+    // Where the tasks cannot be read, the move says so itself.
+    drop(family_turn(host, (&family.task.list_id, &family.task.id)).await);
     let FamilyMove {
         task,
         target,
@@ -257,6 +264,8 @@ pub async fn copy_task(
         ..there
     };
     if let Some(target) = target {
+        // As in `move_family`: a copy would keep the old status for good.
+        drop(family_turn(host, (&task.list_id, &task.id)).await);
         let there = on_its_own(target.holds(&task));
         return bring(host, Goes::AsACopy, &target, (task, there)).await;
     }

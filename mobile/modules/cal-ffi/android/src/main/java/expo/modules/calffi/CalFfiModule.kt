@@ -133,11 +133,10 @@ class CalFfiModule : Module() {
     readDispatcher + SupervisorJob() + CoroutineName("calffi.read"),
   )
 
-  // Every change to calendars, events, tasks, contacts and what hangs on
-  // them (colours, groups, markers, local reminders), one after another in
-  // the order JavaScript sent them: a colour set right after a save must not
-  // land before it, nor a binding before the id it names. Apart from the
-  // reads, so a slow provider write holds up no view. Mirrors `writeQueue`.
+  // Every change this device keeps by itself: colours, groups, markers, local
+  // reminders, the day log. One after another in the order JavaScript sent
+  // them, and each is done in no time. Apart from the reads. Mirrors
+  // `writeQueue`.
   private val writeDispatcher = ownThreads("calffi.write")
   private val writeScope = CoroutineScope(
     writeDispatcher + SupervisorJob() + CoroutineName("calffi.write"),
@@ -161,13 +160,16 @@ class CalFfiModule : Module() {
     remindersDispatcher + SupervisorJob() + CoroutineName("calffi.reminders"),
   )
 
-  // A pending change you ask to be sent now, `retryPendingChangeJson`. It waits
-  // for the provider: on `writeScope` every other change would wait with it.
-  // Side by side: the changes of one account do not wait for another's.
-  // Mirrors `pendingQueue`.
-  private val pendingDispatcher = ownThreads("calffi.pending", 4)
-  private val pendingScope = CoroutineScope(
-    pendingDispatcher + SupervisorJob() + CoroutineName("calffi.pending"),
+  // Every change that may go to a provider: calendars, events, tasks, contacts,
+  // their lists and members, and a pending change you ask to be sent now. It
+  // waits for the answer, up to a minute for a long series, and on one thread
+  // every other change would wait with it. Side by side, eight at a time, so
+  // JavaScript awaits one before it sends another that builds on it. Changes of
+  // one item keep their order in the core, by the journal and the item's turn.
+  // Mirrors `sendQueue`.
+  private val sendDispatcher = ownThreads("calffi.send", 8)
+  private val sendScope = CoroutineScope(
+    sendDispatcher + SupervisorJob() + CoroutineName("calffi.send"),
   )
 
   /** A dispatcher on `count` threads of its own, named for the logs; OnDestroy closes it. */
@@ -341,8 +343,8 @@ class CalFfiModule : Module() {
       lookupDispatcher.close()
       remindersScope.cancel()
       remindersDispatcher.close()
-      pendingScope.cancel()
-      pendingDispatcher.close()
+      sendScope.cancel()
+      sendDispatcher.close()
     }
 
     // Calls the Rust `cal_ffi::parse_attendee` through the UniFFI-generated
@@ -720,19 +722,19 @@ class CalFfiModule : Module() {
       hostCoded {
         host.createTaskListJson(name)
       }
-    }.runOnQueue(writeScope)
+    }.runOnQueue(sendScope)
 
     AsyncFunction("reparentTaskList") { id: String, parentId: String? ->
       hostCoded {
         host.reparentTaskList(id, parentId)
       }
-    }.runOnQueue(writeScope)
+    }.runOnQueue(sendScope)
 
     AsyncFunction("deleteTaskList") { id: String ->
       hostCoded {
         host.deleteTaskList(id)
       }
-    }.runOnQueue(writeScope)
+    }.runOnQueue(sendScope)
 
     AsyncFunction("tasksJson") { listId: String ->
       hostCoded {
@@ -748,15 +750,15 @@ class CalFfiModule : Module() {
 
     AsyncFunction("createTaskJson") { listId: String, newTaskJson: String, mayWait: Boolean, askedJson: String ->
       hostCoded { host.createTaskJson(listId, newTaskJson, mayWait, askedJson) }
-    }.runOnQueue(writeScope)
+    }.runOnQueue(sendScope)
 
     AsyncFunction("updateTaskJson") { taskJson: String, beforeJson: String, mayWait: Boolean, byJson: String ->
       hostCoded { host.updateTaskJson(taskJson, beforeJson, mayWait, byJson) }
-    }.runOnQueue(writeScope)
+    }.runOnQueue(sendScope)
 
     AsyncFunction("deleteTaskJson") { deletionJson: String ->
       hostCoded { host.deleteTaskJson(deletionJson) }
-    }.runOnQueue(writeScope)
+    }.runOnQueue(sendScope)
 
     AsyncFunction("taskFamilyJson") { taskId: String, listId: String ->
       hostCoded { host.taskFamilyJson(taskId, listId) }
@@ -764,27 +766,27 @@ class CalFfiModule : Module() {
 
     AsyncFunction("moveFamilyJson") { familyJson: String ->
       hostCoded { host.moveFamilyJson(familyJson) }
-    }.runOnQueue(writeScope)
+    }.runOnQueue(sendScope)
 
     AsyncFunction("copyTaskJson") { copyJson: String ->
       hostCoded { host.copyTaskJson(copyJson) }
-    }.runOnQueue(writeScope)
+    }.runOnQueue(sendScope)
 
     AsyncFunction("changeTaskStatusJson") { changeJson: String ->
       hostCoded { host.changeTaskStatusJson(changeJson) }
-    }.runOnQueue(writeScope)
+    }.runOnQueue(sendScope)
 
     AsyncFunction("createSubtaskJson") { subtaskJson: String ->
       hostCoded { host.createSubtaskJson(subtaskJson) }
-    }.runOnQueue(writeScope)
+    }.runOnQueue(sendScope)
 
     AsyncFunction("saveTaskJson") { editJson: String ->
       hostCoded { host.saveTaskJson(editJson) }
-    }.runOnQueue(writeScope)
+    }.runOnQueue(sendScope)
 
     AsyncFunction("createTaskWithSubtasksJson") { newJson: String ->
       hostCoded { host.createTaskWithSubtasksJson(newJson) }
-    }.runOnQueue(writeScope)
+    }.runOnQueue(sendScope)
 
     AsyncFunction("sectionsJson") { listId: String ->
       hostCoded {
@@ -799,19 +801,19 @@ class CalFfiModule : Module() {
       hostCoded {
         host.createSectionJson(listId, name, position.toUInt(), colorLabel)
       }
-    }.runOnQueue(writeScope)
+    }.runOnQueue(sendScope)
 
     AsyncFunction("updateSectionJson") { sectionJson: String ->
       hostCoded {
         host.updateSectionJson(sectionJson)
       }
-    }.runOnQueue(writeScope)
+    }.runOnQueue(sendScope)
 
     AsyncFunction("deleteSection") { id: String, listId: String? ->
       hostCoded {
         host.deleteSection(id, listId)
       }
-    }.runOnQueue(writeScope)
+    }.runOnQueue(sendScope)
   }
 
   /** Lifted out of `definition()` — see the note there. Accounts: the full engine, external adapters and secrets. */
@@ -928,13 +930,13 @@ class CalFfiModule : Module() {
       hostCoded {
         host.createCalendarJson(requestJson)
       }
-    }.runOnQueue(writeScope)
+    }.runOnQueue(sendScope)
 
     AsyncFunction("deleteCalendar") { id: String ->
       hostCoded {
         host.deleteCalendar(id)
       }
-    }.runOnQueue(writeScope)
+    }.runOnQueue(sendScope)
 
     AsyncFunction("getEventsJson") { requestJson: String ->
       hostCoded {
@@ -988,27 +990,27 @@ class CalFfiModule : Module() {
 
     AsyncFunction("createEventJson") { requestJson: String ->
       hostCoded { host.createEventJson(requestJson) }
-    }.runOnQueue(writeScope)
+    }.runOnQueue(sendScope)
 
     AsyncFunction("updateEventJson") { eventJson: String, previousCalendarId: String? ->
       hostCoded { host.updateEventJson(eventJson, previousCalendarId) }
-    }.runOnQueue(writeScope)
+    }.runOnQueue(sendScope)
 
     AsyncFunction("deleteEventJson") { id: String, calendarId: String?, sendCancellations: Boolean?, withMeeting: Boolean, mayWait: Boolean ->
       hostCoded { host.deleteEventJson(id, calendarId, sendCancellations, withMeeting, mayWait) }
-    }.runOnQueue(writeScope)
+    }.runOnQueue(sendScope)
 
     AsyncFunction("addEventExdateJson") { id: String, occurrence: String, calendarId: String, sendCancellations: Boolean, withMeeting: Boolean, mayWait: Boolean ->
       hostCoded { host.addEventExdateJson(id, occurrence, calendarId, sendCancellations, withMeeting, mayWait) }
-    }.runOnQueue(writeScope)
+    }.runOnQueue(sendScope)
 
     AsyncFunction("detachOccurrenceJson") { detachJson: String ->
       hostCoded { host.detachOccurrenceJson(detachJson) }
-    }.runOnQueue(writeScope)
+    }.runOnQueue(sendScope)
 
     AsyncFunction("splitSeriesJson") { splitJson: String ->
       hostCoded { host.splitSeriesJson(splitJson) }
-    }.runOnQueue(writeScope)
+    }.runOnQueue(sendScope)
   }
 
   /** Lifted out of `definition()` — see the note there. Importing a file (DESIGN-file-import.md). */
@@ -1340,7 +1342,7 @@ class CalFfiModule : Module() {
       hostCoded {
         host.renameContainer(containerId, kind, name)
       }
-    }.runOnQueue(writeScope)
+    }.runOnQueue(sendScope)
 
     AsyncFunction("setSectionColor") { sectionId: String, listId: String, colorLabelId: String? ->
       hostCoded {
@@ -1388,7 +1390,7 @@ class CalFfiModule : Module() {
 
     AsyncFunction("respondToEventJson") { calendarId: String, eventId: String, status: String, seenJson: String? ->
       hostCoded { host.respondToEventJson(calendarId, eventId, status, seenJson) }
-    }.runOnQueue(writeScope)
+    }.runOnQueue(sendScope)
 
     // Coded, so a refused read keeps its refusal (`cal_core::ReadRefusal`) and
     // the editor can say which permission the account's token lacks.
@@ -1418,19 +1420,19 @@ class CalFfiModule : Module() {
       hostCoded {
         host.taskAddMember(listId, memberRef, right)
       }
-    }.runOnQueue(writeScope)
+    }.runOnQueue(sendScope)
 
     AsyncFunction("taskRemoveMember") { listId: String, memberRef: String ->
       hostCoded {
         host.taskRemoveMember(listId, memberRef)
       }
-    }.runOnQueue(writeScope)
+    }.runOnQueue(sendScope)
 
     AsyncFunction("taskSetMemberRight") { listId: String, memberRef: String, right: String ->
       hostCoded {
         host.taskSetMemberRight(listId, memberRef, right)
       }
-    }.runOnQueue(writeScope)
+    }.runOnQueue(sendScope)
   }
 
   /** Lifted out of `definition()` — see the note there. End-to-end encryption. */
@@ -1715,7 +1717,7 @@ class CalFfiModule : Module() {
       hostCoded {
         host.retryPendingChangeJson(id)
       }
-    }.runOnQueue(pendingScope)
+    }.runOnQueue(sendScope)
 
     AsyncFunction("discardPendingChange") { id: String ->
       hostCoded {
@@ -1741,7 +1743,7 @@ class CalFfiModule : Module() {
       hostCoded {
         leftToJs(host.sendPendingWithin(withinMs.toUInt()))
       }
-    }.runOnQueue(pendingScope)
+    }.runOnQueue(sendScope)
 
     AsyncFunction("pendingLeft") {
       hostCoded {
@@ -1911,13 +1913,13 @@ class CalFfiModule : Module() {
       hostCoded {
         host.createContactJson(listId, contactJson)
       }
-    }.runOnQueue(writeScope)
+    }.runOnQueue(sendScope)
 
     AsyncFunction("updateContactJson") { contactJson: String ->
       hostCoded {
         host.updateContactJson(contactJson)
       }
-    }.runOnQueue(writeScope)
+    }.runOnQueue(sendScope)
 
     AsyncFunction("contactLossesJson") { contactJson: String, beforeJson: String ->
       hostCoded {
@@ -1929,7 +1931,7 @@ class CalFfiModule : Module() {
       hostCoded {
         host.deleteContactJson(id, listId)
       }
-    }.runOnQueue(writeScope)
+    }.runOnQueue(sendScope)
 
     AsyncFunction("getContactPhotoJson") { id: String, listId: String? ->
       hostCoded {
@@ -1941,25 +1943,25 @@ class CalFfiModule : Module() {
       hostCoded {
         host.setContactPhotoJson(id, listId, photoJson)
       }
-    }.runOnQueue(writeScope)
+    }.runOnQueue(sendScope)
 
     AsyncFunction("deleteContactPhoto") { id: String, listId: String? ->
       hostCoded {
         host.deleteContactPhoto(id, listId)
       }
-    }.runOnQueue(writeScope)
+    }.runOnQueue(sendScope)
 
     AsyncFunction("createContactListJson") { name: String ->
       hostCoded {
         host.createContactListJson(name)
       }
-    }.runOnQueue(writeScope)
+    }.runOnQueue(sendScope)
 
     AsyncFunction("deleteContactList") { id: String ->
       hostCoded {
         host.deleteContactList(id)
       }
-    }.runOnQueue(writeScope)
+    }.runOnQueue(sendScope)
   }
 
   /** Lifted out of `definition()` — see the note there. */

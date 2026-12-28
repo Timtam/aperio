@@ -414,8 +414,8 @@ impl<C: Calendar + Sync> Provider for Google<'_, C> {
     }
 
     /// What Google answered where it asked to slow down
-    /// ([`crate::api::throttled`]): not a quota used up for a while, which
-    /// waiting seconds does not help. Calendar's throttle reaches the
+    /// ([`crate::api::throttled`]): not a quota used up for a while, unless it
+    /// names when that is filled again. Calendar's throttle reaches the
     /// calendars only (G7).
     fn busy(&self, _: &Method, answer: &Answer) -> Option<cal_core::Busy> {
         match throttled(answer) {

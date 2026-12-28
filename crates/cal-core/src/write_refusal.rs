@@ -186,16 +186,21 @@ pub enum BusyDetail {
     /// The provider's own answer that its server is busy.
     #[serde(rename = "server-busy")]
     ServerBusy,
+    /// A quota is used up, and the provider names when it is filled again (E5). One that does
+    /// not refuses the write.
+    #[serde(rename = "quota-used-up")]
+    QuotaUsedUp,
 }
 
 impl BusyDetail {
     /// Every detail, for the tests that keep them neutral.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::TooManyRequests,
         Self::Unavailable,
         Self::RateLimit,
         Self::UserRateLimit,
         Self::ServerBusy,
+        Self::QuotaUsedUp,
     ];
 
     /// The word the detail is written as.
@@ -206,6 +211,7 @@ impl BusyDetail {
             Self::RateLimit => "rate-limit",
             Self::UserRateLimit => "user-rate-limit",
             Self::ServerBusy => "server-busy",
+            Self::QuotaUsedUp => "quota-used-up",
         }
     }
 }

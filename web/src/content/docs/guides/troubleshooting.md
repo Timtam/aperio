@@ -83,7 +83,9 @@ loaded, is still asked for, once.
 
 When the provider says how long to wait, Aperio asks nothing of the account by
 itself until then, for an hour at most: not when it updates automatically and
-not in the views, not even for a week or list that was never loaded. Reminders
+not in the views, not even for a week or list that was never loaded. Only
+where a quota is used up and the provider says when it is filled again does
+Aperio wait until then, even if that is hours away. Reminders
 then ring from what Aperio read last, and they do so too when an account
 cannot be reached at all (no network, a server error). Who you are in a task
 list (for the tasks assigned to you) and your address at an account Aperio

@@ -333,7 +333,8 @@ const USAGE_LIMIT_REASONS: &[&str] = &[
 ];
 
 /// Whether Google turned a request away because it is busy (decision 270) or
-/// a usage limit is used up (275), read from the status and the whole answer:
+/// a usage limit is used up (275), read from the status and the whole answer. One it names
+/// the end of is waited out like a busy answer (E5):
 /// the error keeps only the start of a long one. `None` for any other answer,
 /// which keeps its [`GoogleError::Http`]. `reach` is how far a busy answer
 /// goes (G7): an API's throttle only the kind of data of the call (Calendar,
@@ -359,9 +360,10 @@ pub(crate) fn throttled(
     let detail = match reason.as_str() {
         "rateLimitExceeded" => BusyDetail::RateLimit,
         "userRateLimitExceeded" => BusyDetail::UserRateLimit,
-        other if USAGE_LIMIT_REASONS.contains(&other) => {
-            return Some(GoogleError::UsageLimit { reason })
-        }
+        other if USAGE_LIMIT_REASONS.contains(&other) => match retry_after {
+            Some(_) => BusyDetail::QuotaUsedUp,
+            None => return Some(GoogleError::UsageLimit { reason }),
+        },
         _ => return None,
     };
     Some(GoogleError::Busy {
@@ -1876,6 +1878,19 @@ mod tests {
         ] {
             assert!(
                 matches!(throttled(403, None, &envelope(reason)), Some(GoogleError::UsageLimit { reason: r }) if r == reason),
+                "{reason}"
+            );
+            // Google names when it is filled again: it is waited for.
+            let hours = Some(std::time::Duration::from_secs(9 * 60 * 60));
+            assert!(
+                matches!(
+                    throttled(403, hours, &envelope(reason)),
+                    Some(GoogleError::Busy {
+                        detail: BusyDetail::QuotaUsedUp,
+                        retry_after,
+                        ..
+                    }) if retry_after == hours
+                ),
                 "{reason}"
             );
         }

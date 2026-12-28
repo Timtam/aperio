@@ -145,7 +145,9 @@ deletions_left?: Array<string>,
 /**
  * Transient read-only result of a move to another calendar: its original is
  * still in the one it came from. The move stands. Set only on the row a move
- * returns; `None` everywhere else. NOT persisted.
+ * returns, and by an adapter's update that could only make an event of its own of
+ * a changed occurrence and did not get to delete that: the host does. `None`
+ * everywhere else. NOT persisted.
  */
 original_left_in?: OriginalLeft | null, 
 /**

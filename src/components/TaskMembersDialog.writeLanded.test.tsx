@@ -129,6 +129,29 @@ describe('TaskMembersDialog → a write that may have landed', () => {
     expect(shareReads()).toBe(1);
   });
 
+  it('adds a member only once a role chosen before is through', async () => {
+    // The members read after the addition would show the old role otherwise.
+    state.reads = [[erika('write')], [erika('admin')]];
+    state.failure = { code: 'forbidden', message: 'access denied' };
+    let lands = () => {};
+    const role = new Promise<TaskListShare[]>((resolve) => {
+      lands = () => resolve([]);
+    });
+    await open({ member_add_by: 'email' });
+    const select = await screen.findByLabelText('Recht für Erika');
+    invokeMock.mockImplementationOnce(() => role);
+    fireEvent.change(select, { target: { value: 'admin' } });
+    fireEvent.change(screen.getByPlaceholderText('E-Mail-Adresse …'), {
+      target: { value: 'max@example.org' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Einladen' }));
+    const added = () => invokeMock.mock.calls.filter(([c]) => c === 'task_add_member').length;
+    await act(async () => {});
+    expect(added()).toBe(0);
+    await act(async () => lands());
+    await waitFor(() => expect(added()).toBe(1));
+  });
+
   it('lists a member whose invitation went in although its answer was lost', async () => {
     state.reads = [[erika('write')], [erika('write'), max]];
     state.failure = { code: 'network', message: 'timeout' };

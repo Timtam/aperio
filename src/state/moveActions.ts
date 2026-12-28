@@ -511,6 +511,7 @@ export async function moveEventToSlot(
     options.onSaved?.(landed);
     // It stands from here on, whatever a later step does (277).
     options.onLanded?.(newStart);
+    if (landed.original_left_in) throw new OriginalKeptError(landed);
     return true;
   }
 

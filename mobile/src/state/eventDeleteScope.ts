@@ -71,7 +71,13 @@ export function confirmDeleteEvent(
   t: Tr,
   onSuccess: (message: string) => void,
   onError: (message: string) => void,
-  opts: { calendar?: NoticeCalendar | null; language?: string; scope?: DeleteScope } = {},
+  opts: {
+    calendar?: NoticeCalendar | null;
+    language?: string;
+    scope?: DeleteScope;
+    /** Every question is answered, and the deletion goes out. */
+    onStart?: () => void;
+  } = {},
 ): void {
   const series = seriesIdOf(ev);
   // Non-null only for an expanded occurrence of a recurring series.
@@ -84,6 +90,7 @@ export function confirmDeleteEvent(
     message: string | ((result: R) => string | Promise<string>),
   ) => {
     void (async () => {
+      opts.onStart?.();
       try {
         const result = await fn();
         onSuccess(typeof message === 'function' ? await message(result) : message);

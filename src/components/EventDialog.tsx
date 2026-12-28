@@ -3443,16 +3443,19 @@ export function EventDialog({
             });
             // The occurrence stays in its series: the series keeps its key.
             await savePrivate(overrideRow, { oldKeyLivesOn: true });
-            const said = t('dialogs.event.occurrenceUpdated', { title: trimmedTitle });
-            announce(await withWaiting(said, [landed], t));
+            const kept = detachedOccurrenceKeptSentence(
+              landed,
+              (id) => calendars.find((c) => c.id === id)?.name,
+              t,
+            );
             // The other copies have a series each, so carrying this means
             // carving the same occurrence out of them — not updating a row.
             // `offerToCarry` closes the editor itself when it asks; when it
             // stays silent nothing has closed yet. The update of a series
             // invited by file comes after the carry question, or alone.
             const followUp = occurrenceUpdate(event, landed, occurrenceZones);
-            if (
-              !(await offerToCarry(
+            const goOn = async () => {
+              const carries = await offerToCarry(
                 event,
                 landed,
                 'occurrence',
@@ -3460,10 +3463,21 @@ export function EventDialog({
                 overrideRow,
                 null,
                 followUp,
-              ))
-            ) {
+              );
+              if (carries) return;
               onClose();
               if (followUp) openSendInvitation(followUp);
+            };
+            if (!kept) {
+              const said = t('dialogs.event.occurrenceUpdated', { title: trimmedTitle });
+              announce(await withWaiting(said, [landed], t));
+              await goOn();
+            } else if (!shownRef.current) {
+              announce(kept);
+            } else {
+              // As below: the save stands, and what stayed behind is said first.
+              leavingNotice.current = false;
+              setSplitNotice({ sentence: kept, proceed: goOn });
             }
             return;
           }

@@ -34,10 +34,12 @@ The endpoint is discovered or user-supplied.
   Exchange throttles per mailbox. A read of the copy a write needs
   that is busy says busy, never `copy-unreadable`. Where a later request of a
   save is turned away after an earlier one landed, the change stands in part
-  (`EwsError::PartlySaved`, 277): an exception detached as a single whose
-  delete is busy, a contact photo whose old picture was deleted before the
-  upload failed, and an invitation from a file once its request stands (see
-  below). A new contact whose photo upload fails is still
+  (`EwsError::PartlySaved`, 277): a contact photo whose old picture was
+  deleted before the upload failed, and an invitation from a file once its
+  request stands (see below). An exception detached as a single whose delete
+  fails is no error, or the host would send the change again and detach
+  another one: the single comes back with `original_left_in`, and the host
+  deletes the exception by itself, as soon as Exchange takes that. A new contact whose photo upload fails is still
   returned, with `has_photo` false, and the editor says so. The GAL walk ends
   at the first busy prefix with that error, so the GAL cached before stays.
 - **Folder-complete events.** EWS keeps a per-folder in-memory view of
@@ -115,8 +117,9 @@ The endpoint is discovered or user-supplied.
   then detaches it the way Aperio moves any unchanged occurrence on its own:
   it creates a single at the new time and deletes the exception's item
   without a cancellation. The event that comes back is the new single. If the
-  delete fails, the move stands and the failure is logged; a duplicate may
-  remain. The single is created in the zones the exception's row carries, its
+  delete fails, the move stands: the single comes back with
+  `original_left_in`, and the host deletes the exception as soon as Exchange
+  takes that. The single is created in the zones the exception's row carries, its
   series' (DESIGN-event-time-zone.md, E6; step 4e); one the server cannot
   store or does not list falls away (F3, 41a).
 - **A range's dates carry a zone.** Exchange appends a zone to a series'

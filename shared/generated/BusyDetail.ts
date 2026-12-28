@@ -7,4 +7,4 @@
  * Named on the wire ([`crate::Busy`]) by the word its text shows
  * ([`Self::word`]).
  */
-export type BusyDetail = "http-429" | "http-503" | "rate-limit" | "user-rate-limit" | "server-busy";
+export type BusyDetail = "http-429" | "http-503" | "rate-limit" | "user-rate-limit" | "server-busy" | "quota-used-up";

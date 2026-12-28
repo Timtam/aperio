@@ -3,7 +3,7 @@
 use cal_core::{Error, ErrorClass, TasksFeature};
 
 use super::*;
-use crate::task_family::tests::Fixture;
+use crate::task_family::tests::{Fixture, ACC};
 use crate::task_status::tests::{became, open, person, row, today, trip};
 
 const REFUSES: fn() -> Error = || Error::InvalidInput("no".into());
@@ -264,6 +264,42 @@ async fn a_new_subtask_opens_what_was_done_above_it() {
     assert_eq!(became(&saved.followed.saved), ["trip Open waits"]);
     assert_eq!(became(&saved.subtasks), ["shoes Open waits"]);
     assert_eq!(saved.others, 1);
+}
+
+/// They follow it by what they are once it stands: what was done while it was created is open
+/// again, too.
+#[tokio::test]
+async fn what_was_done_while_a_subtask_was_created_is_opened_by_it() {
+    let f = Fixture::new();
+    let trip = open("trip", None);
+    f.has("L1", std::slice::from_ref(&trip));
+    *f.provider.ends_at.lock().unwrap() = Some("create pack".into());
+    let below = NewTask {
+        parent_id: Some("trip".into()),
+        ..new("pack")
+    };
+    let done = async {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        f.completes(&trip).await;
+        f.provider.goes_on.notify_one();
+    };
+    let (saved, ()) = tokio::join!(f.creates(below, &[]), done);
+    assert_eq!(became(&saved.unwrap().followed.saved), ["trip Open"]);
+}
+
+/// A save goes by what stands once another change of the family's statuses is through.
+#[tokio::test]
+async fn a_save_waits_for_the_statuses_of_its_family() {
+    let f = Fixture::new();
+    let [trip, ..] = trip(&f);
+    let host = f.host();
+    let turn = host.operations.family_turn(ACC, &trip.id).await;
+    let mut saves = Box::pin(f.saves(chosen(&trip, TaskStatus::Completed)));
+    let wait = std::time::Duration::from_millis(50);
+    assert!(tokio::time::timeout(wait, &mut saves).await.is_err());
+    assert!(f.sent().is_empty());
+    drop(turn);
+    assert_eq!(saves.await.unwrap().followed.saved.len(), 3);
 }
 
 /// The section an editor chose is that of the subtasks too, with the status they take

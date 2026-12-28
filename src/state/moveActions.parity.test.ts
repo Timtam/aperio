@@ -368,6 +368,14 @@ describe('an occurrence moved is detached from its series', () => {
     expect(invokeMock.mock.calls.map((c) => c[0])).toEqual(['detach_occurrence']);
   });
 
+  it('desktop, dragged with a row of its own its provider made an event of', async () => {
+    invokeMock.mockResolvedValue({ ...kept, calendar_id: 'c1' });
+    const keeps = { stores_occurrence_exceptions: true };
+    const dragged = moveEventToDay(occurrence, '2026-06-10', 'occurrence', keeps);
+    await expect(dragged).rejects.toBeInstanceOf(OriginalKeptError);
+    expect(invokeMock.mock.calls.map((c) => c[0])).toEqual(['update_event']);
+  });
+
   it('desktop, dragged to another day while it waits', async () => {
     const waiting = { ...detached, calendar_id: 'c1', pending: 'not_sent' };
     invokeMock.mockResolvedValue(waiting);

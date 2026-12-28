@@ -702,9 +702,12 @@ async fn a_subtask_deleted_while_its_family_moves_is_gone() {
     *f.provider.ends_at.lock().unwrap() = Some("created trip".into());
     let other = async {
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        let host = f.host();
-        let gone = delete_task(&host, "pack".into(), "L1".into(), true);
-        gone.await.unwrap();
+        let deletion = crate::task_status::TaskToDelete {
+            task: old[1].clone(),
+            today: "2026-12-14".parse().unwrap(),
+        };
+        let gone = crate::task_status::delete_task(&f.host(), deletion).await;
+        assert!(gone.unwrap().waits.is_none());
         f.provider.goes_on.notify_one();
     };
     let (there, ()) = tokio::join!(f.moves(&trip, "L2"), other);
@@ -712,6 +715,79 @@ async fn a_subtask_deleted_while_its_family_moves_is_gone() {
     f.runs().await;
     assert_eq!(f.made(), ["trip -", "rest new-trip"]);
     assert_eq!(f.gone(), ["pack", "rest", "trip"]);
+}
+
+/// Checked off before that, so that its parent, which is on its way, is to follow: whoever
+/// writes that waits for the parent, but the deletion of another subtask does not.
+#[tokio::test]
+async fn a_status_that_waits_for_a_moving_task_holds_up_no_other() {
+    let f = Fixture::new();
+    let trip = task("trip", "L1", None);
+    let old = [
+        trip.clone(),
+        task("pack", "L1", Some("trip")),
+        task("rest", "L1", Some("trip")),
+    ];
+    f.has("L1", &old);
+    *f.provider.has.lock().unwrap() = old.to_vec();
+    *f.provider.ends_at.lock().unwrap() = Some("created trip".into());
+    let after = |ms| tokio::time::sleep(std::time::Duration::from_millis(ms));
+    let today = "2026-12-14".parse().unwrap();
+    let host = f.host();
+    let done = async {
+        after(50).await;
+        let change = crate::task_status::StatusChange {
+            task: old[1].clone(),
+            status: Some(TaskStatus::Completed),
+            today,
+            by: SavedBy::You,
+        };
+        crate::task_status::change_status(&host, change).await
+    };
+    let gone = async {
+        after(100).await;
+        let task = old[2].clone();
+        let deletion = crate::task_status::TaskToDelete { task, today };
+        crate::task_status::delete_task(&host, deletion).await
+    };
+    let goes_on = async {
+        after(200).await;
+        f.provider.goes_on.notify_one();
+    };
+    let (there, done, gone, ()) = tokio::join!(f.moves(&trip, "L2"), done, gone, goes_on);
+    assert!(there.unwrap().stopped.is_none());
+    assert!(done.is_ok() && gone.is_ok());
+    f.runs().await;
+    assert_eq!(f.made(), ["trip -", "pack new-trip"]);
+}
+
+/// Dropped on the same list once more, as nothing had changed on the screen yet: the second
+/// move must not make another copy where the first one stops halfway.
+#[tokio::test]
+async fn a_family_moved_twice_at_once_stands_there_once() {
+    let f = Fixture::new();
+    let trip = task("trip", "L1", None);
+    let old = [trip.clone(), task("pack", "L1", Some("trip"))];
+    f.has("L1", &old);
+    *f.provider.has.lock().unwrap() = old.to_vec();
+    f.provider
+        .stops_at("pack", || Error::Forbidden("no".into()));
+    *f.provider.ends_at.lock().unwrap() = Some("created trip".into());
+    let after = |ms| tokio::time::sleep(std::time::Duration::from_millis(ms));
+    let again = async {
+        after(50).await;
+        f.moves(&trip, "L2").await
+    };
+    let goes_on = async {
+        after(100).await;
+        f.provider.goes_on.notify_one();
+    };
+    let (first, second, ()) = tokio::join!(f.moves(&trip, "L2"), again, goes_on);
+    assert!(first.unwrap().stopped.is_some());
+    assert!(second.is_err());
+    f.runs().await;
+    assert_eq!(f.made(), ["trip -"]);
+    assert_eq!(f.gone(), NONE);
 }
 
 /// Each copy that goes out says that somebody still waits for those after it.

@@ -105,17 +105,30 @@ impl GateScope {
 
 /// The longest a gate holds (G12, Toni 2026-12-20): one hour. A longer wait
 /// (a broken `Retry-After` date) is cut to it, and the host's log names the
-/// cut. A used-up quota is no busy answer (decision 275) and sets no gate.
+/// cut. Not that of a used-up quota ([`LONGEST_QUOTA`]).
 pub const LONGEST_WAIT: Duration = Duration::from_secs(60 * 60);
+
+/// The longest a gate holds for a used-up quota whose provider names when it is filled again
+/// (E5): a month, the longest a quota usually counts over. A quota without a time is no busy
+/// answer (decision 275) and sets no gate.
+pub const LONGEST_QUOTA: Duration = Duration::from_secs(31 * 24 * 60 * 60);
+
+/// The longest a gate holds for the answer `detail`.
+fn longest(detail: Option<BusyDetail>) -> Duration {
+    match detail {
+        Some(BusyDetail::QuotaUsedUp) => LONGEST_QUOTA,
+        _ => LONGEST_WAIT,
+    }
+}
 
 /// What an error tells the gate: which reads its wait holds, and for how
 /// long.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GateNote {
     pub scope: GateScope,
-    /// The wait the provider named, at most [`LONGEST_WAIT`].
+    /// The wait the provider named, at most the [`longest`].
     pub wait: Duration,
-    /// Whether the provider named a longer wait, cut to [`LONGEST_WAIT`].
+    /// Whether the provider named a longer wait, cut to that.
     pub cut: bool,
     /// What the provider answered, where the error says it: a busy refusal
     /// does, unless it came without an answer this build can read (none, or
@@ -144,11 +157,12 @@ pub fn wait_of(err: &Error, call: Option<Family>) -> Option<GateNote> {
     } else {
         answer.map_or(BusyReach::Family, |answer| answer.reach)
     };
+    let detail = answer.map(|answer| answer.detail);
     Some(GateNote {
         scope: scope_of(reach, call),
-        wait: asked.min(LONGEST_WAIT),
-        cut: asked > LONGEST_WAIT,
-        detail: answer.map(|answer| answer.detail),
+        wait: asked.min(longest(detail)),
+        cut: asked > longest(detail),
+        detail,
     })
 }
 
@@ -258,10 +272,14 @@ impl GateEntry {
     /// newest note's: the new one, or the kept one where another process
     /// stored it a moment later. The provider's answer is the new note's
     /// where it says one, else the kept one's: of two notes a moment apart,
-    /// either may be the provider's later answer.
+    /// either may be the provider's later answer. A used-up quota that lasts longer
+    /// stays the answer, as only that holds for so long.
     pub fn noted(kept: Option<Self>, note: &GateNote, now_ms: i64) -> Self {
         let kept = kept.map(|kept| kept.at(now_ms));
         let ends = now_ms.saturating_add(ms_of(note.wait));
+        let lasts =
+            |kept: &Self| kept.detail == Some(BusyDetail::QuotaUsedUp) && kept.not_before_ms > ends;
+        let quota = kept.filter(lasts).and_then(|kept| kept.detail);
         let noted_at = kept
             .and_then(|kept| kept.noted_at_ms)
             .map_or(now_ms, |kept| kept.max(now_ms));
@@ -269,7 +287,7 @@ impl GateEntry {
             not_before_ms: kept.map_or(ends, |kept| kept.not_before_ms.max(ends)),
             noted_at_ms: Some(noted_at),
             anchored_at_ms: kept.map_or(now_ms, |kept| kept.anchored_at_ms.max(now_ms)),
-            detail: note.detail.or(kept.and_then(|kept| kept.detail)),
+            detail: quota.or(note.detail).or(kept.and_then(|kept| kept.detail)),
         }
     }
 
@@ -281,7 +299,7 @@ impl GateEntry {
     /// the clock goes back; and the note can no longer be ordered against a
     /// call's start. A clock set back by less, or to a moment after the
     /// anchor, cannot be told from time passing, and the wait grows by the
-    /// step back. Either way no wait runs longer than [`LONGEST_WAIT`] from
+    /// step back. Either way no wait runs longer than the [`longest`] from
     /// the later of `now_ms` and the anchor. The host writes a changed entry
     /// back, so the wait runs on from there.
     #[must_use]
@@ -302,7 +320,7 @@ impl GateEntry {
         let from = now_ms.max(entry.anchored_at_ms);
         entry.not_before_ms = entry
             .not_before_ms
-            .min(from.saturating_add(ms_of(LONGEST_WAIT)));
+            .min(from.saturating_add(ms_of(longest(entry.detail))));
         entry
     }
 
@@ -513,6 +531,32 @@ mod tests {
         let entry = GateEntry::noted(None, &most, i64::MAX - 1);
         assert_eq!(entry.not_before_ms, i64::MAX);
         assert!(entry.holds(i64::MAX - 1));
+    }
+
+    #[test]
+    fn a_used_up_quota_is_waited_out() {
+        let quota = |wait| {
+            let err =
+                Error::provider_busy_waiting(BusyDetail::QuotaUsedUp, BusyReach::Family, wait);
+            wait_of(&err, Some(Family::Calendars)).expect("a wait")
+        };
+        let hours = Duration::from_secs(9 * 60 * 60);
+        let note = quota(Some(hours));
+        assert_eq!((note.wait, note.cut), (hours, false));
+        let entry = GateEntry::noted(None, &note, NOW);
+        assert_eq!(entry.left(NOW), Some(hours));
+        assert_eq!(entry.at(NOW + MIN).left(NOW), Some(hours));
+        // A shorter wait named meanwhile does not shorten it, nor does its answer.
+        let busy = wait_of(
+            &busy(BusyReach::Family, Some(mins(5))),
+            Some(Family::Calendars),
+        );
+        let both = GateEntry::noted(Some(entry), &busy.expect("a wait"), NOW + MIN);
+        assert_eq!(both.at(NOW + 2 * MIN).left(NOW), Some(hours));
+        assert_eq!(both.detail, Some(BusyDetail::QuotaUsedUp));
+        // A broken date does not hold for ever.
+        let year = quota(Some(Duration::from_secs(365 * 24 * 60 * 60)));
+        assert_eq!((year.wait, year.cut), (LONGEST_QUOTA, true));
     }
 
     #[test]

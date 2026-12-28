@@ -66,11 +66,9 @@ public class CalFfiModule: Module {
   private let readQueue = DispatchQueue(
     label: "expo.modules.calffi.read", qos: .userInitiated, attributes: .concurrent)
 
-  // Every change to calendars, events, tasks, contacts and what hangs on
-  // them (colours, groups, markers, local reminders), one after another in
-  // the order JavaScript sent them: a colour set right after a save must not
-  // land before it, nor a binding before the id it names. Apart from the
-  // reads, so a slow provider write holds up no view.
+  // Every change this device keeps by itself: colours, groups, markers, local
+  // reminders, the day log. One after another in the order JavaScript sent
+  // them, and each is done in no time. Apart from the reads.
   private let writeQueue = DispatchQueue(label: "expo.modules.calffi.write", qos: .userInitiated)
 
   // Reads that ask a provider live (contact search and photos, list members
@@ -84,11 +82,14 @@ public class CalFfiModule: Module {
   // it.
   private let remindersQueue = DispatchQueue(label: "expo.modules.calffi.reminders", qos: .utility)
 
-  // A pending change you ask to be sent now, `retryPendingChangeJson`. It waits
-  // for the provider: on `writeQueue` every other change would wait with it.
-  // Concurrent: the changes of one account do not wait for another's.
-  private let pendingQueue = DispatchQueue(
-    label: "expo.modules.calffi.pending", qos: .userInitiated, attributes: .concurrent)
+  // Every change that may go to a provider: calendars, events, tasks, contacts,
+  // their lists and members, and a pending change you ask to be sent now. It
+  // waits for the answer, up to a minute for a long series, and on a serial
+  // queue every other change would wait with it. Concurrent, so JavaScript
+  // awaits one before it sends another that builds on it. Changes of one item
+  // keep their order in the core, by the journal and the item's turn.
+  private let sendQueue = DispatchQueue(
+    label: "expo.modules.calffi.send", qos: .userInitiated, attributes: .concurrent)
 
   // The OS calendar/reminders prompt blocks its call until the user answers.
   // On the default queue that froze every read behind it — the screen under
@@ -590,19 +591,19 @@ public class CalFfiModule: Module {
       try self.hostCoded {
         try self.host.createTaskListJson(name: name)
       }
-    }.runOnQueue(writeQueue)
+    }.runOnQueue(sendQueue)
 
     AsyncFunction("reparentTaskList") { (id: String, parentId: String?) in
       try self.hostCoded {
         try self.host.reparentTaskList(id: id, parentId: parentId)
       }
-    }.runOnQueue(writeQueue)
+    }.runOnQueue(sendQueue)
 
     AsyncFunction("deleteTaskList") { (id: String) in
       try self.hostCoded {
         try self.host.deleteTaskList(id: id)
       }
-    }.runOnQueue(writeQueue)
+    }.runOnQueue(sendQueue)
 
     AsyncFunction("tasksJson") { (listId: String) -> String in
       try self.hostCoded {
@@ -624,7 +625,7 @@ public class CalFfiModule: Module {
             listId: listId, newTaskJson: newTaskJson, mayWait: mayWait, askedJson: askedJson)
         }
       }
-    }.runOnQueue(writeQueue)
+    }.runOnQueue(sendQueue)
 
     AsyncFunction("updateTaskJson") {
       (taskJson: String, beforeJson: String, mayWait: Bool, byJson: String) -> String in
@@ -634,13 +635,13 @@ public class CalFfiModule: Module {
             taskJson: taskJson, beforeJson: beforeJson, mayWait: mayWait, byJson: byJson)
         }
       }
-    }.runOnQueue(writeQueue)
+    }.runOnQueue(sendQueue)
 
     AsyncFunction("deleteTaskJson") { (deletionJson: String) -> String in
       try self.inBackgroundTask("aperio.deleteTask") {
         try self.hostCoded { try self.host.deleteTaskJson(deletionJson: deletionJson) }
       }
-    }.runOnQueue(writeQueue)
+    }.runOnQueue(sendQueue)
 
     AsyncFunction("taskFamilyJson") { (taskId: String, listId: String) -> String in
       try self.hostCoded { try self.host.taskFamilyJson(id: taskId, listId: listId) }
@@ -650,37 +651,37 @@ public class CalFfiModule: Module {
       try self.inBackgroundTask("aperio.moveFamily") {
         try self.hostCoded { try self.host.moveFamilyJson(familyJson: familyJson) }
       }
-    }.runOnQueue(writeQueue)
+    }.runOnQueue(sendQueue)
 
     AsyncFunction("copyTaskJson") { (copyJson: String) -> String in
       try self.inBackgroundTask("aperio.copyTask") {
         try self.hostCoded { try self.host.copyTaskJson(copyJson: copyJson) }
       }
-    }.runOnQueue(writeQueue)
+    }.runOnQueue(sendQueue)
 
     AsyncFunction("changeTaskStatusJson") { (changeJson: String) -> String in
       try self.inBackgroundTask("aperio.changeTaskStatus") {
         try self.hostCoded { try self.host.changeTaskStatusJson(changeJson: changeJson) }
       }
-    }.runOnQueue(writeQueue)
+    }.runOnQueue(sendQueue)
 
     AsyncFunction("createSubtaskJson") { (subtaskJson: String) -> String in
       try self.inBackgroundTask("aperio.createSubtask") {
         try self.hostCoded { try self.host.createSubtaskJson(subtaskJson: subtaskJson) }
       }
-    }.runOnQueue(writeQueue)
+    }.runOnQueue(sendQueue)
 
     AsyncFunction("saveTaskJson") { (editJson: String) -> String in
       try self.inBackgroundTask("aperio.saveTask") {
         try self.hostCoded { try self.host.saveTaskJson(editJson: editJson) }
       }
-    }.runOnQueue(writeQueue)
+    }.runOnQueue(sendQueue)
 
     AsyncFunction("createTaskWithSubtasksJson") { (newJson: String) -> String in
       try self.inBackgroundTask("aperio.createTaskWithSubtasks") {
         try self.hostCoded { try self.host.createTaskWithSubtasksJson(newJson: newJson) }
       }
-    }.runOnQueue(writeQueue)
+    }.runOnQueue(sendQueue)
 
     AsyncFunction("sectionsJson") { (listId: String) -> String in
       try self.hostCoded {
@@ -693,19 +694,19 @@ public class CalFfiModule: Module {
         try self.host.createSectionJson(
           listId: listId, name: name, position: UInt32(position), colorLabel: colorLabel)
       }
-    }.runOnQueue(writeQueue)
+    }.runOnQueue(sendQueue)
 
     AsyncFunction("updateSectionJson") { (sectionJson: String) -> String in
       try self.hostCoded {
         try self.host.updateSectionJson(sectionJson: sectionJson)
       }
-    }.runOnQueue(writeQueue)
+    }.runOnQueue(sendQueue)
 
     AsyncFunction("deleteSection") { (id: String, listId: String?) in
       try self.hostCoded {
         try self.host.deleteSection(id: id, listId: listId)
       }
-    }.runOnQueue(writeQueue)
+    }.runOnQueue(sendQueue)
 
     // ─── Accounts (the full engine: external adapters + secrets) ───
     // JSON passthrough in the cal_core/desktop wire shape; a thrown StoreError
@@ -804,13 +805,13 @@ public class CalFfiModule: Module {
       try self.hostCoded {
         try self.host.createCalendarJson(requestJson: requestJson)
       }
-    }.runOnQueue(writeQueue)
+    }.runOnQueue(sendQueue)
 
     AsyncFunction("deleteCalendar") { (id: String) in
       try self.hostCoded {
         try self.host.deleteCalendar(id: id)
       }
-    }.runOnQueue(writeQueue)
+    }.runOnQueue(sendQueue)
 
     AsyncFunction("getEventsJson") { (requestJson: String) -> String in
       try self.hostCoded {
@@ -866,7 +867,7 @@ public class CalFfiModule: Module {
       try self.inBackgroundTask("createEventJson") {
         try self.hostCoded { try self.host.createEventJson(requestJson: requestJson) }
       }
-    }.runOnQueue(writeQueue)
+    }.runOnQueue(sendQueue)
 
     AsyncFunction("updateEventJson") { (eventJson: String, previousCalendarId: String?) -> String in
       try self.inBackgroundTask("updateEventJson") {
@@ -874,7 +875,7 @@ public class CalFfiModule: Module {
           try self.host.updateEventJson(eventJson: eventJson, previousCalendarId: previousCalendarId)
         }
       }
-    }.runOnQueue(writeQueue)
+    }.runOnQueue(sendQueue)
 
     AsyncFunction("deleteEventJson") { (id: String, calendarId: String?, sendCancellations: Bool?, withMeeting: Bool, mayWait: Bool) -> String? in
       try self.inBackgroundTask("aperio.deleteEvent") {
@@ -884,7 +885,7 @@ public class CalFfiModule: Module {
             withMeeting: withMeeting, mayWait: mayWait)
         }
       }
-    }.runOnQueue(writeQueue)
+    }.runOnQueue(sendQueue)
 
     AsyncFunction("addEventExdateJson") { (id: String, occurrence: String, calendarId: String, sendCancellations: Bool, withMeeting: Bool, mayWait: Bool) -> String? in
       try self.inBackgroundTask("aperio.skipOccurrence") {
@@ -894,19 +895,19 @@ public class CalFfiModule: Module {
             sendCancellations: sendCancellations, withMeeting: withMeeting, mayWait: mayWait)
         }
       }
-    }.runOnQueue(writeQueue)
+    }.runOnQueue(sendQueue)
 
     AsyncFunction("detachOccurrenceJson") { (detachJson: String) -> String in
       try self.inBackgroundTask("aperio.detachOccurrence") {
         try self.hostCoded { try self.host.detachOccurrenceJson(detachJson: detachJson) }
       }
-    }.runOnQueue(writeQueue)
+    }.runOnQueue(sendQueue)
 
     AsyncFunction("splitSeriesJson") { (splitJson: String) -> String in
       try self.inBackgroundTask("aperio.splitSeries") {
         try self.hostCoded { try self.host.splitSeriesJson(splitJson: splitJson) }
       }
-    }.runOnQueue(writeQueue)
+    }.runOnQueue(sendQueue)
 
     // ─── Importing a file (DESIGN-file-import.md) ───
     // The formats the enabled plugins read (the document picker's filter), and
@@ -984,7 +985,7 @@ public class CalFfiModule: Module {
       try self.hostCoded {
         try self.host.retryPendingChangeJson(id: id)
       }
-    }.runOnQueue(pendingQueue)
+    }.runOnQueue(sendQueue)
 
     AsyncFunction("discardPendingChange") { (id: String) -> Bool in
       try self.hostCoded {
@@ -1010,7 +1011,7 @@ public class CalFfiModule: Module {
       try self.hostCoded {
         self.leftToJs(try self.host.sendPendingWithin(withinMs: UInt32(withinMs)))
       }
-    }.runOnQueue(pendingQueue)
+    }.runOnQueue(sendQueue)
 
     AsyncFunction("pendingLeft") { () -> [String: Any?] in
       try self.hostCoded {
@@ -1422,7 +1423,7 @@ public class CalFfiModule: Module {
       try self.hostCoded {
         try self.host.renameContainer(containerId: containerId, kind: kind, name: name)
       }
-    }.runOnQueue(writeQueue)
+    }.runOnQueue(sendQueue)
 
     AsyncFunction("setSectionColor") { (sectionId: String, listId: String, colorLabelId: String?) in
       try self.hostCoded {
@@ -1467,7 +1468,7 @@ public class CalFfiModule: Module {
       try self.hostCoded {
         try self.host.createContactJson(listId: listId, contactJson: contactJson)
       }
-    }.runOnQueue(writeQueue)
+    }.runOnQueue(sendQueue)
 
     AsyncFunction("updateContactJson") { (contactJson: String) -> String in
       try self.inBackgroundTask("aperio.updateContact") {
@@ -1475,7 +1476,7 @@ public class CalFfiModule: Module {
           try self.host.updateContactJson(contactJson: contactJson)
         }
       }
-    }.runOnQueue(writeQueue)
+    }.runOnQueue(sendQueue)
 
     AsyncFunction("contactLossesJson") { (contactJson: String, beforeJson: String) -> String in
       try self.hostCoded {
@@ -1489,7 +1490,7 @@ public class CalFfiModule: Module {
           try self.host.deleteContactJson(id: id, listId: listId)
         }
       }
-    }.runOnQueue(writeQueue)
+    }.runOnQueue(sendQueue)
 
     AsyncFunction("getContactPhotoJson") { (id: String, listId: String?) -> String in
       try self.hostCoded {
@@ -1501,25 +1502,25 @@ public class CalFfiModule: Module {
       try self.hostCoded {
         try self.host.setContactPhotoJson(id: id, listId: listId, photoJson: photoJson)
       }
-    }.runOnQueue(writeQueue)
+    }.runOnQueue(sendQueue)
 
     AsyncFunction("deleteContactPhoto") { (id: String, listId: String?) in
       try self.hostCoded {
         try self.host.deleteContactPhoto(id: id, listId: listId)
       }
-    }.runOnQueue(writeQueue)
+    }.runOnQueue(sendQueue)
 
     AsyncFunction("createContactListJson") { (name: String) -> String in
       try self.hostCoded {
         try self.host.createContactListJson(name: name)
       }
-    }.runOnQueue(writeQueue)
+    }.runOnQueue(sendQueue)
 
     AsyncFunction("deleteContactList") { (id: String) in
       try self.hostCoded {
         try self.host.deleteContactList(id: id)
       }
-    }.runOnQueue(writeQueue)
+    }.runOnQueue(sendQueue)
 
     // ─── Collaboration: RSVP (§7.3) + task-list members/sharing (§9.7) ────────
     // Routed Rust-side to the owning external adapter; reads degrade to empty /
@@ -1546,7 +1547,7 @@ public class CalFfiModule: Module {
             calendarId: calendarId, eventId: eventId, status: status, seenJson: seenJson)
         }
       }
-    }.runOnQueue(writeQueue)
+    }.runOnQueue(sendQueue)
 
     // Coded, so a refused read keeps its refusal (`cal_core::ReadRefusal`) and
     // the editor can say which permission the account's token lacks.
@@ -1576,19 +1577,19 @@ public class CalFfiModule: Module {
       try self.hostCoded {
         try self.host.taskAddMember(listId: listId, memberRef: memberRef, right: right)
       }
-    }.runOnQueue(writeQueue)
+    }.runOnQueue(sendQueue)
 
     AsyncFunction("taskRemoveMember") { (listId: String, memberRef: String) in
       try self.hostCoded {
         try self.host.taskRemoveMember(listId: listId, memberRef: memberRef)
       }
-    }.runOnQueue(writeQueue)
+    }.runOnQueue(sendQueue)
 
     AsyncFunction("taskSetMemberRight") { (listId: String, memberRef: String, right: String) in
       try self.hostCoded {
         try self.host.taskSetMemberRight(listId: listId, memberRef: memberRef, right: right)
       }
-    }.runOnQueue(writeQueue)
+    }.runOnQueue(sendQueue)
 
     // ─── Schema-driven accounts ──────────────────────────────────────────────
     // The generic connect path: the adapter declares its form in its
