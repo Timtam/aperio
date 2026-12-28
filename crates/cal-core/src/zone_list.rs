@@ -43,7 +43,7 @@ mod prominence;
 #[cfg(feature = "zones")]
 pub(crate) use groups::same_rules;
 #[cfg(feature = "zones")]
-pub use groups::{zone_groups, zone_groups_json};
+pub use groups::zone_groups;
 pub use groups::{
     GroupClock, GroupPick, HeadEntry, HeadKind, PickSource, ZoneGroup, ZoneGroups,
     ZoneGroupsQuestion, ZoneRefusal, GROUP_HORIZON_DAYS, NAMED_CITIES, STANDARD_YEAR_DAYS,
@@ -377,11 +377,6 @@ fn label_of(zone: &str) -> ListedZone {
 
 fn spaced(part: &str) -> String {
     part.replace('_', " ")
-}
-
-/// The door: the list's names as JSON.
-pub fn zone_labels_json() -> Result<String, serde_json::Error> {
-    serde_json::to_string(&listed_zone_labels())
 }
 
 /// Folding for the search, the same on both sides of a comparison: marks
@@ -776,13 +771,6 @@ fn match_entry(
     Some(ZoneHit { entry, via, also })
 }
 
-/// The door: a [`ZoneSearchQuestion`] as JSON in, a [`ZoneSearchAnswer`] out.
-pub fn zone_search_json(input_json: &str) -> Result<String, serde_json::Error> {
-    let question: ZoneSearchQuestion = serde_json::from_str(input_json)?;
-    let answer = zone_search(&question).map_err(<serde_json::Error as serde::de::Error>::custom)?;
-    serde_json::to_string(&answer)
-}
-
 /// Where a stored zone and the device's zone stand in the list, by the one
 /// rule for zones (`crate::series_clock`).
 pub fn zone_choice(question: &ZoneChoiceQuestion) -> ZoneChoiceAnswer {
@@ -817,12 +805,6 @@ fn choice_of(name: Option<&str>, resolve_links: bool) -> ZoneChoice {
             canonical: canonical.to_string(),
         },
     }
-}
-
-/// The door: a [`ZoneChoiceQuestion`] as JSON in, a [`ZoneChoiceAnswer`] out.
-pub fn zone_choice_json(input_json: &str) -> Result<String, serde_json::Error> {
-    let question: ZoneChoiceQuestion = serde_json::from_str(input_json)?;
-    serde_json::to_string(&zone_choice(&question))
 }
 
 /// Every listed zone's offset at `at` and its standard offset as of `today`,
@@ -872,13 +854,6 @@ pub fn zone_offsets(question: &ZoneOffsetsQuestion) -> ZoneOffsets {
         zones,
         order: keyed.into_iter().map(|(_, _, _, _, entry)| entry).collect(),
     }
-}
-
-/// The door: a [`ZoneOffsetsQuestion`] as JSON in, [`ZoneOffsets`] out.
-#[cfg(feature = "zones")]
-pub fn zone_offsets_json(input_json: &str) -> Result<String, serde_json::Error> {
-    let question: ZoneOffsetsQuestion = serde_json::from_str(input_json)?;
-    serde_json::to_string(&zone_offsets(&question))
 }
 
 /// The generated table holds what the list assumes of it.

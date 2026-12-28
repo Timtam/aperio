@@ -1,4 +1,4 @@
-// The recurring-task projection — this surface's door into
+// The recurring-task projection — the shell around
 // `cal_core::task_occurrences`.
 //
 // Which occurrences a recurring scheduled task shows inside a window — the
@@ -13,9 +13,10 @@
 //
 // Pinned by `crates/cal-core/tests/fixtures/taskOccurrences.json`, measured
 // from the TypeScript this replaced; `expandTaskOccurrences.contract.test.ts`
-// replays it through this door, and the core's own contract test reads the
+// replays it through this module, and the core's own contract test reads the
 // same file.
 
+import { coreRule } from './core';
 import { toBackend, type TaskRecurrenceValue } from './taskRecurrence';
 import type {
   MoveTarget,
@@ -51,36 +52,6 @@ export function isRecurringProjection(idOrTask: string | { id: string }): boolea
 export function recurringSeriesTaskId(idOrTask: string | { id: string }): string {
   const id = typeof idOrTask === 'string' ? idOrTask : idOrTask.id;
   return id.replace(OCC_SUFFIX_RE, '');
-}
-
-// ─────────────────────────────── The door ───────────────────────────────────
-
-/** This surface's door into `cal_core::task_occurrences`. */
-export interface TaskOccurrenceRules {
-  expandTaskOccurrencesJson(inputJson: string): string;
-  nextTaskOccurrenceJson(inputJson: string): string;
-  occurrenceMoveTargetJson(inputJson: string): string;
-}
-
-let installedRules: TaskOccurrenceRules | null = null;
-
-/** Bind this surface's door into the core. */
-export function installTaskOccurrenceRules(rules: TaskOccurrenceRules): void {
-  installedRules = rules;
-}
-
-function rules(): TaskOccurrenceRules {
-  if (installedRules === null) {
-    // Loud, not a local fallback. A fallback here would be the second walk
-    // all over again, and its failure is one a screen-reader user meets head
-    // on: a repeating task on one set of days on the phone and on another on
-    // the desktop.
-    throw new Error(
-      'task occurrence rules used before installTaskOccurrenceRules() — the ' +
-        'surface must bind its door into cal_core::task_occurrences at startup',
-    );
-  }
-  return installedRules;
 }
 
 /** Only what the projector reads crosses; a task carries far more. An empty
@@ -121,9 +92,7 @@ export function expandScheduledRecurringTasks<T extends Task>(
     to: toKey,
     max_per_task: maxPerTask ?? null,
   };
-  const rows = JSON.parse(
-    rules().expandTaskOccurrencesJson(JSON.stringify(input)),
-  ) as OccurrenceRow[];
+  const rows = coreRule('expand_task_occurrences', input);
   return rows.map((row) => {
     const task = tasks[row.task];
     // A projected row always carries its day; the real task and a pass-through
@@ -155,7 +124,7 @@ export function nextTaskOccurrence(
   rule: TaskRecurrenceValue,
 ): string | null {
   const input: NextOccurrenceInput = { scheduled: scheduledKey, rule: toBackend(rule) };
-  return JSON.parse(rules().nextTaskOccurrenceJson(JSON.stringify(input))) as string | null;
+  return coreRule('next_task_occurrence', input);
 }
 
 /**
@@ -189,8 +158,5 @@ export function occurrenceMoveTarget(
     date: dateKey,
     can_reschedule_occurrence: canRescheduleOccurrence,
   };
-  const answer = JSON.parse(
-    rules().occurrenceMoveTargetJson(JSON.stringify(input)),
-  ) as MoveTarget;
-  return { date: answer.date, advanced: answer.advanced };
+  return coreRule('occurrence_move_target', input);
 }

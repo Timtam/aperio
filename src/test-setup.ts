@@ -37,88 +37,10 @@ if (typeof window !== 'undefined' && !window.matchMedia) {
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import {
-  installConferenceDetector,
-  installGroupSuggestionRules,
-  installMeetingDuplicateFilter,
-  installMeetingLinkRules,
-  installEventGroupFold,
-  installGroupCarryRules,
-  installTaskGroupingRules,
-  installTaskDayRules,
-  installTaskStatusRules,
-  installTaskOccurrenceRules,
-  installTaskAssignmentRules,
-  installSignatureRules,
-  installDayStartRules,
-  installTaskSettingsRules,
-  installTaskPriorityRules,
-  installTextCollation,
-  installRecurrenceSummaryRules,
-  installCalendarWeekRules,
-  installDayPartsRules,
-  installWallClockRules,
-  installSeriesShiftRules,
-  installTailExceptionsRules,
-  installSeriesClockRules,
-  installZoneListRules,
-  installEventZoneFormRules,
-  installShellErrorRules,
-} from '@aperio/shared';
+import { installCore } from '@aperio/shared';
 
 import { initSync } from '../crates/cal-core-wasm/pkg/cal_core_wasm';
-import {
-  compareNames,
-  compareTitles,
-  detectConferenceJson,
-  findGroupSuggestionsJson,
-  suggestGroupMateJson,
-  withoutDuplicateMeetingsJson,
-  findMeetingLinkPairsJson,
-  collapseEventGroupsJson,
-  planCarryJson,
-  occurrenceCarryFieldsJson,
-  futureCarryFieldsJson,
-  carryOntoFieldsJson,
-  zoneCarryJson,
-  groupTasksJson,
-  tasksOnDaysJson,
-  backlogWeeksJson,
-  splitDeadlinesByWeekJson,
-  taskI18nKeysJson,
-  subtaskProgressJson,
-  expandTaskOccurrencesJson,
-  nextTaskOccurrenceJson,
-  occurrenceMoveTargetJson,
-  taskAssignmentModeJson,
-  clampAssigneesJson,
-  signatureInJson,
-  applySignatureJson,
-  dayStartJson,
-  taskSettingsJson,
-  isImportantPriority,
-  markCoreRulesReady,
-  normalPriority,
-  recurrenceSummaryJson,
-  calendarWeeksJson,
-  dayPartsJson,
-  wallClockJson,
-  seriesShiftJson,
-  tailExceptionsJson,
-  seriesClockZoneThroughCore,
-  canonicalZoneThroughCore,
-  expansionClockThroughCore,
-  seriesClockChangeJson,
-  movedSlotsJson,
-  zoneLabelsJson,
-  zoneSearchJson,
-  zoneChoiceJson,
-  zoneOffsetsJson,
-  zoneGroupsJson,
-  eventZoneFormJson,
-  shellErrorReadJson,
-  shellAfterLandedJson,
-} from './wasm/coreRules';
+import { markCoreRulesReady, wasmCoreDoor } from './wasm/coreRules';
 
 initSync({
   module: readFileSync(
@@ -127,74 +49,5 @@ initSync({
 });
 markCoreRulesReady();
 
-// The surface installs its door into `cal_core::collation` at startup; the
-// test environment installs the same one. German, because the suite asserts
-// the German UI.
-installTextCollation({
-  compareNames: (a, b) => compareNames(a, b, 'de'),
-  compareTitles: (a, b) => compareTitles(a, b, 'de'),
-});
-
-// The same door the surface installs, for the same reason: the rule lives
-// in `cal_core::task_priority` and the tests must exercise it, not a stand-in.
-installTaskPriorityRules({
-  isImportantPriority,
-  normalPriority,
-});
-
-installConferenceDetector({ detectConferenceJson });
-installGroupSuggestionRules({ findGroupSuggestionsJson, suggestGroupMateJson });
-installMeetingDuplicateFilter({ withoutDuplicateMeetingsJson });
-installMeetingLinkRules({
-  findMeetingLinkPairsJson,
-});
-installEventGroupFold({ collapseEventGroupsJson });
-installGroupCarryRules({
-  planCarryJson,
-  occurrenceCarryFieldsJson,
-  futureCarryFieldsJson,
-  carryOntoFieldsJson,
-  zoneCarryJson,
-});
-installTaskGroupingRules({ groupTasksJson, languageTag: () => 'de' });
-installTaskDayRules({
-  tasksOnDaysJson,
-  backlogWeeksJson,
-  splitDeadlinesByWeekJson,
-  languageTag: () => 'de',
-});
-installTaskStatusRules({ taskI18nKeysJson, subtaskProgressJson });
-installTaskOccurrenceRules({
-  expandTaskOccurrencesJson,
-  nextTaskOccurrenceJson,
-  occurrenceMoveTargetJson,
-});
-installTaskAssignmentRules({
-  taskAssignmentModeJson,
-  clampAssigneesJson,
-});
-installSignatureRules({ signatureInJson, applySignatureJson });
-installDayStartRules({ dayStartJson });
-installTaskSettingsRules({ taskSettingsJson });
-installSeriesShiftRules({ seriesShiftJson });
-installTailExceptionsRules({ tailExceptionsJson });
-installRecurrenceSummaryRules({ recurrenceSummaryJson });
-installCalendarWeekRules({ calendarWeeksJson });
-installDayPartsRules({ dayPartsJson });
-installWallClockRules({ wallClockJson });
-installSeriesClockRules({
-  seriesClockZone: seriesClockZoneThroughCore,
-  canonicalZone: canonicalZoneThroughCore,
-  expansionClock: expansionClockThroughCore,
-  seriesClockChangeJson,
-  movedSlotsJson,
-});
-installZoneListRules({
-  zoneLabelsJson,
-  zoneSearchJson,
-  zoneChoiceJson,
-  zoneOffsetsJson,
-  zoneGroupsJson,
-});
-installEventZoneFormRules({ eventZoneFormJson });
-installShellErrorRules({ shellErrorReadJson, shellAfterLandedJson });
+// The door the app installs. German, because the suite asserts the German UI.
+installCore(wasmCoreDoor(() => 'de'));

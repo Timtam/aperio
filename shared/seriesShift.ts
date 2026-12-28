@@ -1,4 +1,4 @@
-// Shifting a recurring series by whole days — this surface's door into
+// Shifting a recurring series by whole days — the shell around
 // `cal_core::series_shift`.
 //
 // Dragging a whole series onto another day moves every occurrence by the same
@@ -17,21 +17,10 @@
 // its days from its start keeps taking them from the new one, so only its
 // UNTIL moves.
 
+import { coreRule } from './core';
 import type { SeriesShift, SeriesShiftQuestion, ShiftRefusal } from './types';
 
 export type { SeriesShift, ShiftRefusal };
-
-/** This surface's door into `cal_core::series_shift`: one question, one answer. */
-export interface SeriesShiftRules {
-  seriesShiftJson(inputJson: string): string;
-}
-
-let installedRules: SeriesShiftRules | null = null;
-
-/** Bind this surface's door into the core. */
-export function installSeriesShiftRules(rules: SeriesShiftRules): void {
-  installedRules = rules;
-}
 
 /**
  * The rule for a series that starts on `startDayKey` (`YYYY-MM-DD` on the
@@ -49,14 +38,6 @@ export function shiftSeriesRule(
   until?: string,
   options: { beginsAnew?: boolean } = {},
 ): SeriesShift {
-  if (installedRules === null) {
-    // Loud, not a local fallback: a copy of the rule here is the copy the core
-    // exists to replace.
-    throw new Error(
-      'series shift rules used before installSeriesShiftRules() — the surface ' +
-        'must bind its door into cal_core::series_shift at startup',
-    );
-  }
   const question: SeriesShiftQuestion = {
     rrule,
     start: startDayKey,
@@ -65,5 +46,5 @@ export function shiftSeriesRule(
     until: until ?? null,
     begins_anew: options.beginsAnew === true,
   };
-  return JSON.parse(installedRules.seriesShiftJson(JSON.stringify(question))) as SeriesShift;
+  return coreRule('series_shift', question);
 }

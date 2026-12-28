@@ -1,0 +1,436 @@
+//! The rules a frontend asks while it draws, by name.
+//!
+//! A frontend that is not Rust reaches the core through a binding, and a
+//! binding is one function here: a rule's name and its arguments as JSON in,
+//! its answer as JSON out. What a rule takes and answers stands in the table
+//! below and nowhere else; `shared/generated/CoreRules.ts` is generated from
+//! it, so TypeScript calls a rule by the types Rust gives it. A frontend in
+//! Rust calls the functions themselves.
+//!
+//! Comparing two texts has a function of its own in each binding
+//! ([`mod@crate::collation`]): it runs inside a sort, many times per list.
+//!
+//! A rule behind one of this crate's features is in the table only with that
+//! feature; every frontend's binding turns them on, and so does generating the
+//! TypeScript types.
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+use chrono::NaiveDate;
+use serde::{de::DeserializeOwned, Serialize};
+
+use crate::attendee::{self, ParsedAttendee};
+use crate::day_start::{self, DayStartListSettings};
+use crate::*;
+
+/// A call that names no rule, or whose arguments the rule cannot read. Always
+/// a frontend out of step with this core, never a fact about the user's data.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RuleCallError {
+    /// No rule has this name.
+    Unknown(String),
+    /// The arguments are not the rule's.
+    BadArguments { rule: String, detail: String },
+}
+
+impl fmt::Display for RuleCallError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unknown(rule) => write!(f, "no core rule is called {rule:?}"),
+            Self::BadArguments { rule, detail } => {
+                write!(
+                    f,
+                    "the core rule {rule:?} cannot read its arguments: {detail}"
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for RuleCallError {}
+
+/// What one rule takes and answers, for TypeScript.
+#[cfg(feature = "ts-export")]
+#[derive(ts_rs::TS)]
+#[ts(export)]
+#[allow(dead_code)]
+pub struct RuleShape<Arguments, Answer> {
+    arguments: Arguments,
+    answer: Answer,
+}
+
+macro_rules! rules {
+    ($(
+        $(#[doc = $doc:literal])*
+        $(#[cfg(feature = $feature:literal)])?
+        $name:ident($($argument:ident: $type:ty),* $(,)?) -> $answer:ty = $body:expr;
+    )*) => {
+        /// Ask the rule `name`: its arguments as a JSON array (`null` for a
+        /// rule that takes none) in, its answer as JSON out.
+        pub fn call_rule(name: &str, arguments: &str) -> Result<String, RuleCallError> {
+            let bad = |detail: String| RuleCallError::BadArguments {
+                rule: name.to_owned(),
+                detail,
+            };
+            match name {
+                $(
+                    $(#[cfg(feature = $feature)])?
+                    stringify!($name) => {
+                        let ($($argument,)*): ($($type,)*) = read(arguments).map_err(bad)?;
+                        let answer: Result<$answer, String> = $body;
+                        Ok(write(&answer.map_err(bad)?))
+                    }
+                )*
+                _ => Err(RuleCallError::Unknown(name.to_owned())),
+            }
+        }
+
+        /// Every rule a frontend asks by name, with what it takes and answers.
+        #[cfg(feature = "ts-export")]
+        #[derive(ts_rs::TS)]
+        #[ts(export)]
+        #[allow(dead_code)]
+        pub struct CoreRules {
+            $(
+                $(#[doc = $doc])*
+                $(#[cfg(feature = $feature)])?
+                $name: RuleShape<($($type,)*), $answer>,
+            )*
+        }
+    };
+}
+
+fn read<T: DeserializeOwned>(arguments: &str) -> Result<T, String> {
+    serde_json::from_str(arguments).map_err(|e| e.to_string())
+}
+
+fn write<T: Serialize>(answer: &T) -> String {
+    serde_json::to_string(answer).expect("a rule's answer serializes")
+}
+
+rules! {
+    /// Whether a priority is the top one, "important" in the two-level system.
+    is_important(priority: TaskPriority) -> bool = Ok(priority.is_important());
+    /// The sort rank of a priority: 0 sorts first, and in the two-level scale
+    /// low and medium share one.
+    priority_rank(priority: TaskPriority, scale: PriorityScale) -> u32 =
+        Ok(priority_rank(priority, scale));
+    /// What "important" clears to: what the task had, unless that was the top.
+    normal_priority(previous: Option<TaskPriority>) -> TaskPriority =
+        Ok(normal_priority(previous));
+
+    /// The name and the address of an attendee entry, `Name <address>` or a
+    /// bare address.
+    parse_attendee(entry: String) -> ParsedAttendee = Ok({
+        let (name, email) = attendee::parse(&entry);
+        ParsedAttendee { name, email }
+    });
+    /// The online meeting in an event, `null` when there is none.
+    detect_conference(sources: ConferenceSourcesInput) -> Option<ConferenceLink> =
+        Ok(sources.detect());
+
+    /// Copies worth offering as a group among one day's rows, as positions.
+    find_group_suggestions(input: SuggestionInput) -> Vec<GroupSuggestion> =
+        Ok(find_group_suggestions(&input.events, &input.groups, &input.declines));
+    /// The position of the row that most looks like a copy of the anchor.
+    suggest_group_mate(input: MateInput) -> Option<usize> =
+        Ok(suggest_group_mate(&input.anchor, &input.candidates));
+    /// The meetings and appointments that should become groups, as positions.
+    find_meeting_link_pairs(input: MeetingLinkInput) -> Vec<MeetingLinkPair> =
+        Ok(find_meeting_link_pairs(&input.events, &input.groups, &input.declines));
+    /// The positions that survive the filter for meetings listed twice.
+    without_duplicate_meetings(events: Vec<MeetingFilterEvent>) -> Vec<usize> =
+        Ok(without_duplicate_meetings(&events));
+    /// One row per group and per event outside any.
+    collapse_event_groups(input: FoldInput) -> Vec<CollapsedRow> =
+        Ok(collapse_event_groups(&input.events, &input.groups));
+
+    /// Which copies of a group an edit goes to, and what each would lose.
+    plan_carry(input: PlanCarryInput) -> CarryPlan = Ok(plan_carry(
+        &input.members,
+        (&input.anchor_calendar_id, &input.anchor_event_id),
+        &input.before,
+        &input.after,
+    ));
+    /// What a copy's occurrence takes from an edit of one occurrence.
+    occurrence_carry_fields(input: CarryRowInput) -> Option<CarryableFields> =
+        Ok(occurrence_carry_fields(&input.master, &input.at, &input.after, &input.changed));
+    /// What a copy takes from an edit of this and all following.
+    future_carry_fields(input: CarryRowInput) -> Option<CarryableFields> =
+        Ok(future_carry_fields(
+            &input.master,
+            &input.at,
+            &input.before,
+            &input.after,
+            &input.changed,
+        ));
+    /// What a copy takes from an edit of the whole event.
+    carry_onto(input: CarryRowInput) -> CarryableFields =
+        Ok(carry_onto(&input.master, &input.after, &input.changed));
+    /// What one copy gets when a series' change of zone is carried to it.
+    #[cfg(feature = "zones")]
+    zone_carry(question: ZoneCarryQuestion) -> ZoneCarry = Ok(zone_carry(&question));
+
+    /// The task list as it is shown: headers and rows in order.
+    #[cfg(feature = "collation")]
+    group_tasks(input: GroupingInput) -> Vec<GroupingRow> = Ok(group_tasks(&input));
+    /// The tasks of each day asked for.
+    #[cfg(feature = "collation")]
+    tasks_on_days(input: DayInput) -> BTreeMap<NaiveDate, Vec<DayTaskRow>> = Ok(tasks_on_days(&input));
+    /// The two weeks the backlog names.
+    backlog_weeks(input: BacklogWeeksInput) -> BacklogWeeks =
+        Ok(backlog_weeks(input.today, input.week_starts_on));
+    /// Deadlines by this week, next week and later, as positions.
+    split_deadlines_by_week(input: DeadlineSplitInput) -> DeadlineSplit =
+        Ok(split_deadlines_by_week(&input.deadlines, &input.weeks));
+    /// The translation keys of every task word.
+    task_i18n_keys() -> TaskI18nKeys = Ok(task_i18n_keys());
+    /// How many subtasks of each task are done.
+    subtask_progress(input: SubtaskProgressInput) -> BTreeMap<String, SubtaskProgress> =
+        Ok(subtask_progress(&input.tasks));
+    /// The occurrences of repeating tasks between two days.
+    expand_task_occurrences(input: OccurrenceInput) -> Vec<OccurrenceRow> =
+        Ok(expand_task_occurrences(&input.tasks, input.from, input.to, input.max_per_task));
+    /// The day a repeating task comes back after `scheduled`.
+    next_task_occurrence(input: NextOccurrenceInput) -> Option<NaiveDate> =
+        Ok(next_task_occurrence(input.scheduled, input.rule.as_ref()));
+    /// The day an occurrence dropped on another day lands on.
+    occurrence_move_target(input: MoveTargetInput) -> MoveTarget = Ok(occurrence_move_target(
+        input.scheduled_date,
+        input.recurrence.as_ref(),
+        input.date,
+        input.can_reschedule_occurrence,
+    ));
+    /// How many people a list's tasks can have.
+    task_assignment_mode(input: AssignmentModeInput) -> TaskAssignment =
+        Ok(task_assignment_mode(input.capabilities.as_ref()));
+    /// The positions of the assignees a list keeps.
+    clamp_assignees(input: ClampAssigneesInput) -> Vec<usize> =
+        Ok(clamp_assignees(input.mode, input.assignees.len()));
+    /// Open tasks whose deadline lies before the day, as positions.
+    overdue(tasks: Vec<DayStartTask>, today: String, identities: Vec<DayStartIdentity>)
+        -> Vec<usize> = Ok(day_start::overdue(&tasks, &today, &identities));
+    /// Tasks whose plan lapsed, as positions. `coupled_lists` are the lists
+    /// whose status coupling is on.
+    carried_over(
+        tasks: Vec<DayStartTask>,
+        today: String,
+        identities: Vec<DayStartIdentity>,
+        coupled_lists: Vec<String>,
+    ) -> Vec<usize> =
+        Ok(day_start::carried_over(&tasks, &today, &identities, &coupled_lists));
+    /// The tasks below one that are still open, as positions.
+    actionable_descendants(tasks: Vec<DayStartTask>, root_id: String) -> Vec<usize> =
+        Ok(day_start::actionable_descendants(&tasks, &root_id));
+    /// The same for several roots, one answer each. With identities, only
+    /// tasks that are mine or nobody's come along.
+    actionable_descendants_of(
+        tasks: Vec<DayStartTask>,
+        root_ids: Vec<String>,
+        identities: Vec<DayStartIdentity>,
+    ) -> Vec<Vec<usize>> =
+        Ok(day_start::actionable_descendants_of(&tasks, &root_ids, &identities));
+    /// The dates of a task whose lapsed deadline moves to today.
+    moved_to_today(today: String, scheduled_date: Option<String>) -> DayStartMoved =
+        Ok(day_start::moved_to_today(&today, scheduled_date.as_deref()));
+    /// Tasks due on the day and not planned for it, as positions.
+    deadline_pin_targets(
+        tasks: Vec<DayStartTask>,
+        today: String,
+        identities: Vec<DayStartIdentity>,
+    ) -> Vec<usize> = Ok(day_start::deadline_pin_targets(&tasks, &today, &identities));
+    /// Whole days until a deadline, `null` without one.
+    days_until_deadline(deadline_date: Option<String>, from: String) -> Option<i32> =
+        Ok(day_start::days_until_deadline(deadline_date.as_deref(), &from));
+    /// The three groups of the day's task reminders.
+    reminder_groups(
+        tasks: Vec<DayStartTask>,
+        today: String,
+        identities: Vec<DayStartIdentity>,
+        settings: DayStartReminderSettings,
+    ) -> DayStartReminderGroups =
+        Ok(day_start::reminder_groups(&tasks, &today, &identities, &settings));
+    /// Whether the start of the day fires now. `trigger` is `app-start` or
+    /// `HH:MM`, `last_fired` the day it last fired; the time is local.
+    should_fire_today(
+        trigger: String,
+        last_fired: Option<String>,
+        today: String,
+        now_hour: u32,
+        now_minute: u32,
+    ) -> bool = Ok(day_start::should_fire_today(
+        &trigger,
+        last_fired.as_deref(),
+        &today,
+        now_hour,
+        now_minute,
+    ));
+    /// The whole morning: what is overdue, asked about, carried and reminded.
+    day_start_plan(
+        tasks: Vec<DayStartTask>,
+        today: String,
+        identities: Vec<DayStartIdentity>,
+        lists: Vec<DayStartListSettings>,
+        settings: DayStartReminderSettings,
+    ) -> DayStartPlan =
+        Ok(day_start::plan(&tasks, &today, &identities, &lists, &settings));
+    /// The task and calendar settings from their stored texts.
+    read_task_settings(stored: TaskSettingsStored) -> TaskSettingsRead =
+        Ok(task_settings::read(&stored));
+    /// One list's settings: its own where it has them, else the globals.
+    effective_list_settings(globals: TaskListGlobals, list_override: Option<TaskListOverride>)
+        -> TaskListEffective = Ok(task_settings::effective(&globals, list_override.as_ref()));
+    /// The countdown window as it is stored. A number that is not finite
+    /// crosses as `null`, here and below.
+    countdown_days_to_store(value: Option<f64>) -> u32 =
+        Ok(task_settings::countdown_days_to_store(value));
+    /// The visible day window after one edge was set.
+    day_window_edit(
+        start_min: Option<f64>,
+        end_min: Option<f64>,
+        edge: DayWindowEdge,
+        value: Option<f64>,
+    ) -> DayWindowEdited =
+        Ok(task_settings::day_window_edit(start_min, end_min, edge, value));
+    /// Which keys of the day window to write, in order. A key that is not
+    /// stored is `null`; `unread` says the read of one failed.
+    day_window_writes(
+        stored_start: Option<String>,
+        stored_end: Option<String>,
+        unread: bool,
+        start_min: Option<f64>,
+        end_min: Option<f64>,
+    ) -> Vec<DayWindowWrite> = Ok(task_settings::day_window_writes(
+        stored_start.as_deref(),
+        stored_end.as_deref(),
+        unread,
+        start_min,
+        end_min,
+    ));
+    /// The lists' own settings with one list's set.
+    with_list_override(
+        list_overrides: Vec<TaskListOverrideEntry>,
+        list_id: String,
+        list_override: TaskListOverride,
+    ) -> Vec<TaskListOverrideEntry> =
+        Ok(task_settings::with_list_override(list_overrides, &list_id, list_override));
+
+    /// The text of a description's signature block, `null` without one.
+    signature_in(input: SignatureTextInput) -> Option<String> =
+        Ok(signature_in(&input.description));
+    /// The description with the text as its signature block.
+    apply_signature(input: ApplySignatureInput) -> String =
+        Ok(apply_signature(&input.description, &input.body));
+
+    /// A series' rule moved by whole days.
+    series_shift(question: SeriesShiftQuestion) -> SeriesShift = Ok(series_shift(&question));
+    /// The exceptions a new series takes along from the old one.
+    tail_exceptions(question: TailExceptionsQuestion) -> TailExceptions =
+        Ok(tail_exceptions(&question));
+    /// What a rule says, as keys and values.
+    describe_recurrence(question: RecurrenceSummaryQuestion) -> RecurrenceSummary =
+        Ok(describe_recurrence(&question));
+
+    /// The parts of a day key, `null` for a key that names no day.
+    day_parts(day_key: String) -> Option<DayParts> = Ok(parse_day_key(&day_key).ok().map(day_parts));
+    /// The calendar week of each day.
+    calendar_weeks(input: CalendarWeeksInput) -> Vec<DayCalendarWeek> =
+        Ok(calendar_weeks(&input.days, input.week_starts_on));
+
+    /// One question about a wall clock; `null` for text that names no instant,
+    /// date or time.
+    #[cfg(feature = "zones")]
+    wall_clock(question: WallClockQuestion) -> Option<WallClockAnswer> = Ok(wall_clock(&question));
+    /// The stored name of the zone a series repeats on, `null` when on UTC.
+    series_clock_zone(tzid: Option<String>) -> Option<String> =
+        Ok(series_clock_zone(tzid.as_deref()).map(str::to_owned));
+    /// tzdata's spelling of the zone a name resolves to, `null` for an unknown
+    /// name.
+    canonical_zone(name: String) -> Option<String> =
+        Ok(canonical_zone(&name).map(str::to_owned));
+    /// Which clock a series is read on.
+    expansion_clock(all_day: bool, tzid: Option<String>) -> ExpansionClock =
+        Ok(expansion_clock(all_day, tzid.as_deref()));
+    /// Changing the clock a series repeats on; `null` for a start that names no
+    /// instant.
+    #[cfg(feature = "zones")]
+    series_clock_change(question: ClockChangeQuestion) -> Option<SeriesClockChange> =
+        Ok(series_clock_change(&question));
+    /// Where a series' changed occurrences stand on its new clock; `null` for a
+    /// start that names no instant.
+    #[cfg(feature = "zones")]
+    moved_slots(question: SlotMoveQuestion) -> Option<Vec<SlotMove>> = Ok(moved_slots(&question));
+    /// One question to the zone part of an event's form; `null` where an
+    /// instant is not RFC 3339, or a pick does not go through.
+    #[cfg(feature = "zones")]
+    event_zone_form(question: EventZoneQuestion) -> Option<EventZoneAnswer> =
+        Ok(event_zone_form(&question));
+
+    /// The zones of the world list, by position.
+    listed_zone_labels() -> Vec<ListedZone> = Ok(listed_zone_labels());
+    /// The zones a search finds.
+    zone_search(question: ZoneSearchQuestion) -> ZoneSearchAnswer =
+        zone_search(&question).map_err(|e| e.to_string());
+    /// The rows above the list: what is stored, and the device's zone.
+    zone_choice(question: ZoneChoiceQuestion) -> ZoneChoiceAnswer = Ok(zone_choice(&question));
+    /// The offsets of the listed zones at a time.
+    #[cfg(feature = "zones")]
+    zone_offsets(question: ZoneOffsetsQuestion) -> ZoneOffsets = Ok(zone_offsets(&question));
+    /// The listed zones that share a clock.
+    #[cfg(feature = "zones")]
+    zone_groups(question: ZoneGroupsQuestion) -> ZoneGroups = Ok(zone_groups(&question));
+
+    /// What an error a host handed over says: its code and its facts.
+    read_shell_error(handed: HandedError) -> ShellError = Ok(read_shell_error(&handed));
+    /// An error of a later write after an earlier one landed.
+    after_landed(question: AfterLandedQuestion) -> HandedError =
+        Ok(shell_error::after_landed(
+            &HandedError {
+                code: question.code,
+                message: question.message,
+            },
+            &question.step,
+            question.others,
+        ));
+}
+
+/// One rule with one argument, for the contract tests.
+#[cfg(test)]
+pub(crate) fn ask(name: &str, argument: &str) -> Result<String, RuleCallError> {
+    call_rule(name, &format!("[{argument}]"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_rule_answers_by_its_name() {
+        assert_eq!(call_rule("priority_rank", r#"["low","two"]"#).unwrap(), "1");
+        assert_eq!(
+            call_rule("normal_priority", "[null]").unwrap(),
+            r#""medium""#
+        );
+        assert_eq!(
+            call_rule("parse_attendee", r#"["Kim <kim@example.org>"]"#).unwrap(),
+            r#"{"name":"Kim","email":"kim@example.org"}"#
+        );
+        assert!(call_rule("listed_zone_labels", "null")
+            .unwrap()
+            .contains("Europe/Berlin"));
+    }
+
+    /// A value nobody wrote is an error, not a default.
+    #[test]
+    fn a_call_out_of_step_is_refused() {
+        assert_eq!(
+            call_rule("prioritise", "[]"),
+            Err(RuleCallError::Unknown("prioritise".into()))
+        );
+        for arguments in [r#"["urgent","two"]"#, r#"["low"]"#, "{", "null"] {
+            let refused = call_rule("priority_rank", arguments).unwrap_err();
+            assert!(refused.to_string().contains("priority_rank"), "{refused}");
+        }
+    }
+}

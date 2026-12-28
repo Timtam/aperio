@@ -1,0 +1,77 @@
+# Kern und Oberflächen
+
+**Stand:** 2026-12-28. Richtung von Toni am selben Tag; Stufe 0 und 1 laufen.
+
+## 1. Ziel
+
+Alles, was Aperio entscheidet, steht im Kern. Eine Oberfläche zeichnet, liest Eingaben, führt den Fokus und spricht. Dann kann jede Oberfläche in einem eigenen Repository liegen: zuerst das Handy, dann der Desktop, danach kommt eine für das reMarkable dazu.
+
+Tonis Entscheidungen (2026-12-28):
+
+- Aus dem Mono-Repo wird ein Projekt aus mehreren Repositories, alle unter Tonis Kontrolle. Wie viele Pull Requests eine Änderung dann braucht, ist kein Argument.
+- Desktop und Handy ziehen aus, sobald der Kern die ganze Logik hat.
+- Das reMarkable beginnt erst, wenn alles im Kern ist.
+
+Früher entschieden und weiter gültig: `cal-core` ist der Kern für alles, was eine Oberfläche ohne Warten fragt; `host-core` hält Datenbank, Abgleich, Adapter und Abläufe. Der Kern antwortet mit Textschlüsseln und Werten, nie mit fertigen Sätzen, und liest weder Uhr noch Gerätezone (DESIGN.md §4.5). Zeichen, Fokus, Sprache und Anordnung bleiben bei jeder Oberfläche.
+
+## 2. Was heute draußen steht
+
+Vermessen am 2026-12-28 (sechs Kartierungen, jede gegengeprüft):
+
+- **Lesen:** das Ausrollen von Serien (`shared/recurrence.ts` mit rrule.js), das Kalenderfenster mit Gruppen und Dubletten, Farben, Sichtbarkeit und Auswahl, die Zeitpläne für Abgleich und Erinnerungen am Desktop (`src-tauri`), die Seitenleiste, die Stundenraster-Rechnung.
+- **Schreiben:** die Abläufe von Speichern, Teilen einer Serie, Verschieben, Kopieren, Löschen, Gruppen-Übertrag, Import und Tagesstart, samt ihren Rückfragen und Fehlersätzen. Desktop und Handy haben sie je einmal gebaut.
+- **Formulare:** Aufgabe, Termin, Kontakt, Konto.
+- **Der Host des Handys** steckt in `cal-ffi`, der des Desktops in `src-tauri/src/commands`. Beide rufen `host-core`, jeder mit eigener Verdrahtung.
+
+## 3. Die Türen
+
+### 3.1 Regeln ohne Warten (Stufe 1-1)
+
+Ein Aufruf für alle Regeln: `cal_core::call_rule(name, argumente)` nimmt den Namen einer Regel und ihre Argumente als JSON-Liste und antwortet mit JSON. Die Tabelle in `cal_core::rule_call` nennt jede Regel mit Argumenten und Antwort; `cargo xtask ts-types` macht daraus `shared/generated/CoreRules.ts`. TypeScript fragt mit `coreRule('priority_rank', …)`, und ein falscher Name oder ein falsches Argument ist ein Typfehler.
+
+- WebAssembly (`cal-core-wasm`) und die Handy-Brücke (`cal-ffi`, Swift, Kotlin) haben dafür je eine Funktion. Daneben stehen nur `compareNames` und `compareTitles`: Eine Sortierung fragt sie sehr oft, da lohnt kein JSON.
+- Jede Oberfläche setzt ihre Tür beim Start (`installCore` in `shared/core.ts`). Ohne Tür schlägt jede Frage laut fehl.
+- Eine Oberfläche in Rust ruft die Funktionen selbst.
+
+### 3.2 Aufrufe mit Warten (Stufe 1-2 bis 1-4)
+
+- Der `Host` zieht aus `cal-ffi` in eine eigene Kiste ohne UniFFI und ohne Tauri. Er bekommt die Laufzeit gereicht, kennt die ausgeschalteten Plugins vor dem Öffnen und den Geräte-Kalender danach. Er linkt keine Adapter: Eine gefüllte Plugin-Verwaltung kommt von außen.
+- Auch er wird mit Namen und JSON gerufen. Der Name sagt, in welche Spur ein Aufruf gehört (Lesen, Schreiben, Nachschlagen, Erinnerungen, Senden), damit das Handy ihn weiter auf die richtige Warteschlange legt.
+- Der Desktop ruft denselben Host statt eigener Befehle, und beide Oberflächen benutzen einen erzeugten TypeScript-Client.
+
+### 3.3 Ereignisse (Stufe 1-5)
+
+Ein Strom von `HostEvent` mit einem Beobachter statt je einer Rückrufschnittstelle.
+
+### 3.4 Sätze (Stufe 1-6)
+
+Eine Meldung ist ein Textschlüssel mit Werten; ein Wert darf selbst eine Meldung sein. Welcher Fehler welchen Satz bekommt, entscheidet der Kern.
+
+### 3.5 Rückfragen (Stufe 1-7)
+
+Ein Ablauf antwortet mit einem von dreien: fertig, abgelehnt, oder eine Frage. Die Frage trägt Schlüssel, Werte, Antworten und eine Marke zum Weitermachen. Manche Frage entsteht erst aus der Ablehnung eines Schreibens; die Marke trägt dann, was schon gespeichert ist. Das Löschen eines Termins ist der Probelauf.
+
+## 4. Stufen
+
+| Stufe | Inhalt |
+| --- | --- |
+| 0 | Fehler, die die Vermessung gefunden hat |
+| 1 | Fundament: 1-1 ein Regelaufruf, 1-2 Host-Kiste, 1-3 benannter Host-Aufruf, 1-4 Desktop darauf, 1-5 Ereignisse, 1-6 Meldungen und Fehlersätze, 1-7 Frage und Antwort, 1-8 eigene Version des Kerns für den Abgleich, Linux-Prüfung für ARM |
+| 2 | Lesen: Ausrollen (erst der Host, dann ohne Warten), Kalenderfenster, Farben, Einstellungen, Sichtbarkeit, Zeitpläne, Listen und Seitenleiste |
+| 3 | Schreiben: Löschen, Speichern und Teilen, Verschieben und Kopieren, Aufgaben, Gruppen-Übertrag, Import, Tagesstart |
+| 4 | Formulare: Aufgabe, Termin, Kontakt, Konto |
+| 5 | Grenzen im Repository: `desktop/` und `mobile/` bauen je nur mit sich und dem Kern, Texte und Typen geteilt, CI je Ordner, ein Wächter gegen Querverweise |
+| 6 | Auszug: erst das Handy, dann der Desktop, je mit dem Kern als Submodul; dann das reMarkable |
+
+Jeder Umzug löscht im selben Pull Request die alte Fassung mit ihren Tests.
+
+Formulare im Kern merken sich nichts: Die Oberfläche hält die Felder, der Kern rechnet aus ihnen den nächsten Zustand. Frei getippter Text bleibt im Feld, der Kern ändert ihn nur, wenn eine Regel es verlangt; sonst bricht das Diktat auf dem iPhone ab.
+
+## 5. Später zu entscheiden
+
+- Womit der Kern Serien ausrollt: Gemessen wird erst, wie groß das WebAssembly-Modul damit wird.
+- Ob gerätebezogener Zustand (ausgeblendete Kalender, Auswahl, Gruppierung) als Argument kommt oder in den Einstellungen des Geräts liegt.
+- Geburtstage: Der Host liefert den Namen des Kalenders als Schlüssel plus Listenname.
+- Wo Desktop und Handy sich heute verschieden verhalten, gilt nach dem Umzug eines: die Rückfrage beim Löschen einer ganzen Serie aus dem Kontextmenü, der vorgewählte Kalender beim Schnell-Hinzufügen, die Prüfung von Gästeadressen, die Reihenfolge der Prüfungen beim Speichern.
+- Der Zeitplan des Abgleichs: volle Runde oder nur senden, und wie nach Fehlern gewartet wird.
+- Fürs reMarkable: ob es Plugins lädt, wo Geheimnisse liegen und wie man sich anmeldet.

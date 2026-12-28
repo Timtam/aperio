@@ -1,4 +1,4 @@
-// The day-start rules — this surface's door into `cal_core::day_start`.
+// The day-start rules — the shell around `cal_core::day_start`.
 //
 // Which tasks are overdue, which slipped, which get pinned to today, which are
 // reminded and in which group, how many days remain to a deadline, what "move
@@ -14,50 +14,20 @@
 //
 // Pinned by `crates/cal-core/tests/fixtures/dayStart.json`, measured from the
 // TypeScript this replaced; `dayStart.contract.test.ts` replays it through
-// this door (all but four sections, which have no shell here and only the
+// this module (all but four sections, which have no shell here and only the
 // core reads), and the core's own contract test reads the same file.
 
+import { coreRule } from './core';
 import { todayIsoKey } from './taskDay';
 import { isLeaving } from './taskSave';
 import type {
   CarryOverDefault,
   DayStartIdentity,
-  DayStartMoved,
-  DayStartPlanWire,
-  DayStartQuestion,
-  DayStartReminderGroups,
   DayStartReminderSettings,
   DayStartTask,
   Task,
   TaskUser,
 } from './types';
-
-// ─────────────────────────────── The door ───────────────────────────────────
-
-/** This surface's door into `cal_core::day_start`: one question, one answer. */
-export interface DayStartRules {
-  dayStartJson(inputJson: string): string;
-}
-
-let installedRules: DayStartRules | null = null;
-
-/** Bind this surface's door into the core. */
-export function installDayStartRules(rules: DayStartRules): void {
-  installedRules = rules;
-}
-
-function ask<T>(question: DayStartQuestion): T {
-  if (installedRules === null) {
-    // Loud, not a local fallback. A fallback here would be the copy all over
-    // again, and its failure is one nobody reports: a morning that offers
-    // different tasks on the phone and on the desktop.
-    throw new Error(
-      'day-start rules used before installDayStartRules() — the surface must ' +
-        'bind its door into cal_core::day_start at startup',
-    );
-  }
-  return JSON.parse(installedRules.dayStartJson(JSON.stringify(question))) as T;
-}
 
 /** What the rules read of each task. A user is its id. */
 function wire(tasks: Task[]): DayStartTask[] {
@@ -117,12 +87,7 @@ export function filterOverdue(
 ): Task[] {
   return pick(
     tasks,
-    ask<number[]>({
-      rule: 'overdue',
-      tasks: wire(tasks),
-      today: dayKey,
-      identities: identities(tasks, meFor),
-    }),
+    coreRule('overdue', wire(tasks), dayKey, identities(tasks, meFor)),
   );
 }
 
@@ -148,13 +113,13 @@ export function filterCarriedOver(
   const cascadeFor = options?.cascadeEnabledFor;
   return pick(
     tasks,
-    ask<number[]>({
-      rule: 'carried_over',
-      tasks: wire(tasks),
-      today: dayKey,
-      identities: identities(tasks, options?.meFor),
-      coupled_lists: cascadeFor ? listsOf(tasks).filter((listId) => cascadeFor(listId)) : [],
-    }),
+    coreRule(
+      'carried_over',
+      wire(tasks),
+      dayKey,
+      identities(tasks, options?.meFor),
+      cascadeFor ? listsOf(tasks).filter((listId) => cascadeFor(listId)) : [],
+    ),
   );
 }
 
@@ -164,17 +129,13 @@ export function filterCarriedOver(
  * children along while leaving settled (completed/cancelled) ones untouched.
  */
 export function actionableDescendants(rootId: string, tasks: Task[]): Task[] {
-  return pick(
-    tasks,
-    ask<number[]>({ rule: 'actionable_descendants', tasks: wire(tasks), root_id: rootId }),
-  );
+  return pick(tasks, coreRule('actionable_descendants', wire(tasks), rootId));
 }
 
 /**
  * {@link actionableDescendants} for several roots, in the order given — for the
  * carry-over batches, which need it for every slipped root. One question for
- * all of them: a question per root sent every task across the door each time,
- * which made a large batch hundreds of times slower than the walk it replaced.
+ * all of them: a question per root would send every task to the core each time.
  * No roots, no crossing. With `meFor`, only the tasks that are mine or
  * nobody's come along, as in every other day-start rule; the bulk carry-over
  * buttons pass it.
@@ -185,12 +146,12 @@ export function actionableDescendantsOf(
   meFor?: (listId: string) => TaskUser | null,
 ): Task[][] {
   if (rootIds.length === 0) return [];
-  const below = ask<number[][]>({
-    rule: 'actionable_descendants_of',
-    tasks: wire(tasks),
-    root_ids: rootIds,
-    identities: identities(tasks, meFor),
-  });
+  const below = coreRule(
+    'actionable_descendants_of',
+    wire(tasks),
+    rootIds,
+    identities(tasks, meFor),
+  );
   return below.map((positions) => pick(tasks, positions));
 }
 
@@ -218,11 +179,7 @@ export function movedToToday<
     scheduled_date?: string | null;
   },
 >(task: T): T {
-  const moved = ask<DayStartMoved>({
-    rule: 'moved_to_today',
-    today: todayIsoKey(),
-    scheduled_date: task.scheduled_date ?? null,
-  });
+  const moved = coreRule('moved_to_today', todayIsoKey(), task.scheduled_date ?? null);
   return {
     ...task,
     deadline_date: moved.deadline_date,
@@ -245,12 +202,7 @@ export function filterDeadlinePinTargets(
 ): Task[] {
   return pick(
     tasks,
-    ask<number[]>({
-      rule: 'deadline_pin_targets',
-      tasks: wire(tasks),
-      today: dayKey,
-      identities: identities(tasks, meFor),
-    }),
+    coreRule('deadline_pin_targets', wire(tasks), dayKey, identities(tasks, meFor)),
   );
 }
 
@@ -304,11 +256,7 @@ export function daysUntilDeadline(
   task: Task,
   fromDayKey: string = todayIsoKey(),
 ): number | null {
-  return ask<number | null>({
-    rule: 'days_until_deadline',
-    deadline_date: task.deadline_date ?? null,
-    from: fromDayKey,
-  });
+  return coreRule('days_until_deadline', task.deadline_date ?? null, fromDayKey);
 }
 
 /** The four Settings → Tasks reminder knobs (synced). */
@@ -353,13 +301,13 @@ export function buildReminderGroups(
   meFor?: (listId: string) => TaskUser | null,
   dayKey: string = todayIsoKey(),
 ): ReminderGroups {
-  const groups = ask<DayStartReminderGroups>({
-    rule: 'reminder_groups',
-    tasks: wire(tasks),
-    today: dayKey,
-    identities: identities(tasks, meFor),
-    settings: reminderSettingsWire(settings),
-  });
+  const groups = coreRule(
+    'reminder_groups',
+    wire(tasks),
+    dayKey,
+    identities(tasks, meFor),
+    reminderSettingsWire(settings),
+  );
   return {
     untimed: pick(tasks, groups.untimed),
     dueToday: pick(tasks, groups.due_today),
@@ -432,21 +380,22 @@ export function planDayStart(
   },
   dayKey: string = todayIsoKey(),
 ): DayStartPlan {
-  const plan = ask<DayStartPlanWire>({
-    rule: 'plan',
-    tasks: wire(tasks),
-    today: dayKey,
-    identities: identities(tasks, options.meFor),
-    lists: listsOf(tasks).map((listId) => {
-      const chosen = options.listSettings(listId);
-      return {
-        list_id: listId,
-        cascade: chosen.cascade,
-        carry_over_default: chosen.carryOverDefault,
-      };
-    }),
-    settings: reminderSettingsWire(options.reminders),
+  const lists = listsOf(tasks).map((listId) => {
+    const chosen = options.listSettings(listId);
+    return {
+      list_id: listId,
+      cascade: chosen.cascade,
+      carry_over_default: chosen.carryOverDefault,
+    };
   });
+  const plan = coreRule(
+    'day_start_plan',
+    wire(tasks),
+    dayKey,
+    identities(tasks, options.meFor),
+    lists,
+    reminderSettingsWire(options.reminders),
+  );
   return {
     overdue: pick(tasks, plan.overdue),
     askRows: pick(tasks, plan.ask),
@@ -501,12 +450,12 @@ export function shouldFireToday(
   todayKey: string,
   now: Date = new Date(),
 ): boolean {
-  return ask<boolean>({
-    rule: 'should_fire',
+  return coreRule(
+    'should_fire_today',
     trigger,
-    last_fired: lastFiredDayKey,
-    today: todayKey,
-    now_hour: now.getHours(),
-    now_minute: now.getMinutes(),
-  });
+    lastFiredDayKey,
+    todayKey,
+    now.getHours(),
+    now.getMinutes(),
+  );
 }

@@ -262,7 +262,7 @@ function rustFreeArity(lib) {
  * A free function as the bindings declare it, looked up BY NAME.
  *
  * Only the backtick-quoted form counts: UniFFI writes the public API that way
- * (`` fun `parseAttendee`(…) ``) while its own plumbing is plain
+ * (`` fun `coreRule`(…) ``) while its own plumbing is plain
  * (`internal fun setValue(…)`), so the quoting is what separates the surface
  * from the machinery. A name that appears more than once with different
  * shapes is reported rather than resolved — picking one would be inventing an

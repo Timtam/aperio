@@ -20,28 +20,8 @@
  * and cannot know what the others hold.
  */
 
-/**
- * This surface's door into `cal_core::meeting_events`.
- *
- * The whole window crosses at once and the answer is POSITIONS, because the
- * caller is holding the rows already.
- */
-// What crosses the door, generated from `cal_core::meeting_events`; the
-// answer is positions, so nothing comes back to type.
+import { coreRule } from './core';
 import type { MeetingFilterEvent } from './generated/MeetingFilterEvent';
-
-export interface MeetingDuplicateFilter {
-  /** A `[{calendar_id, location?, description?, grouped}]` array in, the
-   *  positions that survive out. */
-  withoutDuplicateMeetingsJson(eventsJson: string): string;
-}
-
-let installedFilter: MeetingDuplicateFilter | null = null;
-
-/** Bind this surface's door into the core. */
-export function installMeetingDuplicateFilter(filter: MeetingDuplicateFilter): void {
-  installedFilter = filter;
-}
 
 /**
  * Drop meetings-calendar events whose meeting is already represented by a real
@@ -51,11 +31,8 @@ export function installMeetingDuplicateFilter(filter: MeetingDuplicateFilter): v
  * synthesized ones, and only when something else in view already shows that
  * exact meeting.
  *
- * The rule is `cal_core::meeting_events::without_duplicate_meetings`. It used
- * to be written out here, and it read each row's link through the detection
- * door once on the way in and again on the way out — so a day view crossed
- * that boundary twice per row to answer one question about the set. It crosses
- * once now, with the same bytes.
+ * The rule is `cal_core::meeting_events::without_duplicate_meetings`: the whole
+ * window crosses at once, and the answer is the positions that stay.
  */
 export function withoutDuplicateMeetings<
   T extends {
@@ -79,26 +56,15 @@ export function withoutDuplicateMeetings<
    */
   isGrouped: (event: T) => boolean = () => false,
 ): T[] {
-  if (installedFilter === null) {
-    // Loud, not a local fallback — a fallback would be the second
-    // implementation all over again, and its failure is silent: a meeting the
-    // user really has, vanishing with nothing to say so.
-    throw new Error(
-      'withoutDuplicateMeetings used before installMeetingDuplicateFilter() — ' +
-        'the surface must bind its door into cal_core::meeting_events at startup',
-    );
-  }
-  const answer = installedFilter.withoutDuplicateMeetingsJson(
-    JSON.stringify(
-      events.map((event): MeetingFilterEvent => ({
-        calendar_id: event.calendar_id ?? '',
-        location: event.location ?? null,
-        description: event.description ?? null,
-        grouped: isGrouped(event),
-      })),
-    ),
+  const keep = coreRule(
+    'without_duplicate_meetings',
+    events.map((event): MeetingFilterEvent => ({
+      calendar_id: event.calendar_id ?? '',
+      location: event.location ?? null,
+      description: event.description ?? null,
+      grouped: isGrouped(event),
+    })),
   );
-  const keep = JSON.parse(answer) as number[];
   // The SAME array back when nothing was dropped, which is the commonest case
   // by far — most days hold no meeting row at all. Callers put this behind a
   // `useMemo`, and a fresh array on every pass would make its identity useless

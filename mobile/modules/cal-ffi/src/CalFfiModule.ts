@@ -1,6 +1,6 @@
 import { NativeModule, requireNativeModule } from 'expo';
 
-import { AppVersion, ParsedAttendee, PendingLeft } from './CalFfi.types';
+import { AppVersion, PendingLeft } from './CalFfi.types';
 
 /** Native→JS events the module emits (the external-cache push). `payload` /
  *  `status` are JSON strings (a `CacheUpdatedPayload` / `CacheRefreshStatus`). */
@@ -14,213 +14,18 @@ export type CalFfiModuleEvents = {
 };
 
 declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
-  /**
-   * Parse an attendee entry (`"Name <email>"` or a bare address) by calling
-   * the shared Rust `cal-core` parser through UniFFI. Synchronous.
-   */
-  parseAttendee(entry: string): ParsedAttendee;
+  // The core's rules (`cal_core::rule_call`), synchronous. `shared/core.ts`
+  // asks them for everybody.
 
-  /** Compare two NAMES — case- and accent-insensitive. Synchronous: safe
-   *  inside an `Array.sort` comparator. See `cal_core::compare_names`. */
+  /** Ask the rule `name`: its arguments as a JSON array in, its answer as JSON
+   *  out. */
+  coreRule(name: string, argumentsJson: string): string;
+
+  /** Which of two names comes first: -1, 0 or 1. */
   compareNames(a: string, b: string, languageTag: string): number;
 
-  /** Compare two TITLES — digit runs by value, case separates. Synchronous.
-   *  See `cal_core::compare_titles`. */
+  /** Which of two titles comes first: -1, 0 or 1. */
   compareTitles(a: string, b: string, languageTag: string): number;
-
-  /** Whether a priority is the TOP one. See
-   *  `cal_core::TaskPriority::is_important`. */
-  isImportantPriority(priority: string): boolean;
-
-  /** What "important" clears to; `''` means the task carried nothing before.
-   *  See `cal_core::normal_priority`. */
-  normalPriority(previous: string): string;
-
-  /** Find the online meeting in an event. `sourcesJson` in, a `ConferenceLink`
-   *  as JSON or the string `"null"` out. Synchronous. See
-   *  `cal_core::conferencing::detect_conference_json`. */
-  detectConference(sourcesJson: string): string;
-
-  /** Copies worth offering among one day's rows. `{events[], groups[],
-   *  declines[]}` in, a `[{first, second}]` array of POSITIONS in `events`
-   *  out. Synchronous — the caller asks during a render. See
-   *  `cal_core::group_suggestion`. */
-  findGroupSuggestions(inputJson: string): string;
-
-  /** The row that most looks like a copy of an anchor. `{anchor,
-   *  candidates[]}` in, the position in `candidates` or `"null"` out.
-   *  Synchronous. */
-  suggestGroupMate(inputJson: string): string;
-
-  /** Which rows of a window survive the meeting-duplicate filter. The whole
-   *  window in, the positions that stay out. Synchronous — the caller asks
-   *  during a render. See `cal_core::meeting_events`. */
-  withoutDuplicateMeetings(eventsJson: string): string;
-
-  /** The (meeting, appointment) pairs that should become groups. `{events[],
-   *  groups[], declines[]}` in, `[{meeting, event, join_url}]` with positions
-   *  out. Synchronous. See `cal_core::meeting_link_grouping`. */
-  findMeetingLinkPairs(inputJson: string): string;
-
-  /** The zone a series repeats on: the stored name when it is a zone, `''`
-   *  when on UTC. Synchronous. See `cal_core::series_clock`. */
-  seriesClockZone(tzid: string): string;
-
-  /** tzdata's spelling of the zone a name resolves to; `''` for a name tzdata
-   *  does not know. Synchronous. See `cal_core::canonical_zone`. */
-  canonicalZone(name: string): string;
-
-  /** Which clock a series' rule is read on: `device-days` for an all-day
-   *  series, `zone` for the zone it stores, `utc` otherwise. `''` for the tzid
-   *  means none. Synchronous. See `cal_core::expansion_clock`. */
-  expansionClock(allDay: boolean, tzid: string): string;
-
-  /** The world zone list's names by position, as JSON. Synchronous. See
-   *  `cal_core::zone_list`. */
-  zoneLabels(): string;
-
-  /** A search over the world zone list, as JSON. Synchronous. */
-  zoneSearch(inputJson: string): string;
-
-  /** Where a stored zone and the device's zone stand in the list, as JSON.
-   *  Synchronous. */
-  zoneChoice(inputJson: string): string;
-
-  /** Every listed zone's offsets and the list's order, as JSON. Synchronous. */
-  zoneOffsets(inputJson: string): string;
-
-  /** The world zone list as groups of zones with the same rules from today on
-   *  (decision 118a), the rows above it and every zone's marks, as JSON.
-   *  Synchronous. */
-  zoneGroups(inputJson: string): string;
-
-  /** Fold each group's members into a single row. `{events[], groups[]}` in,
-   *  one row per surviving slot out. Synchronous. See
-   *  `cal_core::event_group_fold`. */
-  collapseEventGroups(inputJson: string): string;
-
-  /** What carrying an edit to a group's other copies would do. Synchronous —
-   *  the editor asks before it offers the question. */
-  planCarry(inputJson: string): string;
-
-  /** The fields of the row a carried OCCURRENCE edit creates, or `"null"` when
-   *  the instant cannot be read. */
-  occurrenceCarryFields(inputJson: string): string;
-
-  /** The fields of the row a carried "this and all following" edit creates, or
-   *  `"null"` when the cut point cannot be read. */
-  futureCarryFields(inputJson: string): string;
-
-  /** The carried fields laid over a member's own current values. */
-  carryOntoFields(inputJson: string): string;
-
-  /** The task view's rows: which group each task lands in, in which order,
-   *  under which header, at what depth. Asked while rendering, so synchronous. */
-  groupTasks(inputJson: string): string;
-
-  /** The tasks a calendar day shows, with what each chip carries. Asked inside `useMemo`, so synchronous. */
-  tasksOnDays(inputJson: string): string;
-  /** The two calendar weeks the backlog rail splits its deadlines into. */
-  backlogWeeks(inputJson: string): string;
-  /** Deadline-carrying items by week, as positions. */
-  splitDeadlinesByWeek(inputJson: string): string;
-
-  /** Every i18n key of the task vocabulary, as one table: read once at
-   *  install, never asked per chip. */
-  taskI18nKeys(): string;
-
-  /** How far every parent's subtasks are, for a whole task list at once. */
-  subtaskProgress(inputJson: string): string;
-
-  /** The occurrences of recurring scheduled tasks inside a window: which
-   *  input task, on which day, real or projected. */
-  expandTaskOccurrences(inputJson: string): string;
-
-  /** The next occurrence of a repeating task after a day, or null. */
-  nextTaskOccurrence(inputJson: string): string;
-
-  /** What "move to this day" can be on a source that owns the date. */
-  occurrenceMoveTarget(inputJson: string): string;
-
-  /** How many people a list can hold on one task. */
-  taskAssignmentMode(inputJson: string): string;
-
-  /** Which of the given assignees a list can hold: positions. */
-  clampAssignees(inputJson: string): string;
-
-  /** What a description's signature block says, or null. */
-  signatureIn(inputJson: string): string;
-
-  /** The description with a body as its signature block. */
-  applySignature(inputJson: string): string;
-
-  /** One question to the day-start rules, and its answer. */
-  dayStart(inputJson: string): string;
-
-  /** One question to the task-settings rules, and its answer. */
-  taskSettings(inputJson: string): string;
-
-  /** Shifting a recurring series by whole days: the rule a whole-series move
-   *  writes, or why it cannot move. */
-  seriesShift(inputJson: string): string;
-
-  /** The deleted occurrences a series keeps when "this and all following"
-   *  writes it from the cut on: by their place, or by their day. */
-  tailExceptions(inputJson: string): string;
-
-  /** A repeat rule in words: the keys and values a sentence is built from,
-   *  or why the rule has no sentence. */
-  recurrenceSummary(inputJson: string): string;
-
-  /** The calendar week each day is shown in, with its ISO number: one
-   *  question for many days. */
-  calendarWeeks(inputJson: string): string;
-
-  /** A question about a series' clock as JSON (`wallOf`, `instantOf`,
-   *  `seriesEnd` …), its answer as JSON, `null` for text that names no instant,
-   *  date or time (`cal_core::wall_clock`). Synchronous. */
-  wallClock(questionJson: string): string;
-
-  /** Changing the clock a series repeats on, as JSON: whether the editors
-   *  ask which days to keep, and both answers; `null` for a start that names
-   *  no instant (`cal_core::series_clock_change`). Synchronous. */
-  seriesClockChange(questionJson: string): string;
-
-  /** Where the changed occurrences (`RECURRENCE-ID`s) of a series moved onto
-   *  a new clock now stand, as JSON: the slots that move, from and to; `null`
-   *  for a start that names no instant (`cal_core::moved_slots`).
-   *  Synchronous. */
-  movedSlots(questionJson: string): string;
-
-  /** What one copy of a series gets when the series' zone change is carried
-   *  to it, as JSON: unchanged, the copy as written on its new clock, or
-   *  refused with a reason (`cal_core::zone_carry`). Synchronous. */
-  zoneCarry(questionJson: string): string;
-
-  /** The zone part of an event's form, as JSON: how its edges open, what it
-   *  shows, what a save writes and still asks, the device's default, a pick,
-   *  a switch, keeping the series' zone, a row going into a calendar and the
-   *  zones onto a copy; `null` where an instant is not RFC 3339 or a pick
-   *  does not go through
-   *  (`cal_core::event_zone_form`); `shared/eventZoneForm.ts` asks it.
-   *  Synchronous. */
-  eventZoneForm(questionJson: string): string;
-
-  /** What a shell reads from an error a host handed it, as JSON: a
-   *  `HandedError` in (its code, where Expo kept it, and its message behind
-   *  Expo's words), a `ShellError` out (`cal_core::shell_error`);
-   *  `shared/eventWriteError.ts` asks it. Synchronous. */
-  shellErrorRead(handedJson: string): string;
-
-  /** What the error a later call of a save met becomes when an earlier call
-   *  of it landed, as JSON: an `AfterLandedQuestion` in, the `HandedError` a
-   *  host would hand on out (`cal_core::shell_error::after_landed`).
-   *  Synchronous. */
-  shellAfterLanded(questionJson: string): string;
-
-  /** The parts a repeat rule takes from a `YYYY-MM-DD` day, as JSON, or
-   *  `null` for a key that names no day (`cal_core::day_parts`). Synchronous. */
-  dayParts(dayKey: string): string;
 
   // ── Tasks / lists / sections (JSON bridge, sync-logged) ──
   // The full task / list / section domain crosses as a JSON string in the

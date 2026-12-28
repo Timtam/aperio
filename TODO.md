@@ -224,6 +224,19 @@ Vorbereitung dafür, dass die UIs (Desktop, Mobile, später reMarkable) in
 eigenen Repositories liegen und ein Adapter **nur den Kern** anfordern kann.
 Siehe DESIGN §4.2.
 
+- [~] **Alle Logik in den Kern, dann eigene Repositories** (Toni, 2026-12-28):
+  Entwurf, Stufen und offene Fragen in `DESIGN-core-frontends.md`.
+  - [x] Stufe 0: Fehler, die die Vermessung gefunden hat.
+  - [~] Stufe 1, Fundament:
+    - [x] 1-1: ein Aufruf für alle Regeln, die eine Oberfläche ohne Warten
+      fragt.
+    - [ ] 1-2 bis 1-8: Host-Kiste, benannter Host-Aufruf, Desktop darauf,
+      Ereignisse, Meldungen, Frage und Antwort, eigene Version des Kerns.
+  - [ ] Stufe 2: Lesen.
+  - [ ] Stufe 3: Schreiben.
+  - [ ] Stufe 4: Formulare.
+  - [ ] Stufe 5: Grenzen im Repository.
+  - [ ] Stufe 6: Handy und Desktop ziehen aus, danach beginnt das reMarkable.
 - [ ] **`birthdays` in den Kern** braucht einen Entwurf: der Host liefert
   den Namen eines Geburtstagskalenders als Schlüssel plus Listenname statt
   „Birthdays – “ (DESIGN §4.5 a), dann fallen die Schere und die

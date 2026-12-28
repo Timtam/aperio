@@ -1,6 +1,6 @@
 //! A core error as a shell reads it (stage 2-3d, G10): the rules both shells
-//! ask through their binding (`shellErrorRead`, `shellAfterLanded`), never a
-//! copy of them in TypeScript.
+//! ask (`read_shell_error`, `after_landed`), never a copy of them in
+//! TypeScript.
 //!
 //! A host hands every core error on under its code with its object as the
 //! message ([`crate::Error::shell_message`]); a host's own error comes with
@@ -43,7 +43,7 @@ pub struct ShellError {
     pub status_landed: bool,
 }
 
-/// The question [`after_landed_json`] answers: the error a later call met,
+/// The question the rule `after_landed` answers: the error a later call met,
 /// as it was handed, the `step` it met it at, and whether that step carries
 /// OTHER items' writes (a cascade, a parent's subtasks, the day-start
 /// review's writes), whose own saves made in part are said under it.
@@ -129,24 +129,6 @@ pub fn after_landed(handed: &HandedError, step: &str, others: bool) -> HandedErr
         code: Some(after.code().to_owned()),
         message: after.shell_message(),
     }
-}
-
-/// [`read_shell_error`] over JSON: a [`HandedError`] in, a [`ShellError`]
-/// out.
-pub fn shell_error_json(handed_json: &str) -> Result<String, serde_json::Error> {
-    let handed: HandedError = serde_json::from_str(handed_json)?;
-    serde_json::to_string(&read_shell_error(&handed))
-}
-
-/// [`after_landed`] over JSON: an [`AfterLandedQuestion`] in, a
-/// [`HandedError`] out.
-pub fn after_landed_json(question_json: &str) -> Result<String, serde_json::Error> {
-    let question: AfterLandedQuestion = serde_json::from_str(question_json)?;
-    let handed = HandedError {
-        code: question.code,
-        message: question.message,
-    };
-    serde_json::to_string(&after_landed(&handed, &question.step, question.others))
 }
 
 #[cfg(test)]
@@ -327,20 +309,27 @@ mod tests {
     #[test]
     fn the_doors_speak_json() {
         let read: ShellError = serde_json::from_str(
-            &shell_error_json(r#"{"code":"forbidden","message":"no"}"#).unwrap(),
+            &crate::rule_call::ask("read_shell_error", r#"{"code":"forbidden","message":"no"}"#)
+                .unwrap(),
         )
         .unwrap();
         assert_eq!(read.landed, Landed::Never);
-        let read: ShellError =
-            serde_json::from_str(&shell_error_json(r#"{"message":"no"}"#).unwrap()).unwrap();
+        let read: ShellError = serde_json::from_str(
+            &crate::rule_call::ask("read_shell_error", r#"{"message":"no"}"#).unwrap(),
+        )
+        .unwrap();
         assert_eq!(read.code, None);
-        assert!(shell_error_json("{}").is_err());
+        assert!(crate::rule_call::ask("read_shell_error", "{}").is_err());
         let out: HandedError = serde_json::from_str(
-            &after_landed_json(r#"{"code":"auth","message":"x","step":"status"}"#).unwrap(),
+            &crate::rule_call::ask(
+                "after_landed",
+                r#"{"code":"auth","message":"x","step":"status"}"#,
+            )
+            .unwrap(),
         )
         .unwrap();
         assert!(read_shell_error(&out).landed == Landed::Partly);
         assert!(!read_shell_error(&out).status_landed);
-        assert!(after_landed_json(r#"{"message":"x"}"#).is_err());
+        assert!(crate::rule_call::ask("after_landed", r#"{"message":"x"}"#).is_err());
     }
 }

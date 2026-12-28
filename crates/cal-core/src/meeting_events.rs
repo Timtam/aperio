@@ -122,16 +122,6 @@ pub fn without_duplicate_meetings(events: &[MeetingFilterEvent]) -> Vec<usize> {
         .collect()
 }
 
-/// Filter a window from JSON, and answer with JSON.
-///
-/// The door both frontends come through; the marshalling lives here so the two
-/// cannot drift in what they accept. The answer is the POSITIONS that survive,
-/// because the caller is holding the rows already.
-pub fn without_duplicate_meetings_json(events_json: &str) -> Result<String, serde_json::Error> {
-    let events: Vec<MeetingFilterEvent> = serde_json::from_str(events_json)?;
-    serde_json::to_string(&without_duplicate_meetings(&events))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

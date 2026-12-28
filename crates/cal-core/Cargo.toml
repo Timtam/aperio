@@ -71,7 +71,8 @@ workspace = true
 # twelve adapter repositories compile against this crate; nothing they build
 # should pull a code generator into their graph. Only the generator turns it on.
 [features]
-ts-export = ["dep:ts-rs"]
+# With `collation` and `zones`, whose rules `CoreRules.ts` names too.
+ts-export = ["dep:ts-rs", "collation", "zones"]
 # Text ordering for the frontends. See the comment on the dependency
 # above, and DESIGN §4.4.
 collation = ["dep:icu_collator", "dep:icu_locale_core"]

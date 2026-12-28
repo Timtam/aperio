@@ -1,4 +1,4 @@
-// The calendar-day task rules — this surface's door into `cal_core::task_day`.
+// The calendar-day task rules — the shell around `cal_core::task_day`.
 //
 // Which tasks a day shows, in which order, what each chip carries (its time,
 // its block end, whether it is a deadline marker), and how the backlog rail
@@ -11,9 +11,10 @@
 // `completionDayKey`), which travels in as `completed_day`.
 //
 // Pinned by `crates/cal-core/tests/fixtures/taskDay.json`, measured from the
-// TypeScript this replaced; `taskDay.contract.test.ts` replays it through this
-// door, and the core's own contract test reads the same file.
+// TypeScript this replaced; `taskDay.contract.test.ts` replays it through
+// this module, and the core's own contract test reads the same file.
 
+import { coreDoor, coreRule } from './core';
 import { localDateKey } from './dateKey';
 import type {
   BacklogWeeks,
@@ -47,39 +48,6 @@ export function todayIsoKey(): string {
   return `${y}-${m}-${day}`;
 }
 
-// ─────────────────────────────── The door ───────────────────────────────────
-
-/** This surface's door into `cal_core::task_day`. */
-export interface TaskDayRules {
-  tasksOnDaysJson(inputJson: string): string;
-  backlogWeeksJson(inputJson: string): string;
-  splitDeadlinesByWeekJson(inputJson: string): string;
-  /** The app's language tag, read when the view asks: the order within a
-   *  day collates titles, and the user can change it while the app runs. */
-  languageTag(): string;
-}
-
-let installedRules: TaskDayRules | null = null;
-
-/** Bind this surface's door into the core. */
-export function installTaskDayRules(rules: TaskDayRules): void {
-  installedRules = rules;
-}
-
-function rules(): TaskDayRules {
-  if (installedRules === null) {
-    // Loud, not a local fallback. A fallback here would be the second
-    // implementation all over again, and its failure is one a screen-reader
-    // user meets head on: a task on one day on the phone and on another on
-    // the desktop.
-    throw new Error(
-      'task day rules used before installTaskDayRules() — the surface must ' +
-        'bind its door into cal_core::task_day at startup',
-    );
-  }
-  return installedRules;
-}
-
 /** The LOCAL day a task was completed on, or null when it carries no instant.
  *
  *  Local, not UTC, and that is the whole subtlety: `completed_at` is a UTC
@@ -101,7 +69,7 @@ function completionDayKey(task: Task): string | null {
  *  fields for truthiness, so `''` meant "none" — no day, no time, no parent —
  *  and the core, which parses dates and times, would reject it instead. No
  *  producer in this repository writes one (every row is serde output of a
- *  `Task`), but a door that turns an empty field into a thrown error inside a
+ *  `Task`), but a call that turns an empty field into a thrown error inside a
  *  `useMemo` would take the whole view down for a row the old code merely
  *  filed as undated. */
 function wireTask(task: Task): DayTask {
@@ -159,7 +127,6 @@ function tasksOnDays<T extends Task>(
   meFor: ((listId: string) => TaskUser | null) | undefined,
   scale: PriorityScale,
 ): Map<string, DayTaskEntry<T>[]> {
-  const door = rules();
   const listIds = Array.from(new Set(tasks.map((task) => task.list_id)));
   const input: DayInput = {
     tasks: tasks.map(wireTask),
@@ -167,12 +134,9 @@ function tasksOnDays<T extends Task>(
     completedVisible: isCompletedVisible ? listIds.filter((id) => isCompletedVisible(id)) : [],
     currentUserByList: meFor ? Object.fromEntries(listIds.map((id) => [id, meFor(id)])) : {},
     scale,
-    language: door.languageTag(),
+    language: coreDoor().languageTag(),
   };
-  const answer = JSON.parse(door.tasksOnDaysJson(JSON.stringify(input))) as Record<
-    string,
-    DayTaskRow[]
-  >;
+  const answer = coreRule('tasks_on_days', input);
   const out = new Map<string, DayTaskEntry<T>[]>();
   for (const day of days) {
     out.set(
@@ -209,7 +173,7 @@ function tasksOnDays<T extends Task>(
  * `isCompletedVisible`. `meFor` gates by ownership: on a shared list a task
  * assigned to a concrete OTHER user is hidden from my calendar (DESIGN §9.7).
  *
- * The decision is the core's (`cal_core::task_day`); this is the door. Each
+ * The decision is the core's (`cal_core::task_day`). Each
  * entry carries the task and what its chip shows on this day (`DayTaskEntry`).
  * `dayIsoKey` is the local `YYYY-MM-DD` key, matching `localDateKey()`.
  */
@@ -302,9 +266,9 @@ export function mergeDayItems<TEvent, TTask extends Task>(
  */
 export function backlogWeeks(todayKey: string, weekStartsOn: number): BacklogWeeks {
   // The setting is 0..6 on every surface that has one; the old arithmetic
-  // happened to tolerate anything, so keep that at the door.
+  // happened to tolerate anything, so keep that here.
   const input: BacklogWeeksInput = { today: todayKey, weekStartsOn: ((weekStartsOn % 7) + 7) % 7 };
-  return JSON.parse(rules().backlogWeeksJson(JSON.stringify(input))) as BacklogWeeks;
+  return coreRule('backlog_weeks', input);
 }
 
 /**
@@ -320,7 +284,7 @@ export function splitDeadlinesByWeek<T extends { deadline_date?: string | null }
     deadlines: tasks.map((task) => task.deadline_date || null),
     weeks,
   };
-  const split = JSON.parse(rules().splitDeadlinesByWeekJson(JSON.stringify(input))) as DeadlineSplit;
+  const split = coreRule('split_deadlines_by_week', input);
   const pick = (at: number[]): T[] => at.map((i) => tasks[i]);
   return { thisWeek: pick(split.thisWeek), nextWeek: pick(split.nextWeek), later: pick(split.later) };
 }

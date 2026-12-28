@@ -284,34 +284,6 @@ pub struct MateInput {
     pub candidates: Vec<SuggestibleEvent>,
 }
 
-/// Offer copies from JSON, and answer with JSON.
-///
-/// The door both frontends come through — the desktop compiled into its webview
-/// as WebAssembly, mobile over the UniFFI bridge. It lives HERE rather than in
-/// each binding because two copies of a marshalling step is how a rule comes to
-/// exist twice, which is the thing this move exists to stop.
-///
-/// The answer is an array of index PAIRS into `events`, so the caller can hand
-/// back the rows it already holds; see [`GroupSuggestion`].
-///
-/// A malformed input is an `Err`, not an empty answer: the caller built that
-/// JSON, so it is a bug in the binding rather than a fact about the day.
-pub fn find_group_suggestions_json(input_json: &str) -> Result<String, serde_json::Error> {
-    let input: SuggestionInput = serde_json::from_str(input_json)?;
-    let found = find_group_suggestions(&input.events, &input.groups, &input.declines);
-    serde_json::to_string(&found)
-}
-
-/// Recognise a copy from JSON, and answer with JSON.
-///
-/// `"null"` when nothing there is a copy, which is the ordinary answer; a
-/// number otherwise, being the position in `candidates`.
-pub fn suggest_group_mate_json(input_json: &str) -> Result<String, serde_json::Error> {
-    let input: MateInput = serde_json::from_str(input_json)?;
-    let found = suggest_group_mate(&input.anchor, &input.candidates);
-    serde_json::to_string(&found)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

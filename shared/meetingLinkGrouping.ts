@@ -31,14 +31,14 @@
 // likeness. Everything here rests on that distinction, so the rules below are
 // strict about staying on the identity's side of it.
 
+import { coreRule } from './core';
 import type { EventGroup } from './eventGroups';
 import type { SuggestionDecline } from './types';
-// What crosses the door, generated from `cal_core::meeting_link_grouping`.
+// What crosses, generated from `cal_core::meeting_link_grouping`.
 // The caller-side `LinkableEvent` below is the least a row needs; the wire
 // row carries the resolved series id and a `recurs` flag instead of the
 // rule, and the answer is positions — hence the aliases.
 import type { LinkableEvent as LinkableEventWire } from './generated/LinkableEvent';
-import type { MeetingLinkPair as MeetingLinkPairWire } from './generated/MeetingLinkPair';
 
 /** The least an event needs for this. */
 export interface LinkableEvent {
@@ -60,38 +60,6 @@ export interface MeetingLinkPair<E> {
 }
 
 /**
- * This surface's door into `cal_core::meeting_link_grouping`.
- *
- * The whole window crosses at once and the answer is POSITIONS, because the
- * caller is holding the rows already.
- */
-export interface MeetingLinkRules {
-  /** `{events[], groups[], declines[]}` in, `[{meeting, event, join_url}]`
-   *  out, with positions in `events`. */
-  findMeetingLinkPairsJson(inputJson: string): string;
-}
-
-let installedRules: MeetingLinkRules | null = null;
-
-/** Bind this surface's door into the core. */
-export function installMeetingLinkRules(rules: MeetingLinkRules): void {
-  installedRules = rules;
-}
-
-function rules(): MeetingLinkRules {
-  if (installedRules === null) {
-    // Loud, not a local fallback. A fallback here would be the second
-    // implementation all over again, and its failure is quiet: a meeting and
-    // its appointment silently stop being offered as one.
-    throw new Error(
-      'meeting-link grouping used before installMeetingLinkRules() — the ' +
-        'surface must bind its door into cal_core at startup',
-    );
-  }
-  return installedRules;
-}
-
-/**
  * The (meeting, appointment) pairs that should become groups.
  *
  * One window's rows, the groups behind them, and the refusals the user has
@@ -101,7 +69,7 @@ function rules(): MeetingLinkRules {
  * The rule is `cal_core::meeting_link_grouping::find_meeting_link_pairs`, and
  * everything it decides — counting appointments rather than rows, refusing an
  * ambiguous link, leaving a recurring appointment alone, what a refusal covers
- * — is written down there. This is the door.
+ * — is written down there.
  */
 export function findMeetingLinkPairs<E extends LinkableEvent>(
   events: readonly E[],
@@ -109,8 +77,7 @@ export function findMeetingLinkPairs<E extends LinkableEvent>(
   declines: readonly SuggestionDecline[],
   seriesId: (event: E) => string,
 ): MeetingLinkPair<E>[] {
-  const answer = rules().findMeetingLinkPairsJson(
-    JSON.stringify({
+  const pairs = coreRule('find_meeting_link_pairs', {
       events: events.map((ev): LinkableEventWire => ({
         calendar_id: ev.calendar_id,
         series_id: seriesId(ev),
@@ -120,9 +87,7 @@ export function findMeetingLinkPairs<E extends LinkableEvent>(
       })),
       groups,
       declines,
-    }),
-  );
-  const pairs = JSON.parse(answer) as MeetingLinkPairWire[];
+  });
   return pairs.map(({ meeting, event, join_url }) => ({
     meeting: events[meeting],
     event: events[event],

@@ -1,7 +1,8 @@
 // Public surface of @aperio/shared — the platform-agnostic frontend code both
-// apps use: the types generated from the core, each surface's doors into the
-// core's rules, and the pure logic that stays in TypeScript.
+// apps use: the types generated from the core, the one way into the core's
+// rules, and the pure logic that stays in TypeScript.
 export * from './types';
+export * from './core';
 export * from './errors';
 export * from './ordering';
 export * from './reminderPrefs';

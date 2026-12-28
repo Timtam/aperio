@@ -21,8 +21,7 @@
 //! - "Just before an occurrence" is spelled one second before it, or two
 //!   where one would spell the end of a UTC day ([`crate::cut_before`], 106a).
 //!
-//! One JSON door ([`wall_clock_json`]) answers all five questions, for the
-//! desktop's WebAssembly and the phone's UniFFI bridge. Pinned by
+//! [`wall_clock`] answers all five questions. Pinned by
 //! `tests/fixtures/wallClock.json`, computed from tzdata's rules by hand and
 //! checked against Node's ICU data; the surfaces replay the same file.
 
@@ -509,16 +508,6 @@ pub fn wall_clock(question: &WallClockQuestion) -> Option<WallClockAnswer> {
     }
 }
 
-/// [`wall_clock`] over the wire: a question as JSON in, the answer as JSON
-/// out, JSON `null` for a question whose text names no instant, date or time
-/// (a form whose fields are being typed asks with such text while it
-/// renders). An error only for JSON that is no question at all: a fault of
-/// the door.
-pub fn wall_clock_json(question_json: &str) -> Result<String, serde_json::Error> {
-    let question: WallClockQuestion = serde_json::from_str(question_json)?;
-    serde_json::to_string(&wall_clock(&question))
-}
-
 #[cfg(test)]
 mod contract {
     //! The shared fixture.
@@ -563,7 +552,8 @@ mod contract {
         }
         for row in rows {
             let answer: Value = serde_json::from_str(
-                &wall_clock_json(&row["question"].to_string()).expect("a question"),
+                &crate::rule_call::ask("wall_clock", &row["question"].to_string())
+                    .expect("a question"),
             )
             .expect("json");
             assert_eq!(answer, row["expect"], "{}", row["name"]);
@@ -572,8 +562,8 @@ mod contract {
 
     #[test]
     fn text_that_is_no_question_is_an_error() {
-        assert!(wall_clock_json("{\"op\":\"teleport\"}").is_err());
-        assert!(wall_clock_json("not json").is_err());
+        assert!(crate::rule_call::ask("wall_clock", "{\"op\":\"teleport\"}").is_err());
+        assert!(crate::rule_call::ask("wall_clock", "not json").is_err());
     }
 
     /// Where an adapter drops a cut series' overrides after (116a): the end's

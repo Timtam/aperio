@@ -213,7 +213,7 @@ pub struct ZoneGroups {
 #[cfg(feature = "zones")]
 pub(crate) use compute::same_rules;
 #[cfg(feature = "zones")]
-pub use compute::{year_standard_seconds, zone_groups, zone_groups_json};
+pub use compute::{year_standard_seconds, zone_groups};
 
 #[cfg(feature = "zones")]
 mod compute {
@@ -577,12 +577,6 @@ mod compute {
             refused,
             kept,
         }
-    }
-
-    /// The door: a [`ZoneGroupsQuestion`] as JSON in, [`ZoneGroups`] out.
-    pub fn zone_groups_json(input_json: &str) -> Result<String, serde_json::Error> {
-        let question: ZoneGroupsQuestion = serde_json::from_str(input_json)?;
-        serde_json::to_string(&zone_groups(&question))
     }
 }
 

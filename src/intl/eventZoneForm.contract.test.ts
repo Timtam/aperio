@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import contract from '../../crates/cal-core/tests/fixtures/eventZoneForm.json';
-import { eventZoneFormJson } from '../wasm/coreRules';
+import { coreDoor } from '@aperio/shared';
 
 /**
  * The zone part of an event's form (steps 2d and 2e-1 of
@@ -9,8 +9,7 @@ import { eventZoneFormJson } from '../wasm/coreRules';
  * copy takes when a change is carried to it, 3.6, and one occurrence of a
  * series copy, 3.8a), pinned by
  * `crates/cal-core/tests/fixtures/eventZoneForm.json`: every row through the
- * real WebAssembly module. The core and the phone's bridge read the same
- * file. `shared/eventZoneForm.ts` asks the door (2e-2), the editors from 2f.
+ * real WebAssembly module. The core reads the same file.
  */
 describe('eventZoneForm contract', () => {
   // Anti-silence: the rows the rules turn on, by name.
@@ -44,12 +43,14 @@ describe('eventZoneForm contract', () => {
 
   for (const row of contract.rows) {
     it(`answers ${row.name}`, () => {
-      const answer: unknown = JSON.parse(eventZoneFormJson(JSON.stringify(row.question)));
+      const answer: unknown = JSON.parse(
+        coreDoor().rule('event_zone_form', JSON.stringify([row.question])),
+      );
       expect(answer, row.note).toEqual(row.expect);
     });
   }
 
   it('throws for JSON that is no question at all', () => {
-    expect(() => eventZoneFormJson('not json')).toThrow();
+    expect(() => coreDoor().rule('event_zone_form', 'not json')).toThrow(/event_zone_form/);
   });
 });

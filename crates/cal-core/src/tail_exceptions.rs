@@ -499,13 +499,6 @@ pub fn tail_exceptions(question: &TailExceptionsQuestion) -> TailExceptions {
     }
 }
 
-/// [`tail_exceptions`] over JSON: the door the desktop's WebAssembly and the
-/// phone's UniFFI binding take.
-pub fn tail_exceptions_json(input_json: &str) -> Result<String, serde_json::Error> {
-    let question: TailExceptionsQuestion = serde_json::from_str(input_json)?;
-    serde_json::to_string(&tail_exceptions(&question))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1114,8 +1107,8 @@ mod tests {
 
     #[test]
     fn the_door_names_a_question_it_cannot_read() {
-        assert!(tail_exceptions_json("not json").is_err());
-        assert!(tail_exceptions_json("{}").is_err());
+        assert!(crate::rule_call::ask("tail_exceptions", "not json").is_err());
+        assert!(crate::rule_call::ask("tail_exceptions", "{}").is_err());
     }
 }
 
@@ -1155,7 +1148,7 @@ mod contract {
         }
         for row in rows {
             let name = row["name"].as_str().expect("a name");
-            let answered = tail_exceptions_json(&row["question"].to_string())
+            let answered = crate::rule_call::ask("tail_exceptions", &row["question"].to_string())
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
             let answered: Value = serde_json::from_str(&answered).expect("the answer parses");
             assert_eq!(answered, row["expected"], "{name}");

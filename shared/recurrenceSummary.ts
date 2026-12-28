@@ -1,4 +1,4 @@
-// A repeat rule in words — this surface's door into
+// A repeat rule in words — the shell around
 // `cal_core::recurrence_summary`, and the renderer that puts the answer into
 // the reader's language (decision 84a).
 //
@@ -8,6 +8,7 @@
 // rule of its own — a second rule here would be the rule the core exists to
 // replace.
 
+import { coreRule } from './core';
 import { joinNames } from './listWords';
 import { formatLongDay, monthName, weekdayName } from './intlNames';
 import type { Phrase } from './generated/Phrase';
@@ -16,18 +17,6 @@ import type { RecurrenceSummaryQuestion } from './generated/RecurrenceSummaryQue
 import type { RepeatUnit } from './generated/RepeatUnit';
 
 export type { Phrase, RecurrenceSummary, RecurrenceSummaryQuestion };
-
-/** This surface's door into the core: one question, one answer. */
-export interface RecurrenceSummaryRules {
-  recurrenceSummaryJson(inputJson: string): string;
-}
-
-let installedRules: RecurrenceSummaryRules | null = null;
-
-/** Bind this surface's door into the core. */
-export function installRecurrenceSummaryRules(rules: RecurrenceSummaryRules): void {
-  installedRules = rules;
-}
 
 /**
  * The rule in words, as keys and values.
@@ -38,17 +27,7 @@ export function installRecurrenceSummaryRules(rules: RecurrenceSummaryRules): vo
  * only that it ends.
  */
 export function describeRecurrence(question: RecurrenceSummaryQuestion): RecurrenceSummary {
-  if (installedRules === null) {
-    // Loud, not a local fallback: a copy of the rule here is the copy the core
-    // exists to replace.
-    throw new Error(
-      'recurrence summary rules used before installRecurrenceSummaryRules() — the ' +
-        'surface must bind its door into cal_core::recurrence_summary at startup',
-    );
-  }
-  return JSON.parse(
-    installedRules.recurrenceSummaryJson(JSON.stringify(question)),
-  ) as RecurrenceSummary;
+  return coreRule('describe_recurrence', question);
 }
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;

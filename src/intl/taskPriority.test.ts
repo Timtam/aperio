@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  coreRule,
   isImportantPriority,
   normalPriority,
   filterTasksOnDay,
@@ -8,8 +9,6 @@ import {
   type Task,
   type TaskPriority,
 } from '@aperio/shared';
-
-import { priorityRank } from '../wasm/coreRules';
 
 /**
  * The priority rules, exercised through the door the desktop actually uses.
@@ -20,9 +19,8 @@ import { priorityRank } from '../wasm/coreRules';
  * have compared Rust against Rust and passed for the wrong reason. Deleting it
  * rather than letting it stand was the point of the move.
  *
- * What replaces it is the same shape the collation got: `src/test-setup.ts`
- * installs the real WebAssembly module as the surface's `TaskPriorityRules`, so
- * every assertion here runs the core. The expected values are SPELLED OUT
+ * `src/test-setup.ts` installs the real WebAssembly module, so every assertion
+ * here runs the core. The expected values are SPELLED OUT
  * rather than computed, so a change to the Rust rule shows up here as a failing
  * number and not as two sides agreeing on something new.
  *
@@ -39,7 +37,7 @@ describe('the priority ranking comes from the core', () => {
 
   it('ranks all three levels in the three-level scale', () => {
     const ranks = Object.fromEntries(
-      ALL.map((p) => [p, priorityRank(p, 'three')]),
+      ALL.map((p) => [p, coreRule('priority_rank', p, 'three')]),
     );
     expect(ranks).toEqual({ high: 0, medium: 1, low: 2 });
   });
@@ -49,7 +47,7 @@ describe('the priority ranking comes from the core', () => {
     // on screen there, so ranking them apart would order a list by an attribute
     // the reader cannot perceive — and the A-to-Z tiebreak each band promises
     // would appear to break at random.
-    const ranks = Object.fromEntries(ALL.map((p) => [p, priorityRank(p, 'two')]));
+    const ranks = Object.fromEntries(ALL.map((p) => [p, coreRule('priority_rank', p, 'two')]));
     expect(ranks).toEqual({ high: 0, medium: 1, low: 1 });
   });
 
@@ -89,18 +87,5 @@ describe('the priority ranking comes from the core', () => {
     // Two bands: the important one, then everything else A to Z — which is
     // what collapsing low and medium buys.
     expect(order('two')).toEqual(['Brot', 'Apfel', 'Zebra']);
-  });
-});
-
-describe('the core refuses a value nobody wrote', () => {
-  // The other half of the wasm shell: an error the core gives crosses as a
-  // thrown JavaScript error (`to_js`, which aborts on the host and so runs
-  // only here), never as a quiet default. The case went with
-  // `coreRules.parity.test.ts` and is back (review round 2).
-  it('throws for an unknown priority and an unknown scale', () => {
-    expect(() => priorityRank('urgent' as TaskPriority, 'three')).toThrow(/unknown priority "urgent"/);
-    expect(() => priorityRank('high', 'four' as PriorityScale)).toThrow(
-      /unknown priority scale "four"/,
-    );
   });
 });

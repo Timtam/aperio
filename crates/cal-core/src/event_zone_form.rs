@@ -823,13 +823,6 @@ pub fn event_zone_form(question: &EventZoneQuestion) -> Option<EventZoneAnswer> 
     }
 }
 
-/// The door both platforms call: a question as JSON in, the answer as JSON
-/// out, JSON `null` where [`event_zone_form`] answers none.
-pub fn event_zone_form_json(question_json: &str) -> Result<String, serde_json::Error> {
-    let question: EventZoneQuestion = serde_json::from_str(question_json)?;
-    serde_json::to_string(&event_zone_form(&question))
-}
-
 /// How the edges open (E9). A new event opens linked, and so does a stored
 /// one whose edges are one clock, compared canonically ([`one_clock`]); an
 /// all-day row reads as no zone at either edge. Otherwise the edges open
@@ -2794,7 +2787,8 @@ mod tests {
     #[test]
     fn device_default_op_answers_as_the_form_default() {
         let ask = |question: serde_json::Value| {
-            event_zone_form_json(&question.to_string()).expect("the question reads")
+            crate::rule_call::ask("event_zone_form", &question.to_string())
+                .expect("the question reads")
         };
         assert_eq!(
             ask(json!({
@@ -3359,7 +3353,10 @@ mod tests {
         let calendar = json!({"id": "work", "name": "Work", "color": null, "read_only": false});
         let _: crate::Event = serde_json::from_value(event.clone()).expect("a whole event row");
         let _: crate::Calendar = serde_json::from_value(calendar.clone()).expect("a whole row");
-        let opened = event_zone_form_json(&json!({"op": "open", "opened": event}).to_string());
+        let opened = crate::rule_call::ask(
+            "event_zone_form",
+            &json!({"op": "open", "opened": event}).to_string(),
+        );
         assert_eq!(
             opened.unwrap(),
             concat!(
@@ -3389,7 +3386,7 @@ mod tests {
             )
         };
         assert_eq!(
-            event_zone_form_json(&question.to_string()).unwrap(),
+            crate::rule_call::ask("event_zone_form", &question.to_string()).unwrap(),
             format!(
                 concat!(
                     r#"{{"kind":"series","start":{},"end":{},"calendarRefuses":null,"#,
@@ -3412,7 +3409,7 @@ mod tests {
             "changed": {"times": true}
         });
         assert_eq!(
-            event_zone_form_json(&question.to_string()).unwrap(),
+            crate::rule_call::ask("event_zone_form", &question.to_string()).unwrap(),
             concat!(
                 r#"{"tzid":"Europe/Berlin","end_tzid":"America/New_York","#,
                 r#""refusal":{"reason":"not_storable","edge":"end","zone":"America/New_York"}}"#
@@ -3420,7 +3417,7 @@ mod tests {
         );
         let question = json!({"op": "save", "form": {"device": {"zone": BERLIN}}});
         assert_eq!(
-            event_zone_form_json(&question.to_string()).unwrap(),
+            crate::rule_call::ask("event_zone_form", &question.to_string()).unwrap(),
             r#"{"tzid":"Europe/Berlin","end_tzid":"Europe/Berlin"}"#
         );
     }
@@ -3434,12 +3431,15 @@ mod tests {
         ] {
             let question = json!({"op": "view", "form": {"instants": instants}});
             assert_eq!(
-                event_zone_form_json(&question.to_string()).unwrap(),
+                crate::rule_call::ask("event_zone_form", &question.to_string()).unwrap(),
                 "null",
                 "{instants}"
             );
             let question = json!({"op": "save", "form": {"instants": instants}});
-            assert_eq!(event_zone_form_json(&question.to_string()).unwrap(), "null");
+            assert_eq!(
+                crate::rule_call::ask("event_zone_form", &question.to_string()).unwrap(),
+                "null"
+            );
         }
     }
 
@@ -4976,7 +4976,7 @@ mod tests {
             "pick": {"kind": "zone", "zone": TOKYO}
         });
         assert_eq!(
-            event_zone_form_json(&question.to_string()).unwrap(),
+            crate::rule_call::ask("event_zone_form", &question.to_string()).unwrap(),
             concat!(
                 r#"{"state":{"start":{"chosen":{"tzid":"Asia/Tokyo"},"alone":true},"#,
                 r#""end":{"chosen":{"tzid":"Asia/Tokyo"},"alone":false},"ruleClock":null,"tookDefault":null},"#,
@@ -4992,7 +4992,7 @@ mod tests {
             "pick": {"kind": "unchanged"}
         });
         assert_eq!(
-            event_zone_form_json(&question.to_string()).unwrap(),
+            crate::rule_call::ask("event_zone_form", &question.to_string()).unwrap(),
             concat!(
                 r#"{"state":{"start":{"chosen":null,"alone":false},"#,
                 r#""end":{"chosen":null,"alone":false},"ruleClock":null,"tookDefault":null},"#,
@@ -5005,7 +5005,10 @@ mod tests {
             "edge": "start",
             "pick": {"kind": "zone", "zone": null}
         });
-        assert_eq!(event_zone_form_json(&question.to_string()).unwrap(), "null");
+        assert_eq!(
+            crate::rule_call::ask("event_zone_form", &question.to_string()).unwrap(),
+            "null"
+        );
         let series = json!({"tzid": null, "end_tzid": null, "recurrence": {"rrule": WEEKLY}});
         let question = json!({
             "op": "switch",
@@ -5018,7 +5021,7 @@ mod tests {
             "to": {"editor": {"isEdit": true}, "opened": series}
         });
         assert_eq!(
-            event_zone_form_json(&question.to_string()).unwrap(),
+            crate::rule_call::ask("event_zone_form", &question.to_string()).unwrap(),
             concat!(
                 r#"{"state":{"start":{"chosen":null,"alone":false},"#,
                 r#""end":{"chosen":null,"alone":false},"ruleClock":null,"tookDefault":null},"#,
@@ -5032,19 +5035,25 @@ mod tests {
             "form": {"instants": {"startAt": "tomorrow"}},
             "to": {}
         });
-        assert_eq!(event_zone_form_json(&question.to_string()).unwrap(), "null");
+        assert_eq!(
+            crate::rule_call::ask("event_zone_form", &question.to_string()).unwrap(),
+            "null"
+        );
         let question = json!({
             "op": "keepRuleZone",
             "form": {"instants": {"startAt": "tomorrow"}}
         });
-        assert_eq!(event_zone_form_json(&question.to_string()).unwrap(), "null");
+        assert_eq!(
+            crate::rule_call::ask("event_zone_form", &question.to_string()).unwrap(),
+            "null"
+        );
     }
 
     #[test]
     fn not_json_is_an_error() {
-        assert!(event_zone_form_json("not json").is_err());
-        assert!(event_zone_form_json(r#"{"op":"choose"}"#).is_err());
-        assert!(event_zone_form_json(r#"{"form":{}}"#).is_err());
+        assert!(crate::rule_call::ask("event_zone_form", "not json").is_err());
+        assert!(crate::rule_call::ask("event_zone_form", r#"{"op":"choose"}"#).is_err());
+        assert!(crate::rule_call::ask("event_zone_form", r#"{"form":{}}"#).is_err());
     }
 
     // --- the save after a switch (H8, H9, H10) ---
@@ -5592,8 +5601,8 @@ mod contract {
             );
         }
         for row in rows {
-            let answer =
-                event_zone_form_json(&row["question"].to_string()).expect("the question reads");
+            let answer = crate::rule_call::ask("event_zone_form", &row["question"].to_string())
+                .expect("the question reads");
             let answer: Value = serde_json::from_str(&answer).expect("the answer is JSON");
             assert_eq!(answer, row["expect"], "{}", row["name"]);
         }

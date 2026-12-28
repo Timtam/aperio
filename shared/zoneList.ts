@@ -1,16 +1,15 @@
-// The world list a series' zone is chosen from — this surface's doors into
+// The world list a series' zone is chosen from — the shell around
 // `cal_core::zone_list`.
 //
 // The names, the search, where a stored or device zone stands, the offsets and
-// the groups (decision 118a) are rules in the core and answer synchronously on
-// both surfaces: the phone asks its native core, the desktop its WebAssembly
-// module, which carries the zones since stage 8. An offsets answer names the
+// the groups (decision 118a) are rules in the core. An offsets answer names the
 // instant it is for.
 //
 // The words — a region's name, the offset's form ("UTC−04:00"), a group's
 // clock and cities, "(auch Oslo)", the count line — are this surface's, from
 // its translations.
 
+import { coreRule } from './core';
 import type { ZoneFormKind } from './generated/ZoneFormKind';
 import type {
   GroupClock,
@@ -50,37 +49,9 @@ export type {
   ZoneSearchAnswer,
 };
 
-/** This surface's doors into `cal_core::zone_list`, all synchronous. */
-export interface ZoneListRules {
-  zoneLabelsJson(): string;
-  zoneSearchJson(inputJson: string): string;
-  zoneChoiceJson(inputJson: string): string;
-  zoneOffsetsJson(inputJson: string): string;
-  zoneGroupsJson(inputJson: string): string;
-}
-
 type Translate = (key: string, vars?: Record<string, unknown>) => string;
 
-let installedRules: ZoneListRules | null = null;
 let labels: readonly ListedZone[] | null = null;
-
-/** Bind this surface's doors into the core. */
-export function installZoneListRules(rules: ZoneListRules): void {
-  installedRules = rules;
-  labels = null;
-}
-
-function rules(): ZoneListRules {
-  if (installedRules === null) {
-    // Loud, not a local fallback: a copy of the list here is the copy the core
-    // exists to replace.
-    throw new Error(
-      'zone list rules used before installZoneListRules() — the surface must ' +
-        'bind its doors into cal_core::zone_list at startup',
-    );
-  }
-  return installedRules;
-}
 
 /** Every region, in the order the core names them. */
 export const ZONE_REGIONS: readonly ZoneRegion[] = [
@@ -99,7 +70,7 @@ export const ZONE_REGIONS: readonly ZoneRegion[] = [
  *  frozen: every position the core hands out indexes this one array. */
 export function listedZoneLabels(): readonly ListedZone[] {
   if (labels === null) {
-    labels = Object.freeze(JSON.parse(rules().zoneLabelsJson()) as ListedZone[]);
+    labels = Object.freeze(coreRule('listed_zone_labels'));
   }
   return labels;
 }
@@ -146,11 +117,7 @@ export function searchZones(
   offsets: ZoneOffsets | null,
   groups: ZoneGroups | null = null,
 ): ZoneSearchAnswer {
-  return JSON.parse(
-    rules().zoneSearchJson(
-      JSON.stringify({ query, region_names: regionNames, offsets, groups }),
-    ),
-  ) as ZoneSearchAnswer;
+  return coreRule('zone_search', { query, region_names: regionNames, offsets, groups });
 }
 
 /** Where a stored zone and the device's zone stand in the list. */
@@ -158,16 +125,13 @@ export function zoneChoice(
   stored: string | null | undefined,
   device: string | null | undefined,
 ): ZoneChoiceAnswer {
-  return JSON.parse(
-    rules().zoneChoiceJson(JSON.stringify({ stored: stored ?? null, device: device ?? null })),
-  ) as ZoneChoiceAnswer;
+  return coreRule('zone_choice', { stored: stored ?? null, device: device ?? null });
 }
 
 /** Every listed zone's offset at `at` and standard offset as of `today`, and
  *  the list's order. Both instants are RFC 3339. */
 export function zoneOffsets(at: string, today: string): ZoneOffsets {
-  const question: ZoneOffsetsQuestion = { at, today };
-  return JSON.parse(rules().zoneOffsetsJson(JSON.stringify(question))) as ZoneOffsets;
+  return coreRule('zone_offsets', { at, today });
 }
 
 /**
@@ -180,7 +144,7 @@ export function zoneOffsets(at: string, today: string): ZoneOffsets {
  * zone as it is spelled, 120a).
  */
 export function zoneGroups(question: ZoneGroupsQuestion): ZoneGroups {
-  return JSON.parse(rules().zoneGroupsJson(JSON.stringify(question))) as ZoneGroups;
+  return coreRule('zone_groups', question);
 }
 
 /** An offset in this surface's form: "UTC+02:00", "UTC−04:00". */

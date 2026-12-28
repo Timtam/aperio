@@ -353,25 +353,6 @@ pub fn split_deadlines_by_week(
     split
 }
 
-/// [`tasks_on_days`] over the wire: a [`DayInput`] as JSON in, day → rows out.
-#[cfg(feature = "collation")]
-pub fn tasks_on_days_json(input_json: &str) -> Result<String, serde_json::Error> {
-    let input: DayInput = serde_json::from_str(input_json)?;
-    serde_json::to_string(&tasks_on_days(&input))
-}
-
-/// [`backlog_weeks`] over the wire.
-pub fn backlog_weeks_json(input_json: &str) -> Result<String, serde_json::Error> {
-    let input: BacklogWeeksInput = serde_json::from_str(input_json)?;
-    serde_json::to_string(&backlog_weeks(input.today, input.week_starts_on))
-}
-
-/// [`split_deadlines_by_week`] over the wire.
-pub fn split_deadlines_by_week_json(input_json: &str) -> Result<String, serde_json::Error> {
-    let input: DeadlineSplitInput = serde_json::from_str(input_json)?;
-    serde_json::to_string(&split_deadlines_by_week(&input.deadlines, &input.weeks))
-}
-
 /// The contract with the TypeScript this replaced.
 ///
 /// Its other half is `src/intl/taskDay.contract.test.ts`, reading this same
@@ -552,9 +533,10 @@ mod contract {
             }],
             "days": ["2026-05-21"]
         }"#;
-        let answer: BTreeMap<NaiveDate, Vec<DayTaskRow>> =
-            serde_json::from_str(&tasks_on_days_json(input).expect("the input is valid"))
-                .expect("rows round-trip");
+        let answer: BTreeMap<NaiveDate, Vec<DayTaskRow>> = serde_json::from_str(
+            &crate::rule_call::ask("tasks_on_days", input).expect("the input is valid"),
+        )
+        .expect("rows round-trip");
         let day = NaiveDate::from_ymd_opt(2026, 5, 21).expect("a date");
         assert_eq!(
             answer[&day],

@@ -1,5 +1,5 @@
-// Folding a group into one row (DESIGN-event-groups.md, Stufe 1) — this
-// surface's door into `cal_core::event_group_fold`.
+// Folding a group into one row (DESIGN-event-groups.md, Stufe 1) — the shell
+// around `cal_core::event_group_fold`.
 //
 // A group says several events mean the same appointment. Here that changes what
 // a day looks like: four rows that are one commitment become one row that names
@@ -11,11 +11,11 @@
 // than not folding at all, which is why the decision is in the core and this is
 // only the way in.
 
+import { coreRule } from './core';
 import type { EventGroup } from './eventGroups';
-// What crosses the door, generated from `cal_core::event_group_fold`. The
+// What crosses, generated from `cal_core::event_group_fold`. The
 // answer is positions; `CollapsedRow<E>` below is the same row hydrated with
 // the caller's own event, hence the alias.
-import type { CollapsedRow as CollapsedRowWire } from './generated/CollapsedRow';
 import type { FoldableEvent } from './generated/FoldableEvent';
 
 /** The minimum a row has to carry to be foldable. */
@@ -50,19 +50,6 @@ export interface CollapsedRow<E> {
    * members are NOT folded away.
    */
   diverged: boolean;
-}
-
-/** This surface's door into `cal_core::event_group_fold`. */
-export interface EventGroupFold {
-  /** `{events[], groups[]}` in, one row per surviving slot out. */
-  collapseEventGroupsJson(inputJson: string): string;
-}
-
-let installedFold: EventGroupFold | null = null;
-
-/** Bind this surface's door into the core. */
-export function installEventGroupFold(fold: EventGroupFold): void {
-  installedFold = fold;
 }
 
 /**
@@ -106,19 +93,8 @@ export function collapseEventGroups<E extends CollapsibleEvent>(
    */
   actionable?: (event: E) => boolean,
 ): CollapsedRow<E>[] {
-  if (installedFold === null) {
-    // Loud, not a local fallback. A fallback would be the second
-    // implementation all over again, and the failure it produces is one a
-    // screen-reader user meets head on: a day that folds on one device and
-    // not on the other.
-    throw new Error(
-      'collapseEventGroups used before installEventGroupFold() — the surface ' +
-        'must bind its door into cal_core::event_group_fold at startup',
-    );
-  }
   const byId = new Map(groups.map((group) => [group.id, group]));
-  const answer = installedFold.collapseEventGroupsJson(
-    JSON.stringify({
+  const rows = coreRule('collapse_event_groups', {
       events: events.map((ev): FoldableEvent => ({
         calendar_id: ev.calendar_id,
         series_id: seriesId(ev),
@@ -127,9 +103,7 @@ export function collapseEventGroups<E extends CollapsibleEvent>(
         actionable: actionable == null ? null : actionable(ev),
       })),
       groups,
-    }),
-  );
-  const rows = JSON.parse(answer) as CollapsedRowWire[];
+  });
   return rows.map((row) => ({
     event: events[row.event],
     ...(row.group_id == null ? {} : { group: byId.get(row.group_id) }),

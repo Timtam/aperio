@@ -822,13 +822,6 @@ fn calendar_refusal(
     .then_some(ZoneCarryRefusal::KeepsZone)
 }
 
-/// [`zone_carry`] over the wire: a question as JSON in, the answer as JSON
-/// out. An error only for JSON that is no question at all.
-pub fn zone_carry_json(question_json: &str) -> Result<String, serde_json::Error> {
-    let question: ZoneCarryQuestion = serde_json::from_str(question_json)?;
-    serde_json::to_string(&zone_carry(&question))
-}
-
 #[cfg(test)]
 mod contract {
     //! The shared fixture.
@@ -860,7 +853,8 @@ mod contract {
             .iter()
             .filter_map(|row| {
                 let answer: Value = serde_json::from_str(
-                    &zone_carry_json(&row["question"].to_string()).expect("a question"),
+                    &crate::rule_call::ask("zone_carry", &row["question"].to_string())
+                        .expect("a question"),
                 )
                 .expect("json");
                 (answer != row["expect"]).then(|| {
@@ -983,8 +977,8 @@ mod contract {
 
     #[test]
     fn text_that_is_no_question_is_an_error() {
-        assert!(zone_carry_json("{\"anchorBefore\":1}").is_err());
-        assert!(zone_carry_json("not json").is_err());
+        assert!(crate::rule_call::ask("zone_carry", "{\"anchorBefore\":1}").is_err());
+        assert!(crate::rule_call::ask("zone_carry", "not json").is_err());
     }
 }
 

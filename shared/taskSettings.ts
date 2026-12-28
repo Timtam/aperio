@@ -1,4 +1,4 @@
-// The task settings — this surface's door into `cal_core::task_settings`.
+// The task settings — the shell around `cal_core::task_settings`.
 //
 // How the stored task and calendar preferences read, what a list's effective
 // coupling, auto-date and carry-over are, and what is stored when a setting
@@ -14,45 +14,15 @@
 // replays it through both surfaces, and the core's own contract test reads the
 // same file.
 
+import { coreRule } from './core';
 import type {
   CarryOverDefault,
   DayWindowEdge,
-  DayWindowEdited,
   DayWindowWrite,
-  TaskListEffective,
   TaskListOverride,
   TaskListOverrideEntry,
-  TaskSettingsQuestion,
-  TaskSettingsRead,
 } from './types';
 import { clockText } from './reminderKinds';
-
-// ─────────────────────────────── The door ───────────────────────────────────
-
-/** This surface's door into `cal_core::task_settings`: one question, one answer. */
-export interface TaskSettingsRules {
-  taskSettingsJson(inputJson: string): string;
-}
-
-let installedRules: TaskSettingsRules | null = null;
-
-/** Bind this surface's door into the core. */
-export function installTaskSettingsRules(rules: TaskSettingsRules): void {
-  installedRules = rules;
-}
-
-function ask<T>(question: TaskSettingsQuestion): T {
-  if (installedRules === null) {
-    // Loud, not a local fallback. A fallback here would be the copy all over
-    // again, and its failure is one nobody reports: a setting that reads one
-    // way on the phone and another on the desktop.
-    throw new Error(
-      'task settings rules used before installTaskSettingsRules() — the surface ' +
-        'must bind its door into cal_core::task_settings at startup',
-    );
-  }
-  return JSON.parse(installedRules.taskSettingsJson(JSON.stringify(question))) as T;
-}
 
 // ─────────────────────────────── The shapes ─────────────────────────────────
 
@@ -189,26 +159,23 @@ const finite = (value: number): number | null => (Number.isFinite(value) ? value
 
 /** The settings from their stored strings. */
 export function readTaskSettings(stored: StoredTaskSettings): TaskSettings {
-  const r = ask<TaskSettingsRead>({
-    rule: 'read',
-    stored: {
-      cascade: stored.cascade,
-      auto_date: stored.autoDate,
-      auto_self_assign: stored.autoSelfAssign,
-      visual_effort_sizing: stored.visualEffortSizing,
-      two_level_priority: stored.twoLevelPriority,
-      remind_untimed_today: stored.remindUntimedToday,
-      remind_deadline_arrived: stored.remindDeadlineArrived,
-      remind_deadline_countdown: stored.remindDeadlineCountdown,
-      deadline_countdown_days: stored.deadlineCountdownDays,
-      day_view_mode: stored.dayViewMode,
-      day_start_min: stored.dayStartMin,
-      day_end_min: stored.dayEndMin,
-      checkoff_mode: stored.checkoffMode,
-      carry_over_default: stored.carryOverDefault,
-      day_start_trigger: stored.dayStartTrigger,
-      list_overrides: stored.listOverrides,
-    },
+  const r = coreRule('read_task_settings', {
+    cascade: stored.cascade,
+    auto_date: stored.autoDate,
+    auto_self_assign: stored.autoSelfAssign,
+    visual_effort_sizing: stored.visualEffortSizing,
+    two_level_priority: stored.twoLevelPriority,
+    remind_untimed_today: stored.remindUntimedToday,
+    remind_deadline_arrived: stored.remindDeadlineArrived,
+    remind_deadline_countdown: stored.remindDeadlineCountdown,
+    deadline_countdown_days: stored.deadlineCountdownDays,
+    day_view_mode: stored.dayViewMode,
+    day_start_min: stored.dayStartMin,
+    day_end_min: stored.dayEndMin,
+    checkoff_mode: stored.checkoffMode,
+    carry_over_default: stored.carryOverDefault,
+    day_start_trigger: stored.dayStartTrigger,
+    list_overrides: stored.listOverrides,
   });
   return {
     cascadeEnabled: r.cascade_enabled,
@@ -237,22 +204,22 @@ export function effectiveListSettings(
   listId: string,
 ): EffectiveListSettings {
   const own = Object.hasOwn(overrides, listId) ? overrides[listId] : undefined;
-  const e = ask<TaskListEffective>({
-    rule: 'effective',
-    globals: {
+  const e = coreRule(
+    'effective_list_settings',
+    {
       cascade_enabled: globals.cascadeEnabled,
       auto_date: globals.autoDate,
       carry_over_default: globals.carryOverDefault,
     },
-    list_override: own === undefined ? null : toWire(own),
-  });
+    own === undefined ? null : toWire(own),
+  );
   return { cascade: e.cascade, autoDate: e.auto_date, carryOverDefault: e.carry_over_default };
 }
 
 /** The countdown window as it is stored: rounded, clamped to 1..30, the
  *  default 3 for a number that is not finite. */
 export function countdownDaysToStore(value: number): number {
-  return ask<number>({ rule: 'countdown_days_to_store', value: finite(value) });
+  return coreRule('countdown_days_to_store', finite(value));
 }
 
 /** The visible day window after one edge was set, and the edge that moved. */
@@ -272,13 +239,7 @@ export function dayWindowEdit(
   edge: DayWindowEdge,
   value: number,
 ): EditedDayWindow {
-  const w = ask<DayWindowEdited>({
-    rule: 'day_window_edit',
-    start_min: finite(startMin),
-    end_min: finite(endMin),
-    edge,
-    value: finite(value),
-  });
+  const w = coreRule('day_window_edit', finite(startMin), finite(endMin), edge, finite(value));
   return { startMin: w.start_min, endMin: w.end_min, moved: w.moved };
 }
 
@@ -295,14 +256,14 @@ export function dayWindowWrites(
   startMin: number,
   endMin: number,
 ): DayWindowWrite[] {
-  return ask<DayWindowWrite[]>({
-    rule: 'day_window_writes',
-    stored_start: stored.start ?? null,
-    stored_end: stored.end ?? null,
-    unread: stored.start === undefined || stored.end === undefined,
-    start_min: finite(startMin),
-    end_min: finite(endMin),
-  });
+  return coreRule(
+    'day_window_writes',
+    stored.start ?? null,
+    stored.end ?? null,
+    stored.start === undefined || stored.end === undefined,
+    finite(startMin),
+    finite(endMin),
+  );
 }
 
 /** What both settings screens say after an edit moved the other edge ("End
@@ -332,11 +293,6 @@ export function withListOverride(
   override: ListOverrides,
 ): Record<string, ListOverrides> {
   return recordOf(
-    ask<TaskListOverrideEntry[]>({
-      rule: 'with_list_override',
-      list_overrides: entriesOf(overrides),
-      list_id: listId,
-      list_override: toWire(override),
-    }),
+    coreRule('with_list_override', entriesOf(overrides), listId, toWire(override)),
   );
 }

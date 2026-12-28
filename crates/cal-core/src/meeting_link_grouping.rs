@@ -372,16 +372,6 @@ pub fn find_meeting_link_pairs(
     out
 }
 
-/// Pair from JSON, and answer with JSON.
-///
-/// The door both frontends come through; the marshalling lives here so the two
-/// cannot drift in what they accept.
-pub fn find_meeting_link_pairs_json(input_json: &str) -> Result<String, serde_json::Error> {
-    let input: MeetingLinkInput = serde_json::from_str(input_json)?;
-    let found = find_meeting_link_pairs(&input.events, &input.groups, &input.declines);
-    serde_json::to_string(&found)
-}
-
 /// The fold, against the table MEASURED from the TypeScript it replaced.
 #[cfg(test)]
 mod contract {

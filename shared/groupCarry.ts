@@ -1,5 +1,5 @@
 // Carrying a change to the other copies (DESIGN-event-groups.md, Stufe 2) —
-// this surface's door into `cal_core::group_carry`.
+// the shell around `cal_core::group_carry`.
 //
 // A group says several events mean the same appointment. When the appointment
 // moves, all of them have to move — that is the second thing groups are for,
@@ -22,12 +22,13 @@
 //
 // The core answers with FIELD VALUES, never with rows: a caller's own row
 // carries far more than these fields, and the core has no business knowing
-// about them. The door lays the answer over what the caller already holds,
+// about them. This module lays the answer over what the caller already holds,
 // which is also what keeps a copy's reminder untouched. An event's zones are
 // named and never copied: each copy is asked how it takes them (`zoneCarry`
 // for a series copy where the series' start changed, both edges, below;
 // `zonesOntoCopy` in `eventZoneForm` for every other edge).
 
+import { coreRule } from './core';
 import type { EventGroup } from './eventGroups';
 import {
   endsByDateOf,
@@ -103,39 +104,6 @@ import type { ZoneCarryRefusal } from './generated/ZoneCarryRefusal';
  */
 export type CarryScope = 'series' | 'occurrence' | 'future';
 
-/** This surface's door into `cal_core::group_carry`. */
-export interface GroupCarryRules {
-  planCarryJson(inputJson: string): string;
-  occurrenceCarryFieldsJson(inputJson: string): string;
-  futureCarryFieldsJson(inputJson: string): string;
-  carryOntoFieldsJson(inputJson: string): string;
-  /** What one copy gets when a series' zone change is carried to it
-   *  (`cal_core::zone_carry`): a question as JSON in, the answer as JSON
-   *  out. */
-  zoneCarryJson(questionJson: string): string;
-}
-
-let installedRules: GroupCarryRules | null = null;
-
-/** Bind this surface's door into the core. */
-export function installGroupCarryRules(rules: GroupCarryRules): void {
-  installedRules = rules;
-}
-
-function rules(): GroupCarryRules {
-  if (installedRules === null) {
-    // Loud, not a local fallback. A fallback here would be the second
-    // implementation all over again, and its failure is the one this feature
-    // exists to prevent: calendars that contradict each other, found out when
-    // somebody turns up at the wrong time.
-    throw new Error(
-      'group carry used before installGroupCarryRules() — the surface must ' +
-        'bind its door into cal_core::group_carry at startup',
-    );
-  }
-  return installedRules;
-}
-
 /** The carried fields, and nothing of the caller's own row. The zones go
  *  only where the caller set them (a timed event's, E12, E7); a row without
  *  them sends none. */
@@ -163,7 +131,7 @@ function onlyCarryable(fields: CarryableFields): CarryableFields {
  *
  * `anchor` is the copy that was edited — it is excluded, having been saved
  * already. `isWritable` and `titleOf` are the two things only a surface knows,
- * so the door resolves them per member before crossing.
+ * so this module resolves them per member before crossing.
  */
 export function planCarry(
   group: EventGroup,
@@ -173,21 +141,18 @@ export function planCarry(
   isWritable: (calendarId: string) => boolean,
   titleOf: (calendarId: string, eventId: string) => string,
 ): CarryPlan {
-  const answer = rules().planCarryJson(
-    JSON.stringify({
-      members: group.members.map((m) => ({
-        calendar_id: m.calendar_id,
-        event_id: m.event_id,
-        title: titleOf(m.calendar_id, m.event_id),
-        writable: isWritable(m.calendar_id),
-      })),
-      anchor_calendar_id: anchor.calendar_id,
-      anchor_event_id: anchor.event_id,
-      before: onlyCarryable(before),
-      after: onlyCarryable(after),
-    }),
-  );
-  return JSON.parse(answer) as CarryPlan;
+  return coreRule('plan_carry', {
+    members: group.members.map((m) => ({
+      calendar_id: m.calendar_id,
+      event_id: m.event_id,
+      title: titleOf(m.calendar_id, m.event_id),
+      writable: isWritable(m.calendar_id),
+    })),
+    anchor_calendar_id: anchor.calendar_id,
+    anchor_event_id: anchor.event_id,
+    before: onlyCarryable(before),
+    after: onlyCarryable(after),
+  });
 }
 
 /** Whether the plan is worth asking the user about at all. */
@@ -217,16 +182,13 @@ export function occurrenceCarryRow<T extends CarryableFields>(
   after: CarryableFields,
   changed: readonly CarryField[],
 ): T | null {
-  const answer = rules().occurrenceCarryFieldsJson(
-    JSON.stringify({
-      master: onlyCarryable(master),
-      at: occurrenceIso,
-      before: onlyCarryable(master),
-      after: onlyCarryable(after),
-      changed,
-    }),
-  );
-  const fields = JSON.parse(answer) as CarryableFields | null;
+  const fields = coreRule('occurrence_carry_fields', {
+    master: onlyCarryable(master),
+    at: occurrenceIso,
+    before: onlyCarryable(master),
+    after: onlyCarryable(after),
+    changed,
+  });
   return fields == null ? null : ({ ...master, ...fields } as T);
 }
 
@@ -263,17 +225,14 @@ export function futureCarryRow<T extends CarryableFields>(
     ? kindChangedOnto({ cut: anchorIso, cutAllDay: master.all_day, before, after })
     : null;
   if (kindChanged && placed === null) return null;
-  const answer = rules().futureCarryFieldsJson(
-    JSON.stringify({
-      master: onlyCarryable(master),
-      at: anchorIso,
-      before: onlyCarryable(before),
-      after: onlyCarryable(after),
-      // Its times are placed above where the kind changed.
-      changed: kindChanged ? changed.filter((field) => field !== 'start' && field !== 'end') : changed,
-    }),
-  );
-  const fields = JSON.parse(answer) as CarryableFields | null;
+  const fields = coreRule('future_carry_fields', {
+    master: onlyCarryable(master),
+    at: anchorIso,
+    before: onlyCarryable(before),
+    after: onlyCarryable(after),
+    // Its times are placed above where the kind changed.
+    changed: kindChanged ? changed.filter((field) => field !== 'start' && field !== 'end') : changed,
+  });
   return fields == null ? null : ({ ...master, ...fields, ...placed } as T);
 }
 
@@ -288,16 +247,14 @@ export function carryOnto<T extends CarryableFields>(
   after: CarryableFields,
   changed: readonly CarryField[],
 ): T {
-  const answer = rules().carryOntoFieldsJson(
-    JSON.stringify({
-      master: onlyCarryable(member),
-      at: '',
-      before: onlyCarryable(member),
-      after: onlyCarryable(after),
-      changed,
-    }),
-  );
-  return { ...member, ...(JSON.parse(answer) as CarryableFields) } as T;
+  const fields = coreRule('carry_onto', {
+    master: onlyCarryable(member),
+    at: '',
+    before: onlyCarryable(member),
+    after: onlyCarryable(after),
+    changed,
+  });
+  return { ...member, ...fields } as T;
 }
 
 // ─── One occurrence, carried to its copies (3.8: K5, K9 to K12) ────────────
@@ -696,7 +653,7 @@ export type ZoneSeriesRefused = ZoneCarryRefused & {
  * One rule for the offer and the carry, so both name the same reason.
  */
 export function zoneCarry(question: ZoneCarryQuestion): ZoneCarry {
-  return JSON.parse(rules().zoneCarryJson(JSON.stringify(question))) as ZoneCarry;
+  return coreRule('zone_carry', question);
 }
 
 /** A copy as the carry reads it, and the calendar it is in. */

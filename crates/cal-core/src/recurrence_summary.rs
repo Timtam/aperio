@@ -271,13 +271,6 @@ pub fn describe_recurrence(question: &RecurrenceSummaryQuestion) -> RecurrenceSu
     }
 }
 
-/// The door: a [`RecurrenceSummaryQuestion`] as JSON in, a
-/// [`RecurrenceSummary`] as JSON out.
-pub fn recurrence_summary_json(input_json: &str) -> Result<String, serde_json::Error> {
-    let question: RecurrenceSummaryQuestion = serde_json::from_str(input_json)?;
-    serde_json::to_string(&describe_recurrence(&question))
-}
-
 /// A shape that has no sentence, with the unit when `FREQ` was read.
 struct Undescribed {
     reason: UndescribedReason,
@@ -1143,15 +1136,21 @@ mod tests {
 
     #[test]
     fn the_door_answers_in_json() {
-        let json =
-            recurrence_summary_json(r#"{"rrule":"FREQ=WEEKLY;BYDAY=MO","start":"2026-06-15"}"#)
-                .unwrap();
+        let json = crate::rule_call::ask(
+            "describe_recurrence",
+            r#"{"rrule":"FREQ=WEEKLY;BYDAY=MO","start":"2026-06-15"}"#,
+        )
+        .unwrap();
         assert!(json.contains("\"outcome\":\"described\""), "{json}");
         assert!(json.contains("recurrenceSummary.weekly.onDays"), "{json}");
         assert!(json.contains("\"monday\""), "{json}");
-        let json = recurrence_summary_json(r#"{"rrule":"","start":"2026-06-15"}"#).unwrap();
+        let json = crate::rule_call::ask(
+            "describe_recurrence",
+            r#"{"rrule":"","start":"2026-06-15"}"#,
+        )
+        .unwrap();
         assert_eq!(json, r#"{"outcome":"none"}"#);
-        assert!(recurrence_summary_json("not json").is_err());
+        assert!(crate::rule_call::ask("describe_recurrence", "not json").is_err());
     }
 }
 

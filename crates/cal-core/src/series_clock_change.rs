@@ -967,14 +967,6 @@ pub fn series_clock_change(question: &ClockChangeQuestion) -> Option<SeriesClock
     })
 }
 
-/// [`series_clock_change`] over the wire: a question as JSON in, the answer as
-/// JSON out, JSON `null` for a start that names no instant. An error only for
-/// JSON that is no question at all.
-pub fn series_clock_change_json(question_json: &str) -> Result<String, serde_json::Error> {
-    let question: ClockChangeQuestion = serde_json::from_str(question_json)?;
-    serde_json::to_string(&series_clock_change(&question))
-}
-
 /// A question: a series as it is stored, the zone it moves to, how far its
 /// occurrences move ([`ClockChangeAnswer::Changed::moved_minutes`]), and the
 /// slots of its changed occurrences (their `RECURRENCE-ID`s).
@@ -1067,14 +1059,6 @@ pub fn moved_slots(q: &SlotMoveQuestion) -> Option<Vec<SlotMove>> {
     Some(moved)
 }
 
-/// [`moved_slots`] over the wire: a question as JSON in, the moves as JSON
-/// out, JSON `null` for a start that names no instant. An error only for
-/// JSON that is no question at all.
-pub fn moved_slots_json(question_json: &str) -> Result<String, serde_json::Error> {
-    let question: SlotMoveQuestion = serde_json::from_str(question_json)?;
-    serde_json::to_string(&moved_slots(&question))
-}
-
 #[cfg(test)]
 mod contract {
     //! The shared fixture.
@@ -1113,7 +1097,8 @@ mod contract {
         }
         for row in rows {
             let answer: Value = serde_json::from_str(
-                &series_clock_change_json(&row["question"].to_string()).expect("a question"),
+                &crate::rule_call::ask("series_clock_change", &row["question"].to_string())
+                    .expect("a question"),
             )
             .expect("json");
             assert_eq!(answer, row["expect"], "{}", row["name"]);
@@ -1122,8 +1107,8 @@ mod contract {
 
     #[test]
     fn text_that_is_no_question_is_an_error() {
-        assert!(series_clock_change_json("{\"rrule\":1}").is_err());
-        assert!(series_clock_change_json("not json").is_err());
+        assert!(crate::rule_call::ask("series_clock_change", "{\"rrule\":1}").is_err());
+        assert!(crate::rule_call::ask("series_clock_change", "not json").is_err());
     }
 
     fn moved_slots_fixture() -> Value {
@@ -1155,7 +1140,8 @@ mod contract {
         }
         for row in rows {
             let answer: Value = serde_json::from_str(
-                &moved_slots_json(&row["question"].to_string()).expect("a question"),
+                &crate::rule_call::ask("moved_slots", &row["question"].to_string())
+                    .expect("a question"),
             )
             .expect("json");
             assert_eq!(answer, row["expect"], "{}", row["name"]);
@@ -1164,8 +1150,8 @@ mod contract {
 
     #[test]
     fn text_that_is_no_slot_question_is_an_error() {
-        assert!(moved_slots_json("{\"rrule\":1}").is_err());
-        assert!(moved_slots_json("not json").is_err());
+        assert!(crate::rule_call::ask("moved_slots", "{\"rrule\":1}").is_err());
+        assert!(crate::rule_call::ask("moved_slots", "not json").is_err());
     }
 }
 
