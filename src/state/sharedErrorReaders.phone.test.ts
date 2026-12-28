@@ -23,7 +23,7 @@ const SITES: [file: string, reader: RegExp, places: number][] = [
   ['src/components/DayLogDialog.tsx', /(?<![A-Za-z])errorMessage\(err\)/g, 2],
   ['src/components/DayMarkersPanel.tsx', /(?<![A-Za-z])errorMessage\(err\)/g, 1],
   ['src/state/useDayMarkers.ts', /(?<![A-Za-z])errorMessage\(err\)/g, 1],
-  ['src/components/SignaturesPanel.tsx', /writeErrorMessage\(err, t\)/g, 2],
+  ['src/components/SignaturesPanel.tsx', /writeErrorMessage\(err, t\)/g, 3],
   ['src/components/SendInvitationDialog.tsx', /writeFailureSentence\(/g, 1],
   ['src/components/CalendarReplyToField.tsx', /(?<![A-Za-z])errorMessage\(err\)/g, 1],
   ['mobile/src/screens/DayMarkersScreen.tsx', /(?<![A-Za-z])errorMessage\(err\)/g, 5],

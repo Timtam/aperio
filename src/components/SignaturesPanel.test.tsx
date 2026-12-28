@@ -137,6 +137,39 @@ describe('SignaturesPanel', () => {
     expect(within(listbox).getAllByRole('option')).toHaveLength(2);
   });
 
+  it('a delete that failed leaves the focus on its button and says why', async () => {
+    store.set(THREE);
+    render(<SignaturesPanel />);
+    store.save.mockRejectedValueOnce({ code: 'internal', message: 'locked' });
+    const del = screen.getByRole('button', { name: 'Signatur löschen: Raum 12' });
+    del.focus();
+    await act(async () => {
+      fireEvent.click(del);
+    });
+    expect(screen.getByRole('alert').textContent).toBe('internal: locked');
+    expect(document.activeElement).toBe(del);
+
+    // The next one that goes through takes the sentence away.
+    await act(async () => {
+      fireEvent.click(del);
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('keeps an edit of a signature another device deleted meanwhile', async () => {
+    store.set(THREE);
+    render(<SignaturesPanel />);
+    const detail = screen.getByRole('region', { name: 'Signatur Raum 12' });
+    const nameField = within(detail).getByRole('textbox', { name: 'Name' });
+    fireEvent.change(nameField, { target: { value: 'Raum 13' } });
+    // Gone in the store, not yet on screen.
+    store.signatures = THREE.slice(1);
+    await act(async () => {
+      fireEvent.blur(nameField);
+    });
+    expect(store.signatures.map((s) => s.name)).toEqual(['Abteilung', 'Hinweis', 'Raum 13']);
+  });
+
   it('deleting the last signature parks focus on the panel, not on <body>', async () => {
     store.set([{ id: 's1', name: 'Einzige', body: 'x' }]);
     const { container } = render(<SignaturesPanel />);

@@ -246,8 +246,8 @@ export function SearchDialog({ isOpen, onClose }: SearchDialogProps) {
           selectedCalendarIds.size > 0 ? [...selectedCalendarIds] : undefined,
         list_ids:
           selectedListIds.size > 0 ? [...selectedListIds] : undefined,
-        since: since ? `${since}T00:00:00Z` : undefined,
-        until: until ? `${until}T23:59:59Z` : undefined,
+        since: since || undefined,
+        until: until || undefined,
         event_type: eventType,
         task_statuses:
           selectedTaskStatuses.size > 0

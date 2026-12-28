@@ -1228,6 +1228,9 @@ export function EventDialog({
         opts.keepCalendar === true,
       );
       setForm((prev) => {
+        // The signature this editor put in goes with the text it stands in:
+        // the offer replaces it, the user does not take it out.
+        autoSignature.current = null;
         const filled: FormState = {
           ...prev,
           title: fill.title,
@@ -2069,6 +2072,9 @@ export function EventDialog({
    *  change can SWAP it — and so anything the user wrote or deleted is left
    *  alone. */
   const autoSignature = useRef<string | null>(null);
+  /** Whether the user took out the block this editor had put in: it does not
+   *  put in another one before the dialog opens again. */
+  const signatureTakenOut = useRef(false);
   /** The reminder rows this editor offered from the calendar's defaults, so a
    *  calendar change can swap them — and so anything the user changed or
    *  deleted is left alone. The signature's twin, for the same reason. */
@@ -2132,6 +2138,8 @@ export function EventDialog({
     appliedInitialRef.current = formBaseline;
     landedPrivateSeedRef.current = privateSeed.reminders;
     setForm(formBaseline);
+    autoSignature.current = null;
+    signatureTakenOut.current = false;
       // Whatever the prefill put on top of the baseline is gone with it, so
       // it has to be allowed to land again. Without this the prefill latched
       // itself off after its first run and a SECOND reset simply won.
@@ -2271,7 +2279,12 @@ export function EventDialog({
    */
   const fromFile = imported !== null;
   useEffect(() => {
-    if (!isOpen || isEdit) return;
+    if (autoSignature.current !== null && signatureIn(form.description) === null) {
+      signatureTakenOut.current = true;
+    }
+  }, [form.description]);
+  useEffect(() => {
+    if (!isOpen || isEdit || signatureTakenOut.current) return;
     const target = fromFile ? null : boundSignature?.body?.trim() || null;
     setForm((prev) => {
       const current = signatureIn(prev.description);
@@ -2287,7 +2300,7 @@ export function EventDialog({
       autoSignature.current = target;
       return { ...prev, description: applySignature(prev.description, target) };
     });
-  }, [isOpen, isEdit, boundSignature, fromFile]);
+  }, [isOpen, isEdit, boundSignature, fromFile, baselineResets]);
 
   /**
    * The calendar's ATTACHED default reminders, put on a NEW appointment by

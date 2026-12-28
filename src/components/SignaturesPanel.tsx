@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { writeErrorMessage, type Signature } from '@aperio/shared';
+import { withEditedSignature, writeErrorMessage, type Signature } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { useSignatures } from '../state/useSignatures';
@@ -76,12 +76,15 @@ export function SignaturesPanel() {
     async (id: string, patch: Partial<Signature>) => {
       setError(null);
       try {
-        await save((stored) => stored.map((s) => (s.id === id ? { ...s, ...patch } : s)));
+        await save((stored) => {
+          const before = [...stored, ...signatures].find((s) => s.id === id);
+          return before ? withEditedSignature(stored, { ...before, ...patch }) : stored;
+        });
       } catch (err) {
         setError(writeErrorMessage(err, t));
       }
     },
-    [save, t],
+    [signatures, save, t],
   );
 
   // Where the selection should land after a delete: the deleted signature's
@@ -91,11 +94,13 @@ export function SignaturesPanel() {
   const onDelete = useCallback(
     async (sig: Signature) => {
       setBusy(true);
+      setError(null);
       const index = signatures.findIndex((s) => s.id === sig.id);
       const neighbour = signatures[index + 1] ?? signatures[index - 1] ?? null;
       setPreferredId(neighbour?.id ?? null);
       try {
         await save((stored) => stored.filter((s) => s.id !== sig.id));
+        refocus.current = true;
         // Deliberately NOT unbinding the calendars that pointed at it: a
         // binding to a signature that no longer exists simply offers nothing,
         // and rewriting other people's calendar settings to tidy up would be a
@@ -104,7 +109,6 @@ export function SignaturesPanel() {
       } catch (err) {
         setError(writeErrorMessage(err, t));
       } finally {
-        refocus.current = true;
         setBusy(false);
       }
     },

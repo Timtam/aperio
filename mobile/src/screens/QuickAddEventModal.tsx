@@ -35,6 +35,7 @@ import { TitleSuggestions } from '../components/TitleSuggestions';
 import { useTitleSuggestions } from '../state/useTitleSuggestions';
 import { SelectFieldButton } from '../components/SelectFieldButton';
 import { useCancelHeader } from '../components/useCancelHeader';
+import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
 import { useShowHiddenCalendarTargets } from '../settings/hiddenTargets';
 import { useCalendarVisibility } from '../state/calendarVisibility';
 import {
@@ -78,7 +79,7 @@ export default function QuickAddEventModal({
   const [submitting, setSubmitting] = useState(false);
   /** What is said in place of the form once something of the event stands that
    *  creating it again would write twice (273). Mirrors the desktop. */
-  const [notice, setNotice] = useState<string | null>(null);
+  const { notice, showNotice } = useCloseOnlyNotice();
   const close = useCallback(() => navigation.goBack(), [navigation]);
 
   /**
@@ -141,7 +142,12 @@ export default function QuickAddEventModal({
   const shownDefaultRef = useRef<string | null>(null);
 
   // Cancel button in the header (first element) so the user can back out fast.
-  useCancelHeader(navigation);
+  // Left while it runs, the create would go on unseen, and what it left would
+  // never be said.
+  useCancelHeader(navigation, 'mobile.cancel', {
+    close: notice != null ? close : undefined,
+    writing: submitting,
+  });
 
   // Load the calendars for the picker (best-effort; the route already passed a
   // sensible default calId so the form works before this resolves). Once the
@@ -258,14 +264,14 @@ export default function QuickAddEventModal({
       navigation.goBack();
     } catch (err) {
       if (eventWriteLeftover(err)) {
-        setNotice(eventWriteErrorMessage(err, t));
+        showNotice(eventWriteErrorMessage(err, t));
         return;
       }
       fail(writeErrorMessage(err, t));
     } finally {
       setSubmitting(false);
     }
-  }, [calId, calendars, date, fail, i18n, navigation, t, time, title]);
+  }, [calId, calendars, date, fail, i18n, navigation, showNotice, t, time, title]);
 
   // Stable, so the memoised title field is not re-rendered by everything that
   // happens around it — the suggestion list arriving, above all (see
@@ -401,6 +407,8 @@ export default function QuickAddEventModal({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t('dialogs.quickAdd.moreDetails')}
+          accessibilityState={{ disabled: submitting }}
+          disabled={submitting}
           onPress={openFullEditor}
           style={({ pressed }) => [
             styles.ghostButton,
@@ -414,6 +422,8 @@ export default function QuickAddEventModal({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t('dialogs.cancel')}
+          accessibilityState={{ disabled: submitting }}
+          disabled={submitting}
           onPress={() => navigation.goBack()}
           style={({ pressed }) => [
             styles.ghostButton,
