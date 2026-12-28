@@ -3,7 +3,7 @@
 
 use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
+use std::pin::{pin, Pin};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -603,9 +603,9 @@ async fn what_waited_takes_no_target_from_before() {
     let device = Device::new();
     device.starts(folder.path(), Some(PASSPHRASE)).await;
     let host = device.host();
-    let mut compact = Box::pin(async { code(host.compact().await) });
-    let mut change = Box::pin(async { code(host.change_passphrase(PASSPHRASE, "new").await) });
-    let mut resume = Box::pin(async { code(host.resume().await) });
+    let mut compact = pin!(async { code(host.compact().await) });
+    let mut change = pin!(async { code(host.change_passphrase(PASSPHRASE, "new").await) });
+    let mut resume = pin!(async { code(host.resume().await) });
     let hold = device.parts.sync.orchestrator.hold_rounds().await.unwrap();
     let soon = Duration::from_millis(50);
     let mut waits: [Pin<&mut dyn Future<Output = &'static str>>; 3] =
