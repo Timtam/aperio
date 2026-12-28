@@ -1,6 +1,5 @@
 // The pending changes (DESIGN-write-operations.md §9.4.7), the mobile twin of
-// the desktop's `pending_changes` commands: JSON passthrough over the cal-ffi
-// bridge into the shared types. The rules are the core's.
+// the desktop's `pending_changes` commands. The rules are the core's.
 
 import {
   hostCall,

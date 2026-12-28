@@ -19,57 +19,13 @@ import { familyMovedSentence, tasksThere } from './taskFamily';
 import type { waitingWords } from './taskSave';
 import type { Task } from './types';
 
+export type { NewTask } from './generated/NewTask';
 export type { SubtasksStopped } from './generated/SubtasksStopped';
+export type { TaskEdit } from './generated/TaskEdit';
 export type { TaskSaved } from './generated/TaskSaved';
+export type { TaskToCreate } from './generated/TaskToCreate';
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
-
-/** A task that stands, as its editor saves it. */
-export interface TaskEdit {
-  /** As the editor opened it. */
-  task: Task;
-  /** What it becomes. In another list it goes there with its subtasks. */
-  edited: Task;
-  /** Somebody chose its status here. Otherwise it keeps the one it has by now. */
-  status_chosen: boolean;
-  /** Its subtasks go without times, as the person answered "Ohne Uhrzeit …". */
-  without_times: boolean;
-  /** Titles of the subtasks to create under it. */
-  subtasks: readonly string[];
-  /** The day it is for whoever saves. */
-  today: string;
-}
-
-/** What a new task starts with. */
-export interface NewTask {
-  title: string;
-  description: string | null;
-  status: Task['status'];
-  priority: Task['priority'];
-  effort: Task['effort'];
-  scheduled_date: string | null;
-  scheduled_time: string | null;
-  /** End of the planned block; needs `scheduled_time`. Most new tasks plan none. */
-  scheduled_end_time?: string | null;
-  deadline_date: string | null;
-  deadline_time: string | null;
-  deadline_reminder_days: Task['deadline_reminder_days'];
-  recurrence: unknown;
-  parent_id: string | null;
-  section_id: string | null;
-  color_label: string | null;
-  reminders: Task['reminders'];
-  assignees: Task['assignees'];
-  sound: Task['sound'];
-}
-
-/** A new task, as an editor saves it. */
-export interface TaskToCreate {
-  list_id: string;
-  task: NewTask;
-  subtasks: readonly string[];
-  today: string;
-}
 
 /** What an editor does once its save is through, and says about it. A surface
  *  reads its rows again before it asks for the `sentence`, as that may have to

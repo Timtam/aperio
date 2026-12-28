@@ -26,7 +26,7 @@ import {
 } from '@aperio/shared';
 import outcome from '../../crates/cal-core/tests/fixtures/writeOutcome.json';
 import i18n from '../i18n';
-import { Facts, androidError, coreError, iosError } from '../testing/coreErrors';
+import { Facts, coreError, phoneError } from '../testing/coreErrors';
 
 /**
  * What the user hears when a save, a delete or an answer did not happen.
@@ -45,28 +45,19 @@ const t = (key: string, values?: Record<string, unknown>): string =>
  *  words, never an object. */
 const command = (code: string, message: string) => ({ code, message });
 
-describe("a refusal on the phone, behind Expo's wrapper", () => {
-  it('is found after the cause marker, on Android and on iOS', () => {
-    const refused = Facts.refused('reply-only-invitation', 'title');
-    const android = androidError(refused, 'updateEventJson');
-    const ios = iosError(refused, 'updateEventJson');
-    for (const err of [android, ios]) {
-      expect(eventWriteRefusal(err)).toEqual({
-        refusal: 'reply-only-invitation',
-        key: 'dialogs.event.writeError.replyOnly',
-        detail: 'title',
-      });
-    }
+describe('a refusal on the phone', () => {
+  it('is found in the error a call rejects with', () => {
+    expect(eventWriteRefusal(phoneError(Facts.refused('reply-only-invitation', 'title')))).toEqual({
+      refusal: 'reply-only-invitation',
+      key: 'dialogs.event.writeError.replyOnly',
+      detail: 'title',
+    });
   });
 
   it("keeps a detail that holds Expo's words, which the object escapes", () => {
-    // Expo puts its sentence before the module's message: the cause starts
-    // after the last line break Expo wrote, never inside the object.
     const facts = Facts.plain('conflict', "two\nlines \u2192 Caused by: Büro");
-    for (const err of [androidError(facts), iosError(facts)]) {
-      expect(writeErrorOf(err)).toEqual(facts);
-      expect(codeOf(err)).toBe('conflict');
-    }
+    expect(writeErrorOf(phoneError(facts))).toEqual(facts);
+    expect(codeOf(phoneError(facts))).toBe('conflict');
   });
 
   it('reads words cut in the middle of a character, and never throws on them', () => {
@@ -153,13 +144,11 @@ describe('eventWriteErrorMessage', () => {
     );
   });
 
-  it('gives the same sentence for the shapes the phone throws', () => {
-    // Android throws an Error with a code on it, iOS one without; the
-    // desktop an object.
+  it('gives the same sentence for the shape the phone throws', () => {
     const refused = Facts.refused('reply-only-invitation', 'start');
-    for (const mobile of [androidError(refused), iosError(refused)]) {
-      expect(eventWriteErrorMessage(mobile, t)).toBe(eventWriteErrorMessage(coreError(refused), t));
-    }
+    expect(eventWriteErrorMessage(phoneError(refused), t)).toBe(
+      eventWriteErrorMessage(coreError(refused), t),
+    );
   });
 
   it('keeps anything else it is given, without the Error prefix', () => {
@@ -192,7 +181,7 @@ describe('writeNeverLanded', () => {
     expect(
       writeNeverLanded(coreError(Facts.refused('identity-unknown', 'me@example.org', 'network'))),
     ).toBe(true);
-    expect(writeNeverLanded(iosError(Facts.refused('server-refused', 'quota')))).toBe(true);
+    expect(writeNeverLanded(phoneError(Facts.refused('server-refused', 'quota')))).toBe(true);
   });
 
   it('never holds where the write may have reached the provider', () => {
@@ -236,7 +225,7 @@ describe('eventWriteFailureReason', () => {
       'Es gibt nicht mehr, was geändert werden sollte. Vielleicht wurde es anderswo gelöscht. ' +
       'Es wurde nichts geändert.';
     expect(eventWriteErrorMessage(coreError(gone), t)).toBe(said);
-    expect(writeErrorMessage(iosError(gone), t)).toBe(said);
+    expect(writeErrorMessage(phoneError(gone), t)).toBe(said);
   });
 
   it('says any other kind in words, with the provider\'s text behind it', () => {
@@ -248,13 +237,12 @@ describe('eventWriteFailureReason', () => {
       'der Anbieter hat den Zugang abgelehnt (Vikunja HTTP 403)',
     );
     // A provider's 404 with an empty body: a core error without a detail,
-    // so the reason is the words alone, and the bare message its code, on
-    // iOS too, where its object names its kind.
+    // so the reason is the words alone, and the bare message its code.
     const notFound = Facts.plain('not_found');
     expect(eventWriteFailureReason(coreError(notFound), t)).toBe('der Anbieter fand es nicht');
     const refused = Facts.plain('protocol');
     expect(eventWriteErrorMessage(coreError(refused), t)).toBe('protocol');
-    expect(eventWriteErrorMessage(iosError(refused), t)).toBe('protocol');
+    expect(eventWriteErrorMessage(phoneError(refused), t)).toBe('protocol');
     // An error with neither words nor a code: its name.
     expect(eventWriteErrorMessage(new Error(''), t)).toBe('Error');
     // An error without a code keeps its text.
@@ -265,7 +253,7 @@ describe('eventWriteFailureReason', () => {
     // Its code is a lost answer's, which may have landed; its object says
     // `unreached`.
     const facts = Facts.unreached('connection refused');
-    for (const err of [coreError(facts), androidError(facts), iosError(facts)]) {
+    for (const err of [coreError(facts), phoneError(facts)]) {
       expect(codeOf(err)).toBe('network');
       expect(writeErrorOf(err)?.class).toBe('unreached');
       expect(eventWriteFailureReason(err, t)).toBe(
@@ -285,13 +273,10 @@ describe('eventWriteFailureReason', () => {
     expect(
       eventWriteFailureReason(command('invitation_file', 'could not save C:/x/Planning.ics'), t),
     ).toBe('could not save C:/x/Planning.ics');
-    const android = Object.assign(
-      new Error(
-        "Call to function 'CalFfi.invitationMailJson' has been rejected.\n→ Caused by: no reply address",
-      ),
-      { code: 'invitation_no_reply_address' },
-    );
-    expect(eventWriteFailureReason(android, t)).toBe('no reply address');
+    const phone = Object.assign(new Error('no reply address'), {
+      code: 'invitation_no_reply_address',
+    });
+    expect(eventWriteFailureReason(phone, t)).toBe('no reply address');
     expect(
       writeFailureSentence(
         'dialogs.sendInvitation.failed',
@@ -335,7 +320,7 @@ describe('a device store the OS has not opened', () => {
     // 171): a delete reported as done while nothing changed was the bug.
     const refused = Facts.refused('access-not-granted', 'calendars: Denied');
     const desktop = coreError(refused);
-    const phone = iosError(refused, 'deleteEventById');
+    const phone = phoneError(refused);
     for (const err of [desktop, phone]) {
       expect(eventWriteRefusal(err)?.refusal).toBe('access-not-granted');
       expect(eventWriteErrorMessage(err, t)).toMatch(/keinen Zugriff auf die Kalender/);
@@ -352,7 +337,7 @@ describe('an all-day day in a time zone Aperio cannot read', () => {
     // Aperio can compute, so its day is not moved; the title still saves.
     const refused = Facts.refused('day-zone-unreadable', 'no-zone');
     const desktop = coreError(refused);
-    const phone = iosError(refused, 'updateEventJson');
+    const phone = phoneError(refused);
     for (const err of [desktop, phone]) {
       expect(eventWriteRefusal(err)?.refusal).toBe('day-zone-unreadable');
       expect(eventWriteErrorMessage(err, t)).toBe(
@@ -377,10 +362,7 @@ describe('a series zone the calendar cannot store (decision 98a)', () => {
     // rather than leave it on UTC; the zone is a fact of its own, the detail
     // a word for the log (stage 2-3f).
     const desktop = coreError(Facts.zoneNotStorable('America/Vancouver', 'not-on-server'));
-    const phone = iosError(
-      Facts.zoneNotStorable('America/Indiana/Indianapolis', 'other-clock'),
-      'createEventJson',
-    );
+    const phone = phoneError(Facts.zoneNotStorable('America/Indiana/Indianapolis', 'other-clock'));
     expect(eventWriteRefusal(desktop)?.refusal).toBe('series-zone-not-storable');
     expect(eventWriteErrorMessage(desktop, t)).toBe(
       'Dieser Kalender kann die Zeitzone Vancouver für eine Serie nicht speichern. ' +
@@ -422,7 +404,7 @@ describe('a repeat rule the calendar has no pattern for', () => {
   // Exchange and Microsoft 365: "the fifth Sunday" is none of their patterns.
   it('says so, that nothing was written, and never the part of the rule', () => {
     const refused = Facts.refused('rule-not-storable', 'BYDAY=5SU');
-    for (const err of [iosError(refused, 'createEventJson'), androidError(refused)]) {
+    for (const err of [phoneError(refused), coreError(refused)]) {
       expect(eventWriteRefusal(err)?.refusal).toBe('rule-not-storable');
       expect(writeNeverLanded(err)).toBe(true);
       expect(eventWriteErrorMessage(err, t)).toBe(
@@ -443,7 +425,7 @@ describe('a series in a calendar without repeats (decision 138)', () => {
   const refused = Facts.refused('series-not-storable', 'device-calendar-no-rule', 'unsupported');
 
   it('says so on every road, and that nothing was written', () => {
-    for (const err of [iosError(refused, 'createEventJson'), androidError(refused)]) {
+    for (const err of [phoneError(refused), coreError(refused)]) {
       expect(eventWriteRefusal(err)?.refusal).toBe('series-not-storable');
       // A move or a cut series deletes only after a create that landed.
       expect(writeNeverLanded(err)).toBe(true);
@@ -488,11 +470,9 @@ describe('a section that is full (TODO B14, Vikunja code 10004)', () => {
   it('says an edit that stopped at a full section stands in part, the same on every surface', () => {
     const desktop = afterLanded(full, 'section');
     const stopped = Facts.partlySaved('section', Facts.refused('section-full', 'vikunja-10004'));
-    const ios = iosError(stopped);
-    const android = androidError(stopped);
     const said =
       'Die Änderung ist nur zum Teil gespeichert: Sie brach bei der Zuordnung zum Abschnitt ab. Grund: der Abschnitt ist voll, der Anbieter lässt dort keine weitere Aufgabe zu. Prüfe, was angekommen ist.';
-    for (const err of [desktop, ios, android]) {
+    for (const err of [desktop, phoneError(stopped)]) {
       expect(writeErrorMessage(err, t)).toBe(said);
       expect(writeNeverLanded(err)).toBe(false);
     }
@@ -522,7 +502,7 @@ describe('a save that would drop occurrences of a series', () => {
     // says what the save would rewrite and lose.
     const refused = Facts.exceptionsWouldBeLost({ rewrite: 'zone', changed: 1, deleted: 0 });
     const desktop = coreError(refused);
-    const phone = iosError(refused, 'updateEventJson');
+    const phone = phoneError(refused);
     for (const err of [desktop, phone]) {
       expect(eventWriteRefusal(err)?.refusal).toBe('exceptions-would-be-lost');
       expect(exceptionsLossOf(err)).toEqual({ rewrite: 'zone', changed: 1, deleted: 0 });
@@ -555,7 +535,7 @@ describe('a write that needs the current copy, when it cannot be read', () => {
     const desktop = coreError(
       Facts.refused('copy-unreadable', 'EWS HTTP 503: Service Unavailable'),
     );
-    const phone = iosError(Facts.refused('copy-unreadable', 'network down'), 'updateEventJson');
+    const phone = phoneError(Facts.refused('copy-unreadable', 'network down'));
     for (const err of [desktop, phone]) {
       expect(eventWriteRefusal(err)?.refusal).toBe('copy-unreadable');
       expect(eventWriteErrorMessage(err, t)).toMatch(/aktuellen Stand dieses Termins nicht/);
@@ -573,16 +553,15 @@ describe('any write on the phone, not only the event editor', () => {
   it('says a refusal as its sentence and anything else as before', async () => {
     const { writeErrorMessage } = await import('@aperio/shared');
     // A reminder ticked off without access: the task screens said this raw.
-    const refused = iosError(Facts.refused('access-not-granted', 'reminders: Denied'));
+    const refused = phoneError(Facts.refused('access-not-granted', 'reminders: Denied'));
     expect(writeErrorMessage(refused, t)).toMatch(/keinen Zugriff auf die Kalender und Erinnerungen/);
     const other = new Error('network down');
     expect(writeErrorMessage(other, t)).toBe('network down');
     expect(writeErrorMessage('plain', t)).toBe('plain');
     // A copy whose series would lose occurrences says what and how many, as
     // the desktop does (decisions 243-253).
-    const loss = iosError(
+    const loss = phoneError(
       Facts.exceptionsWouldBeLost({ rewrite: 'slot', changed: 2, deleted: 0 }),
-      'updateEventJson',
     );
     expect(writeErrorMessage(loss, t)).toBe(
       'Diese Änderung schreibt Beginn und Ende der Serie neu. Exchange verwirft dabei 2 Vorkommen, ' +
@@ -593,15 +572,10 @@ describe('any write on the phone, not only the event editor', () => {
 
 describe('the shared rows, through both hosts and the core (stage 2-3d)', () => {
   /** The ways a core error's message reaches a surface: the desktop's command
-   *  error, the phone's native error on Android with its code and on iOS
-   *  without one, each behind Expo's words. */
+   *  error, and the error a call of the phone's rejects with. */
   const carriers = (code: string, wire: string): unknown[] => [
     { code, message: wire },
-    Object.assign(
-      new Error(`Call to function 'CalFfi.updateTaskJson' has been rejected.\n\u2192 Caused by: ${wire}`),
-      { code },
-    ),
-    new Error(`Calling the 'updateTaskJson' function has failed\n\u2192 Caused by: ${wire}`),
+    Object.assign(new Error(wire), { code }),
   ];
 
   it('reads every object a host writes as the core reads it, whatever carried it', () => {
@@ -610,7 +584,7 @@ describe('the shared rows, through both hosts and the core (stage 2-3d)', () => 
       for (const err of carriers(row.code, row.wire)) {
         expect(writeErrorOf(err), row.log).toEqual(JSON.parse(row.wire));
         expect(codeOf(err), row.log).toBe(row.code);
-        // A log line carries what the host wrote, behind Expo's words.
+        // A log line carries what the host wrote.
         expect(errorWireText(err), row.log).toBe(row.wire);
       }
     }
@@ -690,20 +664,19 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
     }
   });
 
-  it('keeps a leftover that arrives without a code, as on the iPhone (277)', () => {
-    // Expo rejects on iOS with the message only, behind its words.
+  it('keeps the leftover of an error from the phone (277)', () => {
     for (const err of [
-      iosError(Facts.partlySaved('assignees', Facts.busy())),
-      iosError(Facts.createdMayStand('time')),
+      phoneError(Facts.partlySaved('assignees', Facts.busy())),
+      phoneError(Facts.createdMayStand('time')),
     ]) {
       const after = afterLanded(err, 'photo');
       expect(eventWriteLeftover(after), String(err)).not.toBeNull();
       expect(writeErrorMessage(after, t)).toBe(writeErrorMessage(err, t));
     }
-    // Another item's, under a surface's step for other items, is read
-    // through the wrapper too, and said under that step (round 2 of #309).
-    const wrapped = iosError(Facts.partlySaved('assignees', Facts.busy()));
-    expect(eventWriteLeftover(afterLanded(wrapped, 'cascade'))?.step).toBe('cascade');
+    // Another item's, under a surface's step for other items, is said under
+    // that step (round 2 of #309).
+    const others = phoneError(Facts.partlySaved('assignees', Facts.busy()));
+    expect(eventWriteLeftover(afterLanded(others, 'cascade'))?.step).toBe('cascade');
   });
 
   it('says a busy provider after a landed request as the partly-saved sentence', () => {
@@ -747,18 +720,16 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
         t,
       ),
     ).toBe('die Änderung ist nur zum Teil gespeichert, denn der Server hat es abgelehnt (HTTP 400: bad)');
-    // On iOS the host's code is lost: the cause is read from the object all
-    // the same.
-    const ios = iosError(Facts.partlySaved('status', Facts.plain('auth', 'token refused')));
-    expect(eventWriteLeftover(ios)).toMatchObject({
+    const phone = phoneError(Facts.partlySaved('status', Facts.plain('auth', 'token refused')));
+    expect(eventWriteLeftover(phone)).toMatchObject({
       leftover: 'partly-saved',
       step: 'status',
       cause: { class: 'auth', detail: 'token refused' },
     });
-    expect(writeStatusLanded(ios)).toBe(false);
+    expect(writeStatusLanded(phone)).toBe(false);
     // The status step names no part: Todoist files a failed section move
     // under it while the status is still due (review round 2 of #309).
-    expect(writeErrorMessage(ios, t)).toBe(
+    expect(writeErrorMessage(phone, t)).toBe(
       'Die Änderung ist nur zum Teil gespeichert. Grund: der Anbieter hat den Zugang abgelehnt ' +
         '(token refused). Prüfe, was angekommen ist.',
     );
@@ -914,7 +885,7 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
   });
 
   it('says a series that may stand, behind the wrapper too, and never as nothing written', () => {
-    const phone = iosError(Facts.createdMayStand('time', { invited: true }), 'createEventJson');
+    const phone = phoneError(Facts.createdMayStand('time', { invited: true }));
     const desktop = coreError(Facts.createdMayStand('create-answer-lost'));
     expect(eventWriteLeftover(phone)).toEqual({
       leftover: 'created-may-stand',
@@ -967,7 +938,7 @@ describe('a provider that is busy (decisions 270, 276, 277)', () => {
   /** The ways a core error reaches a surface: the desktop's command error,
    *  and the phone's native error behind Expo's words, with its code on
    *  Android and without it on iOS. */
-  const carriers = (facts: WriteError) => [coreError(facts), androidError(facts), iosError(facts)];
+  const carriers = (facts: WriteError) => [coreError(facts), phoneError(facts)];
 
   it('says a busy provider in words, as nothing written, whatever carried it', () => {
     for (const err of carriers(Facts.busy({ detail: 'rate-limit' }))) {
@@ -1222,9 +1193,9 @@ describe('a refusal beside a write whose answer was lost (TODO B14, from round 2
     );
   });
 
-  it("reads a refusal by its object behind Expo's words, not a host's text without a code", () => {
-    const wrapped = iosError(Facts.refused('server-refused', '403'));
-    expect(refusedBesideMayStand(failureOfWrites('cascade', [wrapped, lost], false))).not.toBeNull();
+  it("reads a refusal by its object, not a host's text without a code", () => {
+    const phone = phoneError(Facts.refused('server-refused', '403'));
+    expect(refusedBesideMayStand(failureOfWrites('cascade', [phone, lost], false))).not.toBeNull();
     // A host's own error without a code is no refusal, so the lost answer is
     // said by itself.
     const bare = new Error('no access');

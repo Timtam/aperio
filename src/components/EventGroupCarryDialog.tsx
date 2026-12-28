@@ -18,7 +18,7 @@ import {
   type CopyZonesAsked,
   type EventGroup,
   type FutureCopiesAsked,
-  type NewGroupMember,
+  type GroupedEvent,
   type OccurrenceCopiesAsked,
   type ZoneCarry,
   type ZoneMove,
@@ -84,7 +84,7 @@ export interface EventGroupCarryDialogProps {
    * having just been made one. So the new rows are grouped with each other
    * once the carry is done, and this is the anchor's half of that.
    */
-  successor?: NewGroupMember | null;
+  successor?: GroupedEvent | null;
   /**
    * A whole-series save that moved the series onto another zone (stage 13,
    * 143a), and each copy's verdict as read before the offer opened, keyed by

@@ -2,19 +2,19 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PendingChange, PendingChanges } from '@aperio/shared';
 import { isReordered, pendingFocusAfter } from '../../mobile/src/state/pendingFocus';
+import { hostThat } from '../testing/host';
 import { aChange } from '../testing/pendingChanges';
 
 /** The phone's side of the pending changes that is no screen: the one list the
  *  whole app reads, and where the focus goes after a button did something. */
 
 const native = vi.hoisted(() => ({
-  answers: [] as (() => Promise<string>)[],
+  answers: [] as (() => Promise<PendingChanges>)[],
   changed: (() => {}) as () => void,
   removed: vi.fn(),
 }));
 vi.mock('../../mobile/modules/cal-ffi', () => ({
   default: {
-    pendingChangesJson: () => native.answers.shift()?.(),
     addListener: (_name: string, tell: () => void) => {
       native.changed = tell;
       return { remove: native.removed };
@@ -36,7 +36,7 @@ const listOf = (...ids: string[]): PendingChanges => ({
   accounts: [],
   changes: ids.map((id) => aChange({ id })),
 });
-const json = (list: PendingChanges) => () => Promise.resolve(JSON.stringify(list));
+const answer = (list: PendingChanges) => () => Promise.resolve(list);
 
 describe('the list the app holds', () => {
   let store: PhoneStore;
@@ -44,6 +44,8 @@ describe('the list the app holds', () => {
   beforeEach(async () => {
     vi.resetModules();
     native.answers = [];
+    const { installHost } = await import('@aperio/shared');
+    installHost(hostThat({ pending_changes: () => native.answers.shift()?.() }));
     store = (await import(/* @vite-ignore */ PHONE)) as PhoneStore;
     const { renderHook } = await import('@testing-library/react');
     const seen = renderHook(() => store.usePendingChanges());
@@ -57,7 +59,7 @@ describe('the list the app holds', () => {
   };
 
   it('is read at the start and whenever the core says it changed', async () => {
-    native.answers = [json(listOf('a')), json(listOf('a', 'b'))];
+    native.answers = [answer(listOf('a')), answer(listOf('a', 'b'))];
     let stop = () => {};
     await settled(() => {
       stop = store.watchPendingChanges();
@@ -70,20 +72,20 @@ describe('the list the app holds', () => {
   });
 
   it('keeps the newer answer when an older read ends later', async () => {
-    let late: (value: string) => void = () => {};
-    native.answers = [() => new Promise((resolve) => (late = resolve)), json(listOf('new'))];
+    let late: (value: PendingChanges) => void = () => {};
+    native.answers = [() => new Promise((resolve) => (late = resolve)), answer(listOf('new'))];
     await settled(async () => {
       const older = store.reloadPendingChanges();
       const newer = store.reloadPendingChanges();
-      late(JSON.stringify(listOf('old')));
+      late(listOf('old'));
       await Promise.all([older, newer]);
     });
     expect(ids()).toEqual(['new']);
   });
 
   it('is there once a read is over, also one that a later read overtook', async () => {
-    let late: (value: string) => void = () => {};
-    native.answers = [json(listOf('old')), () => new Promise((resolve) => (late = resolve))];
+    let late: (value: PendingChanges) => void = () => {};
+    native.answers = [answer(listOf('old')), () => new Promise((resolve) => (late = resolve))];
     let there: (string[] | undefined)[] = [];
     await settled(async () => {
       const older = store.reloadPendingChanges().then(() => {
@@ -92,14 +94,14 @@ describe('the list the app holds', () => {
       const newer = store.reloadPendingChanges();
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(there).toEqual([]);
-      late(JSON.stringify(listOf('new')));
+      late(listOf('new'));
       await Promise.all([older, newer]);
     });
     expect(there).toEqual([['new']]);
   });
 
   it('keeps the list a failed read could not replace', async () => {
-    native.answers = [json(listOf('a')), () => Promise.reject(new Error('kaputt'))];
+    native.answers = [answer(listOf('a')), () => Promise.reject(new Error('kaputt'))];
     await settled(() => store.reloadPendingChanges());
     await settled(() => store.reloadPendingChanges());
     expect(ids()).toEqual(['a']);

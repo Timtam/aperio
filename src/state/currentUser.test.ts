@@ -4,7 +4,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { BUSY_ANSWER_STANDS_MS } from '@aperio/shared';
-import { Facts, androidError, coreError, iosError } from '../testing/coreErrors';
+import { Facts, coreError, phoneError } from '../testing/coreErrors';
 
 /**
  * Both surfaces' `currentUser` modules over the shared memo
@@ -35,8 +35,7 @@ const phone = async () => (await import(/* @vite-ignore */ PHONE_CURRENT_USER)) 
 /** Each surface with the shape its busy answer arrives in. */
 const SURFACES: [string, () => Promise<Twin>, ReturnType<typeof vi.fn>, unknown][] = [
   ['desktop', desktop, desktopAsk, coreError(Facts.busy())],
-  ['Android phone', phone, phoneAsk, androidError(Facts.busy(), 'taskCurrentUserJson')],
-  ['iPhone', phone, phoneAsk, iosError(Facts.busy(), 'taskCurrentUserJson')],
+  ['phone', phone, phoneAsk, phoneError(Facts.busy())],
 ];
 const ME = { id: '7', name: 'Toni', email: null };
 

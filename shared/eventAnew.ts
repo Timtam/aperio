@@ -1,6 +1,6 @@
 import { organizerOf } from './derivedCreate';
 import { colourOf } from './eventColour';
-import type { DetachOccurrence } from './eventDetach';
+import type { Detach } from './generated/Detach';
 import { zonesWrittenInto } from './intoCalendar';
 import { inviteWayOf } from './invitationWay';
 import { isSeriesOccurrence, occurrenceIsoOf, seriesIdOf } from './recurrence';
@@ -30,7 +30,7 @@ export interface EventAnewHost extends AnewReads<CalendarEvent> {
     previousCalendarId: string,
     beside: Pick<PreparedAnew<CalendarEvent>, 'changed' | 'kept'>,
   ) => Promise<CalendarEvent>;
-  detach: (detach: DetachOccurrence) => Promise<CalendarEvent>;
+  detach: (detach: Detach) => Promise<CalendarEvent>;
 }
 
 /** How a move or a copy goes out. */

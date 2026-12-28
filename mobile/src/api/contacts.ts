@@ -1,17 +1,12 @@
-// Mobile contacts api-client — the engine-reuse boundary for the contacts
-// surface (the Host: local address book + statically-embedded external
-// CardDAV/Google/EWS providers). JSON passthrough over the Host's contact
-// methods; the wire shapes are the cal_core/desktop serde shape.
+// Mobile contacts api-client: what the contact screens ask of the host
+// (`hostCall`), over the local address book and the accounts'.
 //
 // Contacts are NOT on the sync event log (local contacts are device-local;
 // external ones self-sync via their provider), so — unlike tasks/events — the
 // mutations here do NOT kick a background sync push. They do re-plan the
 // reminders: a birthday that came, changed or went is a birthday reminder that
-// did (`refreshRemindersSoon`, debounced). The composite types are
-// defined here for now (like Calendar in ./calendar), reusing leaf types from
-// @aperio/shared; they hoist to @aperio/shared in a later consolidation.
+// did (`refreshRemindersSoon`, debounced).
 
-import CalFfi from '../../modules/cal-ffi';
 import {
   hostCall,
   type Contact,
@@ -22,7 +17,17 @@ import {
   type NewContact,
 } from '@aperio/shared';
 
+import CalFfi from '../../modules/cal-ffi';
 import { refreshRemindersSoon } from '../reminders/scheduler';
+
+export type {
+  Contact,
+  ContactAddress,
+  ContactListRow as ContactList,
+  ContactPhoto,
+  ContactsSyncStatus,
+  NewContact,
+} from '@aperio/shared';
 
 /** Run a contact write, then re-plan the reminders — after a failure too, as a
  *  write whose answer was lost may have landed. */
@@ -33,15 +38,6 @@ async function replanningBirthdays<T>(write: Promise<T>): Promise<T> {
     refreshRemindersSoon();
   }
 }
-
-export type {
-  Contact,
-  ContactAddress,
-  ContactListRow as ContactList,
-  ContactPhoto,
-  ContactsSyncStatus,
-  NewContact,
-} from '@aperio/shared';
 
 // ── Address books ────────────────────────────────────────────────────────────
 

@@ -6,7 +6,7 @@ import {
   readRefusal,
   type AssigneePool,
 } from '@aperio/shared';
-import { Facts, androidError, coreError, iosError } from '../testing/coreErrors';
+import { Facts, coreError, phoneError } from '../testing/coreErrors';
 
 /** Echoes the key and its values, so a test sees which sentence was chosen. */
 const t = (key: string, values?: Record<string, unknown>) =>
@@ -40,19 +40,12 @@ describe('assigneePoolErrorMessage', () => {
     );
   });
 
-  it("reads the refusal on the phone, behind Expo's wrapper", () => {
-    // Android: Expo keeps the code and puts its sentence before the message;
-    // iOS may drop the code. The object behind it says the refusal.
+  it('reads the refusal on the phone', () => {
     const refused = Facts.readRefused('token-refused', 'users search (projects)');
-    for (const err of [
-      androidError(refused, 'taskListMembersJson'),
-      iosError(refused, 'taskListMembersJson'),
-    ]) {
-      expect(assigneePoolErrorMessage(err, t)).toBe(
-        'dialogs.task.assignees.tokenRefused {"permission":"users search (projects)"}',
-      );
-    }
-    // Any other failure is said without the wrapper too.
+    expect(assigneePoolErrorMessage(phoneError(refused), t)).toBe(
+      'dialogs.task.assignees.tokenRefused {"permission":"users search (projects)"}',
+    );
+    // Any other failure is said without Expo's words.
     expect(
       assigneePoolErrorMessage(
         { code: 'network', message: "Call to function 'x' has been rejected.\n\u2192 Caused by: offline" },
@@ -81,13 +74,13 @@ describe('assigneePoolErrorMessage', () => {
   it('says a failed read as every read does, never a code and a colon with nothing behind it', () => {
     // A provider's 404 with an empty body: its code alone, on every carrier.
     const empty = Facts.plain('not_found');
-    for (const err of [coreError(empty), androidError(empty), iosError(empty)]) {
+    for (const err of [coreError(empty), phoneError(empty)]) {
       expect(assigneePoolErrorMessage(err, t)).toBe(
         'dialogs.task.assignees.loadFailed {"detail":"not_found"}',
       );
     }
     // On the phone the reason is its words, as every read says it there.
-    expect(assigneePoolErrorMessage(androidError(Facts.plain('network', 'offline')), t)).toBe(
+    expect(assigneePoolErrorMessage(phoneError(Facts.plain('network', 'offline')), t)).toBe(
       'dialogs.task.assignees.loadFailed {"detail":"offline"}',
     );
   });

@@ -1,11 +1,6 @@
-// The mobile api-client — the engine-reuse boundary for the tasks port.
-//
-// Mirrors the desktop's `src/api/client.ts` function names + return types so
-// ported logic reads the same, but every body is a `JSON.parse` over a
-// `CalFfi.*Json` bridge call. The JSON wire is the `cal_core` serde shape
-// (snake_case) — identical to the desktop's Tauri payloads — so the SAME
-// `@aperio/shared` domain types parse on both sides. The native module stays a
-// dumb string passthrough; all marshalling lives here.
+// The mobile api-client of the tasks: what a screen asks of the host
+// (`hostCall`), with the push that follows a change. Its function names are the
+// desktop's (`src/api/client.ts`), so ported logic reads the same.
 
 import {
   goesBy,
@@ -76,37 +71,25 @@ export const deleteTaskList = async (id: string): Promise<void> => {
 export const getTasks = async (list_id: string): Promise<Task[]> =>
   hostCall('get_tasks', { list_id });
 
-/** The bridge REJECTS (not found) for an unknown id; translate to `null` to
- *  mirror the desktop's `Task | null`.
+/** The task `id`, or `null` where there is none.
  *
- *  `taskJson` resolves LOCAL rows only, so an EXTERNAL task (a device reminder,
- *  Vikunja, Todoist, CalDAV, Exchange) rejects — which used to surface as a false
- *  "this task no longer exists" when planning / moving / editing it. Pass the
- *  owning `listId` so the miss falls back to the list read, which routes an
- *  external list through the SWR cache (warm from the list render that opened
- *  this). Omit `listId` only where routing is impossible (e.g. a conflict-row
- *  name lookup), where `null` stays the right degradation. */
+ *  By its id alone the host finds the tasks of this device; one of an account (a
+ *  device reminder, Vikunja, Todoist, CalDAV, Exchange) it finds in its list.
+ *  Pass the owning `listId`, or a task that is there reads as "this task no
+ *  longer exists" when it is planned, moved or edited. Omit it only where the
+ *  list is not known (a conflict row's name), where `null` is right. */
 export const getTaskById = async (
   id: string,
   listId: string | null = null,
 ): Promise<Task | null> => {
-  try {
-    return await hostCall('get_task_by_id', { id });
-  } catch {
-    if (listId == null) return null;
-    try {
-      const tasks = await hostCall('get_tasks', { list_id: listId });
-      return tasks.find((task) => goesBy(task, id)) ?? null;
-    } catch {
-      return null;
-    }
-  }
+  const own = await hostCall('get_task_by_id', { id }).catch(() => null);
+  if (own !== null || listId === null) return own;
+  const tasks = await getTasks(listId).catch(() => []);
+  return tasks.find((task) => goesBy(task, id)) ?? null;
 };
 
-/** Create a task. Builds a `cal_core::NewTask` in the serde shape the desktop
- *  also produces: `list_id` is passed positionally; `resurface_date`/`series_id`
- *  are store-managed (sent null). `assignees` rides through to an external
- *  adapter that supports sharing (§9.7); the local store simply ignores them. A
+/** Create a task. `assignees` rides through to an external adapter that supports
+ *  sharing (§9.7); the local store simply ignores them. A
  *  recurring task gets a stable series id, and completing one later spawns its
  *  next instance — visible on the next fetch. One its provider
  *  cannot take now is kept on this device, and comes back with `pending`. `asked`
@@ -115,40 +98,16 @@ export const createTask = async (
   request: CreateTaskRequest,
   { by = 'you', asked }: Pick<TaskSave, 'by'> & { asked?: string } = {},
 ): Promise<Task> => {
-  const newTask = {
-    title: request.title,
-    description: request.description,
-    status: request.status,
-    priority: request.priority,
-    effort: request.effort,
-    scheduled_date: request.scheduled_date,
-    scheduled_time: request.scheduled_time,
-    scheduled_end_time: request.scheduled_end_time ?? null,
-    deadline_date: request.deadline_date,
-    deadline_time: request.deadline_time,
-    deadline_reminder_days: request.deadline_reminder_days,
-    recurrence: request.recurrence ?? null,
-    resurface_date: null,
-    series_id: null,
-    parent_id: request.parent_id,
-    section_id: request.section_id,
-    color_label: request.color_label,
-    reminders: request.reminders,
-    sound: request.sound,
-    assignees: request.assignees,
-  };
-  const created = await hostCall('create_task', {
-    list_id: request.list_id,
-    task: newTask,
-    asked: { by, request: asked },
-  });
+  const { list_id, ...task } = request;
+  const created = await hostCall('create_task', { list_id, task, asked: { by, request: asked } });
   scheduleBackgroundPush();
   return created;
 };
 
 /** Duplicate a task as a new top-level task in the same list (no subtree),
  *  keeping its section / colour / recurrence / reminders / dates. Mirrors the
- *  desktop duplicateTask (Ctrl+D); the copy stands alone. Returns the created copy, which may wait. */
+ *  desktop duplicateTask (Ctrl+D); the copy stands alone. Returns the created
+ *  copy, which may wait. */
 export const duplicateTask = async (task: Task): Promise<Task> => {
   const { rows } = await copyTask({ task });
   return rows[0].task;
@@ -274,12 +233,8 @@ export const updateSection = async (section: Section): Promise<Section> => {
   return updated;
 };
 
-/** Delete a section. Pass the owning `listId` so the delete routes to the right
- *  account (external lists need it; local lists ignore it). */
-export const deleteSection = async (
-  id: string,
-  listId: string | null = null,
-): Promise<void> => {
+/** Delete a section of the list `listId`. */
+export const deleteSection = async (id: string, listId: string): Promise<void> => {
   await hostCall('delete_section', { id, list_id: listId });
   scheduleBackgroundPush();
 };

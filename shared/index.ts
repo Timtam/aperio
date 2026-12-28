@@ -43,7 +43,6 @@ export * from './calendarWeek';
 export * from './dayParts';
 export * from './wallClock';
 export * from './intlNames';
-export * from './eventDetach';
 export * from './eventSplit';
 export * from './eventAnew';
 export * from './eventDeletion';

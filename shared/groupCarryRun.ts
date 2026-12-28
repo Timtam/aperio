@@ -7,7 +7,6 @@
 
 import { organizerOf } from './derivedCreate';
 import { colourOf } from './eventColour';
-import type { DetachOccurrence } from './eventDetach';
 import {
   carriedSplitDoubt,
   waitsIn,
@@ -52,6 +51,8 @@ import {
 } from './groupCarry';
 import type { CalendarEvent } from './generated/CalendarEvent';
 import type { CalendarRow } from './generated/CalendarRow';
+import type { Detach } from './generated/Detach';
+import type { GroupedEvent } from './generated/GroupedEvent';
 import { inviteWayOf } from './invitationWay';
 import { detachedOccurrenceKeptSentence } from './movedOriginals';
 import { invitationLocked } from './notifyAttendees';
@@ -77,15 +78,6 @@ import {
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
-/** One appointment on its way into a group: its reference and its signature now. */
-export interface NewGroupMember {
-  calendar_id: string;
-  /** Series master id. */
-  event_id: string;
-  title: string;
-  starts_at: string;
-}
-
 /** What a pass needs of the surface it runs on. */
 export interface CarryHost {
   getEventById: (id: string, calendarId: string) => Promise<CalendarEvent | null | undefined>;
@@ -96,12 +88,12 @@ export interface CarryHost {
     previousCalendarId: string,
     options?: EventSaveOptions<CalendarEvent>,
   ) => Promise<CalendarEvent>;
-  detachOccurrence: (detach: DetachOccurrence) => Promise<CalendarEvent>;
+  detachOccurrence: (detach: Detach) => Promise<CalendarEvent>;
   splitSeries: (split: SeriesSplit) => Promise<SeriesSplitOutcome>;
   /** `bookkeeping`: no "these are not the same appointment" stays behind. */
   ungroupEvent: (calendarId: string, eventId: string, bookkeeping: boolean) => Promise<unknown>;
-  eventGroupsForEvents: (events: NewGroupMember[]) => Promise<({ id: string } | null)[]>;
-  groupEvents: (members: NewGroupMember[]) => Promise<unknown>;
+  eventGroupsForEvents: (events: GroupedEvent[]) => Promise<({ id: string } | null)[]>;
+  groupEvents: (members: GroupedEvent[]) => Promise<unknown>;
   /** `waitingWords`' own. */
   withWaiting: (
     sentence: string,
@@ -129,7 +121,7 @@ export interface CarryRequest {
   /** The changed occurrence's slot, or where the series was cut. */
   occurrence: string | null;
   /** The anchor's own new row, where its save made one. */
-  successor: NewGroupMember | null;
+  successor: GroupedEvent | null;
   plan: CarryPlan;
   /** The copies the user said yes to. */
   targets: readonly CarryTarget[];
@@ -155,7 +147,7 @@ export interface CarriedSoFar {
   /** The copies still outstanding; `null` before the first pass. */
   pending: readonly CarryTarget[] | null;
   /** The rows written anew, so that a retry ties the whole set together. */
-  created: readonly NewGroupMember[];
+  created: readonly GroupedEvent[];
   /** What was said of copies that may show twice, or got deleted occurrences back: they
    *  are not offered again, so nothing else names them. */
   doubts: readonly string[];
@@ -235,7 +227,7 @@ interface Running {
   lostWrites: Set<string>;
   today: string;
   device: EventZoneDevice | undefined;
-  created: NewGroupMember[];
+  created: GroupedEvent[];
   /** The rows as their saves gave them back: some may wait for their provider. */
   saved: CalendarEvent[];
   unsure: string[];
@@ -265,7 +257,7 @@ async function save(
   return saved;
 }
 
-const memberOf = (event: CalendarEvent): NewGroupMember => ({
+const memberOf = (event: CalendarEvent): GroupedEvent => ({
   calendar_id: event.calendar_id,
   event_id: event.id,
   title: event.title,
@@ -699,7 +691,7 @@ function writeCopy(
 async function tieTogether(
   host: CarryHost,
   { groupId, successor }: CarryRequest,
-  created: readonly NewGroupMember[],
+  created: readonly GroupedEvent[],
 ): Promise<boolean> {
   const members = [...(successor ? [successor] : []), ...created];
   if (members.length < 2) return true;

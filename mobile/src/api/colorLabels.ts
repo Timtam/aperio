@@ -3,7 +3,7 @@
 // provider has the concept) and every mutation syncs across devices. Named
 // labels are managed in the ColorLabels panel; ad-hoc labels are hidden one-off
 // colours composed via the custom-colour picker (deduped by hex). The hex is
-// `#rrggbb`. JSON passthrough over the cal-ffi bridge into the shared type.
+// `#rrggbb`.
 
 import { hostCall, type ColorLabel } from '@aperio/shared';
 

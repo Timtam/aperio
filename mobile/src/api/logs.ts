@@ -1,7 +1,6 @@
-// Mobile diagnostics/logs api-client — JSON-free passthrough over the Host's
-// log facades (the rolling-file sink lives in the cal-ffi Host, the read/export
-// + redaction in host-core). Mirrors the desktop commands/logs.rs surface. The
-// log level is a DEVICE-LOCAL pref; the export is redacted by default.
+// Mobile diagnostics/logs api-client (the rolling-file sink lives in cal-ffi,
+// the read/export + redaction in host-core). The log level is a DEVICE-LOCAL
+// pref; the export is redacted by default.
 
 import { hostCall } from '@aperio/shared';
 

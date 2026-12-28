@@ -1,7 +1,6 @@
-// Mobile sync api-client — the on-device cross-device sync surface (a full
-// desktop peer: the same sync-engine, over the statically-embedded sync
-// adapters, credentials via the keychain bridge). JSON passthrough over the
-// Host's sync methods, wire shapes identical to the desktop.
+// Mobile sync api-client: the on-device cross-device sync (a full desktop
+// peer: the same sync-engine, over the statically-embedded sync adapters,
+// credentials via the keychain bridge).
 
 // Already in the native build — `expo` depends on it and autolinking picks it
 // up — so declaring it in package.json makes the import legitimate without
@@ -10,9 +9,49 @@
 // point for its name in the sync device list.
 import Constants from 'expo-constants';
 
+import {
+  hostCall,
+  type AccountRefreshErrors,
+  type CacheRefreshStatus,
+  type CompactionReport,
+  type ConflictRecord,
+  type DeviceSummary,
+  type FormValues,
+  type HostKeyPinInfo,
+  type HostKeyPreview,
+  type OnboardingReport,
+  type ResolutionChoice,
+  type Rewritten,
+  type SyncLogEntry,
+  type SyncPreview,
+  type SyncRoundReport,
+  type SyncStatus,
+  type SyncTargetSummary,
+  type SyncTrigger,
+} from '@aperio/shared';
+
 import { notifyDataReload } from '../state/cacheObserver';
 import { notifyDayMarkersChanged } from '../state/dayMarkersChanged';
 import { withSyncActivity } from '../state/syncActivity';
+
+export type {
+  AccountRefreshErrors,
+  CacheRefreshStatus,
+  CompactionReport,
+  ConflictRecord,
+  ContainerRefreshError,
+  DeviceSummary,
+  HostKeyPinInfo,
+  HostKeyPreview,
+  OnboardingReport,
+  ResolutionChoice,
+  SyncLogEntry,
+  SyncPreview,
+  SyncRoundReport,
+  SyncStatus,
+  SyncTargetSummary,
+  SyncTrigger,
+} from '@aperio/shared';
 
 /** Probe an SFTP server's SHA256 host-key fingerprint and classify it against
  *  the device's pin store (network). On `new`/`changed` show the §19.5 trust
@@ -152,49 +191,6 @@ export const compactNow = async (): Promise<CompactionReport> =>
 // cold/stale read; these are the explicit controls (the desktop's cache surface):
 // a manual "refresh now", a "last updated" status, and an on-foreground warm.
 
-/** The external-cache warm-pass status, generated from host-core
- *  (`cache::CacheRefreshStatus`). `outcome` rides only the status that ends a
- *  run of passes. */
-import {
-  hostCall,
-  type AccountRefreshErrors,
-  type CacheRefreshStatus,
-  type CompactionReport,
-  type ConflictRecord,
-  type DeviceSummary,
-  type FormValues,
-  type HostKeyPinInfo,
-  type HostKeyPreview,
-  type OnboardingReport,
-  type ResolutionChoice,
-  type Rewritten,
-  type SyncLogEntry,
-  type SyncPreview,
-  type SyncRoundReport,
-  type SyncStatus,
-  type SyncTargetSummary,
-  type SyncTrigger,
-} from '@aperio/shared';
-
-export type {
-  AccountRefreshErrors,
-  CacheRefreshStatus,
-  CompactionReport,
-  ConflictRecord,
-  ContainerRefreshError,
-  DeviceSummary,
-  HostKeyPinInfo,
-  HostKeyPreview,
-  OnboardingReport,
-  ResolutionChoice,
-  SyncLogEntry,
-  SyncPreview,
-  SyncRoundReport,
-  SyncStatus,
-  SyncTargetSummary,
-  SyncTrigger,
-} from '@aperio/shared';
-
 /** Kick an immediate warm pass over every external account's containers (the
  *  manual "refresh now"). Fire-and-forget — poll {@link cacheRefreshStatus} for
  *  completion, or refocus the view to pick up the warmed data. */
@@ -222,9 +218,6 @@ export const refreshExternalCacheInBackground = (): Promise<void> =>
  *  updated" line. */
 export const cacheRefreshStatus = async (): Promise<CacheRefreshStatus> =>
   hostCall('get_cache_refresh_status');
-
-/** The per-account refresh-error surface, generated from host-core
- *  (`cache::AccountRefreshErrors`). */
 
 /** Every account's currently-failing containers. Empty = all healthy. */
 export const refreshErrors = async (): Promise<AccountRefreshErrors[]> =>
@@ -318,10 +311,7 @@ export const changeSyncPassphrase = async (
 };
 
 /** What this device calls itself, plus what it would suggest calling itself.
- *
- *  The core always answers `suggested: null` — a phone's own name is an OS
- *  question and the Rust side deliberately does not ask it. {@link
- *  syncDeviceName} fills the suggestion in from `expo-constants`. */
+ *  The suggestion is the phone's own name, which only the phone knows. */
 export interface DeviceNameInfo {
   configured: string | null;
   suggested: string | null;
@@ -333,9 +323,8 @@ export interface DeviceNameInfo {
  *  settings ("Tonis iPhone"), which is a far better starting point than a hex
  *  id — and it is only a SUGGESTION: nothing is stored until the user saves. */
 export const syncDeviceName = async (): Promise<DeviceNameInfo> => {
-  const info = await hostCall('sync_device_name');
-  const suggested = Constants.deviceName?.trim();
-  return { ...info, suggested: suggested ? suggested : null };
+  const configured = await hostCall('sync_device_name');
+  return { configured, suggested: Constants.deviceName?.trim() || null };
 };
 
 /** Rename this device; a blank name clears it. Reaches the other devices on

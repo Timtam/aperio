@@ -5,9 +5,14 @@
  * Typed structurally, so the desktop and the mobile shapes both fit.
  */
 
+import type { MailOccurrence } from './generated/MailOccurrence';
+import type { MailPlan } from './generated/MailPlan';
+import type { MailRecipient } from './generated/MailRecipient';
 import { joinNames } from './listWords';
 import { RECURRENCE_ID_MARKER } from './recurrence';
 import { canonicalZone, seriesClockZone } from './seriesClock';
+
+export type { MailOccurrence, MailPlan, MailRecipient };
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
@@ -43,37 +48,6 @@ export interface InvitationSendOffer<E> {
 export interface OccurrenceCancel<E> {
   slot: string;
   row: E;
-}
-
-/** One recipient of a mail, as the core names it. */
-export interface MailRecipient {
-  name: string | null;
-  address: string;
-}
-
-/** One occurrence a mail is limited to: the slot it stands in, and where it
- *  is now — a moved occurrence is named by its new time, an all-day one by
- *  its day (`host_core::invitation_mail::MailOccurrence`). */
-export interface MailOccurrence {
-  slot: string;
-  start: string;
-  all_day: boolean;
-}
-
-/** Who one mail of a send goes to, and the occurrences it is limited to
- *  (`host_core::invitation_mail::MailPlan`): empty for the whole
- *  appointment, else the file for the guests of a single changed
- *  occurrence, or the cancellation of one. */
-export interface MailPlan {
-  recipients: MailRecipient[];
-  occurrences: MailOccurrence[];
-  /** Whether the mail cancels: an update carries the cancellation of the
-   *  occurrences it cut off to their own guests. */
-  cancel?: boolean;
-  /** The changed occurrences its series leaves out: its guests were taken
-   *  off them, so their series deletes them (Toni, 2026-11-30: "Eigene
-   *  Serienfassung"). */
-  left_out?: MailOccurrence[];
 }
 
 /** The names a mail's recipients go by: the name an entry carries, else

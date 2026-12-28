@@ -1,8 +1,7 @@
 // Day markers — the vocabulary of what a day was like, and one record per day.
 //
 // Local-only and always synced: no external provider models "how was Tuesday",
-// and this is the most private thing in the app. JSON passthrough over the
-// Host's day-marker methods, same as ./colorLabels next door.
+// and this is the most private thing in the app.
 
 import { hostCall, type DayLog, type DayMarker } from '@aperio/shared';
 

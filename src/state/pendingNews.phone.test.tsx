@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 
+import { installHost } from '@aperio/shared';
+
+import { hostThat } from '../testing/host';
+
 /**
  * The phone says once what became of the changes that waited
  * (`mobile/src/state/usePendingNews.ts`), as the desktop does: collected, and
@@ -71,10 +75,6 @@ vi.mock('../../mobile/modules/cal-ffi', () => ({
       h.watching += 1;
       return { remove: () => (h.watching -= 1) };
     },
-    pendingNewsJson: async () => {
-      h.asked += 1;
-      return JSON.stringify(h.news.splice(0));
-    },
   },
 }));
 vi.mock('../../mobile/src/settings/language', () => ({
@@ -116,6 +116,14 @@ async function start() {
 }
 
 beforeEach(() => {
+  installHost(
+    hostThat({
+      pending_news: () => {
+        h.asked += 1;
+        return h.news.splice(0);
+      },
+    }),
+  );
   vi.useFakeTimers();
 });
 afterEach(async () => {

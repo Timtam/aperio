@@ -1,13 +1,6 @@
-// Mobile calendar/event api-client — the engine-reuse boundary for the
-// calendar surface (the Host: local + statically-embedded external adapters).
-// Mirrors the desktop's calendar command shapes; each body is JSON passthrough
-// over a `CalFfi.*` Host call. The JSON wire is the cal_core/desktop serde
-// shape, so payloads match the desktop's Tauri commands exactly.
-//
-// The event types (CalendarEvent/NewEvent/EventRecurrence) are generated
-// from cal_core into @aperio/shared, which the desktop reads too.
+// Mobile calendar/event api-client: what the calendar screens ask of the host
+// (`hostCall`), under the desktop's names so ported logic reads the same.
 
-import CalFfi from '../../modules/cal-ffi';
 import {
   coreRule,
   hostCall,
@@ -18,7 +11,7 @@ import {
   type AttendeeStatus,
   type Calendar,
   type CalendarEvent,
-  type DetachOccurrence,
+  type Detach,
   type EventCreate,
   type EventRecurrence,
   type EventSaveOptions,
@@ -37,14 +30,12 @@ import {
   type SeriesSplitOutcome,
   type WholeSeries,
 } from '@aperio/shared';
-import i18n from '../../i18n';
 
+import CalFfi from '../../modules/cal-ffi';
+import i18n from '../../i18n';
 import { notifyCalendarChanged } from '../state/calendarMutations';
 import { scheduleBackgroundPush } from './syncTriggers';
 
-/** The event shapes, generated from `cal_core` — the same declarations the
- *  desktop reads. A calendar as the Host lists it comes from
- *  `host_core::wire::CalendarRow`. */
 export type {
   AttendeeResponse,
   AttendeeStatus,
@@ -104,7 +95,7 @@ export const getWholeSeries = async (
 ): Promise<WholeSeries<CalendarEvent>> =>
   hostCall('get_whole_series', { event, live, moves_to: movesTo });
 
-/** One event by id; `null` when absent (the Host returns JSON `null`). Pass the
+/** One event by id; `null` when absent. Pass the
  *  owning `calendarId` so an EXTERNAL event resolves via the SWR cache — the
  *  local store has no row for it, so without the route the editor would open
  *  empty (and a save would create a duplicate). Omit/null for a local event. */
@@ -241,7 +232,7 @@ export const addEventExdate = async (
  *  leaves the series. Resolves once the event stands; `original_left_in` says that the
  *  slot is still there (`detachedOccurrenceKeptSentence`), `pending` that the event waits
  *  and its slot with it. Mirrors the desktop. */
-export const detachOccurrence = async (detach: DetachOccurrence): Promise<CalendarEvent> => {
+export const detachOccurrence = async (detach: Detach): Promise<CalendarEvent> => {
   try {
     return await hostCall('detach_occurrence', { detach });
   } finally {

@@ -1,7 +1,6 @@
-// Live Activities for events (DESIGN-live-activities.md) — JSON passthrough
-// over the cal-ffi Host's `live_activity_plan_json`. One reminder scan answers
-// with BOTH the notification list and the plan, so the two can never disagree
-// about which reminders the activity has taken over.
+// Live Activities for events (DESIGN-live-activities.md). One reminder scan
+// answers with BOTH the notification list and the plan, so the two can never
+// disagree about which reminders the activity has taken over.
 
 import { hostCall, type LiveActivityAnswer } from '@aperio/shared';
 

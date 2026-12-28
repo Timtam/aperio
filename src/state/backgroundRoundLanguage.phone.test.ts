@@ -4,6 +4,10 @@
 // so `react-native` could not be found there even though it is mocked.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { installHost } from '@aperio/shared';
+
+import { hostThat } from '../testing/host';
+
 /**
  * The phone's background round (`mobile/src/state/backgroundSync.ts`) words
  * the reminders, the widget and the Live Activities. A round in a background
@@ -55,11 +59,6 @@ vi.mock('expo-task-manager', phonePackages.taskManager);
 vi.mock('../../mobile/node_modules/expo-task-manager', phonePackages.taskManager);
 vi.mock('../../mobile/modules/cal-ffi', () => ({
   default: {
-    sendPendingWithin: async () => {
-      state.calls.push('send pending changes');
-      if (state.sendFails) throw new Error('the store is locked');
-      return {};
-    },
     holdBackgroundTime: () => {
       state.held += 1;
       return state.held;
@@ -133,6 +132,15 @@ async function backgroundRound(): Promise<() => Promise<unknown>> {
 }
 
 beforeEach(() => {
+  installHost(
+    hostThat({
+      send_pending_within: () => {
+        state.calls.push('send pending changes');
+        if (state.sendFails) throw new Error('the store is locked');
+        return {};
+      },
+    }),
+  );
   state.calls = [];
   state.applyFails = false;
   state.sendFails = false;

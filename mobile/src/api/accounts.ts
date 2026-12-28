@@ -1,11 +1,5 @@
-// Mobile accounts api-client — the engine-reuse boundary for the account
-// surface (the Host: statically-embedded adapter plugins + the keychain-bridged
-// SecretStore). Mirrors the desktop's account command shapes so ported logic
-// reads the same; each body is JSON passthrough over a `CalFfi.*` Host call.
-//
-// The JSON wire is the `cal_core`/desktop serde shape (snake_case), so the
-// payloads match the desktop's Tauri commands exactly. `Account` is defined
-// here; the desktop keeps its own in `src/api/types.ts`.
+// Mobile accounts api-client: what the account screens ask of the host
+// (`hostCall`), under the desktop's names so ported logic reads the same.
 
 import {
   hostCall,

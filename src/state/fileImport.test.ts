@@ -28,7 +28,7 @@ import {
 } from '@aperio/shared';
 
 import i18n from '../i18n';
-import { Facts, androidError, coreError, iosError } from '../testing/coreErrors';
+import { Facts, coreError, phoneError } from '../testing/coreErrors';
 
 /**
  * The file-import rules both shells share (`shared/fileImport.ts`): which
@@ -143,7 +143,7 @@ describe('importFailureSentence', () => {
     // A read of a file fails only with a core error (stage 2-3a), the same
     // on the desktop, under Android and on iOS, where Expo drops the code.
     const said = (facts: WriteError) =>
-      [coreError(facts), androidError(facts, 'readImportFileJson'), iosError(facts, 'readImportFileJson')].map(
+      [coreError(facts), phoneError(facts)].map(
         (err) => importFailureSentence('a.ics', err, t),
       );
     const each = (sentence: string) => [sentence, sentence, sentence];

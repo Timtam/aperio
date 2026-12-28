@@ -1,5 +1,4 @@
-// Mobile reminders api-client — JSON passthrough over the cal-ffi Host's
-// `upcoming_reminders_json`, which runs the SAME `host_core::reminders`
+// Mobile reminders api-client. The host runs the SAME `host_core::reminders`
 // enumeration the desktop scheduler uses (one source of truth for what fires
 // when). The on-device scheduler turns these into OS local notifications.
 

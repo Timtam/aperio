@@ -8,36 +8,14 @@ import {
 } from './eventWriteError';
 import { deletionsBackSentence, lastLookMissedSentence } from './exceptionsLoss';
 import type { CalendarEvent } from './generated/CalendarEvent';
-import type { NewEvent } from './generated/NewEvent';
-import type { Reminder } from './generated/Reminder';
 import type { SeriesSplitOutcome } from './generated/SeriesSplitOutcome';
 import type { WriteError } from './generated/WriteError';
-import { cutoffDay, type KeptSeries } from './seriesSplit';
+import { cutoffDay } from './seriesSplit';
 
+export type { SeriesSplit } from './generated/SeriesSplit';
 export type { SeriesSplitOutcome } from './generated/SeriesSplitOutcome';
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
-
-/** `host_core::event_save::SeriesSplit`. */
-export interface SeriesSplit {
-  /** The series as it was opened, with the link of a meeting made there since. */
-  opened: CalendarEvent;
-  /** What it repeats by from now on: it ends ahead of the cut. */
-  head_rule: string;
-  /** The occurrence the new series begins with, as the old one has it. */
-  cut_at: string;
-  /** Whether its guests are to be told that it ends early. */
-  tells?: boolean;
-  /** The new series, in the same calendar or in another one. With `may_wait` both parts
-   *  wait where their provider cannot take them now. */
-  tail: NewEvent & { calendar_id: string; may_wait?: boolean };
-  /** The reminders only Aperio has for the new series; without them, those the old one
-   *  has. */
-  private_reminders?: Reminder[] | null;
-  /** The series as Aperio last read it, where its provider could not be asked
-   *  (`WholeSeries.kept`): it is read again before the new one is created, so that waits. */
-  kept?: KeptSeries<CalendarEvent>;
-}
 
 /** What an editor does after a split. */
 export type SplitSaid =

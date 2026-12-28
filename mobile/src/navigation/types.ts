@@ -6,7 +6,7 @@ import type {
   EventGroup,
   InvitationOffer,
   InvitationSendOffer,
-  NewGroupMember,
+  GroupedEvent,
   OccurrenceCancel,
   CopyZonesAsked,
   FutureCopiesAsked,
@@ -130,7 +130,7 @@ export type RootStackParamList = {
      *  carry creates are tied to it afterwards, so an occurrence or
      *  "and all following" edit does not quietly undo the grouping from that
      *  point on. */
-    successor?: NewGroupMember | null;
+    successor?: GroupedEvent | null;
     /** A whole-series save that moved the series onto another zone (stage
      *  13), and each copy's verdict as read before the offer opened, keyed by
      *  `carryTargetKey`. Both or neither, except for "Diesen und alle

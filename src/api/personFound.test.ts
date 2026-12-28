@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { currentUserMemo } from '@aperio/shared';
+import { currentUserMemo, installHost } from '@aperio/shared';
 import type { StatusesWritten } from '@aperio/shared';
 
 import { aTask } from '../testing/pendingChanges';
@@ -14,18 +14,8 @@ import { statusTaken, subtaskStands, TASK_GONE, written } from '../testing/taskS
  * devices.
  */
 
-const { invokeMock, ffi } = vi.hoisted(() => ({
-  invokeMock: vi.fn(),
-  ffi: {
-    changeTaskStatusJson: vi.fn(),
-    saveTaskJson: vi.fn(),
-    createTaskWithSubtasksJson: vi.fn(),
-    createSubtaskJson: vi.fn(),
-    deleteTaskJson: vi.fn(),
-  },
-}));
+const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
-vi.mock('../../mobile/modules/cal-ffi', () => ({ default: ffi }));
 const { pushMock } = vi.hoisted(() => ({ pushMock: vi.fn() }));
 vi.mock('../../mobile/src/api/syncTriggers', () => ({ scheduleBackgroundPush: pushMock }));
 
@@ -50,14 +40,12 @@ const CHANGE = { task: TASK, status: 'completed' as const, today: TODAY };
 const SUBTASK = { parent: TASK, title: 'Kartons', today: TODAY };
 const DELETION = { task: TASK, today: TODAY };
 
-/** Each request, what it sends on both devices, and its answer. */
+/** Each request, what it sends, the same on both devices, and its answer. */
 const REQUESTS: {
   name: keyof Client;
   ask: (client: Client) => Promise<unknown>;
   command: string;
   args: unknown;
-  json: keyof typeof ffi;
-  sent: unknown;
   answer: (followed: StatusesWritten) => unknown;
 }[] = [
   {
@@ -65,8 +53,6 @@ const REQUESTS: {
     ask: (client) => client.changeTaskStatus(CHANGE),
     command: 'change_task_status',
     args: { change: CHANGE },
-    json: 'changeTaskStatusJson',
-    sent: CHANGE,
     answer: (followed) => statusTaken(TASK, 'completed', followed),
   },
   {
@@ -74,8 +60,6 @@ const REQUESTS: {
     ask: (client) => client.saveTask(EDIT),
     command: 'save_task',
     args: { edit: EDIT },
-    json: 'saveTaskJson',
-    sent: EDIT,
     answer: (followed) => taskStands(EDIT.edited, { followed }),
   },
   {
@@ -83,8 +67,6 @@ const REQUESTS: {
     ask: (client) => client.createTaskWithSubtasks(CREATION),
     command: 'create_task_with_subtasks',
     args: { new: CREATION },
-    json: 'createTaskWithSubtasksJson',
-    sent: CREATION,
     answer: (followed) => taskStands(TASK, { followed }),
   },
   {
@@ -92,8 +74,6 @@ const REQUESTS: {
     ask: (client) => client.createSubtask(SUBTASK),
     command: 'create_subtask',
     args: { subtask: SUBTASK },
-    json: 'createSubtaskJson',
-    sent: SUBTASK,
     answer: (above) => ({ ...subtaskStands(TASK), above }),
   },
   {
@@ -101,8 +81,6 @@ const REQUESTS: {
     ask: (client) => client.deleteTask(DELETION),
     command: 'delete_task',
     args: { deletion: DELETION },
-    json: 'deleteTaskJson',
-    sent: DELETION,
     answer: (above) => ({ ...TASK_GONE, above }),
   },
 ];
@@ -125,7 +103,6 @@ const phone = (): Promise<Client> => import(/* @vite-ignore */ PHONE);
 beforeEach(() => {
   invokeMock.mockReset();
   pushMock.mockReset();
-  for (const call of Object.values(ffi)) call.mockReset();
 });
 
 describe('a person a write found out', () => {
@@ -143,15 +120,18 @@ describe('a person a write found out', () => {
   it.each(REQUESTS)('is passed on by $name on the phone', async (request) => {
     const client = await phone();
     const answer = request.answer(written({ person_found: true }));
-    ffi[request.json].mockResolvedValue(JSON.stringify(answer));
+    const host = vi.fn(async (_name: string, _args: string) => JSON.stringify({ ok: answer }));
+    installHost(host);
     expect(await asksAgain(async () => expect(await request.ask(client)).toEqual(answer))).toBe(
       true,
     );
-    expect(ffi[request.json].mock.calls.map(([sent]) => JSON.parse(sent))).toEqual([request.sent]);
+    expect(host.mock.calls.map(([name, args]) => [name, JSON.parse(args)])).toEqual([
+      [request.command, request.args],
+    ]);
     // What it wrote goes to the user's other devices.
     expect(pushMock).toHaveBeenCalled();
 
-    ffi[request.json].mockResolvedValue(JSON.stringify(request.answer(written())));
+    host.mockResolvedValue(JSON.stringify({ ok: request.answer(written()) }));
     expect(await asksAgain(() => request.ask(client))).toBe(false);
   });
 });

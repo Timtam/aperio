@@ -8,7 +8,7 @@ import {
   hostCall,
   type EventGroup,
   type EventRef,
-  type NewGroupMember,
+  type GroupedEvent,
   type SuggestionDecline,
 } from '@aperio/shared';
 
@@ -19,7 +19,7 @@ import {
  *  DIFFERENT groups, because merging two claims about what an appointment is
  *  cannot be inferred from a request that did not ask for it. */
 export const groupEvents = async (
-  members: NewGroupMember[],
+  members: GroupedEvent[],
 ): Promise<EventGroup> =>
   hostCall('group_events', { members });
 

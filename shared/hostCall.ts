@@ -36,18 +36,23 @@ function refusal({ code, message }: { code: string; message: string }): Error {
   return Object.assign(new Error(message), { code });
 }
 
+/** What a call answers; one that answers nothing says `null`. */
+type Answer<Call extends keyof HostCalls> = [HostCalls[Call]['answer']] extends [null]
+  ? void
+  : HostCalls[Call]['answer'];
+
 /** Ask the host for `name`. What may be left out is; rejects with an `Error`
  *  that has a `code`. */
 export async function hostCall<Call extends keyof HostCalls>(
   name: Call,
   ...[taken]: object extends Taken<Call> ? [taken?: Taken<Call>] : [taken: Taken<Call>]
-): Promise<HostCalls[Call]['answer']> {
+): Promise<Answer<Call>> {
   if (installed === null) {
     throw new Error('the host was asked before installHost(), which a frontend calls at startup');
   }
   const answer = JSON.parse(
     await installed(name, JSON.stringify(taken ?? {})),
-  ) as HostAnswer<HostCalls[Call]['answer']>;
+  ) as HostAnswer<Answer<Call>>;
   if ('error' in answer) throw refusal(answer.error);
   return answer.ok;
 }

@@ -16,37 +16,15 @@ import { joinSentences } from './listWords';
 import type { waitingWords } from './taskSave';
 import type { SavedBy, Task, TaskStatus } from './types';
 
+export type { StatusChange } from './generated/StatusChange';
 export type { StatusChanged } from './generated/StatusChanged';
 export type { StatusesWritten } from './generated/StatusesWritten';
 export type { SubtaskCreated } from './generated/SubtaskCreated';
+export type { SubtaskToCreate } from './generated/SubtaskToCreate';
 export type { TaskDeleted } from './generated/TaskDeleted';
+export type { TaskToDelete } from './generated/TaskToDelete';
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
-
-/** A task whose status changes. */
-export interface StatusChange {
-  /** As the surface showed it. */
-  task: Task;
-  /** Without one: where a press on its check box leads. */
-  status?: TaskStatus;
-  /** The day it is for whoever pressed. */
-  today: string;
-  by?: SavedBy;
-}
-
-/** A subtask to create. It takes the rest from its parent. */
-export interface SubtaskToCreate {
-  parent: Task;
-  title: string;
-  today: string;
-}
-
-/** A task to delete. */
-export interface TaskToDelete {
-  /** As the surface showed it. */
-  task: Task;
-  today: string;
-}
 
 /** What became of a press on a status. */
 export interface StatusPress {
