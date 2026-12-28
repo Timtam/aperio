@@ -11,6 +11,7 @@ Tonis Entscheidungen (2026-12-28):
 - Aus dem Mono-Repo wird ein Projekt aus mehreren Repositories, alle unter Tonis Kontrolle. Wie viele Pull Requests eine Änderung dann braucht, ist kein Argument.
 - Desktop und Handy ziehen aus, sobald der Kern die ganze Logik hat.
 - Das reMarkable beginnt erst, wenn alles im Kern ist.
+- Die Repositories liegen unter `aperio-cal`: `aperio-cal/mobile`, `aperio-cal/desktop`, später `aperio-cal/remarkable`, und je eines für jeden Adapter (`aperio-cal/ews`, `aperio-cal/google` und so weiter) (2026-12-29).
 
 Früher entschieden und weiter gültig: `cal-core` ist der Kern für alles, was eine Oberfläche ohne Warten fragt; `host-core` hält Datenbank, Abgleich, Adapter und Abläufe. Der Kern antwortet mit Textschlüsseln und Werten, nie mit fertigen Sätzen, und liest weder Uhr noch Gerätezone (DESIGN.md §4.5). Zeichen, Fokus, Sprache und Anordnung bleiben bei jeder Oberfläche.
 
@@ -69,11 +70,19 @@ Jeder Umzug löscht im selben Pull Request die alte Fassung mit ihren Tests.
 
 Formulare im Kern merken sich nichts: Die Oberfläche hält die Felder, der Kern rechnet aus ihnen den nächsten Zustand. Frei getippter Text bleibt im Feld, der Kern ändert ihn nur, wenn eine Regel es verlangt; sonst bricht das Diktat auf dem iPhone ab.
 
-## 5. Später zu entscheiden
+## 5. Ein Verhalten statt zweier
+
+Wo Desktop und Handy sich heute verschieden verhalten, gilt nach dem Umzug eines. Tonis Entscheidungen (2026-12-29):
+
+- **Löschen** fragt überall, auch aus dem Kontextmenü des Desktops, bei Terminen wie bei Aufgaben. Bei einem Serientermin kommt die Auswahl: nur diesen Termin, diesen und alle folgenden, ganze Serie.
+- **Schnelles Hinzufügen** eines Termins wählt den zuletzt benutzten Kalender vor. Gibt es ihn nicht mehr oder ist er ausgeblendet, den ersten beschreibbaren.
+- **Gäste** eines Termins werden überall geprüft: Ein Eintrag ohne gültige Mailadresse wird gleich abgewiesen.
+- **Die Ansicht** (ausgeblendete Kalender, gewählte Listen, Eingeklapptes, Gruppierung) merkt sich jedes Gerät für sich; der Abgleich trägt sie nicht.
+- **„Nächste Woche“** beim Planen ist der erste Tag der nächsten Woche nach dem eingestellten Wochenbeginn.
+- **Die Ansage nach dem Speichern** ist überall die kurze: „{{title}} hinzugefügt.“ und „{{title}} gespeichert.“
+
+## 6. Später zu entscheiden
 
 - Womit der Kern Serien ausrollt: Gemessen wird erst, wie groß das WebAssembly-Modul damit wird.
-- Ob gerätebezogener Zustand (ausgeblendete Kalender, Auswahl, Gruppierung) als Argument kommt oder in den Einstellungen des Geräts liegt.
 - Geburtstage: Der Host liefert den Namen des Kalenders als Schlüssel plus Listenname.
-- Wo Desktop und Handy sich heute verschieden verhalten, gilt nach dem Umzug eines: die Rückfrage beim Löschen einer ganzen Serie aus dem Kontextmenü, der vorgewählte Kalender beim Schnell-Hinzufügen, die Prüfung von Gästeadressen, die Reihenfolge der Prüfungen beim Speichern.
-- Der Zeitplan des Abgleichs: volle Runde oder nur senden, und wie nach Fehlern gewartet wird.
 - Fürs reMarkable: ob es Plugins lädt, wo Geheimnisse liegen und wie man sich anmeldet.
