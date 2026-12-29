@@ -30,6 +30,9 @@ use crate::attendee_notice::{
 use crate::backlog::{backlog, BacklogSection, BacklogTask};
 use crate::color::hex_typed;
 use crate::conferencing::{ConferenceLink, ConferenceSourcesInput};
+use crate::contact_form::{
+    contact_form, photo_refused, ContactForm, ContactFormChange, ContactFormOn,
+};
 use crate::contact_label::ContactLabel;
 use crate::container::{
     container_offers, places_for, ContainerFacts, ContainerOffer, ListPlace, ListPlaces,
@@ -321,6 +324,14 @@ rules! {
     /// Which days a rule repeats on, starting on the day `start` of its own clock; `null`
     /// where it has no words for them.
     repeat_days(rrule: String, start: String) -> Option<Message> = Ok(repeat_days(&rrule, &start));
+    /// The form of a contact that is opened, or of a new one.
+    contact_form(on: ContactFormOn) -> ContactForm = Ok(contact_form(on));
+    /// The form after a change that takes other fields along.
+    contact_form_with(form: ContactForm, change: ContactFormChange) -> ContactForm =
+        Ok(form.with(change));
+    /// Why a picture of `bytes` is not taken for a contact; `null` where it is.
+    contact_photo_refused(content_type: String, bytes: u32) -> Option<Message> =
+        Ok(photo_refused(&content_type, bytes));
     /// The kind a contact's label names, in whatever way its provider writes that.
     known_contact_label(label: String) -> Option<ContactLabel> = Ok(ContactLabel::known(&label));
 

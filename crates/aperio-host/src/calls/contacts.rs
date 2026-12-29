@@ -1,10 +1,11 @@
 //! Address books and the people in them.
 
-use cal_core::contact_limits::ContactLoss;
+use cal_core::question::{Said, Step};
 use cal_core::visibility::Visibility;
-use cal_core::{Contact, ContactPhoto, NewContact};
+use cal_core::{Contact, ContactPhoto};
+use host_core::contact_actions::{ContactActions, ContactDone, ContactToSave};
 use host_core::contact_books::{BookView, ShownBook};
-use host_core::contact_save::{self, PhotoChange};
+use host_core::contact_save;
 use host_core::contact_sync::{ContactsSyncStatus, PREF_INCLUDE_READ_ONLY_ON_SYNC};
 use host_core::user_prefs::UserPrefsRepo;
 use host_core::wire::ContactListRow;
@@ -32,32 +33,16 @@ host_calls! { ContactCalls, host;
     /// The contacts that match, asked of every account that has some.
     Lookup search_contacts(query: String) -> Vec<Contact> =
         host.reads().search_contacts(&query).await;
-    Send create_contact(list_id: String, contact: NewContact) -> Contact =
-        contact_save::create_contact(&host.contact_writes(), &list_id, contact).await;
-    /// Save a contact. `before` is the contact as the editor opened it: what
-    /// somebody else changed since stays. `photo` is what the save makes of the
-    /// picture, where the contact is still to be created.
-    Send update_contact(
-        contact: Contact,
-        before: Option<Contact>,
-        photo: Option<PhotoChange>,
-    ) -> Contact =
-        contact_save::update_contact(&host.contact_writes(), contact, before, photo).await;
-    /// What `contact` would lose, saved over `before`, by moving to its book.
-    Read contact_losses(contact: Contact, before: Contact) -> Vec<ContactLoss> =
-        contact_save::contact_losses(&host.contact_writes(), &contact, &before).await;
-    /// Delete a contact of the book `list_id`, or of this device without one.
-    /// It comes back as it is shown where the deletion waits for its provider.
-    Send delete_contact(id: String, list_id: Option<String>) -> Option<Contact> =
-        contact_save::delete_contact(&host.contact_writes(), &id, list_id.as_deref()).await;
+    /// Save a contact as its editor has it, or create one. A book without a name of
+    /// its own is called by its name in `lang`.
+    Send save_contact(save: ContactToSave, said: Said, lang: Option<String>) -> Step<ContactDone> =
+        Ok::<_, HostError>(host.contact_actions(lang.as_deref()).save(save, &said).await);
+    /// Delete a contact, once `said` agrees to it.
+    Send delete_contact(contact: Contact, said: Said) -> Step<ContactDone> =
+        Ok::<_, HostError>(host.contact_actions(None).remove(&contact, &said).await);
     /// The picture of a contact, asked of its provider.
     Lookup get_contact_photo(id: String, list_id: Option<String>) -> Option<ContactPhoto> =
         contact_save::contact_photo(&host.contact_writes(), &id, list_id.as_deref()).await;
-    Send set_contact_photo(id: String, list_id: Option<String>, photo: ContactPhoto) -> () =
-        contact_save::set_contact_photo(&host.contact_writes(), &id, list_id.as_deref(), photo)
-            .await;
-    Send delete_contact_photo(id: String, list_id: Option<String>) -> () =
-        contact_save::delete_contact_photo(&host.contact_writes(), &id, list_id.as_deref()).await;
 
     /// Read the contacts of every account again, those that cannot be changed
     /// too where that is set or asked for here. `false` where a pass was under
@@ -80,6 +65,14 @@ host_calls! { ContactCalls, host;
 }
 
 impl Host {
+    fn contact_actions<'a>(&'a self, lang: Option<&'a str>) -> ContactActions<'a> {
+        ContactActions {
+            reads: self.reads(),
+            writes: self.contact_writes(),
+            lang: lang.unwrap_or(FALLBACK_LANG),
+        }
+    }
+
     async fn contact_books(&self, language: &str) -> HostResult<Vec<ShownBook>> {
         let visibility = self.visibility()?;
         let view = self.book_view(&visibility, language);

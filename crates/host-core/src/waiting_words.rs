@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use cal_core::message::{key, Message, Sentence};
 use cal_core::operation::{is_leaving, mail_before, Hold, OperationState, PendingMark};
-use cal_core::{Event, Task, WriteLeftover};
+use cal_core::{Contact, Event, Task, WriteLeftover};
 use serde::Deserialize;
 
 use crate::accounts::AccountsRepo;
@@ -52,6 +52,19 @@ impl From<&Task> for SavedItem {
             container_id: task.list_id.clone(),
             title: task.title.clone(),
             pending: task.pending,
+            is_occurrence: false,
+        }
+    }
+}
+
+impl From<&Contact> for SavedItem {
+    fn from(contact: &Contact) -> Self {
+        Self {
+            id: contact.id.clone(),
+            was: contact.was.clone(),
+            container_id: contact.list_id.clone(),
+            title: contact.display_name.clone(),
+            pending: contact.pending,
             is_occurrence: false,
         }
     }

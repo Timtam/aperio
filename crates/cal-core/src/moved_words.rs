@@ -15,7 +15,7 @@ use crate::failure_words::{
 };
 use crate::message::{key, Message, Sentence, Slot};
 use crate::{
-    Event, Landed, LeftOut, OriginalDeletion, OriginalLeft, Task, TaskPart, WriteError,
+    Contact, Event, Landed, LeftOut, OriginalDeletion, OriginalLeft, Task, TaskPart, WriteError,
     WriteRefusal,
 };
 
@@ -50,6 +50,17 @@ impl From<&Event> for MovedRow {
             title: event.title.clone(),
             container: event.calendar_id.clone(),
             original_left_in: event.original_left_in.clone(),
+            left_out: Vec::new(),
+        }
+    }
+}
+
+impl From<&Contact> for MovedRow {
+    fn from(contact: &Contact) -> Self {
+        Self {
+            title: contact.display_name.clone(),
+            container: contact.list_id.clone(),
+            original_left_in: contact.original_left_in.clone(),
             left_out: Vec::new(),
         }
     }

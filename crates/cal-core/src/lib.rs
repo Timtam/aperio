@@ -28,8 +28,10 @@ pub mod collation;
 pub mod color;
 pub mod conferencing;
 pub mod contact_diff;
+pub mod contact_form;
 pub mod contact_label;
 pub mod contact_limits;
+pub mod contact_move;
 pub mod container;
 #[cfg(feature = "zones")]
 mod day_drag;

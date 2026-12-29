@@ -1234,8 +1234,6 @@
       "photoLoadFailed": "Foto konnte nicht geladen werden.",
       "photoUnsupportedType": "Bitte wähle ein JPEG-, PNG- oder GIF-Bild.",
       "photoTooLarge": "Bild ist größer als {{limit}}.",
-      "photoUpdated": "Foto für {{name}} gespeichert.",
-      "photoRemoved": "Foto für {{name}} entfernt.",
       "photoNotChanged": "Das Foto ließ sich nicht ändern. Grund: {{reason}}. Versuche es später noch einmal.",
       "readOnly": "schreibgeschützt",
       "displayNameLabel": "Anzeigename",
@@ -1274,6 +1272,7 @@
       "membersHint": "Ein Mitglied pro Zeile. „Name <email>“ behält den Anzeigenamen, oder gib einfach eine E-Mail-Adresse ein.",
       "listLabel": "Kontaktbuch",
       "listRequired": "Bitte wähle ein Kontaktbuch.",
+      "memberNoAddress": "„{{line}}“ ist kein Mitglied: Es fehlt eine gültige E-Mail-Adresse.",
       "displayNameRequired": "Bitte gib einen Anzeigenamen ein.",
       "loadFailed": "Dieser Kontakt konnte nicht geladen werden.",
       "readOnlyHint": "Dieser Kontakt liegt in einem schreibgeschützten Adressbuch und kann nicht bearbeitet werden.",
@@ -1282,7 +1281,6 @@
       "delete": "Löschen",
       "save": "Speichern",
       "create": "Anlegen",
-      "created": "Kontakt {{name}} angelegt.",
       "createdWithoutPhoto": "Kontakt {{name}} angelegt, aber ohne Foto: Das Foto ließ sich nicht speichern. Füge es später noch einmal hinzu.",
       "move": {
         "title": "Kontakt verschieben",
@@ -1294,8 +1292,6 @@
         "keptForPhoto": "„{{title}}“ wurde verschoben, aber ohne Foto: Das ließ sich im neuen Kontaktbuch nicht speichern. Deshalb hat Aperio das Original in „{{source}}“ stehen lassen. Verschiebe es nicht noch einmal.",
         "keptForMembers": "„{{title}}“ wurde verschoben, aber nicht mit allen Mitgliedern: Das neue Kontaktbuch hat nicht alle angenommen. Deshalb hat Aperio das Original in „{{source}}“ stehen lassen. Verschiebe es nicht noch einmal."
       },
-      "updated": "Kontakt {{name}} gespeichert.",
-      "deleted": "Kontakt {{name}} gelöscht.",
       "deleteTitle": "Kontakt löschen?",
       "deleteMessage": "„{{name}}“ wirklich löschen? Das kann nicht rückgängig gemacht werden."
     },
@@ -3676,6 +3672,7 @@
       "groupBadgeAria_other": "Verteilerliste mit {{count}} Mitgliedern",
       "keyboardHint": "Eingabe bearbeitet den Kontakt, Einfügen legt einen an, Entfernen löscht den ausgewählten Kontakt, und die Kontextmenü-Taste oder Umschalt+F10 öffnet sein Menü.",
       "deleteReadOnly": "Dieses Adressbuch ist schreibgeschützt — seine Einträge lassen sich hier nicht löschen.",
+      "saveReadOnly": "„{{name}}“ wurde nicht gespeichert: Aperio kann „{{book}}“ nicht bearbeiten.",
       "searchLabel": "Kontakte durchsuchen",
       "searchPlaceholder": "Name oder E-Mail eingeben …",
       "searchHint": "Durchsucht deine Adressbücher plus verbundene Verzeichnisse wie die Globale Adressliste.",

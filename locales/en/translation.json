@@ -1234,8 +1234,6 @@
       "photoLoadFailed": "Could not load photo.",
       "photoUnsupportedType": "Please pick a JPEG, PNG, or GIF image.",
       "photoTooLarge": "Image is larger than {{limit}}.",
-      "photoUpdated": "Photo for {{name}} saved.",
-      "photoRemoved": "Photo for {{name}} removed.",
       "photoNotChanged": "The photo could not be changed. Reason: {{reason}}. Try again later.",
       "readOnly": "read-only",
       "displayNameLabel": "Display name",
@@ -1274,6 +1272,7 @@
       "membersHint": "One member per line. Use \"Name <email>\" to keep a display name, or paste a bare email address.",
       "listLabel": "Address book",
       "listRequired": "Please pick an address book.",
+      "memberNoAddress": "“{{line}}” is not a member: a valid email address is missing.",
       "displayNameRequired": "Please enter a display name.",
       "loadFailed": "This contact could not be loaded.",
       "readOnlyHint": "This contact is in a read-only address book and cannot be edited.",
@@ -1282,7 +1281,6 @@
       "delete": "Delete",
       "save": "Save",
       "create": "Create",
-      "created": "Contact {{name}} created.",
       "createdWithoutPhoto": "Contact {{name}} created, but without its photo: the photo could not be saved. Add it again later.",
       "move": {
         "title": "Move contact",
@@ -1294,8 +1292,6 @@
         "keptForPhoto": "\"{{title}}\" was moved, but without its photo: the new address book could not save it. That is why Aperio left the original in \"{{source}}\" where it is. Do not move it again.",
         "keptForMembers": "\"{{title}}\" was moved, but not with all of its members: the new address book did not take them all. That is why Aperio left the original in \"{{source}}\" where it is. Do not move it again."
       },
-      "updated": "Contact {{name}} saved.",
-      "deleted": "Contact {{name}} deleted.",
       "deleteTitle": "Delete contact?",
       "deleteMessage": "Delete {{name}}? This cannot be undone."
     },
@@ -3676,6 +3672,7 @@
       "groupBadgeAria_other": "Distribution list with {{count}} members",
       "keyboardHint": "Enter edits the contact, Insert adds one, Delete removes the selected contact, and the Menu key or Shift+F10 opens its menu.",
       "deleteReadOnly": "This address book is read-only — its entries cannot be deleted here.",
+      "saveReadOnly": "“{{name}}” was not saved: Aperio cannot edit “{{book}}”.",
       "searchLabel": "Search contacts",
       "searchPlaceholder": "Type a name or email …",
       "searchHint": "Searches your address books plus connected directories like the Global Address List.",

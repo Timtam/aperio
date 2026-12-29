@@ -68,6 +68,8 @@ struct People {
     unnamed: Mutex<bool>,
     /// It lets nobody but these addresses into a new group.
     lets_in: Option<&'static [&'static str]>,
+    /// The books it names.
+    books: Mutex<Vec<ContactList>>,
 }
 
 impl People {
@@ -123,7 +125,7 @@ fn next_version(row: &mut Contact) {
 #[async_trait]
 impl ContactsFeature for People {
     async fn list_contact_lists(&self) -> cal_core::Result<Vec<ContactList>> {
-        Ok(Vec::new())
+        Ok(self.books.lock().unwrap().clone())
     }
     async fn get_contacts(&self, book: &str) -> cal_core::Result<Vec<Contact>> {
         self.asked.lock().unwrap().push(format!("read {book}"));
