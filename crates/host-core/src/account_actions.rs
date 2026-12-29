@@ -4,19 +4,19 @@
 //! What is written is in [`crate::account_host`] and [`crate::account_update`]. How the page
 //! of a provider is opened is each frontend's; what comes of it is said here.
 
-use std::sync::Arc;
-
 use cal_core::failure_words::{write_failed_said, Failure};
 use cal_core::message::{key, Message, Sentence};
 use cal_core::outcome::Outcome;
 use cal_core::question::{Choices, Question, Said, Step, Sure};
 use cal_core::Error;
 use plugin_core::account_schema::PrivacyPolicy;
-use plugin_core::manager::LoadedPlugin;
-use plugin_core::{Capability, DiscoverError, InteractiveAuthError};
+use plugin_core::strings::StringCatalogue;
+use plugin_core::{
+    resolve_label, Capability, DiscoverError, InteractiveAuthError, PluginManifest,
+};
 use serde::{Deserialize, Serialize};
 
-use crate::account_form::{field_label, plugin_words, AccountForm, AccountFormOn, FormValues};
+use crate::account_form::{field_label, of_served, AccountForm, AccountFormOn, FormValues};
 use crate::account_host::{AccountError, AccountHost, AccountRow};
 use crate::account_setup::{AccountSetupError, FieldRefusal};
 use crate::accounts::{Account, AccountsError, AdapterKind};
@@ -116,9 +116,14 @@ impl AccountActions<'_> {
         self.host.form(on, self.lang)
     }
 
-    fn plugin_of(&self, form: &AccountFormOn) -> Option<Arc<LoadedPlugin>> {
+    /// `read` of the manifest of the adapter behind `form`, and of its texts.
+    fn of_adapter<T>(
+        &self,
+        form: &AccountFormOn,
+        read: impl FnOnce(&PluginManifest, &StringCatalogue) -> T,
+    ) -> Option<T> {
         let kind = self.host.kind_of(form).ok()?;
-        self.host.plugins.plugin_for_adapter_kind(kind.as_str())
+        of_served(self.host.plugins, kind.as_str(), self.lang, read)
     }
 
     /// Why an account cannot be saved as its form has it.
@@ -133,13 +138,15 @@ impl AccountActions<'_> {
 
     /// Why nothing became of it.
     pub fn why(&self, form: &AccountFormOn, err: AccountError) -> Message {
-        let field = |key: &str| {
-            let plugin = self.plugin_of(form);
-            plugin.map_or_else(|| key.to_owned(), |it| field_label(&it, key, self.lang))
+        let field = |key: String| {
+            let label = self.of_adapter(form, |manifest, strings| {
+                field_label(manifest, strings, &key, self.lang)
+            });
+            label.unwrap_or(key)
         };
         match err {
             AccountError::Setup(AccountSetupError::Field { key, why }) => {
-                field_refused(why).with("field", field(&key)).into()
+                field_refused(why).with("field", field(key)).into()
             }
             AccountError::Setup(AccountSetupError::ClientSecretRequired(_)) => {
                 said("clientSecretNeeded").into()
@@ -154,8 +161,9 @@ impl AccountActions<'_> {
             AccountError::Unserved(_) => said("pluginMissing").into(),
             AccountError::SyncTarget => said("isSyncTarget").into(),
             AccountError::Needs { message, key } => {
-                let plugin = self.plugin_of(form);
-                let words = plugin.map(|it| plugin_words(&it, key.as_deref(), &message, self.lang));
+                let words = self.of_adapter(form, |_, strings| {
+                    resolve_label(Some(strings), key.as_deref(), &message, self.lang).to_owned()
+                });
                 Sentence::Words(words.unwrap_or(message)).into()
             }
             AccountError::Cancelled => said("signInCancelled").into(),
@@ -241,13 +249,13 @@ impl AccountActions<'_> {
 
     /// What its adapter says once the action `key` has run.
     fn action_words(&self, form: &AccountFormOn, key: &str) -> Message {
-        let words = self.plugin_of(form).and_then(|plugin| {
-            let action = plugin.manifest.account.as_ref()?.action(key)?;
+        let words = self.of_adapter(form, |manifest, strings| {
+            let action = manifest.account.as_ref()?.action(key)?;
             let verbatim = action.success.as_deref().unwrap_or_default();
             let of = action.success_key.as_deref();
-            Some(plugin_words(&plugin, of, verbatim, self.lang))
+            Some(resolve_label(Some(strings), of, verbatim, self.lang).to_owned())
         });
-        match words.filter(|words| !words.is_empty()) {
+        match words.flatten().filter(|words| !words.is_empty()) {
             Some(words) => Sentence::Words(words).into(),
             None => Message::default(),
         }

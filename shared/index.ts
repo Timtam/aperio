@@ -81,7 +81,7 @@ export * from './eventZoneForm';
 export * from './zoneEdgeText';
 export * from './occurrenceRepeat';
 export * from './delayedSay';
-export * from './accountSchema';
+export * from './accountActions';
 export * from './deviceAccess';
 export * from './refreshFailures';
 export * from './ownNames';

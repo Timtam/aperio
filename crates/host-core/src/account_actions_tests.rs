@@ -131,6 +131,19 @@ async fn what_a_form_lacks_is_said_by_the_name_of_its_field() {
             ..save(new("sftp"), "", values)
         })
     };
+    // A dataset can also be kept in a folder of this device, which no plugin is needed for.
+    let folder = |path: &str| {
+        refused(AccountToSave {
+            name: None,
+            ..save(new("local"), "", json!({ "remote_root": path }))
+        })
+    };
+    let form = device.actions().form(&new("local")).unwrap().unwrap();
+    assert_eq!(form.fields.len(), 1);
+    assert_eq!(field(&form, "remote_root").label, "Ordner");
+    assert_eq!(folder("D:\\Aperio"), None);
+    assert!(folder(" ").unwrap().contains("Ordner"));
+
     assert_eq!(sftp("22"), None);
     assert!(sftp("x").unwrap().contains("eine ganze Zahl"));
     assert!(sftp("70000").unwrap().contains("65535"));

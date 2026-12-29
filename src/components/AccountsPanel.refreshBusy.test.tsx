@@ -3,77 +3,8 @@ import { act, render, screen } from '@testing-library/react';
 
 import { keyed } from '../testing/removals';
 
-const CALDAV_SPEC = {
-  plugin_id: 'aperio.caldav',
-  fields: [
-    {
-      key: 'server_url',
-      kind: 'url',
-      label: 'Server-URL',
-      hint: null,
-      required: true,
-      default_bool: null,
-      default_text: null,
-      options: [],
-      device_local: false,
-    },
-    {
-      key: 'secret',
-      kind: 'secret',
-      label: 'Passwort',
-      hint: null,
-      required: true,
-      default_bool: null,
-      default_text: null,
-      options: [],
-      device_local: false,
-    },
-  ],
-  actions: [],
-  oauth: null,
-  owns_containers: true,
-  supports_credential_test: true,
-};
-
-const invokeMock = vi.hoisted(() =>
-  vi.fn((cmd: string) => {
-    switch (cmd) {
-      case 'list_accounts':
-        return Promise.resolve([
-          {
-            id: 'acc-1',
-            display_name: 'Mein CalDAV',
-            adapter_kind: 'caldav',
-            config_json: '{"server_url":"https://dav.example.org"}',
-            plugin_loaded: true,
-          },
-        ]);
-      case 'list_adapter_kinds':
-        return Promise.resolve([
-          {
-            kind: 'caldav',
-            offered: true,
-            implicit: false,
-            single_instance: false,
-            name: 'CalDAV',
-            plugin_id: 'com.aperio.cal-adapter-caldav',
-            owns_containers: true,
-            declares_account_schema: true,
-            declares_oauth: false,
-            can_sync: false,
-          },
-        ]);
-      case 'list_accounts_missing_credentials':
-        return Promise.resolve([]);
-      case 'account_form_spec':
-        return Promise.resolve(CALDAV_SPEC);
-      case 'get_user_pref':
-        return Promise.resolve(null);
-      default:
-        return Promise.resolve(null);
-    }
-  }),
-);
+const answers = vi.hoisted(() => ({}) as Record<string, () => unknown>);
+const invokeMock = vi.hoisted(() => vi.fn(async (cmd: string) => answers[cmd]?.() ?? null));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 vi.mock('@tauri-apps/api/event', () => ({
   listen: () => Promise.resolve(() => {}),
@@ -118,6 +49,11 @@ vi.mock('../state/useRefreshFailures', () => ({
 }));
 
 import { AccountsPanel } from './AccountsPanel';
+import { accountRow } from '../testing/accounts';
+
+answers.list_accounts = () => [accountRow()];
+answers.list_accounts_missing_credentials = () => [];
+answers.list_adapter_kinds = () => [];
 
 afterEach(() => {
   document.body.innerHTML = '';

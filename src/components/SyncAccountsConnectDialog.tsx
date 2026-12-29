@@ -1,23 +1,12 @@
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { isProviderBusy, readErrorMessage } from '@aperio/shared';
+
+import type { AccountTold } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { FocusableNote } from '../a11y/FocusableNote';
-import {
-  isCommandError,
-  listAdapterKinds,
-  reconnectAccount,
-  setAccountSecret,
-} from '../api/client';
-import type { AccountRow, AdapterKind } from '../api/types';
+import type { AccountRow } from '../api/types';
+import { useAccountActions } from '../state/useAccountActions';
 import { Modal } from './Modal';
 
 /**
@@ -30,17 +19,10 @@ import { Modal } from './Modal';
  * device-local by design (§19.2.1) and intentionally never
  * traverse the sync store.
  *
- * The dialog renders one row per missing account. The row form
- * branches on `adapter_kind`:
- *   - **password-based** (CalDAV, iCal-with-auth, EWS, Vikunja,
- *     Todoist): inline password input + "Save" → `setAccountSecret`.
- *     The single-slot model is enough for these — the dialog
- *     reuses the per-kind label ("API token" / "password") so the
- *     placeholder copy stays accurate.
- *   - **OAuth** (Google, Microsoft Graph): a single "Sign in"
- *     button → `reconnectAccount`.
- *     Both commands open the system browser and block until the
- *     callback round-trips.
+ * The dialog renders one row per missing account. The row says how it is put right
+ * (`AccountRow.repair`, the word of its adapter): by typing its password or token
+ * again, or by a sign-in in the browser, which holds the button until the answer is
+ * back.
  *
  * Per-row success removes the row from the list. When the list
  * empties the dialog closes itself (the user is done). The
@@ -70,49 +52,14 @@ type RowStatus =
   | { kind: 'busy' }
   | { kind: 'error'; message: string };
 
-/** Which adapters sign in through a provider — asked of the host, which reads
- *  it off each adapter's declared schema, rather than named here. An adapter
- *  that signs in cannot be repaired with a pasted password, so this decides
- *  which of the two affordances a row offers. */
-function useOAuthKinds(lang: string): {
-  kinds: Set<AdapterKind>;
-  ready: boolean;
-} {
-  const [state, setState] = useState<{
-    kinds: Set<AdapterKind>;
-    ready: boolean;
-  }>({ kinds: new Set(), ready: false });
-  useEffect(() => {
-    let cancelled = false;
-    void listAdapterKinds(lang)
-      .then((list) => {
-        if (cancelled) return;
-        setState({
-          kinds: new Set(
-            list.filter((k) => k.declares_oauth).map((k) => k.kind),
-          ),
-          ready: true,
-        });
-      })
-      // A failure leaves `ready` false, so the rows stay unrendered rather than
-      // offering a password field to an account that cannot take one.
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-    // Re-fetched when the language changes: each adapter names its own kinds,
-    // so the answer is in whatever language it was asked for.
-  }, [lang]);
-  return state;
-}
-
 export function SyncAccountsConnectDialog({
   isOpen,
   onClose,
   accounts: initialAccounts,
   reason = 'restore',
 }: SyncAccountsConnectDialogProps) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
+  const actions = useAccountActions();
   const announce = useAnnouncer();
   // Local working copy: rows disappear from the list once their
   // reconnect succeeds. Seeded from the prop on mount; subsequent
@@ -120,11 +67,6 @@ export function SyncAccountsConnectDialog({
   // the state when it was opened, not a live view.
   const [pending, setPending] = useState<AccountRow[]>(initialAccounts);
   const [rowStatus, setRowStatus] = useState<Record<string, RowStatus>>({});
-  // Which of these accounts sign in through a provider. Until the host answers,
-  // the rows are not rendered at all: a row drawn on the assumption "not OAuth"
-  // offers a password field, and a password typed into it for a Google account
-  // is a wasted attempt that ends in an error message.
-  const { kinds: oauthKinds, ready: kindsReady } = useOAuthKinds(i18n.language);
   // Per-row password input state. Keyed by account id so each
   // row keeps its own value while the user types.
   const [passwordInputs, setPasswordInputs] = useState<Record<string, string>>(
@@ -191,95 +133,25 @@ export function SyncAccountsConnectDialog({
     [reparkFocus],
   );
 
-  // Translate a thrown error from the backend reconnect commands
-  // into a short user-visible message. A code we don't recognise
-  // reads as the host said it, so the user has something to act on
-  // rather than a generic "failed".
-  const messageForError = useCallback(
-    (err: unknown): string => {
-      // A busy provider says so before any code does (decision 273).
-      if (isProviderBusy(err)) return readErrorMessage(err, t);
-      if (isCommandError(err)) {
-        switch (err.code) {
-          case 'auth':
-            return t('syncAccountsConnect.errorAuth');
-          case 'network':
-            return t('syncAccountsConnect.errorNetwork');
-          case 'invalid_input':
-            return t('syncAccountsConnect.errorInvalidInput');
-        }
-      }
-      return readErrorMessage(err, t);
-    },
-    [t],
-  );
-
-  const onSavePassword = useCallback(
-    async (account: AccountRow) => {
-      const secret = (passwordInputs[account.id] ?? '').trim();
-      if (!secret) {
-        setStatus(account.id, {
-          kind: 'error',
-          message: t('syncAccountsConnect.errorEmpty'),
-        });
-        return;
-      }
-      setStatus(account.id, { kind: 'busy' });
-      try {
-        await setAccountSecret(account.id, secret);
-        announce(
-          t('syncAccountsConnect.connectedAnnouncement', {
-            name: account.display_name,
-          }),
-        );
-        removeRow(account.id);
-      } catch (err) {
-        console.warn('set_account_secret failed', err);
-        setStatus(account.id, {
-          kind: 'error',
-          message: messageForError(err),
-        });
-      }
-    },
-    [announce, messageForError, passwordInputs, removeRow, setStatus, t],
-  );
-
-  // Rows whose sign-in needs the bring-your-own client secret typed first —
-  // a SECOND device, where the secret lives only on the machine that first
-  // connected the account. The backend answers `client_secret_required`, the
-  // row grows a field, and the retry passes it along.
+  // Rows whose sign-in needs the client secret of a registration of their own typed first:
+  // on a second device, where that is only on the one that first connected the account. The
+  // host says so, the row grows a field, and the next sign-in takes it along.
   const [secretNeeded, setSecretNeeded] = useState<Record<string, boolean>>({});
 
-  const onOAuthSignIn = useCallback(
-    async (account: AccountRow) => {
-      setStatus(account.id, { kind: 'busy' });
-      try {
-        const secret = (passwordInputs[account.id] ?? '').trim();
-        await reconnectAccount(account.id, secret || undefined);
-        announce(
-          t('syncAccountsConnect.connectedAnnouncement', {
-            name: account.display_name,
-          }),
-        );
-        removeRow(account.id);
-      } catch (err) {
-        console.warn('reconnect_oauth_account failed', err);
-        if (isCommandError(err) && err.code === 'client_secret_required') {
-          setSecretNeeded((prev) => ({ ...prev, [account.id]: true }));
-          setStatus(account.id, {
-            kind: 'error',
-            message: t('syncAccountsConnect.clientSecretNeeded'),
-          });
-          return;
-        }
-        setStatus(account.id, {
-          kind: 'error',
-          message: messageForError(err),
-        });
+  const repair = async (account: AccountRow, doing: () => Promise<AccountTold>) => {
+    setStatus(account.id, { kind: 'busy' });
+    const { said, stands, answer } = await doing();
+    if (stands === 'nothing') {
+      if (answer?.needs_client_secret) {
+        setSecretNeeded((prev) => ({ ...prev, [account.id]: true }));
       }
-    },
-    [announce, messageForError, passwordInputs, removeRow, setStatus, t],
-  );
+      setStatus(account.id, { kind: 'error', message: said });
+      return;
+    }
+    announce(said);
+    removeRow(account.id);
+  };
+  const typed = (account: AccountRow) => passwordInputs[account.id] ?? '';
 
   return (
     <Modal
@@ -307,7 +179,7 @@ export function SyncAccountsConnectDialog({
             : 'syncAccountsConnect.hint',
         )}
       </FocusableNote>
-      {!kindsReady ? null : pending.length === 0 ? (
+      {pending.length === 0 ? (
         <FocusableNote className="sync-accounts-connect__empty">
           {t('syncAccountsConnect.empty')}
         </FocusableNote>
@@ -323,16 +195,21 @@ export function SyncAccountsConnectDialog({
               key={account.id}
               account={account}
               status={rowStatus[account.id] ?? { kind: 'idle' }}
-              password={passwordInputs[account.id] ?? ''}
+              password={typed(account)}
               onPasswordChange={(value) =>
                 setPasswordInputs((prev) => ({
                   ...prev,
                   [account.id]: value,
                 }))
               }
-              onSavePassword={() => void onSavePassword(account)}
-              onOAuthSignIn={() => void onOAuthSignIn(account)}
-              isOAuth={oauthKinds.has(account.adapter_kind)}
+              onSavePassword={() =>
+                void repair(account, () => actions.enterSecret(account.id, typed(account)))
+              }
+              onSignIn={() =>
+                void repair(account, () =>
+                  actions.signInAgain(account.id, typed(account).trim() || null),
+                )
+              }
               kindLabel={
                 account.kind_short_name || account.kind_name || account.adapter_kind
               }
@@ -358,12 +235,9 @@ interface RowProps {
   password: string;
   onPasswordChange: (value: string) => void;
   onSavePassword: () => void;
-  onOAuthSignIn: () => void;
-  /** Whether this account signs in through its provider, decided by the host
-   *  from the adapter's declaration rather than by this component. */
-  isOAuth: boolean;
+  onSignIn: () => void;
   /** The device is missing the bring-your-own OAuth client secret, so the
-   *  sign-in needs it typed first. Set from the backend's own refusal — never
+   *  sign-in needs it typed first. Set from the host's own refusal, never
    *  guessed here. */
   needsClientSecret: boolean;
   /** What the adapter that owns this kind calls itself, in its compact form.
@@ -379,26 +253,14 @@ function SyncAccountsConnectRow({
   password,
   onPasswordChange,
   onSavePassword,
-  onOAuthSignIn,
+  onSignIn,
   needsClientSecret,
-  isOAuth,
 }: RowProps) {
   const { t } = useTranslation();
   const inputId = useId();
   const isBusy = status.kind === 'busy';
 
-  const secretLabel = useMemo(() => {
-    // Token vs password is purely a UI distinction; both go to
-    // the same backend command. Picking the right label keeps the
-    // copy honest — "password" for an API token would mislead.
-    switch (account.adapter_kind) {
-      case 'vikunja':
-      case 'todoist':
-        return t('syncAccountsConnect.secretLabelToken');
-      default:
-        return t('syncAccountsConnect.secretLabelPassword');
-    }
-  }, [account.adapter_kind, t]);
+  const { repair } = account;
 
   return (
     <li className="sync-accounts-connect__row">
@@ -408,7 +270,7 @@ function SyncAccountsConnectRow({
         </strong>
         <span className="sync-accounts-connect__row-kind">{kindLabel}</span>
       </div>
-      {isOAuth ? (
+      {repair?.how === 'sign_in' && (
         <div className="sync-accounts-connect__row-action">
           <p className="sync-accounts-connect__row-hint">
             {t('syncAccountsConnect.oauthHint')}
@@ -416,7 +278,7 @@ function SyncAccountsConnectRow({
           {needsClientSecret && (
             <label className="form__field">
               <span className="form__label">
-                {t('syncAccountsConnect.clientSecretLabel')}
+                {t('dialogs.accounts.clientSecretLabel')}
               </span>
               <input
                 type="password"
@@ -439,7 +301,7 @@ function SyncAccountsConnectRow({
             aria-disabled={isBusy}
             aria-busy={isBusy}
             onClick={() => {
-              if (!isBusy) onOAuthSignIn();
+              if (!isBusy) onSignIn();
             }}
           >
             {isBusy
@@ -447,9 +309,10 @@ function SyncAccountsConnectRow({
               : t('syncAccountsConnect.actionSignIn')}
           </button>
         </div>
-      ) : (
+      )}
+      {repair?.how === 'enter' && (
         <div className="sync-accounts-connect__row-action">
-          <label htmlFor={inputId}>{secretLabel}</label>
+          <label htmlFor={inputId}>{repair.label}</label>
           <input
             id={inputId}
             type="password"

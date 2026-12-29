@@ -9,17 +9,16 @@
 //! catalogue: the app has no table to look them up in, and an adapter without a catalogue
 //! arrives as its author wrote it.
 
-use std::sync::Arc;
-
 use cal_core::message::{key, Message};
 use plugin_core::account_schema::{AccountField, AccountFieldDefault, AccountFieldKind};
-use plugin_core::manager::{LoadedPlugin, PluginManager};
+use plugin_core::manager::PluginManager;
 use plugin_core::strings::StringCatalogue;
 use plugin_core::PluginManifest;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::account_setup::{has_builtin_client, supports_credential_test};
+use crate::builtin_adapters::own_store;
 
 /// Which account a form is about.
 #[derive(Debug, Clone, Deserialize)]
@@ -97,17 +96,24 @@ pub struct Stored<'a> {
     pub settings: &'a Map<String, Value>,
 }
 
-/// The form of `plugin`'s accounts, filled in from what is `stored` of one.
-pub fn form_of(
-    plugin: &Arc<LoadedPlugin>,
+/// `read` of the manifest that serves `kind` here, and of its texts in `lang`: of a plugin
+/// that is switched on, or of the store Aperio brings along, which can keep the dataset in a
+/// folder of this device.
+pub(crate) fn of_served<T>(
+    plugins: &PluginManager,
+    kind: &str,
     lang: &str,
-    stored: Option<Stored>,
-) -> Option<AccountForm> {
-    let strings = PluginManager::strings_for(plugin, lang);
-    form_of_manifest(&plugin.manifest, &strings, lang, stored)
+    read: impl FnOnce(&PluginManifest, &StringCatalogue) -> T,
+) -> Option<T> {
+    if let Some(manifest) = own_store(kind) {
+        return Some(read(manifest, &manifest.strings));
+    }
+    let plugin = plugins.plugin_for_adapter_kind(kind)?;
+    let strings = PluginManager::strings_for(&plugin, lang);
+    Some(read(&plugin.manifest, &strings))
 }
 
-/// The same from a manifest alone.
+/// The form of the accounts `manifest` declares, filled in from what is `stored` of one.
 pub fn form_of_manifest(
     manifest: &PluginManifest,
     strings: &StringCatalogue,
@@ -199,22 +205,17 @@ fn opens_with(field: &AccountField, stored: Option<&Map<String, Value>>) -> Valu
     }
 }
 
-/// What the field `key` of `plugin`'s form is called.
-pub fn field_label(plugin: &Arc<LoadedPlugin>, key: &str, lang: &str) -> String {
-    let fields = plugin.manifest.account.iter().flat_map(|it| &it.fields);
+/// What the field `key` of the form in `manifest` is called.
+pub(crate) fn field_label(
+    manifest: &PluginManifest,
+    strings: &StringCatalogue,
+    key: &str,
+    lang: &str,
+) -> String {
+    let fields = manifest.account.iter().flat_map(|it| &it.fields);
     let Some(field) = fields.into_iter().find(|field| field.key == key) else {
         return key.to_owned();
     };
-    plugin_words(plugin, field.label_key.as_deref(), &field.label, lang)
-}
-
-/// One of the plugin's own texts.
-pub fn plugin_words(
-    plugin: &Arc<LoadedPlugin>,
-    key: Option<&str>,
-    verbatim: &str,
-    lang: &str,
-) -> String {
-    let strings = PluginManager::strings_for(plugin, lang);
-    plugin_core::resolve_label(Some(&strings), key, verbatim, lang).to_owned()
+    let label = field.label_key.as_deref();
+    plugin_core::resolve_label(Some(strings), label, &field.label, lang).to_owned()
 }

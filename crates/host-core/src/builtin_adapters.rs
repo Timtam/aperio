@@ -174,6 +174,11 @@ pub fn builtin_adapter_kinds(lang: &str) -> Vec<AdapterKindInfo> {
     )]
 }
 
+/// The manifest of the store Aperio brings along, where `adapter_kind` is that one.
+pub(crate) fn own_store(adapter_kind: &str) -> Option<&'static PluginManifest> {
+    Some(local_manifest()).filter(|manifest| manifest.serves_kind(adapter_kind))
+}
+
 /// The schema that describes a built-in kind's storage settings.
 ///
 /// The built-in store declares that it can hold the dataset AND implements it:
@@ -193,10 +198,7 @@ pub fn builtin_adapter_kinds(lang: &str) -> Vec<AdapterKindInfo> {
 pub fn sync_plugin_for(
     adapter_kind: &str,
 ) -> Option<(String, plugin_core::account_schema::AccountSchema)> {
-    let m = local_manifest();
-    if !m.serves_kind(adapter_kind) {
-        return None;
-    }
+    let m = own_store(adapter_kind)?;
     Some((BUILTIN_SYNC_ID.to_string(), m.account.clone()?))
 }
 

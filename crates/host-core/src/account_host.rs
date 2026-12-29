@@ -12,7 +12,9 @@ use serde_json::{Map, Value};
 use sync_core::{AccountPayload, IdPayload, SyncEvent};
 use sync_engine::{EventLogWriter, SecretSlot, SecretStore};
 
-use crate::account_form::{field_label, form_of, AccountForm, AccountFormOn, Stored};
+use crate::account_form::{
+    field_label, form_of_manifest, of_served, AccountForm, AccountFormOn, Stored,
+};
 use crate::account_local;
 use crate::account_setup::{
     choose_oauth_client, has_builtin_client, missing_own_oauth_client_secret, plan_new_account,
@@ -29,7 +31,7 @@ use crate::credential_sync::emit_credential_set;
 use crate::db::SharedConn;
 use crate::operations::Operations;
 use crate::registry::{AdapterRegistry, RegistryError};
-use crate::sync_target::selected_account_id;
+use crate::sync_target::{selected_account_id, LoadedPlugins, SyncPlugins};
 use crate::user_prefs::UserPrefsRepo;
 
 /// The host's parts an account is made of.
@@ -202,6 +204,10 @@ fn is_blank(values: &Values, key: &str) -> bool {
     text(values, key).is_none_or(|text| text.trim().is_empty())
 }
 
+fn unserved(kind: &str) -> AccountError {
+    AccountError::Unserved(format!("no plugin serves adapter kind `{kind}`"))
+}
+
 fn invalid(message: impl Into<String>) -> AccountError {
     AccountSetupError::InvalidInput(message.into()).into()
 }
@@ -239,9 +245,8 @@ impl AccountHost<'_> {
 
     /// The plugin that serves accounts of `kind`, and what it asks for.
     pub fn served(&self, kind: &str) -> Result<(String, AccountSchema)> {
-        let plugin = self.plugins.plugin_for_adapter_kind(kind).ok_or_else(|| {
-            AccountError::Unserved(format!("no plugin serves adapter kind `{kind}`"))
-        })?;
+        let plugin = self.plugins.plugin_for_adapter_kind(kind);
+        let plugin = plugin.ok_or_else(|| unserved(kind))?;
         let schema = plugin.manifest.account.clone().ok_or_else(|| {
             AccountError::Unserved("this adapter declares no account schema".into())
         })?;
@@ -345,7 +350,10 @@ impl AccountHost<'_> {
             if signs_in_with_oauth(schema) {
                 return Some(AccountRepair::SignIn);
             }
-            let label = field_label(plugin.as_ref()?, &repair_field(schema)?.key, lang);
+            let key = &repair_field(schema)?.key;
+            let label = of_served(self.plugins, kind, lang, |manifest, strings| {
+                field_label(manifest, strings, key, lang)
+            })?;
             Some(AccountRepair::Enter { label })
         });
         AccountRow {
@@ -378,18 +386,18 @@ impl AccountHost<'_> {
             AccountFormOn::Account { account_id } => Some(self.account(account_id)?),
         };
         let kind = self.kind_of(on)?;
-        let Some(plugin) = self.plugins.plugin_for_adapter_kind(kind.as_str()) else {
-            return Ok(None);
-        };
-        let settings = match &account {
-            Some(account) => self.settings_of(account, plugin.manifest.account.as_ref()),
-            None => Values::new(),
-        };
-        let stored = account.as_ref().map(|account| Stored {
-            name: &account.display_name,
-            settings: &settings,
+        let form = of_served(self.plugins, kind.as_str(), lang, |manifest, strings| {
+            let settings = match &account {
+                Some(account) => self.settings_of(account, manifest.account.as_ref()),
+                None => Values::new(),
+            };
+            let stored = account.as_ref().map(|account| Stored {
+                name: &account.display_name,
+                settings: &settings,
+            });
+            form_of_manifest(manifest, strings, lang, stored)
         });
-        Ok(form_of(&plugin, lang, stored))
+        Ok(form.flatten())
     }
 
     /// The settings of an account, with the ones only this device has. Ones that cannot be
@@ -417,7 +425,10 @@ impl AccountHost<'_> {
             AccountFormOn::New { .. } => {
                 let (_, schema) = match is_added {
                     true => self.addable(&kind)?,
-                    false => self.served(kind.as_str())?,
+                    // Also a folder of this device, for which no plugin is needed.
+                    false => LoadedPlugins(self.plugins)
+                        .resolve(kind.as_str())
+                        .ok_or_else(|| unserved(kind.as_str()))?,
                 };
                 if let Some(oauth) = &schema.oauth {
                     let mut asked = schema.fields.iter().filter(|field| {

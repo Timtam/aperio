@@ -1,146 +1,64 @@
 import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { noticeWords, type PrivacyNotice } from '@aperio/shared';
+
 import { FocusableNote } from '../a11y/FocusableNote';
-import type { AdapterKind } from '../api/types';
 import { Modal } from './Modal';
 
 /**
- * One-shot privacy notice (DESIGN.md §10.6) shown the first time
- * the user connects an account whose ContactsFeature impl pulls
- * remote address-book data. Acknowledging it writes the
- * `contacts.privacyNoticeAcknowledged` user pref so subsequent
- * connects skip the modal; the same body text remains available
- * as a standing reference in `ContactsPanel`.
+ * What Aperio keeps of contacts (DESIGN.md §10.6), shown once after the first account that
+ * brings some; the core says when, and what (`host_core::account_actions`). It stays to be
+ * read in the contacts settings.
  *
- * The notice carries three pieces:
+ * There is only one button: the account is there already, so a cancel would mislead.
+ * Whoever wants out removes it in the same panel.
  *
- *   - A short explanation of what gets cached locally (names,
- *     emails, birthdays — derived from the trait surface, not
- *     the literal SQLite schema).
- *   - A provider-specific privacy-policy link, picked off
- *     `adapterKind` so the user gets the one that matters for
- *     the account they just connected.
- *   - A single "Verstanden" / "OK" button. There is no cancel
- *     path — at this point the account has already been
- *     created, so a cancel-shaped action would be misleading.
- *     If the user wants out, they delete the account in the
- *     same panel.
- *
- * Open focus lands on the notice text (via `initialFocusRef`), not the
- * acknowledge button — the whole point of the modal is that the user reads
- * (hears) what gets cached and whose policy applies before dismissing it.
+ * The first focus is on the text, not on the button: it is there to be read.
  */
-
-export interface ContactsPrivacyNoticeModalProps {
-  isOpen: boolean;
-  /** Adapter kind of the account that was just connected.
-   *  Decides which provider policy link to surface. `null`
-   *  while the modal is closed; the consumer uses it to derive
-   *  `isOpen`. */
-  adapterKind: AdapterKind | null;
-  onAcknowledge: () => void;
-}
-
-interface ProviderPolicy {
-  name: string;
-  url: string;
-}
-
-/** Map an adapter kind to the provider whose privacy policy the
- *  notice should link to. CardDAV is generic — the user-supplied
- *  server URL is the source of truth, so we don't presume a
- *  specific policy and just surface the generic line about "your
- *  provider's policy" instead. */
-function providerPolicyFor(kind: AdapterKind | null): ProviderPolicy | null {
-  switch (kind) {
-    case 'google':
-      return { name: 'Google', url: 'https://policies.google.com/privacy' };
-    case 'microsoft_graph':
-      return {
-        name: 'Microsoft',
-        url: 'https://privacy.microsoft.com/privacystatement',
-      };
-    case 'ews':
-      return {
-        name: 'Microsoft',
-        url: 'https://privacy.microsoft.com/privacystatement',
-      };
-    case 'caldav':
-      return null;
-    default:
-      return null;
-  }
-}
-
 export function ContactsPrivacyNoticeModal({
-  isOpen,
-  adapterKind,
-  onAcknowledge,
-}: ContactsPrivacyNoticeModalProps) {
-  const { t } = useTranslation();
-  const introRef = useRef<HTMLParagraphElement>(null);
-
-  const provider = providerPolicyFor(adapterKind);
+  notice,
+  onClose,
+}: {
+  notice: PrivacyNotice;
+  onClose: () => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const startRef = useRef<HTMLParagraphElement>(null);
+  const { title, lines, link, close } = noticeWords(notice, t, i18n.language);
 
   return (
     <Modal
-      isOpen={isOpen}
-      onClose={onAcknowledge}
-      title={t('dialogs.accounts.privacyNotice.title')}
+      isOpen
+      onClose={onClose}
+      title={title}
       className="modal--confirm"
       dismissOnBackdrop={false}
-      initialFocusRef={introRef}
+      initialFocusRef={startRef}
     >
-      {/*
-        Every line must be REACHABLE — Modal's body is role="application", where
-        a static <p> is invisible to NVDA's focus-mode traversal, so the notice
-        (what is cached, whose policy applies) was never spoken. FocusableNote
-        makes each paragraph a focus stop; the provider line keeps its live link
-        (a focus stop already) but its leading text rides a focusable span.
-      */}
+      {/* Every line is a stop of its own: the dialog is an application, where text that
+          cannot be focused is not read. */}
       <div className="form">
-        <FocusableNote ref={introRef}>
-          {t('dialogs.accounts.privacyNotice.body')}
-        </FocusableNote>
-        {provider ? (
+        {lines.map((line, index) => (
+          <FocusableNote key={index} ref={index === 0 ? startRef : undefined}>
+            {line}
+          </FocusableNote>
+        ))}
+        {link && (
           <p>
-            <span
-              tabIndex={0}
-              aria-label={t('dialogs.accounts.privacyNotice.providerLine', {
-                provider: provider.name,
-              })}
-            >
-              {t('dialogs.accounts.privacyNotice.providerLine', {
-                provider: provider.name,
-              })}
-            </span>{' '}
-            <a
-              href={provider.url}
-              target="_blank"
-              rel="noreferrer noopener"
-            >
-              {t('dialogs.accounts.privacyNotice.providerLink', {
-                provider: provider.name,
-              })}
+            <a href={link.url} target="_blank" rel="noreferrer noopener">
+              {link.label}
             </a>
           </p>
-        ) : (
-          <FocusableNote>
-            {t('dialogs.accounts.privacyNotice.providerGeneric')}
-          </FocusableNote>
         )}
-        <FocusableNote className="form__hint">
-          {t('dialogs.accounts.privacyNotice.cacheHint')}
-        </FocusableNote>
       </div>
       <div className="form__actions">
         <button
           type="button"
           className="form__action form__action--primary"
-          onClick={onAcknowledge}
+          onClick={onClose}
         >
-          {t('dialogs.accounts.privacyNotice.acknowledge')}
+          {close}
         </button>
       </div>
     </Modal>

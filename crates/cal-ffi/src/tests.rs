@@ -131,10 +131,6 @@ fn the_host_opens_over_what_the_phone_brings() {
     assert_eq!(host.send_pending_within(10_000).unwrap(), None);
 }
 
-fn by_id(id: &str) -> String {
-    serde_json::json!({ "id": id }).to_string()
-}
-
 /// The module sets its observer once the host is open.
 #[test]
 fn what_is_told_before_anybody_listens_is_lost_and_nothing_else() {
