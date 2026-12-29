@@ -74,7 +74,7 @@ function behindExpo(text: string): string {
  * middle of an emoji); the readers run in the catch that says a failure, so
  * they never throw on its words.
  */
-function wellFormed(text: string): string {
+export function wellFormed(text: string): string {
   let out = '';
   for (let at = 0; at < text.length; at += 1) {
     const unit = text.charCodeAt(at);
@@ -174,7 +174,7 @@ export function failureOf(err: unknown): Failure {
   const both = refusedBesideMayStand(err);
   return {
     ...handed(err),
-    name: err instanceof Error ? err.name : String(err),
+    name: wellFormed(err instanceof Error ? err.name : String(err)),
     beside: both && {
       step: both.step,
       refused: failureOf(both.refused),
@@ -320,7 +320,7 @@ export function writeNeverLanded(err: unknown): boolean {
  * provider, which the sentences say as "try the rest later", or any other,
  * which they say in words (Toni 2026-12-16). A task's status request is
  * `status`, which `writeStatusLanded` reads; the surfaces name the part of the
- * steps `PARTLY_SAVED_PART_KEYS` knows. What already says something stands (a
+ * steps `cal_core::failure_words` has a word for. What already says something stands (a
  * leftover) stays as it is, under `network` — except a save made in part
  * under a step that carries OTHER items' writes ({@link OTHER_ITEMS_STEPS}),
  * which is said under that step, with its cause. For the saves a surface

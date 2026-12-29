@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   afterLanded,
   codeOf,
+  errorMessage,
   errorMessageText,
   errorWireText,
   eventWriteErrorMessage,
@@ -14,6 +15,7 @@ import {
   familyNotAllSentence,
   landedOf,
   metBusyProvider,
+  readFailureSentence,
   LEFT_ALONE,
   writeAll,
   writeErrorMessage,
@@ -70,6 +72,15 @@ describe('a refusal on the phone', () => {
     expect(errorMessageText(new Error('\ud83d\ude00'))).toBe('\ud83d\ude00');
     expect(writeErrorOf(afterLanded(desktop, 'status'))).toEqual(
       Facts.partlySaved('status', Facts.plain('network', 'B\u00fcro \ufffd')),
+    );
+    // A bare string is its own name too, and a caller's frame may hold a title.
+    const bare = 'B\u00fcro \ud83d';
+    expect(errorMessage(bare)).toBe('B\u00fcro \ufffd');
+    expect(writeErrorMessage(bare, t)).toBe('B\u00fcro \ufffd');
+    expect(eventWriteErrorMessage(bare, t)).toBe('B\u00fcro \ufffd');
+    const slots = (_key: string, values?: Record<string, unknown>) => JSON.stringify(values);
+    expect(readFailureSentence('any.key', 'gone', slots, 'reason', { title: bare })).toBe(
+      JSON.stringify({ title: 'B\u00fcro \ufffd', reason: 'gone' }),
     );
   });
 });

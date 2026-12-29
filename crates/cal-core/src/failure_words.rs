@@ -782,20 +782,53 @@ mod tests {
                 }
             }
         }
-        for class in ["auth", "not_found", "protocol", "invalid_input", "internal"] {
-            let class = serde_json::from_value(class.into()).unwrap();
+        for leftover in WriteLeftover::ALL {
+            said.push(WriteError {
+                leftover: Some(leftover),
+                invited: true,
+                ..WriteError::new(ErrorClass::Network, "detail")
+            });
+        }
+        said.push(WriteError {
+            refusal: Some(WriteRefusal::ExceptionsWouldBeLost),
+            loss: Some(SeriesLoss::new(SeriesRewrite::Slot, 1, 2)),
+            ..WriteError::new(ErrorClass::Conflict, "detail")
+        });
+        for class in [
+            ErrorClass::Auth,
+            ErrorClass::Forbidden,
+            ErrorClass::NotFound,
+            ErrorClass::Conflict,
+            ErrorClass::Network,
+            ErrorClass::Unreached,
+            ErrorClass::Protocol,
+            ErrorClass::InvalidInput,
+            ErrorClass::Unsupported,
+            ErrorClass::Internal,
+        ] {
             said.push(WriteError::new(class, "detail"));
         }
-        for class in [ErrorClass::Unsupported, ErrorClass::Unreached] {
-            said.push(WriteError::new(class, "detail"));
+        let mut failures = Vec::from_iter(said.into_iter().map(|facts| core(&Error::from(facts))));
+        for step in [WritesStep::Cascade, WritesStep::Batch, WritesStep::Undo] {
+            failures.push(Failure {
+                beside: Some(Box::new(RefusedBeside {
+                    step,
+                    refused: host("forbidden", "no"),
+                    may_stand: host("network", "reset"),
+                })),
+                ..host("network", "reset")
+            });
         }
-        for facts in said {
-            let failure = core(&Error::from(facts));
+        for part in crate::PARTLY_SAVED_PARTS {
+            assert!(part_word(part).is_some(), "{part}");
+        }
+        for failure in failures {
             for language in ["de", "en"] {
                 for message in [
                     event_write_failed(&failure),
                     write_failed(&failure),
                     write_failure_reason(&failure),
+                    read_failed(&failure),
                     read_failed_in(undo_frame(), &failure),
                 ] {
                     assert!(!say(language, &message).trim().is_empty());

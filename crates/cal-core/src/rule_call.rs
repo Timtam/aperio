@@ -463,8 +463,6 @@ rules! {
     failure_words(failure: Failure) -> Message = Ok(failure_words(&failure));
     /// What a save would write anew, and what that loses.
     loss_words(loss: SeriesLoss) -> LossWords = Ok(loss_words(loss));
-    /// A zone as a sentence names it.
-    zone_city(zone: String) -> String = Ok(zone_list::zone_city(&zone));
 }
 
 /// One rule with one argument, for the contract tests.
