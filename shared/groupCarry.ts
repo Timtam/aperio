@@ -2,7 +2,7 @@
 // (`host_core::event_carry`). The core decides what each of them gets, asks, writes, and says
 // what became of it.
 
-import { writeErrorMessage } from './errors';
+import { writeFailedSaid } from './errors';
 import type { Waits } from './eventActions';
 import type { ChangeCarried } from './generated/ChangeCarried';
 import type { ChangeToCarry } from './generated/ChangeToCarry';
@@ -59,6 +59,6 @@ export async function carryChange(
     }
     return '';
   } catch (err) {
-    return writeErrorMessage(err, t);
+    return writeFailedSaid(err, t);
   }
 }
