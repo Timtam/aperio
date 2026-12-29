@@ -6,8 +6,6 @@ import type { AssignmentModeInput } from "./AssignmentModeInput";
 import type { AttendeeNotice } from "./AttendeeNotice";
 import type { BacklogSection } from "./BacklogSection";
 import type { BacklogTask } from "./BacklogTask";
-import type { Calendar } from "./Calendar";
-import type { CalendarEvent } from "./CalendarEvent";
 import type { CalendarWeeksInput } from "./CalendarWeeksInput";
 import type { Carried } from "./Carried";
 import type { CarryPlan } from "./CarryPlan";
@@ -137,7 +135,7 @@ is_mail_address: RuleShape<[string], boolean>,
  * Whether an event can be sent to its guests as a file. `calendar` is the one it is
  * in, `null` where that is not listed.
  */
-sends_by_file: RuleShape<[CalendarEvent, Calendar | null], boolean>, 
+sends_by_file: RuleShape<[NoticeEvent, NoticeCalendar | null], boolean>, 
 /**
  * What the row of a task offers, in the order of a menu.
  */
