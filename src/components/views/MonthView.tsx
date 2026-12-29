@@ -460,6 +460,7 @@ export function MonthView() {
       openEventMenu,
       openAnyTaskMenu,
       eventOptionId,
+      view,
     ],
   );
 

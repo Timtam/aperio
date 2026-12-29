@@ -71,13 +71,14 @@ pub fn event_offers(event: &Event, calendar: Option<&Calendar>, is_grouped: bool
         true => vec![O::View, O::Copy, group],
         false => vec![O::Edit, O::Move, O::Copy, O::Duplicate, group],
     };
-    if sends_by_file(event, calendar) {
+    let notice = NoticeEvent::from(event);
+    let place = calendar.map(NoticeCalendar::from);
+    if sends_by_file(&notice, place.as_ref()) {
         can.push(O::SendInvitation);
     }
     can.push(O::Colour);
     if !is_only_to_read {
-        let calendar = calendar.map(NoticeCalendar::from);
-        match cancellation_notice(calendar.as_ref(), &NoticeEvent::from(event)) {
+        match cancellation_notice(place.as_ref(), &notice) {
             AttendeeNotice::Offer => can.extend([O::CancelNotify, O::CancelSilent]),
             AttendeeNotice::Always => can.push(O::CancelNotify),
             AttendeeNotice::None | AttendeeNotice::Silent | AttendeeNotice::ByFile => {
@@ -97,7 +98,7 @@ pub fn event_offers(event: &Event, calendar: Option<&Calendar>, is_grouped: bool
 /// Whether `event` can be sent to its guests as a file: it is invited that way, it is the
 /// account's own, and its calendar offers it. The guests of a feed without an organizer are
 /// somebody else's.
-pub fn sends_by_file(event: &Event, calendar: Option<&Calendar>) -> bool {
+pub fn sends_by_file(event: &NoticeEvent, calendar: Option<&NoticeCalendar>) -> bool {
     event.invites_by_file
         && !event.attendees.is_empty()
         && !event.organized_elsewhere

@@ -29,7 +29,8 @@ describe('useTaskStatusActions', () => {
     vi.mocked(invoke).mockResolvedValue(done('„Umzug“ erledigt.', { task: TASK }));
     const { toggle } = actions();
     await act(() => toggle(TASK));
-    expect(asked()).toEqual([expect.objectContaining({ task: TASK, status: undefined })]);
+    expect(asked()).toEqual([expect.objectContaining({ task: TASK })]);
+    expect(asked()[0]).not.toHaveProperty('status');
     expect(announce.mock.calls).toEqual([['„Umzug“ erledigt.']]);
     expect(invalidateData).toHaveBeenCalledTimes(1);
   });

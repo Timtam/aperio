@@ -6,6 +6,8 @@ import type { AssignmentModeInput } from "./AssignmentModeInput";
 import type { AttendeeNotice } from "./AttendeeNotice";
 import type { BacklogSection } from "./BacklogSection";
 import type { BacklogTask } from "./BacklogTask";
+import type { Calendar } from "./Calendar";
+import type { CalendarEvent } from "./CalendarEvent";
 import type { CalendarWeeksInput } from "./CalendarWeeksInput";
 import type { Carried } from "./Carried";
 import type { CarryPlan } from "./CarryPlan";
@@ -52,6 +54,7 @@ import type { LossWords } from "./LossWords";
 import type { Message } from "./Message";
 import type { MoveTarget } from "./MoveTarget";
 import type { MoveTargetInput } from "./MoveTargetInput";
+import type { MovedRow } from "./MovedRow";
 import type { NextOccurrenceInput } from "./NextOccurrenceInput";
 import type { NoticeCalendar } from "./NoticeCalendar";
 import type { NoticeEvent } from "./NoticeEvent";
@@ -87,7 +90,9 @@ import type { Tap } from "./Tap";
 import type { TaskAssignment } from "./TaskAssignment";
 import type { TaskI18nKeys } from "./TaskI18nKeys";
 import type { TaskListEffective } from "./TaskListEffective";
+import type { TaskOffer } from "./TaskOffer";
 import type { TaskPriority } from "./TaskPriority";
+import type { TaskRowFacts } from "./TaskRowFacts";
 import type { ViewDays } from "./ViewDays";
 import type { Visibility } from "./Visibility";
 import type { WallClockAnswer } from "./WallClockAnswer";
@@ -128,6 +133,15 @@ parse_attendee: RuleShape<[string], ParsedAttendee>,
  * Whether a text is one mail address, and nothing else.
  */
 is_mail_address: RuleShape<[string], boolean>, 
+/**
+ * Whether an event can be sent to its guests as a file. `calendar` is the one it is
+ * in, `null` where that is not listed.
+ */
+sends_by_file: RuleShape<[CalendarEvent, Calendar | null], boolean>, 
+/**
+ * What the row of a task offers, in the order of a menu.
+ */
+task_offers: RuleShape<[TaskRowFacts], Array<TaskOffer>>, 
 /**
  * Who tells the guests of a save with these attendees. `original` is the
  * event as it was opened, `null` for a new one.
@@ -194,6 +208,14 @@ backlog: RuleShape<[Array<BacklogTask>, string, number, PriorityScale, boolean],
  * What an event, a task, a calendar or a list is drawn in.
  */
 shown_color: RuleShape<[ColorSources, Array<ColorLabel>], ShownColor>, 
+/**
+ * What a move says beyond that it was done, `names` by the ids of the places.
+ */
+moved_words: RuleShape<[Array<MovedRow>, { [key in string]: string }], Message>, 
+/**
+ * What is said where an occurrence made an event of its own is in its series still.
+ */
+detached_words: RuleShape<[MovedRow, { [key in string]: string }], Message>, 
 /**
  * The one day of a task that matters today.
  */

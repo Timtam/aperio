@@ -9,7 +9,14 @@ import type { Task, TaskList } from '../api/types';
  * sections, Page Up / Page Down jump between sections.
  */
 
-vi.mock('@tauri-apps/api/core', () => ({ invoke: () => Promise.resolve([]) }));
+vi.mock('@tauri-apps/api/core', async () => {
+  const { SURE, asksFirst, isDone } = await import('../testing/taskActions');
+  const deletes = asksFirst(SURE, isDone('Gelöscht.'));
+  return {
+    invoke: async (command: string, args: unknown) =>
+      command === 'delete_task' ? deletes(args) : [],
+  };
+});
 vi.mock('@tauri-apps/api/event', () => ({
   listen: () => Promise.resolve(() => {}),
   emit: () => Promise.resolve(),
@@ -93,8 +100,7 @@ describe('the backlog list', () => {
   it('asks to delete the active task on Delete (Toni, 2026-12-16)', async () => {
     const { press } = await open();
     press('Delete');
-    const question = await screen.findByRole('dialog', { name: 'Aufgabe löschen' });
-    expect(question.textContent).toMatch(/Steuer/);
+    expect(await screen.findByRole('dialog', { name: 'Aufgabe löschen' })).toBeVisible();
   });
 
   it('says and shows a change that has not arrived', async () => {

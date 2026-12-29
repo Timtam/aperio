@@ -3,23 +3,22 @@ import type { Asked } from "./Asked";
 import type { CallShape } from "./CallShape";
 import type { ContainerKind } from "./ContainerKind";
 import type { FamilyMove } from "./FamilyMove";
-import type { FamilyThere } from "./FamilyThere";
 import type { ListedSections } from "./ListedSections";
 import type { NewTask } from "./NewTask";
 import type { RenameOutcome } from "./RenameOutcome";
+import type { Said } from "./Said";
 import type { SavedBy } from "./SavedBy";
 import type { SearchFilters } from "./SearchFilters";
 import type { SearchResults } from "./SearchResults";
 import type { Section } from "./Section";
 import type { StatusChange } from "./StatusChange";
-import type { StatusChanged } from "./StatusChanged";
-import type { SubtaskCreated } from "./SubtaskCreated";
+import type { Step } from "./Step";
 import type { SubtaskToCreate } from "./SubtaskToCreate";
 import type { Task } from "./Task";
-import type { TaskDeleted } from "./TaskDeleted";
+import type { TaskDone } from "./TaskDone";
 import type { TaskEdit } from "./TaskEdit";
 import type { TaskListRow } from "./TaskListRow";
-import type { TaskSaved } from "./TaskSaved";
+import type { TaskToChange } from "./TaskToChange";
 import type { TaskToCopy } from "./TaskToCopy";
 import type { TaskToCreate } from "./TaskToCreate";
 import type { TaskToDelete } from "./TaskToDelete";
@@ -70,31 +69,35 @@ update_task: CallShape<{ task: Task, before: Task, by: SavedBy, }, Task>,
 /**
  * Save a task as its editor has it, with everything that goes along.
  */
-save_task: CallShape<{ edit: TaskEdit, }, TaskSaved>, 
+save_task: CallShape<{ edit: TaskEdit, said: Said, }, Step<TaskDone>>, 
 /**
  * Create a task as its editor has it, with the subtasks entered there.
  */
-create_task_with_subtasks: CallShape<{ new: TaskToCreate, }, TaskSaved>, 
+create_task_with_subtasks: CallShape<{ new: TaskToCreate, said: Said, }, Step<TaskDone>>, 
 /**
  * Create a subtask, and have the tasks above it follow.
  */
-create_subtask: CallShape<{ subtask: SubtaskToCreate, }, SubtaskCreated>, 
+create_subtask: CallShape<{ subtask: SubtaskToCreate, }, TaskDone>, 
 /**
  * Change the status of a task, and its family's with it.
  */
-change_task_status: CallShape<{ change: StatusChange, }, StatusChanged>, 
+change_task_status: CallShape<{ change: StatusChange, }, TaskDone>, 
+/**
+ * Plan a task, send it back to the backlog, or give it another priority.
+ */
+change_task: CallShape<{ change: TaskToChange, }, TaskDone>, 
 /**
  * Delete a task, and have those above it follow.
  */
-delete_task: CallShape<{ deletion: TaskToDelete, }, TaskDeleted>, 
+delete_task: CallShape<{ deletion: TaskToDelete, said: Said, }, Step<TaskDone>>, 
 /**
  * Move a task to another list, with its subtasks.
  */
-move_family: CallShape<{ family: FamilyMove, }, FamilyThere>, 
+move_family: CallShape<{ family: FamilyMove, said: Said, }, Step<TaskDone>>, 
 /**
  * Copy a task: into another list with its subtasks, or beside itself.
  */
-copy_task: CallShape<{ copy: TaskToCopy, }, FamilyThere>, 
+copy_task: CallShape<{ copy: TaskToCopy, said: Said, }, Step<TaskDone>>, 
 /**
  * The sections of one list, by name, as they are stored on this device. The
  * provider is asked only for a list that was never read.

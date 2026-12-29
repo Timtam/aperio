@@ -43,6 +43,10 @@ pub struct NoticeCalendar {
     pub invitations_reply_only: bool,
     #[cfg_attr(feature = "ts-export", ts(optional = nullable))]
     pub notifier_name: Option<String>,
+    #[cfg_attr(feature = "ts-export", ts(as = "Option<bool>"))]
+    pub invites_by_file: bool,
+    #[cfg_attr(feature = "ts-export", ts(as = "Option<bool>"))]
+    pub read_only: bool,
 }
 
 impl From<&Calendar> for NoticeCalendar {
@@ -52,6 +56,8 @@ impl From<&Calendar> for NoticeCalendar {
             always_notifies_attendees: calendar.always_notifies_attendees,
             invitations_reply_only: calendar.invitations_reply_only,
             notifier_name: calendar.notifier_name.clone(),
+            invites_by_file: calendar.invites_by_file,
+            read_only: calendar.read_only,
         }
     }
 }

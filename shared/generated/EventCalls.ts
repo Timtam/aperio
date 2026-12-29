@@ -16,10 +16,12 @@ import type { EventMeeting } from "./EventMeeting";
 import type { EventMeetingInspection } from "./EventMeetingInspection";
 import type { EventRemoval } from "./EventRemoval";
 import type { EventRemoved } from "./EventRemoved";
+import type { EventToColour } from "./EventToColour";
 import type { FileImport } from "./FileImport";
 import type { ImportFormat } from "./ImportFormat";
 import type { KeptSeries } from "./KeptSeries";
 import type { MeetingEvent } from "./MeetingEvent";
+import type { Outcome } from "./Outcome";
 import type { Reminder } from "./Reminder";
 import type { SeriesRows } from "./SeriesRows";
 import type { SeriesSplit } from "./SeriesSplit";
@@ -95,6 +97,10 @@ detach_occurrence: CallShape<{ detach: Detach, }, CalendarEvent>,
  * new one goes on from there.
  */
 split_series: CallShape<{ split: SeriesSplit, }, SeriesSplitOutcome>, 
+/**
+ * Give an event another colour, wherever it is kept, or take it away.
+ */
+colour_event: CallShape<{ colouring: EventToColour, }, Outcome>, 
 /**
  * Give an event of a provider a colour on this device, or take it away.
  */
