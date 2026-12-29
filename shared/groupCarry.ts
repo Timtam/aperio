@@ -4,7 +4,7 @@
 
 import { writeErrorMessage } from './errors';
 import type { Waits } from './eventActions';
-import type { Carried } from './generated/Carried';
+import type { ChangeCarried } from './generated/ChangeCarried';
 import type { ChangeToCarry } from './generated/ChangeToCarry';
 import { hostCall } from './hostCall';
 import { say } from './say';
@@ -12,13 +12,13 @@ import { type Answers, type Asker, through } from './steps';
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
-export type { Carried, ChangeToCarry };
+export type { ChangeCarried, ChangeToCarry };
 
 /** How a frontend carries a change. */
 export interface CarryFrontend {
   asker: Asker;
   /** Shows that it waits while the copies are written. */
-  wait: Waits<Carried>['write'];
+  wait: Waits<ChangeCarried>['write'];
   /** Something is written now. */
   begins(): void;
 }
@@ -41,7 +41,7 @@ export async function carryChange(
     while (left !== null) {
       const carrying: ChangeToCarry = left;
       const before = given;
-      const step = await through<Carried>((answers, go, inSteps) => {
+      const step = await through<ChangeCarried>((answers, go, inSteps) => {
         const said = { answers: { ...before, ...answers }, go };
         const call = () => hostCall('carry_change', { change: carrying, said });
         // What failed is tried again as soon as you say so.

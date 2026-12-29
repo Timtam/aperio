@@ -73,7 +73,6 @@ const STORE = {
   selectedCalendarIds: new Set(['cal-icloud']),
 };
 const DIALOG_STATE = {
-  openEventGroupCarry: () => {},
   invalidateData: () => {},
 };
 

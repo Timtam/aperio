@@ -6,16 +6,13 @@
 // the event's group membership across at once
 // (`EventGroupsRepo::follow_saved_event`, `relocate`); what a surface still
 // holds — the event a group dialog was opened for, a screen's route
-// parameters, the series an editor is about to offer to carry — would
-// otherwise look the old id up and find nothing: the group dialog said the
-// event was in no group (Toni's manual round, 2026-11-28).
+// parameters — would otherwise look the old id up and find nothing: the group
+// dialog said the event was in no group (Toni's manual round, 2026-11-28).
 //
 // The API clients report every save here; whoever holds an event by id
 // listens and follows.
 
-import type { EventGroup } from './generated/EventGroup';
 import { RECURRENCE_ID_MARKER } from './recurrence';
-import type { KeptSeries } from './seriesSplit';
 
 /** The series an event belongs to: an expanded occurrence's `series_id`, an
  *  override's id before the marker, or the id itself (as `seriesIdOf`). */
@@ -40,16 +37,6 @@ export interface SavedEventIdChange {
 type Listener = (change: SavedEventIdChange) => void;
 
 const listeners = new Set<Listener>();
-
-/** What a save says beside the event. */
-export interface EventSaveOptions<E> {
-  /** The changed occurrences a series brings into a calendar that takes them. */
-  changed?: readonly E[];
-  /** The event as the surface opened it, where it held it for a while. */
-  before?: E;
-  /** The series it moves, where that came as Aperio last read it (`WholeSeries.kept`). */
-  kept?: KeptSeries<E> | null;
-}
 
 /**
  * Report a save: when the provider handed the series back under another id
@@ -110,64 +97,4 @@ export function followSavedEventId<
   return typeof event.series_id === 'string'
     ? { ...event, id, calendar_id, series_id: change.to }
     : { ...event, id, calendar_id };
-}
-
-/** A series or single, by calendar and id, as group membership names it. */
-export interface SeriesKey {
-  calendar_id: string;
-  event_id: string;
-}
-
-/**
- * Where a saved series may be held in its group now, most likely first: as
- * the saves in `changes` renamed or moved it, each in turn, then as it was
- * sent — a host keeps a member on the old id when the new one is already
- * taken. The editors collect `changes` while they save, and look the group up
- * under these, so the offer to carry an edit to the other copies does not ask
- * under an id the save just retired.
- */
-export function savedSeriesKeys(
-  saved: { id: string; calendar_id: string; series_id?: unknown },
-  changes: readonly SavedEventIdChange[],
-): SeriesKey[] {
-  const now = changes.reduce((event, change) => followSavedEventId(event, change), saved);
-  const keys = [
-    { calendar_id: now.calendar_id, event_id: seriesOf(now) },
-    { calendar_id: saved.calendar_id, event_id: seriesOf(saved) },
-  ];
-  return keys[0].calendar_id === keys[1].calendar_id && keys[0].event_id === keys[1].event_id
-    ? [keys[0]]
-    : keys;
-}
-
-/**
- * The id group membership names `target` by after a save of it returned
- * `saved`: the returned row's series where it came back in the same calendar
- * (a provider may hand it back under a new id, and the hosts move the
- * membership there), else the target's own. What the carry uses to take a
- * copy out of its group and into the new one after writing it; asked under
- * the old id, it found nothing and grouped an id that no longer exists.
- */
-export function seriesIdAfterSave(
-  target: SeriesKey,
-  saved: { id: string; calendar_id: string; series_id?: unknown } | null | undefined,
-): string {
-  if (saved == null || typeof saved.id !== 'string') return target.event_id;
-  if (saved.calendar_id !== target.calendar_id) return target.event_id;
-  return seriesOf(saved);
-}
-
-/** The first of `keys` one of `groups` holds, with that group; `null` when
- *  none does. */
-export function groupHolding(
-  groups: readonly EventGroup[],
-  keys: readonly SeriesKey[],
-): { group: EventGroup; anchor: SeriesKey } | null {
-  for (const key of keys) {
-    const group = groups.find((g) =>
-      g.members.some((m) => m.calendar_id === key.calendar_id && m.event_id === key.event_id),
-    );
-    if (group) return { group, anchor: key };
-  }
-  return null;
 }

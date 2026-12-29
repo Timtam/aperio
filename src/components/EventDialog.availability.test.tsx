@@ -63,7 +63,7 @@ const STORE = {
   colorLabels: [],
   selectedCalendarIds: new Set(['cal-work']),
 };
-const DIALOG_STATE = { openEventGroupCarry: () => {}, invalidateData: () => {} };
+const DIALOG_STATE = { invalidateData: () => {} };
 
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
 vi.mock('../state/dialogStateContext', () => ({ useDialogState: () => DIALOG_STATE }));

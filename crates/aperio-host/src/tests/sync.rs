@@ -242,11 +242,7 @@ fn a_deleted_event_retires_its_private_reminders_on_every_device() {
     let [a, b] = [(); 2].map(|()| Device::into_folder(&folder));
     let event = a.make_event("Zahnarzt");
     let reminder = json!({ "kind": { "type": "relative", "minutes_before": 60 }, "sound": null });
-    let set = json!({
-        "calendar_id": event["calendar_id"], "event_id": event["id"],
-        "reminders": [reminder], "title": "Zahnarzt", "starts_at": event["start"]
-    });
-    a.ask("set_event_local_reminders", set).unwrap();
+    a.edit(&event, &event, json!([reminder]));
     let on_b = || {
         a.send();
         b.round().unwrap();

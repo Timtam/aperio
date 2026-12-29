@@ -5,7 +5,6 @@
 
 use cal_zone::WallPolicy;
 use chrono::{DateTime, Duration, NaiveDate, NaiveTime, Utc};
-use serde::{Deserialize, Serialize};
 
 use crate::day_drag::dropped_on_day;
 use crate::expansion::{occurrences_between, Row, Series};
@@ -15,8 +14,7 @@ use crate::series_times::EventTimes;
 use crate::{same_slot, Zone};
 
 /// An instant, and whether it is a day of a series of days.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Placed {
     pub at: DateTime<Utc>,
     pub all_day: bool,
@@ -89,8 +87,7 @@ pub fn first_occurrence_from(
 }
 
 /// The occurrence of a copy that is meant.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PairedOccurrence {
     /// Where the rule puts it.
     pub slot: DateTime<Utc>,
@@ -134,10 +131,8 @@ pub fn paired_occurrence(
 }
 
 /// When something takes place, and on which clock.
-#[derive(Clone, Debug, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Clone, Debug)]
 pub struct TimesOnClock {
-    #[serde(flatten)]
     pub times: EventTimes,
     pub all_day: bool,
     /// The zone it keeps its time of day in; `None` for this device's.

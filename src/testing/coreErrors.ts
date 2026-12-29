@@ -19,8 +19,8 @@ import {
   type BusyDetail,
   type BusyReach,
   type ErrorClass,
-  type ExceptionsLoss,
   type ReadRefusal,
+  type SeriesLoss,
   type WriteError,
   type WriteRefusal,
 } from '@aperio/shared';
@@ -62,7 +62,7 @@ export const Facts = {
 
   /** An update that would lose the occurrences `loss` counts
    *  (`Error::exceptions_would_be_lost`), as an error of `kind`. */
-  exceptionsWouldBeLost(loss: ExceptionsLoss, kind: ErrorClass = 'forbidden'): WriteError {
+  exceptionsWouldBeLost(loss: SeriesLoss, kind: ErrorClass = 'forbidden'): WriteError {
     return { class: kind, refusal: 'exceptions-would-be-lost', loss };
   },
 

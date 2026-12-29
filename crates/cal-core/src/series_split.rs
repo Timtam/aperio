@@ -21,7 +21,7 @@
 //! The writes, their order and what undoes them are the host's (`split_series`).
 
 use chrono::{DateTime, Duration, SecondsFormat, Utc};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use crate::expansion::{occurrence_named, occurrences_between, Row, Series};
 use crate::rrule_parts::parse_parts;
@@ -30,8 +30,7 @@ use crate::series_clock_change::{moved_slots, SlotMoveQuestion};
 use crate::{override_id, same_slot, split_override_id, Zone, OVERRIDE_ID_MARKER};
 
 /// What a series repeats by from the cut on, and the zone it repeats in.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TailRecurrence {
     pub rrule: String,
     pub exceptions: Vec<DateTime<Utc>>,
@@ -39,13 +38,7 @@ pub struct TailRecurrence {
 }
 
 /// What becomes of the series itself.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(
-    tag = "kind",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase"
-)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SplitKind {
     /// It keeps what comes before the cut, by this rule.
     Cut { head_rule: String },
@@ -54,11 +47,8 @@ pub enum SplitKind {
 }
 
 /// What cutting a series at one of its occurrences does.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SeriesSplitPlan {
-    #[serde(flatten)]
     pub kind: SplitKind,
     /// What repeats from the cut on: the new series after a cut, else the series itself.
     pub tail: TailRecurrence,
@@ -127,8 +117,7 @@ pub fn deleted_slots(master: &Row<'_>, rows: &[Row<'_>]) -> Vec<DateTime<Utc>> {
 
 /// The occurrences of a series that were changed on their own and still take place, each
 /// as which of the rows it is, by what a new series that cannot take them shows instead.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ChangedOccurrences {
     /// It stands there again, at its usual time.
     pub within: Vec<usize>,
@@ -282,12 +271,10 @@ pub fn rule_from_cut(rrule: &str, before: u32) -> String {
 }
 
 /// The series as it stands from a cut on, before anything is changed.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SeriesFromCut {
     pub start: DateTime<Utc>,
     pub end: DateTime<Utc>,
-    #[serde(flatten)]
     pub repeats: TailRecurrence,
 }
 
@@ -336,8 +323,7 @@ pub struct TailZoneAnswer {
 
 /// The rest of a series after its zone was changed: a series of its own on the new clock,
 /// and the plan it is written by.
-#[derive(Clone, Debug, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Clone, Debug)]
 pub struct AnsweredTail {
     pub series: SeriesFromCut,
     pub plan: SeriesSplitPlan,

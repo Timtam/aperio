@@ -39,27 +39,18 @@ use crate::day_start::{self, DayStartListSettings};
 #[cfg(feature = "zones")]
 use crate::expansion::{GivenRow, GivenSeries};
 use crate::failure_words::{
-    event_write_failed, failure_words, loss_words, read_failed, read_failed_in, read_refused,
-    write_failed, write_failed_in, write_failure_reason, Failure, Frame, LossWords,
+    event_write_failed, failure_words, read_failed, read_failed_in, read_refused, write_failed,
+    write_failed_in, write_failure_reason, Failure, Frame,
 };
 #[cfg(feature = "zones")]
-use crate::given_series::{
-    read_rows, GivenClock, GivenRuleMove, GivenTail, GivenTailOnNewClock, TailAnswer,
-};
+use crate::given_series::{GivenClock, GivenRuleMove};
 use crate::home::{home_for_new, homes_offered, Home};
 use crate::message::Message;
-use crate::moved_words::{detached_words, moved_words, ContainerNames, MovedRow};
-#[cfg(feature = "zones")]
-use crate::occurrence_pairs::{
-    first_occurrence_from, kind_changed_onto, paired_occurrence, PairedOccurrence, Placed,
-    TimesOnClock,
-};
+use crate::moved_words::{moved_words, ContainerNames, MovedRow};
 #[cfg(feature = "zones")]
 use crate::reminder_tap::{Carried, Tap};
 use crate::reminder_words::reminder_phrase;
 use crate::row_offers::{sends_by_file, task_offers, TaskOffer, TaskRowFacts};
-#[cfg(feature = "zones")]
-use crate::series_split::{AnsweredTail, ChangedOccurrences, SeriesFromCut, SeriesSplitPlan};
 #[cfg(feature = "zones")]
 use crate::series_times::{carried_end, times_from_occurrence, EventTimes};
 use crate::settings::{
@@ -242,9 +233,6 @@ rules! {
     /// What a move says beyond that it was done, `names` by the ids of the places.
     moved_words(rows: Vec<MovedRow>, names: ContainerNames) -> Message =
         Ok(moved_words(&rows, &names));
-    /// What is said where an occurrence made an event of its own is in its series still.
-    detached_words(detached: MovedRow, names: ContainerNames) -> Message =
-        Ok(detached_words(&detached, &names));
     /// The one day of a task that matters today.
     task_day_words(task: DatedTask, today: NaiveDate) -> Message = Ok(task_day_words(&task, today));
     /// The translation keys of every task word.
@@ -362,31 +350,6 @@ rules! {
     apply_signature(input: ApplySignatureInput) -> String =
         Ok(apply_signature(&input.description, &input.body));
 
-    /// What ending a series before one of its occurrences does, and what repeats from there
-    /// on; `null` for an event that does not repeat. `rows` are the ones its provider keeps
-    /// beside it.
-    #[cfg(feature = "zones")]
-    plan_series_split(
-        master: GivenRow,
-        cut: DateTime<Utc>,
-        rows: Vec<GivenRow>,
-        device: Option<String>,
-    ) -> Option<SeriesSplitPlan> = {
-        let device = device_zone(device.as_deref());
-        Ok(series_split::plan_series_split(&master.read(), cut, &read_rows(&rows), device))
-    };
-    /// The series as it stands from a cut on, before anything is changed.
-    #[cfg(feature = "zones")]
-    series_from_cut(master: GivenRow, plan: SeriesSplitPlan, cut: DateTime<Utc>) -> SeriesFromCut =
-        Ok(SeriesFromCut::of(&master.read(), &plan, cut));
-    /// The rest of a series after its zone was changed; `null` where it cannot be planned.
-    #[cfg(feature = "zones")]
-    answered_tail(asked: GivenTailOnNewClock, device: Option<String>) -> Option<AnsweredTail> =
-        Ok(asked.answer(device.as_deref()));
-    /// What a series is written with from its cut on.
-    #[cfg(feature = "zones")]
-    tail_series(asked: GivenTail, device: Option<String>) -> TailAnswer =
-        Ok(series_tail::tail_series(&asked.read(), device_zone(device.as_deref())).into());
     /// The rule of a series from its new start on.
     #[cfg(feature = "zones")]
     moved_rule(asked: GivenRuleMove) -> SeriesShift =
@@ -394,57 +357,6 @@ rules! {
             Ok(rrule) => SeriesShift::Shifted { rrule },
             Err(reason) => SeriesShift::Refused { reason },
         });
-    /// The occurrences of a series that were changed on their own, as which rows they are.
-    #[cfg(feature = "zones")]
-    changed_occurrences(
-        master: GivenRow,
-        rows: Vec<GivenRow>,
-        device: Option<String>,
-    ) -> ChangedOccurrences = {
-        let device = device_zone(device.as_deref());
-        Ok(series_split::changed_occurrences(&master.read(), &read_rows(&rows), device))
-    };
-    /// When the first occurrence of an event starts that is not over at `from`; `null` where
-    /// nothing is left of it.
-    #[cfg(feature = "zones")]
-    first_occurrence_from(
-        master: GivenRow,
-        from: DateTime<Utc>,
-        rows: Vec<GivenRow>,
-        device: Option<String>,
-    ) -> Option<DateTime<Utc>> = {
-        let device = device_zone(device.as_deref());
-        Ok(first_occurrence_from(&master.read(), from, &read_rows(&rows), device))
-    };
-    /// The occurrence of a copy that stands for the one of another at `slot`.
-    #[cfg(feature = "zones")]
-    paired_occurrence(
-        master: GivenRow,
-        slot: Placed,
-        rows: Vec<GivenRow>,
-        device: Option<String>,
-    ) -> Option<PairedOccurrence> = {
-        let device = device_zone(device.as_deref());
-        Ok(paired_occurrence(&master.read(), slot, &read_rows(&rows), device))
-    };
-    /// Whether two occurrences stand for one appointment.
-    #[cfg(feature = "zones")]
-    placed_alike(one: Placed, other: Placed, device: Option<String>) -> bool =
-        Ok(one.pairs_with(&other, device_zone(device.as_deref())));
-    /// Something put on the day that something else names, in its own kind.
-    #[cfg(feature = "zones")]
-    on_day_named_by(own: TimesOnClock, by: Placed, device: Option<String>) -> EventTimes = {
-        let device = device_zone(device.as_deref());
-        Ok(own.on_day(by.day(device), device))
-    };
-    /// Where a copy goes when the changed event became all-day, or got a time of day.
-    #[cfg(feature = "zones")]
-    kind_changed_onto(
-        cut: Placed,
-        before: Placed,
-        after: TimesOnClock,
-        device: Option<String>,
-    ) -> EventTimes = Ok(kind_changed_onto(cut, before, &after, device_zone(device.as_deref())));
     /// The day an instant falls on, on the clock of a series.
     #[cfg(feature = "zones")]
     series_day(at: DateTime<Utc>, clock: GivenClock) -> NaiveDate = Ok(clock.read().day(at));
@@ -608,8 +520,6 @@ rules! {
         Ok(sync_failure(code.as_deref(), &message));
     /// Any failure, as it came.
     failure_words(failure: Failure) -> Message = Ok(failure_words(&failure));
-    /// What a save would write anew, and what that loses.
-    loss_words(loss: SeriesLoss) -> LossWords = Ok(loss_words(loss));
 }
 
 /// One rule with one argument, for the contract tests.

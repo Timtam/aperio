@@ -15,8 +15,6 @@
 //! it trusts rows that may be missing. What a window vouches for is where a row
 //! stands NOW, not the slot it names: see [`SeriesReach::Window`].
 
-use serde::Serialize;
-
 use cal_core::operation::is_own_name;
 use cal_core::{Event, OVERRIDE_ID_MARKER};
 
@@ -28,9 +26,7 @@ use crate::series_read::of_series_named;
 
 /// How far a calendar's cached rows reach: where a series' rows can be missing
 /// because the cache never held them.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SeriesReach {
     /// Every row the calendar has is here: the provider hands over the whole
     /// calendar (Exchange, CalDAV), or the calendar keeps no such rows at all
@@ -65,11 +61,7 @@ impl SeriesReach {
 }
 
 /// The rows of one series besides its master, and how far they reach.
-///
-/// Only serialized. The rules of a split read it as `SeriesRows` in
-/// `shared/seriesSplit.ts`, which is generic over the event type.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SeriesRows {
     /// Changed and cancelled occurrences alike, by the time they are shown.
     pub rows: Vec<Event>,

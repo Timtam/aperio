@@ -142,26 +142,6 @@ export function nthOccurrence(series: SeriesFacts, nth: number): string | null {
   return at === null ? null : new Date(at).toISOString();
 }
 
-/**
- * The instant that names the occurrence at `slot` in a series written anew: a
- * series of days is written by its dates, so the instant another writer stored
- * for a day (midnight UTC, the local midnight of a zone nearby, decision 95)
- * becomes this device's midnight of the day it names. A timed series' slot
- * stays the instant it is.
- */
-export function slotWrittenAnew(series: ZonedSeriesLike, slot: number): number {
-  return series.all_day === true ? dayNamedBy(slot) : slot;
-}
-
-/** The device's midnight of the day an all-day instant names, which may be
- *  spelled by another zone's. */
-export function dayNamedBy(instant: number): number {
-  // Midnight again from half a day on: the instant lies within that of its day.
-  const day = new Date(instant + 12 * 60 * 60 * 1000);
-  day.setHours(0, 0, 0, 0);
-  return day.getTime();
-}
-
 // `Intl.DateTimeFormat` construction is comparatively costly; memoise one
 // formatter per zone. Constructing it throws `RangeError` for a zone Intl can't
 // resolve, which is how `usableZone` detects one.

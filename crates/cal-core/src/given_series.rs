@@ -1,15 +1,13 @@
-//! What a frontend hands over to split a series or to move one, as JSON.
+//! The clock and the rule of a series as a frontend hands them over, as JSON.
 //!
-//! For as long as the editors save an event themselves.
+//! For as long as an editor shows by itself what becomes of a rule whose start it moves.
 
 use chrono::{DateTime, Utc};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
-use crate::expansion::{device_zone, GivenRow, Row};
-use crate::series_split::{AnsweredTail, SeriesSplitPlan, TailOnNewClock, TailZoneAnswer};
-use crate::series_tail::{NewStart, RuleField, RuleToMove, TailSeries, TailToWrite};
+use crate::expansion::device_zone;
+use crate::series_tail::{NewStart, RuleToMove};
 use crate::series_times::SeriesClock;
-use crate::ShiftRefusal;
 
 /// The clock a series repeats on, and the zone of this device.
 #[derive(Clone, Debug, Deserialize)]
@@ -28,11 +26,6 @@ impl GivenClock {
             device: device_zone(self.device.as_deref()),
         }
     }
-}
-
-/// The rows of a call.
-pub fn read_rows(rows: &[GivenRow]) -> Vec<Row<'_>> {
-    rows.iter().map(GivenRow::read).collect()
 }
 
 /// [`RuleToMove`].
@@ -59,93 +52,5 @@ impl GivenRuleMove {
             to: self.to,
             timed_zone: self.timed_zone.as_deref(),
         }
-    }
-}
-
-/// [`TailToWrite`].
-#[derive(Clone, Debug, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct GivenTail {
-    pub master: GivenRow,
-    pub end_tzid: Option<String>,
-    pub plan: SeriesSplitPlan,
-    pub cut: DateTime<Utc>,
-    pub to: NewStart,
-    pub opened: Option<DateTime<Utc>>,
-    pub rule: Option<RuleField>,
-    pub whole: bool,
-    pub timed_zone: Option<String>,
-    pub ends_by_date: bool,
-    pub elsewhere: bool,
-}
-
-impl GivenTail {
-    pub fn read(&self) -> TailToWrite<'_> {
-        TailToWrite {
-            master: self.master.read(),
-            end_tzid: self.end_tzid.as_deref(),
-            plan: &self.plan,
-            cut: self.cut,
-            to: self.to,
-            opened: self.opened,
-            rule: self.rule.as_ref(),
-            whole: self.whole,
-            timed_zone: self.timed_zone.as_deref(),
-            ends_by_date: self.ends_by_date,
-            elsewhere: self.elsewhere,
-        }
-    }
-}
-
-/// What came of [`crate::series_tail::tail_series`].
-#[derive(Clone, Debug, Serialize)]
-#[serde(tag = "outcome", rename_all = "camelCase")]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub enum TailAnswer {
-    Written {
-        series: TailSeries,
-    },
-    /// The rule cannot move with the start.
-    Refused {
-        reason: ShiftRefusal,
-    },
-}
-
-impl From<Result<TailSeries, ShiftRefusal>> for TailAnswer {
-    fn from(answer: Result<TailSeries, ShiftRefusal>) -> Self {
-        match answer {
-            Ok(series) => Self::Written { series },
-            Err(reason) => Self::Refused { reason },
-        }
-    }
-}
-
-/// [`TailOnNewClock`].
-#[derive(Clone, Debug, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct GivenTailOnNewClock {
-    pub master: GivenRow,
-    pub rows: Vec<GivenRow>,
-    pub plan: SeriesSplitPlan,
-    pub cut: DateTime<Utc>,
-    pub tzid: Option<String>,
-    pub answer: Option<TailZoneAnswer>,
-    pub counts_from_cut: bool,
-    pub ends_by_date: bool,
-}
-
-impl GivenTailOnNewClock {
-    pub fn answer(&self, device: Option<&str>) -> Option<AnsweredTail> {
-        let asked = TailOnNewClock {
-            master: self.master.read(),
-            rows: &read_rows(&self.rows),
-            plan: &self.plan,
-            cut: self.cut,
-            tzid: self.tzid.as_deref(),
-            answer: self.answer.as_ref(),
-            counts_from_cut: self.counts_from_cut,
-            ends_by_date: self.ends_by_date,
-        };
-        crate::series_split::answered_tail(&asked, device_zone(device))
     }
 }

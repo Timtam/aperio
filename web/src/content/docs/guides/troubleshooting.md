@@ -344,7 +344,7 @@ series, "Cancel" leaves it where it was. If you carry a change to copies in
 other calendars, Aperio first carries it to all the other copies, then asks
 once about the copies whose series would lose occurrences, each named by its
 calendar: "Carry over anyway" carries the change to them too, "Cancel" leaves
-them among the copies not changed.
+them as they are, and Aperio says so of each.
 
 Changing or deleting a series from one of its appointments on only shortens the
 old series, and that keeps its changed and deleted occurrences. Where Aperio

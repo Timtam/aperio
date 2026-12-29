@@ -25,7 +25,7 @@ const STORE = {
   colorLabels: [],
   selectedCalendarIds: new Set(['cal-work', 'cal-home']) as ReadonlySet<string>,
 };
-const DIALOG_STATE = { openEventGroupCarry: () => {}, invalidateData: () => {} };
+const DIALOG_STATE = { invalidateData: () => {} };
 const OFFERS: { events: CalendarEvent[] } = { events: [] };
 beforeEach(() => {
   stored.signatures = [

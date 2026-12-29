@@ -6,7 +6,7 @@ import { occurrenceOfSeries } from '@aperio/shared';
 
 import type { Calendar, CalendarEvent } from '../api/types';
 import { words } from '../testing/removals';
-import { saved, savedBy, written } from '../testing/saving';
+import { CARRY, COPIES_FOLLOW, asksFirst, saved, savedBy } from '../testing/saving';
 
 /**
  * "This and all following", edited in the editor: the series as it was when the form opened,
@@ -15,26 +15,26 @@ import { saved, savedBy, written } from '../testing/saving';
  * occurrence there is nothing to cut, and the series itself is written (decision 118).
  */
 
-const { invokeMock, onFile, announced, announce, openEventGroupCarry } = vi.hoisted(() => {
+const { invokeMock, onFile, announced, announce } = vi.hoisted(() => {
   const announced: string[] = [];
   const announce = (message: string) => {
     announced.push(message);
   };
   const onFile = {
     series: null as unknown,
-    groups: [] as unknown[],
+    /** What the other copies' change is answered with. */
+    carried: null as ((payload: unknown) => unknown) | null,
     /** What becomes of a save, where it does not just stand. */
     answer: null as ((payload: unknown) => unknown) | null,
   };
-  const openEventGroupCarry = vi.fn();
   const invokeMock = vi.fn(async (command: string, payload?: unknown) => {
     switch (command) {
       case 'save_event':
         return onFile.answer ? onFile.answer(payload) : saved(payload);
       case 'get_event_by_id':
         return onFile.series;
-      case 'event_groups_for_events':
-        return onFile.groups;
+      case 'carry_change':
+        return onFile.carried!(payload);
       case 'calendar_current_user_email':
       case 'get_user_pref':
         return null;
@@ -42,7 +42,7 @@ const { invokeMock, onFile, announced, announce, openEventGroupCarry } = vi.hois
         return [];
     }
   });
-  return { invokeMock, onFile, announced, announce, openEventGroupCarry };
+  return { invokeMock, onFile, announced, announce };
 });
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 vi.mock('@tauri-apps/api/event', () => ({
@@ -92,7 +92,7 @@ const STORE = {
   colorLabels: [],
   selectedCalendarIds: new Set(['cal-work']),
 };
-const DIALOG_STATE = { openEventGroupCarry };
+const DIALOG_STATE = {};
 
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
 vi.mock('../state/dialogStateContext', () => ({ useDialogState: () => DIALOG_STATE }));
@@ -132,10 +132,9 @@ afterEach(() => {
   document.body.innerHTML = '';
   invokeMock.mockClear();
   onFile.series = null;
-  onFile.groups = [];
+  onFile.carried = null;
   onFile.answer = null;
   delete (CALENDARS[0] as { time_zones?: unknown }).time_zones;
-  openEventGroupCarry.mockClear();
   announced.length = 0;
   vi.restoreAllMocks();
 });
@@ -227,69 +226,26 @@ describe('EventDialog → "this and all following"', () => {
     expect(sent()).toHaveLength(0);
   });
 
-  const member = (event_id: string) => ({
-    calendar_id: event_id === 'ev-copy' ? 'cal-home' : 'cal-work',
-    event_id,
-    title: 'Teamrunde',
-    starts_at: SERIES.start,
-    added_at: '2026-06-01T00:00:00Z',
-  });
-  const groupOf = (event_id: string) => ({
-    id: 'g1',
-    created_at: '2026-06-01T00:00:00Z',
-    updated_at: '2026-06-01T00:00:00Z',
-    members: [member(event_id), member('ev-copy')],
-  });
-
-  // Exchange folds its ChangeKey into the id, and the host moves the membership onto the new
-  // one: under the old id the series would be in no group (Toni's manual round, 2026-11-28).
-  const renamed = { id: 'ev-series|ck2' };
-  it.each([
-    ['written whole', 'from_first', renamed, null, 'ev-series|ck2'],
-    ['cut', 'rest', { id: 'tail-1' }, { ...SERIES, ...renamed }, 'tail-1'],
-  ] as const)(
-    'offers it to the copies by the id it has now: %s',
-    async (_, part, now, head, successor) => {
-      deviceInBerlin();
-      onFile.series = SERIES;
-      onFile.groups = [groupOf('ev-series|ck2')];
-      onFile.answer = (payload) =>
-        saved(payload, { written: { ...written(payload, part, now), head } });
-      await open(JULY);
-      retitle();
-      save();
-      await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
-      expect(openEventGroupCarry.mock.calls[0][0]).toMatchObject({
-        scope: 'future',
-        occurrence: JULY.start,
-        before: { title: 'Teamrunde', start: JULY.start },
-        after: { title: 'Teamrunde neu', start: JULY.start },
-        anchor: { event_id: 'ev-series|ck2' },
-        successor: { event_id: successor },
-      });
-    },
-  );
-
   it('goes on to the other copies once the notice is closed, by Escape too, and once (146)', async () => {
     deviceInBerlin();
     onFile.series = SERIES;
-    onFile.groups = [groupOf('ev-series')];
     const said = words('Die Serie steht möglicherweise doppelt da.');
-    onFile.answer = (payload) =>
-      saved(payload, { said, notice: true, written: written(payload, 'rest', { id: 'tail-1' }) });
+    onFile.answer = (payload) => saved(payload, { said, notice: true, carry: CARRY });
+    onFile.carried = asksFirst(COPIES_FOLLOW, { step: 'done', said: [], next: null, rest: null });
+    const carries = () => invokeMock.mock.calls.filter(([name]) => name === 'carry_change');
     await open(JULY);
     retitle();
     save();
     const notice = await screen.findByText(/möglicherweise doppelt/);
     // Nothing goes on while the notice is up.
-    expect(openEventGroupCarry).not.toHaveBeenCalled();
+    expect(carries()).toHaveLength(0);
 
     fireEvent.keyDown(notice, { key: 'Escape' });
-    await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
-    // The notice stays until the carry replaces it, and goes on no second time.
+    await screen.findByRole('dialog', { name: 'Auch in den anderen Kalendern?' });
+    // The notice stays under the question, and goes on no second time.
     fireEvent.keyDown(screen.getByText(/möglicherweise doppelt/), { key: 'Escape' });
     await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
-    expect(openEventGroupCarry).toHaveBeenCalledTimes(1);
+    expect(carries()).toHaveLength(1);
     expect(screen.queryByRole('button', { name: /speichern|save/i })).toBeNull();
   });
 

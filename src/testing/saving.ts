@@ -1,9 +1,11 @@
-// What the core answers to an event an editor saves (`save_event`), for tests of the editors.
+// What the core answers to an event an editor saves (`save_event`) and to the change its other
+// copies follow (`carry_change`), for tests of the editors.
 // What it asks, writes and says is tested where that is decided: in `cal_core::event_edit`,
 // `cal_core::written_anew`, `cal_core::save_question` and `host_core::event_edit`.
 
 import type {
   CalendarEvent,
+  ChangeToCarry,
   EventSaved,
   EventToSave,
   EventWritten,
@@ -28,6 +30,7 @@ export const saved = (payload: unknown, more: Partial<EventSaved> = {}): Step<Ev
   notice: false,
   may_stand: false,
   written: null,
+  carry: null,
   ...more,
 });
 
@@ -39,6 +42,7 @@ export const notSaved = (why: string, more: Partial<EventSaved> = {}): Step<Even
   notice: false,
   may_stand: false,
   written: null,
+  carry: null,
   ...more,
 });
 
@@ -73,3 +77,12 @@ export const SAVE_LOSES: Question = {
 /** What was saved, in order, without the calls answered with a question. */
 export const savedBy = (calls: readonly unknown[][]): EventToSave[] =>
   wentOut(calls, 'save_event').map(toSave);
+
+/** What a save gives a frontend to hand on to the other copies. It never looks into it. */
+export const CARRY = { language: 'de', made: [] } as unknown as ChangeToCarry;
+
+/** Before the other copies follow a change. */
+export const COPIES_FOLLOW: Question = {
+  ...question('carry', 'Auch in den anderen Kalendern?', 'yes', '„Privat“ bekommt die Uhrzeit.'),
+  then: { in_steps: false },
+};

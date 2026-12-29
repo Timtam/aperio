@@ -1242,8 +1242,8 @@ Regel steht einmal im Kern, in `cal_core::attendee`:
   (gemessen in Live-Runde 5, D10).
 - **Abgeleitete Termine (72a):** Wer aus einem bestehenden Termin einen neuen
   anlegt (Carve-out, Folge-Serie, Kopie, Mitnahme, Lösen bei Exchange), gibt
-  dessen `organizer` und `organized_elsewhere` mit (`organizerOf` in
-  `@aperio/shared`, nie verschickt). `guard_create` nimmt den Organisator dort
+  dessen `organizer` und `organized_elsewhere` mit
+  (`host_core::event_write::event_at_target`, nie verschickt). `guard_create` nimmt den Organisator dort
   ebenso heraus.
 - **Cache (67a):** `CACHE_GENERATION` 2 liest jedes externe Konto einmal neu
   ein. Exchange liest seine Ordner dabei vollständig neu. Generation 3 liest
@@ -1942,7 +1942,7 @@ Ein einzelner Termin lässt sich umfärben — per Rechtsklick auf den Termin-Ch
 
 **Farbfähig (nativ, Stage 2).** Round-trip über RFC 7986 `COLOR`. Transportfeld `Event`/`NewEvent.color_hex: Option<String>` (`#[serde(default, skip…)]`, ein `#RRGGBB`):
 
-- **Schreiben:** `create_event` / `update_event` fragen auf beiden Geräten für einen farbfähigen externen Zielkalender `host_core::calendar_facts::send_colour`, bevor der Adapter gerufen wird: Ein genanntes Label wird zu seinem `color_hex`; ohne Label bleibt der `color_hex`, der mitkommt. Der Kern rät nicht, ob jemand die Farbe weggenommen hat, denn eine Zeile aus dem Zwischenspeicher kommt auch ohne ihr Label: Die Oberfläche sagt es, mit weder Label noch `color_hex` (`colourSent` in `shared/eventColour.ts`). Kopie, Verschieben, Duplizieren, Übertragen auf Gruppen und der neue Teil einer geteilten Serie nehmen beides mit (`colourOf`), auch eine Farbe, zu der hier kein Label passt. Ein Kalender, der keine Farben speichert, bekommt keinen `color_hex`; kennt Aperio den Kalender noch nicht, geht der Termin hinaus, wie er kam. `apply_common` schreibt dann `COLOR:<hex>`. Zur Sicherheit löscht der CalDAV-Adapter `color_hex` für iCloud nochmals am Schreibrand. Ein farbfähiges `update_event` räumt zusätzlich ein evtl. veraltetes Stage-1-Override desselben Termins ab (sonst käme es wieder zum Vorschein, sobald die native Farbe weg ist).
+- **Schreiben:** `create_event` / `update_event` fragen auf beiden Geräten für einen farbfähigen externen Zielkalender `host_core::calendar_facts::send_colour`, bevor der Adapter gerufen wird: Ein genanntes Label wird zu seinem `color_hex`; ohne Label bleibt der `color_hex`, der mitkommt. Der Kern rät nicht, ob jemand die Farbe weggenommen hat, denn eine Zeile aus dem Zwischenspeicher kommt auch ohne ihr Label: Das Speichern sagt es, mit weder Label noch `color_hex` (`cal_core::event_edit`). Kopie, Verschieben, Duplizieren, Übertragen auf Gruppen und der neue Teil einer geteilten Serie nehmen beides mit (`event_at_target`), auch eine Farbe, zu der hier kein Label passt. Ein Kalender, der keine Farben speichert, bekommt keinen `color_hex`; kennt Aperio den Kalender noch nicht, geht der Termin hinaus, wie er kam. `apply_common` schreibt dann `COLOR:<hex>`. Zur Sicherheit löscht der CalDAV-Adapter `color_hex` für iCloud nochmals am Schreibrand. Ein farbfähiges `update_event` räumt zusätzlich ein evtl. veraltetes Stage-1-Override desselben Termins ab (sonst käme es wieder zum Vorschein, sobald die native Farbe weg ist).
 - **Lesen:** `map_event` parst `COLOR` → `color_hex` (akzeptiert `#RRGGBB` und bekannte CSS3-Namen, sonst `None`). `host_core::reads` mappt `color_hex` → `color_label` (`match_hex_to_label`, nur gegen **bestehende** Labels, bevorzugt benannte), in den Ansichten wie bei Suchtreffern. Trägt ein Termin beides, gewinnt die Farbe des Anbieters: `apply_color_to_events` überspringt ihn.
 
 Capability-Lookup im Host: aus dem gecachten Kalender-Listing (`host_core::calendar_facts`); unbekannt → `false` (sichere Voreinstellung: Override).

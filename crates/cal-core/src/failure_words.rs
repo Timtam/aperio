@@ -129,8 +129,7 @@ impl Frame {
 }
 
 /// What a save would write anew, and what that loses.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LossWords {
     pub what: Message,
     pub lost: Message,

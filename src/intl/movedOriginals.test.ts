@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  detachedOccurrenceKeptSentence,
-  leavesItsSeries,
-  originalKeptSentence,
-} from '@aperio/shared';
+import { leavesItsSeries, originalKeptSentence } from '@aperio/shared';
 import type { OriginalLeft } from '@aperio/shared';
 
 import i18n from '../i18n';
@@ -30,27 +26,6 @@ describe('originalKeptSentence', () => {
   it('is nothing where it is gone', () => {
     expect(says(null)).toBeNull();
     expect(originalKeptSentence({ title: 'Planung' }, calendarName, de)).toBeNull();
-  });
-});
-
-describe('detachedOccurrenceKeptSentence', () => {
-  const says = (calendar_id: string, original_left_in: OriginalLeft | null = null) =>
-    detachedOccurrenceKeptSentence(
-      { title: 'Planung', calendar_id, original_left_in },
-      calendarName,
-      de,
-    );
-
-  it('is an edit in the calendar of its series, and a move to another', () => {
-    expect(says('work', left('waits'))).toBe(
-      '„Planung“ ist als eigener Termin gespeichert. Der Termin der Serie in „Arbeit“ ist noch da; Aperio löscht ihn, sobald das möglich ist. Speichere nicht noch einmal.',
-    );
-    expect(says('home', left('waits'))).toContain('„Planung“ wurde verschoben.');
-  });
-
-  it('is nothing where the series skips it', () => {
-    expect(says('work')).toBeNull();
-    expect(says('home')).toBeNull();
   });
 });
 

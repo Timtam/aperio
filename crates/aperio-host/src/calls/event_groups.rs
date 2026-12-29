@@ -3,10 +3,10 @@
 use cal_core::grouping::{grouping, CalendarNames, Grouping, GroupingOf};
 use cal_core::message::{key, words, Message};
 use cal_core::question::Step;
-use cal_core::{normalized_title, series_master_id, DateRange, EventGroup};
+use cal_core::{normalized_title, series_master_id, DateRange};
 use chrono::Duration;
-use host_core::event_groups::{EventGroupsError, EventGroupsRepo, NewMember, Removal};
-use serde::{Deserialize, Serialize};
+use host_core::event_groups::{EventGroupsError, NewMember, Removal};
+use serde::Serialize;
 
 use crate::call::host_calls;
 use crate::{Host, HostResult};
@@ -26,68 +26,11 @@ host_calls! {
         host.group_with(&event, &other);
     /// Take an event out of its group.
     Write leave_group(event: GroupingOf) -> Regrouped = host.leave_group(&event);
-    /// Say that these events mean the same appointment. `event_group_conflict`
-    /// where two of them are grouped with others already.
-    Write group_events(members: Vec<GroupedEvent>) -> EventGroup =
-        host.event_links()
-            .group(&members.into_iter().map(NewMember::from).collect::<Vec<_>>());
-    /// Take an event out of its group, and answer the group as it then stands;
-    /// `null` where there is none left. `bookkeeping` where nobody asked for it,
-    /// as for an event that is gone.
-    Write ungroup_event(
-        calendar_id: String,
-        event_id: String,
-        bookkeeping: Option<bool>,
-    ) -> Option<EventGroup> =
-        host.event_links().ungroup(&calendar_id, &event_id, removal(bookkeeping));
     /// Dissolve a group. Its events stay as they are.
     Write dissolve_event_group(group_id: String) -> () = host.event_links().dissolve(&group_id);
     /// Say that two events are NOT the same appointment: it is not offered again.
     Write decline_group_suggestion(first: GroupingOf, second: GroupingOf) -> Regrouped =
         host.decline(&first, &second);
-    /// The groups any of these events is in, each with all its members.
-    Read event_groups_for_events(events: Vec<EventRef>) -> Vec<EventGroup> =
-        EventGroupsRepo::new(&host.db.shared()).groups_for_events(
-            &events.into_iter().map(|e| (e.calendar_id, e.event_id)).collect::<Vec<_>>(),
-        );
-}
-
-/// One event by its calendar and its id.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct EventRef {
-    pub calendar_id: String,
-    pub event_id: String,
-}
-
-/// An event that joins a group, and what it looks like as it does: to find it
-/// again once its provider gave it another id.
-#[derive(Debug, Clone, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct GroupedEvent {
-    pub calendar_id: String,
-    pub event_id: String,
-    pub title: String,
-    pub starts_at: String,
-}
-
-impl From<GroupedEvent> for NewMember {
-    fn from(member: GroupedEvent) -> Self {
-        Self {
-            calendar_id: member.calendar_id,
-            event_id: member.event_id,
-            title: member.title,
-            starts_at: member.starts_at,
-        }
-    }
-}
-
-fn removal(bookkeeping: Option<bool>) -> Removal {
-    if bookkeeping.unwrap_or(false) {
-        Removal::Bookkeeping
-    } else {
-        Removal::ByUser
-    }
 }
 
 /// What came of it, in words.

@@ -74,7 +74,7 @@ vi.mock('../state/calendarStoreContext', () => ({
 }));
 // Every hook's answer stable across renders, as the app's are.
 const stable = vi.hoisted(() => ({
-  dialogs: { openEventGroupCarry: () => {} },
+  dialogs: {},
 }));
 vi.mock('../state/dialogStateContext', () => ({ useDialogState: () => stable.dialogs }));
 // Stable, as the app's is: a new function per render would re-run the

@@ -125,7 +125,7 @@ pub struct Untold {
 /// What became of it so far.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct Carried {
+pub struct ChangeCarried {
     /// To announce, where nothing is asked.
     pub said: Message,
     /// To ask, or to have read, next.
@@ -229,8 +229,8 @@ impl EventMoves<'_> {
     /// the first write each series that is cut is read from its provider, and where that
     /// makes another question of it, you are asked again.
     ///
-    /// Nothing is kept here: what is left to do goes back with [`Carried::rest`].
-    pub async fn carry(&self, asked: &ChangeToCarry, said: &Said) -> Step<Carried> {
+    /// Nothing is kept here: what is left to do goes back with [`ChangeCarried::rest`].
+    pub async fn carry(&self, asked: &ChangeToCarry, said: &Said) -> Step<ChangeCarried> {
         self.asked_and_carried(asked, said).await.into()
     }
 
@@ -301,7 +301,11 @@ impl EventMoves<'_> {
         Ok((!others.is_empty()).then_some((group, others)))
     }
 
-    async fn asked_and_carried(&self, asked: &ChangeToCarry, said: &Said) -> Result<Carried, Halt> {
+    async fn asked_and_carried(
+        &self,
+        asked: &ChangeToCarry,
+        said: &Said,
+    ) -> Result<ChangeCarried, Halt> {
         let calendars = self.reads.calendars(self.writes.plugins, &asked.language);
         let calendars = calendars.await.map_err(refused)?;
         let zones = |id: &str| -> EventZoneCalendar {
@@ -333,11 +337,11 @@ impl EventMoves<'_> {
         }
     }
 
-    async fn first_pass(&self, carry: &Carry<'_>, said: &Said) -> Result<Carried, Halt> {
+    async fn first_pass(&self, carry: &Carry<'_>, said: &Said) -> Result<ChangeCarried, Halt> {
         let others = self.others(&carry.asked.anchor);
         let others = others.map_err(|err| refused(cal_core::Error::Internal(err.to_string())))?;
         let Some((group, others)) = others else {
-            return Ok(Carried::default());
+            return Ok(ChangeCarried::default());
         };
         let mut named = Vec::new();
         let mut planned = Vec::new();
@@ -381,7 +385,7 @@ impl EventMoves<'_> {
         };
         let then = ahead(&planned);
         if !agreed(&named, then)? {
-            return Ok(Carried::default());
+            return Ok(ChangeCarried::default());
         }
         if !said.go {
             return Err(Halt::Ready(then));
@@ -401,7 +405,7 @@ impl EventMoves<'_> {
             }
         }
         if !agreed(&named, ahead(&planned))? {
-            return Ok(Carried::default());
+            return Ok(ChangeCarried::default());
         }
         let mut pass = Pass::default();
         for (at, mut it) in planned {
@@ -430,7 +434,7 @@ impl EventMoves<'_> {
         carry: &Carry<'_>,
         so_far: &CarriedSoFar,
         said: &Said,
-    ) -> Result<Carried, Halt> {
+    ) -> Result<ChangeCarried, Halt> {
         let accepts = LossAccepted::answered(&said.answers).is_some();
         let mut pass = Pass::default();
         let list: &[CopyLeft] = if !so_far.losing.is_empty() {
@@ -451,7 +455,7 @@ impl EventMoves<'_> {
         } else if Again::answered(&said.answers).is_some() {
             &so_far.left
         } else {
-            return Ok(Carried::default());
+            return Ok(ChangeCarried::default());
         };
         let mut planned = Vec::new();
         for left in list {
@@ -712,7 +716,7 @@ impl EventMoves<'_> {
 
     /// Tie together what is one appointment from here on, and say what became of it all, or
     /// ask about the copies that would lose occurrences first.
-    fn told(&self, carry: &Carry<'_>, group: &str, untold: Untold, pass: Pass) -> Carried {
+    fn told(&self, carry: &Carry<'_>, group: &str, untold: Untold, pass: Pass) -> ChangeCarried {
         let Pass {
             written,
             lines,
@@ -748,7 +752,7 @@ impl EventMoves<'_> {
                 waits,
             };
             asked.so_far = Some(so_far(left, losing, untold));
-            return Carried {
+            return ChangeCarried {
                 said: Message::default(),
                 next: Some(question),
                 rest: Some(Box::new(asked)),
@@ -760,13 +764,13 @@ impl EventMoves<'_> {
         let is_left = !left.is_empty() || !is_tied;
         let said = done_words(written).then(lines).then(waits);
         if !is_left && !is_to_read {
-            return Carried {
+            return ChangeCarried {
                 said,
-                ..Carried::default()
+                ..ChangeCarried::default()
             };
         }
         asked.so_far = Some(so_far(left, Vec::new(), Untold::default()));
-        Carried {
+        ChangeCarried {
             next: Some(ask_again(said.clone(), is_left)),
             rest: is_left.then(|| Box::new(asked)),
             said,

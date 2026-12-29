@@ -283,8 +283,21 @@ Der Editor schickt, was er geöffnet hat und was jetzt in seinen Feldern steht (
 - Vor dem Schreiben gibt es höchstens eine Frage. Sie nennt alle Gründe zusammen: was eine Datei betrifft, was beim Kalenderwechsel oder Teilen verloren geht, eine Zeitzone, die der Kalender nicht speichern kann, Erinnerungen, die er nicht kennt (`cal_core::save_question`). Die Frage, ob der Anbieter Termine der Serie verlieren darf, kommt wie beim Ziehen erst nach seiner Absage.
 - Ein fremder oder nur lesbarer Termin wird nicht geprüft. Geschrieben werden seine Erinnerungen und seine Farbe, sonst nichts.
 - Die Antwort sagt, was gesprochen wird, ob es auch zu lesen ist, bevor der Editor schließt (`notice`), und ob nach einem Fehler trotzdem etwas stehen kann (`may_stand`). Dann lässt sich der Editor nur schließen: Noch einmal speichern ergäbe einen zweiten Termin.
-- Die Antwort nennt auch, was wo geschrieben wurde. Daraus fragt die Oberfläche, ob die anderen Kopien einer Verabredung mitgehen und ob die Gäste eine Datei bekommen (`afterSave` in `shared/eventSave.ts`).
+- Die Antwort nennt auch, was wo geschrieben wurde. Daraus fragt die Oberfläche, ob die Gäste eine Datei bekommen (`sendsAfter` in `shared/eventSave.ts`). Steht der Termin auch in anderen Kalendern, gibt die Antwort mit, was dorthin mitgehen kann (3.32).
 - In den Oberflächen bleiben bis Stufe 4 die Prüfungen der Felder und die Fragen zur Zeitzone. Sie laufen vor dem Aufruf.
+
+### 3.32 Die anderen Kopien einer Verabredung mitziehen
+
+Nach dem Speichern reicht die Oberfläche weiter, was ihr der Kern mitgegeben hat (`carry_change`, `host_core::event_carry`), und fragt, was er zu fragen hat (`carryChange` in `shared/groupCarry.ts`). Was jede Kopie bekommt, entscheidet `cal_core::group_carry`; die Sätze dazu stehen in `cal_core::group_carry_words`.
+
+- Die Frage kommt nach dem Speichern, nie davor. Sie nennt jede Kopie, die nicht einfach folgt, mit dem Grund: nur lesbar, von jemand anderem eingeladen, kein entsprechender Termin, eine Zeitzone, die ihr Kalender nicht nimmt, einzeln geänderte Termine, die verloren gingen. Was dort stand, wird danach nicht wiederholt.
+- Ist gar nichts mitzuziehen, fragt niemand. Kann keine Kopie die Änderung bekommen, steht das nur da, wo die Zeitzone geändert wurde: Dann findet diese Kopie jetzt zu einer anderen Zeit statt.
+- Bevor geschrieben wird, liest der Kern jede Serie, die geteilt wird, bei ihrem Anbieter. Gingen dort mehr geänderte Termine verloren als angesagt, bleibt die Kopie stehen und wird danach genannt; sie noch einmal zu versuchen ist die Zustimmung.
+- Lief alles wie angekündigt, wird nur ein kurzer Satz gesprochen. Sonst steht der Bericht zum Lesen da, mit dem Grund je Kopie, und mit „Rest erneut versuchen“, wo etwas übrig ist. Eine Kopie, die jetzt doppelt stehen kann, wird nicht noch einmal versucht.
+- Der Kern merkt sich zwischen zwei Fragen nichts: Was noch fehlt, gibt er der Oberfläche mit, und die reicht es nur zurück.
+- Eine Kopie, deren Serie an einem anderen Tag begann, wird um denselben Abstand verschoben und bekommt nicht den Beginn der anderen.
+- Der Editor bleibt offen, bis das durch ist. Dann folgt die Frage nach der Datei für die Gäste.
+- Auf dem Desktop steht eine Frage mit vielen Sätzen, oder eine, die nur zu lesen ist, Satz für Satz da, jeder einzeln mit Tab erreichbar. Das Handy zeigt alles als Hinweisfenster des Systems.
 
 ## 4. Stufen
 

@@ -276,6 +276,7 @@ Siehe DESIGN §4.2.
     - [x] 3-5: einen Termin auf einen anderen Tag oder eine andere Uhrzeit
       ziehen.
     - [x] 3-6: einen Termin im Editor speichern.
+    - [x] 3-7: eine Änderung bei den anderen Kopien einer Verabredung mitziehen.
   - [ ] Stufe 4: Formulare.
   - [ ] Stufe 5: Grenzen im Repository.
   - [ ] Stufe 6: Handy und Desktop ziehen aus, danach beginnt das reMarkable.
@@ -604,7 +605,7 @@ Siehe DESIGN §4.2.
     Ausnahme-Zeile.
   - Der Kalenderwechsel eines einzelnen Vorkommens bleibt ein Herauslösen, auch
     wo der Anbieter eine Ausnahme hielte — die Serie zieht ja nicht mit.
-  - Die Mitnahme in eine Gruppe (`groupCarry`) legt weiterhin für jede Kopie
+  - Die Mitnahme in eine Gruppe (`group_carry`) legt weiterhin für jede Kopie
     einen eigenständigen Termin an; eine Ausnahme im Takt einer ANDEREN Serie
     wäre geraten, nicht gelesen.
   🚩 **Offen nach #84:**
@@ -1588,7 +1589,7 @@ Graph und Apples Gerätekalender haben keine Schnittstelle dafür.
 
 - [ ] **Liste der gelöschten Termine im Serien-Editor, je mit
       „Wiederherstellen“**, auf beiden Geräten. Die Liste kommt aus
-      `deletedSlots` (`shared/seriesSplit.ts`), das Ausnahmen und abgesagte
+      `cal_core::series_split::deleted_slots`, das Ausnahmen und abgesagte
       Zeilen schon zusammenführt. Je Anbieter:
   - Lokal: die Ausnahme aus `exceptions` nehmen (`update_event`).
   - CalDAV und iCloud: die EXDATE-Zeile entfernen, als Gegenstück zu

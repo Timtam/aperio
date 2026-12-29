@@ -2,7 +2,7 @@
 //! and all following", or a whole series read from its start.
 
 use chrono::{DateTime, Duration, NaiveDate, Utc};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use crate::expansion::{nth_occurrence, occurrence_count, occurrences_between, Row, Series};
 use crate::rrule_parts::{parse_parts, part, rule_until_text, with_until};
@@ -218,8 +218,7 @@ fn without_until(rrule: &str) -> String {
 }
 
 /// The repeat field of an editor.
-#[derive(Clone, Debug, Default, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Clone, Debug, Default)]
 pub struct RuleField {
     /// What it says; `None` where it was cleared.
     pub form: Option<String>,
@@ -261,8 +260,7 @@ pub struct TailToWrite<'a> {
 
 /// What the series is written with from there on. The zone is that of its start and of its
 /// end (DESIGN-event-time-zone.md, T1).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TailSeries {
     /// `None` for a single event.
     pub recurrence: Option<EventRecurrence>,

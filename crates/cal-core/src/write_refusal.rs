@@ -253,8 +253,8 @@ impl SeriesRewrite {
 /// and how many occurrences changed on their own and how many deleted ones it
 /// would lose — a changed one takes the series' details again, a deleted one
 /// comes back. A fact of the refusal's error (`WriteError`'s `loss`, stage
-/// 2-3f), which the surfaces ask with (`shared/exceptionsLoss.ts`); the log
-/// text writes it as `slot:2:1`.
+/// 2-3f), which the question before it is asked with ([`crate::failure_words`]); the
+/// log text writes it as `slot:2:1`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct SeriesLoss {
@@ -715,8 +715,7 @@ mod tests {
     }
 
     /// A loss names the rewrite and both counts: as an object to the
-    /// surfaces, which ask with it (shared/exceptionsLoss.ts), and as
-    /// `slot:2:1` in the log text, as the detail said it until stage 2-3f.
+    /// surfaces, and as `slot:2:1` in the log text, as the detail said it until stage 2-3f.
     #[test]
     fn a_series_loss_names_the_rewrite_and_both_counts() {
         for rewrite in [

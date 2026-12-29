@@ -1228,7 +1228,7 @@ bestehende Mitnahme-Frage, zuerst in der Liste der Änderungen, etwa „Die
 dem Speichern der ganzen Serie, wenn die Serie vorher und nachher Uhrzeiten hat,
 ihre Zone eine andere Uhr ist und die Zonen-Antwort des Kerns vorliegt. Vor der
 Frage liest Aperio jede beschreibbare Kopie und fragt den Kern
-(`cal_core::zone_carry`), wie sie die Zone bekommt:
+(`cal_core::group_zone_carry`), wie sie die Zone bekommt:
 - Eine Kopie folgt der Serie: dieselbe Uhrzeit und Tagesrückung auf der neuen
   Uhr, auch aus dem anderen Halbjahr (144a), mit ihrem bisherigen Abstand zur
   Serie (145a). Ihre Regel, ihre Löschungen, ihr Ende und ihre einzeln

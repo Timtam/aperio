@@ -223,12 +223,9 @@ fn private_reminders_are_planned_as_soon_as_they_are_set() {
         .unwrap();
     host.noticed();
     let reminder = json!({ "kind": { "type": "relative", "minutes_before": 60 }, "sound": null });
-    let set = json!({
-        "calendar_id": event["calendar_id"], "event_id": event["id"],
-        "reminders": [reminder], "title": "Walk", "starts_at": event["start"]
-    });
-    host.ask("set_event_local_reminders", set).unwrap();
-    assert_eq!(host.noticed(), ["reminders"]);
+    let saved = host.edit(&event, &event, json!([reminder]));
+    assert_eq!(saved["stands"], "whole", "{saved}");
+    assert!(host.noticed().contains(&"reminders"));
 }
 
 fn opens(host: &Opened, tap: Value) -> Value {

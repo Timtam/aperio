@@ -87,7 +87,6 @@ const STORE = {
 };
 const openSendInvitation = vi.fn();
 const DIALOG_STATE = {
-  openEventGroupCarry: () => {},
   openSendInvitation,
   invalidateData: () => {},
 };

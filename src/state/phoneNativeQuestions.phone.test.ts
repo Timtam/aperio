@@ -2,7 +2,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Asker } from '@aperio/shared';
 import i18n from '../i18n';
-import { asks } from '../testing/removals';
+import { asks, words } from '../testing/removals';
 
 /**
  * Decisions on the phone as native alerts (Toni, 2026-11-30): a question is a native alert
@@ -106,9 +106,10 @@ describe('a question of the core', () => {
     const { beginQuestions } = (await import(/* @vite-ignore */ ASK)) as AskModule;
     begin = () => beginQuestions(de, 'de');
   });
-  const ask = async (choices: Record<string, string>) => {
+  const ask = async (choices: Record<string, string>, leave: string | null = null) => {
     const asker = begin();
-    const taken = await asker!.ask(asks('reach', 'Wie viel davon?', choices));
+    const question = asks('reach', 'Wie viel davon?', choices);
+    const taken = await asker!.ask({ ...question, ...(leave && { leave: words(leave) }) });
     asker!.done();
     return taken;
   };
@@ -125,6 +126,18 @@ describe('a question of the core', () => {
     press(0, 'Behalten');
     expect(await taken).toBe('keep');
   });
+
+  it.each(['ios', 'android'] as const)(
+    'is left with the button the core names, also where it is only read (%s)',
+    async (os) => {
+      platform.OS = os;
+      const taken = ask({}, 'Schließen');
+      await vi.waitFor(() => expect(alert).toHaveBeenCalledTimes(1));
+      expect(buttons().map((b) => b.text)).toEqual(['Schließen']);
+      press(0, 'Schließen');
+      expect(await taken).toBeNull();
+    },
+  );
 
   it('waits until an alert can show', async () => {
     let show = (_waited: boolean) => {};

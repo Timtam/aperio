@@ -95,7 +95,7 @@ const STORE = {
   colorLabels: [],
   selectedCalendarIds: new Set(['cal-work']),
 };
-const DIALOG_STATE = { openEventGroupCarry: () => {} };
+const DIALOG_STATE = {};
 // One object with one function, like the sibling dialog tests: a fresh
 // identity per render would make the editor re-derive its baseline forever.
 

@@ -57,7 +57,7 @@ const STORE = {
   colorLabels: [{ id: 'blue', name: 'Blau', ad_hoc: false }],
   selectedCalendarIds: new Set(['cal-feed']),
 };
-const DIALOG_STATE = { openEventGroupCarry: () => {}, invalidateData: () => {} };
+const DIALOG_STATE = { invalidateData: () => {} };
 
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
 vi.mock('../state/dialogStateContext', () => ({ useDialogState: () => DIALOG_STATE }));

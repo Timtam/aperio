@@ -4,23 +4,14 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 
 import {
   DEFAULT_RECURRENCE_CAPABILITIES,
-  carryTargetKey,
   fieldInstant,
   occurrenceOfSeries,
-  overrideIdFor,
-  planCarry,
   seriesClockChange,
-  zoneAppliedSeries,
-  type CarryableFields,
-  type CopyZonesAsked,
   type ZoneAnswer,
-  type ZoneCarry,
-  type ZoneMove,
-  type FutureCopiesAsked,
 } from '@aperio/shared';
 
 import type { Calendar, CalendarEvent } from '../api/types';
-import { saved, savedBy, toSave, written } from '../testing/saving';
+import { saved, savedBy } from '../testing/saving';
 
 /**
  * Choosing an event's zones in the desktop editor (DESIGN-event-time-zone.md,
@@ -34,21 +25,17 @@ import { saved, savedBy, toSave, written } from '../testing/saving';
  * once the picker has closed, with the focus on "Zeitzone nicht ändern".
  * Afterwards the focus is on the button and one announcement says what
  * happened. The save hands the answer over with the fields, so that the core
- * applies it once; and a save that changed the zone offers the carry to the
- * group's copies with the zone and each copy's verdict (143a), or none where
- * every copy already stands as the series does.
+ * applies it once.
  *
  * The device is Berlin here, whatever clock the machine runs on.
  */
 
-const { invokeMock, onFile, announced, announce, openEventGroupCarry } = vi.hoisted(() => {
+const { invokeMock, onFile, announced, announce } = vi.hoisted(() => {
   const announced: string[] = [];
   const announce = (message: string) => {
     announced.push(message);
   };
   const onFile: {
-    groups: unknown[];
-    seriesRows: unknown[];
     events: Record<string, unknown>;
     /** Holds every `get_event_by_id` answer back until it settles. */
     eventGate: Promise<void> | null;
@@ -56,32 +43,14 @@ const { invokeMock, onFile, announced, announce, openEventGroupCarry } = vi.hois
      *  settles. */
     privateRows: unknown[];
     privateGate: Promise<void> | null;
-    /** What the event that was saved comes back with, where its provider
-     *  changed it. */
-    savedOver: Partial<CalendarEvent>;
   } = {
-    groups: [],
-    seriesRows: [],
     events: {},
     eventGate: null,
     privateRows: [],
     privateGate: null,
-    savedOver: {},
   };
-  const openEventGroupCarry = vi.fn();
   const invokeMock = vi.fn((command: string, payload?: unknown) => {
-    if (command === 'save_event') return Promise.resolve(stands(payload, onFile.savedOver));
-    if (command === 'get_series_rows') {
-      return Promise.resolve({ rows: onFile.seriesRows, reach: { kind: 'complete' } });
-    }
-    if (command === 'get_whole_series') {
-      const { event } = payload as { event: { id: string } };
-      const series = { ...(onFile.events[event.id] ?? event), id: event.id };
-      return Promise.resolve({ series, rows: onFile.seriesRows });
-    }
-    if (command === 'event_groups_for_events') {
-      return Promise.resolve(onFile.groups);
-    }
+    if (command === 'save_event') return Promise.resolve(saved(payload));
     if (command === 'get_event_by_id') {
       const found = onFile.events[(payload as { id: string }).id] ?? null;
       return onFile.eventGate ? onFile.eventGate.then(() => found) : Promise.resolve(found);
@@ -95,7 +64,7 @@ const { invokeMock, onFile, announced, announce, openEventGroupCarry } = vi.hois
     }
     return Promise.resolve([]);
   });
-  return { invokeMock, onFile, announced, announce, openEventGroupCarry };
+  return { invokeMock, onFile, announced, announce };
 });
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 vi.mock('@tauri-apps/api/event', () => ({
@@ -141,7 +110,7 @@ const STORE = {
   colorLabels: [],
   selectedCalendarIds: new Set(['cal-work']),
 };
-const DIALOG_STATE = { openEventGroupCarry };
+const DIALOG_STATE = {};
 
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
 vi.mock('../state/dialogStateContext', () => ({ useDialogState: () => DIALOG_STATE }));
@@ -157,14 +126,10 @@ afterEach(() => {
   vi.useRealTimers();
   document.body.innerHTML = '';
   invokeMock.mockClear();
-  openEventGroupCarry.mockClear();
-  onFile.groups = [];
-  onFile.seriesRows = [];
   onFile.events = {};
   onFile.eventGate = null;
   onFile.privateRows = [];
   onFile.privateGate = null;
-  onFile.savedOver = {};
   announced.length = 0;
   vi.restoreAllMocks();
 });
@@ -179,18 +144,6 @@ function deviceInBerlin() {
 }
 
 const calls = (command: string) => invokeMock.mock.calls.filter((call) => call[0] === command);
-/** It stands as it was edited, and with `over`. */
-function stands(payload: unknown, over: Partial<CalendarEvent>) {
-  const { opened } = toSave(payload);
-  const parts = {
-    occurrence: 'occurrence',
-    this_and_future: opened?.occurrence === opened?.series?.start ? 'from_first' : 'rest',
-    series: 'whole',
-  } as const;
-  const part = opened === null ? 'new' : parts[opened.scope];
-  const now = part === 'rest' ? { id: 'tail-1', ...over } : over;
-  return saved(payload, { written: written(payload, part, now) });
-}
 const sent = () => savedBy(invokeMock.mock.calls);
 const edited = () => sent()[0].edited;
 /** What a zone's answer hands over: how far the series moves, and to where. */
@@ -560,565 +513,6 @@ describe('EventDialog → the changed occurrences move with the zone (95a)', () 
     save();
     await waitFor(() => expect(sent()).toHaveLength(1));
     expect(edited().repeat).toMatchObject({ clock: null, answer: null });
-  });
-});
-
-describe('EventDialog → the carry to the group after a zone change (143a)', () => {
-  const inGroup = (copy: CalendarEvent = { ...UTC_SERIES, id: 'ev-copy' } as CalendarEvent) => {
-    onFile.groups = [
-      {
-        id: 'g1',
-        created_at: '2026-06-01T00:00:00Z',
-        updated_at: '2026-06-01T00:00:00Z',
-        members: [
-          { calendar_id: 'cal-work', event_id: 'ev-utc', title: 'Abendrunde', starts_at: SUNDAY_LATE, added_at: '2026-06-01T00:00:00Z' },
-          { calendar_id: 'cal-work', event_id: 'ev-copy', title: 'Abendrunde', starts_at: SUNDAY_LATE, added_at: '2026-06-01T00:00:01Z' },
-        ],
-      },
-    ];
-    onFile.events = { 'ev-copy': copy };
-  };
-  const payload = () =>
-    openEventGroupCarry.mock.calls[0][0] as {
-      before: CarryableFields;
-      after: CarryableFields;
-      zoneMove: ZoneMove | null;
-      zoneVerdicts: Record<string, ZoneCarry> | null;
-      copyZones: CopyZonesAsked | null;
-    };
-  const COPY_KEY = carryTargetKey({ calendar_id: 'cal-work', event_id: 'ev-copy' });
-
-  it('offers the carry for a moved start without a zone change', async () => {
-    deviceInBerlin();
-    inGroup();
-    await open(UTC_SERIES);
-    fireEvent.change(input(/^startzeit \(utc\)$/i), { target: { value: '22:30' } });
-    save();
-    await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
-    expect(payload().zoneMove ?? null).toBeNull();
-    // The series' zones ride along as they are (3.9a); unchanged, no copy is
-    // asked of them.
-    expect(payload().before.zone).toEqual({ tzid: null, end_tzid: null });
-    expect(payload().after.zone).toEqual({ tzid: null, end_tzid: null });
-    expect(payload().copyZones ?? null).toBeNull();
-  });
-
-  it('offers it for a series the save handed back under a new id, anchored there', async () => {
-    // Exchange folds its ChangeKey into the id, and the host moves the member
-    // onto the id the save came back with (Toni's manual round, 2026-11-28).
-    deviceInBerlin();
-    inGroup();
-    const group = onFile.groups[0] as { members: Array<{ event_id: string }> };
-    group.members[0].event_id = 'ev-utc|ck2';
-    onFile.savedOver = { id: 'ev-utc|ck2' };
-    await open(UTC_SERIES);
-    fireEvent.change(input(/^startzeit \(utc\)$/i), { target: { value: '22:30' } });
-    save();
-    await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
-    const { anchor } = openEventGroupCarry.mock.calls[0][0] as { anchor: unknown };
-    expect(anchor).toEqual({ calendar_id: 'cal-work', event_id: 'ev-utc|ck2' });
-  });
-
-  it('offers it with the zone and not the start where the answer moved the start', async () => {
-    deviceInBerlin();
-    inGroup();
-    await open(UTC_SERIES);
-    await pick('Berlin', 'Berlin');
-    const { dialog } = await question();
-    fireEvent.click(within(dialog).getByRole('button', { name: /wie die regel sagt/i }));
-    await settle();
-    save();
-    await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
-    const { before, after, zoneMove, zoneVerdicts } = payload();
-    expect(before.zone).toEqual({ tzid: null, end_tzid: null });
-    expect(after.zone).toEqual({ tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' });
-    // Measured against the series as the answer left it: the start the
-    // answer moved is no change of the user's.
-    expect(Date.parse(before.start)).toBe(Date.parse(after.start));
-    expect(zoneMove?.movedMinutes).toBe(-1380);
-    expect(zoneVerdicts?.[COPY_KEY]?.outcome).toBe('changed');
-  });
-
-  it('names the start too where a time was moved after the zone', async () => {
-    deviceInBerlin();
-    inGroup();
-    await open(UTC_SERIES);
-    await pick('Berlin', 'Berlin');
-    const { dialog } = await question();
-    fireEvent.click(within(dialog).getByRole('button', { name: /wie die regel sagt/i }));
-    await settle();
-    // On the device's own zone the field names no clock.
-    fireEvent.change(input(/^startzeit( \(berlin\))?$/i), { target: { value: '01:30' } });
-    save();
-    await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
-    const { before, after, zoneVerdicts } = payload();
-    expect(Date.parse(after.start) - Date.parse(before.start)).toBe(60 * 60_000);
-    const verdict = zoneVerdicts?.[COPY_KEY];
-    expect(verdict?.outcome).toBe('changed');
-    if (verdict?.outcome === 'changed') expect(verdict.shiftMinutes).toBe(-1380 + 60);
-  });
-
-  // PR 4 review round 1: the gate before stage 13 counted a zone chosen and
-  // then left behind (repeat off) as a zone change, and offered nothing.
-  it('offers the plain carry where the repeat was turned off after a zone choice', async () => {
-    deviceInBerlin();
-    inGroup();
-    // Stored on New York: the old gate read "no zone now" against it as a
-    // zone change.
-    await open({
-      ...UTC_SERIES,
-      recurrence: { ...UTC_SERIES.recurrence! },
-      tzid: 'America/New_York',
-      // Its end on its start's zone, as the readers give it.
-      end_tzid: 'America/New_York',
-    } as CalendarEvent);
-    await pick('Berlin', 'Berlin');
-    const { dialog } = await question();
-    fireEvent.click(within(dialog).getByRole('button', { name: /wie die regel sagt/i }));
-    await settle();
-    fireEvent.change(screen.getByRole('combobox', { name: /^wiederholung$/i }), {
-      target: { value: 'NONE' },
-    });
-    fireEvent.change(screen.getByRole('combobox', { name: /^titel$/i }), {
-      target: { value: 'Abendrunde neu' },
-    });
-    save();
-    await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
-    const { before, after, zoneMove, zoneVerdicts, copyZones } = payload();
-    expect(zoneMove ?? null).toBeNull();
-    expect(zoneVerdicts ?? null).toBeNull();
-    expect(after.title).toBe('Abendrunde neu');
-    // A single now, on the zone chosen: its zones go to the copies as a
-    // single's do (3.9a, E12), and the copy that is a series is named (K4).
-    expect(before.zone).toEqual({ tzid: 'America/New_York', end_tzid: 'America/New_York' });
-    expect(after.zone).toEqual({ tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' });
-    expect(copyZones?.question).toEqual({ repeats: false, becameSeries: false });
-    expect(copyZones?.verdicts[COPY_KEY]).toEqual({ outcome: 'refused', reason: 'a_series' });
-  });
-
-  // 3.9a (E12): a single's zones go to each copy as its own editor takes a
-  // pick of them, each copy asked before the dialog opens.
-  it("hands a single's zone change over with each copy's verdict", async () => {
-    deviceInBerlin();
-    const single = {
-      ...UTC_SERIES,
-      recurrence: null,
-      tzid: 'America/New_York',
-      end_tzid: 'America/New_York',
-    } as unknown as CalendarEvent;
-    inGroup({ ...single, id: 'ev-copy' } as CalendarEvent);
-    await open(single);
-    await pick('Berlin', 'Berlin');
-    await settle();
-    save();
-    await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
-    const { before, after, zoneMove, copyZones } = payload();
-    expect(zoneMove ?? null).toBeNull();
-    expect(before.zone).toEqual({ tzid: 'America/New_York', end_tzid: 'America/New_York' });
-    expect(after.zone).toEqual({ tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' });
-    expect(copyZones?.question).toEqual({ repeats: false, becameSeries: false });
-    expect(copyZones?.verdicts[COPY_KEY]).toEqual({
-      outcome: 'changed',
-      tzid: 'Europe/Berlin',
-      end_tzid: 'Europe/Berlin',
-    });
-  });
-
-  it("opens no carry where every copy already stands on a single's new zones", async () => {
-    deviceInBerlin();
-    const single = {
-      ...UTC_SERIES,
-      recurrence: null,
-      tzid: 'America/New_York',
-      end_tzid: 'America/New_York',
-    } as unknown as CalendarEvent;
-    // Its end on its start's zone, as the readers give it.
-    inGroup({ ...single, id: 'ev-copy', tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' } as CalendarEvent);
-    await open(single);
-    await pick('Berlin', 'Berlin');
-    await settle();
-    save();
-    await waitFor(() => expect(sent()).toHaveLength(1));
-    await waitFor(() => expect(calls('get_event_by_id').length).toBeGreaterThan(0));
-    await waitFor(() => expect(announced.at(-1)).toBe('„Abendrunde“ gespeichert.'));
-    expect(openEventGroupCarry).not.toHaveBeenCalled();
-  });
-
-  // 3.9a, review round 1: the zone the save gives a single without one
-  // that becomes a series (H2) is the device's clock it stood on already.
-  it('opens no carry where a single without a zone only became a series (H2)', async () => {
-    deviceInBerlin();
-    const single = { ...UTC_SERIES, recurrence: null, tzid: null, end_tzid: null } as unknown as CalendarEvent;
-    inGroup({ ...single, id: 'ev-copy' } as CalendarEvent);
-    await open(single);
-    fireEvent.change(screen.getByRole('combobox', { name: /^wiederholung$/i }), {
-      target: { value: 'WEEKLY' },
-    });
-    await settle();
-    save();
-    await waitFor(() => expect(sent()).toHaveLength(1));
-    expect(edited().tzid).toBe('Europe/Berlin');
-    await waitFor(() => expect(calls('event_groups_for_events').length).toBeGreaterThan(0));
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    });
-    expect(openEventGroupCarry).not.toHaveBeenCalled();
-  });
-
-  it('names a series copy where a single became a series on a zone picked (K4)', async () => {
-    deviceInBerlin();
-    // Monday 07:00 in New York, Monday 13:00 in Berlin: no weekday moves.
-    const at = { start: '2026-11-23T12:00:00.000Z', end: '2026-11-23T13:00:00.000Z' };
-    const single = {
-      ...UTC_SERIES,
-      ...at,
-      recurrence: null,
-      tzid: 'America/New_York',
-      end_tzid: 'America/New_York',
-    } as unknown as CalendarEvent;
-    inGroup({
-      ...single,
-      id: 'ev-copy',
-      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO', exceptions: [] },
-    } as CalendarEvent);
-    await open(single);
-    fireEvent.change(screen.getByRole('combobox', { name: /^wiederholung$/i }), {
-      target: { value: 'WEEKLY' },
-    });
-    await pick('Berlin', 'Berlin');
-    await settle();
-    save();
-    await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
-    const { after, copyZones } = payload();
-    expect(after.zone).toEqual({ tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' });
-    expect(copyZones?.question).toEqual({ repeats: true, becameSeries: true });
-    expect(copyZones?.verdicts[COPY_KEY]).toEqual({ outcome: 'refused', reason: 'a_series' });
-  });
-
-  // Review round 3: a single without a zone stood on the device's clock
-  // (E10); a series on UTC stands on another, so it is a change too.
-  it('names a series copy where a single without a zone became a series on UTC (E10, K4)', async () => {
-    deviceInBerlin();
-    // Monday 13:00 in Berlin, Monday 12:00 in UTC: no weekday moves.
-    const at = { start: '2026-11-23T12:00:00.000Z', end: '2026-11-23T13:00:00.000Z' };
-    const single = { ...UTC_SERIES, ...at, recurrence: null, tzid: null, end_tzid: null } as unknown as CalendarEvent;
-    inGroup({
-      ...single,
-      id: 'ev-copy',
-      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO', exceptions: [] },
-    } as CalendarEvent);
-    await open(single);
-    fireEvent.change(screen.getByRole('combobox', { name: /^wiederholung$/i }), {
-      target: { value: 'WEEKLY' },
-    });
-    await pick('UTC (');
-    await settle();
-    save();
-    await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
-    const { before, after, copyZones } = payload();
-    expect(before.zone).toEqual({ tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' });
-    expect(after.zone?.tzid ?? null).toBeNull();
-    expect(copyZones?.question).toEqual({ repeats: true, becameSeries: true });
-    expect(copyZones?.verdicts[COPY_KEY]).toEqual({ outcome: 'refused', reason: 'a_series' });
-  });
-
-  // Review round 4: where the calendar cannot store the device's zone, the
-  // save itself leaves the new series on UTC (22a); nobody picked that.
-  it("opens no carry where the calendar left a new series on UTC by itself (22a, H2)", async () => {
-    deviceInBerlin();
-    const calendar = CALENDARS[0] as unknown as { time_zones?: unknown };
-    calendar.time_zones = ['America/New_York'];
-    try {
-      const at = { start: '2026-11-23T12:00:00.000Z', end: '2026-11-23T13:00:00.000Z' };
-      const single = { ...UTC_SERIES, ...at, recurrence: null, tzid: null, end_tzid: null } as unknown as CalendarEvent;
-      inGroup({ ...single, id: 'ev-copy' } as CalendarEvent);
-      await open(single);
-      fireEvent.change(screen.getByRole('combobox', { name: /^wiederholung$/i }), {
-        target: { value: 'WEEKLY' },
-      });
-      await settle();
-      save();
-      await waitFor(() => expect(sent()).toHaveLength(1));
-      expect(sent()[0].on_utc).toEqual({ zone: 'Europe/Berlin', waits: false });
-      expect(edited().tzid).toBeNull();
-      await waitFor(() => expect(calls('event_groups_for_events').length).toBeGreaterThan(0));
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 100));
-      });
-      expect(openEventGroupCarry).not.toHaveBeenCalled();
-    } finally {
-      delete calendar.time_zones;
-    }
-  });
-
-  it('opens no carry where a single whose zones are only read became a series (H4, H2)', async () => {
-    deviceInBerlin();
-    const at = { start: '2026-11-23T12:00:00.000Z', end: '2026-11-23T13:00:00.000Z' };
-    const single = {
-      ...UTC_SERIES,
-      ...at,
-      recurrence: null,
-      tzid: null,
-      end_tzid: null,
-      zones_read_only: true,
-    } as unknown as CalendarEvent;
-    inGroup({ ...single, id: 'ev-copy', zones_read_only: false } as CalendarEvent);
-    await open(single);
-    fireEvent.change(screen.getByRole('combobox', { name: /^wiederholung$/i }), {
-      target: { value: 'WEEKLY' },
-    });
-    await settle();
-    save();
-    await waitFor(() => expect(sent()).toHaveLength(1));
-    expect(edited().tzid).toBeNull();
-    await waitFor(() => expect(calls('event_groups_for_events').length).toBeGreaterThan(0));
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    });
-    expect(openEventGroupCarry).not.toHaveBeenCalled();
-  });
-
-  it('asks each copy of the zones where an all-day single got times of day (T10)', async () => {
-    deviceInBerlin();
-    const allDay = {
-      ...UTC_SERIES,
-      recurrence: null,
-      all_day: true,
-      start: '2026-11-25T00:00:00.000Z',
-      end: '2026-11-26T00:00:00.000Z',
-      tzid: null,
-      end_tzid: null,
-    } as unknown as CalendarEvent;
-    inGroup({ ...allDay, id: 'ev-copy' } as CalendarEvent);
-    await open(allDay);
-    fireEvent.click(screen.getByRole('checkbox', { name: /^ganztägig$/i }));
-    await settle();
-    save();
-    await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
-    const { before, after, copyZones } = payload();
-    expect(before.zone ?? null).toBeNull();
-    expect(after.all_day).toBe(false);
-    expect(after.zone).toEqual({ tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' });
-    expect(copyZones?.question).toEqual({ repeats: false, becameSeries: false });
-    expect(copyZones?.verdicts[COPY_KEY]).toEqual({
-      outcome: 'changed',
-      tzid: 'Europe/Berlin',
-      end_tzid: 'Europe/Berlin',
-    });
-  });
-
-  it('offers none where every copy already stands as the series does and nothing else changed', async () => {
-    deviceInBerlin();
-    const change = seriesClockChange({
-      rrule: 'FREQ=WEEKLY;BYDAY=SU,WE',
-      start: SUNDAY_LATE,
-      exceptions: [],
-      fromTzid: null,
-      toTzid: 'Europe/Berlin',
-      endsByDate: false,
-    });
-    const answer = change?.asRule;
-    if (answer?.outcome !== 'changed') throw new Error('the core refused the test series');
-    inGroup({
-      ...zoneAppliedSeries(UTC_SERIES, answer, { tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' }),
-      id: 'ev-copy',
-    } as CalendarEvent);
-    await open(UTC_SERIES);
-    await pick('Berlin', 'Berlin');
-    const { dialog } = await question();
-    fireEvent.click(within(dialog).getByRole('button', { name: /wie die regel sagt/i }));
-    await settle();
-    save();
-    await waitFor(() => expect(sent()).toHaveLength(1));
-    await waitFor(() => expect(announced.at(-1)).toBe('„Abendrunde“ gespeichert.'));
-    await waitFor(() => expect(calls('get_event_by_id').length).toBeGreaterThan(0));
-    expect(openEventGroupCarry).not.toHaveBeenCalled();
-  });
-
-  // 3.9b (K9 to K11): "Nur diesen Termin" asks each copy before the offer
-  // what writing its own occurrence would do, and hands the answers over
-  // with whether the changed occurrence's series is all-day.
-  it('hands each copy\'s occurrence over for "Nur diesen Termin"', async () => {
-    deviceInBerlin();
-    const TUESDAYS = {
-      ...UTC_SERIES,
-      id: 'ev-tue',
-      start: '2026-11-24T10:00:00.000Z',
-      end: '2026-11-24T11:00:00.000Z',
-      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=TU', exceptions: [] },
-    } as unknown as CalendarEvent;
-    const member = (event_id: string, added_at: string) => ({
-      calendar_id: 'cal-work',
-      event_id,
-      title: 'Abendrunde',
-      starts_at: SUNDAY_LATE,
-      added_at,
-    });
-    onFile.groups = [
-      {
-        id: 'g1',
-        created_at: '2026-06-01T00:00:00Z',
-        updated_at: '2026-06-01T00:00:00Z',
-        members: [
-          member('ev-utc', '2026-06-01T00:00:00Z'),
-          member('ev-copy', '2026-06-01T00:00:01Z'),
-          member('ev-tue', '2026-06-01T00:00:02Z'),
-        ],
-      },
-    ];
-    onFile.events = {
-      'ev-utc': UTC_SERIES,
-      'ev-copy': { ...UTC_SERIES, id: 'ev-copy' },
-      'ev-tue': TUESDAYS,
-    };
-    /** Wednesday 25 November, 23:30 UTC. */
-    const WEDNESDAY = '2026-11-25T23:30:00.000Z';
-    await open(occurrenceOfSeries(UTC_SERIES, WEDNESDAY) as unknown as CalendarEvent);
-    await settle();
-    fireEvent.change(screen.getByRole('combobox', { name: /^titel$/i }), {
-      target: { value: 'Abendrunde neu' },
-    });
-    // Made all-day: the slot is still where the timed series put it, so
-    // the series as opened says how it pairs, not the occurrence as saved.
-    fireEvent.click(screen.getByRole('checkbox', { name: /^ganztägig$/i }));
-    save();
-    await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
-    const { scope, occurrence, occurrences } = openEventGroupCarry.mock.calls[0][0] as {
-      scope: string;
-      occurrence: string | null;
-      occurrences: { slotAllDay: boolean; kinds: Record<string, string> } | null;
-    };
-    expect(scope).toBe('occurrence');
-    expect(Date.parse(occurrence ?? '')).toBe(Date.parse(WEDNESDAY));
-    // The copy's own Wednesday is carved out of its series (its calendar
-    // keeps no changed occurrence); the Tuesday series has none there.
-    expect(occurrences).toEqual({
-      slotAllDay: false,
-      kinds: {
-        [carryTargetKey({ calendar_id: 'cal-work', event_id: 'ev-copy' })]: 'carve-out',
-        [carryTargetKey({ calendar_id: 'cal-work', event_id: 'ev-tue' })]: 'no_occurrence',
-      },
-      // No zone changed: the copy's occurrence stands as it is (3.9c).
-      verdicts: {
-        [carryTargetKey({ calendar_id: 'cal-work', event_id: 'ev-copy' })]: { outcome: 'unchanged' },
-      },
-    });
-  });
-
-  // 3.9c (K5, E11, K12): a zone picked for "Nur diesen Termin" travels, and
-  // each copy's occurrence is asked of it before the offer.
-  it.each([
-    [
-      'kept inside its series, on a zone of its own (E11)',
-      { stores_occurrence_exceptions: true, occurrence_zone: true },
-      { outcome: 'changed', tzid: 'Europe/London', end_tzid: 'Europe/London' },
-    ],
-    [
-      // Its calendar takes a zone picked for one occurrence, and carves it
-      // out to keep it.
-      'carved out of it (K9)',
-      { stores_occurrence_exceptions: false, occurrence_zone: true },
-      { outcome: 'refused', reason: 'carved_out' },
-    ],
-  ])('hands over the zone picked for "Nur diesen Termin" and each copy\'s verdict, %s', async (_how, keeps, verdict) => {
-    deviceInBerlin();
-    const calendar = CALENDARS[0] as unknown as Record<string, unknown>;
-    Object.assign(calendar, keeps);
-    try {
-      inGroup();
-      onFile.events['ev-utc'] = UTC_SERIES;
-      const WEDNESDAY = '2026-11-25T23:30:00.000Z';
-      await open(occurrenceOfSeries(UTC_SERIES, WEDNESDAY) as unknown as CalendarEvent);
-      await settle();
-      await pick('London', 'London');
-      await settle();
-      save();
-      await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
-      const { scope, before, after, occurrences } = openEventGroupCarry.mock.calls[0][0] as {
-        scope: string;
-        before: CarryableFields;
-        after: CarryableFields;
-        occurrences: { verdicts: Record<string, unknown> } | null;
-      };
-      expect(scope).toBe('occurrence');
-      expect(before.zone).toEqual({ tzid: null, end_tzid: null });
-      expect(after.zone).toEqual({ tzid: 'Europe/London', end_tzid: 'Europe/London' });
-      expect(occurrences?.verdicts).toEqual({ [COPY_KEY]: verdict });
-    } finally {
-      delete calendar.stores_occurrence_exceptions;
-      delete calendar.occurrence_zone;
-    }
-  });
-
-  it.each([
-    ['kept inside', true],
-    ['carved out', false],
-  ])('names no end zone for "Nur diesen Termin" where the series stores none at its end, %s', async (_how, inside) => {
-    deviceInBerlin();
-    const calendar = CALENDARS[0] as unknown as Record<string, unknown>;
-    Object.assign(calendar, { stores_occurrence_exceptions: inside, occurrence_zone: true });
-    try {
-      const LONDON_SERIES = { ...UTC_SERIES, tzid: 'Europe/London', end_tzid: '' } as unknown as CalendarEvent;
-      inGroup({ ...LONDON_SERIES, id: 'ev-copy' } as CalendarEvent);
-      // A provider that hands the carved-out event back without its zones:
-      // measured by the zones written, not by its answer.
-      if (!inside) onFile.savedOver = { tzid: null, end_tzid: null };
-      onFile.events['ev-utc'] = LONDON_SERIES;
-      const WEDNESDAY = '2026-11-25T23:30:00.000Z';
-      await open(occurrenceOfSeries(LONDON_SERIES, WEDNESDAY) as unknown as CalendarEvent);
-      await settle();
-      fireEvent.change(screen.getByRole('combobox', { name: /^titel$/i }), {
-        target: { value: 'Abendrunde neu' },
-      });
-      save();
-      await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
-      const { before, after, group, anchor } = openEventGroupCarry.mock.calls[0][0] as {
-        before: CarryableFields;
-        after: CarryableFields;
-        group: Parameters<typeof planCarry>[0];
-        anchor: Parameters<typeof planCarry>[1];
-      };
-      // Only the title changed: no zone, at either edge.
-      expect(planCarry(group, anchor, before, after, () => true, (_cal, ev) => ev).changed).toEqual(['title']);
-    } finally {
-      delete calendar.stores_occurrence_exceptions;
-      delete calendar.occurrence_zone;
-    }
-  });
-
-  it('opens no carry for "Nur diesen Termin" where every copy stands on the zone picked already', async () => {
-    deviceInBerlin();
-    const calendar = CALENDARS[0] as unknown as Record<string, unknown>;
-    Object.assign(calendar, { stores_occurrence_exceptions: true, occurrence_zone: true });
-    try {
-      const WEDNESDAY = '2026-11-25T23:30:00.000Z';
-      inGroup();
-      onFile.events['ev-utc'] = UTC_SERIES;
-      // The copy's Wednesday stands on London's clock already.
-      onFile.seriesRows = [
-        {
-          ...(occurrenceOfSeries({ ...UTC_SERIES, id: 'ev-copy' } as CalendarEvent, WEDNESDAY) as object),
-          id: overrideIdFor('ev-copy', WEDNESDAY),
-          recurrence: null,
-          tzid: 'Europe/London',
-          end_tzid: 'Europe/London',
-        },
-      ];
-      await open(occurrenceOfSeries(UTC_SERIES, WEDNESDAY) as unknown as CalendarEvent);
-      await settle();
-      await pick('London', 'London');
-      await settle();
-      save();
-      await waitFor(() => expect(sent()).toHaveLength(1));
-      await waitFor(() => expect(calls('get_series_rows').length).toBeGreaterThan(0));
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 100));
-      });
-      expect(openEventGroupCarry).not.toHaveBeenCalled();
-    } finally {
-      delete calendar.stores_occurrence_exceptions;
-      delete calendar.occurrence_zone;
-    }
   });
 });
 
@@ -2547,21 +1941,12 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
         // Monday 7 December, moved an hour later by its calendar: a row of
         // its own. "Diesen und alle folgenden" opens the series at that
         // place (126), so the tail is an occurrence of the series, at the
-        // series' time; the row is one of the series' rows. Exchange also
-        // lists its place among the exceptions. Monday 14 December deleted.
+        // series' time. Exchange also lists its place among the exceptions.
+        // Monday 14 December deleted.
         const series = {
           ...MO_TH,
           recurrence: { ...MO_TH.recurrence!, exceptions: [...listed, '2026-12-14T20:00:00.000Z'] },
         } as unknown as CalendarEvent;
-        onFile.seriesRows = [
-          {
-            ...MO_TH,
-            id: 'ev-mt::rid::2026-12-07T20:00:00Z',
-            start: '2026-12-07T21:00:00.000Z',
-            end: '2026-12-07T22:00:00.000Z',
-            recurrence: null,
-          },
-        ];
         await openAsTail(series, occurrence(series, MO_TH_DECEMBER), now);
         expect(input(/^startzeit$/i).value).toBe('21:00');
         await pick('Tokyo', 'Tokyo');
@@ -2584,175 +1969,6 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       fireEvent.click(within(dialog).getByRole('button', { name: AS_NOW }));
       await settle();
       expect(screen.getByRole('button', { name: /^zeitzone ende: /i })).toHaveAccessibleName(/^Zeitzone Ende: London/);
-    });
-
-    /** MO_TH and a copy of it in a group, so a save may offer the carry. */
-    function withCopy() {
-      onFile.groups = [
-        {
-          id: 'g1',
-          created_at: '2026-06-01T00:00:00Z',
-          updated_at: '2026-06-01T00:00:00Z',
-          members: [
-            { calendar_id: 'cal-work', event_id: MO_TH.id, title: MO_TH.title, starts_at: MO_TH.start, added_at: '2026-06-01T00:00:00Z' },
-            { calendar_id: 'cal-work', event_id: 'ev-copy', title: MO_TH.title, starts_at: MO_TH.start, added_at: '2026-06-01T00:00:01Z' },
-          ],
-        },
-      ];
-      onFile.events['ev-copy'] = { ...MO_TH, id: 'ev-copy' };
-    }
-
-    /** What the tail's save handed the carry (3.9d). */
-    const tailCarried = () =>
-      openEventGroupCarry.mock.calls[0][0] as {
-        scope: string;
-        before: CarryableFields;
-        after: CarryableFields;
-        future: FutureCopiesAsked | null;
-        zoneMove: ZoneMove | null;
-        zoneVerdicts: Record<string, unknown> | null;
-      };
-    const TAIL_COPY = carryTargetKey({ calendar_id: 'cal-work', event_id: 'ev-copy' });
-
-    it("offers the copies the carry after a zone picked for the tail, asked from each copy's cut (K5, K8, 3.9d-2)", async () => {
-      deviceInBerlin();
-      withCopy();
-      await openAsTail(MO_TH, occurrence(MO_TH, MO_TH_DECEMBER));
-      fireEvent.change(screen.getByRole('combobox', { name: /^titel$/i }), { target: { value: 'Neu' } });
-      await pick('Tokyo', 'Tokyo');
-      const { dialog } = await question();
-      fireEvent.click(within(dialog).getByRole('button', { name: AS_NOW }));
-      await settle();
-      save();
-      await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
-      const sent = tailCarried();
-      expect(sent.scope).toBe('future');
-      expect(sent.zoneMove?.anchorBefore.tzid).toBe('Europe/Berlin');
-      expect(sent.zoneMove?.anchorAfter.tzid).toBe('Asia/Tokyo');
-      expect(sent.before.zone).toEqual({ tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' });
-      expect(sent.after.zone).toEqual({ tzid: 'Asia/Tokyo', end_tzid: 'Asia/Tokyo' });
-      // The copy is asked of the core from its own cut, as a series' copy is
-      // (143a): it is cut there and moves onto Tokyo's clock.
-      expect(sent.future?.kinds).toEqual({ [TAIL_COPY]: 'split' });
-      expect(sent.future?.verdicts[TAIL_COPY]).toMatchObject({ outcome: 'changed', tzid: 'Asia/Tokyo' });
-      // Not as a whole series: no copy is asked from the series' start.
-      expect(sent.zoneVerdicts).toBeNull();
-    });
-
-    it('offers the carry after a zone picked where the tail starts at the first occurrence (K5, 3.9d-2)', async () => {
-      deviceInBerlin();
-      withCopy();
-      await openAsTail(MO_TH, occurrence(MO_TH, MO_TH.start));
-      await pick('Tokyo', 'Tokyo');
-      const { dialog } = await question();
-      fireEvent.click(within(dialog).getByRole('button', { name: AS_NOW }));
-      await settle();
-      save();
-      await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
-      const sent = tailCarried();
-      expect(sent.scope).toBe('future');
-      expect(sent.zoneMove?.anchorAfter.tzid).toBe('Asia/Tokyo');
-      // Nothing of the copy comes before the cut: it is rewritten whole, on
-      // the new clock.
-      expect(sent.future?.kinds).toEqual({ [TAIL_COPY]: 'whole' });
-      expect(sent.future?.verdicts[TAIL_COPY]).toMatchObject({ outcome: 'changed', tzid: 'Asia/Tokyo' });
-      expect(sent.zoneVerdicts).toBeNull();
-    });
-
-    it("measures the tail's edit from where the zone's answer put it, so the answer's move is no change of yours (143a, K13)", async () => {
-      deviceInBerlin();
-      withCopy();
-      await openAsTail(MO_TH, occurrence(MO_TH, MO_TH_DECEMBER));
-      fireEvent.change(screen.getByRole('combobox', { name: /^titel$/i }), { target: { value: 'Neu' } });
-      await pick('Tokyo', 'Tokyo');
-      const { dialog } = await question();
-      fireEvent.click(within(dialog).getByRole('button', { name: /wie die regel sagt/i }));
-      await settle();
-      save();
-      await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
-      const sent = tailCarried();
-      // The answer moved the tail's start off the opened occurrence ...
-      expect(Date.parse(sent.zoneMove!.appliedStart)).not.toBe(Date.parse(MO_TH_DECEMBER));
-      // ... and the carry measures from there: no start or end of the user's
-      // to offer, only the title and the zone.
-      expect(Date.parse(sent.before.start)).toBe(Date.parse(sent.zoneMove!.appliedStart));
-      expect(Date.parse(sent.after.start)).toBe(Date.parse(sent.before.start));
-      expect(Date.parse(sent.after.end)).toBe(Date.parse(sent.before.end));
-      expect(sent.before.zone).toEqual({ tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' });
-      expect(sent.after.title).toBe('Neu');
-    });
-
-    it("offers the copies the carry where the tail ends on the series' own zone again (137a)", async () => {
-      deviceInBerlin();
-      withCopy();
-      await openAsTail(MO_TH, occurrence(MO_TH, MO_TH_DECEMBER));
-      fireEvent.change(screen.getByRole('combobox', { name: /^titel$/i }), { target: { value: 'Neu' } });
-      await pick('Tokyo', 'Tokyo');
-      let { dialog } = await question();
-      fireEvent.click(within(dialog).getByRole('button', { name: AS_NOW }));
-      await settle();
-      // Back on Berlin: answered, but on the zone the copies already have.
-      await pick('Berlin', 'Berlin');
-      ({ dialog } = await question());
-      fireEvent.click(within(dialog).getByRole('button', { name: AS_NOW }));
-      await settle();
-      expect([weekday('Mo'), weekday('Di'), weekday('Do'), weekday('Fr')]).toEqual([true, false, true, false]);
-      save();
-      await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
-    });
-
-    it("hands the tail's zones and what the cut does to each copy to the carry (3.9d)", async () => {
-      deviceInBerlin();
-      withCopy();
-      await openAsTail(MO_TH, occurrence(MO_TH, MO_TH_DECEMBER));
-      fireEvent.change(screen.getByRole('combobox', { name: /^titel$/i }), { target: { value: 'Neu' } });
-      save();
-      await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
-      const sent = tailCarried();
-      expect(sent.scope).toBe('future');
-      expect(sent.before.zone).toEqual({ tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' });
-      expect(sent.after.zone).toEqual({ tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' });
-      expect(sent.future).toEqual({
-        repeats: true,
-        kinds: { [TAIL_COPY]: 'split' },
-        verdicts: { [TAIL_COPY]: { outcome: 'unchanged' } },
-        rules: {},
-        lost: {},
-      });
-    });
-
-    it("carries an end's zone changed alone in the tail to each copy's tail (E7, 3.9d)", async () => {
-      deviceInBerlin();
-      withCopy();
-      await openAsTail(MO_TH, occurrence(MO_TH, MO_TH_DECEMBER));
-      // The end picked on its own: a pick at the end moves the start along,
-      // and the start goes back to Berlin.
-      await pickAtTheEnd('London', 'London');
-      await pick('Berlin', 'Berlin');
-      await settle();
-      save();
-      await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
-      expect(edited()).toMatchObject({ tzid: 'Europe/Berlin', end_tzid: 'Europe/London' });
-      const sent = tailCarried();
-      expect(sent.after.zone).toEqual({ tzid: 'Europe/Berlin', end_tzid: 'Europe/London' });
-      expect(sent.future?.verdicts[TAIL_COPY]).toEqual({
-        outcome: 'changed',
-        tzid: 'Europe/Berlin',
-        end_tzid: 'Europe/London',
-      });
-    });
-
-    it('asks each copy from the cut where the tail starts at the first occurrence (3.9d)', async () => {
-      deviceInBerlin();
-      withCopy();
-      await openAsTail(MO_TH, occurrence(MO_TH, MO_TH.start));
-      fireEvent.change(screen.getByRole('combobox', { name: /^titel$/i }), { target: { value: 'Neu' } });
-      save();
-      await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
-      const sent = tailCarried();
-      expect(sent.scope).toBe('future');
-      // Nothing of the copy comes before the cut: it is rewritten whole.
-      expect(sent.future?.kinds).toEqual({ [TAIL_COPY]: 'whole' });
     });
 
     it("asks again at the tail's save once the whole series' answer was taken back (H8, H11)", async () => {

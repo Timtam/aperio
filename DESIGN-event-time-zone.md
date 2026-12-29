@@ -3809,6 +3809,11 @@ Die Teilschritte, gestapelt, jeder lässt main lauffähig:
   Fixtures, die Tests beider Editoren mit Wahl und Antwort, die 21a-Texte,
   Hilfe und die Stellen in DESIGN, die 21a als geltend beschreiben.
 
+*(Seit 2026-12-29 rechnet das der Kern: Was unten `shared/seriesSplit.ts` und
+`shared/groupCarry.ts` heißt, steht jetzt in `cal_core::series_split`,
+`series_tail`, `occurrence_pairs` und `group_carry`; geschrieben und gefragt
+wird in `host_core::event_carry`. Die Entscheidungen gelten weiter.)*
+
 **3.7a gebaut, der Rest als eigene Serie auf der neuen Uhr:**
 `answeredTail` in `shared/seriesSplit.ts` nimmt die Serie, den Plan des
 Teilens, den Schnitt, die Zeilen der Serie, die Antwort und die Uhr der

@@ -3,7 +3,7 @@
 //! 3.8a: K5, K9, K12).
 //!
 //! A series' START zone moves its occurrences: a series copy takes it with
-//! its own rule and times, or not at all ([`crate::zone_carry`], stage 13 of
+//! its own rule and times, or not at all ([`crate::group_zone_carry`], stage 13 of
 //! DESIGN-series-time-zone.md), and its end with it (E7). Every other
 //! carried zone names a clock for instants that stay where they are: a
 //! single's start and end (E12), a series' end that changed alone (E7). A
@@ -108,7 +108,7 @@ pub enum CopyZones {
 ///   zone travels: a copy turning all-day keeps the zones it carries.
 /// - `changed`: the plan's changed fields (`CarryPlan::changed`).
 /// - `repeats`: the changed event is a series after its save. Where its
-///   start's zone changed, a series copy's zones are [`crate::zone_carry`]'s
+///   start's zone changed, a series copy's zones are [`crate::group_zone_carry`]'s
 ///   (it moves the occurrences, and the end with them, E7) and answer
 ///   `Unchanged` here, unless the copy turns timed with it (T10).
 /// - `copy`: the copy as read; `calendar` its calendar, `None` for every

@@ -3,16 +3,14 @@
 
 use cal_core::{event_change, Error, Event, Reminder};
 use chrono::{DateTime, Utc};
-use serde::Deserialize;
 
 use super::{create_in_place_of, settle_event, unread, EventCreate, EventWriteHost, Of};
 use crate::moves::original_left;
 use crate::operations::Replaces;
 use crate::registry::LOCAL_ID;
 
-/// An occurrence that leaves its series, as both shells hand it in.
-#[derive(Debug, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export, optional_fields = nullable))]
+/// An occurrence that leaves its series.
+#[derive(Debug)]
 pub struct Detach {
     /// The calendar of the series.
     pub calendar_id: String,
@@ -22,7 +20,6 @@ pub struct Detach {
     /// What it becomes, in the same calendar or in another one.
     pub event: EventCreate,
     /// The reminders only Aperio has for it; `None`: those the series has.
-    #[serde(default)]
     pub private_reminders: Option<Vec<Reminder>>,
 }
 

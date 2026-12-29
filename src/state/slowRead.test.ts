@@ -1,41 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { timesStand, waitingWhenSlow } from '@aperio/shared';
-
-
-/** Reading before a question, and whether a save left an event where it was. */
-
-describe('timesStand', () => {
-  it('compares instants, the kind and both zones', () => {
-    const opened = {
-      start: '2026-06-01T09:00:00Z',
-      end: '2026-06-01T10:00:00Z',
-      all_day: false,
-      tzid: 'Europe/Berlin',
-    };
-    const saved = { ...opened, start: '2026-06-01T09:00:00.000Z', end_tzid: null };
-    expect(timesStand(opened, saved)).toBe(true);
-    for (const other of [
-      { start: '2026-06-01T08:00:00Z' },
-      { end: '2026-06-01T11:00:00Z' },
-      { all_day: true },
-      { tzid: null },
-      { end_tzid: 'Asia/Tokyo' },
-    ]) {
-      expect(timesStand(opened, { ...saved, ...other })).toBe(false);
-    }
-  });
-
-  it('compares the days of an all-day appointment, however they are spelled', () => {
-    const midnight = (day: number, hours = 0) =>
-      new Date(new Date(2026, 9, day).getTime() + hours * 3_600_000).toISOString();
-    const opened = { start: midnight(25), end: midnight(26), all_day: true };
-    // An hour short: a day read as 24 hours where the clock goes back in it.
-    expect(timesStand(opened, { ...opened, end: midnight(26, -1) })).toBe(true);
-    expect(timesStand(opened, { ...opened, end: midnight(27) })).toBe(false);
-    expect(timesStand(opened, { ...opened, start: midnight(24) })).toBe(false);
-  });
-});
+import { waitingWhenSlow } from '@aperio/shared';
 
 describe('waitingWhenSlow', () => {
   beforeEach(() => {

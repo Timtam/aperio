@@ -16,6 +16,7 @@ import {
   movedTailRule,
   nthOccurrence,
   occurrenceIsoOf,
+  occurrenceOfSeries,
   seriesDayKey,
   seriesIdOf,
 } from '@aperio/shared';
@@ -1182,5 +1183,48 @@ describe('answerTargetId', () => {
     expect(answerTargetId(expanded, 'series')).toBe('M:series');
     expect(answerTargetId(series, null)).toBe('M:series');
     expect(answerTargetId(expanded, 'this_and_future')).toBeNull();
+  });
+});
+
+describe('occurrenceOfSeries', () => {
+  /** Mondays, ten times, from 3 August. */
+  const mondays = {
+    id: 'ev-1',
+    start: '2026-08-03T08:00:00.000Z',
+    end: '2026-08-03T09:00:00.000Z',
+    all_day: false,
+    recurrence: { rrule: 'FREQ=WEEKLY;COUNT=10', exceptions: [] as string[] },
+    tzid: null as string | null,
+  };
+
+  it('is the occurrence at the slot, shaped as the views expand it', () => {
+    const occ = occurrenceOfSeries(mondays, '2026-08-24T08:00:00.000Z');
+    expect(occ).toMatchObject({
+      id: 'ev-1@2026-08-24T08:00:00.000Z',
+      series_id: 'ev-1',
+      occurrence_start: '2026-08-24T08:00:00.000Z',
+      start: '2026-08-24T08:00:00.000Z',
+      end: '2026-08-24T09:00:00.000Z',
+      recurrence: mondays.recurrence,
+    });
+  });
+
+  it('opens a series of days on the day the slot names, however it was spelled', () => {
+    // Decision 95: another writer may spell the day hours off this device's
+    // local midnight. The occurrence opens on the series' own day, as the
+    // views show it — not a day early west of Greenwich.
+    const localMidnight = (y: number, m: number, d: number) =>
+      new Date(y, m - 1, d).toISOString();
+    const days = {
+      ...mondays,
+      all_day: true,
+      start: localMidnight(2026, 8, 3),
+      end: localMidnight(2026, 8, 4),
+    };
+    const day = new Date(2026, 7, 24).getTime();
+    for (const offsetHours of [-5, 0, 5]) {
+      const spelled = new Date(day + offsetHours * 3_600_000).toISOString();
+      expect(occurrenceOfSeries(days, spelled).start).toBe(localMidnight(2026, 8, 24));
+    }
   });
 });

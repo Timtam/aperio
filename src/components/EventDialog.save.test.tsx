@@ -7,7 +7,17 @@ import type { Calendar, CalendarEvent } from '../api/types';
 import { Facts, coreError } from '../testing/coreErrors';
 import { anEvent } from '../testing/items';
 import { words } from '../testing/removals';
-import { SAVE_LOSES, asksFirst, notSaved, saved, savedBy, written } from '../testing/saving';
+import {
+  CARRY,
+  COPIES_FOLLOW,
+  SAVE_LOSES,
+  asksFirst,
+  notSaved,
+  saved,
+  savedBy,
+  written,
+} from '../testing/saving';
+import { wentOut } from '../testing/taskActions';
 
 /**
  * What the editor makes of the core's answer to a save: the question before one that loses
@@ -19,9 +29,10 @@ const h = vi.hoisted(() => ({
   invoke: vi.fn(),
   /** What `save_event` answers. */
   answer: null as ((payload: unknown) => unknown) | null,
+  /** What `carry_change` answers. */
+  carried: null as ((payload: unknown) => unknown) | null,
   announced: [] as string[],
   sends: [] as unknown[],
-  carries: [] as unknown[],
 }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: h.invoke }));
 vi.mock('@tauri-apps/api/event', () => ({
@@ -30,20 +41,12 @@ vi.mock('@tauri-apps/api/event', () => ({
 }));
 
 const EVENT = anEvent({ title: 'Teamrunde', calendar_id: 'cal-work' });
-const GROUP = {
-  id: 'group-1',
-  members: [
-    { calendar_id: 'cal-work', event_id: EVENT.id },
-    { calendar_id: 'cal-home', event_id: 'ev-2' },
-  ],
-};
-
 function answers(command: string, payload?: unknown): unknown {
   switch (command) {
     case 'save_event':
       return h.answer!(payload);
-    case 'event_groups_for_events':
-      return [GROUP];
+    case 'carry_change':
+      return h.carried!(payload);
     case 'calendar_current_user_email':
     case 'get_user_pref':
       return null;
@@ -64,7 +67,6 @@ const STORE = {
   selectedCalendarIds: new Set(['cal-work']),
 };
 const DIALOGS = {
-  openEventGroupCarry: (carry: unknown) => void h.carries.push(carry),
   openSendInvitation: (send: unknown) => void h.sends.push(send),
   invalidateData: () => {},
 };
@@ -79,7 +81,7 @@ afterEach(() => {
   h.answer = null;
   h.announced.length = 0;
   h.sends.length = 0;
-  h.carries.length = 0;
+  h.carried = null;
 });
 
 const save = () => screen.getByRole('button', { name: /^speichern$/i });
@@ -172,15 +174,38 @@ describe('EventDialog → what became of a save', () => {
     expect(save()).toBeTruthy();
   });
 
-  it('offers the change to the other copies, with what goes to the guests after it', async () => {
+  it('hands the change on to the other copies, and then asks what goes to the guests', async () => {
     const event = { ...EVENT, attendees: ['ana@example.org'], invites_by_file: true };
+    const change = { title: 'Teamrunde kurz' };
     h.answer = (payload) =>
-      saved(payload, { written: written(payload, 'whole', { title: 'Teamrunde kurz' }) });
-    await openAndSave(event);
-    await waitFor(() => expect(h.carries.length + h.sends.length).toBe(1));
-    // Nothing the copies have changed, so only the guests hear of it.
-    expect(h.sends).toEqual([
-      { event: expect.objectContaining({ title: 'Teamrunde kurz' }), offer: 'update' },
+      saved(payload, { carry: CARRY, written: written(payload, 'whole', change) });
+    const said = words('In einem anderen Kalender geändert.');
+    h.carried = asksFirst(COPIES_FOLLOW, { step: 'done', said, next: null, rest: null });
+    const onClose = await openAndSave(event);
+    const dialog = await screen.findByRole('dialog', { name: 'Auch in den anderen Kalendern?' });
+    // The editor is still there, and nobody is asked two things at once.
+    expect(onClose).not.toHaveBeenCalled();
+    expect(h.sends).toEqual([]);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Bestätigen' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(wentOut(h.invoke.mock.calls, 'carry_change')).toMatchObject([
+      { change: CARRY, said: { answers: { carry: 'yes' }, go: true } },
     ]);
+    expect(h.announced).toEqual([
+      '„Teamrunde“ gespeichert.',
+      'In einem anderen Kalender geändert.',
+    ]);
+    expect(h.sends).toEqual([{ event: expect.objectContaining(change), offer: 'update' }]);
+  });
+
+  it('leaves the other copies as they are after a No, and closes all the same', async () => {
+    h.answer = (payload) => saved(payload, { carry: CARRY });
+    h.carried = asksFirst(COPIES_FOLLOW, { step: 'done', said: [], next: null, rest: null });
+    const onClose = await openAndSave();
+    const dialog = await screen.findByRole('dialog', { name: 'Auch in den anderen Kalendern?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: /^abbrechen$/i }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(wentOut(h.invoke.mock.calls, 'carry_change')).toEqual([]);
+    expect(h.announced).toEqual(['„Teamrunde“ gespeichert.']);
   });
 });

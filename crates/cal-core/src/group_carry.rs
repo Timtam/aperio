@@ -9,7 +9,7 @@
 //! a private copy exists, its colour, its calendar and its guests.
 //!
 //! A zone is never copied. Each copy is asked how it takes it: a series whose start came
-//! onto another clock with its rule and its times ([`crate::zone_carry`]), everything else
+//! onto another clock with its rule and its times ([`crate::group_zone_carry`]), everything else
 //! as its own editor would take it ([`crate::zones_onto_copy`]). One that does not take it
 //! gets the rest, and is named with the reason (146a).
 //!

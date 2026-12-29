@@ -94,9 +94,9 @@ pub(crate) fn keeps_colours_here(
 /// Before a write into `calendar`: the colour an external calendar that stores
 /// colours is sent. The label the save names gives its own; where it names
 /// none, or one no longer here, `hex` stays, the colour the event was read
-/// with. Whoever takes a colour away names neither (`colourSent`,
-/// shared/eventColour.ts): that a label here has the colour of the row says
-/// nothing, as a row may come without its label.
+/// with. Whoever takes a colour away names neither ([`crate::event_edit`]):
+/// that a label here has the colour of the row says nothing, as a row may come
+/// without its label.
 ///
 /// Any other calendar is sent no colour, unless its account was never listed:
 /// then nobody knows, and the event goes as it came. What this device keeps of
