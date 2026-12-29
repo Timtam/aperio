@@ -7,8 +7,8 @@ import type { SeriesRewrite } from "./SeriesRewrite";
  * and how many occurrences changed on their own and how many deleted ones it
  * would lose — a changed one takes the series' details again, a deleted one
  * comes back. A fact of the refusal's error (`WriteError`'s `loss`, stage
- * 2-3f), which the surfaces ask with (`shared/exceptionsLoss.ts`); the log
- * text writes it as `slot:2:1`.
+ * 2-3f), which the question before it is asked with ([`crate::failure_words`]); the
+ * log text writes it as `slot:2:1`.
  */
 export type SeriesLoss = { rewrite: SeriesRewrite, 
 /**

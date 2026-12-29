@@ -20,6 +20,8 @@ import type { CalendarSetting } from "./CalendarSetting";
 import type { CalendarSettings } from "./CalendarSettings";
 import type { CalendarWindow } from "./CalendarWindow";
 import type { CallShape } from "./CallShape";
+import type { ChangeCarried } from "./ChangeCarried";
+import type { ChangeToCarry } from "./ChangeToCarry";
 import type { ColorLabel } from "./ColorLabel";
 import type { ColorLabelId } from "./ColorLabelId";
 import type { CompactionReport } from "./CompactionReport";
@@ -35,19 +37,21 @@ import type { CustomSound } from "./CustomSound";
 import type { DayLog } from "./DayLog";
 import type { DayMarker } from "./DayMarker";
 import type { DayNote } from "./DayNote";
-import type { Detach } from "./Detach";
 import type { DeviceSummary } from "./DeviceSummary";
 import type { Earlier } from "./Earlier";
+import type { EventBrought } from "./EventBrought";
 import type { EventCreate } from "./EventCreate";
-import type { EventGroup } from "./EventGroup";
 import type { EventLocalReminders } from "./EventLocalReminders";
 import type { EventMeeting } from "./EventMeeting";
 import type { EventMeetingInspection } from "./EventMeetingInspection";
-import type { EventRef } from "./EventRef";
 import type { EventRemoval } from "./EventRemoval";
 import type { EventRemoved } from "./EventRemoved";
+import type { EventSaved } from "./EventSaved";
 import type { EventToAdd } from "./EventToAdd";
+import type { EventToBring } from "./EventToBring";
 import type { EventToColour } from "./EventToColour";
+import type { EventToDrop } from "./EventToDrop";
+import type { EventToSave } from "./EventToSave";
 import type { FamilyMove } from "./FamilyMove";
 import type { FeedbackDraft } from "./FeedbackDraft";
 import type { FeedbackFailure } from "./FeedbackFailure";
@@ -55,7 +59,6 @@ import type { FeedbackInfo } from "./FeedbackInfo";
 import type { FeedbackOutcome } from "./FeedbackOutcome";
 import type { FileImport } from "./FileImport";
 import type { FormValues } from "./FormValues";
-import type { GroupedEvent } from "./GroupedEvent";
 import type { Grouping } from "./Grouping";
 import type { GroupingOf } from "./GroupingOf";
 import type { GuestAnswer } from "./GuestAnswer";
@@ -66,7 +69,6 @@ import type { ImportFormat } from "./ImportFormat";
 import type { InvitationFile } from "./InvitationFile";
 import type { InvitationReply } from "./InvitationReply";
 import type { InvitationToSend } from "./InvitationToSend";
-import type { KeptSeries } from "./KeptSeries";
 import type { LabelSaved } from "./LabelSaved";
 import type { LastUsed } from "./LastUsed";
 import type { ListedSections } from "./ListedSections";
@@ -89,7 +91,6 @@ import type { PhotoChange } from "./PhotoChange";
 import type { Redirect } from "./Redirect";
 import type { RefreshFailures } from "./RefreshFailures";
 import type { Regrouped } from "./Regrouped";
-import type { Reminder } from "./Reminder";
 import type { ReminderOverview } from "./ReminderOverview";
 import type { ReplyAddress } from "./ReplyAddress";
 import type { ReplyOutcome } from "./ReplyOutcome";
@@ -105,9 +106,6 @@ import type { SearchResults } from "./SearchResults";
 import type { Section } from "./Section";
 import type { SectionSaved } from "./SectionSaved";
 import type { SectionToSave } from "./SectionToSave";
-import type { SeriesRows } from "./SeriesRows";
-import type { SeriesSplit } from "./SeriesSplit";
-import type { SeriesSplitOutcome } from "./SeriesSplitOutcome";
 import type { SettingChange } from "./SettingChange";
 import type { SettingSet } from "./SettingSet";
 import type { Settings } from "./Settings";
@@ -142,7 +140,6 @@ import type { ToldNews } from "./ToldNews";
 import type { Upcoming } from "./Upcoming";
 import type { UpcomingReminder } from "./UpcomingReminder";
 import type { Visibility } from "./Visibility";
-import type { WholeSeries } from "./WholeSeries";
 
 /**
  * Every call a frontend can make, with what it takes and answers.
@@ -332,17 +329,6 @@ group_with: CallShape<{ event: GroupingOf, other: GroupingOf, }, Step<Regrouped>
  */
 leave_group: CallShape<{ event: GroupingOf, }, Regrouped>, 
 /**
- * Say that these events mean the same appointment. `event_group_conflict`
- * where two of them are grouped with others already.
- */
-group_events: CallShape<{ members: Array<GroupedEvent>, }, EventGroup>, 
-/**
- * Take an event out of its group, and answer the group as it then stands;
- * `null` where there is none left. `bookkeeping` where nobody asked for it,
- * as for an event that is gone.
- */
-ungroup_event: CallShape<{ calendar_id: string, event_id: string, bookkeeping?: boolean | null, }, EventGroup | null>, 
-/**
  * Dissolve a group. Its events stay as they are.
  */
 dissolve_event_group: CallShape<{ group_id: string, }, null>, 
@@ -350,10 +336,6 @@ dissolve_event_group: CallShape<{ group_id: string, }, null>,
  * Say that two events are NOT the same appointment: it is not offered again.
  */
 decline_group_suggestion: CallShape<{ first: GroupingOf, second: GroupingOf, }, Regrouped>, 
-/**
- * The groups any of these events is in, each with all its members.
- */
-event_groups_for_events: CallShape<{ events: Array<EventRef>, }, Array<EventGroup>>, 
 /**
  * Every calendar with its account and what can be done in it, those with
  * the birthdays of your contacts included. Asked before any event is. An
@@ -375,29 +357,9 @@ calendar_window: CallShape<{ calendar_ids: Array<string>, list_ids: Array<string
  */
 get_events: CallShape<{ calendar_id: string, start: string, end: string, with_cancelled?: boolean | null, }, Array<CalendarEvent>>, 
 /**
- * What is known of the changed occurrences of a series, whatever their
- * dates and cancelled ones too, and how far that reaches (decisions 135
- * and 139).
- */
-get_series_rows: CallShape<{ calendar_id: string, series_id: string, }, SeriesRows>, 
-/**
- * A series with every changed occurrence, for writing it anew: copied, or
- * moved to the calendar `moves_to`. `live` asks the provider even where the
- * cache is whole, for a move, whose original goes. An error where not every
- * occurrence can be vouched for.
- */
-get_whole_series: CallShape<{ event: CalendarEvent, live: boolean, moves_to?: string | null, }, WholeSeries>, 
-/**
  * One event by its id, or by one it had before a save.
  */
 get_event_by_id: CallShape<{ id: string, calendar_id?: string | null, }, CalendarEvent | null>, create_event: CallShape<{ request: EventCreate, }, CalendarEvent>, 
-/**
- * Save an event, into another calendar too: `previous_calendar_id` is the
- * one it was opened from. `before` is the event as the editor opened it.
- * `changed_occurrences` and `kept` come with a series that moves, from
- * `get_whole_series`. The event says so where the save waits.
- */
-update_event: CallShape<{ event: CalendarEvent, previous_calendar_id?: string | null, before?: CalendarEvent | null, changed_occurrences?: Array<CalendarEvent> | null, kept?: KeptSeries | null, }, CalendarEvent>, 
 /**
  * Delete an event as the user does it: what comes back is the next question,
  * or what became of it. Nothing is written before the last answer; start it
@@ -405,27 +367,33 @@ update_event: CallShape<{ event: CalendarEvent, previous_calendar_id?: string | 
  */
 remove_event: CallShape<{ removal: EventRemoval, }, Step<EventRemoved>>, 
 /**
- * One occurrence of a series becomes an event of its own.
- * `original_left_in` says where its slot is still in the series.
- */
-detach_occurrence: CallShape<{ detach: Detach, }, CalendarEvent>, 
-/**
- * "This and all following": the series ends ahead of an occurrence, and a
- * new one goes on from there.
- */
-split_series: CallShape<{ split: SeriesSplit, }, SeriesSplitOutcome>, 
-/**
  * Create an event of a title, a day and a time, and say what became of it.
  */
 add_event: CallShape<{ event: EventToAdd, }, Outcome>, 
 /**
+ * Move an event to another calendar, copy it there, or duplicate it beside itself: what
+ * comes back is the question before it, or what became of it.
+ */
+bring_event: CallShape<{ event: EventToBring, said: Said, }, Step<EventBrought>>, 
+/**
+ * Save what an editor holds, a new event or a change of one: what comes back is the
+ * question before it, or what became of it.
+ */
+save_event: CallShape<{ event: EventToSave, said: Said, }, Step<EventSaved>>, 
+/**
+ * Let the other copies of an appointment follow a change of one of them: what comes
+ * back is the question before it, or what became of it, and what to go on with.
+ */
+carry_change: CallShape<{ change: ChangeToCarry, said: Said, }, Step<ChangeCarried>>, 
+/**
+ * Let an event go on another day, or on a time of it: what comes back is the question
+ * before it, or what became of it.
+ */
+drop_event: CallShape<{ event: EventToDrop, said: Said, }, Step<EventBrought>>, 
+/**
  * Give an event another colour, wherever it is kept, or take it away.
  */
 colour_event: CallShape<{ colouring: EventToColour, }, Outcome>, 
-/**
- * Give an event of a provider a colour on this device, or take it away.
- */
-set_event_color: CallShape<{ event_id: string, calendar_id: string, color_label_id?: string | null, }, null>, 
 /**
  * Answer an invitation, or one occurrence of it; its organizer is told.
  * `seen` is what was before you: the event, or the occurrence you opened.
@@ -458,11 +426,6 @@ adopt_meeting: CallShape<{ request: AdoptMeetingRequest, }, EventMeeting>,
  * The reminders Aperio keeps to itself, one entry per event that has some.
  */
 list_event_local_reminders: CallShape<Record<symbol, never>, Array<EventLocalReminders>>, 
-/**
- * Set the reminders of an event that its provider is not told of. `title`
- * and `starts_at` are the event's as it is now, to find it again by.
- */
-set_event_local_reminders: CallShape<{ calendar_id: string, event_id: string, reminders: Array<Reminder>, title: string, starts_at: string, }, EventLocalReminders>, 
 /**
  * The files this build can import, named in `lang`.
  */
