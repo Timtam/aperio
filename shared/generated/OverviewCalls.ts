@@ -7,7 +7,7 @@ export type OverviewCalls = {
  * The appointments and tasks of the next `days` days, soonest first and at most
  * `limit`. Without the calendars hidden on this device; a task list is never hidden.
  */
-upcoming_items: CallShape<{ hidden_calendars: Array<string>, days: number, limit: number, device?: string | null, language: string, }, Upcoming>, 
+upcoming_items: CallShape<{ days: number, limit: number, device?: string | null, language: string, }, Upcoming>, 
 /**
  * How many appointments and tasks are still ahead today, of every calendar and every
  * list.

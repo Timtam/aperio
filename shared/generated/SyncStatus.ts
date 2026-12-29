@@ -3,7 +3,7 @@
 /**
  * Read-only snapshot of the engine's state, surfaced by `get_sync_status`.
  */
-export type SyncStatus = { configured: boolean, in_flight: boolean, last_synced_at: string | null, interval_minutes: number, e2e_enabled: boolean, schema_too_old: boolean, min_app_version_required: string | null, 
+export type SyncStatus = { configured: boolean, in_flight: boolean, last_synced_at: string | null, e2e_enabled: boolean, schema_too_old: boolean, min_app_version_required: string | null, 
 /**
  * Decorated by the host (the engine defaults it to `false`).
  */

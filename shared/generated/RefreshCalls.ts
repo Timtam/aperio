@@ -2,12 +2,6 @@
 import type { AccountRefreshErrors } from "./AccountRefreshErrors";
 import type { CacheRefreshStatus } from "./CacheRefreshStatus";
 import type { CallShape } from "./CallShape";
-import type { Message } from "./Message";
-import type { PendingChange } from "./PendingChange";
-import type { PendingChanges } from "./PendingChanges";
-import type { PendingLeft } from "./PendingLeft";
-import type { PendingNews } from "./PendingNews";
-import type { SavedItem } from "./SavedItem";
 
 export type RefreshCalls = { 
 /**
@@ -47,50 +41,4 @@ get_cache_refresh_status: CallShape<Record<symbol, never>, CacheRefreshStatus>,
 /**
  * What cannot be read at the moment, by account.
  */
-get_refresh_errors: CallShape<Record<symbol, never>, Array<AccountRefreshErrors>>, 
-/**
- * The changes that wait for their provider: what goes by itself, what needs
- * you, and what is over of late.
- */
-pending_changes: CallShape<Record<symbol, never>, PendingChanges>, 
-/**
- * What is said beside a save where some of `saved` wait: that they are kept,
- * and until when. Nothing where every one arrived. `many`: the action was on
- * several.
- */
-waiting_words: CallShape<{ saved: Array<SavedItem>, many: boolean, }, Message>, 
-/**
- * What a deletion says where its item stands still, as `shown`.
- */
-waiting_deletion_words: CallShape<{ shown: SavedItem, }, Message>, 
-/**
- * What is left of them now.
- */
-pending_left: CallShape<Record<symbol, never>, PendingLeft>, 
-/**
- * Send what waits, for at most `within_ms`, and say what is left: for an app
- * that was just left, or woken for a moment.
- */
-send_pending_within: CallShape<{ within_ms: number, }, PendingLeft>, 
-/**
- * What is over, or needs you, since this was last asked: each change once.
- */
-pending_news: CallShape<Record<symbol, never>, Array<PendingNews>>, 
-/**
- * Send a change now, whatever holds it. The change as it stands then;
- * `null` where it is not there any more.
- */
-retry_pending_change: CallShape<{ id: string, }, PendingChange | null>, 
-/**
- * Drop a change. `false` where it is on its way or not there any more.
- */
-discard_pending_change: CallShape<{ id: string, }, boolean>, 
-/**
- * Decide about a change that needs you: yours, or what the provider has.
- * `false` where it is no question any more, or yours cannot be kept.
- */
-decide_pending_change: CallShape<{ id: string, keep_mine: boolean, }, boolean>, 
-/**
- * Stop sending the changes of an account, or go on.
- */
-pause_pending_changes: CallShape<{ account_id: string, paused: boolean, }, null>, };
+get_refresh_errors: CallShape<Record<symbol, never>, Array<AccountRefreshErrors>>, };

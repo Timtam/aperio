@@ -4,4 +4,4 @@ import type { CarryOverDefault } from "./CarryOverDefault";
 /**
  * A list's settings in effect.
  */
-export type TaskListEffective = { cascade: boolean, auto_date: boolean, carry_over_default: CarryOverDefault, };
+export type TaskListEffective = { cascade: boolean, autoDate: boolean, carryOverDefault: CarryOverDefault, };

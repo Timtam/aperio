@@ -34,12 +34,8 @@ export type DefaultReminder = {
 /**
  * Written into new appointments as their own reminder.
  *
- * Optional in TypeScript, unlike every other generated field: the
- * desktop reads this list by `JSON.parse`ing the stored
- * `calendar.<id>.defaultReminders` pref DIRECTLY, without serde in
- * between, and a list written before the choice existed has no
- * `attach` key at all. `#[serde(default)]` covers the Rust reader;
- * `ts(optional)` covers the TypeScript one.
+ * Optional, as a list stored before the choice existed has none, and as a
+ * row of an editor that offers no choice has none either.
  */
 attach?: boolean, kind: ReminderKind, 
 /**
