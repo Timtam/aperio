@@ -75,7 +75,7 @@ describe('the repeat of a task', () => {
 
   it('gives the biggest number for one that is too big', () => {
     const form = show(every('monthly'));
-    const day = screen.getByLabelText(/^Tag des Monats/) as HTMLInputElement;
+    const day = screen.getByLabelText(/^Tag im Monat/) as HTMLInputElement;
     type(day, '99');
     expect([day.value, form().repeat.day_of_month]).toEqual(['31', 31]);
     type(day, '');
@@ -84,7 +84,7 @@ describe('the repeat of a task', () => {
 
   it('has an end from the start, and keeps it while another year is typed', () => {
     const form = show(every('daily'));
-    type(screen.getByLabelText('Endet'), 'on_date');
+    type(screen.getByLabelText('Ende'), 'on_date');
     const until = screen.getByLabelText('Ende-Datum') as HTMLInputElement;
     expect(until.value).toBe('2026-12-10');
     type(until, '0002-12-10');
@@ -112,10 +112,10 @@ describe('the repeat of a task', () => {
 
   it('leaves the focus in the list of days when its last one goes', () => {
     const form = show(taskFormRepeating(newTaskForm('L1'), 'yearly', [listThat()]));
-    const add = screen.getByRole('button', { name: /Datum hinzufügen/ });
+    const add = screen.getByRole('button', { name: 'Termin hinzufügen' });
     fireEvent.click(add);
     expect(form().repeat.fixed_dates).toEqual([{ month: 1, day: 1 }]);
-    const remove = screen.getByRole('button', { name: /entfernen/i });
+    const remove = screen.getByRole('button', { name: 'Termin entfernen' });
     remove.focus();
     fireEvent.click(remove);
     expect(form().repeat.fixed_dates).toEqual([]);
