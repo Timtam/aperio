@@ -22,9 +22,7 @@ vi.mock('../a11y/announcerContext', () => ({
   },
 }));
 vi.mock('./dialogStateContext', () => ({ useDialogState: () => ({ invalidateData }) }));
-vi.mock('./taskCascadeContext', () => ({
-  useTaskCascadeEnabled: () => ({ priorityScale: 'three' }),
-}));
+
 
 import { useTaskPriorityAction } from './useTaskPriority';
 

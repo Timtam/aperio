@@ -9,7 +9,7 @@ import {
 } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
-import { applyStoredLanguage } from '../intl/language';
+import { speakChosenLanguage } from '../intl/useChosenLanguage';
 import { notify } from '../state/notify';
 import { useToast } from '../state/toastContext';
 
@@ -38,7 +38,7 @@ export function PendingNewsListener() {
   // as it is by then.
   const say = useRef<() => Promise<void>>(async () => {});
   say.current = async () => {
-    await applyStoredLanguage().catch(() => undefined);
+    await speakChosenLanguage();
     const news = await pendingNews();
     const message = inWords(news.said, t, i18n.language);
     if (message === '') return;
@@ -58,7 +58,7 @@ export function PendingNewsListener() {
     if (isNew && document.hasFocus()) return;
     known.current = now;
     if (!isNew) return;
-    await applyStoredLanguage().catch(() => undefined);
+    await speakChosenLanguage();
     await notify(
       t('pendingChanges.title'),
       inWords(left.forYou, t, i18n.language),

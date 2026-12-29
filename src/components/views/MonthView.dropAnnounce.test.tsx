@@ -1,9 +1,9 @@
 import { act, fireEvent, render } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CalendarEvent } from '../../api/types';
 import { OriginalKeptError } from '../../state/moveActions';
-import type { WeekStart } from '../../state/viewMath';
+import { storedSettings } from '../../testing/settings';
 
 /**
  * What the month view says after a drop on a day (DESIGN-event-time-zone.md,
@@ -17,8 +17,6 @@ const h = vi.hoisted(() => {
   const viewState = {
     anchor: new Date(2026, 4, 15),
     pageTurn: 0,
-    weekStartsOn: 1 as WeekStart,
-    weekNumbers: false,
     setAnchor: () => {},
     goPrev: () => {},
     goNext: () => {},
@@ -61,9 +59,7 @@ vi.mock('../../state/useCalendarView', async () => {
   return { useCalendarView: () => showing(h.events) };
 });
 vi.mock('../../state/useTasks', () => ({ useTasks: () => h.tasks }));
-vi.mock('../../state/taskCascadeContext', () => ({
-  useTaskCascadeEnabled: () => ({ visualEffortSizing: false, priorityScale: 'three' }),
-}));
+
 vi.mock('../../state/currentUser', () => ({ useCurrentUserByList: () => ({}) }));
 vi.mock('../../state/useTaskListShowCompleted', () => ({
   useTaskListShowCompleted: () => ({ shouldShow: () => false }),
@@ -87,6 +83,8 @@ vi.mock('../BacklogRail', () => ({ BacklogRail: () => null }));
 vi.mock('../ExceptionsLossQuestion', () => ({
   useExceptionsLossQuestion: () => ({ ask: async () => true, dialog: null }),
 }));
+
+beforeEach(() => storedSettings({ weekNumbers: false }));
 
 afterEach(() => {
   document.body.innerHTML = '';

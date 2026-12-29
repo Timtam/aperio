@@ -66,15 +66,13 @@ vi.mock('../state/calendarStoreContext', () => ({
 vi.mock('../state/useBacklogLists', () => ({
   useBacklogLists: () => ({ shows: () => true, hidden: new Set() }),
 }));
-vi.mock('../state/taskCascadeContext', () => ({
-  useTaskCascadeEnabled: () => ({ visualEffortSizing: false, priorityScale: 'three' }),
-}));
+
 vi.mock('../state/useBacklogWidth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../state/useBacklogWidth')>()),
   useBacklogWidth: () => ({ width: 280, setWidth: () => {} }),
 }));
 vi.mock('../state/viewStateContext', () => ({
-  useViewState: () => ({ weekStartsOn: 1, weekNumbers: true }),
+  useViewState: () => ({}),
 }));
 vi.mock('../state/useChipContextMenu', () => ({
   useChipContextMenu: () => ({ openForTask: () => Promise.resolve() }),

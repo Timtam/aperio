@@ -16,7 +16,7 @@ vi.mock('@tauri-apps/api/event', () => ({
   emit: () => Promise.resolve(),
 }));
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => announce }));
-vi.mock('../intl/language', () => ({ applyStoredLanguage: () => Promise.resolve() }));
+vi.mock('../intl/useChosenLanguage', () => ({ speakChosenLanguage: () => Promise.resolve() }));
 vi.mock('../api/client', () => ({ getRefreshErrors: () => Promise.resolve(rows) }));
 
 import {

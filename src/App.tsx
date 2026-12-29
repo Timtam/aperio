@@ -1,4 +1,6 @@
+import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
+import { followSettings } from '@aperio/shared';
 
 import { AnnouncerProvider } from './a11y/Announcer';
 import { DayStartReviewChecker } from './components/DayStartReviewChecker';

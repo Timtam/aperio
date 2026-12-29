@@ -40,7 +40,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => host.announce }));
 vi.mock('../state/notify', () => ({ notify: host.notify }));
 vi.mock('../state/toastContext', () => ({ useToast: () => ({ showToast: host.showToast }) }));
-vi.mock('../intl/language', () => ({ applyStoredLanguage: async () => {} }));
+vi.mock('../intl/useChosenLanguage', () => ({ speakChosenLanguage: async () => {} }));
 
 import { PendingNewsListener } from './PendingNewsListener';
 

@@ -1,9 +1,10 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
 
 import type { Task, TaskList } from '../api/types';
+import { storedSettings } from '../testing/settings';
 
 /**
  * The task editor filled from an offer whose list it cannot use (decision
@@ -54,12 +55,9 @@ const STORE = {
   loadSections: () => Promise.resolve(),
   needSections: () => {},
 };
-const VIEW_STATE = { showHiddenTaskListTargets: false, timeStepMinutes: 15 };
-const CASCADE = { enabled: false, autoDate: false, autoSelfAssign: false, priorityScale: 'three' };
 const announce = vi.hoisted(() => vi.fn());
 
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
-vi.mock('../state/viewStateContext', () => ({ useViewState: () => VIEW_STATE }));
 vi.mock('../state/dialogStateContext', () => ({
   useDialogState: () => ({ invalidateData: () => {} }),
 }));
@@ -69,7 +67,6 @@ vi.mock('../state/useTaskStatusToggle', () => ({
   useTaskStatusActions: () => ({ toggle: () => {}, set: () => {} }),
 }));
 vi.mock('../state/useTaskPriority', () => ({ useTaskPriorityAction: () => () => {} }));
-vi.mock('../state/taskCascadeContext', () => ({ useTaskCascadeEnabled: () => CASCADE }));
 vi.mock('./lastUsedTaskList', () => ({
   readLastUsedTaskList: () => null,
   writeLastUsedTaskList: () => {},
@@ -81,6 +78,8 @@ vi.mock('../state/useTitleSuggestions', async () => {
   return { ...actual, useTitleSuggestions: () => MATCHES.rows };
 });
 const MATCHES: { rows: Task[] } = { rows: [] };
+
+beforeEach(() => storedSettings({ cascadeEnabled: false, autoDate: false, autoSelfAssign: false }));
 
 afterEach(() => {
   document.body.innerHTML = '';

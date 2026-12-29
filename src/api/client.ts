@@ -1309,15 +1309,6 @@ export const selectSyncAccount = (accountId: string, passphrase?: string) =>
 export const previewSyncAccount = (accountId: string) =>
   hostCall('preview_sync_account', { account_id: accountId });
 
-/** Set the one refresh interval (in minutes; "Aktualisierungs-Intervall",
- *  Einstellungen → Allgemein): sync, external data, contacts and reminders,
- *  with or without a sync target. Answers what counts from now on: the host
- *  takes at least a minute and at most a day. */
-export const setSyncInterval = async (minutes: number): Promise<number> => {
-  await setUserPref('sync.intervalMinutes', String(minutes));
-  return (await getSyncStatus()).interval_minutes;
-};
-
 /** Manual override for the auto-trigger compaction. The auto path
  *  fires inside `syncNow` whenever the §19.10 thresholds breach. */
 export const compactNow = () =>

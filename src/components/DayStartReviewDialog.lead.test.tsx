@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import type { Task } from '../api/types';
@@ -7,6 +7,7 @@ import i18n from '../i18n';
 // Imported up front, not inside a test: loading the whole host inside a
 // test's time limit can time out on a busy machine.
 import { DialogHost } from './DialogHost';
+import { storedSettings } from '../testing/settings';
 
 /**
  * The morning's pass hands the review what it did (pinned, reminded,
@@ -89,21 +90,21 @@ vi.mock('../state/dialogStateContext', () => ({
     openSendInvitation: () => {},
   }),
 }));
-const CASCADE = {
-  effectiveForList: () => ({ cascade: false, autoDate: false }),
-  priorityScale: 'three',
-  // A task planned for today with no time is a reminder.
-  remindUntimedToday: true,
-  remindDeadlineArrived: false,
-  remindDeadlineCountdown: false,
-  deadlineCountdownDays: 3,
-};
-vi.mock('../state/taskCascadeContext', () => ({ useTaskCascadeEnabled: () => CASCADE }));
 vi.mock('../state/useTaskStatusToggle', () => ({
   useTaskStatusActions: () => ({ set: async () => true }),
 }));
 const NOBODY = {};
 vi.mock('../state/currentUser', () => ({ useCurrentUserByList: () => NOBODY }));
+
+/** Each task by itself, and no reminders. */
+const ALONE = {
+  cascadeEnabled: false,
+  autoDate: false,
+  remindUntimedToday: false,
+  remindDeadlineArrived: false,
+  remindDeadlineCountdown: false,
+};
+beforeEach(() => storedSettings({ ...ALONE, remindUntimedToday: true }));
 
 afterEach(() => {
   document.body.innerHTML = '';

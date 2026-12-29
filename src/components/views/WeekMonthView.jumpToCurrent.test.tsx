@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TASK_RECURRENCE_DEFAULT, toBackend } from '@aperio/shared';
 
 import type { Calendar, CalendarEvent, Task, TaskList } from '../../api/types';
-import type { WeekStart } from '../../state/viewMath';
 import { deletionAsked } from '../../testing/taskStatus';
+import { storedSettings } from '../../testing/settings';
 
 /**
  * "Zur aktuellen Aufgabe" on a preview of a recurring task in the week and
@@ -19,14 +19,10 @@ const h = vi.hoisted(() => {
   type State = {
     anchor: Date;
     pageTurn: number;
-    weekStartsOn: WeekStart;
-    weekNumbers: boolean;
   };
   let state: State = {
     anchor: new Date(2026, 10, 11),
     pageTurn: 0,
-    weekStartsOn: 1,
-    weekNumbers: true,
   };
   const listeners = new Set<() => void>();
   const set = (patch: Partial<State>) => {
@@ -113,15 +109,7 @@ vi.mock('../../state/useCalendarView', async () => {
   return { useCalendarView: () => showing(h.events.current) };
 });
 vi.mock('../../state/useTasks', () => ({ useTasks: () => h.tasks }));
-vi.mock('../../state/taskCascadeContext', () => ({
-  useTaskCascadeEnabled: () => ({
-    visualEffortSizing: false,
-    priorityScale: 'three',
-    dayViewMode: 'list',
-    dayStartMin: 0,
-    dayEndMin: 1440,
-  }),
-}));
+
 vi.mock('../../state/currentUser', () => ({ useCurrentUserByList: () => ({}) }));
 vi.mock('../../state/useTaskListShowCompleted', () => ({
   useTaskListShowCompleted: () => ({ shouldShow: () => false }),
@@ -198,6 +186,8 @@ function meeting(id: string, hour: number): CalendarEvent {
     organized_elsewhere: false,
   } as unknown as CalendarEvent;
 }
+
+beforeEach(() => storedSettings({ dayViewMode: 'list', dayStartMin: 0, dayEndMin: 1440 }));
 
 beforeEach(() => {
   const list = { id: 'L1', name: 'Arbeit', read_only: false } as unknown as TaskList;

@@ -59,6 +59,9 @@ export function settingsStored(): Settings {
 /** Whether these are the settings, and not only what is shown until they are read. */
 export const settingsKnown = (): boolean => known;
 
+/** Until every question asked so far is answered. */
+export const settingsSettled = (): Promise<void> => turn.then(() => undefined);
+
 /** Counts the changes that came from another device. */
 export const settingsBrought = (): number => brought;
 

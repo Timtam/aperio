@@ -140,17 +140,11 @@ export type { DayStartMoved } from './generated/DayStartMoved';
 export type { DayStartReminderGroups } from './generated/DayStartReminderGroups';
 export type { CarryOverDefault } from './generated/CarryOverDefault';
 export type { DayStartListSettings } from './generated/DayStartListSettings';
-// The task settings, `cal_core::task_settings`. The shell in
-// `shared/taskSettings.ts` speaks these.
-export type { DayWindowEdge } from './generated/DayWindowEdge';
-export type { DayWindowEdited } from './generated/DayWindowEdited';
-export type { DayWindowWrite } from './generated/DayWindowWrite';
-export type { TaskListEffective } from './generated/TaskListEffective';
-export type { TaskListGlobals } from './generated/TaskListGlobals';
+// What you set, `cal_core::settings`: read and changed through `shared/settings.ts`.
+export type { CheckoffMode } from './generated/CheckoffMode';
+export type { DayViewMode } from './generated/DayViewMode';
+export type { LanguageChoice } from './generated/LanguageChoice';
 export type { TaskListOverride } from './generated/TaskListOverride';
-export type { TaskListOverrideEntry } from './generated/TaskListOverrideEntry';
-export type { TaskSettingsRead } from './generated/TaskSettingsRead';
-export type { TaskSettingsStored } from './generated/TaskSettingsStored';
 export type { SeriesShift } from './generated/SeriesShift';
 export type { SeriesShiftQuestion } from './generated/SeriesShiftQuestion';
 export type { ShiftRefusal } from './generated/ShiftRefusal';

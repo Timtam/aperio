@@ -4,7 +4,6 @@ import { useTranslation } from 'react-i18next';
 
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useSetSetting, useSettings } from '../state/useSettings';
-import type { CalendarDayViewMode } from '../state/TaskCascadeProvider';
 import {
   clockText,
   DAY_WINDOW_ENDS,
@@ -22,7 +21,7 @@ import { CalendarSignatureField } from './CalendarSignatureField';
 import { CalendarReplyToField } from './CalendarReplyToField';
 
 /** Calendar day/week layout choices, rendered as a radio group. */
-const DAY_VIEW_MODE_OPTIONS: readonly CalendarDayViewMode[] = ['grid', 'list'];
+const DAY_VIEW_MODE_OPTIONS: readonly DayViewMode[] = ['grid', 'list'];
 
 /** Stable id accessor for the selector (module scope so its identity holds). */
 const calendarItemId = (c: { id: string }) => c.id;

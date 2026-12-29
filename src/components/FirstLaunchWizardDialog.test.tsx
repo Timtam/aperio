@@ -18,10 +18,6 @@ const { invokeMock } = vi.hoisted(() => ({
   ),
 }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
-vi.mock('../intl/language', () => ({
-  readLanguagePref: () => Promise.resolve('system'),
-  setLanguagePref: () => Promise.resolve(),
-}));
 vi.mock('../state/dialogStateContext', () => ({
   useDialogState: () => ({ openAccounts: () => {}, openSyncAccountsConnect: () => {} }),
 }));

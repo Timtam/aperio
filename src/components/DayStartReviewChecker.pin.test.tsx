@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render } from '@testing-library/react';
+import { storedSettings } from '../testing/settings';
 
 /**
  * The morning's pass pins tasks due today first (`pinToToday`), writing them
@@ -141,23 +142,15 @@ vi.mock('../hooks/useCurrentDayKey', () => ({
     h.firedOn[key] = day;
   },
 }));
-vi.mock('../state/taskCascadeContext', () => ({
-  useTaskCascadeEnabled: () => ({
-    effectiveForList: () => ({}),
-    dayStartTrigger: 'immediate',
-    hydrating: false,
-    remindUntimedToday: false,
-    remindDeadlineArrived: false,
-    remindDeadlineCountdown: false,
-    deadlineCountdownDays: 3,
-  }),
-}));
+
 
 import { DayStartReviewChecker } from './DayStartReviewChecker';
 import { Facts, coreError } from '../testing/coreErrors';
 
 // A failed batch goes to the log only (`console.warn`), as before.
 const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+beforeEach(() => storedSettings({ dayStartTrigger: 'immediate' }));
 
 afterEach(() => {
   warn.mockClear();

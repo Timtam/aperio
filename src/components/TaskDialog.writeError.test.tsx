@@ -20,6 +20,7 @@ import {
   taskStands,
 } from '../testing/taskEdit';
 import { written } from '../testing/taskStatus';
+import { storedSettings } from '../testing/settings';
 
 /**
  * What the task editor says when a save fails (decision 273).
@@ -81,19 +82,11 @@ const STORE = {
   loadSections: () => Promise.resolve(),
   needSections: () => {},
 };
-const VIEW_STATE = { showHiddenTaskListTargets: false, timeStepMinutes: 15 };
-const CASCADE = {
-  enabled: false,
-  autoDate: false,
-  autoSelfAssign: false,
-  priorityScale: 'three',
-};
 const invalidateData = vi.fn();
 const announce = vi.fn();
 const TASKS: { current: Task[] } = { current: [] };
 
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
-vi.mock('../state/viewStateContext', () => ({ useViewState: () => VIEW_STATE }));
 vi.mock('../state/dialogStateContext', () => ({
   useDialogState: () => ({ invalidateData }),
 }));
@@ -103,7 +96,6 @@ vi.mock('../state/useTaskStatusToggle', () => ({
   useTaskStatusActions: () => ({ toggle: () => {}, set: () => {} }),
 }));
 vi.mock('../state/useTaskPriority', () => ({ useTaskPriorityAction: () => () => {} }));
-vi.mock('../state/taskCascadeContext', () => ({ useTaskCascadeEnabled: () => CASCADE }));
 vi.mock('./lastUsedTaskList', () => ({
   readLastUsedTaskList: () => null,
   writeLastUsedTaskList: () => {},
@@ -114,6 +106,8 @@ vi.mock('../state/useTitleSuggestions', async () => {
   );
   return { ...actual, useTitleSuggestions: () => [] };
 });
+
+beforeEach(() => storedSettings({ cascadeEnabled: false, autoDate: false, autoSelfAssign: false }));
 
 beforeEach(() => {
   // The family is read from the task's own list.

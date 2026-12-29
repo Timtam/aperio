@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Calendar, CalendarEvent } from '../../api/types';
-import type { WeekStart } from '../../state/viewMath';
+import { storedSettings } from '../../testing/settings';
 
 /**
  * What a screen reader hears of the calendar week in the week view
@@ -19,14 +19,10 @@ const h = vi.hoisted(() => {
   type State = {
     anchor: Date;
     pageTurn: number;
-    weekStartsOn: WeekStart;
-    weekNumbers: boolean;
   };
   let state: State = {
     anchor: new Date(2026, 10, 4),
     pageTurn: 0,
-    weekStartsOn: 1,
-    weekNumbers: true,
   };
   const listeners = new Set<() => void>();
   const set = (patch: Partial<State>) => {
@@ -102,15 +98,7 @@ vi.mock('../../state/useCalendarView', async () => {
   return { useCalendarView: () => showing(h.events.current) };
 });
 vi.mock('../../state/useTasks', () => ({ useTasks: () => h.tasks }));
-vi.mock('../../state/taskCascadeContext', () => ({
-  useTaskCascadeEnabled: () => ({
-    visualEffortSizing: false,
-    priorityScale: 'three',
-    dayViewMode: 'list',
-    dayStartMin: 0,
-    dayEndMin: 1440,
-  }),
-}));
+
 vi.mock('../../state/currentUser', () => ({ useCurrentUserByList: () => ({}) }));
 vi.mock('../../state/useTaskListShowCompleted', () => ({
   useTaskListShowCompleted: () => ({ shouldShow: () => false }),
@@ -135,12 +123,13 @@ vi.mock('../ExceptionsLossQuestion', () => ({
   useExceptionsLossQuestion: () => ({ ask: async () => true, dialog: null }),
 }));
 
+const LISTED = { dayViewMode: 'list', dayStartMin: 0, dayEndMin: 1440 } as const;
+beforeEach(() => storedSettings(LISTED));
+
 beforeEach(() => {
   h.viewState.set({
     anchor: new Date(2026, 10, 4),
     pageTurn: 0,
-    weekStartsOn: 1,
-    weekNumbers: true,
   });
   h.events.current = h.events.none;
   h.announce.mockReset();
@@ -289,7 +278,7 @@ describe('the week view says the calendar week', () => {
   });
 
   it('switched off, neither seen nor heard', async () => {
-    h.viewState.set({ weekNumbers: false });
+    await storedSettings({ ...LISTED, weekNumbers: false });
     await renderWeek();
     expect(grid()).toHaveAttribute('aria-label', 'Wochenraster');
     const heading = screen.getByRole('heading', { level: 2 });

@@ -141,7 +141,7 @@ export function FirstLaunchWizardDialog({
                     name="first-launch-language"
                     value={opt}
                     checked={language === opt}
-                    onChange={() => void onPickLanguage(opt)}
+                    onChange={() => set({ set: 'language', to: opt })}
                   />{' '}
                   {t(`dialogs.firstLaunchWizard.language_${opt}`)}
                 </label>

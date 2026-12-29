@@ -42,7 +42,6 @@ const hooks = vi.hoisted(() => ({
   openTaskDialog: vi.fn(),
   tasks: { tasks: [] as Task[], taskListById: new Map() },
   store: { sectionColorById: new Map(), taskLists: [] as TaskList[] },
-  cascade: { visualEffortSizing: false, priorityScale: 'three' },
   menu: { openForTask: () => Promise.resolve() },
   dialogs: {} as Record<string, unknown>,
 }));
@@ -56,7 +55,6 @@ hooks.store.taskLists = [LIST];
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => () => {} }));
 vi.mock('../state/useTasks', () => ({ useTasks: () => hooks.tasks }));
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => hooks.store }));
-vi.mock('../state/taskCascadeContext', () => ({ useTaskCascadeEnabled: () => hooks.cascade }));
 vi.mock('../state/useChipContextMenu', () => ({ useChipContextMenu: () => hooks.menu }));
 vi.mock('../state/dialogStateContext', () => ({ useDialogState: () => hooks.dialogs }));
 

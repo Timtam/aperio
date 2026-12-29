@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
@@ -7,6 +7,7 @@ import type { Task, TaskList } from '../api/types';
 import { CalendarStoreProvider } from '../state/CalendarStore';
 import { Facts, coreError } from '../testing/coreErrors';
 import { creationAsked, taskStands } from '../testing/taskEdit';
+import { storedSettings } from '../testing/settings';
 
 /**
  * The task editor's inline section writes against the real store (decision
@@ -51,16 +52,8 @@ const LIST: TaskList = {
 /** A second list, to move to. */
 const OTHER = { ...LIST, id: 'L2', name: 'Arbeit' } as TaskList;
 
-const VIEW_STATE = { showHiddenTaskListTargets: false, timeStepMinutes: 15 };
-const CASCADE = {
-  enabled: false,
-  autoDate: false,
-  autoSelfAssign: false,
-  priorityScale: 'three',
-};
 const announce = vi.fn();
 
-vi.mock('../state/viewStateContext', () => ({ useViewState: () => VIEW_STATE }));
 vi.mock('../state/dialogStateContext', () => ({
   useDialogState: () => ({ invalidateData: () => {} }),
 }));
@@ -70,7 +63,6 @@ vi.mock('../state/useTaskStatusToggle', () => ({
   useTaskStatusActions: () => ({ toggle: () => {}, set: () => {} }),
 }));
 vi.mock('../state/useTaskPriority', () => ({ useTaskPriorityAction: () => () => {} }));
-vi.mock('../state/taskCascadeContext', () => ({ useTaskCascadeEnabled: () => CASCADE }));
 vi.mock('./lastUsedTaskList', () => ({
   readLastUsedTaskList: () => null,
   writeLastUsedTaskList: () => {},
@@ -88,6 +80,8 @@ const SAID_BUSY =
 const EINKAUF = { id: 's1', list_id: 'L1', name: 'Einkauf', position: 0, color_label: null };
 /** A local write's failure: a section's colour never reaches a provider. */
 const LOCKED = { code: 'internal', message: 'database is locked' };
+
+beforeEach(() => storedSettings({ cascadeEnabled: false, autoDate: false, autoSelfAssign: false }));
 
 afterEach(() => {
   document.body.innerHTML = '';

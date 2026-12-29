@@ -1,9 +1,10 @@
 import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 
 import type { Calendar, Task } from '../api/types';
+import { storedSettings } from '../testing/settings';
 
 /**
  * The menu of a recurring task's preview (a read-only future occurrence):
@@ -43,9 +44,7 @@ const STORE = { colorLabels: [], calendars: [] as Calendar[] };
 vi.mock('./calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
 vi.mock('./useTaskStatusToggle', () => ({ useTaskStatusActions: () => ({ set: vi.fn() }) }));
 vi.mock('./useTaskPriority', () => ({ useTaskPriorityAction: () => vi.fn() }));
-vi.mock('./taskCascadeContext', () => ({
-  useTaskCascadeEnabled: () => ({ priorityScale: 'two-level' }),
-}));
+
 
 import { useChipContextMenu } from './useChipContextMenu';
 import { ViewStateContext, type ViewStateValue } from './viewStateContext';
@@ -61,6 +60,8 @@ const SERIES = {
   scheduled_date: '2026-11-04',
 } as unknown as Task;
 
+beforeEach(() => storedSettings({ priorityScale: 'two' }));
+
 afterEach(() => {
   invokeMock.mockClear();
   announced.length = 0;
@@ -68,11 +69,11 @@ afterEach(() => {
 });
 
 /** The hook under a view standing on `anchor`, or under none. */
-function menu(view?: { anchor: Date; weekNumbers: boolean }) {
+function menu(view?: { anchor: Date }) {
   const wrapper = view
     ? ({ children }: { children: ReactNode }) => (
         <ViewStateContext.Provider
-          value={{ ...view, weekStartsOn: 1 } as unknown as ViewStateValue}
+          value={view as unknown as ViewStateValue}
         >
           {children}
         </ViewStateContext.Provider>
@@ -103,7 +104,7 @@ describe('the menu of a recurring task preview', () => {
   it('moves the view first, then says the day', async () => {
     menuPick.current = 'goToCurrent';
     const order: string[] = [];
-    const result = menu({ anchor: new Date(2026, 10, 6), weekNumbers: true });
+    const result = menu({ anchor: new Date(2026, 10, 6) });
     await act(() =>
       result.current.openForTaskProjection(SERIES, (day) => {
         order.push(`jump ${day.getFullYear()}-${day.getMonth() + 1}-${day.getDate()} ${day.getHours()}`);
@@ -117,14 +118,15 @@ describe('the menu of a recurring task preview', () => {
 
   it('says the week when the jump lands in another one and week numbers are on', async () => {
     menuPick.current = 'goToCurrent';
-    const result = menu({ anchor: new Date(2026, 10, 11), weekNumbers: true });
+    const result = menu({ anchor: new Date(2026, 10, 11) });
     await act(() => result.current.openForTaskProjection(SERIES, () => {}));
     expect(announced).toEqual(['Zeigt jetzt Mittwoch, 4. November 2026, Kalenderwoche 45']);
   });
 
   it('says the day alone without week numbers, or outside a calendar view', async () => {
     menuPick.current = 'goToCurrent';
-    const off = menu({ anchor: new Date(2026, 10, 11), weekNumbers: false });
+    await storedSettings({ weekNumbers: false });
+    const off = menu({ anchor: new Date(2026, 10, 11) });
     await act(() => off.current.openForTaskProjection(SERIES, () => {}));
     const outside = menu();
     await act(() => outside.current.openForTaskProjection(SERIES, () => {}));

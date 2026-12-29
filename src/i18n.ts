@@ -35,7 +35,7 @@ void i18n.use(initReactI18next).init({
     en: { translation: en },
   },
   // Default to the system language. An explicit, synced choice (the
-  // `locale` user-pref) is applied on app start by `applyStoredLanguage`.
+  // `locale` user-pref) is applied on app start by `speakChosenLanguage`.
   lng: detectSystemLanguage(),
   fallbackLng: 'en',
   interpolation: { escapeValue: false },

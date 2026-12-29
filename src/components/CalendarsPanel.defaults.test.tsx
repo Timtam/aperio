@@ -42,15 +42,7 @@ vi.mock('../state/useCalendarDefaultReminders', () => ({
 vi.mock('../state/calendarStoreContext', () => ({
   useCalendarStore: () => ({ calendars: [EXCHANGE], accounts: [] }),
 }));
-vi.mock('../state/taskCascadeContext', () => ({
-  useTaskCascadeEnabled: () => ({
-    dayViewMode: 'list',
-    setDayViewMode: () => {},
-    dayStartMin: 0,
-    dayEndMin: 1440,
-    setDayWindow: () => {},
-  }),
-}));
+
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => () => {} }));
 vi.mock('./SoundPrefField', () => ({ SoundPrefField: () => null }));
 vi.mock('./CalendarSignatureField', () => ({ CalendarSignatureField: () => null }));
