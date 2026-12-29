@@ -13,12 +13,13 @@ import { QuestionDialog } from '../components/QuestionDialog';
  * between two of them the focus would be in the view behind, which would be read out and
  * take the next key.
  *
- * `inTurn` starts a run once those before it are through: a drop during a slow write would
- * otherwise be lost without a word.
+ * `inTurn` starts a run once those before it are through, and resolves with it: a drop during
+ * a slow write would otherwise be lost without a word. `onUnasked` is called where the view
+ * has gone by the time there is something to ask.
  */
 export function useQuestions(): {
   begin: () => Asker | null;
-  inTurn: (run: (asker: Asker) => Promise<unknown>) => void;
+  inTurn: (run: (asker: Asker) => Promise<unknown>, onUnasked: () => void) => Promise<void>;
   questionDialog: ReactNode;
 } {
   const [question, setQuestion] = useState<Question | null>(null);
@@ -57,14 +58,21 @@ export function useQuestions(): {
     });
   }, [takeTurn]);
 
-  const last = useRef<Promise<unknown>>(Promise.resolve());
+  const last = useRef(Promise.resolve());
   const inTurn = useCallback(
-    (run: (asker: Asker) => Promise<unknown>) => {
+    (run: (asker: Asker) => Promise<unknown>, onUnasked: () => void) => {
       const next = async () => {
         const asker = begin();
-        if (asker !== null) await run(asker);
+        if (asker === null) return;
+        const ask = (question: Question) => {
+          if (isShown.current) return asker.ask(question);
+          onUnasked();
+          return Promise.resolve(null);
+        };
+        await run({ ...asker, ask });
       };
       last.current = last.current.then(next, next);
+      return last.current;
     },
     [begin],
   );
