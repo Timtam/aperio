@@ -77,7 +77,13 @@ impl Office {
     /// An office whose "cal-a" has `rows`.
     fn holding(rows: &[Event], provider: Provider) -> Self {
         let office = Self::new(provider, Rooms::default());
-        caches(&office.store, rows);
+        let kept = office.store.cache.replace_calendar_events(
+            ACC,
+            "cal-a",
+            crate::cache::unbounded_window(),
+            rows,
+        );
+        kept.unwrap();
         office
     }
 
@@ -261,6 +267,7 @@ async fn a_series_that_stays_keeps_its_meeting() {
     let (asked, step) = office.remove(removal(Some(17)), &take).await;
     assert_eq!(asked, ["reach"]);
     done(step);
+    assert_eq!(office.provider.asked(), ["update ev-1 in cal-a"]);
     assert_eq!(office.bound(), ["ev-1"]);
 
     // From its first date on it goes as a whole, and its meeting is asked about.
@@ -303,24 +310,30 @@ async fn a_provider_that_refuses_is_said_in_words() {
     assert!(matches!(step, Step::Refused { .. }));
 }
 
-/// The event stays in sight until its deletion arrived, and nothing is offered before.
+/// Its guests hear of it by the file you send, so its deletion never waits: it goes out
+/// at once, or not at all.
 #[tokio::test]
-async fn a_deletion_that_waits_says_so() {
+async fn a_meeting_by_file_goes_at_once_or_not_at_all() {
     let row = by_file(event("ev-1", "cal-a"));
-    let office = Office::holding(std::slice::from_ref(&row), Provider::default());
-    office.store.operations.pause(ACC, true).unwrap();
-    let (_, step) = office.remove(removal(None), &[("sure", "yes")]).await;
-    let removed = match step {
-        Step::Done(removed) => removed,
-        // Whose guests are told by file, the core lets none wait: they are told below.
-        Step::Refused { .. } => return assert!(office.provider.asked().is_empty()),
-        Step::Ask(question) => panic!("nothing is left to ask: {question:?}"),
-    };
-    assert_eq!(removed.to_send, None);
+    for (lost, sent) in [(&[][..], true), (&["delete"], false)] {
+        let provider = Provider {
+            lost,
+            ..Provider::default()
+        };
+        let office = Office::holding(std::slice::from_ref(&row), provider);
+        office.store.operations.pause(ACC, true).unwrap();
+        let (_, step) = office.remove(removal(None), &[("sure", "yes")]).await;
+        assert_eq!(office.provider.asked(), ["delete ev-1 in cal-a"]);
+        match step {
+            Step::Done(removed) => assert_eq!(removed.to_send.is_some(), sent),
+            Step::Refused { .. } => assert!(!sent),
+            Step::Ask(question) => panic!("nothing is left to ask: {question:?}"),
+        }
+    }
 }
 
 #[tokio::test]
-async fn a_plain_deletion_that_waits_says_so() {
+async fn a_deletion_that_waits_says_so() {
     let office = Office::holding(&[event("ev-1", "cal-a")], Provider::default());
     let take = [("sure", "yes")];
     let (_, step) = office.remove(removal(None), &take).await;
