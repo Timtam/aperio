@@ -154,7 +154,10 @@ fn a_task_saved_in_part_with_its_status_took_it() {
     let took = |step: &str, failures| not_taken(partly(step, busy()), vec![kid()], failures);
     let (stands, said) = told(&took(ASSIGNEES_STEP, vec![]));
     assert_eq!(stands, Stands::Partly);
-    assert!(!said.contains(NOT_CHANGED) && !said.contains(FAMILY_NOT_ALL), "{said}");
+    assert!(
+        !said.contains(NOT_CHANGED) && !said.contains(FAMILY_NOT_ALL),
+        "{said}"
+    );
     // Not where it was the status that was turned away.
     let (stands, said) = told(&took(STATUS_STEP, vec![]));
     assert_eq!(stands, Stands::Nothing);
@@ -176,7 +179,10 @@ fn a_new_subtask_says_that_it_stands_and_who_above_did_not_follow() {
     assert_eq!(plain, (Stands::Whole, "Kartons hinzugefügt.".into()));
     let (stands, said) = added(kid(), written(vec![], vec![busy()]));
     assert_eq!(stands, Stands::Partly);
-    assert!(said.starts_with(&plain.1) && said.contains(FAMILY_NOT_ALL), "{said}");
+    assert!(
+        said.starts_with(&plain.1) && said.contains(FAMILY_NOT_ALL),
+        "{said}"
+    );
     let (_, one) = added(waits(kid()), written(vec![], vec![]));
     let (_, both) = added(waits(kid()), written(vec![waits(root())], vec![]));
     assert_ne!(one, both);
@@ -194,7 +200,10 @@ fn a_deletion_says_that_the_task_is_gone_or_waits_to_be() {
     assert_eq!(plain.task, None);
     let (stands, behind) = told(&gone(None, written(vec![], vec![busy()])));
     assert_eq!(stands, Stands::Partly);
-    assert!(behind.contains(&format!("Kartons gelöscht. {FAMILY_NOT_ALL}")), "{behind}");
+    assert!(
+        behind.contains(&format!("Kartons gelöscht. {FAMILY_NOT_ALL}")),
+        "{behind}"
+    );
     let shown = Task {
         pending: Some(PendingMark::Deleting),
         ..kid()
@@ -202,7 +211,10 @@ fn a_deletion_says_that_the_task_is_gone_or_waits_to_be() {
     let waits = gone(Some(shown.clone()), written(vec![], vec![]));
     assert_eq!(waits.task, Some(shown));
     let said = told(&waits).1;
-    assert!(said.contains("Kartons") && !said.contains("gelöscht."), "{said}");
+    assert!(
+        said.contains("Kartons") && !said.contains("gelöscht."),
+        "{said}"
+    );
 }
 
 /// `Umzug` as it stands once its editor saved it, as `more` makes of it.
@@ -229,12 +241,21 @@ fn stands(more: impl FnOnce(&mut TaskSaved)) -> TaskSaved {
 fn saves(saved: TaskSaved, new: &[&str]) -> TaskDone {
     let new: Vec<String> = new.iter().map(|title| (*title).to_owned()).collect();
     let done = Message::from(key("actions.saved").with("title", "Umzug"));
-    edited(saved, Message::default(), done, &new, &WaitingFacts::default())
+    edited(
+        saved,
+        Message::default(),
+        done,
+        &new,
+        &WaitingFacts::default(),
+    )
 }
 
 #[test]
 fn an_editor_closes_with_one_word_where_all_of_it_came_through() {
-    assert_eq!(told(&saves(stands(|_| {}), &[])), (Stands::Whole, "Umzug gespeichert.".into()));
+    assert_eq!(
+        told(&saves(stands(|_| {}), &[])),
+        (Stands::Whole, "Umzug gespeichert.".into())
+    );
     let all = stands(|saved| {
         saved.followed.saved = vec![kid()];
         saved.subtasks = vec![kid()];
@@ -267,11 +288,17 @@ fn an_editor_that_saved_nothing_stays_open_and_one_that_did_names_what_is_missin
     let (stands_so, said) = told(&not_edited(&Error::from(busy()), &new));
     assert_eq!(stands_so, Stands::Nothing);
     // The form keeps them, and saving again creates them.
-    assert!(said.contains("ausgelastet") && !said.contains("Kartons"), "{said}");
+    assert!(
+        said.contains("ausgelastet") && !said.contains("Kartons"),
+        "{said}"
+    );
     let half = Error::from(partly(ASSIGNEES_STEP, forbidden()));
     let (stands_so, said) = told(&not_edited(&half, &new));
     assert_eq!(stands_so, Stands::Partly);
-    assert!(said.contains("Diese 2 Unteraufgaben wurden nicht angelegt: „Kartons"), "{said}");
+    assert!(
+        said.contains("Diese 2 Unteraufgaben wurden nicht angelegt: „Kartons"),
+        "{said}"
+    );
 }
 
 #[test]
@@ -288,7 +315,10 @@ fn an_editor_says_which_of_the_family_did_not_take_the_status() {
     });
     let (stands_so, said) = told(&saves(half, &["Kartons"]));
     assert_eq!(stands_so, Stands::Partly);
-    assert!(said.contains(FAMILY_NOT_ALL) && !said.contains("gespeichert. "), "{said}");
+    assert!(
+        said.contains(FAMILY_NOT_ALL) && !said.contains("gespeichert. "),
+        "{said}"
+    );
     assert!(said.contains("„Kartons“ wurde nicht angelegt"), "{said}");
 }
 
@@ -312,7 +342,10 @@ fn an_editor_goes_on_with_the_subtasks_that_are_left() {
     assert_eq!(stands_so, Stands::Partly);
     assert_eq!(done.to_create, ["Farbe", "Pinsel"]);
     assert_eq!(done.task.expect("the task").id, "Umzug");
-    assert!(said.contains("„Umzug“ wurde angelegt, die Unteraufgaben"), "{said}");
+    assert!(
+        said.contains("„Umzug“ wurde angelegt, die Unteraufgaben"),
+        "{said}"
+    );
     let busy = stopped_at_new(busy(), &["Farbe"]);
     assert_eq!(busy.to_create, ["Farbe"]);
     assert!(told(&busy).1.contains("später"));
@@ -348,7 +381,10 @@ fn a_family_that_stopped_says_so_and_nothing_as_done() {
     let done = || key("dialogs.moveCopy.moved").with("title", "Umzug");
     let facts = WaitingFacts::default();
     let whole = came(there(false), Message::default(), done(), &facts);
-    assert_eq!(told(&whole), (Stands::Whole, "„Umzug\" wurde verschoben.".into()));
+    assert_eq!(
+        told(&whole),
+        (Stands::Whole, "„Umzug\" wurde verschoben.".into())
+    );
     assert_eq!(whole.task, Some(root()));
     let more = write_failed(&Failure::from(&busy()));
     let (stands_so, said) = told(&came(there(true), more, done(), &facts));

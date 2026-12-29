@@ -557,7 +557,8 @@ pub fn failure_of_writes(step: WritesStep, failures: &[Failure], landed: bool) -
     let Some(may_stand) = failures.iter().find(lost) else {
         return first.clone();
     };
-    let is_busy = |failure: &Failure| Met::of(failure).refusal() == Some(WriteRefusal::ProviderBusy);
+    let is_busy =
+        |failure: &Failure| Met::of(failure).refusal() == Some(WriteRefusal::ProviderBusy);
     if is_busy(first) {
         return first.after_others(step);
     }

@@ -190,7 +190,10 @@ mod tests {
     fn nothing_is_asked_where_no_time_is_lost() {
         assert_eq!(asks(&day_only(), &[day_only()]), None);
         // A time without its day is none.
-        assert_eq!(asks(&task(json!({ "scheduled_time": "09:00:00" })), &[]), None);
+        assert_eq!(
+            asks(&task(json!({ "scheduled_time": "09:00:00" })), &[]),
+            None
+        );
     }
 
     #[test]
@@ -210,7 +213,10 @@ mod tests {
         assert!(text(&day_only(), &[timed(), day_only(), timed()])
             .contains("Die Uhrzeiten von 2 Unteraufgaben gingen"));
         assert!(text(&timed(), &[timed()]).contains("der Aufgabe und einer Unteraufgabe"));
-        assert_eq!(asks(&timed(), &[timed()]).unwrap().0, "Ohne Uhrzeiten verschieben?");
+        assert_eq!(
+            asks(&timed(), &[timed()]).unwrap().0,
+            "Ohne Uhrzeiten verschieben?"
+        );
     }
 
     #[test]

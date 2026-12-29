@@ -133,7 +133,10 @@ fn a_place_kept_in_the_series_is_said_as_an_edit_there_and_as_a_move_elsewhere()
         moved.contains("wurde verschoben, aber das Original in „Arbeit“"),
         "{moved}"
     );
-    assert_eq!(detached_words(&row("Planung"), &names()), Message::default());
+    assert_eq!(
+        detached_words(&row("Planung"), &names()),
+        Message::default()
+    );
 }
 
 #[test]
@@ -145,7 +148,10 @@ fn people_who_stayed_with_the_old_list_are_not_to_be_set_again() {
     );
     // The section can be, all the same.
     assert_eq!(
-        moved(&[without(row("Einkaufen"), &[stayed, (Section, Some(&busy()))])]),
+        moved(&[without(
+            row("Einkaufen"),
+            &[stayed, (Section, Some(&busy()))]
+        )]),
         "„Einkaufen“ wurde verschoben, aber ohne die zugewiesenen Personen und den Abschnitt. \
          Grund: der Anbieter ist gerade ausgelastet. Setze das später im Editor erneut."
     );
@@ -225,14 +231,17 @@ fn a_busy_provider_is_named_once() {
              das später im Editor erneut."
         )
     );
-    let several = moved(&[
-        without(kept, &people),
-        without(row("Milch"), &people),
-    ]);
-    assert!(several.contains("Außerdem nicht vollständig: „Einkaufen“ ohne"), "{several}");
+    let several = moved(&[without(kept, &people), without(row("Milch"), &people)]);
+    assert!(
+        several.contains("Außerdem nicht vollständig: „Einkaufen“ ohne"),
+        "{several}"
+    );
     // An original that waits names no busy provider.
     let waits = moved(&[without(left("Einkaufen", "L1", Waits), &people)]);
-    assert!(waits.contains("Grund: der Anbieter ist gerade ausgelastet."), "{waits}");
+    assert!(
+        waits.contains("Grund: der Anbieter ist gerade ausgelastet."),
+        "{waits}"
+    );
 }
 
 /// What is said of a family that stopped with `cause`.
@@ -290,8 +299,14 @@ fn a_family_that_stopped_says_what_is_missing_and_what_to_do() {
          dort fehlt. Lösche erst danach in „Haushalt“ das Original mit allem, was darunter steht."
     );
     let refused = stop(Error::Forbidden("HTTP 403".into())).said(&[task()]);
-    assert!(refused.contains("aber ohne die Unteraufgabe „Milch“, denn "), "{refused}");
-    assert!(refused.contains("Öffne „Einkaufen“ in „Arbeit“ und lege"), "{refused}");
+    assert!(
+        refused.contains("aber ohne die Unteraufgabe „Milch“, denn "),
+        "{refused}"
+    );
+    assert!(
+        refused.contains("Öffne „Einkaufen“ in „Arbeit“ und lege"),
+        "{refused}"
+    );
 }
 
 #[test]
@@ -320,16 +335,23 @@ fn a_subtask_of_a_subtask_is_added_below_that_one() {
         ..stop(busy())
     };
     let said = deeper.said(&[task()]);
-    let word = "was dort fehlt. Was unter einer anderen Unteraufgabe stand, legst du bei dieser an.";
+    let word =
+        "was dort fehlt. Was unter einer anderen Unteraufgabe stand, legst du bei dieser an.";
     assert!(said.contains(word), "{said}");
 }
 
 #[test]
 fn the_original_of_the_task_stands_for_those_below_it_in_its_list() {
     let alone = stop(busy()).said(&[task()]);
-    assert_eq!(stop(busy()).said(&[task(), left("Brot", "L1", Kept)]), alone);
+    assert_eq!(
+        stop(busy()).said(&[task(), left("Brot", "L1", Kept)]),
+        alone
+    );
     let elsewhere = stop(busy()).said(&[task(), left("Brot", "L3", Kept)]);
-    assert!(elsewhere.contains("Das Original von „Brot“ in „Privat“"), "{elsewhere}");
+    assert!(
+        elsewhere.contains("Das Original von „Brot“ in „Privat“"),
+        "{elsewhere}"
+    );
     assert!(
         elsewhere.ends_with(
             "Lösche erst danach in „Haushalt“ und „Privat“ die Originale mit allem, was darunter \
@@ -338,9 +360,15 @@ fn the_original_of_the_task_stands_for_those_below_it_in_its_list() {
         "{elsewhere}"
     );
     let going = stop(busy()).said(&[task(), left("Brot", "L1", Waits)]);
-    assert!(going.contains("„Brot“ wurde verschoben. Das Original in „Haushalt“ löscht"), "{going}");
+    assert!(
+        going.contains("„Brot“ wurde verschoben. Das Original in „Haushalt“ löscht"),
+        "{going}"
+    );
     let gone = stop(busy()).said(&[row("Einkaufen")]);
-    assert!(gone.ends_with("Steht es danach noch in der alten Liste, lösche es dort."), "{gone}");
+    assert!(
+        gone.ends_with("Steht es danach noch in der alten Liste, lösche es dort."),
+        "{gone}"
+    );
 }
 
 #[test]

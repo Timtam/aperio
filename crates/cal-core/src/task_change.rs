@@ -36,7 +36,9 @@ pub enum TaskChange {
     ToBacklog,
     /// Out of the future ones, before its day has come.
     BringBack,
-    Priority { to: TaskPriority },
+    Priority {
+        to: TaskPriority,
+    },
 }
 
 /// How the priorities are shown, and whether the list keeps times.
@@ -188,10 +190,16 @@ mod tests {
     fn a_day_chosen_anew_drops_the_time_and_one_it_is_put_on_keeps_it() {
         let planned = TaskChange::Plan { day: day(22) }.made(&block(), TIMES);
         assert_eq!(planned.scheduled_date, Some(day(22)));
-        assert_eq!((planned.scheduled_time, planned.scheduled_end_time), (None, None));
+        assert_eq!(
+            (planned.scheduled_time, planned.scheduled_end_time),
+            (None, None)
+        );
         let put = TaskChange::PutOnDay { day: day(22) }.made(&block(), TIMES);
         assert_eq!(put.scheduled_date, Some(day(22)));
-        assert_eq!((put.scheduled_time, put.scheduled_end_time), (at(9, 0), at(10, 30)));
+        assert_eq!(
+            (put.scheduled_time, put.scheduled_end_time),
+            (at(9, 0), at(10, 30))
+        );
     }
 
     #[test]
@@ -201,12 +209,21 @@ mod tests {
             minute,
         };
         let later = to(14 * 60 + 15).made(&block(), TIMES);
-        assert_eq!((later.scheduled_time, later.scheduled_end_time), (at(14, 15), at(15, 45)));
+        assert_eq!(
+            (later.scheduled_time, later.scheduled_end_time),
+            (at(14, 15), at(15, 45))
+        );
         // It would end on the next day.
         let late = to(23 * 60).made(&block(), TIMES);
-        assert_eq!((late.scheduled_time, late.scheduled_end_time), (at(23, 0), None));
+        assert_eq!(
+            (late.scheduled_time, late.scheduled_end_time),
+            (at(23, 0), None)
+        );
         let point = to(60).made(&task(json!({ "scheduled_time": "09:00:00" })), TIMES);
-        assert_eq!((point.scheduled_time, point.scheduled_end_time), (at(1, 0), None));
+        assert_eq!(
+            (point.scheduled_time, point.scheduled_end_time),
+            (at(1, 0), None)
+        );
     }
 
     #[test]
@@ -216,7 +233,10 @@ mod tests {
             minute: 615,
         };
         let put = change.made(&block(), DAYS);
-        assert_eq!((put.scheduled_date, put.scheduled_time), (Some(day(22)), None));
+        assert_eq!(
+            (put.scheduled_date, put.scheduled_time),
+            (Some(day(22)), None)
+        );
         assert_eq!(put.scheduled_end_time, None);
         let said = say("de", &change.words(&block(), DAYS, false));
         assert!(said.contains("speichert nur ganze Tage"), "{said}");

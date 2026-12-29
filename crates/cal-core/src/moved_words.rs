@@ -253,8 +253,16 @@ fn originals(rows: &[&MovedRow], names: &ContainerNames) -> Message {
         (D::Kept, "actions.originalStays", "actions.originalsStay"),
         (D::Busy, "actions.originalKept", "actions.originalsKept"),
         (D::Waits, "actions.originalWaits", "actions.originalsWait"),
-        (D::Refused, "actions.originalRefused", "actions.originalsRefused"),
-        (D::Failed, "actions.originalFailed", "actions.originalsFailed"),
+        (
+            D::Refused,
+            "actions.originalRefused",
+            "actions.originalsRefused",
+        ),
+        (
+            D::Failed,
+            "actions.originalFailed",
+            "actions.originalsFailed",
+        ),
     ];
     let mut said = Message::default();
     for (deletion, one, several) in words {
@@ -394,7 +402,9 @@ fn part_words(part: TaskPart) -> Sentence {
 
 /// The places the originals of `rows` are still in, for whoever is to name them.
 pub fn places_left<'a>(rows: impl IntoIterator<Item = &'a MovedRow>) -> BTreeSet<&'a str> {
-    let left = rows.into_iter().filter_map(|row| row.original_left_in.as_ref());
+    let left = rows
+        .into_iter()
+        .filter_map(|row| row.original_left_in.as_ref());
     left.map(|left| left.container.as_str()).collect()
 }
 

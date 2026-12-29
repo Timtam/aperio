@@ -214,12 +214,13 @@ impl TaskActions<'_> {
         let writes = &self.writes;
         let account = writes.account_of(&task.list_id);
         // The device repeats its reminders itself, and keeps those that are done.
-        let is_repeated = task.recurrence.is_some() && writes.operations.is_device_account(&account);
+        let is_repeated =
+            task.recurrence.is_some() && writes.operations.is_device_account(&account);
         let turn = task.scheduled_date.filter(|_| is_repeated);
         let goes = match turn {
-            Some(_) => Some(
-                TurnsGo::answered(&said.answers).ok_or_else(|| Halt::Ask(ask_turns(&title)))?,
-            ),
+            Some(_) => {
+                Some(TurnsGo::answered(&said.answers).ok_or_else(|| Halt::Ask(ask_turns(&title)))?)
+            }
             None => {
                 Sure::answered(&said.answers).ok_or_else(|| Halt::Ask(ask_deletion(&title)))?;
                 None
@@ -376,7 +377,10 @@ impl TaskActions<'_> {
     }
 
     async fn list(&self, id: &str) -> Option<TaskListRow> {
-        self.lists().await.into_iter().find(|row| row.inner.id == id)
+        self.lists()
+            .await
+            .into_iter()
+            .find(|row| row.inner.id == id)
     }
 
     /// Whether `task` goes to `list_id` without its times and those of its subtasks, which
@@ -389,7 +393,8 @@ impl TaskActions<'_> {
         said: &Said,
     ) -> Result<bool, Halt> {
         let times = Times::from(task);
-        self.loses_times(comes, list_id, times, Some(task), said).await
+        self.loses_times(comes, list_id, times, Some(task), said)
+            .await
     }
 
     /// [`Self::without_times`] of a task with the times `own`, and of the subtasks of
