@@ -343,8 +343,11 @@ impl EventMeetings<'_> {
                 let calendar = &event.calendar_id;
                 let skipped = self.skip_occurrence(series_id, slot, calendar, tells, with_meeting);
                 let shown = skipped.await?;
-                let to_send = doomed.series.as_ref().filter(|_| shown.is_none());
-                let to_send = to_send.filter(|series| tells_by_file(series));
+                // Such a deletion never waits: it is out, or it was refused.
+                let to_send = doomed
+                    .series
+                    .as_ref()
+                    .filter(|series| tells_by_file(series));
                 let to_send = to_send.filter(|_| has_address(event));
                 Ok(EventRemoved {
                     said: self.said_of(reach, tells, title, shown.as_ref()),
@@ -367,10 +370,9 @@ impl EventMeetings<'_> {
                 let deleted =
                     self.delete_event(&event.id, Some(&event.calendar_id), tells, with_meeting);
                 let shown = deleted.await?;
-                let to_send = gone.filter(|_| shown.is_none());
                 Ok(EventRemoved {
                     said: self.said_of(reach, tells, title, shown.as_ref()),
-                    to_send: to_send
+                    to_send: gone
                         .map(|gone| InvitationToOffer::new(event, OfferedMail::Cancel, gone)),
                     series_id: None,
                 })

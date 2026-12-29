@@ -272,6 +272,25 @@ async fn the_guests_hear_of_it_where_you_want_that() {
     }
 }
 
+/// Also of a series that only ends sooner. What its provider keeps of the dates after the
+/// end goes with them.
+#[tokio::test]
+async fn a_shortened_series_tells_the_guests_too() {
+    for (choice, tells) in [("tell", true), ("leave", false)] {
+        let office = Office::holding(&[with_guests(mondays())], Provider::default()).telling();
+        let take = [("reach", "this_and_future"), ("guests", choice)];
+        let (asked, step) = office.remove(removal(Some(17)), &take).await;
+        assert_eq!(asked, ["reach", "guests"]);
+        done(step);
+        let changed = office.provider.changed.lock().unwrap();
+        let [shortened] = &changed[..] else {
+            panic!("it is written once: {changed:?}");
+        };
+        assert_eq!(shortened.send_invitations, tells);
+        assert!(shortened.truncate_tail_overrides);
+    }
+}
+
 /// Its online meeting is a question of its own, the last one.
 #[tokio::test]
 async fn the_meeting_goes_where_you_want_that() {
@@ -350,16 +369,23 @@ async fn a_provider_that_refuses_is_said_in_words() {
 /// at once, or not at all.
 #[tokio::test]
 async fn a_meeting_by_file_goes_at_once_or_not_at_all() {
-    let row = by_file(event("ev-1", "cal-a"));
-    for (lost, sent) in [(&[][..], true), (&["delete"], false)] {
+    let whole = (event("ev-1", "cal-a"), None, "delete ev-1 in cal-a");
+    let date = (mondays(), Some(17), "skip ev-1 in cal-a on 2026-08-17");
+    for ((row, day, asked), sent) in [
+        (whole.clone(), true),
+        (whole, false),
+        (date.clone(), true),
+        (date, false),
+    ] {
         let provider = Provider {
-            lost,
+            lost: if sent { &[] } else { &["delete", "skip"] },
             ..Provider::default()
         };
-        let office = Office::holding(std::slice::from_ref(&row), provider);
+        let office = Office::holding(&[by_file(row)], provider);
         office.store.operations.pause(ACC, true).unwrap();
-        let (_, step) = office.remove(removal(None), &[("sure", "yes")]).await;
-        assert_eq!(office.provider.asked(), ["delete ev-1 in cal-a"]);
+        let take = [("sure", "yes"), ("reach", "occurrence")];
+        let (_, step) = office.remove(removal(day), &take).await;
+        assert_eq!(office.provider.asked(), [asked]);
         match step {
             Step::Done(removed) => assert!(sent && removed.to_send.is_some()),
             Step::Refused { .. } => assert!(!sent),
@@ -416,6 +442,12 @@ async fn the_mail_to_the_guests_is_offered() {
             "{reach}"
         );
     }
+    // Of a date whose guests have no address nobody can be told.
+    let office = Office::holding(&rows, Provider::default());
+    let (_, step) = office
+        .remove(removal(Some(24)), &[("reach", "occurrence")])
+        .await;
+    assert_eq!(done(step).to_send, None);
     // The dates before the cut stay, with their guests.
     let office = Office::holding(&rows, Provider::default());
     let (_, step) = office
