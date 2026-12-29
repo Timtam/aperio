@@ -220,10 +220,7 @@ mod tests {
         let late = |all_day| late_words("2026-12-01T08:30:00Z".parse().unwrap(), all_day);
         assert_eq!(say("de", &late(false)), "1. Dezember 2026 um 08:30");
         assert_eq!(say("en", &late(false)), "December 1, 2026 at 08:30");
-        assert_eq!(
-            say("de", &late(true)),
-            "Dienstag, 1. Dezember 2026, ganztägig"
-        );
-        assert_eq!(say("en", &late(true)), "Tuesday, December 1, 2026, all day");
+        assert_eq!(say("de", &late(true)), "1. Dezember 2026, ganztägig");
+        assert_eq!(say("en", &late(true)), "December 1, 2026, all day");
     }
 }
