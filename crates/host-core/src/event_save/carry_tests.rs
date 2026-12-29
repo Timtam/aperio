@@ -400,6 +400,13 @@ async fn a_copy_that_moved_unheard_is_not_moved_again() {
     let change = change.await.unwrap();
     let (_, carried) = office.carried(&change).await;
     assert!(carried.next.is_some(), "{}", say("de", &carried.said));
+    // The next try surely does not arrive, which says nothing of the first one.
+    office.answers(Provider {
+        unreached: &["update"],
+        ..Provider::default()
+    });
+    let carried = office.goes_on(&carried, true).await;
+    assert!(carried.next.is_some(), "{}", say("de", &carried.said));
 
     (copy.start, copy.end) = (august(10, 9), august(10, 10));
     copy.recurrence.as_mut().unwrap().exceptions = vec![august(24, 9)];
@@ -409,6 +416,57 @@ async fn a_copy_that_moved_unheard_is_not_moved_again() {
     assert_eq!(say("de", &through.said), "Eine Kopie aktualisiert.");
     assert_eq!((through.next, through.rest), (None, None));
     assert!(office.provider.asked().is_empty());
+}
+
+/// The answer was lost, and the change with it: the occurrence stands where it did.
+#[tokio::test]
+async fn an_occurrence_that_did_not_move_unheard_is_written_again() {
+    let series = mondays();
+    let copy = Event {
+        // Invited by a file, a change of it does not wait.
+        invites_by_file: true,
+        ..copy_of(series.clone(), "copy")
+    };
+    let mut office = Office::grouped(&series, &[copy]);
+    office.list(["cal-a", "cal-b"].map(|id| Calendar {
+        stores_occurrence_exceptions: true,
+        ..calendar(id)
+    }));
+    let lost = Provider {
+        lost: &["update"],
+        ..Provider::default()
+    };
+    let one = of_date(17, EditScope::Occurrence, later);
+    let change = office.saves_what_changes(one, lost).await.unwrap();
+    let (_, carried) = office.carried(&change).await;
+    assert!(carried.next.is_some(), "{}", say("de", &carried.said));
+
+    office.answers(Provider::default());
+    let through = office.goes_on(&carried, true).await;
+    assert_eq!(say("de", &through.said), "Eine Kopie aktualisiert.");
+    let written = office.written();
+    let moved = (august(17, 9), august(17, 10));
+    assert_eq!((written.start, written.end), moved, "{}", written.id);
+}
+
+/// As the cut of the changed one itself does.
+#[tokio::test]
+async fn the_cut_of_a_copy_nobody_can_reach_waits() {
+    let series = mondays();
+    let mut office = Office::grouped(&series, &[copy_of(series.clone(), "copy")]);
+    let offline = Provider {
+        unreached: &["read", "create", "update"],
+        ..Provider::default()
+    };
+    let rest = of_date(17, EditScope::ThisAndFuture, renamed);
+    let change = office.saves_what_changes(rest, offline).await.unwrap();
+    let (_, carried) = office.carried(&change).await;
+    let said = say("de", &carried.said);
+    let done = "Eine Kopie aktualisiert.";
+    assert!(said.starts_with(done) && said.len() > done.len(), "{said}");
+    assert_eq!(carried.next, None);
+    let waits = [OperationKind::CreateEvent, OperationKind::EditEvent];
+    assert_eq!(waits.map(|kind| office.listed(kind).len()), [1, 1]);
 }
 
 /// The old parts stay one appointment, and the new ones are another.

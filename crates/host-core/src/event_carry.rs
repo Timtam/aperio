@@ -537,9 +537,12 @@ impl EventMoves<'_> {
         })))
     }
 
-    /// The series as its provider has it now.
+    /// The series as its provider has it now, or as Aperio last read it where that cannot be
+    /// asked and the cut can wait.
     async fn read_live(&self, copy: &mut Copy) -> cal_core::Result<()> {
-        let whole = self.reads.whole_series(copy.event.clone(), true, None);
+        let event = copy.event.clone();
+        let stays_in = event.calendar_id.clone();
+        let whole = self.reads.whole_series(event, true, Some(&stays_in));
         let whole = whole.await?;
         copy.event = whole.series;
         copy.rows = whole.rows;
@@ -552,10 +555,16 @@ impl EventMoves<'_> {
         let Planned { copy, gets } = it;
         let name = copy.calendar.inner.name.clone();
         let mut left = copy.left.clone();
+        // What is written, the series or the one occurrence, as it stands now.
+        let begins = match &gets.write {
+            Write::Over { before, .. } => Some(before.start),
+            _ => None,
+        };
         // It moved ahead with the write whose answer was lost.
+        let began = left.began.zip(begins);
         let went_ahead = left.may_stand
             && (matches!(gets.write, Write::Stays(Stays::NoOccurrence))
-                || left.began.is_some_and(|it| it != copy.event.start));
+                || began.is_some_and(|(was, now)| was != now));
         if went_ahead {
             pass.written += 1;
             if carry.is_from_there() {
@@ -580,10 +589,8 @@ impl EventMoves<'_> {
             }
             write => write,
         };
-        let began = match &write {
-            Write::Over { before, event } if before.start != event.start => Some(before.start),
-            _ => None,
-        };
+        let is_moved =
+            matches!(&write, Write::Over { before, event } if before.start != event.start);
         match Box::pin(self.write_copy(carry, copy, write, accepts)).await {
             Became::Written(written) => {
                 let Written { saved, made, said } = *written;
@@ -597,7 +604,10 @@ impl EventMoves<'_> {
             Became::Loses(loss) => pass.losing.push((left, name, loss)),
             Became::Failed { reason, may_stand } => {
                 left.may_stand |= may_stand;
-                left.began = began.filter(|_| may_stand);
+                // One that surely did not arrive says nothing of the one before it.
+                if may_stand && is_moved {
+                    left.began = begins;
+                }
                 pass.failed(left, &name, reason);
             }
             Became::Doubt(doubt) => pass.tell(doubt.words(&name)),
