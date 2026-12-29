@@ -244,6 +244,17 @@ Ein neuer Termin kommt in einen Kalender, eine neue Aufgabe in eine Liste, ein n
 - Jedes Gerät merkt sich sein zuletzt benutztes selbst (`device.lastUsed`), wie auch, was es zeigt. Der Sync trägt es nicht weiter.
 - Das schnelle Hinzufügen eines Termins ist ein Aufruf (`add_event`): Titel, Tag und Uhrzeit. Der Host macht daraus einen Termin von einer Stunde in der Zeitzone dieses Geräts, mit den Standard-Erinnerungen des Kalenders, und sagt, was fehlt oder daraus wurde.
 
+### 3.28 Eine Serie teilen
+
+Wo eine Serie endet und die nächste beginnt, was von ihrer Regel, ihren Löschungen und ihren einzeln geänderten Terminen auf welche Seite fällt, rechnet der Kern (`cal_core::series_split`, `series_tail`, `series_times`). Der Host löscht damit „diesen und alle folgenden“, die Editoren speichern damit.
+
+- `plan_series_split` sagt, ob es überhaupt einen vorderen Teil gibt: Ab dem ersten Termin ist es die ganze Serie.
+- Der hintere Teil bekommt seinen neuen Beginn, seine Regel und die Löschungen, die darauf noch einen Platz haben (`tail_series`), auch wenn du ihn auf eine andere Zeitzone stellst (`answered_tail`).
+- Dieselben Regeln verschieben eine Serie als Ganzes und zählen, welche geänderten Termine mitkommen (`changed_occurrences`).
+- `cal_core::day_drag` sagt, wo ein gezogener Termin landet, `occurrence_pairs`, welche Termine zweier Serien zusammengehören.
+
+Gerechnet wird auf der Uhr der Serie, nie auf der des Geräts; nur eine Serie ohne eigene Zeitzone läuft auf der des Geräts, und die nennt der Aufrufer.
+
 ## 4. Stufen
 
 | Stufe | Inhalt |
