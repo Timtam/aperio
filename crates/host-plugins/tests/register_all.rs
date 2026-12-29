@@ -201,7 +201,7 @@ fn register_all_static_is_idempotent_safe_to_inspect() {
 /// bundled manifests.
 #[test]
 fn every_bundled_adapter_answers_both_picker_questions() {
-    let manager = PluginManager::new(env!("CARGO_PKG_VERSION"));
+    let manager = PluginManager::new(cal_core::VERSION);
     host_plugins::register_all_static(&manager).expect("all bundled plugins register");
 
     let kinds = manager.adapter_kinds("en");

@@ -50,7 +50,6 @@ pub fn open(
     data_dir: &Path,
     secrets: &Arc<dyn SecretStore>,
     plugins: &Arc<PluginManager>,
-    app_version: &str,
 ) -> Opened {
     let shared = db.shared();
     let accounts = AccountsRepo::new(&shared);
@@ -86,7 +85,6 @@ pub fn open(
         data_dir.to_path_buf(),
         Arc::clone(secrets),
         Arc::clone(plugins),
-        app_version,
         chrono::Utc::now(),
     );
     // Whatever began to sync after it was written, told once: credentials from before their
