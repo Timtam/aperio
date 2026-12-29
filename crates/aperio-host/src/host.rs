@@ -77,6 +77,8 @@ pub struct Host {
     pub(crate) rounds: Rounds,
     /// Whether somebody has the app in front.
     pub(crate) front: Front,
+    /// Held while a day begins: it does so once.
+    pub(crate) day_begins: tokio::sync::Mutex<()>,
     onboarding: Arc<OnboardingService>,
     pub(crate) plugin_manager: Arc<PluginManager>,
     pub(crate) cache: Arc<CacheStore>,
@@ -178,6 +180,7 @@ impl Host {
             writer: graph.writer,
             rounds: Rounds::new(graph.orchestrator, graph.kick),
             front: Front::new(false),
+            day_begins: tokio::sync::Mutex::new(()),
             onboarding: graph.onboarding,
             plugin_manager: plugins,
             cache,

@@ -14,7 +14,7 @@ use std::sync::Arc;
 use adapter_local::LocalAdapter;
 use cal_core::operation::{is_own_name, Asked, Item, Next, PendingMark, SavedBy, Turns};
 use cal_core::spawn::note_moves;
-use cal_core::task_diff::{completes_a_turn, TaskField};
+use cal_core::task_diff::{completes_a_turn, laid_over, TaskField};
 use cal_core::{
     recurrence_needs_extras, Error, ErrorClass, ItemRef, Landed, NewTask, OriginalDeletion,
     OriginalLeft, Task, TaskRecurrence, TaskStatus, TasksFeature, WriteRefusal,
@@ -198,6 +198,19 @@ fn name_the_series(series_id: &mut Option<String>, repeat: Option<&TaskRecurrenc
     if series_id.is_none() && repeat.is_some_and(recurrence_needs_extras) {
         *series_id = Some(uuid::Uuid::new_v4().to_string());
     }
+}
+
+/// The local row `now` once `task` is saved over it, which a surface made of `before`.
+fn in_place_of(now: &Task, task: Task, before: &Task) -> Task {
+    let mut saved = laid_over(now, &task, before);
+    if task.list_id != before.list_id {
+        // Its place in the list it goes to is the one that was chosen there.
+        saved.list_id = task.list_id;
+        saved.section_id = task.section_id;
+        saved.parent_id = task.parent_id;
+    }
+    name_the_series(&mut saved.series_id, saved.recurrence.as_ref());
+    saved
 }
 
 /// Whether `task` is a subtask of one that no provider has yet.
@@ -406,7 +419,7 @@ async fn save_task(
         // original.
         let _turn = host.operations.turn(LOCAL_ID, &task.id).await;
         host.still_here(LOCAL_ID, &list, &task.id)?;
-        update_local(host, task)?
+        update_local(host, task, &before)?
     } else {
         update_external(host, task, &before, &target, (may_wait, by)).await?
     };
@@ -507,10 +520,21 @@ pub async fn delete_task(
 }
 
 /// An edit in the local store, a move between two local lists included: one
-/// `UPDATE`. Completing a recurring task spawns its next turn, which the sync
-/// log carries after the completion, so the other devices see "done, then the
-/// next one" in that order — on a move as on an edit.
-fn update_local(host: &TaskWriteHost<'_>, task: Task) -> cal_core::Result<Task> {
+/// `UPDATE`, of what differs from `before`. The rest may have come from another
+/// device, or from Aperio itself, while a surface had the task open. Completing a
+/// recurring task spawns its next turn, which the sync log carries after the
+/// completion, so the other devices see "done, then the next one" in that order —
+/// on a move as on an edit.
+fn update_local(
+    host: &TaskWriteHost<'_>,
+    task: Task,
+    before: &Task,
+) -> cal_core::Result<Task> {
+    let task = match host.local.get_task_by_id(&task.id)? {
+        Some(now) => in_place_of(&now, task, before),
+        // The write says that it is gone.
+        None => task,
+    };
     let (updated, spawned) = host.local.update_task_with_spawn(task)?;
     host.log_updated(&updated);
     if let Some(next) = spawned {

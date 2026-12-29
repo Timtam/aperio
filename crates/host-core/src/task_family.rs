@@ -139,16 +139,40 @@ pub(crate) async fn tasks_beside(
     // again.
     let mut tasks = Vec::new();
     for list in std::iter::once(list_id).chain(others) {
-        tasks.extend(if account == LOCAL_ID {
-            host.local.get_tasks(list).await?
-        } else {
-            host.cache.shown_tasks(&account, list).map_err(unread)?
-        });
+        tasks.extend(tasks_of(host, &account, list).await?);
     }
     // A task that somebody moved stands in two lists until both are read again.
     let mut seen = HashSet::new();
     tasks.retain(|task| seen.insert(task.id.clone()));
     Ok(tasks)
+}
+
+/// The tasks of one list as they are shown. Nothing is asked for them.
+async fn tasks_of(
+    host: &TaskWriteHost<'_>,
+    account: &str,
+    list: &str,
+) -> cal_core::Result<Vec<Task>> {
+    if account == LOCAL_ID {
+        return host.local.get_tasks(list).await;
+    }
+    let tasks = host.cache.shown_tasks(account, list);
+    tasks.map_err(|err| Error::internal(err.to_string()))
+}
+
+/// `task` as it is by now, in the list it was in. `None` where it is gone, or could not be
+/// read.
+pub(crate) async fn task_by_now(host: &TaskWriteHost<'_>, task: &Task) -> Option<Task> {
+    let account = host.account_of(&task.list_id);
+    let operations = host.operations;
+    let id = operations.named_now::<Task>(&account, &task.list_id, &task.id);
+    let tasks = tasks_of(host, &account, &task.list_id).await;
+    let tasks = tasks.unwrap_or_else(|err| {
+        tracing::warn!(%err, "a task cannot be read again");
+        Vec::new()
+    });
+    let is_it = |task: &Task| task.id == id || task.was.as_ref() == Some(&id);
+    tasks.into_iter().find(is_it)
 }
 
 fn below(root: &str, all: Vec<Task>) -> Vec<Task> {

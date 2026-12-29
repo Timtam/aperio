@@ -135,11 +135,7 @@ fn carried(tasks: &[Task], lists: &Lists) -> [String; 3] {
             true => carry.task.id.clone(),
             false => format!("({})", carry.task.id),
         };
-        carries
-            .into_iter()
-            .map(name)
-            .collect::<Vec<_>>()
-            .join(" ")
+        carries.into_iter().map(name).collect::<Vec<_>>().join(" ")
     };
     [
         ids(carried.ask).join(" "),
@@ -237,7 +233,10 @@ fn a_task_below_a_slipped_one_goes_with_it_where_its_list_says_so() {
     assert_eq!(slipped(&family("L")), ["g"]);
     assert_eq!(slipped(&family("L1")), ["g", "c"]);
     // Its own list decides, and one above it that did not slip hides nothing.
-    let other = [planned("p", 10).at("L"), planned("c", 10).at("L1").below("p")];
+    let other = [
+        planned("p", 10).at("L"),
+        planned("c", 10).at("L1").below("p"),
+    ];
     assert_eq!(slipped(&other), ["p", "c"]);
     let ahead = [planned("p", 20), planned("c", 10).below("p")];
     assert_eq!(slipped(&ahead), ["c"]);
@@ -382,7 +381,9 @@ fn reminded(tasks: &[Task], settings: &Settings) -> [String; 3] {
     let lists = lists();
     let reminded = DayStart::of(tasks, &lists, today()).reminded(settings);
     let soon = reminded.due_soon.iter();
-    let soon: Vec<_> = soon.map(|(task, in_)| format!("{} {in_}", task.id)).collect();
+    let soon: Vec<_> = soon
+        .map(|(task, in_)| format!("{} {in_}", task.id))
+        .collect();
     [
         ids(reminded.untimed).join(" "),
         ids(reminded.due_today).join(" "),
@@ -524,7 +525,10 @@ fn the_review_says_why_a_task_is_there() {
             ),
             (
                 "2 Aufgaben mit baldiger Deadline".to_owned(),
-                vec![is("c", "Deadline in 2 Tagen"), is("c1", "Deadline in 1 Tag")]
+                vec![
+                    is("c", "Deadline in 2 Tagen"),
+                    is("c1", "Deadline in 1 Tag")
+                ]
             ),
         ]
     );
@@ -595,18 +599,23 @@ fn with_the_app_it_starts_on_the_day_that_was_opened() {
         put_off: None,
     };
     assert!(!due(begun, today()).is_any());
-    assert_eq!(starts_at("app-start"), None);
-    assert_eq!(starts_at("06:00"), NaiveTime::from_hms_opt(6, 0, 0));
+}
+
+#[test]
+fn a_phone_rings_only_at_a_time_that_was_chosen() {
+    assert_eq!(rings_at("06:00"), NaiveTime::from_hms_opt(6, 0, 0));
+    for never in ["app-start", "00:00", "later"] {
+        assert_eq!(rings_at(never), None, "{never}");
+    }
 }
 
 #[test]
 fn a_review_that_was_put_off_comes_later() {
     let wall = today().and_hms_opt(9, 0, 0).unwrap();
-    let until = wall.and_utc() + chrono::Duration::hours(4);
-    let begun = DaysBegun {
-        put_off: Some(until),
-        ..DaysBegun::default()
-    };
+    let until = wall.and_utc() + Duration::hours(4);
+    let mut begun = DaysBegun::default();
+    let said = begun.put_off(wall.and_utc());
+    assert_eq!(say("de", &said), "Erinnerung für 4 Stunden verschoben.");
     let due = begun.due("00:00", wall.and_utc(), wall, today());
     assert_eq!((due.pin, due.review), (true, false));
     assert!(begun.due("00:00", until, wall, today()).review);

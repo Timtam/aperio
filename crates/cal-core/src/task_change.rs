@@ -40,7 +40,7 @@ pub enum TaskChange {
         #[cfg_attr(feature = "ts-export", ts(type = "string"))]
         day: NaiveDate,
     },
-    /// Back to the backlog without its deadline, and open.
+    /// Back to the backlog, and its deadline goes too.
     Undate,
     /// Out of the future ones, before its day has come.
     BringBack,
@@ -89,13 +89,9 @@ impl TaskChange {
                 }
             }
             Self::Undate => {
-                now.scheduled_date = None;
-                now.scheduled_time = None;
-                now.scheduled_end_time = None;
                 now.deadline_date = None;
                 now.deadline_time = None;
-                now.status = TaskStatus::Open;
-                now.completed_at = None;
+                return Self::ToBacklog.made(&now, at);
             }
             Self::BringBack => now.resurface_date = None,
             Self::Priority { to } => now.priority = to,
@@ -129,7 +125,9 @@ impl TaskChange {
                 true => "dialogs.dayStartReview.deadlines.announceDeadlineAndPlanToday",
                 false => "dialogs.dayStartReview.deadlines.announceDeadlineToday",
             })),
-            Self::Undate => said(key("dialogs.dayStartReview.deadlines.announceBackToBacklog")),
+            Self::Undate => said(key(
+                "dialogs.dayStartReview.deadlines.announceBackToBacklog",
+            )),
             Self::BringBack => said(key("chipMenu.broughtToBacklog")),
             Self::Priority { to } => match at.scale {
                 PriorityScale::Two if to.is_important() => said(key("chipMenu.importantSet")),
@@ -331,19 +329,21 @@ mod tests {
     }
 
     #[test]
-    fn a_task_without_a_day_and_a_deadline_is_open() {
-        let begun = Task {
-            status: TaskStatus::InProgress,
+    fn undated_it_goes_back_to_the_backlog_without_its_deadline() {
+        let due = Task {
             deadline_time: at(14, 0),
             ..block()
         };
-        let now = TaskChange::Undate.made(&begun, TIMES);
-        let days = (now.scheduled_date, now.deadline_date);
-        assert_eq!(days, (None, None));
-        let times = [now.scheduled_time, now.scheduled_end_time, now.deadline_time];
+        let now = TaskChange::Undate.made(&due, TIMES);
+        assert_eq!((now.scheduled_date, now.deadline_date), (None, None));
+        let times = [
+            now.scheduled_time,
+            now.scheduled_end_time,
+            now.deadline_time,
+        ];
         assert_eq!(times, [None; 3]);
-        assert_eq!(now.status, TaskStatus::Open);
-        let said = say("de", &TaskChange::Undate.words(&begun, TIMES, false));
+        assert_eq!(now.status, due.status);
+        let said = say("de", &TaskChange::Undate.words(&due, TIMES, false));
         assert_eq!(said, "„Kartons\" zurück in Backlog.");
     }
 

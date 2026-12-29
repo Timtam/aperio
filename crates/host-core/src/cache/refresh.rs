@@ -93,6 +93,8 @@ pub struct CacheRefresher {
     /// running pass reads all it asks for ([`PassScope::covers`]); a
     /// [`Self::warm_all_queued`] records one follow-up instead.
     in_flight: Arc<Mutex<bool>>,
+    /// Said as [`Self::in_flight`] is cleared.
+    idle: Arc<Notify>,
     /// Sticky "a USER asked for the next pass" latch. `Notify` holds at
     /// most ONE permit, so a user's `trigger_account` and an automatic
     /// `trigger_background` arriving before the worker wakes collapse into
@@ -449,6 +451,7 @@ impl CacheRefresher {
             notify: Arc::new(Notify::new()),
             reschedule: Arc::new(Notify::new()),
             in_flight: Arc::new(Mutex::new(false)),
+            idle: Arc::new(Notify::new()),
             pass_forcing: Arc::new(Mutex::new(Forcing::None)),
             pass_contacts_forcing: Arc::new(Mutex::new(Forcing::None)),
             busy_families: Arc::new(Mutex::new(std::collections::HashSet::new())),
@@ -649,6 +652,34 @@ impl CacheRefresher {
         .await;
     }
 
+    /// Until every account was read: with a pass of the interval's kind, which joins one that
+    /// is running, or without (`reads`) only until those that run are through. `false` where
+    /// that takes longer than `within`; the pass goes on.
+    pub async fn settled(self: &Arc<Self>, reads: bool, within: StdDuration) -> bool {
+        let refresher = Arc::clone(self);
+        let pass = tokio::spawn(async move {
+            if reads {
+                refresher.warm_periodic().await;
+            }
+        });
+        let through = async {
+            if let Err(err) = pass.await {
+                warn!(target: "aperio::cache", %err, "a pass broke off");
+            }
+            loop {
+                let idle = self.idle.notified();
+                tokio::pin!(idle);
+                // Before the look: said between the two it would be missed.
+                idle.as_mut().enable();
+                if !self.status().refreshing {
+                    return;
+                }
+                idle.await;
+            }
+        };
+        tokio::time::timeout(within, through).await.is_ok()
+    }
+
     fn periodic_scope(&self) -> PassScope {
         PassScope {
             only_contacts: false,
@@ -786,7 +817,10 @@ impl CacheRefresher {
                         *self.running_scope.lock().expect("cache refresher poisoned") =
                             queued.scope;
                     }
-                    None => *in_flight = false,
+                    None => {
+                        *in_flight = false;
+                        self.idle.notify_waiters();
+                    }
                 }
                 next
             };

@@ -6,6 +6,7 @@ use crate::call::Call;
 pub(crate) mod accounts;
 mod contacts;
 mod containers;
+mod day_start;
 mod device;
 mod event_groups;
 mod events;
@@ -26,6 +27,7 @@ pub(crate) const TABLES: &[&[Call]] = &[
     accounts::CALLS,
     contacts::CALLS,
     containers::CALLS,
+    day_start::CALLS,
     device::CALLS,
     event_groups::CALLS,
     events::CALLS,
@@ -55,6 +57,8 @@ pub struct HostCalls {
     contacts: contacts::ContactCalls,
     #[ts(flatten)]
     containers: containers::ContainerCalls,
+    #[ts(flatten)]
+    day_start: day_start::DayStartCalls,
     #[ts(flatten)]
     device: device::DeviceCalls,
     #[ts(flatten)]

@@ -33,6 +33,7 @@ mod contact_versions;
 pub mod container_actions;
 pub mod containers;
 pub mod credential_sync;
+pub mod day_start;
 pub mod db;
 pub mod device_names;
 pub mod earlier;

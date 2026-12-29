@@ -6,7 +6,7 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
-use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Utc};
+use chrono::{DateTime, Duration, NaiveDate, NaiveDateTime, NaiveTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::message::{key, Message, Sentence, Slot};
@@ -14,7 +14,6 @@ use crate::moved_words::count;
 use crate::operation::is_leaving;
 use crate::settings::Settings;
 use crate::task_assignment::mine_or_unassigned;
-use crate::task_change::TaskChange;
 use crate::task_occurrences::next_task_occurrence;
 use crate::{Task, TaskStatus};
 
@@ -151,10 +150,13 @@ impl<'a> DayStart<'a> {
         self.list(task).is_some_and(|list| list.coupled)
     }
 
+    fn can_be_changed(&self, task: &Task) -> bool {
+        !self.list(task).is_some_and(|list| list.read_only)
+    }
+
     /// You can decide about it, and nobody else does.
     fn is_up_to_you(&self, task: &Task) -> bool {
-        let can_be_changed = !self.list(task).is_some_and(|list| list.read_only);
-        is_to_do(task) && can_be_changed && self.is_mine(task)
+        is_to_do(task) && self.can_be_changed(task) && self.is_mine(task)
     }
 
     /// What is still to be done below it, however deep, also below what is done.
@@ -245,7 +247,9 @@ impl<'a> DayStart<'a> {
         };
         let keeps_its_day = task.recurrence.is_some() && !list.moves_turns;
         match goes {
-            CarryOverDefault::Today if day_for(task, self.today, list.moves_turns) != self.today => {
+            CarryOverDefault::Today
+                if day_for(task, self.today, list.moves_turns) != self.today =>
+            {
                 CarryOverDefault::Ask
             }
             CarryOverDefault::Backlog if keeps_its_day => CarryOverDefault::Ask,
@@ -260,7 +264,7 @@ impl<'a> DayStart<'a> {
             return Vec::new();
         }
         let mut below = self.to_do_below(task);
-        below.retain(|task| with_others || self.is_mine(task));
+        below.retain(|task| self.can_be_changed(task) && (with_others || self.is_mine(task)));
         below
     }
 
@@ -338,8 +342,7 @@ impl<'a> DayStart<'a> {
     /// How many tasks come up: you decide about them, or are reminded of them.
     pub fn comes_up(&self, settings: &Settings) -> usize {
         let reminded = self.reminded(settings);
-        let reminded =
-            reminded.untimed.len() + reminded.due_today.len() + reminded.due_soon.len();
+        let reminded = reminded.untimed.len() + reminded.due_today.len() + reminded.due_soon.len();
         self.overdue().len() + self.carried().ask.len() + reminded
     }
 
@@ -459,13 +462,12 @@ pub enum DecidedForAll {
 }
 
 impl CarryTo {
-    pub fn change(self, today: NaiveDate) -> TaskChange {
+    /// `None` for the backlog.
+    pub fn day(self, today: NaiveDate) -> Option<NaiveDate> {
         match self {
-            Self::Today => TaskChange::PutOnDay { day: today },
-            Self::Tomorrow => TaskChange::PutOnDay {
-                day: today.succ_opt().unwrap_or(today),
-            },
-            Self::Backlog => TaskChange::ToBacklog,
+            Self::Today => Some(today),
+            Self::Tomorrow => today.succ_opt(),
+            Self::Backlog => None,
         }
     }
 
@@ -565,13 +567,22 @@ impl DayStartDue {
     }
 }
 
+/// For how long "later" puts the review off. The sentence says it.
+const PUT_OFF_FOR: Duration = Duration::hours(4);
+
 /// The day starts with the app, not at a time.
 const WITH_THE_APP: &str = "app-start";
 
 /// At which time of day it starts as `trigger` has it, `None` for with the app.
-pub fn starts_at(trigger: &str) -> Option<NaiveTime> {
+fn starts_at(trigger: &str) -> Option<NaiveTime> {
     let time = || NaiveTime::parse_from_str(trigger, "%H:%M").unwrap_or(NaiveTime::MIN);
     (trigger != WITH_THE_APP).then(time)
+}
+
+/// At which time of day a phone rings for it, also while the app is closed. Not at midnight:
+/// that stands for the first time you look at the app that day.
+pub fn rings_at(trigger: &str) -> Option<NaiveTime> {
+    starts_at(trigger).filter(|time| *time != NaiveTime::MIN)
 }
 
 impl DaysBegun {
@@ -589,11 +600,32 @@ impl DaysBegun {
             Some(time) => wall.time() >= time,
             None => opened == today,
         };
-        let is_put_off = self.put_off.is_some_and(|until| now < until);
+        let is_put_off = self.is_put_off(now);
         DayStartDue {
             pin: has_come && self.pinned != Some(today),
             review: has_come && self.reviewed != Some(today) && !is_put_off,
         }
+    }
+
+    /// "Later" was the last word on the review, and at `at` it still is.
+    pub fn is_put_off(&self, at: DateTime<Utc>) -> bool {
+        self.put_off.is_some_and(|until| at < until)
+    }
+
+    /// `parts` of the start of `day` are over.
+    pub fn over(&mut self, parts: DayStartDue, day: NaiveDate) {
+        if parts.pin {
+            self.pinned = Some(day);
+        }
+        if parts.review {
+            self.reviewed = Some(day);
+        }
+    }
+
+    /// The review comes later.
+    pub fn put_off(&mut self, now: DateTime<Utc>) -> Message {
+        self.put_off = Some(now + PUT_OFF_FOR);
+        key("dialogs.dayStartReview.snoozed").into()
     }
 }
 

@@ -2,12 +2,15 @@
 //! it runs, also hidden; a phone's comes and goes, and while it is away the system decides
 //! when it may run at all.
 
+use chrono::{DateTime, Utc};
 use tokio::sync::watch;
 
 /// The time somebody has it in front, or the one after it.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 struct Stay {
     in_front: bool,
+    /// When it came, or went.
+    since: DateTime<Utc>,
     /// Counts them: whoever was busy meanwhile sees by it that the app was away.
     number: u64,
 }
@@ -26,8 +29,19 @@ impl Front {
     pub fn new(in_front: bool) -> Self {
         Self(watch::Sender::new(Stay {
             in_front,
+            since: Utc::now(),
             number: 0,
         }))
+    }
+
+    /// When the app came to the front it is in. Now, where it is not there yet: whoever asks
+    /// is about to bring it.
+    pub fn since(&self) -> DateTime<Utc> {
+        let stay = *self.0.borrow();
+        match stay.in_front {
+            true => stay.since,
+            false => Utc::now(),
+        }
     }
 
     pub fn is(&self) -> bool {
@@ -38,6 +52,9 @@ impl Front {
         self.0.send_if_modified(|stay| {
             let is_another = stay.in_front != in_front;
             stay.number += u64::from(is_another && in_front);
+            if is_another {
+                stay.since = Utc::now();
+            }
             stay.in_front = in_front;
             is_another
         });
@@ -100,6 +117,20 @@ mod tests {
         drop(front);
         assert!(at_once(&mut watch, true).await);
         assert!(!at_once(&mut watch, false).await);
+    }
+
+    #[test]
+    fn it_is_known_since_when() {
+        let front = Front::new(true);
+        let first = front.since();
+        front.set(true);
+        assert_eq!(front.since(), first);
+        front.set(false);
+        assert!(front.since() >= first, "nobody has it in front");
+        let away = Utc::now();
+        front.set(true);
+        assert!(front.since() >= away);
+        assert_eq!(front.since(), front.since());
     }
 
     #[tokio::test]

@@ -236,6 +236,17 @@ pub fn with_task_fields(row: &Task, from: &Task, fields: &[TaskField]) -> Task {
     out
 }
 
+/// `row` as it stands by now, with what changed from `before` to `edit`. What was written
+/// into it since `before` was read stays, where the edit says nothing of it. A day and its
+/// times go together: where the two halves do not fit, they are the edit's.
+pub fn laid_over(row: &Task, edit: &Task, before: &Task) -> Task {
+    let mut out = with_task_fields(row, edit, &changed_task_fields(edit, before));
+    for field in unfit_times(&out) {
+        field.take(edit, &mut out);
+    }
+    out
+}
+
 /// The times that come with the days `fields` give `row`, which had none.
 pub(crate) fn brought_times(row: &Task, fields: &[TaskField]) -> &'static [TaskField] {
     let planned = row.scheduled_date.is_none() && fields.contains(&TaskField::ScheduledDate);

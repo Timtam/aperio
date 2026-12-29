@@ -5,6 +5,7 @@ use cal_core::visibility::{LastUsed, SourceKind, Visibility};
 use host_core::db::SharedConn;
 use host_core::user_prefs::UserPrefsRepo;
 use serde::de::DeserializeOwned;
+use serde::Serialize;
 
 use crate::call::host_calls;
 use crate::{Host, HostError, HostResult};
@@ -30,7 +31,7 @@ fn stored(shared: &SharedConn) -> HostResult<Visibility> {
 }
 
 /// What is kept under `key`; as if nothing was where it makes no sense.
-fn kept<T: Default + DeserializeOwned>(shared: &SharedConn, key: &str) -> HostResult<T> {
+pub(super) fn kept<T: Default + DeserializeOwned>(shared: &SharedConn, key: &str) -> HostResult<T> {
     let text = UserPrefsRepo::new(shared)
         .get(key)
         .map_err(HostError::internal)?;
@@ -54,6 +55,12 @@ pub(crate) fn hidden_calendars(shared: &SharedConn) -> std::collections::BTreeSe
 }
 
 impl Host {
+    /// Keep it for this device ([`kept`]).
+    pub(super) fn keep(&self, key: &str, what: &impl Serialize) -> HostResult<()> {
+        let text = serde_json::to_string(what).map_err(HostError::internal)?;
+        self.set_pref(key.to_owned(), Some(text))
+    }
+
     pub(super) fn visibility(&self) -> HostResult<Visibility> {
         stored(&self.db.shared())
     }
@@ -63,8 +70,7 @@ impl Host {
         let mut now = was.clone();
         now.set(kind, ids, shown);
         if now != was {
-            let text = serde_json::to_string(&now).map_err(HostError::internal)?;
-            self.set_pref(KEY.to_owned(), Some(text))?;
+            self.keep(KEY, &now)?;
             if kind == SourceKind::Calendars {
                 self.notice.changed();
             }
@@ -75,8 +81,7 @@ impl Host {
     fn used(&self, kind: SourceKind, id: String) -> HostResult<LastUsed> {
         let mut now: LastUsed = kept(&self.db.shared(), LAST_USED)?;
         if now.0.insert(kind, id.clone()) != Some(id) {
-            let text = serde_json::to_string(&now).map_err(HostError::internal)?;
-            self.set_pref(LAST_USED.to_owned(), Some(text))?;
+            self.keep(LAST_USED, &now)?;
         }
         Ok(now)
     }
