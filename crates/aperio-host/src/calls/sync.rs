@@ -220,7 +220,7 @@ impl Host {
     }
 
     /// A whole dataset was taken over, not told by its parts: accounts, settings with
-    /// the refresh interval among them, day markers, the sections of the lists, and
+    /// the refresh interval among them, day markers, everything a view shows, and
     /// whatever rings.
     pub(crate) fn dataset_came(&self) {
         self.register_synced_accounts();
@@ -234,7 +234,15 @@ impl Host {
         }
         self.notice.reminders_changed();
         self.teller.tell(HostEvent::DayMarkers);
-        self.teller.all_updated(&[SyncScope::Sections]);
+        self.teller.all_updated(&[
+            SyncScope::Calendars,
+            SyncScope::Events,
+            SyncScope::TaskLists,
+            SyncScope::Sections,
+            SyncScope::Tasks,
+            SyncScope::ContactLists,
+            SyncScope::Contacts,
+        ]);
     }
 
     /// Read the conflicts, without those that are none any more: one that an

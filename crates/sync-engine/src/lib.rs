@@ -112,6 +112,10 @@ pub struct SyncRoundReport {
     /// round instead of at the next launch.
     #[serde(default)]
     pub day_markers_touched: bool,
+    /// Whether this round brought reminders another device keeps of a provider's event
+    /// only in Aperio: what rings here is planned anew.
+    #[serde(default)]
+    pub event_reminders_touched: bool,
     /// Whether the round took the whole dataset over, as a device that was away too long
     /// does. What came with it is not named: anything may be another.
     #[serde(default)]

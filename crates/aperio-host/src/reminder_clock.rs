@@ -215,15 +215,16 @@ impl ReminderClock {
     }
 
     /// What rings in the coming months, at most [`MOST_AHEAD`], and before it what rang in
-    /// the last days, where asked.
-    pub async fn overview(&self, with_past: bool) -> Vec<Trigger> {
+    /// the last days, where asked. Whether more follow after them.
+    pub async fn overview(&self, with_past: bool) -> (Vec<Trigger>, bool) {
         let now = Utc::now();
         let earliest = if with_past { now - OVERVIEW_PAST } else { now };
         let mut found = self.within(earliest, now + OVERVIEW_AHEAD, false).await;
         one_each(&mut found);
         let past = found.partition_point(|t| t.trigger_at <= now);
+        let more = found.len() > past + MOST_AHEAD;
         found.truncate(past + MOST_AHEAD);
-        found
+        (found, more)
     }
 
     /// What rings from `earliest` to `latest`, but for the calendars this device hides. Of

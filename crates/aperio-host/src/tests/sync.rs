@@ -252,7 +252,10 @@ fn a_deleted_event_retires_its_private_reminders_on_every_device() {
         let of_event = rows.find(|r| r["event_id"] == event["id"]);
         of_event.cloned().unwrap_or_default()
     };
+    b.noticed();
     assert_eq!(on_b()["title"], "Zahnarzt");
+    // It rings here too, and what is planned was read without it.
+    assert_eq!(b.noticed(), ["reminders"]);
 
     let done = a.delete_event(&id_of(&event), event["calendar_id"].as_str().unwrap(), None);
     assert_eq!(done["step"], "done", "{done}");
@@ -435,8 +438,17 @@ fn a_second_device_joins_an_encrypted_dataset_by_its_passphrase() {
     // What came with it is read anew where it shows, and rings.
     assert!(b.noticed().contains(&"reminders"));
     let told = b.told("cache_updated");
-    let of_all_lists = json!({ "scope": "sections", "account_id": "", "container_id": "" });
-    assert!(told.contains(&of_all_lists), "{told:?}");
+    for scope in [
+        "calendars",
+        "events",
+        "task_lists",
+        "sections",
+        "tasks",
+        "contacts",
+    ] {
+        let of_all = json!({ "scope": scope, "account_id": "", "container_id": "" });
+        assert!(told.contains(&of_all), "{scope}: {told:?}");
+    }
     assert_eq!(b.status()["e2e_enabled"], true);
     assert_eq!(b.has_event(&event), 1);
     b.round().unwrap();

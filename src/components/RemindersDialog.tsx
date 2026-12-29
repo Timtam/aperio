@@ -40,6 +40,7 @@ export function RemindersDialog({ isOpen, onClose }: RemindersDialogProps) {
   const { openTappedEvent, openTaskDialog } = useDialogState();
 
   const [items, setItems] = useState<UpcomingReminder[]>([]);
+  const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [focusIndex, setFocusIndex] = useState(0);
@@ -54,7 +55,8 @@ export function RemindersDialog({ isOpen, onClose }: RemindersDialogProps) {
     reminderOverview()
       .then((res) => {
         if (cancelled) return;
-        setItems(res);
+        setItems(res.reminders);
+        setHasMore(res.more);
         setFocusIndex(0);
       })
       .catch((err) => {
@@ -179,13 +181,15 @@ export function RemindersDialog({ isOpen, onClose }: RemindersDialogProps) {
     >
       <div className="form">
         <p
-          className="sr-only"
+          className={hasMore ? 'form__hint' : 'sr-only'}
           aria-live="polite"
           aria-atomic="true"
         >
           {loading
             ? t('dialogs.reminders.loading')
-            : t('dialogs.reminders.count', { count: rows.length })}
+            : t(hasMore ? 'dialogs.reminders.countAndMore' : 'dialogs.reminders.count', {
+                count: rows.length,
+              })}
         </p>
 
         {error && (

@@ -81,6 +81,7 @@ import type { PhotoChange } from "./PhotoChange";
 import type { Redirect } from "./Redirect";
 import type { Regrouped } from "./Regrouped";
 import type { Reminder } from "./Reminder";
+import type { ReminderOverview } from "./ReminderOverview";
 import type { RenameOutcome } from "./RenameOutcome";
 import type { ReplyAddress } from "./ReplyAddress";
 import type { ReplyOutcome } from "./ReplyOutcome";
@@ -661,7 +662,7 @@ app_start_reminders: CallShape<Record<symbol, never>, Array<UpcomingReminder>>,
  * What rings in the next three months, in its order, at most 100; `with_past`
  * also what rang in the last seven days, before it.
  */
-reminder_overview: CallShape<{ with_past: boolean, }, Array<UpcomingReminder>>, 
+reminder_overview: CallShape<{ with_past: boolean, }, ReminderOverview>, 
 /**
  * What a tap on the notification of a reminder, or its row in the list, opens.
  * `device` is the zone of this device, for the days of a series.
