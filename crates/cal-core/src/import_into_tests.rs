@@ -142,7 +142,7 @@ fn nothing_there_is_no_news() {
     assert_eq!(look.said, Message::default());
     // Nobody could find it by anything.
     let without = [event("A", json!({"uid": " "}))];
-    for holds in [Holds::These(&[]), Holds::Unknowable, Holds::Failed] {
+    for holds in [Holds::These(&[]), Holds::Unknowable, Holds::AtLeast(&[])] {
         let look = plain(&without, &arbeit(), holds);
         assert!(look.notes.is_empty());
         assert_eq!(look.rows[0].held, Held::No);
@@ -154,7 +154,7 @@ fn where_nobody_knows_what_is_there_it_is_said() {
     let events = [event("A", json!({}))];
     for (holds, held, words) in [
         (Holds::Unknowable, Held::Unknowable, "nicht erkennen"),
-        (Holds::Failed, Held::Failed, "nicht prüfen"),
+        (Holds::AtLeast(&[]), Held::Failed, "nicht prüfen"),
     ] {
         let look = plain(&events, &arbeit(), holds);
         assert_eq!(look.rows[0].held, held);
@@ -163,6 +163,21 @@ fn where_nobody_knows_what_is_there_it_is_said() {
         assert_eq!(all_said(&look.notes), [said]);
         say("en", &look.said);
     }
+}
+
+#[test]
+fn what_is_known_to_be_there_is_named_where_the_rest_is_not_known() {
+    let events = [event("A", json!({})), event("B", json!({}))];
+    let rows = [there("A")];
+    let look = plain(&events, &arbeit(), Holds::AtLeast(&rows));
+    let held: Vec<_> = look.rows.iter().map(|row| row.held).collect();
+    assert_eq!(held, [Held::Yes, Held::Failed]);
+    assert_eq!(
+        say("de", &look.said),
+        "Schon in „Arbeit“: „A“. Abgewählt; wer einen anwählt, importiert ihn als Kopie. \
+         Ob noch mehr davon dort steht, konnte Aperio nicht prüfen."
+    );
+    assert_eq!(all_said(&look.notes), [say("de", &look.said)]);
 }
 
 #[test]

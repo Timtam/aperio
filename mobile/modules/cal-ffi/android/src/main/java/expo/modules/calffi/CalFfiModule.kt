@@ -71,11 +71,12 @@ class CalFfiModule : Module() {
   // call into it at the same time. The iOS module has the same ones.
   //
   // Reads of what the host already holds run side by side, as many as its read
-  // pool has connections. So do the changes that may go to a provider and wait
-  // for its answer, up to a minute for a long series: JavaScript awaits one
-  // before it sends another that builds on it, and changes of one item keep
-  // their order in the core. The rest goes one after another in the order
-  // JavaScript sent it.
+  // pool has connections. So do the questions to a provider, as none is to wait
+  // for one that nobody looks at any more, and the changes that may go to a
+  // provider and wait for its answer, up to a minute for a long series:
+  // JavaScript awaits one before it sends another that builds on it, and changes
+  // of one item keep their order in the core. The rest goes one after another in
+  // the order JavaScript sent it.
   private val slow = Lane("slow")
 
   // Where a call comes in, only to be handed to its lane. Without it, every one
@@ -86,7 +87,7 @@ class CalFfiModule : Module() {
     HostLane.READ to Lane("read", threads = 4),
     HostLane.WRITE to Lane("write"),
     HostLane.SEND to Lane("send", threads = 8),
-    HostLane.LOOKUP to Lane("lookup"),
+    HostLane.LOOKUP to Lane("lookup", threads = 4),
     HostLane.SLOW to slow,
     HostLane.REMINDERS to Lane("reminders"),
     HostLane.PROMPT to Lane("prompt"),

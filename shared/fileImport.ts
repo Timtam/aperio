@@ -4,7 +4,7 @@
 
 import { acting, type Became } from './acting';
 import { coreDoor } from './core';
-import { writeFailedSaid } from './errors';
+import { errorMessage, writeFailedSaid } from './errors';
 import type { Waits } from './eventActions';
 import type { CalendarFile } from './generated/CalendarFile';
 import type { CameIn } from './generated/CameIn';
@@ -60,10 +60,13 @@ export async function openCalendarFile(
   }
 }
 
-/** No file came of it, for the reason thrown. */
-export const notOpened = (err: unknown, t: Translate): OpenedFile => ({
+/** No file came of it, for the reason thrown; `file` where its name is known. */
+export const notOpened = (err: unknown, t: Translate, file?: string): OpenedFile => ({
   events: [],
-  said: writeFailedSaid(err, t),
+  said:
+    file === undefined
+      ? writeFailedSaid(err, t)
+      : t('fileImport.failed', { file, reason: errorMessage(err) }),
   inVain: true,
 });
 

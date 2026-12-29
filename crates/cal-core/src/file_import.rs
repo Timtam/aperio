@@ -189,10 +189,6 @@ pub fn not_read_words(file: &str, err: &Error) -> Message {
     said.with("reason", reason).into()
 }
 
-pub(crate) fn quoted(title: &str) -> Sentence {
-    key("fileImport.list.quoted").with("title", title)
-}
-
 /// An event of a file as a list names it: its title, when it is, and whether it repeats.
 pub fn label(event: &ImportedEvent) -> Message {
     let of = |word: &str| key(format!("fileImport.list.{word}"));
@@ -209,8 +205,10 @@ pub fn label(event: &ImportedEvent) -> Message {
     if event.recurrence.is_some() {
         when = of("series").with("when", when);
     }
-    let said = of("row").with("title", event.title.as_str());
-    said.with("when", when).into()
+    match event.title.trim() {
+        "" => when.into(),
+        title => of("row").with("title", title).with("when", when).into(),
+    }
 }
 
 #[cfg(test)]
@@ -234,6 +232,14 @@ mod tests {
         assert_eq!(
             say("de", &label(&event)),
             "Jour fixe, 18. November 2026, 13:00–14:30"
+        );
+        let untitled = ImportedEvent {
+            title: " ".into(),
+            ..event.clone()
+        };
+        assert_eq!(
+            say("de", &label(&untitled)),
+            "18. November 2026, 13:00–14:30"
         );
         event.recurrence = Some(EventRecurrence {
             rrule: "FREQ=WEEKLY".into(),

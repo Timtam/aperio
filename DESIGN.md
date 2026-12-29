@@ -1536,8 +1536,8 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     ausgelastet, und die Liste bietet sie wieder an, `EwsError::TakenBack`,
     Prüfrunde 19), bei Google in einem Import. Kein Schritt
     entfernt Termine einzeln, darum zeigt keine Oberfläche für sie den
-    Wartedialog (`createRunsInSteps`, Prüfrunde 21 von #128) — außer die
-    Oberfläche kannte die Adresse des Kontos nicht: Dann kann es dessen eigene
+    Wartedialog (`Ahead::in_steps`, Prüfrunde 21 von #128) — außer die
+    Adresse des Kontos war nicht bekannt: Dann kann es dessen eigene
     sein, die der Adapter in Schritten schreibt (Prüfrunde 22).
   - **Ein ausgelasteter Anbieter (270-278, PR 7).** Weist ein Anbieter eine
     Anfrage ab, weil in kurzer Zeit zu viele kamen (429, Googles

@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::attendee::normalize_address;
 use crate::event_zone_form::{zones_into_calendar, EventZoneOpened, SavedZones, ZoneSaveRefusal};
 use crate::failure_words::{or_later, write_failure_reason, Failure};
-use crate::file_import::{quoted, ImportedEvent};
+use crate::file_import::ImportedEvent;
 use crate::message::{key, Message, Sentence, Slot};
 use crate::new_event::nothing_yet;
 use crate::question::{Agree, Ahead, Question};
@@ -69,8 +69,8 @@ pub struct IntoWhich<'a> {
 pub enum Holds<'a> {
     /// It keeps no UID of a file, so nobody can tell.
     Unknowable,
-    /// It could not be asked.
-    Failed,
+    /// It could not be asked: these it has, as far as anybody knows.
+    AtLeast(&'a [Event]),
     These(&'a [Event]),
 }
 
@@ -156,22 +156,20 @@ pub fn look_into(
     holds: Holds<'_>,
 ) -> FileIntoCalendar {
     let there: HashSet<&str> = match holds {
-        Holds::These(rows) => rows
+        Holds::These(rows) | Holds::AtLeast(rows) => rows
             .iter()
             .filter_map(|row| row.ical_uid.as_deref())
             .map(str::trim)
             .collect(),
-        _ => HashSet::new(),
+        Holds::Unknowable => HashSet::new(),
     };
     // One without a UID nobody finds again: nothing says that it is the same.
     let held = |event: &ImportedEvent| match (uid_of(event), holds) {
         (None, _) => Held::No,
+        (Some(uid), _) if there.contains(uid) => Held::Yes,
         (_, Holds::Unknowable) => Held::Unknowable,
-        (_, Holds::Failed) => Held::Failed,
-        (Some(uid), Holds::These(_)) => match there.contains(uid) {
-            true => Held::Yes,
-            false => Held::No,
-        },
+        (_, Holds::AtLeast(_)) => Held::Failed,
+        (_, Holds::These(_)) => Held::No,
     };
     let rows: Vec<_> = events
         .iter()
@@ -213,9 +211,6 @@ pub fn look_into(
 fn held_words(events: &[ImportedEvent], rows: &[GoesInto], calendar: &str) -> Message {
     let is = |held| rows.iter().any(|row| row.held == held);
     let named = |word: &str| of(word).with("calendar", calendar);
-    if is(Held::Failed) {
-        return named("held.checkFailed").into();
-    }
     if is(Held::Unknowable) {
         return named("held.unknowable").into();
     }
@@ -227,14 +222,26 @@ fn held_words(events: &[ImportedEvent], rows: &[GoesInto], calendar: &str) -> Me
             .collect::<Vec<_>>()
     };
     let (free, stuck) = (titles(false), titles(true));
-    match (free.is_empty(), stuck.is_empty()) {
-        (true, true) => named("held.none").into(),
+    let there: Message = match (free.is_empty(), stuck.is_empty()) {
+        (true, true) => {
+            let is_all = !is(Held::Failed);
+            return named(if is_all {
+                "held.none"
+            } else {
+                "held.checkFailed"
+            })
+            .into();
+        }
         (true, false) => named("held.someRefused").with("titles", all(&stuck)).into(),
         (false, true) => named("held.some").with("titles", all(&free)).into(),
         (false, false) => {
             let said: Message = named("held.some").with("titles", all(&free)).into();
             said.then(of("held.alsoRefused").with("titles", all(&stuck)))
         }
+    };
+    match is(Held::Failed) {
+        true => there.then(of("held.restUnchecked")),
+        false => there,
     }
 }
 
@@ -246,7 +253,7 @@ fn of(word: &str) -> Sentence {
 fn all(titles: &[&str]) -> Slot {
     titles
         .iter()
-        .map(|title| quoted(title).into())
+        .map(|title| of("list.quoted").with("title", *title).into())
         .collect::<Vec<Slot>>()
         .into()
 }
