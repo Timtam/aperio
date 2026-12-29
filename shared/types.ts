@@ -208,22 +208,13 @@ export type { AttendeeStatus } from './generated/AttendeeStatus';
 export type { Upcoming } from './generated/Upcoming';
 export type { UpcomingItem } from './generated/UpcomingItem';
 
-// File import (DESIGN-file-import.md): what a plugin read out of a file, and
-// the formats the plugins read. `ImportedEvent.recurrence` is the core's
-// recurrence shape, the same JSON as `CalendarEvent.recurrence`.
-export type { FileImport } from './generated/FileImport';
+// An appointment read from a file (DESIGN-file-import.md).
 export type { ImportedEvent } from './generated/ImportedEvent';
-export type { SkippedPart } from './generated/SkippedPart';
-// The guests' answers a reply file brings, what became of each, and those a
-// meeting invited by file shows (DESIGN-invitation-file.md, stage 6).
-export type { InvitationReply } from './generated/InvitationReply';
-export type { ReplyOutcome } from './generated/ReplyOutcome';
-export type { ReplyResult } from './generated/ReplyResult';
+// The answers of the guests a meeting invited by file shows
+// (DESIGN-invitation-file.md, stage 6).
 export type { GuestAnswer } from './generated/GuestAnswer';
 // What creating an invitation someone else organizes does in a calendar (I6).
 export type { InvitationImport } from './generated/InvitationImport';
-export type { SkippedKind } from './generated/SkippedKind';
-export type { ImportFormat } from './generated/ImportFormat';
 // The Live Activity plan for events (DESIGN-live-activities.md), decided by
 // `cal_core::live_activity` and read by the phone.
 export type { LiveActivityPlan } from './generated/LiveActivityPlan';

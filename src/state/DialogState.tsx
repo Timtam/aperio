@@ -9,6 +9,7 @@ import {
 
 import {
   followSavedEventId,
+  importList,
   invitationLocked,
   isProviderOverride,
   isSeriesOccurrence,
@@ -22,11 +23,13 @@ import {
   onInvitationSendOffer,
 } from '@aperio/shared';
 import type {
+  CameIn,
   EventOpening,
+  ImportList,
   InvitationOffer,
   InvitationSendOffer,
   OccurrenceCancel,
-  ReplyOutcome,
+  OpenedFile,
 } from '@aperio/shared';
 
 import { getEventById } from '../api/client';
@@ -34,7 +37,6 @@ import type {
   AccountRow,
   CalendarEvent,
   Contact,
-  FileImport,
   ImportedEvent,
   Section,
   Task,
@@ -103,7 +105,7 @@ export type DialogMode =
       importNote?: string | null;
       /** Told once the imported appointment was created, so the list it came
        *  from can mark it. */
-      onImported?: (inPart?: boolean) => void;
+      onImported?: (came: CameIn) => void;
     }
   | {
       // Outlook-style "this occurrence vs the whole series?" prompt shown
@@ -219,17 +221,10 @@ export type DialogMode =
    *  failed (210). `id` tells one wait's frame from any other, so the wait only
    *  ever closes its own. */
   | { kind: 'stepWrite'; id: number; reading?: boolean; notice: string | null }
-  /** A calendar file that was read for an import: the list of what it holds
-   *  when it holds more than one appointment, or what went wrong. */
-  | { kind: 'fileImport'; fileName: string; outcome: FileImportOutcome };
-
-/** What reading a file for an import came to. A reply file's answers are
- *  entered before the dialog opens: `answered` says what became of each, or
- *  `answerFailed` why none could be entered (DESIGN-invitation-file.md,
- *  stage 6). */
-export type FileImportOutcome =
-  | { read: FileImport; answered?: ReplyOutcome[]; answerFailed?: unknown }
-  | { failed: unknown };
+  /** A calendar file: the list of its appointments, or what there is to say
+   *  of it without one. `list` is kept here, as the editor opened from it
+   *  takes the dialog's place. */
+  | { kind: 'fileImport'; file: OpenedFile; list: ImportList };
 
 /**
  * Optional context the caller can pass when opening a *create* dialog
@@ -260,7 +255,7 @@ export interface OpenEventOptions {
   /** The import's note beside it. */
   importNote?: string | null;
   /** Told once the imported appointment was created. */
-  onImported?: (inPart?: boolean) => void;
+  onImported?: (came: CameIn) => void;
   /** Replace the current top dialog frame instead of stacking on top — used by
    *  the quick-add's "weitere Details" hand-off so the editor inherits the
    *  quick-add's trigger and focus returns to the original opener (the
@@ -350,9 +345,8 @@ export interface DialogStateValue {
   openAccounts: () => void;
   openSearch: () => void;
   openReminders: () => void;
-  /** Show what reading a calendar file came to: the list of its
-   *  appointments, or the failure. */
-  openFileImport: (fileName: string, outcome: FileImportOutcome) => void;
+  /** Show what is in a calendar file, or why there is nothing. */
+  openFileImport: (file: OpenedFile) => void;
   openMoveCopy: (target: MoveCopyTarget) => void;
   /** Open the event-group dialog for one event. */
   openEventGroup: (event: CalendarEvent) => void;
@@ -780,8 +774,8 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
   );
   const openSearch = useCallback(() => push({ kind: 'search' }), [push]);
   const openFileImport = useCallback(
-    (fileName: string, outcome: FileImportOutcome) =>
-      push({ kind: 'fileImport', fileName, outcome }),
+    (file: OpenedFile) =>
+      push({ kind: 'fileImport', file, list: importList(file.events.map(({ event }) => event)) }),
     [push],
   );
   const openReminders = useCallback(

@@ -6,7 +6,7 @@ import type {
   InvitationSendOffer,
   OccurrenceCancel,
 } from '@aperio/shared';
-import type { FileImport, ImportedEvent, Task } from '@aperio/shared';
+import type { ImportedEvent, OpenedFile, Task } from '@aperio/shared';
 import type { CalendarEvent } from '../api/calendar';
 
 /** The invitation offer that follows a save (E11): opened after the group
@@ -159,8 +159,8 @@ export type RootStackParamList = {
     // something other than the default it showed (decision 160).
     targetPinned?: boolean;
     // An appointment read from a file (DESIGN-file-import.md): the form, all
-    // but the calendar, as the file has it; `importNote` says what the file
-    // held besides and was left out. Create only.
+    // but the calendar, as the file has it; `importNote` is what there is to
+    // say of the file besides. Create only.
     importFrom?: ImportedEvent;
     importNote?: string | null;
     // The import this appointment came from: a list's token and the row's
@@ -174,7 +174,7 @@ export type RootStackParamList = {
   // import.md): each to open in the editor, or all chosen ones written to one
   // calendar. `token` names this list (`newImportToken`): its route's id, so
   // a second file opens a list of its own, and what the editor tells it.
-  FileImport: { fileName: string; read: FileImport; token: string };
+  FileImport: { file: OpenedFile; token: string };
   Calendars: undefined;
   CalendarEditor: { calendarId: string };
   Sync: undefined;

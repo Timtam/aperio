@@ -82,7 +82,6 @@ export * from './zoneQuestion';
 export * from './zonePicker';
 export * from './eventZoneForm';
 export * from './zoneEdgeText';
-export * from './intoCalendar';
 export * from './occurrenceRepeat';
 export * from './delayedSay';
 export * from './accountSchema';

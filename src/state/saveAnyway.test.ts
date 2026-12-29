@@ -72,21 +72,3 @@ describe('defaultsQuestion', () => {
 // Moving, copying and importing write an appointment's reminders as they
 // are: what the target does not keep is asked first, in the action's own
 // words (review round 5; Toni: "gleich mit ins Paket").
-describe('remindersQuestion', () => {
-  const after = { kind: { type: 'relative' as const, minutes_before: -10 } };
-  const google = { name: 'Google', reminder_capabilities: { after_start: false, before_end: false } };
-  const ask = (...reminders: (typeof after)[][]) =>
-    remindersQuestion(
-      { calendar: google, appointments: reminders.map((rows) => ({ reminders: rows })) },
-      de,
-    );
-
-  it('sums the rows of an import list, as an import', () => {
-    expect(ask([after], [after], [])).toMatchObject({
-      title: 'Trotzdem importieren?',
-      message:
-        '2 Erinnerungen nach Beginn kämen in „Google“ nicht an: Der Kalender speichert keine. Trotzdem so importieren?',
-    });
-    expect(ask([])).toBeNull();
-  });
-});

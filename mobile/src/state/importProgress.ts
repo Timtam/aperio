@@ -5,14 +5,15 @@
 // the appointment is created. A list that is gone has no listener left: the
 // word is dropped.
 
-type Listener = (index: number, inPart?: boolean) => void;
+import type { CameIn } from '@aperio/shared';
+
+type Listener = (index: number, came: CameIn) => void;
 
 const listeners = new Map<string, Set<Listener>>();
 
-/** Tell the list behind `token` that its row `index` was created —
- *  `inPart`: it may stand only in part, and is not offered again either. */
-export function markImportedFromEditor(token: string, index: number, inPart = false): void {
-  for (const listener of listeners.get(token) ?? []) listener(index, inPart);
+/** Tell the list behind `token` that its row `index` was created. */
+export function markImportedFromEditor(token: string, index: number, came: CameIn): void {
+  for (const listener of listeners.get(token) ?? []) listener(index, came);
 }
 
 /** Hear which rows of the list behind `token` the editor created, until the

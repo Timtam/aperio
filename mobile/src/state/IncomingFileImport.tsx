@@ -1,18 +1,16 @@
-import { useEffect, useRef } from 'react';
-import { useTranslation } from 'react-i18next';
-import { Alert, AppState, Platform } from 'react-native';
+import { useEffect } from 'react';
+import { AppState, Platform } from 'react-native';
 import * as Linking from 'expo-linking';
-import { errorMessageText, errorWireText, importFailureSentence, readHomeForNew } from '@aperio/shared';
+import { errorMessageText, errorWireText, openCalendarFile, type OpenedFile } from '@aperio/shared';
 
 import CalFfi from '../../modules/cal-ffi';
 import i18n from '../../i18n';
-import { applyInvitationReplies, listCalendars } from '../api/calendar';
-import { readImportFile } from '../api/fileImport';
 import { logLine } from '../api/logs';
 import { navigateNested, whenNavigationReady } from '../navigation/navigationRef';
-import { incomingFileOfUrl, readAndPresent } from './fileImportFlow';
-import { newImportToken } from './importProgress';
-import { formatLongDateTime } from '../intl/dateFormat';
+import { incomingFileOfUrl, showFile, type OpenScreen } from './fileImportFlow';
+
+// As the app speaks when a file arrives.
+const t = (key: string, values?: Record<string, unknown>) => i18n.t(key, values);
 
 /**
  * A calendar file shared into Aperio or opened in it from another app
@@ -24,52 +22,18 @@ import { formatLongDateTime } from '../intl/dateFormat';
  * tab, as the calendar list's "Import appointments …" does, each import a
  * route of its own.
  *
- * A sentence — a file that failed, or held nothing — is a native alert: it
- * presents over whatever is open, a sheet included, where a modal rendered
- * at the root cannot on iOS.
+ * Without an appointment there is a native alert: it presents over whatever is
+ * open, a sheet included, where a modal rendered at the root cannot on iOS.
  */
 export function IncomingFileImport() {
-  const { t } = useTranslation();
-  // Read when a file arrives, as they are then: the listeners below are set
-  // up once and outlive a change of language.
-  const latest = useRef({ t });
-  latest.current = { t };
-
   useEffect(() => {
-    const say = (sentence: string) => {
-      const { t: translate } = latest.current;
-      Alert.alert(translate('fileImport.dialogTitle'), sentence, [
-        { text: translate('dialogs.close') },
-      ]);
-    };
-    const present = async (file: { path: string; name: string }) => {
+    const show = async (read: () => Promise<OpenedFile>) => {
       await whenNavigationReady();
-      const { t: translate } = latest.current;
-      await readAndPresent(file.name, file.path, {
-        t: translate,
-        read: readImportFile,
-        target: async () =>
-          readHomeForNew('calendars', await listCalendars().catch(() => [])),
-        openEditor: (calendarId, event, note) =>
-          navigateNested('CalendarTab', 'EventEditor', {
-            eventId: null,
-            calendarId,
-            importFrom: event,
-            importNote: note,
-            importToken: newImportToken(),
-          }),
-        openList: (fileName, read) =>
-          navigateNested('CalendarTab', 'FileImport', {
-            fileName,
-            read,
-            token: newImportToken(),
-          }),
-        say,
-        log: (message) => void logLine('warn', message),
-        answer: applyInvitationReplies,
-        when: (iso) => formatLongDateTime(new Date(iso), i18n.language),
-      });
+      const open: OpenScreen = (screen, params) => navigateNested('CalendarTab', screen, params);
+      await showFile(await read(), t, open);
     };
+    const present = ({ path, name }: { path: string; name: string }) =>
+      show(() => openCalendarFile({ name, from: { path } }, t, i18n.language));
 
     if (Platform.OS === 'ios') {
       const open = (url: string | null) => {
@@ -94,7 +58,9 @@ export function IncomingFileImport() {
         .catch((err: unknown) => {
           // A file that could not be opened: the error names it.
           void logLine('warn', `taking a shared calendar file failed: ${errorWireText(err)}`);
-          say(importFailureSentence(errorMessageText(err), err, latest.current.t));
+          const reason = t('fileImport.reason.notOpened');
+          const said = t('fileImport.failed', { file: errorMessageText(err), reason });
+          void show(async () => ({ events: [], said, inVain: true }));
         });
     };
     take();

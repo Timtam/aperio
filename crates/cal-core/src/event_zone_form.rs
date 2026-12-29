@@ -757,15 +757,6 @@ pub enum EventZoneQuestion {
     /// The start back on the clock its rule stands on, where a save's
     /// clock change is not wanted (H9, H10): answers [`ZoneChosen`].
     KeepRuleZone { form: EventZoneForm },
-    /// A row going into a calendar outside an editor (stage 3): a copy, a
-    /// move or a duplicate, a file's appointment in the import list.
-    /// Answers [`SavedZones`], as the editor's save of a move would
-    /// ([`zones_into_calendar`]).
-    IntoCalendar {
-        row: EventZoneOpened,
-        #[serde(default)]
-        calendar: Option<EventZoneCalendar>,
-    },
 }
 
 /// The answer to an [`EventZoneQuestion`], in the shape its op names.
@@ -803,9 +794,6 @@ pub fn event_zone_form(question: &EventZoneQuestion) -> Option<EventZoneAnswer> 
         }
         EventZoneQuestion::KeepRuleZone { form } => {
             keep_rule_zone(form).map(EventZoneAnswer::Choose)
-        }
-        EventZoneQuestion::IntoCalendar { row, calendar } => {
-            zones_into_calendar(row, calendar.as_ref()).map(EventZoneAnswer::Save)
         }
     }
 }
@@ -5534,8 +5522,6 @@ mod contract {
             "view-an-occurrence-with-occurrence-zone-has-pickers",
             "switch-from-the-whole-series-to-its-tail-drops-the-answer",
             "an-instant-that-is-not-rfc-3339-answers-null",
-            "into-calendar-a-zone-the-list-lacks-is-refused",
-            "into-calendar-without-zones-takes-none-k7",
         ] {
             assert!(
                 rows.iter().any(|r| r["name"] == needed),
@@ -5551,7 +5537,6 @@ mod contract {
             "choose",
             "switch",
             "keepRuleZone",
-            "intoCalendar",
         ] {
             assert!(
                 rows.iter().any(|r| r["question"]["op"] == op),

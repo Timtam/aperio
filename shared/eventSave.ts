@@ -4,14 +4,11 @@
 import { acting, type Became } from './acting';
 import type { FieldClock } from './clockFields';
 import type { Waits } from './eventActions';
-import type { HeldCheck, ImportInto } from './fileImport';
 import type { EditedEvent } from './generated/EditedEvent';
 import type { EditedRepeat } from './generated/EditedRepeat';
 import type { EventSaved } from './generated/EventSaved';
 import type { EventToSave } from './generated/EventToSave';
 import type { EventWritten } from './generated/EventWritten';
-import type { FromFile } from './generated/FromFile';
-import type { ImportedEvent } from './generated/ImportedEvent';
 import { noteUsed } from './homes';
 import { hostCall } from './hostCall';
 import {
@@ -71,18 +68,6 @@ export function editedRepeat(form: RepeatForm): EditedRepeat {
 /** The zone a field was typed in; `null` for this device's. */
 export function zoneOfField(clock: FieldClock): string | null {
   return clock.kind === 'device' ? null : (clock.tzid ?? 'UTC');
-}
-
-/** An event from a file, as it goes into the calendar chosen; `null` while that is still
- *  being found out. */
-export function fromFile(
-  event: ImportedEvent,
-  into: ImportInto | null,
-  held: HeldCheck,
-): FromFile | null {
-  if (into?.kind === 'checking' || held.status === 'checking') return null;
-  const isHeld = held.status === 'known' ? (held.held.has(0) ? 'yes' : 'no') : held.status;
-  return { event, into: into?.kind ?? 'new', held: isHeld };
 }
 
 /** Save what an editor holds; `null` where you did not agree to what that loses. */

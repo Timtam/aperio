@@ -26,7 +26,6 @@ import type { ZoneFormKind } from './generated/ZoneFormKind';
 import type { ZoneSaveRefusal } from './generated/ZoneSaveRefusal';
 import type { ZoneWait } from './generated/ZoneWait';
 import type { ClockChangeRefusal } from './seriesClock';
-import type { SaveQuestion } from './saveAnyway';
 import { clockFieldGaps, zoneCityName, type ZoneSentence } from './zoneFormText';
 import { daysOn, keepRefusedWhy, refusalText, unreadableZoneEntry } from './zoneQuestion';
 
@@ -323,30 +322,6 @@ export function zoneSaveRefusalText(args: {
 }
 
 /**
- * Why a row of the import list cannot go into a calendar (`zonesIntoCalendar`'s
- * refusal; K3), or `null` where it may: the start's or the
- * end's zone the calendar cannot store, by its city (98a), or an end on
- * another clock where the calendar keeps none of its own (T4). The core never
- * refuses such a row for a zone this device cannot use or a zone taken away,
- * as nothing in it changed and nothing is taken: those throw, loud.
- */
-export function intoCalendarRefusalText(
-  refusal: ZoneSaveRefusal | undefined,
-  t: Translate,
-): string | null {
-  if (refusal === undefined) return null;
-  switch (refusal.reason) {
-    case 'not_storable':
-      return t('dialogs.zoneIntoCalendar.import.notStorable', { clock: zoneCityName(refusal.zone) });
-    case 'end_zone':
-      return t('dialogs.zoneIntoCalendar.import.endZone');
-    case 'unusable':
-    case 'keeps_zone':
-      throw new Error(`the core refused a row going into a calendar for "${refusal.reason}", which it never does`);
-  }
-}
-
-/**
  * Why a save refuses where the new start zone waits for the moved start
  * (138a) and keeping the series' zone instead would be refused too (the
  * save step's `keepRefused`): „Die neue Zeitzone Beginn kann erst gelten,
@@ -542,27 +517,23 @@ function edgeTimeSentence(edge: ZoneEdge, fields: ClockFields, language: string,
  * speichern.“, and „Ohne sie“ still means that zone. Any other refusal keeps
  * the wait's why: a zone this device cannot use can apply once the start is
  * saved, and a refusal of the end or of no zone is not the new zone's, so
- * „Ohne sie“ would point at another. Both statements are reasons, so a
- * question merged with it (`oneQuestion`) keeps them.
+ * „Ohne sie“ would point at another.
  */
 export function keepRuleZoneQuestion(
   ruleZone: string | null,
   t: Translate,
   refusal: ZoneSaveRefusal | null = null,
-): SaveQuestion & { cancel: string } {
+): { title: string; message: string; confirm: string; cancel: string } {
   const key = (name: string) => `dialogs.event.zone.keepRuleZone.${name}`;
   const why =
     refusal?.reason === 'not_storable' && refusal.edge === 'start'
       ? t(key('notStorable'), { clock: zoneCityName(refusal.zone) })
       : t(key('reason'));
-  const reasons = [why, t(key('stays'), { clock: zoneCityName(ruleZone) })];
-  const ask = t('dialogs.event.zone.keepRuleZone.ask');
+  const stays = t(key('stays'), { clock: zoneCityName(ruleZone) });
   return {
     title: t('dialogs.event.zone.keepRuleZone.title'),
-    message: [...reasons, ask].join(' '),
+    message: [why, stays, t(key('ask'))].join(' '),
     confirm: t('dialogs.event.zone.keepRuleZone.yes'),
     cancel: t('dialogs.event.zone.keepRuleZone.no'),
-    reasons,
-    ask,
   };
 }
