@@ -5,7 +5,7 @@
     "src/intl/expandTaskOccurrences.measure.test.ts — a one-off, run once and deleted; its cases mirror src/intl/expandTaskOccurrences.test.ts plus the rows the port needs that those never had (a base after the window, an empty window, the default cap, the step cap, interval 0, a count end, invalid fixed dates, monthly without a day of month, a base off its listed weekday, two series in one list, in_progress)."
   ],
   "readBy": [
-    "src/intl/expandTaskOccurrences.contract.test.ts",
+    "src/intl/taskTurns.contract.test.ts",
     "crates/cal-core/src/task_occurrences.rs (once the port exists)"
   ],
   "whereItLives": {

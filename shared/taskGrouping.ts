@@ -119,8 +119,7 @@ function groupTask(
 
 // `taskOrder` — priority band, then natural title — is the core's now:
 // `cal_core::task_grouping::task_order`, asked by the task view through
-// `buildEntries` and by the calendar days through `filterTasksOnDay`. The
-// TypeScript twin went with the last caller that used it directly.
+// `buildEntries`; the days of the calendar come in it from the host.
 
 // What the rule reads of a task, and nothing else — `GroupableTask` from
 // `./types`. Sent instead of the whole row: a task carries twice as many

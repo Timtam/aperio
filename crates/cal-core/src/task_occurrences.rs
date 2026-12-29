@@ -259,7 +259,7 @@ pub fn occurrence_move_target(
 
 /// The contract with the TypeScript this replaced.
 ///
-/// Its other half is `src/intl/expandTaskOccurrences.contract.test.ts`,
+/// Its other half is `src/intl/taskTurns.contract.test.ts`,
 /// reading this same file through the doors. The fixture was written by
 /// running the TypeScript BEFORE the port, so the port is measured against
 /// what was. The shell reads an empty `scheduled_date` as no date before it
