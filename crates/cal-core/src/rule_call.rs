@@ -38,6 +38,7 @@ use crate::group_suggestion::{MateInput, SuggestionInput};
 use crate::meeting_link_grouping::MeetingLinkInput;
 use crate::message::Message;
 use crate::operation::{mail_before, OperationKind};
+#[cfg(feature = "zones")]
 use crate::rule_before::{rule_before, RuleFacts};
 use crate::*;
 
@@ -128,6 +129,7 @@ fn write<T: Serialize>(answer: &T) -> String {
 
 rules! {
     /// The rule a series keeps when it ends before its occurrence at `next`.
+    #[cfg(feature = "zones")]
     rule_before(rrule: String, next: DateTime<Utc>, series: RuleFacts) -> String =
         Ok(rule_before(&rrule, next, &series));
 
