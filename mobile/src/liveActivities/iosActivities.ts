@@ -15,6 +15,7 @@ import {
   nextWake,
   reconcileIosActivities,
   remember,
+  say,
   triggerKeyId,
   type ActivityAction,
   type ActivityMemory,
@@ -190,7 +191,7 @@ function alertFor(
 ): { title: string; body: string } {
   for (const key of signal) {
     const r = byKey.get(triggerKeyId(key));
-    if (r) return { title: r.title, body: r.body };
+    if (r) return { title: r.title, body: say(r.body, i18n.t, i18n.language) };
   }
   return { title: '', body: '' };
 }

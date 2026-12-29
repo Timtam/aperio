@@ -21,6 +21,7 @@ pub mod sound;
 pub mod toast;
 pub mod tray;
 mod window_state;
+pub mod words;
 
 use host_core::paths::resolve_data_dir;
 use reminders::ReminderScheduler;
@@ -109,6 +110,7 @@ pub fn run() {
         .manage(audio_player)
         .manage(notification_shortcut)
         .manage(quit::QuitQuestion::default())
+        .manage(words::Words::default())
         // Before setup: the app-start reminders fire early, and a click on
         // one stores its tap here.
         .manage(toast::ReminderTapState::default())
@@ -197,7 +199,6 @@ pub fn run() {
             commands::list_upcoming_reminders,
             commands::invalidate_reminders,
             commands::set_reminder_hidden_calendars,
-            commands::set_reminder_labels,
             // The SoundPicker's Test button.
             commands::preview_sound,
             // The sign-ins that open a browser.
@@ -229,7 +230,7 @@ pub fn run() {
             quit::quit_question_ready,
             quit::quit_app,
             tray::request_window_minimize,
-            tray::set_tray_labels,
+            words::set_language,
             // The OS notifications the frontend sends, with the system sound.
             os_notification::notify_system,
             // The Start menu shortcut Windows needs before it shows them.

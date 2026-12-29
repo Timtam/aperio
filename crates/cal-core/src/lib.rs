@@ -71,6 +71,7 @@ pub mod pace;
 pub mod recurrence;
 pub mod recurrence_summary;
 pub mod reminder;
+pub mod reminder_words;
 // How an `RRULE` is read, once for the modules that ask. Only the words a
 // rule uses (`Weekday`, `Freq`) are public; the reading itself is in-crate.
 pub mod rrule_parts;
@@ -234,6 +235,7 @@ pub use recurrence_summary::{
     UndescribedReason, SUMMARY_KEYS,
 };
 pub use reminder::{Reminder, ReminderKind, SoundConfig, SoundSource};
+pub use reminder_words::ItemKind;
 pub use rrule_parts::{at_most_once_a_day, rule_until_text, with_until};
 pub use rule_call::{call_rule, RuleCallError};
 pub use series_clock::{

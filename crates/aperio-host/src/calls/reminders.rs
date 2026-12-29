@@ -6,13 +6,14 @@ use std::collections::{BTreeSet, HashSet};
 use cal_core::live_activity::{
     live_activity_plan, LiveActivityInput, LiveActivityPlan, LiveTrigger, LiveTriggerKey,
 };
-use cal_core::SoundConfig;
+use cal_core::message::Message;
+use cal_core::{ItemKind, SoundConfig};
 use chrono::{DateTime, Duration, Utc};
 use host_core::db::SharedConn;
 use host_core::event_groups::EventGroupsRepo;
 use host_core::reminders::{
     enumerate_app_start_triggers, enumerate_birthday_triggers, enumerate_scan,
-    mark_app_start_moments, AppStartRung, ItemKind, OccurrenceSink, Trigger,
+    mark_app_start_moments, AppStartRung, OccurrenceSink, Trigger,
 };
 use serde::Serialize;
 
@@ -55,13 +56,11 @@ pub struct UpcomingReminder {
     /// The calendar or the task list it is in.
     pub container_id: String,
     pub title: String,
-    pub body: String,
+    /// What stands under the title.
+    pub body: Message,
     pub trigger_at: DateTime<Utc>,
-    /// The occurrence it is for, its end excluded. With `all_day` for a text
-    /// that names days instead of "00:00".
+    /// The start of the occurrence it is for.
     pub start: DateTime<Utc>,
-    pub end: DateTime<Utc>,
-    pub all_day: bool,
     /// The sound it plays, wherever that was set.
     pub sound: SoundConfig,
 }
@@ -76,8 +75,6 @@ impl From<Trigger> for UpcomingReminder {
             body: trigger.body,
             trigger_at: trigger.trigger_at,
             start: trigger.start,
-            end: trigger.relevant_until,
-            all_day: trigger.all_day,
             sound: trigger.sound,
         }
     }

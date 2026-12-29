@@ -24,9 +24,8 @@ import { useDialogShortcuts } from './hooks/useDialogShortcuts';
 import { useFileDrop } from './hooks/useFileDrop';
 import { useRegionFocus } from './hooks/useRegionFocus';
 import { useSuppressBrowserDefaults } from './hooks/useSuppressBrowserDefaults';
+import { useHostLanguage } from './intl/useHostLanguage';
 import { useStoredLanguage } from './intl/useStoredLanguage';
-import { useReminderLabels } from './intl/useReminderLabels';
-import { useTrayMenuLabels } from './intl/useTrayMenuLabels';
 import { CacheSyncListener } from './state/CacheSyncListener';
 import { CalendarStoreProvider } from './state/CalendarStore';
 import { ReminderVisibilitySync } from './state/ReminderVisibilitySync';
@@ -65,11 +64,7 @@ export function App() {
   // Apply the persisted/synced language choice on start (defaults to the
   // system language, set synchronously by i18n init).
   useStoredLanguage();
-  // Keep the system-tray menu labels in the app language.
-  useTrayMenuLabels();
-  // The reminder notifications need words for the same reason the tray does:
-  // the host fires them from Rust and has no i18n.
-  useReminderLabels();
+  useHostLanguage();
 
   return (
     <div

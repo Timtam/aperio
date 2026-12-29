@@ -11,14 +11,15 @@ import {
   atStartLabelKey,
   clockOfText,
   clockText,
+  coreRule,
   DEFAULT_ALL_DAY_CLOCK,
   DEFAULT_MINUTES_BEFORE,
   minutesBeforeOfAllDay,
   RELATIVE_UNIT_MINUTES,
   reminderKindFor,
   reminderKindOption,
-  reminderPhrase,
   relativeAmount,
+  say,
   splitRelativeMinutes,
   type AllDayKindOption,
   type AllDayReminder,
@@ -192,12 +193,11 @@ export function RemindersEditor({
           <input
             type="text"
             readOnly
-            value={reminderPhrase(reminder.kind, {
-              mode,
-              allDay: allDayRows,
+            value={say(
+              coreRule('reminder_phrase', reminder.kind, mode, allDayRows),
               t,
-              language: i18n.language,
-            })}
+              i18n.language,
+            )}
           />
         </label>
       ))}

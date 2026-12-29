@@ -18,12 +18,14 @@ use std::future::Future;
 use std::sync::Arc;
 
 use cal_core::live_activity::LiveOccurrence;
+use cal_core::message::{words, Message};
 use cal_core::operation::is_leaving;
+use cal_core::reminder_words::{all_day_words, late_words};
 use cal_core::spawn::moved_turn;
 use cal_core::{
     is_mine_or_unassigned, series_master_id, ContactsFeature, DateRange, Event, EventRecurrence,
-    MovedFrom, NewEvent, RecurrenceEnd, RecurrenceFrequency, Reminder, ReminderKind, Series,
-    SoundConfig, Task, TaskRecurrence, TaskStatus, TaskUser, Zone,
+    ItemKind, MovedFrom, NewEvent, RecurrenceEnd, RecurrenceFrequency, Reminder, ReminderKind,
+    Series, SoundConfig, Task, TaskRecurrence, TaskStatus, TaskUser, Zone,
 };
 use chrono::{
     DateTime, Duration as ChronoDuration, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc,
@@ -55,13 +57,12 @@ pub struct Trigger {
     /// a reminders UI route a tap on this row to the underlying item's editor.
     pub container_id: String,
     pub title: String,
-    pub body: String,
+    /// What stands under the title.
+    pub body: Message,
     pub trigger_at: DateTime<Utc>,
     pub relevant_until: DateTime<Utc>,
     /// The occurrence's own start instant (NOT `trigger_at`, which for an all-day
-    /// item is the day-carryover fire time). With `relevant_until` (= occurrence
-    /// end) and `all_day`, lets a notification say "Ganztägig · 24. Juni bis 26.
-    /// Juni" instead of a meaningless "00:00".
+    /// item is the day-carryover fire time).
     pub start: DateTime<Utc>,
     /// The item is an all-day event (its reminders anchor to the day-carryover
     /// time). Tasks and timed events are `false`.
@@ -77,24 +78,6 @@ pub struct Trigger {
     /// The name Aperio gave the item until its provider has it (`Task::was`): a
     /// reminder that rang under it does not ring again once the item has another id.
     pub was: Option<String>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub enum ItemKind {
-    Event,
-    Task,
-}
-
-impl ItemKind {
-    /// The kind as its serde name says it, for the store.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ItemKind::Event => "event",
-            ItemKind::Task => "task",
-        }
-    }
 }
 
 /// Public DTO for a reminders overview / the mobile scheduler payload.
@@ -1182,7 +1165,7 @@ pub fn enumerate_app_start_triggers(db: &SharedConn) -> Vec<Trigger> {
                             item_kind: ItemKind::Event,
                             container_id: calendar_id.clone(),
                             title: title.clone(),
-                            body: format_event_body(&moment),
+                            body: late_words(moment, all_day),
                             trigger_at: now,
                             relevant_until: moment,
                             start: moment,
@@ -1253,7 +1236,7 @@ pub fn enumerate_app_start_triggers(db: &SharedConn) -> Vec<Trigger> {
                             item_kind: ItemKind::Task,
                             container_id: list_id.clone(),
                             title: title.clone(),
-                            body: format_task_body(&moment),
+                            body: late_words(moment, false),
                             trigger_at: now,
                             relevant_until: moment,
                             start: moment,
@@ -2034,7 +2017,7 @@ fn occurrence_triggers(
                 item_kind,
                 container_id: container_id.to_string(),
                 title: title.to_string(),
-                body: format_event_body(&occ_start),
+                body: body_of(occ_start, relevant_until, all_day_anchor.is_some(), &Local),
                 trigger_at: at,
                 relevant_until,
                 start: occ_start,
@@ -2514,7 +2497,7 @@ fn all_day_date<Tz: TimeZone>(occ_start: DateTime<Utc>, tz: &Tz) -> NaiveDate {
 
 /// The first and the last day an all-day occurrence covers on `tz`, both
 /// included. `occ_end` is the exclusive midnight after the last one.
-pub fn all_day_span<Tz: TimeZone>(
+fn all_day_span<Tz: TimeZone>(
     occ_start: DateTime<Utc>,
     occ_end: DateTime<Utc>,
     tz: &Tz,
@@ -2597,14 +2580,19 @@ fn parse_local_time(raw: &str) -> Option<NaiveTime> {
         .ok()
 }
 
-fn format_event_body(start: &DateTime<Utc>) -> String {
-    let local = chrono::Local.from_utc_datetime(&start.naive_utc());
-    local.format("%H:%M").to_string()
-}
-
-fn format_task_body(due: &DateTime<Utc>) -> String {
-    let local = chrono::Local.from_utc_datetime(&due.naive_utc());
-    local.format("%Y-%m-%d %H:%M").to_string()
+/// What stands under the title of a reminder that rings around its time.
+fn body_of<Tz: TimeZone>(
+    start: DateTime<Utc>,
+    end: DateTime<Utc>,
+    all_day: bool,
+    device: &Tz,
+) -> Message {
+    if all_day {
+        let (first, last) = all_day_span(start, end, device);
+        return all_day_words(first, last);
+    }
+    let clock = start.with_timezone(device).time().format("%H:%M");
+    words(clock.to_string()).into()
 }
 
 #[cfg(test)]
@@ -3434,7 +3422,7 @@ mod tests {
                 item_kind: serde_json::from_value(source["item_kind"].clone()).unwrap(),
                 container_id: text("container_id"),
                 title: text("title"),
-                body: "09:00".into(),
+                body: Message::default(),
                 trigger_at: start - ChronoDuration::minutes(15),
                 relevant_until: start + ChronoDuration::hours(1),
                 start,
@@ -4435,6 +4423,20 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_reminder_says_the_time_or_the_days_of_the_device() {
+        let berlin = RruleTz::named("Europe/Berlin").expect("bundled");
+        let at = |instant: &str| instant.parse::<DateTime<Utc>>().unwrap();
+        let said = |from, until, all_day| {
+            let body = body_of(at(from), at(until), all_day, &berlin);
+            cal_core::message::spoken::say("de", &body)
+        };
+        let (start, end) = ("2026-06-24T12:30:00Z", "2026-06-24T13:30:00Z");
+        assert_eq!(said(start, end, false), "14:30");
+        let (start, end) = ("2026-06-23T22:00:00Z", "2026-06-26T22:00:00Z");
+        assert_eq!(said(start, end, true), "Ganztägig · 24. Juni bis 26. Juni");
+    }
+
     /// The occurrences come from the bundled tzdata, the day is read on the
     /// operating system's clock. An hour between the two must not move the
     /// day either way: Vancouver from 2026-11-01 stays on -07:00 in tzdata
@@ -5326,7 +5328,7 @@ mod tests {
             item_kind: ItemKind::Event,
             container_id: "cal".into(),
             title: "T".into(),
-            body: String::new(),
+            body: Message::default(),
             trigger_at: now + ChronoDuration::minutes(at_offset_min),
             relevant_until: now + ChronoDuration::minutes(relevant_offset_min),
             start: now + ChronoDuration::minutes(at_offset_min),
