@@ -103,6 +103,7 @@ export * from './seriesSplit';
 export * from './earlier';
 export * from './titleSuggestions';
 export * from './eventActions';
+export * from './eventSave';
 export * from './eventGroups';
 export * from './grouping';
 export * from './groupedRow';

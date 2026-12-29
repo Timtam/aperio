@@ -61,14 +61,14 @@ export interface Bringing {
   onlyThis?: boolean;
 }
 
-type BringCall = () => Promise<Step<EventBrought>>;
+type Call<T> = () => Promise<Step<T>>;
 
 /** How a frontend shows that it waits, around a call. */
-export interface BringWaits {
+export interface Waits<T> {
   /** While a series is read before it may ask. */
-  read(call: BringCall): ReturnType<BringCall>;
+  read(call: Call<T>): ReturnType<Call<T>>;
   /** While it is written, `inSteps` where that can take up to a minute. */
-  write(inSteps: boolean, call: BringCall): ReturnType<BringCall>;
+  write(inSteps: boolean, call: Call<T>): ReturnType<Call<T>>;
 }
 
 /** Move, copy or duplicate an event; `null` where you did not agree to what that loses. */
@@ -78,7 +78,7 @@ export async function bringEvent(
   t: Translate,
   language: string,
   asker: Asker,
-  waits: BringWaits,
+  waits: Waits<EventBrought>,
 ): Promise<Became<EventBrought> | null> {
   const id = seriesIdOf(event);
   const { calendar_id, title } = event;
