@@ -74,7 +74,7 @@ fn week(events: Vec<Event>) -> EventsInView {
 
 /// Each day with the ids of its rows.
 fn days(window: &CalendarWindow) -> Vec<(String, Vec<&str>)> {
-    let id = |row: &DayRow| window.events[window.shown[row.shown].row].id.as_str();
+    let id = |row: &DayRow| window.events[window.shown[row.shown].event].id.as_str();
     window
         .days
         .iter()
@@ -122,6 +122,10 @@ fn an_event_of_several_days_stands_on_those_in_view() {
     );
     let which = window.days[0].rows[0].day_of_event;
     assert_eq!(which, Some(DayOfEvent { day: 3, of: 4 }));
+    // All its days, for a bar that shows where it goes on.
+    let all = window.shown[0].days;
+    assert_eq!(all.first.to_string(), "2026-06-06");
+    assert_eq!(all.last.to_string(), "2026-06-09");
 }
 
 /// A read may hand over more than was asked for: a series without an

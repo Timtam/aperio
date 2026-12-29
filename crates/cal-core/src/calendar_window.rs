@@ -26,7 +26,7 @@ use serde::Serialize;
 use cal_zone::Zone;
 
 use crate::event_days::{minutes_on, DayOfEvent, EventDays};
-use crate::expansion::{expand, Row, Shown};
+use crate::expansion::{expand, Row, Shown, ShownOccurrence};
 use crate::group_suggestion::is_meeting_calendar;
 use crate::meeting_events::{join_url_of, without_duplicates, MeetingRow};
 use crate::{
@@ -40,13 +40,25 @@ use crate::{
 pub struct CalendarWindow {
     /// The events in view, each once: a series by its one row.
     pub events: Vec<Event>,
-    /// What they show, in the order it starts. `row` is a position in `events`.
-    pub shown: Vec<Shown>,
+    /// What they show, in the order it starts.
+    pub shown: Vec<ShownEvent>,
     /// The groups they belong to, each whole: a copy in a calendar that is not
     /// shown counts too.
     pub groups: Vec<EventGroup>,
     /// The days something stands on, in order.
     pub days: Vec<WindowDay>,
+}
+
+/// An event as it is shown, or one occurrence of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct ShownEvent {
+    /// Which of [`CalendarWindow::events`].
+    pub event: usize,
+    /// `None` for the event as it stands.
+    pub occurrence: Option<ShownOccurrence>,
+    /// The days it covers, those out of view included.
+    pub days: EventDays,
 }
 
 /// One day and its rows, in the order they start.
@@ -83,9 +95,7 @@ pub struct DayRow {
 /// The events in view, before anything is known of their groups.
 pub struct EventsInView {
     events: Vec<Event>,
-    shown: Vec<Shown>,
-    /// The days each of `shown` covers.
-    days: Vec<EventDays>,
+    shown: Vec<ShownEvent>,
     device: Zone,
     first: NaiveDate,
     last: NaiveDate,
@@ -97,22 +107,25 @@ impl EventsInView {
     pub fn of(events: Vec<Event>, device: Zone, from: DateTime<Utc>, to: DateTime<Utc>) -> Self {
         let (first, last) = (device.wall(from).date(), device.wall(to).date());
         let rows: Vec<Row<'_>> = events.iter().map(Row::from).collect();
-        let mut shown = Vec::new();
-        let mut days = Vec::new();
-        for one in expand(&rows, device, from, to) {
-            let (start, end) = span_of(&events, &one);
-            let covered = EventDays::of(start, end, events[one.row].all_day, device);
-            if covered.first <= last && covered.last >= first {
-                shown.push(one);
-                days.push(covered);
-            }
-        }
+        // Where an event goes among those in view.
         let mut place = vec![None; events.len()];
         let mut kept = 0;
-        for one in &mut shown {
-            one.row = *place[one.row].get_or_insert_with(|| {
+        let mut shown = Vec::new();
+        for Shown { row, occurrence } in expand(&rows, device, from, to) {
+            let event = &events[row];
+            let (start, end) = span_of(event, occurrence.as_ref());
+            let days = EventDays::of(start, end, event.all_day, device);
+            if days.first > last || days.last < first {
+                continue;
+            }
+            let event = *place[row].get_or_insert_with(|| {
                 kept += 1;
                 kept - 1
+            });
+            shown.push(ShownEvent {
+                event,
+                occurrence,
+                days,
             });
         }
         let mut in_view: Vec<(usize, Event)> = place
@@ -124,7 +137,6 @@ impl EventsInView {
         Self {
             events: in_view.into_iter().map(|(_, event)| event).collect(),
             shown,
-            days,
             device,
             first,
             last,
@@ -193,8 +205,8 @@ impl EventsInView {
         };
 
         let mut on_day: BTreeMap<NaiveDate, Vec<usize>> = BTreeMap::new();
-        for (at, covered) in self.days.iter().enumerate() {
-            let (from, to) = (covered.first.max(self.first), covered.last.min(self.last));
+        for (at, ShownEvent { days, .. }) in self.shown.iter().enumerate() {
+            let (from, to) = (days.first.max(self.first), days.last.min(self.last));
             for day in from.iter_days().take_while(|day| *day <= to) {
                 on_day.entry(day).or_default().push(at);
             }
@@ -205,11 +217,12 @@ impl EventsInView {
                 let meetings: Vec<MeetingRow<'_>> = here
                     .iter()
                     .map(|&at| {
-                        let row = self.shown[at].row;
+                        let which = self.shown[at].event;
+                        let event = &self.events[which];
                         MeetingRow {
-                            calendar_id: &self.events[row].calendar_id,
-                            link: links[row].as_deref(),
-                            grouped: is_grouped(&self.events[row]),
+                            calendar_id: &event.calendar_id,
+                            link: links[which].as_deref(),
+                            grouped: is_grouped(event),
                         }
                     })
                     .collect();
@@ -236,11 +249,11 @@ impl EventsInView {
         let copies: Vec<_> = here
             .iter()
             .map(|&at| {
-                let event = &self.events[self.shown[at].row];
+                let event = &self.events[self.shown[at].event];
                 FoldableEvent {
                     calendar_id: event.calendar_id.clone(),
                     series_id: series_master_id(&event.id).to_owned(),
-                    start: Some(span_of(&self.events, &self.shown[at]).0.to_rfc3339()),
+                    start: Some(self.span(at).0.to_rfc3339()),
                     all_day: event.all_day,
                     actionable: None,
                 }
@@ -250,7 +263,7 @@ impl EventsInView {
             .into_iter()
             .map(|row| {
                 let at = here[row.event];
-                let (start, end) = span_of(&self.events, &self.shown[at]);
+                let (start, end) = self.span(at);
                 let (from_minute, to_minute) = minutes_on(day, start, end, self.device);
                 DayRow {
                     shown: at,
@@ -258,21 +271,25 @@ impl EventsInView {
                     other_members: row.other_members,
                     calendar_ids: row.calendar_ids,
                     diverged: row.diverged,
-                    day_of_event: self.days[at].at(day),
+                    day_of_event: self.shown[at].days.at(day),
                     from_minute,
                     to_minute,
                 }
             })
             .collect()
     }
+
+    /// When what is shown at `at` takes place.
+    fn span(&self, at: usize) -> (DateTime<Utc>, DateTime<Utc>) {
+        let ShownEvent {
+            event, occurrence, ..
+        } = &self.shown[at];
+        span_of(&self.events[*event], occurrence.as_ref())
+    }
 }
 
-/// When what is shown takes place.
-fn span_of(events: &[Event], shown: &Shown) -> (DateTime<Utc>, DateTime<Utc>) {
-    match &shown.occurrence {
-        Some(occurrence) => (occurrence.start, occurrence.end),
-        None => (events[shown.row].start, events[shown.row].end),
-    }
+fn span_of(event: &Event, occurrence: Option<&ShownOccurrence>) -> (DateTime<Utc>, DateTime<Utc>) {
+    occurrence.map_or((event.start, event.end), |one| (one.start, one.end))
 }
 
 fn linkable(event: &Event) -> LinkableEvent {

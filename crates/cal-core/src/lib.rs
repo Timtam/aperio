@@ -161,7 +161,7 @@ pub use calendar_week::{
     DayCalendarWeek,
 };
 #[cfg(feature = "zones")]
-pub use calendar_window::{CalendarWindow, DayRow, EventsInView, WindowDay};
+pub use calendar_window::{CalendarWindow, DayRow, EventsInView, ShownEvent, WindowDay};
 #[cfg(feature = "collation")]
 pub use collation::{compare_names, compare_titles, CollationLanguage};
 pub use color::{ColorLabel, ColorLabelId, ColorSource, ContainerColor};
