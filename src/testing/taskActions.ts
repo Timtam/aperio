@@ -47,6 +47,9 @@ export const isDone = (text: string, more: Partial<TaskDone> = {}): Step<TaskDon
   ...done(text, more),
 });
 
+/** What a call carried that was answered with a question, or that nothing is left to ask. */
+const wroteNothing = new WeakSet<object>();
+
 /** Asks `question` until it has its answer, and then does it: `end`. */
 export function asksFirst(
   question: Question,
@@ -54,8 +57,9 @@ export function asksFirst(
 ): (payload: unknown) => Step<TaskDone> {
   return (payload) => {
     const { answers, go } = askedFor(payload).said;
-    if (answers[question.id] === undefined) return { step: 'ask', ...question };
-    return go ? end : { step: 'ready' };
+    if (go) return end;
+    wroteNothing.add(payload as object);
+    return answers[question.id] === undefined ? { step: 'ask', ...question } : { step: 'ready' };
   };
 }
 
@@ -72,10 +76,9 @@ export const SURE = question('sure', 'Aufgabe löschen', 'yes', 'Wirklich lösch
 /** Before a task loses its time in the list it goes to. */
 export const WITHOUT_TIME = question('times', 'Ohne Uhrzeit?', 'without', 'Die Uhrzeit ginge verloren.');
 
-/** What was asked of the host by `command`, once nothing was left to ask. */
+/** What the host did by `command`: not the calls it answered with a question. */
 export const wentOut = (calls: readonly unknown[][], command: string): Asked[] =>
   calls
-    .filter(([name]) => name === command)
-    .map(([, payload]) => askedFor(payload))
-    .filter(({ said }) => said === undefined || said.go || Object.keys(said.answers).length === 0);
+    .filter(([name, payload]) => name === command && !wroteNothing.has(payload as object))
+    .map(([, payload]) => askedFor(payload));
 
