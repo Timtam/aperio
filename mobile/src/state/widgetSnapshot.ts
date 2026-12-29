@@ -87,7 +87,8 @@ export async function refreshWidgetSnapshot(): Promise<void> {
           device: localTimeZone(),
           language: i18n.language,
         });
-        await CalFfi.writeWidgetSnapshot(JSON.stringify(widgetFile(upcoming)));
+        const file = widgetFile(upcoming, i18n.language, (key) => i18n.t(key));
+        await CalFfi.writeWidgetSnapshot(JSON.stringify(file));
         // iOS only — there is no Siri on the other platform and no native
         // counterpart to call. Kept after the widget write and in its own
         // guard so a failure here cannot cost the widgets their update.

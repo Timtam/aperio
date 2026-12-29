@@ -10,7 +10,7 @@ import {
 import { useAnnouncer } from '../a11y/announcerContext';
 
 import { getContactsSyncStatus, syncContactsNow } from '../api/client';
-import { useDialogState } from './dialogStateContext';
+import { nudgeDataReload } from './dataReloadBus';
 
 /**
  * Frontend bridge to the backend contact sync — the external-data
@@ -19,11 +19,10 @@ import { useDialogState } from './dialogStateContext';
  *
  * Responsibilities:
  *
- *   - Hear the host's `contacts_synced` so the panel footer reflects the latest sync time without polling.
- *   - When a sync completes, bump the global `dataVersion` so
- *     `useContacts` (and any other contact-aware hook) drops its
- *     SWR cache and asks `contact_books` again — that's how
- *     the freshly-warmed adapter cache reaches the UI.
+ *   - Hear the host's `contacts_synced` so the panel footer reflects the
+ *     latest sync time without polling.
+ *   - When a sync completes, have the address books and the contacts read
+ *     again — that's how the freshly-warmed adapter cache reaches the UI.
  *   - Expose `triggerSync(includeReadOnly?)` so the "Refresh"
  *     button can drive a manual pass.
  *
@@ -35,7 +34,6 @@ import { useDialogState } from './dialogStateContext';
 export function useContactSync() {
   const { t } = useTranslation();
   const announce = useAnnouncer();
-  const { invalidateData } = useDialogState();
   const [status, setStatus] = useState<ContactsSyncStatus | null>(null);
   const [triggering, setTriggering] = useState(false);
 
@@ -71,12 +69,11 @@ export function useContactSync() {
         include_read_only_on_sync:
           prev?.include_read_only_on_sync ?? false,
       }));
-      // Bump the global data version so `useContacts` drops its
-      // SWR cache. Adapter-side caches are now warm, so the
-      // refetch is cheap.
-      invalidateData();
+      // What was read is shown. The books first: the contacts ask for every
+      // one but those not ticked, and the pass may have found a new one.
+      nudgeDataReload(['contact_lists', 'contacts']);
     });
-  }, [invalidateData]);
+  }, []);
 
   /** Fire a manual sync pass. `includeReadOnly` is an explicit
    *  override: `true` / `false` force the choice for this one

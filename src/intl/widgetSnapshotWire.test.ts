@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import type { Upcoming, UpcomingItem } from '@aperio/shared';
 
@@ -17,8 +17,6 @@ import { widgetFile } from '../../mobile/src/state/widgetFile';
 // So this reads the actual Swift and checks it declares everything that is written. It
 // is a text check on purpose: the alternative is a code generator, and a generator for
 // three small structs would be more machinery than the problem deserves.
-
-vi.mock('../../mobile/i18n', () => ({ default: { language: 'de', t: (key: string) => key } }));
 
 function swift(relative: string): string {
   // Relative to the repo root, which is where vitest runs. `import.meta.url`
@@ -67,7 +65,7 @@ const upcoming: Upcoming = {
 
 describe('the widget snapshot decodes on the Swift side', () => {
   const source = swift('Snapshot.swift');
-  const snapshot = widgetFile(upcoming);
+  const snapshot = widgetFile(upcoming, 'de', (key) => key);
 
   it('declares every envelope field the builder writes', () => {
     const declared = declaredFields(source, 'WidgetSnapshot');
