@@ -171,7 +171,7 @@ impl Host {
     fn resolve_conflicts(&self, ids: &[i64], choice: ResolutionChoice) -> HostResult<Message> {
         let shared = self.db.shared();
         let repo = ConflictsRepo::new(&shared);
-        let mut scopes = Vec::new();
+        let mut scopes = Vec::<SyncScope>::new();
         // One after the other: where one fails, those before it are decided and stay so.
         let decided = ids.iter().try_for_each(|id| {
             let kind = repo.resolve(*id, choice, &self.adapter, &self.writer)?;
