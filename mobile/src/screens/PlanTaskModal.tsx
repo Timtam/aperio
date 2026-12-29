@@ -1,11 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  dayOffers,
-  eventWriteLeftover,
-  parseDayKey,
-  withWaiting,
-  writeErrorMessage,
-} from '@aperio/shared';
+import { dayOffers, parseDayKey } from '@aperio/shared';
 import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
@@ -17,9 +11,9 @@ import {
   type ViewInstance,
 } from 'react-native';
 
-import type { Task } from '@aperio/shared';
+import type { Task, TaskChange } from '@aperio/shared';
 
-import { getTaskById, updateTask } from '../api/client';
+import { getTaskById } from '../api/client';
 import { DateTimeFieldButton } from '../components/DateTimeFieldButton';
 import { FormScrollView } from '../components/FormScrollView';
 import { CloseOnlyNotice } from '../components/CloseOnlyNotice';
@@ -31,13 +25,12 @@ import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { useSettings } from '../state/useSettings';
+import { useTaskActions } from '../state/useTaskActions';
 
 // Plan-from-backlog quick scheduler — the RN twin of the desktop PlanTaskDialog
 // (DESIGN.md §9.3). Picks a scheduled day three ways: quick presets (the days the
-// core offers by name), a custom YYYY-MM-DD field, or "back to backlog"
-// (clears scheduled+deadline and reopens a completed task). The full-overwrite
-// update round-trips the task exactly as read so the store-managed
-// series_id/resurface_date survive; the store then refetches via invalidateData.
+// core offers by name), a custom YYYY-MM-DD field, or "back to backlog". What
+// each makes of the task is the core's (`cal_core::task_change`).
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -52,13 +45,12 @@ function dateInvalid(date: string): boolean {
   return probe.getFullYear() !== y || probe.getMonth() !== m - 1 || probe.getDate() !== day;
 }
 
-type Choice = { kind: 'date'; iso: string } | { kind: 'backlog' };
-
 export default function PlanTaskModal({ route, navigation }: RootStackScreenProps<'PlanTask'>) {
   const { taskId, listId } = route.params;
   const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
   const { invalidateData } = useTaskStore();
+  const { change } = useTaskActions();
   // What the screen says in place of the form once a save landed in part:
   // saving again would write twice what stands (273).
   const { notice, showNotice } = useCloseOnlyNotice();
@@ -111,57 +103,23 @@ export default function PlanTaskModal({ route, navigation }: RootStackScreenProp
   );
 
   const commit = useCallback(
-    async (choice: Choice) => {
+    async (choice: TaskChange) => {
       if (!task) return;
       setSubmitting(true);
       setError(null);
-      try {
-        const isBacklog = choice.kind === 'backlog';
-        // A backlogged completed task reopens; otherwise the status is untouched.
-        const nextStatus =
-          isBacklog && task.status === 'completed' ? 'open' : task.status;
-        const updated: Task = {
-          ...task,
-          scheduled_date: choice.kind === 'date' ? choice.iso : null,
-          // Picking a specific day drops the per-day time — the task moves as a
-          // whole, so the previously planned minute doesn't transfer.
-          scheduled_time: choice.kind === 'date' ? null : task.scheduled_time,
-          // "Back to backlog" only UNSCHEDULES — it keeps the deadline (a
-          // deadline is independent data; a backlog task can still be due, and
-          // shows on its deadline day + the backlog deadline rail). Dropping it
-          // here was a data-loss bug.
-          deadline_date: task.deadline_date,
-          deadline_time: task.deadline_time,
-          status: nextStatus,
-          // Keep the completed/completed_at invariant in lock-step (the mobile
-          // editor's convention): a reopened task has no completion stamp.
-          completed_at: nextStatus === 'completed' ? task.completed_at : null,
-        };
-        const saved = await updateTask(updated, { before: task });
-        const said =
-          choice.kind === 'date'
-            ? t('dialogs.plan.plannedAnnouncement', {
-                title: task.title,
-                date: fmtDate(choice.iso),
-              })
-            : t('dialogs.plan.backloggedAnnouncement', { title: task.title });
-        AccessibilityInfo.announceForAccessibility(await withWaiting(said, [saved], t));
-        navigation.goBack();
-      } catch (err) {
-        const message = writeErrorMessage(err, t);
-        // The plan landed without one of its follow-up steps (273): said in
-        // place of the form, which only closes.
-        if (eventWriteLeftover(err)) {
-          showNotice(message);
-          return;
-        }
-        setError(message);
-        AccessibilityInfo.announceForAccessibility(t('mobile.error', { message }));
-      } finally {
-        setSubmitting(false);
+      const { said, stands } = await change(task, choice);
+      setSubmitting(false);
+      // It landed without all of it (273): said in place of the form, which
+      // only closes.
+      if (stands === 'partly') {
+        showNotice(said);
+        return;
       }
+      AccessibilityInfo.announceForAccessibility(said);
+      if (stands === 'nothing') setError(said);
+      else navigation.goBack();
     },
-    [task, t, fmtDate, navigation, showNotice],
+    [task, change, navigation, showNotice],
   );
 
   const applyCustom = useCallback(() => {
@@ -171,7 +129,7 @@ export default function PlanTaskModal({ route, navigation }: RootStackScreenProp
       AccessibilityInfo.announceForAccessibility(message);
       return;
     }
-    void commit({ kind: 'date', iso: customDate.trim() });
+    void commit({ change: 'plan', day: customDate.trim() });
   }, [commit, customDate, t]);
 
   const { weekStartsOn } = useSettings();
@@ -218,7 +176,7 @@ export default function PlanTaskModal({ route, navigation }: RootStackScreenProp
             accessibilityLabel={p.label}
             accessibilityState={{ disabled: submitting }}
             disabled={submitting}
-            onPress={() => void commit({ kind: 'date', iso: p.iso })}
+            onPress={() => void commit({ change: 'plan', day: p.iso })}
             style={({ pressed }) => [
               styles.button,
               pressed && styles.buttonPressed,
@@ -264,7 +222,7 @@ export default function PlanTaskModal({ route, navigation }: RootStackScreenProp
         accessibilityLabel={t('dialogs.plan.backToBacklog')}
         accessibilityState={{ disabled: submitting }}
         disabled={submitting}
-        onPress={() => void commit({ kind: 'backlog' })}
+        onPress={() => void commit({ change: 'to_backlog' })}
         style={({ pressed }) => [styles.secondaryButton, pressed && styles.ghostPressed]}
       >
         <Text style={styles.secondaryButtonText}>{t('dialogs.plan.backToBacklog')}</Text>

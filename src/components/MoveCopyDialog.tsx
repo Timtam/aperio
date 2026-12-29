@@ -19,7 +19,7 @@ import {
   invitationMoveQuestion,
   isSeriesOccurrence,
   type MoveCopyScope,
-  movedSentence,
+  originalKeptSentence,
   type PreparedAnew,
   sectionAtFirst,
   sectionsUnread,
@@ -402,7 +402,7 @@ export function MoveCopyDialog({
           prepared,
         });
         // An original that stayed must be read.
-        const more = movedSentence([moved], nameOf, t);
+        const more = originalKeptSentence(moved, nameOf, t);
         if (more) {
           invalidateData();
           showNotice(await withWaiting(more, [moved], t));

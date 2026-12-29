@@ -43,6 +43,7 @@ use crate::failure_words::{
 };
 use crate::group_carry::{CarryRowInput, PlanCarryInput};
 use crate::message::Message;
+use crate::moved_words::{detached_words, moved_words, ContainerNames, MovedRow};
 use crate::operation::{mail_before, OperationKind};
 #[cfg(feature = "zones")]
 use crate::reminder_tap::{Carried, Tap};
@@ -242,6 +243,12 @@ rules! {
     /// What an event, a task, a calendar or a list is drawn in.
     shown_color(sources: ColorSources, labels: Vec<ColorLabel>) -> ShownColor =
         Ok(shown_color(&sources, &labels));
+    /// What a move says beyond that it was done, `names` by the ids of the places.
+    moved_words(rows: Vec<MovedRow>, names: ContainerNames) -> Message =
+        Ok(moved_words(&rows, &names));
+    /// What is said where an occurrence made an event of its own is in its series still.
+    detached_words(detached: MovedRow, names: ContainerNames) -> Message =
+        Ok(detached_words(&detached, &names));
     /// The one day of a task that matters today.
     task_day_words(task: DatedTask, today: NaiveDate) -> Message = Ok(task_day_words(&task, today));
     /// The translation keys of every task word.

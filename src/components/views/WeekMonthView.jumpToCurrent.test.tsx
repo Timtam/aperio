@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TASK_RECURRENCE_DEFAULT, toBackend } from '@aperio/shared';
 
 import type { Calendar, CalendarEvent, Task, TaskList } from '../../api/types';
-import { deletionAsked } from '../../testing/taskStatus';
+import { SURE, asksFirst, isDone, wentOut } from '../../testing/taskActions';
 import { storedSettings } from '../../testing/settings';
 
 /**
@@ -63,9 +63,7 @@ const h = vi.hoisted(() => {
   const events = { current: noEvents, none: noEvents };
   const tasks = { tasks: [] as unknown[], taskListById: new Map() };
   const announce = vi.fn();
-  const invoke = vi.fn(async (command: string, _args?: unknown): Promise<unknown> =>
-    command === 'delete_task' ? (await import('../../testing/taskStatus')).TASK_GONE : [],
-  );
+  const invoke = vi.fn<[string, unknown?], Promise<unknown>>();
   /** The jump the projection menu was handed, as the view built it. */
   const jump = { goToDay: null as ((day: Date) => void) | null, series: null as unknown };
   return {
@@ -134,6 +132,8 @@ vi.mock('../ExceptionsLossQuestion', () => ({
 }));
 
 /** A weekly task whose current row is on Wednesday, 4 November. */
+const DELETES = asksFirst(SURE, isDone('„Bericht“ gelöscht.'));
+
 const TASK = {
   id: 't-1',
   list_id: 'L1',
@@ -194,7 +194,9 @@ beforeEach(() => {
   h.announce.mockReset();
   h.invalidateData.mockReset();
   h.openTaskDialog.mockReset();
-  h.invoke.mockClear();
+  h.invoke.mockReset().mockImplementation(async (command, args) =>
+    command === 'delete_task' ? DELETES(args) : [],
+  );
   h.jump.goToDay = null;
   h.jump.series = null;
 });
@@ -233,8 +235,6 @@ async function jumpFromPreview(view: keyof typeof VIEWS, anchor: Date) {
   return { View, rendered };
 }
 
-const deletes = () => h.invoke.mock.calls.filter(([command]) => command === 'delete_task');
-
 // `fromDay` lies in the period of 4 November (a daily task in the week view,
 // so its preview stands in the same week and the jump changes the day column;
 // review round 1), `otherPeriod` in the next but one.
@@ -252,11 +252,11 @@ describe.each([
     await jumpFromPreview(view, fromDay);
     expect(activeName()).toMatch(/Bericht/);
     press('Delete');
-    const question = await screen.findByRole('dialog', { name: 'Aufgabe löschen' });
-    expect(question.textContent).toMatch(/Bericht/);
-    fireEvent.click(screen.getByRole('button', { name: /^löschen$|^bestätigen$/i }));
+    await screen.findByRole('dialog', { name: 'Aufgabe löschen' });
+    fireEvent.click(screen.getByRole('button', { name: 'Bestätigen' }));
     await waitFor(() => expect(h.invalidateData).toHaveBeenCalledTimes(1));
-    expect(deletes().map(([, args]) => deletionAsked(args).task.id)).toEqual(['t-1']);
+    const gone = wentOut(h.invoke.mock.calls, 'delete_task');
+    expect(gone.map(({ deletion }) => deletion.task.id)).toEqual(['t-1']);
   });
 
   it('opens the real task on Enter', async () => {

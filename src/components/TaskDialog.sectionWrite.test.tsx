@@ -7,7 +7,7 @@ import type { Task, TaskList } from '../api/types';
 import { CalendarStoreProvider } from '../state/CalendarStore';
 import { Facts, coreError } from '../testing/coreErrors';
 import { stored } from '../testing/settingsHost';
-import { creationAsked, taskStands } from '../testing/taskEdit';
+import { isDone, wentOut } from '../testing/taskActions';
 import { storedSettings } from '../testing/settings';
 
 /**
@@ -195,19 +195,16 @@ describe('TaskDialog → a section written where none could be read', () => {
     expect(picker.value).toBe('');
     expect(screen.queryByText('Bisheriger Abschnitt (nicht geladen)')).toBeNull();
     // And the save sends what the picker says: no section.
-    answers.create_task_with_subtasks = [
-      (args) => Promise.resolve(taskStands({ ...creationAsked(args).task, id: 't9' } as Task)),
-    ];
+    answers.create_task_with_subtasks = [() => Promise.resolve(isDone('„Milch“ hinzugefügt.'))];
     fireEvent.change(screen.getByRole('combobox', { name: /^titel$/i }), {
       target: { value: 'Milch' },
     });
     const dialogForm = within(picker.closest('form') as HTMLElement);
     fireEvent.click(dialogForm.getAllByRole('button', { name: 'Anlegen' }).at(-1) as HTMLElement);
-    const asked = () =>
-      invokeMock.mock.calls.filter(([cmd]) => cmd === 'create_task_with_subtasks');
-    await waitFor(() => expect(asked()).toHaveLength(1));
-    const { list_id, task } = creationAsked(asked()[0][1]);
-    expect([list_id, task.section_id]).toEqual(['L2', null]);
+    const created = () => wentOut(invokeMock.mock.calls, 'create_task_with_subtasks');
+    await waitFor(() => expect(created()).toHaveLength(1));
+    const [{ new: asked }] = created();
+    expect([asked.list_id, asked.task.section_id]).toEqual(['L2', null]);
   });
 
   it('takes a section failure away once the next try lands', async () => {

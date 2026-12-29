@@ -8,8 +8,6 @@ import {
   resolveEventColor,
   resolveTaskColor,
   sendsByFile,
-  writeErrorMessage,
-  taskDeleted,
 } from '@aperio/shared';
 import {
   useCallback,
@@ -23,7 +21,6 @@ import {
 import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
-  Alert,
   findNodeHandle,
   PixelRatio,
   Pressable,
@@ -80,7 +77,6 @@ import {
   statusMarker,
   subtaskParentSuffix,
   subtaskProgressSuffix,
-  todayIsoKey,
 } from '@aperio/shared';
 
 import {
@@ -90,7 +86,6 @@ import {
   listCalendars,
 } from '../api/calendar';
 import {
-  deleteTask as apiDeleteTask,
   getTasks,
   listTaskLists,
 } from '../api/client';
@@ -110,13 +105,13 @@ import { useDayLogSummaries } from '../state/useDayLogSummaries';
 import { hapticLoadBegin, hapticLoadEnd } from '../state/haptics';
 import { useHiddenCalendars } from '../state/visibility';
 import { useCurrentUserByList } from '../state/currentUser';
-import { confirmDeleteTask } from '../state/taskDeleteScope';
 import { usePullRefresh } from '../state/usePullRefresh';
 import { editEventWithScope } from '../state/eventEditScope';
 import { useAfterWrite } from '../state/afterWrite';
 import { askAndDeleteEvent } from '../state/eventRemoval';
 import { useDuplicateEvent } from '../state/useDuplicateEvent';
 import { checkOff } from '../state/taskToggle';
+import { useTaskActions } from '../state/useTaskActions';
 import { useTaskListShowCompleted } from '../state/useTaskListShowCompleted';
 import { DayLogDialog } from './DayLogDialog';
 import { useThemedStyles, type ThemeColors } from '../theme';
@@ -410,6 +405,7 @@ export function CalendarDayList({
   headerWeeks,
 }: CalendarDayListProps) {
   const { t, i18n } = useTranslation();
+  const { begin, press, remove } = useTaskActions();
   const styles = useThemedStyles(makeStyles);
   const hiddenCalendars = useHiddenCalendars();
 
@@ -1190,67 +1186,27 @@ export function CalendarDayList({
   // is not forcibly restored across the reload.
   const toggleTask = useCallback(
     async (task: Task) => {
-      const pressed = await checkOff(task, t);
-      if (pressed == null) return;
-      if (!pressed.failed) setWriteError(null);
+      const told = await checkOff(task, { press });
+      if (told === null) return;
+      if (told.stands === 'whole') setWriteError(null);
       // Also where it failed: one that landed in part is real (decision 277).
       void load();
-      announce(await pressed.sentence());
+      announce(told.said);
     },
-    [announce, load, t],
+    [announce, load, press],
   );
 
   const removeTask = useCallback(
-    (task: Task) => {
-      const plainConfirm = () =>
-        Alert.alert(
-          t('dialogs.confirm.deleteTaskTitle'),
-          t('dialogs.confirm.deleteTaskMessage', { title: task.title }),
-          [
-            { text: t('dialogs.confirm.cancel'), style: 'cancel' },
-            {
-              text: t('mobile.delete'),
-              style: 'destructive',
-              onPress: () => {
-                void (async () => {
-                  try {
-                    const deleted = await apiDeleteTask({ task, today: todayIsoKey() });
-                    setWriteError(null);
-                    announce(
-                      await taskDeleted(deleted, t('mobile.deleted', { title: task.title }), t),
-                    );
-                    await load();
-                  } catch (err) {
-                    // A delete whose answer was lost may have landed: the day
-                    // reads again, as the desktop's menu does (277).
-                    void load();
-                    announce(t('mobile.error', { message: writeErrorMessage(err, t) }));
-                  }
-                })();
-              },
-            },
-          ],
-        );
-      // A recurring DEVICE reminder gets the "only this / this and all following"
-      // scope choice (iOS-Reminders parity); everything else takes the plain
-      // confirm above.
-      confirmDeleteTask(
-        task,
-        taskLists,
-        t,
-        (message) => {
-          setWriteError(null);
-          announce(message);
-          void load();
-        },
-        (message) => {
-          void load();
-          announce(t('mobile.error', { message }));
-        },
-        plainConfirm,
-      );
+    async (task: Task) => {
+      const asker = begin();
+      if (asker === null) return;
+      const told = await remove(task, asker);
+      if (told === null) return;
+      if (told.stands !== 'nothing') setWriteError(null);
+      void load();
+      announce(told.said);
     },
-    [announce, load, t, taskLists],
+    [announce, begin, load, remove],
   );
 
   // ── Accessible labels ──────────────────────────────────────────────────────

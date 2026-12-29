@@ -3552,7 +3552,7 @@ export default function EventEditorModal({
         // move stands, and what becomes of the original is said the same way.
         // Mirrors the desktop.
         const kept = originalKeptSentence(
-          [updated],
+          updated,
           (id) => calendars.find((c) => c.id === id)?.name,
           t,
         );

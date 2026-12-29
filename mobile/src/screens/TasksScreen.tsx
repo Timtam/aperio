@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
   ActivityIndicator,
-  Alert,
   FlatList,
   findNodeHandle,
   Pressable,
@@ -36,10 +35,6 @@ import {
   statusMarker,
   subtaskProgressSuffix,
   type TaskGroupBy,
-  todayIsoKey,
-  writeErrorMessage,
-  taskDeleted,
-  withWaiting,
 } from '@aperio/shared';
 
 import {
@@ -48,21 +43,19 @@ import {
   selectableRole,
 } from '../a11y/roles';
 import { ActionsMenu, type MenuAction } from '../components/ActionsMenu';
-import { deleteTask, duplicateTask } from '../api/client';
-import { confirmDeleteTask } from '../state/taskDeleteScope';
 import { usePullRefresh } from '../state/usePullRefresh';
 import { useCurrentDayKey } from '../hooks/useCurrentDayKey';
 import { useCacheReload } from '../state/cacheObserver';
 import { hapticLoadBegin, hapticLoadEnd } from '../state/haptics';
 import { useCurrentUserByList } from '../state/currentUser';
 import { useTaskStore } from '../state/taskStoreContext';
-import { surfaceTaskNow } from '../state/moveActions';
 import {
   FAILED_FOCUS_WATCH_MS,
   focusAfterFailedAction,
   type FailedAction,
 } from '../state/reviewFocus';
 import { checkOff } from '../state/taskToggle';
+import { useTaskActions } from '../state/useTaskActions';
 import { useSectionColors, useSectionsOfTasks } from '../state/useSections';
 import { useTasks } from '../state/useTasks';
 import { MagicTapView } from '../components/MagicTapView';
@@ -91,6 +84,7 @@ export default function TasksScreen({
   navigation,
 }: RootStackScreenProps<'Tasks'>) {
   const { t, i18n } = useTranslation();
+  const { begin, change, duplicate: duplicateTask, press, remove } = useTaskActions();
   const styles = useThemedStyles(makeStyles);
   const { tasks, loading, taskListById, fetchedVersion } = useTasks();
   const {
@@ -379,19 +373,11 @@ export default function TasksScreen({
   const surfaceNow = useCallback(
     async (task: Task) => {
       failedFocus.current = null;
-      try {
-        const saved = await surfaceTaskNow(task);
-        invalidateData();
-        const said = t('chipMenu.broughtToBacklog', { title: task.title });
-        announce(await withWaiting(said, [saved], t));
-      } catch (err) {
-        // A save whose answer was lost may have landed: the list reads again,
-        // as the desktop's menu does (277).
-        invalidateData();
-        announce(t('mobile.error', { message: writeErrorMessage(err, t) }));
-      }
+      const { said } = await change(task, { change: 'bring_back' });
+      invalidateData();
+      announce(said);
     },
-    [announce, invalidateData, t],
+    [announce, change, invalidateData],
   );
 
   const newTask = useCallback(() => {
@@ -425,10 +411,10 @@ export default function TasksScreen({
       // What the press means — the check-off mode, the family, the day — is the
       // core's; `null` where one on this task is under way.
       failedFocus.current = null;
-      const pressed = await checkOff(task, t);
-      if (pressed == null) return;
+      const told = await checkOff(task, { press });
+      if (told === null) return;
       const next = focusTargetAfterRemoving(entries, lastingKey(task)) ?? DONE_GROUP_ID;
-      if (pressed.failed) {
+      if (told.stands !== 'whole') {
         // A check-off that landed in part — the task, not its parent — is
         // real: the rows read again, as on the desktop (decision 277). Focus
         // stays on the row while it shows — never set on it again, which on
@@ -447,97 +433,48 @@ export default function TasksScreen({
         // focus on a surviving sibling — or the Done header when it was the
         // only visible task; otherwise the row stays visible, so keep focus on
         // it. Set just before the refetch so the pending-focus effect picks it.
-        pendingFocusId.current = pressed.status === 'completed' ? next : lastingKey(task);
+        pendingFocusId.current = told.task?.status === 'completed' ? next : lastingKey(task);
       }
       invalidateData();
-      announce(await pressed.sentence());
+      announce(told.said);
     },
-    [announce, entries, invalidateData, t],
+    [announce, entries, press, invalidateData],
   );
 
   const removeTask = useCallback(
-    (task: Task) => {
-      const performDelete = async () => {
-        // Land focus on a surviving sibling (excluding the deleted task's own
-        // subtree, which cascades away with it), or the empty-state message.
-        const siblingId = focusTargetAfterRemoving(entries, lastingKey(task));
-        failedFocus.current = null;
-        if (siblingId) {
-          pendingFocusId.current = siblingId;
-        } else {
-          pendingEmptyFocus.current = true;
-        }
-        try {
-          const deleted = await deleteTask({ task, today: todayIsoKey() });
-          if (deleted.waits != null) {
-            // Its row stays until the deletion goes: so does focus.
-            pendingEmptyFocus.current = false;
-            pendingFocusId.current = lastingKey(task);
-          }
-          invalidateData();
-          announce(await taskDeleted(deleted, t('mobile.deleted', { title: task.title }), t));
-        } catch (err) {
-          // What landed shows (decision 277). A task whose delete failed keeps
-          // focus while its row shows, and hands it on if a read in the next
-          // moments takes the row away after all.
-          pendingFocusId.current = null;
-          pendingEmptyFocus.current = false;
-          failedFocusBy.current = 'data';
-          failedFocus.current = {
-            acted: [lastingKey(task)],
-            fallback: siblingId ?? EMPTY_FOCUS,
-            version: versionShown.current + 1,
-            until: Date.now() + FAILED_FOCUS_WATCH_MS,
-          };
-          invalidateData();
-          announce(t('mobile.error', { message: writeErrorMessage(err, t) }));
-        }
-      };
-      // Confirm the irreversible delete — matches the desktop ConfirmDialog.
-      // Alert is screen-reader-accessible and moves focus to itself.
-      const plainConfirm = () =>
-        Alert.alert(
-          t('dialogs.confirm.deleteTaskTitle'),
-          t('dialogs.confirm.deleteTaskMessage', { title: task.title }),
-          [
-            { text: t('dialogs.confirm.cancel'), style: 'cancel' },
-            {
-              text: t('mobile.delete'),
-              style: 'destructive',
-              onPress: () => void performDelete(),
-            },
-          ],
-        );
-      // A recurring DEVICE reminder gets the "only this / this and all following"
-      // scope choice (iOS-Reminders parity); everything else takes the plain
-      // confirm above.
-      confirmDeleteTask(
-        task,
-        taskLists,
-        t,
-        (message, outcome) => {
-          // Restore SR focus like the plain delete does: a removed task lands on
-          // a surviving sibling / the empty state; a skipped one still exists
-          // (moved to the next date) so re-focus it directly.
-          failedFocus.current = null;
-          if (outcome === 'skipped') {
-            pendingFocusId.current = lastingKey(task);
-          } else {
-            const siblingId = focusTargetAfterRemoving(entries, lastingKey(task));
-            if (siblingId) {
-              pendingFocusId.current = siblingId;
-            } else {
-              pendingEmptyFocus.current = true;
-            }
-          }
-          invalidateData();
-          announce(message);
-        },
-        (message) => announce(t('mobile.error', { message })),
-        plainConfirm,
-      );
+    async (task: Task) => {
+      const asker = begin();
+      if (asker === null) return;
+      failedFocus.current = null;
+      const told = await remove(task, asker);
+      if (told === null) return;
+      // A surviving sibling, not one of the task's own subtree, which goes with
+      // it; `null` where none is left.
+      const siblingId = focusTargetAfterRemoving(entries, lastingKey(task));
+      if (told.stands === 'nothing') {
+        // A task whose delete failed keeps focus while its row shows, and hands
+        // it on if a read in the next moments takes the row away after all.
+        failedFocusBy.current = 'data';
+        failedFocus.current = {
+          acted: [lastingKey(task)],
+          fallback: siblingId ?? EMPTY_FOCUS,
+          version: versionShown.current + 1,
+          until: Date.now() + FAILED_FOCUS_WATCH_MS,
+        };
+      } else if (told.task !== null) {
+        // Its row stays, until the deletion goes or for its next turn: so does
+        // focus.
+        pendingFocusId.current = lastingKey(task);
+      } else if (siblingId) {
+        pendingFocusId.current = siblingId;
+      } else {
+        pendingEmptyFocus.current = true;
+      }
+      // What landed shows, after a failure too (decision 277).
+      invalidateData();
+      announce(told.said);
     },
-    [announce, entries, invalidateData, t, taskLists],
+    [announce, begin, entries, invalidateData, remove],
   );
 
   // Duplicate a task (flat copy in the same list); land SR focus on the copy
@@ -545,22 +482,17 @@ export default function TasksScreen({
   const duplicate = useCallback(
     async (task: Task) => {
       failedFocus.current = null;
-      try {
-        const created = await duplicateTask(task);
-        pendingFocusId.current = lastingKey(created);
-        invalidateData();
-        const said = t('actions.duplicated', { title: task.title });
-        announce(await withWaiting(said, [created], t));
-      } catch (err) {
-        // A copy that stands in part — without its assignees, say — shows,
-        // as on the desktop (decision 277); focus stays on the original,
-        // which does not move: it is not set again, which on iOS would speak
-        // the row over the failure.
-        invalidateData();
-        announce(t('mobile.error', { message: writeErrorMessage(err, t) }));
+      const told = await duplicateTask(task);
+      if (told === null) return;
+      // Where it failed, focus stays on the original, which does not move: it is
+      // not set again, which on iOS would speak the row over the failure.
+      if (told.stands === 'whole' && told.task !== null) {
+        pendingFocusId.current = lastingKey(told.task);
       }
+      invalidateData();
+      announce(told.said);
     },
-    [announce, invalidateData, t],
+    [announce, duplicateTask, invalidateData],
   );
 
   // Toggle a group header (sentinel/synthetic id) or a subtask parent (task id).

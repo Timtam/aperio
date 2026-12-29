@@ -8,14 +8,9 @@ import {
 } from 'react';
 import {
   allSectionsKnown,
-  editorSaved,
-  familyTimeLossQuestion,
   rankTaskSuggestions,
   readErrorMessage,
   sectionsUnread,
-  type TaskSaved,
-  todayIsoKey,
-  writeErrorMessage,
 } from '@aperio/shared';
 import { useTranslation } from 'react-i18next';
 import {
@@ -63,10 +58,7 @@ import {
 } from '@aperio/shared';
 
 import {
-  createTaskWithSubtasks,
   getTaskById,
-  saveTask,
-  taskFamily,
   taskListMembers,
 } from '../api/client';
 import { AssigneePicker } from '../components/AssigneePicker';
@@ -79,7 +71,6 @@ import { DescriptionLinks } from '../components/DescriptionLinks';
 import { SignatureButton } from '../components/SignatureButton';
 import { FormScrollView } from '../components/FormScrollView';
 import { SelectFieldButton } from '../components/SelectFieldButton';
-import { askNative } from '../components/askNative';
 import { RemindersEditor } from '../components/RemindersEditor';
 import { SegmentedSelect } from '../components/SegmentedSelect';
 import { SoundSelect } from '../components/SoundSelect';
@@ -101,6 +92,7 @@ import type { RootStackScreenProps } from '../navigation/types';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { useListedSections } from '../state/useSections';
 import { useSettings } from '../state/useSettings';
+import { useTaskActions } from '../state/useTaskActions';
 
 // The rich task editor — the RN port of the desktop TaskDialog, with the same
 // fields and the same states of the assignee field (`assigneeField`), plus a
@@ -245,6 +237,7 @@ export default function TaskEditorModal({
   navigation,
 }: RootStackScreenProps<'TaskEditor'>) {
   const { t, i18n } = useTranslation();
+  const { begin, create, save: saveEdit } = useTaskActions();
   const styles = useThemedStyles(makeStyles);
   const {
     taskId: taskIdParam,
@@ -814,7 +807,7 @@ export default function TaskEditorModal({
     setDraftSubtasks((d) => [...d, trimmed]);
     setNewSubtaskTitle('');
     AccessibilityInfo.announceForAccessibility(
-      t('dialogs.task.subtasks.added', { title: trimmed }),
+      t('actions.added', { title: trimmed }),
     );
   }, [newSubtaskTitle, t]);
 
@@ -824,7 +817,7 @@ export default function TaskEditorModal({
       setDraftSubtasks((d) => d.filter((_, j) => j !== index));
       if (removed) {
         AccessibilityInfo.announceForAccessibility(
-          t('dialogs.task.deleted', { title: removed }),
+          t('actions.deleted', { title: removed }),
         );
       }
     },
@@ -898,7 +891,7 @@ export default function TaskEditorModal({
     });
   }, [form.status, loaded, i18n.language, t]);
 
-  const save = useCallback(async (withoutTimes = false) => {
+  const save = useCallback(async () => {
     acted();
     const title = form.title.trim();
     if (!title) {
@@ -939,69 +932,14 @@ export default function TaskEditorModal({
       AccessibilityInfo.announceForAccessibility(t('mobile.invalidDateTime'));
       return;
     }
-    // Saving a time into a list that keeps whole days loses it: asked first
-    // in a native alert (Toni, 2026-11-30: "Uhrzeit der Aufgabe"). The answer
-    // saves without it. Mirrors the desktop.
-    if (!withoutTimes) {
-      // A list change takes the subtasks along, and their times with them
-      // (review round 2).
-      const movesFamily =
-        loaded != null &&
-        loaded.parent_id == null &&
-        parentId == null &&
-        form.listId !== loaded.list_id;
-      let ask: Awaited<ReturnType<typeof familyTimeLossQuestion>>;
-      try {
-        ask = await familyTimeLossQuestion(
-          {
-            storable: canSetTime,
-            listName: taskLists.find((l) => l.id === form.listId)?.name ?? '',
-            task: {
-              scheduled_date: form.scheduledDate,
-              scheduled_time: form.scheduledTime,
-              deadline_date: form.deadlineDate,
-              deadline_time: form.deadlineTime,
-            },
-          },
-          async () => (movesFamily ? taskFamily(loaded) : []),
-          t,
-        );
-      } catch (err) {
-        const message = writeErrorMessage(err, t);
-        setError(message);
-        AccessibilityInfo.announceForAccessibility(t('mobile.error', { message }));
-        return;
-      }
-      if (ask) {
-        // What an earlier press said no longer stands (review round 4).
-        setError(null);
-        const yes = await askNative(ask, t('dialogs.confirm.cancel'));
-        if (yes) await save(true);
-        else {
-          // No: the time controls are hidden in such a list, and the way to
-          // keep the time is another list (as the desktop lands there).
-          requestAnimationFrame(() => {
-            const tag = findNodeHandle(listButtonRef.current);
-            if (tag != null) AccessibilityInfo.setAccessibilityFocus(tag);
-          });
-        }
-        return;
-      }
-    }
-    // Without its time, as the user answered: written as none rather than
-    // left for the server to drop, so the store and the caches agree.
-    const sched = withoutTimes
-      ? toStored(form.scheduledDate, '')
-      : toStored(form.scheduledDate, form.scheduledTime);
+    const sched = toStored(form.scheduledDate, form.scheduledTime);
     // A block that ends before it starts is not one; the store drops it too,
     // but agreeing here keeps the editor and the row saying the same thing.
     const schedEnd =
       sched.time && form.scheduledEndTime > form.scheduledTime
         ? `${form.scheduledEndTime}:00`
         : null;
-    const dead = withoutTimes
-      ? toStored(form.deadlineDate, '')
-      : toStored(form.deadlineDate, form.deadlineTime);
+    const dead = toStored(form.deadlineDate, form.deadlineTime);
     const description = form.description.trim() || null;
     setError(null);
     const fields = {
@@ -1028,91 +966,83 @@ export default function TaskEditorModal({
       // ignores it (the picker is hidden for local lists, so it's empty there).
       assignees: form.assignees,
     };
-    const today = todayIsoKey();
-    // Staged only for a task this editor creates, or created.
-    const newSubtasks = [...draftSubtasks];
-    let saving: Promise<TaskSaved>;
-    if (taskId == null) {
-      saving = createTaskWithSubtasks({
-        list_id: form.listId,
-        task: {
-          ...fields,
-          color_label: isLocalList ? form.colorLabel || null : null,
-          parent_id: parentId ?? null,
-          sound: null,
-        },
-        subtasks: newSubtasks,
-        today,
+    if (blocked) return;
+    const asker = begin();
+    if (asker === null) return;
+    const told = await (loaded == null
+      ? create(
+          {
+            list_id: form.listId,
+            task: {
+              ...fields,
+              color_label: isLocalList ? form.colorLabel || null : null,
+              parent_id: parentId ?? null,
+              sound: null,
+            },
+            subtasks: draftSubtasks,
+          },
+          asker,
+        )
+      : saveEdit(
+          {
+            task: loaded,
+            // Spread ...loaded so the store-managed fields and the ones no editor
+            // offers yet (the per-task sound) stay as they are.
+            edited: {
+              ...loaded,
+              ...fields,
+              list_id: form.listId,
+              // Local task: the picker drives the colour; external: leave the
+              // (override-stamped) value untouched (external colour = later).
+              color_label: isLocalList ? form.colorLabel || null : loaded.color_label,
+            },
+            // Not the user's own choice, it follows its subtasks: one of them may
+            // have changed it while the editor was open.
+            status_chosen: statusTouched.current,
+            // Staged for a task this editor created.
+            subtasks: draftSubtasks,
+          },
+          asker,
+        ));
+    if (told === null) {
+      // Not without its times: the time controls are hidden in such a list, and
+      // the way to keep the time is another list (as the desktop lands there).
+      requestAnimationFrame(() => {
+        const tag = findNodeHandle(listButtonRef.current);
+        if (tag != null) AccessibilityInfo.setAccessibilityFocus(tag);
       });
-    } else if (loaded != null) {
-      saving = saveTask({
-        task: loaded,
-        // Spread ...loaded so the store-managed fields and the ones no editor
-        // offers yet (the per-task sound) stay as they are.
-        edited: {
-          ...loaded,
-          ...fields,
-          list_id: form.listId,
-          // Local task: the picker drives the colour; external: leave the
-          // (override-stamped) value untouched (external colour = later).
-          color_label: isLocalList ? form.colorLabel || null : loaded.color_label,
-        },
-        // Not the user's own choice, it follows its subtasks: one of them may
-        // have changed it while the editor was open.
-        status_chosen: statusTouched.current,
-        without_times: withoutTimes,
-        subtasks: newSubtasks,
-        today,
-      });
-    } else {
       return;
     }
-    const saved = await editorSaved(
-      saving,
-      {
-        done: t(taskId == null ? 'mobile.added' : 'mobile.saved', { title }),
-        subtasks: newSubtasks,
-        containerName: (id) => taskLists.find((l) => l.id === id)?.name,
-      },
-      t,
-    );
     // Remember the chosen list so the next quick-add / new-task defaults to it
     // (a top-level create; a subtask's list is locked to its parent's).
-    if (taskId == null && parentId == null && saved.kind !== 'failed') {
+    if (taskId == null && parentId == null && told.stands !== 'nothing') {
       await writeLastUsedTaskList(form.listId);
     }
-    const sentence = await saved.sentence();
-    switch (saved.kind) {
-      case 'done':
-        AccessibilityInfo.announceForAccessibility(sentence);
-        navigation.goBack();
-        break;
-      case 'notice':
-        showNotice(sentence);
-        break;
-      case 'again':
-        // The editor edits what stands from here: the form takes the task as
-        // it was stored, with what its create derived (a day pinned on
-        // start). Mirrors the desktop.
-        setForm(buildInitialState(saved.task, listId));
-        statusTouched.current = false;
-        setCreatedTask(saved.task);
-        setLoaded(saved.task);
-        setDraftSubtasks(saved.subtasks);
-        setError(sentence);
-        AccessibilityInfo.announceForAccessibility(sentence);
-        break;
-      case 'failed':
-        setError(sentence);
-        AccessibilityInfo.announceForAccessibility(t('mobile.error', { message: sentence }));
-        break;
+    if (told.task !== null && told.toCreate.length > 0) {
+      // The editor edits what stands from here: the form takes the task as it
+      // was stored, with what its create derived (a day pinned on start).
+      // Mirrors the desktop.
+      setForm(buildInitialState(told.task, listId));
+      statusTouched.current = false;
+      setCreatedTask(told.task);
+      setLoaded(told.task);
+      setDraftSubtasks(told.toCreate);
+    } else if (told.stands === 'partly') {
+      showNotice(told.said);
+      return;
     }
+    AccessibilityInfo.announceForAccessibility(told.said);
+    if (told.stands === 'whole') navigation.goBack();
+    else setError(told.said);
   }, [
     acted,
+    begin,
+    blocked,
     canRecur,
     canSection,
-    canSetTime,
     caps,
+    create,
+    saveEdit,
     isLocalList,
     form,
     listId,
@@ -1121,7 +1051,6 @@ export default function TaskEditorModal({
     parentId,
     t,
     taskId,
-    taskLists,
     draftSubtasks,
     showNotice,
   ]);

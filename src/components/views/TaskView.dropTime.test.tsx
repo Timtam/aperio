@@ -5,21 +5,14 @@ import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
 
 import type { Task, TaskList } from '../../api/types';
 import { stored } from '../../testing/settingsHost';
-import { familyMoved, moveAsked } from '../../testing/taskFamily';
+import { WITHOUT_TIME, asksFirst, isDone, wentOut } from '../../testing/taskActions';
 
 /**
- * A task with a time dropped on a section of another list that keeps whole
- * days only: the time would be dropped without an error. The drop asks first,
- * as the editor, the sidebar and the move dialog do (review round 3).
+ * A task dropped on a section of another list, or of its own: it goes there with its
+ * subtasks, and what the core asks before is asked.
  */
 
-const invokeMock = vi.hoisted(() =>
-  vi.fn((command: string, payload?: unknown) =>
-    command === 'move_family'
-      ? Promise.resolve(familyMoved(payload))
-      : Promise.resolve(command === 'task_family' ? [] : null),
-  ),
-);
+const invokeMock = vi.hoisted(() => vi.fn<[string, unknown?], Promise<unknown>>());
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 vi.mock('@tauri-apps/api/event', () => ({
   listen: () => Promise.resolve(() => {}),
@@ -108,11 +101,11 @@ beforeEach(() => {
 });
 afterEach(() => {
   document.body.innerHTML = '';
-  invokeMock.mockClear();
+  invokeMock.mockReset();
   localStorage.removeItem('aperio.tasks.groupBy');
 });
 
-const moves = () => invokeMock.mock.calls.filter(([command]) => command === 'move_family');
+const moves = () => wentOut(invokeMock.mock.calls, 'move_family');
 
 async function dropOnLater(dropped = TIMED) {
   const { TaskView } = await import('./TaskView');
@@ -129,35 +122,35 @@ async function dropOnLater(dropped = TIMED) {
     fireEvent.drop(header!, { dataTransfer });
   });
 }
-const question = () => screen.findByRole('dialog', { name: 'Ohne Uhrzeit verschieben?' });
+const question = () => screen.findByRole('dialog', { name: 'Ohne Uhrzeit?' });
+const answering = (answer: (payload: unknown) => unknown) =>
+  invokeMock.mockImplementation(async (command, payload) =>
+    command === 'move_family' ? answer(payload) : null,
+  );
 
-describe('TaskView → dropping a task with a time on another list’s section', () => {
-  it('asks before moving it, and moves nothing on Abbrechen', async () => {
+describe('TaskView → dropping a task on a section', () => {
+  it('asks first, and moves nothing on Abbrechen', async () => {
+    answering(asksFirst(WITHOUT_TIME, isDone('Verschoben.')));
     await dropOnLater();
-    expect((await question()).textContent).toMatch(/„Exchange-Aufgaben“ speichert nur ganze Tage/);
-    expect(moves()).toHaveLength(0);
     fireEvent.click(within(await question()).getByRole('button', { name: 'Abbrechen' }));
-    await waitFor(() =>
-      expect(screen.queryByRole('dialog', { name: 'Ohne Uhrzeit verschieben?' })).toBeNull(),
-    );
-    expect(moves()).toHaveLength(0);
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Ohne Uhrzeit?' })).toBeNull());
+    expect(moves()).toEqual([]);
   });
 
-  it('moves it into the section without its time once the answer is yes', async () => {
+  it('moves it into the section once the answer is yes', async () => {
+    answering(asksFirst(WITHOUT_TIME, isDone('Verschoben.')));
     await dropOnLater();
-    const yes = { name: 'Ohne Uhrzeit verschieben' };
-    fireEvent.click(within(await question()).getByRole('button', yes));
+    fireEvent.click(within(await question()).getByRole('button', { name: 'Bestätigen' }));
     await waitFor(() => expect(moves()).toHaveLength(1));
-    const { task: moved, target } = moveAsked(moves()[0][1]);
-    expect(moved.id).toBe('t-1');
-    expect(target).toEqual({ list_id: 'L2', section_id: 'S2', without_times: true });
+    const [{ family }] = moves();
+    expect([family.task.id, family.target]).toEqual(['t-1', { list_id: 'L2', section_id: 'S2' }]);
   });
 
-  it('takes its subtasks along inside its own list too, and asks nothing (S11)', async () => {
+  it('moves it with its subtasks inside its own list too (S11)', async () => {
+    answering(() => isDone('Verschoben.'));
     await dropOnLater({ ...TIMED, list_id: 'L2' });
     await waitFor(() => expect(moves()).toHaveLength(1));
-    const { target } = moveAsked(moves()[0][1]);
-    expect(target).toEqual({ list_id: 'L2', section_id: 'S2', without_times: false });
+    expect(moves()[0].family.target).toEqual({ list_id: 'L2', section_id: 'S2' });
     expect(invokeMock.mock.calls.some(([command]) => command === 'update_task')).toBe(false);
   });
 });

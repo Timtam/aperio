@@ -1927,7 +1927,7 @@ function LeafRow({
         const ofSeries = event.recurrence != null || isSeriesOccurrence(event);
         // An original that is still there is said (277).
         const said =
-          originalKeptSentence([moved], nameOf, t) ??
+          originalKeptSentence(moved, nameOf, t) ??
           t(ofSeries ? 'sidebar.dnd.seriesMoved' : 'sidebar.dnd.eventMoved', {
             title: (ofSeries ? prepared.row : event).title,
           });

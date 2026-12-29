@@ -4,19 +4,15 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
 
 import type { Task, TaskList } from '../api/types';
-import { duplicateTaskAndSay } from './duplicateActions';
 import { QuickAddTaskDialog } from './QuickAddTaskDialog';
 import { TaskDialog } from './TaskDialog';
-import { creationAsked, taskStands } from '../testing/taskEdit';
-import { taskCopied } from '../testing/taskFamily';
-import { subtaskAsked, subtaskStands } from '../testing/taskStatus';
+import { askedFor, done } from '../testing/taskActions';
 import { storedSettings } from '../testing/settings';
 
 /**
  * A new task whose provider cannot take it now (stage 7 of the pending
- * changes): every surface that creates one lets it wait and says so. It goes by
- * a name of Aperio's own until it stands, and an editor open on it goes on with
- * the task it became.
+ * changes): the quick add lets it wait and says so. It goes by a name of Aperio's
+ * own until it stands, and an editor open on it goes on with the task it became.
  */
 
 const OWN = 'aperio-new-1';
@@ -84,39 +80,18 @@ const task = (id: string, title: string, more: Partial<Task> = {}): Task =>
 
 /** Google does not answer: what may wait is kept, under a name of Aperio's own. */
 function offline() {
-  let made = 0;
-  /** `title` kept, under the next name. */
-  const kept = (title: string, parent_id: string | null = null) => {
-    made += 1;
-    const id = `aperio-new-${made}`;
-    return task(id, title, { parent_id, was: id, pending: 'not_sent' });
-  };
-  invokeMock.mockImplementation((command: string, args?: unknown) => {
+  invokeMock.mockImplementation(async (command: string, args?: unknown) => {
     switch (command) {
       case 'create_task': {
-        const { task: asked } = args as { task: { title: string } };
-        return Promise.resolve(kept(asked.title));
+        const { title } = (args as { task: { title: string } }).task;
+        return task(OWN, title, { was: OWN, pending: 'not_sent' });
       }
-      case 'create_task_with_subtasks': {
-        const asked = creationAsked(args);
-        const root = kept(asked.task.title);
-        const subtasks = (asked.subtasks ?? []).map((title) => kept(title, root.id));
-        return Promise.resolve(taskStands(root, { subtasks }));
-      }
-      case 'create_subtask': {
-        const { parent, title } = subtaskAsked(args);
-        return Promise.resolve(subtaskStands(task('t10', title, { parent_id: parent.id })));
-      }
-      case 'copy_task': {
-        const id = 'aperio-new-copy';
-        const { rows } = taskCopied(args, id);
-        const copy = { ...rows[0].task, was: id, pending: 'not_sent' };
-        return Promise.resolve({ rows: [{ ...rows[0], task: copy }], stopped: null });
-      }
+      case 'create_subtask':
+        return done(`„${askedFor(args).subtask.title}“ hinzugefügt.`);
       case 'task_current_user':
-        return Promise.resolve(null);
+        return null;
       default:
-        return Promise.resolve([]);
+        return [];
     }
   });
 }
@@ -152,32 +127,6 @@ describe('a new task that waits', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     expect(announce.mock.calls).toEqual([['Aufgabe „Einkaufen" wurde angelegt. Wartet.']]);
   });
-
-  it('is kept and said by the editor, with the subtasks staged on it', async () => {
-    offline();
-    const onClose = vi.fn();
-    render(<TaskDialog isOpen onClose={onClose} task={null} defaultListId="L1" />);
-    titled('Einkaufen');
-    subtask('Milch');
-    subtask('Brot');
-    announce.mockClear();
-    fireEvent.click(screen.getByRole('button', { name: 'Anlegen' }));
-    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-    const asked = invokeMock.mock.calls
-      .filter(([command]) => command === 'create_task_with_subtasks')
-      .map(([, args]) => creationAsked(args));
-    expect(asked.map((c) => [c.list_id, c.task.title, c.subtasks])).toEqual([
-      ['L1', 'Einkaufen', ['Milch', 'Brot']],
-    ]);
-    expect(announce.mock.calls).toEqual([['Aufgabe „Einkaufen" wurde angelegt. 3 warten.']]);
-  });
-
-  it('is kept and said where one is copied', async () => {
-    offline();
-    const { default: i18n } = await import('i18next');
-    await duplicateTaskAndSay(task('t1', 'Einkaufen'), { announce, invalidateData, t: i18n.t });
-    expect(announce.mock.calls).toEqual([['„Einkaufen" wurde dupliziert. Wartet.']]);
-  });
 });
 
 describe('an editor open on a task that waited', () => {
@@ -204,6 +153,6 @@ describe('an editor open on a task that waited', () => {
     subtask('Brot');
     const asked = () => invokeMock.mock.calls.filter(([command]) => command === 'create_subtask');
     await waitFor(() => expect(asked()).toHaveLength(1));
-    expect(subtaskAsked(asked()[0][1]).parent.id).toBe('t9');
+    expect(askedFor(asked()[0][1]).subtask.parent.id).toBe('t9');
   });
 });

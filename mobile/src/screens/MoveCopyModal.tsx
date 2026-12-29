@@ -1,25 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   canAssignSection,
-  canSetTaskTime,
   eventMoveQuestion,
   eventWriteErrorMessage,
   eventWriteLeftover,
-  familyCopiedSentence,
-  familyMovedSentence,
-  familyTimeLossQuestion,
   intoCalendarFailureText,
   intoCalendarRefusalText,
   invitationMoveQuestion,
   type MoveCopyMode,
   type MoveCopyScope,
-  movedSentence,
+  originalKeptSentence,
   type PreparedAnew,
   readErrorMessage,
   sectionAtFirst,
   sectionsUnread,
   SeriesNotLoadedError,
-  tasksThere,
   withWaiting,
   writeErrorMessage,
 } from '@aperio/shared';
@@ -38,10 +33,8 @@ import { isSeriesOccurrence, selectableTaskLists } from '@aperio/shared';
 
 import { Calendar, listCalendars, type CalendarEvent } from '../api/calendar';
 import {
-  copyTask,
   createSection,
   getTaskById,
-  moveFamily,
   taskFamily,
 } from '../api/client';
 import { CloseOnlyNotice } from '../components/CloseOnlyNotice';
@@ -63,6 +56,7 @@ import { useThemedStyles, type ThemeColors } from '../theme';
 import { showSaid } from '../a11y/said';
 import { useListedSections } from '../state/useSections';
 import { useSettings } from '../state/useSettings';
+import { useTaskActions } from '../state/useTaskActions';
 
 // Move / copy a task to another list or an event to another calendar — the RN
 // port of the desktop MoveCopyDialog. Subtasks always travel with their parent
@@ -294,12 +288,10 @@ export default function MoveCopyModal({
     [t],
   );
 
+  const { begin, copy, move } = useTaskActions();
   // A question open: a second press asks nothing more.
   const asking = useRef(false);
-  const submit = useCallback(async (
-    asked: PreparedAnew<CalendarEvent> | null = null,
-    withoutTimes = false,
-  ) => {
+  const submit = useCallback(async (asked: PreparedAnew<CalendarEvent> | null = null) => {
     // One write at a time: a second press while a copy is on its way would
     // write it twice.
     if (submitting || asking.current) return;
@@ -384,81 +376,53 @@ export default function MoveCopyModal({
         return;
       }
     }
-    // A task with a time moved or copied into a list that keeps whole days
-    // loses it: asked first in a native alert, as the editor does (review
-    // round 3). The answer writes it, and its subtasks, without times.
-    // Mirrors the desktop.
-    if (!withoutTimes && params.kind === 'task' && task != null) {
-      const list = taskLists.find((l) => l.id === targetContainerId);
-      asking.current = true;
-      try {
-        const ask = await familyTimeLossQuestion(
-          {
-            storable: canSetTaskTime(list),
-            listName: list?.name ?? '',
-            task,
-            action: mode,
-          },
-          () => taskFamily(task),
-          t,
-        );
-        if (ask) {
-          const yes = await askNative(ask, t('dialogs.confirm.cancel'));
-          asking.current = false;
-          if (yes) await submit(null, true);
-          return;
-        }
-      } catch (err) {
-        const message = writeErrorMessage(err, t);
-        setError(message);
-        AccessibilityInfo.announceForAccessibility(t('mobile.error', { message }));
+    if (task !== null) {
+      const asker = begin();
+      if (asker === null) return;
+      setSubmitting(true);
+      const family = {
+        task,
+        target: {
+          list_id: targetContainerId,
+          section_id: sectionsEnabled ? targetSectionId || null : null,
+        },
+      };
+      const told = await (mode === 'move' ? move(family, asker) : copy(family, asker));
+      setSubmitting(false);
+      // Not without its times: the screen stays, for another list.
+      if (told === null) return;
+      invalidateData();
+      if (told.stands === 'partly') {
+        showNotice(told.said);
         return;
-      } finally {
-        asking.current = false;
       }
+      AccessibilityInfo.announceForAccessibility(told.said);
+      if (told.stands === 'nothing') setError(told.said);
+      else navigation.goBack();
+      return;
     }
+    if (params.kind !== 'event' || prepared === null) return;
     setSubmitting(true);
     try {
-      const nameOf = (id: string) =>
-        (params.kind === 'event' ? calendars : taskLists).find((c) => c.id === id)?.name;
-      // As on the desktop: some of them may wait in the place they went to.
-      let moved: (Task | CalendarEvent)[] = [];
-      // What must be read: an original that is still there (277), a copy that
-      // stands without a part, a stop at a subtask. Said, and only closed —
-      // moving it again would make a second copy.
-      let more: string | null = null;
-      if (params.kind === 'event' && prepared) {
-        const row = await moveOrCopyEvent(params.event, targetContainerId, mode, scope, {
-          wait: stepWriteWait,
-          target: into,
-          source: from,
-          prepared,
-        });
-        moved = [row];
-        more = movedSentence(moved, nameOf, t);
-      } else if (task != null) {
-        const family = {
-          task,
-          target: {
-            list_id: targetContainerId,
-            section_id: sectionsEnabled ? targetSectionId || null : null,
-            without_times: withoutTimes,
-          },
-        };
-        const moves = mode === 'move';
-        const there = moves ? await moveFamily(family) : await copyTask(family);
-        moved = tasksThere(there);
-        more = moves ? familyMovedSentence(there, nameOf, t) : familyCopiedSentence(there, t);
-      }
+      const nameOf = (id: string) => calendars.find((c) => c.id === id)?.name;
+      const moved = await moveOrCopyEvent(params.event, targetContainerId, mode, scope, {
+        wait: stepWriteWait,
+        target: into,
+        source: from,
+        prepared,
+      });
+      // An original that is still there (277): said, and only closed — moving it
+      // again would make a second copy.
+      const more = originalKeptSentence(moved, nameOf, t);
       invalidateData();
       if (more != null) {
-        showNotice(await withWaiting(more, moved, t));
+        showNotice(await withWaiting(more, [moved], t));
         return;
       }
       const said = t(mode === 'move' ? 'dialogs.moveCopy.moved' : 'dialogs.moveCopy.copied', {
         title: itemTitle,
       });
-      AccessibilityInfo.announceForAccessibility(await withWaiting(said, moved, t));
+      AccessibilityInfo.announceForAccessibility(await withWaiting(said, [moved], t));
       navigation.goBack();
     } catch (err) {
       // A failed move or copy may still have written at the target: it shows
@@ -475,11 +439,8 @@ export default function MoveCopyModal({
         err instanceof SeriesNotLoadedError
           ? t('dialogs.event.seriesLoadFailed', { title: itemTitle })
           : // In words, a provider's refusal included, as on the desktop.
-            params.kind === 'event'
-            ? eventWriteErrorMessage(err, t)
-            : writeErrorMessage(err, t);
-      // Something stands — a new series (210), a task without one of its
-      // steps (273): said in place of the form and only closed.
+            eventWriteErrorMessage(err, t);
+      // A new series stands (210): said in place of the form and only closed.
       if (eventWriteLeftover(err)) {
         showNotice(message);
         return;
@@ -505,8 +466,10 @@ export default function MoveCopyModal({
     targetSectionId,
     ownSectionId,
     submitting,
+    begin,
+    move,
+    copy,
     calendars,
-    taskLists,
     showNotice,
   ]);
 

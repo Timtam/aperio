@@ -2,13 +2,14 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Task, TaskList } from '../../api/types';
-import { deletionAsked } from '../../testing/taskStatus';
+import { refused } from '../../testing/removals';
+import { SURE, asksFirst, isDone, wentOut } from '../../testing/taskActions';
 import { storedSettings } from '../../testing/settings';
 
 /**
  * The Delete key on a task in the day view (Toni, 2026-12-16): it used to
  * delete only events; on a task it now asks, as in the tasks view, and
- * deletes. A task in a list Aperio cannot edit is said, and nothing asked.
+ * deletes. Why one cannot be is said, and nothing asked.
  */
 
 const h = vi.hoisted(() => {
@@ -38,9 +39,7 @@ const h = vi.hoisted(() => {
   };
   const tasks = { tasks: [] as unknown[], taskListById: new Map() };
   const announce = vi.fn();
-  const invoke = vi.fn(async (command: string, _args?: unknown): Promise<unknown> =>
-    command === 'delete_task' ? (await import('../../testing/taskStatus')).TASK_GONE : [],
-  );
+  const invoke = vi.fn<[string, unknown?], Promise<unknown>>();
   return { viewState, store, dialogState, invalidateData, tasks, announce, invoke };
 });
 
@@ -86,6 +85,8 @@ vi.mock('../ExceptionsLossQuestion', () => ({
   useExceptionsLossQuestion: () => ({ ask: async () => true, dialog: null }),
 }));
 
+const DELETES = asksFirst(SURE, isDone('„Bericht“ gelöscht.'));
+
 const TASK = {
   id: 't-1',
   list_id: 'L1',
@@ -106,8 +107,8 @@ const TASK = {
   updated_at: '2026-01-01T00:00:00Z',
 } as unknown as Task;
 
-function useList(readOnly: boolean) {
-  const list = { id: 'L1', name: 'Arbeit', read_only: readOnly } as unknown as TaskList;
+function useList() {
+  const list = { id: 'L1', name: 'Arbeit' } as unknown as TaskList;
   h.store.taskLists = [list];
   h.tasks.tasks = [TASK];
   h.tasks.taskListById = new Map([[list.id, list]]);
@@ -118,7 +119,9 @@ beforeEach(() => storedSettings({ dayViewMode: 'list', dayStartMin: 0, dayEndMin
 beforeEach(() => {
   h.announce.mockReset();
   h.invalidateData.mockReset();
-  h.invoke.mockClear();
+  h.invoke.mockReset().mockImplementation(async (command, args) =>
+    command === 'delete_task' ? DELETES(args) : [],
+  );
   document.body.innerHTML = '';
 });
 
@@ -133,28 +136,25 @@ async function pressDeleteOnTheTask() {
   fireEvent.keyDown(list, { key: 'Delete' });
 }
 
-const deletes = () => h.invoke.mock.calls.filter(([command]) => command === 'delete_task');
-
 describe('the Delete key on a task in the day view', () => {
   it('asks, then deletes the task', async () => {
-    useList(false);
+    useList();
     await pressDeleteOnTheTask();
-    const question = await screen.findByRole('dialog', { name: 'Aufgabe löschen' });
-    expect(question.textContent).toMatch(/Bericht/);
-    expect(deletes()).toHaveLength(0);
-    fireEvent.click(screen.getByRole('button', { name: /^löschen$|^bestätigen$/i }));
+    await screen.findByRole('dialog', { name: 'Aufgabe löschen' });
+    expect(wentOut(h.invoke.mock.calls, 'delete_task')).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Bestätigen' }));
     await waitFor(() => expect(h.invalidateData).toHaveBeenCalledTimes(1));
-    expect(deletes().map(([, args]) => deletionAsked(args).task.id)).toEqual(['t-1']);
+    const gone = wentOut(h.invoke.mock.calls, 'delete_task');
+    expect(gone.map(({ deletion }) => deletion.task.id)).toEqual(['t-1']);
     expect(h.announce).toHaveBeenCalledWith(expect.stringMatching(/Bericht/));
   });
 
-  it('says a task in a read-only list cannot be deleted, and asks nothing', async () => {
-    useList(true);
+  it('says why a task cannot be deleted, and asks nothing', async () => {
+    useList();
+    const why = '„Bericht“ steht in einer Liste, die Aperio nicht bearbeiten kann.';
+    h.invoke.mockResolvedValue(refused(why));
     await pressDeleteOnTheTask();
-    expect(h.announce).toHaveBeenCalledWith(
-      '„Bericht“ steht in einer Liste, die Aperio nicht bearbeiten kann. Es wurde nichts gelöscht.',
-    );
+    await waitFor(() => expect(h.announce).toHaveBeenCalledWith(why));
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(deletes()).toHaveLength(0);
   });
 });

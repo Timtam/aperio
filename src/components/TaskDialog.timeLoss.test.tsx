@@ -5,25 +5,16 @@ import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
 
 import type { Task, TaskList } from '../api/types';
 import { TaskDialog } from './TaskDialog';
-import { editAsked, editSaved } from '../testing/taskEdit';
+import { WITHOUT_TIME, asksFirst, isDone, wentOut } from '../testing/taskActions';
 import { storedSettings } from '../testing/settings';
 
 /**
- * A task with a time saved into a list that keeps whole days only: the time
- * would be dropped by the server without an error. The editor asks first;
- * "Ohne Uhrzeit speichern" writes it without one, "Abbrechen" writes nothing
- * and lands on the list picker (Toni, 2026-11-30: "Uhrzeit der Aufgabe").
+ * What the core asks before the editor saves: "Abbrechen" writes nothing and lands on the
+ * list picker, the way to keep what would be lost.
  */
 
-/** The subtasks the core finds below the editor's task. */
-const LIST = vi.hoisted(() => ({ below: [] as unknown[] }));
-const invokeMock = vi.hoisted(() =>
-  vi.fn((command: string, args?: unknown) => {
-    if (command === 'task_family') return Promise.resolve(LIST.below);
-    if (command === 'save_task') return Promise.resolve(editSaved(args));
-    return Promise.resolve(command === 'task_current_user' ? null : []);
-  }),
-);
+const saving = asksFirst(WITHOUT_TIME, isDone('„Arzt anrufen“ gespeichert.'));
+const invokeMock = vi.hoisted(() => vi.fn<[string, unknown?], Promise<unknown>>());
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 vi.mock('@tauri-apps/api/event', () => ({
   listen: () => Promise.resolve(() => {}),
@@ -55,7 +46,7 @@ vi.mock('../state/dialogStateContext', () => ({
   useDialogState: () => ({ invalidateData: () => {} }),
 }));
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => () => {} }));
-const SHOWN = vi.hoisted(() => ({ tasks: [] as unknown[] }));
+const SHOWN = { tasks: [] };
 vi.mock('../state/useTasks', () => ({ useTasks: () => SHOWN }));
 vi.mock('../state/useTaskStatusToggle', () => ({
   useTaskStatusActions: () => ({ toggle: () => {}, set: () => {} }),
@@ -95,78 +86,55 @@ const TASK = {
   deadline_time: null,
 } as unknown as Task;
 
-const saves = () =>
-  invokeMock.mock.calls.filter((c) => c[0] === 'save_task').map((c) => editAsked(c[1]));
+const saves = () => wentOut(invokeMock.mock.calls, 'save_task').map(({ edit }) => edit);
 
-async function openInDaysList(task: Task = TASK) {
+async function openInDaysList() {
   render(
     <div id="app-root">
-      <TaskDialog isOpen onClose={() => {}} task={task} />
+      <TaskDialog isOpen onClose={onClose} task={TASK} />
     </div>,
   );
   await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
   const picker = screen.getByRole('combobox', { name: /^liste$/i }) as HTMLSelectElement;
   fireEvent.change(picker, { target: { value: 'L2' } });
   fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
-  const question = await screen.findByRole('dialog', { name: 'Ohne Uhrzeit speichern?' });
+  const question = await screen.findByRole('dialog', { name: 'Ohne Uhrzeit?' });
   return { picker, question };
 }
 
+const onClose = vi.fn();
+
 beforeEach(() => storedSettings({ cascadeEnabled: false, autoDate: false, autoSelfAssign: false }));
+beforeEach(() => {
+  invokeMock.mockImplementation(async (command, payload) => {
+    if (command === 'save_task') return saving(payload);
+    return command === 'task_current_user' ? null : [];
+  });
+});
 
 afterEach(() => {
   document.body.innerHTML = '';
-  invokeMock.mockClear();
-  LIST.below = [];
+  invokeMock.mockReset();
+  onClose.mockClear();
 });
 
-/** A subtask at 09:00, which a list change of its parent takes along. */
-const CHILD = {
-  ...TASK,
-  id: 'task-2',
-  parent_id: 'task-1',
-  title: 'Rezept abholen',
-  scheduled_date: '2026-12-15',
-  scheduled_time: '09:00:00',
-} as unknown as Task;
-
-describe('TaskDialog → a time into a list that keeps whole days', () => {
-  it('asks before saving, writes nothing on Abbrechen, and lands on the list', async () => {
+describe('TaskDialog → a save the core asks about', () => {
+  it('writes nothing on Abbrechen, and lands on the list', async () => {
     const { picker, question } = await openInDaysList();
-    expect(question.textContent).toMatch(/„Google“ speichert nur ganze Tage/);
-    expect(saves()).toHaveLength(0);
     fireEvent.click(within(question).getByRole('button', { name: 'Abbrechen' }));
     await waitFor(() => expect(document.activeElement).toBe(picker));
-    expect(saves()).toHaveLength(0);
+    expect(saves()).toEqual([]);
+    expect(onClose).not.toHaveBeenCalled();
   });
 
-  it('names the subtasks a list change takes along, and saves them without their time too', async () => {
-    // The parent has no time; its subtask has one (review round 2). The sidebar
-    // does not show their list: a search opened the task.
-    const parent = { ...TASK, scheduled_time: null } as unknown as Task;
-    LIST.below = [CHILD];
-    const { question } = await openInDaysList(parent);
-    expect(question.textContent).toMatch(
-      /„Google“ speichert nur ganze Tage: Die Uhrzeit einer Unteraufgabe ginge dort verloren/,
-    );
-    expect(saves()).toHaveLength(0);
-    fireEvent.click(within(question).getByRole('button', { name: 'Ohne Uhrzeit speichern' }));
-    await waitFor(() => expect(saves()).toHaveLength(1));
-    // The core takes it along, and its time off.
-    const [{ edited, without_times }] = saves();
-    expect([edited.list_id, without_times]).toEqual(['L2', true]);
-  });
-
-  it('saves without the time once the answer is yes', async () => {
+  it('saves once the answer is yes, without the focus going to the list', async () => {
     const { picker, question } = await openInDaysList();
-    fireEvent.click(within(question).getByRole('button', { name: 'Ohne Uhrzeit speichern' }));
-    await waitFor(() => expect(saves()).toHaveLength(1));
-    // Yes does not send the focus to the list: that is the way back after No.
-    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
-    expect(document.activeElement).not.toBe(picker);
-    const [{ edited, without_times }] = saves();
-    expect(edited.scheduled_date).toBe('2026-12-14');
-    expect(edited.scheduled_time).toBeNull();
-    expect(without_times).toBe(true);
+    const landed = vi.fn();
+    picker.addEventListener('focus', landed);
+    fireEvent.click(within(question).getByRole('button', { name: 'Bestätigen' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(landed).not.toHaveBeenCalled();
+    const [{ task, edited }] = saves();
+    expect([task.id, edited.list_id, edited.scheduled_time]).toEqual(['task-1', 'L2', '10:00:00']);
   });
 });
