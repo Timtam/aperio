@@ -82,7 +82,6 @@ import {
 
 import {
   Calendar,
-  CalendarEvent,
   calendarWindow,
   listCalendars,
 } from '../api/calendar';

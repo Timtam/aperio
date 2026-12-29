@@ -165,7 +165,7 @@ rules! {
     is_mail_address(text: String) -> bool = Ok(attendee::is_mail_address(&text));
     /// Whether an event can be sent to its guests as a file. `calendar` is the one it is
     /// in, `null` where that is not listed.
-    sends_by_file(event: Event, calendar: Option<Calendar>) -> bool =
+    sends_by_file(event: NoticeEvent, calendar: Option<NoticeCalendar>) -> bool =
         Ok(sends_by_file(&event, calendar.as_ref()));
     /// What the row of a task offers, in the order of a menu.
     task_offers(row: TaskRowFacts) -> Vec<TaskOffer> = Ok(task_offers(row));

@@ -7,6 +7,7 @@ import type { Task, TaskList } from '../api/types';
 import { CalendarStoreProvider } from '../state/CalendarStore';
 import { Facts, coreError } from '../testing/coreErrors';
 import { stored } from '../testing/settingsHost';
+import { isDone } from '../testing/taskActions';
 
 /**
  * Move/Copy's "new section" against the real store (decision 277): a section
@@ -148,13 +149,7 @@ describe('MoveCopyDialog → another section of the same list', () => {
     ['', null],
   ])('files the task and what is below it into %j', async (picked, section) => {
     stored.sections = { L1: [EINKAUF, GARTEN] };
-    answers.move_family = [
-      () =>
-        Promise.resolve({
-          rows: [{ from: 't1', task: { ...there, section_id: section } }],
-          stopped: null,
-        }),
-    ];
+    answers.move_family = [() => Promise.resolve(isDone('Verschoben.'))];
     const onClose = vi.fn();
     const picker = await open(there, onClose);
     await waitFor(() => expect(picker).toHaveValue('s1'));

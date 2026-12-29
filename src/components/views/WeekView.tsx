@@ -930,6 +930,7 @@ export function WeekView() {
       eventOptionId,
       openEventMenu,
       openAnyTaskMenu,
+      view,
     ],
   );
 

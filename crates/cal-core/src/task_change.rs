@@ -60,7 +60,7 @@ impl TaskChange {
             }
             Self::PutOnDay { day } => now.scheduled_date = Some(day),
             Self::PutOnTime { day, minute } => {
-                let minute = Some(minute).filter(|_| at.keeps_times);
+                let minute = at.keeps_times.then_some(minute);
                 now.scheduled_date = Some(day);
                 now.scheduled_time = minute.and_then(clock);
                 now.scheduled_end_time = minute.and_then(|minute| end_from(task, minute));
@@ -142,7 +142,6 @@ fn end_from(task: &Task, minute: u32) -> Option<NaiveTime> {
 
 #[cfg(test)]
 mod tests {
-    use chrono::Utc;
     use serde_json::json;
 
     use super::*;
@@ -250,7 +249,7 @@ mod tests {
     fn back_in_the_backlog_it_keeps_its_deadline_and_is_open_again() {
         let done = Task {
             status: TaskStatus::Completed,
-            completed_at: Some(Utc::now()),
+            completed_at: Some("2026-06-22T08:00:00Z".parse().unwrap()),
             ..block()
         };
         let back = TaskChange::ToBacklog.made(&done, TIMES);

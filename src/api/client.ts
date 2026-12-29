@@ -29,7 +29,6 @@ import {
   type MailPlan,
   type Meeting,
   type MemberRight,
-  type NewTask,
   type Reminder,
   type SearchFilters,
   type SeriesRowsRequest,

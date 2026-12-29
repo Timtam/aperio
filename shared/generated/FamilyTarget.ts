@@ -8,8 +8,4 @@ export type FamilyTarget = { list_id: string,
  * Where inside the list all of it lands, or `None` for no section. The section a task
  * has now means something only in the list it leaves.
  */
-section_id?: string | null, 
-/**
- * Written without times, as the person agreed to for a list that keeps whole days.
- */
-without_times?: boolean, };
+section_id?: string | null, };
