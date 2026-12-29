@@ -240,7 +240,7 @@ Teil des Namens, den der Tag ohnehin schon hatte.
 > **Was hier keine Aufgabe ist.** Check-in-Punkte liegen bewusst außerhalb
 > deiner Aufgabenlisten. Sie sind keine Arbeit, die erledigt werden muss, tauchen
 > also nie im Planer auf, tragen weder Fristen noch Erinnerungen und erscheinen
-> nicht im Tagesrückblick.
+> nicht in der Tageswechsel-Übersicht.
 
 > **Datenschutz und Sync.** Check-ins liegen **nur auf deinen Geräten** und
 > reisen über deine eigene Geräte-Synchronisation — nie zu Google, Microsoft

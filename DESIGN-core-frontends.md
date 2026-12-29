@@ -178,7 +178,7 @@ Abhaken, ändern, verschieben, kopieren, speichern, anlegen, löschen: Der Host 
 - Die Antwort ist immer ein Ergebnis (`TaskDone`), nie ein Fehler: `said` ist der fertige Satz, `stands` sagt, ob alles, ein Teil oder nichts davon steht.
 - `change_task` nimmt eine Änderung an einer Stelle (`TaskChange`): Tag planen, auf einen Tag oder eine Uhrzeit legen, zurück ins Backlog, wieder hervorholen, Priorität.
 - Vor dem Löschen wird überall gefragt; bei einer Wiederholung, die das Gerät selbst führt, nach „nur diese“ oder „diese und alle folgenden“. Ginge am Ziel eine Uhrzeit verloren, fragt der Kern auch das.
-- Eine Liste, die nur zu lesen ist, lehnt jede Änderung ab und sagt warum, auch das Speichern im Editor. Der Tagesstart schreibt Tage und Backlog noch selbst, bis er in Stufe 3 umzieht.
+- Eine Liste, die nur zu lesen ist, lehnt jede Änderung ab und sagt warum, auch das Speichern im Editor.
 
 ### 3.20 Was eine Zeile anbietet
 
@@ -311,6 +311,19 @@ Drei Aufrufe: eine Datei öffnen (`open_calendar_file`), einen Kalender fragen, 
 - Die Termine werden nacheinander angelegt. Ist der Anbieter nicht zu erreichen oder überlastet, hört Aperio beim ersten auf und nennt die übrigen mit demselben Grund.
 - Ein Termin, der vielleicht nur zum Teil angekommen ist, wird nicht noch einmal angeboten: Ein zweiter Versuch könnte ihn doppelt anlegen.
 - Ein einzelner Termin öffnet den Editor. Gespeichert wird er wie jeder andere (3.31); was der Kalender aus ihm macht, reicht der Editor mit.
+
+### 3.34 Wie ein Tag beginnt
+
+`day_start_due` sagt, ob der Tag auf diesem Gerät noch aussteht, `begin_day` beginnt ihn, `day_start_review` liest die Übersicht, `decide_in_review` entscheidet, was in ihr steht. Welche Aufgaben das sind, sagt `cal_core::day_start`; geschrieben wird in `host_core::day_start`. Die Oberfläche sagt nur, wann sie den Tag beginnen lassen kann, und zeigt die Übersicht (`shared/dayStart.ts`, auf beiden Geräten derselbe Ablauf).
+
+- Zuerst wartet der Host, bis die Konten gelesen sind, höchstens eine Minute. Konnte nicht jede Liste gelesen werden und kam nichts heraus, ist der Tag noch nicht vorbei und wird wieder gefragt.
+- Dann kommt auf heute, was heute fällig ist, und was liegen blieb, wandert dorthin, wohin seine Liste es von selbst schickt. Danach wird neu gelesen, was die Übersicht zeigt.
+- Geschrieben wird eine Aufgabe nach der anderen, und jede wird vorher noch einmal angesehen: Hat jemand inzwischen über sie entschieden, bleibt sie, wie sie ist. Gesagt wird nur, was gelang. Was fehlschlug, steht unter „Ausstehende Änderungen“.
+- Eine Aufgabe, die gerade in einem Editor offen ist, hält nichts mehr auf. Der Editor speichert nur, was du geändert hast; ein Tag, den der Tagesstart inzwischen setzte, bleibt stehen.
+- Aufgaben einer Liste, die nur zu lesen ist, stehen nicht zur Entscheidung. Eine wiederkehrende Aufgabe, deren Anbieter einen einzelnen Termin nicht verlegen kann, wandert nicht von selbst, sondern wird erfragt; „Heute“ bringt sie zum ersten Termin ab heute.
+- Was eine Entscheidung bewirkte, wird zusammen mit dem gesagt, was die Übersicht danach zeigt. Ist nichts mehr offen, sagt sie das und schließt. Ging etwas schief, bleibt der Satz stehen, bis du ihn schließt.
+- „Später erinnern“ stellt die Übersicht um vier Stunden zurück. Der Desktop sieht jede Minute nach, ob der Tag oder diese Zeit gekommen ist. Das Handy lässt das System klingeln, auch wenn die App zu ist (`day_start_rings`), und zählt dafür, was an dem Tag ansteht.
+- Welche Tage dieses Gerät begonnen hat, merkt es sich für sich (`device.dayStart`).
 
 ## 4. Stufen
 

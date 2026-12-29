@@ -92,8 +92,8 @@ keeps on the device. While an account waits, Aperio takes what it kept; where
 it kept nothing yet, the views wait, and only what you open or press asks who
 you are: the task editor, and checking off a task or setting its status
 yourself, wherever you do it, while **Assign shared-list tasks to me** is on;
-**Mark all done** in the day start and moving a task back to the backlog do
-not assign you, so they do not ask; adding or deleting a subtask that changes
+moving a task back to the backlog does not assign you, so it does not ask;
+adding or deleting a subtask that changes
 its parent's status asks too. Without a network it takes what it knew last; editing an account forgets both. An update you start, **Sync
 contacts now** and a change to an account still ask, on the phone also
 granting access to the device's calendars, for the device's own accounts. So
@@ -633,9 +633,7 @@ If the provider turns the check-off itself away, say because you lack a right
 there, and the answer for a task above or below it was lost, the message says
 both: why it was turned away, and that it is unclear whether that task took the
 new status. The same goes for the day-start review's buttons that change all
-tasks at once, and, on the desktop, for undoing the automatic carry-over. On
-the iPhone this does not always work yet: the kind of error is lost on the way
-there, and the message then names only one of the two.
+tasks at once, and, on the desktop, for undoing the automatic carry-over.
 
 In Vikunja a column can have a task limit. When the section is full, an edit
 keeps the rest, and Aperio says the save stopped while updating the task's

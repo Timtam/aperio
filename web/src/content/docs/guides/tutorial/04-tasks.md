@@ -196,14 +196,20 @@ The task-view header has a **Group by** selector:
 > still has open subtasks. Then the lists that carry lapsed tasks over on their
 > own move them to today or to the backlog. A task the first step looks after
 > never goes to the backlog this way, not even along with its parent: it goes
-> to today. Should the first step fail for a lapsed task, the carry-over takes
-> it to today all the same, and a list that asks you asks about it. A task
-> that still has open subtasks moves as usual. If you choose **Today**,
+> to today. A task that still has open subtasks moves as usual. A repeating
+> task whose provider cannot move a single occurrence (on the iPhone, one in
+> Reminders, say) does not move on its own: you are asked about it, and
+> **Today** takes it to its first occurrence from today on. Lists you can only
+> read are left out. If you choose **Today**,
 > **Tomorrow** or **Backlog** on a row yourself in the day-start review, all
 > its open subtasks go along when its list has **Couple parent and subtask
 > status** on (**Settings → Tasks**), someone else's and those planned for a
 > later day too; **All to today** and **All to backlog** take along only
 > subtasks that are yours or nobody's.
+
+> **Remind me later.** If now is not a good time, this button closes the review
+> and brings it back after four hours. On the phone a notification tells you
+> then, even while Aperio is closed; on the desktop Aperio has to be running.
 
 - **List**: every open / in-progress task is grouped under **its own list** (and
   sections), regardless of whether it's scheduled, in the backlog, or deferred —

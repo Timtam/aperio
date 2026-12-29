@@ -126,7 +126,7 @@ worum es geht:
   jemand anderes organisiert, schreibgeschützt; sie öffnet als Serie und zeigt
   Datum und Zeiten des Vorkommens.
 - Die Erinnerung an eine Aufgabe öffnet die Aufgabe.
-- Die Tagesstart-Benachrichtigung öffnet die Tagesstart-Übersicht.
+- Die Benachrichtigung zum Tageswechsel öffnet die Tageswechsel-Übersicht.
 
 Wurde der Termin, das Vorkommen oder die Aufgabe inzwischen gelöscht, sagt
 Aperio, dass nichts gefunden wurde, und öffnet nichts.
@@ -135,7 +135,7 @@ Ist am Desktop beim Klick ein Editor oder ein anderer Dialog offen, sagt
 Aperio, dass die Erinnerung sich öffnet, sobald der Dialog geschlossen ist,
 und öffnet sie dann. Schreibst du gerade in einem Feld, sagt es, dass sie sich
 öffnet, sobald du das Feld verlässt. Deine Eingaben bleiben in beiden Fällen
-erhalten. Über der Erinnerungs-Übersicht und über der Tagesstart-Übersicht
+erhalten. Über der Erinnerungs-Übersicht und über der Tageswechsel-Übersicht
 öffnet die Erinnerung sofort, darüber; schließt du sie, bist du wieder dort.
 Am Handy öffnet ein Tipp einen neuen Editor über einem offenen, und der
 darunter behält deine Eingaben. **Eingabe** in der Erinnerungs-Übersicht
@@ -147,8 +147,8 @@ Benachrichtigungscenter (`Win+N`) und jeder Klick, nachdem du Aperio beendet
 hast, tut noch nichts. Unter macOS und Linux öffnet ein Klick auf die
 Benachrichtigung noch nichts; **Eingabe** in der Erinnerungs-Übersicht schon.
 
-Schließen der Benachrichtigung schließt sie nur. „Später erinnern“ aus der
-Benachrichtigung gibt es noch nicht.
+Schließen der Benachrichtigung schließt sie nur. „Später erinnern“ gibt es in
+der Tageswechsel-Übersicht, aus einer Benachrichtigung heraus noch nicht.
 
 ## Standard-Erinnerungen pro Kalender
 
