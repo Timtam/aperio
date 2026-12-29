@@ -26,7 +26,6 @@ import {
   seriesFromCut,
   changedOccurrences,
   cutoffDay,
-  expandAll,
   type SeriesCutPlan,
   type SeriesSplitPlan,
   type TailRecurrence,
