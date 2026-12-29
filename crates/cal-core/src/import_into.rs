@@ -1,6 +1,7 @@
 //! Events from a file on their way into a calendar (DESIGN-file-import.md, I3-I6): what each
 //! becomes there, what is asked before, and what is said of it.
 
+use std::borrow::Borrow;
 use std::collections::HashSet;
 
 use chrono::{DateTime, Duration, Utc};
@@ -9,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::attendee::normalize_address;
 use crate::event_zone_form::{zones_into_calendar, EventZoneOpened, SavedZones, ZoneSaveRefusal};
 use crate::failure_words::{or_later, write_failure_reason, Failure};
-use crate::file_import::ImportedEvent;
+use crate::file_import::{named, ImportedEvent};
 use crate::message::{key, Message, Sentence, Slot};
 use crate::new_event::nothing_yet;
 use crate::question::{Agree, Ahead, Question};
@@ -137,7 +138,7 @@ impl IntoWhich<'_> {
         });
         let refused = refusal
             .as_ref()
-            .map(|refusal| zones_words("zone.some", calendar, &[(&event.title, refusal)]).into());
+            .map(|refusal| zones_words("zone.some", calendar, &[(named(event), refusal)]).into());
         GoesInto {
             into,
             held,
@@ -178,7 +179,6 @@ pub fn look_into(
     let name = calendar.target.name.as_str();
     let zones = {
         let refused = refused_of(events, calendar.target);
-        let refused: Vec<_> = refused.iter().map(|(title, why)| (*title, why)).collect();
         (!refused.is_empty()).then(|| zones_words("zone.some", name, &refused).into())
     };
     let has_uid = events.iter().any(|event| uid_of(event).is_some());
@@ -210,38 +210,37 @@ pub fn look_into(
 /// What the calendar has already, each by its title. One it cannot take is no copy either.
 fn held_words(events: &[ImportedEvent], rows: &[GoesInto], calendar: &str) -> Message {
     let is = |held| rows.iter().any(|row| row.held == held);
-    let named = |word: &str| of(word).with("calendar", calendar);
+    let there = |word: &str| of(word).with("calendar", calendar);
     if is(Held::Unknowable) {
-        return named("held.unknowable").into();
+        return there("held.unknowable").into();
     }
     let titles = |is_refused: bool| {
         let rows = events.iter().zip(rows);
         let some = rows.filter(|(_, row)| row.held == Held::Yes);
         let some = some.filter(|(_, row)| row.refused.is_some() == is_refused);
-        some.map(|(event, _)| event.title.as_str())
-            .collect::<Vec<_>>()
+        some.map(|(event, _)| named(event)).collect::<Vec<_>>()
     };
     let (free, stuck) = (titles(false), titles(true));
-    let there: Message = match (free.is_empty(), stuck.is_empty()) {
+    let said: Message = match (free.is_empty(), stuck.is_empty()) {
         (true, true) => {
             let is_all = !is(Held::Failed);
-            return named(if is_all {
+            return there(if is_all {
                 "held.none"
             } else {
                 "held.checkFailed"
             })
             .into();
         }
-        (true, false) => named("held.someRefused").with("titles", all(&stuck)).into(),
-        (false, true) => named("held.some").with("titles", all(&free)).into(),
+        (true, false) => there("held.someRefused").with("titles", all(stuck)).into(),
+        (false, true) => there("held.some").with("titles", all(free)).into(),
         (false, false) => {
-            let said: Message = named("held.some").with("titles", all(&free)).into();
-            said.then(of("held.alsoRefused").with("titles", all(&stuck)))
+            let said: Message = there("held.some").with("titles", all(free)).into();
+            said.then(of("held.alsoRefused").with("titles", all(stuck)))
         }
     };
     match is(Held::Failed) {
-        true => there.then(of("held.restUnchecked")),
-        false => there,
+        true => said.then(of("held.restUnchecked")),
+        false => said,
     }
 }
 
@@ -250,10 +249,10 @@ fn of(word: &str) -> Sentence {
 }
 
 /// Each by its title, never a count.
-fn all(titles: &[&str]) -> Slot {
+fn all(titles: Vec<Slot>) -> Slot {
     titles
-        .iter()
-        .map(|title| of("list.quoted").with("title", *title).into())
+        .into_iter()
+        .map(|title| of("list.quoted").with("title", title).into())
         .collect::<Vec<Slot>>()
         .into()
 }
@@ -281,12 +280,12 @@ type Zones = (Option<String>, Option<String>);
 fn refused_of<'a>(
     events: impl IntoIterator<Item = &'a ImportedEvent>,
     calendar: &Target,
-) -> Vec<(&'a str, ZoneSaveRefusal)> {
+) -> Vec<(Slot, ZoneSaveRefusal)> {
     let events = events.into_iter();
     events
         .filter_map(|event| {
             let refusal = zones_there(event, calendar).err()?;
-            Some((event.title.as_str(), refusal))
+            Some((named(event), refusal))
         })
         .collect()
 }
@@ -303,15 +302,19 @@ fn why_short(refusal: &ZoneSaveRefusal) -> Sentence {
 }
 
 /// Which of them `calendar` cannot take, why, and what helps.
-fn zones_words(word: &str, calendar: &str, refused: &[(&str, &ZoneSaveRefusal)]) -> Sentence {
+fn zones_words<R: Borrow<ZoneSaveRefusal>>(
+    word: &str,
+    calendar: &str,
+    refused: &[(Slot, R)],
+) -> Sentence {
     let titles = refused.iter().map(|(title, refusal)| {
-        let said = match refusal {
+        let said = match refusal.borrow() {
             ZoneSaveRefusal::NotStorable { zone, .. } | ZoneSaveRefusal::Unusable { zone } => {
                 of("zone.rowNotStorable").with("clock", zone_city(zone))
             }
             _ => of("zone.rowEndZone"),
         };
-        Slot::from(said.with("title", *title))
+        Slot::from(said.with("title", title.clone()))
     });
     of(word)
         .with("count", counted(refused.len()))
@@ -372,16 +375,16 @@ impl FromFile {
 pub fn ask_import(events: &[&FromFile], calendar: &Target, then: Ahead) -> Option<Question> {
     let name = calendar.name.as_str();
     let mut reasons = Vec::new();
-    let mut named = |word: &str, is: &dyn Fn(&FromFile) -> bool| {
+    let mut name_those = |word: &str, is: &dyn Fn(&FromFile) -> bool| {
         let some = events.iter().filter(|it| is(it));
-        let titles: Vec<_> = some.map(|it| it.event.title.as_str()).collect();
+        let titles: Vec<_> = some.map(|it| named(&it.event)).collect();
         if !titles.is_empty() {
             let said = of(word).with("count", counted(titles.len()));
-            reasons.push(said.with("titles", all(&titles)).with("calendar", name));
+            reasons.push(said.with("titles", all(titles)).with("calendar", name));
         }
     };
-    named("confirm.setAside", &|it| it.into == ImportedAs::SetAside);
-    named("confirm.copies", &|it| it.held == Held::Yes);
+    name_those("confirm.setAside", &|it| it.into == ImportedAs::SetAside);
+    name_those("confirm.copies", &|it| it.held == Held::Yes);
     // Somebody else's meeting keeps its UID, so its calendar refuses a second one itself.
     let may_be_there = |held| events.iter().any(|it| it.held == held && !it.is_theirs());
     if may_be_there(Held::Unknowable) {
@@ -389,7 +392,11 @@ pub fn ask_import(events: &[&FromFile], calendar: &Target, then: Ahead) -> Optio
         reasons.push(of("confirm.doubled"));
     }
     if may_be_there(Held::Failed) {
-        reasons.push(of("held.checkFailed").with("calendar", name));
+        // Some are known to be there: that is said of the others alone.
+        reasons.push(match events.iter().any(|it| it.held == Held::Yes) {
+            true => of("held.restUnchecked"),
+            false => of("held.checkFailed").with("calendar", name),
+        });
         reasons.push(of("confirm.mayDouble"));
     }
     let reminders = events.iter().map(|it| it.event.reminders.as_slice());
@@ -424,11 +431,11 @@ pub enum Arrived {
 }
 
 /// What became of the events of a file that were to go into `calendar`, each by its title.
-pub fn arrived_words(calendar: &str, came: &[(&str, Arrived)]) -> Message {
+pub fn arrived_words(calendar: &str, came: &[(Slot, Arrived)]) -> Message {
     let with_reason = |pick: &dyn Fn(&Arrived) -> Option<&Failure>| {
         let some = came.iter().filter_map(|(title, it)| {
             let reason = write_failure_reason(pick(it)?);
-            let said = of("list.failedTitle").with("title", *title);
+            let said = of("list.failedTitle").with("title", title.clone());
             Some(Slot::from(said.with("reason", reason)))
         });
         some.collect::<Vec<_>>()
@@ -442,7 +449,7 @@ pub fn arrived_words(calendar: &str, came: &[(&str, Arrived)]) -> Message {
         _ => None,
     });
     let refused = came.iter().filter_map(|(title, it)| match it {
-        Arrived::Refused(refusal) => Some((*title, refusal)),
+        Arrived::Refused(refusal) => Some((title.clone(), refusal)),
         _ => None,
     });
     let refused: Vec<_> = refused.collect();
@@ -480,7 +487,6 @@ pub fn none_chosen_words<'a>(
     calendar: &Target,
 ) -> Message {
     let refused = refused_of(events, calendar);
-    let refused: Vec<_> = refused.iter().map(|(title, why)| (*title, why)).collect();
     let said: Message = of("list.noneChosen").into();
     match refused.is_empty() {
         true => said,

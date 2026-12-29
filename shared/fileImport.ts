@@ -192,6 +192,15 @@ export function goesIn(state: ImportState, index: number): boolean {
   return isChosen(state, index) && !state.rows?.get(index)?.refused;
 }
 
+/** What opens an event of a file in the editor: by its title, or when it is where it has
+ *  none. */
+export const importEditLabel = (
+  { event, label }: EventInFile,
+  t: Translate,
+  language: string,
+): string =>
+  t('fileImport.list.editLabel', { title: event.title.trim() || say(label, t, language) });
+
 /** How a list names an event of a file. */
 export function importRowText(
   { label }: EventInFile,

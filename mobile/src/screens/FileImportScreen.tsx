@@ -16,6 +16,7 @@ import {
   goesIn,
   importChosen,
   importList,
+  importEditLabel,
   importRowText,
   importWaits,
   say,
@@ -207,7 +208,7 @@ export default function FileImportScreen({
             );
           }
           const checked = goesIn(state, index);
-          const editLabel = t('fileImport.list.editLabel', { title: row.event.title });
+          const editLabel = importEditLabel(row, t, language);
           return (
             <View key={key} style={styles.row}>
               <Pressable

@@ -150,6 +150,9 @@ async fn a_meeting_may_be_yours_until_you_are_known() {
         EventMoves { reads, writes }.may_be_yours(&file, "cal-b")
     };
     assert!(is_yours(ImportedAs::Invitation));
+    // Nor by an account that named no address: Google says so where it was not reached.
+    office.store.cache.note_address(ACC, None).unwrap();
+    assert!(is_yours(ImportedAs::Invitation));
     let me = Some("me@example.org");
     office.store.cache.note_address(ACC, me).unwrap();
     assert!(!is_yours(ImportedAs::Invitation));
