@@ -210,10 +210,18 @@ fn a_new_event_takes_the_reminders_of_its_calendar_where_nobody_chose() {
     event["use_calendar_defaults"] = json!(true);
     let reminders = create(&host, event)["reminders"].take();
     assert_eq!(reminders.as_array().map(Vec::len), Some(1), "{reminders}");
-    assert_eq!(
-        reminders[0]["kind"],
-        json!({ "type": "relative", "minutes_before": 60 })
-    );
+    let of_the_calendar = json!({ "type": "relative", "minutes_before": 60 });
+    assert_eq!(reminders[0]["kind"], of_the_calendar);
+
+    // In a quick add nobody chooses.
+    let quick = json!({
+        "calendar_id": calendar, "title": "Friseur", "day": "2026-06-21", "time": "10:30",
+    });
+    host.ask("add_event", json!({ "event": quick })).unwrap();
+    let there = in_june(&host, &calendar);
+    let mut there = there.as_array().unwrap().iter();
+    let quick = there.find(|event| event["title"] == "Friseur").unwrap();
+    assert_eq!(quick["reminders"][0]["kind"], of_the_calendar);
 }
 
 #[test]

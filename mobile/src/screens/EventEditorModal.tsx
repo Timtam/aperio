@@ -3798,7 +3798,7 @@ export default function EventEditorModal({
     setSaving(false);
     if (removal == null) return;
     setError(removal.said);
-    AccessibilityInfo.announceForAccessibility(t('mobile.error', { message: removal.said }));
+    AccessibilityInfo.announceForAccessibility(removal.said);
   }, [editScope, isOccurrence, navigation, occurrence, original, t, i18n]);
 
   // "Notify attendees", or the sentence that says who informs them: the rule

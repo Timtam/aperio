@@ -2048,7 +2048,8 @@
       "deleteContactListMessage": "Delete \"{{name}}\" and all of its contacts? This cannot be undone.",
       "deleteCalendarTitle": "Delete calendar",
       "deleteCalendarMessage": "Really delete “{{name}}” and all its appointments? This cannot be undone.",
-      "deleteTaskListMessageWithEvents": "“{{name}}” is a calendar in {{account}} as well. Delete the list with all its tasks and the calendar with all its events? Both are removed at the source for all devices and cannot be restored."
+      "deleteTaskListMessageWithEvents": "“{{name}}” is a calendar in {{account}} as well. Delete the list with all its tasks and the calendar with all its events? Both are removed at the source for all devices and cannot be restored.",
+      "deleteListsBelow": "The lists below it are deleted with their tasks too: {{names}}."
     },
     "plan": {
       "title": "Schedule \"{{title}}\"",
@@ -2880,11 +2881,11 @@
         "renameLabel": "Rename section",
         "created": "Section \"{{name}}\" created.",
         "renamed": "Section renamed to \"{{name}}\".",
-        "deleted": "Section \"{{name}}\" deleted; its tasks are now ungrouped.",
+        "deleted": "Section “{{name}}” deleted; its tasks are still in the list.",
         "unread": "The sections of this list could not be loaded: {{reason}}",
         "unreadCurrent": "Current section (not loaded)",
         "deleteTitle": "Delete section",
-        "deleteAlone": "Delete the section “{{name}}”? Its tasks stay and are then in no section.",
+        "deleteAlone": "Delete the section “{{name}}”? Its tasks stay in the list.",
         "deleteWithTasks": "Delete “{{name}}” and all the tasks in it? The provider of this list deletes them together with the section, and they cannot be restored.",
         "deletedWithTasks": "Section “{{name}}” and its tasks were deleted."
       },
@@ -3461,8 +3462,10 @@
     "contactListCreated": "Address book \"{{name}}\" created.",
     "contactListDeleted": "Address book \"{{name}}\" deleted.",
     "deleteCalendar": "Delete calendar \"{{name}}\"",
-    "renameInputLabel": "New name for \"{{name}}\". Enter to save, Escape to cancel, empty value reverts to the source name.",
-    "renameHint": "Enter to save · Esc to cancel · empty = source name",
+    "renameInputLabel": "New name for “{{name}}”. Enter saves, Escape cancels, empty gives back the name at the provider.",
+    "renameOwnInputLabel": "New name for “{{name}}”. Enter saves, Escape cancels.",
+    "renameHint": "Enter saves · Esc cancels · empty = name at the provider",
+    "renameOwnHint": "Enter saves · Esc cancels",
     "renamedSynced": "Renamed to \"{{name}}\" — also at the source.",
     "renamedLocalOnly": "Renamed to \"{{name}}\" — locally only (source is read-only).",
     "renameCleared": "Reverted to source name.",

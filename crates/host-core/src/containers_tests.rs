@@ -11,6 +11,8 @@ use cal_core::{
 use serde_json::json;
 
 use super::*;
+use crate::cache::tests::{calendar, contact_list, task_list};
+use crate::cache::SyncScope;
 use crate::write_fixture::Store;
 
 pub(crate) const ACC: &str = "acc-x";
@@ -331,6 +333,74 @@ async fn a_deleted_list_takes_its_calendar_along() {
         ["removed both", "removed calendar both", "changed"]
     );
     assert_eq!(store.told().await, [""; 0]);
+}
+
+/// What was written there shows before the provider is read again.
+#[tokio::test]
+async fn what_the_provider_took_shows_at_once() {
+    let (_, store) = with(Provider::default());
+    let containers = store.containers();
+    let cache = &store.cache;
+    let calendars = [calendar("both"), calendar("other")];
+    cache.replace_calendars(ACC, &calendars).unwrap();
+    let below = |id: &str, above: Option<&str>| TaskList {
+        parent_id: above.map(str::to_owned),
+        ..task_list(id)
+    };
+    let lists = [
+        below("both", None),
+        below("kitchen", Some("both")),
+        below("sink", Some("kitchen")),
+        below("other", None),
+    ];
+    cache.replace_task_lists(ACC, &lists).unwrap();
+    cache
+        .replace_contact_lists(ACC, &[contact_list("book")])
+        .unwrap();
+    let names = || {
+        let calendars = cache.read_calendars(ACC).unwrap();
+        let lists = cache.read_task_lists(ACC).unwrap();
+        let books = cache.read_contact_lists(ACC).unwrap();
+        let calendars: Vec<String> = calendars.into_iter().map(|one| one.name).collect();
+        let lists: Vec<String> = lists.into_iter().map(|one| one.name).collect();
+        let books: Vec<String> = books.into_iter().map(|one| one.name).collect();
+        (calendars, lists, books)
+    };
+    // One collection is both, whichever of them is renamed.
+    for (kind, name) in [
+        (ContainerKind::Calendar, "Office"),
+        (ContainerKind::TaskList, "Home"),
+    ] {
+        containers.rename("both", kind, name).await.unwrap();
+        let (calendars, lists, _) = names();
+        assert_eq!((&*calendars[0], &*lists[0]), (name, name), "{kind:?}");
+    }
+    containers
+        .rename("book", ContainerKind::ContactList, "Friends")
+        .await
+        .unwrap();
+    assert_eq!(names().2, ["Friends"]);
+
+    let made = containers.create_task_list("Garden", ACC).await.unwrap();
+    assert!(names().1.contains(&made.name));
+
+    let shared = store.db.shared();
+    let repo = OverridesRepo::new(&shared);
+    repo.set("sink", ContainerKind::TaskList, "Spüle").unwrap();
+    let below = containers.lists_below(ACC, "both");
+    let below: Vec<&str> = below.iter().map(|list| &*list.name).collect();
+    assert_eq!(below, ["List kitchen", "Spüle"]);
+    store.heard.take();
+    containers.delete_task_list("both").await.unwrap();
+    let (calendars, mut lists, _) = names();
+    assert_eq!(calendars, ["Cal other"]);
+    lists.sort();
+    assert_eq!(lists, ["Garden", "List other"]);
+    let heard = store.heard.take();
+    assert_eq!(
+        heard[..3],
+        ["removed both", "removed kitchen", "removed sink"]
+    );
 }
 
 /// The scheduling hears of a deleted container of the local store too.

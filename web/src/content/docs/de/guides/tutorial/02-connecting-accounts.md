@@ -59,8 +59,9 @@ eigene [Synchronisation](/de/guides/tutorial/09-synchronization/) abgeglichen):
 1. Klicke unten in der **Seitenleiste** auf die passende
    Anlege-Schaltfläche: **+ Neuer Kalender**, **+ Neue Aufgabenliste** oder
    **+ Neues Kontaktbuch**.
-2. Gib im Dialog einen **Namen** und optional eine **Farbe** (Farb-Label)
-   ein und bestätige.
+2. Gib im Dialog einen **Namen** und bei einem Kalender oder Kontaktbuch
+   optional eine **Farbe** (Farb-Label) ein und bestätige. Einer
+   Aufgabenliste gibst du ihre Farbe danach über ihr Menü.
 
 > **Farben kommen aus den Farb-Labels:** Die Farbe eines Kalenders oder
 > einer Liste ist an ein Farb-Label gebunden. Färbst du ein Label später

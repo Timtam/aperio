@@ -41,6 +41,7 @@ const CALDAV_SPEC = {
   supports_credential_test: true,
 };
 
+const renamed = vi.hoisted(() => ({ answer: null as unknown }));
 const invokeMock = vi.hoisted(() =>
   vi.fn((cmd: string) => {
     switch (cmd) {
@@ -75,6 +76,8 @@ const invokeMock = vi.hoisted(() =>
         return Promise.resolve(CALDAV_SPEC);
       case 'get_user_pref':
         return Promise.resolve(null);
+      case 'rename_account':
+        return Promise.resolve(renamed.answer);
       case 'account_removal_question':
         return Promise.resolve([{ words: 'Dort fehlt noch 1 Änderung.' }]);
       default:
@@ -107,6 +110,7 @@ vi.mock('../state/useRefreshFailures', () => ({
 }));
 
 import { AccountsPanel } from './AccountsPanel';
+import { words } from '../testing/removals';
 
 afterEach(() => {
   document.body.innerHTML = '';
@@ -164,6 +168,26 @@ describe('AccountsPanel edit button', () => {
     // Drain the trailing async work (device-local pref seeding etc.) so
     // no state update lands outside act after the last assertion.
     await act(async () => {});
+  });
+});
+
+describe('AccountsPanel rename', () => {
+  it('keeps the field open where the name is not taken, to try again', async () => {
+    await act(async () => {
+      render(<AccountsPanel />);
+    });
+    const list = (await screen.findByText('Mein CalDAV')).closest('ul')!;
+    await act(async () => void fireEvent.keyDown(list, { key: 'F2' }));
+    const field = screen.getByRole('textbox', { name: /Mein CalDAV/ });
+    renamed.answer = { said: words('Bitte gib einen Namen ein.'), stands: 'nothing' };
+    await act(async () => void fireEvent.keyDown(field, { key: 'Enter' }));
+    expect(screen.getByRole('alert').textContent).toBe('Bitte gib einen Namen ein.');
+    expect(field.isConnected).toBe(true);
+    renamed.answer = { said: words('Umbenannt.'), stands: 'whole' };
+    await act(async () => void fireEvent.keyDown(field, { key: 'Enter' }));
+    expect(field.isConnected).toBe(false);
+    expect(document.activeElement).toBe(list);
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });
 

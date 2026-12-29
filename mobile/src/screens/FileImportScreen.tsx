@@ -88,9 +88,14 @@ export default function FileImportScreen({
 
   const [calendars, setCalendars] = useState<Calendar[]>([]);
   const homes = useHomes('calendars', calendars, useShown('calendars', calendars).ids);
-  // Where something new goes, until the user picks another.
+  // Where something new goes, until the user picks another: chosen once, as creating one
+  // of the rows elsewhere changes where the next new one goes.
   const [picked, setPicked] = useState<string | null>(null);
-  const calendarId = picked ?? homes.forNew() ?? '';
+  const home = homes.forNew();
+  useEffect(() => {
+    if (home !== null) setPicked((now) => now ?? home);
+  }, [home]);
+  const calendarId = picked ?? home ?? '';
   useEffect(() => {
     void listCalendars()
       .catch(() => [] as Calendar[])
