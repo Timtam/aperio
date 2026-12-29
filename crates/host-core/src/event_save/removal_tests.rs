@@ -3,6 +3,7 @@
 
 use cal_core::event_removal::RemovalReach;
 use cal_core::message::spoken::say;
+use cal_core::operation::OperationKind;
 use cal_core::question::{Answers, Step};
 use cal_core::EventRecurrence;
 
@@ -418,6 +419,69 @@ async fn a_deletion_that_waits_says_so() {
     let waits = say("de", &done(step).said);
     assert!(office.provider.asked().is_empty());
     assert!(!waits.is_empty() && waits != gone, "{waits}");
+}
+
+/// So does a series that is to end sooner, and it does not claim that the guests know.
+#[tokio::test]
+async fn a_shortened_series_that_waits_says_so() {
+    let shortened = |guests, unreached| async move {
+        let provider = Provider {
+            unreached,
+            ..Provider::default()
+        };
+        // Only what is known in one version can wait to be changed.
+        let read = Event {
+            etag: Some("v1".into()),
+            ..with_guests(mondays())
+        };
+        let office = Office::holding(&[read], provider).telling();
+        let take = [("reach", "this_and_future"), ("guests", guests)];
+        let (_, step) = office.remove(removal(Some(17)), &take).await;
+        say("de", &done(step).said)
+    };
+    let told = shortened("tell", &[]).await;
+    let quiet = shortened("leave", &[]).await;
+    let waits = shortened("tell", &["update"]).await;
+    assert_ne!(told, quiet);
+    assert!(waits.starts_with(&quiet) && waits != quiet, "{waits}");
+}
+
+/// It waits to be deleted as a whole already: that is not taken back by ending it.
+#[tokio::test]
+async fn a_series_that_is_going_is_not_shortened_instead() {
+    let office = Office::holding(&[mondays()], Provider::default());
+    office.store.operations.pause(ACC, true).unwrap();
+    for (day, take) in [
+        (None, ("sure", "yes")),
+        (Some(17), ("reach", "this_and_future")),
+    ] {
+        let (_, step) = office.remove(removal(day), &[take]).await;
+        done(step);
+    }
+    let listed = office.store.operations.list().unwrap().changes;
+    let kinds: Vec<_> = listed.iter().map(|change| change.kind).collect();
+    assert_eq!(kinds, [OperationKind::DeleteEvent]);
+}
+
+/// A deleted date that stands again once the series is written is named.
+#[tokio::test]
+async fn a_shortened_series_names_what_came_back() {
+    let mut series = mondays();
+    let skipped = &mut series.recurrence.as_mut().unwrap().exceptions;
+    skipped.push(august(10, 8));
+    let mut words = Vec::new();
+    for leaves_back in [Vec::new(), vec![august(10, 8)]] {
+        let provider = Provider {
+            leaves_back,
+            ..Provider::default()
+        };
+        let office = Office::holding(&[series.clone()], provider);
+        let take = [("reach", "this_and_future")];
+        let (_, step) = office.remove(removal(Some(17)), &take).await;
+        words.push(say("de", &done(step).said));
+    }
+    let rest = words[1].strip_prefix(&*words[0]);
+    assert!(rest.is_some_and(|rest| rest.contains("10")), "{words:?}");
 }
 
 /// The guests of a meeting invited by file: the cancellation of what went, of one date
