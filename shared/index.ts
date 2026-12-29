@@ -117,7 +117,6 @@ export * from './deviceRegistry';
 export * from './syncDisconnect';
 export * from './syncErrors';
 export * from './syncJoin';
-export * from './widgetSnapshot';
 export * from './movedOriginals';
 export * from './contactMove';
 export * from './writtenAnew';

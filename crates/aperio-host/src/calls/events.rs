@@ -275,14 +275,24 @@ fn removal(bookkeeping: Option<bool>) -> Removal {
 const PREF_SHOW_CANCELLED: &str = "view.showCancelledEvents";
 
 impl Host {
-    /// One calendar that cannot be read does not keep the others from being
-    /// shown. An error where none of them can.
     async fn calendar_window(
         &self,
         calendar_ids: &[String],
         range: DateRange,
         device: Option<&str>,
     ) -> HostResult<CalendarWindow> {
+        let view = self.events_in_view(calendar_ids, range, device).await?;
+        Ok(self.with_groups(view))
+    }
+
+    /// One calendar that cannot be read does not keep the others from being
+    /// shown. An error where none of them can.
+    pub(super) async fn events_in_view(
+        &self,
+        calendar_ids: &[String],
+        range: DateRange,
+        device: Option<&str>,
+    ) -> HostResult<EventsInView> {
         let mut events = Vec::new();
         let mut failed = None;
         let mut read = false;
@@ -301,9 +311,13 @@ impl Host {
         if let Some(err) = failed.filter(|_| !read) {
             return Err(err);
         }
-        let view = EventsInView::of(events, device_zone(device), range.start, range.end);
+        let device = device_zone(device);
+        Ok(EventsInView::of(events, device, range.start, range.end))
+    }
+
+    pub(super) fn with_groups(&self, view: EventsInView) -> CalendarWindow {
         let groups = groups_in_view(&self.db, &self.writer, &view);
-        Ok(view.with_groups(groups))
+        view.with_groups(groups)
     }
 
     async fn events(

@@ -109,7 +109,7 @@ fn serve(
     }
 }
 
-fn create(host: &Opened, request: Value) -> Value {
+pub(super) fn create(host: &Opened, request: Value) -> Value {
     host.ask("create_event", json!({ "request": request }))
         .unwrap()
 }

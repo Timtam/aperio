@@ -126,6 +126,9 @@ pub mod task_priority;
 pub mod task_settings;
 pub mod task_status;
 pub mod types;
+// What a widget shows: it lays out series and orders titles.
+#[cfg(all(feature = "collation", feature = "zones"))]
+pub mod upcoming;
 pub mod view_days;
 pub mod windows_zone;
 // Dates and times on a series' clock (stage 8): reads tzdata, so behind

@@ -1,33 +1,25 @@
 import { useCallback, useEffect } from 'react';
 import { AppState, Platform } from 'react-native';
 
-import {
-  buildWidgetSnapshot,
-  seriesIdOf,
-  type EventGroup,
-} from '@aperio/shared';
-import type { ColorLabel, Task, TaskList } from '@aperio/shared';
+import { hostCall, localTimeZone, type Calendar } from '@aperio/shared';
 
 import CalFfi from '../../modules/cal-ffi';
 import i18n from '../../i18n';
-import { getEvents, listCalendars, type Calendar, type CalendarEvent } from '../api/calendar';
-import { eventGroupsForEvents } from '../api/eventGroups';
-import { getTasks, listTaskLists } from '../api/client';
-import { listColorLabels } from '../api/colorLabels';
-import { resolveEventColor } from '../intl/eventColor';
+import { listCalendars } from '../api/calendar';
+import { listTaskLists } from '../api/client';
 import { useCurrentDayKey } from '../hooks/useCurrentDayKey';
 import { getHiddenCalendars } from './calendarVisibility';
-import { currentUsersForLists } from './currentUser';
 import { consumeQueuedActionsApplied, drainQueuedActions } from './queuedActions';
 import { useCacheReload, useWhenPassSettled } from './cacheObserver';
 import { subscribeCalendarChanged } from './calendarMutations';
 import { whenStartupSettled } from './startupGate';
 import { useTaskStore } from './taskStoreContext';
+import { widgetFile } from './widgetFile';
 
-// Keeps the home-screen widgets fed. The app derives what they show — it is the
-// only process that can, holding both the per-device visibility settings and
-// the shared helpers the views themselves render from — and drops the result in
-// the App Group as one small JSON document.
+// Keeps the home-screen widgets fed. The core says what comes next
+// (`cal_core::upcoming`), the app adds the words in its own language and leaves
+// both in the App Group as one small JSON document: a widget runs in a process of
+// its own, long after this, and cannot ask.
 //
 // Deliberately built on the SAME triggers as the app-icon badge and the reminder
 // scheduler: local mutation, external-cache refresh, foreground-resume, the
@@ -45,121 +37,21 @@ const HORIZON_DAYS = 7;
  *  lets the timeline advance through the day on its own. */
 const MAX_ITEMS = 25;
 
-async function collectEvents(now: Date, calendars: Calendar[]): Promise<CalendarEvent[]> {
-  const start = now.toISOString();
-  const end = new Date(now.getTime() + HORIZON_DAYS * 86_400_000).toISOString();
-  const per = await Promise.all(
-    calendars.map((c) =>
-      getEvents({ calendar_id: c.id, start, end }).catch(() => [] as CalendarEvent[]),
-    ),
-  );
-  return per.flat();
-}
-
-async function collectTasks(): Promise<{ tasks: Task[]; lists: TaskList[] }> {
+/** The calendars and lists a Siri intent may offer. */
+async function voicePickers(calendars: Calendar[], hidden: ReadonlySet<string>) {
   const lists = await listTaskLists();
-  // Across ALL lists, not just the ones selected in the task view. Hiding a
-  // CALENDAR is an explicit "don't show me this"; the task-list selection is a
-  // focus control inside one screen, and honouring it here would silently drop
-  // items from a surface whose whole job is to be complete. Same call the
-  // app-icon badge makes.
-  const per = await Promise.all(lists.map((l) => getTasks(l.id).catch(() => [] as Task[])));
-  return { tasks: per.flat(), lists };
-}
-
-/** What one pass produces: the widgets' agenda, and the lists a Siri intent may
- *  offer. Derived together because they need the same two catalogues, and a
- *  second pass to fetch them again would be pure waste. */
-interface SnapshotPass {
-  snapshot: string;
-  pickers: string;
-}
-
-async function computeSnapshot(): Promise<SnapshotPass> {
-  const now = new Date();
-  const [calendars, labels, hidden] = await Promise.all([
-    listCalendars(),
-    listColorLabels().catch(() => [] as ColorLabel[]),
-    getHiddenCalendars(),
-  ]);
-  const [events, collected] = await Promise.all([
-    collectEvents(now, calendars),
-    collectTasks(),
-  ]);
-  const { tasks, lists } = collected;
-  const meByList = await currentUsersForLists(lists.map((l) => l.id));
-  // Which of these mean the same appointment. Best-effort: a failed lookup
-  // means an unfolded widget, which is what it looked like before groups
-  // existed — never an empty one.
-  const eventGroups = await eventGroupsForEvents(
-    events.map((ev) => ({
-      calendar_id: ev.calendar_id,
-      event_id: seriesIdOf(ev),
-    })),
-  ).catch(() => [] as EventGroup[]);
-
-  const calendarsById = new Map(calendars.map((c) => [c.id, c]));
-  const labelsById = new Map(labels.map((l) => [l.id, l]));
-
-  const pickers = JSON.stringify({
+  const named = ({ id, name }: { id: string; name: string }) => ({ id, name });
+  return {
     // Writable only — offering a read-only calendar as an answer to "which
     // calendar?" is offering a request that cannot be carried out. Hidden ones
     // are left out too: hiding a calendar is an explicit "don't show me this",
     // and Siri reading it aloud as an option would contradict that.
-    calendars: calendars
-      .filter((c) => !c.read_only && !hidden.has(c.id))
-      .map((c) => ({ id: c.id, name: c.name })),
+    calendars: calendars.filter((c) => !c.read_only && !hidden.has(c.id)).map(named),
     // Every list that takes a task, shown or not, unlike calendars. The task
     // view's list selection is a focus control inside one screen, not a
-    // statement about what exists — the same distinction `collectTasks` above
-    // is built on.
-    taskLists: lists.filter((l) => !l.read_only).map((l) => ({ id: l.id, name: l.name })),
-  });
-
-  const snapshot = JSON.stringify(
-    buildWidgetSnapshot<CalendarEvent>({
-      events,
-      // What the widget must not repeat: a group takes one line, not four.
-      eventGroups,
-      tasks,
-      now,
-      horizonDays: HORIZON_DAYS,
-      limit: MAX_ITEMS,
-      // Translated HERE, not in the extension. The language is the one chosen in
-      // the app's settings, which can differ from the device locale — and an
-      // extension has no way to read that choice. The tag travels too, because
-      // the widget still has dates and countdowns of its own to format.
-      locale: i18n.language,
-      strings: {
-        empty: i18n.t('widgets.upcoming.empty'),
-        noTimed: i18n.t('widgets.upcoming.noTimed'),
-        stale: i18n.t('widgets.upcoming.stale'),
-        allDay: i18n.t('widgets.upcoming.allDay'),
-        today: i18n.t('widgets.upcoming.today'),
-        runningUntil: i18n.t('widgets.upcoming.runningUntil'),
-        kindEvent: i18n.t('widgets.upcoming.kindEvent'),
-        kindTask: i18n.t('widgets.upcoming.kindTask'),
-        // The canonical status wording, shared with the editor and the
-        // chip menu — a widget inventing its own would be a third spelling.
-        statusOpen: i18n.t('dialogs.task.status.open'),
-        statusInProgress: i18n.t('dialogs.task.status.inProgress'),
-      },
-      // Someone else's work is not what is next for YOU — the same rule the
-      // calendar views apply.
-      meFor: (listId) => meByList[listId] ?? null,
-      hiddenContainers: hidden,
-      // The same resolver the day view paints with, so a widget row is never a
-      // different colour from the row behind it in the app.
-      eventColorOf: (ev) => resolveEventColor(ev, calendarsById, labelsById).hex,
-      taskColorOf: (task) =>
-        (task.color_label ? labelsById.get(task.color_label)?.hex : null) ?? null,
-      calendarIdOf: (ev) => ev.calendar_id,
-      titleOf: (ev) => ev.title,
-      allDayOf: (ev) => ev.all_day,
-    }),
-  );
-
-  return { snapshot, pickers };
+    // statement about what exists.
+    taskLists: lists.filter((l) => !l.read_only).map(named),
+  };
 }
 
 // One pass at a time; a trigger arriving mid-pass sets `rerun` so the guard
@@ -186,13 +78,21 @@ export async function refreshWidgetSnapshot(): Promise<void> {
       rerun = false;
       try {
         await drainQueuedActions();
-        const { snapshot, pickers } = await computeSnapshot();
-        await CalFfi.writeWidgetSnapshot(snapshot);
+        const hidden = await getHiddenCalendars();
+        const upcoming = await hostCall('upcoming_items', {
+          hidden_calendars: [...hidden],
+          days: HORIZON_DAYS,
+          limit: MAX_ITEMS,
+          device: localTimeZone(),
+          language: i18n.language,
+        });
+        await CalFfi.writeWidgetSnapshot(JSON.stringify(widgetFile(upcoming)));
         // iOS only — there is no Siri on the other platform and no native
         // counterpart to call. Kept after the widget write and in its own
         // guard so a failure here cannot cost the widgets their update.
         if (Platform.OS === 'ios') {
-          await CalFfi.writeVoicePickers(pickers).catch(() => undefined);
+          const pickers = await voicePickers(await listCalendars(), hidden);
+          await CalFfi.writeVoicePickers(JSON.stringify(pickers)).catch(() => undefined);
         }
       } catch {
         // A bridge hiccup, a missing container, an account that failed to list:

@@ -119,4 +119,4 @@ func kindSymbol(_ item: WidgetItem) -> String {
 
 /// Whether the widget may offer a tick-off for this row. The app decides and
 /// says so in the snapshot; this only reads the answer.
-func isCompletable(_ item: WidgetItem) -> Bool { item.completable == true }
+func isCompletable(_ item: WidgetItem) -> Bool { item.completable }

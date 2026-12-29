@@ -241,6 +241,9 @@ export type { NewEvent } from './generated/NewEvent';
 export type { EventRecurrence } from './generated/EventRecurrence';
 export type { AttendeeResponse } from './generated/AttendeeResponse';
 export type { AttendeeStatus } from './generated/AttendeeStatus';
+// What comes next, for the widgets of the phone (`cal_core::upcoming`).
+export type { Upcoming } from './generated/Upcoming';
+export type { UpcomingItem } from './generated/UpcomingItem';
 
 // File import (DESIGN-file-import.md): what a plugin read out of a file, and
 // the formats the plugins read. `ImportedEvent.recurrence` is the core's

@@ -143,6 +143,15 @@ impl EventsInView {
         }
     }
 
+    /// Without what is over at `now`. Before the copies of an appointment become one row:
+    /// one that is over already would stand for one that still goes on.
+    pub fn still_to_come(mut self, now: DateTime<Utc>) -> Self {
+        let events = &self.events;
+        self.shown
+            .retain(|one| span_of(&events[one.event], one.occurrence.as_ref()).1 > now);
+        self
+    }
+
     /// The events in view, by the calendar and the id a group knows them by.
     pub fn members(&self) -> Vec<(String, String)> {
         let mut members: Vec<_> = self

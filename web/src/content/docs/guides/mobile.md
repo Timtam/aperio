@@ -297,7 +297,8 @@ If the provider cannot take the tick right now, it waits with the
 [pending changes](/guides/tutorial/04-tasks/). If the provider turns it down, it
 is listed there as failed, and Aperio tells you.
 
-Calendars you have hidden on this device stay hidden in the widget too. Tasks
+Calendars you have hidden on this device stay hidden in the widget too, and a
+cancelled event is not listed. Tasks
 come from **all** your lists, not only the ones currently selected in the task
 view – but never one assigned to somebody else. A task on a shared list that
 carries another person's name and not yours is their work, and the widget leaves

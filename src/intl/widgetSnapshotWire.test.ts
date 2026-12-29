@@ -1,28 +1,32 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { buildWidgetSnapshot, type RecurringEventLike } from '@aperio/shared';
+import type { Upcoming, UpcomingItem } from '@aperio/shared';
 
-import type { Task } from '../api/types';
+import { widgetFile } from '../../mobile/src/state/widgetFile';
 
-// The widget snapshot crosses a language boundary no compiler sees both sides
-// of: `shared/widgetSnapshot.ts` writes the JSON, and Swift structs in
-// `mobile/targets/widget/` decode it. Adding a field on one side and forgetting
-// the other compiles cleanly here, passes every other test, and then fails
-// twenty-five minutes into an iOS build — which is exactly how
-// `strings.complete` shipped to CI missing from the Swift side.
+// The widgets' file crosses a language boundary no compiler sees both sides of: the
+// core and the app write the JSON (`cal_core::upcoming`, `mobile/src/state/widgetFile`),
+// and Swift structs in `mobile/targets/widget/` decode it. Adding a field on one side
+// and forgetting the other compiles cleanly here, passes every other test, and then
+// fails twenty-five minutes into an iOS build — which is exactly how `strings.complete`
+// shipped to CI missing from the Swift side.
 //
-// So this reads the actual Swift and checks it declares everything the builder
-// actually emits. It is a text check on purpose: the alternative is a code
-// generator, and a generator for three small structs would be more machinery
-// than the problem deserves.
+// So this reads the actual Swift and checks it declares everything that is written. It
+// is a text check on purpose: the alternative is a code generator, and a generator for
+// three small structs would be more machinery than the problem deserves.
+
+vi.mock('../../mobile/i18n', () => ({ default: { language: 'de', t: (key: string) => key } }));
 
 function swift(relative: string): string {
   // Relative to the repo root, which is where vitest runs. `import.meta.url`
   // does not survive the transform intact here.
-  return readFileSync(resolve(process.cwd(), 'mobile/targets/widget', relative), 'utf8');
+  return readFileSync(resolve(process.cwd(), 'mobile/targets/widget', relative), 'utf8').replaceAll(
+    '\r\n',
+    '\n',
+  );
 }
 
 /** Property names declared in `struct <name>`. */
@@ -40,82 +44,30 @@ function declaredFields(source: string, name: string): Set<string> {
   return fields;
 }
 
-interface TestEvent extends RecurringEventLike {
-  calendar_id: string;
-  title: string;
-  all_day: boolean;
-}
-
-/** A snapshot with EVERY field populated, including the optional ones — an
- *  absent field would silently pass a check for "the Swift side knows it". */
-function fullSnapshot() {
-  const baseTask: Task = {
-    id: 't1',
-    list_id: 'list',
-    title: 'thing',
-    description: null,
-    status: 'open',
-    priority: 'medium',
-    effort: 'medium',
-    scheduled_date: '2026-08-04',
-    scheduled_time: '09:00:00',
-    scheduled_end_time: null,
-    deadline_date: null,
-    deadline_time: null,
-    deadline_reminder_days: null,
-    recurrence: null,
-    resurface_date: null,
-    series_id: null,
-    parent_id: null,
-    section_id: null,
-    color_label: null,
-    reminders: [],
-    assignees: [],
-    sound: null,
-    created_at: '2026-01-01T00:00:00Z',
-    updated_at: '2026-01-01T00:00:00Z',
-    completed_at: null,
-    etag: null,
-  };
-  const event: TestEvent = {
-    id: 'e1',
-    calendar_id: 'cal',
-    title: 'Standup',
-    start: new Date(2026, 7, 4, 9, 0).toISOString(),
-    end: new Date(2026, 7, 4, 9, 30).toISOString(),
-    all_day: false,
-    recurrence: null,
-  };
-  return buildWidgetSnapshot<TestEvent>({
-    events: [event],
-    tasks: [baseTask],
-    now: new Date(2026, 7, 3, 7, 0),
-    horizonDays: 7,
-    limit: 20,
-    locale: 'de',
-    strings: {
-      empty: 'e',
-      noTimed: 'n',
-      stale: 's',
-      allDay: 'a',
-      today: 't',
-      runningUntil: 'r',
-      kindEvent: 'ev',
-      kindTask: 'tk',
-      statusOpen: 'Offen',
-      statusInProgress: 'In Arbeit',
-    },
-    eventColorOf: () => '#3b82f6',
-    taskColorOf: () => '#3b82f6',
-    calendarIdOf: (e) => e.calendar_id,
-    titleOf: (e) => e.title,
-    allDayOf: (e) => e.all_day,
-  });
-}
+/** An item with every field there is: one left out would silently pass a check for "the
+ *  Swift side knows it". */
+const item: Required<UpcomingItem> = {
+  kind: 'task',
+  id: 't1',
+  title: 'thing',
+  at: '2026-08-04T07:00:00Z',
+  until: '2026-08-04T07:00:00Z',
+  untimed: false,
+  rank: 0,
+  containerId: 'list',
+  color: '#3b82f6',
+  status: 'open',
+  completable: true,
+};
+const upcoming: Upcoming = {
+  generatedAt: '2026-08-03T05:00:00Z',
+  horizonEnd: '2026-08-10T05:00:00Z',
+  items: [item],
+};
 
 describe('the widget snapshot decodes on the Swift side', () => {
   const source = swift('Snapshot.swift');
-  const snapshot = fullSnapshot();
+  const snapshot = widgetFile(upcoming);
 
   it('declares every envelope field the builder writes', () => {
     const declared = declaredFields(source, 'WidgetSnapshot');
@@ -133,13 +85,24 @@ describe('the widget snapshot decodes on the Swift side', () => {
 
   it('declares every item field the builder writes', () => {
     const declared = declaredFields(source, 'WidgetItem');
-    // The fixture yields a timed event (carrying `end` and `color`) and a
-    // completable task, so the union covers the optional fields too.
-    const keys = new Set(snapshot.items.flatMap((item) => Object.keys(item)));
-    expect(keys.size, 'fixture stopped covering the optional fields').toBeGreaterThan(7);
-    for (const key of keys) {
+    for (const key of Object.keys(item)) {
       expect(declared, `WidgetItem is missing \`${key}\``).toContain(key);
     }
+  });
+
+  const kotlin = (relative: string) =>
+    readFileSync(
+      resolve(
+        process.cwd(),
+        'mobile/modules/cal-ffi/android/src/main/java/expo/modules/calffi',
+        relative,
+      ),
+      'utf8',
+    );
+
+  it('carries the version both platforms read', () => {
+    expect(source).toContain(`let supportedSnapshotVersion = ${snapshot.version}\n`);
+    expect(kotlin('AperioWidget.kt')).toContain(`SUPPORTED_VERSION = ${snapshot.version}\n`);
   });
 
   it('orders at RENDER time on both platforms, not from the file', () => {
@@ -152,17 +115,10 @@ describe('the widget snapshot decodes on the Swift side', () => {
     // file's order is how a "working hours 10 to 16" block came to sit in front
     // of every meeting inside it, all day, on the one widget that shows a single
     // row.
-    const swiftSource = swift('Snapshot.swift');
-    expect(swiftSource, 'Snapshot.swift no longer derives a sort key').toContain(
+    expect(source, 'Snapshot.swift no longer derives a sort key').toContain(
       'func sortInstant(at date: Date)',
     );
-    expect(swiftSource, 'items(after:) no longer sorts').toMatch(/\.sorted\s*\{/);
-
-    const kotlin = (relative: string) =>
-      readFileSync(
-        resolve(process.cwd(), 'mobile/modules/cal-ffi/android/src/main/java/expo/modules/calffi', relative),
-        'utf8',
-      );
+    expect(source, 'items(after:) no longer sorts').toMatch(/\.sorted\s*\{/);
     expect(kotlin('WidgetStore.kt'), 'WidgetStore.kt no longer derives a sort key').toContain(
       'fun sortInstant(',
     );

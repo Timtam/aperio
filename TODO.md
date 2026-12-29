@@ -237,6 +237,8 @@ Siehe DESIGN §4.2.
       die Zahl am App-Symbol.
     - [x] 2-3: die Tage der Ansichten, das Stundenraster, die Tage mit Namen.
     - [x] 2-4: Check-in: Notizen, Häkchen und Plätze über den Kern.
+    - [x] 2-5: was als Nächstes kommt (Widget) und was heute noch ansteht
+      (Zahl am App-Symbol).
     - [ ] Widget, Gruppendialog, Erinnerungen und ihre Uhr, Einstellungen,
       Kontaktliste, Seitenleiste.
   - [ ] Stufe 3: Schreiben.
@@ -1959,8 +1961,8 @@ nur eine Klasse für vom Nutzer angestoßene Vordergrundarbeit.
   Datei, die die App beim Hinausgehen schreibt. Der Linking-Weg kaufte
   dieselbe Aktualität für 21 MB Bibliothek ein ZWEITES Mal im Bundle, plus
   SQLite-Migrationen in einem Prozess, den iOS jederzeit abschießt.
-  Gebaut ist deshalb: `shared/widgetSnapshot.ts` leitet ab (getestet),
-  `mobile/src/state/widgetSnapshot.ts` sammelt an denselben Auslösern wie
+  Gebaut ist deshalb: der Kern leitet ab (`cal_core::upcoming`),
+  `mobile/src/state/widgetSnapshot.ts` fragt an denselben Auslösern wie
   Erinnerungen und App-Badge, `WidgetSnapshotStore.swift` legt die Datei
   atomar in die App Group und stößt WidgetKit an, `targets/widget/` decodiert
   nur noch.
@@ -3023,8 +3025,7 @@ Vorteil.
   ich im RUST-Kern die Startzeiten wieder als TEXT vergleichen liess: genau der
   Fehler, wegen dessen eine Serie früher dauerhaft „auseinandergelaufen" hiess.
   ↳ **Nebenbei geprüft, statt angenommen:** der Widget- und Hintergrund-Pfad
-  hängt schon heute an einer installierten Tür (`buildWidgetSnapshot` ruft
-  `compareTitles`), eine weitere fügt dort also keine neue
+  hängt schon heute an einer installierten Tür, eine weitere fügt dort also keine neue
   Abhängigkeitsklasse hinzu.
 - [x] **Der Übertrag liegt im Kern** (2026-09-10), in zwei Schritten — erst
   festnageln, dann umziehen, wie bei der Konferenzerkennung.

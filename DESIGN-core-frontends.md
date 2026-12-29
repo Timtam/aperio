@@ -89,6 +89,14 @@ Was ein Tag an Check-in-Punkten hat, liest die Oberfläche als fertige Notiz: di
 - Jede Änderung meldet der Gastgeber mit `HostEvent::DayMarkers`, auch eine von hier. Eigene Signale der Oberflächen gibt es dafür nicht mehr.
 - `OpenDay` in `shared/dayMarkers.ts` zeigt ein Häkchen sofort und nimmt es zurück, wenn es nicht gespeichert werden konnte.
 
+### 3.9 Was als Nächstes kommt (Stufe 2-5)
+
+Für Flächen außerhalb der Ansichten antwortet der Kern fertig: `upcoming_items` nennt die nächsten Termine und Aufgaben (Widget), `left_today` zählt, was heute noch ansteht (Zahl am App-Symbol). Die Regel steht in `cal_core::upcoming`.
+
+- Ein Widget zeichnet Stunden später, ohne Aperio zu fragen. Jeder Eintrag trägt deshalb, bis wann er gilt (`until`) und welchen Platz er unter gleichzeitigen hat (`rank`). Damit bleibt für Swift und Kotlin nur, was von der Uhr abhängt: Vergangenes weglassen; was läuft oder keine Uhrzeit hat, nach seinem Ende einreihen, alles andere nach seinem Beginn.
+- Die Wörter legt das Handy dazu (`mobile/src/state/widgetFile.ts`), denn die Sprache ist die der App.
+- Ein abgesagter Termin kommt nicht als Nächstes und zählt nicht.
+
 ## 4. Stufen
 
 | Stufe | Inhalt |

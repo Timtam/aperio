@@ -565,15 +565,15 @@ sie sich uneins sind. Genau deshalb ist die Ausnahme keine Kosmetik.
 
 Damit wanderte auch das Filtern: `useEvents` (Desktop) und `load()` (mobil)
 liefern jetzt **alles**, und gefiltert wird dort, wo die Gruppen bekannt sind —
-`useEventGroups` bzw. die Ansichten selbst, und der Widget-Schnappschuss
-(`shared/widgetSnapshot.ts`) je Tag vor dem Falten. Das Paaren braucht beide
+`useEventGroups` bzw. die Ansichten selbst, und der Widget-Schnappschuss je Tag
+vor dem Falten. Das Paaren braucht beide
 Zeilen, und die gab es vorher nach dem Filter nicht mehr.
 
 Seit dem 29.12.2026 macht das der Kern: `calendar_window` liest alle Kalender
 einer Ansicht, gruppiert Meetings mit ihrem Termin
 (`host_core::meeting_groups`) und liefert je Tag gefaltete Zeilen
-(`cal_core::calendar_window`). `useEventGroups` gibt es nicht mehr; nur der
-Widget-Schnappschuss faltet noch selbst.
+(`cal_core::calendar_window`). `useEventGroups` gibt es nicht mehr, und auch das
+Widget faltet nicht mehr selbst.
 
 **Schreibrechte klären sich von selbst.** Der Meeting-Kalender ist nur lesbar,
 und das ist überall richtig behandelt: Gruppieren geht auf nur lesbaren Zeilen
