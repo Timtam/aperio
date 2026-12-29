@@ -3693,7 +3693,9 @@
       "moveRefused": "“{{title}}” is in a calendar Aperio cannot edit. Nothing was moved.",
       "deleteRefused": "“{{title}}” is in a calendar Aperio cannot edit. Nothing was deleted.",
       "duplicateRefused": "“{{title}}” is in a calendar Aperio cannot edit. Nothing was duplicated.",
-      "dropRefused": "“{{title}}” was not moved: Aperio cannot edit “{{calendar}}”."
+      "dropRefused": "“{{title}}” was not moved: Aperio cannot edit “{{calendar}}”.",
+      "copyRefused": "“{{title}}” was not copied: Aperio cannot edit “{{calendar}}”.",
+      "saveRefused": "“{{title}}” was not saved: Aperio cannot edit “{{calendar}}”."
     },
     "readOnlyTaskList": {
       "deleteRefused": "“{{title}}” is in a list Aperio cannot edit. Nothing was deleted.",

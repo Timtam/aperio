@@ -178,7 +178,14 @@ fn june() -> EventTimes {
 /// The series after its occurrence at `opened` was put to `edited` on fields that stand
 /// in `fields`.
 fn after(opened: EventTimes, edited: EventTimes, fields: &str) -> EventTimes {
-    times_from_occurrence(june(), opened, edited, &timed(Some(NY)), zone(fields))
+    times_from_occurrence(
+        june(),
+        false,
+        opened,
+        edited,
+        &timed(Some(NY)),
+        zone(fields),
+    )
 }
 
 #[test]
@@ -230,7 +237,7 @@ fn an_untouched_time_moves_by_the_dates_that_were_changed() {
     let october = span("2026-10-19 23:30", 60);
     let edited = span("2026-10-27 00:30", 60);
     let utc = timed(None);
-    let moved = times_from_occurrence(series, october, edited, &utc, zone(BERLIN));
+    let moved = times_from_occurrence(series, false, october, edited, &utc, zone(BERLIN));
     assert_eq!(moved, span("2026-06-22 23:30", 60));
 }
 
@@ -241,9 +248,31 @@ fn a_series_of_days_moves_by_the_days_of_this_device() {
     let series = span("2026-10-19 22:00", day);
     let edited = span("2026-10-25 23:00", 2 * day);
     let opened = span("2026-10-23 22:00", day);
-    let moved = times_from_occurrence(series, opened, edited, &berlin, zone(BERLIN));
+    let moved = times_from_occurrence(series, true, opened, edited, &berlin, zone(BERLIN));
     // Two days on, from the 24th to the 26th; it is the 25th that has 25 hours.
     assert_eq!(moved, span("2026-10-21 22:00", 2 * day));
+}
+
+/// From Monday 3 August on. The winter one of 30 November gets a time: the first one has
+/// that time, too, an hour earlier in UTC, and on the day it had.
+#[test]
+fn a_series_of_days_gets_the_time_that_was_typed() {
+    let day = 24 * 60;
+    let series = span("2026-08-02 22:00", day);
+    let opened = span("2026-11-29 23:00", day);
+    let there = |edited, fields| {
+        times_from_occurrence(series, true, opened, edited, &timed(None), zone(fields))
+    };
+    for (typed, first) in [
+        ("2026-11-30 09:00", "2026-08-03 08:00"),
+        ("2026-11-30 22:30", "2026-08-03 21:30"),
+        // Onto the Tuesday.
+        ("2026-12-01 09:00", "2026-08-04 08:00"),
+    ] {
+        assert_eq!(there(span(typed, 60), BERLIN), span(first, 60), "{typed}");
+    }
+    let in_new_york = there(span("2026-11-30 14:00", 60), NY);
+    assert_eq!(in_new_york, span("2026-08-03 13:00", 60));
 }
 
 fn exceptions(rrule: &str, skipped: &str, was: &str, now: &str, tzid: &str) -> Vec<String> {

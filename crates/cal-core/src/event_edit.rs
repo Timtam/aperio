@@ -449,6 +449,7 @@ impl Editing<'_> {
         let typed_in = self.edited.typed_in.as_deref();
         times_from_occurrence(
             times_of(series),
+            series.all_day,
             self.occurrence_times(),
             edited,
             &self.clock(all_day, zone_of(series)),

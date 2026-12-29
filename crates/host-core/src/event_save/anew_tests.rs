@@ -133,7 +133,12 @@ async fn a_calendar_that_cannot_be_written_turns_it_away() {
         (
             [calendar("cal-a"), read_only("cal-b")],
             Way::Move,
-            "„Cal cal-b“ nicht bearbeiten",
+            "nicht verschoben: Aperio kann „Cal cal-b“ nicht bearbeiten",
+        ),
+        (
+            [calendar("cal-a"), read_only("cal-b")],
+            Way::Copy,
+            "nicht kopiert: Aperio kann „Cal cal-b“ nicht bearbeiten",
         ),
     ] {
         let office = Office::holding(&[event("ev-1", "cal-a")], Provider::default());

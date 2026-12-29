@@ -124,6 +124,9 @@ impl CalendarFeature for Provider {
         if self.gone {
             return Err(Error::NotFound("the event is gone".into()));
         }
+        if self.unreached.contains(&"read") {
+            return Err(Error::unreached("offline"));
+        }
         let stands = self.stands.clone();
         let rows = stands.map(|event| [vec![event], self.apart.clone()].concat());
         rows.ok_or_else(|| Error::Unsupported("reads no single event".into()))

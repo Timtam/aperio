@@ -22,13 +22,6 @@ import { listEventLocalReminders } from '../api/client';
 export interface EventLocalRemindersBinding {
   /** This event's private reminders; empty when it has none. */
   reminders: Reminder[];
-  /** Whether a row exists at all — an emptied list is a decision, and the
-   *  save path must still write it so a peer's older list cannot win. */
-  hadRow: boolean;
-  /** The stored SIGNATURE, kept so a save that does not describe the keyed
-   *  event (one occurrence of a series) leaves it as it was. */
-  title: string;
-  startsAt: string;
   /** Whether the list was read: until then, and where that failed, an empty one is no
    *  answer. */
   known: boolean;
@@ -41,9 +34,6 @@ export interface EventLocalRemindersBinding {
  *  a new baseline, which it re-applies, which renders again. Same content, same
  *  array. */
 const NONE: Reminder[] = [];
-
-/** The unknown signature, as ONE object — same reason as `NONE`. */
-const NO_SIGNATURE = { title: '', startsAt: '' };
 
 /** Whether two lists say the same thing, so the hook can keep the array it
  *  already handed out rather than mint a new one. The lists are a handful of
@@ -58,16 +48,12 @@ export function useEventLocalReminders(
   eventId: string | null,
 ): EventLocalRemindersBinding {
   const [reminders, setReminders] = useState<Reminder[]>(NONE);
-  const [hadRow, setHadRow] = useState(false);
-  const [signature, setSignature] = useState(NO_SIGNATURE);
   const [known, setKnown] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     if (!calendarId || !eventId) {
       setReminders(NONE);
-      setHadRow(false);
-      setSignature(NO_SIGNATURE);
       setKnown(true);
       return;
     }
@@ -80,34 +66,17 @@ export function useEventLocalReminders(
         );
         const next = row?.reminders ?? NONE;
         setReminders((prev) => (sameReminders(prev, next) ? prev : next));
-        setHadRow(row !== undefined);
-        setSignature((prev) => {
-          const title = row?.title ?? '';
-          const startsAt = row?.starts_at ?? '';
-          return prev.title === title && prev.startsAt === startsAt
-            ? prev
-            : { title, startsAt };
-        });
         setKnown(true);
       })
       .catch(() => {
         // Backend unreachable: an empty list reads as "none of its own", and
         // the next open tries again. Never guessed into the event's rows.
-        if (!cancelled) {
-          setReminders(NONE);
-          setHadRow(false);
-        }
+        if (!cancelled) setReminders(NONE);
       });
     return () => {
       cancelled = true;
     };
   }, [calendarId, eventId]);
 
-  return {
-    reminders,
-    hadRow,
-    title: signature.title,
-    startsAt: signature.startsAt,
-    known,
-  };
+  return { reminders, known };
 }

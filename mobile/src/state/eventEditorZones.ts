@@ -348,8 +348,8 @@ export function occurrenceBefore(master: CalendarEvent, occurrenceIso: string): 
  * The whole series opened at its occurrence `slot`, as an edit of that
  * occurrence carries onto it (`SeriesFromOccurrence`): `series` as the
  * answers leave it (`seriesAsAnswered`), or the series from a cut where
- * "this and all following" from the first occurrence rewrites it
- * (`seriesFromCut`); and the occurrence where the answers put it
+ * "this and all following" from the first occurrence rewrites it;
+ * and the occurrence where the answers put it
  * (`occurrenceAsAnswered`), from the slot at the series' length
  * (`occurrenceBefore`). The phone opens the series itself, never the
  * occurrence's row, so the occurrence is always the series' own at the slot.

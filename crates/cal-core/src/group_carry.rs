@@ -15,29 +15,30 @@
 //!
 //! What is asked and said about it is [`crate::group_carry_words`].
 
+use cal_zone::WallPolicy;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::day_drag::dropped_on_day;
 use crate::event_edit::{repeating, rule_of, stands_where_it_was, Cut};
 use crate::event_zone_form::{device_default_zone, EventZoneCalendar, EventZoneDevice};
-use crate::expansion::Row;
+use crate::expansion::{Row, Series};
 use crate::group_copy_zones::{zones_onto_copy, CopyOccurrence, CopyZones};
 use crate::group_zone_carry::{
     instant_text, zone_carry, CopyFacts, SeriesFacts, ZoneCarry, ZoneCarryQuestion,
 };
 use crate::occurrence_pairs::{
-    first_occurrence_from, kind_changed_onto, paired_occurrence, Placed, TimesOnClock,
+    first_occurrence_from, kind_changed_onto, nearest_days, paired_occurrence, Placed, TimesOnClock,
 };
 use crate::series_split::{
     answered_tail, plan_series_split, SplitKind, TailOnNewClock, TailZoneAnswer,
 };
 use crate::series_tail::{tail_series, NewStart, TailSeries, TailToWrite};
-use crate::series_times::EventTimes;
+use crate::series_times::{moved_on, EventTimes};
 use crate::written_anew::{on_its_own, Brought, Here, Target};
 use crate::{
     named_clock, occurrence_of, one_clock, CalendarZones, ClockChangeRefusal, Event,
-    EventRecurrence, ShiftRefusal,
+    EventRecurrence, ShiftRefusal, Zone,
 };
 
 /// The zones of an event with a time of day, as its calendar stores them.
@@ -922,7 +923,8 @@ impl<'a> Carrying<'a> {
     /// appointment take place at one time. One of the other kind, all-day against a time of
     /// day, goes to its day.
     ///
-    /// Of a series that began on another day only the move counts.
+    /// Of a series that began on another day only the move counts, unless it stands where
+    /// the changed one is now.
     fn at_its_times(&self, event: Event) -> Event {
         if !self.has_other_times() {
             return event;
@@ -977,7 +979,9 @@ impl<'a> Carrying<'a> {
     /// where it is of the same kind and you changed that.
     ///
     /// Of two copies that repeat otherwise each has a date of its own there: the move travels,
-    /// not the time. An all-day one moves by days.
+    /// not the time. An all-day one moves by days. How far is read on the clock each is on:
+    /// a time of day stays one where only one of them moves past a clock change. One that
+    /// went there ahead of the changed one moves no further.
     fn moved(&self, event: Event, at: DateTime<Utc>) -> Event {
         let CopyChange { before, after, .. } = self.change;
         let device = self.here.zone;
@@ -986,16 +990,19 @@ impl<'a> Carrying<'a> {
             at: self.was.start,
             all_day: before.all_day,
         };
+        let now = placed(after);
+        let cut = Placed {
+            at,
+            all_day: event.all_day,
+        };
+        let is_there = !cut.pairs_with(&was, device) && cut.pairs_with(&now, device);
+        let was = if is_there { now } else { was };
         let is_longer = self.has(CarryField::End) && event.all_day == after.all_day;
         let length = match is_longer {
             true => times_of(after).length(),
             false => own.length(),
         };
         let times = if self.has(CarryField::AllDay) {
-            let cut = Placed {
-                at,
-                all_day: event.all_day,
-            };
             let now = TimesOnClock {
                 times: times_of(after),
                 all_day: after.all_day,
@@ -1009,12 +1016,23 @@ impl<'a> Carrying<'a> {
             EventTimes {
                 start: there.start,
                 end: match is_longer {
-                    true => there.start + length,
+                    true => {
+                        let time = device.wall(there.start).time();
+                        moved_on(device, there.start, nearest_days(length), time)
+                    }
                     false => there.end,
                 },
             }
         } else {
-            let start = at + (after.start - self.was.start);
+            let start = match is_there && !after.all_day {
+                true => after.start,
+                false => {
+                    let (from, own) = (clock_of(after, device), clock_of(&event, device));
+                    let by = from.wall(after.start) - from.wall(was.at);
+                    let there = own.to_utc(own.wall(at) + by, WallPolicy::Rfc5545);
+                    there.unwrap_or(at + (after.start - was.at))
+                }
+            };
             EventTimes {
                 start,
                 end: start + length,
@@ -1028,6 +1046,18 @@ impl<'a> Carrying<'a> {
                 false => event.all_day,
             },
             ..event
+        }
+    }
+}
+
+/// The clock the time of day of `event` stands on: the one it repeats on, the zone of a
+/// single one, else that of this device.
+fn clock_of(event: &Event, device: Zone) -> Zone {
+    match Series::of(event) {
+        Some(series) => series.clock(device).zone(),
+        None => {
+            let zone = event.tzid.as_deref().filter(|_| !event.all_day);
+            zone.and_then(Zone::named).unwrap_or(device)
         }
     }
 }

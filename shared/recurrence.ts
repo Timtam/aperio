@@ -570,7 +570,7 @@ export function unusableZones(listed: readonly string[], stored: string | null):
  * the form's start fields stand on.
  */
 export function seriesTimesFromOccurrenceEdit(
-  series: { start: string; end: string },
+  series: { start: string; end: string; all_day?: boolean },
   tzid: string | null | undefined,
   occurrence: { start: string; end: string },
   edited: { start: string; end: string },
@@ -581,6 +581,7 @@ export function seriesTimesFromOccurrenceEdit(
   const moved = coreRule(
     'times_from_occurrence',
     times(series),
+    series.all_day === true,
     times(occurrence),
     times(edited),
     givenClock(tzid, allDay),

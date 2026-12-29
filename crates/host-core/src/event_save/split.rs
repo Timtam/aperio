@@ -85,6 +85,13 @@ pub async fn split_series(
     host: &EventWriteHost<'_>,
     split: SeriesSplit,
 ) -> cal_core::Result<SeriesSplitOutcome> {
+    Box::pin(split_in_two(host, split)).await
+}
+
+async fn split_in_two(
+    host: &EventWriteHost<'_>,
+    split: SeriesSplit,
+) -> cal_core::Result<SeriesSplitOutcome> {
     let SeriesSplit {
         opened,
         head_rule,

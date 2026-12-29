@@ -288,11 +288,12 @@ rules! {
         clock: GivenClock,
         ends_by_date: bool,
     ) -> String = Ok(carried_end(&rrule, start, &clock.read(), ends_by_date));
-    /// The times a whole series gets from an edit of one occurrence. `fields` is the zone
-    /// the fields stand in, `null` for this device's.
+    /// The times a whole series, which was `all_day` or not, gets from an edit of one
+    /// occurrence. `fields` is the zone the fields stand in, `null` for this device's.
     #[cfg(feature = "zones")]
     times_from_occurrence(
         series: EventTimes,
+        all_day: bool,
         occurrence: EventTimes,
         edited: EventTimes,
         clock: GivenClock,
@@ -300,7 +301,7 @@ rules! {
     ) -> EventTimes = {
         let clock = clock.read();
         let fields = fields.map_or(clock.device, |zone| device_zone(Some(&zone)));
-        Ok(times_from_occurrence(series, occurrence, edited, &clock, fields))
+        Ok(times_from_occurrence(series, all_day, occurrence, edited, &clock, fields))
     };
     /// How a series repeats, in words; empty where it does not.
     repeat_words(question: RecurrenceSummaryQuestion) -> Message = Ok(repeat_words(&question));

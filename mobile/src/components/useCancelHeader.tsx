@@ -47,7 +47,7 @@ export function useCancelHeader(
     navigation.setOptions({
       headerLeft: () =>
         close != null ? (
-          <HeaderTextButton label={t('dialogs.close')} onPress={close} />
+          <HeaderTextButton label={t('dialogs.close')} disabled={writing} onPress={close} />
         ) : (
           <HeaderTextButton
             label={t(labelKey)}

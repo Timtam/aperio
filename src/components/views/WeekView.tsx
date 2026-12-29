@@ -1537,8 +1537,8 @@ export function WeekView() {
                         ? t('views.allDay')
                         : `${times?.start} – ${times?.end}`;
                       // The continuation (tail) chip of a TIMED cross-midnight
-                      // event must NOT be draggable: `moveEventToSlot` derives the
-                      // move delta from the absolute START day, so dragging the
+                      // event must NOT be draggable: the core reads how far it
+                      // moves from the absolute START day, so dragging the
                       // day-N+1 chip would reschedule relative to day N — wrong.
                       // The start-day chip (day 1) keeps a well-defined
                       // anchor and stays draggable. (Blind users use Move/Copy;
