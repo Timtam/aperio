@@ -49,8 +49,6 @@ pub trait LogSink: Send + Sync {
 pub struct Setup {
     /// The database file. What else Aperio keeps lies beside it.
     pub db_path: PathBuf,
-    /// The version this build goes by in the sync.
-    pub version: &'static str,
     /// Where passwords and tokens are kept, never in the database.
     pub secrets: Arc<dyn SecretStore>,
     /// The adapters this build has, already registered.
@@ -101,7 +99,6 @@ impl Host {
     pub fn open(setup: Setup) -> HostResult<Arc<Self>> {
         let Setup {
             db_path,
-            version,
             secrets,
             plugins,
             logs,
@@ -126,7 +123,7 @@ impl Host {
             coord,
             sync: graph,
             cache_reset,
-        } = host_core::startup::open(&db, &data_dir, &secrets, &plugins, version);
+        } = host_core::startup::open(&db, &data_dir, &secrets, &plugins);
         let cache_refresher = CacheRefresher::new(
             Arc::clone(&registry),
             Arc::clone(&cache),

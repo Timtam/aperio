@@ -66,7 +66,7 @@ pub fn run() {
     // Every external adapter is a plugin, loaded from `plugins/bundled/` or,
     // where a user installed it, from `plugins/user/`: before the host opens the
     // accounts, which look their adapter up.
-    let plugin_manager = bundled_plugins::build_manager(env!("CARGO_PKG_VERSION"), &data_dir.path);
+    let plugin_manager = bundled_plugins::build_manager(&data_dir.path);
     info!(
         plugin_count = plugin_manager.len(),
         "registered bundled + user plugins",

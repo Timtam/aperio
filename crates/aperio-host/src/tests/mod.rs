@@ -159,7 +159,7 @@ fn open_at(db_path: &Path, secrets: Arc<FakeSecrets>) -> Opened {
         .enable_all()
         .build()
         .unwrap();
-    let plugins = Arc::new(PluginManager::new(env!("CARGO_PKG_VERSION")));
+    let plugins = Arc::new(PluginManager::new(cal_core::VERSION));
     host_plugins::register_all_static(&plugins).unwrap();
     let logs = Arc::new(Log {
         dir: db_path.with_file_name("logs"),
@@ -170,7 +170,6 @@ fn open_at(db_path: &Path, secrets: Arc<FakeSecrets>) -> Opened {
         let _inside = runtime.enter();
         Host::open(Setup {
             db_path: db_path.to_path_buf(),
-            version: env!("CARGO_PKG_VERSION"),
             secrets: Arc::clone(&secrets) as _,
             plugins,
             logs: Arc::clone(&logs) as _,

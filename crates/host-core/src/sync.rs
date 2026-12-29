@@ -54,7 +54,6 @@ pub fn build_orchestrator(
     data_dir: PathBuf,
     secret_store: Arc<dyn SecretStore>,
     plugins: Arc<plugin_core::PluginManager>,
-    app_version: &str,
     boot_at: DateTime<Utc>,
 ) -> SyncGraph {
     let device_id = load_or_mint_device_id(&db);
@@ -96,7 +95,7 @@ pub fn build_orchestrator(
     let snapshot_builder = Arc::new(SnapshotBuilder::new(
         Arc::clone(&sync_store),
         Arc::clone(&secret_store),
-        app_version,
+        cal_core::VERSION,
     ));
 
     let pending_dir = data_dir.join("sync").join("log").join("pending");
@@ -104,7 +103,7 @@ pub fn build_orchestrator(
         Arc::clone(&sync_store),
         Arc::clone(&snapshot_builder),
         device_id.clone(),
-        app_version,
+        cal_core::VERSION,
         Some(Arc::clone(&writer)),
         Some(pending_dir.clone()),
     ));
@@ -117,7 +116,7 @@ pub fn build_orchestrator(
         Arc::clone(&snapshot_builder),
         pending_dir.clone(),
         sounds_dir.clone(),
-        app_version,
+        cal_core::VERSION,
     ));
     let round_hooks = Arc::new(DesktopSyncRoundHooks::new(
         db,
@@ -208,7 +207,6 @@ mod tests {
                 dir.path().to_path_buf(),
                 secret_store,
                 Arc::new(plugin_core::PluginManager::new("0.1.0")),
-                "0.1.0-test",
                 Utc::now(),
             )
         });

@@ -10,3 +10,6 @@ description = "Aperio — the texts of the app, one file for each language."
 
 [lib]
 path = "lib.rs"
+
+[lints]
+workspace = true

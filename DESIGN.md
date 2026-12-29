@@ -4756,7 +4756,7 @@ Wenn die App weiterentwickelt wird, können sich das Format von Log-Ereignissen,
 }
 ```
 
-Zusätzlich zu `schema_version` enthält `meta.json` ein `min_app_version`-Feld: die minimale App-Version, die diesen Datensatz lesen kann. Dieses Feld wird beim Schema-Upgrade automatisch auf die aktuelle App-Version gesetzt.
+Zusätzlich zu `schema_version` enthält `meta.json` ein `min_app_version`-Feld: die minimale Version, die diesen Datensatz lesen kann. Dieses Feld wird beim Schema-Upgrade automatisch auf die laufende Version gesetzt. Gemeint ist überall die Version des Kerns (`cal_core::VERSION`), nicht die der Oberfläche: Der Kern liest und schreibt den Datensatz, und Desktop und Handy zählen für sich.
 
 #### Prüfablauf beim Sync-Start
 

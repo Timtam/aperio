@@ -19,7 +19,6 @@ use cal_core::event_diff::{
     ChangedBy, EventField,
 };
 use cal_core::{same_slot, CalendarFeature, Error, Event, ItemRef};
-use chrono::{DateTime, Utc};
 
 use crate::cache::{same_event, CacheStore, OwnCopy};
 use crate::event_write::tell_what_changed;

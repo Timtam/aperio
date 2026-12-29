@@ -228,9 +228,9 @@ Siehe DESIGN §4.2.
   Entwurf, Stufen und offene Fragen in `DESIGN-core-frontends.md`.
   - [x] Stufe 0: Fehler, die die Vermessung gefunden hat.
   - [~] Stufe 1, Fundament:
-    - [x] 1-1 bis 1-6: ein Aufruf für alle Regeln, Host-Kiste mit benanntem
-      Aufruf, Ereignisse, Desktop darauf, Meldungen, Frage und Antwort.
-    - [ ] 1-7: eigene Version des Kerns.
+    - [x] 1-1 bis 1-7: ein Aufruf für alle Regeln, Host-Kiste mit benanntem
+      Aufruf, Ereignisse, Desktop darauf, Meldungen, Frage und Antwort, eigene
+      Version des Kerns.
   - [~] Stufe 2, Lesen:
     - [x] 2-1: ein Ausrollen für Ansichten, Widget und Erinnerungen.
     - [x] 2-2: ein Kalenderfenster für alle Ansichten, die Jahresansicht und

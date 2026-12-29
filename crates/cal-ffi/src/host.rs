@@ -19,8 +19,6 @@ use crate::keychain::{BridgeSecretStore, KeychainBridge};
 use crate::observers::{HostObserverBridge, Later};
 use crate::{logging, BridgeError};
 
-const VERSION: &str = env!("CARGO_PKG_VERSION");
-
 /// The threads the runtime works on. A pass over the accounts reads several
 /// containers at once, so that the next view opens from the cache.
 const WORKERS: usize = 4;
@@ -91,7 +89,7 @@ impl Host {
             .enable_all()
             .build()
             .map_err(BridgeError::open)?;
-        let plugins = Arc::new(PluginManager::new(VERSION));
+        let plugins = Arc::new(PluginManager::new(cal_core::VERSION));
         host_plugins::register_all_static(&plugins).map_err(BridgeError::open)?;
 
         let observer = Arc::new(Later::default());
@@ -99,7 +97,6 @@ impl Host {
             let _inside = runtime.enter();
             aperio_host::Host::open(Setup {
                 db_path,
-                version: VERSION,
                 secrets: Arc::new(BridgeSecretStore { bridge: keychain }),
                 plugins,
                 logs: Arc::new(ProcessLog),

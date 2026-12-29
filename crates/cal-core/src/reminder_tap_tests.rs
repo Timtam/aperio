@@ -22,6 +22,11 @@ fn standup(change: impl FnOnce(&mut Value)) -> Event {
         "end": at(2) + chrono::Duration::minutes(15),
         "all_day": false,
         "recurrence": { "rrule": "FREQ=WEEKLY;UNTIL=20261201T000000Z", "exceptions": [at(23)] },
+        "reminders": [],
+        "attendees": [],
+        "etag": null,
+        "created_at": at(1),
+        "updated_at": at(1),
     });
     change(&mut event);
     serde_json::from_value(event).unwrap()
