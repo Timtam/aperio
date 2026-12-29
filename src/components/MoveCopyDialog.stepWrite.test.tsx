@@ -179,7 +179,7 @@ describe('MoveCopyDialog → from a calendar Aperio cannot write to', () => {
         'cal-exchange',
       );
       expect(updates()).toHaveLength(0);
-      expect(invokeMock.mock.calls.some((c) => c[0] === 'delete_event')).toBe(false);
+      expect(invokeMock.mock.calls.some((c) => c[0] === 'remove_event')).toBe(false);
     } finally {
       home.read_only = false;
     }

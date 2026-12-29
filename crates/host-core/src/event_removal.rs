@@ -35,6 +35,9 @@ pub struct EventRemoval {
     /// The event, a series by its own id.
     pub event_id: String,
     pub calendar_id: String,
+    /// What it is called where you picked it. Some that cannot be deleted are kept
+    /// nowhere: a birthday is made up of the contact.
+    pub title: String,
     /// The occurrence of the series you picked, by the place it has there.
     #[serde(default)]
     pub occurrence: Option<DateTime<Utc>>,
@@ -50,6 +53,10 @@ pub struct EventRemoval {
     #[serde(default)]
     #[cfg_attr(feature = "ts-export", ts(as = "Option<Answers>", optional))]
     pub answers: Answers,
+    /// Nothing was left to ask ([`Step::Ready`]): delete it.
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-export", ts(as = "Option<bool>", optional))]
+    pub go: bool,
 }
 
 /// A deletion that went through, or waits.
@@ -109,6 +116,7 @@ pub struct OccurrenceCalledOff {
 /// Why a deletion stops for now.
 enum Halt {
     Ask(Question),
+    Ready,
     Refused(Message),
 }
 
@@ -150,11 +158,12 @@ impl EventMeetings<'_> {
     /// Delete what `removal` names, once everything about it is answered.
     ///
     /// Nothing is written before the last answer, so whoever asks to delete starts it
-    /// anew with one answer more each time.
+    /// anew with one answer more each time, and once more to go ahead.
     pub async fn remove(&self, removal: &EventRemoval) -> Step<EventRemoved> {
         match self.asked_and_removed(removal).await {
             Ok(done) => Step::Done(done),
             Err(Halt::Ask(question)) => Step::Ask(question),
+            Err(Halt::Ready) => Step::Ready,
             Err(Halt::Refused(why)) => Step::Refused { why },
         }
     }
@@ -189,11 +198,22 @@ impl EventMeetings<'_> {
             },
             None => MeetingGoes::Stays,
         };
+        if !removal.go {
+            return Err(Halt::Ready);
+        }
         Ok(self.remove_agreed(&doomed, agreed, cut, goes).await?)
     }
 
     async fn read_doomed(&self, removal: &EventRemoval) -> Result<Doomed, Halt> {
         let (id, calendar_id) = (&removal.event_id, &removal.calendar_id);
+        let calendars = self.reads.calendars(self.writes.plugins).await?;
+        let calendar = calendars.into_iter().map(|row| row.inner);
+        let calendar = { calendar }.find(|calendar| calendar.id == *calendar_id);
+        if calendar.as_ref().is_some_and(|calendar| calendar.read_only) {
+            let refused = key("views.readOnlyCalendar.deleteRefused");
+            let refused = refused.with("title", removal.title.as_str());
+            return Err(Halt::Refused(refused.into()));
+        }
         let slot = removal.occurrence;
         let (event, series) = match slot {
             Some(slot) => {
@@ -218,14 +238,6 @@ impl EventMeetings<'_> {
         let repeats = event.recurrence.is_some() && slot.is_none();
         let series = series.or_else(|| repeats.then(|| event.clone()));
 
-        let calendars = self.reads.calendars(self.writes.plugins).await?;
-        let calendar = calendars.into_iter().map(|row| row.inner);
-        let calendar = { calendar }.find(|calendar| calendar.id == *calendar_id);
-        if calendar.as_ref().is_some_and(|calendar| calendar.read_only) {
-            let refused = key("views.readOnlyCalendar.deleteRefused");
-            let refused = refused.with("title", event.title.as_str());
-            return Err(Halt::Refused(refused.into()));
-        }
         let leaving = Leaving {
             calendar: calendar.as_ref().map(NoticeCalendar::from),
             event: NoticeEvent::from(&event),
@@ -328,8 +340,11 @@ impl EventMeetings<'_> {
                 let calendar = &event.calendar_id;
                 let skipped = self.skip_occurrence(series_id, slot, calendar, tells, with_meeting);
                 let shown = skipped.await?;
-                let to_send = doomed.series.as_ref().filter(|_| shown.is_none());
-                let to_send = to_send.filter(|series| tells_by_file(series));
+                // Such a deletion never waits: it is out, or it was refused.
+                let to_send = doomed
+                    .series
+                    .as_ref()
+                    .filter(|series| tells_by_file(series));
                 let to_send = to_send.filter(|_| has_address(event));
                 Ok(EventRemoved {
                     said: self.said_of(reach, tells, title, shown.as_ref()),
@@ -352,10 +367,9 @@ impl EventMeetings<'_> {
                 let deleted =
                     self.delete_event(&event.id, Some(&event.calendar_id), tells, with_meeting);
                 let shown = deleted.await?;
-                let to_send = gone.filter(|_| shown.is_none());
                 Ok(EventRemoved {
                     said: self.said_of(reach, tells, title, shown.as_ref()),
-                    to_send: to_send
+                    to_send: gone
                         .map(|gone| InvitationToOffer::new(event, OfferedMail::Cancel, gone)),
                     series_id: None,
                 })

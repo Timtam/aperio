@@ -9,7 +9,7 @@ import type { InvitationSendOffer } from './invitationSend';
 import { occurrenceIsoOf, seriesIdOf } from './recurrence';
 import { noteSavedEvent } from './savedEventIds';
 import { say } from './say';
-import { type Ask, through } from './steps';
+import { type Asker, through } from './steps';
 import type { CalendarEvent } from './types';
 
 export type { EventRemoved, RemovalReach };
@@ -33,7 +33,7 @@ export function onInvitationSendOffer(listener: Listener): () => void {
 export type Removal = { removed: boolean; said: string } | null;
 
 /**
- * Delete `event`, with every question the core has about it put to `ask`.
+ * Delete `event`, with every question the core has about it put to `asker`.
  *
  * `reach` is how much of the series an editor was opened for, `tellsGuests` what a menu
  * entry said of its guests: neither is asked again.
@@ -44,13 +44,13 @@ export type Removal = { removed: boolean; said: string } | null;
 export async function askAndRemoveEvent(
   event: CalendarEvent,
   {
-    ask,
+    asker,
     t,
     language,
     reach,
     tellsGuests,
   }: {
-    ask: Ask;
+    asker: Asker;
     t: Translate;
     language: string;
     reach?: RemovalReach;
@@ -60,6 +60,7 @@ export async function askAndRemoveEvent(
   const removal = {
     event_id: seriesIdOf(event),
     calendar_id: event.calendar_id,
+    title: event.title,
     occurrence: occurrenceIsoOf(event),
     reach,
     tells_guests: tellsGuests,
@@ -67,8 +68,8 @@ export async function askAndRemoveEvent(
   };
   try {
     const step = await through(
-      (answers) => hostCall('remove_event', { removal: { ...removal, answers } }),
-      ask,
+      (answers, go) => hostCall('remove_event', { removal: { ...removal, answers, go } }),
+      asker,
     );
     if (step == null) return null;
     if (step.step === 'refused') return { removed: false, said: say(step.why, t, language) };

@@ -60,6 +60,11 @@ export interface ModalProps {
    */
   initialFocusRef?: RefObject<HTMLElement | null>;
   /**
+   * Where the focus goes on closing, for a dialog that follows another one: as it opens,
+   * the other has gone and the focus is nowhere, so there is nothing to snapshot.
+   */
+  returnFocusRef?: RefObject<HTMLElement | null>;
+  /**
    * Id of an element inside the dialog whose text DESCRIBES it (a confirm
    * message, a warning, an intro). Wired to the `role="dialog"` element's
    * `aria-describedby`, so NVDA reads it as part of the dialog's own
@@ -87,6 +92,7 @@ export function Modal({
   className,
   dismissOnBackdrop = true,
   initialFocusRef,
+  returnFocusRef,
   describedById,
   busy = false,
 }: ModalProps) {
@@ -148,15 +154,18 @@ export function Modal({
       // node this run saw; a real close removed it from the DOM before
       // this cleanup runs, a synthetic one did not.)
       if (dialog?.isConnected) return;
-      const target = previouslyFocused.current;
+      const target = previouslyFocused.current ?? returnFocusRef?.current;
       if (!target) return;
       // Defer past the current React commit so the caller's `inert`
       // cleanup has time to flush.
       queueMicrotask(() => {
+        // The next dialog has opened over the target meanwhile and has the focus.
+        const next = document.activeElement?.closest('[role="dialog"][aria-modal="true"]');
+        if (next && !next.contains(target)) return;
         target.focus({ preventScroll: true });
       });
     };
-  }, [isOpen, initialFocusRef]);
+  }, [isOpen, initialFocusRef, returnFocusRef]);
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent<HTMLDivElement>) => {

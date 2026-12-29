@@ -31,13 +31,14 @@ export interface EventScopeDialogConfig {
 let emit: ((cfg: EventScopeDialogConfig) => void) | null = null;
 
 /** Open the shared event-scope chooser: a native alert on iOS, the app's own
- *  dialog on Android (a no-op there if the host isn't mounted). */
+ *  dialog on Android, where it is cancelled if its host isn't mounted. */
 export function showEventScopeDialog(cfg: EventScopeDialogConfig): void {
   if (Platform.OS === 'ios') {
     showNativeChoice(cfg);
     return;
   }
-  emit?.(cfg);
+  if (emit) emit(cfg);
+  else cfg.onCancel?.();
 }
 
 /** A choice as a native alert on both platforms: every option a button,

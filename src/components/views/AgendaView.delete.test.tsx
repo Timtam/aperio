@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 import type { Calendar, CalendarEvent } from '../../api/types';
 import { Facts, coreError, phoneError } from '../../testing/coreErrors';
-import { asks, refused, removed } from '../../testing/removals';
+import { asks, READY, refused, removed } from '../../testing/removals';
 
 /**
  * The Delete key in a view asks what the core asks, as the editor does, and Ctrl+D
@@ -193,6 +193,46 @@ describe('AgendaView → the Delete key', () => {
     ]);
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(list).toHaveFocus();
+  });
+
+  it('goes from one question to the next without touching the list behind', async () => {
+    const list = await pressDelete(
+      asks('reach', 'Wie viel?', { series: '!Alle' }),
+      asks('meeting', 'Das Meeting auch?', { keep: 'Behalten' }),
+      READY,
+      removed('Weg.'),
+    );
+    const focused = vi.fn();
+    list.addEventListener('focus', focused);
+    fireEvent.click(await screen.findByRole('button', { name: 'Alle' }));
+    // It stays up, answered, until the next one is there.
+    expect(screen.getByRole('dialog', { name: 'Wie viel? (Titel)' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Alle' }));
+    const keep = await screen.findByRole('button', { name: 'Behalten' });
+    await act(async () => {});
+    expect(keep).toHaveFocus();
+    expect(focused).not.toHaveBeenCalled();
+    fireEvent.click(keep);
+    await waitFor(() => expect(announced).toEqual(['Weg.']));
+    expect(taken()).toHaveLength(4);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(list).toHaveFocus();
+  });
+
+  it('asks about one deletion at a time', async () => {
+    const list = await pressDelete(
+      asks('sure', 'Löschen?', { yes: '!Löschen' }),
+      READY,
+      removed('Weg.'),
+      asks('sure', 'Löschen?', { yes: '!Löschen' }),
+    );
+    fireEvent.keyDown(list, { key: 'Delete' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Löschen' }));
+    await waitFor(() => expect(announced).toEqual(['Weg.']));
+    expect(taken()).toHaveLength(3);
+    // The next one is asked about.
+    fireEvent.keyDown(list, { key: 'Delete' });
+    expect(await screen.findByRole('dialog', { name: 'Löschen? (Titel)' })).toBeInTheDocument();
   });
 
   it('does nothing more where you call it off', async () => {

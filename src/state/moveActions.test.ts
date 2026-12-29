@@ -293,7 +293,7 @@ describe('moveOrCopyEvent recurrence scope (§7.5)', () => {
     expect(creates[0][1].request.recurrence).toMatchObject({ rrule: 'FREQ=DAILY' });
     // From an occurrence the copy used to start at that occurrence.
     expect(creates[0][1].request.start).toBe('2026-06-01T09:00:00.000Z');
-    expect(callsTo('add_event_exdate')).toHaveLength(0);
+    expect(callsTo('remove_event')).toHaveLength(0);
   });
 
   it('move + series → moves the master as it is via update_event, no create/EXDATE', async () => {
