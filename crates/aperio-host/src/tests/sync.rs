@@ -1,3 +1,4 @@
+use cal_core::message::{spoken, Message};
 use host_core::conflicts::{ConflictKind, ConflictsRepo, NewConflict};
 use host_core::sftp_host_keys::UserPrefsHostKeyVerifier;
 use host_core::sync_target::select_account;
@@ -492,14 +493,21 @@ fn a_conflict_decided_for_the_other_device_changes_the_task() {
         .unwrap();
     assert_eq!(device.status()["conflicts"], 1);
     assert_eq!(device.status()["tone"], "conflict");
-    let conflicts = device.ask("list_sync_conflicts", json!({})).unwrap();
-    assert_eq!(conflicts[0]["field"], "title");
-    let decided = json!({ "id": conflicts[0]["id"], "choice": "take_remote" });
+    let cards = device.ask("sync_conflicts", json!({})).unwrap();
+    assert_eq!(cards[0]["key"], format!("task:{task}"));
+    assert_eq!(cards[0]["name"], json!([{ "words": "Local" }]));
+    let decided = json!({ "ids": [cards[0]["fields"][0]["id"]], "choice": "take_remote" });
     device.told("");
-    device.ask("resolve_sync_conflict", decided).unwrap();
+    let said = device.ask("resolve_sync_conflicts", decided).unwrap();
+    let said: Message = serde_json::from_value(said).unwrap();
+    assert_eq!(spoken::say("de", &said), "Konflikt gelöst.");
     let told: Vec<_> = std::mem::take(&mut *device.heard.events.lock().unwrap());
     let of = |kind: &str| told.iter().filter(|event| event["kind"] == kind).count();
     assert_eq!((of("sync_conflicts"), of("sync_status")), (1, 1));
+    // The task is another one now, for a list that shows it and for what rings.
+    let changed = told.iter().find(|event| event["kind"] == "cache_updated");
+    assert_eq!(changed.unwrap()["of"]["scope"], "tasks");
+    assert_eq!(of("upcoming"), 1);
     let tasks = device.ask("get_tasks", json!({ "list_id": list })).unwrap();
     assert_eq!(row(&tasks, &task)["title"], "Remote");
     assert_eq!(device.status()["conflicts"], 0);

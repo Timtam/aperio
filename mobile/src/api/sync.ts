@@ -14,13 +14,11 @@ import {
   type AccountRefreshErrors,
   type CacheRefreshStatus,
   type CompactionReport,
-  type ConflictRecord,
   type DeviceSummary,
   type FormValues,
   type HostKeyPinInfo,
   type HostKeyPreview,
   type OnboardingReport,
-  type ResolutionChoice,
   type Rewritten,
   type SyncLogEntry,
   type SyncPreview,
@@ -34,13 +32,11 @@ export type {
   AccountRefreshErrors,
   CacheRefreshStatus,
   CompactionReport,
-  ConflictRecord,
   ContainerRefreshError,
   DeviceSummary,
   HostKeyPinInfo,
   HostKeyPreview,
   OnboardingReport,
-  ResolutionChoice,
   SyncLogEntry,
   SyncPreview,
   SyncRoundReport,
@@ -201,27 +197,11 @@ export const refreshErrors = async (): Promise<AccountRefreshErrors[]> =>
 export const warmCacheOnInterval = (): Promise<void> =>
   hostCall('warm_cache_on_interval');
 
-// ── Sync conflicts ──
-// Field-level conflicts the applier recorded (a field edited differently on two
-// devices). The values are JSON-encoded scalars — decode with JSON.parse for
-// display. Resolution is per-device bookkeeping + (take_remote) a local write.
-
 /** Resume a device flagged stale (`status.stale_device_since` set): re-onboard
  *  from the configured target + clear the stale flag. Returns the
  *  OnboardingReport; rejects when no target is configured. */
 export const resumeStaleDevice = (): Promise<OnboardingReport> =>
   hostCall('resume_stale_device');
-
-/** Every unresolved conflict. */
-export const listSyncConflicts = async (): Promise<ConflictRecord[]> =>
-  hostCall('list_sync_conflicts');
-
-/** Apply a resolution. `take_remote` writes the remote value + emits an update
- *  SyncEvent (carried out on the next push/round). */
-export const resolveSyncConflict = (
-  id: number,
-  choice: ResolutionChoice,
-): Promise<void> => hostCall('resolve_sync_conflict', { id, choice });
 
 /** Enable end-to-end encryption (§19.7) on the configured sync target: mint a
  *  fresh passphrase-protected key, write the encrypted dataset, and encrypt

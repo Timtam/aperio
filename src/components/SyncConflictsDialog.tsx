@@ -1,27 +1,20 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-
 import { useAnnouncer } from '../a11y/announcerContext';
 import { FocusableNote } from '../a11y/FocusableNote';
 import {
-  getEventById,
-  getTaskById,
-  listCalendars,
-  listColorLabels,
-  listSyncConflicts,
-  listTaskLists,
-  resolveSyncConflict,
-} from '../api/client';
-import { useDateFormat } from '../intl/dateFormat';
-import {
-  decodeConflictValue,
-  groupSyncConflicts,
+  fieldIds,
   onHostEvent,
-  zoneConflict,
-  type ConflictGroup,
-  type ConflictRecord,
+  resolveSyncConflicts,
+  say,
+  stillOpen,
+  syncConflicts,
+  type ConflictCard,
+  type ConflictField,
+  type Message,
   type ResolutionChoice,
+  writeErrorMessage,
 } from '@aperio/shared';
 import { Modal } from './Modal';
 
@@ -29,14 +22,11 @@ import { Modal } from './Modal';
  * Conflict-resolution dialog for the cross-device sync layer
  * (DESIGN.md §19.3).
  *
- * The applier records ONE conflict per differing FIELD, so a task edited on two
- * devices surfaces as several rows (status + scheduled_date + completed_at …).
- * The dialog GROUPS them by owning row (task/event/…) so each item is ONE card
+ * A task edited on two devices differs in several fields. Each item is ONE card
  * with a "resolve all of this item" action — you almost never want to keep 2 of
- * 3 fields from different devices — and resolves the raw UUID to the item's NAME
- * (via getTaskById / getEventById / the list APIs) so it reads for casual users.
- * The per-field values + per-field buttons stay under each card as the escape
- * hatch for the rare mixed resolution.
+ * 3 fields from different devices; the values and the buttons of a single field
+ * stay under it for the rare mixed resolution. What the card says comes from
+ * the host.
  *
  * Loads on open + on every `sync_conflicts` the host tells. Resolutions
  * fire optimistically (the row/group vanishes on click; the next event re-syncs
@@ -47,59 +37,19 @@ export interface SyncConflictsDialogProps {
   onClose: () => void;
 }
 
-/** Resolve each group's owning row to its human name (task/event title, list/
- *  calendar/label name). Returns a fresh `key → name` map; unresolved rows
- *  (deleted, or a kind we don't name) are simply absent and fall back to a short
- *  label in the UI. The per-id fetches are cached backend-side, so re-running on
- *  every list change is cheap. */
-async function resolveConflictLabels(
-  groups: ConflictGroup<ConflictRecord>[],
-): Promise<Map<string, string>> {
-  const map = new Map<string, string>();
-  const [lists, cals, labels] = await Promise.all([
-    groups.some((g) => g.rowKind === 'task_list')
-      ? listTaskLists().catch(() => [])
-      : Promise.resolve([]),
-    groups.some((g) => g.rowKind === 'calendar')
-      ? listCalendars().catch(() => [])
-      : Promise.resolve([]),
-    groups.some((g) => g.rowKind === 'color_label')
-      ? listColorLabels().catch(() => [])
-      : Promise.resolve([]),
-  ]);
-  await Promise.all(
-    groups.map(async (g) => {
-      let name: string | undefined;
-      try {
-        if (g.rowKind === 'task') {
-          name = (await getTaskById(g.rowId))?.title;
-        } else if (g.rowKind === 'event') {
-          name = (await getEventById(g.rowId))?.title;
-        } else if (g.rowKind === 'task_list') {
-          name = lists.find((l) => l.id === g.rowId)?.name;
-        } else if (g.rowKind === 'calendar') {
-          name = cals.find((c) => c.id === g.rowId)?.name;
-        } else if (g.rowKind === 'color_label') {
-          name = labels.find((l) => l.id === g.rowId)?.name;
-        }
-      } catch {
-        // Deleted / unfetchable — leave it out; the UI shows the fallback.
-      }
-      if (name && name.trim()) map.set(g.key, name.trim());
-    }),
-  );
-  return map;
-}
+/** Says a message of the host in the reader's language. */
+type Say = (message: Message) => string;
 
 export function SyncConflictsDialog({
   isOpen,
   onClose,
 }: SyncConflictsDialogProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const inWords: Say = (message) => say(message, t, i18n.language);
   const announce = useAnnouncer();
-  const fmt = useDateFormat();
-  const [conflicts, setConflicts] = useState<ConflictRecord[]>([]);
-  // False until the first listSyncConflicts() settles. Without it the dialog
+  const [cards, setCards] = useState<ConflictCard[]>([]);
+  const count = cards.reduce((sum, card) => sum + card.fields.length, 0);
+  // False until the first read settles. Without it the dialog
   // rendered the "Keine Konflikte" copy against the initial empty array before
   // the load returned — the user heard "no conflicts", pressed Escape, and left
   // real conflicts unresolved.
@@ -107,8 +57,7 @@ export function SyncConflictsDialog({
   // True when the load FAILED — distinct from a genuine empty result, so a
   // transient backend/IPC error doesn't render/announce the false "no conflicts".
   const [loadError, setLoadError] = useState(false);
-  const [labelByKey, setLabelByKey] = useState<Map<string, string>>(new Map());
-  // Group keys currently resolving — disables that card's buttons + marks it
+  // The cards currently resolving — disables that card's buttons + marks it
   // aria-busy until the round-trip settles.
   const [busyKeys, setBusyKeys] = useState<Set<string>>(new Set());
   const listRef = useRef<HTMLUListElement>(null);
@@ -120,16 +69,14 @@ export function SyncConflictsDialog({
   // so announce the real count/empty state exactly once.
   const announcedLoadRef = useRef(false);
 
-  const groups = groupSyncConflicts(conflicts);
-
   const refresh = useCallback(() => {
-    listSyncConflicts()
-      .then((c) => {
-        setConflicts(c);
+    syncConflicts()
+      .then((open) => {
+        setCards(open);
         setLoadError(false);
       })
       .catch((err) => {
-        console.warn('list_sync_conflicts failed', err);
+        console.warn('sync_conflicts failed', err);
         setLoadError(true);
       })
       .finally(() => setLoaded(true));
@@ -141,23 +88,6 @@ export function SyncConflictsDialog({
     return onHostEvent('sync_conflicts', refresh);
   }, [isOpen, refresh]);
 
-  // Resolve the owning-row names whenever the conflict set changes.
-  useEffect(() => {
-    if (conflicts.length === 0) {
-      setLabelByKey(new Map());
-      return undefined;
-    }
-    let cancelled = false;
-    void resolveConflictLabels(groupSyncConflicts(conflicts)).then((map) => {
-      if (!cancelled) setLabelByKey(map);
-    });
-    return () => {
-      cancelled = true;
-    };
-    // `groups` is derived from conflicts; keying on conflicts is sufficient.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [conflicts]);
-
   // Speak the real state once the first load settles (see announcedLoadRef).
   useEffect(() => {
     if (!loaded || announcedLoadRef.current) return;
@@ -165,15 +95,11 @@ export function SyncConflictsDialog({
     announce(
       loadError
         ? t('dialogs.syncConflicts.loadError')
-        : conflicts.length === 0
+        : count === 0
           ? t('dialogs.syncConflicts.empty')
-          : conflicts.length === 1
-            ? t('dialogs.syncConflicts.intro_one')
-            : t('dialogs.syncConflicts.intro_other', {
-                count: conflicts.length,
-              }),
+          : t('dialogs.syncConflicts.intro', { count }),
     );
-  }, [loaded, loadError, conflicts.length, announce, t]);
+  }, [loaded, loadError, count, announce, t]);
 
   // Re-park focus on the listbox so the user keeps walking the remaining
   // cards after a row/group unmounts (otherwise focus drops to <body>).
@@ -197,83 +123,45 @@ export function SyncConflictsDialog({
   // remote case. Repark only when focus was actually stranded — a refresh that
   // leaves the focused card (or the Copy button) mounted must not steal it. The
   // first-commit skip avoids racing Modal's open-focus onto the intro.
-  const seenConflictsRef = useRef(false);
+  const seenCardsRef = useRef(false);
   useEffect(() => {
-    if (!seenConflictsRef.current) {
-      seenConflictsRef.current = true;
+    if (!seenCardsRef.current) {
+      seenCardsRef.current = true;
       return;
     }
     if (document.activeElement === document.body) reparkFocus();
-  }, [conflicts, reparkFocus]);
+  }, [cards, reparkFocus]);
 
-  const afterResolveError = useCallback(
-    (err: unknown) => {
-      console.warn('resolve_sync_conflict failed', err);
-      refresh();
-    },
-    [refresh],
-  );
-
-  // Resolve a single field (the escape hatch for mixed resolutions).
-  const resolveOne = useCallback(
-    async (conflict: ConflictRecord, choice: ResolutionChoice) => {
-      setConflicts((prev) => prev.filter((c) => c.id !== conflict.id));
-      reparkFocus();
-      try {
-        await resolveSyncConflict(conflict.id, choice);
-        announce(t('dialogs.syncConflicts.resolved'));
-      } catch (err) {
-        afterResolveError(err);
-      }
-    },
-    [afterResolveError, announce, reparkFocus, t],
-  );
-
-  // Resolve EVERY field of one item at once — the common path.
-  const resolveGroup = useCallback(
-    async (group: ConflictGroup<ConflictRecord>, choice: ResolutionChoice) => {
-      const ids = new Set(group.conflicts.map((c) => c.id));
-      setBusyKeys((prev) => new Set(prev).add(group.key));
-      setConflicts((prev) => prev.filter((c) => !ids.has(c.id)));
-      reparkFocus();
-      try {
-        // Sequential so a mid-list failure leaves a consistent state we can
-        // refresh back to, rather than half-applied parallel writes.
-        for (const id of ids) {
-          await resolveSyncConflict(id, choice);
-        }
-        announce(
-          t('dialogs.syncConflicts.resolvedGroup', { count: ids.size }),
-        );
-      } catch (err) {
-        afterResolveError(err);
-      } finally {
-        setBusyKeys((prev) => {
-          const next = new Set(prev);
-          next.delete(group.key);
-          return next;
-        });
-      }
-    },
-    [afterResolveError, announce, reparkFocus, t],
-  );
-
-  const onCopy = useCallback(async () => {
+  /** Decides the fields `ids` of `card`: they leave at once, and come back where
+   *  the host could not store the decision. */
+  const resolve = async (card: ConflictCard, ids: number[], choice: ResolutionChoice) => {
+    setBusyKeys((prev) => new Set(prev).add(card.key));
+    setCards((prev) => stillOpen(prev, ids));
+    reparkFocus();
     try {
-      await navigator.clipboard.writeText(
-        conflictsToText(groups, labelByKey, t, fmt),
-      );
+      announce(inWords(await resolveSyncConflicts(ids, choice)));
+    } catch (err) {
+      console.warn('resolve_sync_conflicts failed', err);
+      announce(writeErrorMessage(err, t), 'assertive');
+      refresh();
+    } finally {
+      setBusyKeys((prev) => {
+        const next = new Set(prev);
+        next.delete(card.key);
+        return next;
+      });
+    }
+  };
+
+  const onCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(conflictsToText(cards, count, t, inWords));
       announce(t('dialogs.syncConflicts.copied'));
     } catch (err) {
       console.warn('copy sync conflicts failed', err);
       announce(t('dialogs.syncConflicts.copyFailed'), 'assertive');
     }
-  }, [groups, labelByKey, t, fmt, announce]);
-
-  const intro =
-    conflicts.length === 1
-      ? t('dialogs.syncConflicts.intro_one')
-      : t('dialogs.syncConflicts.intro_other', { count: conflicts.length });
+  };
 
   return (
     <Modal
@@ -287,11 +175,11 @@ export function SyncConflictsDialog({
           ? t('dialogs.syncConflicts.loading')
           : loadError
             ? t('dialogs.syncConflicts.loadError')
-            : conflicts.length === 0
+            : count === 0
               ? t('dialogs.syncConflicts.empty')
-              : intro}
+              : t('dialogs.syncConflicts.intro', { count })}
       </FocusableNote>
-      {conflicts.length > 0 && (
+      {count > 0 && (
         <button
           type="button"
           className="sync-conflicts__copy"
@@ -300,23 +188,21 @@ export function SyncConflictsDialog({
           {t('dialogs.syncConflicts.copy')}
         </button>
       )}
-      {groups.length > 0 && (
+      {cards.length > 0 && (
         <ul
           ref={listRef}
           tabIndex={-1}
           className="sync-conflicts__list"
           aria-label={t('dialogs.syncConflicts.listLabel')}
         >
-          {groups.map((group) => (
-            <ConflictGroupCard
-              key={group.key}
-              group={group}
-              label={labelByKey.get(group.key)}
-              fmt={fmt}
+          {cards.map((card) => (
+            <Card
+              key={card.key}
+              card={card}
               t={t}
-              busy={busyKeys.has(group.key)}
-              onResolveGroup={resolveGroup}
-              onResolveOne={resolveOne}
+              inWords={inWords}
+              busy={busyKeys.has(card.key)}
+              onResolve={(ids, choice) => void resolve(card, ids, choice)}
             />
           ))}
         </ul>
@@ -325,61 +211,22 @@ export function SyncConflictsDialog({
   );
 }
 
-/** Kind label + short id when the name isn't resolved (deleted row, or an
- *  unnamed kind) — some identity without dumping a full UUID on a casual user. */
-function fallbackLabel(
-  group: ConflictGroup<ConflictRecord>,
-  t: ReturnType<typeof useTranslation>['t'],
-): string {
-  const kind = t(`dialogs.syncConflicts.rowKind.${group.rowKind}`);
-  return t('dialogs.syncConflicts.unnamedRow', {
-    kind,
-    shortId: group.rowId.slice(0, 8),
-  });
-}
-
-interface ConflictGroupCardProps {
-  group: ConflictGroup<ConflictRecord>;
-  label: string | undefined;
-  fmt: ReturnType<typeof useDateFormat>;
+interface CardProps {
+  card: ConflictCard;
   t: ReturnType<typeof useTranslation>['t'];
+  inWords: Say;
   busy: boolean;
-  onResolveGroup: (
-    g: ConflictGroup<ConflictRecord>,
-    choice: ResolutionChoice,
-  ) => void;
-  onResolveOne: (c: ConflictRecord, choice: ResolutionChoice) => void;
+  onResolve: (ids: number[], choice: ResolutionChoice) => void;
 }
 
-function ConflictGroupCard({
-  group,
-  label,
-  fmt,
-  t,
-  busy,
-  onResolveGroup,
-  onResolveOne,
-}: ConflictGroupCardProps) {
+function Card({ card, t, inWords, busy, onResolve }: CardProps) {
   const headingId = useId();
-  const kindLabel = t(`dialogs.syncConflicts.rowKind.${group.rowKind}`);
-  const name = label ?? fallbackLabel(group, t);
-  const count = group.conflicts.length;
-  // One source line for the whole item — same remote device, and (near enough)
-  // the same edit time across its fields; show the first conflict's.
-  const remoteTime = (() => {
-    try {
-      return fmt.format(new Date(group.conflicts[0].remote_timestamp), 'PPPp');
-    } catch {
-      return group.conflicts[0].remote_timestamp;
-    }
-  })();
+  const kind = inWords(card.kind);
+  const name = inWords(card.name);
+  const count = card.fields.length;
   // Context folded into every button's accessible name so an SR user knows which
   // item they're acting on without back-arrowing to the heading.
-  const groupContext = t('dialogs.syncConflicts.groupActionAriaContext', {
-    kind: kindLabel,
-    name,
-    count,
-  });
+  const context = t('dialogs.syncConflicts.groupActionAriaContext', { kind, name, count });
 
   return (
     <li
@@ -389,53 +236,43 @@ function ConflictGroupCard({
       aria-busy={busy || undefined}
     >
       <div id={headingId} className="sync-conflict-group__heading">
-        <span className="sync-conflict-group__kind">{kindLabel}</span>
+        <span className="sync-conflict-group__kind">{kind}</span>
         <strong className="sync-conflict-group__name">{name}</strong>
         <span className="sync-conflict-group__count">
-          {count === 1
-            ? t('dialogs.syncConflicts.groupConflictCount_one')
-            : t('dialogs.syncConflicts.groupConflictCount_other', { count })}
+          {t('dialogs.syncConflicts.groupConflictCount', { count })}
         </span>
       </div>
-      <p className="sync-conflict-group__source">
-        {t('dialogs.syncConflicts.remoteSourceLabel', {
-          time: remoteTime,
-          device: group.conflicts[0].remote_device_id,
-        })}
-      </p>
+      <p className="sync-conflict-group__source">{inWords(card.source)}</p>
       {/* Primary path: resolve ALL of this item's fields the same way. Only
           when there's more than one field — for a single-field item the group
           buttons would just duplicate the field's own keep/take below. */}
       {count > 1 && (
         <div className="sync-conflict-group__actions">
-          <button
-            type="button"
-            disabled={busy}
-            aria-label={`${t('dialogs.syncConflicts.actionKeepAllLocal')} — ${groupContext}`}
-            onClick={() => onResolveGroup(group, 'keep_local')}
-          >
-            {t('dialogs.syncConflicts.actionKeepAllLocal')}
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            aria-label={`${t('dialogs.syncConflicts.actionTakeAllRemote')} — ${groupContext}`}
-            onClick={() => onResolveGroup(group, 'take_remote')}
-          >
-            {t('dialogs.syncConflicts.actionTakeAllRemote')}
-          </button>
+          <ChoiceButton
+            label={t('dialogs.syncConflicts.actionKeepAllLocal')}
+            context={context}
+            busy={busy}
+            onChoose={() => onResolve(fieldIds(card), 'keep_local')}
+          />
+          <ChoiceButton
+            label={t('dialogs.syncConflicts.actionTakeAllRemote')}
+            context={context}
+            busy={busy}
+            onChoose={() => onResolve(fieldIds(card), 'take_remote')}
+          />
         </div>
       )}
       {/* Per-field detail + escape hatch (rare mixed resolution). */}
       <ul className="sync-conflict-group__fields">
-        {group.conflicts.map((c) => (
-          <ConflictFieldRow
-            key={c.id}
-            conflict={c}
-            name={name}
+        {card.fields.map((field) => (
+          <FieldRow
+            key={field.id}
+            field={field}
+            item={name}
             t={t}
+            inWords={inWords}
             busy={busy}
-            onResolve={onResolveOne}
+            onResolve={(choice) => onResolve([field.id], choice)}
           />
         ))}
       </ul>
@@ -443,36 +280,24 @@ function ConflictGroupCard({
   );
 }
 
-interface ConflictFieldRowProps {
-  conflict: ConflictRecord;
-  name: string;
+interface FieldRowProps {
+  field: ConflictField;
+  /** What the item is called. */
+  item: string;
   t: ReturnType<typeof useTranslation>['t'];
+  inWords: Say;
   busy: boolean;
-  onResolve: (c: ConflictRecord, choice: ResolutionChoice) => void;
+  onResolve: (choice: ResolutionChoice) => void;
 }
 
-function ConflictFieldRow({
-  conflict,
-  name,
-  t,
-  busy,
-  onResolve,
-}: ConflictFieldRowProps) {
-  const fieldId = useId();
-  const localId = useId();
-  const remoteId = useId();
-  // A conflict on a zone names each zone by city instead of its tz name
-  // (stage 14; DESIGN-event-time-zone.md, T6 and T12).
-  const zone = zoneConflict(conflict);
-  const fieldLabel = t(`dialogs.syncConflicts.fieldName.${zone?.field ?? conflict.field}`, {
-    defaultValue: conflict.field,
-  });
+function FieldRow({ field, item, t, inWords, busy, onResolve }: FieldRowProps) {
+  const nameId = useId();
+  const hereId = useId();
+  const thereId = useId();
+  const name = inWords(field.name);
   // Per-field context: item name + THIS field, so a per-field button doesn't
   // read identically to the group action or the sibling fields.
-  const fieldContext = t('dialogs.syncConflicts.fieldActionAriaContext', {
-    name,
-    field: fieldLabel,
-  });
+  const context = t('dialogs.syncConflicts.fieldActionAriaContext', { name: item, field: name });
   return (
     // The label ties together the field name AND both candidate values, so the
     // whole "Field: X — this device Y, other device Z" reads when a SR user tabs
@@ -483,89 +308,73 @@ function ConflictFieldRow({
     <li
       className="sync-conflict-field"
       role="group"
-      aria-labelledby={`${fieldId} ${localId} ${remoteId}`}
+      aria-labelledby={`${nameId} ${hereId} ${thereId}`}
     >
-      <div id={fieldId} className="sync-conflict-field__label">
-        {t('dialogs.syncConflicts.fieldLabel')}: {fieldLabel}
+      <div id={nameId} className="sync-conflict-field__label">
+        {t('dialogs.syncConflicts.fieldLabel', { field: name })}
       </div>
       <div className="sync-conflict-field__values">
-        <div id={localId}>
-          <span className="sync-conflict-field__valueLabel">
-            {t('dialogs.syncConflicts.localValueLabel')}
-          </span>
-          <code>{zone ? zone.local : decodeConflictValue(conflict.local_value)}</code>
-        </div>
-        <div id={remoteId}>
-          <span className="sync-conflict-field__valueLabel">
-            {t('dialogs.syncConflicts.remoteValueLabel')}
-          </span>
-          <code>{zone ? zone.remote : decodeConflictValue(conflict.remote_value)}</code>
-        </div>
+        <div id={hereId}>{inWords(field.here)}</div>
+        <div id={thereId}>{inWords(field.there)}</div>
       </div>
       <div className="sync-conflict-field__actions">
-        <button
-          type="button"
-          disabled={busy}
-          aria-label={`${t('dialogs.syncConflicts.actionKeepLocal')} — ${fieldContext}`}
-          onClick={() => onResolve(conflict, 'keep_local')}
-        >
-          {t('dialogs.syncConflicts.actionKeepLocal')}
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          aria-label={`${t('dialogs.syncConflicts.actionTakeRemote')} — ${fieldContext}`}
-          onClick={() => onResolve(conflict, 'take_remote')}
-        >
-          {t('dialogs.syncConflicts.actionTakeRemote')}
-        </button>
+        <ChoiceButton
+          label={t('dialogs.syncConflicts.actionKeepLocal')}
+          context={context}
+          busy={busy}
+          onChoose={() => onResolve('keep_local')}
+        />
+        <ChoiceButton
+          label={t('dialogs.syncConflicts.actionTakeRemote')}
+          context={context}
+          busy={busy}
+          onChoose={() => onResolve('take_remote')}
+        />
       </div>
     </li>
   );
 }
 
-/** Serialize every conflict to a readable, paste-able block — for reporting a
- *  sync problem from the dialog. Grouped by item with the resolved name, and the
- *  same value decode as the rows so a serialization difference stays visible. */
+function ChoiceButton({
+  label,
+  context,
+  busy,
+  onChoose,
+}: {
+  label: string;
+  context: string;
+  busy: boolean;
+  onChoose: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      aria-label={`${label} — ${context}`}
+      onClick={onChoose}
+    >
+      {label}
+    </button>
+  );
+}
+
+/** Every conflict as a readable, paste-able block — for reporting a sync problem
+ *  from the dialog. */
 function conflictsToText(
-  groups: ConflictGroup<ConflictRecord>[],
-  labelByKey: Map<string, string>,
+  cards: ConflictCard[],
+  count: number,
   t: ReturnType<typeof useTranslation>['t'],
-  fmt: ReturnType<typeof useDateFormat>,
+  inWords: Say,
 ): string {
-  const total = groups.reduce((n, g) => n + g.conflicts.length, 0);
-  const lines: string[] = [
-    t('dialogs.syncConflicts.copyHeader', { count: total }),
+  const items = cards.map((card, at) => [
+    `[${at + 1}] ${inWords(card.kind)}: ${inWords(card.name)} (${card.key})`,
+    `    ${inWords(card.source)}`,
+    ...card.fields.flatMap((field) => [
+      `    ${t('dialogs.syncConflicts.fieldLabel', { field: inWords(field.name) })}`,
+      `        ${inWords(field.here)}`,
+      `        ${inWords(field.there)}`,
+    ]),
     '',
-  ];
-  groups.forEach((g, gi) => {
-    const kind = t(`dialogs.syncConflicts.rowKind.${g.rowKind}`);
-    const name = labelByKey.get(g.key) ?? fallbackLabel(g, t);
-    let remoteTime: string;
-    try {
-      remoteTime = fmt.format(new Date(g.conflicts[0].remote_timestamp), 'PPPp');
-    } catch {
-      remoteTime = g.conflicts[0].remote_timestamp;
-    }
-    lines.push(
-      `[${gi + 1}] ${kind}: ${name} (${g.rowId})`,
-      `    ${t('dialogs.syncConflicts.remoteSourceLabel', {
-        time: remoteTime,
-        device: g.conflicts[0].remote_device_id,
-      })}`,
-    );
-    g.conflicts.forEach((c) => {
-      const zone = zoneConflict(c);
-      const fieldLabel = t(`dialogs.syncConflicts.fieldName.${zone?.field ?? c.field}`, {
-        defaultValue: c.field,
-      });
-      lines.push(
-        `    ${t('dialogs.syncConflicts.fieldLabel')}: ${fieldLabel}`,
-        `        ${t('dialogs.syncConflicts.localValueLabel')}: ${zone ? zone.local : decodeConflictValue(c.local_value)}`,
-        `        ${t('dialogs.syncConflicts.remoteValueLabel')}: ${zone ? zone.remote : decodeConflictValue(c.remote_value)}`,
-      );
-    });
-    lines.push('');
-  });
-  return lines.join('\n').trimEnd() + '\n';
+  ]);
+  return [t('dialogs.syncConflicts.copyHeader', { count }), '', ...items.flat()].join('\n');
 }

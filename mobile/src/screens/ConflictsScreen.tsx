@@ -8,86 +8,50 @@ import {
   StyleSheet,
   Text,
   View,
+  type TextStyle,
+  type ViewStyle,
 } from 'react-native';
 
 import {
-  type ConflictGroup,
-  decodeConflictValue,
-  groupSyncConflicts,
+  fieldIds,
+  onHostEvent,
   readErrorMessage,
-  zoneConflict,
+  resolveSyncConflicts,
+  say,
+  stillOpen,
+  syncConflicts,
   writeErrorMessage,
+  type ConflictCard,
+  type ConflictField,
+  type Message,
+  type ResolutionChoice,
 } from '@aperio/shared';
 
-import { getTaskById, listTaskLists } from '../api/client';
-import {
-  listSyncConflicts,
-  resolveSyncConflict,
-  ConflictRecord,
-  ResolutionChoice,
-} from '../api/sync';
-import { formatLongDateTime } from '../intl/dateFormat';
+import { showSaid } from '../a11y/said';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useThemedStyles, type ThemeColors } from '../theme';
-import { showSaid } from '../a11y/said';
 
-// Sync-conflict resolution — an RN port of the reworked desktop
-// SyncConflictsDialog (DESIGN §19.3). The applier records ONE conflict per
-// differing FIELD, so a task edited on two devices surfaces as several rows
-// (status + scheduled_date + completed_at …). We GROUP them by owning row (via
-// the shared groupSyncConflicts) so each item is ONE card with a "resolve all of
-// this item" action — you almost never want to keep 2 of 3 fields from different
-// devices — and resolve the raw UUID to the item's NAME so it reads for casual
-// users. The per-field values + per-field buttons stay under each card as the
-// escape hatch for the rare mixed resolution.
-//
-// Name resolution is limited to what the mobile client can fetch: tasks (via
-// getTaskById) and task lists (via listTaskLists). Kinds without a mobile fetch
-// API (event / calendar / color_label) fall back to the unnamedRow label rather
-// than adding backend commands.
+// Sync-conflict resolution (DESIGN §19.3), the desktop's SyncConflictsDialog on the
+// phone. A task edited on two devices differs in several fields; each item is ONE card
+// with a "resolve all of this item" action, and the values and the buttons of a single
+// field stay under it for the rare mixed resolution. What the card says comes from the
+// host.
 //
 // Screen-reader-first (the primary user is BLIND): each card is NOT a single
 // accessible node (so its buttons stay separately focusable), and every button's
 // label carries the item NAME + (per-field) the field, so a button never reads
 // identically to its siblings. Reading order per card: heading → group actions →
-// per-field details. No Tauri event bus on mobile → re-fetch after each resolve.
+// per-field details.
 
-/** Resolve each group's owning row to its human name, limited to the kinds the
- *  mobile client can fetch: `task` (getTaskById) + `task_list` (listTaskLists).
- *  Other kinds (event / calendar / color_label) have no mobile fetch API, so
- *  they're left out and fall back to the short label in the UI. Returns a fresh
- *  `key → name` map. */
-async function resolveConflictLabels(
-  groups: ConflictGroup<ConflictRecord>[],
-): Promise<Map<string, string>> {
-  const map = new Map<string, string>();
-  const lists = groups.some((g) => g.rowKind === 'task_list')
-    ? await listTaskLists().catch(() => [])
-    : [];
-  await Promise.all(
-    groups.map(async (g) => {
-      let name: string | undefined;
-      try {
-        if (g.rowKind === 'task') {
-          name = (await getTaskById(g.rowId))?.title;
-        } else if (g.rowKind === 'task_list') {
-          name = lists.find((l) => l.id === g.rowId)?.name;
-        }
-        // event / calendar / color_label: no mobile fetch API → fallback label.
-      } catch {
-        // Deleted / unfetchable — leave it out; the UI shows the fallback.
-      }
-      if (name && name.trim()) map.set(g.key, name.trim());
-    }),
-  );
-  return map;
-}
+/** Says a message of the host in the reader's language. */
+type Say = (message: Message) => string;
 
 export default function ConflictsScreen({ navigation }: RootStackScreenProps<'Conflicts'>) {
   const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
-  const [conflicts, setConflicts] = useState<ConflictRecord[]>([]);
-  const [labelByKey, setLabelByKey] = useState<Map<string, string>>(new Map());
+  const inWords: Say = (message) => say(message, t, i18n.language);
+  const [cards, setCards] = useState<ConflictCard[]>([]);
+  const count = cards.reduce((sum, card) => sum + card.fields.length, 0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -104,8 +68,6 @@ export default function ConflictsScreen({ navigation }: RootStackScreenProps<'Co
     groupTags.current[key] = tag;
   }, []);
 
-  const groups = groupSyncConflicts(conflicts);
-
   const announce = useCallback(
     (message: string) => AccessibilityInfo.announceForAccessibility(message),
     [],
@@ -113,7 +75,7 @@ export default function ConflictsScreen({ navigation }: RootStackScreenProps<'Co
 
   const load = useCallback(async () => {
     try {
-      setConflicts(await listSyncConflicts());
+      setCards(await syncConflicts());
       setError(null);
     } catch (err) {
       showSaid(setError, readErrorMessage(err, t));
@@ -122,30 +84,17 @@ export default function ConflictsScreen({ navigation }: RootStackScreenProps<'Co
     }
   }, [t]);
 
-  // Load on mount + whenever the screen regains focus (a sync round may have
-  // recorded more while we were away).
+  // Load on mount, whenever the screen regains focus, and when a round found or
+  // settled some while it is open.
   useEffect(() => {
     const unsubscribe = navigation.addListener('focus', () => void load());
+    const unlisten = onHostEvent('sync_conflicts', () => void load());
     void load();
-    return unsubscribe;
-  }, [navigation, load]);
-
-  // Resolve the owning-row names whenever the conflict set changes.
-  useEffect(() => {
-    if (conflicts.length === 0) {
-      setLabelByKey(new Map());
-      return undefined;
-    }
-    let cancelled = false;
-    void resolveConflictLabels(groupSyncConflicts(conflicts)).then((map) => {
-      if (!cancelled) setLabelByKey(map);
-    });
     return () => {
-      cancelled = true;
+      unsubscribe();
+      unlisten();
     };
-    // `groups` is derived from conflicts; keying on conflicts is sufficient.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [conflicts]);
+  }, [navigation, load]);
 
   // Apply a pending SR-focus move AFTER the list re-renders without the resolved
   // items (the target's native tag is registered in the same commit, so it's
@@ -156,93 +105,34 @@ export default function ConflictsScreen({ navigation }: RootStackScreenProps<'Co
     pendingFocus.current = null;
     const tag = pf === 'intro' ? introTag.current : groupTags.current[pf];
     if (tag != null) AccessibilityInfo.setAccessibilityFocus(tag);
-  }, [conflicts]);
+  }, [cards]);
 
-  // Resolve a single field (the escape hatch for mixed resolutions). Optimistic:
-  // drop the field on tap; re-fetch on error to restore the canonical state.
-  const resolveOne = useCallback(
-    async (conflict: ConflictRecord, choice: ResolutionChoice) => {
-      if (busy) return;
-      setBusy(true);
-      setError(null);
-      // Focus target: the same item if it still has other fields, else the next
-      // remaining item, else the (empty) intro.
-      const remaining = groupSyncConflicts(
-        conflicts.filter((c) => c.id !== conflict.id),
-      );
-      const sameKey = `${conflict.row_kind}:${conflict.row_id}`;
-      pendingFocus.current =
-        remaining.find((g) => g.key === sameKey)?.key ??
-        remaining[0]?.key ??
-        'intro';
-      setConflicts((prev) => prev.filter((c) => c.id !== conflict.id));
-      try {
-        await resolveSyncConflict(conflict.id, choice);
-        // The empty-state intro (focused above) already announces "no conflicts";
-        // only confirm when work remains, so the two don't clobber each other.
-        if (remaining.length > 0) announce(t('dialogs.syncConflicts.resolved'));
-      } catch (err) {
-        const message = writeErrorMessage(err, t);
-        setError(message);
-        announce(t('mobile.error', { message }));
-        await load();
-      } finally {
-        setBusy(false);
-      }
-    },
-    [announce, busy, conflicts, load, t],
-  );
-
-  // Resolve EVERY field of one item at once — the common path. Optimistic: drop
-  // the whole group on tap; re-fetch on error.
-  const resolveGroup = useCallback(
-    async (group: ConflictGroup<ConflictRecord>, choice: ResolutionChoice) => {
-      if (busy) return;
-      setBusy(true);
-      setError(null);
-      const ids = new Set(group.conflicts.map((c) => c.id));
-      // Focus the next surviving item, or the (empty) intro when this was last.
-      const remaining = groups.filter((g) => g.key !== group.key);
-      pendingFocus.current = remaining[0]?.key ?? 'intro';
-      setConflicts((prev) => prev.filter((c) => !ids.has(c.id)));
-      try {
-        // Sequential so a mid-list failure leaves a consistent state we can
-        // refresh back to, rather than half-applied parallel writes.
-        for (const id of ids) {
-          await resolveSyncConflict(id, choice);
-        }
-        // Skip the confirmation when the list is now empty — the focused
-        // empty-state intro announces it, and the two would clobber each other.
-        if (remaining.length > 0) {
-          announce(t('dialogs.syncConflicts.resolvedGroup', { count: ids.size }));
-        }
-      } catch (err) {
-        const message = writeErrorMessage(err, t);
-        setError(message);
-        announce(t('mobile.error', { message }));
-        await load();
-      } finally {
-        setBusy(false);
-      }
-    },
-    [announce, busy, groups, load, t],
-  );
-
-  const fmtTime = useCallback(
-    (iso: string) => {
-      try {
-        return formatLongDateTime(new Date(iso), i18n.language);
-      } catch {
-        return iso;
-      }
-    },
-    [i18n.language],
-  );
-
-  const intro =
-    conflicts.length === 1
-      ? t('dialogs.syncConflicts.intro_one')
-      : t('dialogs.syncConflicts.intro_other', { count: conflicts.length });
+  /** Decides the fields `ids` of `card`: they leave at once, and come back where the
+   *  host could not store the decision. */
+  const resolve = async (card: ConflictCard, ids: number[], choice: ResolutionChoice) => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    // Focus target: the same item if it still has other fields, else the next
+    // remaining item, else the (empty) intro.
+    const remaining = stillOpen(cards, ids);
+    const next = remaining.find((open) => open.key === card.key) ?? remaining[0];
+    pendingFocus.current = next?.key ?? 'intro';
+    setCards(remaining);
+    try {
+      const said = inWords(await resolveSyncConflicts(ids, choice));
+      // The empty-state intro (focused above) already announces "no conflicts";
+      // only confirm when work remains, so the two don't clobber each other.
+      if (remaining.length > 0) announce(said);
+    } catch (err) {
+      const message = writeErrorMessage(err, t);
+      setError(message);
+      announce(t('mobile.error', { message }));
+      await load();
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <View style={styles.screen}>
@@ -256,9 +146,9 @@ export default function ConflictsScreen({ navigation }: RootStackScreenProps<'Co
       >
         {loading
           ? t('mobile.loading')
-          : conflicts.length === 0
+          : count === 0
             ? t('dialogs.syncConflicts.empty')
-            : intro}
+            : t('dialogs.syncConflicts.intro', { count })}
       </Text>
 
       {error != null && (
@@ -273,18 +163,16 @@ export default function ConflictsScreen({ navigation }: RootStackScreenProps<'Co
         contentContainerStyle={styles.list}
         keyboardShouldPersistTaps="handled"
       >
-        {groups.map((group) => (
-          <ConflictGroupCard
-            key={group.key}
-            group={group}
-            label={labelByKey.get(group.key)}
+        {cards.map((card) => (
+          <Card
+            key={card.key}
+            card={card}
             styles={styles}
             t={t}
+            inWords={inWords}
             busy={busy}
-            fmtTime={fmtTime}
             onHeadingRef={registerGroupTag}
-            onResolveGroup={resolveGroup}
-            onResolveOne={resolveOne}
+            onResolve={(ids, choice) => void resolve(card, ids, choice)}
           />
         ))}
       </ScrollView>
@@ -292,75 +180,37 @@ export default function ConflictsScreen({ navigation }: RootStackScreenProps<'Co
   );
 }
 
-/** Kind label + short id when the name isn't resolved (deleted row, or an
- *  unnamed kind) — some identity without dumping a full UUID on a casual user. */
-function fallbackLabel(
-  group: ConflictGroup<ConflictRecord>,
-  t: ReturnType<typeof useTranslation>['t'],
-): string {
-  const kind = t(`dialogs.syncConflicts.rowKind.${group.rowKind}`);
-  return t('dialogs.syncConflicts.unnamedRow', {
-    kind,
-    shortId: group.rowId.slice(0, 8),
-  });
-}
-
-interface ConflictGroupCardProps {
-  group: ConflictGroup<ConflictRecord>;
-  label: string | undefined;
+interface CardProps {
+  card: ConflictCard;
   styles: ReturnType<typeof makeStyles>;
   t: ReturnType<typeof useTranslation>['t'];
+  inWords: Say;
   busy: boolean;
-  fmtTime: (iso: string) => string;
   onHeadingRef: (key: string, tag: number | null) => void;
-  onResolveGroup: (
-    g: ConflictGroup<ConflictRecord>,
-    choice: ResolutionChoice,
-  ) => void;
-  onResolveOne: (c: ConflictRecord, choice: ResolutionChoice) => void;
+  onResolve: (ids: number[], choice: ResolutionChoice) => void;
 }
 
-function ConflictGroupCard({
-  group,
-  label,
-  styles,
-  t,
-  busy,
-  fmtTime,
-  onHeadingRef,
-  onResolveGroup,
-  onResolveOne,
-}: ConflictGroupCardProps) {
-  const kindLabel = t(`dialogs.syncConflicts.rowKind.${group.rowKind}`);
-  const name = label ?? fallbackLabel(group, t);
-  const count = group.conflicts.length;
-  const countLabel =
-    count === 1
-      ? t('dialogs.syncConflicts.groupConflictCount_one')
-      : t('dialogs.syncConflicts.groupConflictCount_other', { count });
+function Card({ card, styles, t, inWords, busy, onHeadingRef, onResolve }: CardProps) {
+  const kind = inWords(card.kind);
+  const name = inWords(card.name);
+  const count = card.fields.length;
+  const countLabel = t('dialogs.syncConflicts.groupConflictCount', { count });
   // Context folded into every button's accessible name so an SR user knows which
   // item they're acting on without back-arrowing to the heading.
-  const groupContext = t('dialogs.syncConflicts.groupActionAriaContext', {
-    kind: kindLabel,
-    name,
-    count,
-  });
+  const context = t('dialogs.syncConflicts.groupActionAriaContext', { kind, name, count });
 
   return (
     <View style={styles.card} accessibilityRole="none">
       <Text
-        ref={(node) => onHeadingRef(group.key, node ? (findNodeHandle(node) ?? null) : null)}
+        ref={(node) => onHeadingRef(card.key, node ? (findNodeHandle(node) ?? null) : null)}
         style={styles.cardName}
         accessibilityRole="header"
-        accessibilityLabel={`${kindLabel} ${name}, ${countLabel}`}
+        accessibilityLabel={`${kind} ${name}, ${countLabel}`}
       >
-        {kindLabel}: {name} ({countLabel})
+        {kind}: {name} ({countLabel})
       </Text>
       <Text style={styles.cardSource} accessibilityRole="text">
-        {t('dialogs.syncConflicts.remoteSourceLabel', {
-          time: fmtTime(group.conflicts[0].remote_timestamp),
-          device: group.conflicts[0].remote_device_id,
-        })}
+        {inWords(card.source)}
       </Text>
 
       {/* Primary path: resolve ALL of this item's fields the same way. Only for
@@ -368,44 +218,39 @@ function ConflictGroupCard({
           the field's own keep/take below. */}
       {count > 1 && (
         <View style={styles.actions}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ disabled: busy }}
-            accessibilityLabel={`${t('dialogs.syncConflicts.actionKeepAllLocal')} — ${groupContext}`}
-            disabled={busy}
-            onPress={() => onResolveGroup(group, 'keep_local')}
-            style={({ pressed }) => [styles.groupBtn, pressed && styles.pressed]}
-          >
-            <Text style={styles.groupBtnText}>
-              {t('dialogs.syncConflicts.actionKeepAllLocal')}
-            </Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ disabled: busy }}
-            accessibilityLabel={`${t('dialogs.syncConflicts.actionTakeAllRemote')} — ${groupContext}`}
-            disabled={busy}
-            onPress={() => onResolveGroup(group, 'take_remote')}
-            style={({ pressed }) => [styles.groupBtn, pressed && styles.pressed]}
-          >
-            <Text style={styles.groupBtnText}>
-              {t('dialogs.syncConflicts.actionTakeAllRemote')}
-            </Text>
-          </Pressable>
+          <ChoiceButton
+            label={t('dialogs.syncConflicts.actionKeepAllLocal')}
+            context={context}
+            busy={busy}
+            style={styles.groupBtn}
+            textStyle={styles.groupBtnText}
+            pressedStyle={styles.pressed}
+            onChoose={() => onResolve(fieldIds(card), 'keep_local')}
+          />
+          <ChoiceButton
+            label={t('dialogs.syncConflicts.actionTakeAllRemote')}
+            context={context}
+            busy={busy}
+            style={styles.groupBtn}
+            textStyle={styles.groupBtnText}
+            pressedStyle={styles.pressed}
+            onChoose={() => onResolve(fieldIds(card), 'take_remote')}
+          />
         </View>
       )}
 
       {/* Per-field detail + escape hatch (rare mixed resolution). */}
       <View style={styles.fields}>
-        {group.conflicts.map((c) => (
-          <ConflictFieldRow
-            key={c.id}
-            conflict={c}
-            name={name}
+        {card.fields.map((field) => (
+          <FieldRow
+            key={field.id}
+            field={field}
+            item={name}
             styles={styles}
             t={t}
+            inWords={inWords}
             busy={busy}
-            onResolve={onResolveOne}
+            onResolve={(choice) => onResolve([field.id], choice)}
           />
         ))}
       </View>
@@ -413,75 +258,87 @@ function ConflictGroupCard({
   );
 }
 
-interface ConflictFieldRowProps {
-  conflict: ConflictRecord;
-  name: string;
+interface FieldRowProps {
+  field: ConflictField;
+  /** What the item is called. */
+  item: string;
   styles: ReturnType<typeof makeStyles>;
   t: ReturnType<typeof useTranslation>['t'];
+  inWords: Say;
   busy: boolean;
-  onResolve: (c: ConflictRecord, choice: ResolutionChoice) => void;
+  onResolve: (choice: ResolutionChoice) => void;
 }
 
-function ConflictFieldRow({
-  conflict,
-  name,
-  styles,
-  t,
-  busy,
-  onResolve,
-}: ConflictFieldRowProps) {
-  // A conflict on a zone names each zone by city instead of its tz name
-  // (stage 14; DESIGN-event-time-zone.md, T6 and T12). Mirrors the desktop.
-  const zone = zoneConflict(conflict);
-  const fieldLabel = t(`dialogs.syncConflicts.fieldName.${zone?.field ?? conflict.field}`, {
-    defaultValue: conflict.field,
-  });
+function FieldRow({ field, item, styles, t, inWords, busy, onResolve }: FieldRowProps) {
+  const name = inWords(field.name);
   // Per-field context: item name + THIS field, so a per-field button doesn't
   // read identically to the group action or the sibling fields.
-  const fieldContext = t('dialogs.syncConflicts.fieldActionAriaContext', {
-    name,
-    field: fieldLabel,
-  });
+  const context = t('dialogs.syncConflicts.fieldActionAriaContext', { name: item, field: name });
   return (
     <View style={styles.field}>
       <Text style={styles.fieldLabel} accessibilityRole="text">
-        {t('dialogs.syncConflicts.fieldLabel')}: {fieldLabel}
+        {t('dialogs.syncConflicts.fieldLabel', { field: name })}
       </Text>
       <Text style={styles.cardValue} accessibilityRole="text">
-        {t('dialogs.syncConflicts.localValueLabel')}:{' '}
-        {zone ? zone.local : decodeConflictValue(conflict.local_value)}
+        {inWords(field.here)}
       </Text>
       <Text style={styles.cardValue} accessibilityRole="text">
-        {t('dialogs.syncConflicts.remoteValueLabel')}:{' '}
-        {zone ? zone.remote : decodeConflictValue(conflict.remote_value)}
+        {inWords(field.there)}
       </Text>
       <View style={styles.actions}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ disabled: busy }}
-          accessibilityLabel={`${t('dialogs.syncConflicts.actionKeepLocal')} — ${fieldContext}`}
-          disabled={busy}
-          onPress={() => onResolve(conflict, 'keep_local')}
-          style={({ pressed }) => [styles.actionBtn, pressed && styles.pressed]}
-        >
-          <Text style={styles.actionText}>
-            {t('dialogs.syncConflicts.actionKeepLocal')}
-          </Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ disabled: busy }}
-          accessibilityLabel={`${t('dialogs.syncConflicts.actionTakeRemote')} — ${fieldContext}`}
-          disabled={busy}
-          onPress={() => onResolve(conflict, 'take_remote')}
-          style={({ pressed }) => [styles.actionBtn, pressed && styles.pressed]}
-        >
-          <Text style={styles.actionText}>
-            {t('dialogs.syncConflicts.actionTakeRemote')}
-          </Text>
-        </Pressable>
+        <ChoiceButton
+          label={t('dialogs.syncConflicts.actionKeepLocal')}
+          context={context}
+          busy={busy}
+          style={styles.actionBtn}
+          textStyle={styles.actionText}
+          pressedStyle={styles.pressed}
+          onChoose={() => onResolve('keep_local')}
+        />
+        <ChoiceButton
+          label={t('dialogs.syncConflicts.actionTakeRemote')}
+          context={context}
+          busy={busy}
+          style={styles.actionBtn}
+          textStyle={styles.actionText}
+          pressedStyle={styles.pressed}
+          onChoose={() => onResolve('take_remote')}
+        />
       </View>
     </View>
+  );
+}
+
+interface ChoiceButtonProps {
+  label: string;
+  context: string;
+  busy: boolean;
+  style: ViewStyle;
+  textStyle: TextStyle;
+  pressedStyle: ViewStyle;
+  onChoose: () => void;
+}
+
+function ChoiceButton({
+  label,
+  context,
+  busy,
+  style,
+  textStyle,
+  pressedStyle,
+  onChoose,
+}: ChoiceButtonProps) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ disabled: busy }}
+      accessibilityLabel={`${label} — ${context}`}
+      disabled={busy}
+      onPress={onChoose}
+      style={({ pressed }) => [style, pressed && pressedStyle]}
+    >
+      <Text style={textStyle}>{label}</Text>
+    </Pressable>
   );
 }
 

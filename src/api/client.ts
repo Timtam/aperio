@@ -31,7 +31,6 @@ import {
   type MemberRight,
   type NewTask,
   type Reminder,
-  type ResolutionChoice,
   type SearchFilters,
   type SeriesRowsRequest,
   type SeriesSplit,
@@ -1297,16 +1296,6 @@ export const adoptRemoteEncryption = (passphrase: string) =>
  *  shape so the dialog can show "12 events applied". */
 export const resumeStaleDevice = () =>
   hostCall('resume_stale_device');
-
-// ── Conflict resolution (§19.3) ──
-
-export const listSyncConflicts = () =>
-  hostCall('list_sync_conflicts');
-
-export const resolveSyncConflict = (
-  id: number,
-  choice: ResolutionChoice,
-) => hostCall('resolve_sync_conflict', { id, choice });
 
 // ── Sync protocol (§19.9 detailed history) ──
 

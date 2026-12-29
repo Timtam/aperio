@@ -28,11 +28,9 @@ use crate::event_log::EventLogWriter;
 pub use sync_engine::ConflictKind;
 
 /// One pending or resolved conflict. Both `local_value` and
-/// `remote_value` are JSON-encoded — the frontend renders them
-/// via the same component the EventDialog / TaskDialog use for
-/// the matching field type.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+/// `remote_value` are JSON-encoded; a frontend is shown them in words
+/// ([`crate::pending_words::ConflictCard`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConflictRecord {
     pub id: i64,
     pub detected_at: DateTime<Utc>,
@@ -44,7 +42,6 @@ pub struct ConflictRecord {
     pub remote_device_id: String,
     pub remote_timestamp: DateTime<Utc>,
     /// [`NewConflict::remote_moved`]. Nothing to show.
-    #[serde(default, skip_serializing)]
     pub remote_moved: Option<String>,
     pub resolved: bool,
     pub resolution: Option<ResolutionChoice>,
@@ -239,19 +236,21 @@ impl<'a> ConflictsRepo<'a> {
     /// Settle conflict `id` as the user chose. Keeping the local value changes no
     /// row: the merge kept it already. Taking the other device's writes its value
     /// into the row and tells the other devices, under a new time, so that a patch
-    /// still on its way does not raise the same conflict again.
+    /// still on its way does not raise the same conflict again. Answers what kind of
+    /// row it was about.
     pub fn resolve(
         &self,
         id: i64,
         choice: ResolutionChoice,
         store: &LocalAdapter,
         log: &EventLogWriter,
-    ) -> cal_core::Result<()> {
+    ) -> cal_core::Result<ConflictKind> {
         let record = self.get(id)?;
         if choice == ResolutionChoice::TakeRemote {
             log.append(take_remote(store, &record)?);
         }
-        Ok(self.mark_resolved(id, choice)?)
+        self.mark_resolved(id, choice)?;
+        Ok(record.row_kind)
     }
 
     /// Flip `resolved = 1` and record the choice + timestamp.
@@ -357,7 +356,7 @@ fn told<T: Serialize>(id: &str, row: &T) -> EventPayload {
 }
 
 /// `row` with one field of its JSON form replaced.
-fn patched<T: Serialize + DeserializeOwned>(
+pub(crate) fn patched<T: Serialize + DeserializeOwned>(
     row: &T,
     field: &str,
     value: Value,

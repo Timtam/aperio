@@ -1,11 +1,13 @@
 //! The sync between your devices: where it goes, its rounds, its encryption,
 //! the devices that take part, and what two of them changed at once.
 
+use cal_core::message::{key, Message};
 use host_core::cache::SyncScope;
-use host_core::conflicts::{ConflictRecord, ConflictsRepo, ResolutionChoice};
+use host_core::conflicts::{ConflictKind, ConflictsRepo, ResolutionChoice};
 use host_core::db::SharedConn;
 use host_core::device_names::{local_device_name, set_local_device_name};
 use host_core::event_log::{DeviceSummary, OnboardingReport, SyncPreview};
+use host_core::pending_words::ConflictCard;
 use host_core::sync_log::{SyncLogEntry, SyncLogRepo, SyncTrigger, MAX_LOG_ROWS};
 use host_core::sync_standing::SyncStanding;
 use host_core::sync_target::{
@@ -135,11 +137,13 @@ host_calls! { SyncCalls, host;
     Slow forget_sync_device(device_id: String) -> () =
         host.sync_target(&host.db.shared()).forget_device(&device_id).await;
 
-    /// The changes two devices made at once that are to be decided.
-    Read list_sync_conflicts() -> Vec<ConflictRecord> =
-        host.conflicts(|repo| repo.list_unresolved());
-    Write resolve_sync_conflict(id: i64, choice: ResolutionChoice) -> () =
-        host.resolve_conflict(id, choice);
+    /// What two devices changed at once and is to be decided, by item. `device` is the
+    /// zone of the device, by whose clock its days are named.
+    Read sync_conflicts(device: Option<String>) -> Vec<ConflictCard> =
+        host.conflict_cards(device.as_deref());
+    /// Decide conflicts, all of them the same way, and say so.
+    Write resolve_sync_conflicts(ids: Vec<i64>, choice: ResolutionChoice) -> Message =
+        host.resolve_conflicts(&ids, choice);
 }
 
 impl Host {
@@ -158,11 +162,46 @@ impl Host {
         Ok(result?)
     }
 
-    fn resolve_conflict(&self, id: i64, choice: ResolutionChoice) -> HostResult<()> {
-        ConflictsRepo::new(&self.db.shared()).resolve(id, choice, &self.adapter, &self.writer)?;
+    fn conflict_cards(&self, device: Option<&str>) -> HostResult<Vec<ConflictCard>> {
+        let conflicts = self.conflicts(|repo| repo.list_unresolved())?;
+        let words = self.pending_words(device);
+        Ok(words.conflicts(&conflicts, &self.adapter)?)
+    }
+
+    fn resolve_conflicts(&self, ids: &[i64], choice: ResolutionChoice) -> HostResult<Message> {
+        let shared = self.db.shared();
+        let repo = ConflictsRepo::new(&shared);
+        let mut scopes = Vec::new();
+        // One after the other: where one fails, those before it are decided and stay so.
+        let decided = ids.iter().try_for_each(|id| {
+            let kind = repo.resolve(*id, choice, &self.adapter, &self.writer)?;
+            scopes.extend(match kind {
+                ConflictKind::Event => &[SyncScope::Events][..],
+                ConflictKind::Task => &[SyncScope::Tasks],
+                ConflictKind::TaskList => &[SyncScope::TaskLists],
+                ConflictKind::Calendar => &[SyncScope::Calendars],
+                ConflictKind::ColorLabel => &[
+                    SyncScope::Calendars,
+                    SyncScope::Events,
+                    SyncScope::TaskLists,
+                    SyncScope::Tasks,
+                ],
+            });
+            Ok::<_, HostError>(())
+        });
+        if choice == ResolutionChoice::TakeRemote && !scopes.is_empty() {
+            scopes.sort_unstable_by_key(|scope| scope.as_str());
+            scopes.dedup();
+            self.teller.all_updated(&scopes);
+            self.notice.changed();
+        }
         self.teller.tell(HostEvent::SyncConflicts);
         self.tell_sync();
-        Ok(())
+        decided?;
+        let count = u32::try_from(ids.len()).unwrap_or(u32::MAX);
+        Ok(key("dialogs.syncConflicts.resolved")
+            .with("count", count)
+            .into())
     }
 
     async fn join(
