@@ -236,12 +236,13 @@ describe('eventWriteFailureReason', () => {
       'der Anbieter hat den Zugang abgelehnt (Vikunja HTTP 403)',
     );
     // A provider's 404 with an empty body: a core error without a detail,
-    // so the reason is the words alone, and the bare message its code.
+    // so the reason is the words alone.
     const notFound = Facts.plain('not_found');
     expect(eventWriteFailureReason(coreError(notFound), t)).toBe('der Anbieter fand es nicht');
     const refused = Facts.plain('protocol');
-    expect(eventWriteErrorMessage(coreError(refused), t)).toBe('protocol');
-    expect(eventWriteErrorMessage(phoneError(refused), t)).toBe('protocol');
+    const unexpected = 'Das hat nicht geklappt: die Antwort des Anbieters war unerwartet.';
+    expect(eventWriteErrorMessage(coreError(refused), t)).toBe(unexpected);
+    expect(eventWriteErrorMessage(phoneError(refused), t)).toBe(unexpected);
     // An error with neither words nor a code: its name.
     expect(eventWriteErrorMessage(new Error(''), t)).toBe('Error');
     // An error without a code keeps its text.

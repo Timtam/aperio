@@ -93,7 +93,7 @@ describe('a busy provider while the people load', () => {
     );
     expect(said).toMatch(/^dialogs\.task\.assignees\.loadFailed/);
     expect(said).toMatch(/dialogs\.event\.writeError\.reason\.providerBusy/);
-    expect(said).toMatch(/common\.tryAgainLater$/);
+    expect(said).toMatch(/\. common\.tryAgainLater \{\}$/);
     expect(said).not.toMatch(/forbidden|provider-busy/);
   });
 });
