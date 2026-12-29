@@ -15,21 +15,14 @@ use serde::Serialize;
 use tracing::warn;
 use vc_core::{Meeting, MeetingChange, MeetingId, MeetingRemoval, NewMeeting, VcAdapter};
 
-use crate::manager::{InFlightGuard, LoadedInstance};
+use crate::manager::LoadedInstance;
 use crate::vtables::VcVtable;
 
 use super::call::{cal_error, call_method, decode_payload, encode_args};
 
 pub struct FfiVcAdapter {
-    _instance: Arc<LoadedInstance>,
-    handle_addr: usize,
+    instance: Arc<LoadedInstance>,
     vtable: VtableSnapshot,
-    /// In-flight counter handle shared with the
-    /// [`crate::manager::LoadedPlugin`]. Every FFI-dispatching
-    /// trait method brackets its body with an [`InFlightGuard`]
-    /// derived from this Arc so the host's unload path can
-    /// observe a deterministic "is anything in flight" gate.
-    in_flight: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 #[derive(Clone, Copy)]
@@ -107,20 +100,16 @@ impl FfiVcAdapter {
             list_meetings: vtable_ref.list_meetings,
             update_meeting: vtable_ref.update_meeting,
         };
-        let handle_addr = instance.handle() as usize;
-        let in_flight = Arc::clone(plugin.in_flight_handle());
         Some(Self {
-            _instance: instance,
-            handle_addr,
+            instance,
             vtable: snapshot,
-            in_flight,
         })
     }
 }
 
 async fn call_then_decode<T, A>(
     method: Option<crate::vtables::VtableMethodFn>,
-    instance_addr: usize,
+    instance: &Arc<LoadedInstance>,
     args: &A,
 ) -> Result<T>
 where
@@ -128,7 +117,7 @@ where
     A: Serialize,
 {
     let bytes = encode_args(args).map_err(|e| Error::Internal(format!("encode args: {e}")))?;
-    let bytes = call_method(method, instance_addr, bytes)
+    let bytes = call_method(method, instance, bytes)
         .await
         .map_err(|err| cal_error(*err))?;
     decode_payload(&bytes).map_err(|e| Error::Protocol(format!("decode plugin response: {e}")))
@@ -136,11 +125,11 @@ where
 
 async fn call_for_unit<A: Serialize>(
     method: Option<crate::vtables::VtableMethodFn>,
-    instance_addr: usize,
+    instance: &Arc<LoadedInstance>,
     args: &A,
 ) -> Result<()> {
     let bytes = encode_args(args).map_err(|e| Error::Internal(format!("encode args: {e}")))?;
-    call_method(method, instance_addr, bytes)
+    call_method(method, instance, bytes)
         .await
         .map_err(|err| cal_error(*err))?;
     Ok(())
@@ -149,23 +138,19 @@ async fn call_for_unit<A: Serialize>(
 #[async_trait]
 impl VcAdapter for FfiVcAdapter {
     async fn create_meeting(&self, spec: NewMeeting) -> Result<Meeting> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
-        call_then_decode(self.vtable.create_meeting, self.handle_addr, &spec).await
+        call_then_decode(self.vtable.create_meeting, &self.instance, &spec).await
     }
 
     async fn get_meeting(&self, id: &MeetingId) -> Result<Option<Meeting>> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
-        call_then_decode(self.vtable.get_meeting, self.handle_addr, id).await
+        call_then_decode(self.vtable.get_meeting, &self.instance, id).await
     }
 
     async fn delete_meeting(&self, removal: MeetingRemoval) -> Result<()> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
-        call_for_unit(self.vtable.delete_meeting, self.handle_addr, &removal).await
+        call_for_unit(self.vtable.delete_meeting, &self.instance, &removal).await
     }
 
     async fn update_meeting(&self, change: MeetingChange) -> Result<()> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
-        call_for_unit(self.vtable.update_meeting, self.handle_addr, &change).await
+        call_for_unit(self.vtable.update_meeting, &self.instance, &change).await
     }
 
     fn can_list_meetings(&self) -> bool {
@@ -173,10 +158,9 @@ impl VcAdapter for FfiVcAdapter {
     }
 
     async fn resolve_meeting(&self, join_url: &str) -> Result<Option<Meeting>> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
         call_then_decode(
             self.vtable.resolve_meeting,
-            self.handle_addr,
+            &self.instance,
             &serde_json::json!({ "join_url": join_url }),
         )
         .await
@@ -187,10 +171,9 @@ impl VcAdapter for FfiVcAdapter {
         start: chrono::DateTime<chrono::Utc>,
         end: chrono::DateTime<chrono::Utc>,
     ) -> Result<Vec<Meeting>> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
         call_then_decode(
             self.vtable.list_meetings,
-            self.handle_addr,
+            &self.instance,
             &serde_json::json!({ "start": start, "end": end }),
         )
         .await

@@ -273,8 +273,8 @@ pub struct LoadedPlugin {
     strings_cache: RwLock<HashMap<String, Arc<StringCatalogue>>>,
 
     /// Number of FFI calls currently in flight against this
-    /// plugin. The shim wrappers' trait methods bracket each
-    /// dispatch with an [`InFlightGuard`] so the counter
+    /// plugin. Each takes an [`InFlightGuard`] along
+    /// (`shim::call_method`), so the counter
     /// tracks active calls deterministically — strong_count
     /// on the LoadedPlugin Arc gets bumped by every shim
     /// clone too, so it can't be used as a "safe to unload"
@@ -352,28 +352,25 @@ impl LoadedPlugin {
         }
     }
 
-    /// Borrow the in-flight counter. Shim wrappers clone this
-    /// at construction time + use it to build an
-    /// [`InFlightGuard`] around every FFI dispatch so the
-    /// host's unload path can wait for active calls to
-    /// drain.
-    pub fn in_flight_handle(&self) -> &Arc<AtomicUsize> {
+    /// Borrow the in-flight counter: every FFI dispatch builds an
+    /// [`InFlightGuard`] from it, so the host's unload path can
+    /// wait for active calls to drain.
+    pub(crate) fn in_flight_handle(&self) -> &Arc<AtomicUsize> {
         &self.in_flight
     }
 }
 
 /// RAII guard that increments a plugin's in-flight counter on
-/// construction and decrements it on Drop. Held across FFI
-/// dispatches in the shim wrappers' trait-method bodies so the
-/// counter reflects every active call — even ones suspended at
-/// an `.await` point waiting on `tokio::task::spawn_blocking`.
+/// construction and decrements it on Drop. An FFI dispatch holds
+/// it until the plugin's function returned, so the counter
+/// reflects every active call — also one nobody waits for any more.
 ///
 /// The counter uses `Ordering::SeqCst` for both directions:
 /// the unload path needs a deterministic synchronisation
 /// edge between "registry dropped its Arcs" and "in_flight ==
 /// 0", and SeqCst is the cheapest correct choice on every
 /// platform Aperio targets.
-pub struct InFlightGuard {
+pub(crate) struct InFlightGuard {
     counter: Arc<AtomicUsize>,
 }
 
@@ -1417,7 +1414,7 @@ impl PluginManager {
     /// shim wrappers clone the LoadedPlugin Arc as a
     /// side-effect of construction + every per-call clone,
     /// so the strong count is noisy. The dedicated counter
-    /// bumps only inside the shim's trait-method scope (via
+    /// bumps only while a call runs (via
     /// [`InFlightGuard::enter`]) — it goes to 0 exactly when
     /// no FFI dispatch is active, regardless of how many
     /// idle shim Arcs the caller forgot to drop.
@@ -1564,29 +1561,14 @@ impl PluginManager {
         let interactive_fn = plugin
             .interactive_auth_fn
             .ok_or_else(|| InteractiveAuthError::Unsupported(plugin_id.to_string()))?;
-        // Keep the LoadedPlugin Arc alive across the
-        // spawn_blocking — `interactive_fn` is a function
-        // pointer into the plugin's still-loaded library.
-        let plugin_for_drop = plugin.clone();
         let args = args_json.as_bytes().to_vec();
-        let join = tokio::task::spawn_blocking(move || {
-            // SAFETY: interactive_fn was looked up out of the
-            // same library that plugin_for_drop holds open;
-            // args is a Vec<u8> we own for the duration of the
-            // synchronous call.
-            let result = unsafe { interactive_fn(args.as_ptr(), args.len()) };
-            // SAFETY: result.payload is owned by the plugin; we
-            // copy bytes out + free in place before the buffer
-            // goes out of scope on the plugin's side.
-            let bytes = unsafe { result.payload.as_slice().to_vec() };
-            let status = result.status;
-            let mut payload = result.payload;
-            unsafe { payload.free_in_place() };
-            (status, bytes)
+        let join = crate::shim::run(Arc::clone(&plugin), move |_| {
+            // SAFETY: the hook came out of the library the plugin holds open, or
+            // is a statically linked twin; `args` is owned here and outlives the
+            // call.
+            unsafe { interactive_fn(args.as_ptr(), args.len()) }
         })
         .await;
-        // Hold the plugin Arc until after spawn_blocking returns.
-        drop(plugin_for_drop);
         let (status, bytes) =
             join.map_err(|err| InteractiveAuthError::Plugin(format!("plugin task: {err}")))?;
         if status == PLUGIN_CALL_OK {
@@ -1742,25 +1724,14 @@ impl PluginManager {
         let discover_fn = plugin
             .discover_fn
             .ok_or_else(|| DiscoverError::Unsupported(plugin_id.to_string()))?;
-        let plugin_for_drop = plugin.clone();
         let args = args_json.as_bytes().to_vec();
-        let join = tokio::task::spawn_blocking(move || {
-            // SAFETY: discover_fn was looked up out of the same
-            // library that plugin_for_drop holds open; args is a
-            // Vec<u8> we own for the duration of the synchronous
+        let join = crate::shim::run(Arc::clone(&plugin), move |_| {
+            // SAFETY: the hook came out of the library the plugin holds open, or
+            // is a statically linked twin; `args` is owned here and outlives the
             // call.
-            let result = unsafe { discover_fn(args.as_ptr(), args.len()) };
-            // SAFETY: result.payload is owned by the plugin; we
-            // copy bytes out + free in place before the buffer
-            // goes out of scope on the plugin's side.
-            let bytes = unsafe { result.payload.as_slice().to_vec() };
-            let status = result.status;
-            let mut payload = result.payload;
-            unsafe { payload.free_in_place() };
-            (status, bytes)
+            unsafe { discover_fn(args.as_ptr(), args.len()) }
         })
         .await;
-        drop(plugin_for_drop);
         let (status, bytes) =
             join.map_err(|err| DiscoverError::Plugin(format!("plugin task: {err}")))?;
         if status == PLUGIN_CALL_OK {
@@ -1834,25 +1805,14 @@ impl PluginManager {
         let probe_fn = plugin
             .probe_host_key_fn
             .ok_or_else(|| ProbeHostKeyError::Unsupported(plugin_id.to_string()))?;
-        let plugin_for_drop = plugin.clone();
         let args = args_json.as_bytes().to_vec();
-        let join = tokio::task::spawn_blocking(move || {
-            // SAFETY: probe_fn was looked up out of the same
-            // library that plugin_for_drop holds open; args is a
-            // Vec<u8> we own for the duration of the synchronous
+        let join = crate::shim::run(Arc::clone(&plugin), move |_| {
+            // SAFETY: the hook came out of the library the plugin holds open, or
+            // is a statically linked twin; `args` is owned here and outlives the
             // call.
-            let result = unsafe { probe_fn(args.as_ptr(), args.len()) };
-            // SAFETY: result.payload is owned by the plugin; we
-            // copy bytes out + free in place before the buffer
-            // goes out of scope on the plugin's side.
-            let bytes = unsafe { result.payload.as_slice().to_vec() };
-            let status = result.status;
-            let mut payload = result.payload;
-            unsafe { payload.free_in_place() };
-            (status, bytes)
+            unsafe { probe_fn(args.as_ptr(), args.len()) }
         })
         .await;
-        drop(plugin_for_drop);
         let (status, bytes) =
             join.map_err(|err| ProbeHostKeyError::Plugin(format!("plugin task: {err}")))?;
         if status == PLUGIN_CALL_OK {
@@ -1925,22 +1885,13 @@ impl PluginManager {
         })
         .to_string()
         .into_bytes();
-        let plugin_for_drop = plugin.clone();
-        let join = tokio::task::spawn_blocking(move || {
-            // SAFETY: import_fn came out of the same library plugin_for_drop
-            // holds open (or is a statically linked twin); args is a Vec<u8>
-            // we own for the duration of the synchronous call.
-            let result = unsafe { import_fn(args.as_ptr(), args.len()) };
-            // SAFETY: result.payload is owned by the plugin; we copy the bytes
-            // out and free it in place.
-            let bytes = unsafe { result.payload.as_slice().to_vec() };
-            let status = result.status;
-            let mut payload = result.payload;
-            unsafe { payload.free_in_place() };
-            (status, bytes)
+        let join = crate::shim::run(Arc::clone(&plugin), move |_| {
+            // SAFETY: the hook came out of the library the plugin holds open, or
+            // is a statically linked twin; `args` is owned here and outlives the
+            // call.
+            unsafe { import_fn(args.as_ptr(), args.len()) }
         })
         .await;
-        drop(plugin_for_drop);
         let (status, bytes) =
             join.map_err(|err| ImportFileError::Plugin(format!("plugin task: {err}")))?;
         if status == PLUGIN_CALL_OK {
@@ -2090,15 +2041,16 @@ pub mod test_support {
 
     /// Stand up a LoadedInstance with the given handle (often
     /// NULL for tests that don't exercise per-instance state).
-    /// No close_fn is wired so Drop is a no-op.
+    /// Without a close_fn, Drop is a no-op.
     pub fn loaded_instance_for_tests(
         plugin: Arc<LoadedPlugin>,
         handle: *mut c_void,
+        close_fn: Option<unsafe extern "C" fn(*mut c_void)>,
     ) -> Arc<LoadedInstance> {
         Arc::new(LoadedInstance {
             plugin,
             handle,
-            close_fn: None,
+            close_fn,
         })
     }
 }

@@ -9,7 +9,8 @@
 //!   1. Serialising the typed arguments to JSON.
 //!   2. Calling the matching FFI fn through
 //!      `tokio::task::spawn_blocking` so a slow plugin can't
-//!      stall the async runtime.
+//!      stall the async runtime, the instance held until it
+//!      returned (`call::run`).
 //!   3. Decoding the response bytes, or the error object of a
 //!      failure (plugin ABI 6, [`crate::ffi::decode_error`]), back
 //!      into Rust types.
@@ -31,6 +32,7 @@ pub mod tasks;
 pub mod vc;
 
 pub use calendar::FfiCalendarAdapter;
+pub(crate) use call::run;
 pub use contacts::FfiContactsAdapter;
 pub use sync::FfiSyncAdapter;
 pub use tasks::FfiTasksAdapter;

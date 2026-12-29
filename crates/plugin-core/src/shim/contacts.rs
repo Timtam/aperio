@@ -18,21 +18,14 @@ use cal_core::types::{Contact, ContactList, ContactPhoto, NewContact};
 use serde::Serialize;
 use tracing::warn;
 
-use crate::manager::{InFlightGuard, LoadedInstance};
+use crate::manager::LoadedInstance;
 use crate::vtables::ContactsVtable;
 
 use super::call::{cal_error, call_method, decode_payload, encode_args};
 
 pub struct FfiContactsAdapter {
-    _instance: Arc<LoadedInstance>,
-    handle_addr: usize,
+    instance: Arc<LoadedInstance>,
     vtable: VtableSnapshot,
-    /// In-flight counter handle shared with the
-    /// [`crate::manager::LoadedPlugin`]. Every FFI-dispatching
-    /// trait method brackets its body with an [`InFlightGuard`]
-    /// derived from this Arc so the host's unload path can
-    /// observe a deterministic "is anything in flight" gate.
-    in_flight: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 #[derive(Clone, Copy)]
@@ -123,20 +116,16 @@ impl FfiContactsAdapter {
             whole_contact: vtable_ref.whole_contact,
             created_contact_id: vtable_ref.created_contact_id,
         };
-        let handle_addr = instance.handle() as usize;
-        let in_flight = Arc::clone(plugin.in_flight_handle());
         Some(Self {
-            _instance: instance,
-            handle_addr,
+            instance,
             vtable: snapshot,
-            in_flight,
         })
     }
 }
 
 async fn call_then_decode<T, A>(
     method: Option<crate::vtables::VtableMethodFn>,
-    instance_addr: usize,
+    instance: &Arc<LoadedInstance>,
     args: &A,
 ) -> Result<T>
 where
@@ -144,7 +133,7 @@ where
     A: Serialize,
 {
     let bytes = encode_args(args).map_err(|e| Error::Internal(format!("encode args: {e}")))?;
-    let bytes = call_method(method, instance_addr, bytes)
+    let bytes = call_method(method, instance, bytes)
         .await
         .map_err(|err| cal_error(*err))?;
     decode_payload(&bytes).map_err(|e| Error::Protocol(format!("decode plugin response: {e}")))
@@ -152,11 +141,11 @@ where
 
 async fn call_for_unit<A: Serialize>(
     method: Option<crate::vtables::VtableMethodFn>,
-    instance_addr: usize,
+    instance: &Arc<LoadedInstance>,
     args: &A,
 ) -> Result<()> {
     let bytes = encode_args(args).map_err(|e| Error::Internal(format!("encode args: {e}")))?;
-    call_method(method, instance_addr, bytes)
+    call_method(method, instance, bytes)
         .await
         .map_err(|err| cal_error(*err))?;
     Ok(())
@@ -189,75 +178,62 @@ struct CreatedIdArgs<'a> {
 #[async_trait]
 impl ContactsFeature for FfiContactsAdapter {
     async fn list_contact_lists(&self) -> Result<Vec<ContactList>> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
-        call_then_decode(self.vtable.list_contact_lists, self.handle_addr, &()).await
+        call_then_decode(self.vtable.list_contact_lists, &self.instance, &()).await
     }
 
     async fn get_contacts(&self, list_id: &str) -> Result<Vec<Contact>> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
-        call_then_decode(self.vtable.get_contacts, self.handle_addr, &list_id).await
+        call_then_decode(self.vtable.get_contacts, &self.instance, &list_id).await
     }
 
     async fn search_contacts(&self, query: &str) -> Result<Vec<Contact>> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
-        call_then_decode(self.vtable.search_contacts, self.handle_addr, &query).await
+        call_then_decode(self.vtable.search_contacts, &self.instance, &query).await
     }
 
     async fn create_contact(&self, list_id: &str, contact: NewContact) -> Result<Contact> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
         let args = CreateContactArgs { list_id, contact };
-        call_then_decode(self.vtable.create_contact, self.handle_addr, &args).await
+        call_then_decode(self.vtable.create_contact, &self.instance, &args).await
     }
 
     async fn update_contact(&self, contact: Contact) -> Result<Contact> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
-        call_then_decode(self.vtable.update_contact, self.handle_addr, &contact).await
+        call_then_decode(self.vtable.update_contact, &self.instance, &contact).await
     }
 
     async fn delete_contact(&self, contact: &ItemRef) -> Result<()> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
-        call_for_unit(self.vtable.delete_contact, self.handle_addr, contact).await
+        call_for_unit(self.vtable.delete_contact, &self.instance, contact).await
     }
 
     async fn rename_contact_list(&self, list_id: &str, new_name: &str) -> Result<()> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
         let args = RenameContactListArgs { list_id, new_name };
-        call_for_unit(self.vtable.rename_contact_list, self.handle_addr, &args).await
+        call_for_unit(self.vtable.rename_contact_list, &self.instance, &args).await
     }
 
     async fn get_contact_photo(&self, contact_id: &str) -> Result<Option<ContactPhoto>> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
-        call_then_decode(self.vtable.get_contact_photo, self.handle_addr, &contact_id).await
+        call_then_decode(self.vtable.get_contact_photo, &self.instance, &contact_id).await
     }
 
     async fn created_contact_id(&self, list_id: &str, key: &str) -> Result<Option<String>> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
         let args = CreatedIdArgs { list_id, key };
-        call_then_decode(self.vtable.created_contact_id, self.handle_addr, &args).await
+        call_then_decode(self.vtable.created_contact_id, &self.instance, &args).await
     }
 
     async fn whole_contact(&self, contact: &Contact) -> Result<Option<Contact>> {
         if self.vtable.whole_contact.is_none() {
             return Ok(None);
         }
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
-        call_then_decode(self.vtable.whole_contact, self.handle_addr, contact).await
+        call_then_decode(self.vtable.whole_contact, &self.instance, contact).await
     }
 
     async fn set_contact_photo(&self, contact: &ItemRef, photo: ContactPhoto) -> Result<()> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
         let args = SetContactPhotoArgs { contact, photo };
-        call_for_unit(self.vtable.set_contact_photo, self.handle_addr, &args).await
+        call_for_unit(self.vtable.set_contact_photo, &self.instance, &args).await
     }
 
     async fn delete_contact_photo(&self, contact: &ItemRef) -> Result<()> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
-        call_for_unit(self.vtable.delete_contact_photo, self.handle_addr, contact).await
+        call_for_unit(self.vtable.delete_contact_photo, &self.instance, contact).await
     }
 
     async fn invalidate_contacts_cache(&self) -> Result<()> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
-        call_for_unit(self.vtable.invalidate_contacts_cache, self.handle_addr, &()).await
+        call_for_unit(self.vtable.invalidate_contacts_cache, &self.instance, &()).await
     }
 
     fn offers_changes(&self) -> bool {
@@ -271,12 +247,11 @@ impl ContactsFeature for FfiContactsAdapter {
     ) -> Result<ChangeSet<Contact>> {
         // Null slot → Unsupported via `call_method`; the host falls
         // back to a full `get_contacts`.
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
         let args = GetContactsDeltaArgs {
             list_id,
             since_token,
         };
-        call_then_decode(self.vtable.get_contacts_delta, self.handle_addr, &args).await
+        call_then_decode(self.vtable.get_contacts_delta, &self.instance, &args).await
     }
 }
 
