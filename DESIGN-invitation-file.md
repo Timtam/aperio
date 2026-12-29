@@ -327,14 +327,14 @@ die Einladungsdatei. `SCHEDULE-AGENT` braucht es dafür nicht.
      seit 2026-11-30 die Absage dieses Vorkommens und eine eigene Fassung der
      Serie ohne es: siehe „Restlücken (2026-11-30)“.
    - **Löschen:** Jedes Löschen, das der Nutzer auslöst (Editor,
-     Kontextmenüs der Ansichten, Termin-Chip, „dieses und alle folgenden“,
-     am Handy `confirmDeleteEvent`), liest einen selbst eingeladenen Termin
-     vorher und bietet nach dem Löschen „Absage verschicken“ an
-     (`deleteEventByUser`). Erst löschen, dann fragen: Das Löschen ist die
+     Kontextmenüs der Ansichten, Termin-Chip, „dieses und alle folgenden“),
+     liest einen selbst eingeladenen Termin vorher und bietet nach dem
+     Löschen „Absage verschicken“ an (seit 2026-12-29 im Kern,
+     `host_core::event_removal`). Erst löschen, dann fragen: Das Löschen ist die
      Handlung, die der Nutzer bestätigt hat; die Absage wird aus der vorher
      gelesenen Zeile gemacht, denn danach gibt es weder Cache noch Anbieter
      mehr. Eine Absage liest darum auch keine Serie mehr
-     (`rows_for_invitation`). Die geänderten Vorkommen liest die Oberfläche
+     (`rows_for_invitation`). Die geänderten Vorkommen liest der Kern
      vorher wie der Versand und gibt sie als `gone` mit; deren eigene Gäste
      bekommen die Absage ihres Vorkommens (siehe „Restlücken (2026-11-30)“).
      „Nicht verschicken“ lässt es.
@@ -734,10 +734,10 @@ Toni: „Zweite Mail im selben Versand“ und „Absage nur dieses Vorkommens“
 
 ## Restlücken (2026-11-30)
 
-- **Gelöschte Serie:** Vor dem Löschen liest die Oberfläche die geänderten
+- **Gelöschte Serie:** Vor dem Löschen liest der Kern die geänderten
   Vorkommen der Serie und gibt sie der Absage als `gone` mit; nach dem
   Löschen ist die Serie nicht mehr lesbar. Gelesen wird wie beim Versand
-  (`series_for_invitation` über `invitation_series_rows`): beim Anbieter, wo der
+  (`series_for_invitation`): beim Anbieter, wo der
   Zwischenspeicher nicht nachweislich ganz ist (Googles Fenster, gleich nach
   einem Schreiben; Prüfrunde 1). Scheitert das Lesen, geht die Absage
   trotzdem hinaus, und der Dialog sagt, dass Gäste nur einzelner Vorkommen

@@ -34,6 +34,8 @@ import {
   writeAfterLanded,
   writeAll,
   writeErrorMessage,
+  taskDeleted,
+  withWaiting,
 } from '@aperio/shared';
 import type { Task } from '@aperio/shared';
 
@@ -59,7 +61,6 @@ import {
   type TaskBehaviour,
 } from '../state/taskBehaviour';
 import { setTaskStatusTo } from '../state/taskToggle';
-import { taskDeleted, withWaiting } from '../state/waitingWords';
 import { useCurrentUserByList } from '../state/currentUser';
 import { useTaskStore } from '../state/taskStoreContext';
 import { useTasks } from '../state/useTasks';

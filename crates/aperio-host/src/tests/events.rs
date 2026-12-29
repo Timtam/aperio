@@ -30,14 +30,6 @@ impl CalendarFeature for FailingWrites {
     async fn delete_event(&self, _: &ItemRef, _: bool) -> cal_core::Result<()> {
         Err((self.0)())
     }
-    async fn add_event_exdate(
-        &self,
-        _: &ItemRef,
-        _: chrono::DateTime<chrono::Utc>,
-        _: bool,
-    ) -> cal_core::Result<()> {
-        Err((self.0)())
-    }
     async fn get_free_busy(&self, _: &[&str], _: DateRange) -> cal_core::Result<Vec<FreeBusy>> {
         Ok(Vec::new())
     }
@@ -87,7 +79,7 @@ impl CalendarFeature for MovesThrough {
 }
 
 /// An event as a provider has it.
-fn an_event(id: &str, calendar: &str, at: &str) -> Value {
+pub(super) fn an_event(id: &str, calendar: &str, at: &str) -> Value {
     let mut event = new_event(calendar, "Standup");
     event["id"] = json!(id);
     for key in ["start", "end", "created_at", "updated_at"] {
@@ -178,8 +170,7 @@ fn an_event_is_made_changed_moved_and_deleted() {
     assert!(row(&in_june(&host, &a), &id).is_null());
     assert_eq!(row(&in_june(&host, &b), &id)["title"], "New");
 
-    let deletion = json!({ "id": id, "calendar_id": b });
-    host.ask("delete_event", deletion).unwrap();
+    assert_eq!(host.delete_event(&id, &b, None)["step"], "done");
     assert!(by_id(&host, &id).is_null());
     // An editor still open on it.
     let words = format!("event '{id}' not found");
@@ -230,16 +221,13 @@ fn an_occurrence_is_taken_out_of_a_series() {
     let mut series = new_event(&calendar, "Standup");
     series["recurrence"] = json!({ "rrule": "FREQ=DAILY", "exceptions": [] });
     let id = id_of(&create(&host, series));
-    let skip = |occurrence: &str| {
-        host.ask(
-            "add_event_exdate",
-            json!({ "id": id, "occurrence": occurrence, "calendar_id": calendar }),
-        )
-    };
-    skip("2026-06-21T09:00:00Z").unwrap();
+    let done = host.delete_event(&id, &calendar, Some("2026-06-21T09:00:00Z"));
+    assert_eq!(done["step"], "done", "{done}");
     let kept = &by_id(&host, &id)["recurrence"]["exceptions"];
     assert_eq!(kept.as_array().unwrap().len(), 1, "{kept}");
-    assert_eq!(skip("nope").unwrap_err().code, "invalid_input");
+    // It is no date of the series any more.
+    let again = host.delete_event(&id, &calendar, Some("2026-06-21T09:00:00Z"));
+    assert_eq!(again["step"], "refused", "{again}");
 }
 
 /// The organizer never stays among the invitees, however the address is
@@ -268,12 +256,11 @@ fn writes_keep_the_organizer_out_of_the_invitees() {
 
 /// A write that failed may still have landed, whole or in part: a series taken
 /// back or one that may stand (203, 210), a detached occurrence whose old one is
-/// still there, a deletion whose answer was lost (277). Its calendar is read
-/// again, and a refresh under way drops what it read.
+/// still there. Its calendar is read again, and a refresh under way drops what it
+/// read.
 #[test]
 fn a_write_that_may_have_landed_has_its_calendar_read_again() {
-    let lost = || Error::Network("connection reset".into());
-    let writes: [(&str, fn() -> Error); 5] = [
+    let writes: [(&str, fn() -> Error); 3] = [
         ("create_event", || {
             Error::created_may_stand("no-occurrence", false, None)
         }),
@@ -281,8 +268,6 @@ fn a_write_that_may_have_landed_has_its_calendar_read_again() {
             Error::deletions_not_kept("after-control", false, None)
         }),
         ("update_event", || partly_saved("delete")),
-        ("delete_event", lost),
-        ("add_event_exdate", lost),
     ];
     for (call, fail) in writes {
         let (_dir, host) = open_host();
@@ -296,9 +281,7 @@ fn a_write_that_may_have_landed_has_its_calendar_read_again() {
         let at = "2026-06-15T08:00:00Z";
         let arguments = match call {
             "create_event" => json!({ "request": new_event("cal-x", "Weekly") }),
-            "update_event" => json!({ "event": an_event("ev-1", "cal-x", at) }),
-            "delete_event" => json!({ "id": "ev-1", "calendar_id": "cal-x" }),
-            _ => json!({ "id": "ev-1", "occurrence": at, "calendar_id": "cal-x" }),
+            _ => json!({ "event": an_event("ev-1", "cal-x", at) }),
         };
         let before = generation();
         let refused = host.ask(call, arguments).unwrap_err();

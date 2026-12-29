@@ -39,6 +39,7 @@ import {
   statusMarker,
   subtaskParentSuffix,
   subtaskProgressSuffix,
+  withWaiting,
   writeErrorMessage,
 } from '@aperio/shared';
 import { useDateFormat } from '../../intl/dateFormat';
@@ -66,7 +67,6 @@ import { useEvents } from '../../state/useEvents';
 import { useEventGroups } from '../../state/useEventGroups';
 import { useTaskDeleteRequest } from '../../state/useTaskDeleteRequest';
 import { useTasks } from '../../state/useTasks';
-import { withWaiting } from '../../state/waitingWords';
 import { useTaskListShowCompleted } from '../../state/useTaskListShowCompleted';
 import { useTaskStatusToggle } from '../../state/useTaskStatusToggle';
 import { useViewState } from '../../state/viewStateContext';
@@ -138,7 +138,7 @@ export function MonthView() {
     [anchor, weekStartsOn],
   );
   const { events: allEvents, calendarById, loading } = useEvents(range);
-  const { requestDelete, eventDeleteDialogs } = useEventDeleteRequest(calendarById);
+  const { requestDelete, eventDeleteDialogs } = useEventDeleteRequest();
   const {
     openForEvent: openEventMenu,
     openForTask: openTaskMenu,

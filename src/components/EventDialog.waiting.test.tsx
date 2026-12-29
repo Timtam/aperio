@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import type { Calendar, CalendarEvent } from '../api/types';
-import { aChange, anEvent } from '../testing/pendingChanges';
+import { anEvent } from '../testing/pendingChanges';
 
 /** The event editor where the provider cannot be reached: a change of the whole
  *  event and its deletion wait, and the editor says so. A save that something is
@@ -11,10 +11,7 @@ import { aChange, anEvent } from '../testing/pendingChanges';
 const h = vi.hoisted(() => ({
   invoke: vi.fn(),
   announced: [] as string[],
-  changes: [] as unknown[],
   groups: [] as unknown[],
-  /** The meetings that could go with an event, by its id. */
-  meetings: {} as Record<string, unknown>,
 }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: h.invoke }));
 vi.mock('@tauri-apps/api/event', () => ({
@@ -48,23 +45,15 @@ vi.mock('../state/useTitleSuggestions', async (importOriginal) => ({
 
 beforeEach(() => {
   h.announced = [];
-  h.changes = [];
   h.groups = [];
-  h.meetings = {};
   DIALOG_STATE.openEventGroupCarry.mockClear();
   h.invoke.mockReset().mockImplementation((command: string, args?: Record<string, unknown>) => {
     switch (command) {
-      case 'pending_changes':
-        return Promise.resolve({ accounts: [], changes: h.changes });
       case 'list_accounts':
         return Promise.resolve([
           { id: 'google', display_name: 'Google' },
           { id: 'webex', display_name: 'Webex', kind_short_name: 'Webex' },
         ]);
-      case 'meeting_before_deletion':
-        return Promise.resolve(
-          h.meetings[(args?.request as { event_id: string }).event_id] ?? null,
-        );
       case 'event_groups_for_events':
         return Promise.resolve(h.groups);
       case 'get_series_rows':
@@ -77,12 +66,8 @@ beforeEach(() => {
         const { event } = args?.detach as { event: { may_wait?: boolean } };
         return Promise.resolve({ ...event, id: 'new', pending: event.may_wait ? 'not_sent' : null });
       }
-      case 'delete_event':
-        return Promise.resolve({ ...anEvent(), pending: 'deleting' });
       case 'get_event_by_id':
         return Promise.resolve(series());
-      case 'add_event_exdate':
-        return Promise.resolve({ ...occurrence(), pending: 'deleting' });
       case 'calendar_current_user_email':
       case 'get_user_pref':
         return Promise.resolve(null);
@@ -142,43 +127,35 @@ describe('an event with a pending change in its editor', () => {
   });
 
   it('is saved on this device where the provider cannot take it now', async () => {
-    h.changes = [aChange({ kind: 'edit_event' })];
     const event = anEvent();
     const onClose = await open(event);
     expect(screen.getByText('Benachrichtigungston')).toBeInTheDocument();
     const sent = await save(onClose);
     expect(sent).toMatchObject({ event: { title: 'Kieferorthopäde' }, before: event });
-    expect(h.announced).toEqual([
-      expect.stringMatching(
-        /„Kieferorthopäde.*\. Auf diesem Gerät gespeichert\. Aperio schickt es an Google, sobald Google antwortet\.$/,
-      ),
-    ]);
+    expect(h.announced).toEqual([expect.stringMatching(/„Kieferorthopäde.*\. Wartet\.$/)]);
   });
 
   it('waits where a group holds it too, whose other events are asked about', async () => {
-    h.changes = [aChange({ kind: 'edit_event' })];
     h.groups = [GROUP];
     await open(anEvent());
     const title = screen.getByRole('combobox', { name: /^titel$/i });
     fireEvent.change(title, { target: { value: 'Kieferorthopäde' } });
     fireEvent.click(screen.getByRole('button', { name: /^speichern$/i }));
     await waitFor(() => expect(DIALOG_STATE.openEventGroupCarry).toHaveBeenCalledTimes(1));
-    expect(h.announced).toEqual([expect.stringMatching(/ Auf diesem Gerät gespeichert\. /)]);
+    expect(h.announced).toEqual([expect.stringMatching(/ Wartet\.$/)]);
   });
 
   it('waits in another calendar as well', async () => {
-    h.changes = [aChange({ kind: 'create_event', item_id: 'event-1' })];
     const onClose = await open(anEvent());
     fireEvent.change(screen.getByRole('combobox', { name: /^kalender$/i }), {
       target: { value: 'cal-2' },
     });
     const sent = await save(onClose);
     expect(sent.event.calendar_id).toBe('cal-2');
-    expect(h.announced[0]).toContain('Auf diesem Gerät gespeichert.');
+    expect(h.announced[0]).toMatch(/ Wartet\.$/);
   });
 
   it('waits there while it is not created yet, too', async () => {
-    h.changes = [aChange({ kind: 'create_event', item_id: 'aperio-new-1' })];
     const event = anEvent({ id: 'aperio-new-1', was: 'aperio-new-1', pending: 'not_sent' });
     const onClose = await open(event);
     // Its sound is kept by the event's id, which it does not have yet.
@@ -188,16 +165,15 @@ describe('an event with a pending change in its editor', () => {
     });
     const sent = await save(onClose);
     expect(sent.event.calendar_id).toBe('cal-2');
-    expect(h.announced[0]).toContain('Auf diesem Gerät gespeichert.');
+    expect(h.announced[0]).toMatch(/ Wartet\.$/);
   });
 
   it('saves one occurrence of a series on this device as well', async () => {
     const event = occurrence();
-    h.changes = [aChange({ kind: 'edit_event', item_id: event.id })];
     const onClose = await open(event);
     const sent = await save(onClose);
     expect(sent).toMatchObject({ event: { id: event.id, title: 'Kieferorthopäde' }, before: event });
-    expect(h.announced).toEqual([expect.stringMatching(/ Auf diesem Gerät gespeichert\. /)]);
+    expect(h.announced).toEqual([expect.stringMatching(/ Wartet\.$/)]);
   });
 
   it('lets one that becomes an event of its own wait, in a group too', async () => {
@@ -214,7 +190,7 @@ describe('an event with a pending change in its editor', () => {
     };
     const onClose = await open(occurrence());
     expect(await detaches(() => expect(onClose).toHaveBeenCalledTimes(1))).toEqual([true]);
-    expect(h.announced).toEqual([expect.stringMatching(/ Auf diesem Gerät gespeichert\. /)]);
+    expect(h.announced).toEqual([expect.stringMatching(/ Wartet\.$/)]);
 
     cleanup();
     h.invoke.mockClear();
@@ -222,60 +198,5 @@ describe('an event with a pending change in its editor', () => {
     await open(occurrence());
     const { openEventGroupCarry } = DIALOG_STATE;
     expect(await detaches(() => expect(openEventGroupCarry).toHaveBeenCalled())).toEqual([true]);
-  });
-
-  it('says of the deletion of one occurrence that only this one goes', async () => {
-    h.changes = [aChange({ kind: 'delete_event', item_id: occurrence().id })];
-    const onClose = await open(occurrence());
-    fireEvent.click(screen.getByRole('button', { name: /löschen$/i }));
-    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-    expect(h.announced).toEqual([
-      'Dieser Einzeltermin von „Zahnarzt“ wird gelöscht, sobald Google antwortet.',
-    ]);
-  });
-
-  it('asks whether the meeting of the event goes too, for one date only its own (S5)', async () => {
-    const webex = { account_id: 'webex', preselected: true, tells_guests: false, more: 0 };
-    h.meetings = { 'event-1': webex };
-    const deleted = () => h.invoke.mock.calls.filter(([command]) => command === 'delete_event');
-    const press = () => fireEvent.click(screen.getByRole('button', { name: /^löschen$/i }));
-    const onClose = await open(anEvent());
-    press();
-    const too = await screen.findByRole('checkbox', { name: 'Webex-Meeting auch löschen' });
-    expect(too).toBeChecked();
-    expect(too).toHaveFocus();
-    expect(deleted()).toHaveLength(0);
-    const asks = within(too.closest('[role="dialog"], [role="alertdialog"]') as HTMLElement);
-    fireEvent.click(asks.getByRole('button', { name: /^löschen$/i }));
-    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-    expect(deleted()).toEqual([
-      ['delete_event', expect.objectContaining({ id: 'event-1', with_meeting: true })],
-    ]);
-
-    cleanup();
-    const closed = await open(occurrence());
-    fireEvent.click(screen.getByRole('button', { name: /löschen$/i }));
-    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1));
-    expect(deleted()).toHaveLength(1);
-    const skipped = () => h.invoke.mock.calls.filter(([command]) => command === 'add_event_exdate');
-    expect(skipped()).toHaveLength(1);
-
-    cleanup();
-    h.meetings = { [occurrence().id]: webex };
-    const last = await open(occurrence());
-    fireEvent.click(screen.getByRole('button', { name: /löschen$/i }));
-    const own = await screen.findByRole('checkbox', { name: 'Webex-Meeting auch löschen' });
-    const both = within(own.closest('[role="dialog"], [role="alertdialog"]') as HTMLElement);
-    fireEvent.click(both.getByRole('button', { name: /löschen$/i }));
-    await waitFor(() => expect(last).toHaveBeenCalledTimes(1));
-    expect(skipped()[1][1]).toMatchObject({ with_meeting: true });
-  });
-
-  it('says of a deletion that waits when it goes', async () => {
-    h.changes = [aChange({ kind: 'delete_event' })];
-    const onClose = await open(anEvent());
-    fireEvent.click(screen.getByRole('button', { name: /^löschen$/i }));
-    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-    expect(h.announced).toEqual(['„Zahnarzt“ wird gelöscht, sobald Google antwortet.']);
   });
 });

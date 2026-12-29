@@ -1,0 +1,153 @@
+//! How the core asks before it goes on (DESIGN-core-frontends.md §3.5).
+//!
+//! Something that has to ask keeps nothing in between: it is started again with the
+//! answers given so far, and says what it wants to know next, that nothing is left to
+//! ask, or that it is through.
+//! A frontend shows one question after the other and hands the answers back.
+
+use std::collections::BTreeMap;
+
+use serde::Serialize;
+
+use crate::message::{Message, Sentence};
+
+/// How far it has come.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[serde(tag = "step", rename_all = "snake_case")]
+pub enum Step<T> {
+    /// Nothing is done yet: start it again with an answer to this.
+    Ask(Question),
+    /// All is answered, and nothing is done yet: put the last question away and start
+    /// it again to go ahead. What it does may take a while.
+    Ready,
+    /// It does not go, or did not.
+    Refused {
+        why: Message,
+    },
+    Done(T),
+}
+
+/// The answers given so far: the choice taken, by the question's id.
+pub type Answers = BTreeMap<String, String>;
+
+/// A question with at least one choice. Whoever takes none leaves everything as it is.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct Question {
+    pub id: String,
+    pub title: Message,
+    pub text: Message,
+    pub choices: Vec<Choice>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct Choice {
+    pub id: String,
+    pub label: Message,
+    /// It takes something away for good.
+    pub destructive: bool,
+}
+
+/// Choices a question offers, by the names their answers go by.
+pub trait Choices: Copy + PartialEq + 'static {
+    /// The question's id.
+    const QUESTION: &'static str;
+    const ALL: &'static [Self];
+    fn id(self) -> &'static str;
+
+    /// The one taken; `None` where the question was not answered yet.
+    fn answered(answers: &Answers) -> Option<Self> {
+        let taken = answers.get(Self::QUESTION)?;
+        Self::ALL.iter().copied().find(|one| one.id() == taken)
+    }
+
+    /// The question, still without its choices.
+    fn ask(title: Sentence, text: impl Into<Message>) -> Question {
+        Question {
+            id: Self::QUESTION.to_owned(),
+            title: title.into(),
+            text: text.into(),
+            choices: Vec::new(),
+        }
+    }
+
+    fn choice(self, label: Sentence) -> Choice {
+        Choice {
+            id: self.id().to_owned(),
+            label: label.into(),
+            destructive: false,
+        }
+    }
+
+    /// The same, where it takes something away.
+    fn taking(self, label: Sentence) -> Choice {
+        Choice {
+            destructive: true,
+            ..self.choice(label)
+        }
+    }
+}
+
+impl Question {
+    /// The same with `choice` offered after the others.
+    #[must_use]
+    pub fn or(mut self, choice: Choice) -> Self {
+        self.choices.push(choice);
+        self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::message::key;
+
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Colour {
+        Red,
+        Blue,
+    }
+
+    impl Choices for Colour {
+        const QUESTION: &'static str = "colour";
+        const ALL: &'static [Self] = &[Self::Red, Self::Blue];
+
+        fn id(self) -> &'static str {
+            match self {
+                Self::Red => "red",
+                Self::Blue => "blue",
+            }
+        }
+    }
+
+    #[test]
+    fn an_answer_is_read_by_its_question() {
+        let answers = |said: &str| Answers::from([("colour".to_owned(), said.to_owned())]);
+        assert_eq!(Colour::answered(&Answers::new()), None);
+        assert_eq!(Colour::answered(&answers("blue")), Some(Colour::Blue));
+        assert_eq!(Colour::answered(&answers("green")), None, "asked again");
+    }
+
+    #[test]
+    fn a_frontend_reads_how_far_it_has_come() {
+        let question = Colour::ask(key("t"), key("q"))
+            .or(Colour::Red.choice(key("r")))
+            .or(Colour::Blue.taking(key("b")));
+        let sentence = |name: &str| serde_json::json!([{ "key": name, "slots": {} }]);
+        assert_eq!(
+            serde_json::to_value(Step::<()>::Ask(question)).unwrap(),
+            serde_json::json!({
+                "step": "ask",
+                "id": "colour",
+                "title": sentence("t"),
+                "text": sentence("q"),
+                "choices": [
+                    { "id": "red", "label": sentence("r"), "destructive": false },
+                    { "id": "blue", "label": sentence("b"), "destructive": true },
+                ],
+            })
+        );
+    }
+}

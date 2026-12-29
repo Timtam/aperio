@@ -39,6 +39,9 @@ import {
   eventWriteLeftover,
   todayIsoKey,
   writeErrorMessage,
+  subtaskAdded,
+  taskDeleted,
+  withWaiting,
 } from '@aperio/shared';
 
 import { createSubtask, deleteTask, getTasks, updateTask } from '../api/client';
@@ -47,7 +50,6 @@ import { useCacheReload } from '../state/cacheObserver';
 import { FAILED_FOCUS_WATCH_MS } from '../state/reviewFocus';
 import { canStoreInProgress } from '../state/taskBehaviour';
 import { checkOff, setTaskStatusTo } from '../state/taskToggle';
-import { subtaskAdded, taskDeleted, withWaiting } from '../state/waitingWords';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { showSaid } from '../a11y/said';
 import { PendingGlyph } from './PendingGlyph';

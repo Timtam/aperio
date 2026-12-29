@@ -63,7 +63,6 @@ import {
 import { useSidebarExpansion } from '../state/useSidebarExpansion';
 import { useTaskListShowCompleted } from '../state/useTaskListShowCompleted';
 import { useViewState } from '../state/viewStateContext';
-import { withWaiting } from '../state/waitingWords';
 import { fetchAccountsNeedingConnect } from './accountsNeedingConnect';
 import { refreshErrorRowKey } from '../intl/refreshErrorKeys';
 import { useRefreshErrors } from '../state/useRefreshErrors';
@@ -87,6 +86,7 @@ import {
   tasksThere,
   writeErrorMessage,
   type ContainerKind,
+  withWaiting,
 } from '@aperio/shared';
 import type { AccountRefreshErrors } from '../api/types';
 

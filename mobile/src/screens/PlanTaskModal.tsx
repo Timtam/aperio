@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { eventWriteLeftover, writeErrorMessage } from '@aperio/shared';
+import { eventWriteLeftover, withWaiting, writeErrorMessage } from '@aperio/shared';
 import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
@@ -22,7 +22,6 @@ import { useCancelHeader } from '../components/useCancelHeader';
 import { formatLocalDate } from '../intl/dateTimeField';
 import { useTaskStore } from '../state/taskStoreContext';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
-import { withWaiting } from '../state/waitingWords';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useThemedStyles, type ThemeColors } from '../theme';
 

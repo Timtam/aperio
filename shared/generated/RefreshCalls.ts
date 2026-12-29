@@ -2,10 +2,12 @@
 import type { AccountRefreshErrors } from "./AccountRefreshErrors";
 import type { CacheRefreshStatus } from "./CacheRefreshStatus";
 import type { CallShape } from "./CallShape";
+import type { Message } from "./Message";
 import type { PendingChange } from "./PendingChange";
 import type { PendingChanges } from "./PendingChanges";
 import type { PendingLeft } from "./PendingLeft";
 import type { PendingNews } from "./PendingNews";
+import type { SavedItem } from "./SavedItem";
 
 export type RefreshCalls = { 
 /**
@@ -51,6 +53,16 @@ get_refresh_errors: CallShape<Record<symbol, never>, Array<AccountRefreshErrors>
  * you, and what is over of late.
  */
 pending_changes: CallShape<Record<symbol, never>, PendingChanges>, 
+/**
+ * What is said beside a save where some of `saved` wait: that they are kept,
+ * and until when. Nothing where every one arrived. `many`: the action was on
+ * several.
+ */
+waiting_words: CallShape<{ saved: Array<SavedItem>, many: boolean, }, Message>, 
+/**
+ * What a deletion says where its item stands still, as `shown`.
+ */
+waiting_deletion_words: CallShape<{ shown: SavedItem, }, Message>, 
 /**
  * What is left of them now.
  */

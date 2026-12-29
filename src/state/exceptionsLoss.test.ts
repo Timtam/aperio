@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  deletionsBackSentence,
-  exceptionsLossQuestion,
-  withDeletionsBack,
-} from '@aperio/shared';
+import { deletionsBackSentence, exceptionsLossQuestion } from '@aperio/shared';
 import i18n from '../i18n';
 
 /**
@@ -67,26 +63,6 @@ describe('deleted occurrences that came back', () => {
     ).toMatch(/2 gelöschte Vorkommen .*: 16\. November 2026 und 23\. November 2026\./);
   });
 
-  it('follows what a delete from one occurrence on did, as one announcement', () => {
-    const said = '„Teamrunde“ ist ab dem 30. November gelöscht.';
-    // Nothing came back: the delete's own sentence, unchanged.
-    expect(withDeletionsBack(said, undefined, 'de', de)).toBe(said);
-    expect(withDeletionsBack(said, back(), 'de', de)).toBe(said);
-    // Something came back: said after it, without "is saved".
-    expect(withDeletionsBack(said, back('2026-11-16T09:00:00Z'), 'de', de)).toBe(
-      `${said} Ein gelöschtes Vorkommen hat Exchange dabei zurückgebracht, und Aperio ` +
-        'konnte es nicht wieder löschen: 16. November 2026. Lösche es bitte einzeln.',
-    );
-    expect(
-      withDeletionsBack(
-        'Deleted.',
-        back('2026-11-16T09:00:00Z', '2026-11-23T09:00:00Z'),
-        'en',
-        en,
-      ),
-    ).toMatch(/^Deleted\. Exchange brought back 2 deleted occurrences, .*one by one\.$/);
-  });
-
   it('that Aperio deletes later say so, after those it cannot delete', () => {
     expect(deletionsBackSentence(later('2026-11-16T09:00:00Z'), 'Teamrunde', 'de', de)).toBe(
       '„Teamrunde“ ist gespeichert. Ein gelöschtes Vorkommen hat Exchange dabei zurückgebracht: ' +
@@ -94,8 +70,8 @@ describe('deleted occurrences that came back', () => {
         'die Löschung unter „Ausstehende Änderungen“.',
     );
     const both = { ...back('2026-11-09T09:00:00Z'), ...later('2026-11-16T09:00:00Z') };
-    expect(withDeletionsBack('Deleted.', both, 'en', en)).toBe(
-      'Deleted. Exchange brought back one deleted occurrence, and Aperio could not delete it ' +
+    expect(deletionsBackSentence(both, 'Team', 'en', en)).toBe(
+      '"Team" is saved. Exchange brought back one deleted occurrence, and Aperio could not delete it ' +
         'again: November 9, 2026. Please delete it on its own. Exchange brought back one ' +
         'deleted occurrence: November 16, 2026. Aperio deletes it again as soon as it can; ' +
         'until then the deletion is listed under "Pending changes".',
@@ -105,14 +81,14 @@ describe('deleted occurrences that came back', () => {
   it('that Aperio asks about first say so: guests hear of them', () => {
     const guest = [{ email: 'mika@example.org' }];
     const told = (send_invitations: boolean, attendees: unknown[]) =>
-      withDeletionsBack(
-        'Deleted.',
+      deletionsBackSentence(
         { ...later('2026-11-16T09:00:00Z'), send_invitations, attendees },
+        'Team',
         'en',
         en,
       );
     expect(told(true, guest)).toBe(
-      'Deleted. Exchange brought back one deleted occurrence: November 16, 2026. Aperio ' +
+      '"Team" is saved. Exchange brought back one deleted occurrence: November 16, 2026. Aperio ' +
         'deletes it again, but asks you first under "Pending changes", because the guests ' +
         'hear of that.',
     );

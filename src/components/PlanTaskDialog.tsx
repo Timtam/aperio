@@ -10,11 +10,11 @@ import {
   isoNextMonday,
   isoToday,
   isoTomorrow,
+  withWaiting,
   writeErrorMessage,
 } from '@aperio/shared';
 import { CloseOnlyNotice } from './CloseOnlyNotice';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
-import { withWaiting } from '../state/waitingWords';
 import { Modal } from './Modal';
 
 /**

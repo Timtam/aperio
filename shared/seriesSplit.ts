@@ -1208,43 +1208,6 @@ export function tailZoneMove<E extends SplittableEvent & { end: string }>(input:
   return zoneMoveOf(seriesFromCut(master, plan, cutoffIso), saved, answer);
 }
 
-/** What "delete this and all following" did. */
-export type SeriesDeleteOutcome =
-  /** The series ends just before the cutoff; the earlier occurrences stay. */
-  | 'truncated'
-  /** Nothing came before the cutoff: the whole series was deleted. */
-  | 'deleted';
-
-/** A "delete this and all following", once it is through. */
-export interface FollowingDeleted<E> {
-  outcome: SeriesDeleteOutcome;
-  /** The series as it is shown now: where it ends sooner, and that may still wait, or
-   *  where its deletion waits. None where it is gone. With the deleted occurrences
-   *  the cut brought back ({@link DeletionsBack}). */
-  shown: E | null;
-}
-
-/**
- * The sentence for a "delete this and all following", by what it did.
- *
- * One table for every place that deletes from an occurrence — the editor, the
- * four views, the phone — so none of them says "the earlier ones stay" about a
- * series that had none and is gone.
- */
-export function thisAndFutureDeletedKey(
-  outcome: SeriesDeleteOutcome,
-  notified: boolean,
-): string {
-  if (outcome === 'deleted') {
-    return notified
-      ? 'dialogs.event.thisAndFutureCancelledWhole'
-      : 'dialogs.event.thisAndFutureDeletedWhole';
-  }
-  return notified
-    ? 'dialogs.event.thisAndFutureCancelled'
-    : 'dialogs.event.thisAndFutureDeleted';
-}
-
 /**
  * The first occurrence of this series that is not yet OVER at `fromIso`.
  *

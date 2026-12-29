@@ -188,29 +188,6 @@ export const updateEvent = async (
   return saved;
 };
 
-/** Delete an event. `calendarId` is optional but recommended — the
- *  backend uses it to route the delete to the right adapter when the
- *  event lives on an external account. Omitting it falls back to
- *  "assume local", which is only correct for events the user just
- *  created locally.
- *
- *  An event comes back where its provider cannot take the deletion now: it is kept on this device, and the event stays shown until the
- *  deletion has arrived. */
-export const deleteEventById = async (
-  id: string,
-  calendarId?: string,
-  sendCancellations?: boolean,
-  { withMeeting }: { withMeeting?: boolean } = {},
-): Promise<CalendarEvent | null> => {
-  const shown = await hostCall('delete_event', {
-    id,
-    calendar_id: calendarId,
-    send_cancellations: sendCancellations,
-    ...(withMeeting ? { with_meeting: withMeeting } : {}),
-  });
-  return shown ?? null;
-};
-
 /** Fetch a single event by id. Pass the owning `calendarId` so an EXTERNAL
  *  event resolves via the SWR snapshot cache (the local store has no row for it);
  *  omitting it, or a local calendar, reads the stored row. `id` is the series
@@ -264,12 +241,6 @@ export const sendInvitationMail = (mail: InvitationToSend, replyTo: string, subj
 export const invitationMailPlan = (mail: InvitationToSend) =>
   hostCall('invitation_mail_plan', { mail });
 
-/** The changed occurrences of the series `event`, read as a send reads
- *  them: from the provider wherever the cache is not known to be whole. A
- *  delete or a cut reads them before it (`gone`). */
-export const invitationSeriesRows = (event: CalendarEvent) =>
-  hostCall('invitation_series_rows', { event });
-
 /** Enter the guests' answers a reply file brought, each at its meeting
  *  (DESIGN-invitation-file.md, stage 6): what became of each, in order. */
 export const applyInvitationReplies = (replies: InvitationReply[]) =>
@@ -309,32 +280,6 @@ export const respondToEvent = (
 
 export const getTaskById = (id: string) =>
   hostCall('get_task_by_id', { id });
-
-/** Append `occurrence` to a recurring event's EXDATE list. Used when
- *  the user deletes or overrides a single occurrence — the master row
- *  stays intact and the expansion engine simply skips that date.
- *  `calendarId` lets the backend route the update to the right
- *  adapter (CalDAV / iCloud / local). The occurrence comes
- *  back where its deletion waits, as an event does from `deleteEventById`;
- *  `withMeeting` deletes a meeting of its own with it. */
-export const addEventExdate = async (
-  id: string,
-  occurrence: string,
-  calendarId: string,
-  sendCancellations?: boolean,
-  { withMeeting }: { withMeeting?: boolean } = {},
-): Promise<CalendarEvent | null> => {
-  const shown = await hostCall('add_event_exdate', {
-    id,
-    occurrence,
-    calendar_id: calendarId,
-    // Only the organizer's "cancel this occurrence + notify attendees" choice
-    // passes true; the plain "delete only this occurrence" omits it.
-    send_cancellations: sendCancellations,
-    ...(withMeeting ? { with_meeting: withMeeting } : {}),
-  });
-  return shown ?? null;
-};
 
 /** One occurrence of a series becomes an event of its own: created first, then its slot
  *  leaves the series. Resolves once the event stands; `original_left_in` says that the
@@ -925,11 +870,6 @@ export const adoptMeeting = (request: {
   meeting_id: string;
   join_url: string;
 }) => hostCall('adopt_meeting', { request });
-
-/** The meeting that could be deleted together with its event, `null` where there is
- *  none. `event_id` is the series' own, or one date's. Asks no provider. */
-export const meetingBeforeDeletion = (request: { event_id: string; calendar_id: string }) =>
-  hostCall('meeting_before_deletion', { request });
 
 /** Drop the override and revert to the source name on the next read. */
 export const clearContainerNameOverride = (

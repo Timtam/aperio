@@ -1,13 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   attendeeNotice,
-  declineSentence,
+  cancellationNotice,
+  changeNoticeWords,
   invitationLocked,
   invitationMoveQuestion,
-  cancellationNotice,
-  notifierSentence,
   sendsInvitations,
-  silentSentence,
 } from '@aperio/shared';
 
 // The rules both editors and every delete dialog share for telling a
@@ -78,16 +76,29 @@ describe('cancellationNotice', () => {
   });
 });
 
-describe('notifierSentence', () => {
-  it('names the service when the adapter knows it', () => {
-    expect(notifierSentence({ notifier_name: 'iCloud' }, 'change')).toEqual({
-      key: 'dialogs.event.fields.notifyAlwaysNamed',
-      values: { service: 'iCloud' },
-    });
-    expect(notifierSentence({}, 'cancellation')).toEqual({
-      key: 'dialogs.deleteScope.notifyAlways',
-      values: {},
-    });
+describe('changeNoticeWords', () => {
+  const said = (...of: Parameters<typeof changeNoticeWords>) => {
+    const [sentence] = changeNoticeWords(...of) ?? [];
+    return sentence && 'key' in sentence ? [sentence.key, sentence.slots] : null;
+  };
+
+  it('names the service that tells the guests, or keeps silent, where it is known', () => {
+    const icloud = { notifier_name: 'iCloud' };
+    expect(said(icloud, 'always')).toEqual([
+      'dialogs.event.fields.notifyAlwaysNamed',
+      { service: 'iCloud' },
+    ]);
+    expect(said({}, 'always')).toEqual(['dialogs.event.fields.notifyAlways', {}]);
+    expect(said(icloud, 'silent')).toEqual([
+      'dialogs.event.fields.notifySilentNamed',
+      { service: 'iCloud' },
+    ]);
+    expect(said({}, 'silent')).toEqual(['dialogs.event.fields.notifySilent', {}]);
+  });
+
+  it('says nothing where there is a choice, or nobody to tell', () => {
+    expect(said({}, 'offer')).toBeNull();
+    expect(said({}, 'none')).toBeNull();
   });
 });
 
@@ -117,16 +128,15 @@ describe('invitationMoveQuestion', () => {
   // A move of someone else's meeting declines it: asked, not said (Toni,
   // 2026-11-30: "Einladung verschieben").
   it('asks before moving someone else’s meeting, naming it', () => {
-    expect(invitationMoveQuestion(calendar, invitation)).toEqual({
-      key: 'dialogs.moveCopy.invitationMoveQuestion',
-      values: { title: 'Quartalsrunde' },
-    });
+    expect(invitationMoveQuestion(calendar, invitation)).toEqual([
+      { key: 'dialogs.moveCopy.invitationMoveQuestion', slots: { title: 'Quartalsrunde' } },
+    ]);
   });
 
   it('says the organizer hears nothing where the server stays out (98)', () => {
-    expect(
-      invitationMoveQuestion(calendar, { ...invitation, scheduling_silenced: true })?.key,
-    ).toBe('dialogs.moveCopy.invitationMoveQuestionSilent');
+    expect(invitationMoveQuestion(calendar, { ...invitation, scheduling_silenced: true })).toEqual([
+      expect.objectContaining({ key: 'dialogs.moveCopy.invitationMoveQuestionSilent' }),
+    ]);
   });
 
   it('asks nothing for a copy, an own meeting, or a provider that keeps edits', () => {
@@ -134,22 +144,6 @@ describe('invitationMoveQuestion', () => {
     expect(invitationMoveQuestion(calendar, { ...invitation, organized_elsewhere: false })).toBeNull();
     expect(invitationMoveQuestion({}, invitation)).toBeNull();
     expect(invitationMoveQuestion(null, invitation)).toBeNull();
-  });
-});
-
-describe('declineSentence', () => {
-  it('says the organizer gets a decline, shaped like the notifier sentence (83b)', () => {
-    expect(declineSentence()).toEqual({
-      key: 'dialogs.deleteScope.organizerGetsDecline',
-      values: {},
-    });
-  });
-
-  it('says the organizer hears nothing where the server may not send (98)', () => {
-    expect(declineSentence({ scheduling_silenced: true })).toEqual({
-      key: 'dialogs.deleteScope.organizerNotTold',
-      values: {},
-    });
   });
 });
 
@@ -195,21 +189,5 @@ describe('an event the server may not send for', () => {
   it('never asks the provider to send', () => {
     expect(sendsInvitations('silent', true)).toBe(false);
     expect(sendsInvitations('silent', false)).toBe(false);
-  });
-
-  it('says nobody is told, and names the door that stayed shut on a change', () => {
-    expect(silentSentence(always, 'change')).toEqual({
-      key: 'dialogs.event.fields.notifySilentNamed',
-      values: { service: 'iCloud' },
-    });
-    expect(silentSentence({}, 'change')).toEqual({
-      key: 'dialogs.event.fields.notifySilent',
-      values: {},
-    });
-    // The cancellation sentence names nobody: there is nothing to name.
-    expect(silentSentence(always, 'cancellation')).toEqual({
-      key: 'dialogs.deleteScope.attendeesNotTold',
-      values: {},
-    });
   });
 });

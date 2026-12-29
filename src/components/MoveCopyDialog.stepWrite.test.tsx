@@ -53,9 +53,6 @@ const { invokeMock, onFile, invalidateData, announced } = vi.hoisted(() => {
       const { event } = payload as { event: unknown };
       return Promise.resolve({ series: event, rows: [] });
     }
-    if (command === 'pending_changes') {
-      return Promise.resolve({ accounts: [], changes: [] });
-    }
     return Promise.resolve([]);
   });
   return { invokeMock, onFile, invalidateData, announced };
@@ -182,7 +179,7 @@ describe('MoveCopyDialog → from a calendar Aperio cannot write to', () => {
         'cal-exchange',
       );
       expect(updates()).toHaveLength(0);
-      expect(invokeMock.mock.calls.some((c) => c[0] === 'delete_event')).toBe(false);
+      expect(invokeMock.mock.calls.some((c) => c[0] === 'remove_event')).toBe(false);
     } finally {
       home.read_only = false;
     }
@@ -272,7 +269,7 @@ describe('MoveCopyDialog → a series into a calendar that creates it in steps',
     await copyTo(/Privat/);
     submit();
     await waitFor(() => expect(announced).toHaveLength(1));
-    expect(announced[0]).toMatch(/ wurde kopiert\. Auf diesem Gerät gespeichert\. /);
+    expect(announced[0]).toMatch(/ wurde kopiert\. Wartet\.$/);
   });
 
   it('says a copy that may stand on screen, focused and only closed, and reads again (210)', async () => {

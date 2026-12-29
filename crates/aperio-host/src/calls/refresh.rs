@@ -3,8 +3,10 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
+use cal_core::message::Message;
 use host_core::cache::{AccountRefreshErrors, CacheRefreshStatus};
 use host_core::operations::{Left, PendingChange, PendingChanges, PendingNews};
+use host_core::waiting_words::SavedItem;
 
 use crate::call::host_calls;
 use crate::{Host, HostError, HostResult};
@@ -46,6 +48,14 @@ host_calls! { RefreshCalls, host;
     /// The changes that wait for their provider: what goes by itself, what needs
     /// you, and what is over of late.
     Read pending_changes() -> PendingChanges = host.operations.list().map_err(HostError::internal);
+    /// What is said beside a save where some of `saved` wait: that they are kept,
+    /// and until when. Nothing where every one arrived. `many`: the action was on
+    /// several.
+    Read waiting_words(saved: Vec<SavedItem>, many: bool) -> Message =
+        Ok::<_, HostError>(host.waiting().of_saved(&saved, many));
+    /// What a deletion says where its item stands still, as `shown`.
+    Read waiting_deletion_words(shown: SavedItem) -> Message =
+        Ok::<_, HostError>(host.waiting().of_deletion(&shown));
     /// What is left of them now.
     Read pending_left() -> Left = host.pending_left();
     /// Send what waits, for at most `within_ms`, and say what is left: for an app

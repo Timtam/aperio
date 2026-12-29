@@ -2,8 +2,9 @@ use std::sync::{Arc, Mutex};
 
 use adapter_device_calendar::{read_device_access, DeviceAdapter, DeviceCalendarProvider};
 use cal_core::os_access::{AccessRepair, OsAccess, OsAccessReport};
-use host_core::cache::SyncScope;
+use host_core::cache::{unbounded_window, SyncScope};
 
+use super::events::an_event;
 use super::*;
 
 fn unavailable() -> cal_core::Error {
@@ -84,19 +85,15 @@ fn a_device_delete_without_access_is_refused_not_reported_done() {
         r#"{"events":"denied","reminders":"denied"}"#,
     )));
     host.registry.note_calendar_route("device-cal", &account);
-    let deletion = json!({ "id": "ev-1", "calendar_id": "device-cal" });
-    let refused = host.ask("delete_event", deletion).unwrap_err();
-    assert_eq!(
-        core_object(&refused),
-        (
-            "forbidden",
-            json!({
-                "class": "forbidden",
-                "refusal": "access-not-granted",
-                "detail": "calendars: Denied",
-            })
-        )
-    );
+    let kept = an_event("ev-1", "device-cal", "2026-06-15T08:00:00Z");
+    let kept: cal_core::Event = serde_json::from_value(kept).unwrap();
+    host.cache
+        .replace_calendar_events(&account, "device-cal", unbounded_window(), &[kept])
+        .unwrap();
+    let left = host.delete_event("ev-1", "device-cal", None);
+    assert_eq!(left["step"], "refused", "{left}");
+    let why = &left["why"][0]["key"];
+    assert_eq!(why, "dialogs.event.writeError.accessNotGranted");
 }
 
 #[test]

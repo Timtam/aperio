@@ -34,7 +34,6 @@ import { useChipContextMenu } from '../../state/useChipContextMenu';
 import { useTaskDeleteRequest } from '../../state/useTaskDeleteRequest';
 import { useTaskStatusToggle } from '../../state/useTaskStatusToggle';
 import { useTasks } from '../../state/useTasks';
-import { withWaiting } from '../../state/waitingWords';
 import { useViewState } from '../../state/viewStateContext';
 import { visibleRange } from '../../state/viewMath';
 import {
@@ -95,6 +94,7 @@ import {
   subtaskParentSuffix,
   subtaskProgressSuffix,
   type TimedSpan,
+  withWaiting,
   writeErrorMessage,
 } from '@aperio/shared';
 import { clockAt } from './clockAt';
@@ -290,7 +290,7 @@ export function DayView() {
   const toggleTaskStatus = useTaskStatusToggle();
   const { shouldShow: shouldShowCompletedForList } =
     useTaskListShowCompleted();
-  const { requestDelete, eventDeleteDialogs } = useEventDeleteRequest(calendarById);
+  const { requestDelete, eventDeleteDialogs } = useEventDeleteRequest();
   const {
     openForEvent: openEventMenu,
     openForTask: openTaskMenu,

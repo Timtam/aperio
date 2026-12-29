@@ -14,8 +14,6 @@ import i18n from '../i18n';
  * failure, and the grid kept showing what may be gone.
  */
 
-/** The meeting that could go with the event. */
-const { meeting } = vi.hoisted(() => ({ meeting: { current: null as unknown } }));
 const { invokeMock, invalidateData, announced, menuPick, writeFails, waits, series } = vi.hoisted(() => {
   const announced: string[] = [];
   /** The entry the native menu answers with. */
@@ -29,17 +27,11 @@ const { invokeMock, invalidateData, announced, menuPick, writeFails, waits, seri
   const invokeMock = vi.fn((command: string, args?: unknown) => {
     if (command === 'show_context_menu') return Promise.resolve(menuPick.current);
     if (command === 'event_groups_for_events') return Promise.resolve([]);
-    if (command === 'pending_changes') return Promise.resolve({ accounts: [], changes: [] });
-    if (command === 'list_accounts') {
-      return Promise.resolve([{ id: 'webex', kind_short_name: 'Webex' }]);
-    }
-    if (command === 'meeting_before_deletion') return Promise.resolve(meeting.current);
-    if (['delete_event', 'set_event_color', 'update_event', 'delete_task'].includes(command)) {
+    if (['set_event_color', 'update_event', 'delete_task'].includes(command)) {
       if (writeFails.current) return Promise.reject(writeFails.current);
       if (waits.current) {
-        const { event } = args as { event?: Record<string, unknown> };
-        const pending = event ? 'not_sent' : 'deleting';
-        return Promise.resolve({ ...(event ?? (EVENT as object)), pending });
+        const { event } = args as { event: Record<string, unknown> };
+        return Promise.resolve({ ...event, pending: 'not_sent' });
       }
       // A written event comes back with the resource's new ETag, as a
       // CalDAV server answers.
@@ -134,7 +126,6 @@ afterEach(() => {
   writeFails.current = null;
   waits.current = false;
   series.current = null;
-  meeting.current = null;
 });
 
 const LOST = Object.assign(new Error('connection reset'), { code: 'network' });
@@ -229,17 +220,17 @@ describe('the colour menu on one occurrence', () => {
       const writes = invokeMock.mock.calls.filter(([command]) => command === 'update_event');
       return writes.map((call) => (call as unknown[])[1] as { before?: unknown });
     };
-    const isKept = /^Farbe für „Planung" gesetzt\. Auf diesem Gerät gespeichert\. /;
+    const isKept = 'Farbe für „Planung" gesetzt. Wartet.';
     const [write] = await pick(master);
     expect(write).toMatchObject({ before: master });
-    expect(announced).toEqual([expect.stringMatching(isKept)]);
+    expect(announced).toEqual([isKept]);
     // Its own colour is written right behind, against what the first one left. Said once.
     const both = await pick(moved);
     expect(both).toMatchObject([
       { before: master },
       { before: moved },
     ]);
-    expect(announced.slice(1)).toEqual([expect.stringMatching(isKept)]);
+    expect(announced.slice(1)).toEqual([isKept]);
   });
 
   it('takes away a colour no label here matches', async () => {
@@ -291,46 +282,28 @@ describe('the colour menu on one occurrence', () => {
   });
 });
 
-describe('the context menu and a deletion that waits', () => {
-  it('says that the event goes later', async () => {
-    menuPick.current = 'delete';
-    waits.current = true;
-    const { result } = renderHook(() => useChipContextMenu());
-    await act(async () => {
-      await result.current.openForEvent(EVENT);
-    });
-    expect(announced).toEqual([expect.stringMatching(/^„Planung“ wird gelöscht, sobald /)]);
-    expect(invalidateData).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('the context menu on an event with a meeting (S5)', () => {
-  it('lets the view ask before it deletes', async () => {
-    menuPick.current = 'delete';
+describe('the context menu and deleting an event', () => {
+  it('leaves it to the view, with what the entry says of the guests already', async () => {
     const requestDelete = vi.fn();
     const { result } = renderHook(() => useChipContextMenu({ requestDelete }));
-    const pick = () => act(async () => void (await result.current.openForEvent(EVENT)));
-    const deleted = () => invokeMock.mock.calls.filter((call) => call[0] === 'delete_event');
-    meeting.current = { account_id: 'webex', preselected: false, tells_guests: false };
-    await pick();
-    expect(requestDelete).toHaveBeenCalledWith(EVENT, undefined);
-    // The entry said already whether the guests are told.
-    for (const [entry, tells] of [['cancel-silent', false], ['cancel-notify', true]] as const) {
+    for (const [entry, tells] of [
+      ['delete', undefined],
+      ['cancel-silent', false],
+      ['cancel-notify', true],
+    ] as const) {
       menuPick.current = entry;
-      await pick();
-      expect(requestDelete).toHaveBeenLastCalledWith(EVENT, tells);
+      await act(async () => void (await result.current.openForEvent(EVENT)));
+      expect(requestDelete.mock.lastCall?.[0]).toBe(EVENT);
+      expect(requestDelete.mock.lastCall?.[1]).toBe(tells);
     }
-    expect(deleted()).toHaveLength(0);
-    meeting.current = null;
-    await pick();
     expect(requestDelete).toHaveBeenCalledTimes(3);
-    expect(deleted()).toHaveLength(1);
+    expect(announced).toEqual([]);
   });
 });
 
 describe('the context menu after a write that failed (277)', () => {
-  it.each(['delete', 'color:blue'])('reads the view again after an event %s failed', async (pick) => {
-    menuPick.current = pick;
+  it('reads the view again after an event colour failed', async () => {
+    menuPick.current = 'color:blue';
     writeFails.current = LOST;
     const { result } = renderHook(() => useChipContextMenu());
     await act(async () => {

@@ -1,14 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
-import { editorWords, waitingWords } from '@aperio/shared';
+import { editorSaved, installHost } from '@aperio/shared';
 import type { EditorSaved, Task, TaskSaved } from '@aperio/shared';
 
 import i18n from '../i18n';
 import { coreError, Facts } from '../testing/coreErrors';
+import { hostThat } from '../testing/host';
 import { aTask } from '../testing/pendingChanges';
 import { subtasksStopped, taskStands } from '../testing/taskEdit';
 import { familyStopped } from '../testing/taskFamily';
 import { written } from '../testing/taskStatus';
+import { waitingHost } from '../testing/waiting';
 
 /**
  * What a task's editor does once its one save is through, on both surfaces:
@@ -18,9 +20,7 @@ import { written } from '../testing/taskStatus';
  */
 
 const t = i18n.getFixedT('de');
-const { editorSaved } = editorWords(
-  waitingWords(async () => ({ list: { accounts: [], changes: [] }, accounts: [] })),
-);
+installHost(hostThat(waitingHost));
 
 const ROOT = aTask({ id: 'root', title: 'Umzug' });
 const KID = aTask({ id: 'kid', title: 'Kartons', parent_id: 'root' });
@@ -50,12 +50,12 @@ describe('a saved task editor', () => {
   it('says what waits: the task alone, or how many with it', async () => {
     const alone = await outcome(save(Promise.resolve(taskStands(waits(ROOT)))));
     expect(alone.kind).toBe('done');
-    expect(alone.said).toMatch(/^DONE\. Auf diesem Gerät gespeichert\. /);
+    expect(alone.said).toBe('DONE. Wartet.');
     const both = await outcome(
       save(Promise.resolve(taskStands(waits(ROOT), { subtasks: [waits(KID)] })), ['Kartons']),
     );
     expect(both.kind).toBe('done');
-    expect(both.said).toContain('2 Änderungen');
+    expect(both.said).toBe('DONE. 2 warten.');
   });
 
   it('stays open where nothing of it was saved', async () => {

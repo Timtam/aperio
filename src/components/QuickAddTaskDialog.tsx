@@ -16,6 +16,7 @@ import {
   pickedOverOffer,
   rankTaskSuggestions,
   selectableTaskLists,
+  withWaiting,
   writeErrorMessage,
 } from '@aperio/shared';
 
@@ -27,7 +28,6 @@ import { useViewState } from '../state/viewStateContext';
 import { readLastUsedTaskList, writeLastUsedTaskList } from './lastUsedTaskList';
 import { CloseOnlyNotice } from './CloseOnlyNotice';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
-import { withWaiting } from '../state/waitingWords';
 import { Modal } from './Modal';
 import { QuickDateButton } from './QuickDateButton';
 import { TitleSuggestBox } from './TitleSuggestBox';

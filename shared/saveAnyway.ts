@@ -1,5 +1,7 @@
+import type { Message } from './generated/Message';
 import { isAfterStart, isFromEnd } from './reminderKinds';
 import type { NoticeCalendar } from './notifyAttendees';
+import { say } from './say';
 import type { ReminderKind } from './types';
 import type { AnewLoss, PreparedAnew, SavedMove, WriteAnewMode } from './writtenAnew';
 import { zoneCityName } from './zoneFormText';
@@ -184,7 +186,7 @@ export function saveAnywayQuestion(
     zoneWaits?: boolean;
   },
   t: Translate,
-): Question & { zone: boolean } | null {
+): SaveQuestion & { zone: boolean } | null {
   const { calendar, utcClock, lost, placement } = input;
   const zoneWaits = input.zoneWaits === true;
   const frame = FRAME[input.action ?? 'save'];
@@ -261,7 +263,7 @@ export function remindersQuestion(
     action: Exclude<LossAction, 'save'>;
   },
   t: Translate,
-): (Question & { zone: boolean }) | null {
+): (SaveQuestion & { zone: boolean }) | null {
   const lost = remindersLostIn(input.calendar, input.appointments);
   return saveAnywayQuestion(
     {
@@ -325,7 +327,7 @@ export function savedMoveQuestion(
   { loss, split }: Pick<SavedMove<unknown>, 'loss' | 'split'>,
   into: { calendar: string; source: NoticeCalendar | null | undefined },
   t: Translate,
-): Question | null {
+): SaveQuestion | null {
   const reasons = anewReasons(loss, { ...into, mode: split ? 'split' : 'move' }, t);
   if (reasons.length === 0) return null;
   const ask = t(FRAME.save.ask);
@@ -364,7 +366,7 @@ export function eventMoveQuestion(
     >;
     mode: WriteAnewMode;
     /** The invitation question for a move of someone else's meeting. */
-    invitation: { key: string; values: Record<string, string> } | null;
+    invitation: Message | null;
   },
   t: Translate,
 ): { title: string; message: string; confirm: string; destructive: boolean } | null {
@@ -384,7 +386,7 @@ export function eventMoveQuestion(
   if (invitation !== null) {
     return {
       title: t('dialogs.moveCopy.invitationMoveTitle'),
-      message: [...reasons, t(invitation.key, invitation.values)].join(' '),
+      message: [...reasons, say(invitation, t)].join(' '),
       confirm: t('dialogs.moveCopy.invitationMoveYes'),
       destructive: true,
     };
@@ -401,7 +403,7 @@ export function eventMoveQuestion(
 
 /** A yes/no question with its reasons kept apart, so two can be asked as
  *  one. */
-export interface Question {
+export interface SaveQuestion {
   title: string;
   message: string;
   confirm: string;
@@ -417,10 +419,10 @@ export interface Question {
  * (the second would open while the first restores the focus). `zone` stays
  * the second's (`saveAnywayQuestion`).
  */
-export function oneQuestion<Q extends Question>(
-  first: Question | null,
+export function oneQuestion<Q extends SaveQuestion>(
+  first: SaveQuestion | null,
   second: (Q & { zone?: boolean }) | null,
-): (Question & { zone: boolean }) | null {
+): (SaveQuestion & { zone: boolean }) | null {
   if (first === null && second === null) return null;
   if (first === null) return { ...second!, zone: second!.zone === true };
   if (second === null) return { ...first, zone: false };

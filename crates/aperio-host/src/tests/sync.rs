@@ -254,8 +254,8 @@ fn a_deleted_event_retires_its_private_reminders_on_every_device() {
     };
     assert_eq!(on_b()["title"], "Zahnarzt");
 
-    let deletion = json!({ "id": event["id"], "calendar_id": event["calendar_id"] });
-    a.ask("delete_event", deletion).unwrap();
+    let done = a.delete_event(&id_of(&event), event["calendar_id"].as_str().unwrap(), None);
+    assert_eq!(done["step"], "done", "{done}");
     let retired = on_b();
     assert_eq!(retired["reminders"], json!([]), "{retired}");
     assert_eq!(

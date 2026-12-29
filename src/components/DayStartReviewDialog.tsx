@@ -25,6 +25,8 @@ import {
   writeAfterLanded,
   writeAll,
   writeErrorMessage,
+  taskDeleted,
+  withWaiting,
 } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
@@ -36,7 +38,6 @@ import { useDialogState } from '../state/dialogStateContext';
 import { useTaskCascadeEnabled } from '../state/taskCascadeContext';
 import { useTaskStatusActions } from '../state/useTaskStatusToggle';
 import { useTasks } from '../state/useTasks';
-import { taskDeleted, withWaiting } from '../state/waitingWords';
 import { snoozeDayStartReview } from './dayStartReview';
 import { Modal } from './Modal';
 import { CloseOnlyNotice } from './CloseOnlyNotice';

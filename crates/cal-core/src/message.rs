@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 /// Sentences, one after the other. A frontend puts a space between them, and a
@@ -40,6 +41,8 @@ pub enum Slot {
     Count(u32),
     /// Said in the reader's language itself.
     Message(Message),
+    /// The days these instants are on here, written out and joined as a list.
+    Days { days: Vec<DateTime<Utc>> },
 }
 
 /// The sentence `key`, its slots still empty.
@@ -71,8 +74,8 @@ impl Sentence {
 impl Message {
     /// The same with `next` said after it.
     #[must_use]
-    pub fn then(mut self, next: Sentence) -> Self {
-        self.0.push(next);
+    pub fn then(mut self, next: impl Into<Message>) -> Self {
+        self.0.extend(next.into().0);
         self
     }
 }
@@ -101,6 +104,12 @@ impl From<u32> for Slot {
     }
 }
 
+impl From<Vec<DateTime<Utc>>> for Slot {
+    fn from(days: Vec<DateTime<Utc>>) -> Self {
+        Self::Days { days }
+    }
+}
+
 impl From<Sentence> for Slot {
     fn from(sentence: Sentence) -> Self {
         Self::Message(sentence.into())
@@ -114,8 +123,8 @@ impl From<Message> for Slot {
 }
 
 /// What a reader hears, for tests: a frontend's own way of saying a message.
-#[cfg(test)]
-pub(crate) mod spoken {
+#[cfg(any(test, feature = "test-support"))]
+pub mod spoken {
     use serde_json::Value;
 
     use super::*;
@@ -175,6 +184,10 @@ pub(crate) mod spoken {
                 Slot::Text(text) => text.clone(),
                 Slot::Count(count) => count.to_string(),
                 Slot::Message(message) => say_with(texts, message),
+                Slot::Days { days } => {
+                    let days = days.iter().map(|day| day.format("%Y-%m-%d").to_string());
+                    days.collect::<Vec<_>>().join(", ")
+                }
             };
             text = text.replace(&place, &value);
         }

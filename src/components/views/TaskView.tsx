@@ -32,6 +32,7 @@ import {
   subtaskProgressSuffix,
   type TaskGroupBy,
   tasksThere,
+  withWaiting,
   writeErrorMessage,
 } from '@aperio/shared';
 
@@ -49,7 +50,6 @@ import { useDialogState } from '../../state/dialogStateContext';
 import { useTaskDeleteRequest } from '../../state/useTaskDeleteRequest';
 import { useTaskStatusToggle } from '../../state/useTaskStatusToggle';
 import { useTasks } from '../../state/useTasks';
-import { withWaiting } from '../../state/waitingWords';
 import type { Section, Task } from '../../api/types';
 import { duplicateTaskAndSay } from '../duplicateActions';
 import { suppressGroupHeaderKey } from './taskTreeKeys';

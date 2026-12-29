@@ -28,8 +28,6 @@ import {
   cutoffDay,
   deletedSlots,
   expandAll,
-  thisAndFutureDeletedKey,
-  truncateRRuleBefore,
   type SeriesCutPlan,
   type SeriesSplitPlan,
   type TailRecurrence,
@@ -158,7 +156,7 @@ describe('planSeriesSplit', () => {
     // The instants are built as LOCAL midnight, which is what an all-day event
     // actually holds (adapter-caldav's `naive_date_to_utc`). Read as UTC days
     // the bound lands on the cutoff day itself west of Greenwich, which is the
-    // whole point of the local reading in `formatRRuleUntilDate`.
+    // whole point of the local reading in `cal_core::rule_before`.
     const localMidnight = (y: number, m: number, d: number) =>
       new Date(y, m - 1, d).toISOString();
     const allDay = {
@@ -177,19 +175,6 @@ describe('planSeriesSplit', () => {
     // before the cutoff, and must NOT be read in local terms.
     const plan = planSeriesSplit(weekly, '2026-08-24T08:00:00.000Z', []);
     expect(cutOf(plan).headRule).toContain('UNTIL=20260824T075959Z');
-  });
-
-  it('truncates an all-day series to the day before, in local terms', () => {
-    // Straight at the rule helper, since this is where the day is decided.
-    const cut = new Date(2026, 7, 24);
-    const rule = truncateRRuleBefore('FREQ=WEEKLY;COUNT=10', cut, { allDay: true });
-    const p = (n: number) => String(n).padStart(2, '0');
-    const dayBefore = new Date(cut.getTime() - 86_400_000);
-    expect(rule).toContain(
-      `UNTIL=${dayBefore.getFullYear()}${p(dayBefore.getMonth() + 1)}${p(
-        dayBefore.getDate(),
-      )}`,
-    );
   });
 
   // Decision 118: nothing the calendar shows before the cutoff means no head.
@@ -978,23 +963,6 @@ describe('readSeriesRows', () => {
     const answer = await readSeriesRows({ ...weekly, recurrence: null, calendar_id: 'cal' }, read);
     expect(read).not.toHaveBeenCalled();
     expect(answer).toEqual({ rows: [], reach: { kind: 'complete' } });
-  });
-});
-
-describe('thisAndFutureDeletedKey', () => {
-  it('says the whole series went when nothing came before', () => {
-    expect(thisAndFutureDeletedKey('deleted', false)).toBe(
-      'dialogs.event.thisAndFutureDeletedWhole',
-    );
-    expect(thisAndFutureDeletedKey('deleted', true)).toBe(
-      'dialogs.event.thisAndFutureCancelledWhole',
-    );
-    expect(thisAndFutureDeletedKey('truncated', false)).toBe(
-      'dialogs.event.thisAndFutureDeleted',
-    );
-    expect(thisAndFutureDeletedKey('truncated', true)).toBe(
-      'dialogs.event.thisAndFutureCancelled',
-    );
   });
 });
 

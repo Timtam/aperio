@@ -37,6 +37,7 @@ pub mod event_links;
 pub mod event_log;
 pub mod event_meetings;
 pub mod event_reminders;
+pub mod event_removal;
 pub mod event_save;
 mod event_versions;
 pub mod event_write;
@@ -75,6 +76,7 @@ pub mod task_status;
 pub mod task_write;
 pub mod user_prefs;
 pub mod vc_calendar;
+pub mod waiting_words;
 pub mod wire;
 #[cfg(test)]
 mod write_fixture;

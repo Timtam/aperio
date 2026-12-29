@@ -13,12 +13,9 @@
 //! ([`reply_only_change`], [`reply_only_verdict`]). The adapter asks it
 //! against the server's fresh copy, before any PUT.
 //!
-//! Whether to show an editor read-only at all is two booleans the adapter
-//! already answers — the calendar's `invitations_reply_only` and the event's
-//! `organized_elsewhere` — and the surfaces read them through
-//! `invitationLocked` in `shared/notifyAttendees.ts`, beside the notice rules
-//! they belong with. A Rust twin of `a && b` would be a second place to keep
-//! in step for nothing.
+//! Whether an editor shows the event read-only at all is
+//! [`invitation_locked`](crate::attendee_notice::invitation_locked), beside the
+//! rules about who is told.
 
 use crate::event_diff::{changed_fields, EventField};
 use crate::Event;

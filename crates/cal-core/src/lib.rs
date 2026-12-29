@@ -11,6 +11,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub mod account_gate;
 pub mod adapter;
 pub mod attendee;
+pub mod attendee_notice;
 pub mod booked_meeting;
 pub mod calendar_week;
 mod calendar_zones;
@@ -36,6 +37,7 @@ pub mod event_diff;
 pub mod event_group;
 pub mod event_group_fold;
 pub mod event_local_reminders;
+pub mod event_removal;
 // The zone part of an event's form (stage 2, H7). It reads no tzdata: a save
 // judges the instants the shell's fields name, so it is in every build.
 pub mod event_zone_form;
@@ -68,6 +70,8 @@ pub mod reminder;
 // How an `RRULE` is read, once for the modules that ask. Only the words a
 // rule uses (`Weekday`, `Freq`) are public; the reading itself is in-crate.
 pub mod rrule_parts;
+#[cfg(feature = "zones")]
+pub mod rule_before;
 /// The rules a frontend asks by name, through one function.
 pub mod rule_call;
 pub mod signatures;
@@ -100,6 +104,7 @@ mod task_grouping_gate {
 /// What a frontend says, as keys of the locale files.
 pub mod message;
 pub mod provider_wait;
+pub mod question;
 pub mod read_refusal;
 pub mod series_clock;
 // Changing the clock a series repeats on (stage 9): reads tzdata, so behind

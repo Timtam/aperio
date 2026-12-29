@@ -1,6 +1,5 @@
 // The meetings on an event — the mobile twin of the desktop `attach_meeting` /
-// `detach_meeting` / `inspect_event_meeting` / `adopt_meeting` /
-// `meeting_before_deletion` commands.
+// `detach_meeting` / `inspect_event_meeting` / `adopt_meeting` commands.
 // Attach and detach create or remove the meeting bound to the event (one Aperio
 // made or adopted); inspect finds a meeting by the event's join link, and adopt
 // records such a meeting as the event's own so detach can remove it.
@@ -16,7 +15,6 @@ import {
   type EventMeeting,
   type EventMeetingInspection,
   type MeetingEvent,
-  type MeetingToo,
 } from '@aperio/shared';
 
 import type { CalendarEvent } from './calendar';
@@ -58,8 +56,3 @@ export const inspectEventMeeting = async (
  *  removed. Writes nothing to the event. */
 export const adoptMeeting = async (request: AdoptMeetingRequest): Promise<EventMeeting> =>
   hostCall('adopt_meeting', { request });
-
-/** The meeting that could be deleted together with its event, `null` where there is
- *  none. `event_id` is the series' own, or one date's. Asks no provider. */
-export const meetingBeforeDeletion = async (request: MeetingEvent): Promise<MeetingToo | null> =>
-  hostCall('meeting_before_deletion', { request });

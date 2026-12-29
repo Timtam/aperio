@@ -31,6 +31,7 @@ import {
   selectableTaskLists,
   SeriesNotLoadedError,
   tasksThere,
+  withWaiting,
   writeErrorMessage,
 } from '@aperio/shared';
 
@@ -52,7 +53,6 @@ import { ConfirmDialog } from './ConfirmDialog';
 import type { MoveCopyTarget } from '../state/DialogState';
 import { useDialogState } from '../state/dialogStateContext';
 import { useViewState } from '../state/viewStateContext';
-import { withWaiting } from '../state/waitingWords';
 import { CloseOnlyNotice } from './CloseOnlyNotice';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
 import { Modal } from './Modal';

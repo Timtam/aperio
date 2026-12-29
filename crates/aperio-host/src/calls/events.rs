@@ -1,6 +1,7 @@
 //! Calendars, their events, and what belongs to an event: its answer, its
 //! meeting, its group and its private reminders.
 
+use cal_core::question::Step;
 use cal_core::{
     AttendeeStatus, ColorLabelId, DateRange, Event, EventGroup, EventLocalReminders, FileImport,
     FreeBusy, Reminder, SuggestionDecline,
@@ -10,9 +11,10 @@ use host_core::cache::{series_rows, SeriesRows};
 use host_core::event_groups::{EventGroupsRepo, NewMember, Removal};
 use host_core::event_meetings::{
     AdoptMeetingRequest, AttachMeetingRequest, AttachedMeeting, EventMeetingInspection,
-    MeetingEvent, MeetingToo,
+    MeetingEvent,
 };
 use host_core::event_reminders::EventRemindersRepo;
+use host_core::event_removal::{EventRemoval, EventRemoved};
 use host_core::event_save::{
     self, Answered, Detach, EventCreate, EventSave, SeriesSplit, SeriesSplitOutcome,
 };
@@ -86,41 +88,11 @@ host_calls! { EventCalls, host;
             kept,
         })
         .await;
-    /// Delete an event, of this device where no calendar is named.
-    /// `send_cancellations` tells its guests, `with_meeting` deletes its meeting
-    /// too; neither where it is left out. The event as it is shown where the
-    /// deletion waits for its provider.
-    Send delete_event(
-        id: String,
-        calendar_id: Option<String>,
-        send_cancellations: Option<bool>,
-        with_meeting: Option<bool>,
-    ) -> Option<Event> =
-        host.meetings()
-            .delete_event(
-                &id,
-                calendar_id.as_deref(),
-                send_cancellations.unwrap_or(false),
-                with_meeting.unwrap_or(false),
-            )
-            .await;
-    /// Take one occurrence out of a series. The rest as for `delete_event`.
-    Send add_event_exdate(
-        id: String,
-        occurrence: DateTime<Utc>,
-        calendar_id: String,
-        send_cancellations: Option<bool>,
-        with_meeting: Option<bool>,
-    ) -> Option<Event> =
-        host.meetings()
-            .skip_occurrence(
-                &id,
-                occurrence,
-                &calendar_id,
-                send_cancellations.unwrap_or(false),
-                with_meeting.unwrap_or(false),
-            )
-            .await;
+    /// Delete an event as the user does it: what comes back is the next question,
+    /// or what became of it. Nothing is written before the last answer; start it
+    /// anew with one answer more each time.
+    Send remove_event(removal: EventRemoval) -> Step<EventRemoved> =
+        Ok::<_, HostError>(host.meetings().remove(&removal).await);
     /// One occurrence of a series becomes an event of its own.
     /// `original_left_in` says where its slot is still in the series.
     Send detach_occurrence(detach: Detach) -> Event =
@@ -185,9 +157,6 @@ host_calls! { EventCalls, host;
     /// be deleted here.
     Write adopt_meeting(request: AdoptMeetingRequest) -> EventMeeting =
         host.meetings().adopt(request);
-    /// What to ask about the meeting before its event is deleted.
-    Read meeting_before_deletion(request: MeetingEvent) -> Option<MeetingToo> =
-        host.meetings().before_deletion(&request);
 
     /// Say that these events mean the same appointment. `event_group_conflict`
     /// where two of them are grouped with others already.

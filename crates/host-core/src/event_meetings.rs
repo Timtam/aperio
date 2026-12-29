@@ -101,8 +101,7 @@ pub struct EventMeetingInspection {
 
 /// The question whether an event's meeting is deleted with it, and with a series also those
 /// of its dates.
-#[derive(Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, PartialEq, Eq)]
 pub struct MeetingToo {
     /// The account the meeting is at.
     pub account_id: String,

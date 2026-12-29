@@ -1,17 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { markShownInNotice } from '@aperio/shared';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import type { Calendar, CalendarEvent } from '../../api/types';
-import { Facts, coreError } from '../../testing/coreErrors';
+import { Facts, coreError, phoneError } from '../../testing/coreErrors';
+import { asks, READY, refused, removed } from '../../testing/removals';
 
 /**
- * The Delete key in a view asks what the editor asks (decision 80a). On a
- * calendar whose provider cancels a meeting for its attendees whatever the
- * request says (iCloud, Microsoft 365), a one-off meeting the account
- * organizes used to take a plain "Delete?" and go out as a silent delete: the
- * guests got the cancellation, and the user never heard that they would.
- * WeekView, DayView and MonthView share the same `DeleteEventConfirm`.
+ * The Delete key in a view asks what the core asks, as the editor does, and Ctrl+D
+ * duplicates. WeekView, DayView and MonthView share both ways.
  */
 
 const { invokeMock } = vi.hoisted(() => ({
@@ -114,29 +111,8 @@ afterEach(() => {
   waitSaysFailures = false;
 });
 
-describe('AgendaView → the Delete key in a calendar Aperio cannot write to', () => {
-  it('says so and asks nothing', async () => {
-    const before = ICLOUD.read_only;
-    (ICLOUD as unknown as { read_only: boolean }).read_only = true;
-    try {
-      const { AgendaView } = await import('./AgendaView');
-      render(<AgendaView />);
-      const list = await screen.findByRole('listbox');
-      await screen.findByText(/Planung/);
-      fireEvent.keyDown(list, { key: 'Delete' });
-      await waitFor(() =>
-        expect(announced).toContain(
-          '„Planung“ steht in einem Kalender, den Aperio nicht bearbeiten kann. Es wurde nichts gelöscht.',
-        ),
-      );
-      expect(screen.queryByRole('dialog')).toBeNull();
-      expect(invokeMock.mock.calls.some((call) => call[0] === 'delete_event')).toBe(false);
-    } finally {
-      (ICLOUD as unknown as { read_only: boolean }).read_only = before;
-    }
-  });
-
-  it('says so for Ctrl+D too, and writes no duplicate', async () => {
+describe('AgendaView → Ctrl+D in a calendar Aperio cannot write to', () => {
+  it('says so, and writes no duplicate', async () => {
     const before = ICLOUD.read_only;
     (ICLOUD as unknown as { read_only: boolean }).read_only = true;
     try {
@@ -179,92 +155,106 @@ describe('AgendaView → Ctrl+D on an appointment that loses something as a copy
   });
 });
 
-describe('AgendaView → the Delete key on a meeting the provider always cancels', () => {
-  it('says who informs the attendees and deletes with the cancellation', async () => {
+describe('AgendaView → the Delete key', () => {
+  /** Press it, with the core answering `steps`. */
+  async function pressDelete(...steps: unknown[]) {
+    invokeMock.mockImplementation((command: string) => {
+      if (command !== 'remove_event') return Promise.resolve([] as unknown);
+      const step = steps.shift();
+      return step instanceof Error ? Promise.reject(step) : Promise.resolve(step);
+    });
     const { AgendaView } = await import('./AgendaView');
     render(<AgendaView />);
     const list = await screen.findByRole('listbox');
     await screen.findByText(/Planung/);
+    invalidations = 0;
+    act(() => list.focus());
     fireEvent.keyDown(list, { key: 'Delete' });
-    await screen.findByText(
-      /iCloud informiert die Teilnehmer über die Absage|iCloud informs the attendees of the cancellation/i,
+    return list;
+  }
+  const taken = () =>
+    invokeMock.mock.calls
+      .filter(([command]) => command === 'remove_event')
+      .map(([, args]) => (args as { removal: unknown }).removal);
+
+  it('asks what the core asks, and says and shows what became of it', async () => {
+    const list = await pressDelete(
+      asks('guests', 'Absagen?', { leave: '!Ohne Nachricht', tell: '!Absagen' }),
+      removed('Abgesagt.'),
     );
-    fireEvent.click(
-      screen.getByRole('button', { name: /absagen & teilnehmer benachrichtigen|cancel & notify attendees/i }),
-    );
-    await waitFor(() =>
-      expect(invokeMock.mock.calls.some((call) => call[0] === 'delete_event')).toBe(true),
-    );
-    const del = invokeMock.mock.calls.find((call) => call[0] === 'delete_event');
-    expect(del?.[1]).toMatchObject({ id: 'ev-1', send_cancellations: true });
+    const question = await screen.findByRole('dialog', { name: 'Absagen? (Titel)' });
+    expect(question).toHaveAccessibleDescription('Absagen?');
+    fireEvent.click(screen.getByRole('button', { name: 'Absagen' }));
+    await waitFor(() => expect(announced).toEqual(['Abgesagt.']));
+    expect(invalidations).toBe(1);
+    expect(taken()).toEqual([
+      expect.objectContaining({ event_id: 'ev-1', calendar_id: 'cal-icloud', answers: {} }),
+      expect.objectContaining({ answers: { guests: 'tell' } }),
+    ]);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(list).toHaveFocus();
   });
 
-  it('takes its meeting along where you leave that checked (S5)', async () => {
-    invokeMock.mockImplementation((command: string) =>
-      Promise.resolve(
-        command === 'meeting_before_deletion'
-          ? { account_id: 'w', preselected: true, tells_guests: false }
-          : command === 'list_accounts'
-            ? [{ id: 'w', adapter_kind: 'webex', kind_short_name: 'Webex' }]
-            : ([] as unknown),
-      ),
+  it('goes from one question to the next without touching the list behind', async () => {
+    const list = await pressDelete(
+      asks('reach', 'Wie viel?', { series: '!Alle' }),
+      asks('meeting', 'Das Meeting auch?', { keep: 'Behalten' }),
+      READY,
+      removed('Weg.'),
     );
-    const { AgendaView } = await import('./AgendaView');
-    render(<AgendaView />);
-    const list = await screen.findByRole('listbox');
-    await screen.findByText(/Planung/);
-    fireEvent.keyDown(list, { key: 'Delete' });
-    expect(await screen.findByRole('checkbox', { name: 'Webex-Meeting auch löschen' })).toBeChecked();
-    fireEvent.click(screen.getByRole('button', { name: /absagen & teilnehmer benachrichtigen/i }));
-    await waitFor(() =>
-      expect(invokeMock.mock.calls.some((call) => call[0] === 'delete_event')).toBe(true),
-    );
-    const del = invokeMock.mock.calls.find((call) => call[0] === 'delete_event');
-    expect(del?.[1]).toMatchObject({ id: 'ev-1', with_meeting: true });
+    const focused = vi.fn();
+    list.addEventListener('focus', focused);
+    fireEvent.click(await screen.findByRole('button', { name: 'Alle' }));
+    // It stays up, answered, until the next one is there.
+    expect(screen.getByRole('dialog', { name: 'Wie viel? (Titel)' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Alle' }));
+    const keep = await screen.findByRole('button', { name: 'Behalten' });
+    await act(async () => {});
+    expect(keep).toHaveFocus();
+    expect(focused).not.toHaveBeenCalled();
+    fireEvent.click(keep);
+    await waitFor(() => expect(announced).toEqual(['Weg.']));
+    expect(taken()).toHaveLength(4);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(list).toHaveFocus();
   });
 
-  it('says a refused delete in words, as the editors do, not as its token', async () => {
-    invokeMock.mockImplementation((command: string) =>
-      command === 'delete_event'
-        ? Promise.reject(coreError(Facts.refused('day-zone-unreadable', 'no-zone')))
-        : Promise.resolve([] as unknown),
+  it('asks about one deletion at a time', async () => {
+    const list = await pressDelete(
+      asks('sure', 'Löschen?', { yes: '!Löschen' }),
+      READY,
+      removed('Weg.'),
+      asks('sure', 'Löschen?', { yes: '!Löschen' }),
     );
-    const { AgendaView } = await import('./AgendaView');
-    render(<AgendaView />);
-    const list = await screen.findByRole('listbox');
-    await screen.findByText(/Planung/);
     fireEvent.keyDown(list, { key: 'Delete' });
-    fireEvent.click(
-      await screen.findByRole('button', {
-        name: /absagen & teilnehmer benachrichtigen|cancel & notify attendees/i,
-      }),
-    );
-    await waitFor(() => expect(announced.length).toBeGreaterThan(0));
-    expect(announced.at(-1)).toMatch(
-      /Zeitzone, die Aperio nicht lesen kann|time zone Aperio cannot read/,
-    );
-    expect(announced.join(' ')).not.toMatch(/day-zone-unreadable|forbidden:/);
+    fireEvent.click(await screen.findByRole('button', { name: 'Löschen' }));
+    await waitFor(() => expect(announced).toEqual(['Weg.']));
+    expect(taken()).toHaveLength(3);
+    // The next one is asked about.
+    fireEvent.keyDown(list, { key: 'Delete' });
+    expect(await screen.findByRole('dialog', { name: 'Löschen? (Titel)' })).toBeInTheDocument();
   });
 
-  it('reads the list again after a delete that failed, which may have landed in part', async () => {
-    invokeMock.mockImplementation((command: string) =>
-      command === 'delete_event'
-        ? Promise.reject({ code: 'network', message: 'connection reset' })
-        : Promise.resolve([] as unknown),
-    );
-    const { AgendaView } = await import('./AgendaView');
-    render(<AgendaView />);
-    const list = await screen.findByRole('listbox');
-    await screen.findByText(/Planung/);
-    const before = invalidations;
-    fireEvent.keyDown(list, { key: 'Delete' });
-    fireEvent.click(
-      await screen.findByRole('button', {
-        name: /absagen & teilnehmer benachrichtigen|cancel & notify attendees/i,
-      }),
-    );
-    await waitFor(() => expect(announced.length).toBeGreaterThan(0));
-    expect(invalidations).toBeGreaterThan(before);
+  it('does nothing more where you call it off', async () => {
+    const list = await pressDelete(asks('sure', 'Löschen?', { yes: '!Löschen' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Abbrechen' }));
+    await waitFor(() => expect(list).toHaveFocus());
+    expect(taken()).toHaveLength(1);
+    expect(announced).toEqual([]);
+    expect(invalidations).toBe(0);
+  });
+
+  it('says why it did not go, and reads the list again: it may have landed in part', async () => {
+    await pressDelete(refused('Der Kalender ist nur lesbar.'));
+    await waitFor(() => expect(announced).toEqual(['Der Kalender ist nur lesbar.']));
+    expect(invalidations).toBe(1);
+  });
+
+  it('says a call that broke off in words, not as its token', async () => {
+    await pressDelete(phoneError(Facts.refused('day-zone-unreadable', 'no-zone')));
+    await waitFor(() => expect(announced).toHaveLength(1));
+    expect(announced[0]).toMatch(/Zeitzone, die Aperio nicht lesen kann/);
+    expect(announced[0]).not.toMatch(/day-zone-unreadable|forbidden:/);
   });
 });
 

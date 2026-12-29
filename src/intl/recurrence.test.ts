@@ -730,80 +730,6 @@ describe('which stored zones a series repeats on (cal_core::series_clock)', () =
 });
 
 describe('truncateRRuleBefore', () => {
-  it('sets UNTIL one second before the cutoff, keeping earlier occurrences', () => {
-    const out = truncateRRuleBefore(
-      'FREQ=WEEKLY;INTERVAL=2;BYDAY=TH',
-      new Date('2026-08-06T12:00:00.000Z'),
-    );
-    expect(out).toBe('FREQ=WEEKLY;INTERVAL=2;BYDAY=TH;UNTIL=20260806T115959Z');
-  });
-
-  it('drops COUNT (a rule cannot carry both COUNT and UNTIL)', () => {
-    const out = truncateRRuleBefore(
-      'FREQ=DAILY;COUNT=10',
-      new Date('2026-05-25T09:00:00.000Z'),
-    );
-    expect(out).toBe('FREQ=DAILY;UNTIL=20260525T085959Z');
-  });
-
-  it('never extends a series: an earlier existing UNTIL wins', () => {
-    const out = truncateRRuleBefore(
-      'FREQ=DAILY;UNTIL=20260510T090000Z',
-      new Date('2026-08-06T12:00:00.000Z'),
-    );
-    expect(out).toBe('FREQ=DAILY;UNTIL=20260510T090000Z');
-  });
-
-  it('never spells the end of a UTC day, which reads as "through that date" (101b)', () => {
-    // New York at 19:00 in winter is 00:00 UTC: one second before it is
-    // exactly `…T235959Z`.
-    const out = truncateRRuleBefore('FREQ=DAILY', new Date('2026-11-05T00:00:00.000Z'));
-    expect(out).toBe('FREQ=DAILY;UNTIL=20261104T235958Z');
-    // An earlier end the rule already had stays the end, spelled as before.
-    expect(
-      truncateRRuleBefore('FREQ=DAILY;UNTIL=20261101T235959Z', new Date('2026-11-05T00:00:00.000Z')),
-    ).toBe('FREQ=DAILY;UNTIL=20261101T235959Z');
-  });
-
-  it('cuts a rule that repeats by the second one second before, as the core spells it (106a)', () => {
-    // Two seconds before would drop the occurrence at 23:59:59.
-    expect(truncateRRuleBefore('FREQ=SECONDLY', new Date('2026-11-08T00:00:00.000Z'))).toBe(
-      'FREQ=SECONDLY;UNTIL=20261107T235959Z',
-    );
-  });
-
-  it('tolerates a leading RRULE: prefix', () => {
-    const out = truncateRRuleBefore(
-      'RRULE:FREQ=DAILY',
-      new Date('2026-05-25T09:00:00.000Z'),
-    );
-    expect(out).toBe('FREQ=DAILY;UNTIL=20260525T085959Z');
-  });
-
-  it('all-day series emits a date-only UNTIL (RFC-5545 value-type match)', () => {
-    // LOCAL midnight, which is what an all-day instant actually holds
-    // (adapter-caldav's `naive_date_to_utc`) and how the whole app reads such a
-    // start back (`localDateKey`). The emitted day is read the same way — a UTC
-    // reading names the cutoff day itself west of Greenwich, and a date-only
-    // UNTIL is inclusive, so the occurrence being split away would stay.
-    const out = truncateRRuleBefore('FREQ=WEEKLY;BYDAY=MO', new Date(2026, 5, 15), {
-      allDay: true,
-    });
-    // A datetime UNTIL on a DATE-valued series is malformed and strict providers
-    // (iCloud) drop the rule; the day before the cutoff is kept.
-    expect(out).toBe('FREQ=WEEKLY;BYDAY=MO;UNTIL=20260614');
-  });
-
-  it('a same-date date-only existing UNTIL does not beat an earlier timed cutoff', () => {
-    // "20260615" is a lexicographic prefix of "20260615T085959Z"; a naive string
-    // compare would wrongly keep the whole-day bound. Compare on instants instead.
-    const out = truncateRRuleBefore(
-      'FREQ=DAILY;UNTIL=20260615',
-      new Date('2026-06-15T09:00:00.000Z'),
-    );
-    expect(out).toBe('FREQ=DAILY;UNTIL=20260615T085959Z');
-  });
-
   it('truncates a series so the cutoff occurrence and all after it fall away', () => {
     const master = mkEvent({
       start: '2026-07-06T09:00:00.000Z',
@@ -816,7 +742,7 @@ describe('truncateRRuleBefore', () => {
       ...master,
       recurrence: {
         ...master.recurrence!,
-        rrule: truncateRRuleBefore(master.recurrence!.rrule, cutoff),
+        rrule: truncateRRuleBefore(master.recurrence!.rrule, cutoff, master),
       },
     };
     const starts = expandEvent(truncated, {
@@ -832,12 +758,14 @@ describe('truncateRRuleBefore', () => {
 
 describe('splitRRuleForEdit', () => {
   const cutoff = new Date('2026-08-06T12:00:00.000Z');
+  const series = { start: '2026-07-02T12:00:00.000Z' };
 
   it('open-ended series: old truncated, new keeps the same open rule', () => {
     const { oldRule, newRule } = splitRRuleForEdit(
       'FREQ=WEEKLY;INTERVAL=2;BYDAY=TH',
       cutoff,
       3,
+      series,
     );
     expect(oldRule).toBe('FREQ=WEEKLY;INTERVAL=2;BYDAY=TH;UNTIL=20260806T115959Z');
     expect(newRule).toBe('FREQ=WEEKLY;INTERVAL=2;BYDAY=TH');
@@ -848,6 +776,7 @@ describe('splitRRuleForEdit', () => {
       'FREQ=DAILY;UNTIL=20261231T235959Z',
       cutoff,
       5,
+      series,
     );
     expect(newRule).toBe('FREQ=DAILY;UNTIL=20261231T235959Z');
   });
@@ -857,6 +786,7 @@ describe('splitRRuleForEdit', () => {
       'FREQ=WEEKLY;BYDAY=TH;COUNT=10',
       cutoff,
       3, // three occurrences kept on the old series
+      series,
     );
     // old series drops COUNT for a hard UNTIL cutoff…
     expect(oldRule).toBe('FREQ=WEEKLY;BYDAY=TH;UNTIL=20260806T115959Z');
@@ -865,17 +795,17 @@ describe('splitRRuleForEdit', () => {
   });
 
   it('COUNT never drops below 1', () => {
-    const { newRule } = splitRRuleForEdit('FREQ=DAILY;COUNT=3', cutoff, 5);
+    const { newRule } = splitRRuleForEdit('FREQ=DAILY;COUNT=3', cutoff, 5, series);
     expect(newRule).toBe('FREQ=DAILY;COUNT=1');
   });
 
   it('all-day option: oldRule carries a date-only UNTIL, new keeps remaining COUNT', () => {
     const { oldRule, newRule } = splitRRuleForEdit(
       'FREQ=WEEKLY;BYDAY=MO;COUNT=8',
-      // LOCAL midnight — see the truncateRRuleBefore all-day test above.
+      // An all-day start is stored as midnight on this device's calendar.
       new Date(2026, 5, 15),
       2, // two occurrences kept on the old series
-      { allDay: true },
+      { allDay: true, start: new Date(2026, 5, 1).toISOString() },
     );
     expect(oldRule).toBe('FREQ=WEEKLY;BYDAY=MO;UNTIL=20260614');
     expect(newRule).toBe('FREQ=WEEKLY;BYDAY=MO;COUNT=6');
@@ -900,7 +830,10 @@ describe('splitRRuleForEdit', () => {
       { start: new Date(master.start), end: new Date(cut.getTime() - 1) },
     ).length;
     expect(before).toBe(5); // Mondays #1..#5, INCLUDING the exdated #3
-    const { newRule } = splitRRuleForEdit(master.recurrence!.rrule, cut, before);
+    const { newRule } = splitRRuleForEdit(master.recurrence!.rrule, cut, before, {
+      allDay: false,
+      start: master.start,
+    });
     expect(newRule).toBe('FREQ=WEEKLY;BYDAY=MO;COUNT=5'); // #6..#10, no phantom
   });
 });
@@ -1183,50 +1116,9 @@ describe('an all-day series ends on the day its UNTIL names (201)', () => {
 });
 
 // DESIGN-series-time-zone.md, decision 101b: `…T235959Z` on a zone's clock is
-// "through that date" there, unless a cut wrote it (105a). A cut and a move
-// read an existing end the way the views and the reminders do.
+// "through that date" there, unless a cut wrote it (105a). A move reads an
+// existing end the way the views and the reminders do.
 describe("a series' end on its own clock (101b)", () => {
-  it('lets a cut on the last evening of a New York series end it before that evening', () => {
-    // Daily 20:00 New York, through November 5. Cut at the November 5
-    // occurrence (01:00 UTC on November 6): the end of the UTC day spelled
-    // November 5 23:59:59 UTC, before the cut, so it won and the cut
-    // occurrence stood in both series.
-    const out = truncateRRuleBefore(
-      'FREQ=DAILY;UNTIL=20261105T235959Z',
-      new Date('2026-11-06T01:00:00.000Z'),
-      { tzid: 'America/New_York', start: '2026-11-02T01:00:00Z' },
-    );
-    expect(out).toBe('FREQ=DAILY;UNTIL=20261106T005959Z');
-  });
-
-  it('keeps an earlier end as it was written', () => {
-    expect(
-      truncateRRuleBefore('FREQ=DAILY;UNTIL=20260503T235959Z', new Date('2026-05-10T22:30:00.000Z'), {
-        tzid: 'Europe/Berlin',
-        start: '2026-04-01T22:30:00Z',
-      }),
-    ).toBe('FREQ=DAILY;UNTIL=20260503T235959Z');
-    // A date stays a date; re-spelled through an instant it became the end of
-    // the UTC day.
-    expect(
-      truncateRRuleBefore('FREQ=DAILY;UNTIL=20260503', new Date('2026-05-10T07:00:00.000Z'), {
-        tzid: 'Europe/Berlin',
-        start: '2026-05-01T07:00:00Z',
-      }),
-    ).toBe('FREQ=DAILY;UNTIL=20260503');
-  });
-
-  it('keeps an all-day series ending on the day its end names', () => {
-    // Re-spelled through its instant, the end of October 31 became November 1
-    // east of Greenwich.
-    const out = truncateRRuleBefore(
-      'FREQ=DAILY;UNTIL=20261031T235959Z',
-      new Date(2026, 10, 5),
-      { allDay: true, start: new Date(2026, 9, 1).toISOString() },
-    );
-    expect(out).toBe('FREQ=DAILY;UNTIL=20261031');
-  });
-
   it('leaves an end through a day to the core when the series moves by days', () => {
     // The core moves the digits and keeps the spelling.
     expect(

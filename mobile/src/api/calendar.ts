@@ -183,51 +183,6 @@ export const updateEvent = async (
   return updated;
 };
 
-/** Delete an event. An event comes back where its provider cannot
- *  take the deletion now: it is kept on this device, and the event stays shown
- *  until the deletion has arrived. Mirrors the desktop's `deleteEventById`. */
-export const deleteEvent = async (
-  id: string,
-  calendarId: string | null = null,
-  sendCancellations: boolean | null = null,
-  { withMeeting = false }: { withMeeting?: boolean } = {},
-): Promise<CalendarEvent | null> => {
-  const shown = await hostCall('delete_event', {
-    id,
-    calendar_id: calendarId,
-    send_cancellations: sendCancellations,
-    with_meeting: withMeeting,
-  });
-  scheduleBackgroundPush();
-  notifyCalendarChanged();
-  return shown;
-};
-
-/** Exclude ONE occurrence of a recurring event — append `occurrence` (its
- *  RFC-3339 instant) to the series master's EXDATE so the expansion engine skips
- *  it (the "delete / edit this occurrence only" flow). `calendarId` routes (a
- *  calendar no account claims is local). A local change syncs (EventUpdated).
- *  The occurrence comes back where its deletion waits, as an event
- *  does from `deleteEvent`; `withMeeting` deletes a meeting of its own with it. */
-export const addEventExdate = async (
-  id: string,
-  occurrence: string,
-  calendarId: string,
-  sendCancellations = false,
-  { withMeeting = false }: { withMeeting?: boolean } = {},
-): Promise<CalendarEvent | null> => {
-  const shown = await hostCall('add_event_exdate', {
-    id,
-    occurrence,
-    calendar_id: calendarId,
-    send_cancellations: sendCancellations,
-    with_meeting: withMeeting,
-  });
-  scheduleBackgroundPush();
-  notifyCalendarChanged();
-  return shown;
-};
-
 /** One occurrence of a series becomes an event of its own: created first, then its slot
  *  leaves the series. Resolves once the event stands; `original_left_in` says that the
  *  slot is still there (`detachedOccurrenceKeptSentence`), `pending` that the event waits
@@ -319,13 +274,6 @@ export const invitationMail = async (
  *  `invitationMailPlan`. */
 export const invitationMailPlan = async (mail: InvitationToSend): Promise<MailPlan[]> =>
   hostCall('invitation_mail_plan', { mail });
-
-/** The changed occurrences of the series `event`, read as a send reads
- *  them: from the provider wherever the cache is not known to be whole. A
- *  delete or a cut reads them before it (`gone`). Mirrors the desktop
- *  `invitationSeriesRows`. */
-export const invitationSeriesRows = async (event: CalendarEvent): Promise<CalendarEvent[]> =>
-  hostCall('invitation_series_rows', { event });
 
 /** Answer an invitation, or one occurrence of a series of them, with `status`; its
  *  organizer is told. Only valid on external meetings somebody else organizes. `seen`

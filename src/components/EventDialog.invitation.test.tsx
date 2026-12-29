@@ -196,7 +196,7 @@ describe('EventDialog → an invitation somebody else organizes', () => {
     expect(sent.send_invitations).toBe(false);
     expect(sent.reminders.length).toBeGreaterThan(0);
     // Nothing was carved out of the series.
-    expect(invokeMock.mock.calls.some((call) => call[0] === 'add_event_exdate')).toBe(false);
+    expect(invokeMock.mock.calls.some((call) => call[0] === 'remove_event')).toBe(false);
     expect(invokeMock.mock.calls.some((call) => call[0] === 'create_event')).toBe(false);
   });
 
@@ -236,18 +236,6 @@ describe('EventDialog → an invitation somebody else organizes', () => {
     expect(
       screen.queryByText(/organisiert jemand anderes|organizes this meeting/i),
     ).toBeNull();
-  });
-
-  it('asks before deleting, and says the organizer gets a decline', async () => {
-    await open();
-    fireEvent.click(screen.getByRole('button', { name: /^(löschen|delete)$/i }));
-    await screen.findByText(/Organisator bekommt eine Absage|organizer gets a decline/i);
-    fireEvent.click(
-      screen.getByRole('button', { name: /löschen und absagen|delete and decline/i }),
-    );
-    await waitFor(() =>
-      expect(invokeMock.mock.calls.some((call) => call[0] === 'delete_event')).toBe(true),
-    );
   });
 });
 

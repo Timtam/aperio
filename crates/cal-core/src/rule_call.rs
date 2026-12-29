@@ -18,9 +18,15 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use chrono::NaiveDate;
+#[cfg(feature = "zones")]
+use chrono::{DateTime, Utc};
 use serde::{de::DeserializeOwned, Serialize};
 
-use crate::attendee::{self, ParsedAttendee};
+use crate::attendee::{self, MailTo, ParsedAttendee};
+use crate::attendee_notice::{
+    attendee_notice, change_notice_words, invitation_locked, invitation_move_question,
+    AttendeeNotice, NoticeCalendar, NoticeEvent,
+};
 use crate::conferencing::{ConferenceLink, ConferenceSourcesInput};
 use crate::day_start::{self, DayStartListSettings};
 use crate::event_group_fold::FoldInput;
@@ -33,6 +39,9 @@ use crate::group_carry::{CarryRowInput, PlanCarryInput};
 use crate::group_suggestion::{MateInput, SuggestionInput};
 use crate::meeting_link_grouping::MeetingLinkInput;
 use crate::message::Message;
+use crate::operation::{mail_before, OperationKind};
+#[cfg(feature = "zones")]
+use crate::rule_before::{rule_before, RuleFacts};
 use crate::*;
 
 /// A call that names no rule, or whose arguments the rule cannot read. Always
@@ -121,6 +130,11 @@ fn write<T: Serialize>(answer: &T) -> String {
 }
 
 rules! {
+    /// The rule a series keeps when it ends before its occurrence at `next`.
+    #[cfg(feature = "zones")]
+    rule_before(rrule: String, next: DateTime<Utc>, series: RuleFacts) -> String =
+        Ok(rule_before(&rrule, next, &series));
+
     /// Whether a priority is the top one, "important" in the two-level system.
     is_important(priority: TaskPriority) -> bool = Ok(priority.is_important());
     /// The sort rank of a priority: 0 sorts first, and in the two-level scale
@@ -137,6 +151,31 @@ rules! {
         let (name, email) = attendee::parse(&entry);
         ParsedAttendee { name, email }
     });
+    /// Who tells the guests of a save with these attendees. `original` is the
+    /// event as it was opened, `null` for a new one.
+    attendee_notice(
+        calendar: Option<NoticeCalendar>,
+        attendees: Vec<String>,
+        original: Option<NoticeEvent>,
+        by_file: bool,
+    ) -> AttendeeNotice =
+        Ok(attendee_notice(calendar.as_ref(), &attendees, original.as_ref(), by_file));
+    /// What an editor says of who tells the guests; `null` where there is a
+    /// choice, or nobody to tell.
+    change_notice_words(calendar: Option<NoticeCalendar>, notice: AttendeeNotice) -> Option<Message> =
+        Ok(change_notice_words(calendar.as_ref(), notice));
+    /// That Aperio asks before a change goes out, and why; `null` where it does not.
+    mail_before(kind: OperationKind, mails: Option<MailTo>) -> Option<Message> =
+        Ok(mail_before(kind, mails).map(Message::from));
+    /// Whether the provider keeps the event as somebody else's.
+    invitation_locked(calendar: Option<NoticeCalendar>, event: NoticeEvent) -> bool =
+        Ok(invitation_locked(calendar.as_ref(), &event));
+    /// The question before somebody else's meeting is moved out of the calendar.
+    invitation_move_question(
+        calendar: Option<NoticeCalendar>,
+        event: NoticeEvent,
+    ) -> Option<Message> =
+        Ok(invitation_move_question(calendar.as_ref(), &event));
     /// The online meeting in an event, `null` when there is none.
     detect_conference(sources: ConferenceSourcesInput) -> Option<ConferenceLink> =
         Ok(sources.detect());

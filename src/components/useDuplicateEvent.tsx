@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { duplicateAnew, duplicateFailedSentence, type DuplicateQuestion } from '@aperio/shared';
+import {
+  duplicateAnew,
+  duplicateFailedSentence,
+  type DuplicateQuestion,
+  withWaiting,
+} from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import type { CalendarEvent } from '../api/types';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useDialogState } from '../state/dialogStateContext';
 import { moveOrCopyEvent, prepareWrite } from '../state/moveActions';
-import { withWaiting } from '../state/waitingWords';
 import { ConfirmDialog } from './ConfirmDialog';
 
 /**

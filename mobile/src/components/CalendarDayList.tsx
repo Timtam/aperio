@@ -6,6 +6,7 @@ import {
   readErrorMessage,
   sendsByFile,
   writeErrorMessage,
+  taskDeleted,
 } from '@aperio/shared';
 import {
   useCallback,
@@ -130,15 +131,14 @@ import { useDayMarkersChanged } from '../state/dayMarkersChanged';
 import { hapticLoadBegin, hapticLoadEnd } from '../state/haptics';
 import { useCalendarVisibility } from '../state/calendarVisibility';
 import { useCurrentUserByList } from '../state/currentUser';
-import { confirmDeleteEvent } from '../state/eventDeleteScope';
 import { confirmDeleteTask } from '../state/taskDeleteScope';
 import { usePullRefresh } from '../state/usePullRefresh';
 import { editEventWithScope } from '../state/eventEditScope';
 import { useAfterWrite } from '../state/afterWrite';
+import { askAndDeleteEvent } from '../state/eventRemoval';
 import { useDuplicateEvent } from '../state/useDuplicateEvent';
 import { priorityScaleFor, readTaskBehaviour } from '../state/taskBehaviour';
 import { checkOff } from '../state/taskToggle';
-import { taskDeleted } from '../state/waitingWords';
 import { useTaskListShowCompleted } from '../state/useTaskListShowCompleted';
 import { getDayLogsInRange, listDayMarkers } from '../api/dayMarkers';
 import { DayLogDialog } from './DayLogDialog';
@@ -1399,26 +1399,15 @@ export function CalendarDayList({
   const after = useAfterWrite({ reload: load, written, failed });
 
   const removeEvent = useCallback(
-    (ev: CalendarEvent) =>
-      confirmDeleteEvent(
-        ev,
-        t,
-        (message) => {
-          after.written(message);
-          after.reload();
-        },
-        (message) => {
-          // A delete that failed may have landed in part — a series cut
-          // short — so the list reads again, as the desktop grid does (277).
-          after.failed(message);
-          after.reload();
-        },
-        {
-          calendar: calendars.find((c) => c.id === ev.calendar_id),
-          language: i18n.language,
-        },
-      ),
-    [after, calendars, t, i18n.language],
+    async (ev: CalendarEvent) => {
+      const removal = await askAndDeleteEvent(ev, t, i18n.language);
+      if (removal == null) return;
+      (removal.removed ? after.written : after.failed)(removal.said);
+      // One that failed may have landed in part — a series cut short — so the
+      // list reads again either way, as the desktop grid does (277).
+      after.reload();
+    },
+    [after, t, i18n],
   );
 
   const duplicateEvent = useDuplicateEvent(calendars, after);
@@ -1818,7 +1807,7 @@ export function CalendarDayList({
     ];
     const runAction = (name: string) => {
       if (name === 'join' && join) void openConference(join.conference, t);
-      else if (name === 'delete') removeEvent(ev);
+      else if (name === 'delete') void removeEvent(ev);
       else if (name === 'moveCopy') moveCopyEvent(ev);
       else if (name === 'duplicate') duplicateEvent(ev);
       else if (name === 'group') groupEvent(ev);

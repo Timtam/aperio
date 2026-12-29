@@ -1,13 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
-  goneFields,
-  goneOccurrences,
   invitationOffer,
   isMailAddress,
   mailAddressee,
   knownReplyAddresses,
   parseAddressList,
-  readGoneOccurrences,
   REPLY_ADDRESSES_KEPT,
   replyAddressOffers,
   occurrenceUpdateOffer,
@@ -465,71 +462,5 @@ describe('mails of their own (Toni, 2026-11-29)', () => {
       'An Bo, ohne den Termin am [2026-12-21 09:00]: <handed> ' +
         'An Ana, ohne den Termin am [2026-12-28 09:00]: <handed>',
     );
-  });
-});
-
-describe('readGoneOccurrences', () => {
-  const series = { recurrence: { rrule: 'FREQ=WEEKLY' } };
-  const own = { id: 'S::rid::2026-12-14T09:00:00Z', attendees: ['carl@example.org'] };
-  const later = { id: 'S::rid::2026-12-28T09:00:00Z', attendees: ['dora@example.org'] };
-
-  it('takes what the read gives, from the cut on', async () => {
-    const read = await readGoneOccurrences(series, '2026-12-21T09:00:00Z', async () => [own, later], () => {});
-    expect(read).toEqual({ gone: [later], unread: false });
-    expect(goneFields(read)).toEqual({ gone: [later] });
-  });
-
-  it('says a read that failed, and reads no single appointment', async () => {
-    const warned: unknown[] = [];
-    let asked = false;
-    const read = await readGoneOccurrences(
-      series,
-      null,
-      async () => {
-        asked = true;
-        throw new Error('offline');
-      },
-      (err) => warned.push(err),
-    );
-    expect(asked).toBe(true);
-    expect(read).toEqual({ gone: [], unread: true });
-    expect(goneFields(read)).toEqual({ goneUnread: true });
-    expect(warned).toHaveLength(1);
-    let single = false;
-    expect(
-      await readGoneOccurrences({ recurrence: null }, null, async () => {
-        single = true;
-        return [own];
-      }, () => {}),
-    ).toEqual({ gone: [], unread: false });
-    expect(single).toBe(false);
-  });
-});
-
-describe('goneOccurrences', () => {
-  const row = (slot: string, guests: string[], cancelled = false) => ({
-    id: `S:IID|CK::rid::${slot}`,
-    attendees: guests,
-    cancelled,
-  });
-  const rows = [
-    { id: 'S:IID|CK', attendees: ['ana@example.org'] },
-    row('2026-12-14T09:00:00Z', ['carl@example.org']),
-    row('2026-12-21T09:00:00Z', ['dora@example.org']),
-    row('2026-12-28T09:00:00Z', ['eve@example.org'], true),
-    row('2027-01-04T09:00:00Z', ['Nobody']),
-  ];
-
-  it('takes every changed occurrence with an addressed guest from a deleted series', () => {
-    expect(goneOccurrences(rows).map((r) => r.id)).toEqual([
-      'S:IID|CK::rid::2026-12-14T09:00:00Z',
-      'S:IID|CK::rid::2026-12-21T09:00:00Z',
-    ]);
-  });
-
-  it('takes only those from the cut on', () => {
-    expect(goneOccurrences(rows, '2026-12-21T09:00:00.000Z').map((r) => r.id)).toEqual([
-      'S:IID|CK::rid::2026-12-21T09:00:00Z',
-    ]);
   });
 });

@@ -1,5 +1,6 @@
 import { RRule, rrulestr } from 'rrule';
 
+import { coreRule } from './core';
 import { compareMachineStrings } from './ordering';
 import {
   expansionClock,
@@ -1515,34 +1516,6 @@ export function occurrenceIsoOf<E extends RecurringEventLike>(
   return overrideRecurrenceIso(event);
 }
 
-/** UTC "basic" RFC-5545 timestamp (`YYYYMMDDTHHMMSSZ`) — the form an RRULE
- *  `UNTIL` takes when the series has a zoned/timed DTSTART. */
-function formatRRuleUntilUtc(d: Date): string {
-  const p = (n: number) => String(n).padStart(2, '0');
-  return (
-    `${d.getUTCFullYear()}${p(d.getUTCMonth() + 1)}${p(d.getUTCDate())}` +
-    `T${p(d.getUTCHours())}${p(d.getUTCMinutes())}${p(d.getUTCSeconds())}Z`
-  );
-}
-
-/** Date-only RFC-5545 value (`YYYYMMDD`) — the form an RRULE `UNTIL` MUST take
- *  when the series has a DATE-valued (all-day) DTSTART. Per RFC-5545 §3.3.10 the
- *  UNTIL value type must match DTSTART's, so a datetime UNTIL on an all-day
- *  series is malformed and strict providers (iCloud CalDAV) may reject the write
- *  or silently drop the RRULE. */
-function formatRRuleUntilDate(d: Date): string {
-  const p = (n: number) => String(n).padStart(2, '0');
-  // The LOCAL day, not the UTC one. An all-day event is stored as local
-  // midnight expressed as an instant, so the moment one second before an
-  // all-day cutoff is 23:59:59 of the previous LOCAL day — and west of
-  // Greenwich that instant still falls on the cutoff's UTC day. Read in UTC it
-  // therefore named the cutoff day itself, and a date-only UNTIL is INCLUSIVE:
-  // the occurrence the user split away stayed in the truncated series, so it
-  // existed twice, once in each half. East of Greenwich the two readings agree,
-  // which is why it went unseen.
-  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}`;
-}
-
 /** Parse an RRULE `UNTIL` value (`YYYYMMDD` or `YYYYMMDDTHHMMSSZ`) to an epoch
  *  instant in ms for chronological comparison. A date-only value is inclusive of
  *  the whole day, so it maps to that day's last instant — this is what lets a
@@ -1561,87 +1534,22 @@ function untilInstantMs(until: string): number {
   return Date.UTC(+y, +mo - 1, +d, +hh, +mm, +ss);
 }
 
-/**
- * Truncate a recurrence RULE so it keeps only occurrences STRICTLY BEFORE
- * `cutoff` — the "this and all following occurrences" split point.
- *
- * Sets `UNTIL` to one second before `cutoff` (RFC-5545 `UNTIL` is inclusive) and
- * drops any `COUNT` (a rule can't carry both). An existing earlier `UNTIL` wins
- * (we never EXTEND a series). `cutoff` is the target occurrence's UTC instant, so
- * the comparison is zone-independent: the occurrence at `cutoff` and everything
- * after it fall away, everything before stays.
- *
- * `opts.allDay` picks the emitted UNTIL value type: an all-day (DATE-valued)
- * series gets a date-only `YYYYMMDD` UNTIL, a timed series the datetime
- * `YYYYMMDDTHHMMSSZ` form — the value type MUST match DTSTART's or strict
- * providers drop the rule.
- *
- * Returns the rule body without a leading `RRULE:` (matching how the app stores
- * recurrence rules).
- */
-export function truncateRRuleBefore(
-  rrule: string,
-  cutoff: Date,
-  opts: { allDay?: boolean; tzid?: string | null; start?: string } = {},
-): string {
-  const lastKept = new Date(cutoff.getTime() - 1000);
-  const body = rrule.trim().replace(/^RRULE:/i, '');
-  const kept: string[] = [];
-  let existingUntil: string | null = null;
-  for (const part of body.split(';')) {
-    if (!part) continue;
-    const eq = part.indexOf('=');
-    const key = part.slice(0, eq).toUpperCase();
-    if (key === 'COUNT') continue;
-    if (key === 'UNTIL') {
-      existingUntil = part.slice(eq + 1);
-      continue;
-    }
-    kept.push(part);
-  }
-  // Keep whichever ends the series sooner. With the series' start at hand the
-  // existing end reads as the views and the reminders read it
-  // (`cal_core::read_series_end`, 101b): `…T235959Z` on a zone's clock is the
-  // end of that day there, so a New York series at 20:00 cut on its last day
-  // ends before it, where the end of the UTC day let it stand twice. An end
-  // that wins goes back as it was written (an all-day series' as its date, the
-  // value type its start has); re-spelled through an instant, a date-only end
-  // became a UTC end of day and an all-day one moved to the next day east of
-  // Greenwich. Without the start, the end is compared on its UTC reading, as
-  // before.
-  let boundMs = lastKept.getTime();
-  let keptEnd: string | null = null;
-  if (existingUntil) {
-    const facts = { start: opts.start ?? '', allDay: opts.allDay === true, tzid: opts.tzid ?? null };
-    const read =
-      opts.start === undefined
-        ? null
-        : readEnd(body, facts, facts.allDay ? usableZone(localTimeZone()) : null);
-    const ex = read?.at != null ? Date.parse(read.at) : untilInstantMs(existingUntil);
-    if (Number.isFinite(ex) && ex < boundMs) {
-      boundMs = ex;
-      if (read !== null) keptEnd = existingUntil;
-    }
-  }
-  if (keptEnd !== null) {
-    kept.push(`UNTIL=${opts.allDay ? keptEnd.slice(0, 8) : keptEnd}`);
-    return kept.join(';');
-  }
-  const bound = new Date(boundMs);
-  let finalUntil = opts.allDay
-    ? formatRRuleUntilDate(bound)
-    : formatRRuleUntilUtc(bound);
-  // A cut never spells the end of a UTC day. `…T235959Z` reads as "through
-  // that date" (DESIGN-series-time-zone.md, decision 101b), and one second
-  // before an occurrence at 00:00 UTC (New York at 19:00, in summer at
-  // 20:00) is exactly that spelling. The core spells the cut (106a,
-  // `cal_core::cut_before`): two seconds before it then, which keeps the same
-  // occurrences, except in a rule that repeats by the second.
-  if (!opts.allDay && boundMs === lastKept.getTime()) {
-    finalUntil = cutBeforeText(cutoff.toISOString(), body);
-  }
-  kept.push(`UNTIL=${finalUntil}`);
-  return kept.join(';');
+/** What a cut reads the rule of its series with. */
+export interface CutSeries {
+  start: string;
+  allDay?: boolean;
+  tzid?: string | null;
+}
+
+/** `rrule` as it keeps only what comes before the occurrence at `cutoff`, without a
+ *  prefix (`cal_core::rule_before`). */
+export function truncateRRuleBefore(rrule: string, cutoff: Date, series: CutSeries): string {
+  return coreRule('rule_before', rrule, cutoff.toISOString(), {
+    start: series.start,
+    all_day: series.allDay === true,
+    tzid: series.tzid ?? null,
+    device_zone: localTimeZone(),
+  });
 }
 
 /**
@@ -1660,9 +1568,9 @@ export function splitRRuleForEdit(
   rrule: string,
   cutoff: Date,
   occurrencesBeforeCutoff: number,
-  opts: { allDay?: boolean; tzid?: string | null; start?: string } = {},
+  series: CutSeries,
 ): { oldRule: string; newRule: string } {
-  const oldRule = truncateRRuleBefore(rrule, cutoff, opts);
+  const oldRule = truncateRRuleBefore(rrule, cutoff, series);
   return { oldRule, newRule: ruleFromCut(rrule, occurrencesBeforeCutoff) };
 }
 

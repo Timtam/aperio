@@ -71,8 +71,6 @@ const h = vi.hoisted(() => {
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: (cmd: string, args: { task: Row }) => {
-    if (cmd === 'pending_changes') return Promise.resolve({ accounts: [], changes: [] });
-    if (cmd === 'list_accounts') return Promise.resolve([]);
     if (cmd !== 'update_task') return Promise.resolve(null);
     h.sent.push(args.task);
     return new Promise((resolve, reject) =>
@@ -374,7 +372,7 @@ describe('the silent deadline pin', () => {
     await settle();
     expect(h.said).toEqual([
       'dialogs.deadlinePin.announce 3 dialogs.dayStartReview.carryOver.autoToday 1 ' +
-        'pendingChanges.saved.many 3',
+        '3 warten.',
     ]);
   });
 

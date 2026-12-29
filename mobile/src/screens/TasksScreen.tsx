@@ -35,6 +35,8 @@ import {
   type TaskGroupBy,
   todayIsoKey,
   writeErrorMessage,
+  taskDeleted,
+  withWaiting,
 } from '@aperio/shared';
 
 import {
@@ -61,7 +63,6 @@ import {
   type FailedAction,
 } from '../state/reviewFocus';
 import { checkOff } from '../state/taskToggle';
-import { taskDeleted, withWaiting } from '../state/waitingWords';
 import { useTasks } from '../state/useTasks';
 import { MagicTapView } from '../components/MagicTapView';
 import { PendingGlyph } from '../components/PendingGlyph';

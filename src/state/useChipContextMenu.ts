@@ -6,10 +6,11 @@ import {
   calendarWeekOf,
   detectConference,
   eventWriteErrorMessage,
-  invitationLocked,
   isRecurringProjection,
   localDateKey,
   parseDefaultDate,
+  taskDeleted,
+  withWaiting,
   writeErrorMessage,
 } from '@aperio/shared';
 
@@ -27,7 +28,6 @@ import {
   updateEvent as apiUpdateEvent,
   type ContextMenuItemRequest,
 } from '../api/client';
-import { deleteEventByUser } from './eventDeletion';
 import type {
   CalendarEvent,
   Task,
@@ -45,13 +45,11 @@ import {
 import { duplicateTaskAndSay } from '../components/duplicateActions';
 import { useCalendarStore } from './calendarStoreContext';
 import { useDialogState } from './dialogStateContext';
-import { meetingToo } from './meetingToo';
 import { surfaceTaskNow } from './moveActions';
 import { useTaskCascadeEnabled } from './taskCascadeContext';
 import { useTaskPriorityAction } from './useTaskPriority';
 import { useTaskStatusActions } from './useTaskStatusToggle';
 import { ViewStateContext } from './viewStateContext';
-import { deletedOrWaiting, taskDeleted, withWaiting } from './waitingWords';
 
 /**
  * Native context menu for event chips and task rows. Mirrors the
@@ -69,9 +67,7 @@ import { deletedOrWaiting, taskDeleted, withWaiting } from './waitingWords';
  *     - Verschieben nach… (open MoveCopyDialog, defaultMode='move')
  *     - Kopieren nach…    (open MoveCopyDialog, defaultMode='copy')
  *     - ──
- *     - Löschen           (confirm + delete; recurring → series only,
- *                          callers needing per-occurrence still wire
- *                          their own DeleteEventScopeDialog branch)
+ *     - Löschen           (as the view's Delete key: it asks first)
  *
  *   Tasks:
  *     - Bearbeiten
@@ -140,11 +136,9 @@ export interface ChipContextMenuActions {
 
 export function useChipContextMenu(
   options?: {
-    /** The view's own delete flow, which asks first. Deleting someone else's
-     *  meeting tells the organizer (83b), so the menu hands off to it instead
-     *  of doing it on one keystroke. `tellGuests`: what the entry already says of
-     *  the guests; undefined for the plain delete. */
-    requestDelete?: (event: CalendarEvent, tellGuests?: boolean) => void;
+    /** The view's own way to delete an event, which asks first. `tellsGuests` is what
+     *  the entry says of them already; undefined for the plain delete. */
+    requestDelete?: (event: CalendarEvent, tellsGuests?: boolean) => void;
   },
 ): ChipContextMenuActions {
   const requestDelete = options?.requestDelete;
@@ -308,54 +302,10 @@ export function useChipContextMenu(
         openMoveCopy({ kind: 'event', event, defaultMode: 'move' });
       } else if (selected === 'copy') {
         openMoveCopy({ kind: 'event', event, defaultMode: 'copy' });
-      } else if (
-        selected === 'delete' ||
-        selected === 'cancel-notify' ||
-        selected === 'cancel-silent'
-      ) {
-        // Someone else's meeting: removing the account's copy is an answer
-        // to the organizer, so the view's own dialog asks first. So does it
-        // where the event has a meeting that could go too.
-        const readCalendar = calendars.find((c) => c.id === event.calendar_id);
-        if (
-          requestDelete &&
-          (invitationLocked(readCalendar, event) || (await meetingToo(event)) != null)
-        ) {
-          requestDelete(event, selected === 'delete' ? undefined : selected === 'cancel-notify');
-          return;
-        }
-        // Recurring events: deleting via the chip context menu maps
-        // to "delete the whole series". The per-occurrence variant
-        // (DeleteEventScopeDialog) lives behind the per-view
-        // keyboard handlers; keeping the menu simple is intentional.
-        const id = seriesIdOf(event);
-        // `cancel-notify`/`cancel-silent` only appear for a meeting we organize;
-        // plain `delete` keeps the prior rule (notify iff attendees — the
-        // adapters tolerate that from a non-organizer, falling back to a plain
-        // delete).
-        // A meeting invited by file is cancelled by Aperio's own file,
-        // offered after the delete; never by its provider (review round 6).
-        const send =
-          selected === 'cancel-notify'
-            ? true
-            : selected === 'cancel-silent'
-              ? false
-              : event.invites_by_file !== true && event.attendees.length > 0;
-        try {
-          const kept = await deleteEventByUser(id, event.calendar_id, send);
-          const said =
-            selected === 'cancel-notify'
-              ? t('dialogs.event.meetingCancelled', { title: event.title })
-              : t('dialogs.event.deleted', { title: event.title });
-          announce(await deletedOrWaiting(said, kept, t));
-          invalidateData();
-        } catch (err) {
-          // A delete that failed may have landed in part — a calendar walk
-          // that lost an answer, a meeting cancelled before its DELETE
-          // failed — so the view reads again, as its Delete key does (277).
-          invalidateData();
-          announce(eventWriteErrorMessage(err, t));
-        }
+      } else if (selected === 'delete') {
+        requestDelete?.(event);
+      } else if (selected === 'cancel-notify' || selected === 'cancel-silent') {
+        requestDelete?.(event, selected === 'cancel-notify');
       } else if (selected?.startsWith('color:')) {
         const raw = selected.slice('color:'.length);
         const next = raw === 'none' ? null : raw;
@@ -436,7 +386,6 @@ export function useChipContextMenu(
       invalidateData,
       colorLabels,
       calById,
-      calendars,
       requestDelete,
     ],
   );

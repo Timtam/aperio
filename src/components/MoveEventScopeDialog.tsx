@@ -7,10 +7,8 @@ import { Modal } from './Modal';
 /**
  * "Move only this occurrence vs the whole series vs cancel" dialog for
  * dropping a RECURRING event onto another day (week / month planner
- * drag-and-drop). Mirrors `DeleteEventScopeDialog`'s shape — a quick
- * three-button modal beats a radio group for the interaction that
- * interrupts a drop — but with non-destructive button styling, since
- * moving is reversible.
+ * drag-and-drop). A quick three-button modal beats a radio group for the
+ * interaction that interrupts a drop.
  *
  * Cancel takes initial focus so an accidental drop + Enter changes
  * nothing.

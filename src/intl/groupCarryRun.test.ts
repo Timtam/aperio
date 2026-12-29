@@ -71,7 +71,7 @@ const GROUP: EventGroup = {
   ),
 };
 
-/** Stands in for `waitingWords`: how many of the saves wait. */
+/** Stands in for `waiting_words`: how many of the saves wait. */
 const waiting: CarryHost['withWaiting'] = (sentence, saved) => {
   const count = saved.filter((each) => each.pending).length;
   return Promise.resolve(count ? `${sentence} ${count} warten.` : sentence);

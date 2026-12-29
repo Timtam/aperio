@@ -75,9 +75,6 @@ const { invokeMock, onFile, announced, announce, openEventGroupCarry } = vi.hois
     if (command === 'get_event_by_id') {
       return Promise.resolve(onFile.series);
     }
-    if (command === 'delete_event') {
-      return Promise.resolve(null);
-    }
     if (command === 'get_series_rows') {
       return Promise.resolve({ rows: [], reach: { kind: 'complete' } });
     }
@@ -528,18 +525,6 @@ describe('EventDialog → "this and all following" at the first occurrence', () 
     } finally {
       onFile.split = null;
     }
-  });
-
-  it('deletes the whole series, and says why', async () => {
-    deviceInBerlin();
-    onFile.series = SERIES;
-    await open(FIRST);
-    fireEvent.click(screen.getByRole('button', { name: /^(löschen|delete)$/i }));
-    await waitFor(() => expect(calls('delete_event')).toHaveLength(1));
-
-    expect(calls('update_event')).toHaveLength(0);
-    expect((calls('delete_event')[0][1] as { id: string }).id).toBe('ev-series');
-    await waitFor(() => expect(announced.some((m) => WHOLE.test(m))).toBe(true));
   });
 });
 

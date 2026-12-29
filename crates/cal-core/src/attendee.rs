@@ -32,7 +32,7 @@
 //!
 //! [`Event::organized_elsewhere`]: crate::Event::organized_elsewhere
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{AttendeeResponse, AttendeeStatus, Calendar, Event, InvitationImport, NewEvent};
 
@@ -260,7 +260,7 @@ pub fn guard_update(event: &mut Event, read: Option<&Event>) {
 }
 
 /// Who gets mail from the provider with a write of an event.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub enum MailTo {
@@ -278,8 +278,8 @@ pub fn mail_with_answer(calendar: Option<&Calendar>, row: &Event) -> Option<Mail
 }
 
 /// Who gets mail from the provider when `row`, as it stands there, is saved as `edit`,
-/// or deleted (`None`). `asked`: the user wants the guests to be told. The surfaces say
-/// it by the same rules before a write (`attendeeNotice`, shared/notifyAttendees.ts).
+/// or deleted (`None`). `asked`: the user wants the guests to be told. What is said
+/// before a write is [`attendee_notice`](crate::attendee_notice).
 ///
 /// A calendar that is not known (`None`) may mail anybody.
 pub fn mail_with(

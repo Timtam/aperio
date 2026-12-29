@@ -36,6 +36,17 @@ pub struct Failure {
     pub beside: Option<Box<RefusedBeside>>,
 }
 
+impl From<&Error> for Failure {
+    /// As the hosts hand a core error to a frontend.
+    fn from(err: &Error) -> Self {
+        Self {
+            code: Some(err.code().to_owned()),
+            message: err.shell_message(),
+            ..Self::default()
+        }
+    }
+}
+
 /// A write that was refused beside one that may have landed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]

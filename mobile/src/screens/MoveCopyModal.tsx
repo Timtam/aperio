@@ -19,6 +19,7 @@ import {
   sectionAtFirst,
   SeriesNotLoadedError,
   tasksThere,
+  withWaiting,
   writeErrorMessage,
 } from '@aperio/shared';
 import { useTranslation } from 'react-i18next';
@@ -60,7 +61,6 @@ import { stepWriteWait, waitForRead } from '../state/stepWriteWait';
 import { askNative } from '../components/askNative';
 import { useTaskStore } from '../state/taskStoreContext';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
-import { withWaiting } from '../state/waitingWords';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { showSaid } from '../a11y/said';

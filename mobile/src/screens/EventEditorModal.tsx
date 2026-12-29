@@ -59,6 +59,7 @@ import {
   calendarZonesOf,
   changeClockField,
   changedOccurrencesOf,
+  changeNoticeWords,
   clockFieldGaps,
   clockFieldLabel,
   cutRuleSetAt,
@@ -107,7 +108,6 @@ import {
   newSeriesRecurrence,
   nextZoneAnswer,
   notedRuleStart,
-  notifierSentence,
   offerOptions,
   offerUsable,
   onEdgeClocks,
@@ -124,7 +124,7 @@ import {
   prefillTarget,
   prepareSavedMove,
   providerWayLabel,
-  type Question,
+  type SaveQuestion,
   rankEventSuggestions,
   readErrorMessage,
   readSeriesRows,
@@ -142,6 +142,7 @@ import {
   savedMoveQuestion,
   savedSeries,
   savesInvitesByFile,
+  say,
   scopeSwitchAnnouncement,
   selectableEventCalendars,
   sendsAfterSave,
@@ -157,7 +158,6 @@ import {
   settledEnd,
   type ShiftRefusal,
   signatureIn,
-  silentSentence,
   splitSaid,
   switchConfirmation,
   switchEdgeZones,
@@ -169,6 +169,7 @@ import {
   weekdayQuestion,
   type WholeSeriesPlan,
   withReadExceptions,
+  withWaiting,
   zoneChangesOf,
   zoneOffsets,
   zonePickAnnouncement,
@@ -299,12 +300,11 @@ import type { InvitationFollowUp, RootStackScreenProps } from '../navigation/typ
 import { useShowHiddenCalendarTargets } from '../settings/hiddenTargets';
 import { useCalendarVisibility } from '../state/calendarVisibility';
 import { carryOfferOf, carryQuestion } from '../state/carryOffer';
-import { confirmDeleteEvent } from '../state/eventDeleteScope';
+import { askAndDeleteEvent } from '../state/eventRemoval';
 import { stepWriteWait, waitForRead } from '../state/stepWriteWait';
 import { writeLastUsedCalendar } from '../state/lastUsedCalendar';
 import { useCalendarDefaultReminders } from '../state/useCalendarDefaultReminders';
 import { useSoundPref } from '../state/useSoundPref';
-import { withWaiting } from '../state/waitingWords';
 import { useTheme, useThemedStyles, type ThemeColors } from '../theme';
 import { showSaid } from '../a11y/said';
 import { useKeptCaret } from '../a11y/useKeptCaret';
@@ -2209,7 +2209,7 @@ export default function EventEditorModal({
     const askSaveAnyway = async (
       utcClock: string | null,
       zoneWaits = false,
-      moveQuestion: Question | null = null,
+      moveQuestion: SaveQuestion | null = null,
       changed: readonly CalendarEvent[] = [],
     ): Promise<boolean> => {
       if (answered) return false;
@@ -3788,53 +3788,35 @@ export default function EventEditorModal({
   // The question's yes saves again through the save of the latest render.
   saveRef.current = save;
 
-  // Delete with recurrence scope — the same shared confirm the list rows pop
-  // (occurrence-vs-series for a recurring event, plain delete otherwise). The
-  // loaded `original` is the series MASTER (getEventById), unless a provider
-  // override was opened in place: that row has no rule and names its own
-  // occurrence, so the confirm offers this occurrence or the series for it as
-  // it stands. The master carries no occurrence context, so when the
-  // editor was opened FROM an occurrence row
-  // re-attach the route's instant — gated on the freshly-loaded recurrence like
-  // the edit-scope UI above (a stale occurrence param degrades to a plain
-  // whole-event delete). On success announce + close, matching the row surfaces.
-  const remove = useCallback(() => {
+  // Delete as the list rows do: what is asked before, and what is said after,
+  // comes from the core. The loaded `original` is the series MASTER
+  // (getEventById), unless a provider override was opened in place: that row has
+  // no rule and names its own occurrence. The master carries no occurrence
+  // context, so when the editor was opened FROM an occurrence row re-attach the
+  // route's instant — gated on the freshly-loaded recurrence like the edit-scope
+  // UI above (a stale occurrence param degrades to a plain whole-event delete).
+  const remove = useCallback(async () => {
     if (original == null) return;
     const target: ExpandedOccurrence<CalendarEvent> | CalendarEvent =
       isOccurrence && occurrence != null && original.recurrence != null
         ? { ...original, series_id: original.id, occurrence_start: occurrence }
         : original;
-    // The shared helper offers the cancel/silent choice for a meeting we
-    // organize on a scheduling-capable provider, or says who informs the
-    // attendees where the provider always does (decision 80a).
-    const cal = calendars.find((c) => c.id === original.calendar_id);
-    confirmDeleteEvent(
-      target,
-      t,
-      (message) => {
-        AccessibilityInfo.announceForAccessibility(message);
-        navigation.goBack();
-      },
-      (message) => {
-        setSaving(false);
-        setError(message);
-        AccessibilityInfo.announceForAccessibility(t('mobile.error', { message }));
-      },
-      {
-        calendar: cal,
-        language: i18n.language,
-        // A save meanwhile could move the event out of its way.
-        onStart: () => setSaving(true),
-        // The scope this editor reaches, chosen when it opened: not asked
-        // again (Toni, 2026-11-30: "Umfang übernehmen", as the desktop).
-        scope: isOccurrence
-          ? editScope === 'this_and_future'
-            ? 'thisAndFuture'
-            : editScope
-          : undefined,
-      },
-    );
-  }, [calendars, editScope, isOccurrence, navigation, occurrence, original, t, i18n.language]);
+    // A save meanwhile could move the event out of its way.
+    setSaving(true);
+    // The scope this editor reaches, chosen when it opened, is not asked again (Toni,
+    // 2026-11-30: "Umfang übernehmen", as the desktop).
+    const reach = isOccurrence ? editScope : undefined;
+    const removal = await askAndDeleteEvent(target, t, i18n.language, reach);
+    if (removal?.removed) {
+      AccessibilityInfo.announceForAccessibility(removal.said);
+      navigation.goBack();
+      return;
+    }
+    setSaving(false);
+    if (removal == null) return;
+    setError(removal.said);
+    AccessibilityInfo.announceForAccessibility(t('mobile.error', { message: removal.said }));
+  }, [editScope, isOccurrence, navigation, occurrence, original, t, i18n]);
 
   // "Notify attendees", or the sentence that says who informs them: the rule
   // the desktop shares (decisions 70a, 74a, 76a).
@@ -3842,13 +3824,9 @@ export default function EventEditorModal({
     const calendar = calendars.find((c) => c.id === calendarId);
     const byFile = savesInvitesByFile(invitation.wayFor(calendar, calendarId), people, noticeOriginal);
     const notice = attendeeNotice({ calendar, attendees: people, original: noticeOriginal, byFile });
-    // Two sentences, one place they can appear: who informs the attendees, or
-    // that nobody will (`scheduling_silenced`, decision 98).
-    const spec =
-      notice === 'silent'
-        ? silentSentence(calendar, 'change')
-        : notifierSentence(calendar, 'change');
-    return { notice, sentence: t(spec.key, spec.values) };
+    // Who informs the attendees, or that nobody will (`scheduling_silenced`,
+    // decision 98).
+    return { notice, sentence: say(changeNoticeWords(calendar, notice) ?? [], t) };
   };
   /** A notice that shows a sentence rather than a switch. */
   const saysASentence = (value: AttendeeNotice) => value === 'always' || value === 'silent';
@@ -4974,7 +4952,7 @@ export default function EventEditorModal({
           accessibilityState={{ disabled: saving }}
           accessibilityLabel={`${t('dialogs.event.delete')}: ${original.title}`}
           disabled={saving}
-          onPress={remove}
+          onPress={() => void remove()}
           style={({ pressed }) => [
             styles.deleteButton,
             pressed && styles.pressed,

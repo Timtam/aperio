@@ -353,7 +353,6 @@ describe('TaskDialog: a status change whose save stood in part', () => {
   async function completeParent(answer: Partial<TaskSaved>) {
     TASKS.current = [parent];
     answers.save_task = [(args) => Promise.resolve(editSaved(args, { others: 2, ...answer }))];
-    answers.pending_changes = [() => Promise.resolve({ accounts: [], changes: [] })];
     render(<TaskDialog isOpen onClose={vi.fn()} task={parent} defaultListId="L1" />);
     fireEvent.change(screen.getByRole('combobox', { name: 'Status' }), {
       target: { value: 'completed' },
@@ -395,9 +394,7 @@ describe('TaskDialog: a status change whose save stood in part', () => {
       there: { rows: [{ from: 't-1', task: waits(parent) }], stopped: null },
       followed: written({ saved: [waits(power)], failures: [Facts.busy()] }),
     });
-    expect(said).toMatch(
-      / 2 Änderungen sind bisher nur auf diesem Gerät gespeichert\. Aperio schickt sie weiter, sobald der Anbieter antwortet\.$/,
-    );
+    expect(said).toMatch(/ 2 warten\.$/);
   });
 
   it('says what of the family waits where the task itself was saved in part', async () => {
@@ -406,7 +403,7 @@ describe('TaskDialog: a status change whose save stood in part', () => {
       own_failure: partly,
       followed: written({ saved: [waits(boxes), waits(power)] }),
     });
-    expect(said).toMatch(/ 2 Änderungen sind bisher nur auf diesem Gerät gespeichert\./);
+    expect(said).toMatch(/ 2 warten\.$/);
   });
 
   it('says nothing of a family member whose save stood in part with its status', async () => {

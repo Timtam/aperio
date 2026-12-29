@@ -113,21 +113,6 @@ export function lastLookMissedSentence(
   return created?.last_look_error ? t('dialogs.event.lastLookMissed', { title }) : null;
 }
 
-/**
- * `said` — what a delete from one occurrence on did — followed by the deleted
- * occurrences its cut `saved` brought back, as one announcement (two in the
- * same frame, only the last is heard).
- */
-export function withDeletionsBack(
-  said: string,
-  saved: DeletionsBack | null | undefined,
-  language: string,
-  t: Translate,
-): string {
-  const back = cameBack(saved, language, t);
-  return back ? `${said} ${back}` : said;
-}
-
 /** The days of `instants` as the user reads them, joined. */
 function namedDays(instants: readonly string[], language: string, t: Translate): string {
   const days = instants.map((iso) => {

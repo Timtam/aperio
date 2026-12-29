@@ -16,8 +16,8 @@ import type { SubtasksStopped } from './generated/SubtasksStopped';
 import type { TaskSaved } from './generated/TaskSaved';
 import { joinSentences, quotedTitles } from './listWords';
 import { familyMovedSentence, tasksThere } from './taskFamily';
-import type { waitingWords } from './taskSave';
 import type { Task } from './types';
+import { withWaiting } from './waitingWords';
 
 export type { NewTask } from './generated/NewTask';
 export type { SubtasksStopped } from './generated/SubtasksStopped';
@@ -46,71 +46,65 @@ export type EditorSaved = { sentence: () => Promise<string> } & (
     }
 );
 
-/** The sentences of a surface about what its task editor saved, over its own
- *  {@link waitingWords}. */
-export function editorWords({ withWaiting }: Pick<ReturnType<typeof waitingWords>, 'withWaiting'>) {
-  return {
-    /**
-     * What became of `saving`, a save with these new `subtasks`. `done` is said
-     * where all of it came through. Never rejects.
-     */
-    async editorSaved(
-      saving: Promise<TaskSaved>,
-      {
-        done,
-        subtasks,
-        containerName,
-      }: {
-        done: string;
-        subtasks: readonly string[];
-        containerName: (id: string) => string | undefined;
-      },
-      t: Translate,
-    ): Promise<EditorSaved> {
-      const notCreated =
-        subtasks.length > 0
-          ? t('dialogs.task.subtasks.draftsNotCreated', {
-              count: subtasks.length,
-              titles: quotedTitles(subtasks, t),
-            })
-          : null;
-      let saved: TaskSaved;
-      try {
-        saved = await saving;
-      } catch (err) {
-        const failure = writeErrorMessage(err, t);
-        // Something of it stands: saving again would write that twice.
-        return eventWriteLeftover(err) != null
-          ? { kind: 'notice', sentence: async () => joinSentences(failure, notCreated) }
-          : { kind: 'failed', sentence: async () => failure };
-      }
-      const { there, own_failure: own, others, followed, subtasks_stopped: stopped } = saved;
-      const rows = tasksThere(there);
-      const all = [...rows, ...followed.saved, ...saved.subtasks];
-      // Said of the task and of others: how many of them wait, not that "it" does.
-      const waiting = (text: string) => withWaiting(text, all, t, { many: true });
+/**
+ * What became of `saving`, a save with these new `subtasks`. `done` is said
+ * where all of it came through. Never rejects.
+ */
+export async function editorSaved(
+  saving: Promise<TaskSaved>,
+  {
+    done,
+    subtasks,
+    containerName,
+  }: {
+    done: string;
+    subtasks: readonly string[];
+    containerName: (id: string) => string | undefined;
+  },
+  t: Translate,
+): Promise<EditorSaved> {
+  const notCreated =
+    subtasks.length > 0
+      ? t('dialogs.task.subtasks.draftsNotCreated', {
+          count: subtasks.length,
+          titles: quotedTitles(subtasks, t),
+        })
+      : null;
+  let saved: TaskSaved;
+  try {
+    saved = await saving;
+  } catch (err) {
+    const failure = writeErrorMessage(err, t);
+    // Something of it stands: saving again would write that twice.
+    return eventWriteLeftover(err) != null
+      ? { kind: 'notice', sentence: async () => joinSentences(failure, notCreated) }
+      : { kind: 'failed', sentence: async () => failure };
+  }
+  const { there, own_failure: own, others, followed, subtasks_stopped: stopped } = saved;
+  const rows = tasksThere(there);
+  const all = [...rows, ...followed.saved, ...saved.subtasks];
+  // Said of the task and of others: how many of them wait, not that "it" does.
+  const waiting = (text: string) => withWaiting(text, all, t, { many: true });
 
-      const moved = familyMovedSentence(there, containerName, t, { statusLeft: others > 0 });
-      const family = familyNotAllSentence(followed.failures, t);
-      if (own != null || there.stopped != null) {
-        const text = joinSentences(own != null ? writeErrorMessage(own, t) : moved, family);
-        const sentence = async () => joinSentences(await waiting(text), notCreated);
-        return { kind: 'notice', sentence };
-      }
-      if (stopped != null) {
-        const [task] = rows;
-        const { text, left } = newSubtasksStopped(task.title, stopped, t);
-        const sentence = () => waiting(joinSentences(moved, text, family));
-        return left.length > 0
-          ? { kind: 'again', task, subtasks: left, sentence }
-          : { kind: 'notice', sentence };
-      }
-      if (moved || family) {
-        return { kind: 'notice', sentence: () => waiting(joinSentences(moved ?? done, family)) };
-      }
-      return { kind: 'done', sentence: () => withWaiting(done, all, t) };
-    },
-  };
+  const moved = familyMovedSentence(there, containerName, t, { statusLeft: others > 0 });
+  const family = familyNotAllSentence(followed.failures, t);
+  if (own != null || there.stopped != null) {
+    const text = joinSentences(own != null ? writeErrorMessage(own, t) : moved, family);
+    const sentence = async () => joinSentences(await waiting(text), notCreated);
+    return { kind: 'notice', sentence };
+  }
+  if (stopped != null) {
+    const [task] = rows;
+    const { text, left } = newSubtasksStopped(task.title, stopped, t);
+    const sentence = () => waiting(joinSentences(moved, text, family));
+    return left.length > 0
+      ? { kind: 'again', task, subtasks: left, sentence }
+      : { kind: 'notice', sentence };
+  }
+  if (moved || family) {
+    return { kind: 'notice', sentence: () => waiting(joinSentences(moved ?? done, family)) };
+  }
+  return { kind: 'done', sentence: () => withWaiting(done, all, t) };
 }
 
 /** Why the new subtasks of the task `title` stopped, and which of them are

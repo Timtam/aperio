@@ -24,6 +24,7 @@ import {
   searchContacts,
 } from '../api/contacts';
 import {
+  deletedOrWaiting,
   lastingKey,
   OpenQuestion,
   pendingSuffix,
@@ -37,7 +38,6 @@ import type { RootStackScreenProps } from '../navigation/types';
 import { useCacheReload } from '../state/cacheObserver';
 import { useContactVisibility } from '../state/contactVisibility';
 import { usePullRefresh } from '../state/usePullRefresh';
-import { deletedOrWaiting } from '../state/waitingWords';
 import { MagicTapView } from '../components/MagicTapView';
 import { PendingGlyph } from '../components/PendingGlyph';
 import { useThemedStyles, type ThemeColors } from '../theme';

@@ -1,9 +1,8 @@
-import { todayIsoKey } from '@aperio/shared';
+import { statusPressed, todayIsoKey } from '@aperio/shared';
 import type { SavedBy, StatusChanged, StatusPress, Task, TaskStatus } from '@aperio/shared';
 
 import { changeTaskStatus } from '../api/client';
 import { logLine } from '../api/logs';
-import { statusPressed } from './waitingWords';
 
 type Translate = (key: string, vars?: Record<string, unknown>) => string;
 

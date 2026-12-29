@@ -63,7 +63,7 @@ export function AgendaView() {
 
   const range = useMemo(() => visibleRange('agenda', anchor), [anchor]);
   const { events: allEvents, calendarById, loading } = useEvents(range);
-  const { requestDelete, eventDeleteDialogs } = useEventDeleteRequest(calendarById);
+  const { requestDelete, eventDeleteDialogs } = useEventDeleteRequest();
   const { openForEvent: openEventMenu } = useChipContextMenu({
     requestDelete,
   });
