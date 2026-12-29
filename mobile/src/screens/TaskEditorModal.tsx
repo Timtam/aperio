@@ -91,15 +91,14 @@ import { sayAfterFocusMove, sayAfterFocusMoveEverywhere } from '../a11y/said';
 import { useCancelHeader } from '../components/useCancelHeader';
 import { useActionHeader } from '../components/useActionHeader';
 import { formatLocalDate, formatLocalTime } from '../intl/dateTimeField';
-import { useShowHiddenTaskListTargets } from '../settings/hiddenTargets';
 import { currentUserForOpened } from '../state/currentUser';
 import { writeLastUsedTaskList } from '../state/lastUsedTaskList';
-import { priorityScaleFor, readTaskBehaviour } from '../state/taskBehaviour';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
 import { useSoundPref } from '../state/useSoundPref';
 import { useTaskStore } from '../state/taskStoreContext';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useThemedStyles, type ThemeColors } from '../theme';
+import { useSettings } from '../state/useSettings';
 
 // The rich task editor — the RN port of the desktop TaskDialog, with the same
 // fields and the same states of the assignee field (`assigneeField`), plus a
@@ -263,7 +262,7 @@ export default function TaskEditorModal({
     colorLabels,
     invalidateData,
   } = useTaskStore();
-  const showHiddenTaskListTargets = useShowHiddenTaskListTargets();
+  const { priorityScale, showHiddenTaskListTargets } = useSettings();
 
   const [form, setForm] = useState<FormState>(() =>
     buildInitialState(null, listId, {
@@ -310,18 +309,6 @@ export default function TaskEditorModal({
   // saving again would write twice what stands (273, 277).
   const { notice, showNotice } = useCloseOnlyNotice();
   const [newSubtaskTitle, setNewSubtaskTitle] = useState('');
-  // Which priority system to draw: three levels (the default) or the
-  // normal/important pair. Read once — it is a setting, not live data.
-  const [priorityScale, setPriorityScale] = useState<PriorityScale>('three');
-  useEffect(() => {
-    let cancelled = false;
-    void readTaskBehaviour().then((b) => {
-      if (!cancelled) setPriorityScale(priorityScaleFor(b.twoLevelPriority));
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
   // What "not important" means for the task in front of us: the value it had
   // while the switch was off. Turning it off again restores THAT rather than
   // writing `medium` over a provider's `low` — a rewrite nobody would see
@@ -788,8 +775,8 @@ export default function TaskEditorModal({
   // for a source that keeps none of them: the save reported success and the
   // server dropped the value.
   const recurrenceCaps = caps?.recurrence;
-  // `?? false`, matching `plugin_core`'s `#[serde(default)] pub sections: bool`
-  // and this app's own `taskBehaviour.ts:425`. It read `?? true`, so an absent
+  // `?? false`, matching `plugin_core`'s `#[serde(default)] pub sections: bool`.
+  // It read `?? true`, so an absent
   // capability block made the editor offer sections while every other reader
   // said the list has none — the two halves of one screen disagreeing about
   // the same list.

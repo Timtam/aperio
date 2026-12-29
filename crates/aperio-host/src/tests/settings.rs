@@ -42,20 +42,20 @@ fn a_setting_is_read_back_and_what_moved_with_it_is_said() {
 /// out as if it was made just now.
 #[test]
 fn only_what_becomes_another_goes_to_the_other_devices() {
-    let (_dir, host) = open_host();
+    let (dir, host) = open_host();
+    // What the host noted for the other devices.
     let gone_out = || {
-        let events = host.writer.pending().unwrap();
-        let settings = events.iter().filter_map(|event| match &event.event {
-            sync_core::SyncEvent::SettingsUpdated(set) => Some(set.key.clone()),
-            _ => None,
-        });
-        settings.collect::<Vec<_>>()
+        host.runtime.block_on(host.writer.flush());
+        let noted = std::fs::read_dir(dir.path().join("sync/log/pending"));
+        let files = noted.into_iter().flatten().flatten();
+        let texts = files.map(|file| std::fs::read_to_string(file.path()).unwrap());
+        texts.map(|text| text.matches("view.weekNumbers").count()).sum::<usize>()
     };
     set(&host, "weekNumbers", json!(true));
-    assert_eq!(gone_out(), [""; 0]);
+    assert_eq!(gone_out(), 0);
     set(&host, "weekNumbers", json!(false));
     set(&host, "weekNumbers", json!(false));
-    assert_eq!(gone_out(), ["view.weekNumbers"]);
+    assert_eq!(gone_out(), 1);
 }
 
 /// The level is set at once and again when the host opens the next time. One

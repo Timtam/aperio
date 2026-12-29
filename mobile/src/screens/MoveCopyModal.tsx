@@ -52,10 +52,6 @@ import {
   moveOrCopyEvent,
   prepareWrite,
 } from '../state/moveActions';
-import {
-  useShowHiddenCalendarTargets,
-  useShowHiddenTaskListTargets,
-} from '../settings/hiddenTargets';
 import { useCalendarVisibility } from '../state/calendarVisibility';
 import { stepWriteWait, waitForRead } from '../state/stepWriteWait';
 import { askNative } from '../components/askNative';
@@ -64,6 +60,7 @@ import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { showSaid } from '../a11y/said';
+import { useSettings } from '../state/useSettings';
 
 // Move / copy a task to another list or an event to another calendar — the RN
 // port of the desktop MoveCopyDialog. Subtasks always travel with their parent
@@ -83,8 +80,7 @@ export default function MoveCopyModal({
   const styles = useThemedStyles(makeStyles);
   const { taskLists, selectedTaskListIds, invalidateData, loadSections } = useTaskStore();
   const { hidden: hiddenCalendars } = useCalendarVisibility();
-  const showHiddenCalendarTargets = useShowHiddenCalendarTargets();
-  const showHiddenTaskListTargets = useShowHiddenTaskListTargets();
+  const { showHiddenCalendarTargets, showHiddenTaskListTargets } = useSettings();
 
   const [task, setTask] = useState<Task | null>(null);
   /** How many go along, for the line that says so. */

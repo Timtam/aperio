@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { settingsNow, settingsSettled } from '@aperio/shared';
+import { settingsSettled } from '@aperio/shared';
 
 import i18n, { detectSystemLanguage } from '../i18n';
 import { useSettings } from '../state/useSettings';
@@ -7,8 +7,7 @@ import { useSettings } from '../state/useSettings';
 /** Speak the language you chose. The window starts in the system's, and what is said
  *  early waits here until the choice is read. */
 export async function speakChosenLanguage(): Promise<void> {
-  await settingsSettled();
-  const { language } = settingsNow();
+  const { language } = await settingsSettled();
   const chosen = language === 'system' ? detectSystemLanguage() : language;
   if (i18n.language !== chosen) await i18n.changeLanguage(chosen);
 }

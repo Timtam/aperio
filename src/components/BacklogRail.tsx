@@ -49,7 +49,6 @@ import {
   useBacklogWidth,
 } from '../state/useBacklogWidth';
 import { useChipContextMenu } from '../state/useChipContextMenu';
-import { useViewState } from '../state/viewStateContext';
 import { useTaskDeleteRequest } from '../state/useTaskDeleteRequest';
 import { useTasks } from '../state/useTasks';
 import { useCurrentDayKey } from '../hooks/useCurrentDayKey';
@@ -186,12 +185,9 @@ export function BacklogRail() {
   // Two-level priority collapses low+medium into one band, so the rail's two
   // priority sorts have to ask which system is on (`priority_rank`, the
   // same door `cal_core::task_grouping::task_order` ranks with).
-  const { priorityScale } = useSettings();
+  const { priorityScale, weekStartsOn, weekNumbers } = useSettings();
   const headingId = useId();
   const { width, setWidth } = useBacklogWidth();
-  // Where a week begins is the user's setting, not a constant — the same one
-  // the month grid lays its columns out by.
-  const { weekStartsOn, weekNumbers } = useSettings();
   const rootRef = useRef<HTMLElement>(null);
   const focusHandoff = useFocusHandoff();
 

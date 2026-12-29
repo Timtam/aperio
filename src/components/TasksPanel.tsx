@@ -1,17 +1,16 @@
-import { useEffect, useId, useMemo, useRef } from 'react';
+import { useId, useMemo } from 'react';
 import { FocusableNote } from '../a11y/FocusableNote';
 import { useTranslation } from 'react-i18next';
 import {
-  settingChoices,
   type CarryOverDefault,
   type CheckoffMode,
+  dayStartKey,
+  settingChoices,
   type TaskListOverride,
 } from '@aperio/shared';
 
-import { useAnnouncer } from '../a11y/announcerContext';
-
 import { useCalendarStore } from '../state/calendarStoreContext';
-import { useSetSetting, useSettings, useSettingsBrought } from '../state/useSettings';
+import { useSayWhatWasBrought, useSetSetting, useSettings } from '../state/useSettings';
 import { SettingsSelectorDetail } from './SettingsSelectorDetail';
 import { SoundPrefField } from './SoundPrefField';
 
@@ -56,19 +55,7 @@ export function TasksPanel() {
   } = settings;
   const set = useSetSetting();
   const choices = settingChoices(settings);
-  const brought = useSettingsBrought();
-  const announce = useAnnouncer();
-  // A synced change landing while this panel is open moves a control the user
-  // may have their hands on. Saying so is the least we owe them: the value
-  // really did change everywhere, so showing the old one would be a lie, and
-  // changing it silently is how a screen-reader user ends up mistrusting the
-  // control. The ref skips the value the panel mounted with.
-  const seenBrought = useRef(brought);
-  useEffect(() => {
-    if (seenBrought.current === brought) return;
-    seenBrought.current = brought;
-    announce(t('dialogs.tasks.changedElsewhere'));
-  }, [brought, announce, t]);
+  useSayWhatWasBrought();
   const { taskLists, accounts } = useCalendarStore();
 
   // Group lists by their owning account so the per-list editor reads
@@ -378,23 +365,11 @@ export function TasksPanel() {
               set({ set: 'dayStartTrigger', to: e.target.value })
             }
           >
-            {choices.dayStartTriggers.map((option) => {
-              // The translation keys mirror the option values. The
-              // colon in HH:MM forms is awkward in dot-paths so we
-              // route every preset through an explicit map of named
-              // keys (`midnight`, `morning06`, …).
-              const labelKey =
-                option === 'app-start'
-                  ? 'appStart'
-                  : option === '00:00'
-                  ? 'midnight'
-                  : `morning${option.replace(':', '')}`;
-              return (
-                <option key={option} value={option}>
-                  {t(`dialogs.tasks.dayStartTrigger.options.${labelKey}`)}
-                </option>
-              );
-            })}
+            {choices.dayStartTriggers.map((option) => (
+              <option key={option} value={option}>
+                {t(dayStartKey(option))}
+              </option>
+            ))}
           </select>
         </label>
       </section>

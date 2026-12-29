@@ -1,17 +1,13 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, Text } from 'react-native';
 
-import {
-  applyLanguageChoice,
-  readLanguageChoice,
-  writeLanguageChoice,
-  type LanguageChoice,
-} from '../settings/language';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { AppDialog } from './AppDialog';
 import { RadioGroup } from './RadioGroup';
 import { SyncTargetSchemaForm } from './sync/SyncTargetSchemaForm';
+import { useSetSetting, useSettings } from '../state/useSettings';
+import { type LanguageChoice } from '@aperio/shared';
 
 interface FirstLaunchWizardModalProps {
   visible: boolean;
@@ -47,29 +43,8 @@ export function FirstLaunchWizardModal({
   const styles = useThemedStyles(makeStyles);
 
   const [step, setStep] = useState<WizardStep>('language');
-  const [language, setLanguage] = useState<LanguageChoice>('system');
-
-  useEffect(() => {
-    let cancelled = false;
-    void readLanguageChoice().then((choice) => {
-      if (!cancelled) setLanguage(choice);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const onPickLanguage = useCallback(async (choice: LanguageChoice) => {
-    setLanguage(choice);
-    try {
-      // Persist (synced pref) + apply now so the wizard re-renders in the
-      // chosen language.
-      await writeLanguageChoice(choice);
-      await applyLanguageChoice(choice);
-    } catch {
-      // Best-effort; the radio still reflects the pick this session.
-    }
-  }, []);
+  const { language } = useSettings();
+  const set = useSetSetting();
 
   const languageOptions = LANGUAGE_OPTIONS.map((opt) => ({
     value: opt,
@@ -111,7 +86,7 @@ export function FirstLaunchWizardModal({
             label={t('dialogs.firstLaunchWizard.languageLegend')}
             value={language}
             options={languageOptions}
-            onChange={(c) => void onPickLanguage(c)}
+            onChange={(to) => set({ set: 'language', to })}
           />
           <Pressable
             accessibilityRole="button"

@@ -23,12 +23,10 @@ import { SegmentedSelect } from '../components/SegmentedSelect';
 import { CALENDAR_VIEW_ROUTE } from '../components/calendarViews';
 import { formatFullDay } from '../intl/dateFormat';
 import type { RootStackScreenProps } from '../navigation/types';
-import { readTaskBehaviour, writeDayViewMode } from '../state/taskBehaviour';
-import { peekWeekNumbers, readWeekNumbers } from '../settings/weekNumbers';
-import { peekWeekStart, readWeekStart, type WeekStart } from '../settings/weekStart';
 import { MagicTapView } from '../components/MagicTapView';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { chrome } from '../theme/uiScale';
+import { useSetSetting, useSettings } from '../state/useSettings';
 
 // Accessible day view — the screen-reader-first equivalent of the desktop
 // DayView. It owns only the day chrome: the Day/Week/Month/Agenda switcher,
@@ -68,19 +66,7 @@ export default function EventsScreen({ navigation, route }: RootStackScreenProps
 
   const dayLabel = formatFullDay(day, i18n.language);
 
-  // The synced week prefs, from the values the app read at launch, re-read
-  // whenever the screen regains focus (Settings, another device).
-  const [weekStart, setWeekStart] = useState<WeekStart>(peekWeekStart);
-  const [weekNumbers, setWeekNumbers] = useState<boolean>(peekWeekNumbers);
-  useEffect(() => {
-    const read = () => {
-      void readWeekStart().then(setWeekStart);
-      void readWeekNumbers().then(setWeekNumbers);
-    };
-    const unsubscribe = navigation.addListener('focus', read);
-    read();
-    return unsubscribe;
-  }, [navigation]);
+  const { weekStartsOn: weekStart, weekNumbers, dayViewMode } = useSettings();
 
   // Whether the last day change crossed into another calendar week
   // (calendar-week TODO, step 3): then the announcement names it, "Montag, 9.
@@ -137,22 +123,7 @@ export default function EventsScreen({ navigation, route }: RootStackScreenProps
   // (one shared hook; CalendarActions uses it too).
   const { addEvent: magicTapCreate } = useNewEventOnDay(navigation, day);
 
-  // The synced single-day layout (`calendar.dayViewMode`, default 'grid'):
-  // proportional hour-grid vs. compact list. Hydrated on mount and re-read on
-  // focus so a Settings change or a peer-device sync reflects without a restart
-  // (the same pattern CalendarDayList uses for the effort-sizing pref). The
-  // toolbar segmented control writes it + flips local state immediately.
-  const [dayViewMode, setDayViewMode] = useState<'grid' | 'list'>('grid');
-  useEffect(() => {
-    const read = () => void readTaskBehaviour().then((b) => setDayViewMode(b.dayViewMode));
-    read();
-    const unsubscribe = navigation.addListener('focus', read);
-    return unsubscribe;
-  }, [navigation]);
-  const onSelectDayViewMode = useCallback((next: 'grid' | 'list') => {
-    setDayViewMode(next);
-    void writeDayViewMode(next);
-  }, []);
+  const set = useSetSetting();
   const dayViewModeOptions = useMemo(
     () => [
       { value: 'grid' as const, label: t('toolbar.dayViewMode.grid') },
@@ -213,15 +184,14 @@ export default function EventsScreen({ navigation, route }: RootStackScreenProps
           a visible legend Text (sighted users see a labelled toggle) plus the
           native SegmentedControl (real UISegmentedControl on iOS, Material
           segmented button row on Android, so VoiceOver/TalkBack get native
-          segmented semantics with the legend announced). Writes the synced
-          `calendar.dayViewMode` pref + flips local state immediately. Single-day
-          only (this screen IS the single day). */}
+          segmented semantics with the legend announced). Single-day only (this
+          screen IS the single day). */}
       <View style={styles.modeBar}>
         <SegmentedSelect
           label={t('toolbar.dayViewMode.label')}
           value={dayViewMode}
           options={dayViewModeOptions}
-          onChange={onSelectDayViewMode}
+          onChange={(to) => set({ set: 'dayViewMode', to })}
         />
       </View>
 

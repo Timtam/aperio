@@ -4,7 +4,7 @@ import { onHostEvent, pendingNews, say as inWords } from '@aperio/shared';
 
 import i18n from '../../i18n';
 import { sayWhole } from '../a11y/speechHold';
-import { applyLanguageChoice, readLanguageChoice } from '../settings/language';
+import { speakChosenLanguage } from '../settings/language';
 import { useAppLockLocked } from './appLockContext';
 import { keepRefusedRequests, requestsUnderWay, showRequestNotices } from './requestNotice';
 
@@ -32,7 +32,7 @@ export function usePendingNews(): void {
     let timer: ReturnType<typeof setTimeout> | null = null;
     const heard = () => AppState.currentState === 'active' && !lockedNow.current;
     const say = async () => {
-      await readLanguageChoice().then(applyLanguageChoice, () => undefined);
+      await speakChosenLanguage();
       if (!heard()) return;
       const news = await pendingNews(requestsUnderWay());
       const untold = await keepRefusedRequests(news);

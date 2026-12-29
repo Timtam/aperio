@@ -23,6 +23,8 @@ let stored: Settings | null = null;
 let shown: Settings | null = null;
 /** How many those are. */
 let waiting = 0;
+/** Whether the host was asked. */
+let asked = false;
 /** Whether the host was heard, or could not answer. */
 let known = false;
 /** How often another device changed something. */
@@ -59,8 +61,12 @@ export function settingsStored(): Settings {
 /** Whether these are the settings, and not only what is shown until they are read. */
 export const settingsKnown = (): boolean => known;
 
-/** Until every question asked so far is answered. */
-export const settingsSettled = (): Promise<void> => turn.then(() => undefined);
+/** Until the settings were read, and every change made so far is stored. */
+export async function settingsSettled(): Promise<Settings> {
+  if (asked) await turn;
+  else await readSettings().catch(() => undefined);
+  return settingsNow();
+}
 
 /** Counts the changes that came from another device. */
 export const settingsBrought = (): number => brought;
@@ -83,6 +89,7 @@ function answered(settings: Settings): void {
 
 /** Read them anew. Where they cannot be read, those shown stay. */
 export function readSettings(): Promise<Settings> {
+  asked = true;
   return inTurn(async () => {
     const was = stored;
     try {
@@ -95,6 +102,10 @@ export function readSettings(): Promise<Settings> {
     return settingsNow();
   });
 }
+
+/** The settings as the host has them now, or those shown where it does not answer:
+ *  for work of the app's own, which no screen has read them for. */
+export const freshSettings = (): Promise<Settings> => readSettings().catch(settingsNow);
 
 /** Set one of them. It shows at once; one that could not be stored shows as it
  *  was, and rejects. Answers what is to be said beside the change itself: what
@@ -134,6 +145,17 @@ export function followSettings(): () => void {
 /** What the settings offer where they offer a choice, what is set among it. */
 export const settingChoices = (settings: Settings): SettingChoices =>
   coreRule('setting_choices', settings);
+
+const DAY_STARTS: Record<string, string> = {
+  '00:00': 'midnight',
+  '06:00': 'morning0600',
+  '08:00': 'morning0800',
+  '12:00': 'morning1200',
+  'app-start': 'appStart',
+};
+/** The key of what a time the day can start at is called. */
+export const dayStartKey = (trigger: string): string =>
+  `dialogs.tasks.dayStartTrigger.options.${DAY_STARTS[trigger]}`;
 
 /** What is in effect for the tasks of one list. */
 export const settingsOfList = (settings: Settings, listId: string): TaskListEffective =>

@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { useTimeStep } from '../state/useTimeStep';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { AppDialog } from './AppDialog';
+import { useSettings } from '../state/useSettings';
 
 // The minutes of the current hour, on the grid — one tap instead of sixty.
 //
@@ -28,7 +28,7 @@ export function QuickTimeButton({
 }) {
   const { t } = useTranslation();
   const styles = useThemedStyles(makeStyles);
-  const step = useTimeStep();
+  const { timeStepMinutes: step } = useSettings();
   const [open, setOpen] = useState(false);
 
   // A step of 1 means "no grid" — sixty offers would be worse than the wheel.

@@ -45,7 +45,6 @@ import { askNative } from '../components/askNative';
 import { useCancelHeader } from '../components/useCancelHeader';
 import { formatLongDate } from '../intl/dateFormat';
 import type { RootStackScreenProps } from '../navigation/types';
-import { useShowHiddenCalendarTargets } from '../settings/hiddenTargets';
 import { useCalendarVisibility } from '../state/calendarVisibility';
 import { importTarget } from '../state/fileImportFlow';
 import { onImportedFromEditor } from '../state/importProgress';
@@ -54,6 +53,7 @@ import { useCalendarOwnAddress } from '../state/useCalendarOwnAddress';
 import { useHeldOnImport } from '../state/useHeldOnImport';
 import { holdStepWriteWait, stepWriteWait } from '../state/stepWriteWait';
 import { useThemedStyles, type ThemeColors } from '../theme';
+import { useSettings } from '../state/useSettings';
 
 const announce = (message: string) => AccessibilityInfo.announceForAccessibility(message);
 
@@ -75,7 +75,7 @@ export default function FileImportScreen({
   const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
   const { hidden } = useCalendarVisibility();
-  const includeHidden = useShowHiddenCalendarTargets();
+  const { showHiddenCalendarTargets: includeHidden } = useSettings();
 
   const [busy, setBusyState] = useState(false);
   // Read where a render may not have caught up yet: a second tap before the

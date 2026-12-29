@@ -22,12 +22,11 @@ import { useCalendarPagerOwnsHeading } from '../components/useCalendarPagerOwnsH
 import { CalendarViewSwitcher } from '../components/CalendarViewSwitcher';
 import { JumpToDateButton } from '../components/JumpToDateButton';
 import { CALENDAR_VIEW_ROUTE } from '../components/calendarViews';
-import { peekWeekNumbers, readWeekNumbers } from '../settings/weekNumbers';
-import { peekWeekStart, readWeekStart, type WeekStart } from '../settings/weekStart';
 import type { RootStackScreenProps } from '../navigation/types';
 import { MagicTapView } from '../components/MagicTapView';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { chrome } from '../theme/uiScale';
+import { useSettings } from '../state/useSettings';
 
 // Accessible Week view — the screen-reader-first port of the desktop WeekView.
 // The desktop's 7-column aria-activedescendant grid has no TalkBack/VoiceOver
@@ -52,22 +51,7 @@ export default function WeekScreen({ navigation, route }: RootStackScreenProps<'
     const seed = route.params?.anchor ? new Date(route.params.anchor) : new Date();
     return localMidnight(Number.isNaN(seed.getTime()) ? new Date() : seed);
   });
-  // Start on the values the app read at launch, so the heading is right from
-  // the first frame and the VoiceOver pager does not announce a correction.
-  const [weekStart, setWeekStart] = useState<WeekStart>(peekWeekStart);
-  const [weekNumbers, setWeekNumbers] = useState<boolean>(peekWeekNumbers);
-
-  // Read the synced week prefs on mount + whenever the screen regains focus
-  // (they can change in Settings on this or another device).
-  useEffect(() => {
-    const read = () => {
-      void readWeekStart().then(setWeekStart);
-      void readWeekNumbers().then(setWeekNumbers);
-    };
-    const unsubscribe = navigation.addListener('focus', read);
-    read();
-    return unsubscribe;
-  }, [navigation]);
+  const { weekStartsOn: weekStart, weekNumbers } = useSettings();
 
   // The seven visible days (local midnights) + the fetch range covering them.
   const { days, range } = useMemo(() => {

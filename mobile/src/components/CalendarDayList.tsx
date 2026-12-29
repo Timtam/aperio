@@ -106,7 +106,6 @@ import { ActionsMenu, type MenuAction } from './ActionsMenu';
 import { JUMP_GIVE_UP_MS, jumpRowKey, jumpStep } from './jumpFocus';
 import { skipNextPeriodAnnounce } from './periodAnnounce';
 import { sayAfterFocusMoveEverywhere } from '../a11y/said';
-import type { WeekStart } from '../settings/weekStart';
 import { GroupSuggestionNotice } from './GroupSuggestionNotice';
 import { PendingGlyph } from './PendingGlyph';
 import { useCacheReload } from '../state/cacheObserver';
@@ -124,12 +123,12 @@ import { editEventWithScope } from '../state/eventEditScope';
 import { useAfterWrite } from '../state/afterWrite';
 import { askAndDeleteEvent } from '../state/eventRemoval';
 import { useDuplicateEvent } from '../state/useDuplicateEvent';
-import { priorityScaleFor, readTaskBehaviour } from '../state/taskBehaviour';
 import { checkOff } from '../state/taskToggle';
 import { useTaskListShowCompleted } from '../state/useTaskListShowCompleted';
 import { DayLogDialog } from './DayLogDialog';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { chrome } from '../theme/uiScale';
+import { useSettings } from '../state/useSettings';
 
 // The shared, screen-reader-first calendar day list — the rendering + data
 // engine behind both the Week and Month views (and any future day-range view).
@@ -172,7 +171,7 @@ const FONT_SCALE = PixelRatio.getFontScale();
 
 /** Canvas pixels per hour → the canvas is HOUR_PX × (visible hours) tall. With
  *  the default full-day window the column is HOUR_PX*24; a narrower visible
- *  window (the synced `calendar.dayStartMin`/`dayEndMin` pref) shortens it
+ *  window (`dayStartMin`/`dayEndMin` of the settings) shortens it
  *  proportionally so the grid spans only [dayStartMin, dayEndMin]. The mobile
  *  twin of the desktop `--hour-px` × `--day-hours` height. */
 const HOUR_PX = Math.round(48 * FONT_SCALE);
@@ -394,7 +393,7 @@ export interface CalendarDayListProps {
    * week then says the week with the day, as on the desktop. Unset, a jump
    * says the day alone.
    */
-  jumpWeekStart?: WeekStart;
+  jumpWeekStart?: number;
   /**
    * Days whose header names their calendar week, by `YYYY-MM-DD` key: seen as
    * "KW 45" beside the date, spoken as "Kalenderwoche 45" between the date and
@@ -457,32 +456,16 @@ export function CalendarDayList({
   // instead of flashing the text for a frame or two.
   const showLoading = useDeferredLoading(loading);
   const showEventsPending = useDeferredLoading(eventsPending, PENDING_CUE_MS);
-  // The synced "show effort as tile size" pref (default on). Hydrated on mount
-  // and re-read on focus so a Settings toggle / peer sync reflects without a
-  // restart. Purely visual — the SR effort suffix is always appended below.
-  const [effortSizing, setEffortSizing] = useState(true);
-  const [priorityScale, setPriorityScale] = useState<PriorityScale>('three');
-  // The synced visible day-window of the hour-grid (`calendar.dayStartMin` /
-  // `dayEndMin`, minutes from midnight; default 0/1440 = the full day). The
-  // single-day grid spans only [dayStartMin, dayEndMin]: the canvas height +
-  // ruler shrink to the window and timed items are positioned window-relative
-  // (see computeSlots). Read alongside the effort pref so one
-  // focus-refresh covers both; default 0/1440 reproduces today's full-day grid
-  // exactly. Window applies to the GRID only — the compact list ignores it.
-  const [dayStartMin, setDayStartMin] = useState(0);
-  const [dayEndMin, setDayEndMin] = useState(MINUTES_PER_DAY);
-  useEffect(() => {
-    const read = () =>
-      void readTaskBehaviour().then((b) => {
-        setEffortSizing(b.visualEffortSizing);
-        setPriorityScale(priorityScaleFor(b.twoLevelPriority));
-        setDayStartMin(b.dayStartMin);
-        setDayEndMin(b.dayEndMin);
-      });
-    read();
-    const unsubscribe = navigation.addListener('focus', read);
-    return unsubscribe;
-  }, [navigation]);
+  // The hour grid spans only the hours that are shown: the canvas height + ruler
+  // shrink to them and timed items are placed relative to them (see
+  // computeSlots). The compact list ignores them. The size by effort is for the
+  // eye alone; its spoken suffix is always there.
+  const {
+    visualEffortSizing: effortSizing,
+    priorityScale,
+    dayStartMin,
+    dayEndMin,
+  } = useSettings();
 
   const tr = useCallback(
     (key: string, vars?: Record<string, unknown>): string => t(key, vars) as string,

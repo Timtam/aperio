@@ -70,8 +70,7 @@ vi.mock('../../mobile/modules/cal-ffi', () => ({
   default: {},
 }));
 vi.mock('../../mobile/src/settings/language', () => ({
-  readLanguageChoice: async () => 'system',
-  applyLanguageChoice: async () => {},
+  speakChosenLanguage: async () => {},
 }));
 vi.mock('../../mobile/src/state/appLockContext', () => ({ useAppLockLocked: () => h.locked }));
 vi.mock('../../mobile/src/state/whenAlertCanShow', () => ({ whenAlertCanShow: async () => false }));

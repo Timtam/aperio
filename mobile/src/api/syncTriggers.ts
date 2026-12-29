@@ -6,7 +6,7 @@
 //   1. Launch + foreground-resume → a round: refresh the external data and,
 //                                    with a sync target, a full `syncNow()`.
 //   2. FOREGROUND periodic         → the same round every refresh interval
-//                                    (`sync.intervalMinutes`, "Aktualisierungs-
+//                                    ("Aktualisierungs-
 //                                    Intervall" under Allgemein; default 5, a
 //                                    SYNCED pref) while the app is active, with
 //                                    or without a sync target
@@ -31,6 +31,7 @@
 
 import { useEffect } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
+import { onSettings, readSettings, settingsStored } from '@aperio/shared';
 
 import { refreshRemindersSoon } from '../reminders/scheduler';
 import { followBackgroundInterval, initBackgroundSync } from '../state/backgroundSync';
@@ -41,11 +42,10 @@ import { pushNow, syncNow, syncStatus, warmCacheOnForeground, warmCacheOnInterva
  *  debounce: coalesce a rapid burst of edits into a single push). */
 const MUTATION_PUSH_DEBOUNCE_MS = 2000;
 
-/** The one refresh interval in minutes, as the host resolves it
- *  (`sync.intervalMinutes`, clamped and defaulted in Rust). It is there with
- *  or without a sync target. */
+/** The one refresh interval in minutes. It is there with or without a sync
+ *  target. */
 async function refreshIntervalMinutes(): Promise<number> {
-  return (await syncStatus()).interval_minutes;
+  return (await readSettings()).refreshMinutes;
 }
 
 // Auto (non-user-invoked) rounds run only when a sync target is configured — the
@@ -124,10 +124,17 @@ function afterForegroundRound(): void {
   void followBackgroundInterval();
 }
 
-/** The refresh interval changed here (Einstellungen → Allgemein): measure the
- *  wait for the next round again from now. */
-export function rearmPeriodicRound(): void {
-  if (AppState.currentState === 'active') roundLoop.rearm();
+/** Whenever the refresh interval is another, measure the wait for the next round
+ *  again from now. Answers how to stop. */
+function followRefreshInterval(): () => void {
+  let minutes = settingsStored().refreshMinutes;
+  return onSettings(() => {
+    const now = settingsStored().refreshMinutes;
+    if (now === minutes) return;
+    minutes = now;
+    if (AppState.currentState === 'active') roundLoop.rearm();
+    void followBackgroundInterval();
+  });
 }
 
 /**
@@ -170,8 +177,10 @@ export function useSyncTriggers(): void {
       }
     };
     const sub = AppState.addEventListener('change', onChange);
+    const unfollow = followRefreshInterval();
     return () => {
       sub.remove();
+      unfollow();
       roundLoop.stop();
     };
   }, []);

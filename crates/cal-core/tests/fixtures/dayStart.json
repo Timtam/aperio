@@ -16,10 +16,10 @@
     "reminderCount": "the sum of three lengths — the shell’s",
     "isMineOrUnassigned": "already the core’s (cal_core::is_mine_or_unassigned), pinned by shared/contracts/taskOwnership.json; the rows here exercise it through `currentUserByList`",
     "the day-start composition": "measured after this table and since moved into the core as cal_core::day_start::plan (the rule \"plan\"), pinned by its own table, dayStartPlan.json",
-    "effectiveForList": "the per-list override resolution, since moved into the core as cal_core::task_settings (the rule \"effective\"), pinned by taskSettings.json",
+    "effectiveForList": "the per-list override resolution, since moved into the core as cal_core::settings (the rule \"settings_of_list\"), pinned by settings.json",
     "snooze, fired markers, tomorrowIsoKey": "storage and the clock — the platform’s",
     "dayStartPreschedulesOsNotification": "mobile-only delivery policy for OS notifications",
-    "parseCountdownDays": "the global window arrives already parsed: cal_core::task_settings reads the pref (the rule \"read\"), clamping to whole days 1..30, pinned by taskSettings.json. The selector itself takes any number, so the zero and negative rows stay.",
+    "parseCountdownDays": "the global window arrives already parsed: cal_core::settings reads the stored text, clamping to whole days 1..30, pinned by settings.json. The selector itself takes any number, so the zero and negative rows stay.",
     "the trigger read twice": "no longer apart: the fire gate here reads HH:MM only and fires at once on anything else, and host-core’s reminders::day_start_time read any HH:MM, seconds allowed. Since the settings port both surfaces read the pref through cal_core::day_start_trigger, which gives only the five offered values and anything else as \"00:00\", and day_start_time asks the same (decided 2026-09-13). The gate only ever receives one of the five; its own reading of other text stays, pinned by the rows."
   },
   "notMeasurable": {

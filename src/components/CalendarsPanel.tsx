@@ -3,11 +3,12 @@ import { FocusableNote } from '../a11y/FocusableNote';
 import { useTranslation } from 'react-i18next';
 
 import { useCalendarStore } from '../state/calendarStoreContext';
-import { useSetSetting, useSettings } from '../state/useSettings';
+import { useSayWhatWasBrought, useSetSetting, useSettings } from '../state/useSettings';
 import {
   clockText,
   DAY_WINDOW_ENDS,
   DAY_WINDOW_STARTS,
+  type DayViewMode,
   defaultsQuestion,
   isBirthdayCalendarId,
 } from '@aperio/shared';
@@ -71,6 +72,7 @@ export function CalendarsPanel() {
   // calendar toolbar); both write the same `calendar.dayViewMode` pref.
   const { dayViewMode, dayStartMin, dayEndMin } = useSettings();
   const set = useSetSetting();
+  useSayWhatWasBrought();
 
   const calendarIds = useMemo(() => calendars.map((c) => c.id), [calendars]);
   const { getDefaultsFor, setDefaultsFor, hydrating } =

@@ -1,13 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import type { Task } from '@aperio/shared';
-import { planDayStart, todayIsoKey } from '@aperio/shared';
+import { freshSettings, planDayStart, settingsOfList, todayIsoKey } from '@aperio/shared';
 
 import { getTasks } from '../api/client';
 import { meForTasks } from '../state/currentUser';
 import { readDayStartSnoozeUntil } from '../state/dayStartSnooze';
 import { STORAGE_KEY, type PersistedSelection } from '../state/selection';
-import { effectiveForList, readTaskBehaviour } from '../state/taskBehaviour';
 
 // Ahead-of-time DAY-START notifications. The in-app day-start checks
 // (useDayStartChecks) only run while the app is OPEN — with the app closed at
@@ -91,8 +90,8 @@ function dayInstant(dayKey: string, hours: number, minutes: number): Date {
 export async function upcomingDayStartNotifications(
   horizonDays: number,
 ): Promise<DayStartNotification[]> {
-  const behaviour = await readTaskBehaviour();
-  const trigger = behaviour.dayStartTrigger;
+  const settings = await freshSettings();
+  const trigger = settings.dayStartTrigger;
   // 'app-start' / the '00:00' default / unparseable: the in-app check owns
   // delivery (see dayStartPreschedulesOsNotification). This early-out also
   // spares default-config users the per-reschedule task fan-out below.
@@ -101,12 +100,6 @@ export async function upcomingDayStartNotifications(
   if (!m) return [];
   const hours = Number(m[1]);
   const minutes = Number(m[2]);
-  const settings = {
-    remindUntimedToday: behaviour.remindUntimedToday,
-    remindDeadlineArrived: behaviour.remindDeadlineArrived,
-    remindDeadlineCountdown: behaviour.remindDeadlineCountdown,
-    deadlineCountdownDays: behaviour.deadlineCountdownDays,
-  };
   // NB: no "all reminder toggles off → nothing" early-out any more — the
   // overdue/ask counts below fire regardless of the reminder knobs, exactly
   // like the in-app review does.
@@ -147,7 +140,7 @@ export async function upcomingDayStartNotifications(
       tasks,
       {
         reminders: settings,
-        listSettings: (listId) => effectiveForList(behaviour, listId),
+        listSettings: (listId) => settingsOfList(settings, listId),
         meFor,
       },
       dayKey,

@@ -45,7 +45,7 @@ workspace = true
 #
 # The same holds for the saturating float-to-integer conversions (`as` from
 # f64, `i32.trunc_sat_f64_u`) that rustc's wasm32 target also emits by default
-# now: `cal_core::task_settings` clamps parsed numbers into whole days and
+# now: `cal_core::settings` clamps parsed numbers into whole days and
 # minutes, and the bundled optimiser rejects the instruction as a feature
 # it was not told about.
 [package.metadata.wasm-pack.profile.release]

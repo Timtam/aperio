@@ -4,7 +4,7 @@
 // so `react-native` could not be found there even though it is mocked.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { installHost } from '@aperio/shared';
+import { coreRule, installHost, settingsNow } from '@aperio/shared';
 
 import { hostThat } from '../testing/host';
 
@@ -14,14 +14,14 @@ import { hostThat } from '../testing/host';
  * launch runs without the app's screens (iOS starts React Native without a
  * window there, `modules/background-launch`; Android's headless runs never had
  * one), and only the screens applied the language the user chose. So the
- * round applies it first, and a failure to apply it costs nothing else. The
+ * round speaks it first, and a failure to do so costs nothing else. The
  * phone has no test runner of its own, so its module runs here.
  */
 
 const state = vi.hoisted(() => ({
   calls: [] as string[],
   handler: undefined as undefined | (() => Promise<unknown>),
-  applyFails: false,
+  speechFails: false,
   sendFails: false,
   /** What came of the widget's requests; `null` where the server takes its time, until
    *  `answers` is called. */
@@ -83,13 +83,9 @@ vi.mock('../../mobile/src/state/queuedActions', () => ({
   },
 }));
 vi.mock('../../mobile/src/settings/language', () => ({
-  readLanguageChoice: async () => {
-    state.calls.push('read language');
-    return 'en';
-  },
-  applyLanguageChoice: async (choice: string) => {
-    if (state.applyFails) throw new Error('changeLanguage failed');
-    state.calls.push(`apply ${choice}`);
+  speakChosenLanguage: async () => {
+    if (state.speechFails) throw new Error('changeLanguage failed');
+    state.calls.push(`speak ${settingsNow().language}`);
   },
 }));
 vi.mock('../../mobile/src/api/sync', () => ({
@@ -134,6 +130,7 @@ async function backgroundRound(): Promise<() => Promise<unknown>> {
 beforeEach(() => {
   installHost(
     hostThat({
+      settings: () => ({ ...coreRule('unset_settings'), language: 'en' }),
       send_pending_within: () => {
         state.calls.push('send pending changes');
         if (state.sendFails) throw new Error('the store is locked');
@@ -142,18 +139,17 @@ beforeEach(() => {
     }),
   );
   state.calls = [];
-  state.applyFails = false;
+  state.speechFails = false;
   state.sendFails = false;
   state.drained = false;
 });
 
 describe('the background round', () => {
-  it('applies the stored language before it words reminders, the widget or Live Activities', async () => {
+  it('speaks the chosen language before it words reminders, the widget or Live Activities', async () => {
     const round = await backgroundRound();
     await round();
     expect(state.calls).toEqual([
-      'read language',
-      'apply en',
+      'speak en',
       'end live activities',
       'send pending changes',
       'refresh providers',
@@ -165,11 +161,10 @@ describe('the background round', () => {
   });
 
   it('still runs when the language cannot be applied', async () => {
-    state.applyFails = true;
+    state.speechFails = true;
     const round = await backgroundRound();
     await expect(round()).resolves.toBe(1);
     expect(state.calls).toEqual([
-      'read language',
       'end live activities',
       'send pending changes',
       'refresh providers',

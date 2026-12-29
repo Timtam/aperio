@@ -5,9 +5,9 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { dayOffers, parseDayKey } from '@aperio/shared';
 
 import { formatFullDay } from '../intl/dateFormat';
-import { peekWeekStart } from '../settings/weekStart';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { AppDialog } from './AppDialog';
+import { useSettings } from '../state/useSettings';
 
 // The four dates people actually pick, one tap away. Twin of the desktop
 // QuickDateButton: the core says which days (`day_offers`).
@@ -27,9 +27,10 @@ export function QuickDateButton({
   const styles = useThemedStyles(makeStyles);
   const [open, setOpen] = useState(false);
 
+  const { weekStartsOn } = useSettings();
   // Computed on OPEN: a sheet left open across midnight would otherwise still
   // be offering yesterday's idea of "today".
-  const offers = open ? dayOffers(peekWeekStart()) : [];
+  const offers = open ? dayOffers(weekStartsOn) : [];
 
   return (
     <>

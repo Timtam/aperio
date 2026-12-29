@@ -85,7 +85,6 @@ import { useCalendarStore } from '../state/calendarStoreContext';
 import type { SectionWrite } from '../state/CalendarStore';
 import { sectionColorAfterLanded } from '../state/sectionColor';
 import { currentUserForOpened } from '../state/currentUser';
-import { useViewState } from '../state/viewStateContext';
 import { timeInputStep } from '../state/timeStep';
 import {
   canMoveTaskBetweenLists,
@@ -197,7 +196,7 @@ export function TaskDialog({
     loadSections,
     needSections,
   } = useCalendarStore();
-  const { showHiddenTaskListTargets, timeStepMinutes } = useSettings();
+  const { priorityScale, showHiddenTaskListTargets, timeStepMinutes } = useSettings();
   const { tasks } = useTasks();
   const { invalidateData } = useDialogState();
   // The task a save created whose staged subtasks did not all follow: it
@@ -229,7 +228,6 @@ export function TaskDialog({
   const { toggle: toggleSubtaskAction, set: setSubtaskAction } =
     useTaskStatusActions();
   const setSubtaskPriority = useTaskPriorityAction();
-  const { priorityScale } = useSettings();
 
   const isEdit = task !== null;
   // Subtask = a task that has a parent. The list dropdown locks

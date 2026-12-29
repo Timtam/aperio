@@ -296,7 +296,6 @@ import {
 } from '@aperio/shared';
 import { eventGroupsForEvents } from '../api/eventGroups';
 import type { InvitationFollowUp, RootStackScreenProps } from '../navigation/types';
-import { useShowHiddenCalendarTargets } from '../settings/hiddenTargets';
 import { useCalendarVisibility } from '../state/calendarVisibility';
 import { carryOfferOf, carryQuestion } from '../state/carryOffer';
 import { askAndDeleteEvent } from '../state/eventRemoval';
@@ -331,6 +330,7 @@ import {
   type EditScope,
   type EditorZoneSetting,
 } from '../state/eventEditorZones';
+import { useSettings } from '../state/useSettings';
 
 // Create / edit a calendar event. Screen-reader-first: every control is an
 // addressable element with an explicit label; the calendar picker is a
@@ -445,7 +445,7 @@ export default function EventEditorModal({
   const styles = useThemedStyles(makeStyles);
   const { colors } = useTheme();
   const { hidden: hiddenCalendars } = useCalendarVisibility();
-  const showHiddenCalendarTargets = useShowHiddenCalendarTargets();
+  const { showHiddenCalendarTargets } = useSettings();
   const {
     eventId,
     calendarId,

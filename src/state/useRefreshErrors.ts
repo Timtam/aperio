@@ -229,8 +229,8 @@ export function useRefreshErrors(options?: {
         // language is live, so the one deduped announcement comes out in
         // the user's language.
         void speakChosenLanguage().then(() => {
-            announceRef.current(tRef.current(refreshErrorAnnounceKey(cause)));
-          });
+          announceRef.current(tRef.current(refreshErrorAnnounceKey(cause)));
+        });
       }
     };
     subscribers.add(cb);

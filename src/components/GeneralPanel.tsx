@@ -20,7 +20,7 @@ import {
   UI_SCALE_STEP,
   useUiScale,
 } from '../state/uiScale';
-import { useSetSetting, useSettings } from '../state/useSettings';
+import { useSayWhatWasBrought, useSetSetting, useSettings } from '../state/useSettings';
 
 const CLOSE_TO_TRAY = 'window.closeToTray';
 const MINIMIZE_TO_TRAY = 'window.minimizeToTray';
@@ -46,6 +46,7 @@ export function GeneralPanel() {
   const refreshHintId = useId();
   const settings = useSettings();
   const set = useSetSetting();
+  useSayWhatWasBrought();
   const choices = settingChoices(settings);
   const [uiScale, setUiScale] = useUiScale();
   const [themeMode, setThemeMode] = useThemeMode();

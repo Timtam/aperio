@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { afterLanded, containerDeleteKeys, readErrorMessage, writeErrorMessage } from '@aperio/shared';
+import {
+  afterLanded,
+  type CarryOverDefault,
+  containerDeleteKeys,
+  readErrorMessage,
+  type TaskListOverride,
+  writeErrorMessage,
+} from '@aperio/shared';
 import {
   AccessibilityInfo,
   Alert,
@@ -30,19 +37,13 @@ import { SelectFieldButton } from '../components/SelectFieldButton';
 import { SoundSelect } from '../components/SoundSelect';
 import { SwitchRow } from '../components/SwitchRow';
 import type { RootStackScreenProps } from '../navigation/types';
-import {
-  readTaskBehaviour,
-  withListOverride,
-  writeListOverrides,
-  type CarryOverDefault,
-  type ListOverrides,
-} from '../state/taskBehaviour';
 import { useSoundPref } from '../state/useSoundPref';
 import { useTaskListShowCompleted } from '../state/useTaskListShowCompleted';
 import { useTaskStore } from '../state/taskStoreContext';
 import type { SectionWrite } from '../state/taskStore';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { showSaid } from '../a11y/said';
+import { useSetSetting, useSettings } from '../state/useSettings';
 
 /** Tri-state mapping for a per-list boolean override: undefined = inherit the
  *  global, true = on, false = off. */
@@ -124,10 +125,11 @@ export default function ListEditorModal({
   // default hide) — the same shared store the calendar day cells read, so a
   // change here reflects on Day/Week/Month immediately.
   const showCompleted = useTaskListShowCompleted();
-  // This list's task-behaviour override (§ Settings → Tasks per-list): the full
-  // synced map, of which this list's entry (or {} = inherit globals) is edited
-  // here. Read once on open; each change persists the whole map.
-  const [overrides, setOverrides] = useState<Record<string, ListOverrides>>({});
+  // What this list has of its own; what it has not, it takes from the settings.
+  const own = useSettings().listOverrides[listId] ?? {};
+  const set = useSetSetting();
+  const setOwn = (change: TaskListOverride) =>
+    set({ set: 'listOverride', to: { listId, own: { ...own, ...change } } });
 
   // Index of the row currently being renamed, so SR focus can be restored to it
   // on Save/Cancel (a rename doesn't change the row count, so the focus
@@ -147,27 +149,6 @@ export default function ListEditorModal({
   useEffect(() => {
     void loadSections(listId).catch((err) => showSaid(setError, readErrorMessage(err, t)));
   }, [listId, loadSections, t]);
-
-  // Load the per-list task-behaviour override map on open.
-  useEffect(() => {
-    void readTaskBehaviour().then((b) => setOverrides(b.listOverrides));
-  }, []);
-
-  // This list's current override entry (or {} = inherit globals).
-  const listOverride: ListOverrides = overrides[listId] ?? {};
-
-  // Patch one field of this list's override, persisting the whole synced map.
-  const patchOverride = useCallback(
-    (patch: ListOverrides) => {
-      setOverrides((prev) => {
-        const merged = { ...(prev[listId] ?? {}), ...patch };
-        const next = withListOverride(prev, listId, merged);
-        void writeListOverrides(next);
-        return next;
-      });
-    },
-    [listId],
-  );
 
   const isLocal = list?.account_id === 'local';
   const canReparent = isLocal;
@@ -593,29 +574,29 @@ export default function ListEditorModal({
       </Text>
       <SelectFieldButton<TriState>
         label={t('dialogs.tasks.perList.cascade')}
-        value={toTri(listOverride.cascade)}
+        value={toTri(own.cascade)}
         options={[
           { value: 'inherit', label: t('dialogs.tasks.perList.inherit') },
           { value: 'on', label: t('dialogs.tasks.perList.on') },
           { value: 'off', label: t('dialogs.tasks.perList.off') },
         ]}
-        onChange={(v) => patchOverride({ cascade: fromTri(v) })}
+        onChange={(v) => setOwn({ cascade: fromTri(v) })}
         disabled={busy}
       />
       <SelectFieldButton<TriState>
         label={t('dialogs.tasks.perList.autoDate')}
-        value={toTri(listOverride.autoDate)}
+        value={toTri(own.autoDate)}
         options={[
           { value: 'inherit', label: t('dialogs.tasks.perList.inherit') },
           { value: 'on', label: t('dialogs.tasks.perList.on') },
           { value: 'off', label: t('dialogs.tasks.perList.off') },
         ]}
-        onChange={(v) => patchOverride({ autoDate: fromTri(v) })}
+        onChange={(v) => setOwn({ autoDate: fromTri(v) })}
         disabled={busy}
       />
       <SelectFieldButton<string>
         label={t('dialogs.tasks.perList.carryOver')}
-        value={listOverride.carryOverDefault ?? 'inherit'}
+        value={own.carryOverDefault ?? 'inherit'}
         options={[
           { value: 'inherit', label: t('dialogs.tasks.perList.inherit') },
           { value: 'ask', label: t('dialogs.tasks.carryOverDefault.options.ask') },
@@ -623,7 +604,7 @@ export default function ListEditorModal({
           { value: 'backlog', label: t('dialogs.tasks.carryOverDefault.options.backlog') },
         ]}
         onChange={(v) =>
-          patchOverride({
+          setOwn({
             carryOverDefault: v === 'inherit' ? undefined : (v as CarryOverDefault),
           })
         }

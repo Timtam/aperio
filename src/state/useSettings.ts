@@ -1,4 +1,4 @@
-import { useCallback, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   changeSetting,
@@ -25,9 +25,20 @@ export const useStoredSettings = (): Settings =>
 /** Whether the settings were read. */
 export const useSettingsKnown = (): boolean => useSyncExternalStore(onSettings, settingsKnown);
 
-/** Counts the changes that came from another device. */
-export const useSettingsBrought = (): number =>
-  useSyncExternalStore(onSettings, settingsBrought);
+/** In a panel of the settings: say that another device changed one of them. What a
+ *  control shows would otherwise be another without a word, maybe the one you have your
+ *  hands on. */
+export function useSayWhatWasBrought(): void {
+  const { t } = useTranslation();
+  const announce = useAnnouncer();
+  const brought = useSyncExternalStore(onSettings, settingsBrought);
+  const said = useRef(brought);
+  useEffect(() => {
+    if (said.current === brought) return;
+    said.current = brought;
+    announce(t('dialogs.tasks.changedElsewhere'));
+  }, [announce, brought, t]);
+}
 
 /** Set one of the settings, and say what its control does not show: what else
  *  moved with it, or that it could not be stored. `done` is said where it was. */

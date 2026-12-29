@@ -58,7 +58,6 @@ import { hapticLoadBegin, hapticLoadEnd } from '../state/haptics';
 import { useCurrentUserByList } from '../state/currentUser';
 import { useTaskStore } from '../state/taskStoreContext';
 import { surfaceTaskNow } from '../state/moveActions';
-import { priorityScaleFor, readTaskBehaviour } from '../state/taskBehaviour';
 import {
   FAILED_FOCUS_WATCH_MS,
   focusAfterFailedAction,
@@ -71,6 +70,7 @@ import { PendingGlyph } from '../components/PendingGlyph';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { chrome } from '../theme/uiScale';
 import type { RootStackScreenProps } from '../navigation/types';
+import { useSettings } from '../state/useSettings';
 
 // The grouped tasks tree — a faithful port of the desktop TaskView, adapted to
 // the RN per-element + custom-actions a11y idiom (no aria-tree / roving focus).
@@ -139,22 +139,8 @@ export default function TasksScreen({
 
   const today = useCurrentDayKey();
 
-  // The synced "show effort as tile size" pref (default on). Hydrated on mount
-  // and re-read whenever the screen regains focus, so toggling it in Settings —
-  // or a peer's sync — reflects here without an app restart. Purely visual; the
-  // SR effort suffix is appended unconditionally below regardless of this flag.
-  const [effortSizing, setEffortSizing] = useState(true);
-  const [priorityScale, setPriorityScale] = useState<PriorityScale>('three');
-  useEffect(() => {
-    const read = () =>
-      void readTaskBehaviour().then((b) => {
-        setEffortSizing(b.visualEffortSizing);
-        setPriorityScale(priorityScaleFor(b.twoLevelPriority));
-      });
-    read();
-    const unsubscribe = navigation.addListener('focus', read);
-    return unsubscribe;
-  }, [navigation]);
+  // The size by effort is for the eye alone; its spoken suffix is always there.
+  const { visualEffortSizing: effortSizing, priorityScale } = useSettings();
 
   // Collapsed group/subtask ids. Done + Upcoming start collapsed (desktop
   // default); hydrated from storage, which can only EXPAND them (explicit

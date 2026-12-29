@@ -21,11 +21,10 @@ import { CalendarViewSwitcher } from '../components/CalendarViewSwitcher';
 import { JumpToDateButton } from '../components/JumpToDateButton';
 import { CALENDAR_VIEW_ROUTE } from '../components/calendarViews';
 import type { RootStackScreenProps } from '../navigation/types';
-import { peekWeekNumbers, readWeekNumbers } from '../settings/weekNumbers';
-import { peekWeekStart, readWeekStart, type WeekStart } from '../settings/weekStart';
 import { MagicTapView } from '../components/MagicTapView';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { chrome } from '../theme/uiScale';
+import { useSettings } from '../state/useSettings';
 
 // Accessible Month view — the screen-reader-first port of the desktop MonthView.
 // The desktop's 6-week grid is a visual layout; the faithful SR equivalent is
@@ -55,19 +54,7 @@ export default function MonthScreen({ navigation, route }: RootStackScreenProps<
     [],
   );
 
-  // The synced week prefs, from the values the app read at launch, re-read
-  // whenever the screen regains focus (Settings, another device).
-  const [weekStart, setWeekStart] = useState<WeekStart>(peekWeekStart);
-  const [weekNumbers, setWeekNumbers] = useState<boolean>(peekWeekNumbers);
-  useEffect(() => {
-    const read = () => {
-      void readWeekStart().then(setWeekStart);
-      void readWeekNumbers().then(setWeekNumbers);
-    };
-    const unsubscribe = navigation.addListener('focus', read);
-    read();
-    return unsubscribe;
-  }, [navigation]);
+  const { weekStartsOn: weekStart, weekNumbers } = useSettings();
 
   // Every day of the anchor's calendar month (1st → last) + the covering range.
   const { days, range } = useMemo(() => {
