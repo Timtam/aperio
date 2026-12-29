@@ -2,8 +2,12 @@
 
 use chrono::{DateTime, Duration, NaiveDateTime, SecondsFormat, Utc};
 
-use crate::expansion::{GivenRow, GivenSeries};
+use crate::expansion::{GivenRow, GivenSeries, Row};
 use crate::OVERRIDE_ID_MARKER;
+
+pub fn read_rows(rows: &[GivenRow]) -> Vec<Row<'_>> {
+    rows.iter().map(GivenRow::read).collect()
+}
 
 /// The series the rows here belong to.
 pub const ID: &str = "ev-1";

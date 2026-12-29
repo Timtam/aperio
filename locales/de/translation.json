@@ -2186,6 +2186,8 @@
       "skippedInvitation": "Die Kopie in {{calendar}} kann nicht geändert werden — sie organisiert jemand anderes.",
       "zoneDaysEarlier": "In {{calendar}} liegen die Termine danach {{days}} früher.",
       "zoneDaysLater": "In {{calendar}} liegen die Termine danach {{days}} später.",
+      "dayCount_one": "einen Tag",
+      "dayCount_other": "{{count}} Tage",
       "zoneRefused": "Die Kopie in {{calendar}} bekommt die Zeitzone nicht: {{reason}}. Ihre Zeiten bleiben.",
       "zoneNotASeries": "Die Kopie in {{calendar}} ist dort keine Serie; die Zeitzone gilt für sie nicht.",
       "zoneNotASeriesTimes": "Die Kopie in {{calendar}} ist dort keine Serie; Zeitzone, Beginn und Ende der Serie gelten für sie nicht.",

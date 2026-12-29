@@ -61,7 +61,11 @@ impl Office {
     }
 
     /// What of `save` may go to the copies, whose provider answers as `provider` from then on.
-    async fn changes(&mut self, save: EventToSave, provider: Provider) -> Option<ChangeToCarry> {
+    async fn saves_what_changes(
+        &mut self,
+        save: EventToSave,
+        provider: Provider,
+    ) -> Option<ChangeToCarry> {
         let (_, saved) = self.saved(&save, &[]).await;
         self.answers(provider);
         saved.carry
@@ -81,12 +85,12 @@ impl Office {
     /// The question before anything is written, and what became of it once that was agreed
     /// to.
     async fn carried(&self, change: &ChangeToCarry) -> (String, ChangeCarried) {
-        let question = self.offers(change).await;
+        let question = self.offers_to_carry(change).await;
         let step = self.carry(change, yes(&question), true).await;
         (read(&question), done(step))
     }
 
-    async fn offers(&self, change: &ChangeToCarry) -> Question {
+    async fn offers_to_carry(&self, change: &ChangeToCarry) -> Question {
         match self.carry(change, Answers::new(), false).await {
             Step::Ask(question) => {
                 assert!(self.provider.asked().is_empty());
@@ -142,7 +146,7 @@ async fn every_copy_takes_the_change_and_keeps_the_rest() {
     };
     let copies = [copy, copy_of(standup.clone(), "third")];
     let mut office = Office::grouped(&standup, &copies);
-    let change = office.changes(of(&standup, renamed), Provider::default());
+    let change = office.saves_what_changes(of(&standup, renamed), Provider::default());
     let change = change.await.unwrap();
 
     let (asked, carried) = office.carried(&change).await;
@@ -175,7 +179,7 @@ async fn nothing_is_asked_where_no_other_copy_would_change() {
         ..copy_of(standup.clone(), "copy")
     };
     let mut office = Office::grouped(&standup, &[has_it]);
-    let change = office.changes(of(&standup, renamed), Provider::default());
+    let change = office.saves_what_changes(of(&standup, renamed), Provider::default());
     if let Some(change) = change.await {
         let step = office.carry(&change, Answers::new(), false).await;
         assert_eq!(done(step), ChangeCarried::default());
@@ -184,7 +188,7 @@ async fn nothing_is_asked_where_no_other_copy_would_change() {
     // It only repeats from here on, which is no part of the others.
     let mut office = Office::grouped(&standup, &[copy_of(standup.clone(), "copy")]);
     let weekly = |edited: &mut EditedEvent| edited.repeat.rrule = Some("FREQ=WEEKLY".into());
-    let change = office.changes(of(&standup, weekly), Provider::default());
+    let change = office.saves_what_changes(of(&standup, weekly), Provider::default());
     if let Some(change) = change.await {
         let step = office.carry(&change, Answers::new(), false).await;
         assert_eq!(done(step), ChangeCarried::default());
@@ -207,7 +211,7 @@ async fn a_calendar_that_can_only_be_read_is_named_before() {
             ..calendar("cal-b")
         },
     ]);
-    let change = office.changes(of(&standup, renamed), Provider::default());
+    let change = office.saves_what_changes(of(&standup, renamed), Provider::default());
     let change = change.await.unwrap();
     let (asked, carried) = office.carried(&change).await;
     assert!(
@@ -230,7 +234,7 @@ async fn the_group_is_found_by_the_id_the_save_gave() {
         mints: true,
         ..has(standup.clone())
     });
-    let change = office.changes(of(&standup, renamed), Provider::default());
+    let change = office.saves_what_changes(of(&standup, renamed), Provider::default());
     let change = change.await.unwrap();
     assert_eq!(change.anchor.event_id, "ev-1+");
     office.carried(&change).await;
@@ -242,7 +246,7 @@ async fn the_group_is_found_by_the_id_the_save_gave() {
 async fn a_copy_that_was_turned_down_can_be_tried_again() {
     let standup = event("ev-1", "cal-a");
     let mut office = Office::grouped(&standup, &[copy_of(standup.clone(), "copy")]);
-    let change = office.changes(of(&standup, renamed), refuses());
+    let change = office.saves_what_changes(of(&standup, renamed), refuses());
     let change = change.await.unwrap();
     let (_, carried) = office.carried(&change).await;
     let question = carried.next.as_ref().unwrap();
@@ -278,7 +282,7 @@ async fn a_copy_nobody_can_reach_waits() {
         unreached: &["update"],
         ..Provider::default()
     };
-    let change = office.changes(of(&standup, renamed), offline);
+    let change = office.saves_what_changes(of(&standup, renamed), offline);
     let change = change.await.unwrap();
     let (_, carried) = office.carried(&change).await;
     assert_eq!(carried.next, None);
@@ -297,7 +301,7 @@ async fn a_loss_is_asked_about_after_the_others() {
         loses: true,
         ..Provider::default()
     };
-    let change = office.changes(of(&series, renamed), loses());
+    let change = office.saves_what_changes(of(&series, renamed), loses());
     let change = change.await.unwrap();
     let (_, carried) = office.carried(&change).await;
     let question = carried.next.as_ref().unwrap();
@@ -324,7 +328,10 @@ async fn one_occurrence_goes_to_the_one_that_stands_for_it() {
     let copy = copy_of(series.clone(), "copy");
     let mut office = Office::grouped(&series, &[copy]);
     let one = of_date(17, EditScope::Occurrence, renamed);
-    let change = office.changes(one, Provider::default()).await.unwrap();
+    let change = office
+        .saves_what_changes(one, Provider::default())
+        .await
+        .unwrap();
     let (asked, carried) = office.carried(&change).await;
     assert!(
         asked.contains("Betrifft nur dieses eine Vorkommen."),
@@ -349,7 +356,7 @@ async fn from_one_on_every_copy_is_cut() {
     let copy = copy_of(series.clone(), "copy");
     let mut office = Office::grouped(&series, std::slice::from_ref(&copy));
     let rest = of_date(17, EditScope::ThisAndFuture, renamed);
-    let change = office.changes(rest, has(copy)).await.unwrap();
+    let change = office.saves_what_changes(rest, has(copy)).await.unwrap();
     let (asked, carried) = office.carried(&change).await;
     assert!(
         asked.contains("dieses und alle folgenden Vorkommen"),
@@ -381,8 +388,8 @@ async fn a_date_that_would_go_is_told_before_the_cut() {
         apart: vec![apart],
         ..has(copy)
     };
-    let change = office.changes(rest, there).await.unwrap();
-    let first = office.offers(&change).await;
+    let change = office.saves_what_changes(rest, there).await.unwrap();
+    let first = office.offers_to_carry(&change).await;
     let lost = "In Cal cal-b geht die Änderung an einem einzeln geänderten Termin verloren.";
     assert!(!read(&first).contains(lost));
     let second = match office.carry(&change, yes(&first), true).await {
@@ -408,7 +415,7 @@ async fn a_new_part_that_may_stand_twice_is_told_and_left() {
         lost: &["create"],
         ..has(copy)
     };
-    let change = office.changes(rest, nobody_knows).await.unwrap();
+    let change = office.saves_what_changes(rest, nobody_knows).await.unwrap();
     let (_, carried) = office.carried(&change).await;
     let report = carried.next.as_ref().unwrap();
     assert!(report.choices.is_empty() && carried.rest.is_none());
@@ -424,7 +431,7 @@ async fn new_parts_that_could_not_be_tied_are_tied_later() {
     let copy = copy_of(series.clone(), "copy");
     let mut office = Office::grouped(&series, std::slice::from_ref(&copy));
     let rest = of_date(17, EditScope::ThisAndFuture, renamed);
-    let change = office.changes(rest, has(copy)).await.unwrap();
+    let change = office.saves_what_changes(rest, has(copy)).await.unwrap();
     // Each of them is already one with something else.
     let other = |id: &str, calendar: &str| [event("made", calendar), event(id, calendar)];
     office.group(&other("x", "cal-a"));

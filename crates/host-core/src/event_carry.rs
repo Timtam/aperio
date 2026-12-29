@@ -154,7 +154,7 @@ struct Planned {
 
 /// What a write came to.
 enum Became {
-    Written(Written),
+    Written(Box<Written>),
     /// Its provider would lose occurrences by it. Nothing is written.
     Loses(SeriesLoss),
     Failed {
@@ -569,7 +569,8 @@ impl EventMoves<'_> {
             write => write,
         };
         match self.write_copy(carry, copy, write, accepts).await {
-            Became::Written(Written { saved, made, said }) => {
+            Became::Written(written) => {
+                let Written { saved, made, said } = *written;
                 pass.written += 1;
                 pass.saved.extend(saved);
                 pass.made.extend(made.as_ref().map(CopyMade::from));
@@ -609,7 +610,7 @@ impl EventMoves<'_> {
             })
         };
         match write {
-            Write::Nothing | Write::Stays(_) => Became::Written(Written::default()),
+            Write::Nothing | Write::Stays(_) => Became::Written(Box::default()),
             Write::Over { before, event } => {
                 let in_series = event.id.contains(OVERRIDE_ID_MARKER);
                 let may_ask = event.recurrence.is_some();
@@ -632,11 +633,11 @@ impl EventMoves<'_> {
                 // Exchange may give an occurrence back as an event of its own (79b).
                 let left_series = in_series && !saved.id.contains(OVERRIDE_ID_MARKER);
                 let is_new = carry.is_from_there() || left_series;
-                Became::Written(Written {
+                Became::Written(Box::new(Written {
                     said: back(&saved).then(kept(&saved)),
                     made: is_new.then(|| saved.clone()),
                     saved: vec![saved],
-                })
+                }))
             }
             Write::OfItsOwn { slot, event } => {
                 let detach = Detach {
@@ -647,11 +648,11 @@ impl EventMoves<'_> {
                     private_reminders: None,
                 };
                 match detach_occurrence(&self.writes, detach).await {
-                    Ok(saved) => Became::Written(Written {
+                    Ok(saved) => Became::Written(Box::new(Written {
                         said: kept(&saved),
                         made: Some(saved.clone()),
                         saved: vec![saved],
-                    }),
+                    })),
                     Err(err) if err.landed() != Landed::Never => {
                         Became::Doubt(CopySaid::OwnUnsure(slot, reason_of(&err)))
                     }
@@ -687,17 +688,17 @@ impl EventMoves<'_> {
                             None if head.pending.is_some() => *head,
                             _ => (*tail).clone(),
                         };
-                        Became::Written(Written {
+                        Became::Written(Box::new(Written {
                             said,
                             saved: vec![waits],
                             made: Some(*tail),
-                        })
+                        }))
                     }
-                    SeriesSplitOutcome::Unsure { tail, .. } => Became::Written(Written {
+                    SeriesSplitOutcome::Unsure { tail, .. } => Became::Written(Box::new(Written {
                         said: CopySaid::CutUnsure(cut).words(name).into(),
                         saved: Vec::new(),
                         made: Some(*tail),
-                    }),
+                    })),
                     SeriesSplitOutcome::TailUnsure { failure } => {
                         Became::Doubt(match failure.leftover {
                             Some(_) => CopySaid::RestMayStand(cut),

@@ -11,7 +11,7 @@ use crate::group_carry::{
     CarriedZone, CarryField, Carrying, CopyGets, Reach, Stays, Write, ZoneCarryRefusal,
     ZoneRefused, ZonesTaken,
 };
-use crate::message::{key, Message, Sentence, Slot};
+use crate::message::{key, words, Message, Sentence, Slot};
 use crate::question::{Agree, Ahead, Choices, Question};
 use crate::zone_list::zone_city;
 use crate::{named_clock, one_clock, SeriesLoss};
@@ -260,7 +260,7 @@ impl Carrying<'_> {
         let own_clock = is_occurrence || !self.change.repeats();
         let named = |zone: Option<&str>| match zone {
             None if own_clock => Message::from(of("zoneNone")),
-            zone => Message::from(city(zone)),
+            zone => Message::from(words(city(zone))),
         };
         let (tzid, end_tzid) = self.zone_names();
         let (start, end) = (named(tzid), named(end_tzid));

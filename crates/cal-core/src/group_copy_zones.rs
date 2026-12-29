@@ -58,8 +58,8 @@ use crate::event_zone_form::{
     EventZoneEditor, EventZoneForm, EventZoneNow, EventZoneOpened, EventZoneState, PickedZone,
     ZoneChanges, ZoneEdge, ZoneSaveRefusal,
 };
-use crate::group_carry::{CarriedZone, CarryField};
-use crate::{canonical_zone, one_clock, CalendarZones, ZoneCarryRefusal};
+use crate::group_carry::{CarriedZone, CarryField, ZoneCarryRefusal};
+use crate::{canonical_zone, one_clock, CalendarZones};
 
 /// How one occurrence of a series copy is written, where a changed
 /// occurrence is carried to it ("Nur diesen Termin", K9): the answer of

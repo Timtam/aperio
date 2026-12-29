@@ -106,7 +106,7 @@ pub struct Question {
     /// What the button is called that takes none of them; without one it cancels.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts-export", ts(optional))]
-    pub leave: Option<Message>,
+    pub leave: Option<Box<Message>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -169,7 +169,7 @@ impl Question {
             text,
             choices: Vec::new(),
             then: None,
-            leave: Some(key("dialogs.eventGroupCarry.dismiss").into()),
+            leave: Some(Box::new(key("dialogs.eventGroupCarry.dismiss").into())),
         }
     }
 
@@ -183,7 +183,7 @@ impl Question {
     /// The same with `label` on the button that takes no choice.
     #[must_use]
     pub fn or_leave(mut self, label: Sentence) -> Self {
-        self.leave = Some(label.into());
+        self.leave = Some(Box::new(label.into()));
         self
     }
 

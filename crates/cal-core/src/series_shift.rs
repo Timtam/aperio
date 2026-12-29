@@ -28,7 +28,7 @@
 //! repeats on, so only its `UNTIL` moves, and nothing about its days is refused.
 
 use chrono::{Datelike, Duration, NaiveDate, NaiveDateTime};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 #[cfg(feature = "zones")]
 use crate::message::Sentence;

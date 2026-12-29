@@ -39,7 +39,7 @@ impl CalendarFeature for FailingWrites {
 
 /// `event` as the host writes it once nothing is to be asked, with the changed occurrences
 /// `changed`. `from` is the calendar it was opened in.
-fn write(host: &Opened, event: Value, from: Option<&str>, changed: Value) -> HostResult<()> {
+fn write(host: &Opened, event: Value, from: Option<&str>, changed: Value) -> crate::HostResult<()> {
     let save = EventSave {
         event: serde_json::from_value(event).unwrap(),
         previous_calendar_id: from.map(str::to_owned),
