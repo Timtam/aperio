@@ -5,7 +5,7 @@ import type { SeriesReach } from "./SeriesReach";
 /**
  * The rows of one series besides its master, and how far they reach.
  *
- * Only serialized. The rules of a split read it as `KeptSeries` in
+ * Only serialized. The rules of a split read it as `SeriesRows` in
  * `shared/seriesSplit.ts`, which is generic over the event type.
  */
 export type SeriesRows = { 
