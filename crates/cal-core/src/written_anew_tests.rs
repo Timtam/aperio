@@ -397,8 +397,12 @@ fn the_move_of_an_invitation_asks_what_it_does_to_it() {
         "attendees": ["ich@example.org"],
         "reminders": [{ "id": "r", "kind": { "type": "relative", "minutes_before": -5 } }],
     }));
-    let anew = Anew::single(invited, Way::Move, Some(&icloud()));
-    let question = ask_anew(&anew, Way::Move, Some(&icloud()), &arbeit()).unwrap();
+    let calendar = NoticeCalendar {
+        invitations_reply_only: true,
+        ..icloud()
+    };
+    let anew = Anew::single(invited, Way::Move, Some(&calendar));
+    let question = ask_anew(&anew, Way::Move, Some(&calendar), &arbeit()).unwrap();
     assert_eq!(say("de", &question.title), "Einladung verschieben?");
     let text = say("de", &question.text);
     assert!(text.starts_with("Eine Erinnerung nach Beginn"), "{text}");

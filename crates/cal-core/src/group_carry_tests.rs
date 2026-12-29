@@ -528,7 +528,7 @@ fn the_rest_of_a_copy_goes_on_from_its_own_occurrence() {
     let own = copy(starts(mondays(json!({})), "2026-08-03 08:15", 30));
     let (cut, head, tail, changed, lost) = rest(gets(&later, &own, &[]));
     assert_eq!(cut, "2026-08-17 08:15");
-    assert_eq!(head, "FREQ=WEEKLY;COUNT=2");
+    assert_eq!(head, "FREQ=WEEKLY;UNTIL=20260817T081459Z");
     assert_eq!(takes_place(&tail), ["2026-08-18 09:15", "2026-08-18 09:45"]);
     assert_eq!(
         (tail.title.as_str(), rule(&tail)),
