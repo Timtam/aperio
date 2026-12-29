@@ -155,6 +155,8 @@ pub mod task_priority;
 pub mod task_questions;
 pub mod task_status;
 pub mod task_words;
+#[cfg(all(feature = "collation", feature = "zones"))]
+pub mod tasks_in_view;
 pub mod types;
 // What a widget shows: it lays out series and orders titles.
 #[cfg(all(feature = "collation", feature = "zones"))]
@@ -197,7 +199,9 @@ pub use calendar_week::{
     DayCalendarWeek,
 };
 #[cfg(feature = "zones")]
-pub use calendar_window::{CalendarWindow, DayRow, EventsInView, ShownEvent, WindowDay};
+pub use calendar_window::{
+    CalendarWindow, DayRow, EventsInView, ShownEvent, ShownTask, TaskRow, WindowDay,
+};
 #[cfg(feature = "collation")]
 pub use collation::{compare_names, compare_titles, CollationLanguage};
 pub use color::{
@@ -306,17 +310,13 @@ pub use task_cascade::{
     plan_status_cascade, CascadeOptions, CascadeTask, StatusWrite,
 };
 #[cfg(feature = "collation")]
-pub use task_day::tasks_on_days;
-pub use task_day::{end_time_on_day, is_deadline_chip, time_on_day, DayInput, DayTask, DayTaskRow};
-#[cfg(feature = "collation")]
 pub use task_grouping::group_tasks;
 pub use task_grouping::{
     is_task_deferred, GroupHead, GroupKind, GroupableTask, GroupingInput, GroupingRow, TaskGroupBy,
 };
 pub use task_occurrences::{
     expand_task_occurrences, next_task_occurrence, occurrence_move_target, MoveTarget,
-    MoveTargetInput, NextOccurrenceInput, OccurrenceInput, OccurrenceRow, OccurrenceTask,
-    DEFAULT_MAX_PER_TASK,
+    MoveTargetInput, NextOccurrenceInput, OccurrenceRow, OccurrenceTask, DEFAULT_MAX_PER_TASK,
 };
 pub use task_priority::{normal_priority, priority_rank, PriorityScale};
 pub use task_status::{

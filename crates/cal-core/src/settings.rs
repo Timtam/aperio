@@ -15,7 +15,7 @@
 //! keeping its first place and its last value. Pinned by `tests/fixtures/settings.json`,
 //! measured on both surfaces before the core read them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use serde::de::{Deserializer, MapAccess, SeqAccess, Visitor};
@@ -48,6 +48,7 @@ pub const REFRESH_MINUTES: &str = "sync.intervalMinutes";
 const DAY_START_MIN: &str = "calendar.dayStartMin";
 const DAY_END_MIN: &str = "calendar.dayEndMin";
 const LIST_OVERRIDES: &str = "tasks.listOverrides";
+const FINISHED_IN_CALENDAR: &str = "tasks.showCompletedInCalendar";
 
 /// How the check-off gesture advances a task's status.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -141,6 +142,8 @@ pub struct Settings {
     pub day_start_trigger: String,
     /// What single lists have of their own, by the list.
     pub list_overrides: BTreeMap<String, TaskListOverride>,
+    /// The lists whose finished tasks stay in the calendar.
+    pub finished_in_calendar: BTreeSet<String>,
     pub day_view_mode: DayViewMode,
     /// The hours the calendar shows: minutes from midnight, on the half hour.
     pub day_start_min: u32,
@@ -187,6 +190,12 @@ pub enum SettingChange {
     ListOverride {
         list_id: String,
         own: TaskListOverride,
+    },
+    /// Whether the finished tasks of one list stay in the calendar.
+    #[serde(rename_all = "camelCase")]
+    FinishedInCalendar {
+        list_id: String,
+        shown: bool,
     },
     DayViewMode(DayViewMode),
     /// One end of the hours shown. It stays where it is set, and takes the other one along
@@ -254,7 +263,7 @@ struct DayWindowEdited {
 type Spelled = fn(&Settings) -> String;
 
 /// Every setting: its key, and the text of what it is.
-const SPELLED: [(&str, Spelled); 25] = [
+const SPELLED: [(&str, Spelled); 26] = [
     ("tasks.cascadeStatusCoupling", |s| {
         s.cascade_enabled.to_string()
     }),
@@ -283,6 +292,10 @@ const SPELLED: [(&str, Spelled); 25] = [
     ("tasks.dayStartTrigger", |s| s.day_start_trigger.clone()),
     (LIST_OVERRIDES, |s| {
         serde_json::to_string(&s.list_overrides).unwrap_or_default()
+    }),
+    (FINISHED_IN_CALENDAR, |s| {
+        let shown = s.finished_in_calendar.iter().map(|list| (list, true));
+        serde_json::to_string(&shown.collect::<BTreeMap<_, _>>()).unwrap_or_default()
     }),
     ("calendar.dayViewMode", |s| word(&s.day_view_mode)),
     (DAY_START_MIN, |s| s.day_start_min.to_string()),
@@ -501,6 +514,16 @@ fn read_list_overrides(raw: Option<&str>) -> Vec<TaskListOverrideEntry> {
     js_key_order(read)
 }
 
+/// The lists that are `true` in the stored map.
+fn read_finished_in_calendar(raw: Option<&str>) -> BTreeSet<String> {
+    let map = raw.and_then(|raw| serde_json::from_str::<BTreeMap<String, Value>>(raw).ok());
+    let shown = map
+        .into_iter()
+        .flatten()
+        .filter(|(_, shown)| *shown == true);
+    shown.map(|(list, _)| list).collect()
+}
+
 // ─────────────────────────────── The rules ──────────────────────────────────
 
 impl Default for Settings {
@@ -546,6 +569,7 @@ impl Settings {
                 .unwrap_or_default(),
             day_start_trigger: day_start_trigger(text("tasks.dayStartTrigger")).to_string(),
             list_overrides: own.map(|entry| (entry.list_id, entry.settings)).collect(),
+            finished_in_calendar: read_finished_in_calendar(text(FINISHED_IN_CALENDAR)),
             day_view_mode: match is("calendar.dayViewMode", "list") {
                 true => DayViewMode::List,
                 false => DayViewMode::Grid,
@@ -596,6 +620,12 @@ impl Settings {
                 match own.is_empty() {
                     true => self.list_overrides.remove(list_id),
                     false => self.list_overrides.insert(list_id.clone(), *own),
+                };
+            }
+            C::FinishedInCalendar { list_id, shown } => {
+                match shown {
+                    true => self.finished_in_calendar.insert(list_id.clone()),
+                    false => self.finished_in_calendar.remove(list_id),
                 };
             }
             C::DayViewMode(mode) => self.day_view_mode = *mode,

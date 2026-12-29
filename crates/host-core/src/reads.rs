@@ -33,7 +33,8 @@ use cal_core::operation::is_own_name;
 use cal_core::series_cut::runs_alike;
 use cal_core::{
     compare_titles, Calendar, CalendarFeature, CollationLanguage, ColorLabelId, Contact,
-    ContactList, ContactsFeature, DateRange, Event, Section, Task, TaskList, TasksFeature,
+    ContactList, ContactsFeature, DateRange, Event, Section, Task, TaskList, TaskUser,
+    TasksFeature,
 };
 use plugin_core::{PluginManager, RecurrenceCapabilities, ReminderCapabilities};
 
@@ -47,9 +48,9 @@ use crate::builtin_adapters::{
     task_capabilities_for_account,
 };
 use crate::cache::{
-    event_self_warm, is_stale, refresh_contacts, refresh_events, refresh_sections, refresh_tasks,
-    same_contact, spawn_item_refresh, spawn_read_refresh, tell_refreshed, CacheObserver,
-    CacheStore, RefreshCoordinator, SyncScope, SWR_TTL_SECS,
+    event_self_warm, is_stale, own_person, refresh_contacts, refresh_events, refresh_sections,
+    refresh_tasks, same_contact, spawn_item_refresh, spawn_read_refresh, tell_refreshed,
+    CacheObserver, CacheStore, Lookup, RefreshCoordinator, SyncScope, SWR_TTL_SECS,
 };
 use crate::contact_sync::PREF_LAST_SYNCED_AT;
 use crate::db::{DbError, DbHandle, DbResult};
@@ -419,6 +420,31 @@ impl ReadHost<'_> {
             refresh_tasks(&cache, adapter.as_ref(), &acc, &id).await
         });
         Ok(rows_or_logged_empty(rows, "tasks", list))
+    }
+
+    /// Who you are in one task list, as far as it is known: a view does not wait for a
+    /// provider. An account that was never asked is asked behind the answer, and the
+    /// observer hears of the list again once it has said who you are.
+    pub fn person_so_far(&self, list: &str) -> Option<TaskUser> {
+        let account = self.registry.account_for_task_list(list)?;
+        let adapter = self.registry.task_adapter(&account)?;
+        if !adapter.offers_current_user() {
+            return None;
+        }
+        if let Ok(Some(noted)) = self.cache.noted_person(&account) {
+            return noted;
+        }
+        let (cache, observer) = (Arc::clone(self.cache), Arc::clone(&self.observer));
+        let list = list.to_owned();
+        self.runtime.spawn(async move {
+            let ask = own_person(&cache, adapter.as_ref(), &account, Lookup::OnlyUnknown);
+            let found = matches!(ask.await, Ok(Some(_)));
+            // What could not be noted is not known the next time either.
+            if found && matches!(cache.noted_person(&account), Ok(Some(_))) {
+                tell_refreshed(&*observer, &cache, SyncScope::Tasks, &account, &list);
+            }
+        });
+        None
     }
 
     /// The sections of one task list, with the colours given to them on this

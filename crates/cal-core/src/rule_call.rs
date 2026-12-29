@@ -230,9 +230,6 @@ rules! {
     /// The task list as it is shown: headers and rows in order.
     #[cfg(feature = "collation")]
     group_tasks(input: GroupingInput) -> Vec<GroupingRow> = Ok(group_tasks(&input));
-    /// The tasks of each day asked for.
-    #[cfg(feature = "collation")]
-    tasks_on_days(input: DayInput) -> BTreeMap<NaiveDate, Vec<DayTaskRow>> = Ok(tasks_on_days(&input));
     /// The backlog's sections, each with its tasks and its name.
     backlog(
         tasks: Vec<BacklogTask>,
@@ -257,9 +254,6 @@ rules! {
     /// How many subtasks of each task are done.
     subtask_progress(input: SubtaskProgressInput) -> BTreeMap<String, SubtaskProgress> =
         Ok(subtask_progress(&input.tasks));
-    /// The occurrences of repeating tasks between two days.
-    expand_task_occurrences(input: OccurrenceInput) -> Vec<OccurrenceRow> =
-        Ok(expand_task_occurrences(&input.tasks, input.from, input.to, input.max_per_task));
     /// The day a repeating task comes back after `scheduled`.
     next_task_occurrence(input: NextOccurrenceInput) -> Option<NaiveDate> =
         Ok(next_task_occurrence(input.scheduled, input.rule.as_ref()));

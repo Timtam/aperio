@@ -2,23 +2,18 @@
 //! task shows inside a window, one step of the same walk, and what "move to
 //! this day" can be on a source that owns the date.
 //!
-//! Was `shared/expandTaskOccurrences.ts`, run on both calendar surfaces and
-//! by the widget snapshot while rendering. A recurring dated task shows on
-//! EVERY planned day of the window, like a recurring event, not only on its
-//! single current `scheduled_date`; the days it shows on have to be the same
-//! on the phone and on the desktop, and they have to match the instances the
-//! backend spawner ([`crate::spawn`]) will actually create — so the walk lives
-//! here, once, on the spawner's own stepping, and each surface asks it through
-//! its door.
+//! A recurring dated task shows on EVERY planned day of the window, like a
+//! recurring event, not only on its single current `scheduled_date`; the days
+//! it shows on have to match the instances the backend spawner
+//! ([`crate::spawn`]) will actually create, so the walk is the spawner's own
+//! stepping.
 //!
 //! # Positions and days, never rows
 //!
 //! The answer is a list of [`OccurrenceRow`]s: which input task, on which
 //! day, real or projected. The occurrence on the task's own `scheduled_date`
 //! is the REAL, interactive task; every other one is a read-only projection.
-//! The shell builds the projected copy and its id (`<id> occ <day>`) and
-//! decodes it back — the encoding is the surface's (DESIGN §4.5 a), the core
-//! never echoes a row.
+//! How a surface tells them apart is its own business (DESIGN §4.5 a).
 //!
 //! # What can be projected
 //!
@@ -42,8 +37,7 @@
 //! brought in line (`spawn.rs`, "One reading of a rule"), so the days the
 //! calendar shows are the days a completion creates. Pinned row by row in
 //! `tests/fixtures/taskOccurrences.json`, measured from the TypeScript this
-//! replaces; the `contract` module below reads it, and so does the TypeScript
-//! contract test on the other side of the boundary. One quirk was not carried
+//! replaced. One quirk was not carried
 //! over: JavaScript's `Date.UTC` mapped the years 0 to 99 onto 1900 to 1999,
 //! so a base in such a year walked into the twentieth century; chrono stays in
 //! the year, as the spawner always has.
@@ -66,7 +60,6 @@ use crate::types::{MovedFrom, RecurrenceAnchor, RecurrencePlacement, TaskRecurre
 /// What the projector reads of a task — by the same field names as `Task`,
 /// so a full task's JSON deserializes into it.
 #[derive(Debug, Clone, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct OccurrenceTask {
     pub status: TaskStatus,
     #[serde(default)]
@@ -79,23 +72,9 @@ pub struct OccurrenceTask {
     pub recurrence: Option<TaskRecurrence>,
 }
 
-/// The question [`expand_task_occurrences`] answers, over the wire.
-#[derive(Debug, Clone, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct OccurrenceInput {
-    pub tasks: Vec<OccurrenceTask>,
-    /// The window, both ends inclusive.
-    pub from: NaiveDate,
-    pub to: NaiveDate,
-    /// Cap on the rendered occurrences of one task; absent = 400.
-    #[serde(default)]
-    pub max_per_task: Option<usize>,
-}
-
 /// One occurrence: which input task, on which day, real or projected. A
 /// pass-through row carries the task's own day, which may be none.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct OccurrenceRow {
     pub task: usize,
     pub day: Option<NaiveDate>,
@@ -464,20 +443,7 @@ mod contract {
     }
 
     #[test]
-    fn the_wire_accepts_a_full_task_and_defaults_the_cap() {
-        let input = r#"{"tasks": [
-            {"id": "t", "list_id": "L", "title": "T", "status": "open", "priority": "medium",
-             "effort": "medium", "scheduled_date": "2026-05-01", "scheduled_time": "09:00",
-             "recurrence": {"frequency": "daily", "interval": 1, "day_of_week": null,
-                            "day_of_month": null, "end": {"type": "never"}},
-             "assignees": [], "reminders": []}
-        ], "from": "2026-05-01", "to": "2026-05-03"}"#;
-        let rows: Vec<OccurrenceRow> = serde_json::from_str(
-            &crate::rule_call::ask("expand_task_occurrences", input).expect("valid"),
-        )
-        .expect("the answer round-trips");
-        assert_eq!(rows.len(), 3);
-        assert!(!rows[0].projection && rows[1].projection);
+    fn the_wire_defaults_what_is_not_said() {
         assert_eq!(
             crate::rule_call::ask("next_task_occurrence", r#"{"scheduled": "2026-05-01"}"#)
                 .expect("valid"),
