@@ -211,6 +211,14 @@ pub fn label(event: &ImportedEvent) -> Message {
     }
 }
 
+/// What a sentence calls it: its title, or when it is where it has none.
+pub fn named(event: &ImportedEvent) -> Slot {
+    match event.title.trim() {
+        "" => label(event).into(),
+        title => title.into(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

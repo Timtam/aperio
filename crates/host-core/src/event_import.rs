@@ -3,7 +3,7 @@
 //! there is decided by [`cal_core::import_into`].
 
 use cal_core::failure_words::Failure;
-use cal_core::file_import::ImportedEvent;
+use cal_core::file_import::{named, ImportedEvent};
 use cal_core::import_into::{
     arrived_words, ask_import, look_into, none_chosen_words, organizer_of, time_of, uid_of,
     Arrived, FileIntoCalendar, FromFile, Holds, IntoWhich,
@@ -200,7 +200,7 @@ impl EventMoves<'_> {
                     }
                 }
             };
-            came.push((file.event.title.as_str(), arrived));
+            came.push((named(&file.event), arrived));
         }
         let rows: Vec<_> = came.iter().map(|(_, it)| CameIn::from(it)).collect();
         Ok(EventsImported {

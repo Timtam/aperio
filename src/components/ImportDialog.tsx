@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import {
   goesIn,
   importChosen,
+  importEditLabel,
   importRowText,
   importWaits,
   say,
@@ -212,7 +213,7 @@ function EventsOfFile({ isOpen, onClose, file, list }: ImportDialogProps) {
                       <button
                         type="button"
                         className="section-field__button"
-                        aria-label={t('fileImport.list.editLabel', { title: row.event.title })}
+                        aria-label={importEditLabel(row, t, language)}
                         aria-disabled={busy || undefined}
                         onClick={() => {
                           if (busy) return;

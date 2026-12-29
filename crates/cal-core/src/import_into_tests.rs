@@ -356,6 +356,32 @@ fn one_question_has_every_reason() {
 }
 
 #[test]
+fn one_known_to_be_there_is_no_question_where_the_rest_is() {
+    let events = [
+        chosen(event("A", json!({})), ImportedAs::New, Held::Yes),
+        chosen(event("B", json!({})), ImportedAs::New, Held::Failed),
+    ];
+    assert_eq!(
+        say("de", &ask(&events, &arbeit()).unwrap().text),
+        "„A“ steht schon in „Arbeit“ und wird als Kopie importiert. Ob noch mehr davon dort \
+         steht, konnte Aperio nicht prüfen. Was schon dort steht, käme womöglich doppelt. \
+         Trotzdem importieren?"
+    );
+}
+
+#[test]
+fn one_without_a_title_is_named_by_its_time() {
+    let look = plain(
+        &[event(" ", json!({}))],
+        &arbeit(),
+        Holds::These(&[there(" ")]),
+    );
+    let said = say("de", &look.said);
+    assert!(said.starts_with("Schon in „Arbeit“: „"), "{said}");
+    assert!(!said.contains("„ “") && said.contains(':'), "{said}");
+}
+
+#[test]
 fn a_kept_invitation_comes_nowhere_twice() {
     let ask = |into, held| {
         let event = chosen(invitation(), into, held);
@@ -388,8 +414,12 @@ fn failure(err: Error) -> Failure {
 #[test]
 fn what_arrived_is_counted_and_what_did_not_is_named() {
     let said = |came: &[(&str, Arrived)]| {
-        say("en", &arrived_words("Arbeit", came));
-        say("de", &arrived_words("Arbeit", came))
+        let came: Vec<_> = came
+            .iter()
+            .map(|(title, it)| (Slot::from(*title), it.clone()))
+            .collect();
+        say("en", &arrived_words("Arbeit", &came));
+        say("de", &arrived_words("Arbeit", &came))
     };
     let whole = || Arrived::Whole;
     assert_eq!(
@@ -421,8 +451,8 @@ fn a_busy_provider_is_to_be_tried_again_later() {
     );
     let first = failure(Error::Forbidden("no".into()));
     let came = [
-        ("A", Arrived::Not(first)),
-        ("B", Arrived::Not(failure(busy))),
+        ("A".into(), Arrived::Not(first)),
+        ("B".into(), Arrived::Not(failure(busy))),
     ];
     let text = say("de", &arrived_words("Arbeit", &came));
     assert!(text.ends_with("Versuche es später noch einmal."), "{text}");
@@ -433,7 +463,10 @@ fn one_left_out_for_its_zone_is_named_after_the_rest() {
     let refusal = new(on("Flug", NEW_YORK, NEW_YORK))
         .as_new(&only_berlin())
         .unwrap_err();
-    let came = [("A", Arrived::Whole), ("Flug", Arrived::Refused(refusal))];
+    let came = [
+        ("A".into(), Arrived::Whole),
+        ("Flug".into(), Arrived::Refused(refusal)),
+    ];
     assert_eq!(
         say("de", &arrived_words("Arbeit", &came)),
         "1 Termin in „Arbeit“ importiert. Nicht importiert, weil „Arbeit“ das nicht speichern \

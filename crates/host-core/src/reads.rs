@@ -566,7 +566,8 @@ impl ReadHost<'_> {
     pub(crate) fn knows_own_address(&self, calendar: &str) -> bool {
         let account = self.registry.account_for_calendar(calendar);
         let noted = account.map(|account| self.cache.noted_address(&account));
-        matches!(noted, Some(Ok(Some(_))))
+        // One it said nothing of may be a question that failed: Google answers so.
+        matches!(noted, Some(Ok(Some(Some(_)))))
     }
 
     /// Your address at the account of a calendar; `None` where it has none, or nobody can say.
