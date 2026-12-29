@@ -13,7 +13,7 @@ use cal_core::operation::{OperationState, Subject};
 use cal_core::task_diff::TaskField;
 use cal_core::task_priority::PriorityScale;
 use cal_core::Zone;
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Utc};
 use serde::Serialize;
 
 use crate::operations::{Left, PendingChange, PendingChanges, PendingWhat};
@@ -290,8 +290,9 @@ impl PendingWords {
     }
 
     /// The day of an instant on this device's clock.
-    fn day_of(&self, at: DateTime<Utc>) -> NaiveDate {
-        self.device.wall(at).date()
+    fn day_of(&self, at: DateTime<Utc>) -> Slot {
+        let date = self.device.wall(at).date();
+        Slot::Date { date }
     }
 }
 

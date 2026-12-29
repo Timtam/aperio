@@ -123,12 +123,6 @@ impl From<Vec<DateTime<Utc>>> for Slot {
     }
 }
 
-impl From<NaiveDate> for Slot {
-    fn from(day: NaiveDate) -> Self {
-        Self::Day { day }
-    }
-}
-
 impl From<DateTime<Utc>> for Slot {
     fn from(moment: DateTime<Utc>) -> Self {
         Self::Moment { moment }
@@ -402,7 +396,9 @@ mod tests {
                 "- March 15, 2026, October 1, 2026 and January 2, 2027",
             ),
             (
-                NaiveDate::from_ymd_opt(2026, 6, 24).unwrap().into(),
+                Slot::Day {
+                    day: NaiveDate::from_ymd_opt(2026, 6, 24).unwrap(),
+                },
                 "- 24. Juni",
                 "- June 24",
             ),

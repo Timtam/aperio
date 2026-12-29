@@ -1280,7 +1280,7 @@ async fn a_list_never_read_asks_for_its_sections_once() {
     let f = Fixture::new(
         "caldav",
         Provider {
-            sections: ["zoo", "Ärzte", "Büro"]
+            sections: ["zoo", "Büro 10", "Ärzte", "Büro 2"]
                 .map(|name| named(name, name))
                 .into(),
             ..Provider::default()
