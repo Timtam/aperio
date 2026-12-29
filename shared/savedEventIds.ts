@@ -9,8 +9,8 @@
 // parameters — would otherwise look the old id up and find nothing: the group
 // dialog said the event was in no group (Toni's manual round, 2026-11-28).
 //
-// The API clients report every save here; whoever holds an event by id
-// listens and follows.
+// Whatever saves, moves or deletes an event reports it here; whoever holds one by
+// id listens and follows.
 
 import { RECURRENCE_ID_MARKER } from './recurrence';
 

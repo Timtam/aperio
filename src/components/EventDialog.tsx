@@ -1188,7 +1188,7 @@ export function EventDialog({
   // The rule a whole series opened from an occurrence, or its tail ("this
   // and all following"), is saved with: the series' own as loaded while the
   // form leaves the row's (a row carries it as it was when it was drawn),
-  // else the form's, as the save writes it (`seriesRule`, `tailSeriesFor`).
+  // else the form's, as the save writes it.
   // The core and the weekday question read that one (K8).
   const seriesRuleFor = useCallback(
     (f: FormState, scope: EditScope): string | null =>
@@ -1379,8 +1379,8 @@ export function EventDialog({
         ? { rrule: answer.rrule, refused: null }
         : { rrule: form.rrule, refused: answer.reason };
     } catch {
-      // A door into the core that is missing fails the save loudly, in
-      // `tailSeriesFor`; the field keeps showing the rule meanwhile.
+      // A door into the core that is missing fails the save loudly;
+      // the field keeps showing the rule meanwhile.
       return unmoved;
     }
   }, [

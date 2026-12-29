@@ -62,9 +62,8 @@ use crate::group_carry::{CarriedZone, CarryField, ZoneCarryRefusal};
 use crate::{canonical_zone, one_clock, CalendarZones};
 
 /// How one occurrence of a series copy is written, where a changed
-/// occurrence is carried to it ("Nur diesen Termin", K9): the answer of
-/// `occurrenceWrite` in `shared` for the copy's occurrence, which keeps the
-/// one rule for every surface that writes an occurrence (79b).
+/// occurrence is carried to it ("Nur diesen Termin", K9), as
+/// [`crate::group_carry`] reads it off the copy's occurrence (79b).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
 pub struct CopyOccurrence {
     /// It stays inside its series: it is a changed occurrence already, or
@@ -103,10 +102,9 @@ pub enum CopyZones {
 
 /// What one copy gets of the changed event's zones (see the module's doc).
 ///
-/// - `after`: the changed event's zones after its save
-///   (`CarryableFields::zone`); `None` where it is all-day now, and then no
+/// - `after`: the changed event's zones after its save; `None` where it is all-day now, and then no
 ///   zone travels: a copy turning all-day keeps the zones it carries.
-/// - `changed`: the plan's changed fields (`CarryPlan::changed`).
+/// - `changed`: the changed fields that travel.
 /// - `repeats`: the changed event is a series after its save. Where its
 ///   start's zone changed, a series copy's zones are [`crate::group_zone_carry`]'s
 ///   (it moves the occurrences, and the end with them, E7) and answer

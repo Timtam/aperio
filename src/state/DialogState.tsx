@@ -890,7 +890,7 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
           ),
         );
       };
-      // The wait turns into the reason, and the error is marked as said.
+      // The wait turns into the reason.
       const say = (notice: string, err: unknown): unknown => {
         setStack((s) =>
           s.map((frame) => (ours(frame) ? { kind: 'stepWrite', id, notice } : frame)),
