@@ -2220,6 +2220,11 @@
       "occurrence": "Nur diesen Termin",
       "thisAndFuture": "Diesen und alle folgenden",
       "series": "Ganze Serie",
+      "sure": {
+        "occurrence": "Nur diesen Termin von „{{title}}“ löschen? Das kann nicht rückgängig gemacht werden.",
+        "thisAndFuture": "Diesen und alle folgenden Termine von „{{title}}“ löschen? Das kann nicht rückgängig gemacht werden.",
+        "series": "Die ganze Serie „{{title}}“ löschen? Das kann nicht rückgängig gemacht werden."
+      },
       "cancel": "Abbrechen",
       "notifyLegend": "Teilnehmer",
       "notifyAttendees": "Teilnehmer benachrichtigen",

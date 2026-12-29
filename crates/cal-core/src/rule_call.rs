@@ -21,6 +21,10 @@ use chrono::NaiveDate;
 use serde::{de::DeserializeOwned, Serialize};
 
 use crate::attendee::{self, ParsedAttendee};
+use crate::attendee_notice::{
+    attendee_notice, change_notice_words, invitation_locked, invitation_move_question,
+    AttendeeNotice, NoticeCalendar, NoticeEvent,
+};
 use crate::conferencing::{ConferenceLink, ConferenceSourcesInput};
 use crate::day_start::{self, DayStartListSettings};
 use crate::event_group_fold::FoldInput;
@@ -137,6 +141,28 @@ rules! {
         let (name, email) = attendee::parse(&entry);
         ParsedAttendee { name, email }
     });
+    /// Who tells the guests of a save with these attendees. `original` is the
+    /// event as it was opened, `null` for a new one.
+    attendee_notice(
+        calendar: Option<NoticeCalendar>,
+        attendees: Vec<String>,
+        original: Option<NoticeEvent>,
+        by_file: bool,
+    ) -> AttendeeNotice =
+        Ok(attendee_notice(calendar.as_ref(), &attendees, original.as_ref(), by_file));
+    /// What an editor says of who tells the guests; `null` where there is a
+    /// choice, or nobody to tell.
+    change_notice_words(calendar: Option<NoticeCalendar>, notice: AttendeeNotice) -> Option<Message> =
+        Ok(change_notice_words(calendar.as_ref(), notice));
+    /// Whether the provider keeps the event as somebody else's.
+    invitation_locked(calendar: Option<NoticeCalendar>, event: NoticeEvent) -> bool =
+        Ok(invitation_locked(calendar.as_ref(), &event));
+    /// The question before somebody else's meeting is moved out of the calendar.
+    invitation_move_question(
+        calendar: Option<NoticeCalendar>,
+        event: NoticeEvent,
+    ) -> Option<Message> =
+        Ok(invitation_move_question(calendar.as_ref(), &event));
     /// The online meeting in an event, `null` when there is none.
     detect_conference(sources: ConferenceSourcesInput) -> Option<ConferenceLink> =
         Ok(sources.detect());
