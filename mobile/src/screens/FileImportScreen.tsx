@@ -28,7 +28,7 @@ import {
   invitationListSentence,
   importedNotice,
   rechosenForHeld,
-  selectableEventCalendars,
+  noteUsed,
   skippedSentence,
   writeNeverLanded,
   zoneRefusedRows,
@@ -45,15 +45,13 @@ import { askNative } from '../components/askNative';
 import { useCancelHeader } from '../components/useCancelHeader';
 import { formatLongDate } from '../intl/dateFormat';
 import type { RootStackScreenProps } from '../navigation/types';
-import { useHiddenCalendars } from '../state/visibility';
-import { importTarget } from '../state/fileImportFlow';
+import { useShown } from '../state/visibility';
 import { onImportedFromEditor } from '../state/importProgress';
-import { readLastUsedCalendar, writeLastUsedCalendar } from '../state/lastUsedCalendar';
 import { useCalendarOwnAddress } from '../state/useCalendarOwnAddress';
 import { useHeldOnImport } from '../state/useHeldOnImport';
 import { holdStepWriteWait, stepWriteWait } from '../state/stepWriteWait';
 import { useThemedStyles, type ThemeColors } from '../theme';
-import { useSettings } from '../state/useSettings';
+import { useHomes } from '../state/useHomes';
 
 const announce = (message: string) => AccessibilityInfo.announceForAccessibility(message);
 
@@ -74,8 +72,6 @@ export default function FileImportScreen({
   const { fileName, read, token } = route.params;
   const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
-  const hidden = useHiddenCalendars();
-  const { showHiddenCalendarTargets: includeHidden } = useSettings();
 
   const [busy, setBusyState] = useState(false);
   // Read where a render may not have caught up yet: a second tap before the
@@ -91,38 +87,16 @@ export default function FileImportScreen({
   useCancelHeader(navigation, 'dialogs.close', { writing: busy });
 
   const [calendars, setCalendars] = useState<Calendar[]>([]);
-  const [calendarId, setCalendarId] = useState('');
-  const calendarTouched = useRef(false);
-  // Read by the load below as they are when it lands, without loading again
-  // whenever they change: the first pick is made once, on open.
-  const hiddenRef = useRef(hidden);
-  hiddenRef.current = hidden;
-  const includeHiddenRef = useRef(includeHidden);
-  includeHiddenRef.current = includeHidden;
+  const homes = useHomes('calendars', calendars, useShown('calendars', calendars).ids);
+  // Where something new goes, until the user picks another.
+  const [picked, setPicked] = useState<string | null>(null);
+  const calendarId = picked ?? homes.forNew() ?? '';
   useEffect(() => {
-    void (async () => {
-      const [cals, lastUsed] = await Promise.all([
-        listCalendars().catch(() => [] as Calendar[]),
-        readLastUsedCalendar().catch(() => null),
-      ]);
-      setCalendars(cals);
-      // The pick is the person's once they made one.
-      if (!calendarTouched.current) {
-        setCalendarId(
-          importTarget(cals, lastUsed, hiddenRef.current, includeHiddenRef.current) ?? '',
-        );
-      }
-    })();
+    void listCalendars()
+      .catch(() => [] as Calendar[])
+      .then(setCalendars);
   }, []);
-  const targets = useMemo(
-    () =>
-      selectableEventCalendars(calendars, {
-        selectedIds: new Set(calendars.filter((c) => !hidden.has(c.id)).map((c) => c.id)),
-        currentId: calendarId || undefined,
-        includeHidden,
-      }),
-    [calendars, hidden, includeHidden, calendarId],
-  );
+  const targets = useMemo(() => homes.offered(calendarId), [homes, calendarId]);
   const calendar = targets.find((c) => c.id === calendarId);
   const calendarName = calendar?.name ?? '';
 
@@ -430,7 +404,7 @@ export default function FileImportScreen({
     }
     await releaseWait();
     setBusy(false);
-    if (done > 0 || standing.length > 0) void writeLastUsedCalendar(calendarId);
+    if (done > 0 || standing.length > 0) noteUsed('calendars', calendarId);
     // Chosen rows the calendar cannot take keep the list open, named, with
     // another calendar and "Edit …" at hand (K3).
     const stays = importedNotice(
@@ -480,8 +454,7 @@ export default function FileImportScreen({
           value={calendarId}
           options={targets.map((c) => ({ value: c.id, label: c.name }))}
           onChange={(id) => {
-            calendarTouched.current = true;
-            setCalendarId(id);
+            setPicked(id);
           }}
           disabled={busy}
         />

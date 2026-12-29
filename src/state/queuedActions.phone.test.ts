@@ -63,12 +63,6 @@ vi.mock('../../mobile/src/api/client', () => ({
   getTasks: phone.getTasks,
   listTaskLists: phone.listTaskLists,
 }));
-vi.mock('../../mobile/src/state/lastUsedCalendar', () => ({
-  readLastUsedCalendar: async () => null,
-}));
-vi.mock('../../mobile/src/state/lastUsedTaskList', () => ({
-  readLastUsedTaskList: async () => null,
-}));
 vi.mock('../../mobile/src/state/whenAlertCanShow', () => ({
   whenAlertCanShow: async () => phone.canShow ?? undefined,
 }));

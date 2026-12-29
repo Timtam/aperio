@@ -131,6 +131,7 @@ import { useEventLocalReminders } from '../state/useEventLocalReminders';
 import { useCalendarOwnAddress } from '../state/useCalendarOwnAddress';
 import { useHeldOnImport } from '../state/useHeldOnImport';
 import { useQuestions } from '../state/useQuestions';
+import { useHomes } from '../state/useHomes';
 import { useSettings } from '../state/useSettings';
 import { AttendeePicker } from './AttendeePicker';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -145,7 +146,7 @@ import {
   defaultNewEventTimes,
   isBirthdayEventId,
   isToBeCreated,
-  selectableEventCalendars,
+  noteUsed,
   timeInput,
   timesStand,
 } from '@aperio/shared';
@@ -291,7 +292,6 @@ import {
 import { EventRsvp } from './EventRsvp';
 import { TitleSuggestBox } from './TitleSuggestBox';
 import { useTitleSuggestions } from '../state/useTitleSuggestions';
-import { readLastUsedCalendar, writeLastUsedCalendar } from './lastUsedCalendar';
 import { Modal } from './Modal';
 import { ReadOnlyText } from './ReadOnlyText';
 import { RecurrenceSelector } from './RecurrenceSelector';
@@ -601,7 +601,9 @@ export function EventDialog({
   const announce = useAnnouncer();
   const { openEventGroupCarry, openSendInvitation, invalidateData } = useDialogState();
   const { calendars, colorLabels, selectedCalendarIds } = useCalendarStore();
-  const { showHiddenCalendarTargets, timeStepMinutes } = useSettings();
+  const homes = useHomes('calendars', calendars, selectedCalendarIds);
+  const home = homes.forNew(defaultCalendarId) ?? '';
+  const { timeStepMinutes } = useSettings();
 
   const isEdit = event !== null;
   // 77a: someone else's meeting, on a provider that takes only this account's
@@ -694,12 +696,10 @@ export function EventDialog({
   const initialState = useMemo<FormState>(() => {
     const fresh = buildInitialState(
       formSource,
-      defaultCalendarId,
+      home,
       defaultDate,
       defaultTime,
       defaultTitle,
-      calendars,
-      selectedCalendarIds,
     );
     // An appointment from a file is the form, all but the calendar.
     const base = imported ? formFromImport(imported, fresh.calendarId) : fresh;
@@ -731,12 +731,10 @@ export function EventDialog({
     event,
     formSource,
     imported,
-    defaultCalendarId,
+    home,
     defaultDate,
     defaultTime,
     defaultTitle,
-    calendars,
-    selectedCalendarIds,
     remindersWereFromDefault,
     attachedDefaults,
     privateSeed.reminders,
@@ -4378,7 +4376,7 @@ export function EventDialog({
           // for *creates*: edits shouldn't bias future picks, since
           // the user might have only changed a recurring event in
           // a calendar they don't usually write to.
-          writeLastUsedCalendar(form.calendarId);
+          noteUsed('calendars', form.calendarId);
           // A series that stands though the last look at it was missed: said
           // on screen, focused, as after a split. The provider invited its
           // guests, so there is no file to offer.
@@ -4834,16 +4832,12 @@ export function EventDialog({
               {t('dialogs.event.pickCalendar')}
             </option>
             {/* Offer only calendars the user can write to AND still shows in
-                the sidebar (`selectableEventCalendars`): a read-only feed
+                the sidebar (`cal_core::home`): a read-only feed
                 rejects new events, and a hidden calendar is a confusing
                 target. The event being edited might itself live on a read-only
                 or hidden calendar — `currentId` keeps it so the picker still
                 matches `form.calendarId`. */}
-            {selectableEventCalendars(calendars, {
-              selectedIds: selectedCalendarIds,
-              currentId: form.calendarId,
-              includeHidden: showHiddenCalendarTargets,
-            }).map((cal) => (
+            {homes.offered(form.calendarId).map((cal) => (
               <option key={cal.id} value={cal.id}>
                 {cal.name}
               </option>
@@ -5696,12 +5690,10 @@ function formFromImport(imported: ImportedEvent, calendarId: string): FormState 
 
 function buildInitialState(
   event: CalendarEvent | null,
-  defaultCalendarId: string | undefined,
+  newInCalendar: string,
   defaultDate: string | undefined,
   defaultTime: string | undefined,
   defaultTitle: string | undefined,
-  calendars: { id: string; read_only: boolean }[],
-  selectedIds: ReadonlySet<string>,
 ): FormState {
   if (event) {
     // The stored instants, held, so an untouched save writes them to the
@@ -5753,32 +5745,9 @@ function buildInitialState(
     end = new Date(picked.getTime() + 60 * 60 * 1000);
   }
 
-  // Fallback chain for the calendar dropdown on a *new* event:
-  //   1. explicit `defaultCalendarId` from the caller (e.g. when the
-  //      user pressed Enter on a specific calendar's row)
-  //   2. last-used calendar (persisted in localStorage on every
-  //      successful create) — provided it still exists and isn't
-  //      read-only
-  //   3. first writable calendar
-  //   4. first calendar regardless of read-only-ness (degenerate case
-  //      where the only available calendar is a subscription feed; the
-  //      dropdown filter will still hide it and the submit blocks)
-  // Prefer a calendar the user can create in AND still shows in the sidebar —
-  // the same set `selectableEventCalendars` offers in the dropdown.
-  const selectable = selectableEventCalendars(calendars, { selectedIds });
-  const lastUsed = readLastUsedCalendar();
-  const lastUsedIfValid =
-    lastUsed && selectable.some((c) => c.id === lastUsed) ? lastUsed : null;
-  const fallbackCalendar =
-    defaultCalendarId ??
-    lastUsedIfValid ??
-    selectable[0]?.id ??
-    calendars[0]?.id ??
-    '';
-
   return {
     title: defaultTitle ?? '',
-    calendarId: fallbackCalendar,
+    calendarId: newInCalendar,
     // Typed, as if by hand: nothing is stored yet, and a new series' default
     // zone takes them as they stand.
     fields: typedFields(

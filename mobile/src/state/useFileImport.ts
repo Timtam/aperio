@@ -2,18 +2,15 @@ import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
-import { importFailureSentence, type ImportFormat } from '@aperio/shared';
+import { importFailureSentence, readHomeForNew, type ImportFormat } from '@aperio/shared';
 
 import { applyInvitationReplies, listCalendars } from '../api/calendar';
 import { fileImportFormats, readImportFile } from '../api/fileImport';
 import { logLine } from '../api/logs';
 import type { RootStackScreenProps } from '../navigation/types';
-import { useHiddenCalendars } from './visibility';
-import { importTarget, pathOfPicked, readAndPresent } from './fileImportFlow';
+import { pathOfPicked, readAndPresent } from './fileImportFlow';
 import { newImportToken } from './importProgress';
 import { formatLongDateTime } from '../intl/dateFormat';
-import { readLastUsedCalendar } from './lastUsedCalendar';
-import { useSettings } from './useSettings';
 
 type Navigation = RootStackScreenProps<'Calendars'>['navigation'];
 
@@ -30,8 +27,6 @@ export function useFileImport(navigation: Navigation): {
   busy: boolean;
 } {
   const { t, i18n } = useTranslation();
-  const hidden = useHiddenCalendars();
-  const { showHiddenCalendarTargets: includeHidden } = useSettings();
   const [busy, setBusy] = useState(false);
   // A second tap before the render that disables the button opens no second
   // picker.
@@ -65,13 +60,8 @@ export function useFileImport(navigation: Navigation): {
       await readAndPresent(asset.name, pathOfPicked(asset.uri), {
         t,
         read: readImportFile,
-        target: async () => {
-          const [calendars, lastUsed] = await Promise.all([
-            listCalendars().catch(() => []),
-            readLastUsedCalendar().catch(() => null),
-          ]);
-          return importTarget(calendars, lastUsed, hidden, includeHidden);
-        },
+        target: async () =>
+          readHomeForNew('calendars', await listCalendars().catch(() => [])),
         openEditor: (calendarId, event, note) =>
           navigation.navigate('EventEditor', {
             eventId: null,
@@ -94,7 +84,7 @@ export function useFileImport(navigation: Navigation): {
       busyRef.current = false;
       setBusy(false);
     }
-  }, [i18n.language, t, hidden, includeHidden, navigation, say]);
+  }, [i18n.language, t, navigation, say]);
 
   return { importFromPicker, busy };
 }

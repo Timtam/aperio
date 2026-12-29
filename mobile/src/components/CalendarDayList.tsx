@@ -100,7 +100,7 @@ import { PendingGlyph } from './PendingGlyph';
 import { useCacheReload } from '../state/cacheObserver';
 import { useDayLogSummaries } from '../state/useDayLogSummaries';
 import { hapticLoadBegin, hapticLoadEnd } from '../state/haptics';
-import { useHiddenCalendars } from '../state/visibility';
+import { useHiddenCalendars, useShown } from '../state/visibility';
 import { usePullRefresh } from '../state/usePullRefresh';
 import { useAfterWrite } from '../state/afterWrite';
 import { useEventActions } from '../state/useEventActions';
@@ -111,6 +111,7 @@ import { DayLogDialog } from './DayLogDialog';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { chrome } from '../theme/uiScale';
 import { useSectionColors } from '../state/useSections';
+import { useHomes } from '../state/useHomes';
 import { useSettings, useStoredSettings } from '../state/useSettings';
 
 // The shared, screen-reader-first calendar day list — the rendering + data
@@ -1022,34 +1023,25 @@ export function CalendarDayList({
     [navigation],
   );
 
-  // Per-day "+ new event": seed a new event on that day (first writable
-  // calendar) — the mobile twin of the desktop's day-anchored create.
-  const firstWritableCalendarId = useMemo(
-    () =>
-      calendars.find((c) => !c.read_only && !hiddenCalendars.has(c.id))?.id ??
-      calendars.find((c) => !c.read_only)?.id ??
-      null,
-    [calendars, hiddenCalendars],
-  );
+  // Per-day "+ new event", in the calendar where something new goes — the mobile
+  // twin of the desktop's day-anchored create.
+  const shownCalendars = useShown('calendars', calendars).ids;
+  const newEventsGoTo = useHomes('calendars', calendars, shownCalendars).forNew();
   const addEventOnDay = useCallback(
     (dayKey: string) => {
-      if (firstWritableCalendarId == null) return;
+      if (newEventsGoTo === null) return;
       // → the event quick-add (expands to the full editor via "More details …").
       navigation.navigate('QuickAddEvent', {
-        calendarId: firstWritableCalendarId,
+        calendarId: newEventsGoTo,
         anchor: dayKey,
       });
     },
-    [firstWritableCalendarId, navigation],
+    [newEventsGoTo, navigation],
   );
 
   // Day-anchored task create — seed the new task's scheduled day from the tapped
-  // calendar day (the task twin of addEventOnDay). Lands in the first writable
-  // task list; the editor's list picker can move it.
-  const firstWritableTaskListId = useMemo(
-    () => taskLists.find((l) => !l.read_only)?.id ?? null,
-    [taskLists],
-  );
+  // calendar day (the task twin of addEventOnDay).
+  const canAddTask = taskLists.some((l) => !l.read_only);
   const addTaskOnDay = useCallback(
     (dayKey: string) => {
       // → the task quick-add, anchored to the tapped day (expands to the full
@@ -1499,7 +1491,7 @@ export function CalendarDayList({
   // layouts (in the grid they sit below the canvas, still reachable).
   const renderDayCreateButtons = (b: DayBucket): ReactNode => (
     <>
-      {firstWritableCalendarId != null && (
+      {newEventsGoTo !== null && (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${t('toolbar.newEvent')}, ${fmtFullDate(b.date)}`}
@@ -1509,7 +1501,7 @@ export function CalendarDayList({
           <Text style={styles.newEventText}>{t('toolbar.newEvent')}</Text>
         </Pressable>
       )}
-      {firstWritableTaskListId != null && (
+      {canAddTask && (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${t('toolbar.newTask')}, ${fmtFullDate(b.date)}`}
@@ -1785,10 +1777,10 @@ export function CalendarDayList({
               // repeated under EVERY day were toolbar duplicates (tester
               // feedback); the function survives without the clutter.
               const headerActions: MenuAction[] = [
-                ...(firstWritableCalendarId != null
+                ...(newEventsGoTo !== null
                   ? [{ name: 'newEvent', label: t('toolbar.newEvent') }]
                   : []),
-                ...(firstWritableTaskListId != null
+                ...(canAddTask
                   ? [{ name: 'newTask', label: t('toolbar.newTask') }]
                   : []),
                 // Riding the day header's existing action set rather than

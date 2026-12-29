@@ -41,7 +41,6 @@ import {
   isImportantPriority,
   isToBeCreated,
   normalPriority,
-  selectableTaskLists,
   assigneeField,
   assigneePoolErrorMessage,
   clampAssignees,
@@ -81,13 +80,13 @@ import { useCancelHeader } from '../components/useCancelHeader';
 import { useActionHeader } from '../components/useActionHeader';
 import { formatLocalDate, formatLocalTime } from '../intl/dateTimeField';
 import { currentUserForOpened } from '../state/currentUser';
-import { writeLastUsedTaskList } from '../state/lastUsedTaskList';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
 import { useSound } from '../state/useCalendarSettings';
 import { useTaskStore } from '../state/taskStoreContext';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { useListedSections, useSeenSections } from '../state/useSections';
+import { useHomes } from '../state/useHomes';
 import { useSettings } from '../state/useSettings';
 import { useTaskActions } from '../state/useTaskActions';
 
@@ -252,7 +251,7 @@ export default function TaskEditorModal({
     colorLabels,
     invalidateData,
   } = useTaskStore();
-  const { priorityScale, showHiddenTaskListTargets } = useSettings();
+  const { priorityScale } = useSettings();
 
   const [form, setForm] = useState<FormState>(() =>
     buildInitialState(null, listId, {
@@ -551,19 +550,10 @@ export default function TaskEditorModal({
     [acted, t],
   );
 
-  // Offer only lists the user can write to AND still checks in the Lists
-  // catalog (shared `selectableTaskLists`, mirroring the event editor's
-  // calendar picker): a read-only list rejects writes, a deselected list is a
-  // confusing target. The task's own list is kept via `currentId` so editing a
-  // task on such a list still shows its real home.
+  const homes = useHomes('tasks', taskLists, selectedTaskListIds);
   const listOptions = useMemo(
-    () =>
-      selectableTaskLists(taskLists, {
-        selectedIds: selectedTaskListIds,
-        currentId: form.listId,
-        includeHidden: showHiddenTaskListTargets,
-      }).map((l) => ({ value: l.id, label: l.name })),
-    [taskLists, selectedTaskListIds, form.listId, showHiddenTaskListTargets],
+    () => homes.offered(form.listId).map((l) => ({ value: l.id, label: l.name })),
+    [homes, form.listId],
   );
   /**
    * Earlier tasks with this name, offered while a NEW one is typed.
@@ -1001,11 +991,6 @@ export default function TaskEditorModal({
         if (tag != null) AccessibilityInfo.setAccessibilityFocus(tag);
       });
       return;
-    }
-    // Remember the chosen list so the next quick-add / new-task defaults to it
-    // (a top-level create; a subtask's list is locked to its parent's).
-    if (taskId == null && parentId == null && told.stands !== 'nothing') {
-      await writeLastUsedTaskList(form.listId);
     }
     if (told.task !== null && told.toCreate.length > 0) {
       // The editor edits what stands from here: the form takes the task as it

@@ -88,12 +88,15 @@ export function taskActions(t: Translate, language: string): TaskActions {
   };
   const copy = (copy: TaskToCopy, asker: Asker) =>
     asked((said) => hostCall('copy_task', { copy, said }), asker);
-  const create = (task: Creation, asker: Asker) =>
-    asked(
+  const create = async (task: Creation, asker: Asker) => {
+    const made = await asked(
       (said) =>
         hostCall('create_task_with_subtasks', { new: { ...task, today: todayIsoKey() }, said }),
       asker,
     );
+    if (made !== null && made.stands !== 'nothing') noteUsed('tasks', task.list_id);
+    return made;
+  };
   return {
     press: (task, status, by) =>
       done(hostCall('change_task_status', { change: { task, status, by, today: todayIsoKey() } })),

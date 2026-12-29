@@ -24,8 +24,6 @@ import {
   type PreparedAnew,
   sectionAtFirst,
   sectionsUnread,
-  selectableEventCalendars,
-  selectableTaskLists,
   SeriesNotLoadedError,
   withWaiting,
   writeErrorMessage,
@@ -46,7 +44,7 @@ import type { MoveCopyTarget } from '../state/DialogState';
 import { useDialogState } from '../state/dialogStateContext';
 import { useListedSections } from '../state/useSections';
 import { useQuestions } from '../state/useQuestions';
-import { useSettings } from '../state/useSettings';
+import { useHomes } from '../state/useHomes';
 import { useTaskActions } from '../state/useTaskActions';
 import { CloseOnlyNotice } from './CloseOnlyNotice';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
@@ -104,7 +102,6 @@ export function MoveCopyDialog({
     selectedCalendarIds,
     selectedTaskListIds,
   } = useCalendarStore();
-  const { showHiddenCalendarTargets, showHiddenTaskListTargets } = useSettings();
 
   const initialContainerId =
     target.kind === 'event' ? target.event.calendar_id : target.task.list_id;
@@ -163,36 +160,17 @@ export function MoveCopyDialog({
     };
   }, [target]);
 
-  const containers = useMemo(() => {
-    // Move / copy targets must accept writes — drop read-only
-    // containers (iCal feeds, future shared read-only sources) so
-    // the picker never offers a destination the backend would
-    // reject with "Unsupported". Also drop containers the sidebar
-    // hides / unchecks, matching the editors' target pickers.
-    if (target.kind === 'event') {
-      return selectableEventCalendars(calendars, {
-        selectedIds: selectedCalendarIds,
-        // Its own calendar is no target when Aperio cannot write to it.
-        currentId: sourceReadOnly ? undefined : initialContainerId,
-        includeHidden: showHiddenCalendarTargets,
-      }).map((c) => ({ id: c.id, name: c.name }));
-    }
-    return selectableTaskLists(taskLists, {
-      selectedIds: selectedTaskListIds,
-      currentId: initialContainerId,
-      includeHidden: showHiddenTaskListTargets,
-    }).map((l) => ({ id: l.id, name: l.name }));
-  }, [
-    target.kind,
-    calendars,
-    taskLists,
-    selectedCalendarIds,
-    selectedTaskListIds,
-    initialContainerId,
-    sourceReadOnly,
-    showHiddenCalendarTargets,
-    showHiddenTaskListTargets,
-  ]);
+  const calendarHomes = useHomes('calendars', calendars, selectedCalendarIds);
+  const listHomes = useHomes('tasks', taskLists, selectedTaskListIds);
+  const homes = target.kind === 'event' ? calendarHomes : listHomes;
+  const containers = useMemo(
+    // Its own calendar is no target when Aperio cannot write to it.
+    () =>
+      homes
+        .offered(sourceReadOnly ? undefined : initialContainerId)
+        .map(({ id, name }) => ({ id, name })),
+    [homes, sourceReadOnly, initialContainerId],
+  );
   // Nowhere to put it: only a copy from a calendar Aperio cannot write to has
   // no target at all (any other keeps its own container in the list).
   const noTarget = containers.length === 0;

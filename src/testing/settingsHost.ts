@@ -6,6 +6,7 @@
 import type {
   CalendarSettings,
   HostCalls,
+  LastUsed,
   ListedSections,
   Outcome,
   Question,
@@ -37,6 +38,7 @@ export const stored = {
   own: null as string | null,
   usedAddresses: [] as string[],
   visibility: nothingChosen(),
+  lastUsed: {} as LastUsed,
   /** By list. */
   sections: {} as Record<string, Partial<Section>[]>,
   /** Why a list was never read. */
@@ -53,6 +55,7 @@ export function nothingStored(): void {
     own: null,
     usedAddresses: [],
     visibility: nothingChosen(),
+    lastUsed: {},
     sections: {},
     unread: {},
     refusal: null,
@@ -128,6 +131,11 @@ export const settingsHost = {
     storing();
     for (const id of ids) stored.visibility[kind][id] = shown;
     return stored.visibility;
+  },
+  last_used: () => stored.lastUsed,
+  used: ({ kind, id }: Taken<'used'>) => {
+    storing();
+    return (stored.lastUsed = { ...stored.lastUsed, [kind]: id });
   },
   reply_address: ({ calendar_id }: Taken<'reply_address'>) => {
     const { reply_to } = settingsOf(calendar_id);

@@ -44,10 +44,6 @@ vi.mock('../state/dialogStateContext', () => ({
   useDialogState: () => ({ openTaskDialog }),
 }));
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => () => {} }));
-vi.mock('./lastUsedTaskList', () => ({
-  readLastUsedTaskList: () => null,
-  writeLastUsedTaskList: () => {},
-}));
 vi.mock('../state/useTitleSuggestions', async () => {
   const actual = await vi.importActual<
     typeof import('../state/useTitleSuggestions')

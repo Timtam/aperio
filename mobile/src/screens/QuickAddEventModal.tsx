@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { withWaiting, writeErrorMessage } from '@aperio/shared';
 import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
@@ -12,18 +11,15 @@ import {
 } from 'react-native';
 
 import {
+  addEvent,
   dateInput,
   defaultNewEventTimes,
-  eventWriteErrorMessage,
-  eventWriteLeftover,
-  gapMessage,
   offerOptions,
   pickedOverOffer,
-  selectableEventCalendars,
   timeInput,
 } from '@aperio/shared';
 
-import { createEvent, listCalendars, type Calendar } from '../api/calendar';
+import { listCalendars, type Calendar } from '../api/calendar';
 import { CloseOnlyNotice } from '../components/CloseOnlyNotice';
 import { DateTimeFieldButton } from '../components/DateTimeFieldButton';
 import { FormScrollView } from '../components/FormScrollView';
@@ -34,15 +30,10 @@ import { useTitleSuggestions } from '../state/useTitleSuggestions';
 import { SelectFieldButton } from '../components/SelectFieldButton';
 import { useCancelHeader } from '../components/useCancelHeader';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
-import { useHiddenCalendars } from '../state/visibility';
-import {
-  readLastUsedCalendar,
-  writeLastUsedCalendar,
-} from '../state/lastUsedCalendar';
-import { quickAddTimes } from '../state/quickAddZones';
+import { useShown } from '../state/visibility';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useThemedStyles, type ThemeColors } from '../theme';
-import { useSettings } from '../state/useSettings';
+import { useHomes } from '../state/useHomes';
 
 // One-tap EVENT capture — the RN twin of the desktop QuickAddDialog. Minimal
 // form (title + date + time + calendar); the event runs one hour from the
@@ -57,10 +48,9 @@ export default function QuickAddEventModal({
 }: RootStackScreenProps<'QuickAddEvent'>) {
   const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
-  const hidden = useHiddenCalendars();
-  const { showHiddenCalendarTargets: includeHidden } = useSettings();
 
   const [calendars, setCalendars] = useState<Calendar[]>([]);
+  const homes = useHomes('calendars', calendars, useShown('calendars', calendars).ids);
   const [title, setTitle] = useState('');
   // Default slot, same policy as the desktop quick-add + the full editor
   // (shared defaultNewEventTimes): a tapped calendar day seeds the start day,
@@ -116,13 +106,6 @@ export default function QuickAddEventModal({
   );
 
   const titleRef = useRef<TextInputInstance | null>(null);
-  // Live mirrors for the mount-only default-calendar resolution below — refs so
-  // the effect reads the CURRENT visibility rules without re-running (which
-  // would re-adopt the stored calendar over a pick the user already made).
-  const hiddenRef = useRef(hidden);
-  hiddenRef.current = hidden;
-  const includeHiddenRef = useRef(includeHidden);
-  includeHiddenRef.current = includeHidden;
   const calIdTouchedRef = useRef(false);
   /** The calendar the picker showed when the user first touched it. */
   const shownDefaultRef = useRef<string | null>(null);
@@ -135,31 +118,11 @@ export default function QuickAddEventModal({
     writing: submitting,
   });
 
-  // Load the calendars for the picker (best-effort; the route already passed a
-  // sensible default calId so the form works before this resolves). Once the
-  // list is in, prefer the calendar the user last created on — the surfaces
-  // seed us with the FIRST writable one, which lands every event in the same
-  // calendar for anyone with more than two. Desktop does this in the event
-  // form's default chain; here it's the one create entry point, so it lives
-  // here. Only while the picker is still untouched (the read is async).
+  // For the picker: the route already says where it goes unless the user chooses.
   useEffect(() => {
-    void (async () => {
-      const [cals, lastUsed] = await Promise.all([
-        listCalendars().catch(() => [] as Calendar[]),
-        readLastUsedCalendar(),
-      ]);
-      setCalendars(cals);
-      // Only while the picker is still untouched — the read is async, so the
-      // user may already have chosen by the time it lands.
-      if (calIdTouchedRef.current || lastUsed == null) return;
-      const usable = cals.find(
-        (c) =>
-          c.id === lastUsed &&
-          !c.read_only &&
-          (includeHiddenRef.current || !hiddenRef.current.has(c.id)),
-      );
-      if (usable) setCalId(usable.id);
-    })();
+    void listCalendars()
+      .catch(() => [] as Calendar[])
+      .then(setCalendars);
   }, []);
 
   // Drive SR focus + the keyboard into the title field on open, so a new event
@@ -171,18 +134,9 @@ export default function QuickAddEventModal({
     titleRef.current?.focus();
   }, []);
 
-  // Offer only writable, non-hidden calendars (plus the pre-selected one so it
-  // always shows). Mirrors the full editor's calendar picker.
   const calendarOptions = useMemo(
-    () =>
-      selectableEventCalendars(calendars, {
-        selectedIds: new Set(
-          calendars.filter((c) => !hidden.has(c.id)).map((c) => c.id),
-        ),
-        currentId: calId,
-        includeHidden,
-      }).map((c) => ({ value: c.id, label: c.name })),
-    [calendars, hidden, calId, includeHidden],
+    () => homes.offered(calId).map((c) => ({ value: c.id, label: c.name })),
+    [homes, calId],
   );
 
   const fail = useCallback((message: string) => {
@@ -191,73 +145,28 @@ export default function QuickAddEventModal({
   }, []);
 
   const onCreate = useCallback(async () => {
-    const trimmed = title.trim();
-    if (!trimmed) {
-      fail(t('dialogs.event.titleRequired'));
-      return;
-    }
-    if (!calId) {
-      fail(t('dialogs.event.calendarRequired'));
-      return;
-    }
+    // From the keyboard too, where no button is there to be disabled.
+    if (submitting) return;
     setError(null);
     setSubmitting(true);
-    try {
-      // The device's zone as the core gives it for this calendar, at both
-      // edges, or none (E1, T10), and the typed time read on that zone's
-      // clock: a time it skips is refused with the editor's words (H5).
-      const times = await quickAddTimes(
-        calId,
-        calendars,
-        listCalendars,
-        date,
-        time,
-      );
-      if (times.kind === 'refuse') {
-        fail(
-          times.typed.kind === 'gap'
-            ? gapMessage(times.typed, i18n.language, t)
-            : t('mobile.invalidDateTime'),
-        );
-        return;
-      }
-      const created = await createEvent({
-        calendar_id: calId,
-        title: trimmed,
-        description: null,
-        location: null,
-        start: times.start,
-        end: times.end,
-        all_day: false,
-        recurrence: null,
-        ...times.zones,
-        color_label: null,
-        reminders: [],
-        sound: null,
-        attendees: [],
-        send_invitations: false,
-        // No reminder field here, so the calendar's default-reminder mode
-        // decides whether the new appointment carries the defaults.
-        use_calendar_defaults: true,
-        may_wait: true,
-      });
-      // Remember the calendar for the next new-event open (see the editor).
-      void writeLastUsedCalendar(calId);
-      const said = t('dialogs.event.created', { title: trimmed });
-      AccessibilityInfo.announceForAccessibility(
-        await withWaiting(said, [created], t),
-      );
-      navigation.goBack();
-    } catch (err) {
-      if (eventWriteLeftover(err)) {
-        showNotice(eventWriteErrorMessage(err, t));
-        return;
-      }
-      fail(writeErrorMessage(err, t));
-    } finally {
-      setSubmitting(false);
+    const { said, stands } = await addEvent(
+      { calendar_id: calId, title, day: date, time },
+      t,
+      i18n.language,
+    );
+    setSubmitting(false);
+    if (stands === 'nothing') {
+      fail(said);
+      return;
     }
-  }, [calId, calendars, date, fail, i18n, navigation, showNotice, t, time, title]);
+    // Adding it again would make two: said in place of the form, which only closes (273).
+    if (stands === 'partly') {
+      showNotice(said);
+      return;
+    }
+    AccessibilityInfo.announceForAccessibility(said);
+    navigation.goBack();
+  }, [submitting, calId, date, fail, i18n, navigation, showNotice, t, time, title]);
 
   // Stable, so the memoised title field is not re-rendered by everything that
   // happens around it — the suggestion list arriving, above all (see

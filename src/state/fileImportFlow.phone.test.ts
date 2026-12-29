@@ -8,9 +8,8 @@ import { Facts, phoneError } from '../testing/coreErrors';
 /**
  * What a calendar file opens on the phone (DESIGN-file-import.md, I5), run
  * here because the phone has no test runner: one appointment in the editor,
- * several in the list, a sentence for a file that failed or held nothing; the
- * calendar it goes to first; and how the editor tells the list which rows it
- * created.
+ * several in the list, a sentence for a file that failed or held nothing; and
+ * how the editor tells the list which rows it created.
  *
  * Loaded through paths the type checker does not follow: the desktop's tsc
  * must not pull the phone's module graph in (CI has no mobile packages).
@@ -37,12 +36,6 @@ interface Flow {
   readAndPresent: (fileName: string, path: string, p: Presenter) => Promise<void>;
   pathOfPicked: (uri: string) => string;
   incomingFileOfUrl: (url: string) => { path: string; name: string } | null;
-  importTarget: (
-    calendars: readonly { id: string; read_only: boolean }[],
-    lastUsed: string | null,
-    hidden: ReadonlySet<string>,
-    includeHidden: boolean,
-  ) => string | null;
 }
 
 interface Progress {
@@ -235,25 +228,6 @@ describe('incomingFileOfUrl', () => {
     // The OAuth callback comes the same way, and is no file.
     expect(incomingFileOfUrl('aperio://oauth-callback?code=1')).toBeNull();
     expect(incomingFileOfUrl('file:///')).toBeNull();
-  });
-});
-
-describe('importTarget', () => {
-  const calendars = [
-    { id: 'feed', read_only: true },
-    { id: 'home', read_only: false },
-    { id: 'work', read_only: false },
-    { id: 'hidden', read_only: false },
-  ];
-  it('takes the calendar last created on while it is offered, else the first offered', async () => {
-    const { importTarget } = await flow();
-    const hidden = new Set(['hidden']);
-    expect(importTarget(calendars, 'work', hidden, false)).toBe('work');
-    expect(importTarget(calendars, 'feed', hidden, false)).toBe('home');
-    expect(importTarget(calendars, 'hidden', hidden, false)).toBe('home');
-    expect(importTarget(calendars, 'hidden', hidden, true)).toBe('hidden');
-    expect(importTarget(calendars, null, hidden, false)).toBe('home');
-    expect(importTarget([{ id: 'feed', read_only: true }], null, new Set(), false)).toBeNull();
   });
 });
 

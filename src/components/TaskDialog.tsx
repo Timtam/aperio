@@ -45,7 +45,6 @@ import {
   priorityMarker,
   prioritySuffix,
   sectionsUnread,
-  selectableTaskLists,
   statusI18nKey,
   statusMarker,
   TASK_RECURRENCE_DEFAULT,
@@ -76,6 +75,7 @@ import {
 } from '../state/taskMoves';
 import { useDialogState } from '../state/dialogStateContext';
 import { useListedSections, useSeenSections } from '../state/useSections';
+import { useHomes } from '../state/useHomes';
 import { useSettings } from '../state/useSettings';
 import { useTasks } from '../state/useTasks';
 import { useQuestions } from '../state/useQuestions';
@@ -83,7 +83,6 @@ import { useTaskActions } from '../state/useTaskActions';
 import { useTaskDeleteRequest } from '../state/useTaskDeleteRequest';
 import { useTaskPriorityAction } from '../state/useTaskPriority';
 import { useTaskStatusActions } from '../state/useTaskStatusToggle';
-import { readLastUsedTaskList, writeLastUsedTaskList } from './lastUsedTaskList';
 import { AssigneePicker } from './AssigneePicker';
 import { ColorLabelSelect } from './ColorLabelSelect';
 import { Modal } from './Modal';
@@ -177,7 +176,9 @@ export function TaskDialog({
     selectedTaskListIds,
     colorLabels,
   } = useCalendarStore();
-  const { priorityScale, showHiddenTaskListTargets, timeStepMinutes } = useSettings();
+  const { priorityScale, timeStepMinutes } = useSettings();
+  const homes = useHomes('tasks', taskLists, selectedTaskListIds);
+  const home = homes.forNew(defaultListId) ?? '';
   const { tasks } = useTasks();
   const { invalidateData } = useDialogState();
   // The task a save created whose staged subtasks did not all follow: it
@@ -320,13 +321,11 @@ export function TaskDialog({
     () =>
       buildInitialState(
         task,
-        defaultListId,
+        home,
         defaultDate,
         defaultTitle,
-        taskLists,
-        selectedTaskListIds,
       ),
-    [task, defaultListId, defaultDate, defaultTitle, taskLists, selectedTaskListIds],
+    [task, home, defaultDate, defaultTitle],
   );
 
   const [form, setForm] = useState<FormState>(initialState);
@@ -1218,8 +1217,6 @@ export function TaskDialog({
         requestAnimationFrame(() => listSelectRef.current?.focus());
         return;
       }
-      // Remember for next time — only on create, not edit.
-      if (!task && told.stands !== 'nothing') writeLastUsedTaskList(form.listId);
       if (told.task === null || told.toCreate.length === 0) {
         finish(told);
         return;
@@ -1231,11 +1228,9 @@ export function TaskDialog({
       setForm(
         buildInitialState(
           told.task,
-          defaultListId,
+          home,
           defaultDate,
           defaultTitle,
-          taskLists,
-          selectedTaskListIds,
         ),
       );
       statusTouched.current = false;
@@ -1256,11 +1251,9 @@ export function TaskDialog({
       create,
       finish,
       invalidateData,
-      taskLists,
-      defaultListId,
+      home,
       defaultDate,
       defaultTitle,
-      selectedTaskListIds,
     ],
   );
 
@@ -1346,16 +1339,12 @@ export function TaskDialog({
               {t('dialogs.task.pickList')}
             </option>
             {/* Offer only lists the user can write to AND still checks in the
-                sidebar (`selectableTaskLists` — the task twin of the event
+                sidebar (`cal_core::home` — the task twin of the event
                 editor's calendar filter): a read-only list rejects writes, and
                 a deselected list is a confusing target. The task being edited
                 might itself live on such a list — `currentId` keeps it so the
                 picker still matches `form.listId`. */}
-            {selectableTaskLists(taskLists, {
-              selectedIds: selectedTaskListIds,
-              currentId: form.listId,
-              includeHidden: showHiddenTaskListTargets,
-            }).map((list) => (
+            {homes.offered(form.listId).map((list) => (
               <option key={list.id} value={list.id}>
                 {list.name}
               </option>
@@ -2204,11 +2193,9 @@ export function TaskDialog({
 
 function buildInitialState(
   task: Task | null,
-  defaultListId: string | undefined,
+  newInList: string,
   defaultDate: string | undefined,
   defaultTitle: string | undefined,
-  taskLists: { id: string; read_only: boolean }[],
-  selectedTaskListIds: ReadonlySet<string>,
 ): FormState {
   if (task) {
     // Direct field-by-field mapping. Each slot is independently
@@ -2237,25 +2224,9 @@ function buildInitialState(
   // When the caller anchored us on a day, default to a scheduled
   // task on that day. When unset, the task starts dateless (backlog).
   const anchored = defaultDate ? defaultDate.slice(0, 10) : '';
-  // Same fallback chain as the event picker: explicit default →
-  // last-used (if still selectable) → first selectable (writable +
-  // checked in the sidebar, the same set the dropdown offers) →
-  // first list at all (degenerate case; submit blocks on it anyway).
-  const selectable = selectableTaskLists(taskLists, {
-    selectedIds: selectedTaskListIds,
-  });
-  const lastUsed = readLastUsedTaskList();
-  const lastUsedIfValid =
-    lastUsed && selectable.some((l) => l.id === lastUsed) ? lastUsed : null;
-  const fallbackList =
-    defaultListId ??
-    lastUsedIfValid ??
-    selectable[0]?.id ??
-    taskLists[0]?.id ??
-    '';
   return {
     title: defaultTitle ?? '',
-    listId: fallbackList,
+    listId: newInList,
     sectionId: '',
     status: 'open',
     priority: 'medium',

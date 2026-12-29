@@ -29,7 +29,7 @@ import {
 } from 'react-native';
 
 import type { Task } from '@aperio/shared';
-import { isSeriesOccurrence, selectableTaskLists } from '@aperio/shared';
+import { isSeriesOccurrence } from '@aperio/shared';
 
 import { Calendar, listCalendars, type CalendarEvent } from '../api/calendar';
 import {
@@ -45,7 +45,7 @@ import {
   moveOrCopyEvent,
   prepareWrite,
 } from '../state/moveActions';
-import { useHiddenCalendars } from '../state/visibility';
+import { useShown } from '../state/visibility';
 import { stepWriteWait, waitForRead } from '../state/stepWriteWait';
 import { askNative } from '../components/askNative';
 import { useTaskStore } from '../state/taskStoreContext';
@@ -55,7 +55,7 @@ import { useThemedStyles, type ThemeColors } from '../theme';
 import { showSaid } from '../a11y/said';
 import { useContainerActions } from '../state/useContainerActions';
 import { useListedSections } from '../state/useSections';
-import { useSettings } from '../state/useSettings';
+import { useHomes } from '../state/useHomes';
 import { useTaskActions } from '../state/useTaskActions';
 
 // Move / copy a task to another list or an event to another calendar — the RN
@@ -75,8 +75,6 @@ export default function MoveCopyModal({
   const { t } = useTranslation();
   const styles = useThemedStyles(makeStyles);
   const { taskLists, selectedTaskListIds, invalidateData } = useTaskStore();
-  const hiddenCalendars = useHiddenCalendars();
-  const { showHiddenCalendarTargets, showHiddenTaskListTargets } = useSettings();
 
   const [task, setTask] = useState<Task | null>(null);
   /** How many go along, for the line that says so. */
@@ -209,48 +207,23 @@ export default function MoveCopyModal({
     [listed, t],
   );
 
-  const containerOptions = useMemo(() => {
-    // Targets must accept writes AND still be checked in the catalog — the
-    // same set the editors' pickers offer (shared `selectableTaskLists` for
-    // lists, the hidden-set filter for calendars, both matching desktop).
-    const writable =
-      params.kind === 'task'
-        ? selectableTaskLists(taskLists, {
-            selectedIds: selectedTaskListIds,
-            includeHidden: showHiddenTaskListTargets,
-          }).map((l) => ({ id: l.id, name: l.name }))
-        : calendars
-            .filter(
-              (c) =>
-                !c.read_only &&
-                (showHiddenCalendarTargets || !hiddenCalendars.has(c.id)),
-            )
-            .map((c) => ({ id: c.id, name: c.name }));
-    return writable.map((c) => ({
-      value: c.id,
-      label:
-        c.id === initialContainerId
-          ? `${c.name} ${t('dialogs.moveCopy.currentSuffix')}`
-          : c.name,
-    }));
-  }, [
-    params.kind,
-    taskLists,
-    selectedTaskListIds,
-    calendars,
-    hiddenCalendars,
-    showHiddenCalendarTargets,
-    showHiddenTaskListTargets,
-    initialContainerId,
-    t,
-  ]);
-
   // From a calendar Aperio cannot write to, a copy only, into a calendar that
   // takes it: the first such stands chosen until the user picks another (as
   // on the desktop).
   const sourceReadOnly =
     params.kind === 'event' &&
     calendars.find((c) => c.id === params.event.calendar_id)?.read_only === true;
+  const shownCalendars = useShown('calendars', calendars).ids;
+  const calendarHomes = useHomes('calendars', calendars, shownCalendars);
+  const listHomes = useHomes('tasks', taskLists, selectedTaskListIds);
+  const homes = params.kind === 'task' ? listHomes : calendarHomes;
+  const containerOptions = useMemo(() => {
+    const offered = homes.offered(sourceReadOnly ? undefined : initialContainerId);
+    return offered.map(({ id, name }) => ({
+      value: id,
+      label: id === initialContainerId ? `${name} ${t('dialogs.moveCopy.currentSuffix')}` : name,
+    }));
+  }, [homes, sourceReadOnly, initialContainerId, t]);
   const mode: MoveCopyMode = sourceReadOnly ? 'copy' : chosenMode;
   const targetContainerId =
     sourceReadOnly && !containerOptions.some((o) => o.value === pickedContainerId)
