@@ -1,7 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 
-import { type CalendarView, localTimeZone, tasksOn } from '@aperio/shared';
+import {
+  type CalendarView,
+  calendarView,
+  localTimeZone,
+  taskBehind,
+  tasksOn,
+} from '@aperio/shared';
 
 import type { CalendarEvent, Task } from '../api/types';
 
@@ -173,6 +179,19 @@ describe('with tasks', () => {
     expect(calendarWindow.mock.calls).toEqual([
       [expect.objectContaining({ calendar_ids: ['a', 'b'], list_ids: ['L1', 'L2'] })],
     ]);
+  });
+
+  it('knows the stored task behind a turn to come', () => {
+    const post = task('Post');
+    const turns = { Post: ['2026-06-05'] };
+    const view = calendarView(windowOf([], { tasks: [post], turns }));
+    const [{ task: turn }] = tasksOn(view, '2026-06-05');
+    expect(turn).toMatchObject({ title: 'Post', scheduled_date: '2026-06-05' });
+    expect(turn.id).not.toBe('Post');
+    expect(taskBehind(view, turn)).toBe(post);
+    // One that is in no list on show is the only one there is.
+    const elsewhere = task('Elsewhere');
+    expect(taskBehind(view, elsewhere)).toBe(elsewhere);
   });
 
   it('reads again once a list keeps its finished tasks in the calendar', async () => {
