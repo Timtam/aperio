@@ -62,21 +62,29 @@ impl WriteNotice for Heard {
 
 /// Which containers the views were told to show anew.
 #[derive(Default)]
-pub struct Views(Mutex<Vec<String>>);
+pub struct Views(Mutex<Vec<CacheUpdatedPayload>>);
 
 impl Views {
     /// What they were told since they were asked last, each once.
     pub fn take(&self) -> Vec<String> {
-        let mut told = std::mem::take(&mut *self.0.lock().unwrap());
+        let told = std::mem::take(&mut *self.0.lock().unwrap());
+        let mut told: Vec<_> = told.into_iter().map(|update| update.container_id).collect();
         told.sort();
         told.dedup();
         told
+    }
+
+    /// The scopes whose listing they were told to show anew since they were asked last.
+    pub fn listings(&self) -> Vec<String> {
+        let told = std::mem::take(&mut *self.0.lock().unwrap());
+        let listings = told.into_iter().filter(|it| it.container_id.is_empty());
+        listings.map(|update| update.scope).collect()
     }
 }
 
 impl CacheObserver for Views {
     fn cache_updated(&self, update: &CacheUpdatedPayload) {
-        self.0.lock().unwrap().push(update.container_id.clone());
+        self.0.lock().unwrap().push(update.clone());
     }
     fn refresh_status(&self, _: &CacheRefreshStatus) {}
     fn pending_changed(&self) {}
