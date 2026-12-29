@@ -64,6 +64,7 @@ tracing-appender.workspace = true
 # by name. The crates below it are for what the desktop still does itself:
 # reminders, plugins, the sign-ins that open a browser.
 aperio-host.workspace = true
+aperio-locales.workspace = true
 cal-core.workspace = true
 adapter-local.workspace = true
 host-core.workspace = true

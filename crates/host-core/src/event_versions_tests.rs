@@ -589,9 +589,8 @@ async fn an_occurrence_goes_over_your_own_change_of_its_series() {
     assert_eq!(saved.unwrap().title, "Retro");
 }
 
-/// The views show an occurrence on a day whose clock change skips its hour, and the
-/// reminders ring none there (`a-daily-series-across-a-change-at-midnight`). Where
-/// nobody moved the series, it is there to change.
+/// On a day whose clock change skips its hour an occurrence takes place later
+/// (`a-daily-series-across-a-change-at-midnight`), and is there to change.
 #[tokio::test]
 async fn an_occurrence_in_a_skipped_hour_can_be_changed() {
     let at = |time: &str| -> DateTime<Utc> { time.parse().unwrap() };
@@ -606,7 +605,7 @@ async fn an_occurrence_in_a_skipped_hour_can_be_changed() {
         ..opened()
     };
     let slot = at("2026-09-06T04:30:00Z");
-    assert!(occurrence_at(&nightly, slot).is_none());
+    assert!(occurrence_at(&nightly, slot).is_some());
     let edit = Event {
         etag: nightly.etag.clone(),
         ..retitled(&cal_core::occurrence_of(&nightly, slot), "Sync")

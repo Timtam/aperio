@@ -8,11 +8,6 @@ use cal_core::message::{Message, Sentence, Texts};
 use chrono::Local;
 use tauri::{AppHandle, State};
 
-const FILES: [(&str, &str); 2] = [
-    ("de", include_str!("../../locales/de/translation.json")),
-    ("en", include_str!("../../locales/en/translation.json")),
-];
-
 /// The texts of the language the window is in; none before it has named one.
 #[derive(Default)]
 pub struct Words(RwLock<Option<Texts>>);
@@ -32,7 +27,7 @@ impl Words {
 
     /// Speak `language`; one Aperio has no texts for changes nothing.
     fn speak(&self, language: &str) {
-        let Some((_, file)) = FILES.iter().find(|(name, _)| *name == language) else {
+        let Some(file) = aperio_locales::file(language) else {
             return;
         };
         let texts = Texts::read(file).expect("a locale file is JSON");
