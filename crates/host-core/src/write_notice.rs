@@ -1,7 +1,6 @@
 //! What a host does after a write besides the store, the sync log and the
-//! cache. The desktop's reminder scheduler reads a written external container
-//! again and scans at once; the phone's JavaScript schedules its own pass
-//! after every write, so its notice does nothing.
+//! cache. The host's clock of the reminders reads a written external container
+//! again and plans at once.
 
 /// Who hears of the writes of [`crate::task_write`], [`crate::event_save`],
 /// [`crate::contact_save`] and [`crate::containers`].
@@ -30,18 +29,4 @@ pub trait WriteNotice: Send + Sync {
     /// What decides when something rings is another: settings came from another
     /// device, or an event got private reminders. What was planned is planned anew.
     fn reminders_changed(&self);
-}
-
-/// The notice of a host whose own scheduling follows every write by itself.
-pub struct NoNotice;
-
-impl WriteNotice for NoNotice {
-    fn external_list_written(&self, _list_id: &str) {}
-    fn external_calendar_written(&self, _calendar_id: &str) {}
-    fn external_list_removed(&self, _list_id: &str) {}
-    fn external_calendar_removed(&self, _calendar_id: &str) {}
-    fn contacts_changed(&self) {}
-    fn changed(&self) {}
-    fn accounts_changed(&self) {}
-    fn reminders_changed(&self) {}
 }

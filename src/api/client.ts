@@ -49,7 +49,6 @@ import {
   type TaskToCopy,
   type TaskToCreate,
   type TaskToDelete,
-  type UpcomingReminder,
   visibilityStored,
 } from '@aperio/shared';
 import i18n from '../i18n';
@@ -508,13 +507,7 @@ export const search = (query: string, filters?: SearchFilters) =>
 
 // ── Reminders ──────────────────────────────────────────────────────────────
 
-/** A row of the list of reminders. */
-export type ListedReminder = Pick<
-  UpcomingReminder,
-  'item_id' | 'item_kind' | 'title' | 'trigger_at' | 'tap'
->;
-
-export const listUpcomingReminders = () => invoke<ListedReminder[]>('list_upcoming_reminders');
+export const reminderOverview = () => hostCall('reminder_overview', { with_past: true });
 
 // ── Accounts ───────────────────────────────────────────────────────────────
 

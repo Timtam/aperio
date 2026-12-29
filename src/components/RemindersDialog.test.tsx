@@ -39,7 +39,6 @@ const h = vi.hoisted(() => ({
   announce: vi.fn(),
 }));
 
-vi.mock('@tauri-apps/api/core', () => ({ invoke: () => Promise.resolve([ROW]) }));
 vi.mock('../state/dialogStateContext', () => ({ useDialogState: () => h.dialog }));
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => h.announce }));
 
@@ -55,7 +54,7 @@ async function enterOnFirstRow() {
 // Braces: a function returned from beforeEach runs as its teardown.
 beforeEach(() => {
   vi.clearAllMocks();
-  installHost(hostThat({ tap_opens: h.opens }));
+  installHost(hostThat({ tap_opens: h.opens, reminder_overview: () => [ROW] }));
 });
 
 describe('the reminders overview opens a row', () => {

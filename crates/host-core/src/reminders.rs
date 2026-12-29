@@ -6,12 +6,10 @@
 //! §14.4 notification sound is resolved here too (via [`crate::sound`]), at
 //! enumerate time.
 //!
-//! This is the shared half: the desktop `ReminderScheduler` (a Tauri async
-//! worker that sleeps until the next trigger, fires an OS notification, plays
-//! custom audio, and tracks already-fired triggers) calls these functions, and
-//! so does the phone's host, `aperio-host` (which instead schedules the
-//! triggers as ahead-of-time OS-delivered local notifications). One source of
-//! truth for *what* fires *when*; each platform owns *how* it's delivered.
+//! `aperio-host` makes of them what rings: its clock sleeps until the next
+//! trigger, for a frontend that is running then (the desktop), and its calls
+//! hand the list over ahead of time, for one whose system rings (the phone).
+//! What fires when is said here alone; how it is heard belongs to a frontend.
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
@@ -49,7 +47,7 @@ use crate::user_prefs::{settings, UserPrefsRepo};
 ///
 /// `relevant_until` is the wall-clock time after which firing this reminder no
 /// longer makes sense — the event's end for timed events, the task's due time
-/// otherwise. The desktop scheduler's catch-up logic uses it to decide whether
+/// otherwise. The clock's catch-up logic uses it to decide whether
 /// a past-trigger reminder should still fire at app start.
 #[derive(Debug, Clone)]
 pub struct Trigger {
@@ -82,18 +80,6 @@ pub struct Trigger {
     pub was: Option<String>,
 }
 
-/// Public DTO for a reminders overview / the mobile scheduler payload.
-#[derive(Debug, Clone, Serialize)]
-pub struct UpcomingReminder {
-    pub item_id: String,
-    pub item_kind: ItemKind,
-    pub title: String,
-    /// Trigger timestamp in RFC 3339 / ISO 8601 UTC.
-    pub trigger_at: String,
-    /// What the row opens: the same as a click on its notification.
-    pub tap: Tap,
-}
-
 impl Trigger {
     /// What a tap on the notification of this reminder opens.
     pub fn tap(&self) -> Tap {
@@ -115,7 +101,7 @@ impl Trigger {
 /// A small grace added to the later of `relevant_until` and the reminder's own
 /// moment when deciding whether a past-trigger reminder is still worth firing —
 /// lets a reminder for an event that started a couple of minutes ago still
-/// ring, and one set for after the end ring just as late. The desktop scheduler reads this when
+/// ring, and one set for after the end ring just as late. The clock reads this when
 /// filtering pending triggers; exposed so it and [`catchup_eligible`]'s tests
 /// share one value.
 pub const CATCH_UP_GRACE: ChronoDuration = ChronoDuration::minutes(5);
@@ -590,7 +576,7 @@ pub enum ContainerTriggers {
 /// The reminder triggers of ONE external calendar, computed as the full scan
 /// ([`enumerate_external_triggers`]) computes them.
 ///
-/// For a host that keeps the full scan in a cache (the desktop scheduler):
+/// For a host that keeps the full scan (`aperio-host`'s clock of the reminders):
 /// that scan reads every calendar of every account from its server, so it
 /// runs every few minutes, not after each write. After a write to one
 /// calendar, or when the external refresh reports it changed, the host reads
@@ -914,7 +900,7 @@ pub async fn enumerate_birthday_triggers(
 }
 
 /// Combined local + external enumeration within `[earliest, latest]`, for
-/// callers without the desktop scheduler's external TTL cache (the phone).
+/// callers without the clock's snapshot of the accounts (the phone).
 /// External triggers use their own fixed horizon then get filtered to the
 /// window. The desktop instead calls the local + external collectors separately
 /// so it can wrap the external fetch in its TTL cache.

@@ -1,5 +1,6 @@
 //! What rings when, for a frontend whose system rings by itself: it hands the
-//! list over ahead of time.
+//! list over ahead of time. One that runs while something is due has it rung
+//! ([`crate::reminder_clock`]).
 
 use std::collections::{BTreeSet, HashSet};
 
@@ -41,7 +42,13 @@ host_calls! { ReminderCalls, host;
     /// The reminders "at the next start of the app" that are due now, each once
     /// per device. One of a hidden calendar waits until that is shown again.
     Read app_start_reminders() -> Vec<UpcomingReminder> =
-        Ok::<_, HostError>(app_start(&host.db.shared()));
+        Ok::<_, HostError>(
+            due_at_start(&host.db.shared()).into_iter().map(UpcomingReminder::from).collect(),
+        );
+    /// What rings in the next three months, in its order, at most 100; `with_past`
+    /// also what rang in the last seven days, before it.
+    Reminders reminder_overview(with_past: bool) -> Vec<UpcomingReminder> =
+        Ok::<_, HostError>(host.reminder_overview(with_past).await);
     /// What a tap on the notification of a reminder, or its row in the list, opens.
     /// `device` is the zone of this device, for the days of a series.
     Read tap_opens(tap: Tap, device: Option<String>) -> TapOpens =
@@ -214,6 +221,11 @@ impl Host {
         Ok(tasks.into_iter().find(goes_by))
     }
 
+    async fn reminder_overview(&self, with_past: bool) -> Vec<UpcomingReminder> {
+        let listed = self.clock.overview(with_past).await;
+        listed.into_iter().map(UpcomingReminder::from).collect()
+    }
+
     async fn upcoming(&self, horizon_minutes: u32) -> Vec<UpcomingReminder> {
         let now = Utc::now();
         let latest = now + Duration::minutes(horizon_minutes.into());
@@ -276,20 +288,22 @@ impl Host {
     }
 }
 
-/// What is still to ring, in its order, one per item and moment. A trigger at
-/// `now` cannot be handed to the system any more.
+/// In their order, one per item and moment. Of several at one moment (a reminder at a
+/// fixed time rings from every occurrence of a series), the first that is not over when it
+/// rings stays: the occurrence the plan of the Live Activities gives it too.
+pub(crate) fn one_each(found: &mut Vec<Trigger>) {
+    found.sort_by_key(|t| (t.trigger_at, t.relevant_until <= t.trigger_at));
+    let mut seen = HashSet::new();
+    found.retain(|t| seen.insert((t.item_id.clone(), t.trigger_at)));
+}
+
+/// What is still to ring. A trigger at `now` cannot be handed to the system any more.
 pub(crate) fn ringing(
     mut found: Vec<Trigger>,
     now: DateTime<Utc>,
 ) -> impl Iterator<Item = Trigger> {
-    // Of several at one moment (a reminder at a fixed time rings from every
-    // occurrence of a series), the first that is not over when it rings comes
-    // first: the occurrence the plan of the Live Activities gives it too.
-    found.sort_by_key(|t| (t.trigger_at, t.relevant_until <= t.trigger_at));
-    let mut seen = HashSet::new();
-    found
-        .into_iter()
-        .filter(move |t| t.trigger_at > now && seen.insert((t.item_id.clone(), t.trigger_at)))
+    one_each(&mut found);
+    found.into_iter().filter(move |t| t.trigger_at > now)
 }
 
 /// [`ringing`], each with whether the plan took it over: where it took over ANY
@@ -318,8 +332,10 @@ pub(crate) fn without_hidden(found: &mut Vec<Trigger>, hidden: &BTreeSet<String>
     found.retain(|t| t.item_kind != ItemKind::Event || !hidden.contains(&t.container_id));
 }
 
-fn app_start(shared: &SharedConn) -> Vec<UpcomingReminder> {
+/// The reminders "at the next start of the app" that ring now. One of a hidden calendar
+/// waits until that is shown again.
+pub(crate) fn due_at_start(shared: &SharedConn) -> Vec<Trigger> {
     let mut due = enumerate_app_start_triggers(shared);
     without_hidden(&mut due, &hidden_calendars(shared));
-    due.into_iter().map(UpcomingReminder::from).collect()
+    due
 }

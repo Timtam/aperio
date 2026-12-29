@@ -13,6 +13,10 @@ export const upcomingReminders = async (
 ): Promise<UpcomingReminder[]> =>
   hostCall('upcoming_reminders', { horizon_minutes: horizonMinutes });
 
+/** What rings in the next three months, in its order. */
+export const reminderOverview = (): Promise<UpcomingReminder[]> =>
+  hostCall('reminder_overview', { with_past: false });
+
 /** The "on next app start" reminders due at this opening of the app. They ring
  *  now (`trigger_at` is now). */
 export const appStartReminders = (): Promise<UpcomingReminder[]> =>

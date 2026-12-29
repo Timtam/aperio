@@ -7,13 +7,10 @@ import {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  readErrorMessage,
-  tapOpens,
-} from '@aperio/shared';
+import { readErrorMessage, tapOpens, type UpcomingReminder } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
-import { listUpcomingReminders, type ListedReminder } from '../api/client';
+import { reminderOverview } from '../api/client';
 import { useDateFormat } from '../intl/dateFormat';
 import { useDialogState } from '../state/dialogStateContext';
 import { Modal } from './Modal';
@@ -21,8 +18,8 @@ import { Modal } from './Modal';
 /**
  * Reminders overview dialog (DESIGN.md section 14.6, `Ctrl+Shift+R`).
  *
- * Shows the chronologically sorted list of upcoming reminder triggers
- * that the local scheduler currently has on its plan. Enter on a row
+ * Shows what rang in the last days and what rings in the coming months, in
+ * its order. Enter on a row
  * opens the underlying event or task in its full edit dialog so the
  * user can adjust the reminder there.
  *
@@ -42,7 +39,7 @@ export function RemindersDialog({ isOpen, onClose }: RemindersDialogProps) {
   const announce = useAnnouncer();
   const { openTappedEvent, openTaskDialog } = useDialogState();
 
-  const [items, setItems] = useState<ListedReminder[]>([]);
+  const [items, setItems] = useState<UpcomingReminder[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [focusIndex, setFocusIndex] = useState(0);
@@ -54,7 +51,7 @@ export function RemindersDialog({ isOpen, onClose }: RemindersDialogProps) {
     let cancelled = false;
     setLoading(true);
     setError(null);
-    listUpcomingReminders()
+    reminderOverview()
       .then((res) => {
         if (cancelled) return;
         setItems(res);
@@ -116,7 +113,7 @@ export function RemindersDialog({ isOpen, onClose }: RemindersDialogProps) {
   );
 
   const openRow = useCallback(
-    async (r: ListedReminder) => {
+    async (r: UpcomingReminder) => {
       // The row opens what a click on its notification opens (TODO A5): THAT
       // occurrence of a series, an external item through its calendar or
       // list, a birthday as its summary. Pushed on top of this list, so

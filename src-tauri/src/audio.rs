@@ -14,7 +14,7 @@
 //! process and receives "play this path" messages over a channel. The
 //! handle we hand out is just a [`std::sync::mpsc::SyncSender`] — which
 //! is `Send + Sync`, so the handle drops cleanly into Tauri State and
-//! into the `Arc<ReminderScheduler>` shared across the async runtime.
+//! into the bell the host's clock rings from its own runtime.
 //!
 //! Playback is serialised on that one thread (each clip plays to the
 //! end before the next starts). Reminders almost never fire at the same

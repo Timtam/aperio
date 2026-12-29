@@ -170,15 +170,14 @@ fn open_at(db_path: &Path, secrets: Arc<FakeSecrets>) -> Opened {
     let heard = Arc::new(Heard::default());
     let host = {
         let _inside = runtime.enter();
-        Host::open(Setup {
+        let setup = Setup {
             db_path: db_path.to_path_buf(),
             secrets: Arc::clone(&secrets) as _,
             plugins,
             logs: Arc::clone(&logs) as _,
             observer: Arc::clone(&heard) as _,
-            notice: Arc::clone(&heard) as _,
-        })
-        .unwrap()
+        };
+        Host::open_noticed(setup, |_| Arc::clone(&heard) as _).unwrap()
     };
     Opened {
         host,
