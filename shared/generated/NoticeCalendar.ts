@@ -3,4 +3,4 @@
 /**
  * What a calendar states about its invitations.
  */
-export type NoticeCalendar = { supports_scheduling?: boolean, always_notifies_attendees?: boolean, invitations_reply_only?: boolean, notifier_name?: string | null, };
+export type NoticeCalendar = { supports_scheduling?: boolean, always_notifies_attendees?: boolean, invitations_reply_only?: boolean, notifier_name?: string | null, invites_by_file?: boolean, read_only?: boolean, };
