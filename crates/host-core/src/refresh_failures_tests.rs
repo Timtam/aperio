@@ -165,7 +165,7 @@ fn an_entry_says_what_it_is_and_how_old() {
         said[1],
         format!(
             "Familie: down for {cut}…. Letzte erfolgreiche Aktualisierung: \
-             24. Dezember 2026, 09:00."
+             24. Dezember 2026 um 09:00."
         )
     );
     assert_eq!(
@@ -199,7 +199,7 @@ fn what_the_system_withholds_is_one_line() {
         "{said:?}"
     );
     assert!(
-        said[0].ends_with("18. September 2026, 08:00."),
+        said[0].ends_with("18. September 2026 um 08:00."),
         "the oldest of it: {said:?}"
     );
     let never = lines(vec![

@@ -120,8 +120,8 @@ fn told(store: &Store, record: ConflictRecord) -> [String; 3] {
     ]
 }
 
-#[test]
-fn what_differs_of_one_item_stands_on_one_card() {
+#[tokio::test]
+async fn what_differs_of_one_item_stands_on_one_card() {
     let store = store();
     let numbered = |id, record| ConflictRecord { id, ..record };
     let cards = cards(
@@ -154,12 +154,12 @@ fn what_differs_of_one_item_stands_on_one_card() {
     );
     assert_eq!(
         say("de", &cards[0].source),
-        "Andere Version vom 24. Dezember 2026, 10:30 (Gerät laptop)"
+        "Andere Version vom 24. Dezember 2026 um 10:30 (Gerät laptop)"
     );
 }
 
-#[test]
-fn a_task_is_told_in_the_words_of_its_editor() {
+#[tokio::test]
+async fn a_task_is_told_in_the_words_of_its_editor() {
     let store = store();
     let told = |field, here, there| told(&store, of_task(field, here, there));
     let status = told("status", json!("open"), json!("completed"));
@@ -181,8 +181,8 @@ fn a_task_is_told_in_the_words_of_its_editor() {
         done,
         [
             "Erledigt am",
-            "24. Dezember 2026, 09:00",
-            "24. Dezember 2026, 09:05"
+            "24. Dezember 2026 um 09:00",
+            "24. Dezember 2026 um 09:05"
         ]
     );
     // Shown to the minute, two of the same one are told by what tells them apart.
@@ -195,8 +195,8 @@ fn a_task_is_told_in_the_words_of_its_editor() {
     assert_eq!(repeats, ["Wiederholung", "täglich", "wöchentlich"]);
 }
 
-#[test]
-fn what_a_field_names_by_its_id_is_told_by_name() {
+#[tokio::test]
+async fn what_a_field_names_by_its_id_is_told_by_name() {
     let store = store();
     let told = |field, here, there| told(&store, of_task(field, here, there));
     let section = told("section_id", json!("s1"), json!(null));
@@ -210,16 +210,16 @@ fn what_a_field_names_by_its_id_is_told_by_name() {
     assert_eq!(list, ["Liste", "l1", "l9"]);
 }
 
-#[test]
-fn an_edge_of_an_event_is_a_day_where_it_lasts_whole_days() {
+#[tokio::test]
+async fn an_edge_of_an_event_is_a_day_where_it_lasts_whole_days() {
     let store = store();
     let end = |here: &str, there: &str| told(&store, of_event("end", json!(here), json!(there)));
     assert_eq!(
         end("2026-12-28T20:00:00Z", "2026-12-28T21:00:00Z"),
         [
             "Ende",
-            "28. Dezember 2026, 20:00",
-            "28. Dezember 2026, 21:00"
+            "28. Dezember 2026 um 20:00",
+            "28. Dezember 2026 um 21:00"
         ]
     );
     let mut event = store.local.get_event_by_id("e1").unwrap().unwrap();
@@ -232,8 +232,8 @@ fn an_edge_of_an_event_is_a_day_where_it_lasts_whole_days() {
     );
 }
 
-#[test]
-fn a_zone_is_told_by_its_city() {
+#[tokio::test]
+async fn a_zone_is_told_by_its_city() {
     let store = store();
     let told = |field, here, there| told(&store, of_event(field, here, there));
     let start = told("tzid", json!("Europe/Berlin"), json!("America/New_York"));
@@ -243,8 +243,8 @@ fn a_zone_is_told_by_its_city() {
 }
 
 /// Without words for the difference, both stand there as they are stored.
-#[test]
-fn two_values_never_read_the_same() {
+#[tokio::test]
+async fn two_values_never_read_the_same() {
     let store = store();
     let repeat = |zone: &str| json!({ "rrule": "FREQ=DAILY", "exceptions": [], "tzid": zone });
     let (here, there) = (repeat("Europe/Berlin"), repeat("Asia/Tokyo"));
@@ -263,8 +263,8 @@ fn two_values_never_read_the_same() {
     assert_eq!(unknown, ["mood", "3", "[1,2]"]);
 }
 
-#[test]
-fn an_item_that_is_gone_goes_by_its_kind() {
+#[tokio::test]
+async fn an_item_that_is_gone_goes_by_its_kind() {
     let store = store();
     let gone = conflict(
         ConflictKind::Task,
@@ -278,8 +278,8 @@ fn an_item_that_is_gone_goes_by_its_kind() {
     assert_eq!(told(&store, gone), ["Status", "open", "completed"]);
 }
 
-#[test]
-fn a_list_and_a_calendar_have_words_too() {
+#[tokio::test]
+async fn a_list_and_a_calendar_have_words_too() {
     let store = store();
     let list = |field, here, there| {
         told(
