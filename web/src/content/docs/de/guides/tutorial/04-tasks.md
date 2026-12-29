@@ -528,6 +528,8 @@ Es gibt hier bewusst nichts einzustellen. Vier merkbare Knöpfe sind mehr wert
 als eine Liste, die niemand pflegt, und das Datumsfeld daneben nimmt weiterhin
 jeden beliebigen Tag.
 
+**Einplanen** bietet dieselben vier Tage an.
+
 Eine Aufgabe ohne Datum landet weiterhin im Backlog — die Angebote stehen
 neben dem Feld, sie füllen es nicht von selbst aus.
 

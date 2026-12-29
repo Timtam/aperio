@@ -235,8 +235,9 @@ Siehe DESIGN §4.2.
     - [x] 2-1: ein Ausrollen für Ansichten, Widget und Erinnerungen.
     - [x] 2-2: ein Kalenderfenster für alle Ansichten, die Jahresansicht und
       die Zahl am App-Symbol.
+    - [x] 2-3: die Tage der Ansichten, das Stundenraster, die Tage mit Namen.
     - [ ] Widget, Gruppendialog, Erinnerungen und ihre Uhr, Einstellungen,
-      Kontaktliste, Seitenleiste, Stundenraster.
+      Kontaktliste, Seitenleiste.
   - [ ] Stufe 3: Schreiben.
   - [ ] Stufe 4: Formulare.
   - [ ] Stufe 5: Grenzen im Repository.
@@ -679,9 +680,9 @@ Siehe DESIGN §4.2.
   🚩 **Wenn der EWS-Adapter das Repository verlässt,** müssen `cldr/`, die
   erzeugte Tabelle und `cargo xtask windows-zones` mitgehen. Sonst fällt die
   Prüfung still weg.
-- [ ] Schritt 3: Darstellung (`dayGridLayout`, `titleSuggestions`,
-  `eventDateTime`, `taskRecurrence`, `quickDates`, `eventKey`) bleibt pro
-  Oberfläche und darf auseinanderlaufen.
+- [ ] Schritt 3: Darstellung (`titleSuggestions`, `eventDateTime`,
+  `taskRecurrence`, `eventKey`) bleibt pro Oberfläche und darf
+  auseinanderlaufen.
 
 
 ---

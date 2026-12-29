@@ -75,6 +75,13 @@ Eine Ansicht fragt einmal für alle ihre Kalender: `calendar_window(calendar_ids
 - Ein Kalender, der sich nicht lesen lässt, hält die anderen nicht auf. Läuft sein Konto gerade nicht, zeigt er, was er zuletzt hatte.
 - Ein Meeting und sein Termin werden beim Lesen gruppiert, einmal für alle Oberflächen (`host_core::meeting_groups`).
 
+### 3.7 Tage und Raster (Stufe 2-3)
+
+Welche Tage eine Ansicht zeigt, welche danach kommen und welche Tage beim Planen mit Namen angeboten werden, sagt der Kern (`view_days`, `other_period`, `day_offers` in `cal_core::view_days`). Er sagt auch, wo ein Termin oder eine Aufgabe im Stundenraster steht und auf welche Minute etwas fällt, das dort losgelassen wird (`day_grid`, `drop_minute` in `cal_core::day_grid`).
+
+- Plätze sind Anteile der gezeigten Stunden. Was ein Anteil in Punkten ist, wie hoch ein kurzer Termin mindestens wird und wie Spalten gezeichnet werden, bleibt bei der Oberfläche.
+- Der Kern liest keine Uhr: „heute“ gibt ihm die Oberfläche.
+
 ## 4. Stufen
 
 | Stufe | Inhalt |

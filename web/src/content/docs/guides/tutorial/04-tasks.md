@@ -468,6 +468,8 @@ There is deliberately nothing to configure here. Four learnable buttons are
 worth more than a list nobody would maintain, and the date field beside them
 still takes any day at all.
 
+**Plan** offers the same four days.
+
 A task you leave dateless still goes to the backlog — the offers sit next to
 the field rather than filling it in for you.
 
