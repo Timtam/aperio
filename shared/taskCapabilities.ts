@@ -67,15 +67,3 @@ export function capabilitiesOf(list: TaskList | undefined): TaskCapabilities {
 export function canAssignSection(list: TaskList | undefined): boolean {
   return capabilitiesOf(list).sections;
 }
-
-/**
- * Can a task in `list` carry a TIME OF DAY, or only a day?
- *
- * Google Tasks records only date information, and an Exchange task's dates
- * must be midnight. Both accepted the write and dropped the value, so the time
- * vanished on the next refresh with nothing anywhere to say why. The editor
- * asks first and leaves the control out where the answer is no.
- */
-export function canSetTaskTime(list: TaskList | undefined): boolean {
-  return capabilitiesOf(list).task_time_of_day ?? true;
-}
