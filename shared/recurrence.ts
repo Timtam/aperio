@@ -2,12 +2,7 @@ import { coreRule } from './core';
 import type { GivenClock } from './generated/GivenClock';
 import type { GivenRow } from './generated/GivenRow';
 import type { GivenSeries } from './generated/GivenSeries';
-import {
-  expansionClock,
-  seriesClockZone,
-  type ClockChangeAnswer,
-  type SeriesClockChange,
-} from './seriesClock';
+import { seriesClockZone, type ClockChangeAnswer, type SeriesClockChange } from './seriesClock';
 import { seriesEnd, untilThrough, type SeriesEnd } from './wallClock';
 import type { FieldClock } from './clockFields';
 
@@ -381,29 +376,10 @@ export function endIsADay(rrule: string): boolean {
 }
 
 /**
- * The rule a new series is saved with (DESIGN-series-time-zone.md, 141a, D3).
- * A rule that is not a stored series' own keeps its end as the day the user
- * typed, `{D}T235959Z`, while the form is open; on save it is spelled through
- * that day on the facts being saved (`untilThroughText`). For rules in that
- * day state only: a stored series' end is read and written on its own facts
- * (`parseRRule`, `buildRRule`). All-day facts, no such end, or no answer from
- * the core leave the rule as it is.
- */
-export function settledEnd(rrule: string | null, facts: SeriesEndFacts): string | null {
-  if (rrule === null || facts.allDay || !endIsADay(rrule)) return rrule;
-  const until = untilTextOf(rrule);
-  if (until === null || !/^\d{8}T235959Z$/i.test(until)) return rrule;
-  const day = untilDigitsDay(until);
-  if (day === null) return rrule;
-  const text = untilThroughText(day, rrule, facts);
-  return text === null ? rrule : replacedUntil(rrule, text);
-}
-
-/**
  * A stored rule as a new form holds it (a prefill from another event): its
  * end settled on its source (`carriedEnd`), then turned into the day it
  * reaches on the source's clock, in day state, `{D}T235959Z`, which the save
- * spells on the new event's facts (`settledEnd`). All-day rules, rules
+ * spells on the new event's facts (`settled_end`). All-day rules, rules
  * without an UNTIL, rules with a COUNT and rules whose end is a moment, not a
  * day (`endIsADay`), stay as they are; an end the core gives no day for stays
  * as carried.
@@ -431,7 +407,7 @@ export function asTypedEnd(
  * filled (`asTypedEnd`). A file stores no end as a date, so an end the 105a
  * guard alone reads as a cut counts as the day before it. From then on the end
  * is the typed day, `{D}T235959Z`, as a new series' (141a, D3), and the save
- * spells it on the facts it saves (`settledEnd`): a time or zone changed in
+ * spells it on the facts it saves (`settled_end`): a time or zone changed in
  * the editor keeps the last day.
  */
 export function importedRule(file: {
@@ -637,31 +613,6 @@ export function seriesTimesFromOccurrenceEdit(
     fieldClock.kind === 'device' ? null : fieldClock.tzid,
   );
   return { start: instant(moved.start), end: instant(moved.end) };
-}
-
-/**
- * The recurrence of a series with its exceptions at its new time of day, when an edit of
- * the whole series changed that (`cal_core::series_times::exceptions_at_new_time`). `tzid`
- * is the zone the series repeats on (`seriesZoneOf`).
- */
-export function exceptionsAtSeriesTime<R extends { rrule: string; exceptions: string[] }>(
-  recurrence: R | null,
-  tzid: string | null | undefined,
-  previousStart: string,
-  start: string,
-  allDay: boolean,
-): R | null {
-  if (!recurrence || recurrence.exceptions.length === 0) return recurrence;
-  const { rrule, exceptions } = recurrence;
-  const moved = coreRule(
-    'exceptions_at_new_time',
-    { rrule, exceptions },
-    previousStart,
-    start,
-    givenClock(tzid, allDay),
-  );
-  const isMoved = moved.some((at, i) => Date.parse(at) !== Date.parse(exceptions[i]));
-  return isMoved ? { ...recurrence, exceptions: moved.map(instant) } : recurrence;
 }
 
 /**

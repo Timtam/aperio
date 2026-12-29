@@ -13,23 +13,11 @@ import type { RuleField } from './generated/RuleField';
 import type { SeriesSplitPlan } from './generated/SeriesSplitPlan';
 import type { TailSeries } from './generated/TailSeries';
 import type { RecurringEventLike } from './recurrence';
-import {
-  givenClock,
-  givenRow,
-  instant,
-  isExpandedOccurrence,
-  localTimeZone,
-  overrideIdFor,
-  overrideRecurrenceIso,
-  overrideSeriesId,
-  deviceZoneName,
-  seriesZoneOf,
-} from './recurrence';
+import { givenClock, givenRow, instant, localTimeZone, deviceZoneName } from './recurrence';
 import { deviceDefaultZone, deviceZoneFacts } from './eventZoneForm';
 import type { EventZoneCalendar } from './generated/EventZoneCalendar';
 import type { PickedZone } from './generated/PickedZone';
-import { movedSlots, type SlotMove } from './seriesClock';
-import { zoneMoveOf, type SeriesLike, type ZoneAnswer, type ZoneMove } from './seriesZoneForm';
+import { type ZoneAnswer } from './seriesZoneForm';
 import type { SeriesShift, ShiftRefusal } from './types';
 
 export type { SeriesSplitPlan } from './generated/SeriesSplitPlan';
@@ -43,9 +31,6 @@ export interface SplittableEvent extends RecurringEventLike {
 
 /** The series keeps a head: at least one occurrence before the cutoff. */
 export type SeriesCutPlan = SeriesSplitPlan & { kind: 'cut' };
-
-/** Nothing the calendar shows lies before the cutoff: all of the series is meant. */
-export type WholeSeriesPlan = SeriesSplitPlan & { kind: 'whole' };
 
 export type { SeriesReach } from './generated/SeriesReach';
 
@@ -104,60 +89,6 @@ export async function readSeriesRows<
 ): Promise<SeriesRows<E>> {
   if (!master.recurrence?.rrule) return { rows: [], reach: { kind: 'complete' } };
   return getSeriesRows({ calendar_id: master.calendar_id, series_id: master.id });
-}
-
-/**
- * Where the slots of a stored series' changed and cancelled occurrences
- * (`rows`, as `readSeriesRows` gives them) stand once a zone answer moved the
- * series onto `toTzid` (`null` for UTC) by `movedMinutes` in wall time (95a):
- * the core's `movedSlots`, from the series as stored. Rows that name no slot
- * are not asked about; a start that names no instant moves nothing.
- */
-export function zoneSlotMoves(
-  stored: RecurringEventLike,
-  rows: readonly RecurringEventLike[],
-  toTzid: string | null,
-  movedMinutes: number,
-  endsByDate: boolean,
-): SlotMove[] {
-  const rrule = stored.recurrence?.rrule;
-  if (!rrule) return [];
-  const slots = rows
-    .map((row) => overrideRecurrenceIso(row))
-    .filter((slot): slot is string => slot !== null);
-  if (slots.length === 0) return [];
-  return (
-    movedSlots({
-      rrule,
-      start: stored.start,
-      fromTzid: seriesZoneOf(stored),
-      toTzid,
-      endsByDate,
-      movedMinutes,
-      slots,
-    }) ?? []
-  );
-}
-
-/**
- * `rows` with each row whose slot a move names (compared as instants) standing
- * in for the slot the move gives, written as the adapters write a slot
- * (`overrideIdFor`); every other row as it was. A whole-series save that
- * changed the zone and then the date (95a, "Zone, dann Datum") reads the
- * series' rows through it before `planSeriesSplit`, so a changed occurrence
- * is matched to its occurrence on the new clock and not read as a deletion.
- */
-export function rowsWithMovedSlots<E extends RecurringEventLike>(
-  rows: readonly E[],
-  moves: readonly SlotMove[],
-): E[] {
-  return rows.map((row) => {
-    const slot = Date.parse(overrideRecurrenceIso(row) ?? '');
-    const series = overrideSeriesId(row);
-    if (!Number.isFinite(slot) || series === null) return row;
-    const move = moves.find((m) => Date.parse(m.from) === slot);
-    return move === undefined ? row : { ...row, id: overrideIdFor(series, move.to) };
-  });
 }
 
 /** The changed occurrences of a series, by what a new series that cannot take them shows
@@ -321,43 +252,6 @@ export function tailSeriesFor(input: {
   };
 }
 
-/** A plan for a NEW series (decision 224): it owns no rows, so no exception stays because
- *  a row stands in for it. */
-export function asNewSeries<P extends SeriesSplitPlan>(plan: P): P {
-  return { ...plan, standing: [] };
-}
-
-/**
- * The recurrence a whole series is written with as a new series: moved to another
- * calendar, or copied. `master` is the series' own row and `rows` its rows besides it; for
- * the row of one occurrence every occurrence changed elsewhere would read as deleted, so
- * that throws. `endsByDate` is about the calendar it comes from.
- */
-export function newSeriesRecurrence<E extends SplittableEvent>(
-  master: E,
-  rows: readonly RecurringEventLike[],
-  endsByDate: boolean,
-): E['recurrence'] {
-  if (!master.recurrence?.rrule) return master.recurrence;
-  if (isExpandedOccurrence(master) || overrideSeriesId(master) !== null) {
-    throw new Error(`newSeriesRecurrence needs the series' own row, not ${master.id}`);
-  }
-  const written = coreRule(
-    'new_series_recurrence',
-    givenRow(master),
-    given(rows),
-    endsByDate,
-    localTimeZone(),
-  );
-  return (
-    written && {
-      ...master.recurrence,
-      rrule: written.rrule,
-      exceptions: written.exceptions.map(instant),
-    }
-  );
-}
-
 /** `master` with the times and the repeat of a series the core names. */
 function repeating<E extends SplittableEvent & { end: string }>(
   master: E,
@@ -436,23 +330,6 @@ export function answeredTail<E extends SplittableEvent & { end: string }>(input:
     series: { ...repeating(master, tail.series), end_tzid: tzid },
     plan: asPlanned(tail.plan) as WholeSeriesPlan,
   };
-}
-
-/**
- * How "this and all following" moved the series' tail onto another clock, for the carry
- * to its copies (`zoneMoveOf` for a whole series): the tail as stored and as saved. `null`
- * where its clock did not change or no answer was given.
- */
-export function tailZoneMove<E extends SplittableEvent & { end: string }>(input: {
-  master: E;
-  plan: SeriesSplitPlan;
-  cutoffIso: string;
-  /** The tail as written: its start, end, rule and zones. */
-  saved: SeriesLike;
-  answer: ZoneAnswer | null;
-}): ZoneMove | null {
-  const { master, plan, cutoffIso, saved, answer } = input;
-  return zoneMoveOf(seriesFromCut(master, plan, cutoffIso), saved, answer);
 }
 
 /** When the first occurrence of this event starts that is not over at `fromIso`; `null`

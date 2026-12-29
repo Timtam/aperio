@@ -52,12 +52,6 @@ export function attendeeNotice(input: {
   );
 }
 
-/** Whether a save asks the provider to notify: always where the provider
- *  does so anyway, and where it offers the choice, as the user chose. */
-export function sendsInvitations(notice: AttendeeNotice, chosen: boolean): boolean {
-  return notice === 'always' || (notice === 'offer' && chosen);
-}
-
 /** Who tells the guests that `event` is deleted. */
 export function cancellationNotice(
   calendar: Of<NoticeCalendar>,

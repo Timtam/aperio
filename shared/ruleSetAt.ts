@@ -148,30 +148,6 @@ export function seriesStartFromOccurrence(
   ).start;
 }
 
-/** The start the rule was set at (`setAt`, read in the frame of "this and
- *  all following", `ruleSetAtIn`) where that scope from the first
- *  occurrence rewrites the whole series: read as a change to the series
- *  from its cut (`input`), as its start is, and as a form of the kind it
- *  was noted in (`RuleSetAt.allDay`), so a form made all-day since does not
- *  move it to this device's midnight. Whether its time of day is the
- *  occurrence's is read on the fields' clock; if it is, the series moves on
- *  its own clock by the days counted there. So where the fields stand on
- *  another clock than the series' (the phone's scope chosen in the form
- *  stood on this device's until 2g-3e), a start noted at the occurrence's
- *  time on that clock, past a clock change the two zones make on different
- *  dates, comes out an hour from the start noted, and the end an all-day
- *  form saves can then differ from the one its field shows. `null` where no
- *  rule was set. */
-export function cutRuleSetAt(
-  input: SeriesFromOccurrence,
-  setAt: string | null,
-  ruleSetAt: RuleSetAt | null,
-  length: number,
-): string | null {
-  if (setAt === null || ruleSetAt === null) return setAt;
-  return seriesStartFromOccurrence({ ...input, allDay: ruleSetAt.allDay }, setAt, length);
-}
-
 /** The frame of the whole series opened from one of its occurrences: from
  *  the series' own start, the form's start read as the start the edit of
  *  the occurrence gives the series. An end half typed keeps this frame: the

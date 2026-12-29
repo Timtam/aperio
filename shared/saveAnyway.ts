@@ -1,27 +1,10 @@
+// What a calendar loses of the reminders it is given: asked before its defaults change, and
+// before a file's appointments go in. A save asks in the core (`cal_core::save_question`).
+
 import { isAfterStart, isFromEnd } from './reminderKinds';
-import type { NoticeCalendar } from './notifyAttendees';
 import type { ReminderKind } from './types';
-import type { AnewLoss, SavedMove } from './writtenAnew';
-import { zoneCityName } from './zoneFormText';
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
-
-/** How the appointment reaches the calendar: saved by an editor, or imported from a
- *  file's list. Each asks in its own words (review round 5). */
-type LossAction = 'save' | 'import';
-
-const FRAME: Record<LossAction, { title: string; ask: string; yes: string }> = {
-  save: {
-    title: 'dialogs.event.saveAnyway.title',
-    ask: 'dialogs.event.saveAnyway.ask',
-    yes: 'dialogs.event.saveAnyway.yes',
-  },
-  import: {
-    title: 'dialogs.event.saveAnyway.titleImport',
-    ask: 'dialogs.event.saveAnyway.askImport',
-    yes: 'dialogs.event.saveAnyway.yesImport',
-  },
-};
 
 /** What a calendar keeps of reminders, as its row says
  *  (`reminder_capabilities`), in the shape `remindersNotArriving` reads. */
@@ -77,28 +60,6 @@ export function remindersNotArriving(
 
 type WithReminders = { reminders?: readonly { kind: ReminderKind }[] | null };
 
-/** What `appointments` written to `calendar` lose of their reminders, summed
- *  over all of them. A series counts with the changed occurrences it brings
- *  (`changed`); `ofChanged` is how many of the lost are theirs. */
-export function remindersLostIn(
-  calendar: Parameters<typeof reminderKeeps>[0],
-  appointments: readonly WithReminders[],
-  changed: readonly WithReminders[] = [],
-): { afterStart: number; fromEnd: number; beyondFirst: number; ofChanged: number } {
-  const kept = reminderKeeps(calendar);
-  const lostOf = (rows: readonly WithReminders[]) =>
-    rows.reduce(
-      (sum, row) => addLost(sum, remindersNotArriving(row.reminders ?? [], kept)),
-      { afterStart: 0, fromEnd: 0, beyondFirst: 0 },
-    );
-  const theirs = lostOf(changed);
-  return { ...addLost(lostOf(appointments), theirs), ofChanged: countOf(theirs) };
-}
-
-function countOf(lost: { afterStart: number; fromEnd: number; beyondFirst?: number }): number {
-  return lost.afterStart + lost.fromEnd + (lost.beyondFirst ?? 0);
-}
-
 /**
  * The question before a change of a calendar's default reminders that makes
  * an attached default one the calendar does not keep, or `null` (Toni,
@@ -140,86 +101,6 @@ export function defaultsQuestion(
   };
 }
 
-/**
- * The one question before a save that would lose something the calendar
- * cannot store, or `null` where nothing is lost (Toni, 2026-11-30:
- * "Erinnerung kommt nicht an", "Serie auf UTC"): a new series that goes on
- * UTC because the calendar cannot store this device's zone (22a; `utcClock`
- * is that zone, `view.calendarRefuses`), and reminders that would not arrive
- * there. Both in one question, so a save never chains two dialogs. `placement`
- * says whether the editor offers "Nur in Aperio", which keeps such a
- * reminder; not one of a changed occurrence a move brings (`ofChanged`),
- * which has no row there. `action` words the question for an import list, which writes
- * the appointment's reminders as they are (review round 5). `zone` is true where the zone is a reason and can be chosen now, so
- * "Nein" lands on its button; where that picker waits (`zoneWaits`), the
- * question says what helps instead and "Nein" leaves the focus where it was
- * (R3).
- */
-export function saveAnywayQuestion(
-  input: {
-    calendar: string;
-    utcClock: string | null;
-    lost: { afterStart: number; fromEnd: number; beyondFirst?: number; ofChanged?: number };
-    placement: boolean;
-    action?: LossAction;
-    /** The start's zone picker waits until the save (138a: a stored series
-     *  that opened all-day), so no other zone can be chosen before it. */
-    zoneWaits?: boolean;
-  },
-  t: Translate,
-): SaveQuestion & { zone: boolean } | null {
-  const { calendar, utcClock, lost, placement } = input;
-  const zoneWaits = input.zoneWaits === true;
-  const frame = FRAME[input.action ?? 'save'];
-  const sentences: string[] = [];
-  if (utcClock !== null) {
-    sentences.push(
-      t('dialogs.event.saveAnyway.utc', { calendar, clock: zoneCityName(utcClock) }),
-    );
-    // What helps where no zone can be chosen now: saving on UTC and choosing
-    // one then, or another calendar with all-day on in between: a calendar
-    // changed while the times stand keeps the default the start took when
-    // all-day went off (46a) ("Nach Stufe 3: kleine Reste", R3).
-    if (zoneWaits) {
-      sentences.push(
-        t('dialogs.event.saveAnyway.utcZoneWaits', {
-          edge: t('dialogs.event.zone.startTitle'),
-          allDay: t('dialogs.event.fields.allDay'),
-        }),
-      );
-    }
-  }
-  if (lost.afterStart > 0) {
-    sentences.push(t('dialogs.event.saveAnyway.afterStart', { calendar, count: lost.afterStart }));
-  }
-  if (lost.fromEnd > 0) {
-    sentences.push(t('dialogs.event.saveAnyway.fromEnd', { calendar, count: lost.fromEnd }));
-  }
-  const beyondFirst = lost.beyondFirst ?? 0;
-  if (beyondFirst > 0) {
-    sentences.push(t('dialogs.event.saveAnyway.beyondFirst', { calendar, count: beyondFirst }));
-  }
-  const ofChanged = lost.ofChanged ?? 0;
-  const inForm = countOf(lost) - ofChanged;
-  if (inForm > 0 && placement) {
-    sentences.push(
-      ofChanged > 0
-        ? t('dialogs.event.saveAnyway.keepSeriesInAperio')
-        : t('dialogs.event.saveAnyway.keepInAperio', { count: inForm }),
-    );
-  }
-  if (sentences.length === 0) return null;
-  const ask = t(frame.ask);
-  return {
-    title: t(frame.title),
-    message: [...sentences, ask].join(' '),
-    confirm: t(frame.yes),
-    reasons: sentences,
-    ask,
-    zone: utcClock !== null && !zoneWaits,
-  };
-}
-
 type ReminderCalendar =
   | {
       name: string;
@@ -232,9 +113,9 @@ type ReminderCalendar =
   | undefined;
 
 /**
- * The question about reminders that the appointments of an import list would
- * lose in `calendar`, summed over all of them, or `null` (review round 5). No
- * "Nur in Aperio" sentence: there is no row to set it on.
+ * The question about reminders that the appointments of an import list would lose in
+ * `calendar`, summed over all of them, or `null` (Toni, 2026-11-30: "Erinnerung kommt nicht
+ * an"; review round 5).
  */
 export function remindersQuestion(
   input: {
@@ -242,76 +123,22 @@ export function remindersQuestion(
     appointments: readonly { reminders?: readonly { kind: ReminderKind }[] | null }[];
   },
   t: Translate,
-): (SaveQuestion & { zone: boolean }) | null {
-  const lost = remindersLostIn(input.calendar, input.appointments);
-  return saveAnywayQuestion(
-    {
-      calendar: input.calendar?.name ?? '',
-      utcClock: null,
-      lost,
-      placement: false,
-      action: 'import',
-    },
-    t,
-  );
-}
-
-/**
- * Why writing an appointment anew loses something (`anewLoss`), one sentence
- * each: it was cancelled, occurrences of it were changed on their own, its
- * guests are told it is cancelled. The sentences speak of the calendar it is
- * saved into, and of its new part for a series the save cuts (`isSplit`).
- */
-function anewReasons(
-  loss: AnewLoss,
-  into: {
-    calendar: string;
-    source: NoticeCalendar | null | undefined;
-    isSplit: boolean;
-  },
-  t: Translate,
-): string[] {
-  const { calendar, source, isSplit } = into;
-  const way = isSplit ? 'Split' : 'Move';
-  const sentences: string[] = [];
-  if (loss.cancelled) {
-    const what = loss.series ? 'cancelledSeries' : 'cancelled';
-    sentences.push(t(`dialogs.event.saveAnyway.${what}${way}`, { calendar }));
-  }
-  if (loss.changed > 0) {
-    sentences.push(t(`dialogs.event.saveAnyway.changed${way}`, { calendar, count: loss.changed }));
-  }
-  if (loss.outside > 0) {
-    sentences.push(t(`dialogs.event.saveAnyway.outside${way}`, { calendar, count: loss.outside }));
-  }
-  if (loss.guests) {
-    const service = source?.notifier_name?.trim();
-    sentences.push(
-      service
-        ? t('dialogs.event.saveAnyway.guestsNamed', { calendar, service })
-        : t('dialogs.event.saveAnyway.guests', { calendar }),
-    );
-  }
-  return sentences;
-}
-
-/**
- * The question an editor asks before a save that puts the appointment into
- * another calendar, or cuts its series, and loses something there, or `null`:
- * its reasons go with the save's others into one question (`oneQuestion`).
- */
-export function savedMoveQuestion(
-  { loss, split }: Pick<SavedMove<unknown>, 'loss' | 'split'>,
-  into: { calendar: string; source: NoticeCalendar | null | undefined },
-  t: Translate,
 ): SaveQuestion | null {
-  const reasons = anewReasons(loss, { ...into, isSplit: split }, t);
+  const calendar = input.calendar?.name ?? '';
+  const kept = reminderKeeps(input.calendar);
+  const lost = input.appointments.reduce(
+    (sum, { reminders }) => addLost(sum, remindersNotArriving(reminders ?? [], kept)),
+    { afterStart: 0, fromEnd: 0, beyondFirst: 0 },
+  );
+  const reasons = (['afterStart', 'fromEnd', 'beyondFirst'] as const)
+    .filter((kind) => lost[kind] > 0)
+    .map((kind) => t(`dialogs.event.saveAnyway.${kind}`, { calendar, count: lost[kind] }));
   if (reasons.length === 0) return null;
-  const ask = t(FRAME.save.ask);
+  const ask = t('dialogs.event.saveAnyway.askImport');
   return {
-    title: t(FRAME.save.title),
+    title: t('dialogs.event.saveAnyway.titleImport'),
     message: [...reasons, ask].join(' '),
-    confirm: t(FRAME.save.yes),
+    confirm: t('dialogs.event.saveAnyway.yesImport'),
     reasons,
     ask,
   };
@@ -330,25 +157,15 @@ export interface SaveQuestion {
 }
 
 /**
- * Two questions a save may need as ONE: the first's title, closing question
- * and button, with the reasons of both — a save never chains two dialogs
- * (the second would open while the first restores the focus). `zone` stays
- * the second's (`saveAnywayQuestion`).
+ * Two questions an import may need as ONE: the first's title, closing question and button,
+ * with the reasons of both. Two dialogs in a row would have the second open while the first
+ * restores the focus.
  */
-export function oneQuestion<Q extends SaveQuestion>(
+export function oneQuestion(
   first: SaveQuestion | null,
-  second: (Q & { zone?: boolean }) | null,
-): (SaveQuestion & { zone: boolean }) | null {
-  if (first === null && second === null) return null;
-  if (first === null) return { ...second!, zone: second!.zone === true };
-  if (second === null) return { ...first, zone: false };
+  second: SaveQuestion | null,
+): SaveQuestion | null {
+  if (first === null || second === null) return first ?? second;
   const reasons = [...first.reasons, ...second.reasons];
-  return {
-    title: first.title,
-    message: [...reasons, first.ask].join(' '),
-    confirm: first.confirm,
-    reasons,
-    ask: first.ask,
-    zone: second.zone === true,
-  };
+  return { ...first, message: [...reasons, first.ask].join(' '), reasons };
 }

@@ -275,7 +275,7 @@ function ReminderRow({
   const fromEnd =
     mode === 'event' && beforeEndOffered(value, { keptByCalendar: beforeEndKept, placement });
   // A row that has it where it does not arrive is no longer said here: the
-  // save asks first ("Trotzdem speichern?", `saveAnywayQuestion`; Toni,
+  // save asks first ("Trotzdem speichern?", `ask_save`; Toni,
   // 2026-11-30), and a calendar's defaults ask at the change. Mirrors the
   // desktop.
 

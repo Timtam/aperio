@@ -797,7 +797,7 @@ export default function EventEditorModal({
       setLocation(fill.location ?? '');
       // A new event's end is the day it reaches on the earlier one's clock,
       // settled on its calendar, and spelled when it is saved (`asTypedEnd`,
-      // `settledEnd`; DESIGN-series-time-zone.md, 141a). Mirrors the desktop.
+      // `settled_end`; DESIGN-series-time-zone.md, 141a). Mirrors the desktop.
       setRecurrence(
         asTypedEnd(
           fill.rrule,
@@ -1893,7 +1893,7 @@ export default function EventEditorModal({
   // stand on another clock (a switch leaves the start on one until the save
   // settles it, H8) or on UTC. The field's label names that zone
   // (`seriesEndClockName`). Any other rule — a file's included
-  // (`importedRule`) — keeps the typed day until it is saved (`settledEnd`,
+  // (`importedRule`) — keeps the typed day until it is saved (`settled_end`,
   // 141a), on the zone the save writes. Never the digits of a UTC day for a
   // timed series on a zone (D6): without a frame, the start the rule was
   // noted at, read in the scope's frame (`ruleFrames.noted`), or the stored

@@ -137,33 +137,6 @@ export function importPeople(
   }
 }
 
-/**
- * The people an editor's create carries (I6): someone else's meeting the
- * calendar keeps goes in as theirs, as the file has it (`importPeople`);
- * anything else carries the form's invitees — and the account's own meeting
- * from a file its organizer, so the host keeps the account out of its
- * invitees (decision 72a). `imported` is `null` for an appointment not from a
- * file.
- */
-export function importEditorPeople(
-  imported: ImportedEvent | null,
-  into: ImportInto | null,
-  attendees: string[],
-): {
-  attendees: string[];
-  organizer: string | null;
-  organized_elsewhere: boolean;
-  keeps_invitation: boolean;
-} {
-  if (imported && into?.kind === 'invitation') return importPeople(imported, into);
-  return {
-    attendees,
-    organizer: into?.kind === 'new' ? (imported?.organizer ?? null) : null,
-    organized_elsewhere: false,
-    keeps_invitation: false,
-  };
-}
-
 /** What the editor says about an appointment going into `calendar` as
  *  `into` says, or `null` when there is nothing to say. */
 export function importIntoSentence(

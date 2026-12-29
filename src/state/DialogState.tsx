@@ -12,7 +12,6 @@ import {
   invitationLocked,
   isProviderOverride,
   isSeriesOccurrence,
-  markShownInNotice,
   occurrenceIsoOf,
   occurrenceOfSeries,
   onSavedEventIdChange,
@@ -991,7 +990,7 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
         setStack((s) =>
           s.map((frame) => (ours(frame) ? { kind: 'stepWrite', id, notice } : frame)),
         );
-        return markShownInNotice(err);
+        return err;
       };
       return { close, say };
     },

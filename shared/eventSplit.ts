@@ -1,15 +1,9 @@
 // A series split at an occurrence ("this and all following"), as both hosts take it, and
 // what the surfaces say of what became of it.
 
-import {
-  eventWriteErrorMessage,
-  eventWriteFailureReason,
-  eventWriteLeftover,
-} from './eventWriteError';
-import { deletionsBackSentence, lastLookMissedSentence } from './exceptionsLoss';
+import { eventWriteFailureReason, eventWriteLeftover } from './eventWriteError';
 import type { CalendarEvent } from './generated/CalendarEvent';
 import type { SeriesSplitOutcome } from './generated/SeriesSplitOutcome';
-import type { WriteError } from './generated/WriteError';
 import { cutoffDay } from './seriesSplit';
 
 export type { SeriesSplit } from './generated/SeriesSplit';
@@ -17,85 +11,11 @@ export type { SeriesSplitOutcome } from './generated/SeriesSplitOutcome';
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
-/** What an editor does after a split. */
-export type SplitSaid =
-  /** The new series stands, or waits. `notice` is to be read before the editor goes on, and
-   *  `saved` is the part that says what the split waits for, where it does. */
-  | { kind: 'written'; tail: CalendarEvent; saved: CalendarEvent; notice: string | null }
-  /** A new series may stand beside the old one. This is said, and the editor only closes:
-   *  saving again would create another. */
-  | { kind: 'close'; notice: string }
-  /** To be handled as a failed save is: nothing has changed, or the answer to the new
-   *  series was lost, which `failure` says. Where a sentence comes with it, that is what
-   *  to say. */
-  | { kind: 'failed'; failure: WriteError; sentence: string | null };
-
 /** The part of a split that waits: the new series, and the old one's end with it, or only
  *  that end. `null` where none does. */
 export function waitsIn(outcome: SeriesSplitOutcome): CalendarEvent | null {
   if (outcome.cut !== 'done') return null;
   return [outcome.tail, outcome.head].find((part) => part.pending) ?? null;
-}
-
-/**
- * What an editor says of the split of the series `title` at `cutoffIso`; `invited`: the
- * new series was created with its invitation.
- *
- * Decisions 144-146 (the cut may have arrived), 203 and 210 (the new series can neither
- * be completed nor deleted), 212 (guests heard of both), 253 (deleted occurrences that a
- * provider brought back with the cut).
- */
-export function splitSaid(
-  outcome: SeriesSplitOutcome,
-  split: { title: string; cutoffIso: string; invited: boolean; language: string },
-  t: Translate,
-): SplitSaid {
-  const { title, invited, language } = split;
-  const date = cutoffDay(split.cutoffIso, language);
-  const close = (sentence: string, mailed: boolean): SplitSaid => ({
-    kind: 'close',
-    notice: mailed
-      ? `${sentence} ${t('dialogs.event.writeError.invitationsMayHaveGone')}`
-      : sentence,
-  });
-  switch (outcome.cut) {
-    case 'done':
-    case 'unsure': {
-      const cut =
-        outcome.cut === 'unsure'
-          ? t('dialogs.event.thisAndFutureUpdatedMaybeTwice', {
-              title,
-              date,
-              detail: eventWriteFailureReason(outcome.failure, t),
-            })
-          : deletionsBackSentence(outcome.head, title, language, t);
-      const missed = lastLookMissedSentence(outcome.tail, title, t);
-      const notice = [cut, missed].filter(Boolean).join(' ');
-      return {
-        kind: 'written',
-        tail: outcome.tail,
-        saved: waitsIn(outcome) ?? outcome.tail,
-        notice: notice || null,
-      };
-    }
-    case 'tail_unsure': {
-      const { failure } = outcome;
-      const leftover = eventWriteLeftover(failure);
-      if (!leftover) return { kind: 'failed', failure, sentence: null };
-      return close(t('dialogs.event.thisAndFutureNewMayStand', { title, date }), leftover.invited);
-    }
-    case 'twice': {
-      const detail = eventWriteFailureReason(outcome.failure, t);
-      return close(t('dialogs.event.thisAndFutureMaybeTwice', { title, date, detail }), invited);
-    }
-    case 'taken_back': {
-      const { failure } = outcome;
-      const sentence = invited
-        ? `${eventWriteErrorMessage(failure, t)} ${t('dialogs.event.writeError.invitationsCancelledToo')}`
-        : null;
-      return { kind: 'failed', failure, sentence };
-    }
-  }
 }
 
 /**

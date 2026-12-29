@@ -1052,7 +1052,7 @@ export function EventDialog({
           allDay: fill.all_day,
           // A new event's end is the day it reaches on the earlier one's
           // clock, settled on its calendar, and spelled when it is saved
-          // (`asTypedEnd`, `settledEnd`; DESIGN-series-time-zone.md, 141a).
+          // (`asTypedEnd`, `settled_end`; DESIGN-series-time-zone.md, 141a).
           rrule: asTypedEnd(
             fill.rrule,
             {
@@ -1690,7 +1690,7 @@ export function EventDialog({
   // end means another day on another clock. The field's label names that zone (`seriesEndClockName`).
   // Any other rule — a new series, an event that becomes one, a prefill, a
   // file's (`importedRule`) — keeps the typed day until it is saved
-  // (`settledEnd`, 141a), on the zone the save writes, which the label names
+  // (`settled_end`, 141a), on the zone the save writes, which the label names
   // too. Never the digits of a UTC day for a timed series on a zone (D6):
   // without a frame, the start the rule was noted at (`noteRuleStart`), read
   // in the scope's frame (`ruleFrames.noted`), or the stored start. "Nur

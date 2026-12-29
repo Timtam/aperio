@@ -1,17 +1,6 @@
-// Asking before a save makes the provider drop occurrences of a series the
-// user changed or deleted on their own (decisions 243-253), and naming the
-// deleted ones that came back when Aperio could not delete them again, or
-// does so later.
-//
-// Only the adapter knows, from the provider's fresh copy, what an update
-// rewrites and how many occurrences that loses. Without the user's consent it
-// sends nothing and refuses with `exceptions-would-be-lost`, the loss a fact of
-// the error (`WriteError.loss`, `cal_core::SeriesLoss`, stage 2-3f). Both
-// editors, a drag of a series
-// (decision 250) and the carry dialogs (251) ask with the sentence built here,
-// on the series' own write, and send that write again with
-// `accepts_exception_loss`. A split's cut does not ask — a yes would write the
-// new series twice — and says the same sentence as a refusal.
+// What a save makes the provider drop of a series' own changes, and the deleted occurrences
+// that came back with it (decisions 243-253), for the copies of a group; the core asks and
+// says it everywhere else (`cal_core::failure_words::ask_loss`).
 
 import { coreRule } from './core';
 import { localDateKey } from './dateKey';
@@ -34,21 +23,6 @@ export function exceptionsLossSentences(
 ): { what: string; lost: string } {
   const { what, lost } = coreRule('loss_words', loss);
   return { what: say(what, t), lost: say(lost, t) };
-}
-
-/** The question both editors ask before saving anyway, and a drag of a
- *  series before moving it again (decision 250). */
-export function exceptionsLossQuestion(
-  loss: ExceptionsLoss,
-  title: string,
-  t: Translate,
-): { title: string; message: string; confirm: string } {
-  const asked = coreRule('ask_loss', loss, title);
-  return {
-    title: say(asked.title, t),
-    message: say(asked.text, t),
-    confirm: say(asked.choices[0].label, t),
-  };
 }
 
 /** The deleted occurrences the save of a series brought back, on the row it
@@ -98,19 +72,6 @@ export function deletionsBackSentence(
 ): string | null {
   const back = cameBack(saved, language, t);
   return back && `${t('dialogs.event.isSaved', { title })} ${back}`;
-}
-
-/**
- * The sentence for a new series that stands with its invitations out, where
- * the last look at it brought no answer (`last_look_error` of the row a create
- * returns); `null` for any other row.
- */
-export function lastLookMissedSentence(
-  created: { last_look_error?: unknown } | null | undefined,
-  title: string,
-  t: Translate,
-): string | null {
-  return created?.last_look_error ? t('dialogs.event.lastLookMissed', { title }) : null;
 }
 
 /** The days of `instants` as the user reads them, joined. */

@@ -36,7 +36,7 @@ export type MonthlyMode = 'DAY_OF_MONTH' | 'WEEKDAY';
  * `cal_core::until_through`). A rule that is no stored series' own (a new
  * series, a file's, `importedRule`) is edited without facts: its end stays the
  * typed day, `{D}T235959Z`, until a save spells it on the facts being saved
- * (`settledEnd`, 141a).
+ * (`settled_end`, 141a).
  */
 export type FieldEndFacts = SeriesEndFacts & { deviceZone: string | null };
 
@@ -396,7 +396,7 @@ export function parseRRule(value: string | null, facts?: FieldEndFacts): ParsedR
  * The rule the repeat controls write. An end nobody changed goes back byte for
  * byte. A typed day is written, without `facts`, as `{D}T235959Z`: the day
  * state of a rule that is no stored series' own, which its save spells
- * (`settledEnd`). With `facts` it is spelled through that day on the series'
+ * (`settled_end`). With `facts` it is spelled through that day on the series'
  * clock by the core (`untilThroughText`); where the core gives no spelling,
  * {@link UntilNotSpelledError} is thrown and nothing is written (D6).
  */
@@ -434,7 +434,7 @@ export function buildRRule(p: ParsedRule, facts?: FieldEndFacts): string | null 
       out.push(`UNTIL=${p.untilText}`);
     } else if (day && facts === undefined) {
       // The typed day, `{D}T235959Z`, which the save spells on the facts it
-      // saves (`settledEnd`). Only a whole date is written: a part of one
+      // saves (`settled_end`). Only a whole date is written: a part of one
       // would be a bound no reader can parse.
       out.push(`UNTIL=${day[1]}${day[2]}${day[3]}T235959Z`);
     } else if (day && facts !== undefined) {

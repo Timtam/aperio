@@ -71,27 +71,6 @@ export function occurrenceZonesToSave(args: {
   return { tzid: args.row.tzid ?? null, end_tzid: args.row.end_tzid ?? null };
 }
 
-/** The repeat and the zones a save writes on the event. */
-export interface SavedSeries extends EventZones {
-  recurrence: { rrule: string; exceptions: string[] } | null;
-}
-
-/**
- * The repeat and the zones a save writes: the form's rule, the exceptions it
- * holds, and the zones the core names for the save (`eventZonesToSave`).
- * `exceptions` are the series' stored ones, or the ones a zone change moved
- * (`ClockChangeApplied`).
- */
-export function savedSeries(
-  rrule: string | null | undefined,
-  exceptions: string[] | null | undefined,
-  zones: EventZones,
-): SavedSeries {
-  const { tzid, end_tzid } = zones;
-  if (!rrule) return { recurrence: null, tzid, end_tzid };
-  return { recurrence: { rrule, exceptions: exceptions ?? [] }, tzid, end_tzid };
-}
-
 /** The series after an answer of the core: the fields, and the rule and the
  *  exceptions the editor keeps in its state and saves (`savedSeries`). */
 export interface ClockChangeApplied {
@@ -314,4 +293,3 @@ export function occurrenceAsAnswered<E extends { start: string; end: string }>(
     end: new Date(Date.parse(occurrence.end) + moved).toISOString(),
   };
 }
-

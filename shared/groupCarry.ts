@@ -872,7 +872,7 @@ export function futureCarryFor<T extends FutureCopy>(input: {
   const facts = calendarZoneFacts(calendar);
   // They stand in for the copy's own occurrences: none goes along where those move.
   const afterCut = (cutPlan: SeriesCutPlan, written: T): { changed: T[]; lost: number } => {
-    const { changed: along, loss } = occurrencesAfterCut({
+    return occurrencesAfterCut({
       master: copy,
       plan: cutPlan,
       cutoffIso: cut,
@@ -880,7 +880,6 @@ export function futureCarryFor<T extends FutureCopy>(input: {
       stands: timesStand(seriesFromCut(copy, cutPlan, cut), written),
       target: calendar,
     });
-    return { changed: along, lost: loss.changed + loss.outside };
   };
   const shaped = (
     row: T,

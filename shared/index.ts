@@ -7,8 +7,6 @@ export * from './hostCall';
 export * from './hostEvents';
 export * from './errors';
 export * from './ordering';
-export * from './reminderPrefs';
-export * from './privateReminderWrites';
 export * from './taskStatus';
 export * from './taskCapabilities';
 export * from './taskGrouping';

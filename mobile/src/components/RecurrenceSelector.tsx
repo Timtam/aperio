@@ -83,7 +83,7 @@ export function RecurrenceSelector({
   /** For a STORED series' rule only: the facts its end field reads and writes
    *  its day on, the series' zone as it is saved (DESIGN-series-time-zone.md,
    *  stage 12, part 3). Absent, a typed end stays the day it names,
-   *  `{D}T235959Z`, which the save spells (`settledEnd`). Mirrors the desktop. */
+   *  `{D}T235959Z`, which the save spells (`settled_end`). Mirrors the desktop. */
   endFacts?: FieldEndFacts | null;
   /** The name of the clock the end field reads its day on, the series' zone
    *  as it is saved (`seriesEndClockName`), for its label; `null` where it is
