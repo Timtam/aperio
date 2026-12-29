@@ -361,6 +361,7 @@ impl Host {
             event_log: &self.writer,
             operations: &self.operations,
             notice: &*self.notice,
+            observer: &self.teller,
         }
     }
 

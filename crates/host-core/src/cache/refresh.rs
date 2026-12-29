@@ -1045,13 +1045,6 @@ impl CacheRefresher {
         for_a_refresh(self.by_hand(account, family), read).await
     }
 
-    /// Whether a listing asked for at `generation` still says how it is. Where this
-    /// app added, renamed or removed a container meanwhile, the read that follows
-    /// brings the listing, and this one would take it back.
-    fn is_newest(&self, account: &str, scope: SyncScope, generation: u64) -> bool {
-        self.cache.refresh_generation(account, scope, "") == generation
-    }
-
     async fn enumerate_calendars(
         &self,
         account: &str,
@@ -1081,8 +1074,10 @@ impl CacheRefresher {
                 }
                 // Only notify when the listing actually changed — a
                 // no-op warm pass must not trigger frontend reloads.
-                if self.is_newest(account, SyncScope::Calendars, generation)
-                    && self.cache.replace_calendars(account, &cals).unwrap_or(true)
+                if self
+                    .cache
+                    .replace_calendars_if_current(account, &cals, generation)
+                    .unwrap_or(true)
                 {
                     self.emit_updated(SyncScope::Calendars, account, "");
                 }
@@ -1125,11 +1120,10 @@ impl CacheRefresher {
                 for l in &lists {
                     self.registry.note_task_list_route(&l.id, account);
                 }
-                if self.is_newest(account, SyncScope::TaskLists, generation)
-                    && self
-                        .cache
-                        .replace_task_lists(account, &lists)
-                        .unwrap_or(true)
+                if self
+                    .cache
+                    .replace_task_lists_if_current(account, &lists, generation)
+                    .unwrap_or(true)
                 {
                     self.emit_updated(SyncScope::TaskLists, account, "");
                 }
@@ -1183,11 +1177,10 @@ impl CacheRefresher {
                 for l in &lists {
                     self.registry.note_contact_list_route(&l.id, account);
                 }
-                if self.is_newest(account, SyncScope::ContactLists, generation)
-                    && self
-                        .cache
-                        .replace_contact_lists(account, &lists)
-                        .unwrap_or(true)
+                if self
+                    .cache
+                    .replace_contact_lists_if_current(account, &lists, generation)
+                    .unwrap_or(true)
                 {
                     self.emit_updated(SyncScope::ContactLists, account, "");
                 }

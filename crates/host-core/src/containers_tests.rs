@@ -180,6 +180,7 @@ impl Store {
             event_log: &self.log,
             operations: &self.operations,
             notice: &self.heard,
+            observer: &*self.views,
         }
     }
 
@@ -366,20 +367,23 @@ async fn what_the_provider_took_shows_at_once() {
         let books: Vec<String> = books.into_iter().map(|one| one.name).collect();
         (calendars, lists, books)
     };
-    // One collection is both, whichever of them is renamed.
-    for (kind, name) in [
-        (ContainerKind::Calendar, "Office"),
-        (ContainerKind::TaskList, "Home"),
+    // One collection is both, whichever of them is renamed. Who did that shows the one, and
+    // is told of the other.
+    for (kind, name, other) in [
+        (ContainerKind::Calendar, "Office", "task_lists"),
+        (ContainerKind::TaskList, "Home", "calendars"),
     ] {
         containers.rename("both", kind, name).await.unwrap();
         let (calendars, lists, _) = names();
         assert_eq!((&*calendars[0], &*lists[0]), (name, name), "{kind:?}");
+        assert_eq!(store.views.listings(), [other], "{kind:?}");
     }
     containers
         .rename("book", ContainerKind::ContactList, "Friends")
         .await
         .unwrap();
     assert_eq!(names().2, ["Friends"]);
+    assert_eq!(store.views.listings(), [""; 0]);
 
     let made = containers.create_task_list("Garden", ACC).await.unwrap();
     assert!(names().1.contains(&made.name));
@@ -392,6 +396,7 @@ async fn what_the_provider_took_shows_at_once() {
     assert_eq!(below, ["List kitchen", "Spüle"]);
     store.heard.take();
     containers.delete_task_list("both").await.unwrap();
+    assert_eq!(store.views.listings(), ["calendars"]);
     let (calendars, mut lists, _) = names();
     assert_eq!(calendars, ["Cal other"]);
     lists.sort();

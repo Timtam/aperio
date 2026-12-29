@@ -18,7 +18,7 @@ use cal_core::{
 use serde::Serialize;
 use sync_core::{EventPayload, IdPayload, SyncEvent};
 
-use crate::cache::CacheStore;
+use crate::cache::{CacheObserver, CacheStore, CacheUpdatedPayload, SyncScope};
 use crate::db::DbHandle;
 use crate::event_links::EventLinks;
 use crate::event_log::EventLogWriter;
@@ -39,6 +39,8 @@ pub struct ContainerHost<'a> {
     pub event_log: &'a EventLogWriter,
     pub operations: &'a Operations,
     pub notice: &'a dyn WriteNotice,
+    /// The surfaces: they hear of what they did not ask for themselves.
+    pub observer: &'a dyn CacheObserver,
 }
 
 /// Where a new name of a container counts.
@@ -153,6 +155,7 @@ impl ContainerHost<'_> {
         if let Some(calendar) = twin {
             let _ = self.cache.write_through_removal(&account, calendar, &[id]);
             self.notice.external_calendar_removed(id);
+            self.tell_twin(&account, calendar);
         }
         self.notice.changed();
         Ok(())
@@ -196,6 +199,16 @@ impl ContainerHost<'_> {
             ContainerKind::ContactList => return None,
         };
         (at.as_deref() == Some(account)).then_some(other)
+    }
+
+    /// The containers of `kind` changed at `account` with one of another kind. Whoever did
+    /// that reads only its own kind again, and the next pass finds nothing new.
+    fn tell_twin(&self, account: &str, kind: ContainerKind) {
+        self.observer.cache_updated(&CacheUpdatedPayload {
+            scope: SyncScope::from(kind).as_str().to_owned(),
+            account_id: account.to_owned(),
+            container_id: String::new(),
+        });
     }
 
     /// Create an address book of the local store.
@@ -247,8 +260,10 @@ impl ContainerHost<'_> {
             if let Err(err) = overrides.clear(id, kind) {
                 tracing::warn!(?err, container = %id, "could not drop the name given on this device");
             }
-            for kind in std::iter::once(kind).chain(self.twin(&account, kind, id)) {
-                let _ = self.cache.write_through_name(&account, kind, id, name);
+            let _ = self.cache.write_through_name(&account, kind, id, name);
+            if let Some(twin) = self.twin(&account, kind, id) {
+                let _ = self.cache.write_through_name(&account, twin, id, name);
+                self.tell_twin(&account, twin);
             }
             Ok(Renamed::AtTheProvider)
         }

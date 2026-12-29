@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -261,17 +262,23 @@ export function Sidebar({
     [editing],
   );
 
-  // Its provider may take a while, and the field stands meanwhile.
-  const committing = useRef(false);
+  // Its provider may take a while. The field stands meanwhile, or was closed, and another
+  // is open.
+  const committing = useRef<Editing | null>(null);
+  const openEdit = useRef(editing);
+  useLayoutEffect(() => {
+    openEdit.current = editing;
+  }, [editing]);
   const commitEdit = useCallback(
     async (byHand: boolean) => {
-      if (!editing || committing.current) return;
+      if (!editing || committing.current === editing) return;
       const { kind, id, name } = editing;
-      committing.current = true;
+      committing.current = editing;
       const told = await (kind === 'account'
         ? tell('accounts', containers.renameAccount(id, draft))
         : tell(kind, containers.rename({ kind, id, name }, draft)));
-      committing.current = false;
+      if (committing.current === editing) committing.current = null;
+      if (openEdit.current !== editing) return;
       const isStillHere = treeRef.current?.contains(document.activeElement) ?? false;
       // The field stays open to try again.
       if (byHand && isStillHere && told?.stands === 'nothing') return;

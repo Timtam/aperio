@@ -442,7 +442,7 @@ export default function MoveCopyModal({
         </View>
       )}
       {sectionsManageable && sectionError != null && (
-        <Text style={styles.error} accessibilityRole="text">
+        <Text style={styles.error} accessibilityRole="text" accessibilityLiveRegion="assertive">
           {sectionError}
         </Text>
       )}

@@ -637,7 +637,7 @@ export function AccountsPanel() {
   // updates are async, the ref is not).
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState('');
-  const editingRef = useRef(false);
+  const editingRef = useRef<{ id: string } | null>(null);
   const editInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -705,33 +705,35 @@ export function AccountsPanel() {
     if (!acc) return;
     setFocusIndex(i);
     setEditDraft(acc.display_name);
-    editingRef.current = true;
+    editingRef.current = { id: acc.id };
     setEditingId(acc.id);
   };
 
   // Close the inline editor; focus returns to the listbox. The ref guard makes the
   // focus-return blur a no-op.
   const closeRename = () => {
-    editingRef.current = false;
+    editingRef.current = null;
     setEditingId(null);
     listRef.current?.focus({ preventScroll: true });
   };
   // Save what was typed, once: with Enter, or by leaving the field.
-  const savingRename = useRef(false);
+  const savingRename = useRef<{ id: string } | null>(null);
   const saveRename = async (byHand: boolean) => {
-    const id = editingId;
-    if (!editingRef.current || savingRename.current || !id) return;
-    savingRename.current = true;
+    const edit = editingRef.current;
+    if (!edit || savingRename.current === edit) return;
+    savingRename.current = edit;
     setError(null);
-    const { said, stands } = await renameAccount(id, editDraft);
-    savingRename.current = false;
+    const { said, stands } = await renameAccount(edit.id, editDraft);
+    if (savingRename.current === edit) savingRename.current = null;
+    // Meanwhile it may have been closed, and another be open.
+    const isOpen = editingRef.current === edit;
     if (stands === 'nothing') {
       setError(said);
       // The field stays open to try again.
-      if (!byHand) closeRename();
+      if (!byHand && isOpen) closeRename();
       return;
     }
-    closeRename();
+    if (isOpen) closeRename();
     if (said === '') return;
     announce(said);
     refresh();
