@@ -36,7 +36,7 @@ use chrono::{DateTime, Duration, NaiveDate, Utc};
 use serde::Serialize;
 
 use crate::event_group_fold::{collapse_event_groups, FoldableEvent};
-use crate::group_suggestion::is_meeting_calendar;
+use crate::meeting_events::is_meeting_calendar;
 use crate::meeting_events::{join_url_of, without_duplicate_meetings, MeetingRow};
 use crate::EventGroup;
 

@@ -642,7 +642,7 @@ impl Settings {
         };
         // The end of a day is 24:00, which is no time of the clock.
         let time = format!("{:02}:{:02}", minute / 60, minute % 60);
-        key(&format!("dialogs.settings.calendars.dayWindow.{what}"))
+        key(format!("dialogs.settings.calendars.dayWindow.{what}"))
             .with("time", time)
             .into()
     }

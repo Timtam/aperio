@@ -504,6 +504,9 @@ export function TaskDialog({
   // The initialState this dialog last reset to — the baseline the pristine
   // check compares against.
   const appliedInitialRef = useRef<FormState | null>(null);
+  /** The form it replaced, which may still be the one shown (see the twin in
+   *  EventDialog). */
+  const replacedFormRef = useRef<FormState | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -522,6 +525,7 @@ export function TaskDialog({
     const pristine =
       firstHydrate ||
       ((formRef.current === baseline ||
+        formRef.current === replacedFormRef.current ||
         JSON.stringify(formRef.current) === JSON.stringify(baseline)) &&
         draftSubtasksRef.current.length === 0 &&
         newSubtaskTitleRef.current === '');
@@ -533,6 +537,7 @@ export function TaskDialog({
       assigneesLeftOn.current.set(formRef.current.listId, formRef.current.assignees);
     }
     appliedInitialRef.current = initialState;
+    replacedFormRef.current = formRef.current;
     setForm(initialState);
       // Whatever the prefill put on top of the baseline is gone with it, so
       // it has to be allowed to land again. Without this the prefill latched

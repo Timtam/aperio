@@ -18,7 +18,17 @@
 //! know what the others hold. The rule therefore takes the day.
 
 use crate::conferencing::{detect_conference, ConferenceSources};
-use crate::group_suggestion::is_meeting_calendar;
+
+/// The suffix that turns an account id into its meetings-calendar id.
+///
+/// Aperio's own convention, not a provider's: the host mints and routes these calendars,
+/// and the rules here tell their rows apart by it.
+pub const MEETINGS_CALENDAR_SUFFIX: &str = "::meetings";
+
+/// Whether this calendar is the read-only calendar of an account's meetings.
+pub fn is_meeting_calendar(calendar_id: &str) -> bool {
+    calendar_id.ends_with(MEETINGS_CALENDAR_SUFFIX)
+}
 
 /// The least a row needs for the duplicate filter.
 #[derive(Debug, Clone, Copy)]
@@ -143,5 +153,14 @@ mod tests {
     fn a_window_with_no_links_at_all_is_untouched() {
         let rows = [row("work", None), row("acc::meetings", None)];
         assert_eq!(without_duplicate_meetings(&rows), vec![0, 1]);
+    }
+
+    #[test]
+    fn the_meetings_suffix_is_the_one_the_host_mints() {
+        assert!(is_meeting_calendar(&format!(
+            "acc-1{MEETINGS_CALENDAR_SUFFIX}"
+        )));
+        assert!(!is_meeting_calendar("acc-1"));
+        assert!(!is_meeting_calendar("meetings::acc-1"));
     }
 }

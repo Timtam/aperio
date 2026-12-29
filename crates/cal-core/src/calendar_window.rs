@@ -27,8 +27,10 @@ use cal_zone::Zone;
 
 use crate::event_days::{minutes_on, DayOfEvent, EventDays};
 use crate::expansion::{expand, Row, Shown, ShownOccurrence};
-use crate::group_suggestion::{find_copy, is_meeting_calendar, SuggestibleEvent};
-use crate::meeting_events::{join_url_of, without_duplicate_meetings, MeetingRow};
+use crate::group_suggestion::{find_copy, SuggestibleEvent};
+use crate::meeting_events::{
+    is_meeting_calendar, join_url_of, without_duplicate_meetings, MeetingRow,
+};
 use crate::{
     collapse_event_groups, find_meeting_link_pairs, series_master_id, Event, EventGroup,
     FoldableEvent, LinkableEvent, MeetingLinkPair, SuggestionDecline, OVERRIDE_ID_MARKER,
