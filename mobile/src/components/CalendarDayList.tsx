@@ -7,7 +7,7 @@ import {
   readErrorMessage,
   resolveEventColor,
   resolveTaskColor,
-  sendsByFile,
+  offersOf,
 } from '@aperio/shared';
 import {
   useCallback,
@@ -45,6 +45,7 @@ import type {
 import {
   calendarView,
   type CalendarView,
+  type TaskTold,
   EMPTY_VIEW,
   eventInstanceKey,
   groupBadge,
@@ -91,10 +92,9 @@ import {
 } from '../api/client';
 import { listColorLabels } from '../api/colorLabels';
 import { useDeferredLoading } from '../hooks/useDeferredLoading';
-import { joinAction, openConference } from '../intl/conferencing';
 import { formatFullDay } from '../intl/dateFormat';
 import type { RootStackParamList } from '../navigation/types';
-import { ActionsMenu, type MenuAction } from './ActionsMenu';
+import { ActionsMenu, type ActionsMenuContent, type MenuAction } from './ActionsMenu';
 import { JUMP_GIVE_UP_MS, jumpRowKey, jumpStep } from './jumpFocus';
 import { skipNextPeriodAnnounce } from './periodAnnounce';
 import { sayAfterFocusMoveEverywhere } from '../a11y/said';
@@ -106,11 +106,10 @@ import { hapticLoadBegin, hapticLoadEnd } from '../state/haptics';
 import { useHiddenCalendars } from '../state/visibility';
 import { useCurrentUserByList } from '../state/currentUser';
 import { usePullRefresh } from '../state/usePullRefresh';
-import { editEventWithScope } from '../state/eventEditScope';
 import { useAfterWrite } from '../state/afterWrite';
-import { askAndDeleteEvent } from '../state/eventRemoval';
-import { useDuplicateEvent } from '../state/useDuplicateEvent';
+import { useEventActions } from '../state/useEventActions';
 import { checkOff } from '../state/taskToggle';
+import { taskRowActions } from '../state/taskRowActions';
 import { useTaskActions } from '../state/useTaskActions';
 import { useTaskListShowCompleted } from '../state/useTaskListShowCompleted';
 import { DayLogDialog } from './DayLogDialog';
@@ -405,7 +404,7 @@ export function CalendarDayList({
   headerWeeks,
 }: CalendarDayListProps) {
   const { t, i18n } = useTranslation();
-  const { begin, press, remove } = useTaskActions();
+  const { begin, change, duplicate, press, remove } = useTaskActions();
   const styles = useThemedStyles(makeStyles);
   const hiddenCalendars = useHiddenCalendars();
 
@@ -497,10 +496,6 @@ export function CalendarDayList({
     [taskLists],
   );
   const sectionColorById = useSectionColors(tasks, labelsById);
-  const readOnlyIds = useMemo(
-    () => new Set(calendars.filter((c) => c.read_only).map((c) => c.id)),
-    [calendars],
-  );
 
   const fmtFullDate = useCallback(
     (d: Date) => formatFullDay(d, i18n.language),
@@ -576,11 +571,7 @@ export function CalendarDayList({
   // Long-press action menu — the sighted twin of the rows' SR custom actions
   // (one shared action list feeds both). Set by a row's / day header's
   // long-press; one menu instance renders for the whole list.
-  const [menu, setMenu] = useState<{
-    title: string;
-    actions: MenuAction[];
-    onAction: (name: string) => void;
-  } | null>(null);
+  const [menu, setMenu] = useState<ActionsMenuContent | null>(null);
 
   const reqToken = useRef(0);
   // Whether a load has ever completed with data on screen. The FIRST load blanks
@@ -1048,37 +1039,6 @@ export function CalendarDayList({
     [],
   );
 
-  const editEvent = useCallback(
-    (ev: CalendarEvent) =>
-      // A recurring occurrence pops the "this occurrence vs whole series" prompt
-      // first, then opens the editor locked to the choice (shared helper).
-      editEventWithScope(
-        ev,
-        t,
-        (params) => navigation.navigate('EventEditor', params),
-        // Someone else's meeting opens read-only, with no scope to choose.
-        { calendar: calendars.find((c) => c.id === ev.calendar_id) },
-      ),
-    [navigation, t, calendars],
-  );
-
-  // Move / copy to another calendar — pass the full (possibly expanded) row so
-  // the modal can offer the occurrence-vs-series scope.
-  const moveCopyEvent = useCallback(
-    (ev: CalendarEvent) => navigation.navigate('MoveCopy', { kind: 'event', event: ev }),
-    [navigation],
-  );
-
-  const groupEvent = useCallback(
-    (ev: CalendarEvent) => navigation.navigate('EventGroup', { event: ev }),
-    [navigation],
-  );
-
-  const sendInvitationFor = useCallback(
-    (ev: CalendarEvent) => navigation.navigate('SendInvitation', { event: ev, offer: 'menu' }),
-    [navigation],
-  );
-
   // What a write out of this list says, once it has landed or failed. The
   // failure's line is a write's: neither the re-read nor a refresh it starts
   // clears it.
@@ -1098,19 +1058,13 @@ export function CalendarDayList({
   );
   const after = useAfterWrite({ reload: load, written, failed });
 
-  const removeEvent = useCallback(
-    async (ev: CalendarEvent) => {
-      const removal = await askAndDeleteEvent(ev, t, i18n.language);
-      if (removal == null) return;
-      (removal.removed ? after.written : after.failed)(removal.said);
-      // One that failed may have landed in part — a series cut short — so the
-      // list reads again either way, as the desktop grid does (277).
-      after.reload();
-    },
-    [after, t, i18n],
-  );
-
-  const duplicateEvent = useDuplicateEvent(calendars, after);
+  const { open: openEvent, ofRow } = useEventActions({
+    navigation,
+    calendars,
+    colorLabels,
+    after,
+    openMenu: setMenu,
+  });
 
   const openTask = useCallback(
     (task: Task) =>
@@ -1181,32 +1135,27 @@ export function CalendarDayList({
     [navigation],
   );
 
-  // Check off a task via the shared toggle path (honours the synced
-  // task-behaviour knobs), then reload. Like the other calendar screens, focus
-  // is not forcibly restored across the reload.
-  const toggleTask = useCallback(
-    async (task: Task) => {
-      const told = await checkOff(task, { press });
-      if (told === null) return;
-      if (told.stands === 'whole') setWriteError(null);
-      // Also where it failed: one that landed in part is real (decision 277).
+  // Read again also where it failed: one that landed in part is real (277).
+  const told = useCallback(
+    async (acting: Promise<TaskTold | null>) => {
+      const outcome = await acting;
+      if (outcome === null) return;
+      if (outcome.stands !== 'nothing') setWriteError(null);
       void load();
-      announce(told.said);
+      announce(outcome.said);
     },
-    [announce, load, press],
+    [announce, load],
   );
-
+  const toggleTask = useCallback(
+    (task: Task) => told(checkOff(task, { press })),
+    [press, told],
+  );
   const removeTask = useCallback(
     async (task: Task) => {
       const asker = begin();
-      if (asker === null) return;
-      const told = await remove(task, asker);
-      if (told === null) return;
-      if (told.stands !== 'nothing') setWriteError(null);
-      void load();
-      announce(told.said);
+      if (asker !== null) await told(remove(task, asker));
     },
-    [announce, begin, load, remove],
+    [begin, remove, told],
   );
 
   // ── Accessible labels ──────────────────────────────────────────────────────
@@ -1345,140 +1294,17 @@ export function CalendarDayList({
     // was audible and invisible, and a group that had drifted apart looked
     // like two unrelated rows.
     const group = groupBadge(row);
-    // A read-only calendar's row opens the appointment to be read (Toni,
-    // 2026-11-23: a tap did nothing at all), and keeps the join affordance
-    // when the event carries a meeting. Everything else about the row stays
-    // read-only: no move, no delete; a copy into one of the user's own
-    // calendars is offered, as on the desktop.
-    const readOnlyJoin = readOnlyIds.has(ev.calendar_id) ? joinAction(ev, t) : null;
-    if (readOnlyIds.has(ev.calendar_id)) {
-      // Grouping belongs here too, and read-only is exactly why: a colleague's
-      // calendar is the one Aperio can never write to, and its copy of the
-      // meeting is the copy that shows up twice. The group is Aperio's own
-      // statement ABOUT the event — it changes nothing on the provider, so
-      // there is nothing here that read-only should forbid.
-      const readOnlyActions: MenuAction[] = [
-        ...(readOnlyJoin ? [readOnlyJoin.action] : []),
-        { name: 'activate', label: t('mobile.viewEvent') },
-        { name: 'copy', label: t('chipMenu.copyTo') },
-        {
-          name: 'group',
-          // // "Belongs together with…" reads like nothing has been grouped yet. On an
-          // event that IS grouped, that hid the fact that this is also where the
-          // group is read, added to and taken apart — so the entry says which of
-          // the two it does. The groups are already in hand for the folding, so
-          // this costs no lookup.
-          label: t(row.group ? 'chipMenu.manageGroup' : 'chipMenu.groupWith'),
-        },
-      ];
-      const runReadOnlyAction = (name: string) => {
-        if (name === 'group') groupEvent(ev);
-        else if (name === 'copy') moveCopyEvent(ev);
-        else if (name === 'join' && readOnlyJoin) void openConference(readOnlyJoin.conference, t);
-        else editEvent(ev);
-      };
-      return (
-        <View
-          key={rowKey}
-          accessible
-          accessibilityRole="button"
-          accessibilityLabel={eventLabel(row, dayKey)}
-          accessibilityHint={t('mobile.viewEventHint')}
-          accessibilityActions={readOnlyActions}
-          onAccessibilityAction={(e) => runReadOnlyAction(e.nativeEvent.actionName)}
-          style={
-            grid
-              ? [styles.gridChip, slotStyle(slot, canvasPx), tint]
-              : [styles.row, extraStyle, tint]
-          }
-        >
-          <Pressable
-            accessible={false}
-            onPress={() => editEvent(ev)}
-            onLongPress={() =>
-              setMenu({
-                title: ev.title,
-                actions: readOnlyActions,
-                onAction: runReadOnlyAction,
-              })
-            }
-            style={styles.rowText}
-          >
-            <Text
-              style={titleStyle}
-              importantForAccessibility="no"
-              numberOfLines={grid ? 1 : undefined}
-            >
-              <PendingGlyph item={ev} />
-              {ev.title}
-              {badge}
-              {group != null && (
-                <Text
-                  style={
-                    row.diverged ? styles.groupBadgeDiverged : styles.groupBadge
-                  }
-                  importantForAccessibility="no"
-                >
-                  {` ${group}`}
-                </Text>
-              )}
-            </Text>
-            {!grid && (
-              <Text style={styles.itemMeta} importantForAccessibility="no">
-                {eventTimeLabel(row, dayKey)}
-              </Text>
-            )}
-          </Pressable>
-        </View>
-      );
-    }
-    // ONE action list feeds the SR custom actions AND the sighted long-press
-    // menu; the per-row delete button is gone (delete lives in the editor, the
-    // menu and the SR action — the visible button was row clutter).
-    // A meeting link, if the event carries one, leads the list: a row with a
-    // meeting on it is far more often opened to JOIN than to edit, and this
-    // way joining costs one rotor step from the calendar instead of opening
-    // the editor. Provider- and language-independent, so an invitation from
-    // Outlook or eM Client offers it just the same.
-    const join = joinAction(ev, t);
-    const actions: MenuAction[] = [
-      ...(join ? [join.action] : []),
-      { name: 'activate', label: t('dialogs.event.editTitle') },
-      { name: 'moveCopy', label: t('mobile.moveCopy') },
-      { name: 'duplicate', label: t('mobile.duplicate') },
-      // The entry point to event groups. It sits with the non-destructive
-      // verbs because it is a statement ABOUT the event, not something done to
-      // it: no provider hears of it, and taking it back leaves nothing
-      // changed. Named by state — see the read-only list above.
-      {
-        name: 'group',
-        label: t(row.group ? 'chipMenu.manageGroup' : 'chipMenu.groupWith'),
-      },
-      // A meeting invited by file is sent from here as from the desktop's
-      // context menu (E11, stage 5).
-      ...(sendsByFile(ev, calendars.find((c) => c.id === ev.calendar_id))
-        ? [{ name: 'sendInvitation', label: t('dialogs.sendInvitation.menu') }]
-        : []),
-      { name: 'delete', label: t('dialogs.event.delete'), destructive: true },
-    ];
-    const runAction = (name: string) => {
-      if (name === 'join' && join) void openConference(join.conference, t);
-      else if (name === 'delete') void removeEvent(ev);
-      else if (name === 'moveCopy') moveCopyEvent(ev);
-      else if (name === 'duplicate') duplicateEvent(ev);
-      else if (name === 'group') groupEvent(ev);
-      else if (name === 'sendInvitation') sendInvitationFor(ev);
-      else editEvent(ev);
-    };
+    const offers = offersOf(view, ev);
+    const { actions, run } = ofRow(ev, offers);
     return (
       <View
         key={rowKey}
         accessible
         accessibilityRole="button"
         accessibilityLabel={eventLabel(row, dayKey)}
-        accessibilityHint={t('mobile.eventHint')}
+        accessibilityHint={t(offers.can.includes('view') ? 'mobile.viewEventHint' : 'mobile.eventHint')}
         accessibilityActions={actions}
-        onAccessibilityAction={(e) => runAction(e.nativeEvent.actionName)}
+        onAccessibilityAction={(e) => run(e.nativeEvent.actionName)}
         style={
           grid
             ? [styles.gridChip, slotStyle(slot, canvasPx), tint, cancelledTile]
@@ -1487,8 +1313,8 @@ export function CalendarDayList({
       >
         <Pressable
           accessible={false}
-          onPress={() => editEvent(ev)}
-          onLongPress={() => setMenu({ title: ev.title, actions, onAction: runAction })}
+          onPress={() => openEvent(ev)}
+          onLongPress={() => setMenu({ title: ev.title, actions, onAction: run })}
           style={styles.rowText}
         >
           <Text
@@ -1583,80 +1409,62 @@ export function CalendarDayList({
       seriesTask?.scheduled_date != null
         ? parseDefaultDate(seriesTask.scheduled_date)
         : null;
-    // ONE action list feeds the SR custom actions AND the sighted long-press
-    // menu (same model as the event rows).
-    const actions: MenuAction[] = projection
-      ? [
-          { name: 'edit', label: t('mobile.editTaskLabel') },
-          // Jump the calendar to the day the CURRENT (real) row sits on —
-          // the projection is a preview, and everything one might want to do
-          // (complete, reschedule, delete) happens over there.
-          ...(onJumpToDay != null && seriesDay != null
-            ? [{ name: 'goToCurrent', label: t('chipMenu.goToCurrentTask') }]
-            : []),
-        ]
-      : [
-          { name: 'toggle', label: done ? t('mobile.reopen') : t('mobile.complete') },
-          { name: 'edit', label: t('mobile.rename') },
-          // Not for a recurring PROJECTION: it is a read-only shadow of its
-          // series, and planning one occurrence of it is not a thing the
-          // series can hold.
-          { name: 'plan', label: t('mobile.plan') },
-          { name: 'moveCopy', label: t('mobile.moveCopy') },
-          { name: 'delete', label: t('mobile.delete'), destructive: true },
-        ];
-    const runAction = (name: string) => {
-      if (projection) {
-        if (
-          name === 'goToCurrent' &&
-          onJumpToDay != null &&
-          seriesDay != null &&
-          seriesTask != null
-        ) {
-          const targetDay = localDateKey(seriesDay);
-          const date = fmtFullDate(seriesDay);
-          // The week too when the jump lands in another one, as the desktop
-          // says it: the focus lands on the row, whose name says no week.
-          const targetWeek =
-            jumpWeekStart != null ? calendarWeekOf(targetDay, jumpWeekStart) : null;
-          const otherWeek =
-            jumpWeekStart != null &&
-            targetWeek != null &&
-            calendarWeekOf(key, jumpWeekStart).firstDay !== targetWeek.firstDay;
-          const message =
-            otherWeek && targetWeek != null
-              ? t('views.tasks.jumpedToCurrentWeek', {
-                  date,
-                  week: calendarWeekName(t, targetWeek),
-                })
-              : t('views.tasks.jumpedToCurrent', { date });
-          // Into another period: the pager (iOS) or the screen (Android)
-          // names it INTERRUPTINGLY on the next commit, which would cut off
-          // the row's read-out and this sentence. The sentence names the
-          // day, so that announcement skips once.
-          if (!dayKeys.includes(targetDay)) skipNextPeriodAnnounce();
-          pendingJump.current = {
-            rowKey: jumpRowKey(seriesTask.id, targetDay),
-            dayKey: targetDay,
-            message,
-            at: Date.now(),
-            arrived: false,
+    const jump = onJumpToDay;
+    const goToCurrent =
+      jump == null || seriesDay == null || seriesTask == null
+        ? undefined
+        : () => {
+            const targetDay = localDateKey(seriesDay);
+            const date = fmtFullDate(seriesDay);
+            // The week too when the jump lands in another one, as the desktop
+            // says it: the focus lands on the row, whose name says no week.
+            const targetWeek =
+              jumpWeekStart != null ? calendarWeekOf(targetDay, jumpWeekStart) : null;
+            const otherWeek =
+              jumpWeekStart != null &&
+              targetWeek != null &&
+              calendarWeekOf(key, jumpWeekStart).firstDay !== targetWeek.firstDay;
+            const message =
+              otherWeek && targetWeek != null
+                ? t('views.tasks.jumpedToCurrentWeek', {
+                    date,
+                    week: calendarWeekName(t, targetWeek),
+                  })
+                : t('views.tasks.jumpedToCurrent', { date });
+            // Into another period: the pager (iOS) or the screen (Android)
+            // names it INTERRUPTINGLY on the next commit, which would cut off
+            // the row's read-out and this sentence. The sentence names the
+            // day, so that announcement skips once.
+            if (!dayKeys.includes(targetDay)) skipNextPeriodAnnounce();
+            pendingJump.current = {
+              rowKey: jumpRowKey(seriesTask.id, targetDay),
+              dayKey: targetDay,
+              message,
+              at: Date.now(),
+              arrived: false,
+            };
+            armJumpTimer();
+            jump(seriesDay);
+            // The row may be on screen already (the same week or month).
+            runPendingJump(dayKeys, jumpSettled);
           };
-          armJumpTimer();
-          onJumpToDay(seriesDay);
-          // The row may be on screen already (the same week or month).
-          runPendingJump(dayKeys, jumpSettled);
-          return;
-        }
-        openTask(task);
-        return;
-      }
-      if (name === 'toggle') void toggleTask(task);
-      else if (name === 'delete') removeTask(task);
-      else if (name === 'moveCopy') moveCopyTask(task);
-      else if (name === 'plan') planTask(task);
-      else openTask(task);
-    };
+    const { actions, run } = taskRowActions(task, {
+      t,
+      isOnlyToRead: listsById.get(task.list_id)?.read_only === true,
+      priorityScale,
+      openMenu: setMenu,
+      does: {
+        toggle: () => void toggleTask(task),
+        edit: () => openTask(task),
+        plan: () => planTask(task),
+        duplicate: () => void told(duplicate(task)),
+        moveCopy: () => moveCopyTask(task),
+        remove: () => void removeTask(task),
+        setStatus: (status) => void told(press(task, status)),
+        change: (to) => void told(change(task, to)),
+        goToCurrent,
+      },
+    });
     return (
       <View
         key={`t-${lastingKey(task)}@${key}`}
@@ -1676,7 +1484,7 @@ export function CalendarDayList({
             : 'mobile.taskHint',
         )}
         accessibilityActions={actions}
-        onAccessibilityAction={(e) => runAction(e.nativeEvent.actionName)}
+        onAccessibilityAction={(e) => run(e.nativeEvent.actionName)}
         style={
           grid
             ? [
@@ -1729,7 +1537,7 @@ export function CalendarDayList({
         <Pressable
           accessible={false}
           onPress={() => openTask(task)}
-          onLongPress={() => setMenu({ title: task.title, actions, onAction: runAction })}
+          onLongPress={() => setMenu({ title: task.title, actions, onAction: run })}
           style={styles.rowText}
         >
           <Text

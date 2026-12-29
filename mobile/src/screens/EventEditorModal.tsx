@@ -3798,7 +3798,7 @@ export default function EventEditorModal({
     // The scope this editor reaches, chosen when it opened, is not asked again (Toni,
     // 2026-11-30: "Umfang übernehmen", as the desktop).
     const reach = isOccurrence ? editScope : undefined;
-    const removal = await askAndDeleteEvent(target, t, i18n.language, reach);
+    const removal = await askAndDeleteEvent(target, t, i18n.language, { reach });
     if (removal?.removed) {
       AccessibilityInfo.announceForAccessibility(removal.said);
       navigation.goBack();

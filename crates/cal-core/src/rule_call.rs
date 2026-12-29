@@ -47,6 +47,7 @@ use crate::operation::{mail_before, OperationKind};
 #[cfg(feature = "zones")]
 use crate::reminder_tap::{Carried, Tap};
 use crate::reminder_words::reminder_phrase;
+use crate::row_offers::{sends_by_file, task_offers, TaskOffer, TaskRowFacts};
 #[cfg(feature = "zones")]
 use crate::rule_before::{rule_before, RuleFacts};
 use crate::settings::{
@@ -164,6 +165,12 @@ rules! {
     });
     /// Whether a text is one mail address, and nothing else.
     is_mail_address(text: String) -> bool = Ok(attendee::is_mail_address(&text));
+    /// Whether an event can be sent to its guests as a file. `calendar` is the one it is
+    /// in, `null` where that is not listed.
+    sends_by_file(event: Event, calendar: Option<Calendar>) -> bool =
+        Ok(sends_by_file(&event, calendar.as_ref()));
+    /// What the row of a task offers, in the order of a menu.
+    task_offers(row: TaskRowFacts) -> Vec<TaskOffer> = Ok(task_offers(row));
     /// Who tells the guests of a save with these attendees. `original` is the
     /// event as it was opened, `null` for a new one.
     attendee_notice(

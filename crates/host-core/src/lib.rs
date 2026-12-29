@@ -34,6 +34,7 @@ pub mod containers;
 pub mod credential_sync;
 pub mod db;
 pub mod device_names;
+pub mod event_actions;
 pub mod event_groups;
 pub mod event_links;
 pub mod event_log;

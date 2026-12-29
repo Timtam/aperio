@@ -1,43 +1,30 @@
-import { useCallback, useContext, useMemo } from 'react';
+import { useCallback, useContext } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
   calendarWeekName,
   calendarWeekOf,
-  detectConference,
-  eventWriteErrorMessage,
+  colourEvent,
+  type EventOffer,
+  type EventOffers,
+  isImportantPriority,
   isRecurringProjection,
   localDateKey,
+  normalPriority,
   parseDefaultDate,
-  withWaiting,
+  type TaskOffer,
+  taskOffers,
 } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
-import { useDateFormat } from '../intl/dateFormat';
 import {
-  eventGroupsForEvents,
-  getEventById,
   isCommandError,
   openExternalUrl,
-  setEventColor,
   showContextMenu,
-  updateEvent as apiUpdateEvent,
   type ContextMenuItemRequest,
 } from '../api/client';
-import type {
-  CalendarEvent,
-  Task,
-  TaskPriority,
-  TaskStatus,
-} from '../api/types';
-import {
-  cancellationNotice,
-  isImportantPriority,
-  isProviderOverride,
-  normalPriority,
-  sendsByFile,
-  seriesIdOf,
-} from '@aperio/shared';
+import type { CalendarEvent, Task, TaskPriority, TaskStatus } from '../api/types';
+import { useDateFormat } from '../intl/dateFormat';
 import { useCalendarStore } from './calendarStoreContext';
 import { useDialogState } from './dialogStateContext';
 import { useSettings } from './useSettings';
@@ -46,63 +33,55 @@ import { useTaskPriorityAction } from './useTaskPriority';
 import { useTaskStatusActions } from './useTaskStatusToggle';
 import { ViewStateContext } from './viewStateContext';
 
+const SEPARATOR = { kind: 'separator' } as const;
+/** What the ids of the entries in a submenu begin with. */
+const COLOUR = 'colour:';
+const STATUS = 'status:';
+const PRIORITY = 'priority:';
+const STATUSES: readonly TaskStatus[] = ['open', 'in_progress', 'completed', 'cancelled'];
+const PRIORITIES: readonly TaskPriority[] = ['low', 'medium', 'high'];
+
+const EVENT_WORDS: Record<Exclude<EventOffer, 'colour'>, string> = {
+  edit: 'chipMenu.edit',
+  view: 'chipMenu.view',
+  move: 'chipMenu.moveTo',
+  copy: 'chipMenu.copyTo',
+  duplicate: 'chipMenu.duplicate',
+  group: 'chipMenu.groupWith',
+  manage_group: 'chipMenu.manageGroup',
+  send_invitation: 'dialogs.sendInvitation.menu',
+  delete: 'chipMenu.delete',
+  cancel_notify: 'chipMenu.cancelNotify',
+  cancel_silent: 'chipMenu.cancelSilent',
+};
+const TASK_WORDS: Record<
+  Exclude<TaskOffer, 'toggle' | 'status' | 'priority' | 'go_to_current'>,
+  string
+> = {
+  edit: 'chipMenu.edit',
+  plan: 'chipMenu.plan',
+  duplicate: 'chipMenu.duplicate',
+  bring_back: 'chipMenu.bringToBacklog',
+  move: 'chipMenu.moveTo',
+  copy: 'chipMenu.copyTo',
+  delete: 'chipMenu.delete',
+};
+
 /**
- * Native context menu for event chips and task rows. Mirrors the
- * sidebar's per-row menu but spans every
- * calendar surface — WeekView, DayView, MonthView, AgendaView, plus
- * the dedicated TaskView.
+ * The native context menu of an event or a task, on every view that shows them. What it
+ * offers comes from the core (`cal_core::row_offers`); here each has its words, and what it
+ * opens or does.
  *
- * Entries:
- *
- *   Events:
- *     - Beitreten         (only when the event carries a meeting link —
- *                          leads the menu, because that is what a meeting
- *                          is wanted for; see shared/conferencing.ts)
- *     - Bearbeiten        (open EventDialog)
- *     - Verschieben nach… (open MoveCopyDialog, defaultMode='move')
- *     - Kopieren nach…    (open MoveCopyDialog, defaultMode='copy')
- *     - ──
- *     - Löschen           (as the view's Delete key: it asks first)
- *
- *   Tasks:
- *     - Bearbeiten
- *     - Status >
- *         · Offen
- *         · In Arbeit
- *         · Erledigt
- *         · Abgebrochen
- *       (each entry is a check item; the one matching the task's
- *        current status carries a check-mark glyph, drawn by the OS)
- *     - Priorität >
- *         · Niedrig
- *         · Mittel
- *         · Hoch
- *       (same check-row shape as Status — a one-click priority change
- *        without opening the editor; in the two-level priority system
- *        this collapses to a single "Wichtig" check row)
- *     - Verschieben nach…
- *     - Kopieren nach…
- *     - ──
- *     - Löschen
- *
- * `position` is optional: omit for right-click triggers so the OS
- * anchors at the cursor; pass `{x, y}` for Shift+F10 / Menu-key
- * triggers so the menu appears near the focused row, not at a
- * stale cursor coordinate the user has long since moved.
- *
- * Why share a hook: the same menu shape, the same dispatch table,
- * and the same i18n strings repeat across five views. Centralising
- * keeps the labels in sync and the dispatch consistent — particularly
- * the recurring-event delete branch, which we want to surface the
- * same way everywhere.
+ * `position` is where a menu opened from the keyboard appears, beside the focused row; a
+ * right click leaves it out, and the system puts the menu at the pointer.
  */
 
 export interface ChipContextMenuActions {
   /** Open the menu for an event. */
   openForEvent: (
     event: CalendarEvent,
+    offers: EventOffers,
     position?: { x: number; y: number },
-    onAfter?: () => void,
   ) => Promise<void>;
   /** Open the menu for a task. */
   openForTask: (
@@ -134,12 +113,14 @@ export function useChipContextMenu(
     /** The view's own way to delete an event, which asks first. `tellsGuests` is what
      *  the entry says of them already; undefined for the plain delete. */
     requestDelete?: (event: CalendarEvent, tellsGuests?: boolean) => void;
+    /** Its own way to duplicate one, which may ask as well. */
+    requestDuplicate?: (event: CalendarEvent) => void;
     /** Its own way to delete a task, which asks as well. */
     requestTaskDelete?: (task: Task) => void;
   },
 ): ChipContextMenuActions {
-  const { requestDelete, requestTaskDelete } = options ?? {};
-  const { t } = useTranslation();
+  const { requestDelete, requestDuplicate, requestTaskDelete } = options ?? {};
+  const { t, i18n } = useTranslation();
   const announce = useAnnouncer();
   const dateFormat = useDateFormat();
   // Read without the throwing hook: the task view and the backlog open
@@ -160,358 +141,197 @@ export function useChipContextMenu(
   const { change, duplicate } = useTaskActions();
   const tell = useTellTask();
   const { priorityScale, weekNumbers, weekStartsOn } = useSettings();
-  const { colorLabels, calendars } = useCalendarStore();
-  const calById = useMemo(
-    () => new Map(calendars.map((c) => [c.id, c])),
-    [calendars],
+  const { colorLabels, taskLists } = useCalendarStore();
+
+  /** The entry taken; `null` where it was left. */
+  const pick = useCallback(
+    async (items: ContextMenuItemRequest[], position?: { x: number; y: number }) => {
+      try {
+        return await showContextMenu(items, position);
+      } catch (err) {
+        console.warn('show_context_menu failed', err);
+        return null;
+      }
+    },
+    [],
   );
 
   const openForEvent = useCallback(
     async (
       event: CalendarEvent,
+      { join, can }: EventOffers,
       position?: { x: number; y: number },
-      onAfter?: () => void,
     ) => {
-      // Color submenu — a check row per (non-ad-hoc) label plus "none".
-      // For external events this routes to a host-local override (no
-      // provider write, so iCloud & co. never reject it); local events
-      // keep their color on the row via update_event. Custom one-off
-      // colors stay in the event dialog's picker.
-      const colorSubmenu: ContextMenuItemRequest = {
-        kind: 'submenu',
-        label: t('chipMenu.color'),
-        items: [
-          {
-            kind: 'check',
-            id: 'color:none',
-            label: t('chipMenu.colorNone'),
-            checked: !event.color_label,
-          },
-          ...colorLabels
-            .filter((l) => !l.ad_hoc)
-            .map((l) => ({
-              kind: 'check' as const,
-              id: `color:${l.id}`,
-              label: l.name,
-              checked: event.color_label === l.id,
+      const items: ContextMenuItemRequest[] = [];
+      if (join) {
+        // The words of the button in the editor: it does the same.
+        const provider = t(`conferencing.provider.${join.provider}`);
+        items.push({ id: 'join', label: t('conferencing.joinNamed', { provider }) }, SEPARATOR);
+      }
+      for (const offer of can) {
+        if (offer === 'colour') {
+          // A colour of its own, without a label, is given in the editor.
+          const labels = colorLabels.filter((label) => !label.ad_hoc);
+          const colours = [{ id: null, name: t('chipMenu.colorNone') }, ...labels];
+          items.push({
+            kind: 'submenu',
+            label: t('chipMenu.color'),
+            items: colours.map(({ id, name }) => ({
+              kind: 'check',
+              id: `${COLOUR}${id ?? ''}`,
+              label: name,
+              checked: (event.color_label ?? null) === id,
             })),
-        ],
-      };
-      // A meeting the connected account ORGANIZES (with attendees, on a
-      // scheduling-capable provider) is CANCELLED rather than deleted: with a
-      // choice between notifying and a silent remove where the provider can
-      // delete silently, and as the one "cancel & notify" entry where it
-      // cannot (decision 80a). The shared rule the dialogs use too.
-      const cancellation = cancellationNotice(calById.get(event.calendar_id), event);
-      const readOnly = calById.get(event.calendar_id)?.read_only === true;
-      // A meeting link, if this event carries one. Joining is what someone
-      // wants from a meeting five minutes before it starts, so it leads the
-      // menu — and it puts joining one keystroke from the calendar, without
-      // opening the editor and hunting for the button. Detection is the shared
-      // one: provider-independent and language-independent, so an invitation
-      // that arrived from Outlook or eM Client offers this too.
-      // Is this event already in a group? The entry has to say which of the
-      // two things it does: "belongs together with…" reads like nothing has
-      // been grouped yet, and on an event that IS grouped it hid the fact that
-      // this is also where the group is read, added to and taken apart.
-      //
-      // A local read: one query against Aperio's own table, no provider, so
-      // the menu can wait for it.
-      let grouped = false;
-      try {
-        const found = await eventGroupsForEvents([
-          { calendar_id: event.calendar_id, event_id: seriesIdOf(event) },
-        ]);
-        grouped = found.length > 0;
-      } catch {
-        // Unknown: the neutral wording is the one that is never wrong.
-      }
-      const conference = detectConference({
-        location: event.location,
-        description: event.description,
-      });
-      const items: ContextMenuItemRequest[] = [
-        ...(conference
-          ? [
-              {
-                id: 'join',
-                // Same string as the button in the editor, deliberately: the
-                // menu entry and the button do the same thing, and hearing the
-                // same words in both places is what makes that obvious.
-                label: t('conferencing.joinNamed', {
-                  provider: t(`conferencing.provider.${conference.provider}`),
-                }),
-              },
-              { kind: 'separator' as const },
-            ]
-          : []),
-        { id: 'edit', label: t('chipMenu.edit') },
-        // A calendar Aperio cannot write to: no Move and no Delete, as in the
-        // editor; the calendar would refuse both (review round 2).
-        ...(readOnly ? [] : [{ id: 'move', label: t('chipMenu.moveTo') }]),
-        { id: 'copy', label: t('chipMenu.copyTo') },
-        // "Belongs together with…" — the entry point to event groups. It sits
-        // with edit/move/copy rather than near delete because it is a
-        // statement about the event, not something done TO it: no provider
-        // hears of it, and taking it back leaves nothing changed.
-        {
-          id: 'group',
-          label: t(grouped ? 'chipMenu.manageGroup' : 'chipMenu.groupWith'),
-        },
-        // A meeting whose invitations the user sends as a file: the same
-        // entry as the editor's button (DESIGN-invitation-file.md, E11).
-        ...(sendsByFile(event, calById.get(event.calendar_id))
-          ? [{ id: 'send-invitation', label: t('dialogs.sendInvitation.menu') }]
-          : []),
-        colorSubmenu,
-        ...(readOnly
-          ? []
-          : [
-              { kind: 'separator' as const },
-              ...(cancellation === 'offer'
-                ? [
-                    { id: 'cancel-notify', label: t('chipMenu.cancelNotify') },
-                    { id: 'cancel-silent', label: t('chipMenu.cancelSilent') },
-                  ]
-                : cancellation === 'always'
-                  ? [{ id: 'cancel-notify', label: t('chipMenu.cancelNotify') }]
-                  : [{ id: 'delete', label: t('chipMenu.delete') }]),
-            ]),
-      ];
-      let selected: string | null = null;
-      try {
-        selected = await showContextMenu(items, position);
-      } catch (err) {
-        console.warn('show_context_menu failed', err);
-      }
-      if (selected === 'join' && conference) {
-        try {
-          await openExternalUrl(conference.joinUrl);
-        } catch (err) {
-          const message = isCommandError(err) ? err.message : String(err);
-          announce(t('conferencing.openFailed', { message }));
+          });
+          continue;
         }
-      } else if (selected === 'edit') {
-        openEventDialog(event);
-      } else if (selected === 'group') {
-        openEventGroup(event);
-      } else if (selected === 'send-invitation') {
-        openSendInvitation({ event, offer: 'menu' });
-      } else if (selected === 'move') {
-        openMoveCopy({ kind: 'event', event, defaultMode: 'move' });
-      } else if (selected === 'copy') {
-        openMoveCopy({ kind: 'event', event, defaultMode: 'copy' });
-      } else if (selected === 'delete') {
-        requestDelete?.(event);
-      } else if (selected === 'cancel-notify' || selected === 'cancel-silent') {
-        requestDelete?.(event, selected === 'cancel-notify');
-      } else if (selected?.startsWith('color:')) {
-        const raw = selected.slice('color:'.length);
-        const next = raw === 'none' ? null : raw;
-        const seriesId = seriesIdOf(event);
-        const cal = calById.get(event.calendar_id);
-        // Color rides update_event when the provider can store it natively:
-        // local always, plus color-capable CalDAV (RFC 7986 COLOR). Otherwise
-        // it goes to a host-local override (no provider PUT to be rejected).
-        const storesColorNatively =
-          cal?.account_id === 'local' || cal?.supports_event_color === true;
-        // The colour read goes too: where no label is named, the host keeps
-        // it, and "none" would take nothing away.
-        const color = { color_label: next, color_hex: null };
-        const saved: CalendarEvent[] = [];
-        try {
-          if (storesColorNatively) {
-            // The series as stored, with only its colour changed: the row of
-            // an occurrence carries that occurrence's start and end, and
-            // written under the series' id it moved the whole series there.
-            const series =
-              event.id === seriesId
-                ? event
-                : await getEventById(seriesId, event.calendar_id);
-            if (!series) {
-              throw new Error(
-                t('dialogs.event.seriesLoadFailed', { title: event.title }),
-              );
-            }
-            saved.push(
-              await apiUpdateEvent({ ...series, ...color }, event.calendar_id, {
-                before: series,
-              }),
-            );
-            // A single change of the series keeps a colour of its own, so the
-            // chip that was used would not show it: that row too, by its own
-            // id and with only its colour changed. A CalDAV server keeps both
-            // in one resource, whose ETag the series' write just changed, and
-            // a server that rewrites the body answers without the new one
-            // (RFC 4791 §5.3.4): so no ETag at all, and the adapter matches
-            // against the resource as it reads it now. The series' write has
-            // just checked the user's view against that same resource
-            // (review rounds 2 and 3).
-            if (isProviderOverride(event)) {
-              saved.push(
-                await apiUpdateEvent({ ...event, ...color, etag: null }, event.calendar_id, {
-                  before: event,
-                }),
-              );
-            }
-          } else {
-            await setEventColor(seriesId, event.calendar_id, next);
-            // Colours are looked up by exact id: a single change of the
-            // series wears its own.
-            if (isProviderOverride(event)) {
-              await setEventColor(event.id, event.calendar_id, next);
-            }
+        if (offer === 'delete' || offer === 'cancel_notify') items.push(SEPARATOR);
+        items.push({ id: offer, label: t(EVENT_WORDS[offer]) });
+      }
+      const taken = await pick(items, position);
+      if (taken === null) return;
+      if (taken.startsWith(COLOUR)) {
+        const label = taken.slice(COLOUR.length) || null;
+        const { said } = await colourEvent(event, label, t, i18n.language);
+        invalidateData();
+        announce(said);
+        return;
+      }
+      switch (taken as 'join' | keyof typeof EVENT_WORDS) {
+        case 'join':
+          if (join === null) return;
+          try {
+            await openExternalUrl(join.url);
+          } catch (err) {
+            const message = isCommandError(err) ? err.message : String(err);
+            announce(t('conferencing.openFailed', { message }));
           }
-          announce(
-            await withWaiting(t('chipMenu.colorSet', { title: event.title }), saved, t, {
-              many: false,
-            }),
-          );
-          invalidateData();
-        } catch (err) {
-          invalidateData();
-          announce(eventWriteErrorMessage(err, t));
-        }
+          return;
+        case 'edit':
+        case 'view':
+          return openEventDialog(event);
+        case 'move':
+          return openMoveCopy({ kind: 'event', event, defaultMode: 'move' });
+        case 'copy':
+          return openMoveCopy({ kind: 'event', event, defaultMode: 'copy' });
+        case 'duplicate':
+          return requestDuplicate?.(event);
+        case 'group':
+        case 'manage_group':
+          return openEventGroup(event);
+        case 'send_invitation':
+          return openSendInvitation({ event, offer: 'menu' });
+        case 'delete':
+          return requestDelete?.(event);
+        case 'cancel_notify':
+          return requestDelete?.(event, true);
+        case 'cancel_silent':
+          return requestDelete?.(event, false);
       }
-      onAfter?.();
     },
     [
       t,
+      i18n,
       announce,
+      pick,
       openEventDialog,
       openMoveCopy,
       openEventGroup,
       openSendInvitation,
       invalidateData,
       colorLabels,
-      calById,
       requestDelete,
+      requestDuplicate,
     ],
   );
 
   const openForTask = useCallback(
-    async (
-      task: Task,
-      position?: { x: number; y: number },
-      onAfter?: () => void,
-    ) => {
-      // Status submenu — every status is a check row so the OS draws
-      // its native check-mark next to the row that matches the task's
-      // current state. Sighted users glance, SR users hear "checked"
-      // from the platform itself.
-      const statusSubmenu: ContextMenuItemRequest = {
-        kind: 'submenu',
-        label: t('chipMenu.status'),
-        items: (
-          ['open', 'in_progress', 'completed', 'cancelled'] as TaskStatus[]
-        ).map((s) => ({
-          kind: 'check' as const,
-          id: `status:${s}`,
-          label: t(`chipMenu.statusValue.${s}`),
-          checked: task.status === s,
-        })),
-      };
-      // Priority submenu — Low / Medium / High as check rows, in the
-      // same order as the editor's priority picker. The row matching the
-      // task's current priority carries the OS check-mark, just like the
-      // status submenu. Reuses the dialog's priority labels so the wording
-      // lives in one place; medium is the neutral default. A one-click
-      // priority change without opening the editor.
-      // Two levels: one check row. A submenu of three would offer a scale
-      // the user has switched off, and two of its rows would mean the same
-      // thing.
-      const prioritySubmenu: ContextMenuItemRequest =
-        priorityScale === 'two'
-          ? {
-              kind: 'check',
-              id: 'important',
-              label: t('chipMenu.important'),
-              checked: isImportantPriority(task.priority),
-            }
-          : {
+    async (task: Task, position?: { x: number; y: number }, onAfter?: () => void) => {
+      const isOnlyToRead = taskLists.some((list) => list.id === task.list_id && list.read_only);
+      const items: ContextMenuItemRequest[] = [];
+      for (const offer of taskOffers(task, isOnlyToRead)) {
+        switch (offer) {
+          case 'status':
+            items.push({
               kind: 'submenu',
-              label: t('chipMenu.priority'),
-              items: (['low', 'medium', 'high'] as TaskPriority[]).map((p) => ({
-                kind: 'check' as const,
-                id: `priority:${p}`,
-                label: t(`dialogs.task.priority.${p}`),
-                checked: task.priority === p,
+              label: t('chipMenu.status'),
+              items: STATUSES.map((status) => ({
+                kind: 'check',
+                id: `${STATUS}${status}`,
+                label: t(`chipMenu.statusValue.${status}`),
+                checked: task.status === status,
               })),
-            };
-      // Subtasks can't be moved or copied independently — they're
-      // glued to their parent. Hide the Move/Copy entries entirely
-      // so the user doesn't see a path that leads nowhere; the
-      // parent's row carries the moveable handle for the whole
-      // family.
-      const isSubtask = task.parent_id !== null;
-      // "Ins Backlog holen" — only for a deferred task (a future resurface
-      // day waiting in the "Zukünftig" group, DESIGN §9.12). Clearing the
-      // resurface date pulls it back into the active backlog now.
-      const isDeferred = task.resurface_date !== null;
-      const items: ContextMenuItemRequest[] = [
-        { id: 'edit', label: t('chipMenu.edit') },
-        // Planning had a keystroke (Shift+D) and nothing else — no entry
-        // anywhere in the UI, so on a touchpad, or for anyone who had not
-        // memorised it, deciding WHEN a task happens meant opening the whole
-        // editor. It sits right after Edit because for a backlog task it is
-        // the most frequent thing anyone wants to do to it.
-        { id: 'plan', label: t('chipMenu.plan') },
-        { id: 'duplicate', label: t('chipMenu.duplicate') },
-        statusSubmenu,
-        prioritySubmenu,
-        ...(isDeferred
-          ? ([
-              { id: 'surface', label: t('chipMenu.bringToBacklog') },
-            ] as ContextMenuItemRequest[])
-          : []),
-        ...(isSubtask
-          ? []
-          : ([
-              { id: 'move', label: t('chipMenu.moveTo') },
-              { id: 'copy', label: t('chipMenu.copyTo') },
-            ] as ContextMenuItemRequest[])),
-        { kind: 'separator' },
-        { id: 'delete', label: t('chipMenu.delete') },
-      ];
-      let selected: string | null = null;
-      try {
-        selected = await showContextMenu(items, position);
-      } catch (err) {
-        console.warn('show_context_menu failed', err);
+            });
+            break;
+          case 'priority':
+            // Of two levels, one entry: three would offer a scale that is switched off.
+            items.push(
+              priorityScale === 'two'
+                ? {
+                    kind: 'check',
+                    id: `${PRIORITY}${isImportantPriority(task.priority) ? normalPriority() : 'high'}`,
+                    label: t('chipMenu.important'),
+                    checked: isImportantPriority(task.priority),
+                  }
+                : {
+                    kind: 'submenu',
+                    label: t('chipMenu.priority'),
+                    items: PRIORITIES.map((priority) => ({
+                      kind: 'check',
+                      id: `${PRIORITY}${priority}`,
+                      label: t(`dialogs.task.priority.${priority}`),
+                      checked: task.priority === priority,
+                    })),
+                  },
+            );
+            break;
+          // Its check box is the row's own, and its status stands right here.
+          case 'toggle':
+          // Of a turn still to come alone, which has a menu of its own.
+          // eslint-disable-next-line no-fallthrough
+          case 'go_to_current':
+            break;
+          case 'delete':
+            items.push(SEPARATOR, { id: offer, label: t(TASK_WORDS[offer]) });
+            break;
+          default:
+            items.push({ id: offer, label: t(TASK_WORDS[offer]) });
+        }
       }
-      if (selected === 'edit') {
-        openTaskDialog(task);
-      } else if (selected === 'plan') {
-        openPlanTask(task);
-      } else if (selected === 'duplicate') {
-        await tell(duplicate(task));
-      } else if (selected === 'move') {
-        openMoveCopy({ kind: 'task', task, defaultMode: 'move' });
-      } else if (selected === 'copy') {
-        openMoveCopy({ kind: 'task', task, defaultMode: 'copy' });
-      } else if (selected?.startsWith('status:')) {
-        const next = selected.slice('status:'.length) as TaskStatus;
-        await setTaskStatus(task, next);
-      } else if (selected === 'important') {
-        // Clearing lands on `medium`, the neutral middle: what the task was
-        // before it became important is not recorded anywhere.
-        await setTaskPriority(
-          task,
-          isImportantPriority(task.priority) ? normalPriority() : 'high',
-        );
-      } else if (selected?.startsWith('priority:')) {
-        const next = selected.slice('priority:'.length) as TaskPriority;
-        await setTaskPriority(task, next);
-      } else if (selected === 'surface') {
-        await tell(change(task, { change: 'bring_back' }));
-      } else if (selected === 'delete') {
-        requestTaskDelete?.(task);
+      const taken = await pick(items, position);
+      if (taken?.startsWith(STATUS)) {
+        await setTaskStatus(task, taken.slice(STATUS.length) as TaskStatus);
+      } else if (taken?.startsWith(PRIORITY)) {
+        await setTaskPriority(task, taken.slice(PRIORITY.length) as TaskPriority);
+      } else {
+        switch (taken as keyof typeof TASK_WORDS | null) {
+          case 'edit':
+            openTaskDialog(task);
+            break;
+          case 'plan':
+            openPlanTask(task);
+            break;
+          case 'duplicate':
+            await tell(duplicate(task));
+            break;
+          case 'bring_back':
+            await tell(change(task, { change: 'bring_back' }));
+            break;
+          case 'move':
+            openMoveCopy({ kind: 'task', task, defaultMode: 'move' });
+            break;
+          case 'copy':
+            openMoveCopy({ kind: 'task', task, defaultMode: 'copy' });
+            break;
+          case 'delete':
+            requestTaskDelete?.(task);
+        }
       }
       onAfter?.();
     },
     [
       t,
-      announce,
+      pick,
       openTaskDialog,
       openMoveCopy,
       openPlanTask,
@@ -522,6 +342,7 @@ export function useChipContextMenu(
       setTaskStatus,
       setTaskPriority,
       priorityScale,
+      taskLists,
     ],
   );
 
@@ -548,12 +369,7 @@ export function useChipContextMenu(
             ] as ContextMenuItemRequest[])
           : []),
       ];
-      let selected: string | null = null;
-      try {
-        selected = await showContextMenu(items, position);
-      } catch (err) {
-        console.warn('show_context_menu failed', err);
-      }
+      const selected = await pick(items, position);
       if (selected === 'edit') {
         openTaskDialog(seriesTask);
       } else if (selected === 'goToCurrent' && currentDay != null) {
@@ -581,7 +397,7 @@ export function useChipContextMenu(
       }
       onAfter?.();
     },
-    [t, announce, openTaskDialog, dateFormat, viewState, weekNumbers, weekStartsOn],
+    [t, announce, pick, openTaskDialog, dateFormat, viewState, weekNumbers, weekStartsOn],
   );
 
   return { openForEvent, openForTask, openForTaskProjection };

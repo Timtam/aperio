@@ -18,7 +18,7 @@
 //! An event crosses once however often it is shown: a row of a day says which
 //! one it is by its position.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::Serialize;
@@ -31,8 +31,9 @@ use crate::group_suggestion::{find_copy, SuggestibleEvent};
 use crate::meeting_events::{
     is_meeting_calendar, join_url_of, without_duplicate_meetings, MeetingRow,
 };
+use crate::row_offers::{event_offers, EventOffers};
 use crate::{
-    collapse_event_groups, find_meeting_link_pairs, series_master_id, Event, EventGroup,
+    collapse_event_groups, find_meeting_link_pairs, series_master_id, Calendar, Event, EventGroup,
     FoldableEvent, LinkableEvent, MeetingLinkPair, SuggestionDecline, OVERRIDE_ID_MARKER,
 };
 
@@ -49,6 +50,9 @@ pub struct CalendarWindow {
     pub groups: Vec<EventGroup>,
     /// The days something stands on, in order.
     pub days: Vec<WindowDay>,
+    /// What each of `events` offers, in their order; empty until somebody asks
+    /// ([`Self::with_offers`]).
+    pub offers: Vec<EventOffers>,
 }
 
 /// An event as it is shown, or one occurrence of it.
@@ -96,6 +100,39 @@ pub struct DayRow {
     /// The part of the day it takes up, in minutes of the clock.
     pub from_minute: u16,
     pub to_minute: u16,
+}
+
+impl CalendarWindow {
+    /// With what the row of each event offers. `calendars` are those that are listed.
+    pub fn with_offers<'a>(self, calendars: impl IntoIterator<Item = &'a Calendar>) -> Self {
+        let calendars: HashMap<&str, &Calendar> = calendars
+            .into_iter()
+            .map(|calendar| (calendar.id.as_str(), calendar))
+            .collect();
+        let grouped = Grouped::by(&self.groups);
+        let offers = |event: &Event| {
+            let calendar = calendars.get(event.calendar_id.as_str()).copied();
+            event_offers(event, calendar, grouped.holds(event))
+        };
+        let offers = self.events.iter().map(offers).collect();
+        Self { offers, ..self }
+    }
+}
+
+/// The events that belong to a group, by calendar and id.
+struct Grouped<'a>(HashSet<(&'a str, &'a str)>);
+
+impl<'a> Grouped<'a> {
+    fn by(groups: &'a [EventGroup]) -> Self {
+        let members = groups.iter().flat_map(|group| &group.members);
+        let named = members.map(|member| (member.calendar_id.as_str(), member.event_id.as_str()));
+        Self(named.collect())
+    }
+
+    fn holds(&self, event: &Event) -> bool {
+        self.0
+            .contains(&(event.calendar_id.as_str(), series_master_id(&event.id)))
+    }
 }
 
 /// The events in view, before anything is known of their groups.
@@ -242,6 +279,7 @@ impl EventsInView {
             events: self.events,
             shown: self.shown,
             groups,
+            offers: Vec::new(),
         }
     }
 
@@ -256,14 +294,7 @@ impl EventsInView {
         } else {
             vec![None; self.events.len()]
         };
-        let grouped: std::collections::HashSet<(&str, &str)> = groups
-            .iter()
-            .flat_map(|group| &group.members)
-            .map(|member| (member.calendar_id.as_str(), member.event_id.as_str()))
-            .collect();
-        let is_grouped = |event: &Event| {
-            grouped.contains(&(event.calendar_id.as_str(), series_master_id(&event.id)))
-        };
+        let grouped = Grouped::by(groups);
 
         let mut on_day: BTreeMap<NaiveDate, Vec<usize>> = BTreeMap::new();
         for (at, ShownEvent { days, .. }) in self.shown.iter().enumerate() {
@@ -283,7 +314,7 @@ impl EventsInView {
                         MeetingRow {
                             calendar_id: &event.calendar_id,
                             link: links[which].as_deref(),
-                            grouped: is_grouped(event),
+                            grouped: grouped.holds(event),
                         }
                     })
                     .collect();

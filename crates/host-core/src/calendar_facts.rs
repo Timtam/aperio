@@ -81,6 +81,15 @@ fn stores_colours(registry: &AdapterRegistry, cache: &CacheStore, calendar: &str
         .is_some_and(|c| c.supports_event_color)
 }
 
+/// Whether this device keeps the colours of a calendar's events, which does not store any.
+pub(crate) fn keeps_colours_here(
+    registry: &AdapterRegistry,
+    cache: &CacheStore,
+    calendar: &str,
+) -> bool {
+    external(registry, calendar).is_some() && !stores_colours(registry, cache, calendar)
+}
+
 /// Before a write into `calendar`: the colour an external calendar that stores
 /// colours is sent. The label the save names gives its own; where it names
 /// none, or one no longer here, `hex` stays, the colour the event was read
@@ -146,7 +155,7 @@ pub fn give_colour(
         Some((calendar, event)) => (calendar.as_str(), event.as_str()),
         None => (calendar, event),
     };
-    if external(registry, calendar).is_none() || stores_colours(registry, cache, calendar) {
+    if !keeps_colours_here(registry, cache, calendar) {
         return Ok(());
     }
     let given = OverridesRepo::new(db);
@@ -209,7 +218,7 @@ pub(crate) fn keep_colour(
         Some((calendar, event)) => (calendar.as_str(), event.as_str()),
         None => to,
     };
-    if external(registry, calendar).is_none() || stores_colours(registry, cache, calendar) {
+    if !keeps_colours_here(registry, cache, calendar) {
         return forget_colour(db, event);
     }
     match colour {

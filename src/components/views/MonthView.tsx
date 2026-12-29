@@ -55,6 +55,7 @@ import { useCalendarStore } from '../../state/calendarStoreContext';
 import { useChipContextMenu } from '../../state/useChipContextMenu';
 import { useDialogState } from '../../state/dialogStateContext';
 import { useCalendarView } from '../../state/useCalendarView';
+import { useDuplicateEvent } from '../useDuplicateEvent';
 import { useEventDeleteRequest } from '../../state/useEventDeleteRequest';
 import { useTaskActions, useTellTask } from '../../state/useTaskActions';
 import { useTaskDeleteRequest } from '../../state/useTaskDeleteRequest';
@@ -125,6 +126,7 @@ export function MonthView() {
   const range = useMemo(() => rangeOf(cells), [cells]);
   const { view, calendarById, loading } = useCalendarView(range);
   const { requestDelete, eventDeleteDialogs } = useEventDeleteRequest();
+  const { duplicate, duplicateDialog } = useDuplicateEvent();
   const { requestTaskDelete, taskDeleteDialog } = useTaskDeleteRequest();
   const { change } = useTaskActions();
   const tell = useTellTask();
@@ -132,7 +134,11 @@ export function MonthView() {
     openForEvent: openEventMenu,
     openForTask: openTaskMenu,
     openForTaskProjection: openTaskProjectionMenu,
-  } = useChipContextMenu({ requestDelete, requestTaskDelete });
+  } = useChipContextMenu({
+    requestDelete,
+    requestDuplicate: duplicate,
+    requestTaskDelete,
+  });
   const { tasks, taskListById } = useTasks();
   const { visualEffortSizing, priorityScale } = useSettings();
   const currentUserByList = useCurrentUserByList(tasks);
@@ -428,7 +434,7 @@ export function MonthView() {
             const pos = rect
               ? { x: rect.left, y: rect.bottom }
               : undefined;
-            if (item.kind === 'event') void openEventMenu(item.event, pos);
+            if (item.kind === 'event') void openEventMenu(item.event, offersOf(view, item.event), pos);
             else void openAnyTaskMenu(item.task, pos);
           }
           return;
@@ -1121,7 +1127,7 @@ export function MonthView() {
                             onContextMenu={(cmev) => {
                               cmev.preventDefault();
                               cmev.stopPropagation();
-                              void openEventMenu(ev);
+                              void openEventMenu(ev, offersOf(view, ev));
                             }}
                             style={
                               color.hex
@@ -1182,6 +1188,7 @@ export function MonthView() {
       </div>
 
       {eventDeleteDialogs}
+      {duplicateDialog}
       {taskDeleteDialog}
       {eventDropDialogs}
     </section>

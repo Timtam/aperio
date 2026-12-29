@@ -283,7 +283,11 @@ export function DayView() {
     openForEvent: openEventMenu,
     openForTask: openTaskMenu,
     openForTaskProjection: openTaskProjectionMenu,
-  } = useChipContextMenu({ requestDelete, requestTaskDelete });
+  } = useChipContextMenu({
+    requestDelete,
+    requestDuplicate: duplicate,
+    requestTaskDelete,
+  });
   const { colorLabels } = useCalendarStore();
   const labelById = useMemo(() => labelsLookup(colorLabels), [colorLabels]);
   // A coloured section colours its tasks here too.
@@ -850,7 +854,7 @@ export function DayView() {
               ? { x: rect.left, y: rect.bottom }
               : undefined;
             if (focusedItem.kind === 'event') {
-              void openEventMenu(focusedItem.event, pos);
+              void openEventMenu(focusedItem.event, offersOf(view, focusedItem.event), pos);
             } else {
               void openAnyTaskMenu(focusedItem.task, pos);
             }
@@ -1319,7 +1323,7 @@ export function DayView() {
                   cmev.preventDefault();
                   cmev.stopPropagation();
                   moveFocus(i);
-                  void openEventMenu(ev);
+                  void openEventMenu(ev, offersOf(view, ev));
                 }}
               >
                 {/* GRID mode: time is read off the hour-ruler, so the option is

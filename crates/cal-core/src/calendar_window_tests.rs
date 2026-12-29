@@ -191,6 +191,35 @@ fn copies_that_disagree_keep_a_row_each() {
     assert!(window.days[0].rows.iter().all(|row| row.diverged));
 }
 
+/// By event, not by row: each of a series' days offers the same.
+#[test]
+fn each_event_in_view_says_what_its_row_offers() {
+    use crate::row_offers::EventOffer;
+
+    let feed: Calendar = serde_json::from_value(json!({
+        "id": "feed", "name": "Feed", "color": null, "read_only": true, "default_sound": null
+    }))
+    .unwrap();
+    let daily = event("a", "work", "2026-06-08T07:00:00Z");
+    let window = week(vec![
+        repeating(daily, "FREQ=DAILY;COUNT=3"),
+        event("holiday", "feed", "2026-06-09T07:00:00Z"),
+    ])
+    .with_groups(vec![group("g", &[("work", "a"), ("off", "c")])], None);
+    assert!(window.offers.is_empty());
+    let window = window.with_offers([&feed]);
+    let firsts: Vec<_> = window.offers.iter().map(|offers| offers.can[0]).collect();
+    assert_eq!(firsts, [EventOffer::Edit, EventOffer::View]);
+    let of = |offer| {
+        window
+            .offers
+            .iter()
+            .map(move |offers| offers.can.contains(&offer))
+    };
+    assert!(of(EventOffer::ManageGroup).eq([true, false]));
+    assert!(of(EventOffer::Group).eq([false, true]));
+}
+
 /// The appointment on Thursday uses the same room; Tuesday's meeting has no
 /// entry of its own there.
 #[test]

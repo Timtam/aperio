@@ -23,6 +23,7 @@ import {
 } from '../../state/moveActions';
 import { useDialogState } from '../../state/dialogStateContext';
 import { useCalendarView } from '../../state/useCalendarView';
+import { useDuplicateEvent } from '../useDuplicateEvent';
 import { useEventDeleteRequest } from '../../state/useEventDeleteRequest';
 import { useTaskListShowCompleted } from '../../state/useTaskListShowCompleted';
 import { useChipContextMenu } from '../../state/useChipContextMenu';
@@ -305,6 +306,7 @@ export function WeekView() {
   const { shouldShow: shouldShowCompletedForList } =
     useTaskListShowCompleted();
   const { requestDelete, eventDeleteDialogs } = useEventDeleteRequest();
+  const { duplicate, duplicateDialog } = useDuplicateEvent();
   const { requestTaskDelete, taskDeleteDialog } = useTaskDeleteRequest();
   const { change } = useTaskActions();
   const tell = useTellTask();
@@ -312,7 +314,11 @@ export function WeekView() {
     openForEvent: openEventMenu,
     openForTask: openTaskMenu,
     openForTaskProjection: openTaskProjectionMenu,
-  } = useChipContextMenu({ requestDelete, requestTaskDelete });
+  } = useChipContextMenu({
+    requestDelete,
+    requestDuplicate: duplicate,
+    requestTaskDelete,
+  });
   const { colorLabels } = useCalendarStore();
   const labelById = useMemo(() => labelsLookup(colorLabels), [colorLabels]);
   // A coloured section colours its tasks here too.
@@ -835,7 +841,7 @@ export function WeekView() {
             const pos = rect
               ? { x: rect.left, y: rect.bottom }
               : undefined;
-            if (item.kind === 'event') void openEventMenu(item.event, pos);
+            if (item.kind === 'event') void openEventMenu(item.event, offersOf(view, item.event), pos);
             else void openAnyTaskMenu(item.task, pos);
           }
           return;
@@ -1721,7 +1727,7 @@ export function WeekView() {
                             onContextMenu={(cmev) => {
                               cmev.preventDefault();
                               cmev.stopPropagation();
-                              void openEventMenu(ev);
+                              void openEventMenu(ev, offersOf(view, ev));
                             }}
                             style={
                               {
@@ -1838,6 +1844,7 @@ export function WeekView() {
       </div>
 
       {eventDeleteDialogs}
+      {duplicateDialog}
       {taskDeleteDialog}
       {eventDropDialogs}
     </section>

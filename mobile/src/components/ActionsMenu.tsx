@@ -20,6 +20,17 @@ export interface MenuAction {
   label: string;
   /** Styled as destructive (delete-class actions). */
   destructive?: boolean;
+  /** Of a menu to choose from: the one that holds now. */
+  isChosen?: boolean;
+}
+
+/** What a menu shows: the entries of a row, or what one of them is chosen from. */
+export interface ActionsMenuContent {
+  /** The item's title. */
+  title: string;
+  actions: MenuAction[];
+  /** Called with the chosen action's `name`, once the menu is gone. */
+  onAction: (name: string) => void;
 }
 
 export function ActionsMenu({
@@ -73,6 +84,7 @@ export function ActionsMenu({
           key={a.name}
           accessibilityRole="button"
           accessibilityLabel={a.label}
+          accessibilityState={a.isChosen === undefined ? undefined : { selected: a.isChosen }}
           onPress={() => {
             if (pending.current != null) return;
             pending.current = () => onAction(a.name);
@@ -91,7 +103,7 @@ export function ActionsMenu({
           ]}
         >
           <Text style={[styles.actionText, a.destructive && styles.actionTextDestructive]}>
-            {a.label}
+            {a.isChosen ? `✓ ${a.label}` : a.label}
           </Text>
         </Pressable>
       ))}
