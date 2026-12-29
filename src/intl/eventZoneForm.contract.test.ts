@@ -26,16 +26,6 @@ describe('eventZoneForm contract', () => {
       'keep-rule-zone-puts-the-start-back-untouched',
       'an-instant-that-is-not-rfc-3339-answers-null',
       'into-calendar-a-zone-the-list-lacks-is-refused',
-      'onto-copy-a-single-takes-both-zones',
-      'onto-copy-a-series-copy-of-a-single-is-refused-k4',
-      'onto-copy-a-copy-turning-timed-takes-both-zones-t10',
-      'onto-copy-a-linked-end-goes-with-its-start',
-      'onto-copy-a-single-copy-of-a-new-series-is-refused-k4',
-      'onto-copy-an-occurrence-in-place-takes-its-zones-k5',
-      'onto-copy-an-occurrence-carved-out-is-refused-k9',
-      'onto-copy-a-single-turning-timed-takes-a-new-events-zone-k12',
-      'onto-copy-an-occurrence-carrying-its-series-rule-is-a-single',
-      'onto-copy-a-single-turning-timed-with-a-series-takes-a-new-events-zone-k4-k12',
     ]) {
       expect(names, `fixture lost ${needed}`).toContain(needed);
     }

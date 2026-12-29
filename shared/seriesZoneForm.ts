@@ -132,17 +132,6 @@ export function nextZoneAnswer(
   };
 }
 
-/** A series as the carry reads it: its times, whether it is all-day, and
- *  its rule with its zone. */
-interface SeriesLike {
-  start: string;
-  end: string;
-  all_day: boolean;
-  recurrence?: { rrule: string } | null;
-  tzid?: string | null;
-  end_tzid?: string | null;
-}
-
 /**
  * The series as a zone answer leaves it (question 12 of stage 12): the
  * answer's start, the end keeping the length the series had, its rule and

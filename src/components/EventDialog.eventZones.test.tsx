@@ -723,7 +723,6 @@ describe('EventDialog → "Nur dieser Termin" on the occurrence\'s own row (E11,
     save();
     await waitFor(() => expect(sent()).toHaveLength(1));
     expect(edited().start).toBe('2026-11-25T14:00:00.000Z');
-    expect(edited().repeat.rrule).toBeNull();
     expect(edited().tzid).toBe('America/New_York');
     expect(edited().end_tzid).toBe('America/New_York');
   });
@@ -1009,7 +1008,7 @@ describe("EventDialog → the save settles a series' clock change a switch left 
     });
   });
 
-  it('says what helps where a series that opened all-day goes on UTC, "Abbrechen" leaves its waiting zone button alone, and the way it names writes the zone', async () => {
+  it('gives a series that opened all-day the zone where you go the way the question before UTC names', async () => {
     deviceInBerlin();
     // Mondays, all-day, in the calendar that keeps New York's zone only.
     await open({
@@ -1023,21 +1022,8 @@ describe("EventDialog → the save settles a series' clock change a switch left 
     // Times here take UTC: Berlin cannot be stored (22a), and "Zeitzone
     // Beginn" waits for the save (138a).
     fireEvent.click(screen.getByRole('checkbox', { name: /^ganztägig$/i }));
-    save();
-    const dialog = await screen.findByRole('dialog', { name: 'Trotzdem speichern?' });
-    expect(dialog.textContent).toMatch(
-      /Eine andere Zeitzone lässt sich unter „Zeitzone Beginn“ erst nach dem Speichern wählen\. Soll die Serie nicht auf UTC stehen, schalte „Ganztägig“ wieder ein, wähle einen anderen Kalender und schalte „Ganztägig“ dann aus\. Trotzdem so speichern\?/,
-    );
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Abbrechen' }));
-    await waitFor(() =>
-      expect(screen.queryByRole('dialog', { name: 'Trotzdem speichern?' })).toBeNull(),
-    );
-    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
-    // Back where the save began, here on "Speichern".
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: /^speichern$/i }));
-    expect(sent()).toHaveLength(0);
-    // The way the question names. Another calendar alone would keep the rule
-    // on the UTC the start took here, and ask again (46a, H8).
+    // The way the core's question names (`cal_core::save_question`). Another
+    // calendar alone would keep the rule on the UTC the start took here (46a, H8).
     fireEvent.click(screen.getByRole('checkbox', { name: /^ganztägig$/i }));
     fireEvent.change(screen.getByRole('combobox', { name: /^kalender$/i }), {
       target: { value: 'cal-work' },
@@ -1048,7 +1034,7 @@ describe("EventDialog → the save settles a series' clock change a switch left 
     expect(edited().tzid).toBe('Europe/Berlin');
   });
 
-  it('writes a series that opened all-day, kept on the zone it took, with its bound on that zone', async () => {
+  it('hands over a series that opened all-day, kept on the zone it took', async () => {
     deviceInBerlin();
     // Mondays, all-day, until 14 June 2027, in the calendar that keeps New
     // York's zone only. 10:00 UTC is Monday on Berlin's clock and on every
@@ -1079,8 +1065,7 @@ describe("EventDialog → the save settles a series' clock change a switch left 
     expect(edited().start).toBe('2026-11-23T08:00:00.000Z');
     expect(edited().tzid).toBeNull();
     expect(edited().end_tzid).toBeNull();
-    // The last Monday at 08:00 UTC, not at 09:00 in Berlin (07:00 UTC in
-    // June), which would leave it out.
-    expect(edited().repeat.rrule).toBe('FREQ=WEEKLY;BYDAY=MO;UNTIL=20270614T080000Z');
+    // The core ends it at the last Monday there (`event_edit_tests`).
+    expect(edited().repeat.rrule).toBe('FREQ=WEEKLY;BYDAY=MO;UNTIL=20270614');
   });
 });

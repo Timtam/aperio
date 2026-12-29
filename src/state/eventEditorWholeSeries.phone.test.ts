@@ -55,6 +55,7 @@ import {
 } from '@aperio/shared';
 
 import i18n from '../i18n';
+import { spelledAlike } from '../testing/saving';
 
 /**
  * The whole series opened from one of its occurrences in the phone's event
@@ -521,7 +522,7 @@ async function wholeAt(series: CalendarEvent, slot: string) {
         setAt: ruleSetAtIn(frames(fields)?.frame ?? null, ruleSetAt),
         ruleSetAt,
       });
-      return { ...instants(fields), tzid, end_tzid, repeat };
+      return spelledAlike({ ...instants(fields), tzid, end_tzid, repeat });
     },
   };
 }

@@ -80,8 +80,9 @@ describe('what the guests are sent after a save', () => {
       offer: 'update',
       then: { event: saved, offer: 'invite' },
     });
-    const left = { ...saved, original_left_in: 'cal-1' };
-    expect(after({ original_left_in: 'cal-1' })).toEqual({ event: left, offer: 'invite' });
+    const original_left_in = { container: 'cal-1', deletion: 'refused' } as const;
+    const left = { ...saved, original_left_in };
+    expect(after({ original_left_in })).toEqual({ event: left, offer: 'invite' });
   });
 
   it('is nothing for the rest of a series', () => {

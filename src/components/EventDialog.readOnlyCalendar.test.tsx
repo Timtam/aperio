@@ -109,10 +109,12 @@ describe('EventDialog → a calendar Aperio cannot write to', () => {
     const onClose = await open();
     save();
     await waitFor(() => expect(onClose).toHaveBeenCalled());
+    const { start, end } = HOLIDAY;
     expect(sent()).toMatchObject({
       opened: { shown: HOLIDAY, scope: 'series' },
-      edited: { start: HOLIDAY.start, end: HOLIDAY.end, tzid: null, color_label: null },
+      edited: { start, end, color_label: null },
     });
+    expect(sent().edited.tzid ?? null).toBeNull();
   });
 
   it('saves an appointment the calendar gave no title', async () => {

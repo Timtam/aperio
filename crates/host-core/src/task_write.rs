@@ -334,7 +334,7 @@ pub(crate) async fn save_and_leave(
 ) -> cal_core::Result<(Task, Option<Original>)> {
     // The surface goes on with the row it showed.
     let was = save.task.was.clone();
-    let (saved, original) = save_task(host, save, ahead).await?;
+    let (saved, original) = Box::pin(save_task(host, save, ahead)).await?;
     let saved = Task {
         was: saved.was.or(was),
         ..saved

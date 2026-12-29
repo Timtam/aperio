@@ -1298,7 +1298,6 @@ function LeafRow({
   focusedContainerId,
   reparentDrag,
 }: LeafRowProps) {
-  const { t } = useTranslation();
   const [dropActive, setDropActive] = useState(false);
   // Move a dropped task into this list / a dropped event onto this
   // calendar (mouse affordance; the keyboard/SR path is the Move/Copy

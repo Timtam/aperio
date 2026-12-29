@@ -68,7 +68,8 @@ pub async fn detach_occurrence(
     });
     // Not in the turn of the series: what is sent before the event may need that.
     let of = replaces.map_or(Of::Nothing, Of::Original);
-    let (mut created, deletion) = create_in_place_of(host, create, of).await?;
+    let creates = Box::pin(create_in_place_of(host, create, of));
+    let (mut created, deletion) = creates.await?;
 
     let of_series = || host.private_of(&calendar, [&named, &series]);
     let reminders = private_reminders.unwrap_or_else(of_series);

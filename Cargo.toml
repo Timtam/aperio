@@ -132,6 +132,11 @@ repository = "https://github.com/Timtam/Aperio"
 # noise; the actual behavioural lints (correctness, perf,
 # undefined-behaviour proxies) stay on as errors.
 [workspace.lints.clippy]
+# A call runs on the thread that asks for it, and an iOS dispatch
+# thread has half a megabyte of stack. What a future holds is moved
+# there once per call it is nested in, so a big one goes to the heap
+# (`Box::pin`).
+large_futures = "warn"
 # Doc-list rules tightened in clippy 1.95: emit "doc list item
 # without indentation" (lint name: doc_lazy_continuation) and
 # "doc list item overindented" (lint name: doc_overindented_list_items)
