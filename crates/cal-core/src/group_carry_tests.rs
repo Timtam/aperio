@@ -458,7 +458,7 @@ fn an_occurrence_that_stands_apart_already_is_written_over() {
     );
     let own = copy(mondays(json!({})));
     let apart = changed("2026-08-10 08:00");
-    let now = over(gets(&change, &own, &[apart.clone()]));
+    let now = over(gets(&change, &own, std::slice::from_ref(&apart)));
     assert_eq!((now.id, now.title), (apart.id.clone(), apart.title.clone()));
     assert_eq!(now.location.as_deref(), Some("Raum 2"));
     // One that was never sent is not there.

@@ -540,7 +540,7 @@ pub fn ask_anew(
 }
 
 pub(crate) fn anyway(word: &str) -> Sentence {
-    key(&format!("dialogs.event.saveAnyway.{word}"))
+    key(format!("dialogs.event.saveAnyway.{word}"))
 }
 
 /// What is written anew, as the reasons speak of it.
