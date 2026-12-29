@@ -8,23 +8,17 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import {
-  errorMessage,
-  moveDayMarker,
-  reorderDayMarkers,
-  sameDayMarkerOrder,
-  type DayMarker,
-} from '@aperio/shared';
+import { errorMessage, type DayMarker } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import {
   createDayMarker,
   deleteDayMarker,
+  moveDayMarker,
   updateDayMarker,
 } from '../api/client';
 import { useAutoFocus } from '../hooks/useAutoFocus';
 import { useCalendarStore } from '../state/calendarStoreContext';
-import { duringDayMarkerBurst } from '../state/dayMarkersChanged';
 import { useDayMarkers } from '../state/useDayMarkers';
 
 /**
@@ -181,29 +175,22 @@ export function DayMarkersPanel() {
     [refresh, announce, t, exitEditMode, reportError],
   );
 
-  /** Move one marker and write back every position that shifted. */
-  const onMove = useCallback(
-    async (marker: DayMarker, delta: number) => {
-      const reordered = moveDayMarker(markers, marker.id, delta);
-      if (sameDayMarkerOrder(markers, reordered)) return;
-      replace(reordered);
+  /** Bring a marker to a place in the list, by the buttons or by dropping it there. */
+  const moveTo = useCallback(
+    async (id: string, to: number) => {
+      const from = markers.findIndex((m) => m.id === id);
+      if (from < 0 || to < 0 || to >= markers.length || to === from) return;
       setBusy(true);
+      setError(null);
       try {
-        // Only the rows whose position actually changed — a reorder near the
-        // top of a long list must not rewrite the whole vocabulary.
-        const before = new Map(markers.map((m) => [m.id, m.position ?? 0]));
-        // One burst: the rows shift together, so the readers hear about it
-        // once, at the end, rather than between each pair.
-        await duringDayMarkerBurst(async () => {
-          for (const m of reordered) {
-            if (before.get(m.id) !== m.position) await updateDayMarker(m);
-          }
-        });
+        const after = await moveDayMarker(id, to);
+        replace(after);
+        // Also for a drop: it may have landed where nobody meant it to.
         announce(
           t('dialogs.settings.dayMarkers.moved', {
-            name: marker.name,
-            position: (reordered.findIndex((m) => m.id === marker.id) ?? 0) + 1,
-            count: reordered.length,
+            name: markers[from].name,
+            position: after.findIndex((m) => m.id === id) + 1,
+            count: after.length,
           }),
         );
       } catch (err) {
@@ -215,43 +202,8 @@ export function DayMarkersPanel() {
     },
     [markers, replace, refresh, announce, t, reportError],
   );
-
-  /** Move `marker` to `toIndex` and write back every row that shifted. The
-   *  drop half of drag-and-drop; `onMove` is the same thing by a delta. */
-  const onDropAt = useCallback(
-    async (id: string, toIndex: number) => {
-      const reordered = reorderDayMarkers(markers, id, toIndex);
-      if (sameDayMarkerOrder(markers, reordered)) return;
-      const marker = markers.find((m) => m.id === id);
-      if (!marker) return;
-      replace(reordered);
-      setBusy(true);
-      try {
-        const before = new Map(markers.map((m) => [m.id, m.position ?? 0]));
-        await duringDayMarkerBurst(async () => {
-          for (const m of reordered) {
-            if (before.get(m.id) !== m.position) await updateDayMarker(m);
-          }
-        });
-        // Announced like the button move, because a drag can end somewhere the
-        // user did not intend and this is the only confirmation of where it
-        // actually landed.
-        announce(
-          t('dialogs.settings.dayMarkers.moved', {
-            name: marker.name,
-            position: reordered.findIndex((m) => m.id === id) + 1,
-            count: reordered.length,
-          }),
-        );
-      } catch (err) {
-        reportError(err);
-        await refresh();
-      } finally {
-        setBusy(false);
-      }
-    },
-    [markers, replace, refresh, announce, t, reportError],
-  );
+  const moveBy = (marker: DayMarker, delta: number) =>
+    moveTo(marker.id, markers.findIndex((m) => m.id === marker.id) + delta);
 
   const onListKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
@@ -387,7 +339,7 @@ export function DayMarkersPanel() {
                     const from = markers.findIndex((x) => x.id === id);
                     const to = target > from ? target - 1 : target;
                     setActiveId(id);
-                    void onDropAt(id, to);
+                    void moveTo(id, to);
                   }}
                 >
                   {/* The symbol is decoration; the row's name carries the
@@ -447,7 +399,7 @@ export function DayMarkersPanel() {
                     aria-disabled={busy}
                     aria-label={`${t('dialogs.settings.dayMarkers.moveUp')}: ${active.name}`}
                     onClick={() => {
-                      if (!busy) void onMove(active, -1);
+                      if (!busy) void moveBy(active, -1);
                     }}
                   >
                     {t('dialogs.settings.dayMarkers.moveUp')}
@@ -458,7 +410,7 @@ export function DayMarkersPanel() {
                     aria-disabled={busy}
                     aria-label={`${t('dialogs.settings.dayMarkers.moveDown')}: ${active.name}`}
                     onClick={() => {
-                      if (!busy) void onMove(active, 1);
+                      if (!busy) void moveBy(active, 1);
                     }}
                   >
                     {t('dialogs.settings.dayMarkers.moveDown')}

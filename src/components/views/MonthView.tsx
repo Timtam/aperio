@@ -152,10 +152,7 @@ export function MonthView() {
   // window, hung on the cells' own accessible names — the overview costs no
   // extra focus stop, which is the entire point of putting it there.
   const dayMarkerKeys = useMemo(() => cells.map((c) => keyOf(c)), [cells]);
-  const { symbolsFor, spokenFor } = useDayLogSummaries(
-    dayMarkerKeys,
-    t('dialogs.dayLog.summaryLead'),
-  );
+  const { symbolsFor, spokenFor } = useDayLogSummaries(dayMarkerKeys);
 
 
   // Load sections for the lists with tasks so a colored section cascades to

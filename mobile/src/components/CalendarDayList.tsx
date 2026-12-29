@@ -54,12 +54,6 @@ import {
   rowsOn,
   rowTimes,
   type WindowRow,
-  compactDaySummary,
-  dayLogsByDay,
-  sortDayMarkers,
-  spokenDaySummary,
-  type DayLog,
-  type DayMarker,
 } from '@aperio/shared';
 import {
   assigneeSuffix,
@@ -113,7 +107,7 @@ import type { WeekStart } from '../settings/weekStart';
 import { GroupSuggestionNotice } from './GroupSuggestionNotice';
 import { PendingGlyph } from './PendingGlyph';
 import { useCacheReload } from '../state/cacheObserver';
-import { useDayMarkersChanged } from '../state/dayMarkersChanged';
+import { useDayLogSummaries } from '../state/useDayLogSummaries';
 import { hapticLoadBegin, hapticLoadEnd } from '../state/haptics';
 import {
   getHiddenCalendars,
@@ -130,7 +124,6 @@ import { useDuplicateEvent } from '../state/useDuplicateEvent';
 import { priorityScaleFor, readTaskBehaviour } from '../state/taskBehaviour';
 import { checkOff } from '../state/taskToggle';
 import { useTaskListShowCompleted } from '../state/useTaskListShowCompleted';
-import { getDayLogsInRange, listDayMarkers } from '../api/dayMarkers';
 import { DayLogDialog } from './DayLogDialog';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { chrome } from '../theme/uiScale';
@@ -499,44 +492,10 @@ export function CalendarDayList({
 
   const dayKeys = useMemo(() => days.map(localDateKey), [days]);
 
-  // What these days were marked with. One range read per window rather than
-  // one per day, and re-read whenever the window moves or a tick lands.
-  const [dayMarkerVocabulary, setDayMarkerVocabulary] = useState<DayMarker[]>([]);
-  const [dayLogsByKey, setDayLogsByKey] = useState<Map<string, DayLog>>(new Map());
+  const { symbolsFor, spokenFor } = useDayLogSummaries(dayKeys);
   const [dayLogTarget, setDayLogTarget] = useState<{ day: string; label: string } | null>(
     null,
   );
-  // Which read is current — paging swaps the window faster than the reads
-  // finish, and an earlier one landing last would show the previous week's
-  // marks with nothing to correct it.
-  const dayLogSeq = useRef(0);
-  const refreshDayLogs = useCallback(async () => {
-    if (dayKeys.length === 0) return;
-    const mine = (dayLogSeq.current += 1);
-    try {
-      const [vocabulary, logs] = await Promise.all([
-        listDayMarkers(),
-        getDayLogsInRange(
-          dayKeys.reduce((a, b) => (b < a ? b : a)),
-          dayKeys.reduce((a, b) => (b > a ? b : a)),
-        ),
-      ]);
-      if (dayLogSeq.current !== mine) return;
-      setDayMarkerVocabulary(sortDayMarkers(vocabulary));
-      setDayLogsByKey(dayLogsByDay(logs));
-    } catch {
-      // An annotation that cannot be read simply says nothing — it must not
-      // take the day list down with it.
-    }
-  }, [dayKeys]);
-  useEffect(() => {
-    void refreshDayLogs();
-  }, [refreshDayLogs]);
-  // A tick from another device, or a marker renamed in settings. Its own
-  // dialog already re-reads on close; this is for everything else.
-  useDayMarkersChanged(() => {
-    void refreshDayLogs();
-  });
 
   // Re-arm the grid auto-scroll whenever the visible day window changes (the
   // single-day grid caller swaps `days` on prev/next/jump) OR the visible-hours
@@ -2236,11 +2195,7 @@ export function CalendarDayList({
                     }),
                     // Appended to the heading's own name rather than standing
                     // as its own element — see the desktop twin.
-                    spokenDaySummary(
-                      dayLogsByKey.get(b.key),
-                      dayMarkerVocabulary,
-                      t('dialogs.dayLog.summaryLead'),
-                    ),
+                    spokenFor(b.key),
                   ]
                     .filter(Boolean)
                     .join('. ')}
@@ -2260,13 +2215,7 @@ export function CalendarDayList({
                   <Text style={styles.dayHeader} importantForAccessibility="no">
                     {fmtFullDate(b.date)}
                     {headerWeek ? ` · ${headerWeek.label}` : ''}
-                    {(() => {
-                      const symbols = compactDaySummary(
-                        dayLogsByKey.get(b.key),
-                        dayMarkerVocabulary,
-                      );
-                      return symbols ? `  ${symbols}` : '';
-                    })()}
+                    {symbolsFor(b.key) && `  ${symbolsFor(b.key)}`}
                   </Text>
                 </Pressable>,
               );
@@ -2313,10 +2262,7 @@ export function CalendarDayList({
         visible={dayLogTarget != null}
         day={dayLogTarget?.day ?? ''}
         dayLabel={dayLogTarget?.label ?? ''}
-        onClose={() => {
-          setDayLogTarget(null);
-          void refreshDayLogs();
-        }}
+        onClose={() => setDayLogTarget(null)}
       />
     </>
   );

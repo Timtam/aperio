@@ -29,6 +29,7 @@ import type { ContainerKind } from "./ContainerKind";
 import type { CustomSound } from "./CustomSound";
 import type { DayLog } from "./DayLog";
 import type { DayMarker } from "./DayMarker";
+import type { DayNote } from "./DayNote";
 import type { Detach } from "./Detach";
 import type { DeviceSummary } from "./DeviceSummary";
 import type { EventCreate } from "./EventCreate";
@@ -433,11 +434,11 @@ update_day_marker: CallShape<{ marker: DayMarker, }, DayMarker>, delete_day_mark
 /**
  * What you noted for a day (`YYYY-MM-DD`); an empty log where nothing is.
  */
-day_log: CallShape<{ day: string, }, DayLog>, 
+move_day_marker: CallShape<{ id: string, to: number, }, Array<DayMarker>>, day_log: CallShape<{ day: string, }, DayLog>, 
 /**
  * The days from `from` to `to`, both included, for which something is noted.
  */
-day_logs_in_range: CallShape<{ from: string, to: string, }, Array<DayLog>>, set_day_log: CallShape<{ log: DayLog, }, DayLog>, 
+day_notes: CallShape<{ from: string, to: string, }, Array<DayNote>>, mark_day: CallShape<{ day: string, marker: string, marked: boolean, }, DayLog>, 
 /**
  * Your address at the account of the calendar you opened, to tell whether
  * you were invited or invite yourself; `null` where it has none.

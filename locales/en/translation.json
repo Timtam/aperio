@@ -3265,7 +3265,7 @@
       "writeFailed": "Could not save {{name}}.",
       "openButton": "Check-in",
       "openButtonOnDay": "Check-in: {{day}}",
-      "summaryLead": "Check-in"
+      "summary": "Check-in: {{names}}"
     },
     "quickDate": {
       "open": "Quick dates",

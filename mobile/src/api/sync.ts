@@ -31,7 +31,6 @@ import {
 } from '@aperio/shared';
 
 import { notifyDataReload } from '../state/cacheObserver';
-import { notifyDayMarkersChanged } from '../state/dayMarkersChanged';
 import { withSyncActivity } from '../state/syncActivity';
 
 export type {
@@ -155,11 +154,6 @@ export const syncNow = async (
   // doesn't go through the host's `cache_updated`, so nudge the open
   // screens to reload, else the data only shows after a restart.
   if (report.applied > 0) notifyDataReload();
-  // Day markers ride their own signal rather than `notifyDataReload`'s three
-  // categories: nothing in the calendar/tasks/contacts reload path re-reads
-  // them, so without this a day ticked on the desktop stayed invisible here
-  // until the app was restarted.
-  if (report.day_markers_touched === true) notifyDayMarkersChanged();
   return report;
 };
 
@@ -244,13 +238,7 @@ export const resumeStaleDevice = async (): Promise<OnboardingReport> => {
   const report = await withSyncActivity(
     async () => hostCall('resume_stale_device'),
   );
-  if ((report.applied ?? 0) > 0) {
-    notifyDataReload();
-    // A join/resume applies a whole SNAPSHOT, which carries the day-marker
-    // vocabulary and every logged day — there is no per-event flag to read
-    // on this path, and a snapshot that applied anything applied those too.
-    notifyDayMarkersChanged();
-  }
+  if ((report.applied ?? 0) > 0) notifyDataReload();
   return report;
 };
 
@@ -380,13 +368,7 @@ export const acceptRemoteDatasetValues = async (
   );
   // Joining applied the peer dataset to the local store; reload the open screens
   // so it shows without a restart.
-  if ((report.applied ?? 0) > 0) {
-    notifyDataReload();
-    // A join/resume applies a whole SNAPSHOT, which carries the day-marker
-    // vocabulary and every logged day — there is no per-event flag to read
-    // on this path, and a snapshot that applied anything applied those too.
-    notifyDayMarkersChanged();
-  }
+  if ((report.applied ?? 0) > 0) notifyDataReload();
   return report;
 };
 

@@ -332,10 +332,7 @@ export function WeekView() {
   // window, hung on the cells' own accessible names — the overview costs no
   // extra focus stop, which is the entire point of putting it there.
   const dayMarkerKeys = useMemo(() => days.map((d) => keyOf(d)), [days]);
-  const { symbolsFor, spokenFor } = useDayLogSummaries(
-    dayMarkerKeys,
-    t('dialogs.dayLog.summaryLead'),
-  );
+  const { symbolsFor, spokenFor } = useDayLogSummaries(dayMarkerKeys);
 
 
   /** What stands on each day, one chip for each appointment. */

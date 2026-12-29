@@ -44,9 +44,7 @@ import {
 import { useCurrentUserByList } from '../../state/currentUser';
 import { useTaskCascadeEnabled } from '../../state/taskCascadeContext';
 import { useDuplicateEvent } from '../useDuplicateEvent';
-import { getDayLog } from '../../api/client';
-import { useDayMarkers } from '../../state/useDayMarkers';
-import { useDayMarkersChanged } from '../../state/dayMarkersChanged';
+import { useDayLogSummaries } from '../../state/useDayLogSummaries';
 import { DayLogDialog } from '../DayLogDialog';
 import { GroupSuggestionNotice } from '../GroupSuggestionNotice';
 import { PendingGlyph } from '../PendingGlyph';
@@ -61,8 +59,6 @@ import {
   calendarWeekName,
   calendarWeekOf,
   canSetTaskTime,
-  compactDaySummary,
-  type DayLog,
   dropMinute,
   effortSizeModifier,
   effortSuffix,
@@ -80,7 +76,6 @@ import {
   prioritySuffix,
   rowOf,
   rowsOn,
-  spokenDaySummary,
   statusI18nKey,
   statusMarker,
   subtaskParentSuffix,
@@ -678,44 +673,10 @@ export function DayView() {
 
   const [dayLogOpen, setDayLogOpen] = useState(false);
 
-  // What this day was marked with. Read here rather than inside the dialog so
-  // the heading can carry the summary while the dialog is shut — the whole
-  // ask was an overview without opening anything.
-  const { markers: dayMarkerVocabulary } = useDayMarkers();
-  const [dayLog, setDayLogState] = useState<DayLog | null>(null);
-  // Which read is current: paging days fires one per day, they contend for the
-  // same DB lock, and an earlier one landing last would leave yesterday's
-  // markers on today's heading with nothing to correct it.
-  const dayLogSeq = useRef(0);
-  const refreshDayLog = useCallback(async () => {
-    const mine = (dayLogSeq.current += 1);
-    try {
-      const loaded = await getDayLog(dayKey);
-      if (dayLogSeq.current === mine) setDayLogState(loaded);
-    } catch {
-      // A day that cannot be read simply says nothing — this is an
-      // annotation, and a failed read must not take the view with it.
-      if (dayLogSeq.current === mine) setDayLogState(null);
-    }
-  }, [dayKey]);
-  useEffect(() => {
-    void refreshDayLog();
-  }, [refreshDayLog]);
-  // The dialog's own close already re-reads; this covers the other two ways
-  // this day can change under the view — a marker renamed in settings, and a
-  // tick that arrived from another device on the last sync round.
-  useDayMarkersChanged(() => {
-    void refreshDayLog();
-  });
-  const daySymbols = useMemo(
-    () => compactDaySummary(dayLog, dayMarkerVocabulary),
-    [dayLog, dayMarkerVocabulary],
-  );
-  const daySpoken = useMemo(
-    () =>
-      spokenDaySummary(dayLog, dayMarkerVocabulary, t('dialogs.dayLog.summaryLead')),
-    [dayLog, dayMarkerVocabulary, t],
-  );
+  // What this day was marked with, on its heading: an overview without opening anything.
+  const { symbolsFor, spokenFor } = useDayLogSummaries([dayKey]);
+  const daySymbols = symbolsFor(dayKey);
+  const daySpoken = spokenFor(dayKey);
 
   // Drag-to-time: a task chip dropped onto the hour-grid canvas gets the
   // drop position's wall-clock time (snapped to 15 min) as its scheduled
@@ -1502,10 +1463,7 @@ export function DayView() {
 
       <DayLogDialog
         isOpen={dayLogOpen}
-        onClose={() => {
-          setDayLogOpen(false);
-          void refreshDayLog();
-        }}
+        onClose={() => setDayLogOpen(false)}
         day={dayKey}
         dayLabel={fmt.format(anchor, 'PPPP')}
       />

@@ -167,7 +167,7 @@ pub use calendar_window::{CalendarWindow, DayRow, EventsInView, ShownEvent, Wind
 #[cfg(feature = "collation")]
 pub use collation::{compare_names, compare_titles, CollationLanguage};
 pub use color::{ColorLabel, ColorLabelId, ColorSource, ContainerColor};
-pub use day_marker::{DayLog, DayMarker};
+pub use day_marker::{day_note, moved as moved_day_marker, DayLog, DayMarker, DayNote};
 pub use day_parts::{day_parts, parse_day_key, DayParts, DayPartsError};
 pub use day_start::{
     CarryOverDefault, DayStartIdentity, DayStartListSettings, DayStartMoved, DayStartPlan,

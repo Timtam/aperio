@@ -1,19 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import {
-  emptyDayLog,
-  errorMessage,
-  sortDayMarkers,
-  toggleDayMarker,
-  type DayLog,
-  type DayMarker,
-} from '@aperio/shared';
+import { errorMessage, OpenDay, type DayMarker } from '@aperio/shared';
 
-import { getDayLog, listDayMarkers, setDayLog } from '../api/dayMarkers';
+import { listDayMarkers } from '../api/dayMarkers';
 import { selectableRole } from '../a11y/roles';
-import { useDayMarkersChanged } from '../state/dayMarkersChanged';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { AppDialog } from './AppDialog';
 import { sayAfterFocusMove, showSaid } from '../a11y/said';
@@ -41,18 +33,15 @@ export function DayLogDialog({
   const { t } = useTranslation();
   const styles = useThemedStyles(makeStyles);
   const [markers, setMarkers] = useState<DayMarker[]>([]);
-  const [log, setLog] = useState<DayLog>(() => emptyDayLog(day));
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
+  const openDay = useRef<OpenDay | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  // See the desktop twin: a tick's own write raises the same signal a foreign
-  // one does, and re-reading mid-burst would paint the state we just left.
-  const writesInFlight = useRef(0);
   // Whether the dialog has shown and moved the focus, and a load failure that
   // came before: said after the focus move, which would cut it off.
   const shown = useRef(false);
   const pendingSay = useRef<string | null>(null);
   const dropSay = useRef<() => void>(() => {});
-  const writeSeq = useRef(0);
 
   // Load each time it opens, not once per mount: the same dialog serves
   // whichever day the user is standing on.
@@ -62,19 +51,16 @@ export function DayLogDialog({
     shown.current = false;
     pendingSay.current = null;
     dropSay.current();
+    const opened = new OpenDay(day, setTicked);
+    openDay.current = opened;
     let cancelled = false;
     setLoading(true);
-    setLog(emptyDayLog(day));
+    setTicked(new Set());
     setError(null);
     void (async () => {
       try {
-        const [vocabulary, loaded] = await Promise.all([
-          listDayMarkers(),
-          getDayLog(day),
-        ]);
-        if (cancelled) return;
-        setMarkers(sortDayMarkers(vocabulary));
-        setLog(loaded);
+        const [vocabulary] = await Promise.all([listDayMarkers(), opened.read()]);
+        if (!cancelled) setMarkers(vocabulary);
       } catch (err) {
         // Said after the dialog's own focus move, which comes once it has
         // faded in: a read that fails sooner waits for it.
@@ -93,49 +79,20 @@ export function DayLogDialog({
     })();
     return () => {
       cancelled = true;
+      opened.close();
     };
   }, [visible, day]);
 
-  const onToggle = useCallback(
-    async (marker: DayMarker) => {
-      const next = toggleDayMarker(log, marker.id);
-      // Optimistic: the checkbox answers the tap, not the disk. A failed
-      // write puts the old state back and says which one did not land.
-      setLog(next);
-      writesInFlight.current += 1;
-      // See the desktop twin: the first tick's response must not land on top
-      // of the second tick's state.
-      const mine = (writeSeq.current += 1);
-      try {
-        const saved = await setDayLog(next);
-        if (writeSeq.current === mine) setLog(saved);
-      } catch (err) {
-        setLog(log);
-        setError(errorMessage(err));
-        AccessibilityInfo.announceForAccessibility(
-          t('dialogs.dayLog.writeFailed', { name: marker.name }),
-        );
-      } finally {
-        writesInFlight.current -= 1;
-      }
-    },
-    [log, t],
-  );
-
-  // A day ticked on another device while this dialog stands open. Adopting it
-  // is not just cosmetic: every tick writes the log WHOLE, so a dialog holding
-  // a stale copy would erase the other device's marker with the next one.
-  useDayMarkersChanged(() => {
-    if (!visible || writesInFlight.current > 0) return;
-    void (async () => {
-      try {
-        setLog(await getDayLog(day));
-      } catch {
-        // Keep what is on screen — a failed re-read is not a reason to drop
-        // ticks the user can see.
-      }
-    })();
-  });
+  const onToggle = async (marker: DayMarker) => {
+    try {
+      await openDay.current?.tick(marker.id);
+    } catch (err) {
+      setError(errorMessage(err));
+      AccessibilityInfo.announceForAccessibility(
+        t('dialogs.dayLog.writeFailed', { name: marker.name }),
+      );
+    }
+  };
 
   if (!visible) return null;
 
@@ -182,13 +139,13 @@ export function DayLogDialog({
       ) : (
         <View style={styles.list}>
           {markers.map((m) => {
-            const ticked = log.markers.includes(m.id);
+            const isTicked = ticked.has(m.id);
             return (
               <Pressable
                 key={m.id}
                 accessible
                 accessibilityRole={selectableRole('checkbox')}
-                accessibilityState={{ checked: ticked }}
+                accessibilityState={{ checked: isTicked }}
                 // The NAME, never the symbol: a screen reader announces an
                 // emoji by whatever name it has for it, which is not what the
                 // user called this.
@@ -196,12 +153,12 @@ export function DayLogDialog({
                 onPress={() => void onToggle(m)}
                 style={({ pressed }) => [
                   styles.row,
-                  ticked && styles.rowChecked,
+                  isTicked && styles.rowChecked,
                   pressed && styles.pressed,
                 ]}
               >
                 <Text style={styles.marker} importantForAccessibility="no">
-                  {ticked ? '☑' : '☐'}
+                  {isTicked ? '☑' : '☐'}
                 </Text>
                 <Text style={styles.rowLabel} importantForAccessibility="no">
                   {m.symbol ? `${m.symbol} ${m.name}` : m.name}

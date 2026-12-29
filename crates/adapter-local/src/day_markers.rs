@@ -7,7 +7,7 @@
 
 use cal_core::{ColorLabelId, DayLog, DayMarker};
 use chrono::{DateTime, NaiveDate, Utc};
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension};
 use uuid::Uuid;
 
 use crate::mapping::{opt_text, req_text};
@@ -167,33 +167,24 @@ impl LocalAdapter {
     /// rather than absence, so callers never branch on "was there a row".
     pub fn day_log(&self, day: NaiveDate) -> cal_core::Result<DayLog> {
         let conn = self.db().lock().expect("db mutex poisoned");
-        let row = conn
-            .query_row(
-                "SELECT markers, rating, updated_at FROM day_log WHERE day = ?",
-                params![day.format("%Y-%m-%d").to_string()],
-                |row| {
-                    Ok((
-                        req_text(row, 0),
-                        row.get::<_, Option<i64>>(1),
-                        req_text(row, 2),
-                    ))
-                },
-            )
-            .optional()
-            .map_err(map_sql_err)?;
+        read_day_log(&conn, day)
+    }
 
-        let Some((markers, rating, updated)) = row else {
-            // The clock is read HERE, in the adapter, not in the core: this is
-            // the layer that knows it is answering a live request on this
-            // machine. See DESIGN §4.5.
-            return Ok(DayLog::empty(day, Utc::now()));
-        };
-        Ok(DayLog {
-            day,
-            markers: decode_markers(&markers?),
-            rating: rating.map_err(map_sql_err)?,
-            updated_at: parse_stamp(&updated?),
-        })
+    /// Give `day` the marker, or take it away. Read and written in one go: two
+    /// ticks in a row must not each write what the other had not seen.
+    pub fn mark_day(
+        &self,
+        day: NaiveDate,
+        marker: &str,
+        marked: bool,
+        now: DateTime<Utc>,
+    ) -> cal_core::Result<DayLog> {
+        let conn = self.db().lock().expect("db mutex poisoned");
+        let mut log = read_day_log(&conn, day)?;
+        log.mark(marker, marked);
+        log.updated_at = now;
+        store_day_log(&conn, &log)?;
+        Ok(log)
     }
 
     /// Every logged day in `[from, to]`, inclusive.
@@ -256,26 +247,60 @@ impl LocalAdapter {
     /// growing a row for every day the user ever opened.
     pub fn set_day_log(&self, log: &DayLog) -> cal_core::Result<()> {
         let conn = self.db().lock().expect("db mutex poisoned");
-        let key = log.day.format("%Y-%m-%d").to_string();
-        if log.is_empty() {
-            conn.execute("DELETE FROM day_log WHERE day = ?", params![key])
-                .map_err(map_sql_err)?;
-            return Ok(());
-        }
-        let markers = serde_json::to_string(&log.markers)
-            .map_err(|e| cal_core::Error::Internal(e.to_string()))?;
-        conn.execute(
-            "INSERT INTO day_log (day, markers, rating, updated_at)
-             VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT(day) DO UPDATE SET
-                 markers = excluded.markers,
-                 rating = excluded.rating,
-                 updated_at = excluded.updated_at",
-            params![key, markers, log.rating, log.updated_at.to_rfc3339()],
-        )
-        .map_err(map_sql_err)?;
-        Ok(())
+        store_day_log(&conn, log)
     }
+}
+
+fn read_day_log(conn: &Connection, day: NaiveDate) -> cal_core::Result<DayLog> {
+    let row = conn
+        .query_row(
+            "SELECT markers, rating, updated_at FROM day_log WHERE day = ?",
+            params![day.format("%Y-%m-%d").to_string()],
+            |row| {
+                Ok((
+                    req_text(row, 0),
+                    row.get::<_, Option<i64>>(1),
+                    req_text(row, 2),
+                ))
+            },
+        )
+        .optional()
+        .map_err(map_sql_err)?;
+
+    let Some((markers, rating, updated)) = row else {
+        // The clock is read HERE, in the adapter, not in the core: this is
+        // the layer that knows it is answering a live request on this
+        // machine. See DESIGN §4.5.
+        return Ok(DayLog::empty(day, Utc::now()));
+    };
+    Ok(DayLog {
+        day,
+        markers: decode_markers(&markers?),
+        rating: rating.map_err(map_sql_err)?,
+        updated_at: parse_stamp(&updated?),
+    })
+}
+
+fn store_day_log(conn: &Connection, log: &DayLog) -> cal_core::Result<()> {
+    let key = log.day.format("%Y-%m-%d").to_string();
+    if log.is_empty() {
+        conn.execute("DELETE FROM day_log WHERE day = ?", params![key])
+            .map_err(map_sql_err)?;
+        return Ok(());
+    }
+    let markers = serde_json::to_string(&log.markers)
+        .map_err(|e| cal_core::Error::Internal(e.to_string()))?;
+    conn.execute(
+        "INSERT INTO day_log (day, markers, rating, updated_at)
+         VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(day) DO UPDATE SET
+             markers = excluded.markers,
+             rating = excluded.rating,
+             updated_at = excluded.updated_at",
+        params![key, markers, log.rating, log.updated_at.to_rfc3339()],
+    )
+    .map_err(map_sql_err)?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -382,6 +407,31 @@ mod tests {
             .day_logs_in_range(day("2026-08-01"), day("2026-08-31"))
             .unwrap()
             .is_empty());
+    }
+
+    #[test]
+    fn a_tick_keeps_what_the_day_has_besides() {
+        let a = adapter();
+        let (on, now) = (day("2026-08-17"), stamp());
+        a.set_day_log(&DayLog {
+            day: on,
+            markers: vec!["sport".into()],
+            rating: Some(4),
+            updated_at: DateTime::UNIX_EPOCH,
+        })
+        .unwrap();
+        let marked = a.mark_day(on, "read", true, now).unwrap();
+        assert_eq!(marked, a.day_log(on).unwrap());
+        assert_eq!(marked.markers, ["sport", "read"]);
+        assert_eq!((marked.rating, marked.updated_at), (Some(4), now));
+        a.mark_day(on, "sport", false, now).unwrap();
+        assert_eq!(a.day_log(on).unwrap().markers, ["read"]);
+
+        // The last one gone, nothing is kept of the day.
+        let other = day("2026-08-18");
+        a.mark_day(other, "read", true, now).unwrap();
+        a.mark_day(other, "read", false, now).unwrap();
+        assert_eq!(a.day_logs_in_range(other, other).unwrap(), []);
     }
 
     #[test]

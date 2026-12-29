@@ -18,7 +18,6 @@ import {
   type Contact,
   type ContactPhoto,
   type ContainerKind,
-  type DayLog,
   type DayMarker,
   type Detach,
   type EventCreate,
@@ -53,7 +52,6 @@ import {
   type UpcomingReminder,
 } from '@aperio/shared';
 import i18n from '../i18n';
-import { notifyDayMarkersChanged } from '../state/dayMarkersChanged';
 import './host';
 import type {
   CommandError,
@@ -481,40 +479,19 @@ export const copyTask = (copy: TaskToCopy) =>
 
 export const listDayMarkers = () => hostCall('list_day_markers');
 
-export const createDayMarker = async (request: HostCalls['create_day_marker']['arguments']) =>
-  announceDayMarkerWrite(hostCall('create_day_marker', request));
+export const createDayMarker = (request: HostCalls['create_day_marker']['arguments']) =>
+  hostCall('create_day_marker', request);
 
-/** Write a marker back whole — rename, re-symbol, recolour and reorder are
- *  all this one call. */
-export const updateDayMarker = async (marker: DayMarker) =>
-  announceDayMarkerWrite(hostCall('update_day_marker', { marker }));
+/** Save a marker's name, symbol and colour. */
+export const updateDayMarker = (marker: DayMarker) =>
+  hostCall('update_day_marker', { marker });
 
-export const deleteDayMarker = async (id: string) =>
-  announceDayMarkerWrite(hostCall('delete_day_marker', { id }));
+/** Bring a marker to a place in the list, 0 being the first. Answers the list as it is
+ *  then. */
+export const moveDayMarker = (id: string, to: number) =>
+  hostCall('move_day_marker', { id, to });
 
-/** One day. An untouched day comes back as an empty log, never null. */
-export const getDayLog = (day: string) => hostCall('day_log', { day });
-
-/** Every logged day in an inclusive range — one call per view, not per day. */
-export const getDayLogsInRange = (from: string, to: string) =>
-  hostCall('day_logs_in_range', { from, to });
-
-export const setDayLog = async (log: DayLog) =>
-  announceDayMarkerWrite(hostCall('set_day_log', { log }));
-
-/** Every day-marker write goes through here so no caller can forget it.
- *
- *  Renaming a marker in settings has to reach the day view's summary, which is
- *  a different component tree holding its own copy — and the same signal is
- *  what a sync round raises, so both directions land on one path.
- *
- *  Only on SUCCESS: a failed write changed nothing, and telling everyone to
- *  re-read would make them all repaint the state they already had. */
-async function announceDayMarkerWrite<T>(call: Promise<T>): Promise<T> {
-  const result = await call;
-  notifyDayMarkersChanged();
-  return result;
-}
+export const deleteDayMarker = (id: string) => hostCall('delete_day_marker', { id });
 
 // ── Color labels ───────────────────────────────────────────────────────────
 

@@ -79,7 +79,6 @@ vi.mock('../../state/useDayLogSummaries', () => ({
   useDayLogSummaries: () => ({ symbolsFor: () => '', spokenFor: () => '' }),
 }));
 vi.mock('../../state/useDayMarkers', () => ({ useDayMarkers: () => ({ markers: [] }) }));
-vi.mock('../../state/dayMarkersChanged', () => ({ useDayMarkersChanged: () => {} }));
 vi.mock('../../a11y/announcerContext', () => ({ useAnnouncer: () => h.announce }));
 vi.mock('../DayCheckInButton', () => ({ DayCheckInButton: () => null }));
 vi.mock('../BacklogRail', () => ({ BacklogRail: () => null }));

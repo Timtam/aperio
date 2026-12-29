@@ -1,17 +1,10 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import {
-  emptyDayLog,
-  errorMessage,
-  toggleDayMarker,
-  type DayLog,
-} from '@aperio/shared';
+import { errorMessage, OpenDay } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { CheckList } from './CheckList';
-import { getDayLog, setDayLog } from '../api/client';
-import { useDayMarkersChanged } from '../state/dayMarkersChanged';
 import { useDayMarkers } from '../state/useDayMarkers';
 import { Modal } from './Modal';
 
@@ -43,16 +36,11 @@ export function DayLogDialog({
   const { t } = useTranslation();
   const announce = useAnnouncer();
   const { markers, loading: loadingMarkers, error: markersFailed } = useDayMarkers();
-  const [log, setLog] = useState<DayLog>(() => emptyDayLog(day));
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
+  const openDay = useRef<OpenDay | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // Writes this dialog started and has not seen land yet. A tick's own write
-  // raises the same signal a foreign one does, and re-reading in the middle of
-  // our own burst would paint the state we just left behind.
-  const writesInFlight = useRef(0);
-  const writeSeq = useRef(0);
-  // The DAY's own read, tracked apart from the vocabulary's. A tick before it
-  // lands would write a log built from nothing, erasing whatever the day
-  // already held — so the checkboxes wait for it, exactly as on the phone.
+  // The day's own read, apart from that of the markers: until it is there, the
+  // checkboxes would say that the day has none.
   const [loadingLog, setLoadingLog] = useState(true);
   const [logFailed, setLogFailed] = useState(false);
   const introId = useId();
@@ -62,15 +50,16 @@ export function DayLogDialog({
   // dialog serves whichever day the user is standing on.
   useEffect(() => {
     if (!isOpen) return;
+    const opened = new OpenDay(day, setTicked);
+    openDay.current = opened;
     let cancelled = false;
-    setLog(emptyDayLog(day));
+    setTicked(new Set());
     setError(null);
     setLoadingLog(true);
     setLogFailed(false);
     void (async () => {
       try {
-        const loaded = await getDayLog(day);
-        if (!cancelled) setLog(loaded);
+        await opened.read();
       } catch (err) {
         if (!cancelled) {
           setError(errorMessage(err));
@@ -82,49 +71,18 @@ export function DayLogDialog({
     })();
     return () => {
       cancelled = true;
+      opened.close();
     };
   }, [isOpen, day]);
 
-  const onToggle = useCallback(
-    async (id: string, name: string) => {
-      const next = toggleDayMarker(log, id);
-      // Optimistic: the checkbox must answer the keystroke, not the disk. A
-      // failed write puts the old state back and says so.
-      setLog(next);
-      writesInFlight.current += 1;
-      // Two quick ticks are two independent commands racing for the DB lock.
-      // Without this, the FIRST one's response — which knows nothing about the
-      // second tick — could land last and visibly un-tick what the user just
-      // ticked, while the disk held the right thing.
-      const mine = (writeSeq.current += 1);
-      try {
-        const saved = await setDayLog(next);
-        if (writeSeq.current === mine) setLog(saved);
-      } catch (err) {
-        setLog(log);
-        setError(errorMessage(err));
-        announce(t('dialogs.dayLog.writeFailed', { name }));
-      } finally {
-        writesInFlight.current -= 1;
-      }
-    },
-    [log, announce, t],
-  );
-
-  // A day ticked on another device while this dialog stands open. Adopting it
-  // is not just cosmetic: every tick writes the log WHOLE, so a dialog holding
-  // a stale copy would erase the other device's marker with the next one.
-  useDayMarkersChanged(() => {
-    if (!isOpen || writesInFlight.current > 0) return;
-    void (async () => {
-      try {
-        setLog(await getDayLog(day));
-      } catch {
-        // Keep what is on screen — a failed re-read is not a reason to drop
-        // ticks the user can see.
-      }
-    })();
-  });
+  const onToggle = async (id: string, name: string) => {
+    try {
+      await openDay.current?.tick(id);
+    } catch (err) {
+      setError(errorMessage(err));
+      announce(t('dialogs.dayLog.writeFailed', { name }));
+    }
+  };
 
   return (
     <Modal
@@ -160,7 +118,7 @@ export function DayLogDialog({
             id: m.id,
             name: m.name,
             symbol: m.symbol,
-            checked: log.markers.includes(m.id),
+            checked: ticked.has(m.id),
           }))}
           onToggle={(item) => void onToggle(item.id, item.name)}
         />

@@ -833,11 +833,8 @@ einer Zeile, die zurück in den Speicher wandern kann. Der Zeitpunkt ist jetzt
 ein Parameter, und die Uhr liest die Schicht, die weiß, dass sie gerade eine
 Live-Anfrage beantwortet: der lokale Adapter.
 
-Der TypeScript-Zwilling `emptyDayLog` behält seinen Vorgabewert. Er ist heute
-Oberflächen-Code, seine vier Aufrufer sind Dialoge, die auf einem laufenden
-Bildschirm aufgehen — und der Vorgabewert fällt an dem Tag, an dem
-`shared/dayMarkers.ts` hinter die Grenze zieht. Die Abweichung steht an der
-Funktion, damit sie nicht als Versehen gelesen wird.
+Einen Zwilling in TypeScript gibt es seit Stufe 2-4 nicht mehr: Die Oberflächen
+schicken nur noch das Häkchen, und den Tag schreibt der Kern.
 
 #### (c) Ein Zwilling lehnt sich an keine eingebaute Funktion
 

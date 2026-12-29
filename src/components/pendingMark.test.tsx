@@ -47,7 +47,6 @@ vi.mock('@tauri-apps/api/event', () => ({
 }));
 vi.mock('../api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/client')>()),
-  getDayLog: () => Promise.resolve(null),
 }));
 vi.mock('../state/viewStateContext', () => ({ useViewState: () => h.view }));
 vi.mock('../state/useCalendarView', async () => {
@@ -74,7 +73,6 @@ vi.mock('../state/useDayLogSummaries', () => ({
   useDayLogSummaries: () => ({ symbolsFor: () => '', spokenFor: () => '' }),
 }));
 vi.mock('../state/useDayMarkers', () => ({ useDayMarkers: () => ({ markers: [] }) }));
-vi.mock('../state/dayMarkersChanged', () => ({ useDayMarkersChanged: () => {} }));
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => () => {} }));
 vi.mock('./DayCheckInButton', () => ({ DayCheckInButton: () => null }));
 vi.mock('./BacklogRail', () => ({ BacklogRail: () => null }));

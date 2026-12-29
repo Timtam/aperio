@@ -82,6 +82,13 @@ Welche Tage eine Ansicht zeigt, welche danach kommen und welche Tage beim Planen
 - Plätze sind Anteile der gezeigten Stunden. Was ein Anteil in Punkten ist, wie hoch ein kurzer Termin mindestens wird und wie Spalten gezeichnet werden, bleibt bei der Oberfläche.
 - Der Kern liest keine Uhr: „heute“ gibt ihm die Oberfläche.
 
+### 3.8 Check-in (Stufe 2-4)
+
+Was ein Tag an Check-in-Punkten hat, liest die Oberfläche als fertige Notiz: die Zeichen fürs Auge und den Satz für die Überschrift (`day_notes`, Regel `cal_core::day_note`). Sie schickt einzelne Häkchen (`mark_day`) und neue Plätze (`move_day_marker`), nie den ganzen Tag oder die ganze Liste. So überschreibt sie nichts, was inzwischen von einem anderen Gerät kam.
+
+- Jede Änderung meldet der Gastgeber mit `HostEvent::DayMarkers`, auch eine von hier. Eigene Signale der Oberflächen gibt es dafür nicht mehr.
+- `OpenDay` in `shared/dayMarkers.ts` zeigt ein Häkchen sofort und nimmt es zurück, wenn es nicht gespeichert werden konnte.
+
 ## 4. Stufen
 
 | Stufe | Inhalt |

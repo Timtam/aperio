@@ -3,6 +3,7 @@ import type { CallShape } from "./CallShape";
 import type { ColorLabel } from "./ColorLabel";
 import type { DayLog } from "./DayLog";
 import type { DayMarker } from "./DayMarker";
+import type { DayNote } from "./DayNote";
 
 export type LabelCalls = { 
 /**
@@ -29,8 +30,8 @@ update_day_marker: CallShape<{ marker: DayMarker, }, DayMarker>, delete_day_mark
 /**
  * What you noted for a day (`YYYY-MM-DD`); an empty log where nothing is.
  */
-day_log: CallShape<{ day: string, }, DayLog>, 
+move_day_marker: CallShape<{ id: string, to: number, }, Array<DayMarker>>, day_log: CallShape<{ day: string, }, DayLog>, 
 /**
  * The days from `from` to `to`, both included, for which something is noted.
  */
-day_logs_in_range: CallShape<{ from: string, to: string, }, Array<DayLog>>, set_day_log: CallShape<{ log: DayLog, }, DayLog>, };
+day_notes: CallShape<{ from: string, to: string, }, Array<DayNote>>, mark_day: CallShape<{ day: string, marker: string, marked: boolean, }, DayLog>, };
