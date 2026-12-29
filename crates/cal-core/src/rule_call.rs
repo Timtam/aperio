@@ -37,9 +37,8 @@ use crate::event_days::EventDays;
 #[cfg(feature = "zones")]
 use crate::expansion::{GivenRow, GivenSeries};
 use crate::failure_words::{
-    event_write_failed, failure_words, loss_words, partly_saved_reason, read_failed,
-    read_failed_in, read_refused, write_failed, write_failed_in, write_failure_reason, Failure,
-    Frame, LossWords,
+    event_write_failed, failure_words, loss_words, read_failed, read_failed_in, read_refused,
+    write_failed, write_failed_in, write_failure_reason, Failure, Frame, LossWords,
 };
 use crate::group_carry::{CarryRowInput, PlanCarryInput};
 use crate::message::Message;
@@ -513,10 +512,6 @@ rules! {
         Ok(write_failed_in(frame, &failure));
     /// Why a write failed, for a sentence of the caller's.
     write_failure_reason(failure: Failure) -> Message = Ok(write_failure_reason(&failure));
-    /// Why a save stands only in part; `null` where the provider was busy or
-    /// it does not.
-    partly_saved_reason(failure: Failure) -> Option<Message> =
-        Ok(partly_saved_reason(&failure));
     /// What to say of a read that failed.
     read_failed(failure: Failure) -> Message = Ok(read_failed(&failure));
     /// The same in the caller's own sentence.

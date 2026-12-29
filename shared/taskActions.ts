@@ -17,7 +17,7 @@ import { type Answers, type Asker, type Step, through } from './steps';
 import { todayIsoKey } from './taskDay';
 import type { Task, TaskStatus } from './types';
 
-export type { FamilyMove, Stands, TaskChange, TaskEdit, TaskToCopy, TaskToCreate };
+export type { FamilyMove, Stands, TaskChange, TaskDone, TaskEdit, TaskToCopy, TaskToCreate };
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 

@@ -226,8 +226,8 @@ export function eventWriteLeftover(err: unknown): {
   /** A save made in part: the step that failed (`cal_core::Error::partly_saved_step`). */
   step: string;
   /** A save made in part: why that step failed, as its own error object
-   *  (`Error::after_landed`); a busy provider's too ({@link reasonCause}). A
-   *  meeting that may stand: why nobody knows (`Error::meeting_may_stand`). */
+   *  (`Error::after_landed`); a busy provider's too. A meeting that may stand:
+   *  why nobody knows (`Error::meeting_may_stand`). */
   cause: WriteError | null;
 } | null {
   const facts = writeErrorOf(err);
@@ -242,16 +242,6 @@ export function eventWriteLeftover(err: unknown): {
     step: partly ? (facts.step ?? '') : '',
     cause: series ? null : (facts.cause ?? null),
   };
-}
-
-/**
- * The cause a leftover is said with, in words: any but a busy
- * provider, whose sentences say "try the rest later" themselves — and a save
- * whose cause is missing reads the same way, as the core's log text does.
- */
-function reasonCause(leftover: { cause: WriteError | null }): WriteError | null {
-  const { cause } = leftover;
-  return cause != null && cause.refusal !== 'provider-busy' ? cause : null;
 }
 
 /**
@@ -439,18 +429,6 @@ export function failureOfWrites(
 }
 
 /**
- * Whether a write met a busy provider: turned away because it is busy
- * ({@link saysBusy}), or saved in part because it turned a later request of
- * the save away (a save made in part whose cause is a busy provider, or
- * names none, decision 277).
- */
-export function metBusyProvider(err: unknown): boolean {
-  if (saysBusy(err)) return true;
-  const leftover = eventWriteLeftover(err);
-  return leftover?.leftover === 'partly-saved' && reasonCause(leftover) == null;
-}
-
-/**
  * What a {@link writeAll} write gives back when it left its item alone: it
  * wrote nothing, so the item counts neither as landed nor as failed, and a
  * failure beside it never reads as "partly saved" on its account.
@@ -509,14 +487,4 @@ export function eventWriteErrorMessage(err: unknown, t: Translate): string {
  */
 export function eventWriteFailureReason(err: unknown, t: Translate): string {
   return say(coreRule('write_failure_reason', failureOf(err)), t);
-}
-
-/**
- * Why a save stands only in part, in words, where another cause than a busy
- * provider left it so (Toni, 2026-12-16); `null` for a busy provider, whose
- * sentences say so themselves, and for anything else.
- */
-export function partlySavedCauseReason(err: unknown, t: Translate): string | null {
-  const reason = coreRule('partly_saved_reason', failureOf(err));
-  return reason && say(reason, t);
 }

@@ -6,7 +6,7 @@
 //! that is still there, the move stands all the same, and moving it again would make a
 //! second copy: so the words say what becomes of the original, and never to do it again.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
@@ -398,14 +398,6 @@ fn part_words(part: TaskPart) -> Sentence {
         TaskPart::Parent => "actions.leftOutPart.parent",
         TaskPart::Status => "actions.leftOutPart.status",
     })
-}
-
-/// The places the originals of `rows` are still in, for whoever is to name them.
-pub fn places_left<'a>(rows: impl IntoIterator<Item = &'a MovedRow>) -> BTreeSet<&'a str> {
-    let left = rows
-        .into_iter()
-        .filter_map(|row| row.original_left_in.as_ref());
-    left.map(|left| left.container.as_str()).collect()
 }
 
 #[cfg(test)]

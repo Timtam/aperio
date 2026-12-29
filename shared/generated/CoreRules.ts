@@ -464,11 +464,6 @@ write_failed_in: RuleShape<[Frame, Failure], Message>,
  */
 write_failure_reason: RuleShape<[Failure], Message>, 
 /**
- * Why a save stands only in part; `null` where the provider was busy or
- * it does not.
- */
-partly_saved_reason: RuleShape<[Failure], Message | null>, 
-/**
  * What to say of a read that failed.
  */
 read_failed: RuleShape<[Failure], Message>, 

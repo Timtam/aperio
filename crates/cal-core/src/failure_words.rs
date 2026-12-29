@@ -661,6 +661,15 @@ mod tests {
         Error::provider_busy(BusyDetail::TooManyRequests, BusyReach::Account)
     }
 
+    #[test]
+    fn a_save_left_in_part_met_a_busy_provider_unless_it_names_another_cause() {
+        let partly = |cause: Error| cause.after_landed(crate::STATUS_STEP).to_write_error();
+        assert!(met_busy(&busy().to_write_error()));
+        assert!(met_busy(&partly(busy())));
+        assert!(!met_busy(&partly(Error::NotFound("gone".into()))));
+        assert!(!met_busy(&Error::Network("reset".into()).to_write_error()));
+    }
+
     fn undo_frame() -> Frame {
         Frame {
             key: "toast.undoFailed".into(),

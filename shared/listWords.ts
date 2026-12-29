@@ -15,13 +15,6 @@ export function joinNames(names: readonly string[], t: Translate): string {
   return t('recurrenceSummary.list.and', { rest, last: names[names.length - 1] });
 }
 
-/** The titles of tasks or events as a list, each in quotes. */
-export const quotedTitles = (titles: readonly string[], t: Translate): string =>
-  joinNames(
-    titles.map((title) => t('actions.quotedTitle', { title })),
-    t,
-  );
-
 /** What is said in one breath; what is missing or empty is left out. */
 export const joinSentences = (...parts: (string | null)[]): string =>
   parts.filter(Boolean).join(' ');
