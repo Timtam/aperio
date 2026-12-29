@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 
+import { keyed } from '../testing/removals';
+
 const CALDAV_SPEC = {
   plugin_id: 'aperio.caldav',
   fields: [
@@ -92,22 +94,25 @@ vi.mock('../state/dialogStateContext', () => ({
     dataVersion: 0,
   }),
 }));
-const busy = vi.hoisted(() => ({
+const busy = {
   account_id: 'acc-1',
   cause: 'busy',
-  row: [{ key: 'refreshErrors.rowBusy' }],
+  row: keyed('refreshErrors.rowBusy'),
   heading: [{ key: 'refreshErrors.heading', slots: { name: 'Arbeit' } }],
-  note: [{ key: 'refreshErrors.busyHint' }],
+  note: keyed('refreshErrors.busyHint'),
   entries: [
-    [
-      {
-        key: 'refreshErrors.entry',
-        slots: { container: 'Familie', error: [{ key: 'refreshErrors.busyEntry' }] },
-      },
-      { key: 'refreshErrors.neverSucceeded' },
-    ],
+    {
+      key: 'events cal-familie',
+      said: [
+        {
+          key: 'refreshErrors.entry',
+          slots: { container: 'Familie', error: keyed('refreshErrors.busyEntry') },
+        },
+        ...keyed('refreshErrors.neverSucceeded'),
+      ],
+    },
   ],
-}));
+};
 vi.mock('../state/useRefreshFailures', () => ({
   useRefreshFailures: () => new Map([['acc-1', busy]]),
 }));

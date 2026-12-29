@@ -11,7 +11,6 @@ use host_core::task_family::{self, FamilyMove, TaskToCopy};
 use host_core::task_status::{StatusChange, SubtaskToCreate, TaskToDelete};
 use host_core::task_write::{self, TaskSave};
 use host_core::wire::TaskListRow;
-use plugin_core::FALLBACK_LANG;
 use serde::Serialize;
 
 use crate::call::host_calls;
@@ -75,13 +74,11 @@ host_calls! { TaskCalls, host;
         host.reads().search(&query, &filters.unwrap_or_default());
     /// The earlier events to offer while `title` is typed, the best first. One of them
     /// fills the editor.
-    Read earlier_events(title: String, lang: Option<String>) -> Vec<Earlier<Event>> = {
-        let lang = lang.as_deref().unwrap_or(FALLBACK_LANG);
-        host.reads().earlier_events(&host.plugin_manager, &title, lang).await
-    };
+    Read earlier_events(title: String) -> Vec<Earlier<Event>> =
+        host.reads().earlier_events(&title).await;
     /// The same of tasks.
     Read earlier_tasks(title: String) -> Vec<Earlier<Task>> =
-        host.reads().earlier_tasks(&host.plugin_manager, &title).await;
+        host.reads().earlier_tasks(&title).await;
 }
 
 /// The sections of a list.

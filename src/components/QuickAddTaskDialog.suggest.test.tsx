@@ -60,10 +60,11 @@ afterEach(() => {
   STORE.selectedTaskListIds = new Set(['list-inbox', 'list-work']);
 });
 
-function acceptTheOffer() {
+/** The first one, or `downTo` that one. */
+function acceptTheOffer(downTo = 1) {
   const title = screen.getByRole('combobox', { name: /titel/i });
   fireEvent.change(title, { target: { value: 'thomas' } });
-  fireEvent.keyDown(title, { key: 'ArrowDown' });
+  for (let at = 0; at < downTo; at += 1) fireEvent.keyDown(title, { key: 'ArrowDown' });
   fireEvent.keyDown(title, { key: 'Enter' });
 }
 
@@ -135,15 +136,15 @@ describe('QuickAddTaskDialog → accepting a title offer', () => {
   });
 
   it('hands over the copy the offer named when one id sits in two lists', async () => {
-    // Two task servers count from the same 1: the older copy, listed first,
-    // must not stand in for the one the offer named.
+    // Two task servers count from the same 1: the copy offered first must not
+    // stand in for the one that was picked.
     MATCHES.rows = [
-      { ...SOURCE, list_id: 'list-inbox', updated_at: '2026-05-01T09:00:00Z' },
-      { ...SOURCE, list_id: 'list-work', updated_at: '2026-06-01T09:00:00Z' },
+      { ...SOURCE, list_id: 'list-inbox' },
+      { ...SOURCE, list_id: 'list-work' },
     ] as Task[];
     const { QuickAddTaskDialog } = await import('./QuickAddTaskDialog');
     render(<QuickAddTaskDialog isOpen onClose={() => {}} />);
-    acceptTheOffer();
+    acceptTheOffer(2);
     await waitFor(() => expect(openTaskDialog).toHaveBeenCalled());
     const opts = openTaskDialog.mock.calls[0][1] as { prefillFrom?: Task };
     expect(opts.prefillFrom?.list_id).toBe('list-work');

@@ -585,11 +585,8 @@ export function WeekView() {
   // keyboard / SR users have Shift+D (the PlanTaskDialog) for the
   // same outcome.
   //
-  //   - `draggingTaskId`: which task is currently being dragged.
-  //     Used by the cell drop-handlers as a "is this an Aperio task
-  //     drag worth reacting to" check, since `dataTransfer.getData`
-  //     during `dragover` is restricted to a few MIME types in
-  //     modern browsers — we keep the id in component state instead.
+  //   - `draggingTaskId`: which task is currently being dragged; its
+  //     chip is drawn faded meanwhile.
   //   - `dragOverDayKey`: which day cell is currently the hovered
   //     drop target. Drives the highlight class on the cell.
   const [draggingTaskId, setDraggingTaskId] = useState<string | null>(null);

@@ -54,6 +54,9 @@ export default function ConflictsScreen({ navigation }: RootStackScreenProps<'Co
   const count = cards.reduce((sum, card) => sum + card.fields.length, 0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Why the last decision was not stored. The cards are read again after it, and that
+  // they can be says nothing of this.
+  const [undecided, setUndecided] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   // Screen-reader focus after a resolve: RN doesn't move VoiceOver/TalkBack
@@ -112,7 +115,7 @@ export default function ConflictsScreen({ navigation }: RootStackScreenProps<'Co
   const resolve = async (card: ConflictCard, ids: number[], choice: ResolutionChoice) => {
     if (busy) return;
     setBusy(true);
-    setError(null);
+    setUndecided(null);
     // Focus target: the same item if it still has other fields, else the next
     // remaining item, else the (empty) intro.
     const remaining = stillOpen(cards, ids);
@@ -126,7 +129,7 @@ export default function ConflictsScreen({ navigation }: RootStackScreenProps<'Co
       if (remaining.length > 0) announce(said);
     } catch (err) {
       const message = writeErrorMessage(err, t);
-      setError(message);
+      setUndecided(message);
       announce(t('mobile.error', { message }));
       await load();
     } finally {
@@ -154,6 +157,11 @@ export default function ConflictsScreen({ navigation }: RootStackScreenProps<'Co
       {error != null && (
         <Text style={styles.error} accessibilityRole="text" accessibilityLiveRegion="assertive">
           {error}
+        </Text>
+      )}
+      {undecided != null && (
+        <Text style={styles.error} accessibilityRole="text">
+          {undecided}
         </Text>
       )}
 

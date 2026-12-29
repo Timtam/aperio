@@ -28,7 +28,7 @@ export function CacheRefreshIndicator() {
     useCacheRefresh();
 
   // A warning about the accounts, and where to read more.
-  const inWords = useRef((_: Message) => '');
+  const inWords = useRef((_: Message): string => '');
   inWords.current = (warning) =>
     warning.length === 0
       ? ''

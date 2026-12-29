@@ -150,15 +150,12 @@ describe('a meeting somebody else organizes', () => {
 });
 
 describe('moveActions drag payloads', () => {
-  it('round-trips a task drag (incl. its legacy id)', () => {
+  it('round-trips a task drag', () => {
     const dt = fakeDataTransfer();
     setTaskDrag(dt, { id: 't1', list_id: 'L1', title: 'A' } as Task);
 
-    // The custom type is visible on dragover (via `types`), and the legacy
-    // text/aperio-task id keeps the week-planner day-drop working.
+    // The custom type is visible on dragover (via `types`).
     expect(dt.types).toContain(TASK_DND_TYPE);
-    expect(dt.getData('text/aperio-task')).toBe('t1');
-
     expect(readTaskDrag(dt)).toMatchObject({ id: 't1', list_id: 'L1', title: 'A' });
   });
 

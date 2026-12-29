@@ -124,6 +124,8 @@ async fn coloured(
             give_colour(writes.registry, writes.cache, &shared, id, &calendar, label)
                 .map_err(|err| Error::Internal(err.to_string()))?;
         }
+        // What shows it outside the app hears of no write.
+        writes.notice.changed();
         return Ok(Vec::new());
     }
     // As it is stored: the row of an occurrence has the start and end of that one, and
