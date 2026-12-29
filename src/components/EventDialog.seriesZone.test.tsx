@@ -2,17 +2,19 @@ import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
+import {
+  deviceDefaultZone,
+  deviceZoneFacts,
+  deviceZoneName,
+  type EditedEvent,
+} from '@aperio/shared';
+
 import type { Calendar, CalendarEvent } from '../api/types';
-import { deviceDefaultZone, deviceZoneFacts, deviceZoneName } from '@aperio/shared';
+import { saved, savedBy } from '../testing/saving';
 
 /**
- * Editing a series as a whole keeps the zone it was written in.
- *
- * The dialog used to rebuild the recurrence from the form as
- * `{rrule, exceptions}`, which dropped `tzid`. Every writer stores what it is
- * handed, so the series came back without its zone — in the local store and on
- * CalDAV, Google, Graph and EWS alike — and slid an hour at the next clock
- * change, in the views, in its reminders and in every other client.
+ * Editing a series as a whole keeps the zone it was written in: what the editor hands to the
+ * core names it, and the core writes the series on it (`cal_core::event_edit`).
  *
  * An event that becomes a series in the editor keeps the zone each edge has
  * (E6); an edge without one takes the device's zone when the single starts
@@ -20,8 +22,7 @@ import { deviceDefaultZone, deviceZoneFacts, deviceZoneName } from '@aperio/shar
  * is: it may be meant to run in UTC.
  *
  * A row of a series opened with the whole-series scope holds that occurrence's
- * fields. It saves onto the series, which it loads: the series keeps its start,
- * its rule and its exceptions unless the edit changed them.
+ * fields. It is handed over beside the series, which the editor loads.
  */
 
 const { invokeMock, onFile, announced, announce } = vi.hoisted(() => {
@@ -30,19 +31,15 @@ const { invokeMock, onFile, announced, announce } = vi.hoisted(() => {
   const announce = (message: string) => {
     announced.push(message);
   };
-  /** What `get_event_by_id` answers: the series a row of a series belongs to. */
-  const onFile: { series: unknown; updated: unknown } = { series: null, updated: null };
+  /** What `get_event_by_id` answers: the series a row of a series belongs to; and whether
+   *  what is said of the save is to be read before the editor goes. */
+  const onFile: { series: unknown; stays: boolean } = { series: null, stays: false };
   const invokeMock = vi.fn((command: string, payload?: unknown) => {
-    if (command === 'update_event') {
-      // What the provider answers: the event as sent, unless a test says otherwise.
-      return Promise.resolve(onFile.updated ?? (payload as { event: unknown }).event);
+    if (command === 'save_event') {
+      return Promise.resolve(saved(payload, { notice: onFile.stays }));
     }
     if (command === 'get_event_by_id') {
       return Promise.resolve(onFile.series);
-    }
-    // The series' own rows, as the host keeps them: none here.
-    if (command === 'get_series_rows') {
-      return Promise.resolve({ rows: [], reach: { kind: 'complete' } });
     }
     // A string command: the RSVP block asks whose calendar this is.
     if (command === 'calendar_current_user_email' || command === 'get_user_pref') {
@@ -142,7 +139,7 @@ afterEach(() => {
   document.body.innerHTML = '';
   invokeMock.mockClear();
   onFile.series = null;
-  onFile.updated = null;
+  onFile.stays = false;
   announced.length = 0;
   vi.restoreAllMocks();
 });
@@ -166,12 +163,14 @@ function deviceInBerlin() {
   });
 }
 
-/** Open the event, make the given change, save, and return the event that went out. */
-async function saveEditedEvent(
+const sent = () => savedBy(invokeMock.mock.calls);
+
+/** Open the event, make the given change, save, and return what was handed over. */
+async function saveEdited(
   event: CalendarEvent,
   change?: () => void | Promise<void>,
-  initialScope?: 'series',
-): Promise<CalendarEvent> {
+  initialScope?: 'series' | 'occurrence',
+): Promise<EditedEvent> {
   const { EventDialog } = await import('./EventDialog');
   render(
     <StrictMode>
@@ -181,23 +180,12 @@ async function saveEditedEvent(
   await screen.findByRole('combobox', { name: /kalender/i }, { timeout: 8000 });
   await change?.();
   fireEvent.click(screen.getByRole('button', { name: /speichern|save/i }));
-  await waitFor(() =>
-    expect(invokeMock.mock.calls.some((call) => call[0] === 'update_event')).toBe(true),
-  );
-  const update = invokeMock.mock.calls.find((call) => call[0] === 'update_event');
-  return (update?.[1] as { event: CalendarEvent }).event;
-}
-
-/** Like {@link saveEditedEvent}, returning the repeat that went out with the
- *  zones it went out with, which are the event's (DESIGN-event-time-zone.md,
- *  T1). */
-async function saveEdited(event: CalendarEvent, change?: () => void, initialScope?: 'series') {
-  const sent = await saveEditedEvent(event, change, initialScope);
-  return sent.recurrence && { ...sent.recurrence, tzid: sent.tzid, end_tzid: sent.end_tzid };
+  await waitFor(() => expect(sent()).toHaveLength(1));
+  return sent()[0].edited;
 }
 
 describe('EventDialog → editing a series as a whole', () => {
-  it('keeps the zone and the exceptions of the series', async () => {
+  it('keeps the zone of the series', async () => {
     // A zone other than the device's, so replacing it would show.
     deviceInBerlin();
     const inNewYork = {
@@ -206,11 +194,11 @@ describe('EventDialog → editing a series as a whole', () => {
       tzid: 'America/New_York',
       end_tzid: 'America/New_York',
     } as unknown as CalendarEvent;
-    const sent = await saveEdited(inNewYork);
-    expect(sent?.tzid).toBe('America/New_York');
-    expect(sent?.end_tzid).toBe('America/New_York');
-    expect(sent?.exceptions).toEqual(['2026-06-22T07:00:00.000Z']);
-    expect(sent?.rrule).toMatch(/FREQ=WEEKLY/);
+    expect(await saveEdited(inNewYork)).toMatchObject({
+      tzid: 'America/New_York',
+      end_tzid: 'America/New_York',
+      repeat: { rrule: SERIES.recurrence?.rrule },
+    });
   });
 
   it('leaves a series without a zone as it is', async () => {
@@ -225,9 +213,7 @@ describe('EventDialog → editing a series as a whole', () => {
       tzid: null,
       end_tzid: null,
     } as unknown as CalendarEvent;
-    const sent = await saveEdited(utc);
-    expect(sent?.tzid ?? null).toBeNull();
-    expect(sent?.exceptions).toEqual(['2026-06-22T23:30:00.000Z']);
+    expect((await saveEdited(utc)).tzid).toBeNull();
   });
 
   it('keeps the zones of a one-off event that becomes a series (E6)', async () => {
@@ -240,12 +226,11 @@ describe('EventDialog → editing a series as a whole', () => {
       tzid: 'America/New_York',
       end_tzid: 'Europe/London',
     } as unknown as CalendarEvent;
-    const sent = await saveEdited(oneOff, () => {
+    const edited = await saveEdited(oneOff, () => {
       fireEvent.click(screen.getByRole('button', { name: 'weekly' }));
     });
-    expect(sent).toEqual({
-      rrule: 'FREQ=WEEKLY',
-      exceptions: [],
+    expect(edited).toMatchObject({
+      repeat: { rrule: 'FREQ=WEEKLY' },
       tzid: 'America/New_York',
       end_tzid: 'Europe/London',
     });
@@ -264,16 +249,17 @@ describe('EventDialog → editing a series as a whole', () => {
       tzid: null,
       end_tzid: null,
     } as unknown as CalendarEvent;
-    const sent = await saveEdited(allDayOneOff, () => {
+    const edited = await saveEdited(allDayOneOff, () => {
       fireEvent.click(screen.getByRole('button', { name: 'weekly' }));
     });
-    expect(sent).toEqual({ rrule: 'FREQ=WEEKLY', exceptions: [], tzid: null, end_tzid: null });
+    const repeat = { rrule: 'FREQ=WEEKLY' };
+    expect(edited).toMatchObject({ repeat, tzid: null, end_tzid: null });
   });
 
   it('does not treat an override opened as the whole series as a new series', async () => {
     // A provider override (CalDAV, EWS) carries no rule of its own. Saved as
     // the whole series it lands on the series, which may recur without a zone
-    // on purpose, so nothing is stamped, and the series keeps its exceptions.
+    // on purpose, so nothing is stamped.
     deviceInBerlin();
     onFile.series = {
       ...SERIES,
@@ -290,17 +276,15 @@ describe('EventDialog → editing a series as a whole', () => {
       end: '2026-06-23T00:30:00.000Z',
       recurrence: null,
     } as unknown as CalendarEvent;
-    const sent = await saveEdited(
+    const edited = await saveEdited(
       override,
       () => {
         fireEvent.click(screen.getByRole('button', { name: 'weekly' }));
       },
       'series',
     );
-    expect(sent?.tzid ?? null).toBeNull();
-    expect(sent?.end_tzid ?? null).toBeNull();
-    expect(sent?.rrule).toBe('FREQ=WEEKLY');
-    expect(sent?.exceptions).toEqual(['2026-06-29T23:30:00.000Z']);
+    const repeat = { rrule: 'FREQ=WEEKLY' };
+    expect(edited).toMatchObject({ repeat, tzid: null, end_tzid: null });
   });
 });
 
@@ -323,49 +307,38 @@ describe('EventDialog → the zones a stored event keeps', () => {
 
   it("sends a single event's zones exactly as read", async () => {
     deviceInBerlin();
-    const sent = await saveEditedEvent(FLIGHT);
-    expect(sent.recurrence).toBeNull();
-    expect(sent.tzid).toBe('Europe/Berlin');
-    expect(sent.end_tzid).toBe('America/New_York');
+    expect(await saveEdited(FLIGHT)).toMatchObject({
+      repeat: { rrule: null },
+      tzid: 'Europe/Berlin',
+      end_tzid: 'America/New_York',
+    });
   });
 
   it('keeps a UTC name and an alias as spelled', async () => {
     // A row may carry a UTC name (an older reader's, or a copy's, F4);
     // written back as none, it would read as a change.
     deviceInBerlin();
-    const sent = await saveEditedEvent({
-      ...FLIGHT,
-      tzid: 'Etc/UTC',
-      end_tzid: 'Asia/Calcutta',
-    } as unknown as CalendarEvent);
-    expect(sent.tzid).toBe('Etc/UTC');
-    expect(sent.end_tzid).toBe('Asia/Calcutta');
+    const zones = { tzid: 'Etc/UTC', end_tzid: 'Asia/Calcutta' };
+    expect(await saveEdited({ ...FLIGHT, ...zones })).toMatchObject(zones);
   });
 
   it('sends no zone for a single event made all-day', async () => {
     deviceInBerlin();
-    const sent = await saveEditedEvent(FLIGHT, () => {
+    const edited = await saveEdited(FLIGHT, () => {
       fireEvent.click(screen.getByRole('checkbox', { name: /ganztägig|all day/i }));
     });
-    expect(sent.all_day).toBe(true);
-    expect(sent.tzid ?? null).toBeNull();
-    expect(sent.end_tzid ?? null).toBeNull();
+    expect(edited).toMatchObject({ all_day: true, tzid: null, end_tzid: null });
   });
 
   it('keeps the own end zone of an untouched series (E7)', async () => {
     deviceInBerlin();
-    const sent = await saveEdited({
-      ...SERIES,
-      recurrence: { ...SERIES.recurrence },
-      end_tzid: 'America/New_York',
-    } as unknown as CalendarEvent);
-    expect(sent?.tzid).toBe('Europe/Berlin');
-    expect(sent?.end_tzid).toBe('America/New_York');
+    const zones = { tzid: 'Europe/Berlin', end_tzid: 'America/New_York' };
+    expect(await saveEdited({ ...SERIES, ...zones })).toMatchObject(zones);
   });
 
   it('keeps the zones of a series whose repeat is switched off (F2)', async () => {
     deviceInBerlin();
-    const sent = await saveEditedEvent(
+    const edited = await saveEdited(
       {
         ...SERIES,
         recurrence: { ...SERIES.recurrence },
@@ -376,76 +349,23 @@ describe('EventDialog → the zones a stored event keeps', () => {
         fireEvent.click(screen.getByRole('button', { name: 'never' }));
       },
     );
-    expect(sent.recurrence).toBeNull();
-    expect(sent.tzid).toBe('America/New_York');
-    expect(sent.end_tzid).toBe('Europe/London');
+    expect(edited).toMatchObject({
+      repeat: { rrule: null },
+      tzid: 'America/New_York',
+      end_tzid: 'Europe/London',
+    });
   });
 });
 
 describe('EventDialog → a row of a series saved as the whole series', () => {
-  it('keeps the series start when the dates are untouched', async () => {
-    // The form holds the July occurrence; writing it as it is moved the series
-    // start to July and the June Mondays disappeared.
+  it('is handed over beside its series, with its own times', async () => {
     deviceInBerlin();
     onFile.series = SERIES;
-    const sent = await saveEditedEvent(JULY_OCCURRENCE, undefined, 'series');
-    expect(sent.id).toBe('ev-series');
-    expect(sent.start).toBe(SERIES.start);
-    expect(sent.end).toBe(SERIES.end);
-    expect(sent.recurrence).toEqual(SERIES.recurrence);
-    expect(sent.tzid ?? null).toBe(SERIES.tzid ?? null);
-  });
-
-  it("keeps the series' own end zone when nothing is changed (E7)", async () => {
-    // The row opened is the occurrence; the series written is the one
-    // loaded, with the end zone it stores.
-    deviceInBerlin();
-    onFile.series = { ...SERIES, end_tzid: 'America/New_York' } as CalendarEvent;
-    const sent = await saveEditedEvent(JULY_OCCURRENCE, undefined, 'series');
-    expect(sent.id).toBe('ev-series');
-    expect(sent.tzid).toBe('Europe/Berlin');
-    expect(sent.end_tzid).toBe('America/New_York');
-  });
-
-  it('gives the whole series a new time and takes its exceptions along', async () => {
-    deviceInBerlin();
-    onFile.series = SERIES;
-    const sent = await saveEditedEvent(
-      JULY_OCCURRENCE,
-      () => {
-        fireEvent.change(screen.getByLabelText(/startzeit|start time/i), {
-          target: { value: '10:30' },
-        });
-      },
-      'series',
-    );
-    // The series' own day, at the new time on its clock: 10:30 in Berlin,
-    // whatever clock this machine runs on (stage 12).
-    expect(sent.start).toBe('2026-06-15T08:30:00.000Z');
-    // The excluded Monday moved with it, or it would come back at 10:30.
-    const moved = Date.parse(sent.start) - Date.parse(SERIES.start);
-    expect(moved).not.toBe(0);
-    expect(sent.recurrence?.exceptions).toEqual([
-      new Date(Date.parse(SERIES.recurrence!.exceptions[0]) + moved).toISOString(),
-    ]);
-  });
-
-  it('keeps the series rule when an override is saved unchanged', async () => {
-    // An override carries no rule, and the form had none to send: the series
-    // lost its rule.
-    deviceInBerlin();
-    onFile.series = SERIES;
-    const override = {
-      ...SERIES,
-      id: 'ev-series::rid::2026-07-06T07:00:00Z',
-      start: '2026-07-06T07:30:00.000Z',
-      end: '2026-07-06T08:30:00.000Z',
-      recurrence: null,
-    } as unknown as CalendarEvent;
-    const sent = await saveEditedEvent(override, undefined, 'series');
-    expect(sent.recurrence).toEqual(SERIES.recurrence);
-    expect(sent.tzid ?? null).toBe(SERIES.tzid ?? null);
-    expect(sent.start).toBe(SERIES.start);
+    const edited = await saveEdited(JULY_OCCURRENCE, undefined, 'series');
+    const { start, end, occurrence_start: occurrence } = JULY_OCCURRENCE;
+    expect(edited).toMatchObject({ start, end, tzid: 'Europe/Berlin' });
+    const opened = { scope: 'series', shown: { id: 'ev-series', start }, series: SERIES };
+    expect(sent()[0].opened).toMatchObject({ ...opened, occurrence });
   });
 });
 
@@ -462,7 +382,6 @@ describe('EventDialog → one changed occurrence saved in place', () => {
       recurrence: null,
       color_label: 'red',
     } as unknown as CalendarEvent;
-    onFile.updated = { ...override, id: 'S:NEW-ID|NCK' };
     const onClose = vi.fn();
     const { EventDialog } = await import('./EventDialog');
     render(
@@ -476,13 +395,13 @@ describe('EventDialog → one changed occurrence saved in place', () => {
 
     const calls = (command: string) =>
       invokeMock.mock.calls.filter((call) => call[0] === command).map((call) => call[1]);
-    expect(calls('update_event')).toMatchObject([
-      { event: { id: override.id, color_label: 'red' }, before: { color_label: 'red' } },
+    expect(sent()).toMatchObject([
+      { opened: { shown: { id: override.id } }, edited: { color_label: 'red' } },
     ]);
     expect(calls('set_event_color')).toEqual([]);
   });
 
-  it('says that the occurrence is still in its series where Exchange detached it and kept it', async () => {
+  it('stays with what is to be read, and only closes', async () => {
     deviceInBerlin();
     const override = {
       ...SERIES,
@@ -491,11 +410,7 @@ describe('EventDialog → one changed occurrence saved in place', () => {
       end: '2026-07-06T08:30:00.000Z',
       recurrence: null,
     } as unknown as CalendarEvent;
-    onFile.updated = {
-      ...override,
-      id: 'S:NEW-ID|NCK',
-      original_left_in: { container: override.calendar_id, deletion: 'waits' },
-    };
+    onFile.stays = true;
     const onClose = vi.fn();
     const { EventDialog } = await import('./EventDialog');
     render(
@@ -506,7 +421,7 @@ describe('EventDialog → one changed occurrence saved in place', () => {
     await screen.findByRole('combobox', { name: /kalender/i }, { timeout: 8000 });
     fireEvent.click(screen.getByRole('button', { name: /speichern|save/i }));
     // Said before the editor goes, and the save is through: there is nothing to save again.
-    expect(await screen.findByText(/als eigener Termin gespeichert/)).toBeTruthy();
+    expect(await screen.findByText('„Teamrunde“ gespeichert.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /speichern|save/i })).toBeNull();
     expect(onClose).not.toHaveBeenCalled();
   });
@@ -518,57 +433,26 @@ describe('EventDialog → an occurrence keeps the zones it stood on (T9, E6)', (
     ...JULY_OCCURRENCE,
     end_tzid: 'America/New_York',
   } as unknown as CalendarEvent;
-  /** The calendar keeps a changed occurrence inside its series (79b). */
-  const holdingExceptions = () => {
-    const calendar = CALENDARS[0] as { stores_occurrence_exceptions?: boolean };
-    calendar.stores_occurrence_exceptions = true;
-    return () => {
-      delete calendar.stores_occurrence_exceptions;
-    };
-  };
-
-  /** Open `event` for only this occurrence, change the title, save, and
-   *  return what `command` sent. */
-  async function saveOccurrence(
-    event: CalendarEvent,
-    command: 'update_event' | 'detach_occurrence',
-    change?: () => void,
-  ): Promise<CalendarEvent> {
-    const { EventDialog } = await import('./EventDialog');
-    render(
-      <StrictMode>
-        <EventDialog isOpen onClose={() => {}} event={event} initialScope="occurrence" />
-      </StrictMode>,
+  /** Open `event` for only this occurrence, change the title and save. */
+  const saveOccurrence = (event: CalendarEvent, change?: () => void) =>
+    saveEdited(
+      event,
+      () => {
+        fireEvent.change(screen.getByRole('combobox', { name: /titel|title/i }), {
+          target: { value: 'Teamrunde, verlegt' },
+        });
+        change?.();
+      },
+      'occurrence',
     );
-    await screen.findByRole('combobox', { name: /kalender/i }, { timeout: 8000 });
-    fireEvent.change(screen.getByRole('combobox', { name: /titel|title/i }), {
-      target: { value: 'Teamrunde, verlegt' },
-    });
-    change?.();
-    fireEvent.click(screen.getByRole('button', { name: /speichern|save/i }));
-    await waitFor(() =>
-      expect(invokeMock.mock.calls.some((call) => call[0] === command)).toBe(true),
-    );
-    const call = invokeMock.mock.calls.find((c) => c[0] === command)?.[1] as {
-      event?: CalendarEvent;
-      detach?: { event: CalendarEvent };
-    };
-    return (call.event ?? call.detach?.event) as CalendarEvent;
-  }
 
-  it("writes an expanded occurrence in place with its series' zones", async () => {
+  it("hands an expanded occurrence over with its series' zones", async () => {
     deviceInBerlin();
-    const restore = holdingExceptions();
-    try {
-      const sent = await saveOccurrence(occurrenceOfFlightSeries, 'update_event');
-      // The occurrence the save creates, addressed by its slot.
-      expect(sent.id).toBe('ev-series::rid::2026-07-06T07:00:00Z');
-      expect(sent.recurrence).toBeNull();
-      expect(sent.tzid).toBe('Europe/Berlin');
-      expect(sent.end_tzid).toBe('America/New_York');
-    } finally {
-      restore();
-    }
+    const zones = { tzid: 'Europe/Berlin', end_tzid: 'America/New_York' };
+    expect(await saveOccurrence(occurrenceOfFlightSeries)).toMatchObject(zones);
+    const { start: occurrence } = occurrenceOfFlightSeries;
+    const shown = { id: 'ev-series' };
+    expect(sent()[0].opened).toMatchObject({ scope: 'occurrence', shown, occurrence });
   });
 
   /** A changed occurrence the provider holds, at 07:30 instead of 07:00. */
@@ -582,62 +466,22 @@ describe('EventDialog → an occurrence keeps the zones it stood on (T9, E6)', (
     end_tzid: null,
   } as unknown as CalendarEvent;
 
-  it('writes an exception in place with its own zones, as read', async () => {
-    deviceInBerlin();
-    const own = await saveOccurrence(exception, 'update_event');
-    expect(own.id).toBe(exception.id);
-    expect(own.tzid).toBe('Asia/Calcutta');
-    expect(own.end_tzid).toBeNull();
-  });
-
   it("gives an exception read without zones none, not its series'", async () => {
     // A row read before its provider carried an occurrence's zones (F1). The
     // series stands on zones neither null nor the device's, so a save that
     // fell back to them would show.
     deviceInBerlin();
     onFile.series = { ...SERIES, tzid: 'America/Chicago', end_tzid: 'America/Chicago' };
-    const bare = await saveOccurrence(
-      { ...exception, tzid: null, end_tzid: null } as unknown as CalendarEvent,
-      'update_event',
-    );
-    expect(bare.tzid).toBeNull();
-    expect(bare.end_tzid).toBeNull();
+    const zones = { tzid: null, end_tzid: null };
+    expect(await saveOccurrence({ ...exception, ...zones })).toMatchObject(zones);
   });
 
-  it("carves an occurrence out as a single that keeps its series' zones (E6)", async () => {
-    // The calendar keeps no exceptions: the occurrence leaves its series.
+  it('gives an occurrence made all-day no zone', async () => {
     deviceInBerlin();
-    const created = await saveOccurrence(occurrenceOfFlightSeries, 'detach_occurrence');
-    expect(created.recurrence).toBeNull();
-    expect(created.start).toBe(occurrenceOfFlightSeries.start);
-    expect(created.tzid).toBe('Europe/Berlin');
-    expect(created.end_tzid).toBe('America/New_York');
-  });
-
-  it('carves an occurrence made all-day out without a zone', async () => {
-    deviceInBerlin();
-    const created = await saveOccurrence(occurrenceOfFlightSeries, 'detach_occurrence', () => {
+    const edited = await saveOccurrence(occurrenceOfFlightSeries, () => {
       fireEvent.click(screen.getByRole('checkbox', { name: /ganztägig|all day/i }));
     });
-    expect(created.all_day).toBe(true);
-    expect(created.tzid).toBeNull();
-    expect(created.end_tzid).toBeNull();
-  });
-
-  it('writes an occurrence made all-day in place without a zone', async () => {
-    deviceInBerlin();
-    const restore = holdingExceptions();
-    try {
-      const sent = await saveOccurrence(occurrenceOfFlightSeries, 'update_event', () => {
-        fireEvent.click(screen.getByRole('checkbox', { name: /ganztägig|all day/i }));
-      });
-      expect(sent.all_day).toBe(true);
-      // Strict: the row the save starts from carries the series' zones.
-      expect(sent.tzid).toBeNull();
-      expect(sent.end_tzid).toBeNull();
-    } finally {
-      restore();
-    }
+    expect(edited).toMatchObject({ all_day: true, tzid: null, end_tzid: null });
   });
 
   /** An all-day occurrence whose row carries zones all the same. */
@@ -654,26 +498,10 @@ describe('EventDialog → an occurrence keeps the zones it stood on (T9, E6)', (
     });
   };
 
-  it('gives an occurrence opened all-day and saved with a time no zone, in place', async () => {
-    // It stands on the device's clock, as a single given a time does.
+  it('gives an occurrence opened all-day and saved with a time no zone', async () => {
     deviceInBerlin();
-    const restore = holdingExceptions();
-    try {
-      const sent = await saveOccurrence(allDayOccurrence, 'update_event', givenATime);
-      expect(sent.all_day).toBe(false);
-      expect(sent.tzid).toBeNull();
-      expect(sent.end_tzid).toBeNull();
-    } finally {
-      restore();
-    }
-  });
-
-  it('gives an occurrence opened all-day and saved with a time no zone, carved out', async () => {
-    deviceInBerlin();
-    const created = await saveOccurrence(allDayOccurrence, 'detach_occurrence', givenATime);
-    expect(created.all_day).toBe(false);
-    expect(created.tzid).toBeNull();
-    expect(created.end_tzid).toBeNull();
+    const edited = await saveOccurrence(allDayOccurrence, givenATime);
+    expect(edited).toMatchObject({ all_day: false, tzid: null, end_tzid: null });
   });
 });
 
@@ -772,12 +600,6 @@ describe('EventDialog → who may notify the attendees', () => {
     try {
       await open(meeting(true));
       expect(notifyToggle()).toBeNull();
-      fireEvent.click(screen.getByRole('button', { name: /speichern|save/i }));
-      await waitFor(() =>
-        expect(invokeMock.mock.calls.some((call) => call[0] === 'update_event')).toBe(true),
-      );
-      const update = invokeMock.mock.calls.filter((call) => call[0] === 'update_event').pop();
-      expect((update?.[1] as { event: CalendarEvent }).event.send_invitations).toBe(false);
     } finally {
       delete cal.supports_scheduling;
     }
@@ -812,12 +634,6 @@ describe('EventDialog → who may notify the attendees', () => {
       // Tab reaches it, and it is read by its text.
       expect(note.getAttribute('tabindex')).toBe('0');
       expect(note.getAttribute('aria-label')).toMatch(alwaysSentence);
-      fireEvent.click(screen.getByRole('button', { name: /speichern|save/i }));
-      await waitFor(() =>
-        expect(invokeMock.mock.calls.some((call) => call[0] === 'update_event')).toBe(true),
-      );
-      const update = invokeMock.mock.calls.filter((call) => call[0] === 'update_event').pop();
-      expect((update?.[1] as { event: CalendarEvent }).event.send_invitations).toBe(true);
     } finally {
       restore();
     }
@@ -911,13 +727,8 @@ describe('EventDialog → who may notify the attendees', () => {
       await waitFor(() => expect(screen.queryByRole('button', { name: /bob@example\.com/i })).toBeNull());
       expect(notifyToggle()).not.toBeNull();
       fireEvent.click(screen.getByRole('button', { name: /speichern|save/i }));
-      await waitFor(() =>
-        expect(invokeMock.mock.calls.some((call) => call[0] === 'update_event')).toBe(true),
-      );
-      const update = invokeMock.mock.calls.filter((call) => call[0] === 'update_event').pop();
-      const sent = (update?.[1] as { event: CalendarEvent }).event;
-      expect(sent.attendees).toEqual([]);
-      expect(sent.send_invitations).toBe(true);
+      await waitFor(() => expect(sent()).toHaveLength(1));
+      expect(sent()[0].edited).toMatchObject({ attendees: [], notify: true });
     } finally {
       delete cal.supports_scheduling;
     }
@@ -934,10 +745,10 @@ describe('EventDialog → the whole series moves as from its first occurrence (1
    *  stand on its clock, Berlin here, whatever clock this machine runs on. */
   const dayOn = (iso: string, days = 0) => berlinDay(Date.parse(iso) + days * 86_400_000);
 
-  it('moves "every Monday" to Tuesday with a later occurrence, and its deletion by place', async () => {
+  it('shows "every Monday" as Tuesday, moved with a later occurrence', async () => {
     deviceInBerlin();
     onFile.series = SERIES;
-    const sent = await saveEditedEvent(
+    const edited = await saveEdited(
       JULY_OCCURRENCE,
       () => {
         setStartDate(dayOn(JULY_OCCURRENCE.start, 1));
@@ -946,52 +757,12 @@ describe('EventDialog → the whole series moves as from its first occurrence (1
       },
       'series',
     );
-    // The series' own start, a day on; the deleted 22 June is the deleted 23rd.
-    expect(sent.start).toBe('2026-06-16T07:00:00.000Z');
-    expect(sent.recurrence).toEqual({
-      rrule: 'FREQ=WEEKLY;BYDAY=TU',
-      exceptions: ['2026-06-23T07:00:00.000Z'],
-    });
-    expect(sent.tzid).toBe('Europe/Berlin');
-    expect(sent.end_tzid).toBe('Europe/Berlin');
+    // As the rule stands on file: the core moves it.
+    const repeat = { rrule: 'FREQ=WEEKLY;BYDAY=MO', set: null };
+    expect(edited).toMatchObject({ start: '2026-07-07T07:00:00.000Z', repeat });
   });
 
-  it('moves the series opened as itself', async () => {
-    deviceInBerlin();
-    const sent = await saveEditedEvent(SERIES, () => {
-      setStartDate(dayOn(SERIES.start, 1));
-      expect(ruleShown()).toBe('FREQ=WEEKLY;BYDAY=TU');
-    });
-    expect(sent.start).toBe('2026-06-16T07:00:00.000Z');
-    expect(sent.recurrence?.rrule).toBe('FREQ=WEEKLY;BYDAY=TU');
-    expect(sent.recurrence?.exceptions).toEqual(['2026-06-23T07:00:00.000Z']);
-  });
-
-  it('keeps an evening deletion on its day when the whole series becomes all-day (191)', async () => {
-    // 18:00 sat closer to the next day's midnight than to its own, so the
-    // switch deleted the Tuesday instead. All on this machine's clock — the
-    // series in its zone, the field and the device's days alike — and the
-    // zone goes with the time of day.
-    const machineZone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
-    const evening = {
-      ...SERIES,
-      start: new Date(2026, 5, 15, 18).toISOString(),
-      end: new Date(2026, 5, 15, 19).toISOString(),
-      recurrence: {
-        rrule: 'FREQ=WEEKLY;BYDAY=MO',
-        exceptions: [new Date(2026, 5, 22, 18).toISOString()],
-      },
-      tzid: machineZone,
-    } as unknown as CalendarEvent;
-    const sent = await saveEditedEvent(evening, () => {
-      fireEvent.click(screen.getByRole('checkbox', { name: /ganztägig|all day/i }));
-    });
-    expect(sent.all_day).toBe(true);
-    expect(sent.recurrence?.exceptions).toEqual([new Date(2026, 5, 22).toISOString()]);
-    expect(sent.tzid ?? null).toBeNull();
-  });
-
-  it("gives an all-day series that gets a time of day the device's zone, its deletion at that time", async () => {
+  it("gives an all-day series that gets a time of day the device's zone", async () => {
     // On this machine's clock and days: the device is the machine.
     const days = {
       ...SERIES,
@@ -1004,49 +775,32 @@ describe('EventDialog → the whole series moves as from its first occurrence (1
       },
       tzid: null,
     } as unknown as CalendarEvent;
-    const sent = await saveEditedEvent(days, () => {
+    const edited = await saveEdited(days, () => {
       fireEvent.click(screen.getByRole('checkbox', { name: /ganztägig|all day/i }));
       fireEvent.change(screen.getByLabelText(/startzeit|start time/i), {
         target: { value: '09:00' },
       });
     });
-    expect(sent.all_day).toBe(false);
+    expect(edited.all_day).toBe(false);
     // The zone a created series gets, the core's default for this device (E1):
     // this pins that the save asks for it; its spelling (117a) is pinned in
     // seriesSplit.test.ts and the core.
-    expect(sent.tzid ?? null).toBe(deviceDefaultZone(null, deviceZoneFacts(deviceZoneName(), [])).zone);
-    expect(sent.recurrence?.exceptions).toEqual([new Date(Date.parse(sent.start) + 7 * 86_400_000).toISOString()]);
+    expect(edited.tzid).toBe(deviceDefaultZone(null, deviceZoneFacts(deviceZoneName(), [])).zone);
   });
 
-  it('writes the rule the field shows when one set at another date is put back', async () => {
+  it('shows a rule set at another date as it is once the date is put back', async () => {
     // Moved to Tuesday, "Tuesdays" set there, the date back on Monday: the
-    // field says Mondays, and Mondays are written, not the Tuesdays.
+    // field says Mondays, and the core is told where the Tuesdays were set.
     deviceInBerlin();
-    const sent = await saveEditedEvent(SERIES, () => {
+    const edited = await saveEdited(SERIES, () => {
       setStartDate(dayOn(SERIES.start, 1));
       fireEvent.click(screen.getByRole('button', { name: 'tuesdays' }));
       setStartDate(dayOn(SERIES.start));
       expect(ruleShown()).toBe('FREQ=WEEKLY;BYDAY=MO');
     });
-    expect(sent.start).toBe(SERIES.start);
-    expect(sent.recurrence?.rrule).toBe('FREQ=WEEKLY;BYDAY=MO');
-    expect(sent.recurrence?.exceptions).toEqual(['2026-06-22T07:00:00.000Z']);
-  });
-
-  it('keeps a deleted first occurrence deleted when the whole series gets a new time', async () => {
-    // Nobody is saving the first Monday: it stays deleted at the new time.
-    deviceInBerlin();
-    const firstDeleted = {
-      ...SERIES,
-      recurrence: { ...SERIES.recurrence, exceptions: [SERIES.start] },
-    } as unknown as CalendarEvent;
-    const sent = await saveEditedEvent(firstDeleted, () => {
-      fireEvent.change(screen.getByLabelText(/startzeit|start time/i), {
-        target: { value: '10:30' },
-      });
-    });
-    expect(sent.start).not.toBe(SERIES.start);
-    expect(sent.recurrence?.exceptions).toEqual([sent.start]);
+    const set = { at: '2026-06-16T07:00:00.000Z', all_day: false };
+    const repeat = { rrule: 'FREQ=WEEKLY;BYDAY=TU', set };
+    expect(edited).toMatchObject({ start: SERIES.start, repeat });
   });
 
   it('shows the end a whole series opened at a later occurrence will be written with', async () => {
@@ -1074,7 +828,7 @@ describe('EventDialog → the whole series moves as from its first occurrence (1
       start: '2026-03-31T07:00:00.000Z',
       end: '2026-03-31T08:00:00.000Z',
     } as unknown as CalendarEvent;
-    const sent = await saveEditedEvent(
+    await saveEdited(
       march,
       async () => {
         setStartDate(dayOn('2026-03-31T07:00:00.000Z', 1));
@@ -1082,11 +836,9 @@ describe('EventDialog → the whole series moves as from its first occurrence (1
       },
       'series',
     );
-    expect(sent.start).toBe('2026-02-01T08:00:00.000Z');
-    expect(sent.recurrence?.rrule).toBe('FREQ=MONTHLY;UNTIL=20260801T070000Z');
   });
 
-  it('says a whole series that cannot move with its date, and writes nothing (193)', async () => {
+  it('says beside the rule that a whole series cannot move with its date (193)', async () => {
     deviceInBerlin();
     const firstMonday = {
       ...SERIES,
@@ -1109,10 +861,5 @@ describe('EventDialog → the whole series moves as from its first occurrence (1
       /^Die Wiederholung kann nicht mit dem neuen Datum oder der neuen Uhrzeit wandern: .*Wähle sie selbst neu\.$|^The repeat cannot move with the new date or time: .*Choose it yourself\.$/,
     );
     expect(hint.getAttribute('tabindex')).toBe('0');
-    fireEvent.click(screen.getByRole('button', { name: /speichern|save/i }));
-    expect(
-      await screen.findByText(/als ganze Serie nicht auf das neue Datum|as a whole series/),
-    ).toBeTruthy();
-    expect(invokeMock.mock.calls.some((call) => call[0] === 'update_event')).toBe(false);
   });
 });
