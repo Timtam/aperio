@@ -1,5 +1,5 @@
 //! What you do with an event outside its editor, and what is said of it
-//! (DESIGN-core-frontends.md §3.5). Deleting one is in [`crate::event_removal`].
+//! (DESIGN-core-frontends.md §3.20). Deleting one is in [`crate::event_removal`].
 
 use cal_core::failure_words::{event_write_failed, Failure};
 use cal_core::message::{key, Message};

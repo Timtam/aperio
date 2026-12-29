@@ -31,7 +31,7 @@ use crate::group_suggestion::{find_copy, SuggestibleEvent};
 use crate::meeting_events::{
     is_meeting_calendar, join_url_of, without_duplicate_meetings, MeetingRow,
 };
-use crate::row_offers::{event_offers, EventOffers};
+use crate::row_offers::{event_offers, EventOffers, ListedCalendar};
 use crate::task_status::SubtaskProgress;
 use crate::{
     collapse_event_groups, find_meeting_link_pairs, series_master_id, Calendar, Event, EventGroup,
@@ -149,12 +149,11 @@ pub struct DayRow {
 }
 
 impl CalendarWindow {
-    /// With what the row of each event offers. `calendars` are those that are listed.
-    pub fn with_offers<'a>(self, calendars: impl IntoIterator<Item = &'a Calendar>) -> Self {
-        let calendars: HashMap<&str, &Calendar> = calendars
-            .into_iter()
-            .map(|calendar| (calendar.id.as_str(), calendar))
-            .collect();
+    /// With what the row of each event offers. `listed` are the calendars that are.
+    pub fn with_offers<'a>(self, listed: impl IntoIterator<Item = ListedCalendar<'a>>) -> Self {
+        let listed = listed.into_iter();
+        let calendars: HashMap<&str, ListedCalendar<'_>> =
+            listed.map(|one| (one.calendar.id.as_str(), one)).collect();
         let grouped = Grouped::by(&self.groups);
         let offers = |event: &Event| {
             let calendar = calendars.get(event.calendar_id.as_str()).copied();

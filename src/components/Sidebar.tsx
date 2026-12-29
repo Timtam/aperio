@@ -1320,17 +1320,16 @@ function LeafRow({
   // dialog). The backend decides whether a cross-provider move is allowed.
   const { move } = useTaskActions();
   const tell = useTellTask();
-  const { begin, questionDialog } = useQuestions();
+  const { inTurn, questionDialog } = useQuestions();
   const handleTaskDrop = useCallback(
     (task: Task, listId: string) => {
       if (task.list_id === listId) return; // already in this list
-      const asker = begin();
-      if (asker === null) return;
       // No section: a drop onto a LIST names no place inside it, and
       // the section the task came from belongs to the list it left.
-      void tell(move({ task, target: { list_id: listId, section_id: null } }, asker));
+      const target = { list_id: listId, section_id: null };
+      inTurn((asker) => tell(move({ task, target }, asker)));
     },
-    [begin, move, tell],
+    [inTurn, move, tell],
   );
   // Someone else's meeting dropped here declines it for the organizer, a new
   // appointment does not carry everything the old one has, and reminders this

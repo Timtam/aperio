@@ -1,6 +1,6 @@
 //! What you do with a task, on the desktop and on the phone: what is asked before, the
 //! write itself with all that goes along, and what is said after
-//! (DESIGN-core-frontends.md §3.5).
+//! (DESIGN-core-frontends.md §3.19).
 //!
 //! The writes themselves are in [`crate::task_status`], [`crate::task_family`],
 //! [`crate::task_edit`] and [`crate::task_write`]; here they are put into words.
@@ -121,6 +121,9 @@ impl TaskActions<'_> {
     /// Change the status of a task, and its family's with it.
     pub async fn press(&self, change: StatusChange) -> TaskDone {
         let shown = change.task.clone();
+        if let Some(why) = self.only_to_read(&shown).await {
+            return why;
+        }
         match change_status(&self.writes, change).await {
             Ok(changed) => pressed(shown, changed, &self.waiting()),
             Err(err) => TaskDone::of(not_changed(&shown.title, &Failure::from(&err)), None),
@@ -129,6 +132,9 @@ impl TaskActions<'_> {
 
     /// Create a subtask, and have the tasks above it follow.
     pub async fn add_subtask(&self, subtask: SubtaskToCreate) -> TaskDone {
+        if let Some(why) = self.only_to_read(&subtask.parent).await {
+            return why;
+        }
         match create_subtask(&self.writes, subtask).await {
             Ok(created) => subtask_added(created, &self.waiting()),
             Err(err) => TaskDone::failed(&err),
@@ -142,6 +148,9 @@ impl TaskActions<'_> {
             change,
             today,
         } = asked;
+        if let Some(why) = self.only_to_read(&task).await {
+            return why;
+        }
         let writes = &self.writes;
         let account = writes.account_of(&task.list_id);
         let at = ChangedIn {
@@ -249,6 +258,9 @@ impl TaskActions<'_> {
     /// Move a task with its subtasks to another list, or another section of its own.
     pub async fn move_to(&self, mut family: FamilyMove, said: &Said) -> Step<TaskDone> {
         let FamilyMove { task, target, .. } = &family;
+        if let Some(why) = self.only_to_read(task).await {
+            return Step::Done(why);
+        }
         let title = task.title.clone();
         if target.list_id != task.list_id {
             let without = self.without_times(Comes::Moved, &target.list_id, task, said);
@@ -370,6 +382,20 @@ impl TaskActions<'_> {
             .await
             .into_iter()
             .find(|row| row.inner.id == id)
+    }
+
+    /// That nothing is done to `task`, where its list takes no change. A save is not turned
+    /// away here: the reminders you set for it yourself are kept on this device.
+    async fn only_to_read(&self, task: &Task) -> Option<TaskDone> {
+        let list = self.list(&task.list_id).await?;
+        list.inner.read_only.then(|| {
+            let why = key("views.readOnlyTaskList.changeRefused").with("title", &*task.title);
+            let nothing = Outcome {
+                said: why.into(),
+                stands: Stands::Nothing,
+            };
+            TaskDone::of(nothing, None)
+        })
     }
 
     /// Whether `task` goes to `list_id` without its times and those of its subtasks, which

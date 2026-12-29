@@ -82,14 +82,14 @@ impl TaskChange {
 
     /// What is said once it is made. `was_so`: the task was like that already, so nothing
     /// was written. Then a word you gave is said all the same, as you hear nothing else;
-    /// a drop on the same day and a level chosen again say nothing.
+    /// a drop where it stood and a level chosen again say nothing. A time the list does not
+    /// keep is always said.
     pub fn words(self, task: &Task, at: ChangedIn, was_so: bool) -> Message {
         let said = |sentence: Sentence| Message::from(sentence.with("title", task.title.as_str()));
         let date = |day: NaiveDate| Slot::Date { date: day };
         match self {
-            Self::PutOnDay { .. } | Self::PutOnTime { .. } | Self::Priority { .. } if was_so => {
-                Message::default()
-            }
+            Self::PutOnDay { .. } | Self::Priority { .. } if was_so => Message::default(),
+            Self::PutOnTime { .. } if was_so && at.keeps_times => Message::default(),
             Self::Plan { day } | Self::PutOnDay { day } => {
                 said(key("actions.taskPlanned").with("date", date(day)))
             }
@@ -290,5 +290,13 @@ mod tests {
         assert!(!says(TaskChange::Priority {
             to: TaskPriority::Low
         }));
+        let at_nine = TaskChange::PutOnTime {
+            day: day(20),
+            minute: 9 * 60,
+        };
+        assert!(!says(at_nine));
+        // The time you gave is dropped, whatever day it stood on.
+        let said = say("de", &at_nine.words(&block(), DAYS, true));
+        assert!(said.contains("nur ganze Tage"), "{said}");
     }
 }

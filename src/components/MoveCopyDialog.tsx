@@ -109,11 +109,11 @@ export function MoveCopyDialog({
   // Callers (esp. the chip context menu's "Kopieren nach …" entry)
   // can pre-select either mode. Default stays `move` to match the
   // long-standing Shift+M behaviour.
-  // From a calendar Aperio cannot write to, only a copy: a move would have to
+  // From where Aperio cannot write to, only a copy: a move would have to
   // delete the original there.
+  const sources = target.kind === 'event' ? calendars : taskLists;
   const sourceReadOnly =
-    target.kind === 'event' &&
-    calendars.find((c) => c.id === target.event.calendar_id)?.read_only === true;
+    sources.find((source) => source.id === initialContainerId)?.read_only === true;
   const [mode, setMode] = useState<Mode>(
     sourceReadOnly ? 'copy' : (target.defaultMode ?? 'move'),
   );
@@ -164,18 +164,20 @@ export function MoveCopyDialog({
   const listHomes = useHomes('tasks', taskLists, selectedTaskListIds);
   const homes = target.kind === 'event' ? calendarHomes : listHomes;
   const containers = useMemo(
-    // Its own calendar is no target when Aperio cannot write to it.
+    // Where it is now is no target when Aperio cannot write there.
     () =>
       homes
         .offered(sourceReadOnly ? undefined : initialContainerId)
         .map(({ id, name }) => ({ id, name })),
     [homes, sourceReadOnly, initialContainerId],
   );
-  // Nowhere to put it: only a copy from a calendar Aperio cannot write to has
+  // Nowhere to put it: only a copy from where Aperio cannot write to has
   // no target at all (any other keeps its own container in the list).
   const noTarget = containers.length === 0;
-  // From a calendar Aperio cannot write to, a copy into a calendar that takes
-  // it: the first such stands chosen until the user picks another.
+  const noTargetWords =
+    target.kind === 'event' ? 'dialogs.moveCopy.noTarget' : 'dialogs.moveCopy.noTargetList';
+  // From where Aperio cannot write to, a copy into where it can: the first
+  // such stands chosen until the user picks another.
   const targetContainerId =
     sourceReadOnly && !containers.some((c) => c.id === pickedContainerId)
       ? (containers[0]?.id ?? '')
@@ -264,7 +266,7 @@ export function MoveCopyDialog({
 
       if (!targetContainerId) {
         setError(
-          t(noTarget ? 'dialogs.moveCopy.noTarget' : 'dialogs.moveCopy.targetRequired'),
+          t(noTarget ? noTargetWords : 'dialogs.moveCopy.targetRequired'),
         );
         return;
       }
@@ -411,6 +413,7 @@ export function MoveCopyDialog({
       scope,
       targetContainerId,
       noTarget,
+      noTargetWords,
       initialContainerId,
       announce,
       onClose,
@@ -466,7 +469,7 @@ export function MoveCopyDialog({
     >
       <form onSubmit={onSubmit} className="form">
         {sourceReadOnly ? (
-          <FocusableNote className="form__hint">{t('dialogs.moveCopy.copyOnly')}</FocusableNote>
+          <FocusableNote className="form__hint">{t(target.kind === 'event' ? 'dialogs.moveCopy.copyOnly' : 'dialogs.moveCopy.copyOnlyList')}</FocusableNote>
         ) : (
         <fieldset className="form__field">
           <legend className="form__label">
@@ -524,7 +527,7 @@ export function MoveCopyDialog({
         )}
 
         {noTarget ? (
-          <FocusableNote className="form__hint">{t('dialogs.moveCopy.noTarget')}</FocusableNote>
+          <FocusableNote className="form__hint">{t(noTargetWords)}</FocusableNote>
         ) : (
           <label className="form__field">
             <span className="form__label">

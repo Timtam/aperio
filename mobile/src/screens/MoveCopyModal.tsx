@@ -118,6 +118,30 @@ export default function MoveCopyModal({
   const isRecurringOccurrence =
     params.kind === 'event' && isSeriesOccurrence(params.event);
 
+  // From where Aperio cannot write to, a copy only, into where it can: the
+  // first such stands chosen until the user picks another (as on the desktop).
+  const sources = params.kind === 'event' ? calendars : taskLists;
+  const sourceReadOnly =
+    sources.find((source) => source.id === initialContainerId)?.read_only === true;
+  const shownCalendars = useShown('calendars', calendars).ids;
+  const calendarHomes = useHomes('calendars', calendars, shownCalendars);
+  const listHomes = useHomes('tasks', taskLists, selectedTaskListIds);
+  const homes = params.kind === 'task' ? listHomes : calendarHomes;
+  const containerOptions = useMemo(() => {
+    const offered = homes.offered(sourceReadOnly ? undefined : initialContainerId);
+    return offered.map(({ id, name }) => ({
+      value: id,
+      label: id === initialContainerId ? `${name} ${t('dialogs.moveCopy.currentSuffix')}` : name,
+    }));
+  }, [homes, sourceReadOnly, initialContainerId, t]);
+  const mode: MoveCopyMode = sourceReadOnly ? 'copy' : chosenMode;
+  const targetContainerId =
+    sourceReadOnly && !containerOptions.some((o) => o.value === pickedContainerId)
+      ? (containerOptions[0]?.value ?? '')
+      : pickedContainerId;
+  // Nowhere to put the copy: nothing Aperio can write to is offered.
+  const noTarget = sourceReadOnly && containerOptions.length === 0;
+
   // Load: a task is re-fetched by id (+ how many subtasks it has); event surfaces just
   // need the calendar list (the event itself rode in via params).
   useEffect(() => {
@@ -152,8 +176,8 @@ export default function MoveCopyModal({
   // Sections belong to the TARGET list: what is being chosen is where the
   // task lands, not where it came from.
   const targetList = useMemo(
-    () => taskLists.find((l) => l.id === pickedContainerId),
-    [taskLists, pickedContainerId],
+    () => taskLists.find((l) => l.id === targetContainerId),
+    [taskLists, targetContainerId],
   );
   const sectionsEnabled =
     params.kind === 'task' && canAssignSection(targetList);
@@ -161,13 +185,13 @@ export default function MoveCopyModal({
 
   // A section id means something only inside its own list, so switching the
   // target drops the choice rather than carrying a stale one across.
-  const ownSectionId = sectionAtFirst(task, pickedContainerId);
-  useEffect(() => setTargetSectionId(ownSectionId), [pickedContainerId, ownSectionId]);
+  const ownSectionId = sectionAtFirst(task, targetContainerId);
+  useEffect(() => setTargetSectionId(ownSectionId), [targetContainerId, ownSectionId]);
   useEffect(() => {
     setSectionDraft(null);
     setSectionError(null);
-  }, [pickedContainerId]);
-  const listed = useListedSections(sectionsEnabled ? pickedContainerId : null).value;
+  }, [targetContainerId]);
+  const listed = useListedSections(sectionsEnabled ? targetContainerId : null).value;
   const unread = sectionsUnread(listed, t);
 
   /**
@@ -188,7 +212,7 @@ export default function MoveCopyModal({
     }
     sectionBusy.current = true;
     setSectionError(null);
-    const saving = saveSection({ list_id: pickedContainerId, name: sectionDraft });
+    const saving = saveSection({ list_id: targetContainerId, name: sectionDraft });
     const { said, stands, answer } = await saving;
     sectionBusy.current = false;
     if (answer?.section) setTargetSectionId(answer.section.id);
@@ -197,7 +221,7 @@ export default function MoveCopyModal({
     AccessibilityInfo.announceForAccessibility(
       stands === 'whole' ? said : t('mobile.error', { message: said }),
     );
-  }, [sectionDraft, pickedContainerId, saveSection, t]);
+  }, [sectionDraft, targetContainerId, saveSection, t]);
 
   const sectionOptions = useMemo(
     () => [
@@ -207,30 +231,8 @@ export default function MoveCopyModal({
     [listed, t],
   );
 
-  // From a calendar Aperio cannot write to, a copy only, into a calendar that
-  // takes it: the first such stands chosen until the user picks another (as
-  // on the desktop).
-  const sourceReadOnly =
-    params.kind === 'event' &&
-    calendars.find((c) => c.id === params.event.calendar_id)?.read_only === true;
-  const shownCalendars = useShown('calendars', calendars).ids;
-  const calendarHomes = useHomes('calendars', calendars, shownCalendars);
-  const listHomes = useHomes('tasks', taskLists, selectedTaskListIds);
-  const homes = params.kind === 'task' ? listHomes : calendarHomes;
-  const containerOptions = useMemo(() => {
-    const offered = homes.offered(sourceReadOnly ? undefined : initialContainerId);
-    return offered.map(({ id, name }) => ({
-      value: id,
-      label: id === initialContainerId ? `${name} ${t('dialogs.moveCopy.currentSuffix')}` : name,
-    }));
-  }, [homes, sourceReadOnly, initialContainerId, t]);
-  const mode: MoveCopyMode = sourceReadOnly ? 'copy' : chosenMode;
-  const targetContainerId =
-    sourceReadOnly && !containerOptions.some((o) => o.value === pickedContainerId)
-      ? (containerOptions[0]?.value ?? '')
-      : pickedContainerId;
-  // Nowhere to put the copy: no calendar Aperio can write to is offered.
-  const noTarget = sourceReadOnly && containerOptions.length === 0;
+  const noTargetWords =
+    params.kind === 'event' ? 'dialogs.moveCopy.noTarget' : 'dialogs.moveCopy.noTargetList';
 
   const itemTitle = params.kind === 'task' ? (task?.title ?? '') : params.event.title;
 
@@ -258,7 +260,7 @@ export default function MoveCopyModal({
     if (submitting || asking.current) return;
     setError(null);
     if (!targetContainerId) {
-      const message = t(noTarget ? 'dialogs.moveCopy.noTarget' : 'dialogs.moveCopy.targetRequired');
+      const message = t(noTarget ? noTargetWords : 'dialogs.moveCopy.targetRequired');
       setError(message);
       AccessibilityInfo.announceForAccessibility(message);
       return;
@@ -414,6 +416,7 @@ export default function MoveCopyModal({
   }, [
     targetContainerId,
     noTarget,
+    noTargetWords,
     mode,
     scope,
     initialContainerId,
@@ -464,7 +467,7 @@ export default function MoveCopyModal({
 
       {sourceReadOnly ? (
         <Text style={styles.hint} accessibilityRole="text">
-          {t('dialogs.moveCopy.copyOnly')}
+          {t(params.kind === 'event' ? 'dialogs.moveCopy.copyOnly' : 'dialogs.moveCopy.copyOnlyList')}
         </Text>
       ) : (
         <SegmentedSelect<MoveCopyMode>
@@ -486,7 +489,7 @@ export default function MoveCopyModal({
 
       {noTarget ? (
         <Text style={styles.hint} accessibilityRole="text">
-          {t('dialogs.moveCopy.noTarget')}
+          {t(noTargetWords)}
         </Text>
       ) : containerOptions.length > 0 ? (
         <SelectFieldButton<string>

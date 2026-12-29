@@ -3,7 +3,7 @@
 
 use serde::Serialize;
 
-use crate::failure_words::{write_failed, Failure};
+use crate::failure_words::{write_failed_said, Failure};
 use crate::message::Message;
 use crate::{Error, WriteError};
 
@@ -58,7 +58,7 @@ impl Outcome {
 
     pub fn of_failure(facts: &WriteError) -> Self {
         Self {
-            said: write_failed(&Failure::from(facts)),
+            said: write_failed_said(&Failure::from(facts)),
             stands: match facts.leftover {
                 Some(_) => Stands::Partly,
                 None => Stands::Nothing,
@@ -77,7 +77,10 @@ mod tests {
         let lost = Error::Network("connection reset".into());
         let failed = Outcome::failed(&lost);
         assert_eq!(failed.stands, Stands::Nothing);
-        assert_eq!(say("de", &failed.said), "connection reset");
+        assert_eq!(
+            say("de", &failed.said),
+            "Das hat nicht geklappt: connection reset."
+        );
         let partly = Outcome::failed(&lost.after_landed(crate::ASSIGNEES_STEP));
         assert_eq!(partly.stands, Stands::Partly);
         assert!(say("de", &partly.said).contains("nur zum Teil gespeichert"));

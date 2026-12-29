@@ -221,7 +221,7 @@ export function TaskView() {
   const { requestTaskDelete, taskDeleteDialog } = useTaskDeleteRequest();
   const { duplicate, move } = useTaskActions();
   const tell = useTellTask();
-  const { begin, questionDialog } = useQuestions();
+  const { inTurn, questionDialog } = useQuestions();
   // Section whose custom ("other…") color is being composed in the
   // ColorPickerModal, opened from the section-header context menu.
   const [sectionColorTarget, setSectionColorTarget] = useState<Section | null>(
@@ -310,12 +310,10 @@ export function TaskView() {
       const task = readTaskDrag(e.dataTransfer);
       if (!task) return;
       if (task.list_id === sectionListId && task.section_id === sectionId) return;
-      const asker = begin();
-      if (asker === null) return;
       const target = { list_id: sectionListId, section_id: sectionId };
-      void tell(move({ task, target }, asker));
+      inTurn((asker) => tell(move({ task, target }, asker)));
     },
-    [begin, move, tell],
+    [inTurn, move, tell],
   );
 
   // Shared toggle: WeekView and DayView use the same hook so the

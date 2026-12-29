@@ -432,6 +432,18 @@ pub fn write_failed(failure: &Failure) -> Message {
     met.as_it_came().into()
 }
 
+/// [`write_failed`] where it is said on its own: what only came as somebody's words, or as a
+/// code, has a sentence around it.
+pub fn write_failed_said(failure: &Failure) -> Message {
+    let said = write_failed(failure);
+    match said.0.as_slice() {
+        [Sentence::Words { words }] => sentence("failed")
+            .with("reason", words.trim_end_matches('.'))
+            .into(),
+        _ => said,
+    }
+}
+
 /// Why a write failed.
 pub fn write_failure_reason(failure: &Failure) -> Message {
     reason_of(&Met::of(failure))
