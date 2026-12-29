@@ -49,17 +49,35 @@ fn a_colour_label_is_made_changed_and_deleted() {
     assert!(row(&labels(), &id).is_null());
 }
 
+/// The marker called `name`.
+fn marker(host: &Opened, name: &str) -> Value {
+    let listed = host.ask("list_day_markers", json!({})).unwrap();
+    let listed = listed.as_array().unwrap().iter();
+    let named = |marker: &&Value| marker["name"] == name;
+    listed.clone().find(named).unwrap().clone()
+}
+
 /// The markers you have, and which of them a day has.
 #[test]
 fn a_day_has_the_markers_you_gave_it() {
     let (_dir, host) = open_host();
-    let new = json!({ "name": "Sport", "symbol": "S" });
-    let mut marker = host.ask("create_day_marker", new).unwrap();
+    let new = json!({ "name": " Sport ", "symbol": " S " });
+    let made = host.ask("create_day_marker", new).unwrap();
+    assert_eq!(spoken(&made["said"]), "Check-in-Punkt Sport hinzugefügt.");
+    let mut marker = marker(&host, "Sport");
+    assert_eq!(marker["symbol"], "S");
     let id = id_of(&marker);
-    marker["name"] = json!("Laufen");
-    host.ask("update_day_marker", json!({ "marker": marker }))
-        .unwrap();
+    marker["name"] = json!(" Laufen ");
+    let save = |marker: &Value| {
+        let saved = host.ask("update_day_marker", json!({ "marker": marker }));
+        spoken(&saved.unwrap()["said"])
+    };
+    assert_eq!(save(&marker), "Check-in-Punkt Laufen gespeichert.");
     let markers = || host.ask("list_day_markers", json!({})).unwrap();
+    assert_eq!(row(&markers(), &id)["name"], "Laufen");
+    let mut nameless = marker.clone();
+    nameless["name"] = json!(" ");
+    assert_eq!(save(&nameless), "Bitte gib einen Namen ein.");
     assert_eq!(row(&markers(), &id)["name"], "Laufen");
 
     let mark = |marked: bool| {
@@ -94,7 +112,8 @@ fn a_marker_takes_the_place_you_give_it() {
     let (_dir, host) = open_host();
     let make = |name: &str| {
         let made = host.ask("create_day_marker", json!({ "name": name }));
-        id_of(&made.unwrap())
+        made.unwrap();
+        id_of(&marker(&host, name))
     };
     let [a, b, c] = ["A", "B", "C"].map(make);
     let before = host.ask("list_day_markers", json!({})).unwrap();
@@ -136,7 +155,8 @@ fn a_change_of_the_markers_is_told() {
         assert_eq!(host.told("day_markers").len(), 1, "{call}");
         answer
     };
-    let marker = told("create_day_marker", json!({ "name": "Sport" }));
+    told("create_day_marker", json!({ "name": "Sport" }));
+    let marker = marker(&host, "Sport");
     let id = id_of(&marker);
     told("update_day_marker", json!({ "marker": marker }));
     told(

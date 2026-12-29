@@ -18,11 +18,8 @@ import { useAnnouncer } from '../a11y/announcerContext';
 import { FocusableNote } from '../a11y/FocusableNote';
 import { useDateFormat } from '../intl/dateFormat';
 import {
-  createSection,
-  deleteSection,
   showContextMenu,
   taskListMembers,
-  updateSection,
   type ContextMenuItemRequest,
 } from '../api/client';
 import {
@@ -31,9 +28,9 @@ import {
   type AssigneePool,
   assigneePoolErrorMessage,
   canAssignSection,
+  canEditSections,
   canSetTaskTime,
   clampAssignees,
-  type CodedError,
   effortSuffix,
   fromBackend as recurrenceFromBackend,
   idNow,
@@ -57,7 +54,6 @@ import {
   type TaskRecurrenceValue,
   type TaskTold,
   toBackend as recurrenceToBackend,
-  writeErrorMessage,
 } from '@aperio/shared';
 import { CloseOnlyNotice } from './CloseOnlyNotice';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
@@ -70,7 +66,7 @@ import type {
   TaskUser,
 } from '../api/types';
 import { useCalendarStore } from '../state/calendarStoreContext';
-import { sectionColorAfterLanded } from '../state/sectionColor';
+import { useContainerActions } from '../state/useContainerActions';
 import { currentUserForOpened } from '../state/currentUser';
 import { timeInputStep } from '../state/timeStep';
 import {
@@ -690,13 +686,7 @@ export function TaskDialog({
     }
     return [...set].sort((a, b) => a - b);
   }, [form.deadlineReminderDays]);
-  // Sections are user-managed (create / rename / delete) on local lists
-  // and on providers that declare `manageable_sections` (Todoist,
-  // Vikunja). Providers without it expose sections read-only — we just
-  // offer the picker. (Local lists report the capability too.)
-  const sectionsManageable =
-    sectionsEnabled &&
-    !!listForSections?.task_capabilities?.manageable_sections;
+  const sectionsManageable = sectionsEnabled && canEditSections(listForSections);
 
   // Load the assignee pool + "me" identity for the targeted list. Empty
   // for local lists / providers without sharing — whose lists hold no
@@ -759,7 +749,7 @@ export function TaskDialog({
     }
   }, [form.sectionId, listed, ownSection, seenSections]);
 
-  // ── Section management (local lists only) ───────────────────────────
+  // ── Section management ──────────────────────────────────────────────
   // `sectionMode` reveals an inline name input for create / rename; the
   // commands persist immediately (like subtasks), and the picker shows them. (`sectionMode` is declared
   // above, next to the focus-return effect that watches it.)
@@ -783,96 +773,67 @@ export function TaskDialog({
     setSectionError(null);
   }, [isOpen, form.listId]);
 
+  const { saveSection, removeSection } = useContainerActions();
   const submitSection = useCallback(async () => {
-    const name = sectionDraft.trim();
-    if (!name || sectionBusy) return;
+    if (sectionBusy) return;
+    const { listId, sectionId } = form;
+    const before =
+      sectionMode === 'rename' ? sectionsForList.find((s) => s.id === sectionId) : undefined;
+    // Gone meanwhile: there is nothing to rename.
+    if (sectionMode === 'rename' && !before) {
+      setSectionMode(null);
+      return;
+    }
     setSectionBusy(true);
     setSectionError(null);
-    try {
-      if (sectionMode === 'rename' && form.sectionId) {
-        const current = sectionsForList.find((s) => s.id === form.sectionId);
-        let colorFailure: CodedError | null = null;
-        if (current) {
-          // Rename via update_section (provider-routed); the colour is a
-          // separate, always-local-or-override write so it works for
-          // external sections too.
-          await updateSection({ ...current, name });
-          if (sectionColorDraft !== (current.color_label ?? null)) {
-            colorFailure = await sectionColorAfterLanded(
-              current.id,
-              form.listId,
-              sectionColorDraft,
-            );
-          }
-          if (!colorFailure) announce(t('dialogs.task.section.renamed', { name }));
-        }
-        setSectionMode(null);
-        setSectionDraft('');
-        if (colorFailure) setSectionError(writeErrorMessage(colorFailure, t));
-        return;
-      }
-      const created = await createSection({
-        list_id: form.listId,
-        name,
-        position: sectionsForList.length,
-      });
-      const colorFailure = sectionColorDraft
-        ? await sectionColorAfterLanded(created.id, form.listId, sectionColorDraft)
-        : null;
-      setForm((prev) => ({ ...prev, sectionId: created.id }));
-      if (colorFailure) setSectionError(writeErrorMessage(colorFailure, t));
-      else announce(t('dialogs.task.section.created', { name }));
-      setSectionMode(null);
-      setSectionDraft('');
-      setSectionColorDraft(null);
-    } catch (err) {
-      setSectionError(writeErrorMessage(err, t));
-    } finally {
-      setSectionBusy(false);
-    }
+    const { said, stands, answer } = await saveSection({
+      list_id: listId,
+      before,
+      name: sectionDraft,
+      colour: sectionColorDraft,
+    });
+    setSectionBusy(false);
+    const saved = answer?.section;
+    if (saved && !before) setForm((prev) => ({ ...prev, sectionId: saved.id }));
+    if (stands === 'whole') announce(said);
+    else setSectionError(said);
+    // What stands is not made again.
+    if (stands === 'nothing') return;
+    setSectionMode(null);
+    setSectionDraft('');
+    setSectionColorDraft(null);
   }, [
     sectionDraft,
     sectionColorDraft,
     sectionBusy,
     sectionMode,
-    form.sectionId,
-    form.listId,
+    form,
     sectionsForList,
+    saveSection,
     announce,
-    t,
   ]);
 
   const deleteCurrentSection = useCallback(async () => {
-    if (!form.sectionId || sectionBusy) return;
-    const current = sectionsForList.find((s) => s.id === form.sectionId);
+    const section = sectionsForList.find((s) => s.id === form.sectionId);
+    if (!section || sectionBusy) return;
+    const asker = begin();
+    if (asker === null) return;
     setSectionBusy(true);
     setSectionError(null);
-    try {
-      // Deleting a section only ungroups its tasks (ON DELETE SET NULL),
-      // so there's no destructive-confirm — the tasks survive.
-      const removed = form.sectionId;
-      await deleteSection(removed, form.listId);
+    const told = await removeSection(section, asker);
+    setSectionBusy(false);
+    // Left as it is: the question gave the focus back.
+    if (told === null) return;
+    if (told.stands === 'nothing') setSectionError(told.said);
+    else {
       setForm((prev) => ({ ...prev, sectionId: '' }));
-      announce(
-        t('dialogs.task.section.deleted', { name: current?.name ?? '' }),
-      );
-    } catch (err) {
-      setSectionError(writeErrorMessage(err, t));
-    } finally {
-      setSectionBusy(false);
-      // The delete button unmounts once form.sectionId clears (the manage
-      // buttons hide), so land focus on the stable section <select> — which now
-      // reads "Kein Abschnitt" — instead of letting it fall to <body>.
-      sectionSelectRef.current?.focus({ preventScroll: true });
+      announce(told.said);
     }
-  }, [
-    form.sectionId,
-    form.listId,
-    sectionBusy,
-    sectionsForList,
-    announce,
-    t,
-  ]);
+    // The delete button unmounts once form.sectionId clears (the manage
+    // buttons hide), so land focus on the stable section <select> — which now
+    // reads "Kein Abschnitt" — instead of letting it fall to <body>.
+    sectionSelectRef.current?.focus({ preventScroll: true });
+  }, [form.sectionId, sectionBusy, sectionsForList, begin, removeSection, announce]);
 
   const update = useCallback(
     <K extends keyof FormState>(key: K, value: FormState[K]) => {
@@ -1509,8 +1470,7 @@ export function TaskDialog({
                   </option>
                 )}
               </select>
-              {/* Manage buttons — local lists only. Hidden while the
-                  inline name editor is open. */}
+              {/* Hidden while the inline name editor is open. */}
               {sectionsManageable && sectionMode === null && (
                 <>
                   <button
@@ -1544,7 +1504,7 @@ export function TaskDialog({
                         type="button"
                         className="section-field__button section-field__button--danger"
                         onClick={() => void deleteCurrentSection()}
-                        disabled={sectionBusy}
+                        aria-disabled={sectionBusy || undefined}
                       >
                         {t('dialogs.task.section.delete')}
                       </button>
@@ -1602,11 +1562,9 @@ export function TaskDialog({
                   type="button"
                   className="section-field__button"
                   // aria-disabled keeps focus in the dialog through the save;
-                  // the submitSection guard blocks a double write / empty name.
-                  onClick={() => {
-                    if (!sectionBusy && sectionDraft.trim()) void submitSection();
-                  }}
-                  aria-disabled={sectionBusy || !sectionDraft.trim() || undefined}
+                  // the submitSection guard blocks a double write.
+                  onClick={() => void submitSection()}
+                  aria-disabled={sectionBusy || undefined}
                 >
                   {sectionMode === 'rename'
                     ? t('dialogs.task.section.save')

@@ -10,6 +10,7 @@ import type { ContainerAt } from './generated/ContainerAt';
 import type { ContainerMade } from './generated/ContainerMade';
 import type { ContainerOffer } from './generated/ContainerOffer';
 import type { DayMarker } from './generated/DayMarker';
+import type { HostCalls } from './generated/HostCalls';
 import type { LabelSaved } from './generated/LabelSaved';
 import type { ListPlaces } from './generated/ListPlaces';
 import type { NewContainer } from './generated/NewContainer';
@@ -43,6 +44,10 @@ export const containerOffers = (kind: SourceKind, row: Row): ContainerOffer[] =>
     task_capabilities: row.task_capabilities,
   });
 
+/** Whether the sections of `list` can be created, renamed and deleted. */
+export const canEditSections = (list: TaskList | undefined): boolean =>
+  list !== undefined && containerOffers('tasks', list).includes('sections');
+
 /** Where the list `id` can go. */
 export const placesFor = (id: string, lists: readonly TaskList[]): ListPlaces =>
   coreRule(
@@ -50,6 +55,8 @@ export const placesFor = (id: string, lists: readonly TaskList[]): ListPlaces =>
     id,
     lists.map(({ id, account_id, parent_id }) => ({ id, account_id, parent_id })),
   );
+
+type NewMarker = HostCalls['create_day_marker']['arguments'];
 
 /** None of them rejects; `null` where a question was left without an answer, so nothing
  *  happened. */
@@ -69,10 +76,18 @@ export interface ContainerActions {
   createLabel(name: string, hex: string): Promise<Became<LabelSaved>>;
   updateLabel(label: ColorLabel): Promise<Became<LabelSaved>>;
   removeLabel(label: ColorLabel, asker: Asker): Promise<Became | null>;
+  createMarker(marker: NewMarker): Promise<Became>;
+  updateMarker(marker: DayMarker): Promise<Became>;
   removeMarker(marker: DayMarker, asker: Asker): Promise<Became | null>;
+  addSignature(name: string, body: string): Promise<Became>;
+  /** What it is now shows at once, and what is stored once that is through. */
+  changeSignature(signature: Signature): Promise<Became>;
   /** The calendars that had it start with none. */
   removeSignature(signature: Signature, asker: Asker): Promise<Became | null>;
 }
+
+/** What was done stands, whatever becomes of the look at it. */
+const notRead = (err: unknown) => console.error('what was written is not read', err);
 
 /** What you do with them, said in `language`. */
 export function containerActions(t: Translate, language: string): ContainerActions {
@@ -84,11 +99,16 @@ export function containerActions(t: Translate, language: string): ContainerActio
   ): Promise<B> => {
     const told = await acted;
     if (told !== null && told.stands !== 'nothing') {
-      // What was done stands, whatever becomes of the look at it.
-      await anew().catch((err: unknown) => console.error('what was written is not read', err));
+      await anew().catch(notRead);
     }
     return told;
   };
+  const listed = () =>
+    signatures.change(
+      ALL_SIGNATURES,
+      (now) => now,
+      () => hostCall('list_signatures'),
+    );
   return {
     create: (container) => done(hostCall('create_container', { new: container })),
     rename: (container, name) => done(hostCall('rename_container', { container, name })),
@@ -110,15 +130,26 @@ export function containerActions(t: Translate, language: string): ContainerActio
       asked<Outcome>((said) => hostCall('delete_color_label', { label, said }), asker),
     removeMarker: (marker, asker) =>
       asked<Outcome>((said) => hostCall('delete_day_marker', { marker, said }), asker),
+    createMarker: (marker) => done(hostCall('create_day_marker', marker)),
+    updateMarker: (marker) => done(hostCall('update_day_marker', { marker })),
+    addSignature: (name, body) => shown(done(hostCall('add_signature', { name, body })), listed),
+    changeSignature: async (signature) => {
+      const told = done(hostCall('change_signature', { signature }));
+      const showing = signatures.change(
+        ALL_SIGNATURES,
+        (now) => now.map((one) => (one.id === signature.id ? signature : one)),
+        async () => {
+          await told;
+          return hostCall('list_signatures');
+        },
+      );
+      await showing.catch(notRead);
+      return told;
+    },
     removeSignature: (signature, asker) =>
       shown(
         asked<Outcome>((said) => hostCall('remove_signature', { signature, said }), asker),
-        () =>
-          signatures.change(
-            ALL_SIGNATURES,
-            (now) => now,
-            () => hostCall('list_signatures'),
-          ),
+        listed,
       ),
   };
 }

@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  afterLanded,
+  type Became,
   type CarryOverDefault,
-  containerDeleteKeys,
+  containerOffers,
+  placesFor,
+  type Section,
   sectionsUnread,
   type TaskListOverride,
-  writeErrorMessage,
 } from '@aperio/shared';
 import {
   AccessibilityInfo,
-  Alert,
   Pressable,
   StyleSheet,
   Text,
@@ -19,15 +19,6 @@ import {
 } from 'react-native';
 
 import { useListFocusManager } from '../a11y/useListFocusManager';
-import {
-  createSection,
-  deleteSection,
-  deleteTaskList,
-  reparentTaskList,
-  setSectionColor,
-  updateSection,
-} from '../api/client';
-import { renameContainer, setContainerColorLabel } from '../api/containerColor';
 import { ColorLabelSelect } from '../components/ColorLabelSelect';
 import { FormScrollView } from '../components/FormScrollView';
 import { SelectFieldButton } from '../components/SelectFieldButton';
@@ -35,6 +26,7 @@ import { SoundSelect } from '../components/SoundSelect';
 import { SwitchRow } from '../components/SwitchRow';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useSound } from '../state/useCalendarSettings';
+import { useActing } from '../state/useContainerActions';
 import { useTaskStore } from '../state/taskStoreContext';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { sayAfterFocusMoveEverywhere, showSaid } from '../a11y/said';
@@ -49,23 +41,9 @@ const toTri = (v: boolean | undefined): TriState =>
 const fromTri = (s: TriState): boolean | undefined =>
   s === 'inherit' ? undefined : s === 'on';
 
-// Manage a single task list: reparent it
-// (nest under another list / promote to top level), manage its sections (create
-// / rename / delete), and delete the list.
-//
-// Capability gating (matches the desktop, which gates affordances on
-// task_capabilities):
-//   - Reparent + delete a LIST route only to the LOCAL store on mobile
-//     (reparent_task_list rejects external lists; create/delete list are
-//     local-only), so those two are shown only for the local account.
-//   - SECTIONS create/rename/delete ROUTE to the owning provider, so they're
-//     offered for local lists (the local store supports sections) and for
-//     external lists whose adapter reports `manageable_sections`.
-// Renaming a LIST is a container-override: a LOCAL list renames on its own
-// synced row; an EXTERNAL list's rename is pushed to its provider, falling back
-// to a host-local name override (renameContainer). Colour labels + sharing are
-// available too now — the overrides system landed since this note first deferred
-// them on mobile.
+// Manage a single task list: its name, its colour, where it stands, its sections, and
+// deleting it. The core says what this list offers of it (`containerOffers`), asks, writes,
+// and says what became of it.
 //
 // Screen-reader-first: the parent picker is a collapsed one-stop picker (selecting
 // an option reparents immediately); each section is its own row with Rename +
@@ -94,17 +72,13 @@ export default function ListEditorModal({
   const unread = sectionsUnread(listed, t);
 
   const [newSectionName, setNewSectionName] = useState('');
-  // The list's own name, edited in place (local lists only).
-  const [renameText, setRenameText] = useState(() => list?.name ?? '');
+  // What is typed for its name; none while the field shows the one it has.
+  const [typedName, setTypedName] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState('');
-  // The section being edited also carries its colour ('' = none): a LOCAL
-  // section stores it on its row, an EXTERNAL one as a host-local override
-  // (set_section_color routes it; the read path stamps it back via
-  // apply_color_to_sections when sections are listed).
+  // The section being edited also carries its colour ('' = none).
   const [editingColor, setEditingColor] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { actions, busy, error, act, ask } = useActing();
   // This list's default reminder sound (§14.4 container level), host-local +
   // inheritable. Offered for every list since the sound pref applies to any
   // container's reminders.
@@ -121,9 +95,6 @@ export default function ListEditorModal({
   // manager's count-keyed effect won't fire on its own).
   const renameIndex = useRef<number | null>(null);
   const pendingRenameFocus = useRef<number | null>(null);
-  // A sentence for after that focus move: said first, the row's read-out
-  // would cut it off on iOS, so it is queued behind it.
-  const pendingRenameSay = useRef<string | null>(null);
 
   const announce = useCallback(
     (message: string) => AccessibilityInfo.announceForAccessibility(message),
@@ -135,125 +106,43 @@ export default function ListEditorModal({
     if (unread != null) showSaid(() => {}, unread, unread, true);
   }, [unread]);
 
-  const isLocal = list?.account_id === 'local';
-  const canReparent = isLocal;
-  const canDeleteList = isLocal;
-  const canManageSections =
-    isLocal || (list?.task_capabilities?.manageable_sections ?? false);
-  // Membership/sharing (§9.7) — only for external lists whose adapter declares
-  // it; opens the dedicated members manager. Local lists have no sharing concept.
-  const canManageMembers = list?.task_capabilities?.manageable ?? false;
+  const isOwn = list?.account_id === 'local';
+  const offers = useMemo(() => (list ? containerOffers('tasks', list) : []), [list]);
+  const name = list?.name ?? '';
+  const at = useMemo(() => ({ kind: 'tasks' as const, id: listId, name }), [listId, name]);
 
-  // Eligible parents = every OTHER local list that isn't a descendant of this
-  // one (no cycles). Plus the "top level" sentinel.
+  // Where it stands, and wherever else it can go.
+  const parentId = list?.parent_id ?? null;
   const parentOptions = useMemo(() => {
-    const childrenOf = new Map<string | null, string[]>();
-    for (const l of taskLists) {
-      const arr = childrenOf.get(l.parent_id) ?? [];
-      arr.push(l.id);
-      childrenOf.set(l.parent_id, arr);
-    }
-    const banned = new Set<string>([listId]);
-    const stack = [listId];
-    while (stack.length > 0) {
-      const cur = stack.pop() as string;
-      for (const child of childrenOf.get(cur) ?? []) {
-        if (!banned.has(child)) {
-          banned.add(child);
-          stack.push(child);
-        }
-      }
-    }
-    const opts = [{ value: TOP_LEVEL, label: t('sidebar.menu.moveToTopLevel') }];
-    for (const l of taskLists) {
-      if (l.account_id === 'local' && !banned.has(l.id)) {
-        opts.push({ value: l.id, label: l.name });
-      }
-    }
-    return opts;
-  }, [listId, t, taskLists]);
+    const below = new Set([parentId, ...placesFor(listId, taskLists).below]);
+    return [
+      { value: TOP_LEVEL, label: t('sidebar.menu.moveToTopLevel') },
+      ...taskLists
+        .filter((other) => below.has(other.id))
+        .map((other) => ({ value: other.id, label: other.name })),
+    ];
+  }, [listId, parentId, t, taskLists]);
 
-  const reparent = useCallback(
-    async (value: string) => {
-      if (busy) return;
-      const parentId = value === TOP_LEVEL ? null : value;
-      setError(null);
-      setBusy(true);
-      try {
-        await reparentTaskList(listId, parentId);
-        await refreshTaskLists();
-        invalidateData();
-        const name = list?.name ?? '';
-        const parent = parentId
-          ? (taskLists.find((l) => l.id === parentId)?.name ?? '')
-          : null;
-        announce(
-          parent != null
-            ? t('sidebar.menu.reparentedAnnouncement', { name, parent })
-            : t('sidebar.menu.reparentedTopAnnouncement', { name }),
-        );
-      } catch (err) {
-        const message = writeErrorMessage(err, t);
-        setError(message);
-        announce(t('mobile.error', { message }));
-      } finally {
-        setBusy(false);
-      }
-    },
-    [announce, busy, invalidateData, list, listId, refreshTaskLists, t, taskLists],
-  );
-
-  // Bind (or clear) this LOCAL list's colour label — rides its own synced row.
-  // The picker fires per selection, like the parent picker above.
-  const setColour = useCallback(
-    async (colorLabelId: string) => {
-      if (busy) return;
-      setError(null);
-      setBusy(true);
-      try {
-        await setContainerColorLabel(listId, 'task_list', colorLabelId || null);
-        await refreshTaskLists();
-        invalidateData();
-        const name = list?.name ?? '';
-        const colour = colorLabelId
-          ? colorLabels.find((l) => l.id === colorLabelId)?.name
-          : undefined;
-        announce(
-          colour != null
-            ? t('sidebar.menu.colorSetAnnouncement', { name, color: colour })
-            : t('sidebar.menu.colorClearedAnnouncement', { name }),
-        );
-      } catch (err) {
-        const message = writeErrorMessage(err, t);
-        setError(message);
-        announce(t('mobile.error', { message }));
-      } finally {
-        setBusy(false);
-      }
-    },
-    [announce, busy, colorLabels, invalidateData, list, listId, refreshTaskLists, t],
-  );
-
-  // Rename this LOCAL list — the new name rides its own synced row.
-  const renameList = useCallback(async () => {
-    if (busy) return;
-    const name = renameText.trim();
-    if (name.length === 0 || name === list?.name) return;
-    setError(null);
-    setBusy(true);
-    try {
-      const { synced_to_source } = await renameContainer(listId, 'task_list', name);
-      await refreshTaskLists();
+  /** Shows the lists as they are now and says what became of it. Answers whether it stands. */
+  const finish = useCallback(
+    async (acting: Promise<Became | null>) => {
+      const told = await acting;
+      if (told === null) return false;
+      // It stands, whatever becomes of the look at it.
+      await refreshTaskLists().catch(() => {});
       invalidateData();
-      announce(t(synced_to_source ? 'mobile.listRenamed' : 'sidebar.renamedLocalOnly', { name }));
-    } catch (err) {
-      const message = writeErrorMessage(err, t);
-      setError(message);
-      announce(t('mobile.error', { message }));
-    } finally {
-      setBusy(false);
-    }
-  }, [announce, busy, invalidateData, list, listId, refreshTaskLists, renameText, t]);
+      if (told.said !== '') announce(told.said);
+      return true;
+    },
+    [announce, invalidateData, refreshTaskLists],
+  );
+  const moveTo = (value: string) =>
+    finish(act(() => actions.moveList(at, value === TOP_LEVEL ? null : value)));
+  const setColour = (label: string) => finish(act(() => actions.colour(at, label || null)));
+  const renameList = async () => {
+    if (typedName === null) return;
+    if (await finish(act(() => actions.rename(at, typedName)))) setTypedName(null);
+  };
 
   const focus = useListFocusManager(sections.length);
 
@@ -266,11 +155,6 @@ export default function ListEditorModal({
     if (i == null) return;
     pendingRenameFocus.current = null;
     focus.focusRow(i);
-    const say = pendingRenameSay.current;
-    pendingRenameSay.current = null;
-    if (say != null) {
-      AccessibilityInfo.announceForAccessibilityWithOptions(say, { queue: true });
-    }
   }, [editingId, focus]);
 
   // The one just made gets the focus, wherever its name puts it.
@@ -283,87 +167,26 @@ export default function ListEditorModal({
   }, [madeId, sections, focus]);
 
   const addSection = useCallback(async () => {
-    if (busy) return;
-    const name = newSectionName.trim();
-    if (name.length === 0) return;
-    setError(null);
-    setBusy(true);
-    try {
-      // Append after the current last section.
-      const position = sections.reduce((max, s) => Math.max(max, s.order + 1), 0);
-      const created = await createSection({ list_id: listId, name, position });
-      setNewSectionName('');
-      setMadeId(created.id);
-      invalidateData();
-      sayAfterFocusMoveEverywhere(t('dialogs.task.section.created', { name }));
-    } catch (err) {
-      const message = writeErrorMessage(err, t);
-      setError(message);
-      announce(t('mobile.error', { message }));
-    } finally {
-      setBusy(false);
-    }
-  }, [
-    announce,
-    busy,
-    invalidateData,
-    listId,
-    newSectionName,
-    sections,
-    t,
-  ]);
+    const section = { list_id: listId, name: newSectionName };
+    const told = await act(() => actions.saveSection(section));
+    if (told === null) return;
+    setNewSectionName('');
+    setMadeId(told.answer?.section?.id ?? null);
+    invalidateData();
+    sayAfterFocusMoveEverywhere(told.said);
+  }, [act, actions, invalidateData, listId, newSectionName]);
 
   const saveRename = useCallback(async () => {
-    if (busy) return;
-    const section = sections.find((s) => s.id === editingId);
-    if (section == null) return;
-    const name = editingName.trim();
-    if (name.length === 0) return;
-    setError(null);
-    setBusy(true);
-    try {
-      // Name via update_section (renames the row / pushes to the provider);
-      // colour via set_section_color, which routes local → row, external →
-      // host-local override (update_section ignores colour for external).
-      await updateSection({ ...section, name });
-      // The rename landed, so the colour's failure is a later step's (277).
-      const colorFailure = await setSectionColor(section.id, listId, editingColor || null).then(
-        () => null,
-        (err: unknown) => afterLanded(err, 'section-color'),
-      );
-      pendingRenameFocus.current = renameIndex.current;
-      setEditingId(null);
-      invalidateData();
-      if (colorFailure) {
-        const message = writeErrorMessage(colorFailure, t);
-        setError(message);
-        // Focus goes back to the row first; the sentence waits behind it.
-        if (pendingRenameFocus.current != null) {
-          pendingRenameSay.current = t('mobile.error', { message });
-        } else {
-          announce(t('mobile.error', { message }));
-        }
-      } else {
-        announce(t('dialogs.task.section.renamed', { name }));
-      }
-    } catch (err) {
-      const message = writeErrorMessage(err, t);
-      setError(message);
-      announce(t('mobile.error', { message }));
-    } finally {
-      setBusy(false);
-    }
-  }, [
-    announce,
-    busy,
-    editingColor,
-    editingId,
-    editingName,
-    invalidateData,
-    listId,
-    sections,
-    t,
-  ]);
+    const before = sections.find((s) => s.id === editingId);
+    if (before == null) return;
+    const section = { list_id: listId, before, name: editingName, colour: editingColor || null };
+    const told = await act(() => actions.saveSection(section));
+    if (told === null) return;
+    pendingRenameFocus.current = renameIndex.current;
+    setEditingId(null);
+    invalidateData();
+    sayAfterFocusMoveEverywhere(told.said);
+  }, [act, actions, editingColor, editingId, editingName, invalidateData, listId, sections]);
 
   const cancelRename = useCallback(() => {
     pendingRenameFocus.current = renameIndex.current;
@@ -371,63 +194,22 @@ export default function ListEditorModal({
   }, []);
 
   const removeSection = useCallback(
-    async (sectionId: string, sectionName: string, index: number) => {
-      if (busy) return;
-      setError(null);
-      setBusy(true);
-      try {
-        // Deleting a section is non-destructive to its tasks (they fall back to
-        // ungrouped), so no confirmation — just a clear announcement.
-        focus.onRemove(index);
-        await deleteSection(sectionId, listId);
-        invalidateData();
-        sayAfterFocusMoveEverywhere(t('dialogs.task.section.deleted', { name: sectionName }));
-      } catch (err) {
+    async (section: Section, index: number) => {
+      focus.onRemove(index);
+      const told = await ask((asker) => actions.removeSection(section, asker));
+      if (told === null) {
         focus.forget();
-        const message = writeErrorMessage(err, t);
-        setError(message);
-        announce(t('mobile.error', { message }));
-      } finally {
-        setBusy(false);
+        return;
       }
+      invalidateData();
+      sayAfterFocusMoveEverywhere(told.said);
     },
-    [announce, busy, focus, invalidateData, listId, t],
+    [actions, ask, focus, invalidateData],
   );
 
-  const removeList = useCallback(() => {
-    if (list == null || busy) return;
-    // The desktop's question (containerDeleteKeys). Mirrors the desktop.
-    const keys = containerDeleteKeys('tasks');
-    Alert.alert(
-      t(keys.title),
-      t(keys.local, { name: list.name }),
-      [
-        { text: t('dialogs.confirm.cancel'), style: 'cancel' },
-        {
-          text: t('mobile.delete'),
-          style: 'destructive',
-          onPress: () => {
-            void (async () => {
-              setError(null);
-              setBusy(true);
-              try {
-                await deleteTaskList(listId);
-                await refreshTaskLists();
-                invalidateData();
-                announce(t('actions.deleted', { title: list.name }));
-                navigation.goBack();
-              } catch (err) {
-                const message = writeErrorMessage(err, t);
-                setError(message);
-                announce(t('mobile.error', { message }));
-                setBusy(false);
-              }
-            })();
-          },
-        },
-      ],
-    );
-  }, [announce, busy, invalidateData, list, listId, navigation, refreshTaskLists, t]);
+  const removeList = async () => {
+    if (await finish(ask((asker) => actions.remove(at, asker)))) navigation.goBack();
+  };
 
   if (list == null) {
     // The list was deleted (e.g. from another device's sync) while this modal
@@ -440,8 +222,6 @@ export default function ListEditorModal({
       </View>
     );
   }
-
-  const currentParent = list.parent_id ?? TOP_LEVEL;
 
   return (
     <FormScrollView style={styles.screen} contentContainerStyle={styles.content}>
@@ -459,18 +239,18 @@ export default function ListEditorModal({
         </Text>
       )}
 
-      {/* Rename — every list. A local list renames its own synced row; an
-          external list pushes the rename to its provider (falling back to a
-          host-local name override). */}
+      {/* The name of an account's list goes to its provider, or stands on this device
+          only; an empty one gives it back the one it has there. */}
       <Text style={styles.heading} accessibilityRole="header">
         {t('mobile.renameListLabel')}
       </Text>
       <View style={styles.addRow}>
         <TextInput
           style={styles.input}
-          value={renameText}
-          onChangeText={setRenameText}
+          value={typedName ?? list.name}
+          onChangeText={setTypedName}
           accessibilityLabel={t('mobile.renameListLabel')}
+          accessibilityHint={isOwn ? undefined : t('mobile.emptyNameHint')}
           editable={!busy}
           returnKeyType="done"
           onSubmitEditing={() => void renameList()}
@@ -486,22 +266,24 @@ export default function ListEditorModal({
           <Text style={styles.addButtonText}>{t('mobile.rename')}</Text>
         </Pressable>
       </View>
+      {!isOwn && (
+        <Text style={styles.muted} importantForAccessibility="no" accessibilityElementsHidden>
+          {t('mobile.emptyNameHint')}
+        </Text>
+      )}
 
-      {/* Reparent — local lists only (the backend rejects external reparent),
-          and only when there's at least one other list to nest under. */}
-      {canReparent && parentOptions.length > 1 && (
+      {/* Where it stands, once there is another list to go below. */}
+      {offers.includes('move') && parentOptions.length > 1 && (
         <SelectFieldButton
           label={t('sidebar.menu.moveUnder')}
-          value={currentParent}
+          value={parentId ?? TOP_LEVEL}
           options={parentOptions}
-          onChange={(v) => void reparent(v)}
+          onChange={(value) => void moveTo(value)}
           disabled={busy}
         />
       )}
 
-      {/* Colour — every list. A local list binds it on its own synced row; an
-          external list stores a host-local colour override (the read path stamps
-          it back). Real swatches for sighted users + the name for SR. */}
+      {/* Real swatches for sighted users, and the name for the screen reader. */}
       <ColorLabelSelect
         value={list.color_label ?? ''}
         labels={colorLabels}
@@ -583,9 +365,8 @@ export default function ListEditorModal({
         disabled={busy}
       />
 
-      {/* Members / sharing — external lists whose adapter declares it (§9.7);
-          opens the dedicated members manager. */}
-      {canManageMembers && (
+      {/* Who a shared list is shared with has a screen of its own (§9.7). */}
+      {offers.includes('members') && (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${t('mobile.manageMembersLabel')}: ${list.name}`}
@@ -598,9 +379,7 @@ export default function ListEditorModal({
         </Pressable>
       )}
 
-      {/* Sections — local lists, or external lists whose provider can manage
-          sections at the source. */}
-      {canManageSections && (
+      {offers.includes('sections') && (
         <>
           <Text style={styles.heading} accessibilityRole="header">
             {t('mobile.sectionsHeading')}
@@ -643,8 +422,7 @@ export default function ListEditorModal({
             </Text>
           ) : (
             sections.map((section, index) => {
-              // The section's bound colour (LOCAL only) — a swatch for sighted
-              // users + the name on the row's accessible label.
+              // A swatch for sighted users, and the name on the row's accessible label.
               const colour = section.color_label
                 ? colorLabels.find((l) => l.id === section.color_label)
                 : undefined;
@@ -660,9 +438,6 @@ export default function ListEditorModal({
                     returnKeyType="done"
                     onSubmitEditing={() => void saveRename()}
                   />
-                  {/* Colour — every section: a local section binds it on its
-                      row, an external one via a host-local override (set on
-                      Save through set_section_color). */}
                   <ColorLabelSelect
                     value={editingColor}
                     labels={colorLabels}
@@ -715,14 +490,10 @@ export default function ListEditorModal({
                   >
                     {section.name}
                   </Text>
-                  {/* Edit covers name + colour for a local section; an external
-                      section (manageable_sections) can only be renamed. */}
                   <Pressable
                     accessibilityRole="button"
                     accessibilityState={{ disabled: busy }}
-                    accessibilityLabel={`${
-                      isLocal ? t('mobile.edit') : t('dialogs.task.section.rename')
-                    }: ${section.name}`}
+                    accessibilityLabel={`${t('mobile.edit')}: ${section.name}`}
                     disabled={busy}
                     onPress={() => {
                       renameIndex.current = index;
@@ -732,18 +503,14 @@ export default function ListEditorModal({
                     }}
                     style={({ pressed }) => [styles.smallButton, pressed && styles.pressed]}
                   >
-                    <Text style={styles.smallButtonText}>
-                      {isLocal ? t('mobile.edit') : t('dialogs.task.section.rename')}
-                    </Text>
+                    <Text style={styles.smallButtonText}>{t('mobile.edit')}</Text>
                   </Pressable>
                   <Pressable
                     accessibilityRole="button"
                     accessibilityState={{ disabled: busy }}
                     accessibilityLabel={`${t('dialogs.task.section.delete')}: ${section.name}`}
                     disabled={busy}
-                    onPress={() =>
-                      void removeSection(section.id, section.name, index)
-                    }
+                    onPress={() => void removeSection(section, index)}
                     style={({ pressed }) => [styles.smallButton, pressed && styles.pressed]}
                   >
                     <Text style={styles.smallButtonText}>
@@ -757,14 +524,13 @@ export default function ListEditorModal({
         </>
       )}
 
-      {/* Delete the whole list (local only; its tasks cascade away) — confirmed. */}
-      {canDeleteList && (
+      {offers.includes('delete') && (
         <Pressable
           accessibilityRole="button"
           accessibilityState={{ disabled: busy }}
           accessibilityLabel={t('dialogs.confirm.deleteTaskListTitle')}
           disabled={busy}
-          onPress={removeList}
+          onPress={() => void removeList()}
           style={({ pressed }) => [styles.deleteButton, pressed && styles.pressed]}
         >
           <Text style={styles.deleteButtonText}>

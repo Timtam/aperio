@@ -74,6 +74,8 @@
     "taskMissing": "Diese Aufgabe existiert nicht mehr.",
     "newListLabel": "Neue Liste",
     "newListPlaceholder": "Listenname",
+    "newListAccount": "Konto für die neue Liste",
+    "emptyNameHint": "Leer lassen, dann gilt wieder der Name beim Anbieter.",
     "noLists": "Noch keine Aufgabenlisten. Füge oben eine hinzu.",
     "manageList": "Liste verwalten",
     "manageMembersLabel": "Mitglieder verwalten",

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  AccessibilityInfo,
   Pressable,
   StyleSheet,
   Text,
@@ -11,15 +10,10 @@ import {
 
 import { errorMessage, onHostEvent, type DayMarker } from '@aperio/shared';
 
-import {
-  createDayMarker,
-  deleteDayMarker,
-  listDayMarkers,
-  moveDayMarker,
-  updateDayMarker,
-} from '../api/dayMarkers';
+import { listDayMarkers, moveDayMarker } from '../api/dayMarkers';
 import { FormScrollView } from '../components/FormScrollView';
 import { useListFocusManager } from '../a11y/useListFocusManager';
+import { useActing } from '../state/useContainerActions';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { sayAfterFocusMoveEverywhere, showSaid } from '../a11y/said';
 
@@ -37,33 +31,23 @@ export default function DayMarkersScreen() {
   const styles = useThemedStyles(makeStyles);
   const [markers, setMarkers] = useState<DayMarker[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [unread, setUnread] = useState<string | null>(null);
   const [newName, setNewName] = useState('');
   const [newSymbol, setNewSymbol] = useState('');
-  const focus = useListFocusManager(markers.length);
-  // Moving to either end destroys the very button that was pressed — "Nach
-  // oben" disappears from row 1. RN does not move the screen reader's cursor
-  // when that happens, so it goes to the row itself, once that stands in its
-  // new place.
-  const { focusRow } = focus;
-  const [moveTo, setMoveTo] = useState<{ row: number } | null>(null);
-  useEffect(() => {
-    if (moveTo != null) focusRow(moveTo.row);
-  }, [focusRow, moveTo]);
-
-  const announce = useCallback(
-    (message: string) => AccessibilityInfo.announceForAccessibility(message),
-    [],
-  );
+  const { actions, error, act, ask } = useActing();
+  const { registerRow, registerAdd, focusRowSoon } = useListFocusManager(markers.length);
 
   const refresh = useCallback(async () => {
     try {
-      setMarkers(await listDayMarkers());
-      setError(null);
+      const listed = await listDayMarkers();
+      setMarkers(listed);
+      setUnread(null);
+      return listed;
     } catch (err) {
       // Keep what is on screen: an empty list would read as "you have none",
       // which is a different statement from "the read failed".
-      showSaid(setError, errorMessage(err));
+      showSaid(setUnread, errorMessage(err));
+      return [];
     } finally {
       setLoading(false);
     }
@@ -78,71 +62,37 @@ export default function DayMarkersScreen() {
   useEffect(() => onHostEvent('day_markers', () => void refresh()), [refresh]);
 
   const onAdd = useCallback(async () => {
-    const name = newName.trim();
-    if (!name) {
-      // Silence here means the button did nothing for no stated reason — the
-      // desktop twin says it, so this one does too.
-      setError(t('dialogs.settings.dayMarkers.nameRequired'));
-      announce(t('dialogs.settings.dayMarkers.nameRequired'));
-      return;
-    }
-    try {
-      focus.onAdd();
-      await createDayMarker(name, newSymbol.trim() || null, null);
-      setNewName('');
-      setNewSymbol('');
-      await refresh();
-      announce(t('dialogs.settings.dayMarkers.added', { name }));
-    } catch (err) {
-      focus.forget();
-      showSaid(setError, errorMessage(err));
-    }
-  }, [newName, newSymbol, refresh, announce, t, focus]);
+    const told = await act(() => actions.createMarker({ name: newName, symbol: newSymbol }));
+    if (told === null) return;
+    setNewName('');
+    setNewSymbol('');
+    focusRowSoon((await refresh()).length - 1);
+    sayAfterFocusMoveEverywhere(told.said);
+  }, [act, actions, focusRowSoon, newName, newSymbol, refresh]);
 
+  // This screen has no Save button — the field IS the editor — so what it says is all
+  // that confirms the edit landed.
   const onRename = useCallback(
     async (marker: DayMarker, name: string, symbol: string) => {
-      const trimmed = name.trim();
-      if (trimmed === marker.name && symbol.trim() === (marker.symbol ?? '')) {
-        return;
-      }
-      if (!trimmed) {
-        // The field still shows what was typed, so saying nothing would leave
-        // a name on screen that is not the one on disk.
-        setError(t('dialogs.settings.dayMarkers.nameRequired'));
-        announce(t('dialogs.settings.dayMarkers.nameRequired'));
-        await refresh();
-        return;
-      }
-      try {
-        await updateDayMarker({
-          ...marker,
-          name: trimmed,
-          symbol: symbol.trim() || null,
-        });
-        await refresh();
-        // This screen has no Save button — the field IS the editor — so
-        // without this nothing at all confirms the edit landed.
-        announce(t('dialogs.settings.dayMarkers.saved', { name: trimmed }));
-      } catch (err) {
-        showSaid(setError, errorMessage(err));
-      }
+      if (name.trim() === marker.name && symbol.trim() === (marker.symbol ?? '')) return;
+      const told = await act(() => actions.updateMarker({ ...marker, name, symbol }));
+      await refresh();
+      if (told !== null) AccessibilityInfo.announceForAccessibility(told.said);
     },
-    [refresh, announce, t],
+    [act, actions, refresh],
   );
 
+  // Moving or deleting takes the very button away that was pressed; the screen reader's
+  // cursor goes to a row, once that stands in its new place.
   const onDelete = useCallback(
     async (marker: DayMarker, index: number) => {
-      try {
-        focus.onRemove(index);
-        await deleteDayMarker(marker.id);
-        await refresh();
-        announce(t('dialogs.settings.dayMarkers.deleted', { name: marker.name }));
-      } catch (err) {
-        focus.forget();
-        showSaid(setError, errorMessage(err));
-      }
+      const told = await ask((asker) => actions.removeMarker(marker, asker));
+      if (told === null) return;
+      await refresh();
+      focusRowSoon(Math.max(0, index - 1));
+      sayAfterFocusMoveEverywhere(told.said);
     },
-    [refresh, announce, t, focus],
+    [actions, ask, focusRowSoon, refresh],
   );
 
   const onMove = useCallback(
@@ -154,7 +104,7 @@ export default function DayMarkersScreen() {
         const after = await moveDayMarker(marker.id, to);
         const landed = after.findIndex((m) => m.id === marker.id);
         setMarkers(after);
-        setMoveTo({ row: landed });
+        focusRowSoon(landed);
         sayAfterFocusMoveEverywhere(
           t('dialogs.settings.dayMarkers.moved', {
             name: marker.name,
@@ -163,11 +113,11 @@ export default function DayMarkersScreen() {
           }),
         );
       } catch (err) {
-        showSaid(setError, errorMessage(err));
         await refresh();
+        showSaid(setUnread, errorMessage(err));
       }
     },
-    [markers, refresh, t],
+    [focusRowSoon, markers, refresh, t],
   );
 
   return (
@@ -176,9 +126,9 @@ export default function DayMarkersScreen() {
         {t('dialogs.settings.dayMarkers.intro')}
       </Text>
 
-      {error != null && (
+      {(error ?? unread) != null && (
         <Text style={styles.error} accessibilityRole="text" accessibilityLiveRegion="assertive">
-          {error}
+          {error ?? unread}
         </Text>
       )}
 
@@ -186,7 +136,7 @@ export default function DayMarkersScreen() {
         <Text style={styles.hint} accessibilityRole="text">
           {t('dialogs.settings.dayMarkers.loading')}
         </Text>
-      ) : error != null && markers.length === 0 ? (
+      ) : unread != null && markers.length === 0 ? (
         // "You have none yet" is an invitation to create one. Saying it to
         // somebody whose read just failed would be a lie.
         <Text style={styles.hint} accessibilityRole="text">
@@ -203,7 +153,7 @@ export default function DayMarkersScreen() {
             marker={m}
             index={i}
             count={markers.length}
-            registerRow={focus.registerRow}
+            registerRow={registerRow}
             styles={styles}
             onCommit={onRename}
             onMove={onMove}
@@ -236,7 +186,7 @@ export default function DayMarkersScreen() {
           {t('dialogs.settings.dayMarkers.symbolHint')}
         </Text>
         <Pressable
-          ref={focus.registerAdd}
+          ref={registerAdd}
           accessibilityRole="button"
           accessibilityLabel={t('dialogs.settings.dayMarkers.add')}
           onPress={() => void onAdd()}

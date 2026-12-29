@@ -28,6 +28,7 @@ use crate::attendee_notice::{
     AttendeeNotice, NoticeCalendar, NoticeEvent,
 };
 use crate::backlog::{backlog, BacklogSection, BacklogTask};
+use crate::color::hex_typed;
 use crate::conferencing::{ConferenceLink, ConferenceSourcesInput};
 use crate::contact_label::ContactLabel;
 use crate::container::{
@@ -174,6 +175,8 @@ rules! {
     task_offers(row: TaskRowFacts) -> Vec<TaskOffer> = Ok(task_offers(row));
     /// What the menu of a calendar, a task list or an address book offers, in its order.
     container_offers(row: ContainerFacts) -> Vec<ContainerOffer> = Ok(container_offers(row));
+    /// The colour `text` stands for, as `#rrggbb`; none where it is not one.
+    hex_typed(text: String) -> Option<String> = Ok(hex_typed(&text));
     /// Where the task list `id` can go among `lists`, all of them.
     places_for(id: String, lists: Vec<ListPlace>) -> ListPlaces = Ok(places_for(&id, &lists));
     /// Who tells the guests of a save with these attendees. `original` is the

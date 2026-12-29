@@ -74,6 +74,8 @@
     "taskMissing": "This task no longer exists.",
     "newListLabel": "New list",
     "newListPlaceholder": "List name",
+    "newListAccount": "Account for the new list",
+    "emptyNameHint": "Leave it empty to go back to the name at the provider.",
     "noLists": "No task lists yet. Add one above.",
     "manageList": "Manage list",
     "manageMembersLabel": "Manage members",

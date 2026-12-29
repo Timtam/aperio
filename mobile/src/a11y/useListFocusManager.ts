@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, findNodeHandle } from 'react-native';
 import type { Text, TextInput, View } from 'react-native';
 
@@ -100,5 +100,12 @@ export function useListFocusManager(count: number) {
     [focusNode],
   );
 
-  return { registerRow, registerAdd, onAdd, onRemove, forget, focusRow };
+  const [soon, setSoon] = useState<{ row: number } | null>(null);
+  useEffect(() => {
+    if (soon != null) focusRow(soon.row);
+  }, [focusRow, soon]);
+  /** The same once the list as it was just set is on screen. */
+  const focusRowSoon = useCallback((row: number) => setSoon({ row }), []);
+
+  return { registerRow, registerAdd, onAdd, onRemove, forget, focusRow, focusRowSoon };
 }

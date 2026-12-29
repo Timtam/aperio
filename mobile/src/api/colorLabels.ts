@@ -12,20 +12,3 @@ export type { ColorLabel };
 /** All colour labels (named + ad-hoc). The palette UI filters out `ad_hoc`. */
 export const listColorLabels = async (): Promise<ColorLabel[]> =>
   hostCall('list_color_labels');
-
-/** Create a named colour label; returns the created label. */
-export const createColorLabel = async (
-  name: string,
-  hex: string,
-): Promise<ColorLabel> =>
-  hostCall('create_color_label', { name, hex });
-
-/** Update a colour label (rename / recolour); returns the updated label. */
-export const updateColorLabel = async (
-  label: ColorLabel,
-): Promise<ColorLabel> =>
-  hostCall('update_color_label', { label });
-
-/** Delete a colour label by id. Entities still bound to it resolve to no colour. */
-export const deleteColorLabel = (id: string): Promise<void> =>
-  hostCall('delete_color_label', { id });

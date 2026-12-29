@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { readErrorMessage, writeErrorMessage } from '@aperio/shared';
+import { hexTyped, readErrorMessage } from '@aperio/shared';
 import {
-  AccessibilityInfo,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -14,14 +13,10 @@ import {
 import type { ColorLabel } from '@aperio/shared';
 
 import { useListFocusManager } from '../a11y/useListFocusManager';
-import {
-  createColorLabel,
-  deleteColorLabel,
-  listColorLabels,
-  updateColorLabel,
-} from '../api/colorLabels';
+import { listColorLabels } from '../api/colorLabels';
+import { useActing } from '../state/useContainerActions';
 import { useThemedStyles, type ThemeColors } from '../theme';
-import { showSaid } from '../a11y/said';
+import { sayAfterFocusMoveEverywhere, showSaid } from '../a11y/said';
 
 // Manage the app-wide colour-label palette (§8). Colour labels are named hex
 // colours any event / task / calendar / list can bind to; they live in local
@@ -31,13 +26,6 @@ import { showSaid } from '../a11y/said';
 // accessibilityLabel and edit the colour as a hex TEXT field. Each label is its
 // own row with rename/recolour (inline) + delete; add/remove move SR focus via
 // useListFocusManager. Ad-hoc one-off colours are hidden here (composed inline).
-
-/** `#rrggbb` (case-insensitive). */
-function normaliseHex(input: string): string | null {
-  const raw = input.trim();
-  const withHash = raw.startsWith('#') ? raw : `#${raw}`;
-  return /^#[0-9a-fA-F]{6}$/.test(withHash) ? withHash.toLowerCase() : null;
-}
 
 export default function ColorLabelsScreen() {
   const { t } = useTranslation();
@@ -49,20 +37,19 @@ export default function ColorLabelsScreen() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
   const [editHex, setEditHex] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const announce = useCallback(
-    (message: string) => AccessibilityInfo.announceForAccessibility(message),
-    [],
-  );
+  const [unread, setUnread] = useState<string | null>(null);
+  const { actions, busy, error, act, ask } = useActing();
 
   const load = useCallback(async () => {
     try {
       // Hide ad-hoc one-off colours — they're composed inline, not managed here.
-      setLabels((await listColorLabels()).filter((l) => !l.ad_hoc));
+      const named = (await listColorLabels()).filter((l) => !l.ad_hoc);
+      setLabels(named);
+      setUnread(null);
+      return named;
     } catch (err) {
-      showSaid(setError, readErrorMessage(err, t));
+      showSaid(setUnread, readErrorMessage(err, t));
+      return [];
     }
   }, [t]);
 
@@ -71,90 +58,37 @@ export default function ColorLabelsScreen() {
   }, [load]);
 
   const focus = useListFocusManager(labels.length);
+  const { focusRowSoon } = focus;
 
   const addLabel = useCallback(async () => {
-    if (busy) return;
-    const name = newName.trim();
-    if (name.length === 0) {
-      setError(t('dialogs.colorLabels.nameRequired'));
-      announce(t('dialogs.colorLabels.nameRequired'));
-      return;
-    }
-    const hex = normaliseHex(newHex);
-    if (hex == null) {
-      setError(t('mobile.colorHexInvalid'));
-      announce(t('mobile.colorHexInvalid'));
-      return;
-    }
-    setError(null);
-    setBusy(true);
-    try {
-      focus.onAdd();
-      await createColorLabel(name, hex);
-      setNewName('');
-      setNewHex('');
-      await load();
-      announce(t('dialogs.colorLabels.created', { name }));
-    } catch (err) {
-      focus.forget();
-      const message = writeErrorMessage(err, t);
-      setError(message);
-      announce(t('mobile.error', { message }));
-    } finally {
-      setBusy(false);
-    }
-  }, [announce, busy, focus, load, newHex, newName, t]);
+    const told = await act(() => actions.createLabel(newName, newHex));
+    if (told === null) return;
+    setNewName('');
+    setNewHex('');
+    const made = told.answer?.label?.id;
+    focusRowSoon((await load()).findIndex((label) => label.id === made));
+    sayAfterFocusMoveEverywhere(told.said);
+  }, [act, actions, focusRowSoon, load, newHex, newName]);
 
   const saveEdit = useCallback(async () => {
-    if (busy || editingId == null) return;
-    const name = editName.trim();
-    if (name.length === 0) {
-      setError(t('dialogs.colorLabels.nameRequired'));
-      announce(t('dialogs.colorLabels.nameRequired'));
-      return;
-    }
-    const hex = normaliseHex(editHex);
-    if (hex == null) {
-      setError(t('mobile.colorHexInvalid'));
-      announce(t('mobile.colorHexInvalid'));
-      return;
-    }
-    setError(null);
-    setBusy(true);
-    try {
-      await updateColorLabel({ id: editingId, name, hex, ad_hoc: false });
-      setEditingId(null);
-      await load();
-      announce(t('dialogs.colorLabels.updated', { name }));
-    } catch (err) {
-      const message = writeErrorMessage(err, t);
-      setError(message);
-      announce(t('mobile.error', { message }));
-    } finally {
-      setBusy(false);
-    }
-  }, [announce, busy, editHex, editName, editingId, load, t]);
+    if (editingId == null) return;
+    const label = { id: editingId, name: editName, hex: editHex, ad_hoc: false };
+    const told = await act(() => actions.updateLabel(label));
+    if (told === null) return;
+    setEditingId(null);
+    focusRowSoon((await load()).findIndex(({ id }) => id === label.id));
+    sayAfterFocusMoveEverywhere(told.said);
+  }, [act, actions, editHex, editName, editingId, focusRowSoon, load]);
 
   const removeLabel = useCallback(
     async (label: ColorLabel, index: number) => {
-      if (busy) return;
-      setError(null);
-      setBusy(true);
-      try {
-        focus.onRemove(index);
-        await deleteColorLabel(label.id);
-        await load();
-        announce(t('dialogs.colorLabels.deleted', { name: label.name }));
-      } catch (err) {
-        focus.forget();
-        const message = writeErrorMessage(err, t);
-        setError(message);
-        announce(t('mobile.error', { message }));
-      } finally {
-        setBusy(false);
-      }
+      const told = await ask((asker) => actions.removeLabel(label, asker));
+      if (told === null) return;
+      await load();
+      focusRowSoon(Math.max(0, index - 1));
+      sayAfterFocusMoveEverywhere(told.said);
     },
-    [announce, busy, focus, load, t],
+    [actions, ask, focusRowSoon, load],
   );
 
   return (
@@ -163,13 +97,13 @@ export default function ColorLabelsScreen() {
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"
     >
-      {error != null && (
+      {(error ?? unread) != null && (
         <Text
           style={styles.error}
           accessibilityRole="text"
           accessibilityLiveRegion="assertive"
         >
-          {error}
+          {error ?? unread}
         </Text>
       )}
 
@@ -215,10 +149,10 @@ export default function ColorLabelsScreen() {
                   autoCapitalize="none"
                   autoCorrect={false}
                 />
-                {normaliseHex(editHex) != null && (
+                {hexTyped(editHex) != null && (
                   <View
                     accessible={false}
-                    style={[styles.swatch, { backgroundColor: normaliseHex(editHex) as string }]}
+                    style={[styles.swatch, { backgroundColor: hexTyped(editHex) as string }]}
                   />
                 )}
               </View>
@@ -365,10 +299,10 @@ export default function ColorLabelsScreen() {
         />
         {/* Live preview of the entered colour (sighted users); the swatch is
             decorative so it carries no screen-reader label. */}
-        {normaliseHex(newHex) != null && (
+        {hexTyped(newHex) != null && (
           <View
             accessible={false}
-            style={[styles.swatch, { backgroundColor: normaliseHex(newHex) as string }]}
+            style={[styles.swatch, { backgroundColor: hexTyped(newHex) as string }]}
           />
         )}
       </View>

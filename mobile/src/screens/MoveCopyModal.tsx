@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   canAssignSection,
+  canEditSections,
   eventMoveQuestion,
   eventWriteErrorMessage,
   eventWriteLeftover,
@@ -16,7 +17,6 @@ import {
   sectionsUnread,
   SeriesNotLoadedError,
   withWaiting,
-  writeErrorMessage,
 } from '@aperio/shared';
 import { useTranslation } from 'react-i18next';
 import {
@@ -33,7 +33,6 @@ import { isSeriesOccurrence, selectableTaskLists } from '@aperio/shared';
 
 import { Calendar, listCalendars, type CalendarEvent } from '../api/calendar';
 import {
-  createSection,
   getTaskById,
   taskFamily,
 } from '../api/client';
@@ -54,6 +53,7 @@ import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { showSaid } from '../a11y/said';
+import { useContainerActions } from '../state/useContainerActions';
 import { useListedSections } from '../state/useSections';
 import { useSettings } from '../state/useSettings';
 import { useTaskActions } from '../state/useTaskActions';
@@ -159,10 +159,7 @@ export default function MoveCopyModal({
   );
   const sectionsEnabled =
     params.kind === 'task' && canAssignSection(targetList);
-  // Creating one needs the adapter to say it can; a provider that exposes
-  // sections read-only still gets the picker.
-  const sectionsManageable =
-    sectionsEnabled && !!targetList?.task_capabilities?.manageable_sections;
+  const sectionsManageable = sectionsEnabled && canEditSections(targetList);
 
   // A section id means something only inside its own list, so switching the
   // target drops the choice rather than carrying a stale one across.
@@ -179,39 +176,30 @@ export default function MoveCopyModal({
    * Make a section in the target list and select it.
    *
    * Immediate, like the editor's: the section is a real row the moment it is
-   * named, and the move that follows files into it. Position 0 puts one made
-   * in passing at the top, where the thing being filed is about to be.
+   * named, and the move that follows files into it.
    */
+  const { saveSection } = useContainerActions();
   const createTargetSection = useCallback(async () => {
     // One at a time: a second press while the first is on its way would make
     // the section twice.
     if (sectionBusy.current) return;
-    const name = (sectionDraft ?? '').trim();
-    if (!name) {
+    // Named nothing: left again.
+    if (!sectionDraft?.trim()) {
       setSectionDraft(null);
       return;
     }
     sectionBusy.current = true;
     setSectionError(null);
-    try {
-      const created = await createSection({
-        list_id: pickedContainerId,
-        name,
-        position: 0,
-      });
-      setTargetSectionId(created.id);
-      setSectionDraft(null);
-      AccessibilityInfo.announceForAccessibility(
-        t('dialogs.task.section.created', { name: created.name }),
-      );
-    } catch (err) {
-      const message = writeErrorMessage(err, t);
-      setSectionError(message);
-      AccessibilityInfo.announceForAccessibility(t('mobile.error', { message }));
-    } finally {
-      sectionBusy.current = false;
-    }
-  }, [sectionDraft, pickedContainerId, t]);
+    const saving = saveSection({ list_id: pickedContainerId, name: sectionDraft });
+    const { said, stands, answer } = await saving;
+    sectionBusy.current = false;
+    if (answer?.section) setTargetSectionId(answer.section.id);
+    if (stands !== 'nothing') setSectionDraft(null);
+    if (stands !== 'whole') setSectionError(said);
+    AccessibilityInfo.announceForAccessibility(
+      stands === 'whole' ? said : t('mobile.error', { message: said }),
+    );
+  }, [sectionDraft, pickedContainerId, saveSection, t]);
 
   const sectionOptions = useMemo(
     () => [

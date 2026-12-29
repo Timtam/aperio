@@ -32,12 +32,6 @@ export type {
 export const listContactLists = async (): Promise<ContactListRow[]> =>
   hostCall('list_contact_lists', { lang: i18n.language });
 
-export const createContactList = async (name: string): Promise<ContactListRow> =>
-  hostCall('create_contact_list', { name });
-
-export const deleteContactList = (id: string): Promise<void> =>
-  hostCall('delete_contact_list', { id });
-
 // ── Contacts ─────────────────────────────────────────────────────────────────
 
 /** The contacts by address book, of the books this device shows. */

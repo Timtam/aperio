@@ -52,13 +52,21 @@ export const listCalendars = async (): Promise<Calendar[]> =>
     localizeBirthdayCalendarName(cal, (key, vars) => i18n.t(key, vars)),
   );
 
-/** Create a calendar on this device. */
-export const createCalendar = (name: string): Promise<Calendar> =>
-  hostCall('create_calendar', { name });
-
-export const deleteCalendar = (id: string): Promise<void> => hostCall('delete_calendar', { id });
-
 // ── Events ───────────────────────────────────────────────────────────────────
+
+/** Give an event the colour of a label, or none, where its calendar does not take a colour:
+ *  it stands on this device. A no-op elsewhere, where the colour rides the event. `eventId`
+ *  is the event's own, a changed occurrence's too. */
+export const setEventColor = (
+  eventId: string,
+  calendarId: string,
+  colorLabelId: string | null,
+): Promise<void> =>
+  hostCall('set_event_color', {
+    event_id: eventId,
+    calendar_id: calendarId,
+    color_label_id: colorLabelId,
+  });
 
 /** What calendars show between two moments, laid out day by day. */
 export const calendarWindow = (request: HostCalls['calendar_window']['arguments']) =>

@@ -33,11 +33,11 @@ host_calls! { LabelCalls, host;
     Write create_day_marker(
         name: String,
         symbol: Option<String>,
-        color_label: Option<String>,
-    ) -> DayMarker =
-        host.create_marker(&name, symbol.as_deref(), color_label);
+        color_label: Option<ColorLabelId>,
+    ) -> Outcome =
+        host.create_marker(&name, symbol.as_deref(), color_label.as_ref());
     /// Save the name, symbol and colour of a marker; its place is moved.
-    Write update_day_marker(marker: DayMarker) -> DayMarker = host.update_marker(marker);
+    Write update_day_marker(marker: DayMarker) -> Outcome = host.update_marker(marker);
     /// Delete a marker. The days that have it keep it, unseen.
     Write delete_day_marker(marker: DayMarker, said: Said) -> Step<Outcome> =
         host.delete_marker(marker, &said);
@@ -156,14 +156,16 @@ impl Host {
         &self,
         name: &str,
         symbol: Option<&str>,
-        color_label: Option<String>,
-    ) -> HostResult<DayMarker> {
-        let colour = color_label.map(ColorLabelId::new);
-        let marker = self
-            .adapter
-            .create_day_marker(name, symbol, colour.as_ref())?;
+        colour: Option<&ColorLabelId>,
+    ) -> HostResult<Outcome> {
+        let name = match named(name) {
+            Ok(name) => name,
+            Err(missing) => return Ok(missing),
+        };
+        let marker = self.adapter.create_day_marker(name, symbol, colour)?;
         self.marker_written(&marker);
-        Ok(marker)
+        let said = key("dialogs.settings.dayMarkers.added").with("name", name);
+        Ok(Outcome::whole(said))
     }
 
     fn marker_written(&self, marker: &DayMarker) {
@@ -171,18 +173,26 @@ impl Host {
         self.teller.tell(HostEvent::DayMarkers);
     }
 
-    fn update_marker(&self, marker: DayMarker) -> HostResult<DayMarker> {
+    fn update_marker(&self, marker: DayMarker) -> HostResult<Outcome> {
+        let name = match named(&marker.name) {
+            Ok(name) => name.to_owned(),
+            Err(missing) => return Ok(missing),
+        };
         let own = self.adapter.list_day_markers()?;
         let own = own.iter().find(|own| own.id == marker.id);
+        let symbol = marker.symbol.as_deref().map(str::trim);
         let marker = DayMarker {
+            symbol: symbol.filter(|s| !s.is_empty()).map(str::to_owned),
             // The caller may have read it before it was moved.
             position: own.map_or(marker.position, |own| own.position),
             updated_at: Utc::now(),
+            name,
             ..marker
         };
         self.adapter.write_day_marker(&marker)?;
         self.marker_written(&marker);
-        Ok(marker)
+        let said = key("dialogs.settings.dayMarkers.saved").with("name", marker.name);
+        Ok(Outcome::whole(said))
     }
 
     fn move_marker(&self, id: &str, to: usize) -> HostResult<Vec<DayMarker>> {

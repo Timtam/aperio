@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next';
 
 import {
   canAssignSection,
+  canEditSections,
   eventMoveQuestion,
   eventWriteErrorMessage,
   eventWriteLeftover,
@@ -31,16 +32,14 @@ import {
 } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
-import {
-  createSection as apiCreateSection,
-  taskFamily,
-} from '../api/client';
+import { taskFamily } from '../api/client';
 import type { CalendarEvent } from '../api/types';
 import {
   moveOrCopyEvent,
   prepareWrite,
 } from '../state/moveActions';
 import { useCalendarStore } from '../state/calendarStoreContext';
+import { useContainerActions } from '../state/useContainerActions';
 import { FocusableNote } from '../a11y/FocusableNote';
 import { ConfirmDialog } from './ConfirmDialog';
 import type { MoveCopyTarget } from '../state/DialogState';
@@ -211,11 +210,7 @@ export function MoveCopyDialog({
     [taskLists, targetContainerId],
   );
   const sectionsEnabled = target.kind === 'task' && canAssignSection(targetList);
-  // Creating one needs the adapter to say it can (local lists, Todoist,
-  // Vikunja). A provider that only exposes sections read-only still gets the
-  // picker — it just cannot grow a new one from here.
-  const sectionsManageable =
-    sectionsEnabled && !!targetList?.task_capabilities?.manageable_sections;
+  const sectionsManageable = sectionsEnabled && canEditSections(targetList);
   const listed = useListedSections(isOpen && sectionsEnabled ? targetContainerId : null).value;
   const sectionsForTarget = listed?.sections ?? [];
   const unread = sectionsUnread(listed, t);
@@ -234,39 +229,32 @@ export function MoveCopyDialog({
    * Make a section in the target list and select it.
    *
    * Immediate, like the editor's: the section is a real row the moment it is
-   * named, and the move that follows files into it. Position 0 puts a section
-   * made in passing at the top, where the thing being filed is about to be.
+   * named, and the move that follows files into it.
    */
+  const { saveSection } = useContainerActions();
   const createTargetSection = useCallback(async () => {
     // One at a time: a second Enter while the first is on its way would make
     // the section twice.
     if (sectionBusy) return;
-    const name = (sectionDraft ?? '').trim();
-    if (!name) {
+    // Named nothing: left again.
+    if (!sectionDraft?.trim()) {
       setSectionDraft(null);
       sectionSelectRef.current?.focus({ preventScroll: true });
       return;
     }
     setSectionBusy(true);
     setSectionError(null);
-    try {
-      const created = await apiCreateSection({
-        list_id: targetContainerId,
-        name,
-        position: 0,
-      });
-      setTargetSectionId(created.id);
-      announce(t('dialogs.task.section.created', { name: created.name }));
-      setSectionDraft(null);
-    } catch (err) {
-      setSectionError(writeErrorMessage(err, t));
-    } finally {
-      setSectionBusy(false);
-      // Back to the picker, which now holds the new section — the user asked
-      // where this lands, and that is the control that answers.
-      sectionSelectRef.current?.focus({ preventScroll: true });
-    }
-  }, [sectionBusy, sectionDraft, targetContainerId, announce, t]);
+    const saving = saveSection({ list_id: targetContainerId, name: sectionDraft });
+    const { said, stands, answer } = await saving;
+    setSectionBusy(false);
+    if (answer?.section) setTargetSectionId(answer.section.id);
+    if (stands === 'whole') announce(said);
+    else setSectionError(said);
+    if (stands !== 'nothing') setSectionDraft(null);
+    // Back to the picker, which now holds the new section — the user asked
+    // where this lands, and that is the control that answers.
+    sectionSelectRef.current?.focus({ preventScroll: true });
+  }, [sectionBusy, sectionDraft, targetContainerId, saveSection, announce]);
 
   const itemTitle =
     target.kind === 'event' ? target.event.title : target.task.title;

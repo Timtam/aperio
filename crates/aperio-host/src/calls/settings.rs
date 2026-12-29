@@ -13,6 +13,7 @@ use host_core::calendar_settings::{
     calendar_write, signatures, signatures_write, with_signature, CalendarSetting,
     CalendarSettings, Signature,
 };
+use host_core::container_actions::named;
 use host_core::feedback::{
     self, FeedbackDraft, FeedbackFailure, FeedbackInfo, FeedbackOutcome, HostDetails,
 };
@@ -54,12 +55,11 @@ host_calls! { SettingCalls, host;
     /// The blocks of text you made for descriptions.
     Short list_signatures() -> Vec<Signature> =
         host.stored().map(|stored| signatures(&stored));
-    /// Make one. Answers all of them.
-    Short add_signature(name: String, body: String) -> Vec<Signature> =
-        host.keep_signature(Signature::new(name, body));
-    /// Keep one as it is now. Answers all of them.
-    Short change_signature(signature: Signature) -> Vec<Signature> =
-        host.keep_signature(signature);
+    Short add_signature(name: String, body: String) -> Outcome =
+        host.keep_signature(Signature::new(name, body), "added");
+    /// Keep one as it is now.
+    Short change_signature(signature: Signature) -> Outcome =
+        host.keep_signature(signature, "updated");
     /// Delete one. A calendar that had it starts with none.
     Short remove_signature(signature: Signature, said: Said) -> Step<Outcome> =
         host.remove_signature(&signature, &said);
@@ -166,8 +166,16 @@ impl Host {
         Ok(sound)
     }
 
-    fn keep_signature(&self, signature: Signature) -> HostResult<Vec<Signature>> {
-        self.set_signatures(|listed| with_signature(listed, signature))
+    /// `done` is the word for what became of it.
+    fn keep_signature(&self, signature: Signature, done: &str) -> HostResult<Outcome> {
+        let name = match named(&signature.name) {
+            Ok(name) => name.to_owned(),
+            Err(missing) => return Ok(missing),
+        };
+        let said = key(format!("dialogs.settings.signatures.{done}")).with("name", &*name);
+        let signature = Signature { name, ..signature };
+        self.set_signatures(|listed| with_signature(listed, signature))?;
+        Ok(Outcome::whole(said))
     }
 
     fn remove_signature(&self, gone: &Signature, said: &Said) -> HostResult<Step<Outcome>> {
@@ -187,14 +195,14 @@ impl Host {
     fn set_signatures(
         &self,
         change: impl FnOnce(Vec<Signature>) -> Vec<Signature>,
-    ) -> HostResult<Vec<Signature>> {
+    ) -> HostResult<()> {
         let was = signatures(&self.stored()?);
         let then = change(was.clone());
         if then != was {
             let (key, text) = signatures_write(&then);
             self.set_pref(key, Some(text))?;
         }
-        Ok(then)
+        Ok(())
     }
 
     /// Read from what is there and not from a mark: a device that has data, an

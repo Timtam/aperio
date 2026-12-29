@@ -67,11 +67,6 @@ export const resetAccountSync = async (accountId: string): Promise<void> => {
  *  when deleting the implicit local account. */
 export const deleteAccount = (id: string): Promise<void> => hostCall('delete_account', { id });
 
-/** Rename an account's display name (syncs the change). Rejects on an empty
- *  name / unknown id; returns the updated `Account`. */
-export const renameAccount = (id: string, newName: string): Promise<Account> =>
-  hostCall('rename_account', { id, new_name: newName });
-
 // ── Credential repair ────────────────────────────────────────────────────────
 
 /** External accounts whose required keychain secret is absent — a token that

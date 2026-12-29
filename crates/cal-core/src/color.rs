@@ -43,12 +43,20 @@ impl ContainerColor {
     }
 }
 
-/// The colour somebody typed, as it is kept: `#rrggbb`. The `#` may be left out.
+/// The colour somebody typed, as it is kept: `#rrggbb`. The `#` may be left out, and three
+/// digits stand for two of each.
 pub fn hex_typed(text: &str) -> Option<String> {
     let digits = text.trim();
     let digits = digits.strip_prefix('#').unwrap_or(digits);
-    let is_colour = digits.len() == 6 && digits.bytes().all(|digit| digit.is_ascii_hexdigit());
-    is_colour.then(|| format!("#{}", digits.to_ascii_lowercase()))
+    if !digits.bytes().all(|digit| digit.is_ascii_hexdigit()) {
+        return None;
+    }
+    let digits: String = match digits.len() {
+        6 => digits.to_owned(),
+        3 => digits.chars().flat_map(|digit| [digit, digit]).collect(),
+        _ => return None,
+    };
+    Some(format!("#{}", digits.to_ascii_lowercase()))
 }
 
 /// Stable reference to a global color label (section 8).
@@ -149,6 +157,7 @@ mod tests {
     fn a_typed_colour_is_kept_with_its_mark_and_in_small_letters() {
         assert_eq!(hex_typed(" #A1b2C3 ").as_deref(), Some("#a1b2c3"));
         assert_eq!(hex_typed("a1b2c3").as_deref(), Some("#a1b2c3"));
+        assert_eq!(hex_typed("#36C").as_deref(), Some("#3366cc"));
         for no_colour in [
             "", "#", "#a1b2c", "#a1b2c3d", "##a1b2c", "#a1b2cg", "#ä1b2c",
         ] {

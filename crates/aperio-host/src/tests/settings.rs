@@ -1,3 +1,4 @@
+use super::pending::spoken;
 use super::*;
 
 fn set(host: &Opened, set: &str, to: Value) -> Value {
@@ -123,27 +124,32 @@ fn signatures_are_made_changed_and_deleted_one_by_one() {
         rows.map(|row| row["name"].as_str().unwrap().to_owned())
             .collect()
     };
+    let listed = || host.ask("list_signatures", json!({})).unwrap();
     let add = |name: &str| {
-        host.ask("add_signature", json!({ "name": name, "body": "Raum 12" }))
-            .unwrap()
+        let signature = json!({ "name": name, "body": "Raum 12" });
+        spoken(&host.ask("add_signature", signature).unwrap()["said"])
     };
-    add("Büro");
-    let both = add("Zuhause");
+    assert_eq!(add(" Büro "), "Signatur Büro hinzugefügt.");
+    add("Zuhause");
+    assert_eq!(add("  "), "Bitte gib einen Namen ein.");
+    let both = listed();
     assert_eq!(names(&both), ["Büro", "Zuhause"]);
     assert_ne!(both[0]["id"], both[1]["id"]);
 
     let mut first = both[0].clone();
     first["name"] = json!("Labor");
     let changed = host.ask("change_signature", json!({ "signature": first }));
-    assert_eq!(names(&changed.unwrap()), ["Labor", "Zuhause"]);
+    assert_eq!(
+        spoken(&changed.unwrap()["said"]),
+        "Signatur Labor gespeichert."
+    );
+    assert_eq!(names(&listed()), ["Labor", "Zuhause"]);
     delete(&host, "remove_signature", "signature", &both[1]);
-    let left = host.ask("list_signatures", json!({})).unwrap();
-    assert_eq!(names(&left), ["Labor"]);
+    assert_eq!(names(&listed()), ["Labor"]);
     // Changed here while another device deleted it: what was typed stays.
     let second = json!({ "signature": both[1] });
     host.ask("change_signature", second).unwrap();
-    let listed = host.ask("list_signatures", json!({})).unwrap();
-    assert_eq!(names(&listed), ["Labor", "Zuhause"]);
+    assert_eq!(names(&listed()), ["Labor", "Zuhause"]);
 }
 
 /// The level is set at once and again when the host opens the next time. One

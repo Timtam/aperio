@@ -31,7 +31,6 @@ import {
   getUserPref,
   listAccounts,
   listAccountsMissingCredentials,
-  renameAccount,
   resetAccountSync,
   setUserPref,
   runAccountAction,
@@ -41,6 +40,7 @@ import type { AccountFormSpec } from '../api/client';
 import type { AccountRow, AdapterKind } from '../api/types';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useDialogState } from '../state/dialogStateContext';
+import { useContainerActions } from '../state/useContainerActions';
 import { useRefreshFailures } from '../state/useRefreshFailures';
 import { AccountEditDialog } from './AccountEditDialog';
 import { AccountSchemaForm } from './AccountSchemaForm';
@@ -115,6 +115,7 @@ export function AccountsPanel() {
   // the wizard. This panel surfaces the reconnect call site for
   // every account whose secret slot is empty on this device.
   const { openSyncAccountsConnect, dataVersion } = useDialogState();
+  const { renameAccount } = useContainerActions();
 
   const [accounts, setAccounts] = useState<AccountRow[]>([]);
   /** Account ids that don't have a credential in the OS keychain.
@@ -707,28 +708,25 @@ export function AccountsPanel() {
     setEditingId(acc.id);
   };
 
-  // Close the inline editor. `commit` saves the trimmed draft (when it
-  // actually changed); either way focus returns to the listbox. The
-  // ref guard makes this idempotent so the focus-return blur is a no-op.
+  // Close the inline editor, and save what was typed where `commit`; either way focus
+  // returns to the listbox. The ref guard makes this idempotent so the focus-return blur
+  // is a no-op.
   const finishRename = (commit: boolean) => {
     if (!editingRef.current) return;
     editingRef.current = false;
     const id = editingId;
-    const name = editDraft.trim();
-    const current = id ? accounts.find((a) => a.id === id) : undefined;
     setEditingId(null);
     listRef.current?.focus({ preventScroll: true });
-    if (!commit || !id || !name) return;
-    if (current && name === current.display_name) return;
+    if (!commit || !id) return;
     void (async () => {
-      try {
-        await renameAccount(id, name);
-        announce(t('dialogs.accounts.renamed', { name }));
-        refresh();
-        refreshAccounts();
-      } catch (err) {
-        setError(readErrorMessage(err, t));
+      const { said, stands } = await renameAccount(id, editDraft);
+      if (stands === 'nothing') {
+        setError(said);
+        return;
       }
+      if (said !== '') announce(said);
+      refresh();
+      refreshAccounts();
     })();
   };
 

@@ -2,15 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   containerColor,
-  containerDeleteKeys,
+  containerOffers,
   inSourceOrder,
   labelsLookup,
   readErrorMessage,
-  writeErrorMessage,
 } from '@aperio/shared';
 import {
   AccessibilityInfo,
-  Alert,
   findNodeHandle,
   Pressable,
   ScrollView,
@@ -25,16 +23,12 @@ import type { ColorLabel } from '@aperio/shared';
 
 import { listAccounts } from '../api/accounts';
 import { listColorLabels } from '../api/colorLabels';
-import { renameContainer, setContainerColorLabel } from '../api/containerColor';
-import {
-  ContactList,
-  createContactList,
-  deleteContactList,
-  listContactLists,
-} from '../api/contacts';
+import { ContactList, listContactLists } from '../api/contacts';
+import { sayAfterFocusMoveEverywhere, showSaid } from '../a11y/said';
 import { ColorLabelSelect } from '../components/ColorLabelSelect';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useCacheReload } from '../state/cacheObserver';
+import { useActing } from '../state/useContainerActions';
 import { useShow, useShown } from '../state/visibility';
 import { useTheme, useThemedStyles, type ThemeColors } from '../theme';
 
@@ -42,21 +36,13 @@ import { useTheme, useThemedStyles, type ThemeColors } from '../theme';
 // The mobile parallel of the Tasks ListsScreen, reached from ContactsScreen
 // (which shows all books' contacts but offers no book-level management).
 // Screen-reader-first: a name field + Add, then a list of books. "Edit" opens an
-// in-place panel — a name field (writable books only; rename writes to the
-// source) + a colour picker (ALL books, even read-only/provider ones: a contact
-// list's colour is a host-local override, not a provider write). Delete is
-// for local, writable books only (`deletable`). Create makes a LOCAL book (the bridge takes the name only).
+// in-place panel with what the core says this book offers (`containerOffers`): its name,
+// its colour. A new book is kept on this device.
 //
 // A row is ONE accessible element: a switch carrying the book's identity, with
 // Edit and Delete as rotor actions. The buttons stay on screen for sighted
 // users and are hidden from the reader — one element for the reader, an
 // unchanged surface for everyone else.
-
-/** Whether the phone offers deleting this book: a local, writable one. The
- *  host deletes local books only, as the desktop offers it (review round 3). */
-function deletable(book: ContactList): boolean {
-  return !book.read_only && book.account_id === 'local';
-}
 
 export default function ContactListsScreen({
   navigation,
@@ -82,26 +68,20 @@ export default function ContactListsScreen({
   const [colorLabels, setColorLabels] = useState<ColorLabel[]>([]);
   const [newName, setNewName] = useState('');
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const { actions, busy, error, act, ask } = useActing();
+  const [unread, setUnread] = useState<string | null>(null);
   // The book being edited in place (id) + its draft name + draft colour-label id
   // ('' = no colour).
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
   const [editColor, setEditColor] = useState('');
-  // While an edit is on its way: a second save could reach the provider first.
-  const [saving, setSaving] = useState(false);
 
   const rowTags = useRef<Record<string, number | null>>({});
   const pendingFocusId = useRef<string | null>(null);
 
-  const announce = useCallback(
-    (message: string) => AccessibilityInfo.announceForAccessibility(message),
-    [],
-  );
-
   const load = useCallback(async () => {
     setLoading(true);
-    setError(null);
+    setUnread(null);
     try {
       const [books, labels, accounts] = await Promise.all([
         listContactLists(),
@@ -112,12 +92,11 @@ export default function ContactListsScreen({
       setColorLabels(labels);
     } catch (err) {
       const message = readErrorMessage(err, t);
-      setError(message);
-      announce(t('mobile.error', { message }));
+      showSaid(setUnread, message, t('mobile.error', { message }));
     } finally {
       setLoading(false);
     }
-  }, [announce, t]);
+  }, [t]);
 
   // Reload on mount + whenever the screen regains focus.
   useEffect(() => {
@@ -143,25 +122,13 @@ export default function ContactListsScreen({
   const labelsById = useMemo(() => labelsLookup(colorLabels), [colorLabels]);
 
   const addBook = useCallback(async () => {
-    const name = newName.trim();
-    if (name.length === 0) {
-      setError(t('sidebar.contactListNameRequired'));
-      announce(t('sidebar.contactListNameRequired'));
-      return;
-    }
-    setError(null);
-    try {
-      const created = await createContactList(name);
-      setNewName('');
-      pendingFocusId.current = created.id;
-      announce(t('sidebar.contactListCreated', { name }));
-      await load();
-    } catch (err) {
-      const message = writeErrorMessage(err, t);
-      setError(message);
-      announce(t('mobile.error', { message }));
-    }
-  }, [announce, load, newName, t]);
+    const told = await act(() => actions.create({ kind: 'contacts', name: newName }));
+    if (told === null) return;
+    setNewName('');
+    pendingFocusId.current = told.answer?.id ?? null;
+    await load();
+    sayAfterFocusMoveEverywhere(told.said);
+  }, [act, actions, load, newName]);
 
   const startEdit = useCallback((book: ContactList) => {
     setEditingId(book.id);
@@ -177,77 +144,36 @@ export default function ContactListsScreen({
 
   const saveEdit = useCallback(
     async (book: ContactList) => {
-      if (saving) return;
-      const wantName = editName.trim();
-      // Rename only applies to writable books (it writes to the source); a colour
-      // change applies to any book (a host-local override).
-      const renaming = !book.read_only && wantName !== book.name;
-      if (renaming && wantName.length === 0) {
-        setError(t('sidebar.contactListNameRequired'));
-        announce(t('sidebar.contactListNameRequired'));
-        return;
+      const at = { kind: 'contacts' as const, id: book.id, name: book.name };
+      const said: string[] = [];
+      if (editName !== book.name) {
+        const told = await act(() => actions.rename(at, editName));
+        if (told === null) return;
+        said.push(told.said);
       }
-      const nextColor = editColor === '' ? null : editColor;
-      const recolouring = nextColor !== (book.color_label ?? null);
-      if (!renaming && !recolouring) {
-        cancelEdit();
-        return;
+      const colour = editColor || null;
+      if (colour !== book.color_label) {
+        const told = await act(() => actions.colour(at, colour));
+        if (told === null) return;
+        said.push(told.said);
       }
-      setError(null);
-      setSaving(true);
-      try {
-        if (renaming) await renameContainer(book.id, 'contact_list', wantName);
-        if (recolouring) await setContainerColorLabel(book.id, 'contact_list', nextColor);
-        setEditingId(null);
-        pendingFocusId.current = book.id;
-        // The colour picker already spoke its selection; only the rename needs an
-        // explicit confirmation announce.
-        if (renaming) announce(t('sidebar.contactListRenamed', { name: wantName }));
-        await load();
-      } catch (err) {
-        const message = writeErrorMessage(err, t);
-        setError(message);
-        announce(t('mobile.error', { message }));
-      } finally {
-        setSaving(false);
-      }
+      setEditingId(null);
+      pendingFocusId.current = book.id;
+      await load();
+      sayAfterFocusMoveEverywhere(said.join(' '));
     },
-    [announce, cancelEdit, editColor, editName, load, saving, t],
+    [act, actions, editColor, editName, load],
   );
 
   const removeBook = useCallback(
-    (book: ContactList) => {
-      // The desktop's question (containerDeleteKeys). Only a local book is
-      // offered for deleting, as on the desktop: the phone's host deletes
-      // local books only, and an account's book would fail after a question
-      // that promised it gone at the source (review round 3).
-      const keys = containerDeleteKeys('contacts');
-      Alert.alert(
-        t(keys.title),
-        t(keys.local, { name: book.name }),
-        [
-          { text: t('mobile.cancel'), style: 'cancel' },
-          {
-            text: t('mobile.delete'),
-            style: 'destructive',
-            onPress: () => {
-              void (async () => {
-                try {
-                  await deleteContactList(book.id);
-                  announce(t('sidebar.contactListDeleted', { name: book.name }));
-                  await load();
-                } catch (err) {
-                  const message = writeErrorMessage(err, t);
-                  setError(message);
-                  announce(t('mobile.error', { message }));
-                }
-              })();
-            },
-          },
-        ],
-      );
+    async (book: ContactList) => {
+      const at = { kind: 'contacts' as const, id: book.id, name: book.name };
+      const told = await ask((asker) => actions.remove(at, asker));
+      if (told === null) return;
+      await load();
+      AccessibilityInfo.announceForAccessibility(told.said);
     },
-    [announce, load, t],
+    [actions, ask, load],
   );
 
   return (
@@ -272,9 +198,9 @@ export default function ContactListsScreen({
         </Pressable>
       </View>
 
-      {error != null && (
+      {(error ?? unread) != null && (
         <Text style={styles.error} accessibilityRole="text" accessibilityLiveRegion="assertive">
-          {error}
+          {error ?? unread}
         </Text>
       )}
 
@@ -297,9 +223,10 @@ export default function ContactListsScreen({
             const rowLabel = colourName
               ? `${book.name}${t('mobile.colorLabelSuffix', { name: colourName })}`
               : book.name;
+            const offers = containerOffers('contacts', book);
             return editingId === book.id ? (
               <View key={book.id} style={styles.editPanel}>
-                {!book.read_only && (
+                {offers.includes('rename') && (
                   <TextInput
                     style={styles.editInput}
                     value={editName}
@@ -319,7 +246,7 @@ export default function ContactListsScreen({
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={t('mobile.save')}
-                    accessibilityState={{ disabled: saving }}
+                    accessibilityState={{ disabled: busy }}
                     onPress={() => void saveEdit(book)}
                     style={({ pressed }) => [styles.smallButton, pressed && styles.pressed]}
                   >
@@ -347,19 +274,17 @@ export default function ContactListsScreen({
                   accessibilityLabel={rowLabel}
                   accessibilityHint={t('mobile.visibilityRowHint')}
                   accessibilityActions={
-                    !deletable(book)
-                      ? [{ name: 'edit', label: t('mobile.edit') }]
-                      : [
+                    offers.includes('delete')
+                      ? [
                           { name: 'edit', label: t('mobile.edit') },
                           { name: 'delete', label: t('mobile.delete') },
                         ]
+                      : [{ name: 'edit', label: t('mobile.edit') }]
                   }
                   onAccessibilityAction={(e) => {
                     const action = e.nativeEvent.actionName;
                     if (action === 'edit') startEdit(book);
-                    // Only local, writable books offer a delete action, so the
-                    // guard is belt and braces against a stale action list.
-                    else if (action === 'delete' && deletable(book)) removeBook(book);
+                    else if (action === 'delete') void removeBook(book);
                   }}
                   onPress={() => show('contacts', [book.id], !shown.has(book.id))}
                   style={({ pressed }) => [styles.rowToggle, pressed && styles.pressed]}
@@ -394,11 +319,11 @@ export default function ContactListsScreen({
                 >
                   <Text style={styles.smallButtonText}>{t('mobile.edit')}</Text>
                 </Pressable>
-                {deletable(book) && (
+                {offers.includes('delete') && (
                   <Pressable
                     accessibilityElementsHidden
                     importantForAccessibility="no-hide-descendants"
-                    onPress={() => removeBook(book)}
+                    onPress={() => void removeBook(book)}
                     style={({ pressed }) => [styles.deleteButton, pressed && styles.pressed]}
                   >
                     <Text style={styles.deleteButtonText}>{t('mobile.delete')}</Text>

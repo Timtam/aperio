@@ -8,18 +8,15 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { errorMessage, type DayMarker } from '@aperio/shared';
+import { errorMessage, type Became, type DayMarker } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
-import {
-  createDayMarker,
-  deleteDayMarker,
-  moveDayMarker,
-  updateDayMarker,
-} from '../api/client';
+import { moveDayMarker } from '../api/client';
 import { useAutoFocus } from '../hooks/useAutoFocus';
 import { useCalendarStore } from '../state/calendarStoreContext';
+import { useContainerActions } from '../state/useContainerActions';
 import { useDayMarkers } from '../state/useDayMarkers';
+import { useQuestions } from '../state/useQuestions';
 
 /**
  * The day-marker vocabulary, managed from Settings.
@@ -108,71 +105,50 @@ export function DayMarkersPanel() {
   /** The row the action buttons below the list act on. */
   const active = markers.find((m) => m.id === activeId) ?? null;
 
+  const { createMarker, updateMarker, removeMarker } = useContainerActions();
+  const { begin, questionDialog } = useQuestions();
+  /** Says what became of it. Answers whether it stands. */
+  const finish = useCallback(
+    async (acting: Promise<Became | null>) => {
+      setBusy(true);
+      const told = await acting;
+      const stands = told !== null && told.stands !== 'nothing';
+      if (told !== null) setError(stands ? null : told.said);
+      if (stands) {
+        await refresh();
+        announce(told.said);
+      }
+      setBusy(false);
+      return stands;
+    },
+    [refresh, announce],
+  );
+
   const onAdd = useCallback(
     async (e: FormEvent) => {
       e.preventDefault();
-      const name = newName.trim();
-      if (!name) {
-        setError(t('dialogs.settings.dayMarkers.nameRequired'));
-        return;
-      }
-      setBusy(true);
-      setError(null);
-      try {
-        await createDayMarker({
-          name,
-          symbol: newSymbol.trim() || null,
-          color_label: null,
-        });
+      if (busy) return;
+      if (await finish(createMarker({ name: newName, symbol: newSymbol }))) {
         setNewName('');
         setNewSymbol('');
-        await refresh();
-        announce(t('dialogs.settings.dayMarkers.added', { name }));
-      } catch (err) {
-        reportError(err);
-      } finally {
-        setBusy(false);
       }
     },
-    [newName, newSymbol, refresh, announce, t, reportError],
+    [busy, newName, newSymbol, finish, createMarker],
   );
 
   const onSave = useCallback(
     async (next: DayMarker) => {
-      setBusy(true);
-      setError(null);
-      try {
-        await updateDayMarker(next);
-        await refresh();
-        announce(t('dialogs.settings.dayMarkers.saved', { name: next.name }));
-        exitEditMode();
-      } catch (err) {
-        reportError(err);
-      } finally {
-        setBusy(false);
-      }
+      if (await finish(updateMarker(next))) exitEditMode();
     },
-    [refresh, announce, t, exitEditMode, reportError],
+    [finish, updateMarker, exitEditMode],
   );
 
   const onDelete = useCallback(
     async (marker: DayMarker) => {
-      setBusy(true);
-      setError(null);
-      try {
-        await deleteDayMarker(marker.id);
-        await refresh();
-        // Worth saying plainly: the days keep their record, the marker just
-        // stops resolving. Nobody should fear losing history to a rename.
-        announce(t('dialogs.settings.dayMarkers.deleted', { name: marker.name }));
-        exitEditMode();
-      } catch (err) {
-        reportError(err);
-      } finally {
-        setBusy(false);
-      }
+      const asker = begin();
+      if (asker && (await finish(removeMarker(marker, asker)))) exitEditMode();
     },
-    [refresh, announce, t, exitEditMode, reportError],
+    [begin, finish, removeMarker, exitEditMode],
   );
 
   /** Bring a marker to a place in the list, by the buttons or by dropping it there. */
@@ -453,6 +429,7 @@ export function DayMarkersPanel() {
           </form>
         </>
       )}
+      {questionDialog}
     </div>
   );
 }
@@ -487,8 +464,8 @@ function DayMarkerEditor({
         if (busy) return;
         onSave({
           ...marker,
-          name: name.trim() || marker.name,
-          symbol: symbol.trim() || null,
+          name,
+          symbol,
           color_label: colorLabel || null,
         });
       }}
@@ -546,7 +523,6 @@ function DayMarkerEditor({
           {t('dialogs.settings.dayMarkers.delete')}
         </button>
       </div>
-      <p className="form__hint">{t('dialogs.settings.dayMarkers.deleteHint')}</p>
     </form>
   );
 }

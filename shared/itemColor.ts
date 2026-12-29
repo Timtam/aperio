@@ -86,3 +86,6 @@ export function sectionColorMap(sections: Section[], labelsById: LabelsById): Ma
 export function labelsLookup(labels: ColorLabel[]): Map<string, ColorLabel> {
   return new Map(labels.map((label) => [label.id, label]));
 }
+
+/** The colour `text` stands for, as `#rrggbb`; `null` where it is not one. */
+export const hexTyped = (text: string): string | null => coreRule('hex_typed', text);

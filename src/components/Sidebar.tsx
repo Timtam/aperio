@@ -13,24 +13,10 @@ import { useAnnouncer } from '../a11y/announcerContext';
 import { ColorPickerModal } from './ColorPickerModal';
 import { ConfirmDialog } from './ConfirmDialog';
 import { PromptDialog } from './PromptDialog';
-import {
-  clearContainerNameOverride,
-  createCalendar,
-  createContactList,
-  createTaskList,
-  deleteCalendar,
-  deleteContactList,
-  deleteTaskList,
-  renameAccount,
-  renameContactList,
-  renameContainer,
-  reparentTaskList,
-  setContainerColorLabel,
-  showContextMenu,
-  type ContextMenuItemRequest,
-} from '../api/client';
-import type { CalendarEvent, ColorLabel, Task } from '../api/types';
+import { showContextMenu, type ContextMenuItemRequest } from '../api/client';
+import type { CalendarEvent, ColorLabel, Task, TaskList } from '../api/types';
 import { useCalendarStore } from '../state/calendarStoreContext';
+import { colourMenu, colourTaken, OTHER_COLOUR } from '../state/colourMenu';
 import { useDialogState } from '../state/dialogStateContext';
 import {
   EVENT_DND_TYPE,
@@ -48,11 +34,7 @@ import {
   type LeafNode,
   type SectionNode,
 } from '../state/sidebarTree';
-import {
-  canReparentList,
-  createCapableAccounts,
-  reparentCandidates,
-} from '../state/taskMoves';
+import { useContainerActions, useTellContainer } from '../state/useContainerActions';
 import { useQuestions } from '../state/useQuestions';
 import { useSetSetting, useSettings } from '../state/useSettings';
 import { useSidebarExpansion } from '../state/useSidebarExpansion';
@@ -63,49 +45,42 @@ import { fetchAccountsNeedingConnect } from './accountsNeedingConnect';
 import { useRefreshFailures } from '../state/useRefreshFailures';
 import {
   type AccountFailure,
-  containerDeleteKeys,
+  type ContainerAt,
+  type ContainerOffer,
+  containerOffers,
   eventMoveQuestion,
   eventWriteErrorMessage,
   eventWriteLeftover,
   intoCalendarFailureText,
   intoCalendarRefusalText,
   invitationMoveQuestion,
-  isBirthdayCalendarId,
   isSeriesOccurrence,
+  type NewContainer,
   originalKeptSentence,
+  placesFor,
   say,
   type PreparedAnew,
   SeriesNotLoadedError,
   type HowMuchShown,
   shownInNotice,
-  writeErrorMessage,
-  type ContainerKind,
+  type SourceKind,
   withWaiting,
 } from '@aperio/shared';
 
-/** Pointer drag-and-drop reparent state, threaded to the task-list
- *  leaf rows. Keyboard users get the same outcome via the
- *  "Move under …" context-menu submenu — this is the mouse path. */
+/** Dragging a list below another: the menu's "Move under …" for the mouse. */
 interface ReparentDrag {
-  draggingListId: string | null;
+  /** The lists that can be moved at all. */
+  movable: ReadonlySet<string>;
   begin: (id: string) => void;
   end: () => void;
   /** Whether the dragged list may drop onto `targetId` as its parent. */
   canDropOn: (targetId: string) => boolean;
-  /** Commit the drop. `null` target ⇒ promote to top level. */
-  drop: (targetId: string | null) => void;
+  /** Put the dragged list below `targetId`. */
+  drop: (targetId: string) => void;
 }
 
-/**
- * Sidebar-local extension of `ContainerKind` to include contact
- * lists, which have no names of this device's. Threading a distinct
- * `'contact_list'` discriminator through the editing state lets
- * `commitEdit` branch cleanly without smuggling a contacts code
- * path through the override-aware `renameContainer`.
- */
-// Despite the name, the inline-rename machinery also drives account
-// renames (a non-leaf row). `'account'` routes to `rename_account`.
-type LeafEditKind = ContainerKind | 'contact_list' | 'account';
+/** What is being renamed in its row. */
+type Editing = { kind: SourceKind | 'account'; id: string; name: string };
 
 /**
  * Sidebar: tree view of accounts → sections (Calendars / Tasks) →
@@ -245,10 +220,7 @@ export function Sidebar({
 
   // ── Inline rename plumbing ────────────────────────────────────────
   // Identifies the leaf currently in edit mode (`null` = no edit).
-  const [editing, setEditing] = useState<{
-    kind: LeafEditKind;
-    id: string;
-  } | null>(null);
+  const [editing, setEditing] = useState<Editing | null>(null);
   const [draft, setDraft] = useState('');
   // Set after commit/cancel — kicks the next `useEffect` into
   // returning DOM focus to the tree container so the aria-active
@@ -260,38 +232,21 @@ export function Sidebar({
   // Set when the user picks "Other color…" on a container — drives the
   // custom-color modal. `initialHex` seeds the composer with the
   // container's currently-resolved color.
-  const [customColorFor, setCustomColorFor] = useState<{
-    containerId: string;
-    kind: ContainerKind;
-    name: string;
-    initialHex?: string | null;
-  } | null>(null);
+  const [customColorFor, setCustomColorFor] = useState<
+    (ContainerAt & { initialHex: string | null }) | null
+  >(null);
+
+  const containers = useContainerActions();
+  const tell = useTellContainer();
+  const { begin, questionDialog } = useQuestions();
 
   const applyCustomColor = useCallback(
     async (label: ColorLabel) => {
-      if (!customColorFor) return;
-      const { containerId, kind, name } = customColorFor;
-      try {
-        await setContainerColorLabel(containerId, kind, label.id);
-        if (kind === 'calendar') await refreshCalendars();
-        else if (kind === 'task_list') await refreshTaskLists();
-        else await refreshContactLists();
-        announce(
-          t('sidebar.menu.colorSetAnnouncement', { name, color: label.name }),
-        );
-      } catch (err) {
-        // The person chose it: said, never only logged (decision 273).
-        announce(writeErrorMessage(err, t));
-      }
+      if (!customColorFor) return false;
+      await tell(customColorFor.kind, containers.colour(customColorFor, label.id));
+      return true;
     },
-    [
-      customColorFor,
-      refreshCalendars,
-      refreshTaskLists,
-      refreshContactLists,
-      announce,
-      t,
-    ],
+    [customColorFor, containers, tell],
   );
 
   // Ref on the `<div role="tree">` so we can move actual DOM focus
@@ -307,9 +262,9 @@ export function Sidebar({
   }, [restoreFocusToTree]);
 
   const startEdit = useCallback(
-    (kind: LeafEditKind, id: string, currentName: string) => {
-      setEditing({ kind, id });
-      setDraft(currentName);
+    (row: Editing) => {
+      setEditing(row);
+      setDraft(row.name);
     },
     [],
   );
@@ -327,72 +282,17 @@ export function Sidebar({
   const commitEdit = useCallback(
     async (restoreFocus: boolean) => {
       if (!editing) return;
-      const { kind, id } = editing;
-      const trimmed = draft.trim();
-      try {
-        // An address book has no name of this device's to fall back to, so
-        // an empty draft is rejected.
-        if (kind === 'account') {
-          // Accounts always store their name locally + sync it via the
-          // event log; there's no source round-trip and no empty-name
-          // fallback, so an empty draft is rejected.
-          if (trimmed === '') {
-            announce(t('sidebar.accountNameRequired'));
-            return;
-          }
-          await renameAccount(id, trimmed);
-          announce(t('sidebar.accountRenamed', { name: trimmed }));
-          await refreshAccounts();
-        } else if (kind === 'contact_list') {
-          if (trimmed === '') {
-            announce(t('sidebar.contactListNameRequired'));
-            return;
-          }
-          await renameContactList(id, trimmed);
-          announce(t('sidebar.renamedSynced', { name: trimmed }));
-          await refreshContactLists();
-        } else if (trimmed === '') {
-          await clearContainerNameOverride(id, kind);
-          announce(t('sidebar.renameCleared'));
-          if (kind === 'calendar') {
-            await refreshCalendars();
-          } else {
-            await refreshTaskLists();
-          }
-        } else {
-          const outcome = await renameContainer(id, kind, trimmed);
-          announce(
-            t(
-              outcome.synced_to_source
-                ? 'sidebar.renamedSynced'
-                : 'sidebar.renamedLocalOnly',
-              { name: trimmed },
-            ),
-          );
-          if (kind === 'calendar') {
-            await refreshCalendars();
-          } else {
-            await refreshTaskLists();
-          }
-        }
-      } catch (err) {
-        announce(writeErrorMessage(err, t));
-      } finally {
-        setEditing(null);
-        setDraft('');
-        if (restoreFocus) setRestoreFocusToTree(true);
+      const { kind, id, name } = editing;
+      if (kind === 'account') {
+        await tell('accounts', containers.renameAccount(id, draft));
+      } else {
+        await tell(kind, containers.rename({ kind, id, name }, draft));
       }
+      setEditing(null);
+      setDraft('');
+      if (restoreFocus) setRestoreFocusToTree(true);
     },
-    [
-      editing,
-      draft,
-      refreshCalendars,
-      refreshTaskLists,
-      refreshContactLists,
-      refreshAccounts,
-      announce,
-      t,
-    ],
+    [editing, draft, containers, tell],
   );
 
   const onEditKey = useCallback(
@@ -417,141 +317,52 @@ export function Sidebar({
   // actual create runs on submit with whatever the user typed. For task
   // lists the account is resolved first (when more than one is capable).
   const [createPrompt, setCreatePrompt] = useState<
-    | { kind: 'calendar' }
-    | { kind: 'taskList'; accountId: string }
-    | { kind: 'contactList' }
-    | null
+    { kind: 'calendars' | 'contacts' } | { kind: 'tasks'; accountId: string } | null
   >(null);
 
-  const onCreateCalendar = useCallback(() => {
-    setCreatePrompt({ kind: 'calendar' });
-  }, []);
-
-  const onDeleteCalendar = useCallback(
-    async (id: string, name: string) => {
-      try {
-        await deleteCalendar(id);
-        await refreshCalendars();
-        announce(t('sidebar.calendarDeleted', { name }));
-      } catch (err) {
-        announce(writeErrorMessage(err, t));
-      }
+  // Put a list below another, or on the top level where `below` is null: from the menu and
+  // by dragging.
+  const moveList = useCallback(
+    (id: string, below: string | null) => {
+      const list = taskLists.find((l) => l.id === id);
+      if (list) void tell('tasks', containers.moveList(list, below));
     },
-    [refreshCalendars, announce, t],
+    [taskLists, containers, tell],
   );
 
-  const onDeleteTaskListAction = useCallback(
-    async (id: string, name: string) => {
-      try {
-        await deleteTaskList(id);
-        await refreshTaskLists();
-        announce(t('sidebar.taskListDeleted', { name }));
-      } catch (err) {
-        announce(writeErrorMessage(err, t));
-      }
-    },
-    [refreshTaskLists, announce, t],
-  );
-
-  // Reparent a local task list under another (or to the top level when
-  // `newParentId` is null). The context-menu submenu and drag-and-drop
-  // both funnel here; a final `canReparentList` guard catches a stale
-  // tree (a concurrent sync could move a candidate out from under us).
-  const reparentList = useCallback(
-    async (childId: string, newParentId: string | null) => {
-      if (
-        newParentId !== null &&
-        !canReparentList(childId, newParentId, taskLists)
-      ) {
-        return;
-      }
-      const child = taskLists.find((l) => l.id === childId);
-      const parent = newParentId
-        ? taskLists.find((l) => l.id === newParentId)
-        : null;
-      try {
-        await reparentTaskList(childId, newParentId);
-        await refreshTaskLists();
-        announce(
-          newParentId
-            ? t('sidebar.menu.reparentedAnnouncement', {
-                name: child?.name ?? childId,
-                parent: parent?.name ?? newParentId,
-              })
-            : t('sidebar.menu.reparentedTopAnnouncement', {
-                name: child?.name ?? childId,
-              }),
-        );
-      } catch (err) {
-        // The person chose it: said, never only logged (decision 273).
-        announce(writeErrorMessage(err, t));
-      }
-    },
-    [taskLists, refreshTaskLists, announce, t],
-  );
-
-  // Pointer drag-and-drop reparent. Only local task lists participate
-  // (the backend command is local-store only); `canDropOn` enforces
-  // the same capability / cycle / account rules the menu uses.
   const [draggingListId, setDraggingListId] = useState<string | null>(null);
-  // A container deletion awaiting confirmation: a task list, a calendar or a
-  // contact book takes everything in it along, and for external accounts
-  // that's an irreversible server-side delete, so the dialog spells that
-  // out. Calendars and contact books were deleted without asking; the phone
-  // asks for all three (Toni, 2026-11-30: "Kalender löschen fragt").
-  const [pendingListDelete, setPendingListDelete] = useState<{
-    kind: 'tasks' | 'calendars' | 'contacts';
-    id: string;
-    name: string;
-    accountName: string | null;
-  } | null>(null);
-  const reparentDrag = useMemo<ReparentDrag>(
-    () => ({
-      draggingListId,
-      begin: (id) => setDraggingListId(id),
+  const reparentDrag = useMemo<ReparentDrag>(() => {
+    const places = draggingListId === null ? [] : placesFor(draggingListId, taskLists).below;
+    const canMove = (list: TaskList) => containerOffers('tasks', list).includes('move');
+    return {
+      movable: new Set(taskLists.filter(canMove).map((l) => l.id)),
+      begin: setDraggingListId,
       end: () => setDraggingListId(null),
-      canDropOn: (targetId) => {
-        if (draggingListId === null || draggingListId === targetId) {
-          return false;
-        }
-        const dragged = taskLists.find((l) => l.id === draggingListId);
-        if (dragged?.account_id !== LOCAL_ACCOUNT_ID) return false;
-        return canReparentList(draggingListId, targetId, taskLists);
-      },
+      canDropOn: (targetId) => places.includes(targetId),
       drop: (targetId) => {
-        const dragged = draggingListId;
         setDraggingListId(null);
-        if (dragged) void reparentList(dragged, targetId);
+        if (draggingListId !== null) moveList(draggingListId, targetId);
       },
-    }),
-    [draggingListId, taskLists, reparentList],
-  );
+    };
+  }, [draggingListId, taskLists, moveList]);
 
-  // Accounts a new list can be created in: the local store (always) +
-  // every external account whose lists declare `create_lists`. Caps are
-  // uniform per account, so any one of its lists answers for it.
-  const capableAccounts = useMemo(
-    () =>
-      createCapableAccounts(
-        taskLists,
-        accounts,
-        LOCAL_ACCOUNT_ID,
-        t('sidebar.localAccount'),
-      ),
-    [taskLists, accounts, t],
+  // Where a new list can be created: Aperio itself, and the accounts that take one.
+  const listAccounts = useMemo(
+    () => accounts.filter((account) => account.takes_new_task_lists),
+    [accounts],
   );
 
   const onCreateTaskList = useCallback(async () => {
     // One capable account (just local) → prompt straight away. Several →
     // a native picker (keyboard + mouse) for "which account?" first, then
     // the name prompt.
-    if (capableAccounts.length <= 1) {
-      setCreatePrompt({ kind: 'taskList', accountId: LOCAL_ACCOUNT_ID });
+    if (listAccounts.length <= 1) {
+      setCreatePrompt({ kind: 'tasks', accountId: LOCAL_ACCOUNT_ID });
       return;
     }
-    const items: ContextMenuItemRequest[] = capableAccounts.map((a) => ({
+    const items: ContextMenuItemRequest[] = listAccounts.map((a) => ({
       id: `acct:${a.id}`,
-      label: a.name,
+      label: a.display_name,
     }));
     let selected: string | null = null;
     try {
@@ -560,71 +371,21 @@ export function Sidebar({
       console.warn('show_context_menu failed', err);
     }
     if (selected?.startsWith('acct:')) {
-      setCreatePrompt({
-        kind: 'taskList',
-        accountId: selected.slice('acct:'.length),
-      });
+      setCreatePrompt({ kind: 'tasks', accountId: selected.slice('acct:'.length) });
     }
-  }, [capableAccounts]);
+  }, [listAccounts]);
 
-  const onCreateContactList = useCallback(() => {
-    setCreatePrompt({ kind: 'contactList' });
-  }, []);
-
-  // Run the actual create once the user has named the list in the prompt.
+  // Run the actual create once the user has named it in the prompt.
   const submitCreatePrompt = useCallback(
-    async (name: string, colorLabelId?: string | null) => {
-      const prompt = createPrompt;
-      if (!prompt) return;
-      // Container colors are a BINDING to a color-label (not a frozen
-      // hex): we pass the label id and the renderer resolves its live
-      // hex, so recoloring the label recolors the container.
-      const color_label = colorLabelId ?? null;
-      try {
-        if (prompt.kind === 'calendar') {
-          const cal = await createCalendar({ name, color_label });
-          await refreshCalendars();
-          announce(t('sidebar.calendarCreated', { name: cal.name }));
-        } else if (prompt.kind === 'taskList') {
-          const list = await createTaskList({
-            name,
-            account_id:
-              prompt.accountId === LOCAL_ACCOUNT_ID ? null : prompt.accountId,
-            parent_id: null,
-            embedded_in_calendar: null,
-          });
-          await refreshTaskLists();
-          announce(t('sidebar.taskListCreated', { name: list.name }));
-        } else {
-          const list = await createContactList({ name, color_label });
-          await refreshContactLists();
-          announce(t('sidebar.contactListCreated', { name: list.name }));
-        }
-      } catch (err) {
-        announce(writeErrorMessage(err, t));
-      }
+    (name: string, colour?: string | null) => {
+      if (!createPrompt) return;
+      const container: NewContainer =
+        createPrompt.kind === 'tasks'
+          ? { kind: 'tasks', name, account_id: createPrompt.accountId }
+          : { kind: createPrompt.kind, name, colour };
+      void tell(createPrompt.kind, containers.create(container));
     },
-    [
-      createPrompt,
-      refreshCalendars,
-      refreshTaskLists,
-      refreshContactLists,
-      announce,
-      t,
-    ],
-  );
-
-  const onDeleteContactListAction = useCallback(
-    async (id: string, name: string) => {
-      try {
-        await deleteContactList(id);
-        await refreshContactLists();
-        announce(t('sidebar.contactListDeleted', { name }));
-      } catch (err) {
-        announce(writeErrorMessage(err, t));
-      }
-    },
-    [refreshContactLists, announce, t],
+    [createPrompt, containers, tell],
   );
 
   // ── Context menu plumbing ────────────────────────────────────────
@@ -639,170 +400,53 @@ export function Sidebar({
   // our window on close. We then bounce focus back to the tree
   // container so `aria-activedescendant` takes the lead again.
   const openContextMenuForLeaf = useCallback(
-    async (
-      leaf: LeafNode,
-      accountIsLocal: boolean,
-      position?: { x: number; y: number },
-    ) => {
-      // Two kinds end up writing back through the override system
-      // (`calendar` / `task_list`), contacts do not. The `editKind` value the
-      // rest of this function passes around is the
-      // sidebar-local `LeafEditKind` so the editing-state
-      // discriminator and the rename router agree.
-      const editKind: LeafEditKind =
-        leaf.kind === 'calendars'
-          ? 'calendar'
-          : leaf.kind === 'tasks'
-            ? 'task_list'
-            : 'contact_list';
-      const items: ContextMenuItemRequest[] = [
-        { id: 'rename', label: t('sidebar.menu.rename') },
-      ];
-      // Focus-mode toggle: only meaningful on calendar leaves (tasks
-      // don't participate in the focus drill-in today). When we're
-      // already focused on a different calendar, "Show only this
-      // calendar" still works — it just switches the focused id.
-      if (leaf.kind === 'calendars') {
-        if (focusedCalendarId === leaf.containerId) {
-          items.push({
-            id: 'focus-exit',
-            label: t('sidebar.menu.focusExit'),
-          });
-        } else {
-          items.push({
-            id: 'focus-open',
-            label: t('sidebar.menu.focusOpen'),
-          });
-        }
-      }
-      // Task-list-only setting: whether completed tasks stay visible
-      // in the calendar surfaces (WeekView, DayView). Built as a
-      // native CheckMenuItem so the OS draws its own check-mark
-      // glyph — the user reads the state at a glance instead of
-      // parsing "show vs hide" wording.
-      //
-      // `kind: 'check'` is required: when the chip-context-menu
-      // refactor (Phase #92) turned the request shape into a
-      // discriminated union, the default kind became `text`, which
-      // would silently strip the `checked` field and render this
-      // entry as a plain row — the toggle would still fire on click,
-      // but the user would never see whether the option was on.
-      if (leaf.kind === 'tasks') {
-        items.push({
+    async (leaf: LeafNode, position?: { x: number; y: number }) => {
+      const { kind, containerId, name } = leaf;
+      const at: ContainerAt = { kind, id: containerId, name };
+      const list = taskLists.find((l) => l.id === containerId);
+      const rows = { calendars, tasks: taskLists, contacts: contactLists }[kind];
+      const row = rows.find((one) => one.id === containerId);
+      const offers = row ? containerOffers(kind, row) : [];
+
+      // `kind: 'submenu'` and `kind: 'check'` are required where they stand: without them
+      // the request reads as plain text, its children or its check-mark are dropped, and
+      // choosing it does nothing.
+      const places = (): ContextMenuItemRequest[] => {
+        const { top, below } = placesFor(containerId, taskLists);
+        const items: ContextMenuItemRequest[] = taskLists
+          .filter((l) => below.includes(l.id))
+          .map((l) => ({ id: `move:${l.id}`, label: l.name }));
+        if (top) items.unshift({ id: 'move:', label: t('sidebar.menu.moveToTopLevel') });
+        if (items.length === 0) return [];
+        return [{ kind: 'submenu', label: t('sidebar.menu.moveUnder'), items }];
+      };
+      const entries: Record<ContainerOffer, () => ContextMenuItemRequest[]> = {
+        rename: () => [{ id: 'rename', label: t('sidebar.menu.rename') }],
+        move: places,
+        members: () => [{ id: 'members', label: t('sidebar.menu.members') }],
+        // The section editor is otherwise reached only from the task editor's field.
+        sections: () => [{ id: 'addSection', label: t('dialogs.task.section.addAction') }],
+        colour: () => [colourMenu(t, colorLabels, row?.color_label)],
+        delete: () => [{ id: 'delete', label: t('sidebar.menu.delete') }],
+      };
+      // What the view does with it stands behind its name.
+      const view: ContextMenuItemRequest[] = [];
+      if (kind === 'calendars') {
+        view.push(
+          focusedCalendarId === containerId
+            ? { id: 'focus-exit', label: t('sidebar.menu.focusExit') }
+            : { id: 'focus-open', label: t('sidebar.menu.focusOpen') },
+        );
+      } else if (kind === 'tasks') {
+        view.push({
           kind: 'check',
           id: 'toggle-show-completed',
           label: t('sidebar.menu.showCompletedInCalendar'),
-          checked: finishedInCalendar.includes(leaf.containerId),
-        });
-        // "Move under …" — reparent a local project. Local-only:
-        // external-provider projects are nested in their own UI.
-        // The submenu lists every valid target (reparentCandidates
-        // already drops self / current-parent / descendants / other
-        // accounts) plus a "top level" entry when the list is nested.
-        if (accountIsLocal) {
-          const currentList = taskLists.find((l) => l.id === leaf.containerId);
-          const subItems: ContextMenuItemRequest[] = [];
-          if (currentList?.parent_id) {
-            subItems.push({
-              id: 'reparent:__top__',
-              label: t('sidebar.menu.moveToTopLevel'),
-            });
-          }
-          for (const cand of reparentCandidates(leaf.containerId, taskLists)) {
-            subItems.push({ id: `reparent:${cand.id}`, label: cand.name });
-          }
-          if (subItems.length > 0) {
-            items.push({
-              // `kind: 'submenu'` is required — see the colour submenu below.
-              // Without it the children are dropped and "Move under" returns
-              // the unhandled id 'reparent' and just closes the menu.
-              kind: 'submenu',
-              label: t('sidebar.menu.moveUnder'),
-              items: subItems,
-            });
-          }
-        }
-        // Manage who the list is shared with — only where the adapter
-        // declares membership management (Vikunja, Todoist). Local lists
-        // and flat backends (Google Tasks) have no membership
-        // concept, so they never offer the entry.
-        const taskCaps = taskLists.find(
-          (l) => l.id === leaf.containerId,
-        )?.task_capabilities;
-        if (taskCaps?.manageable) {
-          items.push({ id: 'members', label: t('sidebar.menu.members') });
-        }
-        // Add a section straight from the list — a discoverable entry point
-        // for the section editor (otherwise reachable only from the task
-        // editor's Section field). Only where the provider can manage
-        // sections (local, Todoist, Vikunja).
-        if (taskCaps?.manageable_sections) {
-          items.push({
-            id: 'addSection',
-            label: t('dialogs.task.section.addAction'),
-          });
-        }
-      }
-      // Color: bind the container's color to one of the predefined
-      // color-labels (DESIGN §8.2) — the same palette as events/tasks.
-      // The rendered color resolves to the label's live hex, so it
-      // follows recolors. Only offered once labels exist.
-      if (colorLabels.length > 0) {
-        const boundLabel =
-          leaf.kind === 'calendars'
-            ? calendars.find((c) => c.id === leaf.containerId)?.color_label
-            : leaf.kind === 'tasks'
-              ? taskLists.find((l) => l.id === leaf.containerId)?.color_label
-              : contactLists.find((l) => l.id === leaf.containerId)
-                  ?.color_label;
-        const colorItems: ContextMenuItemRequest[] = [
-          {
-            kind: 'check',
-            id: 'color:__none__',
-            label: t('sidebar.menu.colorNone'),
-            checked: !boundLabel,
-          },
-          // Named palette labels only — hidden ad-hoc one-off colors never
-          // appear as pickable entries.
-          ...colorLabels
-            .filter((cl) => !cl.ad_hoc)
-            .map((cl) => ({
-              kind: 'check' as const,
-              id: `color:${cl.id}`,
-              label: cl.name,
-              checked: boundLabel === cl.id,
-            })),
-          // Compose a brand-new custom color on the fly.
-          { id: 'color:__other__', label: t('sidebar.menu.colorOther') },
-        ];
-        items.push({
-          // MUST be `kind: 'submenu'` — without it the request deserialises
-          // as a plain text item, the `items` are dropped, and clicking
-          // "Color" just returns the (unhandled) id 'color' and dismisses
-          // the menu. With the discriminator the host builds a real native
-          // submenu whose `color:*` children flow into the dispatch below.
-          kind: 'submenu',
-          label: t('sidebar.menu.color'),
-          items: colorItems,
+          checked: finishedInCalendar.includes(containerId),
         });
       }
-      // Delete: always for local containers; for external task lists
-      // only when the adapter declares `delete_lists` (Vikunja etc.).
-      // Other external sources (calendars, contacts) still have no
-      // one-click delete affordance — rename is the common case there.
-      const externalListDeletable =
-        leaf.kind === 'tasks' &&
-        !accountIsLocal &&
-        (taskLists.find((l) => l.id === leaf.containerId)?.task_capabilities
-          ?.delete_lists ??
-          false);
-      // A birthday calendar is made from a contact book and has no row to
-      // delete; the phone offers no delete there either.
-      const birthdays =
-        leaf.kind === 'calendars' && isBirthdayCalendarId(leaf.containerId);
-      if ((accountIsLocal && !birthdays) || externalListDeletable) {
-        items.push({ id: 'delete', label: t('sidebar.menu.delete') });
-      }
+      const items = offers.flatMap((offer) => entries[offer]());
+      items.splice(offers[0] === 'rename' ? 1 : 0, 0, ...view);
 
       let selected: string | null = null;
       try {
@@ -811,163 +455,84 @@ export function Sidebar({
         console.warn('show_context_menu failed', err);
       }
 
+      // Whatever opens over the tree takes the focus and gives it back by itself. Sending
+      // it back to the tree here would win against it, and leave the user in the tree with
+      // a field or a dialog open that they cannot reach.
       if (selected === 'rename') {
-        // Don't steer focus back to the tree here — startEdit() swaps
-        // the leaf row's body into an <input autoFocus />, which grabs
-        // focus during its mount. If we also ran the tree-restore
-        // effect, it would race the autoFocus and silently win, leaving
-        // the user staring at a rename input they can't type into.
-        startEdit(editKind, leaf.containerId, leaf.name);
-      } else if (selected === 'members') {
-        // The members dialog grabs focus on open, and DialogState.close()
-        // restores focus to the row that triggered it — so DON'T restore
-        // tree-focus here. The tree-restore effect wins focus races (see
-        // the rename + task-delete-confirm branches), so doing both would
-        // yank focus straight back out of the just-opened modal, leaving a
-        // screen-reader user hearing no change at all.
-        const caps = taskLists.find(
-          (l) => l.id === leaf.containerId,
-        )?.task_capabilities;
-        openTaskMembers(leaf.containerId, leaf.name, caps);
-      } else if (selected === 'addSection') {
-        // Same focus reasoning as 'members': the SectionDialog grabs focus
-        // and DialogState.close() restores it to the triggering row, so
-        // DON'T arm the tree-restore effect here.
-        openSectionDialog(leaf.containerId, null);
-      } else if (selected === 'color:__other__') {
-        // Compose a custom color for this container. The modal grabs focus
-        // and restores it on close (like the members dialog), so DON'T arm
-        // the tree-restore effect here — it would steal focus from the modal.
-        const kind =
-          leaf.kind === 'calendars'
-            ? 'calendar'
-            : leaf.kind === 'tasks'
-              ? 'task_list'
-              : 'contact_list';
-        setCustomColorFor({
-          containerId: leaf.containerId,
-          kind,
-          name: leaf.name,
-          initialHex: leaf.colorHex,
-        });
-      } else if (selected?.startsWith('color:')) {
+        startEdit(at);
+        return;
+      }
+      if (selected === 'members') {
+        openTaskMembers(containerId, name, list?.task_capabilities);
+        return;
+      }
+      if (selected === 'addSection') {
+        openSectionDialog(containerId, null);
+        return;
+      }
+      if (selected === OTHER_COLOUR) {
+        setCustomColorFor({ ...at, initialHex: leaf.colorHex });
+        return;
+      }
+      if (selected === 'delete') {
+        const asker = begin();
+        if (asker) await tell(kind, containers.remove(at, asker));
+        // Its row is gone, or the question was the last to have the focus.
         setRestoreFocusToTree(true);
-        const raw = selected.slice('color:'.length);
-        const labelId = raw === '__none__' ? null : raw;
-        const kind =
-          leaf.kind === 'calendars'
-            ? 'calendar'
-            : leaf.kind === 'tasks'
-              ? 'task_list'
-              : 'contact_list';
-        try {
-          await setContainerColorLabel(leaf.containerId, kind, labelId);
-          if (leaf.kind === 'calendars') await refreshCalendars();
-          else if (leaf.kind === 'tasks') await refreshTaskLists();
-          else await refreshContactLists();
-          // Recoloring is silent for a screen-reader user — only the swatch
-          // changes — so confirm the result out loud.
-          const labelName = labelId
-            ? colorLabels.find((cl) => cl.id === labelId)?.name
-            : null;
-          announce(
-            labelName
-              ? t('sidebar.menu.colorSetAnnouncement', {
-                  name: leaf.name,
-                  color: labelName,
-                })
-              : t('sidebar.menu.colorClearedAnnouncement', {
-                  name: leaf.name,
-                }),
-          );
-        } catch (err) {
-          // The person chose it: said, never only logged (decision 273).
-          announce(writeErrorMessage(err, t));
-        }
+        return;
+      }
+      setRestoreFocusToTree(true);
+      const label = colourTaken(selected);
+      if (label !== undefined) {
+        await tell(kind, containers.colour(at, label));
+      } else if (selected?.startsWith('move:')) {
+        moveList(containerId, selected.slice('move:'.length) || null);
       } else if (selected === 'focus-open') {
-        setRestoreFocusToTree(true);
-        enterFocus(leaf.containerId);
-        announce(
-          t('sidebar.focus.enteredAnnouncement', { name: leaf.name }),
-        );
+        enterFocus(containerId);
+        announce(t('sidebar.focus.enteredAnnouncement', { name }));
       } else if (selected === 'focus-exit') {
-        setRestoreFocusToTree(true);
         exitFocus();
         announce(t('sidebar.focus.exitedAnnouncement'));
       } else if (selected === 'toggle-show-completed') {
-        setRestoreFocusToTree(true);
-        const { containerId: listId, name } = leaf;
-        const shown = !finishedInCalendar.includes(listId);
+        const shown = !finishedInCalendar.includes(containerId);
         const done = shown
           ? 'sidebar.menu.showCompletedAnnouncement'
           : 'sidebar.menu.hideCompletedAnnouncement';
-        setSetting({ set: 'finishedInCalendar', to: { listId, shown } }, t(done, { name }));
-      } else if (selected === 'delete') {
-        // Confirm first — deleting a list, a calendar or a contact book
-        // takes everything in it along, and for external accounts that's
-        // irreversible at the source. The dialog grabs focus, so don't
-        // restore tree-focus here.
-        let accountName: string | null = null;
-        if (!accountIsLocal) {
-          const container =
-            leaf.kind === 'tasks'
-              ? taskLists.find((l) => l.id === leaf.containerId)
-              : leaf.kind === 'calendars'
-                ? calendars.find((c) => c.id === leaf.containerId)
-                : contactLists.find((l) => l.id === leaf.containerId);
-          accountName =
-            accounts.find((a) => a.id === container?.account_id)?.display_name ??
-            null;
-        }
-        setPendingListDelete({
-          kind: leaf.kind === 'calendars' || leaf.kind === 'tasks' ? leaf.kind : 'contacts',
-          id: leaf.containerId,
-          name: leaf.name,
-          accountName,
-        });
-      } else if (selected?.startsWith('reparent:')) {
-        setRestoreFocusToTree(true);
-        const target = selected.slice('reparent:'.length);
-        void reparentList(leaf.containerId, target === '__top__' ? null : target);
-      } else {
-        // Menu dismissed (Escape, click-away) — no action; just hand
-        // keyboard control back to the tree.
-        setRestoreFocusToTree(true);
+        const to = { listId: containerId, shown };
+        setSetting({ set: 'finishedInCalendar', to }, t(done, { name }));
       }
     },
     [
       startEdit,
       openTaskMembers,
       openSectionDialog,
+      begin,
+      containers,
+      tell,
+      moveList,
       taskLists,
       calendars,
       contactLists,
       colorLabels,
-      refreshCalendars,
-      refreshTaskLists,
-      refreshContactLists,
-      accounts,
-      reparentList,
       t,
       focusedCalendarId,
       enterFocus,
       exitFocus,
       announce,
-      showCompleted,
+      finishedInCalendar,
+      setSetting,
     ],
   );
 
   // Helper: find the leaf for a given visible item key. The
   // keyboard-triggered menu uses this to know what to populate.
   const findLeafByKey = useCallback(
-    (key: string): { leaf: LeafNode; accountIsLocal: boolean } | null => {
+    (key: string): LeafNode | null => {
       for (const account of tree) {
-        const isLocal = account.accountId === 'local';
         for (const section of account.children) {
           // Nested lists too: a list under another has the same menu.
-          for (const leaf of flattenLeaves(section.children)) {
-            if (leaf.key === key) return { leaf, accountIsLocal: isLocal };
-          }
+          const found = flattenLeaves(section.children).find((leaf) => leaf.key === key);
+          if (found) return found;
         }
       }
       return null;
@@ -997,7 +562,7 @@ export function Sidebar({
         console.warn('show_context_menu failed', err);
       }
       if (selected === 'rename') {
-        startEdit('account', account.accountId, account.displayName);
+        startEdit({ kind: 'account', id: account.accountId, name: account.displayName });
       }
     },
     [t, startEdit],
@@ -1115,10 +680,8 @@ export function Sidebar({
             if (rect) {
               const pos = { x: rect.left + 8, y: rect.bottom };
               if (item.kind === 'leaf') {
-                const ctx = findLeafByKey(item.key);
-                if (ctx) {
-                  void openContextMenuForLeaf(ctx.leaf, ctx.accountIsLocal, pos);
-                }
+                const leaf = findLeafByKey(item.key);
+                if (leaf) void openContextMenuForLeaf(leaf, pos);
               } else {
                 const account = findAccountByKey(item.key);
                 if (account) void openContextMenuForAccount(account, pos);
@@ -1143,10 +706,8 @@ export function Sidebar({
           if (rect) {
             const pos = { x: rect.left + 8, y: rect.bottom };
             if (item.kind === 'leaf') {
-              const ctx = findLeafByKey(item.key);
-              if (ctx) {
-                void openContextMenuForLeaf(ctx.leaf, ctx.accountIsLocal, pos);
-              }
+              const leaf = findLeafByKey(item.key);
+              if (leaf) void openContextMenuForLeaf(leaf, pos);
             } else {
               const account = findAccountByKey(item.key);
               if (account) void openContextMenuForAccount(account, pos);
@@ -1203,7 +764,7 @@ export function Sidebar({
     (item: VisibleItem) => {
       if (item.kind === 'leaf') {
         const found = findLeafByKey(item.key);
-        if (found) toggleLeaf(found.leaf);
+        if (found) toggleLeaf(found);
         return;
       }
       for (const account of tree) {
@@ -1216,6 +777,24 @@ export function Sidebar({
     },
     [tree, findLeafByKey, toggleLeaf, toggleBranch],
   );
+
+  const prompted = {
+    calendars: {
+      title: 'sidebar.newCalendar',
+      name: 'sidebar.newCalendarName',
+      there: calendars.length,
+    },
+    tasks: {
+      title: 'sidebar.newTaskList',
+      name: 'sidebar.newTaskListName',
+      there: taskLists.length,
+    },
+    contacts: {
+      title: 'sidebar.newContactList',
+      name: 'sidebar.newContactListName',
+      there: contactLists.length,
+    },
+  }[createPrompt?.kind ?? 'calendars'];
 
   // ── Render ───────────────────────────────────────────────────────
   return (
@@ -1264,13 +843,13 @@ export function Sidebar({
           const prefix = `${treeId}-node-`;
           if (!item.id.startsWith(prefix)) return;
           const key = item.id.slice(prefix.length);
-          const ctx = findLeafByKey(key);
-          if (ctx) {
+          const leaf = findLeafByKey(key);
+          if (leaf) {
             e.preventDefault();
             setFocusedKey(key);
             // Omit `position`: the OS anchors at the cursor by default,
             // which handles multi-monitor / RTL edge cases for us.
-            void openContextMenuForLeaf(ctx.leaf, ctx.accountIsLocal);
+            void openContextMenuForLeaf(leaf);
             return;
           }
           // Account header rows also offer a (rename-only) menu.
@@ -1319,7 +898,7 @@ export function Sidebar({
         <button
           type="button"
           className="sidebar__add"
-          onClick={onCreateCalendar}
+          onClick={() => setCreatePrompt({ kind: 'calendars' })}
         >
           + {t('sidebar.newCalendar')}
         </button>
@@ -1333,7 +912,7 @@ export function Sidebar({
         <button
           type="button"
           className="sidebar__add"
-          onClick={onCreateContactList}
+          onClick={() => setCreatePrompt({ kind: 'contacts' })}
         >
           + {t('sidebar.newContactList')}
         </button>
@@ -1349,60 +928,18 @@ export function Sidebar({
         </button>
       </section>
 
-      <ConfirmDialog
-        isOpen={pendingListDelete !== null}
-        onClose={() => {
-          setPendingListDelete(null);
-          setRestoreFocusToTree(true);
-        }}
-        onConfirm={() => {
-          if (pendingListDelete) {
-            const { kind, id, name } = pendingListDelete;
-            if (kind === 'tasks') void onDeleteTaskListAction(id, name);
-            else if (kind === 'calendars') void onDeleteCalendar(id, name);
-            else void onDeleteContactListAction(id, name);
-          }
-          setPendingListDelete(null);
-          setRestoreFocusToTree(true);
-        }}
-        title={t(containerDeleteKeys(pendingListDelete?.kind ?? 'tasks').title)}
-        message={(() => {
-          const keys = containerDeleteKeys(pendingListDelete?.kind ?? 'tasks');
-          return pendingListDelete?.accountName && keys.external
-            ? t(keys.external, {
-                name: pendingListDelete.name,
-                account: pendingListDelete.accountName,
-              })
-            : t(keys.local, { name: pendingListDelete?.name ?? '' });
-        })()}
-      />
+      {questionDialog}
       <PromptDialog
         isOpen={createPrompt !== null}
         onClose={() => setCreatePrompt(null)}
         onSubmit={submitCreatePrompt}
-        title={
-          createPrompt?.kind === 'taskList'
-            ? t('sidebar.newTaskList')
-            : createPrompt?.kind === 'contactList'
-              ? t('sidebar.newContactList')
-              : t('sidebar.newCalendar')
-        }
+        title={t(prompted.title)}
         label={t('sidebar.createPrompt.nameLabel')}
-        defaultValue={
-          createPrompt?.kind === 'taskList'
-            ? t('sidebar.newTaskListName', { n: taskLists.length + 1 })
-            : createPrompt?.kind === 'contactList'
-              ? t('sidebar.newContactListName', { n: contactLists.length + 1 })
-              : t('sidebar.newCalendarName', { n: calendars.length + 1 })
-        }
+        defaultValue={t(prompted.name, { n: prompted.there + 1 })}
         submitLabel={t('sidebar.createPrompt.submit')}
         colorField={
-          // Task-list creation doesn't carry a color through the wire
-          // yet; calendars + address books do, so only they get the
-          // color picker. The color is chosen from the predefined
-          // color-labels (same palette as tasks/events), not a free hex.
-          createPrompt?.kind === 'calendar' ||
-          createPrompt?.kind === 'contactList'
+          // A task list is given its color once it is there.
+          createPrompt !== null && createPrompt.kind !== 'tasks'
             ? {
                 label: t('sidebar.createPrompt.colorLabel'),
                 labels: colorLabels,
@@ -1502,7 +1039,7 @@ interface AccountSubtreeProps {
   focusedKey: string | null;
   onFocusKey: (key: string) => void;
   itemId: (key: string) => string;
-  editing: { kind: LeafEditKind; id: string } | null;
+  editing: Editing | null;
   draft: string;
   onDraftChange: (v: string) => void;
   onCancelEdit: (restoreFocus: boolean) => void;
@@ -1544,9 +1081,6 @@ function AccountSubtree({
 }: AccountSubtreeProps) {
   const { t, i18n } = useTranslation();
   const isOpen = expansion.isExpanded(account.key);
-  // Reparent is a local-store gesture — only local accounts' task
-  // lists are draggable / droppable.
-  const accountIsLocal = account.accountId === LOCAL_ACCOUNT_ID;
   const isEditing =
     editing?.kind === 'account' && editing.id === account.accountId;
 
@@ -1637,7 +1171,6 @@ function AccountSubtree({
             onToggleSection={onToggleSection}
             focusedContainerId={focusedContainerId}
             reparentDrag={reparentDrag}
-            accountIsLocal={accountIsLocal}
           />
         ))}
     </div>
@@ -1650,7 +1183,7 @@ interface SectionSubtreeProps {
   focusedKey: string | null;
   onFocusKey: (key: string) => void;
   itemId: (key: string) => string;
-  editing: { kind: LeafEditKind; id: string } | null;
+  editing: Editing | null;
   draft: string;
   onDraftChange: (v: string) => void;
   onCancelEdit: (restoreFocus: boolean) => void;
@@ -1660,7 +1193,6 @@ interface SectionSubtreeProps {
   onToggleSection: (section: SectionNode) => void;
   focusedContainerId: string | null;
   reparentDrag: ReparentDrag;
-  accountIsLocal: boolean;
 }
 
 function SectionSubtree({
@@ -1679,7 +1211,6 @@ function SectionSubtree({
   onToggleSection,
   focusedContainerId,
   reparentDrag,
-  accountIsLocal,
 }: SectionSubtreeProps) {
   const { t } = useTranslation();
   const isOpen = expansion.isExpanded(section.key);
@@ -1730,7 +1261,6 @@ function SectionSubtree({
             onToggleLeaf={onToggleLeaf}
             focusedContainerId={focusedContainerId}
             reparentDrag={reparentDrag}
-            accountIsLocal={accountIsLocal}
           />
         ))}
     </div>
@@ -1746,7 +1276,7 @@ interface LeafRowProps {
   focusedKey: string | null;
   onFocusKey: (key: string) => void;
   itemId: (key: string) => string;
-  editing: { kind: LeafEditKind; id: string } | null;
+  editing: Editing | null;
   draft: string;
   onDraftChange: (v: string) => void;
   onCancelEdit: (restoreFocus: boolean) => void;
@@ -1758,7 +1288,6 @@ interface LeafRowProps {
    *  the user can see at a glance which row drives the main view. */
   focusedContainerId: string | null;
   reparentDrag: ReparentDrag;
-  accountIsLocal: boolean;
 }
 
 function LeafRow({
@@ -1777,7 +1306,6 @@ function LeafRow({
   onToggleLeaf,
   focusedContainerId,
   reparentDrag,
-  accountIsLocal,
 }: LeafRowProps) {
   const { t } = useTranslation();
   const announce = useAnnouncer();
@@ -1933,19 +1461,8 @@ function LeafRow({
     },
     [invalidateData, announce, t, readWait, stepWriteWait, calendars],
   );
-  // Only local task-list rows take part in reparent drag-and-drop.
-  const dndEnabled = accountIsLocal && leaf.kind === 'tasks';
-  // LeafEditKind discriminates the three leaf types so the rename
-  // commit path can branch on the appropriate write API. Contact
-  // leaves don't participate in the override system; the
-  // `commitEdit` callback in Sidebar handles them separately.
-  const kind: LeafEditKind =
-    leaf.kind === 'calendars'
-      ? 'calendar'
-      : leaf.kind === 'tasks'
-        ? 'task_list'
-        : 'contact_list';
-  const isEditing = editing?.kind === kind && editing.id === leaf.containerId;
+  const dndEnabled = leaf.kind === 'tasks' && reparentDrag.movable.has(leaf.containerId);
+  const isEditing = editing?.kind === leaf.kind && editing.id === leaf.containerId;
   const isFocusTarget =
     leaf.kind === 'calendars' && leaf.containerId === focusedContainerId;
   // Nested task-list projects (Vikunja / Todoist) are both selectable
@@ -1967,7 +1484,7 @@ function LeafRow({
   const dnd =
     dndEnabled || itemDropType !== null
       ? {
-          // Drag source only for the reparent flow (local task lists).
+          // Only a list that can be moved is picked up.
           draggable: dndEnabled,
           onDragStart: dndEnabled
             ? (e: React.DragEvent) => {
@@ -2092,7 +1609,6 @@ function LeafRow({
             onToggleLeaf={onToggleLeaf}
             focusedContainerId={focusedContainerId}
             reparentDrag={reparentDrag}
-            accountIsLocal={accountIsLocal}
           />
         ))}
       {questionDialog}

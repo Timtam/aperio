@@ -1,16 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import {
-  addSignature,
-  changeSignature,
-  removeSignature,
-  writeErrorMessage,
-  type Signature,
-} from '@aperio/shared';
+import type { Signature } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { useSignatures } from '../state/useCalendarSettings';
+import { useContainerActions } from '../state/useContainerActions';
+import { useQuestions } from '../state/useQuestions';
 import {
   SettingsSelectorDetail,
   type SettingsSelectorGroup,
@@ -53,39 +49,33 @@ export function SignaturesPanel() {
   const [busy, setBusy] = useState(false);
   const sectionRef = useRef<HTMLDivElement>(null);
 
+  const { addSignature, changeSignature, removeSignature } = useContainerActions();
+  const { begin, questionDialog } = useQuestions();
+
   const onAdd = useCallback(async () => {
-    const name = newName.trim();
-    if (!name) {
-      setError(t('dialogs.settings.signatures.nameRequired'));
+    setBusy(true);
+    const { said, stands } = await addSignature(newName, newBody);
+    setBusy(false);
+    if (stands === 'nothing') {
+      setError(said);
       return;
     }
-    setBusy(true);
     setError(null);
-    try {
-      await addSignature(name, newBody);
-      setNewName('');
-      setNewBody('');
-      announce(t('dialogs.settings.signatures.added', { name }));
-    } catch (err) {
-      setError(writeErrorMessage(err, t));
-    } finally {
-      setBusy(false);
-    }
-  }, [newName, newBody, announce, t]);
+    setNewName('');
+    setNewBody('');
+    announce(said);
+  }, [newName, newBody, addSignature, announce]);
 
   const onChange = useCallback(
     async (id: string, patch: Partial<Signature>) => {
-      setError(null);
-      try {
-        const before = signatures.find((s) => s.id === id);
-        if (before) await changeSignature({ ...before, ...patch });
-        return true;
-      } catch (err) {
-        setError(writeErrorMessage(err, t));
-        return false;
-      }
+      const before = signatures.find((s) => s.id === id);
+      if (!before) return true;
+      const { said, stands } = await changeSignature({ ...before, ...patch });
+      const stored = stands !== 'nothing';
+      setError(stored ? null : said);
+      return stored;
     },
-    [signatures, t],
+    [signatures, changeSignature],
   );
 
   // Where the selection should land after a delete: the deleted signature's
@@ -94,26 +84,22 @@ export function SignaturesPanel() {
 
   const onDelete = useCallback(
     async (sig: Signature) => {
-      setBusy(true);
-      setError(null);
+      const asker = begin();
+      if (asker === null) return;
       const index = signatures.findIndex((s) => s.id === sig.id);
       const neighbour = signatures[index + 1] ?? signatures[index - 1] ?? null;
       setPreferredId(neighbour?.id ?? null);
-      try {
-        await removeSignature(sig.id);
-        refocus.current = true;
-        // Deliberately NOT unbinding the calendars that pointed at it: a
-        // binding to a signature that no longer exists simply offers nothing,
-        // and rewriting other people's calendar settings to tidy up would be a
-        // bigger action than the one asked for.
-        announce(t('dialogs.settings.signatures.deleted', { name: sig.name }));
-      } catch (err) {
-        setError(writeErrorMessage(err, t));
-      } finally {
-        setBusy(false);
+      setBusy(true);
+      const told = await removeSignature(sig, asker);
+      if (told !== null) {
+        const isGone = told.stands !== 'nothing';
+        refocus.current = isGone;
+        setError(isGone ? null : told.said);
+        if (isGone) announce(told.said);
       }
+      setBusy(false);
     },
-    [signatures, announce, t],
+    [signatures, begin, removeSignature, announce],
   );
 
   // After a delete, once the list shows without the signature: the delete
@@ -232,6 +218,7 @@ export function SignaturesPanel() {
           {t('dialogs.settings.signatures.add')}
         </button>
       </form>
+      {questionDialog}
     </div>
   );
 }

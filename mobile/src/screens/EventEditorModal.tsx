@@ -233,9 +233,9 @@ import {
   listCalendars,
   splitSeries,
   updateEvent,
+  setEventColor,
 } from '../api/calendar';
 import { listColorLabels } from '../api/colorLabels';
-import { setEventColor } from '../api/containerColor';
 import {
   isProviderOverride,
   linkedSince,
