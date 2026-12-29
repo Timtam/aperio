@@ -194,10 +194,15 @@ beforeEach(async () => {
   h.calls = [];
 });
 
-afterEach(() => {
+afterEach(async () => {
   h.effects.forEach(({ end }) => end?.());
   expect(h.watching).toBe(0);
   expect(h.held).toBe(0);
+  // And nobody hears of the changes that wait any more.
+  Object.assign(h, { app: 'background', left: { ...NOTHING, failed: ['late'] }, calls: [] });
+  h.changed();
+  await settled();
+  expect(h.calls).toEqual([]);
 });
 
 describe('an iPhone that is left', () => {
