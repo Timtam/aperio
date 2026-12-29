@@ -106,9 +106,12 @@ impl Host {
             );
             return;
         }
-        self.tell_sync(None, None);
-        if let Err(err) = self.round(trigger).await {
-            tracing::warn!(?err, ?trigger, "sync round failed");
+        match self.round(trigger).await {
+            Ok(_) => {}
+            Err(SyncError::AlreadyRunning) => {
+                tracing::debug!(?trigger, "a sync round is running already");
+            }
+            Err(err) => tracing::warn!(?err, ?trigger, "sync round failed"),
         }
     }
 

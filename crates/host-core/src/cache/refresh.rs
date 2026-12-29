@@ -719,7 +719,10 @@ impl CacheRefresher {
     /// worker, so a manual refresh, an account reset or a fresh OS grant
     /// that landed during the launch pass simply never happened. Here the
     /// request waits, and the running pass runs once more when it ends.
+    ///
+    /// The worker's next pass is a whole interval from now, whoever asked.
     pub async fn warm_all_queued(self: &Arc<Self>, forcing: impl Into<Forcing>) {
+        self.reschedule.notify_one();
         self.queued(PassRequest::new(forcing.into(), PassScope::FULL), false)
             .await;
     }

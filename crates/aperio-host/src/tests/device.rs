@@ -582,6 +582,8 @@ fn a_second_device_account_is_refused() {
         )
     };
     add().expect("the first one");
+    let read = || !host.told("cache_refresh").is_empty();
+    assert!(within(Duration::from_secs(30), read), "added, and not read");
     let refused = add().unwrap_err();
     assert_eq!(refused.code, "conflict");
     assert!(refused.message.contains("device_calendar"), "{refused:?}");
