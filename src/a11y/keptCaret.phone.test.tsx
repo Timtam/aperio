@@ -9,7 +9,7 @@ import { useState } from 'react';
  */
 
 /** Through a path the type checker does not follow (see
- *  `moveActions.parity.test.ts`). */
+ *  `useDuplicateEvent.phone.test.tsx`). */
 const PHONE_HOOK = '../../mobile/src/a11y/useKeptCaret';
 
 interface KeptCaret {

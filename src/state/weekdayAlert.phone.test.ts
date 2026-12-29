@@ -28,7 +28,7 @@ afterEach(() => {
  */
 
 /** The phone's module, through a path the type checker does not follow (see
- *  `moveActions.parity.test.ts`). */
+ *  `useDuplicateEvent.phone.test.tsx`). */
 const ALERT = '../../mobile/src/state/weekdayAlert';
 
 type Answer = 'rule' | 'now' | null;

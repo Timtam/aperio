@@ -35,7 +35,7 @@ vi.mock('../../mobile/src/api/sync', () => ({
 
 /** Through a path the type checker does not follow: a static import pulls
  *  the phone's sources and the Expo bridge into the desktop's `tsc`, which
- *  runs without the phone's packages (see `moveActions.parity.test.ts`). */
+ *  runs without the phone's packages (see `useDuplicateEvent.phone.test.tsx`). */
 const PHONE_DEVICE_ACCOUNT_REFRESH = '../../mobile/src/state/deviceAccountRefresh';
 async function refreshDeviceAccountCaches(): Promise<void> {
   const phoneModule = (await import(/* @vite-ignore */ PHONE_DEVICE_ACCOUNT_REFRESH)) as {

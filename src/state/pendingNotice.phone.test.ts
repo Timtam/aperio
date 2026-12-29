@@ -15,7 +15,7 @@ import { hostThat } from '../testing/host';
  */
 
 /** Through a path the type checker does not follow (see
- *  `moveActions.parity.test.ts`). */
+ *  `useDuplicateEvent.phone.test.tsx`). */
 const PHONE_NOTICE = '../../mobile/src/state/pendingNotice';
 
 type Counts = Omit<PendingLeft, 'forYou'>;

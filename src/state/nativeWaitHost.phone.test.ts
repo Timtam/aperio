@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
  */
 
 /** The phone's module, through a path the type checker does not follow (see
- *  `moveActions.parity.test.ts`). */
+ *  `useDuplicateEvent.phone.test.tsx`). */
 const HOST = '../../mobile/src/state/nativeWaitHost';
 
 type Texts = { title: string; body: string };

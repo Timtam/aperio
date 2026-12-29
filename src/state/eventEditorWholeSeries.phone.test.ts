@@ -79,7 +79,7 @@ import i18n from '../i18n';
  */
 
 /** The phone's module, through a path the type checker does not follow (see
- *  `moveActions.parity.test.ts`). */
+ *  `useDuplicateEvent.phone.test.tsx`). */
 const ZONES = '../../mobile/src/state/eventEditorZones';
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;

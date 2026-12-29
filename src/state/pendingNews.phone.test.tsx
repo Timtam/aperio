@@ -14,7 +14,7 @@ import { words } from '../testing/removals';
  */
 
 /** Through a path the type checker does not follow (see
- *  `moveActions.parity.test.ts`). */
+ *  `useDuplicateEvent.phone.test.tsx`). */
 const PHONE_HOOK = '../../mobile/src/state/usePendingNews';
 const PHONE_SPEECH = '../../mobile/src/a11y/speechHold';
 const PHONE_NOTICE = '../../mobile/src/state/requestNotice';

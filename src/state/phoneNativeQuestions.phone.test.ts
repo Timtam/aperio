@@ -23,7 +23,7 @@ vi.mock('../../mobile/src/state/whenAlertCanShow', () => ({
 }));
 
 /** The phone's modules, through paths the type checker does not follow (see
- *  `moveActions.parity.test.ts`). */
+ *  `useDuplicateEvent.phone.test.tsx`). */
 const SCOPE = '../../mobile/src/state/eventScopeDialog';
 const ASK = '../../mobile/src/state/askQuestion';
 

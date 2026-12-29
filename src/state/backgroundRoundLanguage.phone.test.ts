@@ -117,7 +117,7 @@ vi.mock('../../mobile/src/state/widgetSnapshot', () => ({
 }));
 
 /** Through a path the type checker does not follow (see
- *  `moveActions.parity.test.ts`). */
+ *  `useDuplicateEvent.phone.test.tsx`). */
 const PHONE_BACKGROUND_SYNC = '../../mobile/src/state/backgroundSync';
 
 /** The round the module defines as its background task. */

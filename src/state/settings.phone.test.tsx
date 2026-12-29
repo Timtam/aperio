@@ -16,7 +16,7 @@ import { storedSettings } from '../testing/settings';
  * its own, so its modules run here.
  */
 
-/** Through a path the type checker does not follow (see `moveActions.parity.test.ts`). */
+/** Through a path the type checker does not follow (see `useDuplicateEvent.phone.test.tsx`). */
 const PHONE_HOOKS = '../../mobile/src/state/useSettings';
 const PHONE_LANGUAGE = '../../mobile/src/settings/language';
 

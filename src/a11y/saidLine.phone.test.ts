@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
  */
 
 /** Through a path the type checker does not follow (see
- *  `moveActions.parity.test.ts`). */
+ *  `useDuplicateEvent.phone.test.tsx`). */
 const PHONE_RULE = '../../mobile/src/a11y/saidLine';
 
 type Live = 'assertive' | 'polite';

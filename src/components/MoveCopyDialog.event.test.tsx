@@ -163,11 +163,11 @@ describe('MoveCopyDialog → an event', () => {
     open();
     await intoWork('Verschieben');
     await arrive({ step: 'ready', in_steps: true });
-    await screen.findByRole('dialog', { name: 'Vorgang läuft' });
+    await screen.findByRole('dialog', { name: /^Vorgang läuft/ });
     fireEvent.click(screen.getByText('Verschieben', { selector: 'button' }));
     await arrive(brought('Verschoben.'));
     await waitFor(() => expect(h.announced).toEqual(['Verschoben.']));
-    expect(screen.queryByRole('dialog', { name: 'Vorgang läuft' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: /^Vorgang läuft/ })).toBeNull();
     expect(written().filter((_, i) => i > 0)).toHaveLength(1);
   });
 

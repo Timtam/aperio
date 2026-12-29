@@ -12,7 +12,7 @@ import i18n from '../i18n';
  */
 
 /** The phone's module, through a path the type checker does not follow (see
- *  `moveActions.parity.test.ts`). */
+ *  `useDuplicateEvent.phone.test.tsx`). */
 const CARRY = '../../mobile/src/state/carryOffer';
 
 type Target = { calendar_id: string; event_id: string; title: string; writable: boolean };

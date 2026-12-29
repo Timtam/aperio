@@ -15,7 +15,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
  */
 
 /** Through a path the type checker does not follow (see
- *  `../state/moveActions.parity.test.ts`). */
+ *  `../state/useDuplicateEvent.phone.test.tsx`). */
 const PHONE_FIELD = '../../mobile/src/intl/dateTimeField';
 
 interface Field {

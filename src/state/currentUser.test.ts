@@ -24,7 +24,7 @@ vi.mock('../../mobile/src/api/client', () => ({ taskCurrentUser: phoneAsk }));
 import { currentUserForOpened, useCurrentUserByList } from './currentUser';
 
 /** Through a path the type checker does not follow (see
- *  `moveActions.parity.test.ts`). */
+ *  `useDuplicateEvent.phone.test.tsx`). */
 const PHONE_CURRENT_USER = '../../mobile/src/state/currentUser';
 interface Twin {
   currentUserForList(listId: string): Promise<unknown>;

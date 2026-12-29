@@ -43,8 +43,11 @@ type After = {
   failed: (message: string) => void;
 };
 type Button = { text: string; onPress?: () => void };
-/** Through a path the type checker does not follow: the phone's packages are not
- *  installed where it runs. */
+/**
+ * The phone's module, loaded through a path the type checker does not follow: a static
+ * import pulls the phone's sources, and through them the Expo bridge, into the desktop's
+ * `tsc`, which runs without the phone's packages. The test runner resolves it at run time.
+ */
 const PHONE = '../../mobile/src/state';
 let useDuplicateEvent: (after: After) => (event: unknown) => void;
 let useAfterWrite: (list: After) => After;
