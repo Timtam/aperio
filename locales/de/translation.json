@@ -1288,6 +1288,7 @@
     "cancel": "Abbrechen",
     "settings": {
       "title": "Einstellungen",
+      "notSaved": "Die Einstellung konnte nicht gespeichert werden: {{reason}}",
       "tablistAria": "Einstellungs-Kategorien",
       "tabs": {
         "general": "Allgemein",

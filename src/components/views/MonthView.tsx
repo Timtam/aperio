@@ -49,7 +49,7 @@ import {
   recurringSeriesTaskId,
 } from '../../intl/taskDay';
 import { useCurrentUserByList } from '../../state/currentUser';
-import { useTaskCascadeEnabled } from '../../state/taskCascadeContext';
+import { useSettings } from '../../state/useSettings';
 import { DayCheckInButton } from '../DayCheckInButton';
 import { useDayLogSummaries } from '../../state/useDayLogSummaries';
 import { useCalendarStore } from '../../state/calendarStoreContext';
@@ -104,8 +104,8 @@ export function MonthView() {
   const { t } = useTranslation();
   const fmt = useDateFormat();
   const announce = useAnnouncer();
-  const { anchor, setAnchor, goPrev, goNext, weekStartsOn, weekNumbers } =
-    useViewState();
+  const { anchor, setAnchor, goPrev, goNext } = useViewState();
+  const { weekStartsOn, weekNumbers } = useSettings();
   const { openEventDialog, openTaskDialog, openCreateChooser, invalidateData } =
     useDialogState();
 
@@ -133,7 +133,7 @@ export function MonthView() {
     openForTaskProjection: openTaskProjectionMenu,
   } = useChipContextMenu({ requestDelete });
   const { tasks, taskListById } = useTasks();
-  const { visualEffortSizing, priorityScale } = useTaskCascadeEnabled();
+  const { visualEffortSizing, priorityScale } = useSettings();
   const currentUserByList = useCurrentUserByList(tasks);
   // Hide tasks assigned to a concrete OTHER user from MY calendar (mine +
   // unassigned stay) — the day-start review's ownership filter (DESIGN §9.7).

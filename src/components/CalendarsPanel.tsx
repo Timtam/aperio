@@ -1,18 +1,14 @@
 import { useId, useMemo, useState } from 'react';
 import { FocusableNote } from '../a11y/FocusableNote';
-import { useAnnouncer } from '../a11y/announcerContext';
 import { useTranslation } from 'react-i18next';
 
 import { useCalendarStore } from '../state/calendarStoreContext';
-import { useTaskCascadeEnabled } from '../state/taskCascadeContext';
+import { useSetSetting, useSettings } from '../state/useSettings';
 import type { CalendarDayViewMode } from '../state/TaskCascadeProvider';
 import {
   clockText,
   DAY_WINDOW_ENDS,
   DAY_WINDOW_STARTS,
-  dayWindowEdit,
-  dayWindowMovedSentence,
-  type DayWindowEdge,
   defaultsQuestion,
   isBirthdayCalendarId,
 } from '@aperio/shared';
@@ -71,12 +67,11 @@ function placementFor(cal: { id: string; read_only: boolean }): boolean {
  */
 export function CalendarsPanel() {
   const { t } = useTranslation();
-  const announce = useAnnouncer();
   const { calendars, accounts } = useCalendarStore();
   // Calendar day/week layout is a synced view preference (also toggled from the
   // calendar toolbar); both write the same `calendar.dayViewMode` pref.
-  const { dayViewMode, setDayViewMode, dayStartMin, dayEndMin, setDayWindow } =
-    useTaskCascadeEnabled();
+  const { dayViewMode, dayStartMin, dayEndMin } = useSettings();
+  const set = useSetSetting();
 
   const calendarIds = useMemo(() => calendars.map((c) => c.id), [calendars]);
   const { getDefaultsFor, setDefaultsFor, hydrating } =
@@ -132,17 +127,6 @@ export function CalendarsPanel() {
     return t('dialogs.settings.calendars.reminderSummaryOther', { count: n });
   };
 
-  // The core keeps the value just set and moves the OTHER edge when the window
-  // would close (`dayWindowEdit`, the phone asks the same). The move is said:
-  // the focused select re-reads itself, but the other one would change
-  // unnoticed for a screen-reader user.
-  const onChangeEdge = (edge: DayWindowEdge, value: number) => {
-    const next = dayWindowEdit(dayStartMin, dayEndMin, edge, value);
-    const said = dayWindowMovedSentence(next, t);
-    if (said != null) announce(said);
-    setDayWindow(next.startMin, next.endMin);
-  };
-
   return (
     <div className="settings-panel calendars-panel">
       <FocusableNote className="form__hint">
@@ -178,7 +162,7 @@ export function CalendarsPanel() {
                 name={dayViewModeGroupId}
                 value={option}
                 checked={dayViewMode === option}
-                onChange={() => setDayViewMode(option)}
+                onChange={() => set({ set: 'dayViewMode', to: option })}
               />
               <span>
                 {t(`dialogs.settings.calendars.dayViewMode.options.${option}`)}
@@ -190,9 +174,9 @@ export function CalendarsPanel() {
 
       {/* Visible day window — the START + END of the calendar hour-grid. Two
           native <select>s of half-hour times (NOT a slider) so the primary
-          (blind) user can operate it with a screen reader + keyboard. Each
-          change asks the core which window it makes (dayWindowEdit), and
-          setDayWindow stores it. Synced like dayViewMode. */}
+          (blind) user can operate it with a screen reader + keyboard. An end
+          that reaches the other takes it along, and that is said: the focused
+          select re-reads itself, but the other one would change unnoticed. */}
       <section
         className="calendars-panel__group"
         aria-label={t('dialogs.settings.calendars.dayWindow.heading')}
@@ -210,7 +194,7 @@ export function CalendarsPanel() {
           <select
             value={dayStartMin}
             aria-describedby={dayWindowHintId}
-            onChange={(e) => onChangeEdge('start', Number(e.target.value))}
+            onChange={(e) => set({ set: 'dayStartMin', to: Number(e.target.value) })}
           >
             {DAY_WINDOW_STARTS.map((min) => (
               <option key={min} value={min}>
@@ -226,7 +210,7 @@ export function CalendarsPanel() {
           <select
             value={dayEndMin}
             aria-describedby={dayWindowHintId}
-            onChange={(e) => onChangeEdge('end', Number(e.target.value))}
+            onChange={(e) => set({ set: 'dayEndMin', to: Number(e.target.value) })}
           >
             {DAY_WINDOW_ENDS.map((min) => (
               <option key={min} value={min}>

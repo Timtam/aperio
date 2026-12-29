@@ -22,7 +22,7 @@ use host_core::free_busy::{availability, Availability};
 use host_core::meeting_groups::groups_in_view;
 use host_core::meetings::EventMeeting;
 use host_core::series_read::{KeptSeries, WholeSeries};
-use host_core::user_prefs::UserPrefsRepo;
+use host_core::user_prefs::settings;
 use host_core::wire::CalendarRow;
 use plugin_core::FALLBACK_LANG;
 use serde::{Deserialize, Serialize};
@@ -202,10 +202,6 @@ host_calls! { EventCalls, host;
         import_base64(&host.plugin_manager, &file_name, &content).await;
 }
 
-/// Whether cancelled events are shown. They are, as in Outlook, until somebody
-/// switched it off; the setting travels between the devices.
-const PREF_SHOW_CANCELLED: &str = "view.showCancelledEvents";
-
 impl Host {
     async fn calendar_window(
         &self,
@@ -259,12 +255,8 @@ impl Host {
         with_cancelled: Option<bool>,
     ) -> HostResult<Vec<Event>> {
         let mut events = self.reads().events(calendar_id, range).await?;
-        if with_cancelled.unwrap_or(false) {
-            return Ok(events);
-        }
-        let shared = self.db.shared();
-        let shown = UserPrefsRepo::new(&shared).get(PREF_SHOW_CANCELLED);
-        if matches!(shown, Ok(Some(value)) if value == "false") {
+        let all = with_cancelled.unwrap_or(false);
+        if !all && !settings(&self.db.shared()).show_cancelled_events {
             // A cancelled `{series}::rid::{slot}` row stays: it is a deleted
             // OCCURRENCE, which Google keeps that way. The view hides its slot
             // by it, and a split plans with it (decision 125).

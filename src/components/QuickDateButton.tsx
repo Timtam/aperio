@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { dayOffers, parseDayKey } from '@aperio/shared';
 
 import { useDateFormat } from '../intl/dateFormat';
-import { useViewState } from '../state/viewStateContext';
+import { useSettings } from '../state/useSettings';
 import { Modal } from './Modal';
 
 /**
@@ -32,7 +32,7 @@ export function QuickDateButton({
 }) {
   const { t } = useTranslation();
   const fmt = useDateFormat();
-  const { weekStartsOn } = useViewState();
+  const { weekStartsOn } = useSettings();
   const [open, setOpen] = useState(false);
 
   // Computed on OPEN, not on mount: a dialog left open across midnight would

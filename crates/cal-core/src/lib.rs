@@ -133,12 +133,13 @@ pub mod series_clock_change;
 pub mod series_cut;
 pub mod series_end;
 pub mod series_shift;
+/// What you set, as one record.
+pub mod settings;
 pub mod shell_error;
 pub mod step_write;
 pub mod tail_exceptions;
 pub mod task_occurrences;
 pub mod task_priority;
-pub mod task_settings;
 pub mod task_status;
 pub mod task_words;
 pub mod types;
@@ -305,11 +306,6 @@ pub use task_occurrences::{
     DEFAULT_MAX_PER_TASK,
 };
 pub use task_priority::{normal_priority, priority_rank, PriorityScale};
-pub use task_settings::{
-    day_start_trigger, CheckoffMode, DayViewMode, DayWindowEdge, DayWindowEdited, DayWindowWrite,
-    TaskListEffective, TaskListGlobals, TaskListOverride, TaskListOverrideEntry, TaskSettingsRead,
-    TaskSettingsStored,
-};
 pub use task_status::{
     effort_i18n_key, priority_i18n_key, status_i18n_key, subtask_progress, task_i18n_keys,
     EffortKeys, PriorityKeys, PriorityKeysByScale, ProgressTask, StatusKeys, SubtaskProgress,

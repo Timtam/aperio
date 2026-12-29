@@ -135,7 +135,7 @@ import { useEventLocalReminders } from '../state/useEventLocalReminders';
 import { useCalendarOwnAddress } from '../state/useCalendarOwnAddress';
 import { useHeldOnImport } from '../state/useHeldOnImport';
 import { useQuestions } from '../state/useQuestions';
-import { useViewState } from '../state/viewStateContext';
+import { useSettings } from '../state/useSettings';
 import { AttendeePicker } from './AttendeePicker';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ColorLabelSelect } from './ColorLabelSelect';
@@ -605,7 +605,7 @@ export function EventDialog({
   const announce = useAnnouncer();
   const { openEventGroupCarry, openSendInvitation, invalidateData } = useDialogState();
   const { calendars, colorLabels, selectedCalendarIds } = useCalendarStore();
-  const { showHiddenCalendarTargets, timeStepMinutes } = useViewState();
+  const { showHiddenCalendarTargets, timeStepMinutes } = useSettings();
 
   const isEdit = event !== null;
   // 77a: someone else's meeting, on a provider that takes only this account's

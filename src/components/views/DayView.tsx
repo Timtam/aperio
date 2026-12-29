@@ -37,7 +37,7 @@ import {
   recurringSeriesTaskId,
 } from '../../intl/taskDay';
 import { useCurrentUserByList } from '../../state/currentUser';
-import { useTaskCascadeEnabled } from '../../state/taskCascadeContext';
+import { useSettings } from '../../state/useSettings';
 import { useDuplicateEvent } from '../useDuplicateEvent';
 import { useDayLogSummaries } from '../../state/useDayLogSummaries';
 import { DayLogDialog } from '../DayLogDialog';
@@ -209,8 +209,8 @@ export function DayView() {
   const { t } = useTranslation();
   const fmt = useDateFormat();
   const announce = useAnnouncer();
-  const { anchor, setAnchor, pageTurn, weekStartsOn, weekNumbers } =
-    useViewState();
+  const { anchor, setAnchor, pageTurn } = useViewState();
+  const { weekStartsOn, weekNumbers } = useSettings();
   const { openEventDialog, openTaskDialog, openMoveCopy, invalidateData } = useDialogState();
   const { duplicate, duplicateDialog } = useDuplicateEvent();
 
@@ -223,7 +223,7 @@ export function DayView() {
     dayStartMin,
     dayEndMin,
     priorityScale,
-  } = useTaskCascadeEnabled();
+  } = useSettings();
   // Compact-list layout vs the proportional hour-grid. In list mode the timed
   // listbox is normal vertical flow (no positioned 24h canvas), the ruler +
   // all-day band are not rendered, and each option is sized inline instead of a

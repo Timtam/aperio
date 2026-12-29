@@ -52,7 +52,7 @@ import { FocusableNote } from '../a11y/FocusableNote';
 import { ConfirmDialog } from './ConfirmDialog';
 import type { MoveCopyTarget } from '../state/DialogState';
 import { useDialogState } from '../state/dialogStateContext';
-import { useViewState } from '../state/viewStateContext';
+import { useSettings } from '../state/useSettings';
 import { CloseOnlyNotice } from './CloseOnlyNotice';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
 import { Modal } from './Modal';
@@ -112,8 +112,7 @@ export function MoveCopyDialog({
     loadSections,
     needSections,
   } = useCalendarStore();
-  const { showHiddenCalendarTargets, showHiddenTaskListTargets } =
-    useViewState();
+  const { showHiddenCalendarTargets, showHiddenTaskListTargets } = useSettings();
 
   const initialContainerId =
     target.kind === 'event' ? target.event.calendar_id : target.task.list_id;

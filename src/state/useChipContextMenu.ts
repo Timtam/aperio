@@ -46,7 +46,7 @@ import { duplicateTaskAndSay } from '../components/duplicateActions';
 import { useCalendarStore } from './calendarStoreContext';
 import { useDialogState } from './dialogStateContext';
 import { surfaceTaskNow } from './moveActions';
-import { useTaskCascadeEnabled } from './taskCascadeContext';
+import { useSettings } from './useSettings';
 import { useTaskPriorityAction } from './useTaskPriority';
 import { useTaskStatusActions } from './useTaskStatusToggle';
 import { ViewStateContext } from './viewStateContext';
@@ -160,7 +160,7 @@ export function useChipContextMenu(
   } = useDialogState();
   const { set: setTaskStatus } = useTaskStatusActions();
   const setTaskPriority = useTaskPriorityAction();
-  const { priorityScale } = useTaskCascadeEnabled();
+  const { priorityScale } = useSettings();
   const { colorLabels, calendars } = useCalendarStore();
   const calById = useMemo(
     () => new Map(calendars.map((c) => [c.id, c])),

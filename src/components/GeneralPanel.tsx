@@ -1,26 +1,18 @@
 import { addDays, format } from 'date-fns';
-import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { settingChoices, type LanguageChoice, type Settings } from '@aperio/shared';
 
 import { FocusableNote } from '../a11y/FocusableNote';
-import { useAnnouncer } from '../a11y/announcerContext';
 import {
   autostartIsEnabled,
   autostartSet,
-  getSyncStatus,
   getUserPref,
-  setSyncInterval,
   setUserPref,
   trayAvailable,
 } from '../api/client';
-import { useUserPrefsChanged } from '../state/useUserPrefsChanged';
 import { localeFor } from '../intl/dateFormat';
 import { NotificationShortcutSection } from './NotificationShortcutSection';
-import {
-  readLanguagePref,
-  setLanguagePref,
-  type LanguagePref,
-} from '../intl/language';
 import { useThemeMode, type ThemeMode } from '../state/themeMode';
 import {
   UI_MAX_SCALE,
@@ -28,12 +20,7 @@ import {
   UI_SCALE_STEP,
   useUiScale,
 } from '../state/uiScale';
-import {
-  TIME_STEP_CHOICES,
-  type TimeStepMinutes,
-  type WeekStart,
-} from '../state/viewMath';
-import { useViewState } from '../state/viewStateContext';
+import { useSetSetting, useSettings } from '../state/useSettings';
 
 const CLOSE_TO_TRAY = 'window.closeToTray';
 const MINIMIZE_TO_TRAY = 'window.minimizeToTray';
@@ -44,8 +31,8 @@ const AUTOSTART_MINIMIZED = 'window.autostartMinimized';
 /**
  * General app settings (Settings → Allgemein):
  *
- *  - **Language.** System / Deutsch / English. Persists to the synced
- *    `locale` pref and applies live via i18next.
+ *  - **Language.** System / Deutsch / English, here and on the other devices,
+ *    at once.
  *  - **Windows notifications.** Windows only: the Start menu shortcut
  *    Windows needs before it shows Aperio's reminders, its status and the
  *    buttons to set it up or remove it (`NotificationShortcutSection`).
@@ -54,69 +41,14 @@ const AUTOSTART_MINIMIZED = 'window.autostartMinimized';
  *    going to the taskbar. Both default off and persist to synced prefs;
  *    gated on `tray_available` so they disable where there's no tray.
  */
-/** The one refresh interval's choices, in minutes (the same on the phone). */
-const REFRESH_INTERVAL_PRESETS: readonly number[] = [1, 5, 15, 30, 60, 240];
-/** Its key: synced, so a change on another device arrives here too. */
-const REFRESH_INTERVAL_PREF = 'sync.intervalMinutes';
-
 export function GeneralPanel() {
   const { t, i18n } = useTranslation();
-  const announce = useAnnouncer();
-  // The one refresh interval (Toni, 2026-11-09): how often Aperio, while it
-  // runs, refreshes its accounts, contacts and reminders, and syncs. Settable
-  // with or without a sync target; the host clamps and resolves it.
   const refreshHintId = useId();
-  const [refreshInterval, setRefreshInterval] = useState<number | null>(null);
-  const readRefreshInterval = useCallback(() => {
-    void getSyncStatus().then(
-      (status) => setRefreshInterval(status.interval_minutes),
-      () => undefined,
-    );
-  }, []);
-  useEffect(readRefreshInterval, [readRefreshInterval]);
-  useUserPrefsChanged([REFRESH_INTERVAL_PREF], readRefreshInterval);
-  const onRefreshIntervalChange = useCallback(
-    async (raw: string) => {
-      const minutes = Number(raw);
-      if (!Number.isFinite(minutes) || minutes < 1) return;
-      setRefreshInterval(minutes);
-      try {
-        const persisted = await setSyncInterval(minutes);
-        setRefreshInterval(persisted);
-        announce(
-          t('dialogs.settings.general.refreshIntervalChanged', { count: persisted }),
-        );
-      } catch (err) {
-        console.warn('set_sync_interval failed', err);
-        readRefreshInterval();
-      }
-    },
-    [announce, readRefreshInterval, t],
-  );
-  const refreshPresets = useMemo(
-    () =>
-      refreshInterval == null || REFRESH_INTERVAL_PRESETS.includes(refreshInterval)
-        ? REFRESH_INTERVAL_PRESETS
-        : [...REFRESH_INTERVAL_PRESETS, refreshInterval].sort((a, b) => a - b),
-    [refreshInterval],
-  );
-  const {
-    weekStartsOn,
-    setWeekStartsOn,
-    weekNumbers,
-    setWeekNumbers,
-    timeStepMinutes,
-    setTimeStepMinutes,
-    startOnToday,
-    setStartOnToday,
-    showCancelledEvents,
-    setShowCancelledEvents,
-    showHiddenCalendarTargets,
-    setShowHiddenCalendarTargets,
-  } = useViewState();
+  const settings = useSettings();
+  const set = useSetSetting();
+  const choices = settingChoices(settings);
   const [uiScale, setUiScale] = useUiScale();
   const [themeMode, setThemeMode] = useThemeMode();
-  const [language, setLanguage] = useState<LanguagePref>('system');
 
   // Current scale as a percent label — the slider's spoken value
   // (aria-valuetext) and the visible read-out next to it.
@@ -130,7 +62,7 @@ export function GeneralPanel() {
     const locale = localeFor(i18n.language);
     const sundayRef = new Date(2024, 0, 7);
     return Array.from({ length: 7 }, (_, d) => ({
-      value: d as WeekStart,
+      value: d,
       label: format(addDays(sundayRef, d), 'EEEE', { locale }),
     }));
   }, [i18n.language]);
@@ -151,8 +83,6 @@ export function GeneralPanel() {
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const langPref = await readLanguagePref();
-      if (!cancelled) setLanguage(langPref);
       try {
         const [avail, closePref, minPref, autoMinPref] = await Promise.all([
           trayAvailable(),
@@ -190,11 +120,6 @@ export function GeneralPanel() {
       cancelled = true;
     };
   }, []);
-
-  const onLanguageChange = (value: LanguagePref) => {
-    setLanguage(value);
-    void setLanguagePref(value);
-  };
 
   const persist = (
     key: string,
@@ -236,8 +161,8 @@ export function GeneralPanel() {
             {t('dialogs.settings.general.languageLabel')}
           </span>
           <select
-            value={language}
-            onChange={(e) => onLanguageChange(e.target.value as LanguagePref)}
+            value={settings.language}
+            onChange={(e) => set({ set: 'language', to: e.target.value as LanguageChoice })}
           >
             <option value="system">
               {t('dialogs.settings.general.languageSystem')}
@@ -264,9 +189,9 @@ export function GeneralPanel() {
             {t('dialogs.settings.general.weekStartLabel')}
           </span>
           <select
-            value={weekStartsOn}
+            value={settings.weekStartsOn}
             onChange={(e) =>
-              setWeekStartsOn(Number(e.target.value) as WeekStart)
+              set({ set: 'weekStartsOn', to: Number(e.target.value) as Settings['weekStartsOn'] })
             }
           >
             {weekdayOptions.map((o) => (
@@ -282,8 +207,8 @@ export function GeneralPanel() {
         <label className="general-panel__toggle">
           <input
             type="checkbox"
-            checked={weekNumbers}
-            onChange={(e) => setWeekNumbers(e.target.checked)}
+            checked={settings.weekNumbers}
+            onChange={(e) => set({ set: 'weekNumbers', to: e.target.checked })}
           />
           <span>{t('dialogs.settings.general.weekNumbersLabel')}</span>
         </label>
@@ -295,12 +220,10 @@ export function GeneralPanel() {
             {t('dialogs.settings.general.timeStepLabel')}
           </span>
           <select
-            value={timeStepMinutes}
-            onChange={(e) =>
-              setTimeStepMinutes(Number(e.target.value) as TimeStepMinutes)
-            }
+            value={settings.timeStepMinutes}
+            onChange={(e) => set({ set: 'timeStepMinutes', to: Number(e.target.value) })}
           >
-            {TIME_STEP_CHOICES.map((m) => (
+            {choices.timeSteps.map((m) => (
               <option key={m} value={m}>
                 {t('dialogs.settings.general.timeStepOption', { count: m })}
               </option>
@@ -313,8 +236,8 @@ export function GeneralPanel() {
         <label className="general-panel__toggle">
           <input
             type="checkbox"
-            checked={startOnToday}
-            onChange={(e) => setStartOnToday(e.target.checked)}
+            checked={settings.startOnToday}
+            onChange={(e) => set({ set: 'startOnToday', to: e.target.checked })}
           />
           <span>{t('dialogs.settings.general.startOnTodayLabel')}</span>
         </label>
@@ -324,8 +247,8 @@ export function GeneralPanel() {
         <label className="general-panel__toggle">
           <input
             type="checkbox"
-            checked={showCancelledEvents}
-            onChange={(e) => setShowCancelledEvents(e.target.checked)}
+            checked={settings.showCancelledEvents}
+            onChange={(e) => set({ set: 'showCancelledEvents', to: e.target.checked })}
           />
           <span>{t('dialogs.settings.general.showCancelledLabel')}</span>
         </label>
@@ -335,8 +258,8 @@ export function GeneralPanel() {
         <label className="general-panel__toggle">
           <input
             type="checkbox"
-            checked={showHiddenCalendarTargets}
-            onChange={(e) => setShowHiddenCalendarTargets(e.target.checked)}
+            checked={settings.showHiddenCalendarTargets}
+            onChange={(e) => set({ set: 'showHiddenCalendarTargets', to: e.target.checked })}
           />
           <span>{t('dialogs.settings.general.showHiddenCalendarTargetsLabel')}</span>
         </label>
@@ -415,12 +338,17 @@ export function GeneralPanel() {
             {t('dialogs.settings.general.refreshIntervalLabel')}
           </span>
           <select
-            value={refreshInterval ?? ''}
+            value={settings.refreshMinutes}
             aria-describedby={refreshHintId}
-            disabled={refreshInterval == null}
-            onChange={(e) => void onRefreshIntervalChange(e.target.value)}
+            onChange={(e) => {
+              const minutes = Number(e.target.value);
+              set(
+                { set: 'refreshMinutes', to: minutes },
+                t('dialogs.settings.general.refreshIntervalChanged', { count: minutes }),
+              );
+            }}
           >
-            {refreshPresets.map((min) => (
+            {choices.refreshMinutes.map((min) => (
               <option key={min} value={min}>
                 {t('dialogs.settings.general.refreshIntervalOption', { count: min })}
               </option>

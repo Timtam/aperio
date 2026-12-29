@@ -12,6 +12,7 @@ import { useAnnouncer } from '../a11y/announcerContext';
 import { createEvent as apiCreateEvent } from '../api/client';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useDialogState } from '../state/dialogStateContext';
+import { useSettings } from '../state/useSettings';
 import { useViewState } from '../state/viewStateContext';
 import { timeInputStep } from '../state/timeStep';
 import {
@@ -60,7 +61,8 @@ export function QuickAddDialog({
   const { t, i18n } = useTranslation();
   const announce = useAnnouncer();
   const { calendars, selectedCalendarIds } = useCalendarStore();
-  const { anchor, showHiddenCalendarTargets, timeStepMinutes } = useViewState();
+  const { anchor } = useViewState();
+  const { showHiddenCalendarTargets, timeStepMinutes } = useSettings();
   const { openEventDialog, invalidateData } = useDialogState();
   const { notice, showNotice } = useCloseOnlyNotice();
 

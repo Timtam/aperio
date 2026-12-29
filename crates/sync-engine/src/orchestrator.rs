@@ -42,7 +42,7 @@ use tracing::{debug, info, warn};
 
 use crate::{
     ApplyReport, CompactionReport, Compactor, EventLogApplier, SyncRoundReport, SyncStatus,
-    SyncStore, PREF_SYNC_INTERVAL_MINUTES,
+    SyncStore,
 };
 
 /// `user_prefs` key holding the RFC 3339 timestamp of the
@@ -594,7 +594,6 @@ impl SyncOrchestrator {
             // Fall back to the fetch cursor on pre-upgrade
             // datasets that don't have the new pref written yet.
             .or_else(|| self.read_cursor().ok().flatten());
-        let interval_minutes = self.read_interval_minutes();
         let e2e_enabled = self
             .store
             .get_pref(crate::whitelist::PREF_E2E_ENABLED)
@@ -617,7 +616,6 @@ impl SyncOrchestrator {
             configured,
             in_flight,
             last_synced_at,
-            interval_minutes,
             e2e_enabled,
             schema_too_old,
             min_app_version_required,
@@ -2113,19 +2111,6 @@ impl SyncOrchestrator {
             .set_pref(SYNC_CURSOR_PREF_KEY, &ts.to_rfc3339())
             .map_err(|err| sync_core::SyncError::internal(format!("save cursor: {err}")))?;
         Ok(())
-    }
-
-    /// The one refresh interval (minutes), surfaced in `SyncStatus`, the
-    /// same value every other reader sees
-    /// ([`crate::resolve_sync_interval_minutes`]).
-    fn read_interval_minutes(&self) -> u32 {
-        crate::resolve_sync_interval_minutes(
-            self.store
-                .get_pref(PREF_SYNC_INTERVAL_MINUTES)
-                .ok()
-                .flatten()
-                .as_deref(),
-        )
     }
 }
 

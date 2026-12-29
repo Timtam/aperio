@@ -5,6 +5,7 @@ import { calendarWeekOf, calendarWeekSentence, localDateKey } from '@aperio/shar
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { CALENDAR_VIEWS } from '../state/calendarDay';
+import { useSettings } from '../state/useSettings';
 import { useViewState } from '../state/viewStateContext';
 
 /**
@@ -25,7 +26,8 @@ import { useViewState } from '../state/viewStateContext';
 export function useCalendarWeekKey(): void {
   const { t, i18n } = useTranslation();
   const announce = useAnnouncer();
-  const { view, anchor, weekStartsOn } = useViewState();
+  const { view, anchor } = useViewState();
+  const { weekStartsOn } = useSettings();
 
   useEffect(() => {
     if (!CALENDAR_VIEWS.has(view)) return;

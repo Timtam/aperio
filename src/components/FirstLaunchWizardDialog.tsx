@@ -6,14 +6,11 @@ import {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { LanguageChoice } from '@aperio/shared';
 
 import { FocusableNote } from '../a11y/FocusableNote';
-import {
-  readLanguagePref,
-  setLanguagePref,
-  type LanguagePref,
-} from '../intl/language';
 import { useDialogState } from '../state/dialogStateContext';
+import { useSetSetting, useSettings } from '../state/useSettings';
 import { Modal } from './Modal';
 import { NotificationShortcutSection } from './NotificationShortcutSection';
 import {
@@ -30,7 +27,7 @@ interface FirstLaunchWizardDialogProps {
 
 type WizardStep = 'language' | 'notifications' | 'account' | 'sync';
 
-const LANGUAGE_OPTIONS: readonly LanguagePref[] = ['system', 'de', 'en'];
+const LANGUAGE_OPTIONS: readonly LanguageChoice[] = ['system', 'de', 'en'];
 
 /**
  * First-launch wizard (DESIGN.md §19.11). A lean, sync-first, accessible
@@ -61,7 +58,8 @@ export function FirstLaunchWizardDialog({
   const { openAccounts, openSyncAccountsConnect } = useDialogState();
 
   const [step, setStep] = useState<WizardStep>('language');
-  const [language, setLanguage] = useState<LanguagePref>('system');
+  const { language } = useSettings();
+  const set = useSetSetting();
 
   // Each step advance/back UNMOUNTS the button that was just pressed (only one
   // step renders at a time), which drops native focus to <body> — outside
@@ -83,28 +81,6 @@ export function FirstLaunchWizardDialog({
     prevStepRef.current = step;
     headingRef.current?.focus({ preventScroll: true });
   }, [step]);
-
-  // Seed the radio from the persisted choice.
-  useEffect(() => {
-    let cancelled = false;
-    void readLanguagePref().then((pref) => {
-      if (!cancelled) setLanguage(pref);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const onPickLanguage = useCallback(async (pref: LanguagePref) => {
-    setLanguage(pref);
-    try {
-      // Applies immediately via i18next, so the wizard itself re-renders in
-      // the chosen language.
-      await setLanguagePref(pref);
-    } catch (err) {
-      console.warn('setLanguagePref failed', err);
-    }
-  }, []);
 
   // The shared form connected, and storage is the last step either way, so the
   // wizard is done. What differs is only what comes after: a JOINED dataset can

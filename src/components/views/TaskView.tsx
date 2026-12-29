@@ -44,7 +44,7 @@ import { useAutoFocus } from '../../hooks/useAutoFocus';
 import { useCurrentDayKey } from '../../hooks/useCurrentDayKey';
 import { useDeferredLoading } from '../../hooks/useDeferredLoading';
 import { useCalendarStore } from '../../state/calendarStoreContext';
-import { useTaskCascadeEnabled } from '../../state/taskCascadeContext';
+import { useSettings } from '../../state/useSettings';
 import { useCurrentUserByList } from '../../state/currentUser';
 import { useChipContextMenu } from '../../state/useChipContextMenu';
 import { useDialogState } from '../../state/dialogStateContext';
@@ -91,7 +91,7 @@ export function TaskView() {
   const { language } = i18n;
   const announce = useAnnouncer();
   const { tasks, taskListById, loading } = useTasks();
-  const { visualEffortSizing, priorityScale } = useTaskCascadeEnabled();
+  const { visualEffortSizing, priorityScale } = useSettings();
   const { colorLabels, sectionsByList, loadSections, needSections, sectionColorById } =
     useCalendarStore();
   const labelById = useMemo(() => labelsLookup(colorLabels), [colorLabels]);

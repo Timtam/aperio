@@ -30,6 +30,7 @@ import { useCalendarView } from '../../state/useCalendarView';
 import { useChipContextMenu } from '../../state/useChipContextMenu';
 import { useDialogState } from '../../state/dialogStateContext';
 import { useEventDeleteRequest } from '../../state/useEventDeleteRequest';
+import { useSettings } from '../../state/useSettings';
 import { useViewState } from '../../state/viewStateContext';
 import { DayCheckInButton } from '../DayCheckInButton';
 import { useDuplicateEvent } from '../useDuplicateEvent';
@@ -54,7 +55,8 @@ import { PendingGlyph } from '../PendingGlyph';
 export function AgendaView() {
   const { t } = useTranslation();
   const announce = useAnnouncer();
-  const { anchor, weekStartsOn, weekNumbers } = useViewState();
+  const { anchor } = useViewState();
+  const { weekStartsOn, weekNumbers } = useSettings();
   const fmt = useDateFormat();
   const { openEventDialog, openMoveCopy } = useDialogState();
   const { duplicate, duplicateDialog } = useDuplicateEvent();

@@ -10,12 +10,12 @@
 use std::collections::{HashMap, HashSet};
 
 use cal_core::operation::{Asked, SavedBy};
+use cal_core::settings::Settings;
 use cal_core::task_assignment::{self_assign_on_status_change, SelfAssignOutcome};
 use cal_core::task_cascade::{
     next_status, plan_ancestor_recompute, plan_status_cascade, CascadeOptions, CascadeTask,
     StatusWrite,
 };
-use cal_core::task_settings::{self, TaskListGlobals, TaskSettingsRead, TaskSettingsStored};
 use cal_core::{Error, NewTask, Task, TaskEffort, TaskPriority, TaskStatus, TaskUser, WriteError};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
@@ -25,7 +25,7 @@ use crate::operations::Turn;
 use crate::registry::LOCAL_ID;
 use crate::task_family::tasks_beside;
 use crate::task_write::{self, create_task, update_task, TaskSave, TaskWriteHost};
-use crate::user_prefs::UserPrefsRepo;
+use crate::user_prefs::settings;
 
 /// A press on a task's status, as both shells hand it in.
 #[derive(Debug, Deserialize)]
@@ -297,7 +297,7 @@ pub(crate) struct Family<'a> {
     host: &'a TaskWriteHost<'a>,
     pub(crate) account: String,
     pub(crate) tasks: Vec<Task>,
-    pub(crate) settings: TaskSettingsRead,
+    pub(crate) settings: Settings,
     /// Whether the account can hold "in progress".
     keeps_in_progress: bool,
     today: NaiveDate,
@@ -348,7 +348,7 @@ impl<'a> Family<'a> {
         let account = host.account_of(list_id);
         Self {
             tasks,
-            settings: settings(host),
+            settings: settings(&host.db.shared()),
             keeps_in_progress: host
                 .operations
                 .task_capabilities(&account)
@@ -384,17 +384,7 @@ impl<'a> Family<'a> {
 
     /// As set for the list `list_id`.
     pub(crate) fn options(&self, list_id: &str) -> CascadeOptions {
-        let settings = &self.settings;
-        let globals = TaskListGlobals {
-            cascade_enabled: settings.cascade_enabled,
-            auto_date: settings.auto_date,
-            carry_over_default: settings.carry_over_default,
-        };
-        let its = settings
-            .list_overrides
-            .iter()
-            .find(|entry| entry.list_id == list_id);
-        let set = task_settings::effective(&globals, its.map(|entry| &entry.settings));
+        let set = self.settings.of_list(list_id);
         // One that is back at open with the next read is not started.
         let dates = set.auto_date && self.keeps_in_progress;
         CascadeOptions {
@@ -554,21 +544,6 @@ impl Waiting {
             }
         }
     }
-}
-
-/// What Settings → Tasks says. What cannot be read is as if never set.
-fn settings(host: &TaskWriteHost<'_>) -> TaskSettingsRead {
-    let db = host.db.shared();
-    let prefs = UserPrefsRepo::new(&db);
-    let stored = |key: &str| prefs.get(key).ok().flatten();
-    task_settings::read(&TaskSettingsStored {
-        cascade: stored("tasks.cascadeStatusCoupling"),
-        auto_date: stored("tasks.autoDateOnStart"),
-        auto_self_assign: stored("tasks.autoSelfAssign"),
-        checkoff_mode: stored("tasks.checkoffMode"),
-        list_overrides: stored("tasks.listOverrides"),
-        ..TaskSettingsStored::default()
-    })
 }
 
 #[cfg(test)]

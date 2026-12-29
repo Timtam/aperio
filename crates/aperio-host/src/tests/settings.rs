@@ -13,6 +13,51 @@ fn a_setting_is_kept_until_it_is_deleted() {
     assert_eq!(locale(), Ok(Value::Null));
 }
 
+fn set(host: &Opened, set: &str, to: Value) -> Value {
+    host.ask("set_setting", json!({ "change": { "set": set, "to": to } }))
+        .unwrap()
+}
+
+#[test]
+fn a_setting_is_read_back_and_what_moved_with_it_is_said() {
+    let (_dir, host) = open_host();
+    let settings = || host.ask("settings", json!({})).unwrap();
+    assert_eq!(settings()["dayEndMin"], 1440);
+
+    set(&host, "dayEndMin", json!(1080));
+    let answer = set(&host, "dayStartMin", json!(1200));
+    assert_eq!(answer["settings"]["dayStartMin"], 1200);
+    assert_eq!(answer["settings"]["dayEndMin"], 1230);
+    let said: cal_core::message::Message =
+        serde_json::from_value(answer["besides"].clone()).unwrap();
+    let said = cal_core::message::spoken::say("de", &said);
+    assert_eq!(said, "Endzeit auf 20:30 angepasst");
+    assert_eq!(settings(), answer["settings"]);
+
+    let answer = set(&host, "weekNumbers", json!(false));
+    assert_eq!(answer["besides"], json!([]));
+}
+
+/// The later write wins between two devices, so a choice that was made already must not go
+/// out as if it was made just now.
+#[test]
+fn only_what_becomes_another_goes_to_the_other_devices() {
+    let (_dir, host) = open_host();
+    let gone_out = || {
+        let events = host.writer.pending().unwrap();
+        let settings = events.iter().filter_map(|event| match &event.event {
+            sync_core::SyncEvent::SettingsUpdated(set) => Some(set.key.clone()),
+            _ => None,
+        });
+        settings.collect::<Vec<_>>()
+    };
+    set(&host, "weekNumbers", json!(true));
+    assert_eq!(gone_out(), [""; 0]);
+    set(&host, "weekNumbers", json!(false));
+    set(&host, "weekNumbers", json!(false));
+    assert_eq!(gone_out(), ["view.weekNumbers"]);
+}
+
 /// The level is set at once and again when the host opens the next time. One
 /// that is none would silence the log.
 #[test]

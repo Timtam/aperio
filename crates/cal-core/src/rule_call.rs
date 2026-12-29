@@ -50,6 +50,9 @@ use crate::reminder_tap::{Carried, Tap};
 use crate::reminder_words::reminder_phrase;
 #[cfg(feature = "zones")]
 use crate::rule_before::{rule_before, RuleFacts};
+use crate::settings::{
+    setting_choices, SettingChange, SettingChoices, Settings, TaskListEffective,
+};
 #[cfg(feature = "collation")]
 use crate::sources::{source_tree, AccountSources, SourceRows};
 use crate::task_words::{task_day_words, DatedTask};
@@ -340,46 +343,16 @@ rules! {
         settings: DayStartReminderSettings,
     ) -> DayStartPlan =
         Ok(day_start::plan(&tasks, &today, &identities, &lists, &settings));
-    /// The task and calendar settings from their stored texts.
-    read_task_settings(stored: TaskSettingsStored) -> TaskSettingsRead =
-        Ok(task_settings::read(&stored));
-    /// One list's settings: its own where it has them, else the globals.
-    effective_list_settings(globals: TaskListGlobals, list_override: Option<TaskListOverride>)
-        -> TaskListEffective = Ok(task_settings::effective(&globals, list_override.as_ref()));
-    /// The countdown window as it is stored. A number that is not finite
-    /// crosses as `null`, here and below.
-    countdown_days_to_store(value: Option<f64>) -> u32 =
-        Ok(task_settings::countdown_days_to_store(value));
-    /// The visible day window after one edge was set.
-    day_window_edit(
-        start_min: Option<f64>,
-        end_min: Option<f64>,
-        edge: DayWindowEdge,
-        value: Option<f64>,
-    ) -> DayWindowEdited =
-        Ok(task_settings::day_window_edit(start_min, end_min, edge, value));
-    /// Which keys of the day window to write, in order. A key that is not
-    /// stored is `null`; `unread` says the read of one failed.
-    day_window_writes(
-        stored_start: Option<String>,
-        stored_end: Option<String>,
-        unread: bool,
-        start_min: Option<f64>,
-        end_min: Option<f64>,
-    ) -> Vec<DayWindowWrite> = Ok(task_settings::day_window_writes(
-        stored_start.as_deref(),
-        stored_end.as_deref(),
-        unread,
-        start_min,
-        end_min,
-    ));
-    /// The lists' own settings with one list's set.
-    with_list_override(
-        list_overrides: Vec<TaskListOverrideEntry>,
-        list_id: String,
-        list_override: TaskListOverride,
-    ) -> Vec<TaskListOverrideEntry> =
-        Ok(task_settings::with_list_override(list_overrides, &list_id, list_override));
+    /// The settings where nothing is set: what a frontend shows until the host told it more.
+    unset_settings() -> Settings = Ok(Settings::default());
+    /// The settings after a change, to be shown at once; the host stores it.
+    settings_with(settings: Settings, change: SettingChange) -> Settings =
+        Ok(settings.with(&change));
+    /// What the settings offer where they offer a choice.
+    setting_choices(settings: Settings) -> SettingChoices = Ok(setting_choices(&settings));
+    /// What is in effect for the tasks of one list.
+    settings_of_list(settings: Settings, list_id: String) -> TaskListEffective =
+        Ok(settings.of_list(&list_id));
 
     /// The text of a description's signature block, `null` without one.
     signature_in(input: SignatureTextInput) -> Option<String> =

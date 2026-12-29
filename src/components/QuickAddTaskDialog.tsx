@@ -24,7 +24,7 @@ import { useAnnouncer } from '../a11y/announcerContext';
 import { createTask as apiCreateTask } from '../api/client';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useDialogState } from '../state/dialogStateContext';
-import { useViewState } from '../state/viewStateContext';
+import { useSettings } from '../state/useSettings';
 import { readLastUsedTaskList, writeLastUsedTaskList } from './lastUsedTaskList';
 import { CloseOnlyNotice } from './CloseOnlyNotice';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
@@ -58,7 +58,7 @@ export function QuickAddTaskDialog({
   const { t } = useTranslation();
   const announce = useAnnouncer();
   const { taskLists, selectedTaskListIds } = useCalendarStore();
-  const { showHiddenTaskListTargets } = useViewState();
+  const { showHiddenTaskListTargets } = useSettings();
   const { openTaskDialog, invalidateData } = useDialogState();
   const { notice, showNotice } = useCloseOnlyNotice();
 

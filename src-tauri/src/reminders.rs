@@ -1021,7 +1021,7 @@ mod tests {
                 Duration::from_secs(6 * 60),
             );
             host_core::user_prefs::UserPrefsRepo::new(&s.db)
-                .set(sync_engine::PREF_SYNC_INTERVAL_MINUTES, "15")
+                .set(cal_core::settings::REFRESH_MINUTES, "15")
                 .unwrap();
             assert_eq!(
                 sorted(s.external_triggers_cached_or_fetch(true).await),

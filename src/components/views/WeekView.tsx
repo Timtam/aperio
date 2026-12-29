@@ -41,7 +41,7 @@ import {
   recurringSeriesTaskId,
 } from '../../intl/taskDay';
 import { useCurrentUserByList } from '../../state/currentUser';
-import { useTaskCascadeEnabled } from '../../state/taskCascadeContext';
+import { useSettings } from '../../state/useSettings';
 import type { CalendarEvent, Task } from '../../api/types';
 import { BacklogRail } from '../BacklogRail';
 import { clockAt, timesOn } from './clockAt';
@@ -236,8 +236,8 @@ export function WeekView() {
   const { t, i18n } = useTranslation();
   const fmt = useDateFormat();
   const announce = useAnnouncer();
-  const { anchor, setAnchor, goPrev, goNext, weekStartsOn, weekNumbers } =
-    useViewState();
+  const { anchor, setAnchor, goPrev, goNext } = useViewState();
+  const { weekStartsOn, weekNumbers } = useSettings();
   const { openEventDialog, openTaskDialog, openCreateChooser, invalidateData } =
     useDialogState();
 
@@ -251,7 +251,7 @@ export function WeekView() {
     dayStartMin,
     dayEndMin,
     priorityScale,
-  } = useTaskCascadeEnabled();
+  } = useSettings();
   // Compact-list layout vs the proportional hour-grid. In list mode the
   // per-day <ul> is normal vertical flow (no positioned 24h canvas), the
   // ruler + all-day lane are not rendered, and each chip carries an inline
@@ -1994,7 +1994,7 @@ function WeekDayTasks({
   const { t } = useTranslation();
   const fmt = useDateFormat();
   const { sectionColorById } = useCalendarStore();
-  const { visualEffortSizing, priorityScale } = useTaskCascadeEnabled();
+  const { visualEffortSizing, priorityScale } = useSettings();
   if (entries.length === 0) return null;
   return (
     <ul

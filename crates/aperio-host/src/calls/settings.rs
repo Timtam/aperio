@@ -2,6 +2,8 @@
 
 use std::path::PathBuf;
 
+use cal_core::message::Message;
+use cal_core::settings::{writes, SettingChange, Settings, Stored};
 use cal_core::CalendarFeature;
 use host_core::accounts::AccountsRepo;
 use host_core::feedback::{
@@ -22,10 +24,14 @@ use crate::{Host, HostError, HostResult};
 const SHARED_LOG_BYTES: usize = 2 * 1024 * 1024;
 
 host_calls! { SettingCalls, host;
-    /// A setting as it was stored, or `null`.
+    /// What you set.
+    Short settings() -> Settings = host.stored().map(|stored| Settings::read(&stored));
+    /// Set one of the settings anew.
+    Short set_setting(change: SettingChange) -> SettingSet = host.set_setting(&change);
+    /// What a frontend keeps under a key of its own, as it was stored, or `null`.
     Short get_user_pref(key: String) -> Option<String> =
         UserPrefsRepo::new(&host.db.shared()).get(&key).map_err(HostError::internal);
-    /// Store a setting. One that is the same on all your devices goes along with
+    /// Keep something under a key. One that is the same on all your devices goes along with
     /// the next sync round.
     Short set_user_pref(key: String, value: String) -> () = host.set_pref(key, Some(value));
     Short delete_user_pref(key: String) -> () = host.set_pref(key, None);
@@ -80,6 +86,15 @@ host_calls! { SettingCalls, host;
     Short tzdata_version() -> String = Ok::<_, HostError>(cal_core::tzdata_version().to_string());
 }
 
+/// What is set after a change.
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct SettingSet {
+    pub settings: Settings,
+    /// What is to be said about it beside the change itself: what else moved. Mostly nothing.
+    pub besides: Message,
+}
+
 /// A sound you imported.
 #[derive(Debug, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
@@ -106,6 +121,30 @@ impl Host {
         }
         Ok(self.adapter.list_task_lists_sync()?.is_empty()
             && self.adapter.list_calendars().await?.is_empty())
+    }
+
+    fn stored(&self) -> HostResult<Stored> {
+        let stored = UserPrefsRepo::new(&self.db.shared()).all();
+        stored.map_err(HostError::internal)
+    }
+
+    /// Writes only what the change makes another: one device's old choice must not go out as
+    /// if it was made just now. Nothing is written where what is stored cannot be read.
+    fn set_setting(&self, change: &SettingChange) -> HostResult<SettingSet> {
+        let stored = self.stored()?;
+        let was = Settings::read(&stored);
+        for (key, text) in writes(&stored, change) {
+            self.set_pref(key.to_string(), Some(text))?;
+        }
+        let settings = Settings::read(&self.stored()?);
+        if settings.day_start_trigger != was.day_start_trigger {
+            // All-day events ring as the day starts.
+            self.notice.reminders_changed();
+        }
+        Ok(SettingSet {
+            besides: was.besides(change),
+            settings,
+        })
     }
 
     /// The one place a setting is written, for the sync to hear of it. A

@@ -6,8 +6,6 @@ use std::time::Duration;
 use cal_core::device_zone;
 use cal_core::message::Message;
 use cal_core::operation::Subject;
-use cal_core::task_priority::PriorityScale;
-use cal_core::task_settings::{self, TaskSettingsStored};
 use chrono::Utc;
 use host_core::accounts::AccountsRepo;
 use host_core::db::DbResult;
@@ -16,7 +14,7 @@ use host_core::pending_words::{
     account_removal_question, find, Names, NamesWanted, PendingLeft, PendingList, PendingWords,
     RequestedItem, RetriedChange, ToldNews,
 };
-use host_core::user_prefs::UserPrefsRepo;
+use host_core::user_prefs::settings;
 use host_core::waiting_words::SavedItem;
 use plugin_core::FALLBACK_LANG;
 
@@ -71,18 +69,10 @@ host_calls! { PendingCalls, host;
 
 impl Host {
     fn pending_words(&self, device: Option<&str>) -> PendingWords {
-        let stored = UserPrefsRepo::new(&self.db.shared()).get("tasks.twoLevelPriority");
-        let settings = task_settings::read(&TaskSettingsStored {
-            two_level_priority: stored.ok().flatten(),
-            ..TaskSettingsStored::default()
-        });
         PendingWords {
             device: device_zone(device),
             now: Utc::now(),
-            scale: match settings.two_level_priority {
-                true => PriorityScale::Two,
-                false => PriorityScale::Three,
-            },
+            scale: settings(&self.db.shared()).priority_scale,
             names: Names::default(),
         }
     }

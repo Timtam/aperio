@@ -10,6 +10,7 @@ import {
 import { calendarWindow } from '../api/client';
 import { useCalendarStore } from './calendarStoreContext';
 import { useDialogState } from './dialogStateContext';
+import { useStoredSettings } from './useSettings';
 import { useViewState } from './viewStateContext';
 
 /**
@@ -46,7 +47,8 @@ export function __resetCalendarViewsForTests(): void {
 export function useCalendarView(range: { start: Date; end: Date }) {
   const { selectedCalendarIds, calendars, calendarsLoading } = useCalendarStore();
   const { dataVersion } = useDialogState();
-  const { focusedCalendarId, storedShowCancelledEvents } = useViewState();
+  const { focusedCalendarId } = useViewState();
+  const { showCancelledEvents } = useStoredSettings();
 
   const start = range.start.toISOString();
   const end = range.end.toISOString();
@@ -57,7 +59,7 @@ export function useCalendarView(range: { start: Date; end: Date }) {
   );
   // The host leaves the cancelled ones out where they are not to be shown, so what
   // was read before that changed is not what it says now.
-  const key = JSON.stringify([ids, start, end, storedShowCancelledEvents]);
+  const key = JSON.stringify([ids, start, end, showCancelledEvents]);
 
   // The state says which question it answers. A render that asks another reads
   // what is known of it here: the effect below runs after that render, which

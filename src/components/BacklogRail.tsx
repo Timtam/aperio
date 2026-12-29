@@ -35,7 +35,7 @@ import { useDateFormat } from '../intl/dateFormat';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useBacklogLists } from '../state/useBacklogLists';
 import { BacklogListsDialog } from './BacklogListsDialog';
-import { useTaskCascadeEnabled } from '../state/taskCascadeContext';
+import { useSettings } from '../state/useSettings';
 import { useDialogState } from '../state/dialogStateContext';
 import {
   moveTaskToBacklog,
@@ -186,12 +186,12 @@ export function BacklogRail() {
   // Two-level priority collapses low+medium into one band, so the rail's two
   // priority sorts have to ask which system is on (`priority_rank`, the
   // same door `cal_core::task_grouping::task_order` ranks with).
-  const { priorityScale } = useTaskCascadeEnabled();
+  const { priorityScale } = useSettings();
   const headingId = useId();
   const { width, setWidth } = useBacklogWidth();
   // Where a week begins is the user's setting, not a constant — the same one
   // the month grid lays its columns out by.
-  const { weekStartsOn, weekNumbers } = useViewState();
+  const { weekStartsOn, weekNumbers } = useSettings();
   const rootRef = useRef<HTMLElement>(null);
   const focusHandoff = useFocusHandoff();
 
@@ -406,7 +406,7 @@ export function BacklogList({
   const { sectionColorById } = useCalendarStore();
   const { openForTask } = useChipContextMenu();
   const { requestTaskDelete, taskDeleteDialog, taskDeleteOpen } = useTaskDeleteRequest();
-  const { visualEffortSizing, priorityScale } = useTaskCascadeEnabled();
+  const { visualEffortSizing, priorityScale } = useSettings();
   const [activeIndex, setActiveIndex] = useState(0);
   const groupId = useId();
   const listRef = useRef<HTMLDivElement>(null);

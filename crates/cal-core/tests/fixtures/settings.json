@@ -1,59 +1,15 @@
 {
-  "what": "How each surface reads the sixteen stored task and calendar preferences, resolves a list’s effective coupling, auto-date and carry-over, and normalises what it writes back: the countdown window, the visible day window and the per-list override map; how setting one edge of the day window moves the other; and which of the day window’s two keys an edit writes, in which order. Measured on the real code of both surfaces before the port, except `dayWindowEdit` and `dayWindowWrites` (see writtenBy).",
-  "why": "The desktop TaskCascadeProvider and the mobile taskBehaviour.ts each parse these values with their own copy of every rule, and the synced prefs mean each device reads what the other wrote. One reader in the core answers the same for both, and for a frontend that is not JavaScript.",
-  "writtenBy": [
-    "src/state/taskSettings.measure.test.tsx — a one-off, run once and deleted. It rendered the desktop provider with its preference reads answered from the case, and ran the mobile module with its preference module answered the same way; where the two surfaces answered differently, the row carries both (`expect` is mobile’s, `desktop` the desktop’s) and `surfacesDiffer`.",
-    "With the port, four rows changed on purpose and three were added (decided 2026-09-13; two of the three after the review, restoring what the TypeScript answered); each says so in its note. No row carries a desktop answer any more: the surfaces read alike.",
-    "`dayWindowEdit` was added on 2026-12-19, when the phone got its own day-window control. Which edge moves was the desktop settings panel’s rule; both surfaces ask the core now. Its rows were written for that rule, not measured: where the panel’s old code answered otherwise (an edge set to 24:00 or 00:00, a value that is not a number or lies outside the day, which it read as the whole day or as the edge’s default), the row holds the decided answer. The five rows for a value that is not a number on the end, or one outside the day on either edge, came with the review.",
-    "`dayWindowWrites` was added on 2026-12-19 with the third review of the phone’s day-window control, when both surfaces had grown their own copy of when to write which key (the desktop provider’s heal of a pair stored out of order, the phone’s per-key compare). Its rows were written for the rule, not measured; both surfaces ask the core now and write what it answers, in its order, stopping at a write that fails."
-  ],
-  "readBy": [
-    "src/state/taskSettings.contract.test.tsx (both surfaces, now through the door)",
-    "crates/cal-core/src/task_settings.rs (the contract module)"
-  ],
-  "whereItLives": {
-    "note": "Inside cal-core, beside the day-start tables."
-  },
-  "notInThisTable": {
-    "the settings screens": "what each control offers and the words it says when an edge moved (which edge moves is `dayWindowEdit`)",
-    "when to write": "the desktop’s debounced write of every other key (it stays silent while a value did not move), the quiet period before the desktop writes the day window, reading the day window’s two keys fresh before each write and stopping at a failed one (both surfaces), the re-read after a sync round, and the mobile writes’ best-effort catch are the platform’s; which day-window key to write, and in which order, is `dayWindowWrites`",
-    "the sync whitelist": "which keys sync is sync-engine’s (`tasks.*`, `calendar.dayViewMode`, `calendar.dayStartMin`, `calendar.dayEndMin`)",
-    "host-core’s reading of tasks.dayStartTrigger": "no longer different: reminders::day_start_time asks cal_core::day_start_trigger, so it reads only the offered values too (decided 2026-09-13); pinned by host-core’s own test",
-    "priorityScale": "the two-level switch as a scale name, a one-line mapping"
-  },
+  "what": "How the stored settings read, what is in effect for one list, and what a change stores: the countdown window, the hours the calendar shows, and what single lists have of their own. Measured on the TypeScript of both surfaces before the core read them; a row that was decided since, or came later, says so in its note.",
+  "readBy": "crates/cal-core/src/settings_tests.rs",
   "shape": {
-    "keys": "the stored keys, by the names the cases use",
-    "prefs": "stored values by key; a key not given is not stored",
-    "failing": "a key whose read fails",
-    "expect": "what mobile holds (reads and effective settings), or the string mobile writes (the day window from nothing stored: an edge left at its default is not written and answers as it reads back); for `dayWindowEdit` the core’s answer, the window and the edge that moved (`moved`: the other edge, pushed on because the one set (`edge`, to `value`) reached it; null when it stayed); for `dayWindowWrites` the writes in order, each `[edge, text]`",
-    "desktop": "present only where the desktop answered differently",
+    "prefs": "stored texts by their keys; a key not given is not stored",
+    "expect": "the settings, or the text stored; for `dayWindowEdit` the hours after one end was set and the other end where it moved, for `dayWindowWrites` what is written, in order, each `[end, text]`",
     "Num": "\"NaN\", \"Infinity\" and \"-Infinity\" stand for the numbers JSON cannot spell",
-    "wasTypeScript": "a row pinning a JavaScript artifact a port may decide against, and must then change on purpose",
-    "addedWithThePort": "a row the port added; not measured, answered by both surfaces through the door",
-    "dayWindowWrites": "input `storedStart` and `storedEnd` are the texts the two keys hold (null: not stored), `failing` names an edge whose read fails (its text is then null, and the core hears `unread`), `start` and `end` the window to store"
-  },
-  "keys": {
-    "cascade": "tasks.cascadeStatusCoupling",
-    "autoDate": "tasks.autoDateOnStart",
-    "autoSelfAssign": "tasks.autoSelfAssign",
-    "visualEffortSizing": "tasks.visualEffortSizing",
-    "twoLevelPriority": "tasks.twoLevelPriority",
-    "remindUntimedToday": "tasks.remindUntimedToday",
-    "remindDeadlineArrived": "tasks.remindDeadlineArrived",
-    "remindDeadlineCountdown": "tasks.remindDeadlineCountdown",
-    "deadlineCountdownDays": "tasks.deadlineCountdownDays",
-    "dayViewMode": "calendar.dayViewMode",
-    "dayStartMin": "calendar.dayStartMin",
-    "dayEndMin": "calendar.dayEndMin",
-    "checkoffMode": "tasks.checkoffMode",
-    "carryOverDefault": "tasks.carryOverDefault",
-    "dayStartTrigger": "tasks.dayStartTrigger",
-    "listOverrides": "tasks.listOverrides"
+    "wasTypeScript": "a row pinning a JavaScript artifact a port may decide against, and must then change on purpose"
   },
   "read": [
     {
       "name": "nothing-stored-reads-as-the-defaults",
-      "note": "",
       "input": {
         "prefs": {}
       },
@@ -62,7 +18,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -73,7 +28,8 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
@@ -95,7 +51,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -106,7 +61,8 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
@@ -122,7 +78,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": true,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -133,12 +88,12 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "two"
       }
     },
     {
       "name": "two-level-priority-ignores-other-spellings",
-      "note": "",
       "input": {
         "prefs": {
           "tasks.twoLevelPriority": "TRUE"
@@ -149,7 +104,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -160,12 +114,12 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
       "name": "countdown-days-within-the-range",
-      "note": "",
       "input": {
         "prefs": {
           "tasks.deadlineCountdownDays": "7"
@@ -176,7 +130,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -187,12 +140,12 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
       "name": "countdown-days-zero-clamps-to-one",
-      "note": "",
       "input": {
         "prefs": {
           "tasks.deadlineCountdownDays": "0"
@@ -203,7 +156,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -214,12 +166,12 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
       "name": "countdown-days-above-thirty-clamp-to-thirty",
-      "note": "",
       "input": {
         "prefs": {
           "tasks.deadlineCountdownDays": "31"
@@ -230,7 +182,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -241,12 +192,12 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
       "name": "countdown-days-negative-clamp-to-one",
-      "note": "",
       "input": {
         "prefs": {
           "tasks.deadlineCountdownDays": "-5"
@@ -257,7 +208,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -268,7 +218,8 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
@@ -284,7 +235,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -295,7 +245,8 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
@@ -311,7 +262,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -322,12 +272,12 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
       "name": "countdown-days-garbage-is-the-default",
-      "note": "",
       "input": {
         "prefs": {
           "tasks.deadlineCountdownDays": "abc"
@@ -338,7 +288,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -349,7 +298,8 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
@@ -365,7 +315,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -376,7 +325,8 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
@@ -392,7 +342,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -403,12 +352,12 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
       "name": "countdown-days-a-plus-sign-is-read",
-      "note": "",
       "input": {
         "prefs": {
           "tasks.deadlineCountdownDays": "+4"
@@ -419,7 +368,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -430,7 +378,8 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
@@ -446,7 +395,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -457,12 +405,12 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
       "name": "countdown-days-empty-is-the-default",
-      "note": "",
       "input": {
         "prefs": {
           "tasks.deadlineCountdownDays": ""
@@ -473,7 +421,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -484,12 +431,12 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
       "name": "countdown-days-a-huge-number-clamps",
-      "note": "",
       "input": {
         "prefs": {
           "tasks.deadlineCountdownDays": "99999999999999999999"
@@ -500,7 +447,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -511,13 +457,13 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
       "name": "countdown-days-too-long-for-a-number-is-the-default",
       "note": "Added with the port after the review: past the range of a double, parseInt answers Infinity, which the TypeScript read as the default and the first port clamped to 30.",
-      "addedWithThePort": true,
       "input": {
         "prefs": {
           "tasks.deadlineCountdownDays": "1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
@@ -528,7 +474,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -539,7 +484,8 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
@@ -555,7 +501,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -566,12 +511,12 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
       "name": "a-day-window-is-read",
-      "note": "",
       "input": {
         "prefs": {
           "calendar.dayStartMin": "420",
@@ -583,7 +528,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -594,7 +538,8 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
@@ -611,7 +556,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -622,12 +566,12 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
       "name": "an-out-of-order-window-is-the-whole-day",
-      "note": "",
       "input": {
         "prefs": {
           "calendar.dayStartMin": "1080",
@@ -639,7 +583,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -650,12 +593,12 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
       "name": "a-missing-end-is-the-end-of-the-day",
-      "note": "",
       "input": {
         "prefs": {
           "calendar.dayStartMin": "420",
@@ -667,7 +610,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -678,12 +620,12 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
       "name": "a-garbage-start-is-midnight",
-      "note": "",
       "input": {
         "prefs": {
           "calendar.dayStartMin": "abc",
@@ -695,7 +637,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -706,12 +647,12 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
       "name": "a-window-beyond-the-day-is-clamped",
-      "note": "",
       "input": {
         "prefs": {
           "calendar.dayStartMin": "-60",
@@ -723,7 +664,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -734,12 +674,12 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
       "name": "an-empty-window-is-the-whole-day",
-      "note": "",
       "input": {
         "prefs": {
           "calendar.dayStartMin": "0",
@@ -751,7 +691,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -762,12 +701,12 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
       "name": "quarter-hours-round-half-up",
-      "note": "",
       "input": {
         "prefs": {
           "calendar.dayStartMin": "15",
@@ -779,7 +718,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -790,12 +728,12 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
       "name": "a-window-decimal-is-cut-before-snapping",
-      "note": "",
       "input": {
         "prefs": {
           "calendar.dayStartMin": "600.9",
@@ -807,7 +745,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -818,12 +755,12 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
       "name": "a-window-exponent-reads-its-digits-only",
-      "note": "",
       "input": {
         "prefs": {
           "calendar.dayStartMin": "7e2",
@@ -835,7 +772,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -846,12 +782,12 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
       "name": "the-list-view-is-read",
-      "note": "",
       "input": {
         "prefs": {
           "calendar.dayViewMode": "list"
@@ -862,7 +798,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -873,12 +808,12 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
       "name": "a-view-spelled-otherwise-is-the-grid",
-      "note": "",
       "input": {
         "prefs": {
           "calendar.dayViewMode": "List"
@@ -889,7 +824,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -900,12 +834,12 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
       "name": "the-cycle-checkoff-is-read",
-      "note": "",
       "input": {
         "prefs": {
           "tasks.checkoffMode": "cycle"
@@ -916,7 +850,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -927,12 +860,12 @@
         "checkoffMode": "cycle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
       "name": "a-checkoff-spelled-otherwise-is-toggle",
-      "note": "",
       "input": {
         "prefs": {
           "tasks.checkoffMode": "Cycle"
@@ -943,7 +876,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -954,12 +886,12 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
       "name": "carry-over-today-is-read",
-      "note": "",
       "input": {
         "prefs": {
           "tasks.carryOverDefault": "today"
@@ -970,7 +902,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -981,12 +912,12 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "today",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
       "name": "carry-over-backlog-is-read",
-      "note": "",
       "input": {
         "prefs": {
           "tasks.carryOverDefault": "backlog"
@@ -997,7 +928,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -1008,12 +938,12 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "backlog",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
       "name": "a-carry-over-spelled-otherwise-asks",
-      "note": "",
       "input": {
         "prefs": {
           "tasks.carryOverDefault": "Today"
@@ -1024,7 +954,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -1035,12 +964,12 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
       "name": "a-listed-trigger-is-read",
-      "note": "",
       "input": {
         "prefs": {
           "tasks.dayStartTrigger": "06:00"
@@ -1051,7 +980,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -1062,12 +990,12 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "06:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
       "name": "the-app-start-trigger-is-read",
-      "note": "",
       "input": {
         "prefs": {
           "tasks.dayStartTrigger": "app-start"
@@ -1078,7 +1006,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -1089,7 +1016,8 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "app-start",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
@@ -1105,7 +1033,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -1116,12 +1043,12 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
       "name": "a-trigger-with-seconds-is-midnight",
-      "note": "",
       "input": {
         "prefs": {
           "tasks.dayStartTrigger": "08:00:00"
@@ -1132,7 +1059,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -1143,12 +1069,12 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
       "name": "a-trigger-spelled-otherwise-is-midnight",
-      "note": "",
       "input": {
         "prefs": {
           "tasks.dayStartTrigger": "APP-START"
@@ -1159,7 +1085,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -1170,12 +1095,12 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
       "name": "list-overrides-are-read-per-field",
-      "note": "",
       "input": {
         "prefs": {
           "tasks.listOverrides": "{\"L1\":{\"cascade\":false},\"L2\":{\"autoDate\":false,\"carryOverDefault\":\"backlog\"},\"L3\":{\"cascade\":true,\"autoDate\":true,\"carryOverDefault\":\"today\"}}"
@@ -1186,7 +1111,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -1210,12 +1134,12 @@
             "autoDate": true,
             "carryOverDefault": "today"
           }
-        }
+        },
+        "priorityScale": "three"
       }
     },
     {
       "name": "unreadable-overrides-are-none",
-      "note": "",
       "input": {
         "prefs": {
           "tasks.listOverrides": "not json"
@@ -1226,7 +1150,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -1237,12 +1160,12 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
       "name": "null-overrides-are-none",
-      "note": "",
       "input": {
         "prefs": {
           "tasks.listOverrides": "null"
@@ -1253,7 +1176,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -1264,12 +1186,12 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
       "name": "an-array-of-overrides-is-none",
-      "note": "",
       "input": {
         "prefs": {
           "tasks.listOverrides": "[]"
@@ -1280,7 +1202,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -1291,12 +1212,12 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
       "name": "a-number-of-overrides-is-none",
-      "note": "",
       "input": {
         "prefs": {
           "tasks.listOverrides": "5"
@@ -1307,7 +1228,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -1318,12 +1238,12 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
       "name": "a-string-of-overrides-is-none",
-      "note": "",
       "input": {
         "prefs": {
           "tasks.listOverrides": "\"L1\""
@@ -1334,7 +1254,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -1345,12 +1264,12 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
       "name": "an-empty-override-map-is-none",
-      "note": "",
       "input": {
         "prefs": {
           "tasks.listOverrides": "{}"
@@ -1361,7 +1280,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -1372,7 +1290,8 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
@@ -1388,7 +1307,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -1399,7 +1317,8 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
@@ -1415,7 +1334,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -1426,7 +1344,8 @@
         "checkoffMode": "toggle",
         "carryOverDefault": "ask",
         "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "listOverrides": {},
+        "priorityScale": "three"
       }
     },
     {
@@ -1442,7 +1361,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -1458,7 +1376,8 @@
             "cascade": false,
             "carryOverDefault": "backlog"
           }
-        }
+        },
+        "priorityScale": "three"
       }
     },
     {
@@ -1474,7 +1393,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -1489,12 +1407,12 @@
           "L1": {
             "cascade": true
           }
-        }
+        },
+        "priorityScale": "three"
       }
     },
     {
       "name": "a-list-named-constructor-is-read",
-      "note": "",
       "input": {
         "prefs": {
           "tasks.listOverrides": "{\"constructor\":{\"carryOverDefault\":\"backlog\"}}"
@@ -1505,7 +1423,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -1520,7 +1437,8 @@
           "constructor": {
             "carryOverDefault": "backlog"
           }
-        }
+        },
+        "priorityScale": "three"
       }
     },
     {
@@ -1536,7 +1454,6 @@
         "autoDate": true,
         "autoSelfAssign": true,
         "visualEffortSizing": true,
-        "twoLevelPriority": false,
         "remindUntimedToday": true,
         "remindDeadlineArrived": true,
         "remindDeadlineCountdown": true,
@@ -1554,36 +1471,8 @@
           "L1": {
             "autoDate": false
           }
-        }
-      }
-    },
-    {
-      "name": "one-failed-read",
-      "note": "Changed on purpose in the port, decided 2026-09-13: only the setting whose read failed falls back to its default. The desktop already did this; mobile read every key behind one catch and fell back to the defaults for EVERY setting.",
-      "input": {
-        "prefs": {
-          "tasks.cascadeStatusCoupling": "false",
-          "tasks.carryOverDefault": "today"
         },
-        "failing": "tasks.carryOverDefault"
-      },
-      "expect": {
-        "cascadeEnabled": false,
-        "autoDate": true,
-        "autoSelfAssign": true,
-        "visualEffortSizing": true,
-        "twoLevelPriority": false,
-        "remindUntimedToday": true,
-        "remindDeadlineArrived": true,
-        "remindDeadlineCountdown": true,
-        "deadlineCountdownDays": 3,
-        "dayViewMode": "grid",
-        "dayStartMin": 0,
-        "dayEndMin": 1440,
-        "checkoffMode": "toggle",
-        "carryOverDefault": "ask",
-        "dayStartTrigger": "00:00",
-        "listOverrides": {}
+        "priorityScale": "three"
       }
     }
   ],
@@ -1607,7 +1496,6 @@
     },
     {
       "name": "a-list-without-an-override-inherits",
-      "note": "",
       "input": {
         "prefs": {
           "tasks.cascadeStatusCoupling": "false",
@@ -1624,7 +1512,6 @@
     },
     {
       "name": "every-field-overridden",
-      "note": "",
       "input": {
         "prefs": {
           "tasks.listOverrides": "{\"L1\":{\"cascade\":true},\"L3\":{\"cascade\":false,\"autoDate\":false,\"carryOverDefault\":\"backlog\"},\"constructor\":{\"carryOverDefault\":\"backlog\"}}"
@@ -1654,7 +1541,6 @@
     },
     {
       "name": "a-list-named-constructor-with-an-override",
-      "note": "",
       "input": {
         "prefs": {
           "tasks.listOverrides": "{\"L1\":{\"cascade\":true},\"L3\":{\"cascade\":false,\"autoDate\":false,\"carryOverDefault\":\"backlog\"},\"constructor\":{\"carryOverDefault\":\"backlog\"}}"
@@ -1686,75 +1572,66 @@
   "countdownWrite": [
     {
       "name": "a-value-in-range-is-written",
-      "note": "",
       "input": {
         "value": 3
       },
-      "expect": "3"
+      "expect": 3
     },
     {
       "name": "seven-is-written",
-      "note": "",
       "input": {
         "value": 7
       },
-      "expect": "7"
+      "expect": 7
     },
     {
       "name": "zero-is-written-as-one",
-      "note": "",
       "input": {
         "value": 0
       },
-      "expect": "1"
+      "expect": 1
     },
     {
       "name": "thirty-one-is-written-as-thirty",
-      "note": "",
       "input": {
         "value": 31
       },
-      "expect": "30"
+      "expect": 30
     },
     {
       "name": "a-negative-is-written-as-one",
-      "note": "",
       "input": {
         "value": -2
       },
-      "expect": "1"
+      "expect": 1
     },
     {
       "name": "a-half-rounds-up",
-      "note": "",
       "input": {
         "value": 2.5
       },
-      "expect": "3"
+      "expect": 3
     },
     {
       "name": "below-a-half-rounds-down",
-      "note": "",
       "input": {
         "value": 2.4
       },
-      "expect": "2"
+      "expect": 2
     },
     {
       "name": "twenty-nine-and-a-half-rounds-to-thirty",
-      "note": "",
       "input": {
         "value": 29.5
       },
-      "expect": "30"
+      "expect": 30
     },
     {
       "name": "not-a-number-is-written-as-the-default",
-      "note": "",
       "input": {
         "value": "NaN"
       },
-      "expect": "3"
+      "expect": 3
     },
     {
       "name": "infinity-is-written-as-the-default",
@@ -1762,29 +1639,26 @@
       "input": {
         "value": "Infinity"
       },
-      "expect": "3"
+      "expect": 3
     },
     {
       "name": "minus-infinity-is-written-as-the-default",
-      "note": "",
       "input": {
         "value": "-Infinity"
       },
-      "expect": "3"
+      "expect": 3
     },
     {
       "name": "a-huge-number-clamps",
-      "note": "",
       "input": {
         "value": 10000000000
       },
-      "expect": "30"
+      "expect": 30
     }
   ],
   "dayWindowWrite": [
     {
       "name": "a-window-is-written",
-      "note": "",
       "input": {
         "start": 420,
         "end": 1080
@@ -1796,7 +1670,6 @@
     },
     {
       "name": "an-edge-between-half-hours-snaps",
-      "note": "",
       "input": {
         "start": 435,
         "end": 1080
@@ -1809,7 +1682,6 @@
     {
       "name": "a-minute-just-below-a-midpoint-snaps-down",
       "note": "Added with the port after the review: the minute reaches the core as JSON and must read back as the same double. One ULP below 105 rounds down to 90, as the TypeScript stored it; read as 105, it would snap up to 120.",
-      "addedWithThePort": true,
       "input": {
         "start": 104.99999999999999,
         "end": 1440
@@ -1821,7 +1693,6 @@
     },
     {
       "name": "an-out-of-order-window-is-written-as-the-whole-day",
-      "note": "",
       "input": {
         "start": 1080,
         "end": 420
@@ -1833,7 +1704,6 @@
     },
     {
       "name": "a-start-that-is-not-a-number-is-midnight",
-      "note": "",
       "input": {
         "start": "NaN",
         "end": 600
@@ -1845,7 +1715,6 @@
     },
     {
       "name": "a-window-beyond-the-day-is-clamped",
-      "note": "",
       "input": {
         "start": -30,
         "end": 2000
@@ -1857,7 +1726,6 @@
     },
     {
       "name": "quarter-hours-round-half-up",
-      "note": "",
       "input": {
         "start": 15,
         "end": 45
@@ -1869,7 +1737,6 @@
     },
     {
       "name": "just-below-a-quarter-rounds-down",
-      "note": "",
       "input": {
         "start": 14.9,
         "end": 45
@@ -1881,7 +1748,6 @@
     },
     {
       "name": "an-empty-window-at-the-end-is-the-whole-day",
-      "note": "",
       "input": {
         "start": 1440,
         "end": 1440
@@ -1893,7 +1759,6 @@
     },
     {
       "name": "the-whole-day-is-written",
-      "note": "",
       "input": {
         "start": 0,
         "end": 1440
@@ -1907,7 +1772,6 @@
   "dayWindowEdit": [
     {
       "name": "a-later-start-keeps-the-end",
-      "note": "",
       "input": {
         "start": 420,
         "end": 1080,
@@ -1922,7 +1786,6 @@
     },
     {
       "name": "a-start-past-the-end-moves-the-end",
-      "note": "",
       "input": {
         "start": 420,
         "end": 1080,
@@ -1937,7 +1800,6 @@
     },
     {
       "name": "a-start-on-the-end-moves-the-end",
-      "note": "",
       "input": {
         "start": 420,
         "end": 1080,
@@ -1952,7 +1814,6 @@
     },
     {
       "name": "the-last-start-ends-at-midnight",
-      "note": "",
       "input": {
         "start": 420,
         "end": 1080,
@@ -1982,7 +1843,6 @@
     },
     {
       "name": "an-earlier-end-keeps-the-start",
-      "note": "",
       "input": {
         "start": 420,
         "end": 1080,
@@ -1997,7 +1857,6 @@
     },
     {
       "name": "an-end-before-the-start-moves-the-start",
-      "note": "",
       "input": {
         "start": 420,
         "end": 1080,
@@ -2012,7 +1871,6 @@
     },
     {
       "name": "an-end-on-the-start-moves-the-start",
-      "note": "",
       "input": {
         "start": 420,
         "end": 1080,
@@ -2027,7 +1885,6 @@
     },
     {
       "name": "the-first-end-starts-at-midnight",
-      "note": "",
       "input": {
         "start": 420,
         "end": 1080,
@@ -2057,7 +1914,6 @@
     },
     {
       "name": "a-whole-day-takes-any-start",
-      "note": "",
       "input": {
         "start": 0,
         "end": 1440,
@@ -2072,7 +1928,6 @@
     },
     {
       "name": "a-value-between-half-hours-snaps",
-      "note": "",
       "input": {
         "start": 420,
         "end": 1080,
@@ -2102,7 +1957,6 @@
     },
     {
       "name": "an-end-that-is-not-a-number-keeps-the-window",
-      "note": "",
       "input": {
         "start": 420,
         "end": 1080,
@@ -2117,7 +1971,6 @@
     },
     {
       "name": "a-start-before-midnight-is-midnight",
-      "note": "",
       "input": {
         "start": 420,
         "end": 1080,
@@ -2132,7 +1985,6 @@
     },
     {
       "name": "a-start-past-midnight-is-the-last-start",
-      "note": "",
       "input": {
         "start": 420,
         "end": 1080,
@@ -2147,7 +1999,6 @@
     },
     {
       "name": "an-end-past-midnight-is-midnight",
-      "note": "",
       "input": {
         "start": 420,
         "end": 1080,
@@ -2162,7 +2013,6 @@
     },
     {
       "name": "an-end-before-midnight-is-the-first-end",
-      "note": "",
       "input": {
         "start": 420,
         "end": 1080,
@@ -2194,7 +2044,6 @@
   "dayWindowWrites": [
     {
       "name": "the-whole-day-from-nothing-stored-writes-nothing",
-      "note": "",
       "input": {
         "storedStart": null,
         "storedEnd": null,
@@ -2221,7 +2070,6 @@
     },
     {
       "name": "both-edges-from-nothing-stored",
-      "note": "",
       "input": {
         "storedStart": null,
         "storedEnd": null,
@@ -2241,7 +2089,6 @@
     },
     {
       "name": "an-unstored-start-back-at-midnight-stays-unstored",
-      "note": "",
       "input": {
         "storedStart": null,
         "storedEnd": "1080",
@@ -2252,7 +2099,6 @@
     },
     {
       "name": "only-the-edge-that-moved",
-      "note": "",
       "input": {
         "storedStart": "420",
         "storedEnd": "1080",
@@ -2268,7 +2114,6 @@
     },
     {
       "name": "nothing-moved-nothing-written",
-      "note": "",
       "input": {
         "storedStart": "420",
         "storedEnd": "1080",
@@ -2299,7 +2144,6 @@
     },
     {
       "name": "an-end-before-the-start-writes-the-start-first",
-      "note": "",
       "input": {
         "storedStart": "420",
         "storedEnd": "1080",
@@ -2359,7 +2203,6 @@
     },
     {
       "name": "a-number-spelled-otherwise-is-spelled-again",
-      "note": "",
       "input": {
         "storedStart": "0420",
         "storedEnd": "1080",
@@ -2375,7 +2218,6 @@
     },
     {
       "name": "a-text-that-is-no-number-is-replaced",
-      "note": "",
       "input": {
         "storedStart": "abc",
         "storedEnd": "1080",
@@ -2408,24 +2250,11 @@
           "1440"
         ]
       ]
-    },
-    {
-      "name": "a-failed-read-writes-nothing",
-      "note": "The end’s read failed, so what it holds is not known: its default must not go out, and the start alone could leave the pair out of order (20:00 to a stored 18:00).",
-      "input": {
-        "storedStart": "420",
-        "storedEnd": null,
-        "failing": "end",
-        "start": 1200,
-        "end": 1440
-      },
-      "expect": []
     }
   ],
   "overrideUpdate": [
     {
       "name": "a-new-list-is-appended",
-      "note": "",
       "input": {
         "stored": "{\"L1\":{\"cascade\":false}}",
         "listId": "L2",
@@ -2462,7 +2291,6 @@
     },
     {
       "name": "an-empty-override-clears-the-list",
-      "note": "",
       "input": {
         "stored": "{\"L1\":{\"cascade\":false},\"L2\":{\"autoDate\":true}}",
         "listId": "L1",
@@ -2472,7 +2300,6 @@
     },
     {
       "name": "clearing-an-absent-list-changes-nothing",
-      "note": "",
       "input": {
         "stored": "{\"L1\":{\"cascade\":false}}",
         "listId": "L9",
@@ -2482,7 +2309,6 @@
     },
     {
       "name": "an-update-on-an-unreadable-map-starts-fresh",
-      "note": "",
       "input": {
         "stored": "not json",
         "listId": "L1",
@@ -2507,7 +2333,6 @@
     {
       "name": "array-index-ids-come-first",
       "note": "Added with the port, not measured: numeric list ids (which some providers use) are ordered the way a JavaScript object orders them, ascending before every other id, whatever order they were stored in.",
-      "addedWithThePort": true,
       "input": {
         "stored": "{\"12\":{\"cascade\":false},\"b\":{\"autoDate\":false},\"7\":{\"cascade\":true}}",
         "listId": "b",

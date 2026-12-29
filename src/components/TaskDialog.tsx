@@ -93,7 +93,7 @@ import {
   canSetTaskSpan,
 } from '../state/taskMoves';
 import { useDialogState } from '../state/dialogStateContext';
-import { useTaskCascadeEnabled } from '../state/taskCascadeContext';
+import { useSettings } from '../state/useSettings';
 import { useTasks } from '../state/useTasks';
 import { useTaskPriorityAction } from '../state/useTaskPriority';
 import { useTaskStatusActions } from '../state/useTaskStatusToggle';
@@ -197,7 +197,7 @@ export function TaskDialog({
     loadSections,
     needSections,
   } = useCalendarStore();
-  const { showHiddenTaskListTargets, timeStepMinutes } = useViewState();
+  const { showHiddenTaskListTargets, timeStepMinutes } = useSettings();
   const { tasks } = useTasks();
   const { invalidateData } = useDialogState();
   // The task a save created whose staged subtasks did not all follow: it
@@ -229,7 +229,7 @@ export function TaskDialog({
   const { toggle: toggleSubtaskAction, set: setSubtaskAction } =
     useTaskStatusActions();
   const setSubtaskPriority = useTaskPriorityAction();
-  const { priorityScale } = useTaskCascadeEnabled();
+  const { priorityScale } = useSettings();
 
   const isEdit = task !== null;
   // Subtask = a task that has a parent. The list dropdown locks

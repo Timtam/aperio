@@ -1291,6 +1291,7 @@
     "close": "Close",
     "settings": {
       "title": "Settings",
+      "notSaved": "The setting could not be saved: {{reason}}",
       "tablistAria": "Settings categories",
       "tabs": {
         "general": "General",

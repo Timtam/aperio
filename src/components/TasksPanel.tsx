@@ -1,18 +1,17 @@
 import { useEffect, useId, useMemo, useRef } from 'react';
 import { FocusableNote } from '../a11y/FocusableNote';
 import { useTranslation } from 'react-i18next';
+import {
+  settingChoices,
+  type CarryOverDefault,
+  type CheckoffMode,
+  type TaskListOverride,
+} from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 
 import { useCalendarStore } from '../state/calendarStoreContext';
-import { useTaskCascadeEnabled } from '../state/taskCascadeContext';
-import { useViewState } from '../state/viewStateContext';
-import type {
-  CarryOverDefault,
-  CheckoffMode,
-  DayStartTrigger,
-  ListOverrides,
-} from '../state/TaskCascadeProvider';
+import { useSetSetting, useSettings, useSettingsBrought } from '../state/useSettings';
 import { SettingsSelectorDetail } from './SettingsSelectorDetail';
 import { SoundPrefField } from './SoundPrefField';
 
@@ -39,81 +38,38 @@ const CARRY_OVER_OPTIONS: readonly CarryOverDefault[] = [
   'backlog',
 ];
 
-/**
- * Predefined day-start trigger choices. Exposed as a `<select>` so
- * the five-element list stays compact in the panel. Custom HH:MM
- * values that future migrations might introduce still round-trip
- * through the provider's string storage; only the UI is restricted
- * to these presets for now.
- */
-const DAY_START_TRIGGER_OPTIONS: readonly DayStartTrigger[] = [
-  '00:00',
-  '06:00',
-  '08:00',
-  '12:00',
-  'app-start',
-];
-
 /** Check-off gesture behaviour choices, rendered as a radio group. */
 const CHECKOFF_MODE_OPTIONS: readonly CheckoffMode[] = ['toggle', 'cycle'];
 
 /** Stable id accessor for the per-list selector (module scope so its identity holds). */
 const taskListItemId = (l: { id: string }) => l.id;
 
-/**
- * Sensible "X days before a deadline" presets for the countdown lead
- * time. The pref clamps to 1..30, so these stay inside that range; a
- * `<select>` keeps the short list compact and one focus stop for SR
- * users (vs. a free-typed number spinner).
- */
-const DEADLINE_COUNTDOWN_DAYS_OPTIONS: readonly number[] = [1, 2, 3, 5, 7, 14];
-
 export function TasksPanel() {
   const { t } = useTranslation();
+  const settings = useSettings();
   const {
-    enabled,
-    setEnabled,
-    autoDate,
-    setAutoDate,
-    autoSelfAssign,
-    setAutoSelfAssign,
-    visualEffortSizing,
-    setVisualEffortSizing,
-    twoLevelPriority,
-    setTwoLevelPriority,
-    remindUntimedToday,
-    setRemindUntimedToday,
-    remindDeadlineArrived,
-    setRemindDeadlineArrived,
-    remindDeadlineCountdown,
-    setRemindDeadlineCountdown,
     deadlineCountdownDays,
-    setDeadlineCountdownDays,
     carryOverDefault,
-    setCarryOverDefault,
     dayStartTrigger,
-    setDayStartTrigger,
     checkoffMode,
-    setCheckoffMode,
     listOverrides,
-    setListOverride,
-    prefRevision,
-  } = useTaskCascadeEnabled();
+  } = settings;
+  const set = useSetSetting();
+  const choices = settingChoices(settings);
+  const brought = useSettingsBrought();
   const announce = useAnnouncer();
   // A synced change landing while this panel is open moves a control the user
   // may have their hands on. Saying so is the least we owe them: the value
   // really did change everywhere, so showing the old one would be a lie, and
   // changing it silently is how a screen-reader user ends up mistrusting the
   // control. The ref skips the value the panel mounted with.
-  const seenPrefRevision = useRef(prefRevision);
+  const seenBrought = useRef(brought);
   useEffect(() => {
-    if (seenPrefRevision.current === prefRevision) return;
-    seenPrefRevision.current = prefRevision;
+    if (seenBrought.current === brought) return;
+    seenBrought.current = brought;
     announce(t('dialogs.tasks.changedElsewhere'));
-  }, [prefRevision, announce, t]);
+  }, [brought, announce, t]);
   const { taskLists, accounts } = useCalendarStore();
-  const { showHiddenTaskListTargets, setShowHiddenTaskListTargets } =
-    useViewState();
 
   // Group lists by their owning account so the per-list editor reads
   // as "iCloud > Privat | Arbeit" rather than a flat alphabetical
@@ -140,15 +96,6 @@ export function TasksPanel() {
       items: lists,
     }));
   }, [taskLists, accountNameById, t]);
-
-  // Make sure the current (possibly synced-from-another-device) value
-  // is always selectable even if it's not one of the presets — splice
-  // it in and keep the list sorted so the <select> never shows blank.
-  const countdownDayChoices = useMemo(() => {
-    const set = new Set<number>(DEADLINE_COUNTDOWN_DAYS_OPTIONS);
-    set.add(deadlineCountdownDays);
-    return [...set].sort((a, b) => a - b);
-  }, [deadlineCountdownDays]);
 
   const checkoffHeadingId = useId();
   const checkoffHintId = useId();
@@ -182,21 +129,10 @@ export function TasksPanel() {
 
   // Build the override-update payload for one knob on one list. The
   // tri-state "inherit | true | false" select serialises through:
-  //   "" → field absent (inherit global)
+  //   "" → `undefined`, and the list has nothing of its own there
   //   non-empty → field present with that value
-  function updateListOverride<K extends keyof ListOverrides>(
-    listId: string,
-    key: K,
-    value: ListOverrides[K] | undefined,
-  ) {
-    const existing = listOverrides[listId] ?? {};
-    const next: ListOverrides = { ...existing };
-    if (value === undefined) {
-      delete next[key];
-    } else {
-      next[key] = value;
-    }
-    setListOverride(listId, next);
+  function updateListOverride(listId: string, change: TaskListOverride) {
+    set({ set: 'listOverride', to: { listId, own: { ...listOverrides[listId], ...change } } });
   }
 
   // Spoken summary of how many behaviour knobs a list overrides — folded into
@@ -236,7 +172,7 @@ export function TasksPanel() {
                 name={checkoffGroupId}
                 value={option}
                 checked={checkoffMode === option}
-                onChange={() => setCheckoffMode(option)}
+                onChange={() => set({ set: 'checkoffMode', to: option })}
               />
               <span>
                 {t(`dialogs.tasks.checkoffMode.options.${option}`)}
@@ -259,9 +195,9 @@ export function TasksPanel() {
         <label className="tasks-settings__toggle">
           <input
             type="checkbox"
-            checked={enabled}
+            checked={settings.cascadeEnabled}
             aria-describedby={couplingHintId}
-            onChange={(e) => setEnabled(e.target.checked)}
+            onChange={(e) => set({ set: 'cascadeEnabled', to: e.target.checked })}
           />
           <span>{t('dialogs.tasks.statusCoupling.label')}</span>
         </label>
@@ -280,9 +216,9 @@ export function TasksPanel() {
         <label className="tasks-settings__toggle">
           <input
             type="checkbox"
-            checked={autoDate}
+            checked={settings.autoDate}
             aria-describedby={autoDateHintId}
-            onChange={(e) => setAutoDate(e.target.checked)}
+            onChange={(e) => set({ set: 'autoDate', to: e.target.checked })}
           />
           <span>{t('dialogs.tasks.autoDate.label')}</span>
         </label>
@@ -301,9 +237,9 @@ export function TasksPanel() {
         <label className="tasks-settings__toggle">
           <input
             type="checkbox"
-            checked={autoSelfAssign}
+            checked={settings.autoSelfAssign}
             aria-describedby={autoSelfAssignHintId}
-            onChange={(e) => setAutoSelfAssign(e.target.checked)}
+            onChange={(e) => set({ set: 'autoSelfAssign', to: e.target.checked })}
           />
           <span>{t('dialogs.tasks.autoSelfAssign.label')}</span>
         </label>
@@ -325,9 +261,9 @@ export function TasksPanel() {
         <label className="tasks-settings__toggle">
           <input
             type="checkbox"
-            checked={visualEffortSizing}
+            checked={settings.visualEffortSizing}
             aria-describedby={visualEffortSizingHintId}
-            onChange={(e) => setVisualEffortSizing(e.target.checked)}
+            onChange={(e) => set({ set: 'visualEffortSizing', to: e.target.checked })}
           />
           <span>{t('dialogs.tasks.visualEffortSizing.label')}</span>
         </label>
@@ -346,9 +282,11 @@ export function TasksPanel() {
         <label className="tasks-settings__toggle">
           <input
             type="checkbox"
-            checked={twoLevelPriority}
+            checked={settings.priorityScale === 'two'}
             aria-describedby={twoLevelPriorityHintId}
-            onChange={(e) => setTwoLevelPriority(e.target.checked)}
+            onChange={(e) =>
+              set({ set: 'priorityScale', to: e.target.checked ? 'two' : 'three' })
+            }
           />
           <span>{t('dialogs.tasks.twoLevelPriority.label')}</span>
         </label>
@@ -367,9 +305,9 @@ export function TasksPanel() {
         <label className="tasks-settings__toggle">
           <input
             type="checkbox"
-            checked={showHiddenTaskListTargets}
+            checked={settings.showHiddenTaskListTargets}
             aria-describedby={showHiddenTargetsHintId}
-            onChange={(e) => setShowHiddenTaskListTargets(e.target.checked)}
+            onChange={(e) => set({ set: 'showHiddenTaskListTargets', to: e.target.checked })}
           />
           <span>{t('dialogs.tasks.showHiddenTaskListTargets.label')}</span>
         </label>
@@ -405,7 +343,7 @@ export function TasksPanel() {
                 name={carryOverGroupId}
                 value={option}
                 checked={carryOverDefault === option}
-                onChange={() => setCarryOverDefault(option)}
+                onChange={() => set({ set: 'carryOverDefault', to: option })}
               />
               <span>
                 {t(`dialogs.tasks.carryOverDefault.options.${option}`)}
@@ -437,10 +375,10 @@ export function TasksPanel() {
             value={dayStartTrigger}
             aria-describedby={triggerHintId}
             onChange={(e) =>
-              setDayStartTrigger(e.target.value as DayStartTrigger)
+              set({ set: 'dayStartTrigger', to: e.target.value })
             }
           >
-            {DAY_START_TRIGGER_OPTIONS.map((option) => {
+            {choices.dayStartTriggers.map((option) => {
               // The translation keys mirror the option values. The
               // colon in HH:MM forms is awkward in dot-paths so we
               // route every preset through an explicit map of named
@@ -482,9 +420,9 @@ export function TasksPanel() {
         <label className="tasks-settings__toggle">
           <input
             type="checkbox"
-            checked={remindUntimedToday}
+            checked={settings.remindUntimedToday}
             aria-describedby={remindUntimedHintId}
-            onChange={(e) => setRemindUntimedToday(e.target.checked)}
+            onChange={(e) => set({ set: 'remindUntimedToday', to: e.target.checked })}
           />
           <span>{t('dialogs.tasks.reminders.untimedToday.label')}</span>
         </label>
@@ -495,9 +433,9 @@ export function TasksPanel() {
         <label className="tasks-settings__toggle">
           <input
             type="checkbox"
-            checked={remindDeadlineArrived}
+            checked={settings.remindDeadlineArrived}
             aria-describedby={remindDeadlineArrivedHintId}
-            onChange={(e) => setRemindDeadlineArrived(e.target.checked)}
+            onChange={(e) => set({ set: 'remindDeadlineArrived', to: e.target.checked })}
           />
           <span>{t('dialogs.tasks.reminders.deadlineArrived.label')}</span>
         </label>
@@ -508,9 +446,9 @@ export function TasksPanel() {
         <label className="tasks-settings__toggle">
           <input
             type="checkbox"
-            checked={remindDeadlineCountdown}
+            checked={settings.remindDeadlineCountdown}
             aria-describedby={remindCountdownHintId}
-            onChange={(e) => setRemindDeadlineCountdown(e.target.checked)}
+            onChange={(e) => set({ set: 'remindDeadlineCountdown', to: e.target.checked })}
           />
           <span>{t('dialogs.tasks.reminders.deadlineCountdown.label')}</span>
         </label>
@@ -533,10 +471,10 @@ export function TasksPanel() {
             value={String(deadlineCountdownDays)}
             aria-describedby={countdownDaysHintId}
             onChange={(e) =>
-              setDeadlineCountdownDays(Number.parseInt(e.target.value, 10))
+              set({ set: 'deadlineCountdownDays', to: Number(e.target.value) })
             }
           >
-            {countdownDayChoices.map((days) => (
+            {choices.countdownDays.map((days) => (
               <option key={days} value={days}>
                 {t('dialogs.tasks.reminders.countdownDays.option', {
                   count: days,
@@ -611,11 +549,9 @@ export function TasksPanel() {
                       }
                       onChange={(e) => {
                         const v = e.target.value;
-                        updateListOverride(
-                          list.id,
-                          'cascade',
-                          v === '' ? undefined : v === 'true',
-                        );
+                        updateListOverride(list.id, {
+                          cascade: v === '' ? undefined : v === 'true',
+                        });
                       }}
                     >
                       <option value="">
@@ -643,11 +579,9 @@ export function TasksPanel() {
                       }
                       onChange={(e) => {
                         const v = e.target.value;
-                        updateListOverride(
-                          list.id,
-                          'autoDate',
-                          v === '' ? undefined : v === 'true',
-                        );
+                        updateListOverride(list.id, {
+                          autoDate: v === '' ? undefined : v === 'true',
+                        });
                       }}
                     >
                       <option value="">
@@ -669,11 +603,9 @@ export function TasksPanel() {
                       value={override.carryOverDefault ?? ''}
                       onChange={(e) => {
                         const v = e.target.value;
-                        updateListOverride(
-                          list.id,
-                          'carryOverDefault',
-                          v === '' ? undefined : (v as CarryOverDefault),
-                        );
+                        updateListOverride(list.id, {
+                          carryOverDefault: v === '' ? undefined : (v as CarryOverDefault),
+                        });
                       }}
                     >
                       <option value="">
