@@ -70,7 +70,7 @@ fn store() -> Store {
     let list = json!({ "id": "l1", "name": "Privat", "read_only": false });
     let list = serde_json::from_value(list).unwrap();
     local.upsert_task_list_from_sync(&list).unwrap();
-    let section = json!({ "id": "s1", "list_id": "l1", "name": "Markt" });
+    let section = json!({ "id": "s1", "list_id": "l1", "name": "Markt", "order": 0 });
     let section = serde_json::from_value(section).unwrap();
     local.upsert_section_from_sync(&section).unwrap();
     let label = json!({ "id": "c1", "name": "Rot", "hex": "#ff0000" });

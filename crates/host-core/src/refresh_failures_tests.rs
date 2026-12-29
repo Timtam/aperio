@@ -164,7 +164,7 @@ fn an_entry_says_what_it_is_and_how_old() {
     assert_eq!(
         said[1],
         format!(
-            "Familie: down for {cut}…. Letzte erfolgreiche Aktualisierung: \
+            "Familie: down for {cut}… Letzte erfolgreiche Aktualisierung: \
              24. Dezember 2026 um 09:00."
         )
     );
