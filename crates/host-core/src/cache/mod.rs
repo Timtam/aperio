@@ -1798,6 +1798,7 @@ impl CacheStore {
         self.read_listing("cache_contact_lists", account)
     }
 
+    #[cfg(test)]
     pub fn replace_contact_lists(&self, account: &str, lists: &[ContactList]) -> DbResult<bool> {
         let listing = Listing::of(ContainerKind::ContactList);
         self.replace_listing(&listing, account, lists, |l| l.id.as_str(), None)
