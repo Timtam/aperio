@@ -198,6 +198,29 @@ impl ReadHost<'_> {
             .collect())
     }
 
+    /// The calendars as they were listed last, by the names they have on this device. No
+    /// provider is asked, and those of the birthdays are not among them.
+    pub(crate) async fn known_calendars(&self) -> cal_core::Result<Vec<Calendar>> {
+        let mut calendars = self.local.list_calendars().await?;
+        for (account, _) in self.registry.snapshot_calendar_adapters() {
+            let rows = self.cache.read_calendars(&account);
+            calendars.extend(rows_or_logged_empty(rows, "calendars listing", &account));
+        }
+        apply_to_calendars(&OverridesRepo::new(&self.db.shared()), &mut calendars);
+        Ok(calendars)
+    }
+
+    /// [`Self::known_calendars`], of the task lists.
+    pub(crate) async fn known_task_lists(&self) -> cal_core::Result<Vec<TaskList>> {
+        let mut lists = self.local.list_task_lists().await?;
+        for (account, _) in self.registry.snapshot_task_adapters() {
+            let rows = self.cache.read_task_lists(&account);
+            lists.extend(rows_or_logged_empty(rows, "task-lists listing", &account));
+        }
+        apply_to_task_lists(&OverridesRepo::new(&self.db.shared()), &mut lists);
+        Ok(lists)
+    }
+
     /// Every address book of the local store and the external accounts, as
     /// [`Self::calendars`] reads calendars.
     pub async fn contact_lists(

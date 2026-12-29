@@ -128,6 +128,10 @@ normal_priority: RuleShape<[TaskPriority | null], TaskPriority>,
  */
 parse_attendee: RuleShape<[string], ParsedAttendee>, 
 /**
+ * Which of these titles of earlier items still fit what is typed now.
+ */
+titles_that_fit: RuleShape<[Array<string>, string], Array<boolean>>, 
+/**
  * Whether a text is one mail address, and nothing else.
  */
 is_mail_address: RuleShape<[string], boolean>, 
@@ -484,6 +488,10 @@ read_failed_in: RuleShape<[Frame, Failure], Message>,
  * Why a read was refused; `null` where the error does not say.
  */
 read_refused: RuleShape<[Failure], Message | null>, 
+/**
+ * Why the sync failed, or a place for it was refused: by its code, else as it came.
+ */
+sync_failure: RuleShape<[string | null, string], Message>, 
 /**
  * Any failure, as it came.
  */

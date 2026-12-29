@@ -1276,11 +1276,10 @@ Vorschläge sind nicht aufgenommen.
       Konflikt-Bildschirm auf dem Handy
       (mobile/src/screens/ConflictsScreen.tsx) hat keinen Knopf 'Konflikte in
       die Zwischenablage kopieren'. Der Desktop hat ihn
-      (src/components/SyncConflictsDialog.tsx, conflictsToText über die
-      gruppierten Konflikte). Zu tun: expo-clipboard aufnehmen (braucht einen
-      neuen EAS-/Dev-Client-Build), den Knopf mit accessibilityRole=button
-      einbauen, denselben Text wie conflictsToText erzeugen (über
-      groupSyncConflicts) und Erfolg oder Fehler mit
+      (src/components/SyncConflictsDialog.tsx, conflictsToText über die Karten
+      des Hosts). Zu tun: expo-clipboard aufnehmen (braucht einen neuen
+      EAS-/Dev-Client-Build), den Knopf mit accessibilityRole=button einbauen,
+      conflictsToText nach shared/ holen und Erfolg oder Fehler mit
       dialogs.syncConflicts.copied/copyFailed ansagen. Vorschlag vom
       2026-06-30, aus der Vorschlagsliste gefallen.
 - [ ] **YYYY-MM-DD-Schlüssel aus Daten über parseDayKey** (niedrig). Etliche

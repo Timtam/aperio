@@ -176,6 +176,8 @@ export function TitleSuggestBox({
           value={value}
           onChange={(e) => {
             typed.current = true;
+            // Enter takes what is typed again, also where the list stays as it is.
+            setHighlighted(-1);
             onChange(e.target.value);
           }}
           onKeyDown={onKeyDown}

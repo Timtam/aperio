@@ -60,6 +60,19 @@ describe('the offers under a title', () => {
     expect(view.result.current).toEqual(['new']);
   });
 
+  it('lets go at once of what no longer fits', async () => {
+    const { view, type } = typing('ein');
+    await pause();
+    const [kaufen, laden] = ['Einkaufen', 'Freunde einladen'].map((title) =>
+      aTask({ id: title, title }),
+    );
+    await answer(0, [kaufen, laden]);
+    type('eink');
+    expect(view.result.current).toEqual(['Einkaufen']);
+    type('eins');
+    expect(view.result.current).toEqual([]);
+  });
+
   it('shows none for an empty title, after a search that failed, and for an item that exists', async () => {
     const { view, type } = typing('ein');
     await pause();

@@ -58,7 +58,10 @@ host_calls! { AccountCalls, host;
     Slow update_account(account_id: String, display_name: String, values: FormValues) -> Account =
         host.update_account(&account_id, &display_name, &values);
     Short rename_account(id: String, new_name: String) -> Account =
-        host.accounts(&host.db.shared()).rename(&id, &new_name);
+        host.accounts(&host.db.shared())
+            .rename(&id, &new_name)
+            // What fails there is told by its name.
+            .inspect(|_| host.tell_failures());
     /// Close an account and forget its password. The local one cannot go, nor
     /// the one this device syncs through.
     Short delete_account(id: String) -> () =

@@ -161,13 +161,9 @@ export function SyncPanel() {
       targetGone();
       setAdapterSummary(null);
       // The summary is only half of what this panel renders. "Encrypted
-      // dataset", "Sync now" and "Compact now" all hang off the sync STATUS,
-      // which is pulled once on mount and refreshed only by engine events —
-      // and disconnecting emits none. Without this the panel opened the
-      // account picker for a new target while still describing the old one as
-      // connected and encrypted, with both action buttons live; pressing "Sync
-      // now" then failed, because it was acting on a target that no longer
-      // existed.
+      // dataset", "Sync now" and "Compact now" all hang off how the sync
+      // stands: read here too, so that none of them is offered for a target
+      // that is gone once the button is let go.
       // React unmounts the summary — and the Disconnect button inside it — on
       // the state change above. Focus is NOT moved here: the picker below
       // watches the same transition and lands on its status note, whose text
@@ -338,7 +334,6 @@ export function SyncPanel() {
       await adoptRemoteEncryption(pp);
       setAdoptRemotePpDraft('');
       announce(t('dialogs.settings.sync.adoptRemoteE2eOk'));
-      void triggerSync();
     } catch (err) {
       console.warn('adopt_remote_encryption failed', err);
       if (isCommandError(err) && err.code === 'auth') {
@@ -349,7 +344,7 @@ export function SyncPanel() {
     } finally {
       setBusyAdoptRemote(false);
     }
-  }, [adoptRemotePpDraft, announce, messageForError, t, triggerSync]);
+  }, [adoptRemotePpDraft, announce, messageForError, t]);
 
   const lastSyncedLabel = (() => {
     if (!status?.last_synced_at)
@@ -442,7 +437,7 @@ export function SyncPanel() {
             })}
           </FocusableNote>
         )}
-        {/* No alert: the host says it as the round ends (`useSyncNews`). */}
+        {/* No alert: the host says it (`useSyncNews`). */}
         {(failure ?? lastFailure) && (
           <p className="sync-panel__error">
             {t('dialogs.settings.sync.errorPrefix')}: {failure ?? lastFailure}

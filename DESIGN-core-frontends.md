@@ -47,7 +47,7 @@ Ein Aufruf für alle Regeln: `cal_core::call_rule(name, argumente)` nimmt den Na
 Was sich ohne Frage ändert, erzählt der Host in einem Strom: `HostEvent` nennt die Art und was dazugehört, und eine Oberfläche gibt ihm einen einzigen Beobachter (`HostObserver`).
 
 - `cargo xtask ts-types` macht daraus `shared/generated/HostEvent.ts`. In TypeScript reicht die Oberfläche jedes Ereignis einmal weiter (`hostTold` in `shared/hostEvents.ts`), und wer etwas davon zeigt, hört mit `onHostEvent('cache_updated', …)` nur auf seine Art.
-- Die Uhr der Abgleichrunden steht im Host (`start_rounds`). Das Handy stellt seine Runden weiter selbst, weil das System ihm sagt, wann es arbeiten darf.
+- Die Uhr der Abgleichrunden steht im Host (3.22).
 - Wer Erinnerungen plant, bekommt dazu `WriteNotice`: Es sagt, welche Aufgabe oder welcher Kalender geschrieben wurde. Was sich beim Anbieter geändert hat, steht nur im Strom (`cache_updated`).
 
 ### 3.4 Sätze (Stufe 1-5)
@@ -196,7 +196,7 @@ Zu dem, was als Titel getippt wird, sucht der Host frühere Termine oder Aufgabe
 
 ### 3.22 Wann abgeglichen wird
 
-Der Host führt die Runden der Synchronisation und die Durchgänge über die Konten selbst, auf beiden Plattformen gleich (`Host::keep_syncing`, `CacheRefresher`). Eine Oberfläche, die kommt und geht, sagt nur, ob jemand sie vor sich hat (`app_in_front`): Jeder Aufenthalt beginnt mit einer Runde, eine Änderung geht zwei Sekunden später hinaus, im Hintergrund wird nur noch gesendet. Beim Verlassen ruft sie `send_before_leaving`, das iOS Zeit im Hintergrund gibt.
+Der Host führt die Runden der Synchronisation und die Durchgänge über die Konten selbst, auf beiden Plattformen gleich (`Host::keep_syncing`, `CacheRefresher`). Eine Oberfläche, die kommt und geht, sagt nur, ob jemand sie vor sich hat (`app_in_front`): Jeder Aufenthalt beginnt mit einer Runde, eine Änderung geht zwei Sekunden später hinaus, im Hintergrund wird nur noch gesendet. Auch wer nur kurz fort war, beginnt einen neuen Aufenthalt, selbst wenn die Runde von vorher noch läuft (`host_core::front`). Beim Verlassen ruft sie `send_before_leaving`, das iOS Zeit im Hintergrund gibt.
 
 - Der Schreibende sagt nichts mehr: Kein Aufruf stößt von Hand einen Abgleich oder eine neue Planung an.
 - `HostEvent::Upcoming` heißt: Was kommt, ist anders. Am Handy planen die Erinnerungen neu, und Widget und Zahl am App-Symbol werden neu geschrieben.
@@ -206,7 +206,7 @@ Der Host führt die Runden der Synchronisation und die Durchgänge über die Kon
 
 `host_core::sync_standing` sagt in einem Stück, was zu zeigen ist: das Wichtigste daran (`tone`), ob jemand etwas tun muss, die Beschriftung und den Grund des letzten Fehlschlags. Der Host erzählt es mit dem Beginn und dem Ende jeder Runde (`sync_status`).
 
-- `said` ist, was es davon zu hören gibt: Beginn und Ausgang einer Runde, um die jemand gebeten hat, sonst nur, was seit der letzten anders ist. Das Handy spricht nur, was `urgent` ist, weil dort jede Ansage VoiceOver unterbricht.
+- `said` ist, was es davon zu hören gibt: Beginn und Ausgang einer Runde, um die jemand gebeten hat, sonst nur, was seit der letzten anders ist. Das Handy spricht nur, was `urgent` ist, weil dort jede Ansage VoiceOver unterbricht. Was geschieht, während niemand die App vor sich hat, gilt nicht als gesagt und kommt mit der ersten Runde danach.
 - Beide Oberflächen halten eine Kopie (`shared/syncStanding.ts`), aus dem Ereignis gefüllt.
 
 ### 3.24 Was zwei Geräte zugleich geändert haben

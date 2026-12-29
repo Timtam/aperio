@@ -1029,10 +1029,10 @@ export function AccountsPanel() {
                 </FocusableNote>
               )}
               <ul>
-                {focusedFailure.entries.map((entry, index) => {
-                  const line = say(entry, t, i18n.language);
+                {focusedFailure.entries.map((entry) => {
+                  const line = say(entry.said, t, i18n.language);
                   return (
-                    <li key={index} tabIndex={0} aria-label={line}>
+                    <li key={entry.key} tabIndex={0} aria-label={line}>
                       {line}
                     </li>
                   );

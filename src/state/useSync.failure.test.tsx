@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { hostTold, type SyncStanding } from '@aperio/shared';
 
 import type * as Client from '../api/client';
+import { keyed } from '../testing/removals';
 import { aReport, aStanding, failedWith, newsOf } from '../testing/syncStanding';
 
 // What "Sync now" says of its round, and what follows from any round.
@@ -110,7 +111,7 @@ describe('what follows from a round', () => {
     expect(h.announce).not.toHaveBeenCalled();
     expect(h.nudge).not.toHaveBeenCalled();
 
-    const said = [{ key: 'syncStatus.announceSynced' }];
+    const said = keyed('syncStatus.announceSynced');
     await tell(aStanding(), { report: aReport({ applied: 2 }), said });
     expect(h.announce.mock.calls).toEqual([['Synchronisation abgeschlossen.', 'polite']]);
     expect(h.nudge).toHaveBeenCalledTimes(1);

@@ -839,8 +839,6 @@ function AppContent() {
               list in the calendar tab, over whatever is focused. */}
           <IncomingFileImport />
           <InvitationSendOfferHost />
-          {/* The root sync-status poll feeds the per-screen header indicator
-              (the native tab bar has no slot for an extra custom control). */}
           {tabs}
         </TaskStoreProvider>
       </NavigationContainer>

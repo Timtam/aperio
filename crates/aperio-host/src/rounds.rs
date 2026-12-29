@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use cal_core::message::{key, Message};
+use cal_core::sync_failure::sync_failure;
 use host_core::front::FrontWatch;
 use host_core::sync::FailureStreak;
 use host_core::sync_log::{SyncLogRepo, SyncTrigger};
@@ -143,7 +144,12 @@ impl Host {
     }
 
     async fn send_what_is_new(&self, trigger: SyncTrigger) {
-        if !self.may_begin(trigger).await || !self.rounds.orchestrator.has_unsent().await {
+        let orchestrator = &self.rounds.orchestrator;
+        // Asked first as well: where nothing is new, no round that hangs is waited for.
+        if !orchestrator.has_unsent().await
+            || !self.may_begin(trigger).await
+            || !orchestrator.has_unsent().await
+        {
             return;
         }
         match self.push(trigger).await {
@@ -192,6 +198,11 @@ impl Host {
         self.tell_begin(is_asked_for);
         let result = self.rounds.orchestrator.sync_now().await;
         if matches!(result, Err(SyncError::AlreadyRunning)) {
+            if is_asked_for {
+                // What runs instead says nothing of this one.
+                let why = sync_failure(Some("already_running"), "");
+                self.tell_standing(self.sync_standing(), why, true, None);
+            }
             return result;
         }
         self.rounds.streak.heard(&result);
@@ -289,7 +300,7 @@ impl Host {
     /// than before.
     fn tell_end(&self, is_asked_for: bool, report: Option<SyncRoundReport>) {
         let standing = self.sync_standing();
-        let is_news = self.rounds.is_news(standing.tone);
+        let is_news = self.is_news(standing.tone);
         let said = match is_asked_for {
             true if report.is_none() => standing.failure_said(),
             true => standing.announcement(),
@@ -303,8 +314,14 @@ impl Host {
     /// Something of it is another without a round. Nothing is said: somebody just did it.
     pub(crate) fn tell_sync(&self) {
         let standing = self.sync_standing();
-        self.rounds.is_news(standing.tone);
+        self.is_news(standing.tone);
         self.tell_standing(standing, Message::default(), false, None);
+    }
+
+    /// Whether it stands otherwise than was told last. While nobody has the app in front
+    /// nothing is told, and it is news still once somebody has.
+    fn is_news(&self, tone: SyncTone) -> bool {
+        self.front.is() && self.rounds.is_news(tone)
     }
 
     fn tell_standing(

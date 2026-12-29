@@ -155,6 +155,12 @@ fn hint(place: Place<'_>) -> Message {
     .into()
 }
 
+/// Whether an item called `title`, offered a moment ago, still fits what is `typed` now.
+#[must_use]
+pub fn still_fits(title: &str, typed: &str) -> bool {
+    is_enough(typed) && rank(&folded(title), &folded(typed)).is_some()
+}
+
 /// Case and spacing mean nothing here. An umlaut does.
 fn folded(title: &str) -> String {
     let words: Vec<_> = title.split_whitespace().collect();
@@ -237,6 +243,17 @@ mod tests {
         assert_eq!(titles(events(), "team standup"), ["Team  Standup"]);
         for too_little in ["", "  ", "s", " s "] {
             assert!(titles(events(), too_little).is_empty());
+        }
+    }
+
+    #[test]
+    fn an_offer_goes_with_the_letter_it_does_not_fit() {
+        let still = |typed: &str| still_fits("Team  Standup", typed);
+        for typed in ["te", "team st", "STANDUP", " team standup"] {
+            assert!(still(typed), "{typed}");
+        }
+        for typed in ["", "t", "teams", "tandup"] {
+            assert!(!still(typed), "{typed}");
         }
     }
 

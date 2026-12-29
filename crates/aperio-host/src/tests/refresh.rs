@@ -25,6 +25,21 @@ fn refreshing_several_accounts_says_at_once_what_failed_there() {
     assert!(!failing.contains(&other), "{failing:?}");
 }
 
+/// No pass runs, and none begins right after the last one. While one does, nothing is told.
+fn rests(host: &Opened) {
+    let mut quiet = 0;
+    let is_quiet = within(Duration::from_secs(30), || {
+        let status = host.ask("get_cache_refresh_status", json!({})).unwrap();
+        quiet = if status["refreshing"] == false {
+            quiet + 1
+        } else {
+            0
+        };
+        quiet > 5
+    });
+    assert!(is_quiet, "a pass runs still");
+}
+
 /// What the host tells within `seconds` of what fails.
 fn told_within(host: &Opened, seconds: u64) -> Vec<Value> {
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -32,6 +47,7 @@ fn told_within(host: &Opened, seconds: u64) -> Vec<Value> {
         .start_paused(true)
         .build()
         .unwrap();
+    rests(host);
     host.told("");
     runtime.block_on(async {
         let telling = host.keep_telling_failures();

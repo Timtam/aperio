@@ -1,6 +1,7 @@
 // What was written before under the title that is being typed: `cal_core::earlier` looks for
 // it and chooses.
 
+import { coreRule } from './core';
 import type { Earlier } from './generated/Earlier';
 import { hostCall } from './hostCall';
 import { say } from './say';
@@ -18,24 +19,35 @@ export type Offers<K extends keyof EarlierItems> = readonly Earlier<EarlierItems
 /** None. Always this one, so that nothing is drawn anew for it. */
 export const NO_OFFERS: readonly never[] = [];
 
+/** Those of `offers` that fit what is typed by now, and `offers` itself where all do. */
+function fitting<K extends keyof EarlierItems>(offers: Offers<K>, typed: string): Offers<K> {
+  if (offers.length === 0) return offers;
+  const titles = offers.map(({ item }) => item.title);
+  const fits = coreRule('titles_that_fit', titles, typed);
+  if (fits.every(Boolean)) return offers;
+  const left = offers.filter((_, at) => fits[at]);
+  return left.length > 0 ? left : NO_OFFERS;
+}
+
 /** Ask for the earlier items to offer for `title`, once nothing was typed for `pauseMs`,
- *  and `show` them. Answers how to take the question back. */
+ *  and `show` them. Until then those from before stay that still fit. Answers how to take
+ *  the question back. */
 export function askForEarlier<K extends keyof EarlierItems>(
   kind: K,
   title: string,
-  lang: string,
   pauseMs: number,
-  show: (offers: Offers<K>) => void,
+  show: (next: (before: Offers<K>) => Offers<K>) => void,
 ): () => void {
   if (title.trim() === '') {
-    show(NO_OFFERS);
+    show(() => NO_OFFERS);
     return () => {};
   }
+  show((before) => fitting(before, title));
   let isAsked = true;
   const ask = (): Promise<Offers<keyof EarlierItems>> =>
-    kind === 'events' ? hostCall('earlier_events', { title, lang }) : hostCall('earlier_tasks', { title });
+    hostCall(kind === 'events' ? 'earlier_events' : 'earlier_tasks', { title });
   const answered = (offers: Offers<keyof EarlierItems>) => {
-    if (isAsked) show(offers as Offers<K>);
+    if (isAsked) show(() => offers as Offers<K>);
   };
   const timer = setTimeout(() => {
     // The title is a title first: a search that failed beside it is not worth a word.

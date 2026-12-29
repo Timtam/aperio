@@ -29,6 +29,8 @@ async function open(signatures: Signature[]) {
   stored.signatures = signatures;
   const panel = render(<SignaturesPanel />);
   await waitFor(() => expect(screen.queryByText(/geladen|Lade/)).toBeNull());
+  // The list shows a moment before one of it is selected.
+  if (signatures.length > 0) await screen.findByRole('button', { name: /Signatur löschen/ });
   return panel;
 }
 

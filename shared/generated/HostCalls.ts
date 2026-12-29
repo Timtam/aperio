@@ -3,7 +3,6 @@ import type { Account } from "./Account";
 import type { AccountAction } from "./AccountAction";
 import type { AccountForm } from "./AccountForm";
 import type { AccountFormSpec } from "./AccountFormSpec";
-import type { AccountRefreshErrors } from "./AccountRefreshErrors";
 import type { AccountRow } from "./AccountRow";
 import type { AdapterKindInfo } from "./AdapterKindInfo";
 import type { AdoptMeetingRequest } from "./AdoptMeetingRequest";
@@ -23,7 +22,7 @@ import type { CalendarWindow } from "./CalendarWindow";
 import type { CallShape } from "./CallShape";
 import type { ColorLabel } from "./ColorLabel";
 import type { CompactionReport } from "./CompactionReport";
-import type { ConflictRecord } from "./ConflictRecord";
+import type { ConflictCard } from "./ConflictCard";
 import type { Contact } from "./Contact";
 import type { ContactListRow } from "./ContactListRow";
 import type { ContactLoss } from "./ContactLoss";
@@ -36,6 +35,7 @@ import type { DayMarker } from "./DayMarker";
 import type { DayNote } from "./DayNote";
 import type { Detach } from "./Detach";
 import type { DeviceSummary } from "./DeviceSummary";
+import type { Earlier } from "./Earlier";
 import type { EventCreate } from "./EventCreate";
 import type { EventGroup } from "./EventGroup";
 import type { EventLocalReminders } from "./EventLocalReminders";
@@ -76,10 +76,12 @@ import type { NewTask } from "./NewTask";
 import type { OnboardingReport } from "./OnboardingReport";
 import type { OsAccessReport } from "./OsAccessReport";
 import type { Outcome } from "./Outcome";
+import type { PassEnd } from "./PassEnd";
 import type { PendingLeft } from "./PendingLeft";
 import type { PendingList } from "./PendingList";
 import type { PhotoChange } from "./PhotoChange";
 import type { Redirect } from "./Redirect";
+import type { RefreshFailures } from "./RefreshFailures";
 import type { Regrouped } from "./Regrouped";
 import type { Reminder } from "./Reminder";
 import type { ReminderOverview } from "./ReminderOverview";
@@ -114,7 +116,7 @@ import type { SubtaskToCreate } from "./SubtaskToCreate";
 import type { SyncLogEntry } from "./SyncLogEntry";
 import type { SyncPreview } from "./SyncPreview";
 import type { SyncRoundReport } from "./SyncRoundReport";
-import type { SyncStatus } from "./SyncStatus";
+import type { SyncStanding } from "./SyncStanding";
 import type { SyncTargetSummary } from "./SyncTargetSummary";
 import type { SyncTrigger } from "./SyncTrigger";
 import type { Tap } from "./Tap";
@@ -625,12 +627,8 @@ refresh_external_cache_in_background: CallShape<Record<symbol, never>, null>,
  */
 refresh_accounts_cache: CallShape<{ account_ids: Array<string>, }, null>, 
 /**
- * The pass at the start of the app, over every address book too.
- */
-warm_cache_on_foreground: CallShape<Record<symbol, never>, null>, 
-/**
- * The pass of the refresh interval, and of a return to the app. Address
- * books that cannot be changed only where that is set.
+ * The pass of the refresh interval, now. Address books that cannot be changed
+ * only where that is set.
  */
 warm_cache_on_interval: CallShape<Record<symbol, never>, null>, 
 /**
@@ -643,9 +641,13 @@ reset_account_sync: CallShape<{ account_id: string, }, null>,
  */
 get_cache_refresh_status: CallShape<Record<symbol, never>, CacheRefreshStatus>, 
 /**
- * What cannot be read at the moment, by account.
+ * What cannot be read of the accounts, as it was told last.
  */
-get_refresh_errors: CallShape<Record<symbol, never>, Array<AccountRefreshErrors>>, 
+refresh_failures: CallShape<Record<symbol, never>, RefreshFailures>, 
+/**
+ * What to say as a pass ends, for whoever says it then.
+ */
+refresh_end: CallShape<{ language: string, }, PassEnd>, 
 /**
  * The reminders within the next `horizon_minutes`, in the order they ring,
  * each once. A calendar this device hides does not ring.
@@ -784,7 +786,7 @@ tzdata_version: CallShape<Record<symbol, never>, string>,
 /**
  * How the sync stands and how its last rounds ended. Starts none.
  */
-get_sync_status: CallShape<Record<symbol, never>, SyncStatus>, 
+get_sync_status: CallShape<Record<symbol, never>, SyncStanding>, 
 /**
  * What this device syncs through; `null` where it does not.
  */
@@ -795,9 +797,16 @@ get_sync_adapter_summary: CallShape<Record<symbol, never>, SyncTargetSummary | n
  */
 sync_now: CallShape<{ trigger: SyncTrigger, }, SyncRoundReport>, 
 /**
- * Only send what is new here. How many files that were.
+ * Whether somebody has the app in front, from a phone, whose app comes and goes.
+ * Each stay begins with a round and a pass over the accounts, and more follow on the
+ * refresh interval until it ends.
  */
-push_now: CallShape<{ trigger: SyncTrigger, }, number>, 
+app_in_front: CallShape<{ yes: boolean, }, null>, 
+/**
+ * Send what is new here before the app leaves the front: the system may stop it at
+ * any time from then on.
+ */
+send_before_leaving: CallShape<Record<symbol, never>, null>, 
 /**
  * Write the whole dataset anew and delete what it makes needless, as a
  * round does by itself once there is enough of that.
@@ -848,7 +857,7 @@ enable_sync_encryption: CallShape<{ new_passphrase: string, }, Rewritten>,
  */
 disable_sync_encryption: CallShape<{ current_passphrase: string, }, Rewritten>, change_sync_passphrase: CallShape<{ old_passphrase: string, new_passphrase: string, }, null>, 
 /**
- * Go along with an encryption another device switched on.
+ * Go along with an encryption another device switched on. A round follows by itself.
  */
 adopt_remote_encryption: CallShape<{ passphrase: string, }, null>, 
 /**
@@ -889,13 +898,14 @@ list_sync_devices: CallShape<Record<symbol, never>, Array<DeviceSummary>>,
  */
 forget_sync_device: CallShape<{ device_id: string, }, null>, 
 /**
- * How many changes two devices made at once are to be decided.
+ * What two devices changed at once and is to be decided, by item. `device` is the
+ * zone of the device, by whose clock its days are named.
  */
-get_sync_conflicts_count: CallShape<Record<symbol, never>, number>, 
+sync_conflicts: CallShape<{ device?: string | null, }, Array<ConflictCard>>, 
 /**
- * Those changes.
+ * Decide conflicts, all of them the same way, and say so.
  */
-list_sync_conflicts: CallShape<Record<symbol, never>, Array<ConflictRecord>>, resolve_sync_conflict: CallShape<{ id: number, choice: ResolutionChoice, }, null>, 
+resolve_sync_conflicts: CallShape<{ ids: Array<number>, choice: ResolutionChoice, }, Message>, 
 /**
  * Every task list with its account and what can be done in it. Asked before
  * any task or section is.
@@ -1006,6 +1016,15 @@ set_container_color_label: CallShape<{ container_id: string, kind: ContainerKind
  * The events and tasks of every account that match.
  */
 search: CallShape<{ query: string, filters?: SearchFilters | null, }, SearchResults>, 
+/**
+ * The earlier events to offer while `title` is typed, the best first. One of them
+ * fills the editor.
+ */
+earlier_events: CallShape<{ title: string, }, Array<Earlier<CalendarEvent>>>, 
+/**
+ * The same of tasks.
+ */
+earlier_tasks: CallShape<{ title: string, }, Array<Earlier<Task>>>, 
 /**
  * What you chose to show and to hide on this device.
  */

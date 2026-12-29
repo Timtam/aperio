@@ -60,6 +60,8 @@ export function SyncConflictsDialog({
   // The cards currently resolving — disables that card's buttons + marks it
   // aria-busy until the round-trip settles.
   const [busyKeys, setBusyKeys] = useState<Set<string>>(new Set());
+  // Why the last decision was not stored.
+  const [undecided, setUndecided] = useState<string | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
   // Stable id for the always-rendered intro note so reparkFocus can fall back
   // to it once the list <ul> has unmounted (the last conflict resolved).
@@ -135,6 +137,7 @@ export function SyncConflictsDialog({
   /** Decides the fields `ids` of `card`: they leave at once, and come back where
    *  the host could not store the decision. */
   const resolve = async (card: ConflictCard, ids: number[], choice: ResolutionChoice) => {
+    setUndecided(null);
     setBusyKeys((prev) => new Set(prev).add(card.key));
     setCards((prev) => stillOpen(prev, ids));
     reparkFocus();
@@ -142,7 +145,9 @@ export function SyncConflictsDialog({
       announce(inWords(await resolveSyncConflicts(ids, choice)));
     } catch (err) {
       console.warn('resolve_sync_conflicts failed', err);
-      announce(writeErrorMessage(err, t), 'assertive');
+      const message = writeErrorMessage(err, t);
+      setUndecided(message);
+      announce(message, 'assertive');
       refresh();
     } finally {
       setBusyKeys((prev) => {
@@ -179,6 +184,9 @@ export function SyncConflictsDialog({
               ? t('dialogs.syncConflicts.empty')
               : t('dialogs.syncConflicts.intro', { count })}
       </FocusableNote>
+      {undecided != null && (
+        <FocusableNote className="sync-panel__error">{undecided}</FocusableNote>
+      )}
       {count > 0 && (
         <button
           type="button"

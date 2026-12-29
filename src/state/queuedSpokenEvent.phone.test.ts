@@ -48,7 +48,6 @@ vi.mock('../../mobile/src/state/requestNotice', () => ({
   tellOfRequest: async () => undefined,
 }));
 vi.mock('../../mobile/src/state/taskToggle', () => ({ checkOff: async () => null }));
-vi.mock('../../mobile/src/api/syncTriggers', () => ({ scheduleBackgroundPush: () => undefined }));
 
 interface Queue {
   drainQueuedActions: () => Promise<boolean>;

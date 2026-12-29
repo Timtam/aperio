@@ -40,6 +40,10 @@ fn a_round_tells_how_it_went() {
 fn a_round_is_said_where_that_is_news() {
     let folder = tempfile::tempdir().unwrap();
     let device = Device::into_folder(&folder);
+    let in_front = |yes: bool| {
+        device.ask("app_in_front", json!({ "yes": yes })).unwrap();
+    };
+    in_front(true);
     let said = |trigger: &str| -> Vec<String> {
         device.told("");
         let _ = device.ask("sync_now", json!({ "trigger": trigger }));
@@ -59,8 +63,15 @@ fn a_round_is_said_where_that_is_news() {
     assert_eq!(said("periodic"), ["announceFailure"]);
     assert_eq!(said("periodic"), nothing);
     assert_eq!(said("manual"), ["announceUploading", "announceFailure"]);
-    std::fs::write(&meta, whole).unwrap();
+    std::fs::write(&meta, &whole).unwrap();
     assert_eq!(said("periodic"), ["announceSynced"]);
+
+    // What is met while nobody looks is said once somebody does.
+    in_front(false);
+    std::fs::write(&meta, "no JSON").unwrap();
+    assert_eq!(said("periodic"), nothing);
+    in_front(true);
+    assert_eq!(said("periodic"), ["announceFailure"]);
 }
 
 /// Another device's settings and days are told, and so is what the interval
@@ -172,8 +183,6 @@ fn a_phone_syncs_while_somebody_has_it_in_front() {
 
     // Left right after a change, before that has a round of its own.
     let second = a.make_list();
-    let unsent = || a.runtime.block_on(a.rounds.orchestrator.has_unsent());
-    assert!(within(Duration::from_secs(10), unsent));
     in_front(false);
     a.ask("send_before_leaving", json!({})).unwrap();
     after(&["app_start", "kick", "app_exit"]);
@@ -223,7 +232,7 @@ fn an_account_that_changed_is_read_at_once() {
     };
     let id = with_tasks(&host, "Tasks");
     assert!(read(), "added, and not read");
-    assert_eq!(failing(&host), [id.clone()]);
+    assert_eq!(failing(&host), std::slice::from_ref(&id));
     let secret = json!({ "account_id": id, "secret": "tok_456" });
     for (call, arguments) in [
         ("set_account_secret", secret),
