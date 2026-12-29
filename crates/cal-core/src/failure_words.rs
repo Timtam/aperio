@@ -433,15 +433,19 @@ pub fn write_failed(failure: &Failure) -> Message {
 }
 
 /// [`write_failed`] where it is said on its own: what only came as somebody's words, or as a
-/// code, has a sentence around it.
+/// code, has a sentence around it, which says what that means where it is known.
 pub fn write_failed_said(failure: &Failure) -> Message {
     let said = write_failed(failure);
-    match said.0.as_slice() {
-        [Sentence::Words { words }] => sentence("failed")
-            .with("reason", words.trim_end_matches('.'))
-            .into(),
-        _ => said,
+    if !matches!(said.0.as_slice(), [Sentence::Words { .. }]) {
+        return said;
     }
+    let reason = write_failure_reason(failure);
+    let failed = sentence("failed");
+    match reason.0.as_slice() {
+        [Sentence::Words { words }] => failed.with("reason", words.trim_end_matches('.')),
+        _ => failed.with("reason", reason),
+    }
+    .into()
 }
 
 /// Why a write failed.

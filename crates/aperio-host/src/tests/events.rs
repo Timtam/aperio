@@ -574,7 +574,7 @@ fn an_event_is_added_from_a_title_a_day_and_a_time() {
 fn an_event_that_does_not_go_out_says_so() {
     for (fails, stands) in [
         ((|| busy()) as fn() -> Error, "whole"),
-        (|| Error::PermissionDenied("not here".into()), "nothing"),
+        (|| Error::Forbidden("not here".into()), "nothing"),
     ] {
         let (_dir, host) = open_host();
         an_account(&host, "acc", "caldav");

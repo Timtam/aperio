@@ -2,17 +2,14 @@
 import type { Asked } from "./Asked";
 import type { CalendarEvent } from "./CalendarEvent";
 import type { CallShape } from "./CallShape";
-import type { ContainerKind } from "./ContainerKind";
 import type { Earlier } from "./Earlier";
 import type { FamilyMove } from "./FamilyMove";
 import type { ListedSections } from "./ListedSections";
 import type { NewTask } from "./NewTask";
-import type { RenameOutcome } from "./RenameOutcome";
 import type { Said } from "./Said";
 import type { SavedBy } from "./SavedBy";
 import type { SearchFilters } from "./SearchFilters";
 import type { SearchResults } from "./SearchResults";
-import type { Section } from "./Section";
 import type { StatusChange } from "./StatusChange";
 import type { Step } from "./Step";
 import type { SubtaskToCreate } from "./SubtaskToCreate";
@@ -31,20 +28,6 @@ export type TaskCalls = {
  * any task or section is.
  */
 list_task_lists: CallShape<Record<symbol, never>, Array<TaskListRow>>, 
-/**
- * Create a task list, on this device where no account is named. `parent_id`
- * counts at an account whose lists nest; one of this device is put below
- * another with `reparent_task_list`.
- */
-create_task_list: CallShape<{ name: string, account_id?: string | null, parent_id?: string | null, embedded_in_calendar?: string | null, color_label?: string | null, }, TaskListRow>, 
-/**
- * Put a list of this device below another one, or on the top level.
- */
-reparent_task_list: CallShape<{ id: string, parent_id?: string | null, }, null>, 
-/**
- * Delete a task list, and its tasks with it.
- */
-delete_task_list: CallShape<{ id: string, }, null>, 
 /**
  * The tasks of one list.
  */
@@ -105,33 +88,6 @@ copy_task: CallShape<{ copy: TaskToCopy, said: Said, }, Step<TaskDone>>,
  * provider is asked only for a list that was never read.
  */
 list_sections: CallShape<{ list_id: string, language: string, }, ListedSections>, 
-/**
- * Create a section. `position` and `color_label` count in a list of this
- * device; a provider is told the name alone.
- */
-create_section: CallShape<{ list_id: string, name: string, position: number, color_label?: string | null, }, Section>, update_section: CallShape<{ section: Section, }, Section>, 
-/**
- * Delete a section; its tasks stay, in none.
- */
-delete_section: CallShape<{ id: string, list_id: string, }, null>, 
-/**
- * Give a section a colour, or take it away.
- */
-set_section_color: CallShape<{ section_id: string, list_id: string, color_label_id?: string | null, }, null>, 
-/**
- * Rename a calendar, a task list or an address book. One whose provider
- * takes no name is called so on this device.
- */
-rename_container: CallShape<{ container_id: string, kind: ContainerKind, name: string, }, RenameOutcome>, 
-/**
- * Forget the name this device gave it: from then on it is called as its
- * provider calls it.
- */
-clear_container_name_override: CallShape<{ container_id: string, kind: ContainerKind, }, null>, 
-/**
- * Give a calendar, a task list or an address book a colour, or take it away.
- */
-set_container_color_label: CallShape<{ container_id: string, kind: ContainerKind, color_label_id?: string | null, }, null>, 
 /**
  * The events and tasks of every account that match.
  */

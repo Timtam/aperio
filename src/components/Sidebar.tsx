@@ -113,16 +113,12 @@ export function Sidebar({
   const failures = useRefreshFailures();
   const {
     accounts,
-    refreshAccounts,
     calendars,
     selectedCalendarIds,
-    refreshCalendars,
     taskLists,
     selectedTaskListIds,
-    refreshTaskLists,
     contactLists,
     selectedContactListIds,
-    refreshContactLists,
     colorLabels,
   } = useCalendarStore();
   const { openSettings, openTaskMembers, openSectionDialog } =

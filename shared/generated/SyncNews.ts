@@ -13,7 +13,8 @@ export type SyncNews = {
  */
 said: Message, 
 /**
- * Whether it may cut other speech short: somebody has to do something.
+ * Whether it may cut other speech short: somebody has to do something, or does not get
+ * what they asked for.
  */
 urgent: boolean, 
 /**

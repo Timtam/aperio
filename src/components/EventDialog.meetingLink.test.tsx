@@ -99,7 +99,13 @@ const STORE = {
   calendars: [
     { id: 'local', name: 'Privat', read_only: false, account_id: 'local' },
     // Keeps a changed occurrence as a row of its own.
-    { id: 'cloud', name: 'Arbeit', account_id: 'cloud', stores_occurrence_exceptions: true },
+    {
+      id: 'cloud',
+      name: 'Arbeit',
+      read_only: false,
+      account_id: 'cloud',
+      stores_occurrence_exceptions: true,
+    },
   ] as unknown as Calendar[],
   colorLabels: [],
   selectedCalendarIds: new Set(['local', 'cloud']),

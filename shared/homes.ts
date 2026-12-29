@@ -9,6 +9,8 @@ import { settingsSettled } from './settings';
 import type { Settings } from './settings';
 import { readShownIds, type SourceKind } from './visibility';
 
+export type { LastUsed };
+
 interface Listed {
   id: string;
   read_only: boolean;

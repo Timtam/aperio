@@ -210,8 +210,8 @@ export default function ContactsScreen({
   );
   useCacheReload('contacts', reloadFromCache);
 
-  const shownBooks = useShown('contacts', allBooks).ids;
-  const home = useHomes('contacts', allBooks, shownBooks).forNew();
+  const shownIds = useShown('contacts', allBooks).ids;
+  const home = useHomes('contacts', allBooks, shownIds).forNew();
 
   const addContact = useCallback(() => {
     if (home == null) return;

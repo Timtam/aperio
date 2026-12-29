@@ -135,6 +135,31 @@ impl TasksFeature for Team {
     }
 }
 
+/// Two accounts on one server may both have a shared list.
+#[test]
+fn a_list_two_accounts_have_shows_its_tasks_once() {
+    let (_dir, host) = open_host();
+    let mut post = a_task("Post", "V1");
+    post["title"] = json!("Post");
+    post["scheduled_date"] = json!("2026-06-15");
+    let team = Arc::new(Team {
+        tasks: vec![serde_json::from_value(post).unwrap()],
+        says: Semaphore::new(9),
+    });
+    let lists = host.runtime.block_on(team.list_task_lists()).unwrap();
+    for account in ["acc-a", "acc-b"] {
+        tasks::serve(&host, account, "vikunja", &["V1"], Arc::clone(&team) as _);
+        host.cache.replace_task_lists(account, &lists).unwrap();
+    }
+    host.cache
+        .replace_list_tasks("acc-b", "V1", &team.tasks)
+        .unwrap();
+    let listed = host.ask("list_task_lists", json!({})).unwrap();
+    let shared = |row: &&Value| row["id"] == "V1";
+    assert_eq!(listed.as_array().unwrap().iter().filter(shared).count(), 2);
+    assert_eq!(titles_of(&host, &["V1"]), ["Post"]);
+}
+
 /// The days are there before the account said who you are. Once it did, they are told
 /// anew, and what is somebody else's is gone.
 #[test]

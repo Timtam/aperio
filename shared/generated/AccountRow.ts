@@ -33,7 +33,11 @@ is_videoconference: boolean,
  * Whether it holds calendars, task lists, contacts or meetings; an account that is
  * only a place for the dataset does not.
  */
-holds_data: boolean, id: string, adapter_kind: AdapterKind, display_name: string, 
+holds_data: boolean, 
+/**
+ * Whether a task list can be created there.
+ */
+takes_new_task_lists: boolean, id: string, adapter_kind: AdapterKind, display_name: string, 
 /**
  * Adapter-specific non-secret config (server URL, …). Stored
  * verbatim as a JSON string so this module doesn't need to know

@@ -1649,7 +1649,7 @@ impl CacheStore {
             return Ok(());
         }
         let tasks: Vec<Task> = self.read_by_list("cache_tasks", account, list)?;
-        let mut going: HashSet<&str> = HashSet::new();
+        let mut going: std::collections::HashSet<&str> = std::collections::HashSet::new();
         loop {
             let goes = |task: &&Task| {
                 let is_below = task
