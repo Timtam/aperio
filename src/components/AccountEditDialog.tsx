@@ -44,7 +44,7 @@ export function AccountEditDialog({
     if (!open.form || busy) return;
     setError(null);
     setBusy(true);
-    const { said, stands } = await actions.save(open.typed(displayName), false);
+    const { said, stands } = await actions.save(open.typed(displayName), open.form.signs_in);
     setBusy(false);
     if (stands === 'nothing') {
       setError(said);

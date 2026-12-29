@@ -92,7 +92,7 @@ host_calls! { AccountCalls, host;
     ) -> AccountDone =
         Ok::<_, HostError>(host.set_secret(&account_id, &secret, lang.as_deref()));
     /// The notice about contacts was read: it is not shown again.
-    Short close_privacy_notice() -> () = host.set_pref(PRIVACY_NOTICE_READ, Some("true".into()));
+    Short close_privacy_notice() -> () = host.set_pref(PRIVACY_NOTICE_READ.to_owned(), Some("true".into()));
 }
 
 /// Whom to sign in.
