@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { eventWriteErrorMessage, type EventOffer, type EventOffers } from '@aperio/shared';
+import { writeFailedSaid, type EventOffer, type EventOffers } from '@aperio/shared';
 
 import type { TaskList } from '../api/types';
 import i18n from '../i18n';
@@ -164,7 +164,7 @@ describe('the menu of an event', () => {
     };
     await onEvent('colour:blue', offering('colour'));
     const t = (key: string, values?: Record<string, unknown>) => String(i18n.t(key, values));
-    expect(announced.at(-1)).toBe(eventWriteErrorMessage(lost, t));
+    expect(announced.at(-1)).toBe(writeFailedSaid(lost, t));
     expect(invalidateData).toHaveBeenCalledTimes(2);
   });
 

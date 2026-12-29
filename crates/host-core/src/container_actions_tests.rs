@@ -75,12 +75,11 @@ async fn what_is_created_is_named_without_the_blanks_around_it() {
 #[tokio::test]
 async fn a_new_name_says_where_it_counts() {
     use SourceKind::{Calendars, Contacts};
-    let renamed = |store: &Store, kind, name: &'static str| {
-        let kept = store.containers();
+    async fn renamed(store: &Store, kind: SourceKind, name: &str) -> (Stands, String) {
         let id = if kind == Contacts { "book" } else { "both" };
-        let at = at(kind, id, "Alt");
-        async move { told(&ContainerActions(kept).rename(at, name).await) }
-    };
+        let actions = ContainerActions(store.containers());
+        told(&actions.rename(at(kind, id, "Alt"), name).await)
+    }
     let (provider, store) = with(Provider::default());
     let there = "Umbenannt zu „Neu\" — auch beim Anbieter.";
     assert_eq!(renamed(&store, Calendars, " Neu ").await, whole(there));

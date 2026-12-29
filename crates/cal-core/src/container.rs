@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 
 use crate::message::{key, Sentence};
-use crate::question::{Choices, Question, Sure};
+use crate::question::{Question, Sure};
 use crate::visibility::SourceKind;
 
 /// The account whose calendars, lists and books are kept by Aperio itself.

@@ -17,7 +17,7 @@ use cal_core::moved_words::{
 };
 use cal_core::operation::SavedBy;
 use cal_core::outcome::{Outcome, Stands};
-use cal_core::question::{Answers, Choices, Halt, Question, Said, Step, Sure};
+use cal_core::question::{Choices, Halt, Said, Step, Sure};
 use cal_core::task_change::{ChangedIn, TaskChange};
 use cal_core::task_occurrences::next_task_occurrence;
 use cal_core::task_questions::{

@@ -6,7 +6,8 @@ use crate::rule_call::ask;
 
 /// What the menu of a row offers, as a frontend asks for it.
 fn offers(row: Value) -> Value {
-    ask("container_offers", row)
+    let offers = ask("container_offers", &row.to_string()).unwrap();
+    serde_json::from_str(&offers).unwrap()
 }
 
 #[test]

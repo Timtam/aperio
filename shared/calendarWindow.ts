@@ -123,7 +123,8 @@ export function calendarView(window: CalendarWindow): CalendarView {
       time: row.time,
       endTime: row.end_time,
       isDue: row.is_due,
-      below,
+      // Of the turn that stands there now, as `pending` is.
+      below: row.to_come ? null : below,
       above,
     };
   };

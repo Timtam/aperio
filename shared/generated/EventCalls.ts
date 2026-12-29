@@ -16,6 +16,7 @@ import type { EventMeeting } from "./EventMeeting";
 import type { EventMeetingInspection } from "./EventMeetingInspection";
 import type { EventRemoval } from "./EventRemoval";
 import type { EventRemoved } from "./EventRemoved";
+import type { EventToAdd } from "./EventToAdd";
 import type { EventToColour } from "./EventToColour";
 import type { FileImport } from "./FileImport";
 import type { ImportFormat } from "./ImportFormat";
@@ -36,14 +37,6 @@ export type EventCalls = {
  * address book its provider has no name for is named in `lang`.
  */
 list_calendars: CallShape<{ lang?: string | null, }, Array<CalendarRow>>, 
-/**
- * Create a calendar on this device.
- */
-create_calendar: CallShape<{ name: string, color_label?: string | null, }, CalendarRow>, 
-/**
- * Delete a calendar of this device, and its events with it.
- */
-delete_calendar: CallShape<{ id: string, }, null>, 
 /**
  * What the calendars show between two moments, day by day on the clock of
  * `device`: series laid out, the copies of an appointment in one row, a
@@ -98,6 +91,10 @@ detach_occurrence: CallShape<{ detach: Detach, }, CalendarEvent>,
  * new one goes on from there.
  */
 split_series: CallShape<{ split: SeriesSplit, }, SeriesSplitOutcome>, 
+/**
+ * Create an event of a title, a day and a time, and say what became of it.
+ */
+add_event: CallShape<{ event: EventToAdd, }, Outcome>, 
 /**
  * Give an event another colour, wherever it is kept, or take it away.
  */

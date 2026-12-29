@@ -8,12 +8,15 @@ import type { FeedbackFailure } from "./FeedbackFailure";
 import type { FeedbackInfo } from "./FeedbackInfo";
 import type { FeedbackOutcome } from "./FeedbackOutcome";
 import type { HostDetails } from "./HostDetails";
+import type { Outcome } from "./Outcome";
+import type { Said } from "./Said";
 import type { SettingChange } from "./SettingChange";
 import type { SettingSet } from "./SettingSet";
 import type { Settings } from "./Settings";
 import type { Signature } from "./Signature";
 import type { SoundConfig } from "./SoundConfig";
 import type { SoundOf } from "./SoundOf";
+import type { Step } from "./Step";
 
 export type SettingCalls = { 
 /**
@@ -39,19 +42,15 @@ sound_of: CallShape<{ sound_of: SoundOf, }, SoundConfig | null>, set_sound: Call
 /**
  * The blocks of text you made for descriptions.
  */
-list_signatures: CallShape<Record<symbol, never>, Array<Signature>>, 
+list_signatures: CallShape<Record<symbol, never>, Array<Signature>>, add_signature: CallShape<{ name: string, body: string, }, Outcome>, 
 /**
- * Make one. Answers all of them.
+ * Keep one as it is now.
  */
-add_signature: CallShape<{ name: string, body: string, }, Array<Signature>>, 
-/**
- * Keep one as it is now. Answers all of them.
- */
-change_signature: CallShape<{ signature: Signature, }, Array<Signature>>, 
+change_signature: CallShape<{ signature: Signature, }, Outcome>, 
 /**
  * Delete one. A calendar that had it starts with none.
  */
-remove_signature: CallShape<{ id: string, }, Array<Signature>>, 
+remove_signature: CallShape<{ signature: Signature, said: Said, }, Step<Outcome>>, 
 /**
  * What a frontend keeps under a key of its own, as it was stored, or `null`.
  */

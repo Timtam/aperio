@@ -24,8 +24,10 @@ import { useViewState } from './viewStateContext';
  * the last answer of each question is kept and shown at once, while the
  * question is asked again behind it. `dataVersion` counts up when something may
  * have changed and asks again too, with the old answer on screen until the new
- * one is there. A question whose answer is not known yet shows nothing and
- * says it is loading, never the days of another.
+ * one is there. The same days of the same calendars also stay on screen while
+ * they are read with other task lists: without the appointments, the entry you
+ * are on would be gone. Any other question whose answer is not known yet shows
+ * nothing and says it is loading, never the days of another.
  */
 const answers = new Map<string, Answer>();
 
@@ -38,18 +40,21 @@ interface Answer {
 interface Shown {
   /** The question this answers. */
   key: string;
+  /** The calendars and the days it is of. */
+  of: string;
   view: CalendarView;
   loading: boolean;
 }
 
-function known(key: string, version: number): Shown {
+function known(key: string, of: string, version: number, onScreen?: Shown): Shown {
+  if (onScreen?.of === of && !onScreen.loading) return { ...onScreen, key };
   const answer = answers.get(key);
-  if (answer === undefined) return { key, view: EMPTY_VIEW, loading: true };
+  if (answer === undefined) return { key, of, view: EMPTY_VIEW, loading: true };
   // Two that look alike may have been answered for since, on another of their days: that
   // question must not come again.
   const isLast = answer.version === version;
   const view = isLast ? answer.view : { ...answer.view, lookAlikes: EMPTY_VIEW.lookAlikes };
-  return { key, view, loading: false };
+  return { key, of, view, loading: false };
 }
 
 /** Each test starts without answers. */
@@ -87,15 +92,15 @@ export function useCalendarView(
   // The host reads what is set beside it: cancelled and finished ones are left out where
   // they are not to be shown, and tasks stand in the order of their priority. What was read
   // before that changed is not what it says now.
-  const set = [showCancelledEvents, withTasks && [finishedInCalendar, priorityScale]];
-  const key = JSON.stringify([ids, listIds, start, end, set]);
+  const of = JSON.stringify([ids, start, end, showCancelledEvents, withTasks]);
+  const key = JSON.stringify([of, withTasks && [listIds, finishedInCalendar, priorityScale]]);
   const isListing = calendarsLoading || (withTasks && taskListsLoading);
 
   // The state says which question it answers. A render that asks another reads
   // what is known of it here: the effect below runs after that render, which
   // would show the days of the question before.
-  const [state, setState] = useState<Shown>(() => known(key, dataVersion));
-  const shown = state.key === key ? state : known(key, dataVersion);
+  const [state, setState] = useState<Shown>(() => known(key, of, dataVersion));
+  const shown = state.key === key ? state : known(key, of, dataVersion, state);
 
   useEffect(() => {
     // The rest of the store may take longer than the calendars do.
@@ -103,7 +108,7 @@ export function useCalendarView(
     let superseded = false;
     const settle = (view: CalendarView) => {
       answers.set(key, { view, version: dataVersion });
-      setState({ key, view, loading: false });
+      setState({ key, of, view, loading: false });
     };
     if (ids.length === 0 && listIds.length === 0) {
       settle(EMPTY_VIEW);
@@ -123,7 +128,7 @@ export function useCalendarView(
       (err: unknown) => {
         if (superseded) return;
         console.warn('reading the calendars failed', err);
-        setState({ ...known(key, dataVersion), loading: false });
+        setState((now) => ({ ...known(key, of, dataVersion, now), loading: false }));
       },
     );
     return () => {
