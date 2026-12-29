@@ -59,6 +59,9 @@ export const lastUsedNow = (): LastUsed => used.look(ALL).value ?? NONE;
 
 export const onLastUsed = (listener: () => void): (() => void) => used.watch([ALL], listener);
 
+/** Kept from the start of the app, so that whatever opens knows it at once. */
+export const keepLastUsed = (): (() => void) => onLastUsed(() => {});
+
 /** Something new was put there. */
 export function noteUsed(kind: SourceKind, id: string): void {
   used

@@ -5,7 +5,7 @@
 
 use std::collections::BTreeSet;
 
-use cal_core::message::key;
+use cal_core::message::{key, Message};
 use cal_core::outcome::Outcome;
 use host_core::account_form::{account_form_spec, AccountFormSpec};
 use host_core::account_host::{chosen_client, AccountError, AccountRow, SignedIn};
@@ -166,7 +166,15 @@ impl Host {
             Ok(name) => name,
             Err(missing) => return Ok(missing),
         };
-        self.accounts(&self.db.shared()).rename(id, name)?;
+        let shared = self.db.shared();
+        let known = AccountsRepo::new(&shared).list()?;
+        if known
+            .iter()
+            .any(|one| one.id == id && one.display_name == name)
+        {
+            return Ok(Outcome::whole(Message::default()));
+        }
+        self.accounts(&shared).rename(id, name)?;
         // What fails there is told by its name.
         self.tell_failures();
         let said = key("dialogs.accounts.renamed").with("name", name);

@@ -100,10 +100,10 @@ export default function ListsScreen() {
   // catalog re-renders.
   useEffect(() => {
     if (pendingFocusId.current == null) return;
-    const id = pendingFocusId.current;
+    const tag = rowTags.current[pendingFocusId.current];
+    if (tag == null) return;
     pendingFocusId.current = null;
-    const tag = rowTags.current[id];
-    if (tag != null) AccessibilityInfo.setAccessibilityFocus(tag);
+    AccessibilityInfo.setAccessibilityFocus(tag);
   }, [taskLists]);
 
   // Live-update the list catalog when an external task-cache refresh lands (the

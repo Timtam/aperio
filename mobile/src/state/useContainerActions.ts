@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Platform } from 'react-native';
 
 import { containerActions, type Asker, type Became, type ContainerActions } from '@aperio/shared';
 
@@ -21,6 +22,7 @@ export interface Acting {
   busy: boolean;
   /** For a line with a live region. */
   error: string | null;
+  setError: (error: string | null) => void;
   /** What became of it, for the screen to say; `null` where nothing did, which is shown
    *  and said by then. */
   act: <T extends Became>(acting: () => Promise<T>) => Promise<T | null>;
@@ -45,13 +47,15 @@ export function useActing(): Acting {
       setBusy(false);
       if (told === null) return null;
       if (told.stands === 'nothing') {
-        showSaid(setError, told.said, t('mobile.error', { message: told.said }));
+        showSaid(setError, told.said);
         return null;
       }
-      if (told.stands === 'partly') setError(told.said);
-      return told;
+      if (told.stands !== 'partly') return told;
+      setError(told.said);
+      // TalkBack reads the line.
+      return Platform.OS === 'android' ? { ...told, said: '' } : told;
     },
-    [t],
+    [],
   );
   const act: Acting['act'] = useCallback(
     async (acting) => {
@@ -74,5 +78,5 @@ export function useActing(): Acting {
     },
     [run, t, language],
   );
-  return { actions, busy, error, act, ask };
+  return { actions, busy, error, setError, act, ask };
 }

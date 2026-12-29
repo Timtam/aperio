@@ -275,18 +275,23 @@ export function Sidebar({
     [editing],
   );
 
+  // Its provider may take a while, and the field stands meanwhile.
+  const committing = useRef(false);
   const commitEdit = useCallback(
-    async (restoreFocus: boolean) => {
-      if (!editing) return;
+    async (byHand: boolean) => {
+      if (!editing || committing.current) return;
       const { kind, id, name } = editing;
-      if (kind === 'account') {
-        await tell('accounts', containers.renameAccount(id, draft));
-      } else {
-        await tell(kind, containers.rename({ kind, id, name }, draft));
-      }
+      committing.current = true;
+      const told = await (kind === 'account'
+        ? tell('accounts', containers.renameAccount(id, draft))
+        : tell(kind, containers.rename({ kind, id, name }, draft)));
+      committing.current = false;
+      const isStillHere = treeRef.current?.contains(document.activeElement) ?? false;
+      // The field stays open to try again.
+      if (byHand && isStillHere && told?.stands === 'nothing') return;
       setEditing(null);
       setDraft('');
-      if (restoreFocus) setRestoreFocusToTree(true);
+      if (byHand && isStillHere) setRestoreFocusToTree(true);
     },
     [editing, draft, containers, tell],
   );
@@ -471,10 +476,10 @@ export function Sidebar({
         return;
       }
       if (selected === 'delete') {
+        // The question gives the focus back to where it was.
+        treeRef.current?.focus({ preventScroll: true });
         const asker = begin();
         if (asker) await tell(kind, containers.remove(at, asker));
-        // Its row is gone, or the question was the last to have the focus.
-        setRestoreFocusToTree(true);
         return;
       }
       setRestoreFocusToTree(true);
@@ -1113,10 +1118,7 @@ function AccountSubtree({
             onCommit={onCommitEdit}
             onCancel={onCancelEdit}
             onKeyDown={onEditKey}
-            ariaLabel={t('sidebar.renameInputLabel', {
-              name: account.displayName,
-            })}
-            hint={t('sidebar.renameHint')}
+            name={account.displayName}
           />
         ) : (
           <>
@@ -1565,8 +1567,8 @@ function LeafRow({
             onCommit={onCommitEdit}
             onCancel={onCancelEdit}
             onKeyDown={onEditKey}
-            ariaLabel={t('sidebar.renameInputLabel', { name: leaf.name })}
-            hint={t('sidebar.renameHint')}
+            name={leaf.name}
+            hasAnother={!leaf.isOwn && leaf.kind !== 'contacts'}
           />
         ) : (
           <>
@@ -1735,17 +1737,24 @@ function RenameField({
   onCommit,
   onCancel,
   onKeyDown,
-  ariaLabel,
-  hint,
+  name,
+  hasAnother = false,
 }: {
   value: string;
   onChange: (v: string) => void;
   onCommit: (restoreFocus: boolean) => void;
   onCancel: (restoreFocus: boolean) => void;
   onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => void;
-  ariaLabel: string;
-  hint: string;
+  /** What it is called now. */
+  name: string;
+  /** Whether an empty name gives back the one it has at its provider. */
+  hasAnother?: boolean;
 }) {
+  const { t } = useTranslation();
+  const ariaLabel = t(hasAnother ? 'sidebar.renameInputLabel' : 'sidebar.renameOwnInputLabel', {
+    name,
+  });
+  const hint = t(hasAnother ? 'sidebar.renameHint' : 'sidebar.renameOwnHint');
   return (
     <div className="sidebar__rename">
       {/* Input + actions share the top row so the input keeps the full

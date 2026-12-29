@@ -217,11 +217,9 @@ export default function MoveCopyModal({
     sectionBusy.current = false;
     if (answer?.section) setTargetSectionId(answer.section.id);
     if (stands !== 'nothing') setSectionDraft(null);
-    if (stands !== 'whole') setSectionError(said);
-    AccessibilityInfo.announceForAccessibility(
-      stands === 'whole' ? said : t('mobile.error', { message: said }),
-    );
-  }, [sectionDraft, targetContainerId, saveSection, t]);
+    if (stands === 'whole') AccessibilityInfo.announceForAccessibility(said);
+    else showSaid(setSectionError, said);
+  }, [sectionDraft, targetContainerId, saveSection]);
 
   const sectionOptions = useMemo(
     () => [

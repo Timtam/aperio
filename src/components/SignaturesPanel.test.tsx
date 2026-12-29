@@ -49,6 +49,23 @@ async function open(signatures: Signature[]) {
 }
 
 describe('SignaturesPanel', () => {
+  it('says why it could not be stored each time it is tried', async () => {
+    await open(THREE);
+    const heard: (string | null)[] = [];
+    const line = () => screen.queryByRole('alert')?.textContent ?? null;
+    const watched = new MutationObserver(() => heard.push(line()));
+    watched.observe(document.body, { childList: true, subtree: true });
+    const add = screen.getByRole('button', { name: 'Signatur hinzufügen' });
+    for (let tries = 0; tries < 2; tries += 1) {
+      stored.refusal = new Error('database is locked');
+      await act(async () => void fireEvent.click(add));
+      await waitFor(() => expect(line()).toMatch(/database is locked/));
+    }
+    watched.disconnect();
+    // Gone in between, so that a screen reader reads the second one too.
+    expect(heard.lastIndexOf(null)).toBeGreaterThan(heard.findIndex((said) => said !== null));
+  });
+
   it('lists every signature in one listbox and edits only the selected one', async () => {
     await open(THREE);
 

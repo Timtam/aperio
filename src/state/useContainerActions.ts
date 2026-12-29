@@ -45,7 +45,8 @@ export function useTellContainer(): <T extends Became>(
       if (told === null) return null;
       const again = {
         calendars: refreshCalendars,
-        tasks: refreshTaskLists,
+        // One can be a calendar at its provider too.
+        tasks: () => Promise.all([refreshTaskLists(), refreshCalendars()]),
         contacts: refreshContactLists,
         accounts: refreshAccounts,
         labels: refreshColorLabels,

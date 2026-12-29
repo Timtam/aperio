@@ -671,9 +671,10 @@ export function AccountsPanel() {
   // Pull focus to the error region whenever it transitions from
   // empty → set. See the `errorRef` comment for the rationale.
   // `preventScroll: true` keeps the dialog viewport stable when the
-  // alert is already on screen.
+  // alert is already on screen. An open name field keeps it: leaving it
+  // would close it, and the alert is read anyway.
   useEffect(() => {
-    if (error && errorRef.current) {
+    if (error && errorRef.current && !editingRef.current) {
       errorRef.current.focus({ preventScroll: true });
     }
   }, [error]);
@@ -708,26 +709,33 @@ export function AccountsPanel() {
     setEditingId(acc.id);
   };
 
-  // Close the inline editor, and save what was typed where `commit`; either way focus
-  // returns to the listbox. The ref guard makes this idempotent so the focus-return blur
-  // is a no-op.
-  const finishRename = (commit: boolean) => {
-    if (!editingRef.current) return;
+  // Close the inline editor; focus returns to the listbox. The ref guard makes the
+  // focus-return blur a no-op.
+  const closeRename = () => {
     editingRef.current = false;
-    const id = editingId;
     setEditingId(null);
     listRef.current?.focus({ preventScroll: true });
-    if (!commit || !id) return;
-    void (async () => {
-      const { said, stands } = await renameAccount(id, editDraft);
-      if (stands === 'nothing') {
-        setError(said);
-        return;
-      }
-      if (said !== '') announce(said);
-      refresh();
-      refreshAccounts();
-    })();
+  };
+  // Save what was typed, once: with Enter, or by leaving the field.
+  const savingRename = useRef(false);
+  const saveRename = async (byHand: boolean) => {
+    const id = editingId;
+    if (!editingRef.current || savingRename.current || !id) return;
+    savingRename.current = true;
+    setError(null);
+    const { said, stands } = await renameAccount(id, editDraft);
+    savingRename.current = false;
+    if (stands === 'nothing') {
+      setError(said);
+      // The field stays open to try again.
+      if (!byHand) closeRename();
+      return;
+    }
+    closeRename();
+    if (said === '') return;
+    announce(said);
+    refresh();
+    refreshAccounts();
   };
 
   const handleListKey = (e: React.KeyboardEvent<HTMLUListElement>) => {
@@ -949,13 +957,13 @@ export function AccountsPanel() {
                           e.stopPropagation();
                           if (e.key === 'Enter') {
                             e.preventDefault();
-                            finishRename(true);
+                            void saveRename(true);
                           } else if (e.key === 'Escape') {
                             e.preventDefault();
-                            finishRename(false);
+                            closeRename();
                           }
                         }}
-                        onBlur={() => finishRename(true)}
+                        onBlur={() => void saveRename(false)}
                       />
                     ) : (
                       <span className="accounts-list__name">

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   type Became,
@@ -90,12 +90,6 @@ export default function ListEditorModal({
   const setOwn = (change: TaskListOverride) =>
     set({ set: 'listOverride', to: { listId, own: { ...own, ...change } } });
 
-  // Index of the row currently being renamed, so SR focus can be restored to it
-  // on Save/Cancel (a rename doesn't change the row count, so the focus
-  // manager's count-keyed effect won't fire on its own).
-  const renameIndex = useRef<number | null>(null);
-  const pendingRenameFocus = useRef<number | null>(null);
-
   const announce = useCallback(
     (message: string) => AccessibilityInfo.announceForAccessibility(message),
     [],
@@ -146,32 +140,23 @@ export default function ListEditorModal({
 
   const focus = useListFocusManager(sections.length);
 
-  // Restore SR focus to the renamed row once it reverts from the TextInput back
-  // to its name Text (editingId cleared) — the count is unchanged so the focus
-  // manager's own effect won't fire.
+  // The one just made or edited gets the focus, wherever its name puts it, once its row
+  // stands there in place of the field.
+  const [landOn, setLandOn] = useState<string | null>(null);
   useEffect(() => {
     if (editingId !== null) return;
-    const i = pendingRenameFocus.current;
-    if (i == null) return;
-    pendingRenameFocus.current = null;
-    focus.focusRow(i);
-  }, [editingId, focus]);
-
-  // The one just made gets the focus, wherever its name puts it.
-  const [madeId, setMadeId] = useState<string | null>(null);
-  useEffect(() => {
-    const index = madeId == null ? -1 : sections.findIndex(({ id }) => id === madeId);
+    const index = landOn == null ? -1 : sections.findIndex(({ id }) => id === landOn);
     if (index < 0) return;
-    setMadeId(null);
+    setLandOn(null);
     focus.focusRow(index);
-  }, [madeId, sections, focus]);
+  }, [editingId, landOn, sections, focus]);
 
   const addSection = useCallback(async () => {
     const section = { list_id: listId, name: newSectionName };
     const told = await act(() => actions.saveSection(section));
     if (told === null) return;
     setNewSectionName('');
-    setMadeId(told.answer?.section?.id ?? null);
+    setLandOn(told.answer?.section?.id ?? null);
     invalidateData();
     sayAfterFocusMoveEverywhere(told.said);
   }, [act, actions, invalidateData, listId, newSectionName]);
@@ -182,16 +167,16 @@ export default function ListEditorModal({
     const section = { list_id: listId, before, name: editingName, colour: editingColor || null };
     const told = await act(() => actions.saveSection(section));
     if (told === null) return;
-    pendingRenameFocus.current = renameIndex.current;
+    setLandOn(before.id);
     setEditingId(null);
     invalidateData();
     sayAfterFocusMoveEverywhere(told.said);
   }, [act, actions, editingColor, editingId, editingName, invalidateData, listId, sections]);
 
   const cancelRename = useCallback(() => {
-    pendingRenameFocus.current = renameIndex.current;
+    setLandOn(editingId);
     setEditingId(null);
-  }, []);
+  }, [editingId]);
 
   const removeSection = useCallback(
     async (section: Section, index: number) => {
@@ -496,7 +481,6 @@ export default function ListEditorModal({
                     accessibilityLabel={`${t('mobile.edit')}: ${section.name}`}
                     disabled={busy}
                     onPress={() => {
-                      renameIndex.current = index;
                       setEditingId(section.id);
                       setEditingName(section.name);
                       setEditingColor(section.color_label ?? '');

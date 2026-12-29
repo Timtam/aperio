@@ -230,7 +230,8 @@ Der Host führt die Runden der Synchronisation und die Durchgänge über die Kon
 Anlegen, umbenennen, einfärben, verschieben, löschen: Der Host fragt, schreibt und sagt, was daraus wurde (`host_core::container_actions`), für Kalender, Aufgabenlisten, Adressbücher und Abschnitte, dazu für Farb-Labels, Check-in-Punkte, Signaturen und den Namen eines Kontos. Eine Oberfläche ruft `shared/containerActions.ts`.
 
 - Was eine Zeile anbietet, sagt `cal_core::container` (`container_offers`), auch wohin eine Liste ziehen kann (`places_for`). Das Kontextmenü am Desktop und die Bearbeiten-Seite am Handy zeigen dasselbe.
-- Vor jedem Löschen wird gefragt, und die Frage sagt, was mitgeht: die Termine einer Liste, die beim Anbieter auch ein Kalender ist, oder die Aufgaben eines Abschnitts, wo der Anbieter sie mit löscht.
+- Vor jedem Löschen wird gefragt, und die Frage sagt, was mitgeht: die Termine einer Liste, die beim Anbieter auch ein Kalender ist, die Listen darunter, die ein Anbieter mit löscht, oder die Aufgaben eines Abschnitts, wo der Anbieter sie mit löscht.
+- Was der Anbieter angenommen hat, steht gleich da: Der Host ändert auch, was er von den Listen des Kontos aufgehoben hat, und liest sie danach neu. Eine CalDAV-Sammlung, die Kalender und Aufgabenliste zugleich ist, heißt danach an beiden Stellen so.
 - Ein leerer Name gibt einem Kalender oder einer Liste eines Kontos den Namen beim Anbieter zurück. Alles andere braucht einen Namen.
 - Ein Abschnitt und seine Farbe sind ein Schreiben. Steht danach nur der Abschnitt, sagt das Ergebnis es, und das Formular bietet nicht an, ihn noch einmal anzulegen.
 - `shared/acting.ts` ist das Gemeinsame daran: Ein Aufruf wird zu einem Satz und dazu, ob etwas steht. Er wirft nie. Aufgaben laufen über dasselbe.

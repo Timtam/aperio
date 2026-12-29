@@ -31,6 +31,17 @@ fn a_container_is_made_renamed_coloured_and_deleted() {
         let said = done("rename_container", json!({ "name": " Neu " }));
         assert_eq!(said, "Umbenannt zu „Neu“.");
         assert_eq!(row_of(&id)["name"], "Neu");
+        if kind != "tasks" {
+            // The colour it is created with goes as one it was given later.
+            let mut new = a_new(kind, "Bunt");
+            new["new"]["colour"] = json!(label);
+            let id = id_of(&host.ask("create_container", new).unwrap());
+            assert_eq!(row_of(&id)["color_label"], json!(label), "{kind}");
+            let at = json!({ "kind": kind, "id": id, "name": "Bunt" });
+            let plain = json!({ "container": at, "colour": null });
+            host.ask("colour_container", plain).unwrap();
+            assert_eq!(row_of(&id)["color_label"], Value::Null, "{kind}");
+        }
         for (colour, said) in [
             (json!(label), "Farbe von „Alt“ auf Rot gesetzt."),
             (Value::Null, "Farbe von „Alt“ entfernt."),
@@ -120,7 +131,7 @@ fn a_provider_may_delete_the_tasks_of_a_section_with_it() {
 
         let gone = delete(&host, "delete_section", "section", &section);
         let said = spoken(&gone["said"]);
-        assert_eq!(said.contains("ohne Abschnitt"), !takes_tasks, "{said}");
+        assert_eq!(said.contains("noch in der Liste"), !takes_tasks, "{said}");
         let left = host.ask("get_tasks", json!({ "list_id": "L" })).unwrap();
         let left = left.as_array().unwrap().len();
         assert_eq!(left, if takes_tasks { 1 } else { 4 }, "{kind}");

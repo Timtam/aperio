@@ -105,20 +105,28 @@ fn a_deletion_says_what_goes_along() {
         [&question.title, &question.text].map(|message| say("de", message))
     };
     let container = |kind, going| text(&ask_container_deletion(kind, "Haus", going));
-    let own = Going::default();
-    let [title, question] = container(SourceKind::Calendars, own);
+    let own = Going::default;
+    let [title, question] = container(SourceKind::Calendars, own());
     assert_eq!(title, "Kalender löschen");
     assert!(question.contains("„Haus“ und alle enthaltenen Termine"));
-    assert!(container(SourceKind::Contacts, own)[1].contains("alle enthaltenen Kontakte"));
-    assert!(container(SourceKind::Tasks, own)[1].contains("alle enthaltenen Aufgaben"));
-    let at = |account, has_events| Going {
-        account: Some(account),
+    assert!(container(SourceKind::Contacts, own())[1].contains("alle enthaltenen Kontakte"));
+    assert!(container(SourceKind::Tasks, own())[1].contains("alle enthaltenen Aufgaben"));
+    let at = |account: &str, has_events| Going {
+        account: Some(account.to_owned()),
         has_events,
+        ..Going::default()
     };
     let [_, there] = container(SourceKind::Tasks, at("Vikunja", false));
     assert!(there.contains("aus Vikunja") && there.contains("für alle Geräte"));
     let [_, both] = container(SourceKind::Tasks, at("Nextcloud", true));
     assert!(both.contains("bei Nextcloud zugleich ein Kalender") && both.contains("Terminen"));
+    let with_lists = Going {
+        below: vec!["Küche".into(), "Bad".into()],
+        ..at("Todoist", false)
+    };
+    let [_, lists] = container(SourceKind::Tasks, with_lists);
+    let end = "Auch die Listen darunter werden mit ihren Aufgaben gelöscht: Küche, Bad.";
+    assert!(lists.ends_with(end), "{lists}");
 
     let [title, alone] = text(&ask_section_deletion("Später", false));
     assert_eq!(title, "Abschnitt löschen");
