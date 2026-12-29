@@ -35,6 +35,8 @@ pub mod event_local_reminders;
 // judges the instants the shell's fields name, so it is in every build.
 pub mod event_zone_form;
 pub mod extras;
+/// What to say of a failure.
+pub mod failure_words;
 pub mod file_import;
 pub mod group_carry;
 // The zones a copy takes when a change is carried to it (event zone stage 3,
@@ -90,6 +92,8 @@ mod task_grouping_gate {
         ));
     }
 }
+/// What a frontend says, as keys of the locale files.
+pub mod message;
 pub mod provider_wait;
 pub mod read_refusal;
 pub mod series_clock;

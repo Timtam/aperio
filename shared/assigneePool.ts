@@ -12,10 +12,12 @@
 // when the provider said there is nobody; a read that failed has to be an
 // error, or this field states something the code does not know.
 
+import { coreRule } from './core';
 import { readFailureSentence } from './errors';
-import { readRefusal } from './eventWriteError';
+import { failureOf } from './eventWriteError';
 import type { TaskAssignment } from './generated/TaskAssignment';
 import type { TaskUser } from './generated/TaskUser';
+import { say } from './say';
 
 /** Where the read of a list's people stands. */
 export type AssigneePool =
@@ -48,7 +50,7 @@ type Translate = (key: string, values?: Record<string, unknown>) => string;
  * its code alone where it said nothing, so nothing is swallowed.
  */
 export function assigneePoolErrorMessage(err: unknown, t: Translate): string {
-  const refusal = readRefusal(err);
-  if (refusal) return t(refusal.key, { permission: refusal.detail });
+  const refused = coreRule('read_refused', failureOf(err));
+  if (refused) return say(refused, t);
   return readFailureSentence('dialogs.task.assignees.loadFailed', err, t, 'detail');
 }

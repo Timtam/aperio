@@ -4,100 +4,26 @@
 // stage 2-3d of DESIGN-write-operations.md): the desktop's command error and
 // the phone's coded error carry it as JSON in their message, beside the code
 // of its kind. Both surfaces read it with the core's own rules
-// (`cal_core::shell_error`), and look its sentence up by its facts — a
-// refusal, a leftover, a busy provider, a step-wise run's reason. A host's
-// own error (a sync error, an invitation's) is words under a code of its own,
-// which the same rules read by its code. Before refusals crossed as facts, a
-// blind user heard "forbidden: reply-only-invitation: title" read out in
-// English whatever language the app ran in.
+// (`cal_core::shell_error`), which also choose its sentence by its facts
+// (`cal_core::failure_words`): a refusal, a leftover, a busy provider, a
+// step-wise run's reason. A host's own error (a sync error, an invitation's) is
+// words under a code of its own, which the same rules read by its code. Before
+// refusals crossed as facts, a blind user heard "forbidden:
+// reply-only-invitation: title" read out in English whatever language the app
+// ran in.
 
 import { coreRule } from './core';
+import type { ExceptionsLoss } from './exceptionsLoss';
 import type { AfterLandedQuestion } from './generated/AfterLandedQuestion';
+import type { Failure } from './generated/Failure';
 import type { HandedError } from './generated/HandedError';
 import type { Landed } from './generated/Landed';
 import type { ShellError } from './generated/ShellError';
-import type { ReadRefusal } from './generated/ReadRefusal';
 import type { WriteError } from './generated/WriteError';
 import type { WriteLeftover } from './generated/WriteLeftover';
 import type { WriteRefusal } from './generated/WriteRefusal';
-import { exceptionsLossSentences, type ExceptionsLoss } from './exceptionsLoss';
-import { zoneCityText } from './zoneList';
-
-/** The sentence each refusal reads as. Typed by the generated union, so a new
- *  refusal in the core is a compile error here and not an English sentence in
- *  a German dialog. */
-const REFUSAL_KEYS: Record<WriteRefusal, string> = {
-  'reply-only-invitation': 'dialogs.event.writeError.replyOnly',
-  'server-refused': 'dialogs.event.writeError.serverRefused',
-  'identity-unknown': 'dialogs.event.writeError.identityUnknown',
-  'occurrence-not-writable': 'dialogs.event.writeError.occurrenceNotWritable',
-  'unsafe-to-write': 'dialogs.event.writeError.unsafeToWrite',
-  'access-not-granted': 'dialogs.event.writeError.accessNotGranted',
-  'day-zone-unreadable': 'dialogs.event.writeError.dayZoneUnreadable',
-  'copy-unreadable': 'dialogs.event.writeError.copyUnreadable',
-  'exceptions-would-be-lost': 'dialogs.event.writeError.exceptionsWouldBeLost',
-  'deletions-not-kept': 'dialogs.event.writeError.deletionsNotKept',
-  'provider-busy': 'dialogs.event.writeError.providerBusy',
-  'uid-taken': 'dialogs.event.writeError.uidTaken',
-  'series-zone-not-storable': 'dialogs.event.writeError.seriesZoneNotStorable',
-  'section-full': 'dialogs.event.writeError.sectionFull',
-  'series-not-storable': 'dialogs.event.writeError.seriesNotStorable',
-  'rule-not-storable': 'dialogs.event.writeError.ruleNotStorable',
-  'earlier-change-waits': 'dialogs.event.writeError.earlierChangeWaits',
-  'subtasks-below': 'dialogs.event.writeError.subtasksBelow',
-  'meeting-rule-not-storable': 'dialogs.event.writeError.meetingRuleNotStorable',
-};
-
-/** The same refusals as a reason alone, for a sentence that goes on to say
- *  what DID change. */
-const REFUSAL_REASON_KEYS: Record<WriteRefusal, string> = {
-  'reply-only-invitation': 'dialogs.event.writeError.reason.replyOnly',
-  'server-refused': 'dialogs.event.writeError.reason.serverRefused',
-  'identity-unknown': 'dialogs.event.writeError.reason.identityUnknown',
-  'occurrence-not-writable': 'dialogs.event.writeError.reason.occurrenceNotWritable',
-  'unsafe-to-write': 'dialogs.event.writeError.reason.unsafeToWrite',
-  'access-not-granted': 'dialogs.event.writeError.reason.accessNotGranted',
-  'day-zone-unreadable': 'dialogs.event.writeError.reason.dayZoneUnreadable',
-  'copy-unreadable': 'dialogs.event.writeError.reason.copyUnreadable',
-  'exceptions-would-be-lost': 'dialogs.event.writeError.reason.exceptionsWouldBeLost',
-  'deletions-not-kept': 'dialogs.event.writeError.reason.deletionsNotKept',
-  'provider-busy': 'dialogs.event.writeError.reason.providerBusy',
-  'uid-taken': 'dialogs.event.writeError.reason.uidTaken',
-  'series-zone-not-storable': 'dialogs.event.writeError.reason.seriesZoneNotStorable',
-  'section-full': 'dialogs.event.writeError.reason.sectionFull',
-  'series-not-storable': 'dialogs.event.writeError.reason.seriesNotStorable',
-  'rule-not-storable': 'dialogs.event.writeError.reason.ruleNotStorable',
-  'earlier-change-waits': 'dialogs.event.writeError.reason.earlierChangeWaits',
-  'subtasks-below': 'dialogs.event.writeError.reason.subtasksBelow',
-  'meeting-rule-not-storable': 'dialogs.event.writeError.reason.meetingRuleNotStorable',
-};
-
-/** The sentence each leftover reads as (`cal_core::WriteLeftover`): something
- *  was written and may still stand. Typed by the generated union, as above. */
-const LEFTOVER_KEYS: Record<WriteLeftover, string> = {
-  'created-may-stand': 'dialogs.event.writeError.createdMayStand',
-  'meeting-may-stand': 'dialogs.event.writeError.meetingMayStand',
-  'partly-saved': 'dialogs.event.writeError.partlySaved',
-};
-
-/** The same leftovers as a reason alone. */
-const LEFTOVER_REASON_KEYS: Record<WriteLeftover, string> = {
-  'created-may-stand': 'dialogs.event.writeError.reason.createdMayStand',
-  'meeting-may-stand': 'dialogs.event.writeError.reason.meetingMayStand',
-  'partly-saved': 'dialogs.event.writeError.reason.partlySaved',
-};
-
-/** The reason a step-wise write gives when its steps took too long
- *  (`cal_core::step_write::OUT_OF_TIME`). */
-const OUT_OF_TIME = 'time';
-
-/** The reason a step-wise write gives when the provider kept asking it to wait
- *  (`cal_core::step_write::PROVIDER_BUSY`, decision 276). */
-const PROVIDER_BUSY = 'busy';
-
-/** The reason a step-wise write gives when inviting to the finished series
- *  failed (`cal_core::step_write::INVITATION`). */
-const INVITATION = 'invitation';
+import type { WritesStep } from './generated/WritesStep';
+import { say } from './say';
 
 /**
  * How long after a write that failed a surface watches what its re-read, and
@@ -241,14 +167,20 @@ export function landedOf(err: unknown): Landed {
 }
 
 /**
- * What an error with no text of its own is called, so no reader says nothing:
- * its code, or an `Error`'s name.
+ * `err` as the core's rules about what to say of it take it. An error without
+ * words and without a code goes by its name.
  */
-export function withoutText(err: unknown): string {
-  const code = codeOf(err);
-  if (code != null) return code;
-  if (err instanceof Error) return err.name;
-  return String(err);
+export function failureOf(err: unknown): Failure {
+  const both = refusedBesideMayStand(err);
+  return {
+    ...handed(err),
+    name: err instanceof Error ? err.name : String(err),
+    beside: both && {
+      step: both.step,
+      refused: failureOf(both.refused),
+      may_stand: failureOf(both.mayStand),
+    },
+  };
 }
 
 /**
@@ -269,33 +201,11 @@ export function errorMessageText(err: unknown): string {
  */
 export function eventWriteRefusal(
   err: unknown,
-): { refusal: WriteRefusal; key: string; detail: string } | null {
+): { refusal: WriteRefusal; detail: string } | null {
   const facts = writeErrorOf(err);
   const refusal = facts?.refusal;
   if (facts == null || refusal == null) return null;
-  return { refusal, key: REFUSAL_KEYS[refusal], detail: (facts.detail ?? '').trim() };
-}
-
-/** The sentence each read refusal reads as, filled with `permission`: the
- *  refusal's detail. Typed by the generated union, so a new refusal in the
- *  core is a compile error here. */
-const READ_REFUSAL_KEYS: Record<ReadRefusal, string> = {
-  'token-refused': 'dialogs.task.assignees.tokenRefused',
-  'import-too-large': 'fileImport.reason.tooLarge',
-};
-
-/**
- * The read refusal an error says (`cal_core::ReadRefusal`), whatever kind
- * carried it, with its detail: the permission a read needs, or the file too
- * large to import and its size, for the log.
- */
-export function readRefusal(
-  err: unknown,
-): { refusal: ReadRefusal; key: string; detail: string } | null {
-  const facts = writeErrorOf(err);
-  const refusal = facts?.read_refusal;
-  if (facts == null || refusal == null) return null;
-  return { refusal, key: READ_REFUSAL_KEYS[refusal], detail: (facts.detail ?? '').trim() };
+  return { refusal, detail: (facts.detail ?? '').trim() };
 }
 
 /**
@@ -308,7 +218,6 @@ export function readRefusal(
  */
 export function eventWriteLeftover(err: unknown): {
   leftover: WriteLeftover;
-  key: string;
   /** Whether a series that may stand may stand in its invitees' calendars
    *  (228); no other leftover says so. */
   invited: boolean;
@@ -328,7 +237,6 @@ export function eventWriteLeftover(err: unknown): {
   const series = leftover === 'created-may-stand';
   return {
     leftover,
-    key: LEFTOVER_KEYS[leftover],
     invited: series && facts.invited === true,
     why: facts.why ?? '',
     step: partly ? (facts.step ?? '') : '',
@@ -376,7 +284,7 @@ export function saysBusy(err: unknown): boolean {
   const facts = writeErrorOf(err);
   return (
     facts?.refusal === 'provider-busy' ||
-    (facts?.refusal === 'deletions-not-kept' && facts.why === PROVIDER_BUSY)
+    (facts?.refusal === 'deletions-not-kept' && facts.why === 'busy')
   );
 }
 
@@ -400,15 +308,6 @@ export function exceptionsLossOf(err: unknown): ExceptionsLoss | null {
  */
 export function writeNeverLanded(err: unknown): boolean {
   return landedOf(err) === 'never';
-}
-
-/**
- * Whether the request never reached the provider (`cal_core::Error::unreached`):
- * nothing was changed, and the sentences say so. Its code is `network`, as a
- * lost answer's is, which may stand.
- */
-export function neverSent(err: unknown): boolean {
-  return writeErrorOf(err)?.class === 'unreached';
 }
 
 /**
@@ -467,11 +366,6 @@ const ROOTLESS_STEPS = new Set(['batch', 'undo']);
 function isRefusal(err: unknown): boolean {
   return writeNeverLanded(err) && !isProviderBusy(err);
 }
-
-/** The actions that make several writes and say one failure for them
- *  ({@link failureOfWrites}): a check-off, the day-start review's writes, and
- *  taking those back. */
-export type WritesStep = 'cascade' | 'batch' | 'undo';
 
 /** What {@link failureOfWrites} gives for a refusal beside a write that may
  *  have landed: both, under the action's step. */
@@ -615,147 +509,22 @@ export async function writeAll<T, R = unknown>(
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
 /**
- * What to tell the user about a failed event write.
- *
- * In order: a refusal; a plain "forbidden" from a provider that gave no
- * reason; a conflict, which means the copy on the server moved on; anything
- * else reads as its code and its own words (a core error's detail, never its
- * JSON), so nothing is ever swallowed.
+ * What to tell the user about a failed write of an event: its sentence by the
+ * facts it carries, else why it failed in words, so nothing is ever swallowed.
  */
 export function eventWriteErrorMessage(err: unknown, t: Translate): string {
-  // A refusal beside a write that may have landed: both, never "nothing was
-  // changed".
-  const both = refusedBesideMayStand(err);
-  if (both) {
-    return t(REFUSED_BESIDE_KEYS[both.step], {
-      reason: eventWriteFailureReason(both.refused, t),
-      lost: eventWriteFailureReason(both.mayStand, t),
-    });
-  }
-  // A save that would drop occurrences of a series, on a path that does not
-  // ask: what it would rewrite and lose, and that nothing happened.
-  const loss = exceptionsLossOf(err);
-  if (loss) {
-    return t('dialogs.event.writeError.exceptionsWouldBeLostDetail', exceptionsLossSentences(loss, t));
-  }
-  const leftover = eventWriteLeftover(err);
-  if (leftover) return leftoverSentence(leftover, t);
-  const facts = writeErrorOf(err);
-  if (facts?.refusal) return refusalSentence(facts, facts.refusal, t);
-  const code = codeOf(err);
-  if (code === 'forbidden') {
-    return t('dialogs.event.writeError.forbidden', { detail: errorMessageText(err) });
-  }
-  if (code === 'conflict') {
-    return t('dialogs.event.writeError.changedOnServer');
-  }
-  // Without its text: that names an id, or a server's page.
-  if (code === 'not_found') return t('dialogs.event.writeError.gone');
-  if (neverSent(err)) {
-    return t('dialogs.event.writeError.unreached', { detail: errorMessageText(err) });
-  }
-  // The provider cannot do this at all (an iCal subscription, a Webex
-  // account without a personal room): said in words with its explanation,
-  // as for "forbidden", without the bare code in front.
-  if (code === 'unsupported') {
-    return t('dialogs.event.writeError.unsupported', { detail: errorMessageText(err) });
-  }
-  const text = errorMessageText(err);
-  // A host error with no text (a provider's 404 with an empty body) reads as
-  // its code, never as nothing.
-  if (code != null) return text.trim() === '' ? withoutText(err) : `${code}: ${text}`;
-  // A plain Error reads as "Error: …" when stringified; the prefix says
-  // nothing to a reader.
-  const plain = text.replace(/^Error:\s*/, '');
-  return plain.trim() === '' ? withoutText(err) : plain;
+  return say(coreRule('event_write_failed', failureOf(err)), t);
 }
 
 /**
  * Why a write failed, as a clause for a sentence of the caller's: the reason
- * `eventWriteErrorMessage` gives, without its "Nothing was changed". A split
- * whose new series could not be taken back again did change something, and
- * the sentence that says so must not say the opposite in the middle.
+ * {@link eventWriteErrorMessage} gives, without its "Nothing was changed". A
+ * split whose new series could not be taken back again did change something,
+ * and the sentence that says so must not say the opposite in the middle.
  */
 export function eventWriteFailureReason(err: unknown, t: Translate): string {
-  const both = refusedBesideMayStand(err);
-  if (both) {
-    return t('dialogs.event.writeError.reason.refusedBesideMayStand', {
-      reason: eventWriteFailureReason(both.refused, t),
-      lost: eventWriteFailureReason(both.mayStand, t),
-    });
-  }
-  const leftover = eventWriteLeftover(err);
-  const cause = leftover ? reasonCause(leftover) : null;
-  if (cause && leftover?.leftover === 'partly-saved') {
-    return t('dialogs.event.writeError.reason.partlySavedBecause', {
-      reason: eventWriteFailureReason(cause, t),
-    });
-  }
-  if (leftover) return t(LEFTOVER_REASON_KEYS[leftover.leftover]);
-  const facts = writeErrorOf(err);
-  const refusal = facts?.refusal;
-  if (facts && refusal) {
-    // A series taken back because its steps took too long, because the
-    // provider was busy or because inviting failed says so (decisions 213,
-    // 276), as its sentence does.
-    if (refusal === 'deletions-not-kept') {
-      if (facts.why === OUT_OF_TIME) return t('dialogs.event.writeError.reason.deletionsNotKeptTime');
-      if (facts.why === PROVIDER_BUSY) return t('dialogs.event.writeError.reason.deletionsNotKeptBusy');
-      if (facts.why === INVITATION) return t('dialogs.event.writeError.reason.invitationFailed');
-    }
-    return t(REFUSAL_REASON_KEYS[refusal], refusalVars(facts));
-  }
-  const code = codeOf(err);
-  if (code === 'forbidden') {
-    return t('dialogs.event.writeError.reason.forbidden', { detail: errorMessageText(err) });
-  }
-  if (code === 'conflict') {
-    return t('dialogs.event.writeError.reason.changedOnServer');
-  }
-  if (code === 'unsupported') {
-    return t('dialogs.event.writeError.reason.unsupported', { detail: errorMessageText(err) });
-  }
-  // Any other kind in words, with the provider's own text behind it: never
-  // "auth: …" in the middle of a sentence (Toni, 2026-12-16).
-  const worded = neverSent(err)
-    ? 'dialogs.event.writeError.reason.code.unreached'
-    : code != null
-      ? CODE_REASON_KEYS[code]
-      : undefined;
-  if (worded) {
-    const detail = errorMessageText(err).trim();
-    return detail === '' ? t(worded) : `${t(worded)} (${detail})`;
-  }
-  // A code of the host's own (`invitation_file`, a file the desktop could
-  // not save; a sync step's, `invitation_no_reply_address` on the phone) has
-  // no words: its text alone, still no code in the middle of a sentence; its
-  // code only where it has no text, never nothing.
-  if (code != null) {
-    const detail = errorMessageText(err);
-    return detail.trim() === '' ? withoutText(err) : detail;
-  }
-  return eventWriteErrorMessage(err, t);
+  return say(coreRule('write_failure_reason', failureOf(err)), t);
 }
-
-/** The sentence for a refusal beside a write that may have landed, by the
- *  action's step: a check-off names the family, the day-start review its
- *  tasks. */
-const REFUSED_BESIDE_KEYS: Record<WritesStep, string> = {
-  cascade: 'dialogs.event.writeError.refusedBesideMayStand.family',
-  batch: 'dialogs.event.writeError.refusedBesideMayStand.tasks',
-  undo: 'dialogs.event.writeError.refusedBesideMayStand.tasks',
-};
-
-/** The kinds of error a reason says in words of their own, beyond the
- *  refusals above (`cal_core::Error::code`). */
-const CODE_REASON_KEYS: Record<string, string> = {
-  auth: 'dialogs.event.writeError.reason.code.auth',
-  not_found: 'dialogs.event.writeError.reason.code.notFound',
-  network: 'dialogs.event.writeError.reason.code.network',
-  protocol: 'dialogs.event.writeError.reason.code.protocol',
-  invalid_input: 'dialogs.event.writeError.reason.code.invalidInput',
-  internal: 'dialogs.event.writeError.reason.code.internal',
-};
 
 /**
  * Why a save stands only in part, in words, where another cause than a busy
@@ -763,31 +532,9 @@ const CODE_REASON_KEYS: Record<string, string> = {
  * sentences say so themselves, and for anything else.
  */
 export function partlySavedCauseReason(err: unknown, t: Translate): string | null {
-  const leftover = eventWriteLeftover(err);
-  const cause = leftover?.leftover === 'partly-saved' ? reasonCause(leftover) : null;
-  return cause ? eventWriteFailureReason(cause, t) : null;
+  const reason = coreRule('partly_saved_reason', failureOf(err));
+  return reason && say(reason, t);
 }
-
-/**
- * Where a save made in part stopped, by the step that failed
- * (`cal_core::PARTLY_SAVED_PARTS`, and the surfaces' own `subtasks` after a
- * moved parent and `section-color` after a new section): the sentence says
- * it stopped there ("beim Speichern der Personen"), never that only that part
- * is missing — the steps after it were not sent either (Vikunja syncs the
- * people before the section). Any other step reads as "partly saved" alone:
- * Exchange's steps have no word a reader knows, and a task's `status` stands
- * for Todoist's section move too while the status is still due (review round
- * 2 of #309).
- */
-const PARTLY_SAVED_PART_KEYS: Record<string, string> = {
-  assignees: 'dialogs.event.writeError.part.assignees',
-  section: 'dialogs.event.writeError.part.section',
-  parent: 'dialogs.event.writeError.part.parent',
-  members: 'dialogs.event.writeError.part.members',
-  photo: 'dialogs.event.writeError.part.photo',
-  subtasks: 'dialogs.event.writeError.part.subtasks',
-  'section-color': 'dialogs.event.writeError.part.sectionColor',
-};
 
 /**
  * What a family's status writes failed with say behind the sentence of a
@@ -803,96 +550,4 @@ export function familyNotAllSentence(failures: readonly unknown[], t: Translate)
   return t('dialogs.task.subtasks.familyNotAll', {
     reason: eventWriteFailureReason(missed[0], t),
   });
-}
-
-/**
- * A refusal's sentence. A new series taken back after its deleted occurrences
- * could not all be deleted again, or its invitees not be invited (decision
- * 203), says why in words — a machine reason never reaches the reader — and,
- * where an invitation may have gone out, that its cancellation went too (212).
- */
-function refusalSentence(facts: WriteError, refusal: WriteRefusal, t: Translate): string {
-  if (refusal !== 'deletions-not-kept') {
-    return t(REFUSAL_KEYS[refusal], refusalVars(facts));
-  }
-  const sentence =
-    facts.why === OUT_OF_TIME
-      ? t('dialogs.event.writeError.deletionsNotKeptTime')
-      : facts.why === PROVIDER_BUSY
-        ? t('dialogs.event.writeError.deletionsNotKeptBusy')
-        : facts.why === INVITATION
-          ? t('dialogs.event.writeError.invitationFailed')
-          : t(REFUSAL_KEYS[refusal]);
-  return facts.invited === true
-    ? `${sentence} ${t('dialogs.event.writeError.invitationsCancelledToo')}`
-    : sentence;
-}
-
-/**
- * What a refusal's sentence is filled with: its detail, and for a zone a
- * calendar cannot store (decision 98a) the city of the error's `zone`, its
- * canonical name (stage 2-3f): a screen reader reads "Vancouver", not
- * `America/Vancouver`. The detail is then a word for the log.
- */
-export function refusalVars(facts: Pick<WriteError, 'refusal' | 'detail' | 'zone'>): {
-  detail: string;
-  city?: string;
-} {
-  const detail = (facts.detail ?? '').trim();
-  if (facts.refusal !== 'series-zone-not-storable') return { detail };
-  return { detail, city: zoneCityText(facts.zone ?? '') };
-}
-
-/**
- * A save made in part (decision 277): where it stopped, where the step names
- * a part, and why — a busy provider, to try the rest later, or the cause in
- * words, to check what got through (Toni, 2026-12-16).
- */
-function partlySavedSentence(
-  leftover: NonNullable<ReturnType<typeof eventWriteLeftover>>,
-  t: Translate,
-): string {
-  const partKey = PARTLY_SAVED_PART_KEYS[leftover.step];
-  const part = partKey ? t(partKey) : null;
-  const cause = reasonCause(leftover);
-  if (cause) {
-    const reason = eventWriteFailureReason(cause, t);
-    return part
-      ? t('dialogs.event.writeError.partlySavedWithoutBecause', { part, reason })
-      : t('dialogs.event.writeError.partlySavedBecause', { reason });
-  }
-  return part
-    ? t('dialogs.event.writeError.partlySavedWithout', { part })
-    : t(leftover.key);
-}
-
-/** The sentence of a meeting whose create answer was lost: what is unknown, why,
- *  and where to look before making another. */
-function meetingMayStandSentence(
-  leftover: NonNullable<ReturnType<typeof eventWriteLeftover>>,
-  t: Translate,
-): string {
-  const cause = reasonCause(leftover);
-  return cause
-    ? t('dialogs.event.writeError.meetingMayStandBecause', {
-        reason: eventWriteFailureReason(cause, t),
-      })
-    : t(leftover.key);
-}
-
-/** A leftover's sentence, and where the invitees may have heard of the write,
- *  that they may hold an invitation (228). */
-function leftoverSentence(
-  leftover: NonNullable<ReturnType<typeof eventWriteLeftover>>,
-  t: Translate,
-): string {
-  const sentence =
-    leftover.leftover === 'partly-saved'
-      ? partlySavedSentence(leftover, t)
-      : leftover.leftover === 'meeting-may-stand'
-        ? meetingMayStandSentence(leftover, t)
-        : t(leftover.key);
-  return leftover.invited
-    ? `${sentence} ${t('dialogs.event.writeError.invitationsMayHaveGone')}`
-    : sentence;
 }

@@ -1,51 +1,33 @@
-import {
-  codeOf,
-  errorMessageText,
-  eventWriteErrorMessage,
-  eventWriteFailureReason,
-  eventWriteLeftover,
-  eventWriteRefusal,
-  exceptionsLossOf,
-  isProviderBusy,
-  neverSent,
-  refusalVars,
-  refusedBesideMayStand,
-  saysBusy,
-  withoutText,
-  writeErrorOf,
-} from './eventWriteError';
+// What to tell a person when something failed, whatever carried the error. The
+// core chooses the sentence (`cal_core::failure_words`).
 
-/**
- * The message to put in front of a person when something failed.
- *
- * What the phone's host refuses arrives as an `Error` in the host's words;
- * one of another native function has an English sentence of Expo's in front,
- * and only what follows it is meant. A rejected Tauri command arrives as a
- * plain `{code, message}` object, which read "[object Object]" before; it
- * reads as its code and its own words (`code: words`) — a core error's
- * detail, never the JSON of its object. A rejected promise can carry anything
- * at all. All of them have to end up as a string, because the string is what
- * the screen reader says — and saying nothing is the one outcome that must
- * never happen.
- *
- * An error with no words (a core error without a detail, such as a
- * provider's 404 with an empty body) reads as its code; an `Error` with
- * neither as its name.
- *
- * Four copies of this existed (three on mobile, one about to be written on the
- * desktop) before it was one.
- */
-export function errorMessage(err: unknown): string {
-  const text = errorMessageText(err);
-  if (text.trim() === '') return withoutText(err);
-  if (err instanceof Error) return text;
-  const code = codeOf(err);
-  if (code != null) return `${code}: ${text}`;
-  return String(err);
-}
-
+import { coreRule } from './core';
+import { failureOf, saysBusy } from './eventWriteError';
+import type { Frame } from './generated/Frame';
+import type { Slot } from './generated/Slot';
+import { say } from './say';
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
+
+/** What else a caller's own sentence names. */
+type Values = Record<string, string | number>;
+
+const frame = (key: string, reason: string, slots: Record<string, Slot>): Frame => ({
+  key,
+  reason,
+  slots,
+});
+
+/**
+ * The message to put in front of a person when something failed: the error's own
+ * words, without its facts and without what Expo puts in front of them on the
+ * phone. An error with no words (a provider's 404 with an empty body) reads as
+ * its code, one with neither as its name: the string is what the screen reader
+ * says, and saying nothing is the one outcome that must never happen.
+ */
+export function errorMessage(err: unknown): string {
+  return say(coreRule('failure_words', failureOf(err)), (key) => key);
+}
 
 /**
  * The sentence for a READ that failed — a load, a probe, a search, a check of
@@ -55,26 +37,7 @@ type Translate = (key: string, values?: Record<string, unknown>) => string;
  * {@link errorMessage}.
  */
 export function readErrorMessage(err: unknown, t: Translate): string {
-  const refusal = eventWriteRefusal(err);
-  if (refusal?.refusal === 'provider-busy') return t('common.providerBusy');
-  if (refusal?.refusal === 'access-not-granted') return t('common.accessNotGranted');
-  return errorMessage(err);
-}
-
-/**
- * Why a read failed, as a clause for a frame of the caller's ("… could not be
- * loaded: {reason}"): the provider is busy, the device has no access, or what
- * the host said.
- */
-export function readFailureReason(err: unknown, t: Translate): string {
-  const refusal = eventWriteRefusal(err);
-  if (refusal?.refusal === 'provider-busy') {
-    return t('dialogs.event.writeError.reason.providerBusy');
-  }
-  if (refusal?.refusal === 'access-not-granted') {
-    return t('dialogs.event.writeError.reason.accessNotGranted');
-  }
-  return errorMessage(err);
+  return say(coreRule('read_failed', failureOf(err)), t);
 }
 
 /**
@@ -87,43 +50,19 @@ export function readFailureSentence(
   err: unknown,
   t: Translate,
   slot = 'reason',
-  values: Record<string, unknown> = {},
+  values: Values = {},
 ): string {
-  const sentence = t(key, { ...values, [slot]: readFailureReason(err, t) }).trim();
-  if (!isProviderBusy(err)) return sentence;
-  const ended = /[.!?…]$/.test(sentence) ? sentence : `${sentence}.`;
-  return `${ended} ${t('common.tryAgainLater')}`;
+  return say(coreRule('read_failed_in', frame(key, slot, values), failureOf(err)), t);
 }
 
 /**
  * {@link errorMessage} for a failed write: a refusal reads as its sentence, and
  * so does a leftover (`cal_core::WriteLeftover`: a new series that may stand,
- * decisions 203, 210).
- *
- * A refusal crosses the hosts as a fact of the core error's object
- * (`WriteError.refusal`), which the core's rules read on both surfaces.
- * A request never sent says that nothing was changed, and
- * so does one turned away because somebody else changed the same thing.
- * Anything else reads as {@link errorMessage} says it.
+ * decisions 203, 210), a request never sent, and one turned away because
+ * somebody else changed the same thing.
  */
 export function writeErrorMessage(err: unknown, t: Translate): string {
-  // A save that would drop occurrences of a series says what and how many, as
-  // the event editors do (decisions 243-253).
-  if (exceptionsLossOf(err)) return eventWriteErrorMessage(err, t);
-  // A refusal beside a write that may have landed names both (a check-off
-  // whose task was turned down while a relative's answer was lost).
-  if (refusedBesideMayStand(err)) return eventWriteErrorMessage(err, t);
-  // A new series that could be neither completed nor removed again, and one
-  // that was removed again, say so as the editors do (decisions 203, 210).
-  if (eventWriteLeftover(err) || neverSent(err)) return eventWriteErrorMessage(err, t);
-  const refusal = eventWriteRefusal(err);
-  if (refusal?.refusal === 'deletions-not-kept') return eventWriteErrorMessage(err, t);
-  // `refusalVars`: a zone a calendar cannot store is read out as its city (98a).
-  const facts = writeErrorOf(err);
-  if (refusal && facts) return t(refusal.key, refusalVars(facts));
-  const code = codeOf(err);
-  if (code === 'conflict') return t('common.changedOnServer');
-  return code === 'not_found' ? eventWriteErrorMessage(err, t) : errorMessage(err);
+  return say(coreRule('write_failed', failureOf(err)), t);
 }
 
 /**
@@ -137,22 +76,19 @@ export function writeFailureSentence(
   err: unknown,
   t: Translate,
   slot = 'reason',
-  values: Record<string, unknown> = {},
+  values: Values = {},
 ): string {
-  if (eventWriteLeftover(err)) return eventWriteErrorMessage(err, t);
-  const sentence = t(key, { ...values, [slot]: eventWriteFailureReason(err, t) }).trim();
-  return withLaterForBusy(sentence, err, t);
+  return say(coreRule('write_failed_in', frame(key, slot, values), failureOf(err)), t);
 }
 
 /**
  * `sentence` with "Try again later." after it where `err` says the provider
- * is busy ({@link saysBusy}; decisions 272, 278): a frame that embeds the
+ * is busy ({@link saysBusy}; decisions 272, 278): a sentence that names the
  * reason alone does not say it.
  */
 export function withLaterForBusy(sentence: string, err: unknown, t: Translate): string {
   if (!saysBusy(err)) return sentence;
-  const ended = /[.!?…]$/.test(sentence) ? sentence : `${sentence}.`;
-  return `${ended} ${t('common.tryAgainLater')}`;
+  return say([{ words: sentence }, { key: 'common.tryAgainLater', slots: {} }], t);
 }
 
 /**
