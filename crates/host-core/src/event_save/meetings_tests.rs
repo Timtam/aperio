@@ -22,6 +22,8 @@ mod anew;
 mod deletion;
 #[path = "drop_tests.rs"]
 mod drop;
+#[path = "editor_tests.rs"]
+mod editor;
 #[path = "meeting_follows_tests.rs"]
 mod follows;
 #[path = "removal_tests.rs"]

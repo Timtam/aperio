@@ -2104,7 +2104,10 @@ export default function EventEditorModal({
           opened: row && {
             shown: openedWithLink(row, isOneOccurrence ? linked.shown : linked.series),
             occurrence: slot,
-            series: original && isOfSeries ? openedWithLink(original, linked.series) : null,
+            series:
+              original && isOfSeries && !isOverride
+                ? openedWithLink(original, linked.series)
+                : null,
             scope: slot === null ? 'series' : editScope,
           },
           edited: {
