@@ -232,7 +232,8 @@ Siehe DESIGN §4.2.
       fragt.
     - [x] 1-2 bis 1-4: ein Host für beide Oberflächen, mit benanntem Aufruf
       und einem Strom von Ereignissen.
-    - [ ] 1-5: Meldungen und Fehlersätze. 1-6: Frage und Antwort.
+    - [x] 1-5: Meldungen und Fehlersätze.
+    - [ ] 1-6: Frage und Antwort.
     - [x] 1-7: eigene Version des Kerns (`cal_core::VERSION`) für Abgleich und
       Plugins; die CI prüft den Host auch für Linux auf ARM.
   - [ ] Stufe 2: Lesen.
