@@ -5,4 +5,4 @@ import type { Question } from "./Question";
 /**
  * How far it has come.
  */
-export type Step<T> = { "step": "ask" } & Question | { "step": "refused", why: Message, } | { "step": "done" } & T;
+export type Step<T> = { "step": "ask" } & Question | { "step": "ready" } | { "step": "refused", why: Message, } | { "step": "done" } & T;
