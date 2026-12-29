@@ -256,8 +256,8 @@ mod tests {
 
     #[test]
     fn all_day_rows_agree_on_the_day_not_the_instant() {
-        let anchor = all_day("work", "ev-a", "Urlaub", "2026-08-10");
-        let candidates = [all_day("private", "ev-b", "Urlaub", "2026-08-10T00:00:00Z")];
+        let anchor = all_day("work", "ev-a", "Urlaub", "2026-08-10T00:00:00Z");
+        let candidates = [all_day("private", "ev-b", "Urlaub", "2026-08-10T02:00:00Z")];
         assert_eq!(suggest_group_mate(&anchor, &candidates), Some(0));
     }
 
@@ -266,7 +266,7 @@ mod tests {
     /// one is exactly the wrong group this module exists to avoid.
     #[test]
     fn a_timed_row_never_matches_an_all_day_one_on_its_day() {
-        let anchor = all_day("work", "ev-a", "Urlaub", "2026-08-10");
+        let anchor = all_day("work", "ev-a", "Urlaub", "2026-08-10T00:00:00Z");
         let candidates = [ev("private", "ev-b", "Urlaub", "2026-08-10T09:00:00Z")];
         assert_eq!(suggest_group_mate(&anchor, &candidates), None);
     }

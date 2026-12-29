@@ -81,23 +81,21 @@ fn the_pending_changes_are_told_when_an_account_goes() {
     }
 }
 
-/// A task made in a list whose account you stopped, with its section and its colour label;
-/// its id among the pending changes.
+/// A task planned for a day, made in a list whose account you stopped; its id among the
+/// pending changes.
 fn waiting(host: &Opened) -> String {
     serve(host, "acc-v", "vikunja", &["V1"], Arc::new(Unreached));
     let stop = json!({ "account_id": "acc-v", "paused": true });
     host.ask("pause_pending_changes", stop).unwrap();
-    let label = json!({ "name": "Rot", "hex": "#e53935" });
-    let label = id_of(&host.ask("create_color_label", label).unwrap());
     let mut task = super::tasks::new_task("Milch");
-    task["color_label"] = json!(label);
+    task["scheduled_date"] = json!("2026-06-20");
     let made = json!({ "list_id": "V1", "task": task, "asked": { "by": "you" } });
     let made = host.ask("create_task", made).unwrap();
     assert!(!made["pending"].is_null(), "{made}");
     id_of(&listed(host)["groups"][0]["entries"][0])
 }
 
-/// Everything in the list is named and in words: the account, the item, what was given it.
+/// Everything in the list is named and in words: the account, the item, the days it has.
 #[test]
 fn a_change_is_told_with_the_names_of_what_it_names() {
     let (_dir, host) = open_host();
@@ -134,7 +132,7 @@ fn a_change_is_told_with_the_names_of_what_it_names() {
         .iter()
         .map(spoken)
         .collect();
-    assert!(parts.iter().any(|part| part.contains("Rot")), "{parts:?}");
+    assert_eq!(parts, ["Geplant für: 20. Juni 2026."]);
     assert_eq!(spoken(&list["status"]), "1 Änderung steht aus.");
 }
 

@@ -12,9 +12,12 @@ fn cases(section: &str) -> Vec<Value> {
     rows.clone()
 }
 
-/// What a row stores.
+/// What a row stores; a key with `null` is not stored.
 fn stored(prefs: &Value) -> Stored {
-    serde_json::from_value(prefs.clone()).expect("texts by their keys")
+    let texts = prefs.as_object().expect("texts by their keys").iter();
+    texts
+        .filter_map(|(key, text)| Some((key.clone(), text.as_str()?.to_owned())))
+        .collect()
 }
 
 fn holding(texts: &[(&str, &str)]) -> Stored {
@@ -162,11 +165,7 @@ fn a_list_has_its_own_and_for_the_rest_what_every_list_has() {
 #[test]
 fn the_days_before_a_deadline_are_held_to_what_can_be_set() {
     for case in cases("countdownWrite") {
-        let days = change("deadlineCountdownDays", case["input"]["value"].clone());
-        let days = match number(&case["input"]["value"]) {
-            Some(_) => days,
-            None => SettingChange::DeadlineCountdownDays(None),
-        };
+        let days = SettingChange::DeadlineCountdownDays(number(&case["input"]["value"]));
         let set = Settings::default().with(&days).deadline_countdown_days;
         assert_eq!(json!(set), case["expect"], "{}", case["name"]);
     }

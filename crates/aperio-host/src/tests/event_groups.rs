@@ -3,7 +3,7 @@
 use cal_core::Event;
 use host_core::cache::unbounded_window;
 
-use super::events::{an_event, create};
+use super::events::{an_account, an_event, create};
 use super::*;
 
 /// What a dialog about `event` asks by.
@@ -81,6 +81,7 @@ fn events_of_two_groups_stay_in_them() {
 #[test]
 fn an_event_is_found_in_its_group_under_its_new_id() {
     let (_dir, host) = open_host();
+    an_account(&host, "acc-x", "ews");
     host.registry.note_calendar_route("cal-x", "acc-x");
     let known_as = |id: &str, title: &str| {
         let mut row = an_event(id, "cal-x", "2026-06-20T09:00:00Z");

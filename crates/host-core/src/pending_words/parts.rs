@@ -63,7 +63,7 @@ fn listed(all: Vec<Slot>) -> Slot {
 }
 
 fn day_or_none(day: Option<NaiveDate>) -> Slot {
-    day.map_or_else(none, Slot::from)
+    day.map_or_else(none, |date| Slot::Date { date })
 }
 
 /// A birthday, of which the year may not be known.
@@ -90,7 +90,9 @@ fn day_and_time(day: Option<NaiveDate>, time: Option<NaiveTime>, end: Option<Nai
         Some(_) => "value.dayTimes",
         None => "value.dayTime",
     };
-    let mut span = said(word).with("day", day).with("time", clock(time));
+    let mut span = said(word)
+        .with("day", Slot::Date { date: day })
+        .with("time", clock(time));
     if let Some(end) = end {
         span = span.with("end", clock(end));
     }
@@ -117,9 +119,9 @@ fn span(start: DateTime<Utc>, end: DateTime<Utc>, words: &PendingWords) -> Slot 
         return day_and_time(Some(start.date()), Some(start.time()), Some(end.time()));
     }
     said("value.timeSpan")
-        .with("day", start.date())
+        .with("day", Slot::Date { date: start.date() })
         .with("time", clock(start.time()))
-        .with("endDay", end.date())
+        .with("endDay", Slot::Date { date: end.date() })
         .with("end", clock(end.time()))
         .into()
 }
@@ -370,10 +372,10 @@ fn event_time(event: &Event, words: &PendingWords) -> Slot {
     }
     let days = EventDays::of(event.start, event.end, true, words.device);
     match days.first == days.last {
-        true => days.first.into(),
+        true => Slot::Date { date: days.first },
         false => said("value.days")
-            .with("from", days.first)
-            .with("to", days.last)
+            .with("from", Slot::Date { date: days.first })
+            .with("to", Slot::Date { date: days.last })
             .into(),
     }
 }

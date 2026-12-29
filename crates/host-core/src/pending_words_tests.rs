@@ -2650,7 +2650,7 @@ fn a_refused_request_is_told_apart() {
     let nowhere = ask(refused(K::CreateTask, json!({ "class": "not_found" })));
     has(
         &de(&nowhere.refused_requests[0].said),
-        "weil Aperio die Liste beim Anbieter nicht mehr findet",
+        "weil Aperio beim Anbieter nicht mehr findet, wohin es gehört",
     );
     // Arrived, it is news like any other, and over. One that asks may still be turned away.
     for (state, is_over) in [(S::Landed, true), (S::GivenUp, true), (S::Question, false)] {

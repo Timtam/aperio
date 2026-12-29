@@ -90,7 +90,7 @@ pub(super) fn an_event(id: &str, calendar: &str, at: &str) -> Value {
 }
 
 /// The account `id`, where it is not there yet.
-fn an_account(host: &Opened, id: &str, kind: &str) {
+pub(super) fn an_account(host: &Opened, id: &str, kind: &str) {
     let account = "INSERT OR IGNORE INTO accounts
         (id, adapter_kind, display_name, config_json, created_at, updated_at)
         VALUES (?1, ?2, 'Work', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')";
