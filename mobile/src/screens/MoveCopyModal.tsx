@@ -17,6 +17,7 @@ import {
   type PreparedAnew,
   readErrorMessage,
   sectionAtFirst,
+  sectionsUnread,
   SeriesNotLoadedError,
   tasksThere,
   withWaiting,
@@ -32,7 +33,7 @@ import {
   View,
 } from 'react-native';
 
-import type { Section, Task } from '@aperio/shared';
+import type { Task } from '@aperio/shared';
 import { isSeriesOccurrence, selectableTaskLists } from '@aperio/shared';
 
 import { Calendar, listCalendars, type CalendarEvent } from '../api/calendar';
@@ -60,6 +61,7 @@ import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { showSaid } from '../a11y/said';
+import { useListedSections } from '../state/useSections';
 import { useSettings } from '../state/useSettings';
 
 // Move / copy a task to another list or an event to another calendar — the RN
@@ -78,7 +80,7 @@ export default function MoveCopyModal({
   const params = route.params;
   const { t } = useTranslation();
   const styles = useThemedStyles(makeStyles);
-  const { taskLists, selectedTaskListIds, invalidateData, loadSections } = useTaskStore();
+  const { taskLists, selectedTaskListIds, invalidateData } = useTaskStore();
   const hiddenCalendars = useHiddenCalendars();
   const { showHiddenCalendarTargets, showHiddenTaskListTargets } = useSettings();
 
@@ -102,7 +104,6 @@ export default function MoveCopyModal({
   );
   /** The section inside the target list; `''` is "no section". */
   const [targetSectionId, setTargetSectionId] = useState('');
-  const [sections, setSections] = useState<Section[]>([]);
   /** Non-null while the "new section" name box is open. */
   const [sectionDraft, setSectionDraft] = useState<string | null>(null);
   /** A failed "new section", said at its field: the next try clears it, and
@@ -176,26 +177,9 @@ export default function MoveCopyModal({
   useEffect(() => {
     setSectionDraft(null);
     setSectionError(null);
-    if (!sectionsEnabled) {
-      setSections([]);
-      return;
-    }
-    let cancelled = false;
-    // Through the store, as every other section picker: a section written
-    // here or in the list editor shows over what the host serves until a read
-    // shows it (review round 18 of #128). Mirrors the desktop.
-    void loadSections(pickedContainerId)
-      .then((rows) => {
-        if (!cancelled) setSections(rows);
-      })
-      .catch(() => {
-        // No sections offered this round; the move itself still works.
-        if (!cancelled) setSections([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [pickedContainerId, sectionsEnabled, loadSections]);
+  }, [pickedContainerId]);
+  const listed = useListedSections(sectionsEnabled ? pickedContainerId : null).value;
+  const unread = sectionsUnread(listed, t);
 
   /**
    * Make a section in the target list and select it.
@@ -221,17 +205,6 @@ export default function MoveCopyModal({
         name,
         position: 0,
       });
-      // The section stands (277). The read after it serves the list's kept
-      // rows until its refresh lands, or fails: the store lays it over them,
-      // there and on every other screen. Offered at the top where it was
-      // made, and selected.
-      const rows = await loadSections(pickedContainerId, { upsert: created }).catch(
-        () => null,
-      );
-      setSections((prev) => [
-        created,
-        ...(rows ?? prev).filter((section) => section.id !== created.id),
-      ]);
       setTargetSectionId(created.id);
       setSectionDraft(null);
       AccessibilityInfo.announceForAccessibility(
@@ -244,14 +217,14 @@ export default function MoveCopyModal({
     } finally {
       sectionBusy.current = false;
     }
-  }, [sectionDraft, pickedContainerId, t, loadSections]);
+  }, [sectionDraft, pickedContainerId, t]);
 
   const sectionOptions = useMemo(
     () => [
       { value: '', label: t('dialogs.task.noSection') },
-      ...sections.map((section) => ({ value: section.id, label: section.name })),
+      ...(listed?.sections ?? []).map(({ id, name }) => ({ value: id, label: name })),
     ],
-    [sections, t],
+    [listed, t],
   );
 
   const containerOptions = useMemo(() => {
@@ -624,6 +597,11 @@ export default function MoveCopyModal({
           options={sectionOptions}
           onChange={setTargetSectionId}
         />
+      )}
+      {unread != null && (
+        <Text style={styles.hint} accessibilityRole="text">
+          {unread}
+        </Text>
       )}
 
       {/* Naming a section here rather than in a detour through the editor:

@@ -257,7 +257,7 @@ Siehe DESIGN §4.2.
         Termine in keiner Ansicht. Der Zwischenspeicher hat sie: Sie könnten
         nur zum Lesen dastehen, mit dem Grund dabei.
     - [x] 2-14: die Uhr der Erinnerungen im Host.
-    - [ ] Kontaktabgleich, Abschnitte einer Liste.
+    - [x] 2-15: Abschnitte einer Liste (`list_sections`) und der Kontaktabgleich.
   - [ ] Stufe 3: Schreiben.
   - [ ] Stufe 4: Formulare.
   - [ ] Stufe 5: Grenzen im Repository.
@@ -1180,23 +1180,16 @@ Vorschläge sind nicht aufgenommen.
       das, auch an einem ausgelasteten Anbieter, verschwinden die Knöpfe
       ohne Wort. Besser: einen Satz zeigen und später neu fragen. Aus der
       Planung von PR 7 (2026-10-23).
-- [ ] **Desktop: Lesen am Zwischenspeicher vorbei.** Abschnitte
-      (`get_sections`) und Mitglieder einer Liste liest der Desktop direkt
-      beim Anbieter, nicht über den Zwischenspeicher. Ein ausgelasteter
-      Anbieter hält diese Lesevorgänge daher nicht an und zählt sie nicht.
-      Gesagt wird es nur zum Teil: die Personen im Feld des Aufgaben-Editors,
-      die Abschnitte in den Abschnittsauswahlen von Aufgaben-Editor und
-      Verschieben/Kopieren. Aufgabenansicht, Rückstau und Kalenderansichten
-      zeigen eine Liste, deren Abschnitte nie gelesen wurden, ohne Wort
-      ungegliedert. Am Handy laufen sie über den Zwischenspeicher: Der letzte
-      Stand bleibt, aber ein ausgelastetes Aktualisieren einer Ansicht zählt
-      nicht als Warnung des Kontos. Angleichen. Aus der Planung von PR 7
-      (2026-10-23), berichtigt in Prüfrunde 13 und 14. Seit 1b-1b-5b
-      (2026-12-20) liest der Desktop die Abschnitte aus dem Zwischenspeicher,
-      solange eine genannte Wartezeit das Konto hält; sonst weiter beim
-      Anbieter. Die eigene Person einer Aufgabenliste lesen seit 1b-1b-5a-1
-      (2026-12-21) beide Geräte gleich: gemerkt auf dem Gerät, beim Warten von
-      dort.
+- [ ] **Desktop: Lesen am Zwischenspeicher vorbei.** Die Mitglieder einer
+      Liste liest der Desktop direkt beim Anbieter, nicht über den
+      Zwischenspeicher. Ein ausgelasteter Anbieter hält dieses Lesen daher
+      nicht an und zählt es nicht; gesagt wird es im Personenfeld des
+      Aufgaben-Editors. Aus der Planung von PR 7 (2026-10-23), die Abschnitte
+      sind seit 2-15 erledigt.
+- [ ] **Abschnitte, die fehlen, in den Ansichten.** Aufgabenansicht,
+      Rückstau und Kalender zeigen eine Liste, deren Abschnitte nie gelesen
+      wurden, ohne Wort ungegliedert. Die Auswahlen in den Dialogen sagen es.
+      Aus der Planung von PR 7 (2026-10-23).
 - [ ] **Zwischenspeicher: ein Vorkommen, verschoben über den Rand des
       Zeitraums.** `CacheStore::read_events` nimmt jede Zeile nach ihrer
       eigenen Zeit. Wurde ein Vorkommen einer Serie über den Rand des
@@ -1206,15 +1199,6 @@ Vorschläge sind nicht aufgenommen.
       Ansichten und seit 1b-1b-5a-2 auch die Erinnerungen eines wartenden oder
       nicht erreichbaren Kontos. Besser: zu jeder Serie im Zeitraum ihre
       Ausnahme-Zeilen mitlesen. Aus Prüfrunde 1 von #348 (2026-12-21).
-- [ ] **Handy: Abschnittsauswahl ohne Wort, wenn nie Abschnitte kamen.**
-      Wurden die Abschnitte einer Liste nie geladen (der Anbieter war
-      ausgelastet), liefert der Zwischenspeicher am Handy keine, und die
-      Abschnittsauswahl im Aufgaben-Editor und unter Verschieben/Kopieren
-      zeigt nur „Kein Abschnitt“: kein Satz wie am Desktop, und der
-      eigene Abschnitt einer Aufgabe steht nicht als „Bisheriger Abschnitt
-      (nicht geladen)“ darin (Speichern behält ihn trotzdem). Dafür muss
-      der Host sagen, dass das Lesen eines Behälters scheiterte. Aus
-      Prüfrunde 14 von PR 7 (2026-10-25).
 - [ ] **Ein Monat bleibt leer, wenn er sich mit einer Aktualisierung kreuzt.**
       Liest eine Aktualisierung gerade einen Kalender und öffnest du
       währenddessen einen Zeitraum, den Aperio noch nie geladen hat, fragt
@@ -1233,7 +1217,7 @@ Vorschläge sind nicht aufgenommen.
       ein Lesen braucht dieselbe, mit Worten, die zu einem Lesen passen (der
       Anbieter erlaubt es nicht, die Verbindung ist gescheitert). Betroffen:
       Verfügbarkeit (EventDialog), Kontakte abgleichen (useContactSync),
-      Abschnitte lesen (TaskDialog), Ziele beim Verschieben (MoveCopyDialog),
+      Ziele beim Verschieben (MoveCopyDialog),
       Personen einer Liste (assigneePool). Aus Prüfrunde 1 von 2-3c
       (2026-12-20).
 - [ ] **Einladung: ein Teil ging hinaus, dann scheiterte eine Mail.** Verschickt

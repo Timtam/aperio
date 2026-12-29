@@ -159,6 +159,15 @@ Was wann erinnert, sagt `host_core::reminders`. Klingeln lässt es, wer dann lä
 - Von allem, was geschrieben wird oder vom Anbieter kommt, erfährt die Uhr im Host selbst. Eine Oberfläche muss ihr nichts sagen.
 - Die Erinnerungs-Übersicht ist auf beiden derselbe Aufruf (`reminder_overview`).
 
+### 3.18 Abschnitte einer Liste
+
+Ein Aufruf für beide: `list_sections(list_id, language)`. Er antwortet mit den Abschnitten und, wo der Anbieter sie nicht hergab, mit dem Grund (`unread`).
+
+- Sie kommen aus dem Zwischenspeicher, der sich im Hintergrund erneuert. Nur bei einer Liste, die noch nie gelesen wurde, wird der Anbieter gefragt und auf ihn gewartet.
+- Was du hier angelegt hast, steht auch dann da, wenn der Anbieter nicht antwortet. Daneben steht, warum andere fehlen können.
+- Geordnet sind sie nach dem Namen, Zahlen nach ihrem Wert („Büro 2“ vor „Büro 10“).
+- In den Oberflächen gibt es sie einmal (`shared/sections.ts` auf `shared/kept.ts`): Wer sie zeigt, bekommt dieselben, und gelesen wird neu, wenn der Host sagt, dass es andere sind.
+
 ## 4. Stufen
 
 | Stufe | Inhalt |

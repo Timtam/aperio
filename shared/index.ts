@@ -38,6 +38,7 @@ export * from './assigneePool';
 export * from './dayStart';
 export * from './settings';
 export * from './kept';
+export * from './sections';
 export * from './calendarSettings';
 export * from './seriesShift';
 export * from './tailExceptions';

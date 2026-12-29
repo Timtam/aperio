@@ -43,11 +43,6 @@ const STORE = {
   taskLists: [LIST],
   selectedTaskListIds: new Set(['L1']),
   colorLabels: [],
-  sectionsByList: {},
-  sectionsWritten: {},
-  sectionsReadFailure: {},
-  loadSections: () => Promise.resolve(),
-  needSections: () => {},
 };
 const invalidateData = () => {};
 

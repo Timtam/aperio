@@ -35,6 +35,8 @@ struct Provider {
     refuses: bool,
     /// It hands out no series as one, as Microsoft 365.
     no_series: bool,
+    /// What happens while it reads sections, once.
+    meanwhile: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     asked: Mutex<Vec<String>>,
 }
 
@@ -105,6 +107,10 @@ impl TasksFeature for Provider {
     }
     async fn list_sections(&self, id: &str) -> cal_core::Result<Vec<Section>> {
         self.note(format!("sections {id}"));
+        if let Some(meanwhile) = self.meanwhile.lock().unwrap().take() {
+            meanwhile();
+        }
+        self.reached()?;
         Ok(self.sections.clone())
     }
     async fn create_task(&self, _: &str, _: NewTask) -> cal_core::Result<Task> {
@@ -1249,6 +1255,117 @@ async fn sections_come_from_the_store_and_the_cache_in_the_colour_given_here() {
         f.registry.note_task_list_route(LIST, ACC);
         assert!(reads.sections(LIST).is_err());
     }
+}
+
+/// The sections as a view lists them, each by its name, and whether the list is unread.
+async fn listed(f: &Fixture, list: &str) -> (Vec<String>, Option<cal_core::Error>) {
+    let (sections, unread) = f
+        .reads()
+        .listed_sections(list, cal_core::CollationLanguage::from_tag("de"))
+        .await;
+    (sections.into_iter().map(|s| s.name).collect(), unread)
+}
+
+fn named(id: &str, name: &str) -> Section {
+    Section {
+        name: name.into(),
+        ..section(id, 0)
+    }
+}
+
+/// A list that was read is served as it is kept, by name. One that never was is asked for
+/// first: none would be taken for the answer.
+#[tokio::test]
+async fn a_list_never_read_asks_for_its_sections_once() {
+    let f = Fixture::new(
+        "caldav",
+        Provider {
+            sections: ["zoo", "Ärzte", "Büro"]
+                .map(|name| named(name, name))
+                .into(),
+            ..Provider::default()
+        },
+    );
+    f.registry.note_task_list_route(LIST, ACC);
+    for _ in 0..2 {
+        let (sections, unread) = listed(&f, LIST).await;
+        assert_eq!(sections, ["Ärzte", "Büro 2", "Büro 10", "zoo"]);
+        assert!(unread.is_none());
+        settled().await;
+        assert_eq!(f.provider.asked(), ["sections list-1"], "read once");
+    }
+    let (sections, unread) = listed(&f, "of this device").await;
+    assert!(sections.is_empty() && unread.is_none());
+}
+
+/// Where a list was never read and its provider does not answer, or a wait it named holds
+/// the account, what was written here shows, and why the others are missing.
+#[tokio::test]
+async fn a_list_that_cannot_be_read_says_why_and_shows_what_was_written() {
+    let f = Fixture::new(
+        "caldav",
+        Provider {
+            offline: true,
+            ..Provider::default()
+        },
+    );
+    f.registry.note_task_list_route(LIST, ACC);
+    let written = named("s1", "Written here");
+    f.cache.write_through_section(ACC, LIST, &written).unwrap();
+    let (sections, unread) = listed(&f, LIST).await;
+    assert_eq!(sections, ["Written here"]);
+    assert!(matches!(unread, Some(cal_core::Error::Network(_))));
+    settled().await;
+    assert_eq!(
+        f.provider.asked(),
+        ["sections list-1"],
+        "not twice for one look"
+    );
+
+    let busy = cal_core::Error::provider_busy_waiting(
+        cal_core::BusyDetail::TooManyRequests,
+        cal_core::BusyReach::Account,
+        Some(std::time::Duration::from_secs(600)),
+    );
+    let gates = crate::account_gate::AccountGates::new(f.db.clone());
+    gates.note(ACC, None, &busy).unwrap();
+    let (sections, unread) = listed(&f, LIST).await;
+    assert_eq!(sections, ["Written here"]);
+    assert!(unread.unwrap().busy().is_some());
+    assert_eq!(f.provider.asked().len(), 1, "nothing is asked meanwhile");
+
+    // A list that was read is whole, whatever holds the account.
+    f.cache.replace_sections(ACC, LIST, &[]).unwrap();
+    let (sections, unread) = listed(&f, LIST).await;
+    assert!(sections.is_empty() && unread.is_none());
+
+    f.registry.unregister(ACC);
+    f.registry.note_task_list_route(LIST, ACC);
+    let (_, unread) = listed(&f, LIST).await;
+    assert!(unread.is_some(), "its account does not run");
+}
+
+/// A section written while the list is read for the first time: that read is not kept, and
+/// the next has both.
+#[tokio::test]
+async fn a_first_read_a_write_overtook_is_read_again() {
+    let f = Fixture::new(
+        "caldav",
+        Provider {
+            sections: vec![named("s1", "Theirs")],
+            ..Provider::default()
+        },
+    );
+    f.registry.note_task_list_route(LIST, ACC);
+    let cache = Arc::clone(&f.cache);
+    *f.provider.meanwhile.lock().unwrap() = Some(Box::new(move || {
+        let written = named("s2", "Written here");
+        cache.write_through_section(ACC, LIST, &written).unwrap();
+    }));
+    let (sections, unread) = listed(&f, LIST).await;
+    assert_eq!(sections, ["Theirs"], "as the provider had them last");
+    assert!(unread.is_none());
+    assert_eq!(f.provider.asked().len(), 2);
 }
 
 /// A cache that cannot be read shows its container empty rather than taking

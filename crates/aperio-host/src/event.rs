@@ -75,14 +75,18 @@ impl Teller {
         self.observer.told(event);
     }
 
-    /// Calendars, lists and address books came or went. About no account in
-    /// particular, so the ids stay empty.
+    /// Calendars, lists and address books came or went.
     pub fn listings_changed(&self) {
-        for scope in [
+        self.all_updated(&[
             SyncScope::Calendars,
             SyncScope::TaskLists,
             SyncScope::ContactLists,
-        ] {
+        ]);
+    }
+
+    /// About no account and no container in particular, so the ids stay empty.
+    pub fn all_updated(&self, scopes: &[SyncScope]) {
+        for scope in scopes {
             self.tell(HostEvent::CacheUpdated(CacheUpdatedPayload {
                 scope: scope.as_str().to_string(),
                 account_id: String::new(),

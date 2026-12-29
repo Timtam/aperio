@@ -4,25 +4,22 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
 
 import type { Task, TaskList } from '../../api/types';
+import { stored } from '../../testing/settingsHost';
 
-/**
- * A section's colour stays on this device, so the read after it is no
- * write's read: it waits like any other and asks no provider a wait holds
- * (G1, review round 1 of #345). What was chosen shows anyway (277).
- */
+/** A section's colour is stored by the host; what then stands shows, and is said. */
 
-const { invokeMock, loadSections } = vi.hoisted(() => ({
-  invokeMock: vi.fn((command: string) =>
-    command === 'show_context_menu' ? Promise.resolve('color:red') : Promise.resolve(null),
+const invokeMock = vi.hoisted(() =>
+  vi.fn((command: string) =>
+    Promise.resolve(command === 'show_context_menu' ? 'color:red' : null),
   ),
-  loadSections: vi.fn(() => Promise.resolve([])),
-}));
+);
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 vi.mock('@tauri-apps/api/event', () => ({
   listen: () => Promise.resolve(() => {}),
   emit: () => Promise.resolve(),
 }));
-vi.mock('../../a11y/announcerContext', () => ({ useAnnouncer: () => () => {} }));
+const announce = vi.hoisted(() => vi.fn());
+vi.mock('../../a11y/announcerContext', () => ({ useAnnouncer: () => announce }));
 
 const LIST = {
   id: 'L1',
@@ -55,11 +52,7 @@ vi.mock('../../state/useTasks', () => ({
 }));
 const STORE = {
   taskLists: [LIST],
-  colorLabels: [{ id: 'red', name: 'Rot', ad_hoc: false }],
-  sectionsByList: { L1: [SECTION] },
-  loadSections,
-  needSections: () => {},
-  sectionColorById: new Map(),
+  colorLabels: [{ id: 'red', name: 'Rot', color: '#ff0000', ad_hoc: false }],
 };
 vi.mock('../../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
 
@@ -84,26 +77,33 @@ vi.mock('../../state/dialogStateContext', () => ({
 
 beforeEach(() => {
   localStorage.setItem('aperio.tasks.groupBy', 'list');
+  stored.sections = { L1: [SECTION] };
 });
 afterEach(() => {
   document.body.innerHTML = '';
   invokeMock.mockClear();
-  loadSections.mockClear();
+  announce.mockClear();
   localStorage.removeItem('aperio.tasks.groupBy');
 });
 
 describe('TaskView → a section colour', () => {
-  it('reads the sections again as a read that waits, with the colour laid over', async () => {
+  it('shows on its tasks once it is stored', async () => {
+    invokeMock.mockImplementation((command: string) => {
+      if (command === 'set_section_color') {
+        stored.sections = { L1: [{ ...SECTION, color_label: 'red' }] };
+      }
+      return Promise.resolve(command === 'show_context_menu' ? 'color:red' : null);
+    });
     const { TaskView } = await import('./TaskView');
-    render(<TaskView />);
-    const menu = await screen.findByRole('button', { name: /Später/ });
-    fireEvent.click(menu);
-    await waitFor(() => expect(loadSections).toHaveBeenCalledTimes(1));
-    expect(invokeMock.mock.calls.filter(([command]) => command === 'set_section_color'))
-      .toHaveLength(1);
-    expect(loadSections.mock.calls[0]).toEqual([
-      'L1',
-      { upsert: { ...SECTION, color_label: 'red' }, local: true },
-    ]);
+    const { container } = render(<TaskView />);
+    fireEvent.click(await screen.findByRole('button', { name: /Später/ }));
+    await waitFor(() => expect(announce).toHaveBeenCalledTimes(1));
+    expect(invokeMock).toHaveBeenCalledWith('set_section_color', {
+      section_id: 'S1',
+      list_id: 'L1',
+      color_label_id: 'red',
+    });
+    expect(announce.mock.calls[0][0]).toContain('Rot');
+    expect(container.innerHTML).toMatch(/#ff0000|rgb\(255, 0, 0\)/);
   });
 });

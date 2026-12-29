@@ -78,11 +78,6 @@ const STORE = {
   taskLists: [],
   selectedCalendarIds: new Set(['cal-home', 'cal-exchange']),
   selectedTaskListIds: new Set<string>(),
-  sectionsByList: {},
-  sectionsWritten: {},
-  sectionsReadFailure: {},
-  loadSections: () => Promise.resolve(),
-  needSections: () => {},
 };
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
 vi.mock('../state/useTasks', () => ({ useTasks: () => ({ tasks: [] }) }));

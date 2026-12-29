@@ -8,6 +8,7 @@ import type { Section } from '../api/types';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { sectionColorAfterLanded } from '../state/sectionColor';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
+import { useListedSections } from '../state/useSections';
 import { CloseOnlyNotice } from './CloseOnlyNotice';
 import { ColorLabelSelect } from './ColorLabelSelect';
 import { Modal } from './Modal';
@@ -41,7 +42,10 @@ export function SectionDialog({
 }: SectionDialogProps) {
   const { t } = useTranslation();
   const announce = useAnnouncer();
-  const { colorLabels, sectionsByList, loadSections } = useCalendarStore();
+  const { colorLabels } = useCalendarStore();
+  const listed = useListedSections(isOpen ? listId : null).value;
+  // The new section comes after the others.
+  const position = listed?.sections.length ?? 0;
   const nameId = useId();
 
   const isRename = section !== null;
@@ -73,14 +77,6 @@ export function SectionDialog({
           colorDraft !== (section.color_label ?? null)
             ? await sectionColorAfterLanded(section.id, listId, colorDraft)
             : null;
-        // The rename stands: a read that fails after it shows it anyway.
-        await loadSections(listId, {
-          upsert: {
-            ...section,
-            name: trimmed,
-            color_label: colorFailure ? section.color_label : colorDraft,
-          },
-        });
         if (colorFailure) {
           showNotice(writeErrorMessage(colorFailure, t));
           return;
@@ -90,20 +86,12 @@ export function SectionDialog({
         const created = await createSection({
           list_id: listId,
           name: trimmed,
-          // Append to the end — the new section sorts after existing ones.
-          position: (sectionsByList[listId] ?? []).length,
+          position,
         });
         const colorFailure = colorDraft
           ? await sectionColorAfterLanded(created.id, listId, colorDraft)
           : null;
-        // The section stands: a read that fails after it shows it anyway,
-        // and the dialog closes — creating it again would make two.
-        await loadSections(listId, {
-          upsert: {
-            ...created,
-            color_label: colorFailure ? created.color_label : (colorDraft ?? created.color_label),
-          },
-        });
+        // The section stands, and the dialog closes: creating it again would make two.
         if (colorFailure) {
           showNotice(writeErrorMessage(colorFailure, t));
           return;
@@ -127,8 +115,7 @@ export function SectionDialog({
     section,
     colorDraft,
     listId,
-    sectionsByList,
-    loadSections,
+    position,
     announce,
     t,
     onClose,

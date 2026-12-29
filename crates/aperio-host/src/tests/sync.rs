@@ -193,9 +193,14 @@ fn choosing_the_built_in_store_makes_it_the_target() {
     let device = Device::new();
     let accounts = || device.ask("list_accounts", json!({})).unwrap();
     let before = accounts();
+    device.told("");
     let mut form = folder_form(&folder);
     form["device_name"] = json!("This device");
     device.ask("adopt_local_dataset_values", form).unwrap();
+    // What came with it is read anew where it shows.
+    let told = device.told("cache_updated");
+    let of_all_lists = json!({ "scope": "sections", "account_id": "", "container_id": "" });
+    assert!(told.contains(&of_all_lists), "{told:?}");
     assert_eq!(accounts(), before);
     let target = device.target();
     assert_eq!(target["account_id"], "local");

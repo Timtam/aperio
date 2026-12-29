@@ -674,8 +674,8 @@ auseinandergelaufen.
 
 **Installiert, nicht durchgereicht.** Jede Oberfläche setzt beim Start ihre
 Tür zum Kern (`installCore`), und die Tür nennt bei jeder Frage die Sprache;
-`sectionOrder` fragt über `compareTitles`; die Aufgaben-Ordnung selbst
-(`task_order`: Prioritätsband, dann Titel) liegt im Kern.
+die Aufgaben-Ordnung (`task_order`: Prioritätsband, dann Titel) und die der
+Abschnitte (`list_sections`) liegen im Kern.
 Der Grund ist praktisch: diese beiden werden aus neun Schichten Ansichtscode
 gerufen und aus `buildEntries`, das schon neun Parameter trägt. Eine Sprache
 durch all das zu fädeln hieße, die Wahl vor jeden künftigen Aufrufer zu
@@ -683,8 +683,7 @@ stellen — und das ist, wie sie überhaupt erst gedriftet ist. (Seit die
 Gruppierung im Kern liegt, sortiert `buildEntries` selbst nicht mehr: es
 reicht die Sprache (`languageTag()` der Tür) in
 `cal_core::task_grouping` hinein, und der Kern kollationiert; die
-Kalendertage fragen `cal_core::task_day` genauso. Über die installierte Tür
-geht noch `sectionOrder`, das die Stores zum Anzeigen rufen.)
+Kalendertage fragen `cal_core::task_day` genauso.)
 
 Ist **nichts** installiert, wird laut gefehlt statt auf Codepunkte
 zurückzufallen. Eine Rückfallebene wäre eine zweite Ordnungsregel, die sich nur
@@ -1635,14 +1634,12 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     Vorschläge für Antwortadressen. Ein bearbeitetes oder umbenanntes
     Konto gilt als nie gefragt
     (1b-1b-5a-1, `cache::own_person`, `own_address`, `Lookup`).
-    Die Abschnitte einer Liste liest der Desktop dann aus dem
-    Zwischenspeicher statt beim Anbieter; eine Liste, deren Abschnitte er
-    nie las, sagt, was das Tor behielt, und das Lesen nach dem Schreiben
-    eines Abschnitts beim Anbieter fragt trotzdem (1b-1b-5b,
-    `swr::sections_unless_held`). Dafür behält der Zwischenspeicher, was
-    der Desktop sonst beim Anbieter liest, und einen neu angelegten,
-    umbenannten oder gelöschten Abschnitt an beiden Geräten
-    (`CacheStore::write_through_section`).
+    Die Abschnitte einer Liste kommen immer aus dem Zwischenspeicher, und
+    er behält auch einen neu angelegten, umbenannten oder gelöschten
+    (`CacheStore::write_through_section`). Nur bei einer Liste, deren
+    Abschnitte nie gelesen wurden, fragt Aperio den Anbieter und wartet
+    auf ihn; hält das Tor das Konto, sagt sie, was es behielt
+    (`HostReads::listed_sections`).
     Ein Abgleich von Hand, „Kontakte jetzt abgleichen“ für die Kontakte und
     eine Kontoänderung für ihr Konto fragen trotzdem (G5, G13, `Forcing`),
     eine erteilte Kalenderberechtigung am Handy nur für die Gerätekonten
@@ -1724,14 +1721,10 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     wird neu gelesen, statt seine Zeile zu entfernen, denn es kann noch
     stehen, und ein lokales Original gilt für die anderen Geräte nicht als
     gelöscht (`host_core::task_write`, Stufe 2-1).
-    Das Lesen nach einem Abschnitt, der angelegt, umbenannt oder gelöscht
-    wurde, ist ein Lesen: Scheitert es, zeigt die Auswahl, was geschrieben
-    wurde — bei einer Liste, deren Abschnitte nie gelesen wurden, neben dem
-    Lesestand (`sectionsWritten`), damit die Ansichten sie weiter als
-    ungelesen fragen —, und am Desktop sagt die Abschnittsauswahl, warum die
-    übrigen fehlen (`sectionsReadFailure`). Am Handy legt der Speicher das
-    Geschriebene über die Zeilen, die der Host bis zur Aktualisierung noch
-    liefert; deren Push `sections` liest die gehaltenen Listen neu. Die Farbe
+    Ein Abschnitt, der angelegt, umbenannt oder gelöscht wurde, steht im
+    Zwischenspeicher, sobald das Schreiben fertig ist; auch bei einer
+    Liste, deren Abschnitte nie gelesen wurden, und die Auswahl sagt dann,
+    warum die übrigen fehlen (`list_sections`, `unread`). Die Farbe
     eines Abschnitts ist ein eigener, lokaler Schritt nach ihm
     (`sectionColorAfterLanded`).
   - Jede Oberfläche liest Fehler nur über die geteilten Helfer (273); den Satz
@@ -1909,7 +1902,7 @@ Die Abschnittsfarbe wird an zwei Stellen gesetzt — im Abschnitt-Anlegen/Bearbe
 **Lokal vs. extern (Farbquelle).** Die Abschnittsfarbe ist **immer ein lokales Konzept** — kein Anbieter (Todoist/Vikunja) hat ein Section-Farbfeld. Sie wird über `set_section_color` gesetzt, das host-seitig verzweigt, exakt wie `set_container_color_label` (Container-Farben, §6.5):
 
 - **Lokale Abschnitte:** Bindung direkt am `sections.color_label_id` (Migration 0024) + `SectionUpdated`-Event (cross-device-synchronisiert).
-- **Externe Abschnitte:** lokales Override in `section_color_overrides` (Migration 0025; gespiegelt von `container_color_overrides`, nur `section_id`, kein `kind`). `get_sections` stempelt das Override beim Lesen auf `Section.color_label`, sodass die Kaskade einheitlich auflöst. Kein Event-Log (host-lokal).
+- **Externe Abschnitte:** lokales Override in `section_color_overrides` (Migration 0025; gespiegelt von `container_color_overrides`, nur `section_id`, kein `kind`). Der Host stempelt das Override beim Lesen auf `Section.color_label`, sodass die Kaskade einheitlich auflöst. Kein Event-Log (host-lokal).
 
 Ein Abschnitt ist sein Leben lang lokal **oder** extern (das Konto seiner Liste ändert sich nie), also kollidieren die beiden Farbquellen für eine `section_id` nie.
 

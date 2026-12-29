@@ -1,6 +1,7 @@
 //! The sync between your devices: where it goes, its rounds, its encryption,
 //! the devices that take part, and what two of them changed at once.
 
+use host_core::cache::SyncScope;
 use host_core::conflicts::{ConflictRecord, ConflictsRepo, ResolutionChoice};
 use host_core::db::SharedConn;
 use host_core::device_names::{local_device_name, set_local_device_name};
@@ -218,11 +219,12 @@ impl Host {
     }
 
     /// A whole dataset was taken over, not told by its parts: accounts, settings with
-    /// the refresh interval among them, and day markers.
+    /// the refresh interval among them, day markers, and the sections of the lists.
     fn dataset_came(&self) {
         self.register_synced_accounts();
         self.interval_changed();
         self.teller.tell(HostEvent::DayMarkers);
+        self.teller.all_updated(&[SyncScope::Sections]);
     }
 
     /// Read the conflicts, without those that are none any more: one that an

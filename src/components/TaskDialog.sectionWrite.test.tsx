@@ -6,6 +6,7 @@ import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
 import type { Task, TaskList } from '../api/types';
 import { CalendarStoreProvider } from '../state/CalendarStore';
 import { Facts, coreError } from '../testing/coreErrors';
+import { stored } from '../testing/settingsHost';
 import { creationAsked, taskStands } from '../testing/taskEdit';
 import { storedSettings } from '../testing/settings';
 
@@ -78,6 +79,11 @@ const BUSY = coreError(Facts.busy());
 const SAID_BUSY =
   'Der Anbieter ist gerade ausgelastet. Es wurde nichts geändert. Versuche es später noch einmal.';
 const EINKAUF = { id: 's1', list_id: 'L1', name: 'Einkauf', position: 0, color_label: null };
+/** The section is made, and its list has it. */
+const made = () => {
+  stored.sections = { L1: [EINKAUF] };
+  return Promise.resolve(EINKAUF);
+};
 /** A local write's failure: a section's colour never reaches a provider. */
 const LOCKED = { code: 'internal', message: 'database is locked' };
 
@@ -113,26 +119,20 @@ describe('TaskDialog → a section written where none could be read', () => {
   it('offers and selects the new section when every read of the list failed', async () => {
     // Todoist turns the first read away and the one after the create too:
     // the create landed, so the picker shows "Einkauf", as the save sends it.
-    answers.read_sections = [() => Promise.reject(BUSY)];
-    answers.create_section = [() => Promise.resolve(EINKAUF)];
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    stored.unread = { L1: BUSY };
+    answers.create_section = [made];
     const picker = await openNew();
-    await waitFor(() =>
-      expect(invokeMock.mock.calls.some(([cmd]) => cmd === 'read_sections')).toBe(true),
-    );
     await addSection('Einkauf');
     await waitFor(() => expect(picker.value).toBe('s1'));
     expect(picker.selectedOptions[0]?.textContent).toBe('Einkauf');
     expect(announce).toHaveBeenCalledWith('Abschnitt „Einkauf" wurde angelegt.');
-    warn.mockRestore();
   });
 
   it("says the sections could not be read, and keeps the task's own section", async () => {
     // A task filed in "Einkauf", its list's sections turned away: the picker
     // must not read "No section" while the save keeps the section.
     answers.list_task_lists = [() => Promise.resolve([LIST, OTHER])];
-    answers.read_sections = [() => Promise.reject(BUSY)];
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    stored.unread = { L1: BUSY };
     const task = {
       id: 't1',
       list_id: 'L1',
@@ -171,20 +171,14 @@ describe('TaskDialog → a section written where none could be read', () => {
     fireEvent.change(lists, { target: { value: 'L2' } });
     await waitFor(() => expect(picker.querySelector('option[value="s1"]')).toBeNull());
     expect(screen.queryByText('Bisheriger Abschnitt (nicht geladen)')).toBeNull();
-    warn.mockRestore();
   });
 
   it('carries no section to another list, even one whose sections could not be read', async () => {
     // "Einkauf" was picked in "Haushalt"; the list then changes to one whose
     // sections are turned away. The old section is no place in it.
     answers.list_task_lists = [() => Promise.resolve([LIST, OTHER])];
-    answers.read_sections = [
-      (args) =>
-        (args as { list_id: string }).list_id === 'L1'
-          ? Promise.resolve([EINKAUF])
-          : Promise.reject(BUSY),
-    ];
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    stored.sections = { L1: [EINKAUF] };
+    stored.unread = { L2: BUSY };
     const { TaskDialog } = await import('./TaskDialog');
     render(
       <CalendarStoreProvider>
@@ -214,12 +208,10 @@ describe('TaskDialog → a section written where none could be read', () => {
     await waitFor(() => expect(asked()).toHaveLength(1));
     const { list_id, task } = creationAsked(asked()[0][1]);
     expect([list_id, task.section_id]).toEqual(['L2', null]);
-    warn.mockRestore();
   });
 
   it('takes a section failure away once the next try lands', async () => {
-    answers.read_sections = [() => Promise.resolve([]), () => Promise.resolve([EINKAUF])];
-    answers.create_section = [() => Promise.reject(BUSY), () => Promise.resolve(EINKAUF)];
+    answers.create_section = [() => Promise.reject(BUSY), made];
     const picker = await openNew();
     await addSection('Einkauf');
     expect((await screen.findByRole('alert')).textContent).toBe(SAID_BUSY);
@@ -236,8 +228,7 @@ describe('TaskDialog → a section written where none could be read', () => {
     answers.list_color_labels = [
       () => Promise.resolve([{ id: 'red', name: 'Rot', color: '#ff0000', position: 0 }]),
     ];
-    answers.read_sections = [() => Promise.resolve([]), () => Promise.resolve([EINKAUF])];
-    answers.create_section = [() => Promise.resolve(EINKAUF)];
+    answers.create_section = [made];
     answers.set_section_color = [() => Promise.reject(LOCKED)];
     const picker = await openNew();
     fireEvent.click(screen.getByRole('button', { name: '+ Abschnitt' }));

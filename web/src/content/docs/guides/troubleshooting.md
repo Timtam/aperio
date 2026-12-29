@@ -582,9 +582,9 @@ When many requests come in a short time, some providers turn further ones
 away for a while. Aperio then says "The provider is busy right now": with
 "Nothing was changed" when saving, without it when loading, checking
 availability and for meetings. In an editor, what you entered stays; the
-views show what was loaded last. On the desktop, where a list's sections
-could not be loaded yet, the section picker of the task editor and of
-Move/Copy says so; a section you create there still shows in it. Aperio
+views show what was loaded last. Where a list's sections could never be
+loaded yet, the section picker of the task editor and of Move/Copy says
+so; a section you create there still shows in it. Aperio
 does not say how long the provider asks to wait; the log does. Until then,
 Aperio asks nothing of the account by itself.
 

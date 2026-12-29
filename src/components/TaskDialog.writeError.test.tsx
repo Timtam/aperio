@@ -76,11 +76,6 @@ const STORE = {
   taskLists: [LIST] as TaskList[],
   selectedTaskListIds: new Set(['L1']),
   colorLabels: [],
-  sectionsByList: {},
-  sectionsWritten: {},
-  sectionsReadFailure: {},
-  loadSections: () => Promise.resolve(),
-  needSections: () => {},
 };
 const invalidateData = vi.fn();
 const announce = vi.fn();

@@ -1,4 +1,4 @@
-import { useCallback, useSyncExternalStore } from 'react';
+import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ALL_SIGNATURES,
@@ -11,7 +11,6 @@ import {
   sounds,
   type CalendarSetting,
   type CalendarSettings,
-  type Kept,
   type Look,
   type Signature,
   type SoundConfig,
@@ -20,36 +19,19 @@ import {
 
 import { sayAfterFocusMoveEverywhere } from '../a11y/said';
 import { scheduleBackgroundPush } from '../api/syncTriggers';
+import { useAllKept, useKept } from './useKept';
 
 // What is set for a calendar, your signatures and the sounds you chose, as the
 // phone shows them (`shared/calendarSettings.ts`).
-
-/** What is kept under `key`, to draw by; of no key nothing. */
-function useKept<T>(store: Kept<T>, key: string | null): Look<T> {
-  const watch = useCallback(
-    (listener: () => void) => (key === null ? () => {} : store.watch([key], listener)),
-    [store, key],
-  );
-  return useSyncExternalStore(watch, () => (key === null ? NOTHING : store.look(key)));
-}
-const NOTHING: Look<never> = { value: undefined, loading: false };
 
 /** What is set for a calendar. */
 export const useCalendarSettings = (calendarId: string | null): Look<CalendarSettings> =>
   useKept(calendarSettings, calendarId || null);
 
 /** The same for several calendars: ask what is answered while you draw. */
-export function useSettingsOfCalendars(
+export const useSettingsOfCalendars = (
   calendarIds: readonly string[],
-): (calendarId: string) => Look<CalendarSettings> {
-  const all = JSON.stringify(calendarIds);
-  const watch = useCallback(
-    (listener: () => void) => calendarSettings.watch(JSON.parse(all) as string[], listener),
-    [all],
-  );
-  useSyncExternalStore(watch, calendarSettings.version);
-  return calendarSettings.look;
-}
+): ((calendarId: string) => Look<CalendarSettings>) => useAllKept(calendarSettings, calendarIds);
 
 /** Your signatures. */
 export function useSignatures(): { signatures: readonly Signature[]; loading: boolean } {

@@ -7,10 +7,12 @@ import {
   type RefObject,
 } from 'react';
 import {
+  allSectionsKnown,
   editorSaved,
   familyTimeLossQuestion,
   rankTaskSuggestions,
   readErrorMessage,
+  sectionsUnread,
   type TaskSaved,
   todayIsoKey,
   writeErrorMessage,
@@ -97,6 +99,7 @@ import { useSound } from '../state/useCalendarSettings';
 import { useTaskStore } from '../state/taskStoreContext';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useThemedStyles, type ThemeColors } from '../theme';
+import { useListedSections } from '../state/useSections';
 import { useSettings } from '../state/useSettings';
 
 // The rich task editor — the RN port of the desktop TaskDialog, with the same
@@ -256,8 +259,6 @@ export default function TaskEditorModal({
   const {
     taskLists,
     selectedTaskListIds,
-    sectionsByList,
-    loadSections,
     colorLabels,
     invalidateData,
   } = useTaskStore();
@@ -426,14 +427,6 @@ export default function TaskEditorModal({
     if (taskIdParam == null) titleRef.current?.focus();
   }, [loading, taskIdParam, navigation]);
 
-  // Make sure the selected list's sections are loaded so the section picker can
-  // offer them (lazy + sticky in the store).
-  useEffect(() => {
-    if (form.listId && !(form.listId in sectionsByList)) {
-      void loadSections(form.listId);
-    }
-  }, [form.listId, sectionsByList, loadSections]);
-
   // Load the selected list's assignable member pool + "me" for the assignee
   // picker. Both come back empty/null for local lists + providers without
   // sharing, whose lists hold no assignees, so this runs for any list; a stale
@@ -532,8 +525,6 @@ export default function TaskEditorModal({
     (nextListId: string) => {
       acted();
       setForm((f) => {
-        const secs = sectionsByList[nextListId] ?? [];
-        const keep = secs.some((s) => s.id === f.sectionId);
         // A different list means a different member pool, so drop the assignees
         // (the new list's picker re-offers from its own pool). The map write is
         // the same on a repeated call of this updater, so it may run twice.
@@ -541,13 +532,13 @@ export default function TaskEditorModal({
         return {
           ...f,
           listId: nextListId,
-          sectionId: keep ? f.sectionId : '',
+          // A section is a place in its own list only.
+          sectionId: nextListId === f.listId ? f.sectionId : '',
           assignees: assigneesLeftOn.current.get(nextListId) ?? [],
         };
       });
-      if (!(nextListId in sectionsByList)) void loadSections(nextListId);
     },
-    [acted, sectionsByList, loadSections],
+    [acted],
   );
 
   const clearSlot = useCallback(
@@ -696,16 +687,6 @@ export default function TaskEditorModal({
     }
   }, [taskId, prefillFrom, loading, taskLists.length, targetPinned, applyTaskPrefill]);
 
-  const sectionOptions = useMemo(
-    () => [
-      { value: '', label: t('dialogs.task.noSection') },
-      ...(sectionsByList[form.listId] ?? []).map((s) => ({
-        value: s.id,
-        label: s.name,
-      })),
-    ],
-    [sectionsByList, form.listId, t],
-  );
   // Gate affordances on the selected list's adapter capabilities so we never
   // offer a control whose value the backend would silently drop on save (e.g.
   // recurrence on a backend without task recurrence, sections on a flat one).
@@ -780,6 +761,24 @@ export default function TaskEditorModal({
   // said the list has none — the two halves of one screen disagreeing about
   // the same list.
   const canSection = caps?.sections ?? false;
+  const listed = useListedSections(canSection ? form.listId : null).value;
+  const unread = sectionsUnread(listed, t);
+  const sectionOptions = useMemo(() => {
+    const known = (listed?.sections ?? []).map(({ id, name }) => ({ value: id, label: name }));
+    const own = form.sectionId;
+    // Without it the picker would read "No section" while the save keeps the section.
+    const missing =
+      own && !allSectionsKnown(listed) && !known.some(({ value }) => value === own)
+        ? [{ value: own, label: t('dialogs.task.section.unreadCurrent') }]
+        : [];
+    return [{ value: '', label: t('dialogs.task.noSection') }, ...known, ...missing];
+  }, [listed, form.sectionId, t]);
+  // One that is not in its list any more, deleted on another device, is no place.
+  useEffect(() => {
+    if (!form.sectionId || !allSectionsKnown(listed)) return;
+    if (listed?.sections.some(({ id }) => id === form.sectionId)) return;
+    setForm((f) => ({ ...f, sectionId: '' }));
+  }, [form.sectionId, listed]);
   // Colour binds to a LOCAL task on its own row; on an external task it would be
   // a host-local override (a later increment), so only offer it for local lists.
   const isLocalList = useMemo(
@@ -1218,6 +1217,11 @@ export default function TaskEditorModal({
           options={sectionOptions}
           onChange={(v) => update('sectionId', v)}
         />
+      )}
+      {unread != null && (
+        <Text style={styles.hint} accessibilityRole="text">
+          {unread}
+        </Text>
       )}
 
       {isLocalList && (

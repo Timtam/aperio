@@ -8,7 +8,7 @@ import { waitingHost } from '../../testing/waiting';
 // `invoke` the test stands in with, under its own name and with its own
 // arguments, beside the desktop's own commands. What it says of saves that wait
 // is in short words of its own (`testing/waiting.ts`), and what is set for a
-// calendar stands in `testing/settingsHost.ts`. What the host tells by itself a test
+// calendar and what sections a list has stand in `testing/settingsHost.ts`. What the host tells by itself a test
 // says with `hostTold`.
 
 /** What a test refuses with, as the host says it. */

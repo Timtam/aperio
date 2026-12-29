@@ -51,10 +51,6 @@ const h = vi.hoisted(() => {
   const store = {
     calendars: [],
     colorLabels: [],
-    sectionColorById: new Map(),
-    sectionsByList: {},
-    loadSections: () => {},
-    needSections: () => {},
     taskLists: [],
     selectedCalendarIds: new Set<string>(),
   };

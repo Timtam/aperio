@@ -32,7 +32,6 @@ import {
   prioritySuffix,
   resolveTaskColor,
   say,
-  sectionColorMap,
   statusI18nKey,
   statusMarker,
   subtaskProgressSuffix,
@@ -64,6 +63,7 @@ import {
   type FailedAction,
 } from '../state/reviewFocus';
 import { checkOff } from '../state/taskToggle';
+import { useSectionColors, useSectionsOfTasks } from '../state/useSections';
 import { useTasks } from '../state/useTasks';
 import { MagicTapView } from '../components/MagicTapView';
 import { PendingGlyph } from '../components/PendingGlyph';
@@ -96,8 +96,6 @@ export default function TasksScreen({
   const {
     selectedTaskListIds,
     taskLists,
-    sectionsByList,
-    loadSections,
     colorLabels,
     invalidateData,
     dataVersion,
@@ -244,18 +242,7 @@ export default function TasksScreen({
     onAction: (name: string) => void;
   } | null>(null);
 
-  // Load sections for every list that has tasks so buildEntries can group by
-  // section. Mirrors TaskView's sections-loading effect; lazy + sticky.
-  const listIdsWithTasks = useMemo(
-    () => Array.from(new Set(tasks.map((task) => task.list_id))),
-    [tasks],
-  );
-  useEffect(() => {
-    listIdsWithTasks.forEach((listId) => {
-      if (!(listId in sectionsByList)) void loadSections(listId);
-    });
-  }, [listIdsWithTasks, sectionsByList, loadSections]);
-
+  const sectionsByList = useSectionsOfTasks(tasks);
   const currentUserByList = useCurrentUserByList(tasks);
   const entries = useMemo(
     () =>
@@ -301,10 +288,7 @@ export default function TasksScreen({
     () => labelsLookup(colorLabels),
     [colorLabels],
   );
-  const sectionColorById = useMemo(
-    () => sectionColorMap(Object.values(sectionsByList).flat(), labelsById),
-    [sectionsByList, labelsById],
-  );
+  const sectionColorById = useSectionColors(tasks, labelsById);
 
   // Restore focus to a sibling row after a mutation refetch remounts the list.
   useEffect(() => {

@@ -361,8 +361,8 @@ pub struct SectionColorOverride {
 }
 
 impl OverridesRepo<'_> {
-    /// All section color-label overrides (merged onto external sections in
-    /// `get_sections`).
+    /// All section color-label overrides (merged onto external sections where
+    /// they are read).
     pub fn list_section_color_overrides(
         &self,
     ) -> Result<Vec<SectionColorOverride>, OverridesError> {

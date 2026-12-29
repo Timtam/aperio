@@ -14,6 +14,7 @@ import { Facts, coreError } from '../testing/coreErrors';
 import { editAsked, editSaved, taskStands } from '../testing/taskEdit';
 import { familyStopped } from '../testing/taskFamily';
 import { storedSettings } from '../testing/settings';
+import { stored } from '../testing/settingsHost';
 
 /**
  * The "Assigned to" field says what it knows (decision 130).
@@ -80,11 +81,6 @@ const STORE = {
   taskLists: [SHARED, OTHER, LOCAL],
   selectedTaskListIds: new Set(['list-shared', 'list-other', 'list-local']),
   colorLabels: [],
-  sectionsByList: {} as Record<string, unknown[]>,
-  sectionsWritten: {},
-  sectionsReadFailure: {},
-  loadSections: () => Promise.resolve(),
-  needSections: () => {},
 };
 
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
@@ -117,7 +113,6 @@ afterEach(() => {
   members.reset();
   TASKS.rows = [];
   STORE.taskLists = [SHARED, OTHER, LOCAL];
-  STORE.sectionsByList = {};
   saved.answer = null;
 });
 
@@ -440,7 +435,7 @@ describe('TaskDialog → moving to another list', () => {
     // picked section goes with the whole family, and a copy short of a part
     // finishes the move and says so.
     STORE.taskLists = [withSections(SHARED), withSections(OTHER), LOCAL];
-    STORE.sectionsByList = {
+    stored.sections = {
       'list-shared': [{ id: 's1', list_id: 'list-shared', name: 'Wochenende' }],
       'list-other': [{ id: 's9', list_id: 'list-other', name: 'Diese Woche' }],
     };

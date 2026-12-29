@@ -64,11 +64,6 @@ store.set({
   taskLists: [INBOX, WORK, SHARED],
   selectedTaskListIds: new Set(['list-inbox', 'list-work', 'list-shared']),
   colorLabels: [],
-  sectionsByList: {},
-  sectionsWritten: {},
-  sectionsReadFailure: {},
-  loadSections: () => Promise.resolve(),
-  needSections: () => {},
 });
 const announce = vi.hoisted(() => vi.fn());
 

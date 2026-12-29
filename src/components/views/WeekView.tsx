@@ -41,6 +41,7 @@ import {
   recurringSeriesTaskId,
 } from '../../intl/taskDay';
 import { useCurrentUserByList } from '../../state/currentUser';
+import { useSectionColors } from '../../state/useSections';
 import { useSettings } from '../../state/useSettings';
 import type { CalendarEvent, Task } from '../../api/types';
 import { BacklogRail } from '../BacklogRail';
@@ -314,17 +315,10 @@ export function WeekView() {
     openForTask: openTaskMenu,
     openForTaskProjection: openTaskProjectionMenu,
   } = useChipContextMenu({ requestDelete });
-  const { colorLabels, sectionColorById, needSections, taskLists } = useCalendarStore();
-
-  // Load sections for the lists with tasks here so a colored section
-  // cascades to its tasks in this view too (cached + cheap; empty for
-  // section-less backends). Mirrors TaskView.
-  const listIdsWithTasks = useMemo(
-    () => Array.from(new Set(tasks.map((task) => task.list_id))),
-    [tasks],
-  );
-  useEffect(() => needSections(listIdsWithTasks), [listIdsWithTasks, needSections]);
+  const { colorLabels, taskLists } = useCalendarStore();
   const labelById = useMemo(() => labelsLookup(colorLabels), [colorLabels]);
+  // A coloured section colours its tasks here too.
+  const sectionColorById = useSectionColors(tasks, labelById);
 
   // What each day in the window was marked with. ONE range read for the whole
   // window, hung on the cells' own accessible names — the overview costs no
@@ -1888,6 +1882,7 @@ export function WeekView() {
                     }}
                     taskListById={taskListById}
                     labelById={labelById}
+                    sectionColorById={sectionColorById}
                     draggingTaskId={draggingTaskId}
                     onDragStart={(task, ev) => {
                       setTaskDrag(ev.dataTransfer, task);
@@ -1946,6 +1941,7 @@ function WeekDayTasks({
   onContextMenu,
   taskListById,
   labelById,
+  sectionColorById,
   draggingTaskId,
   onDragStart,
   onDragEnd,
@@ -1978,6 +1974,7 @@ function WeekDayTasks({
   onContextMenu: (task: Task) => void;
   taskListById: Map<string, import('../../api/types').TaskList>;
   labelById: Map<string, import('../../api/types').ColorLabel>;
+  sectionColorById: Map<string, string>;
   /** Currently-dragged task id (if any). Drives the dimming class
    *  on the source chip so the user sees which row is being
    *  rescheduled. */
@@ -1993,7 +1990,6 @@ function WeekDayTasks({
 }) {
   const { t } = useTranslation();
   const fmt = useDateFormat();
-  const { sectionColorById } = useCalendarStore();
   const { visualEffortSizing, priorityScale } = useSettings();
   if (entries.length === 0) return null;
   return (

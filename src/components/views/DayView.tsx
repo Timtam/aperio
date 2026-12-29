@@ -37,6 +37,7 @@ import {
   recurringSeriesTaskId,
 } from '../../intl/taskDay';
 import { useCurrentUserByList } from '../../state/currentUser';
+import { useSectionColors } from '../../state/useSections';
 import { useSettings } from '../../state/useSettings';
 import { useDuplicateEvent } from '../useDuplicateEvent';
 import { useDayLogSummaries } from '../../state/useDayLogSummaries';
@@ -284,17 +285,10 @@ export function DayView() {
     openForTask: openTaskMenu,
     openForTaskProjection: openTaskProjectionMenu,
   } = useChipContextMenu({ requestDelete });
-  const { colorLabels, sectionColorById, needSections, taskLists } = useCalendarStore();
+  const { colorLabels, taskLists } = useCalendarStore();
   const labelById = useMemo(() => labelsLookup(colorLabels), [colorLabels]);
-
-  // Load sections for the lists with tasks here so a colored section
-  // cascades to its tasks in this view too (cached + cheap; empty for
-  // section-less backends). Mirrors TaskView.
-  const listIdsWithTasks = useMemo(
-    () => Array.from(new Set(tasks.map((task) => task.list_id))),
-    [tasks],
-  );
-  useEffect(() => needSections(listIdsWithTasks), [listIdsWithTasks, needSections]);
+  // A coloured section colours its tasks here too.
+  const sectionColorById = useSectionColors(tasks, labelById);
 
   /** What stands on this day, one row for each appointment. */
   const dayEvents = useMemo(

@@ -35,7 +35,6 @@ import {
   type Reminder,
   type ResolutionChoice,
   type SearchFilters,
-  type Section,
   type SeriesRowsRequest,
   type SeriesSplit,
   type SeriesSplitOutcome,
@@ -309,13 +308,6 @@ export const reparentTaskList = (id: string, parentId: string | null) =>
 export const getTasks = (list_id: string) =>
   hostCall('get_tasks', { list_id });
 
-/** List the sections (Vikunja buckets / Todoist sections) of a list.
- *  Section-less backends return an empty array. While a wait the provider
- *  named holds the list's account, the host serves what it keeps and asks
- *  nothing; `fresh`, the read after a section write, asks anyway. */
-export const getSections = (list_id: string, fresh = false) =>
-  hostCall('read_sections', { list_id, fresh });
-
 /** Users assignable to a task in this list — its collaborator pool
  *  (DESIGN §9.7). Empty for local lists / providers without sharing. */
 export const taskListMembers = (list_id: string) =>
@@ -372,18 +364,8 @@ export const taskSetMemberRight = (
     right,
   });
 
-/** Create a section. On local lists it's stored locally; on external lists
- *  whose provider declares `manageable_sections` (Todoist, Vikunja) the
- *  backend creates it at the provider. The section colour is always a local
- *  concern — set it separately via `setSectionColor`. */
-export const createSection = (request: HostCalls['create_section']['arguments']) =>
-  hostCall('create_section', request);
-
-export const updateSection = (section: Section) =>
-  hostCall('update_section', { section });
-
-export const deleteSection = (id: string, list_id: string) =>
-  hostCall('delete_section', { id, list_id });
+// What is written of a section shows wherever its list's are (`shared/sections.ts`).
+export { createSection, updateSection, deleteSection, setSectionColor } from '@aperio/shared';
 
 export interface CreateTaskRequest extends NewTask {
   list_id: string;
@@ -813,20 +795,6 @@ export const setContainerColorLabel = (
   hostCall('set_container_color_label', {
     container_id,
     kind,
-    color_label_id,
-  });
-
-/** Set / clear a section's color label. Routes host-side: local sections
- *  store the binding on their (synced) row; external sections (Todoist /
- *  Vikunja) store a local color override. `list_id` routes the call. */
-export const setSectionColor = (
-  section_id: string,
-  list_id: string,
-  color_label_id: string | null,
-) =>
-  hostCall('set_section_color', {
-    section_id,
-    list_id,
     color_label_id,
   });
 

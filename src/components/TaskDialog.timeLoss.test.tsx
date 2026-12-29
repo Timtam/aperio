@@ -48,11 +48,6 @@ const STORE = {
   taskLists: [TIMED, DAYS] as TaskList[],
   selectedTaskListIds: new Set(['L1', 'L2']),
   colorLabels: [],
-  sectionsByList: {},
-  sectionsWritten: {},
-  sectionsReadFailure: {},
-  loadSections: () => Promise.resolve(),
-  needSections: () => {},
 };
 
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));

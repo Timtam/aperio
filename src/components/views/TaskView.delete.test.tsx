@@ -61,10 +61,6 @@ vi.mock('../../state/useTasks', () => ({
 const STORE = {
   taskLists: [LIST],
   colorLabels: [],
-  sectionsByList: { L1: [] },
-  loadSections: () => Promise.resolve(),
-  needSections: () => {},
-  sectionColorById: new Map(),
 };
 vi.mock('../../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
 

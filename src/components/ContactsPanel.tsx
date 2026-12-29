@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { errorMessage } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { FocusableNote } from '../a11y/FocusableNote';
@@ -92,9 +93,9 @@ export function ContactsPanel() {
             : t('dialogs.settings.contacts.includeDirectoriesDisabled'),
         );
       } catch (err) {
-        console.warn('set_contacts_include_read_only_on_sync failed', err);
-        // Roll back so the checkbox reflects persisted state.
+        // Back to what is stored.
         setIncludeDirectories(!next);
+        announce(t('dialogs.settings.notSaved', { reason: errorMessage(err) }));
       }
     },
     [announce, t],
@@ -121,12 +122,13 @@ export function ContactsPanel() {
       // The button stays focusable while a pass reads the contacts (every
       // refresh does), so the guard lives here (aria-disabled below).
       if (status?.in_flight === true) return;
-      await triggerSync(includeReadOnly);
+      // Before the pass: one that fails says so after it.
       announce(
         includeReadOnly
           ? t('dialogs.settings.contacts.syncStartedFull')
           : t('dialogs.settings.contacts.syncStarted'),
       );
+      await triggerSync(includeReadOnly);
     },
     [announce, status?.in_flight, t, triggerSync],
   );

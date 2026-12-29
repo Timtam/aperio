@@ -41,7 +41,7 @@ const D = task('t-d', 'Keller');
 const hooks = vi.hoisted(() => ({
   openTaskDialog: vi.fn(),
   tasks: { tasks: [] as Task[], taskListById: new Map() },
-  store: { sectionColorById: new Map(), taskLists: [] as TaskList[] },
+  store: { taskLists: [] as TaskList[] },
   menu: { openForTask: () => Promise.resolve() },
   dialogs: {} as Record<string, unknown>,
 }));

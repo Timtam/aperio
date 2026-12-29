@@ -31,6 +31,7 @@ import {
   type ContextMenuItemRequest,
 } from '../api/client';
 import {
+  allSectionsKnown,
   assigneeField,
   type AssigneePool,
   assigneePoolErrorMessage,
@@ -57,7 +58,7 @@ import {
   priorityMarker,
   prioritySuffix,
   rankTaskSuggestions,
-  readFailureSentence,
+  sectionsUnread,
   selectableTaskLists,
   statusI18nKey,
   statusMarker,
@@ -82,7 +83,6 @@ import type {
   TaskUser,
 } from '../api/types';
 import { useCalendarStore } from '../state/calendarStoreContext';
-import type { SectionWrite } from '../state/CalendarStore';
 import { sectionColorAfterLanded } from '../state/sectionColor';
 import { currentUserForOpened } from '../state/currentUser';
 import { timeInputStep } from '../state/timeStep';
@@ -92,6 +92,7 @@ import {
   canSetTaskSpan,
 } from '../state/taskMoves';
 import { useDialogState } from '../state/dialogStateContext';
+import { useListedSections } from '../state/useSections';
 import { useSettings } from '../state/useSettings';
 import { useTasks } from '../state/useTasks';
 import { useTaskPriorityAction } from '../state/useTaskPriority';
@@ -190,11 +191,6 @@ export function TaskDialog({
     taskLists,
     selectedTaskListIds,
     colorLabels,
-    sectionsByList,
-    sectionsWritten,
-    sectionsReadFailure,
-    loadSections,
-    needSections,
   } = useCalendarStore();
   const { priorityScale, showHiddenTaskListTargets, timeStepMinutes } = useSettings();
   const { tasks } = useTasks();
@@ -677,21 +673,15 @@ export function TaskDialog({
   // can't reparent tasks (Todoist). Creation is unaffected — you can
   // always pick the list for a brand-new task.
   const moveLocked = isEdit && !canMoveLists;
-  // A list whose sections could not be read still shows the ones written
-  // here, so the picker says where the task is filed.
-  const sectionsForList = useMemo(
-    () => sectionsByList[form.listId] ?? sectionsWritten[form.listId] ?? [],
-    [sectionsByList, sectionsWritten, form.listId],
-  );
-  // Said with the picker, so "No section" is not taken for the task's place.
-  const sectionsUnread =
-    form.listId in sectionsReadFailure && !(form.listId in sectionsByList)
-      ? readFailureSentence('dialogs.task.section.unread', sectionsReadFailure[form.listId], t)
-      : null;
-  // The edited task's own section, while its list's sections could not be
-  // read: offered by id alone, since its name is not known.
+  const listed = useListedSections(isOpen && sectionsEnabled ? form.listId : null).value;
+  // Of a list that could not be read the ones written here, so the picker
+  // says where the task is filed.
+  const sectionsForList = useMemo(() => listed?.sections ?? [], [listed]);
+  const unread = sectionsUnread(listed, t);
+  // The edited task's own section, while its list's sections are not read:
+  // offered by id alone, since its name is not known.
   const ownSectionUnread =
-    sectionsUnread &&
+    !allSectionsKnown(listed) &&
     task?.section_id &&
     form.listId === task.list_id &&
     !sectionsForList.some((s) => s.id === task.section_id)
@@ -719,11 +709,6 @@ export function TaskDialog({
   const sectionsManageable =
     sectionsEnabled &&
     !!listForSections?.task_capabilities?.manageable_sections;
-
-  // Pull the target list's sections when the picker is relevant.
-  useEffect(() => {
-    if (isOpen && sectionsEnabled) needSections([form.listId]);
-  }, [isOpen, sectionsEnabled, form.listId, needSections]);
 
   // Load the assignee pool + "me" identity for the targeted list. Empty
   // for local lists / providers without sharing — whose lists hold no
@@ -784,17 +769,16 @@ export function TaskDialog({
   useEffect(() => {
     if (
       form.sectionId &&
-      form.listId in sectionsByList &&
+      allSectionsKnown(listed) &&
       !sectionsForList.some((s) => s.id === form.sectionId)
     ) {
       setForm((prev) => ({ ...prev, sectionId: '' }));
     }
-  }, [form.sectionId, form.listId, sectionsByList, sectionsForList]);
+  }, [form.sectionId, listed, sectionsForList]);
 
   // ── Section management (local lists only) ───────────────────────────
   // `sectionMode` reveals an inline name input for create / rename; the
-  // commands persist immediately (like subtasks) and reload the list's
-  // sections so the picker reflects the change. (`sectionMode` is declared
+  // commands persist immediately (like subtasks), and the picker shows them. (`sectionMode` is declared
   // above, next to the focus-return effect that watches it.)
   const [sectionDraft, setSectionDraft] = useState('');
   // Color label bound while creating / editing a section in the inline
@@ -821,9 +805,6 @@ export function TaskDialog({
     if (!name || sectionBusy) return;
     setSectionBusy(true);
     setSectionError(null);
-    // What was written, for the read after it: a read that fails then shows
-    // it rather than saying the write failed (decision 277).
-    let written: SectionWrite | undefined;
     try {
       if (sectionMode === 'rename' && form.sectionId) {
         const current = sectionsForList.find((s) => s.id === form.sectionId);
@@ -840,16 +821,8 @@ export function TaskDialog({
               sectionColorDraft,
             );
           }
-          written = {
-            upsert: {
-              ...current,
-              name,
-              color_label: colorFailure ? current.color_label : sectionColorDraft,
-            },
-          };
           if (!colorFailure) announce(t('dialogs.task.section.renamed', { name }));
         }
-        await loadSections(form.listId, written);
         setSectionMode(null);
         setSectionDraft('');
         if (colorFailure) setSectionError(writeErrorMessage(colorFailure, t));
@@ -863,16 +836,6 @@ export function TaskDialog({
       const colorFailure = sectionColorDraft
         ? await sectionColorAfterLanded(created.id, form.listId, sectionColorDraft)
         : null;
-      // Reload BEFORE selecting the new section so the
-      // "section gone from list" reset effect sees it as valid and
-      // doesn't race-clear the fresh selection. The section stands: a
-      // read that fails shows it anyway (277), and the editor closes.
-      await loadSections(form.listId, {
-        upsert: {
-          ...created,
-          color_label: colorFailure ? created.color_label : (sectionColorDraft ?? created.color_label),
-        },
-      });
       setForm((prev) => ({ ...prev, sectionId: created.id }));
       if (colorFailure) setSectionError(writeErrorMessage(colorFailure, t));
       else announce(t('dialogs.task.section.created', { name }));
@@ -892,7 +855,6 @@ export function TaskDialog({
     form.sectionId,
     form.listId,
     sectionsForList,
-    loadSections,
     announce,
     t,
   ]);
@@ -908,8 +870,6 @@ export function TaskDialog({
       const removed = form.sectionId;
       await deleteSection(removed, form.listId);
       setForm((prev) => ({ ...prev, sectionId: '' }));
-      // The section is gone: a read that fails shows that anyway (277).
-      await loadSections(form.listId, { remove: removed });
       announce(
         t('dialogs.task.section.deleted', { name: current?.name ?? '' }),
       );
@@ -927,7 +887,6 @@ export function TaskDialog({
     form.listId,
     sectionBusy,
     sectionsForList,
-    loadSections,
     announce,
     t,
   ]);
@@ -1624,7 +1583,7 @@ export function TaskDialog({
                 value={form.sectionId}
                 onChange={(e) => update('sectionId', e.target.value)}
                 disabled={sectionMode !== null}
-                aria-describedby={sectionsUnread ? sectionUnreadId : undefined}
+                aria-describedby={unread ? sectionUnreadId : undefined}
               >
                 <option value="">{t('dialogs.task.noSection')}</option>
                 {sectionsForList.map((section) => (
@@ -1685,9 +1644,9 @@ export function TaskDialog({
                 </>
               )}
             </div>
-            {sectionsUnread && (
+            {unread && (
               <p id={sectionUnreadId} className="form__hint form__hint--warning">
-                {sectionsUnread}
+                {unread}
               </p>
             )}
             {sectionMode !== null && (

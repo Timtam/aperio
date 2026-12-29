@@ -11,11 +11,8 @@ import { fireEvent, render, screen } from '@testing-library/react';
 const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 
-const loadSections = vi.fn(() => Promise.resolve([]));
 const STORE = {
   colorLabels: [{ id: 'red', name: 'Rot', color: '#ff0000', position: 0 }],
-  sectionsByList: {},
-  loadSections,
 };
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
 const announce = vi.fn();
@@ -27,7 +24,6 @@ const EINKAUF = { id: 's1', list_id: 'L1', name: 'Einkauf', position: 0, color_l
 afterEach(() => {
   document.body.innerHTML = '';
   invokeMock.mockReset();
-  loadSections.mockClear();
   announce.mockClear();
 });
 
@@ -52,8 +48,6 @@ describe('SectionDialog → a colour that failed after the section landed', () =
           'Aperio ist ein Fehler aufgetreten (database is locked). Prüfe, was angekommen ist.',
       ),
     ).toBeTruthy();
-    // The section shows as it stands: without the colour.
-    expect(loadSections).toHaveBeenCalledWith('L1', { upsert: EINKAUF });
     expect(screen.queryByRole('button', { name: 'Anlegen' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Schließen' }));
     expect(onClose).toHaveBeenCalledTimes(1);

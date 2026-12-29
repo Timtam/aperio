@@ -15,7 +15,6 @@ const PHONE_CONTEXT = '../../mobile/src/state/taskStoreContext';
 const phone = vi.hoisted(() => ({ lists: [] as { id: string; account_id: string }[] }));
 vi.mock('../../mobile/src/api/client', () => ({
   listTaskLists: async () => phone.lists,
-  getSections: async () => [],
 }));
 vi.mock('../../mobile/src/api/colorLabels', () => ({ listColorLabels: async () => [] }));
 vi.mock('../../mobile/src/state/cacheObserver', () => ({ useCacheReload: () => {} }));
