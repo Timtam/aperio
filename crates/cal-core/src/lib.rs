@@ -70,10 +70,13 @@ pub mod group_suggestion;
 pub mod group_zone_carry;
 #[cfg(feature = "zones")]
 pub mod grouping;
+pub mod home;
 pub mod invitation;
 pub mod live_activity;
 pub mod meeting_events;
 pub mod meeting_link_grouping;
+#[cfg(feature = "zones")]
+pub mod new_event;
 // What becomes of a change that waits for its provider (stage 4 of the pending
 // changes).
 pub mod operation;

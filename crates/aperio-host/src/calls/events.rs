@@ -9,7 +9,7 @@ use cal_core::{
 };
 use chrono::{DateTime, Utc};
 use host_core::cache::{series_rows, SeriesRows};
-use host_core::event_actions::{colour_event, EventToColour};
+use host_core::event_actions::{add_event, colour_event, EventToAdd, EventToColour};
 use host_core::event_groups::EventGroupsRepo;
 use host_core::event_meetings::{
     AdoptMeetingRequest, AttachMeetingRequest, AttachedMeeting, EventMeetingInspection,
@@ -125,6 +125,9 @@ host_calls! { EventCalls, host;
     /// new one goes on from there.
     Send split_series(split: SeriesSplit) -> SeriesSplitOutcome =
         event_save::split_series(&host.event_writes(), split).await;
+    /// Create an event of a title, a day and a time, and say what became of it.
+    Send add_event(event: EventToAdd) -> Outcome =
+        Ok::<_, HostError>(add_event(&host.event_writes(), event).await);
     /// Give an event another colour, wherever it is kept, or take it away.
     Send colour_event(colouring: EventToColour) -> Outcome =
         Ok::<_, HostError>(colour_event(&host.reads(), &host.event_writes(), colouring).await);

@@ -7,6 +7,7 @@
 
 use adapter_local::LocalAdapter;
 use cal_core::attendee::{mail_with, MailTo};
+use cal_core::event_zone_form::EventZoneCalendar;
 use cal_core::{Calendar, ColorLabelId, Event, NewEvent, OVERRIDE_ID_MARKER};
 
 use crate::cache::CacheStore;
@@ -231,6 +232,23 @@ pub(crate) fn keep_colour(
             }
         }
     }
+}
+
+/// What a calendar says of the zones it keeps; `None` where it was never listed, and for
+/// one of Aperio's own, which keeps every zone.
+pub(crate) fn zones_kept(
+    registry: &AdapterRegistry,
+    cache: &CacheStore,
+    calendar: &str,
+) -> Option<EventZoneCalendar> {
+    let account = external(registry, calendar)?;
+    let row = listed(cache, &account, calendar)?;
+    Some(EventZoneCalendar {
+        time_zones: row.time_zones,
+        end_zone: row.end_zone,
+        occurrence_zone: row.occurrence_zone,
+        clears_zone: row.clears_zone,
+    })
 }
 
 /// The external account a calendar belongs to.

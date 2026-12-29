@@ -43,6 +43,7 @@ use crate::failure_words::{
     write_failed, write_failed_in, write_failure_reason, Failure, Frame, LossWords,
 };
 use crate::group_carry::{CarryRowInput, PlanCarryInput};
+use crate::home::{home_for_new, homes_offered, Home};
 use crate::message::Message;
 use crate::moved_words::{detached_words, moved_words, ContainerNames, MovedRow};
 #[cfg(feature = "zones")]
@@ -237,6 +238,17 @@ rules! {
     /// The ids of those that this device shows.
     shown_ids(visibility: Visibility, kind: SourceKind, listed: Vec<ListedSource>) -> Vec<String> =
         Ok(visibility.shown(kind, listed));
+    /// The ids of those a form offers for its item, which is in `current` now.
+    homes_offered(listed: Vec<Home>, hidden_too: bool, current: Option<String>) -> Vec<String> =
+        Ok(homes_offered(&listed, hidden_too, current.as_deref()));
+    /// Where something new goes unless you choose.
+    home_for_new(
+        listed: Vec<Home>,
+        hidden_too: bool,
+        asked: Option<String>,
+        last_used: Option<String>,
+    ) -> Option<String> =
+        Ok(home_for_new(&listed, hidden_too, asked.as_deref(), last_used.as_deref()));
     /// The task list as it is shown: headers and rows in order.
     #[cfg(feature = "collation")]
     group_tasks(input: GroupingInput) -> Vec<GroupingRow> = Ok(group_tasks(&input));

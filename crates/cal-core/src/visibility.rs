@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 /// What is listed: calendars, task lists or address books.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub enum SourceKind {
@@ -27,6 +27,11 @@ pub struct Visibility {
     pub tasks: BTreeMap<String, bool>,
     pub contacts: BTreeMap<String, bool>,
 }
+
+/// The one of each kind you put something new into last on this device, by its id.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct LastUsed(pub BTreeMap<SourceKind, String>);
 
 /// One that is listed.
 #[derive(Debug, Clone, Deserialize)]
