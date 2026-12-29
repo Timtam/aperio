@@ -622,8 +622,8 @@ name = "aperio"
 version = "0.3.0"
 dependencies = [
  "adapter-local",
+ "aperio-host",
  "async-trait",
- "base64 0.22.1",
  "cal-core",
  "chrono",
  "dirs 5.0.1",
