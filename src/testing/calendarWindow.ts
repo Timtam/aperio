@@ -9,7 +9,6 @@ import {
   coreRule,
   localTimeZone,
   MINUTES_PER_DAY,
-  minutesFromMidnight,
   localDateKey,
 } from '@aperio/shared';
 
@@ -34,7 +33,10 @@ export function windowOf(events: readonly CalendarEvent[]): CalendarWindow {
         .map(({ event: at, days }) => {
           const event = events[at];
           const covered = between(days.first, days.last);
-          const minute = (iso: string) => minutesFromMidnight(new Date(iso));
+          const minute = (iso: string) => {
+            const at = new Date(iso);
+            return at.getHours() * 60 + at.getMinutes();
+          };
           const ends = new Date(event.end);
           return {
             shown: at,
